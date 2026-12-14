@@ -127,6 +127,8 @@ class WebSocketManager {
   private isShuttingDown = false
   private scopeLoader: ScopeLoader | null = null
   private resourceBranchLoader: ResourceBranchLoader | null = null
+  /** True while a sweep of the versions of the sessions is running (#6b S-03). */
+  private versionSweepRunning = false
 
   /**
    * The function that loads the scope of a connection (B20). It is handed over by
@@ -158,6 +160,7 @@ class WebSocketManager {
 
     // Start heartbeat to detect dead connections and reconcile counters
     let heartbeatCycles = 0
+    this.versionSweepRunning = false
     this.heartbeatInterval = setInterval(() => {
       this.clients.forEach((client, ws) => {
         // B23: a connection never outlives the token it authenticated with.
@@ -182,6 +185,12 @@ class WebSocketManager {
           this.endSSEClient(client)
         }
       })
+
+      // #6b S-03: the notice that ends the sessions of a person closes the
+      // connections that were live when it was sent. A connection registered
+      // after it is closed by this sweep, which reads the version of the row
+      // again.
+      void this.sweepSessionVersions()
 
       // Every 10 cycles (~5 minutes), reconcile connection counters
       // to prevent drift from any edge-case miscount
@@ -550,6 +559,78 @@ class WebSocketManager {
   /** The version of the sessions a value stands for; anything that is not a number counts as 0. */
   private versionOf(value: unknown): number {
     return typeof value === 'number' ? value : 0
+  }
+
+  /**
+   * Reads the version of the sessions of every connected person again and closes
+   * the connections whose token was minted with another version (#6b S-03).
+   *
+   * One read serves every connection of a person that carries the same version
+   * of the token. A loader that fails, or a person that is no longer active,
+   * closes the connections (fail closed). A pass that is still running when the
+   * next heartbeat fires is skipped, so two passes never overlap.
+   */
+  private async sweepSessionVersions(): Promise<void> {
+    if (this.versionSweepRunning) return
+    const loader = this.scopeLoader
+    if (!loader) return
+
+    const groups = new Map<
+      string,
+      {
+        tenantId: string
+        uid: string
+        version: number
+        connections: Array<{ ws?: AuthenticatedClient; sse?: SSEClient }>
+      }
+    >()
+    const collect = (
+      tenantId: string | undefined,
+      state: ConnectionScopeState,
+      connection: { ws?: AuthenticatedClient; sse?: SSEClient }
+    ) => {
+      // An account-mode connection has no row of a company behind it.
+      if (!tenantId || !state.uid) return
+      const version = this.versionOf(state.sv)
+      const key = `${tenantId}|${state.uid}|${version}`
+      const group = groups.get(key)
+      if (group) group.connections.push(connection)
+      else {
+        groups.set(key, {
+          tenantId,
+          uid: state.uid,
+          version,
+          connections: [connection],
+        })
+      }
+    }
+
+    this.clients.forEach((client) => collect(client.tenantId, client, { ws: client }))
+    this.sseClients.forEach((client) => collect(client.tenantId, client, { sse: client }))
+    if (groups.size === 0) return
+
+    this.versionSweepRunning = true
+    try {
+      for (const group of groups.values()) {
+        let ended = false
+        try {
+          const loaded = await loader(group.tenantId, group.uid)
+          ended = !loaded.active || this.versionOf(loaded.sessionVersion) !== group.version
+        } catch (error) {
+          console.error('[WebSocket] Session version sweep failed:', (error as Error)?.message || error)
+          ended = true
+        }
+        if (!ended) continue
+        for (const { ws, sse } of group.connections) {
+          // A connection that is no longer registered was closed meanwhile.
+          if (ws && this.clients.get(ws.ws) !== ws) continue
+          if (sse && this.sseClients.get(sse.id) !== sse) continue
+          this.closeConnection(ws, sse, 'Session ended')
+        }
+      }
+    } finally {
+      this.versionSweepRunning = false
+    }
   }
 
   /**

@@ -3,9 +3,10 @@ import bcrypt from 'bcryptjs'
 import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
 import { users, accountTenants } from '@/lib/db/schema'
-import { eq, and, sql } from 'drizzle-orm'
+import { eq, and } from 'drizzle-orm'
 import { requirePermission, canModifyUser, checkRoleGrant, ROLE_ESCALATION_DENIED } from '@/lib/auth/roles'
 import { resolveActiveActor, grantActorOf, actorPermissionRefusal } from '@/lib/auth/actor'
+import { raiseSessionVersion } from '@/lib/auth/session-bump'
 import { logAndBroadcast, notifyUserScopeChanged } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validatePasswordStrength } from '@/lib/utils/validation'
@@ -98,7 +99,7 @@ export async function PUT(
     }
 
     // Execute with RLS tenant context
-    return await withTenant(session, async (db) => {
+    const outcome = await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
@@ -212,19 +213,33 @@ export async function PUT(
           updatedAt: new Date(),
         }
 
+        // Every real change of the identity, of the authority or of the state of
+        // the person ends every session opened before it, in the same statement.
+        // The same value again is not a change, so nothing ends.
+        let ended = false
+
         if (fullName !== undefined) updateData.fullName = fullName
-        if (email !== undefined) updateData.email = email
+        if (email !== undefined) {
+          updateData.email = email
+          if (email !== current.email) {
+            updateData.sessionVersion = raiseSessionVersion
+            ended = true
+          }
+        }
         if (role !== undefined) {
           updateData.role = role
+          if (role !== current.role) {
+            updateData.sessionVersion = raiseSessionVersion
+            ended = true
+          }
         }
         if (isActive !== undefined) {
           updateData.isActive = isActive
-          // A real change of the state ends every session opened before it, in the
-          // same statement: the jwt callback refuses an inactive row, and the raised
-          // version keeps a token invalid whatever the row says later. The same
-          // state again is not a change, so nothing ends.
+          // The jwt callback refuses an inactive row, and the raised version keeps
+          // a token invalid whatever the row says later.
           if (isActive !== current.isActive) {
-            updateData.sessionVersion = sql`${users.sessionVersion} + 1`
+            updateData.sessionVersion = raiseSessionVersion
+            ended = true
           }
         }
 
@@ -242,7 +257,8 @@ export async function PUT(
           // The jwt callback compares it for equality, because the timestamp alone
           // cannot end a session that keeps refreshing (Auth.js re-signs the cookie
           // with a fresh `iat` on every refresh).
-          updateData.sessionVersion = sql`${users.sessionVersion} + 1`
+          updateData.sessionVersion = raiseSessionVersion
+          ended = true
         }
 
         // Update user
@@ -270,19 +286,26 @@ export async function PUT(
             ))
         }
 
-        return updated
+        return { updated, ended }
       })
 
-      // Broadcast the change
-      logAndBroadcast(session.user.tenantId, 'user', 'updated', id)
-
-      // B22: a deactivated person loses its live connections at once.
-      if (isActive === false) {
-        notifyUserScopeChanged(session.user.tenantId, id, 'disconnect')
-      }
-
-      return NextResponse.json(result)
+      return { ...result, id }
     })
+
+    // A refusal of the guards is the answer of the route.
+    if (outcome instanceof NextResponse) return outcome
+
+    // The broadcast and the notice that closes the live connections of the person
+    // go out after the commit of the write, so a connection is never closed for a
+    // write that was rolled back.
+    logAndBroadcast(session.user.tenantId, 'user', 'updated', outcome.id)
+
+    // B22: a person whose sessions were ended loses its live connections at once.
+    if (outcome.ended) {
+      notifyUserScopeChanged(session.user.tenantId, outcome.id, 'disconnect')
+    }
+
+    return NextResponse.json(outcome.updated)
   } catch (error) {
     // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
     const refusal = hierarchyErrorResponse(error)
@@ -413,7 +436,7 @@ export async function DELETE(
       // so a token of the person can never become valid again, even after a later
       // reactivation.
       await db.update(users)
-        .set({ isActive: false, updatedAt: new Date(), sessionVersion: sql`${users.sessionVersion} + 1` })
+        .set({ isActive: false, updatedAt: new Date(), sessionVersion: raiseSessionVersion })
         .where(and(eq(users.tenantId, session.user.tenantId), eq(users.id, id)))
 
       // Sync to accountTenants if user has a linked account

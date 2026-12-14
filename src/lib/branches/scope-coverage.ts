@@ -124,6 +124,10 @@ export const SYSTEM_PATH_ALLOWLIST: readonly string[] = [
   // The staff password reset runs on the tenant of the token or of the payload.
   'src/app/api/auth/staff-forgot-password/route.ts',
   'src/app/api/auth/staff-reset-password/route.ts',
+  // The transfer token is minted from the account portal, which has no company
+  // session: the version of the sessions of the person is read on the company of
+  // the slug.
+  'src/app/api/account-auth/transfer/route.ts',
   // The account usage breakdown reads the storage of a company of the account.
   'src/app/api/account/usage/[tenantId]/breakdown/route.ts',
   // The client error report may arrive without a tenant at all.

@@ -7,6 +7,7 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { sysUpdateUserSchema } from '@/lib/validation/schemas/sys-control'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { notifySessionsEnded, type EndedSessions } from '@/lib/auth/session-bump'
 
 export async function PUT(
   request: NextRequest,
@@ -31,7 +32,8 @@ export async function PUT(
 
     // One transaction: the account row is locked, so the state read here is the
     // state the update writes, and the sessions of every linked person end with it.
-    const auditDetails = await db.transaction(async (tx) => {
+    const outcome = await db.transaction(async (tx) => {
+      const ended: EndedSessions[] = []
       const [account] = await tx
         .select({ id: accounts.id, email: accounts.email, isActive: accounts.isActive })
         .from(accounts)
@@ -76,21 +78,26 @@ export async function PUT(
       // every person linked to it, in the same transaction. The same state again
       // is not a change: nothing ends.
       if (stateChanges) {
-        await tx
+        const rows = await tx
           .update(users)
           .set({ sessionVersion: sql`${users.sessionVersion} + 1` })
           .where(eq(users.accountId, id))
+          .returning({ tenantId: users.tenantId, userId: users.id })
+        ended.push(...rows)
       }
 
-      return details
+      return { details, ended }
     })
 
-    if (!auditDetails) {
+    if (!outcome) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 })
     }
 
+    // The live connections of the linked people end after the commit.
+    notifySessionsEnded(outcome.ended)
+
     // Audit log
-    await adminAudit.update(session.superAdminId, 'user', id, auditDetails)
+    await adminAudit.update(session.superAdminId, 'user', id, outcome.details)
 
     return NextResponse.json({ success: true })
   } catch (error) {

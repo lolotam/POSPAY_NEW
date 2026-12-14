@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { and, eq, isNull, ne, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm'
 import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
 import { users } from '@/lib/db/schema'
 import { canModifyUser, checkRoleGrant, ROLE_ESCALATION_DENIED } from '@/lib/auth/roles'
-import { resolveActiveActor, grantActorOf, actorPermissionRefusal } from '@/lib/auth/actor'
+import { resolveActiveActor, grantActorOf } from '@/lib/auth/actor'
+import { requireFreshPermission } from '@/lib/auth/require-fresh-permission'
 import { consumeRateLimitAttempt, REVOKE_SESSIONS_RATE_LIMIT } from '@/lib/auth/rate-limit'
 import { logAndBroadcast, notifyUserScopeChanged } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
@@ -34,10 +35,13 @@ const GENERIC_REFUSAL = {
  * the session. The version of the sessions of the target rises by one, so every
  * token of that person is refused at its next refresh, whatever its `iat`.
  *
- * The attempt is counted before anything is read or written, the row of the
- * actor is locked, and the statement that raises the version carries the
- * conditions the checks read: a change that lands between a check and the write
- * cannot slip through.
+ * The attempt is counted before anything is read or written; the screen is
+ * refused for a scoped person before the request is read; the parameters and the
+ * body are validated before the transaction of the revoke is opened, so no lock
+ * and no connection of the pool waits for the request; the row of the actor and
+ * the row of the target are locked by ONE statement, ordered by id; and the
+ * permission of the actor and the version of the sessions of the actor are read
+ * again inside that lock.
  */
 export async function POST(
   request: NextRequest,
@@ -62,16 +66,34 @@ export async function POST(
       )
     }
 
+    // Station 1.9b: a screen with no branch dimension is a company screen: a
+    // scoped person is refused before the request is read (B7, OD-3). The guard
+    // runs in a transaction of its own that takes no lock and writes nothing,
+    // and it is over before the body is read.
+    await withTenant(session, async () => {
+      requireCompanyScreen(scopeOf(session))
+    })
+
+    // S-14: the parameters and the body are validated BEFORE the transaction of
+    // the revoke is opened. A request that cannot be carried out takes no lock on
+    // the row of anybody, and no connection of the pool waits for the request.
+    const paramsParsed = validateParams(await params, idParamSchema)
+    if (!paramsParsed.success) return paramsParsed.response
+    const { id } = paramsParsed.data
+
+    const parsed = await validateBody(request, anyJsonBodySchema)
+    if (!parsed.success) return parsed.response
+
     const outcome = await withTenant(session, async (db) => {
-      // Station 1.9b: a screen with no branch dimension is a company screen:
-      // a scoped person is refused before any read (B7, OD-3).
+      // The scope of the request is the one the guard above loaded.
       requireCompanyScreen(scopeOf(session))
 
       // QA-021: the guard of the operation and the grant check read the ACTIVE
-      // row of the caller in this company, never the role of the JWT. The row is
-      // locked here, so nothing else can change it before the write below.
-      const actor = await resolveActiveActor(db, session, { lock: true })
-      if (!actor) {
+      // row of the caller in this company, never the role of the JWT. This first
+      // read takes no lock: it only says which row the single lock below has to
+      // take, and every decision below is taken on the locked row.
+      const actorRef = await resolveActiveActor(db, session)
+      if (!actorRef) {
         return {
           kind: 'refused' as const,
           response: NextResponse.json(
@@ -80,26 +102,67 @@ export async function POST(
           ),
         }
       }
-      const permError = actorPermissionRefusal(actor, session.user.tenantId, 'manageUsers')
-      if (permError) return { kind: 'refused' as const, response: permError }
 
-      const paramsParsed = validateParams(await params, idParamSchema)
-      if (!paramsParsed.success) return { kind: 'refused' as const, response: paramsParsed.response }
-      const { id } = paramsParsed.data
-
-      const parsed = await validateBody(request, anyJsonBodySchema)
-      if (!parsed.success) return { kind: 'refused' as const, response: parsed.response }
-
-      // Explicit tenant predicate (WSR-012): a person of another company is
-      // answered like a person that does not exist. The row is locked, so the
-      // role the checks below read is the role the statement writes against.
-      const [target] = await db
-        .select({ id: users.id, role: users.role, customRoleId: users.customRoleId })
+      // S-15: ONE statement locks the row of the actor and the row of the target,
+      // ordered by id. Two statements in two different orders are how two
+      // transactions of the same company wait for each other for ever.
+      const locked = await db
+        .select({
+          id: users.id,
+          role: users.role,
+          customRoleId: users.customRoleId,
+          isActive: users.isActive,
+          sessionVersion: users.sessionVersion,
+        })
         .from(users)
-        .where(and(eq(users.tenantId, session.user.tenantId), eq(users.id, id)))
-        .limit(1)
+        .where(and(
+          eq(users.tenantId, session.user.tenantId),
+          inArray(users.id, [actorRef.id, id]),
+        ))
+        .orderBy(users.id)
         .for('update')
 
+      const actor = locked.find((row) => row.id === actorRef.id)
+      const target = locked.find((row) => row.id === id)
+
+      if (!actor || !actor.isActive) {
+        return {
+          kind: 'refused' as const,
+          response: NextResponse.json(
+            { error: 'Only a staff user of the company may revoke the sessions of a user' },
+            { status: 403 }
+          ),
+        }
+      }
+
+      // S-07: the session of the actor is checked against the locked row. A
+      // session that was ended before this call is not a session of the actor,
+      // so the call is refused like a call without a session.
+      const sessionVersion =
+        typeof session.user.sessionVersion === 'number' ? session.user.sessionVersion : 0
+      if (Number(actor.sessionVersion) !== sessionVersion) {
+        return {
+          kind: 'refused' as const,
+          response: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }),
+        }
+      }
+
+      // S-07: the permission is read from the rows of the company, inside the
+      // lock, with no cache: a company that withdrew the permission from the role
+      // of the actor refuses the call at once, not five minutes later.
+      const permission = await requireFreshPermission(db, {
+        permission: 'manageUsers',
+        userId: actor.id,
+      })
+      if (permission.kind === 'refused') {
+        return {
+          kind: 'refused' as const,
+          response: NextResponse.json(GENERIC_REFUSAL, { status: 403 }),
+        }
+      }
+
+      // Explicit tenant predicate (WSR-012): a person of another company is
+      // answered like a person that does not exist.
       if (!target) {
         return {
           kind: 'refused' as const,

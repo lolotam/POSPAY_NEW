@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server'
 import { accountAuth } from '@/lib/auth/account-auth'
-import { db } from '@/lib/db'
-import { tenants, accountTenants } from '@/lib/db/schema'
+import { db, withTenant } from '@/lib/db'
+import { tenants, accountTenants, users } from '@/lib/db/schema'
 import { eq, and } from 'drizzle-orm'
+import { systemTenant } from '@/lib/db/system-tenant'
 import jwt from 'jsonwebtoken'
 import { logError } from '@/lib/ai/error-logger'
 import { getClientIp } from '@/lib/http/client-ip'
@@ -60,12 +61,26 @@ export async function POST(request: Request) {
     const ip = getClientIp((name) => request.headers.get(name)) || 'unknown'
     const userAgent = request.headers.get('user-agent') || 'unknown'
 
+    // S-10: the token is bound to the version of the sessions of the person in
+    // this company, so a token issued before the sessions were ended cannot open
+    // a session after it. A person who has no row in the company yet is at 0.
+    const person = await withTenant(
+      systemTenant(tenant.id, 'the transfer token has no company session'),
+      async (tdb) =>
+        tdb.query.users.findFirst({
+          where: and(eq(users.accountId, accountId), eq(users.tenantId, tenant.id)),
+          columns: { id: true, sessionVersion: true },
+        }),
+    )
+    const sv = person ? Number(person.sessionVersion) : 0
+
     // Generate short-lived, single-use transfer token (the jti is consumed on first sign-in)
     const transferToken = jwt.sign(
       {
         accountId,
         tenantSlug: tenant.slug,
         type: 'company-transfer',
+        sv,
         ip,
         userAgent,
       },

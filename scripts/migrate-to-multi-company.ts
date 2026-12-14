@@ -24,6 +24,7 @@ import {
   subscriptions
 } from '../src/lib/db/schema'
 import { eq, sql, desc } from 'drizzle-orm'
+import { notifySessionsEnded, raiseSessionVersion } from '../src/lib/auth/session-bump'
 
 async function migrateToMultiCompany() {
   console.log('Starting multi-company migration...\n')
@@ -82,10 +83,13 @@ async function migrateToMultiCompany() {
     if (accountId && !user.accountId) {
       // The row now signs in with the account, so the version of its sessions
       // rises in the same statement: a session opened before the link cannot
-      // outlive it.
-      await db.update(users)
-        .set({ accountId, sessionVersion: sql`${users.sessionVersion} + 1` })
+      // outlive it. The copy of the password the row carried is dropped in the
+      // same statement (S-14): only the account holds one.
+      const ended = await db.update(users)
+        .set({ accountId, passwordHash: '', sessionVersion: raiseSessionVersion })
         .where(eq(users.id, user.id))
+        .returning({ tenantId: users.tenantId, userId: users.id })
+      notifySessionsEnded(ended)
       usersLinked++
     }
   }

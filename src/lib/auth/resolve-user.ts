@@ -1,7 +1,8 @@
 import { withoutTenant, withTenant } from '@/lib/db'
 import { users, accounts, accountTenants } from '@/lib/db/schema'
-import { eq, and, isNull, sql } from 'drizzle-orm'
+import { eq, and, isNull } from 'drizzle-orm'
 import { systemTenant } from '@/lib/db/system-tenant'
+import { notifySessionsEnded, raiseSessionVersion, type EndedSessions } from '@/lib/auth/session-bump'
 
 /**
  * Resolves a valid user ID from the session.
@@ -96,7 +97,7 @@ async function autoCreateUserFromAccount(
     if (!result) return null
 
     // Create the user record within tenant RLS context
-    const newUser = await withTenant(systemTenant(tenantId, 'the session user resolution has no company session'), async (tdb) => {
+    const newUser = await withTenant(systemTenant(tenantId, 'the session user resolution has no company session'), async (tdb): Promise<{ id: string; ended: EndedSessions[] }> => {
       const email = result.account.email || sessionEmail || ''
 
       // Station 1.9: a legacy row (a staff-only row with no account, or a
@@ -121,10 +122,17 @@ async function autoCreateUserFromAccount(
         // a session opened before the link cannot outlive it.
         const [linked] = await tdb
           .update(users)
-          .set({ accountId, sessionVersion: sql`${users.sessionVersion} + 1` })
+          .set({
+            accountId,
+            // S-14: the row now signs in with the account, so the copy of the
+            // password it carried is dropped in the same statement: only the
+            // account holds one.
+            passwordHash: '',
+            sessionVersion: raiseSessionVersion,
+          })
           .where(eq(users.id, existingUnlinked.id))
-          .returning({ id: users.id })
-        return linked
+          .returning({ id: users.id, tenantId: users.tenantId })
+        return { id: linked.id, ended: [{ tenantId: linked.tenantId, userId: linked.id }] }
       }
 
       const [created] = await tdb.insert(users).values({
@@ -137,10 +145,14 @@ async function autoCreateUserFromAccount(
         isActive: true,
         isSuperAdmin: false,
       }).returning({ id: users.id })
-      return created
+      return { id: created.id, ended: [] }
     })
 
     console.log(`[resolve-user] Resolved user ${newUser.id} for account ${accountId} in tenant ${tenantId}`)
+
+    // S-03: a row that was linked to an account loses its live connections after
+    // the commit: the sessions it was opened with are over.
+    notifySessionsEnded(newUser.ended)
     return newUser
   } catch (error) {
     // Don't let auto-creation failure crash the request — log and return null

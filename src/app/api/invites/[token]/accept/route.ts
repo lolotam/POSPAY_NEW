@@ -8,6 +8,7 @@ import { validatePasswordStrength } from '@/lib/utils/validation'
 import { validateBody } from '@/lib/validation'
 import { acceptInviteSchema } from '@/lib/validation/schemas/auth'
 import { errorResponse } from '@/lib/errors/response'
+import { notifySessionsEnded, type EndedSessions } from '@/lib/auth/session-bump'
 
 // Rate limiting map for accept attempts
 const rateLimitMap = new Map<string, { count: number; firstRequest: number }>()
@@ -139,8 +140,10 @@ export async function POST(
       }
 
       // Existing account flow: create user + accountTenants (original behavior)
+      let ended: EndedSessions[] = []
       try {
-        await db.transaction(async (tx) => {
+        ended = await db.transaction(async (tx) => {
+          const endedInside: EndedSessions[] = []
           // S-02: the hash the rows copy is read under a lock on the account row,
           // inside the transaction that writes them, and the password proved above
           // is checked against THAT hash: a password sync that committed in between
@@ -206,9 +209,11 @@ export async function POST(
               }
 
               if (Object.keys(patch).length > 0) {
-                await tx.update(users)
+                const rows = await tx.update(users)
                   .set(patch)
                   .where(eq(users.id, existingUser.id))
+                  .returning({ tenantId: users.tenantId, userId: users.id })
+                endedInside.push(...rows)
               }
             } else {
               await tx.insert(users).values({
@@ -257,11 +262,16 @@ export async function POST(
           await tx.update(staffInvites)
             .set({ acceptedAt: new Date() })
             .where(eq(staffInvites.id, invite.id))
+
+          return endedInside
         })
       } catch (error) {
         if (error instanceof PasswordChangedRefusal) return genericAcceptFailure(request)
         throw error
       }
+
+      // The live connections of the people whose sessions ended close after the commit.
+      notifySessionsEnded(ended)
     } else {
       if (!fullName || !password) {
         return errorResponse(
@@ -290,8 +300,10 @@ export async function POST(
       }
 
       // Create users directly without account/accountTenants
+      let ended: EndedSessions[] = []
       try {
-        await db.transaction(async (tx) => {
+        ended = await db.transaction(async (tx) => {
+          const endedInside: EndedSessions[] = []
           for (const assignment of assignments) {
             // Set tenant context for RLS
             await tx.execute(sql`SELECT set_config('app.tenant_id', ${assignment.tenantId}, true)`)
@@ -310,7 +322,7 @@ export async function POST(
               // A linked row's password belongs to its account; refuse so nothing is overwritten
               if (existingUser.accountId) throw new LinkedUserAcceptError()
               if (!existingUser.isActive) {
-                await tx.update(users)
+                const rows = await tx.update(users)
                   .set({
                     isActive: true,
                     passwordHash,
@@ -321,6 +333,8 @@ export async function POST(
                     role: assignment.role as 'owner' | 'manager' | 'cashier' | 'technician',
                   })
                   .where(eq(users.id, existingUser.id))
+                  .returning({ tenantId: users.tenantId, userId: users.id })
+                endedInside.push(...rows)
               }
             } else {
               // Create user directly — no account, no accountTenants
@@ -340,11 +354,16 @@ export async function POST(
           await tx.update(staffInvites)
             .set({ acceptedAt: new Date() })
             .where(eq(staffInvites.id, invite.id))
+
+          return endedInside
         })
       } catch (error) {
         if (error instanceof LinkedUserAcceptError) return genericAcceptFailure(request)
         throw error
       }
+
+      // The live connections of the people whose sessions ended close after the commit.
+      notifySessionsEnded(ended)
     }
 
     // Get tenant names for response

@@ -3,7 +3,7 @@ import { jwtVerify } from 'jose'
 import bcrypt from 'bcryptjs'
 import { withTenant } from '@/lib/db'
 import { users } from '@/lib/db/schema'
-import { eq, and, or, isNull, lt, sql } from 'drizzle-orm'
+import { eq, and, or, isNull, lt } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 import { checkRateLimit, recordRateLimitAttempt, RESET_PASSWORD_RATE_LIMIT } from '@/lib/auth/rate-limit'
 import { getClientIp } from '@/lib/http/client-ip'
@@ -12,6 +12,7 @@ import { staffResetPasswordSchema } from '@/lib/validation/schemas/auth'
 import { STAFF_PASSWORD_RESET_AUDIENCE } from '@/lib/auth/token-audience'
 import { systemTenant } from '@/lib/db/system-tenant'
 import { errorResponse } from '@/lib/errors/response'
+import { raiseSessionVersion, notifySessionsEnded } from '@/lib/auth/session-bump'
 
 export async function POST(request: NextRequest) {
   try {
@@ -119,7 +120,7 @@ export async function POST(request: NextRequest) {
       // the jwt callback compares it for equality, so every session opened before
       // this reset ends at its next refresh, however often it refreshes.
       return tdb.update(users)
-        .set({ passwordHash, passwordChangedAt: new Date(), sessionVersion: sql`${users.sessionVersion} + 1` })
+        .set({ passwordHash, passwordChangedAt: new Date(), sessionVersion: raiseSessionVersion })
         .where(and(
           eq(users.id, user.id),
           isNull(users.accountId),
@@ -128,7 +129,7 @@ export async function POST(request: NextRequest) {
             lt(users.passwordChangedAt, new Date(iat * 1000))
           )
         ))
-        .returning({ id: users.id })
+        .returning({ tenantId: users.tenantId, userId: users.id })
     })
 
     if (updated.length === 0) {
@@ -137,6 +138,9 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       )
     }
+
+    // The live connections of the person end after the commit, never inside it.
+    notifySessionsEnded(updated)
 
     return NextResponse.json({
       success: true,

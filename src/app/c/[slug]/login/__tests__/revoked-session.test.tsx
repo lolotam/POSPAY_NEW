@@ -177,6 +177,33 @@ describe('The login page of a company after a revoked session', () => {
     })
   })
 
+  it('does not open a company session by itself when the server ended the session, whatever the address says (S-08)', async () => {
+    // No `reason` in the address: the session endpoint answers the shape of a
+    // session the server ended (the id of the person is empty).
+    installFetch({
+      '/api/c/acme/public-info': () => answer(200, { name: 'Acme', businessType: 'retail' }),
+      '/api/auth/session': () => answer(200, { user: { id: '', tenantSlug: '', role: '' } }),
+      '/api/account-auth/session': () =>
+        answer(200, { user: { id: 'acc-1', name: 'Owner', email: 'owner@acme.test' } }),
+      '/api/account-auth/transfer': () => answer(200, { transferToken: 'tok' }),
+    })
+    mockSignIn.mockResolvedValue({ error: 'transfer_failed' })
+
+    const { container } = render(
+      <Suspense fallback={<p>loading</p>}>
+        <CompanyLoginPage params={resolvedParams('acme')} />
+      </Suspense>,
+    )
+
+    await waitFor(() => {
+      expect(container.querySelector('#email')).toBeTruthy()
+    })
+
+    expect(callsTo('/api/account-auth/session')).toHaveLength(0)
+    expect(callsTo('/api/account-auth/transfer')).toHaveLength(0)
+    expect(mockSignIn).not.toHaveBeenCalled()
+  })
+
   it('opens a company session from the account session when no reason is given (S-08)', async () => {
     installFetch({
       '/api/c/acme/public-info': () => answer(200, { name: 'Acme', businessType: 'retail' }),

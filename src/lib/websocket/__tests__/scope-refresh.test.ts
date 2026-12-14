@@ -53,12 +53,13 @@ class FakeWebSocket extends EventEmitter {
 
 function signWsToken(
   id: string,
-  options: { uid?: string; expiresInSeconds?: number } = {}
+  options: { uid?: string; expiresInSeconds?: number; sv?: number } = {}
 ): string {
   return jwt.sign(
     {
       id,
       ...(options.uid ? { uid: options.uid } : {}),
+      ...(options.sv === undefined ? {} : { sv: options.sv }),
       name: `User ${id}`,
       tenantId: TENANT_ID,
       tenantSlug: 'refresh-test',
@@ -282,6 +283,47 @@ describe('Station 1.9b.ii (B20-B23): live scope refresh, disconnect, and token e
     } finally {
       jest.useRealTimers()
       // Restore normal init state for subsequent tests
+      wsManager.shutdown()
+      wsManager.init()
+    }
+  })
+
+  it('the heartbeat sweep closes WS and SSE connections whose session version moved on (#6b S-03)', async () => {
+    jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick'] })
+    try {
+      wsManager.shutdown()
+      wsManager.init()
+      let version = 0
+      wsManager.setScopeLoader(async () => ({
+        active: true,
+        scope: COMPANY_SCOPE,
+        sessionVersion: version,
+      }))
+
+      const uid = 'user-heartbeat-sv'
+      const token = signWsToken('account-heartbeat', { uid, sv: 0 })
+      const ws = await connectFakeWs(token)
+      expect(ws.sent.some((message) => message.type === 'authenticated')).toBe(true)
+
+      let sseEnded = false
+      const sseId = await wsManager.addSSEClient(token, () => true, () => {
+        sseEnded = true
+      })
+      expect(sseId).toBeTruthy()
+
+      // The sessions of the person are ended while the notice never reached the
+      // server: the sweep of the heartbeat reads the version of the row again,
+      // so a connection that was registered after the notice is closed too.
+      version = 1
+      jest.advanceTimersByTime(31_000)
+      for (let tick = 0; tick < 30; tick++) {
+        await new Promise<void>((resolve) => setImmediate(resolve))
+      }
+
+      expect(ws.closedWith?.code).toBe(4002)
+      expect(sseEnded).toBe(true)
+    } finally {
+      jest.useRealTimers()
       wsManager.shutdown()
       wsManager.init()
     }

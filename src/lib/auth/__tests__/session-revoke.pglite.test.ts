@@ -96,6 +96,7 @@ import '@/lib/auth'
 import { withoutTenant } from '@/lib/db'
 import { __resetAppRoleCheckForTests } from '@/lib/db/tenant-context'
 import { setAccountPassword, linkGoogleAndClearPassword } from '@/lib/auth/sync-account-password'
+import { notifyUserScopeChanged } from '@/lib/websocket/broadcast'
 import { PUT as updateUser } from '@/app/api/users/[id]/route'
 
 const TENANT_A = '11111111-1111-4111-8111-111111111111'
@@ -115,6 +116,9 @@ const LINKED_A2 = '22222222-2222-4222-8222-aaaaaaaaaaaa'
 const USER_H = '22222222-2222-4222-8222-bbbbbbbbbbbb'
 const USER_I = '22222222-2222-4222-8222-cccccccccccc'
 const USER_J = '22222222-2222-4222-8222-dddddddddddd'
+const USER_K = '22222222-2222-4222-8222-eeeeeeeeeeee'
+const USER_L = '22222222-2222-4222-8222-ffffffffffff'
+const USER_M = '22222222-2222-4222-8222-121212121212'
 const ACCOUNT_A = '33333333-3333-4333-8333-111111111111'
 const ACCOUNT_B = '33333333-3333-4333-8333-222222222222'
 const ACCOUNT_C = '33333333-3333-4333-8333-333333333333'
@@ -191,6 +195,14 @@ function statusRequest(userId: string, isActive: boolean) {
   })
 }
 
+function updateRequest(userId: string, body: Record<string, unknown>) {
+  return new NextRequest(`http://localhost/api/users/${userId}`, {
+    method: 'PUT',
+    headers: REQUEST_HEADERS,
+    body: JSON.stringify(body),
+  })
+}
+
 describe('the company session ends with the version of the sessions (PGlite)', () => {
   const originalAppRole = process.env.DATABASE_APP_ROLE
   let errorSpy: jest.SpyInstance
@@ -258,6 +270,9 @@ describe('the company session ends with the version of the sessions (PGlite)', (
         { id: USER_H, tenantId: TENANT_A, email: 'same-second@revoke.test', passwordHash: oldHash, fullName: 'User H', role: 'cashier', isActive: true },
         { id: USER_I, tenantId: TENANT_A, email: 'status@revoke.test', passwordHash: oldHash, fullName: 'User I', role: 'cashier', isActive: true },
         { id: USER_J, tenantId: TENANT_A, email: 'legacy@revoke.test', passwordHash: oldHash, fullName: 'User J', role: 'cashier', isActive: true },
+        { id: USER_K, tenantId: TENANT_A, email: 'legacy-pw@revoke.test', passwordHash: oldHash, fullName: 'User K', role: 'cashier', isActive: true },
+        { id: USER_L, tenantId: TENANT_A, email: 'role-change@revoke.test', passwordHash: oldHash, fullName: 'User L', role: 'manager', isActive: true },
+        { id: USER_M, tenantId: TENANT_A, email: 'email-change@revoke.test', passwordHash: oldHash, fullName: 'User M', role: 'cashier', isActive: true },
       ])
     })
   }, 240_000)
@@ -333,7 +348,7 @@ describe('the company session ends with the version of the sessions (PGlite)', (
     expect(await authorizeOnly('linked-c@revoke.test', OLD_PASSWORD)).toBeNull()
   })
 
-  it('a failed database read never revives an invalid token and keeps a valid one', async () => {
+  it('a failed database read ends the session and never revives an invalid token (S-17)', async () => {
     const tokenD = await signIn('user-d@revoke.test', OLD_PASSWORD)
     const tokenE = await signIn('user-e@revoke.test', OLD_PASSWORD)
 
@@ -346,7 +361,9 @@ describe('the company session ends with the version of the sessions (PGlite)', (
     const invalidToken = await refresh(tokenD)
     expect(invalidToken.invalid).toBe(true)
 
-    // The database is unreachable for the next refreshes.
+    // The database is unreachable for the next refreshes. A session that cannot
+    // be checked is not a session any more: the version of the sessions is what
+    // ends a session, so a read that fails ends it too (fail closed).
     const savedConnect = testPool.connect
     const savedQuery = testPool.query
     testPool.connect = async () => {
@@ -355,13 +372,22 @@ describe('the company session ends with the version of the sessions (PGlite)', (
     testPool.query = async () => {
       throw new Error('database is unreachable')
     }
+    let endedE: Token
     try {
       expect((await refresh(invalidToken)).invalid).toBe(true)
-      expect((await refresh(tokenE)).invalid).toBeFalsy()
+      endedE = await refresh(tokenE)
+      expect(endedE.invalid).toBe(true)
     } finally {
       testPool.connect = savedConnect
       testPool.query = savedQuery
     }
+
+    // The database is back: the token that was ended stays ended (the cookie
+    // carries the answer of the refresh that failed), and a new sign-in opens a
+    // session again.
+    expect((await refresh(endedE)).invalid).toBe(true)
+    const fresh = await signIn('user-e@revoke.test', OLD_PASSWORD)
+    expect((await refresh(fresh)).invalid).toBeFalsy()
   })
 
   it('a token signed before the version existed works until the first bump', async () => {
@@ -467,5 +493,107 @@ describe('the company session ends with the version of the sessions (PGlite)', (
     const freshSecond = await signIn('linked-a2@revoke.test', THIRD_PASSWORD, TENANT_B_SLUG)
     expect((await refresh(freshFirst)).invalid).toBeFalsy()
     expect((await refresh(freshSecond)).invalid).toBeFalsy()
+  })
+
+  it('a token signed before a past password change is refused after the upgrade, a later one is not (S-12)', async () => {
+    // The password of the person changed BEFORE the version column existed: the
+    // row is still at version 0, so the equality check alone would accept a
+    // token the change should have ended.
+    const changedAt = new Date(Date.now() - 120_000)
+    await withoutTenant(async (tx) => {
+      await tx
+        .update(schema.users)
+        .set({ passwordChangedAt: changedAt })
+        .where(eq(schema.users.id, USER_K))
+    })
+    expect(await versionOf(USER_K)).toBe(0)
+
+    const token = await signIn('legacy-pw@revoke.test', OLD_PASSWORD)
+
+    // The instant the row carries, read the way the callback reads it: the driver
+    // of the test database hands a naive timestamp back in the local zone, so the
+    // instant of the write is not the instant of the read.
+    const storedRows = await withoutTenant(async (tx) =>
+      tx
+        .select({ passwordChangedAt: schema.users.passwordChangedAt })
+        .from(schema.users)
+        .where(eq(schema.users.id, USER_K)),
+    )
+    const storedAt = storedRows[0]?.passwordChangedAt
+    // A date of another realm is not an instance of the Date of this one.
+    expect(typeof storedAt?.getTime).toBe('function')
+    const changedSec = Math.floor((storedAt as Date).getTime() / 1000)
+
+    const before: Token = { ...token, iat: changedSec - 5 }
+    delete before.sv
+    expect((await capturedJwtCallback!({ token: before })).invalid).toBe(true)
+
+    const after: Token = { ...token, iat: changedSec + 5 }
+    delete after.sv
+    const refreshed = await capturedJwtCallback!({ token: after })
+    expect(refreshed.invalid).toBeFalsy()
+    // The token that passed the check is no longer a token without a version.
+    expect(refreshed.sv).toBe(0)
+  })
+
+  it('a role change ends the sessions of the person, the same role again does not (S-11)', async () => {
+    const token = await signIn('role-change@revoke.test', OLD_PASSWORD)
+    expect((await refresh(token)).invalid).toBeFalsy()
+
+    mockAuthFn.mockResolvedValue(sessionOf(OWNER_A, 'owner', 'owner@revoke.test'))
+    const demoted = await updateUser(updateRequest(USER_L, { role: 'cashier' }), {
+      params: Promise.resolve({ id: USER_L }),
+    })
+    expect(demoted.status).toBe(200)
+    expect(await versionOf(USER_L)).toBe(1)
+    // The token still carries the role of a manager: it must not outlive the change.
+    expect((await refresh(token)).invalid).toBe(true)
+
+    const fresh = await signIn('role-change@revoke.test', OLD_PASSWORD)
+    const again = await updateUser(updateRequest(USER_L, { role: 'cashier' }), {
+      params: Promise.resolve({ id: USER_L }),
+    })
+    expect(again.status).toBe(200)
+    expect(await versionOf(USER_L)).toBe(1)
+    expect((await refresh(fresh)).invalid).toBeFalsy()
+  })
+
+  it('an email change ends the sessions of the person, the same email again does not (S-11)', async () => {
+    const token = await signIn('email-change@revoke.test', OLD_PASSWORD)
+
+    mockAuthFn.mockResolvedValue(sessionOf(OWNER_A, 'owner', 'owner@revoke.test'))
+    const changed = await updateUser(updateRequest(USER_M, { email: 'email-change-2@revoke.test' }), {
+      params: Promise.resolve({ id: USER_M }),
+    })
+    expect(changed.status).toBe(200)
+    expect(await versionOf(USER_M)).toBe(1)
+    expect((await refresh(token)).invalid).toBe(true)
+
+    const again = await updateUser(updateRequest(USER_M, { email: 'email-change-2@revoke.test' }), {
+      params: Promise.resolve({ id: USER_M }),
+    })
+    expect(again.status).toBe(200)
+    expect(await versionOf(USER_M)).toBe(1)
+  })
+
+  it('every path that raises the version closes the live connections of the person (S-03)', async () => {
+    const notified = notifyUserScopeChanged as jest.Mock
+    notified.mockClear()
+
+    mockAuthFn.mockResolvedValue(sessionOf(OWNER_A, 'owner', 'owner@revoke.test'))
+    const changed = await updateUser(changePasswordRequest(MANAGER_A, THIRD_PASSWORD), {
+      params: Promise.resolve({ id: MANAGER_A }),
+    })
+    expect(changed.status).toBe(200)
+    expect(notified).toHaveBeenCalledWith(TENANT_A, MANAGER_A, 'disconnect')
+
+    notified.mockClear()
+    await setAccountPassword(ACCOUNT_A, await bcrypt.hash(THIRD_PASSWORD, 4), new Date())
+    expect(notified).toHaveBeenCalledWith(TENANT_A, LINKED_A, 'disconnect')
+    expect(notified).toHaveBeenCalledWith(TENANT_B, LINKED_A2, 'disconnect')
+
+    notified.mockClear()
+    await linkGoogleAndClearPassword(ACCOUNT_C, 'google-sub-s03', new Date())
+    expect(notified).toHaveBeenCalledWith(TENANT_A, LINKED_C, 'disconnect')
   })
 })

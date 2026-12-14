@@ -29131,6 +29131,12 @@
           "notNull": true,
           "default": "'0'"
         },
+        "tip_amount": {
+          "name": "tip_amount",
+          "type": "numeric(14, 3)",
+          "primaryKey": false,
+          "notNull": false
+        },
         "paid_amount": {
           "name": "paid_amount",
           "type": "numeric(14, 3)",

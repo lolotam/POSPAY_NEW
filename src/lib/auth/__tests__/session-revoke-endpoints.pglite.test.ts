@@ -45,10 +45,23 @@ type Hook = (text: string, values: unknown[]) => void | Promise<void>
  * test may install to change a row between two statements of the code under
  * test. `open` is true while a transaction of that code is open.
  */
-const dbState: { open: boolean; before: Hook | null; after: Hook | null } = {
+/** One statement the code under test sent, with the values it carried. */
+type Statement = { text: string; values: unknown[] }
+
+const dbState: {
+  open: boolean
+  before: Hook | null
+  after: Hook | null
+  /** The number of transactions the code under test opened. */
+  begins: number
+  /** Every statement of the request a test asked for. */
+  statements: Statement[]
+} = {
   open: false,
   before: null,
   after: null,
+  begins: 0,
+  statements: [],
 }
 
 /** The client behind the pool, for a hook that writes a row of its own. */
@@ -138,12 +151,27 @@ const LOCK_ACTOR = '22222222-2222-4222-8222-999999999999'
 const LOCK_TARGET = '22222222-2222-4222-8222-aaaaaaaaaaaa'
 const LOCK_ACTOR_2 = '22222222-2222-4222-8222-bbbbbbbbbbbb'
 const LOCK_TARGET_2 = '22222222-2222-4222-8222-cccccccccccc'
+const STALE_A = '22222222-2222-4222-8222-dddddddddddd'
+const REVOKED_A = '22222222-2222-4222-8222-eeeeeeeeeeee'
 
 const PASSWORD = 'OldPass123!'
 const REQUEST_HEADERS = { 'Content-Type': 'application/json' }
 const AUTHORIZE_REQUEST = { headers: { get: () => null } }
 
-function sessionOf(userId: string, role: string, email: string, tenantId = TENANT_A, tenantSlug = SLUG_A) {
+/**
+ * The session of a person, as the route reads it. It carries the version of the
+ * sessions the token was signed with: the one of the row, unless a test forces
+ * another one.
+ */
+async function sessionOf(
+  userId: string,
+  role: string,
+  email: string,
+  tenantId = TENANT_A,
+  tenantSlug = SLUG_A,
+  options: { sessionVersion?: number } = {}
+) {
+  const sessionVersion = options.sessionVersion ?? (await versionOf(userId))
   return {
     user: {
       id: userId,
@@ -159,6 +187,7 @@ function sessionOf(userId: string, role: string, email: string, tenantId = TENAN
       isSuperAdmin: false,
       isOwner: role === 'owner',
       mode: 'company' as const,
+      sessionVersion,
     },
   }
 }
@@ -220,7 +249,11 @@ describe('the endpoints that end the sessions of a person (PGlite)', () => {
         const text = typeof queryOrText === 'string' ? queryOrText : queryOrText.text
         const params =
           values ?? (typeof queryOrText === 'object' ? queryOrText.values : undefined) ?? []
-        if (/^\s*begin\b/i.test(text)) dbState.open = true
+        dbState.statements.push({ text, values: params })
+        if (/^\s*begin\b/i.test(text)) {
+          dbState.open = true
+          dbState.begins += 1
+        }
         if (dbState.before) await dbState.before(text, params)
         const result = await rawClient.query(queryOrText, values)
         if (dbState.after) await dbState.after(text, params)
@@ -273,6 +306,8 @@ describe('the endpoints that end the sessions of a person (PGlite)', () => {
         { id: LOCK_TARGET, tenantId: TENANT_A, email: 'lock-target@endpoints.test', passwordHash: hash, fullName: 'Lock Target', role: 'cashier', isActive: true },
         { id: LOCK_ACTOR_2, tenantId: TENANT_A, email: 'lock-actor-2@endpoints.test', passwordHash: hash, fullName: 'Lock Actor 2', role: 'manager', isActive: true },
         { id: LOCK_TARGET_2, tenantId: TENANT_A, email: 'lock-target-2@endpoints.test', passwordHash: hash, fullName: 'Lock Target 2', role: 'cashier', isActive: true },
+        { id: STALE_A, tenantId: TENANT_A, email: 'stale@endpoints.test', passwordHash: hash, fullName: 'Stale A', role: 'manager', isActive: true },
+        { id: REVOKED_A, tenantId: TENANT_A, email: 'revoked@endpoints.test', passwordHash: hash, fullName: 'Revoked A', role: 'manager', isActive: true },
       ])
     })
   }, 240_000)
@@ -295,7 +330,7 @@ describe('the endpoints that end the sessions of a person (PGlite)', () => {
     const secondDevice = await signIn('owner@endpoints.test', PASSWORD)
     const colleague = await signIn('manager@endpoints.test', PASSWORD)
 
-    mockAuthFn.mockResolvedValue(sessionOf(OWNER_A, 'owner', 'owner@endpoints.test'))
+    mockAuthFn.mockResolvedValue(await sessionOf(OWNER_A, 'owner', 'owner@endpoints.test'))
     const res = await logoutAll(logoutAllRequest())
     expect(res.status).toBe(200)
 
@@ -308,7 +343,7 @@ describe('the endpoints that end the sessions of a person (PGlite)', () => {
     const managerToken = await signIn('manager@endpoints.test', PASSWORD)
     const ownerToken = await signIn('owner@endpoints.test', PASSWORD)
 
-    mockAuthFn.mockResolvedValue(sessionOf(OWNER_A, 'owner', 'owner@endpoints.test'))
+    mockAuthFn.mockResolvedValue(await sessionOf(OWNER_A, 'owner', 'owner@endpoints.test'))
     const res = await revokeSessions(revokeRequest(MANAGER_A), {
       params: Promise.resolve({ id: MANAGER_A }),
     })
@@ -321,7 +356,7 @@ describe('the endpoints that end the sessions of a person (PGlite)', () => {
   it('an admin revoke is refused for a person of another company', async () => {
     const foreignToken = await signIn('owner@other.test', PASSWORD, SLUG_B)
 
-    mockAuthFn.mockResolvedValue(sessionOf(OWNER_A, 'owner', 'owner@endpoints.test'))
+    mockAuthFn.mockResolvedValue(await sessionOf(OWNER_A, 'owner', 'owner@endpoints.test'))
     const res = await revokeSessions(revokeRequest(OWNER_B), {
       params: Promise.resolve({ id: OWNER_B }),
     })
@@ -333,7 +368,7 @@ describe('the endpoints that end the sessions of a person (PGlite)', () => {
   it('an admin revoke is refused without the permission', async () => {
     const managerToken = await signIn('manager@endpoints.test', PASSWORD)
 
-    mockAuthFn.mockResolvedValue(sessionOf(CASHIER_A, 'cashier', 'cashier@endpoints.test'))
+    mockAuthFn.mockResolvedValue(await sessionOf(CASHIER_A, 'cashier', 'cashier@endpoints.test'))
     const res = await revokeSessions(revokeRequest(MANAGER_A), {
       params: Promise.resolve({ id: MANAGER_A }),
     })
@@ -345,7 +380,7 @@ describe('the endpoints that end the sessions of a person (PGlite)', () => {
   it('an admin revoke is refused to a branch-scoped person', async () => {
     const managerToken = await signIn('manager@endpoints.test', PASSWORD)
 
-    mockAuthFn.mockResolvedValue(sessionOf(SCOPED_A, 'manager', 'scoped@endpoints.test'))
+    mockAuthFn.mockResolvedValue(await sessionOf(SCOPED_A, 'manager', 'scoped@endpoints.test'))
     const res = await revokeSessions(revokeRequest(MANAGER_A), {
       params: Promise.resolve({ id: MANAGER_A }),
     })
@@ -364,7 +399,7 @@ describe('the endpoints that end the sessions of a person (PGlite)', () => {
     const ownerToken = await signIn('owner@endpoints.test', PASSWORD)
     const before = await versionOf(OWNER_A)
 
-    mockAuthFn.mockResolvedValue(sessionOf(MANAGER_A, 'manager', 'manager@endpoints.test'))
+    mockAuthFn.mockResolvedValue(await sessionOf(MANAGER_A, 'manager', 'manager@endpoints.test'))
     const res = await revokeSessions(revokeRequest(OWNER_A), {
       params: Promise.resolve({ id: OWNER_A }),
     })
@@ -381,7 +416,7 @@ describe('the endpoints that end the sessions of a person (PGlite)', () => {
     const targetToken = await signIn('system@endpoints.test', PASSWORD)
     const before = await versionOf(SYS_MANAGER_A)
 
-    mockAuthFn.mockResolvedValue(sessionOf(MANAGER_A, 'manager', 'manager@endpoints.test'))
+    mockAuthFn.mockResolvedValue(await sessionOf(MANAGER_A, 'manager', 'manager@endpoints.test'))
     const res = await revokeSessions(revokeRequest(SYS_MANAGER_A), {
       params: Promise.resolve({ id: SYS_MANAGER_A }),
     })
@@ -409,7 +444,7 @@ describe('the endpoints that end the sessions of a person (PGlite)', () => {
       await rawClient.query('UPDATE users SET role = $1 WHERE id = $2', ['owner', LOCK_TARGET])
     }
 
-    mockAuthFn.mockResolvedValue(sessionOf(LOCK_ACTOR, 'manager', 'lock-actor@endpoints.test'))
+    mockAuthFn.mockResolvedValue(await sessionOf(LOCK_ACTOR, 'manager', 'lock-actor@endpoints.test'))
     const res = await revokeSessions(revokeRequest(LOCK_TARGET), {
       params: Promise.resolve({ id: LOCK_TARGET }),
     })
@@ -433,7 +468,7 @@ describe('the endpoints that end the sessions of a person (PGlite)', () => {
       await rawClient.query('UPDATE users SET is_active = false WHERE id = $1', [LOCK_ACTOR_2])
     }
 
-    mockAuthFn.mockResolvedValue(sessionOf(LOCK_ACTOR_2, 'manager', 'lock-actor-2@endpoints.test'))
+    mockAuthFn.mockResolvedValue(await sessionOf(LOCK_ACTOR_2, 'manager', 'lock-actor-2@endpoints.test'))
     const res = await revokeSessions(revokeRequest(LOCK_TARGET_2), {
       params: Promise.resolve({ id: LOCK_TARGET_2 }),
     })
@@ -450,7 +485,7 @@ describe('the endpoints that end the sessions of a person (PGlite)', () => {
       duringRevoke.push(dbState.open)
     })
 
-    mockAuthFn.mockResolvedValue(sessionOf(NOTICE_A, 'manager', 'notice@endpoints.test'))
+    mockAuthFn.mockResolvedValue(await sessionOf(NOTICE_A, 'manager', 'notice@endpoints.test'))
     const revoked = await revokeSessions(revokeRequest(CASHIER_A), {
       params: Promise.resolve({ id: CASHIER_A }),
     })
@@ -467,8 +502,107 @@ describe('the endpoints that end the sessions of a person (PGlite)', () => {
     expect(duringLogout).toEqual([false])
   })
 
+  it('a malformed body is refused before the route takes a lock (S-14)', async () => {
+    const before = await versionOf(CASHIER_A)
+    mockAuthFn.mockResolvedValue(await sessionOf(OWNER_A, 'owner', 'owner@endpoints.test'))
+
+    // Only what the route itself sends is counted here: the session above was
+    // read by the test.
+    dbState.statements = []
+    dbState.begins = 0
+
+    const res = await revokeSessions(
+      new NextRequest(`http://localhost/api/users/${CASHIER_A}/revoke-sessions`, {
+        method: 'POST',
+        headers: REQUEST_HEADERS,
+        body: 'this is not json',
+      }),
+      { params: Promise.resolve({ id: CASHIER_A }) },
+    )
+
+    expect(res.status).toBe(400)
+    // The body is refused before the transaction of the revoke is opened: no row
+    // of a person is locked and no row of a person is written for a request that
+    // cannot be carried out, and no connection of the pool waits for the request.
+    expect(dbState.statements.some((statement) => /for update/i.test(statement.text))).toBe(false)
+    expect(dbState.statements.some((statement) => /update\s+"?users"?/i.test(statement.text))).toBe(false)
+    expect(dbState.open).toBe(false)
+    expect(await versionOf(CASHIER_A)).toBe(before)
+  })
+
+  it('the actor and the target are locked in one statement, ordered by id (S-15)', async () => {
+    mockAuthFn.mockResolvedValue(await sessionOf(LOCK_ACTOR, 'manager', 'lock-actor@endpoints.test'))
+    dbState.statements = []
+
+    const res = await revokeSessions(revokeRequest(CASHIER_A), {
+      params: Promise.resolve({ id: CASHIER_A }),
+    })
+    expect(res.status).toBe(200)
+
+    // ONE statement locks the row of the actor and the row of the target, in the
+    // order of their ids: two transactions that take the same two rows in two
+    // different orders can never wait for each other.
+    const locks = dbState.statements.filter(
+      (statement) =>
+        /for update/i.test(statement.text) && /from\s+"?users"?/i.test(statement.text),
+    )
+    expect(locks).toHaveLength(1)
+    expect(locks[0].text).toMatch(/order by\s+"?users"?\."?id"?/i)
+    expect(locks[0].text).toMatch(/\bin\s*\(/i)
+    expect(locks[0].values).toEqual(expect.arrayContaining([LOCK_ACTOR, CASHIER_A]))
+  })
+
+  it('a revoke is refused when the company withdrew the permission after the cache was warmed (S-07)', async () => {
+    // The cache of the permissions of the company answers that the manager may
+    // end the sessions of a person.
+    mockAuthFn.mockResolvedValue(await sessionOf(STALE_A, 'manager', 'stale@endpoints.test'))
+    const allowed = await revokeSessions(revokeRequest(CASHIER_A), {
+      params: Promise.resolve({ id: CASHIER_A }),
+    })
+    expect(allowed.status).toBe(200)
+    const before = await versionOf(CASHIER_A)
+
+    // The company withdraws `manageUsers` from the role of the manager. The
+    // cache keeps answering the old state for five minutes.
+    await testPool.query(
+      'INSERT INTO role_permission_overrides (tenant_id, role, permission_key, is_granted) VALUES ($1, $2, $3, false)',
+      [TENANT_A, 'manager', 'manageUsers'],
+    )
+    try {
+      const refused = await revokeSessions(revokeRequest(CASHIER_A), {
+        params: Promise.resolve({ id: CASHIER_A }),
+      })
+      expect(refused.status).toBe(403)
+      expect(JSON.stringify(await refused.json())).not.toMatch(/manageUsers/i)
+      expect(await versionOf(CASHIER_A)).toBe(before)
+    } finally {
+      await testPool.query(
+        'DELETE FROM role_permission_overrides WHERE tenant_id = $1 AND role = $2 AND permission_key = $3',
+        [TENANT_A, 'manager', 'manageUsers'],
+      )
+    }
+  })
+
+  it('a revoke is refused when the sessions of the actor were ended before the call (S-07)', async () => {
+    const before = await versionOf(CASHIER_A)
+
+    // The row of the actor is one version ahead of the token the call carries:
+    // the sessions of the actor are over, so the call is not theirs to make.
+    mockAuthFn.mockResolvedValue(
+      await sessionOf(REVOKED_A, 'manager', 'revoked@endpoints.test', TENANT_A, SLUG_A, {
+        sessionVersion: 99,
+      }),
+    )
+    const res = await revokeSessions(revokeRequest(CASHIER_A), {
+      params: Promise.resolve({ id: CASHIER_A }),
+    })
+
+    expect(res.status).toBe(401)
+    expect(await versionOf(CASHIER_A)).toBe(before)
+  })
+
   it('the admin revoke is limited per actor: the sixth call is refused (S-06)', async () => {
-    mockAuthFn.mockResolvedValue(sessionOf(RATE_A, 'manager', 'rate@endpoints.test'))
+    mockAuthFn.mockResolvedValue(await sessionOf(RATE_A, 'manager', 'rate@endpoints.test'))
 
     for (let attempt = 1; attempt <= 5; attempt++) {
       const res = await revokeSessions(revokeRequest(CASHIER_A), {

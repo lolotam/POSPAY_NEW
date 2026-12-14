@@ -11,6 +11,7 @@ import { validateBody } from '@/lib/validation/helpers'
 import { updateRolePermissionsSchema } from '@/lib/validation/schemas/role-permissions'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { endSessionsWhere, notifySessionsEnded, peopleOfBuiltInRole, samePermissionSet } from '@/lib/auth/session-bump'
 
 // GET /api/role-permissions — List all overrides for the tenant
 export async function GET() {
@@ -114,6 +115,23 @@ export async function PUT(request: Request) {
         }
       }
 
+      // The overrides the role carries now: the sessions of the people the role
+      // reaches end only when this write really changes them (#6b).
+      const currentRows = await db
+        .select({
+          permissionKey: rolePermissionOverrides.permissionKey,
+          isGranted: rolePermissionOverrides.isGranted,
+        })
+        .from(rolePermissionOverrides)
+        .where(
+          and(
+            eq(rolePermissionOverrides.role, role as typeof rolePermissionOverrides.role.enumValues[number]),
+          )
+        )
+      const currentPermissions: Record<string, boolean> = Object.fromEntries(
+        currentRows.map((row) => [row.permissionKey, row.isGranted])
+      )
+
       // Delete existing overrides for this role
       await db.delete(rolePermissionOverrides).where(
         and(
@@ -148,12 +166,26 @@ export async function PUT(request: Request) {
         await db.insert(rolePermissionOverrides).values(toInsert)
       }
 
-      return { ok: true }
+      // Only the overrides that differ from the system defaults are stored, so
+      // they are the ones the sessions of the people carry.
+      const nextPermissions: Record<string, boolean> = Object.fromEntries(
+        toInsert.map((row) => [row.permissionKey, row.isGranted])
+      )
+      // A real change ends every session of the people the role reaches, in the
+      // SAME transaction as the write: the people of the role itself, and the
+      // people whose custom role falls back to it.
+      const ended = samePermissionSet(currentPermissions, nextPermissions)
+        ? []
+        : await endSessionsWhere(db, peopleOfBuiltInRole(session.user.tenantId, role))
+
+      return { ok: true, ended }
     })
 
     if ('error' in outcome) return outcome.error
 
     invalidatePermissionCache(session.user.tenantId)
+    // The live connections of the people whose sessions ended close after the commit.
+    notifySessionsEnded(outcome.ended)
     logAndBroadcast(session.user.tenantId, 'settings', 'updated', 'role-permissions', { userId: session.user.id })
 
     return NextResponse.json({ success: true })

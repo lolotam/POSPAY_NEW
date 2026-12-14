@@ -101,12 +101,16 @@ import { withoutTenant } from '@/lib/db'
 import { __resetAppRoleCheckForTests } from '@/lib/db/tenant-context'
 import { COMPANY_SCOPE, emptyScope } from '@/lib/branches/scope'
 import { GET as issueWsToken } from '@/app/api/auth/ws-token/route'
+import { setAccountPassword } from '@/lib/auth/sync-account-password'
 import { wsManager } from '@/lib/websocket/server'
 
 const TENANT_ID = '11111111-1111-4111-8111-111111111111'
 const TENANT_SLUG = 'realtime-a'
 const USER_ID = '22222222-2222-4222-8222-111111111111'
+const LINKED_USER_ID = '22222222-2222-4222-8222-333333333333'
+const ACCOUNT_ID = '33333333-3333-4333-8333-111111111111'
 const EMAIL = 'owner@realtime.test'
+const LINKED_EMAIL = 'linked@realtime.test'
 const PASSWORD = 'OldPass123!'
 const AUTHORIZE_REQUEST = { headers: { get: () => null } }
 
@@ -153,9 +157,12 @@ async function connectFakeWs(token: string): Promise<FakeWebSocket> {
 }
 
 /** A sign-in: the provider answers, the jwt callback signs, the session callback reads. */
-async function companySession(): Promise<{ user: Record<string, unknown> }> {
+async function companySession(
+  email = EMAIL,
+  password = PASSWORD,
+): Promise<{ user: Record<string, unknown> }> {
   const user = await capturedAuthorize!(
-    { email: EMAIL, password: PASSWORD, tenantSlug: TENANT_SLUG },
+    { email, password, tenantSlug: TENANT_SLUG },
     AUTHORIZE_REQUEST,
   )
   expect(user).not.toBeNull()
@@ -167,8 +174,8 @@ async function companySession(): Promise<{ user: Record<string, unknown> }> {
 }
 
 /** The realtime token of the session of the signed-in person. */
-async function issueToken(): Promise<string> {
-  mockAuthFn.mockResolvedValue(await companySession())
+async function issueToken(email = EMAIL, password = PASSWORD): Promise<string> {
+  mockAuthFn.mockResolvedValue(await companySession(email, password))
   const res = await issueWsToken()
   expect(res.status).toBe(200)
   const body = (await res.json()) as { token: string }
@@ -220,15 +227,33 @@ describe('the realtime token is bound to the version of the session that issued 
         businessType: 'retail',
         status: 'active',
       })
-      await tx.insert(schema.users).values({
-        id: USER_ID,
-        tenantId: TENANT_ID,
-        email: EMAIL,
+      await tx.insert(schema.accounts).values({
+        id: ACCOUNT_ID,
+        email: LINKED_EMAIL,
         passwordHash: hash,
-        fullName: 'Owner',
-        role: 'owner',
-        isActive: true,
+        fullName: 'Linked Account',
       })
+      await tx.insert(schema.users).values([
+        {
+          id: USER_ID,
+          tenantId: TENANT_ID,
+          email: EMAIL,
+          passwordHash: hash,
+          fullName: 'Owner',
+          role: 'owner',
+          isActive: true,
+        },
+        {
+          id: LINKED_USER_ID,
+          tenantId: TENANT_ID,
+          accountId: ACCOUNT_ID,
+          email: LINKED_EMAIL,
+          passwordHash: hash,
+          fullName: 'Linked',
+          role: 'cashier',
+          isActive: true,
+        },
+      ])
     })
 
     wsManager.init()
@@ -281,6 +306,26 @@ describe('the realtime token is bound to the version of the session that issued 
     expect(decoded.mode).toBe('tenant')
     expect(decoded.uid).toBe(USER_ID)
     expect(decoded.sv).toBe(0)
+  })
+
+  it('a password sync closes the live WS and SSE connections of the linked person (S-03)', async () => {
+    const token = await issueToken(LINKED_EMAIL, PASSWORD)
+    const ws = await connectFakeWs(token)
+    expect(ws.sent.some((message) => message.type === 'authenticated')).toBe(true)
+
+    let sseEnded = false
+    const sse = await wsManager.addSSEClient(token, () => true, () => {
+      sseEnded = true
+    })
+    expect(sse).toBeTruthy()
+
+    // The password of the account changes: every linked row of a company ends
+    // its sessions, and the live connections of that person go with them.
+    await setAccountPassword(ACCOUNT_ID, await bcrypt.hash('NewPass456!', 4), new Date())
+    await settle()
+
+    expect(ws.closedWith?.code).toBe(4002)
+    expect(sseEnded).toBe(true)
   })
 
   it('a token issued before the version was bumped is refused at connect, at re-authentication and for SSE (S-03)', async () => {
