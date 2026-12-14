@@ -46,6 +46,8 @@ import { LanguageSwitch } from '@/components/i18n/LanguageSwitch'
 
 export interface AccountShellProps {
   children: ReactNode
+  /** The platform announcement; it sits inside the shell so the overlay can inert it. */
+  announcement?: ReactNode
 }
 
 /** The key that remembers the collapsed sidebar on the desktop. */
@@ -58,7 +60,7 @@ function accountBreadcrumbs(accountLabel: string, itemLabel?: string): TopBarCru
   return crumbs
 }
 
-export function AccountShell({ children }: AccountShellProps) {
+export function AccountShell({ children, announcement }: AccountShellProps) {
   const pathname = usePathname()
   const tNav = useTranslations('nav')
   const tAccount = useTranslations('account')
@@ -161,7 +163,10 @@ export function AccountShell({ children }: AccountShellProps) {
     if (tabletOverlayOpen) return
     const opener = overlayOpenerRef.current
     overlayOpenerRef.current = null
-    if (opener?.isConnected) opener.focus()
+    // A hidden opener (the tablet toggle after a resize to xl) cannot take the
+    // focus, so the focus goes to the page instead of getting lost.
+    if (opener?.isConnected && opener.offsetParent !== null) opener.focus()
+    else document.getElementById('account-main')?.focus()
   }, [tabletOverlayOpen])
 
   function handleOverlayKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
@@ -243,6 +248,8 @@ export function AccountShell({ children }: AccountShellProps) {
           data-variant="ghost"
           aria-label={tNav('toggleSidebar')}
           title={tNav('toggleSidebar')}
+          aria-expanded={!sidebarCollapsed}
+          aria-controls="account-sidebar"
           className="hidden size-[44px] xl:inline-flex xl:size-[36px]"
           onClick={() => setCollapsed(!sidebarCollapsed)}
         >
@@ -254,16 +261,19 @@ export function AccountShell({ children }: AccountShellProps) {
 
   const actionsSlot = (
     <>
-      <div className="hidden xl:block">
+      <div className="hidden lg:block">
         <AccountWalletBalance />
       </div>
-      <LanguageSwitch className="inline-flex shrink-0" />
+      {/* A phone's top bar has room for the menu, the theme, the alerts and the user menu only: the language and the messages live in the drawer and the support group. */}
+      <LanguageSwitch className="hidden shrink-0 sm:inline-flex" />
       <ThemeToggle
         variant="shell"
         labels={{ toggle: tNav('theme'), light: tNav('themeLight'), dark: tNav('themeDark'), system: tNav('themeSystem') }}
         className="size-[44px] p-0 xl:size-[36px]"
       />
-      <MessageDropdown />
+      <div className="hidden sm:block">
+        <MessageDropdown />
+      </div>
       <NotificationDropdown />
       <AccountUserMenu />
     </>
@@ -319,6 +329,7 @@ export function AccountShell({ children }: AccountShellProps) {
         {drawerContent}
       </DrawerContent>
 
+      {announcement ? <div inert={backgroundInert}>{announcement}</div> : null}
       <div className="flex min-h-dvh bg-pp-bg">
         <div
           className="sticky top-0 z-20 hidden h-dvh shrink-0 md:block"
@@ -341,6 +352,7 @@ export function AccountShell({ children }: AccountShellProps) {
         {hasSidebar ? (
           <div className="sticky top-0 z-20 hidden h-dvh shrink-0 xl:block">
             <AppSidebar
+              id="account-sidebar"
               title={tNav('account')}
               sections={activeSections}
               isActive={isSidebarHrefActive}
@@ -382,7 +394,7 @@ export function AccountShell({ children }: AccountShellProps) {
 
         <div className="flex min-w-0 flex-1 flex-col" inert={backgroundInert}>
           {topBar}
-          <main className="flex-1">
+          <main id="account-main" tabIndex={-1} className="flex-1 outline-none">
             <div className="p-5">{children}</div>
           </main>
         </div>

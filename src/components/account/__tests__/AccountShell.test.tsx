@@ -44,6 +44,7 @@ describe('AccountShell', () => {
     renderWithIntl(<AccountShell><div data-testid="page" /></AccountShell>)
     const sidebar = screen.getAllByRole('link', { name: 'Billing' })[0]
     expect(sidebar).toBeInTheDocument()
+    expect(sidebar).toHaveAttribute('aria-current', 'page')
     expect(screen.getAllByRole('link', { name: 'Sites' }).length).toBeGreaterThan(0)
     expect(screen.queryByRole('link', { name: 'Messages' })).not.toBeInTheDocument()
   })
