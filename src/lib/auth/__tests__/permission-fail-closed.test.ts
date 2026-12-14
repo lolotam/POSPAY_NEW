@@ -204,6 +204,20 @@ describe('permission overrides fail closed (SEC-PERM-2)', () => {
     expect(check.allowed).toBe(false)
   })
 
+  it('refuses a role grant when the entry expires during the subset check (round 4)', () => {
+    let checks = 0
+    registerPermissionOverrides({
+      getPermissionOverride: () => undefined,
+      getCustomRolePermission: () => undefined,
+      getCustomRoleBaseRole: () => undefined,
+      arePermissionOverridesUnknown: () => checks++ > 0, // known before the loop only
+    })
+
+    const check = checkRoleGrant({ role: 'manager', tenantId: TENANT_A }, { role: 'hr_manager' })
+
+    expect(check.allowed).toBe(false)
+  })
+
   it('lets a role grant with its own fresh reader decide, whatever the cache says', async () => {
     mockRows.fail = true
     await loadPermissionsForRequest(TENANT_A)

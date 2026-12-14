@@ -344,10 +344,15 @@ export async function PUT(
       if (accessMode === 'scoped' && arePermissionOverridesUnavailable(tenantId)) {
         return failure(503, 'Permissions are temporarily unavailable.', 'PERMISSIONS_UNAVAILABLE')
       }
-      if (
+      const holdsManageTenant =
         accessMode === 'scoped' &&
         hasPermission(target.role, 'manageTenant', tenantId, target.customRoleId)
-      ) {
+      // The entry can cross the stale cap during the call, and a false here
+      // admits the change: look again after it (round 4).
+      if (accessMode === 'scoped' && arePermissionOverridesUnavailable(tenantId)) {
+        return failure(503, 'Permissions are temporarily unavailable.', 'PERMISSIONS_UNAVAILABLE')
+      }
+      if (holdsManageTenant) {
         return failure(
           409,
           'A manager of the company always works in every branch of the company.',

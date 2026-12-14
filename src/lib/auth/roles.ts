@@ -500,6 +500,13 @@ export function checkRoleGrant(
     }
   }
 
+  // An entry can cross the stale cap during the loop: the permissions read
+  // after that point all read false and were skipped, so the check above
+  // decided nothing for them. Look again before allowing (round 4).
+  if (holds === hasPermission && arePermissionOverridesUnavailable(tenantId)) {
+    return escalationDenied('Permissions are temporarily unavailable.')
+  }
+
   return { allowed: true }
 }
 
