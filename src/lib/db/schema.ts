@@ -2608,7 +2608,7 @@ export const sales = pgTable('sales', {
   index('idx_sales_customer_id').on(table.customerId),
   index('idx_sales_opening_entry').on(table.posOpeningEntryId),
   uniqueIndex('sale_live_order').on(table.tenantId, table.restaurantOrderId)
-    .where(sql`${table.restaurantOrderId} IS NOT NULL AND ${table.status} <> 'void' AND ${table.isReturn} = false`),
+    .where(sql`${table.restaurantOrderId} IS NOT NULL AND ${table.status} <> 'void'::sale_status AND ${table.isReturn} = false`),
   index('idx_sales_restaurant_order_id').on(table.restaurantOrderId),
   index('idx_sales_sales_order').on(table.salesOrderId),
   index('idx_sales_status').on(table.status),
@@ -3086,7 +3086,7 @@ export const restaurantOrders = pgTable('restaurant_orders', {
   unique('restaurantOrders_tenant_id_id_key').on(table.tenantId, table.id),
   unique('ro_branch_key').on(table.tenantId, table.branchId, table.id),
   uniqueIndex('ro_running_table').on(table.tenantId, table.tableId)
-    .where(sql`${table.tableId} IS NOT NULL AND ${table.orderType} = 'dine_in' AND ${table.status} IN ('open','closed')`),
+    .where(sql`${table.tableId} IS NOT NULL AND ${table.orderType} = 'dine_in'::order_type AND ${table.status}::text = ANY ((ARRAY['open'::varchar, 'closed'::varchar])::text[])`),
   check('ro_discount_valid', sql`${table.discountAmount} >= 0 AND ${table.discountValue} >= 0`),
   foreignKey({ name: 'ro_table_fk', columns: [table.tenantId, table.tableId], foreignColumns: [restaurantTables.tenantId, restaurantTables.id] }),
   index('idx_restaurant_orders_status').on(table.status),
@@ -3154,7 +3154,7 @@ export const kitchenOrderItems = pgTable('kitchen_order_items', {
 
 export const restaurantOrderItemVoids = pgTable('restaurant_order_item_voids', {
   id: uuid('id').primaryKey().defaultRandom(),
-  tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+  tenantId: uuid('tenant_id').notNull(),
   branchId: uuid('branch_id').notNull(),
   correctionId: uuid('correction_id').notNull(),
   restaurantOrderId: uuid('restaurant_order_id').notNull(),
@@ -3170,16 +3170,17 @@ export const restaurantOrderItemVoids = pgTable('restaurant_order_item_voids', {
   acknowledgedBy: uuid('acknowledged_by'),
   acknowledgedAt: timestamp('acknowledged_at', { withTimezone: true }),
 }, t => [
+  foreignKey({ name: 'restaurant_order_item_voids_tenant_id_fkey', columns: [t.tenantId], foreignColumns: [tenants.id] }),
   unique('void_correction').on(t.tenantId, t.correctionId, t.kitchenOrderItemId),
-  check('void_amount', sql`${t.quantity} > 0 AND ${t.unitPrice} >= 0 AND ${t.value} = ${t.quantity} * ${t.unitPrice}`),
+  check('void_amount', sql`${t.quantity} > 0 AND ${t.unitPrice} >= 0 AND ${t.value} = ${t.unitPrice} * ${t.quantity}`),
   check('void_ack', sql`(${t.acknowledgedAt} IS NULL) = (${t.acknowledgedBy} IS NULL)`),
-  foreignKey({ columns: [t.tenantId, t.branchId, t.restaurantOrderId], foreignColumns: [restaurantOrders.tenantId, restaurantOrders.branchId, restaurantOrders.id] }).onDelete('cascade'),
-  foreignKey({ columns: [t.tenantId, t.restaurantOrderItemId], foreignColumns: [restaurantOrderItems.tenantId, restaurantOrderItems.id] }).onDelete('cascade'),
-  foreignKey({ columns: [t.tenantId, t.kitchenOrderItemId], foreignColumns: [kitchenOrderItems.tenantId, kitchenOrderItems.id] }).onDelete('cascade'),
-  foreignKey({ columns: [t.tenantId, t.voidedBy], foreignColumns: [users.tenantId, users.id] }),
-  foreignKey({ columns: [t.tenantId, t.acknowledgedBy], foreignColumns: [users.tenantId, users.id] }),
+  foreignKey({ name: 'restaurant_order_item_voids_tenant_id_branch_id_restaurant_fkey', columns: [t.tenantId, t.branchId, t.restaurantOrderId], foreignColumns: [restaurantOrders.tenantId, restaurantOrders.branchId, restaurantOrders.id] }).onDelete('cascade'),
+  foreignKey({ name: 'restaurant_order_item_voids_tenant_id_restaurant_order_ite_fkey', columns: [t.tenantId, t.restaurantOrderItemId], foreignColumns: [restaurantOrderItems.tenantId, restaurantOrderItems.id] }).onDelete('cascade'),
+  foreignKey({ name: 'restaurant_order_item_voids_tenant_id_kitchen_order_item_i_fkey', columns: [t.tenantId, t.kitchenOrderItemId], foreignColumns: [kitchenOrderItems.tenantId, kitchenOrderItems.id] }).onDelete('cascade'),
+  foreignKey({ name: 'restaurant_order_item_voids_tenant_id_voided_by_fkey', columns: [t.tenantId, t.voidedBy], foreignColumns: [users.tenantId, users.id] }),
+  foreignKey({ name: 'restaurant_order_item_voids_tenant_id_acknowledged_by_fkey', columns: [t.tenantId, t.acknowledgedBy], foreignColumns: [users.tenantId, users.id] }),
   // The migration limits SET NULL to the opening column.
-  foreignKey({ columns: [t.tenantId, t.branchId, t.posOpeningEntryId], foreignColumns: [posOpeningEntries.tenantId, posOpeningEntries.branchId, posOpeningEntries.id] }).onDelete('set null'),
+  foreignKey({ name: 'restaurant_order_item_voids_tenant_id_branch_id_pos_openin_fkey', columns: [t.tenantId, t.branchId, t.posOpeningEntryId], foreignColumns: [posOpeningEntries.tenantId, posOpeningEntries.branchId, posOpeningEntries.id] }).onDelete('set null'),
   index('void_allocation').on(t.tenantId, t.kitchenOrderItemId),
   index('void_daily').on(t.tenantId, t.branchId, t.voidedAt, t.voidedBy),
   index('void_shift').on(t.tenantId, t.posOpeningEntryId, t.voidedBy),

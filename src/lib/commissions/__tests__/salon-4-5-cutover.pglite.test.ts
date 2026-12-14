@@ -16,7 +16,7 @@ import { eq } from 'drizzle-orm'
 import { NextRequest } from 'next/server'
 import * as schema from '@/lib/db/schema'
 import {
-  applyJournaledMigration,
+  applyPendingMigrations,
   createMigratedPglite,
   pgliteAsPool,
 } from '@/lib/db/test-support/replay-migrations'
@@ -309,14 +309,9 @@ describe('station 4.5 round 1: the cutover of migration 0158 (PGlite)', () => {
       })
     })
 
-    // The journal of a deployment carries the migrations between the fence
-    // and 0158; the suite replays them in the order of the journal, the way
-    // drizzle-kit migrate applies them.
-    await applyJournaledMigration(pglite, '0157_payment_shift')
-    await applyJournaledMigration(pglite, '0158_salon_automatic_commission')
-    // A sale writes the tip the invoice records (0164), so the column has to
-    // exist before the first salon sale of the suite.
-    await applyJournaledMigration(pglite, '0164_sales_tip_amount')
+    // Keep the pre-cutover companies and bring them through 0158 to the
+    // current schema before running today's sale handler (including 0166).
+    await applyPendingMigrations(pglite, '0156_accounts_phone_optional')
 
     process.env.DATABASE_APP_ROLE = 'app_user'
     __resetAppRoleCheckForTests()

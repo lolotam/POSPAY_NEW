@@ -146,6 +146,7 @@ CREATE INDEX IF NOT EXISTS void_shift ON restaurant_order_item_voids(tenant_id,p
 CREATE INDEX IF NOT EXISTS void_outstanding ON restaurant_order_item_voids(tenant_id,branch_id,voided_at)
   WHERE acknowledged_at IS NULL;
 ALTER TABLE restaurant_order_item_voids ENABLE ROW LEVEL SECURITY;
+ALTER TABLE restaurant_order_item_voids FORCE ROW LEVEL SECURITY;
 GRANT SELECT,INSERT,UPDATE,DELETE ON restaurant_order_item_voids TO app_user;
 DROP POLICY IF EXISTS tenant_isolation_policy ON restaurant_order_item_voids;
 CREATE POLICY tenant_isolation_policy ON restaurant_order_item_voids FOR ALL TO app_user

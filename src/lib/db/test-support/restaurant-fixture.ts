@@ -50,8 +50,10 @@ export async function seedRestaurantFixture(pg: PGlite | Pool) {
         })
         return shift
       }
+      const saleAmount = '1.250'
+      const costAmount = '0.300'
       const [item] = await db.insert(schema.items).values({
-        tenantId, name: 'Hummus', sku: code + '-H', sellingPrice: '1.250', costPrice: '0.300',
+        tenantId, name: 'Hummus', sku: code + '-H', sellingPrice: saleAmount, costPrice: costAmount,
       }).returning()
       // Seed only predecessor columns so the same data can exercise pending replay.
       const order = { id: crypto.randomUUID(), tenantId, branchId }

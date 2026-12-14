@@ -65,6 +65,7 @@ async function bill() {
   const id = crypto.randomUUID()
   const lineId: string = crypto.randomUUID()
   const itemId = a1.line.itemId
+  const amount = '1.250'
   await pg.query('update items set track_stock=false where tenant_id=$1 and id=$2', [a.tenantId, itemId])
   const result = await pg.query<{ updated_at: Date }>(`insert into restaurant_orders
     (id,tenant_id,branch_id,order_no,order_type,status,subtotal,total,created_by)
@@ -75,9 +76,9 @@ async function bill() {
     restaurantOrderId: id, orderType: 'takeaway', expectedUpdatedAt: result.rows[0].updated_at.toISOString(),
     warehouseId: a1.warehouseId, posOpeningEntryId: f.openings[0].id,
     cartItems: [{ restaurantOrderItemId: lineId, itemId, name: 'Hummus', quantity: 1,
-      unitPrice: '1.250', total: '1.250', modifiers: [], discount: '0.000', taxAmount: '0.000' }],
-    subtotal: '1.250', total: '1.250', discount: '0.000', tax: '0.000', tipAmount: '0.000',
-    payments: [{ method: 'cash', amount: '1.250' }],
+      unitPrice: amount, total: amount, modifiers: [], discount: '0.000', taxAmount: '0.000' }],
+    subtotal: amount, total: amount, discount: '0.000', tax: '0.000', tipAmount: '0.000',
+    payments: [{ method: 'cash', amount }],
   }
 }
 
