@@ -3,7 +3,7 @@ import type { PGlite } from '@electric-sql/pglite'
 import { applyJournaledMigration, applyPendingMigrations, createMigratedPglite } from '../test-support/replay-migrations'
 import { seedRestaurantFixture } from '../test-support/restaurant-fixture'
 
-const predecessor = '0164_sales_tip_amount'
+const predecessor = '0165_salon_staff_documents'
 jest.setTimeout(120000)
 
 async function snapshot(pg: PGlite) {
@@ -55,11 +55,11 @@ it.each(['ambiguous', 'empty', 'ancestry', 'sale', 'late'])('rolls back %s failu
     const before = await snapshot(pg)
     const attempt = applyPendingMigrations(pg, predecessor, async (tx, tag) => {
       await applyJournaledMigration(tx, tag)
-      if (scenario === 'late' && tag === '0165_restaurant_kitchen_integrity') {
+      if (scenario === 'late' && tag === '0166_restaurant_kitchen_integrity') {
         await tx.exec('select 1 / 0')
       }
     })
-    await expect(attempt).rejects.toThrow(scenario === 'late' ? /division by zero/ : /0165_restaurant_kitchen_integrity/)
+    await expect(attempt).rejects.toThrow(scenario === 'late' ? /division by zero/ : /0166_restaurant_kitchen_integrity/)
     expect(await snapshot(pg)).toEqual(before)
   } finally {
     await pg.close()

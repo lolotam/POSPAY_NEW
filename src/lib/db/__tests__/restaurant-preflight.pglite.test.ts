@@ -3,12 +3,12 @@ import {readFileSync} from 'node:fs'
 import {createMigratedPglite} from '../test-support/replay-migrations'
 import {seedRestaurantFixture} from '../test-support/restaurant-fixture'
 
-const migration=readFileSync('drizzle/0165_restaurant_kitchen_integrity.sql','utf8')
+const migration=readFileSync('drizzle/0166_restaurant_kitchen_integrity.sql','utf8')
 const checks=migration.split('--> statement-breakpoint')[1]
 jest.setTimeout(120000)
 
 it('identifies the tenant and first offending order or table for all three guards',async()=>{
-  const pg=await createMigratedPglite({until:'0164_sales_tip_amount'})
+  const pg=await createMigratedPglite({until:'0165_salon_staff_documents'})
   try {
     const {a1,a2,b1}=await seedRestaurantFixture(pg)
     const preflight=readFileSync('specs/002-order-to-kitchen-integrity/preflight.sql','utf8')

@@ -4,8 +4,8 @@ import { applyJournaledMigration, applyPendingMigrations, createMigratedPglite }
 import { seedRestaurantFixture } from '../test-support/restaurant-fixture'
 
 jest.setTimeout(120000)
-const predecessor = '0164_sales_tip_amount'
-const migration = '0165_restaurant_kitchen_integrity'
+const predecessor = '0165_salon_staff_documents'
+const migration = '0166_restaurant_kitchen_integrity'
 
 it('links provable tables and preserves edited legacy quantities and duplicate history across tenants', async () => {
   const pg = await createMigratedPglite({ until: predecessor })
