@@ -26,6 +26,14 @@ jest.mock('@/lib/db', () => ({
           findFirst: async () => undefined,
         },
       },
+      // The locked read of the rows: select().from().where().orderBy().for().
+      select: () => {
+        const rows = [
+          { id: FILE_ID, isFolder: false, contentHash: 'abc', fileUrl: '/storage/private/acme/ab/x.pdf', thumbnailUrl: null, privateFileUrl: null },
+        ]
+        const chain = { from: () => chain, where: () => chain, orderBy: () => chain, for: async () => rows }
+        return chain
+      },
       delete: () => ({ where: deleteRows }),
     }),
 }))

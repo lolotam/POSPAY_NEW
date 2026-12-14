@@ -3,7 +3,7 @@ import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { files } from '@/lib/db/schema'
-import { eq, inArray, sql } from 'drizzle-orm'
+import { and, eq, inArray, sql } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { deleteObjectIfUnreferenced } from '@/lib/files/storage-lifecycle'
 import { assertPrivateStorageForUrls } from '@/lib/files/r2'
@@ -59,10 +59,12 @@ export async function POST(request: NextRequest) {
 
       switch (action) {
         case 'delete': {
-          // Get files to delete
-          const filesToDelete = await db.query.files.findMany({
-            where: inArray(files.id, fileIds),
-          })
+          // The rows are locked in the order of their ids, the order the bulk
+          // copy locks its sources in, so the two never wait on each other.
+          const filesToDelete = await db.select().from(files)
+            .where(and(eq(files.tenantId, session.user.tenantId), inArray(files.id, fileIds)))
+            .orderBy(files.id)
+            .for('update')
 
           if (filesToDelete.length === 0) {
             return NextResponse.json({ success: true, affected: 0 })

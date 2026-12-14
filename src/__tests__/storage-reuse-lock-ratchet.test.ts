@@ -24,17 +24,23 @@ function sourceFiles(dir: string): string[] {
   })
 }
 
+/** The source without its comments. */
+function withoutComments(text: string): string {
+  return text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
+}
+
 /** Writes a row of the files module. */
 const INSERTS_FILE_ROW = /\.insert\((files|fileVersions)\)/
 /** Takes the object of another row: the de-duplication guard, or a url copied from a row read before. */
 const REUSES_OBJECT = /canReuseStoredObject\(|(fileUrl|privateFileUrl|thumbnailUrl)\s*[:=]\s*(src|source|originalFile|existing\w*)\.(fileUrl|privateFileUrl|thumbnailUrl)/
 /** The locks of the project for a reused source. */
-const LOCKS_SOURCE = /lockRowForReuse\(|findReusableObject\(|lockReferences\(|\.for\('(share|update)'/
+const LOCKS_SOURCE = /lockRowForReuse\(|findReusableObject\(|lockReferences\(|\.for\('(share|update|no key update)'/
 
 describe('a writer that reuses a stored object locks its source (#243 review, P1)', () => {
   const offenders = sourceFiles(path.join(ROOT, 'app')).concat(sourceFiles(path.join(ROOT, 'lib')))
     .filter((file) => {
-      const text = fs.readFileSync(file, 'utf8')
+      // Comments are dropped: a lock named in a comment is not a lock.
+      const text = withoutComments(fs.readFileSync(file, 'utf8'))
       return INSERTS_FILE_ROW.test(text) && REUSES_OBJECT.test(text) && !LOCKS_SOURCE.test(text)
     })
     .map((file) => path.relative(ROOT, file).replace(/\\/g, '/'))

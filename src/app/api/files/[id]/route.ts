@@ -151,6 +151,15 @@ export async function PUT(
 
       // Handle private/public toggle - re-upload to new R2 path
       if (isPrivate !== undefined && isPrivate !== existing.isPrivate && !existing.isFolder) {
+        // The row is locked before the reference check and the removal of its
+        // old object (#245 review, P1): a copy that holds the row FOR SHARE
+        // commits first, and the check below then sees it and keeps the object.
+        const [lockedRow] = await db.select({ fileUrl: files.fileUrl }).from(files)
+          .where(and(eq(files.id, id), eq(files.tenantId, session.user.tenantId)))
+          .for('no key update')
+        if (!lockedRow || lockedRow.fileUrl !== existing.fileUrl) {
+          return NextResponse.json({ error: 'The file changed meanwhile, try again' }, { status: 409 })
+        }
         try {
           const oldKey = keyFromUrl(existing.fileUrl)
           if (!oldKey) {

@@ -18,6 +18,7 @@ import { and, eq } from 'drizzle-orm'
 import * as schema from '@/lib/db/schema'
 import { createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
 import { pngBytes } from '@/test-utils/file-fixtures'
+import { computeFileHash } from '@/lib/files'
 
 type Recorded = { text: string; values: unknown[] }
 const recorded: Recorded[] = []
@@ -154,7 +155,13 @@ describe('a writer that reuses a stored object locks its source first (PGlite)',
   })
 
   it('the upload de-duplication locks the candidate before the insert that reuses its object', async () => {
-    // The diagram of the test above stored these bytes: the upload reuses them.
+    // A row of the tenant that already stores these bytes: the upload reuses it.
+    await withoutTenant((tx) => tx.insert(schema.files).values({
+      tenantId: TENANT_ID, fileName: 'candidate.png', fileType: 'image/png', fileSize: 10, isPrivate: false,
+      fileUrl: `https://cdn.example.com/${SLUG}/cd/candidate.png`, contentHash: computeFileHash(Buffer.from(pngBytes())),
+      uploadedBy: OWNER_ID,
+    }))
+    recorded.length = 0
     const response = await uploadFile(uploadRequest())
 
     expect(response.status).toBe(200)

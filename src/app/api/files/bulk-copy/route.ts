@@ -43,10 +43,12 @@ export async function POST(request: NextRequest) {
 
       // Validate target folder if provided
       if (targetFolderId) {
-        const folder = await db.query.files.findFirst({
-          where: and(eq(files.id, targetFolderId), eq(files.isFolder, true)),
-          columns: { id: true },
-        })
+        // The folder is locked before the sources, in the order of its removal
+        // (folder, then its files), so a removal of the folder and this copy
+        // never wait on each other (#245 review, P2).
+        const [folder] = await db.select({ id: files.id }).from(files)
+          .where(and(eq(files.tenantId, session.user.tenantId), eq(files.id, targetFolderId), eq(files.isFolder, true)))
+          .for('key share')
         if (!folder) {
           return NextResponse.json({ error: 'Target folder not found' }, { status: 404 })
         }

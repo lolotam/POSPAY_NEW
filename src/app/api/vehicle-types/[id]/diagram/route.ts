@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
 import { vehicleTypes, vehicleTypeDiagramViews, files } from '@/lib/db/schema'
-import { eq, and, or, isNull } from 'drizzle-orm'
+import { eq, and, or, isNull, sql } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { validateFile, storeFile, computeFileHash, deleteStoredFile } from '@/lib/files'
 import { logError } from '@/lib/ai/error-logger'
@@ -155,6 +155,11 @@ export async function POST(
       }
 
       // Check dedup
+      // Two uploads of the diagram of one vehicle type run one after the
+      // other: both would lock the old row FOR SHARE and then wait on each
+      // other to delete it (#245 review, P2).
+      await db.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${'vehicle-type-diagram:' + id}, 0))`)
+
       // The candidate is locked before its object is reused (#243 review, P1).
       const existingFile = await lockRowForReuse(db, await db.query.files.findFirst({
         where: eq(files.contentHash, contentHash),
