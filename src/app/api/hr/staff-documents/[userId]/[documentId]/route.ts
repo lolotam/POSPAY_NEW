@@ -24,6 +24,16 @@ import {
 } from '@/lib/validation/schemas/staff-documents'
 import { validateBody } from '@/lib/validation/helpers'
 import { broadcastAccountChange } from '@/lib/websocket/broadcast'
+import { assertPrivateStorageConfigured } from '@/lib/files/r2'
+
+function privateStorageReady(): boolean {
+  try {
+    assertPrivateStorageConfigured()
+    return true
+  } catch {
+    return false
+  }
+}
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -153,6 +163,17 @@ export async function DELETE(
 
     if (!located) return staffDocumentUnauthorizedResponse()
     if (located instanceof NextResponse) return located
+
+    // The stored file of a staff document lives in the private bucket. It can
+    // be released only while that bucket is configured: the request is
+    // refused (503) BEFORE the revision is removed, so no row goes while its
+    // file stays behind.
+    if (!privateStorageReady()) {
+      return NextResponse.json(
+        { error: 'The document is not available.', code: 'STORAGE_UNAVAILABLE' },
+        { status: 503, headers: STAFF_DOCUMENT_NO_STORE_HEADERS },
+      )
+    }
 
     // The mutation: the revision is locked, checked again, and removed with
     // its reminders, its inbox records and its charge, in ONE transaction.

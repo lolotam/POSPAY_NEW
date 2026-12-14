@@ -32,6 +32,15 @@ jest.mock('@/lib/db', () => ({
 
 import { POST } from '../route'
 
+const PRIVATE_NAMES = ['R2_PRIVATE_BUCKET_NAME', 'R2_PRIVATE_ACCESS_KEY_ID', 'R2_PRIVATE_SECRET_ACCESS_KEY']
+const ORIGINAL = Object.fromEntries(PRIVATE_NAMES.map((name) => [name, process.env[name]]))
+afterAll(() => {
+  for (const name of PRIVATE_NAMES) {
+    if (ORIGINAL[name] === undefined) delete process.env[name]
+    else process.env[name] = ORIGINAL[name]
+  }
+})
+
 beforeEach(() => {
   for (const name of ['R2_PRIVATE_BUCKET_NAME', 'R2_PRIVATE_ACCESS_KEY_ID', 'R2_PRIVATE_SECRET_ACCESS_KEY']) delete process.env[name]
   deleteRows.mockReset()

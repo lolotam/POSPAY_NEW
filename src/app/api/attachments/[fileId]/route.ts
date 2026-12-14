@@ -16,6 +16,7 @@ import { requireCompanyScreen, scopeOf, visibleRow } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { logError } from '@/lib/ai/error-logger'
 import { privateStorageUnavailableResponse } from '@/lib/files/private-storage-http'
+import { assertPrivateStorageForUrls } from '@/lib/files/r2'
 
 /** The types the browser may render inline; every other type is downloaded. */
 const SAFE_INLINE_TYPES = new Set([
@@ -259,6 +260,10 @@ export async function GET(
       ipAddress: ip,
       userAgent,
     })
+
+    // A private object is served only while the private bucket is
+    // configured: checked before a conditional answer too (503, never 304).
+    assertPrivateStorageForUrls([objectUrl])
 
     // ETag support: the browser does not download what it already holds.
     if (etag && clientHoldsObject(request.headers.get('if-none-match'), etag)) {

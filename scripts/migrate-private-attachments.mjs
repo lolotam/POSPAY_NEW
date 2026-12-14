@@ -73,7 +73,7 @@ import {
   HeadObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3'
-import { copyAcrossBuckets } from './relocate-private-objects.mjs'
+import { canonicalKey, copyAcrossBuckets, isPrivateKey } from './relocate-private-objects.mjs'
 
 /** The minimum grace period before a public original may be deleted. */
 export const MINIMUM_GRACE_DAYS = 30
@@ -340,10 +340,12 @@ async function unresolvedByType(client, tenantId) {
  * from one and a write to the other (one token cannot reach both).
  */
 export function createRoutedStorage({ publicClient, publicBucket, privateClient, privateBucket }) {
+  // The bucket is decided on the canonical key, as the app decides it, and a
+  // private object is addressed by that canonical key, the one the app reads.
   const route = (key) =>
-    key.startsWith('private/')
-      ? { client: privateClient, bucket: privateBucket }
-      : { client: publicClient, bucket: publicBucket }
+    isPrivateKey(key)
+      ? { client: privateClient, bucket: privateBucket, key: canonicalKey(key) }
+      : { client: publicClient, bucket: publicBucket, key }
 
   return {
     async send(command) {
@@ -354,17 +356,17 @@ export function createRoutedStorage({ publicClient, publicBucket, privateClient,
         const target = route(input.Key)
         if (source.bucket === target.bucket) {
           return target.client.send(
-            new CopyObjectCommand({ ...input, Bucket: target.bucket, CopySource: `${source.bucket}/${sourceKey}` })
+            new CopyObjectCommand({ ...input, Bucket: target.bucket, Key: target.key, CopySource: `${source.bucket}/${source.key}` })
           )
         }
         // One token cannot reach both buckets: a read from one and a write to
         // the other, with the metadata of the source and a proof of the size.
-        await copyAcrossBuckets({ source, target, sourceKey, targetKey: input.Key })
+        await copyAcrossBuckets({ source, target, sourceKey: source.key, targetKey: target.key })
         return {}
       }
       const target = route(input.Key)
       const Rebuilt = command.constructor
-      return target.client.send(new Rebuilt({ ...input, Bucket: target.bucket }))
+      return target.client.send(new Rebuilt({ ...input, Bucket: target.bucket, Key: target.key }))
     },
   }
 }

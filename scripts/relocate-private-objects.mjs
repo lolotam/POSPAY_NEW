@@ -19,6 +19,7 @@
  * Needs R2_ENDPOINT, R2_BUCKET_NAME, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and
  * R2_PRIVATE_BUCKET_NAME, R2_PRIVATE_ACCESS_KEY_ID, R2_PRIVATE_SECRET_ACCESS_KEY.
  */
+import { createHash } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
 import {
   DeleteObjectCommand,
@@ -31,6 +32,30 @@ import {
 
 export const PRIVATE_PREFIX = 'private/'
 
+/**
+ * The canonical form of a key, the one the app reads (normalizeObjectKey in
+ * src/lib/files/r2.ts): backslashes read as slashes, runs of slashes
+ * collapsed, no leading slash.
+ */
+export function canonicalKey(key) {
+  return key.replace(/\\/g, '/').replace(/\/{2,}/g, '/').replace(/^\/+/, '')
+}
+
+/** True when the key belongs to the private bucket, in canonical form. */
+export function isPrivateKey(key) {
+  const canonical = canonicalKey(key)
+  return canonical === 'private' || canonical.startsWith(PRIVATE_PREFIX)
+}
+
+async function bytesOf(side, key) {
+  const read = await side.client.send(new GetObjectCommand({ Bucket: side.bucket, Key: key }))
+  return { read, body: Buffer.from(await read.Body.transformToByteArray()) }
+}
+
+function digest(body) {
+  return createHash('sha256').update(body).digest('hex')
+}
+
 /** The metadata of an object that a copy between two buckets carries over. */
 export function copiedMetadataOf(read) {
   const fields = {
@@ -39,6 +64,7 @@ export function copiedMetadataOf(read) {
     ContentEncoding: read.ContentEncoding,
     ContentLanguage: read.ContentLanguage,
     CacheControl: read.CacheControl,
+    Expires: read.Expires,
     Metadata: read.Metadata,
   }
   return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined))
@@ -50,14 +76,14 @@ export function copiedMetadataOf(read) {
  * the source, and a HeadObject that proves the copy has the size of the source.
  */
 export async function copyAcrossBuckets({ source, target, sourceKey, targetKey }) {
-  const read = await source.client.send(new GetObjectCommand({ Bucket: source.bucket, Key: sourceKey }))
-  const body = Buffer.from(await read.Body.transformToByteArray())
+  const { read, body } = await bytesOf(source, sourceKey)
   await target.client.send(
     new PutObjectCommand({ Bucket: target.bucket, Key: targetKey, Body: body, ...copiedMetadataOf(read) })
   )
-  const head = await target.client.send(new HeadObjectCommand({ Bucket: target.bucket, Key: targetKey }))
-  if (Number(head.ContentLength) !== body.length) {
-    throw new Error(`the copy of ${sourceKey} has ${head.ContentLength} bytes, the source ${body.length}`)
+  // The copy is proved by its content, never by its size alone.
+  const { body: written } = await bytesOf(target, targetKey)
+  if (digest(written) !== digest(body)) {
+    throw new Error(`the copy of ${sourceKey} differs from its source`)
   }
   return body.length
 }
@@ -78,7 +104,7 @@ async function sizeIn(side, key) {
  * the same size is not copied again.
  */
 export async function relocatePrivateObjects({ publicSide, privateSide, apply = false, deleteSource = false, log = console.log }) {
-  const counts = { listed: 0, alreadyThere: 0, wouldMove: 0, moved: 0, sourcesDeleted: 0, failed: 0 }
+  const counts = { listed: 0, alreadyThere: 0, wouldMove: 0, moved: 0, sourcesDeleted: 0, conflicts: 0, failed: 0 }
   let continuationToken
   do {
     const page = await publicSide.client.send(
@@ -89,16 +115,30 @@ export async function relocatePrivateObjects({ publicSide, privateSide, apply = 
       if (!key) continue
       counts.listed++
       try {
-        const existing = await sizeIn(privateSide, key)
-        let verified = existing !== null && existing === Number(object.Size)
-        if (verified) {
+        // The app reads the canonical form of the key: the copy is written
+        // under that form, so the read finds it.
+        const targetKey = canonicalKey(key)
+        const existing = await sizeIn(privateSide, targetKey)
+        let verified = false
+        if (existing !== null) {
+          // An object is already there. It counts only when its content is the
+          // content of the source; a different object is a conflict: nothing
+          // is overwritten and the source is never removed.
+          const [{ body: source }, { body: copy }] = await Promise.all([bytesOf(publicSide, key), bytesOf(privateSide, targetKey)])
+          if (digest(source) !== digest(copy)) {
+            counts.conflicts++
+            counts.failed++
+            log(`  ! ${key}: the private bucket holds a different object under ${targetKey}; left as is`)
+            continue
+          }
           counts.alreadyThere++
+          verified = true
         } else if (!apply) {
           counts.wouldMove++
           log(`  would move ${key}`)
           continue
         } else {
-          await copyAcrossBuckets({ source: publicSide, target: privateSide, sourceKey: key, targetKey: key })
+          await copyAcrossBuckets({ source: publicSide, target: privateSide, sourceKey: key, targetKey })
           counts.moved++
           verified = true
           log(`  moved ${key}`)

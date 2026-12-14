@@ -28,6 +28,8 @@ describe('/uploads/[...path]', () => {
     ['an encoded separator', ['private%2Facme%2Fid.pdf']],
     ['an encoded backslash', ['private%5Cacme', 'id.pdf']],
     ['a backslash', ['private\\acme', 'id.pdf']],
+    ['a control character', ['\u0009private', 'acme', 'id.pdf']],
+    ['an encoded control character', ['%09private', 'acme', 'id.pdf']],
     ['an empty leading segment', ['', 'private', 'acme', 'id.pdf']],
   ])('refuses a private key reached through %s', async (_label, segments) => {
     const response = await call(segments)

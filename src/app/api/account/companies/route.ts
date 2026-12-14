@@ -632,18 +632,16 @@ export async function DELETE(request: NextRequest) {
     try {
       tenantFileKeys = await collectTenantFileKeys(tenant.slug, tenantId)
     } catch (listError) {
-      // The private files of the company cannot be listed without the
-      // private bucket: the company is not deleted, so they are never left
-      // behind with nothing naming them.
-      if (listError instanceof Error && listError.name === 'PrivateStorageUnavailableError') {
-        return NextResponse.json(
-          { error: 'File storage is not available. Please try again later.' },
-          { status: 503 },
-        )
-      }
+      // The files of the company could not be listed (the private bucket is
+      // not configured, its token is refused, or the bucket did not answer).
+      // The company is not deleted: its private files would be left with
+      // nothing naming them, and the admin cleanup of the bucket never plans
+      // a private key. The owner can try again once storage answers.
       logError('api/account/companies DELETE', listError, { tenantId })
-      // The listing failed: the company is deleted anyway, and its files stay
-      // in the bucket until the admin cleanup of the bucket removes them.
+      return NextResponse.json(
+        { error: 'File storage is not available. Please try again later.' },
+        { status: 503 },
+      )
     }
 
     // Use admin connection with FK constraint bypass for reliable deletion

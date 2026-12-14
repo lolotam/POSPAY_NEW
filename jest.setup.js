@@ -27,6 +27,11 @@ jest.mock('next-auth', () => ({
 // Mock environment variables
 process.env.NEXTAUTH_URL = 'http://localhost:3000';
 process.env.NEXTAUTH_SECRET = 'test-secret';
+// The private R2 bucket is configured by default, as in production (PR #230).
+// A test of the unconfigured case clears these variables itself.
+process.env.R2_PRIVATE_BUCKET_NAME = 'test-private-bucket';
+process.env.R2_PRIVATE_ACCESS_KEY_ID = 'test-private-key';
+process.env.R2_PRIVATE_SECRET_ACCESS_KEY = 'test-private-secret';
 
 // Mock window.matchMedia for jsdom
 if (typeof window !== 'undefined' && !window.matchMedia) {

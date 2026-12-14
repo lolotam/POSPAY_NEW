@@ -27,6 +27,7 @@ import {
 import { serializeAttachmentRow } from '@/lib/files/attachment-serialize'
 import { assertReferencesAvailable, referenceErrorResponse, type TenantReference } from '@/lib/validation/tenant-references'
 import { privateStorageUnavailableResponse } from '@/lib/files/private-storage-http'
+import { assertPrivateStorageForUrls } from '@/lib/files/r2'
 
 // E23: Photo attachments API for estimates (backed by unified files table)
 
@@ -522,6 +523,10 @@ export async function DELETE(
       if (await hasForeignFileDependencies(db, attachment.id)) {
         return { response: NextResponse.json({ error: 'This attachment cannot be deleted because a record of another company points at it.' }, { status: 409 }), urls: [] as string[] }
       }
+
+      // The objects of a private attachment can be released only while the
+      // private bucket is configured: refused (503) before the row goes.
+      assertPrivateStorageForUrls([attachment.fileUrl, attachment.privateFileUrl, attachment.thumbnailUrl])
 
       // Delete from database
       await db.delete(files).where(and(eq(files.id, attachmentId), eq(files.attachedToType, 'estimate'), eq(files.attachedToId, estimateId), eq(files.tenantId, session.user.tenantId)))

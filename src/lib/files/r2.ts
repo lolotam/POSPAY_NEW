@@ -105,6 +105,20 @@ export function assertPrivateStorageConfigured(): void {
   privateStorageConfig()
 }
 
+/**
+ * Refuses (PrivateStorageUnavailableError) when any of the urls names a
+ * private object and the private bucket is not configured. A route calls it
+ * BEFORE it drops a row or answers from a cache, so a missing configuration is
+ * a 503 and never a quiet success.
+ */
+export function assertPrivateStorageForUrls(urls: Array<string | null | undefined>): void {
+  const touchesPrivate = urls.some((url) => {
+    const key = url ? keyFromUrl(url) : null
+    return key !== null && isPrivateKey(key)
+  })
+  if (touchesPrivate) assertPrivateStorageConfigured()
+}
+
 /** The client that holds the key: the private one for a private key. */
 function clientFor(key: string): S3Client {
   return isPrivateKey(key) ? privateS3Client(privateStorageConfig()) : r2

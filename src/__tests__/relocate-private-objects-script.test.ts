@@ -103,6 +103,28 @@ describe('scripts/relocate-private-objects.mjs', () => {
   })
 })
 
+describe('scripts/relocate-private-objects.mjs: proofs by content', () => {
+  it('never removes a source when the private bucket holds a different object of the same size', () => {
+    const answer = run<{ counts: Record<string, number>; pub: string[]; privBody: string }>(`
+      objects.priv.set('private/acme/staff-documents/id.pdf', { Body: Buffer.from('SECRET'), meta: {} });
+      const counts = await relocate.relocatePrivateObjects({ publicSide, privateSide, apply: true, deleteSource: true, log: () => {} });
+      return { counts, pub: snapshot().pub, privBody: objects.priv.get('private/acme/staff-documents/id.pdf').Body.toString() };
+    `)
+    expect(answer.counts).toEqual(expect.objectContaining({ conflicts: 1, failed: 1, sourcesDeleted: 0, moved: 0 }))
+    expect(answer.pub).toContain('private/acme/staff-documents/id.pdf')
+    expect(answer.privBody).toBe('SECRET')
+  })
+
+  it('writes the copy under the canonical key the app reads', () => {
+    const answer = run<{ priv: string[] }>(`
+      objects.pub.set('private//acme//x.pdf', { Body: Buffer.from('x'), meta: {} });
+      await relocate.relocatePrivateObjects({ publicSide, privateSide, apply: true, log: () => {} });
+      return { priv: snapshot().priv };
+    `)
+    expect(answer.priv).toContain('private/acme/x.pdf')
+  })
+})
+
 describe('scripts/migrate-private-attachments.mjs createRoutedStorage', () => {
   it('turns a public-to-private copy into a read from one bucket and a write to the other', () => {
     const answer = run<{ after: Record<string, string[]>; meta: unknown }>(`

@@ -69,7 +69,13 @@ beforeEach(() => {
   clientCount = 0
 })
 
-afterAll(() => setPrivateEnv({}))
+const ORIGINAL_ENV = { ...process.env }
+afterAll(() => {
+  for (const name of [...Object.keys(PRIVATE_ENV), 'R2_ENDPOINT', 'R2_BUCKET_NAME']) {
+    if (ORIGINAL_ENV[name] === undefined) delete process.env[name]
+    else process.env[name] = ORIGINAL_ENV[name]
+  }
+})
 
 describe('private keys live in the private bucket', () => {
   it('writes, reads, deletes and lists a private key in the private bucket with its own client', async () => {

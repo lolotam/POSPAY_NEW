@@ -22,6 +22,12 @@ export async function GET(
   } catch {
     return NextResponse.json({ error: 'Not found' }, { status: 404 })
   }
+  // A control character is dropped by the URL parser of the redirect, so the
+  // key that was checked would not be the key that is served: refused.
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f]/.test(decoded)) {
+    return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  }
   const filePath = normalizeObjectKey(decoded)
 
   // Reject path traversal
@@ -36,7 +42,22 @@ export async function GET(
     return NextResponse.json({ error: 'Not found' }, { status: 404 })
   }
 
-  // Redirect to CDN URL (R2 public domain)
-  const url = cdnUrl(filePath)
-  return NextResponse.redirect(url, 301)
+  // Redirect to CDN URL (R2 public domain). The target is parsed exactly as
+  // the redirect will be, and the key it names (relative to the CDN base,
+  // raw and decoded) is checked once more.
+  let target: URL
+  let servedKeys: string[]
+  try {
+    const base = new URL(cdnUrl(''), request.url).href
+    target = new URL(cdnUrl(filePath), request.url)
+    if (!target.href.startsWith(base)) throw new Error('outside the CDN base')
+    const relative = target.href.slice(base.length).split(/[?#]/)[0]
+    servedKeys = [relative, decodeURIComponent(relative)]
+  } catch {
+    return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  }
+  if (servedKeys.some((key) => !normalizeObjectKey(key) || isPrivateKey(key))) {
+    return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  }
+  return NextResponse.redirect(target, 301)
 }
