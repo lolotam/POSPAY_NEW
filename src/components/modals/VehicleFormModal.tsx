@@ -457,7 +457,7 @@ export function VehicleFormModal({ isOpen, onClose, onSaved, editVehicle }: Vehi
                         <option key={vt.id} value={vt.id}>
                           {t('modals.vehicle.typeOption', {
                             name: vt.name,
-                            bodyType: t(bodyTypeLabelKey ?? 'shared.bodyType.other'),
+                            bodyType: bodyTypeLabelKey ? t(bodyTypeLabelKey) : vt.bodyType,
                           })}
                         </option>
                       )

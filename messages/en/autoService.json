@@ -13,6 +13,7 @@
     "noResults": "No vehicles found",
     "empty": "No vehicles yet",
     "emptyHint": "Add your first vehicle to get started",
+    "noResultsHint": "Try adjusting your search terms",
     "deleteTitle": "Delete Vehicle"
   },
   "shared": {

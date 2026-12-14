@@ -13,6 +13,7 @@
     "noResults": "لم يتم العثور على مركبات",
     "empty": "لا توجد مركبات بعد",
     "emptyHint": "أضف مركبتك الأولى للبدء",
+    "noResultsHint": "جرّب تعديل كلمات البحث",
     "deleteTitle": "حذف المركبة"
   },
   "shared": {
@@ -171,7 +172,7 @@
       },
       "noResults": "لا توجد تقديرات تطابق عوامل التصفية",
       "empty": "لا توجد تقديرات بعد. أنشئ أول تقدير!",
-      "revision": "مراجعة {number}"
+      "revision": "نسخة {number}"
     }
   },
   "modals": {
@@ -277,8 +278,8 @@
         "hotline": "الخط الساخن للمطالبات",
         "threshold": "حد مبلغ التقدير ({currency})"
       },
-      "companyExample": "مثال: Sri Lanka Insurance Corporation General",
-      "shortNameExample": "مثال: SLIC",
+      "companyExample": "مثال: شركة الخليج للتأمين العام",
+      "shortNameExample": "مثال: الخليج",
       "shortNameHelp": "يُستخدم في القوائم المنسدلة والجداول للتعرّف على الشركة بسرعة",
       "statusHelp": "لا تظهر الشركات غير النشطة في قوائم التأمين المنسدلة",
       "hotlineExample": "1-800-CLAIMS أو 011-XXXXXXX",

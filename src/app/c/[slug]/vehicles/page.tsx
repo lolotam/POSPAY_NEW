@@ -166,7 +166,7 @@ export default function VehiclesPage() {
                     <EmptyState
                       icon={<Car size={24} />}
                       title={search ? t('vehicles.noResults') : t('vehicles.empty')}
-                      description={search ? 'Try adjusting your search terms' : t('vehicles.emptyHint')}
+                      description={search ? t('vehicles.noResultsHint') : t('vehicles.emptyHint')}
                       action={
                         !search && (
                           <Button

@@ -78,7 +78,7 @@ describe('auto-service lists in Arabic', () => {
     { Page: VehiclesPage, heading: 'المركبة', action: 'إضافة مركبة', oldHeading: 'Vehicle', oldAction: 'Add Vehicle', data: '2024 Toyota Camry', date: true },
     { Page: ServiceTypesPage, heading: 'نوع الخدمة', action: 'إضافة نوع خدمة', oldHeading: 'Service Type', oldAction: 'Add Service Type', data: '1.50', date: false },
     { Page: WorkOrdersPage, heading: 'أمر العمل', action: 'أمر عمل جديد', oldHeading: 'Work Order', oldAction: 'New Work Order', data: 'مدفوع', date: true },
-    { Page: InsuranceEstimatesPage, heading: 'تقدير التأمين', action: 'تقدير جديد', oldHeading: 'Insurance Estimate', oldAction: 'New Estimate', data: 'مراجعة 1234', date: false },
+    { Page: InsuranceEstimatesPage, heading: 'تقدير التأمين', action: 'تقدير جديد', oldHeading: 'Insurance Estimate', oldAction: 'New Estimate', data: 'نسخة 1234', date: false },
   ])('renders $heading and keeps Latin digits', async ({ Page, heading, action, oldHeading, oldAction, data, date }) => {
     const { container } = renderWithIntl(
       <CompanyContextProvider value={company}><Page /></CompanyContextProvider>,
