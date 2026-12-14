@@ -100,6 +100,20 @@ const PARTS_OF_PATTERN: Record<string, Array<'day' | 'month' | 'year'>> = {
   'YYYY/MM/DD': ['year', 'month', 'day'],
 }
 
+/**
+ * The text of a day in the order of the tenant.
+ *
+ * The whole text has to be the day: a day and a month of one or two digits,
+ * a year of four, and nothing else around them. A word in the text, or a
+ * part of a day in it, is not a day.
+ */
+function patternOf(order: Array<'day' | 'month' | 'year'>): RegExp {
+  const source = order
+    .map((part) => (part === 'year' ? '(\\d{4})' : '(\\d{1,2})'))
+    .join('[/.-]')
+  return new RegExp(`^${source}$`)
+}
+
 /** The digits of the Arabic-Indic and of the Eastern Arabic-Indic numerals. */
 const ARABIC_DIGITS = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩']
 const EASTERN_ARABIC_DIGITS = ['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹']
@@ -129,9 +143,10 @@ function latinDigits(text: string): string {
  * The calendar day a person wrote, read in the pattern of the tenant.
  *
  * The pattern of the tenant decides the order of the three parts of the text,
- * the way the company writes its dates. A text that is not three numbers, or
- * a day the calendar does not know, is not a date: the helper answers null,
- * and the screen keeps the text of the person for another try (station 2.7).
+ * the way the company writes its dates. The whole text has to be the day: a
+ * word in it, or a day the calendar does not know, is not a date. The helper
+ * answers null, and the screen keeps the text of the person for another try
+ * (station 2.7).
  *
  * @param text - The text of the field.
  * @param dateFormatStr - The pattern of the tenant, as it is stored.
@@ -142,12 +157,12 @@ export function parseTenantDate(
   dateFormatStr: string = 'DD/MM/YYYY',
 ): string | null {
   const order = PARTS_OF_PATTERN[dateFormatStr] ?? PARTS_OF_PATTERN['DD/MM/YYYY']
-  const parts = latinDigits(text).match(/\d+/g)
-  if (!parts || parts.length !== 3) return null
+  const match = patternOf(order).exec(latinDigits(text).trim())
+  if (!match) return null
 
   const numbers: Record<string, number> = {}
   order.forEach((part, index) => {
-    numbers[part] = Number(parts[index])
+    numbers[part] = Number(match[index + 1])
   })
 
   const year = numbers.year

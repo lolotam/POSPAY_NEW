@@ -37,6 +37,11 @@ interface ReportDateFieldProps {
   label: string
   value: string | null
   onChange: (value: string | null) => void
+  /**
+   * Tells the screen that the text of the field is not a day of the tenant,
+   * so the report is not generated with a day that is not there.
+   */
+  onInvalid?: (invalid: boolean) => void
   today: string | undefined
   locale: string
   timeZone: string
@@ -51,35 +56,47 @@ interface ReportDateFieldProps {
  * calendar of the field stays in the language of the screen, so the names of
  * the months and of the days are the ones the reader knows.
  */
-export function ReportDateField({ id, label, value, onChange, today, locale, timeZone }: ReportDateFieldProps) {
+export function ReportDateField({ id, label, value, onChange, onInvalid, today, locale, timeZone }: ReportDateFieldProps) {
   const t = useTranslations('reports.salesSummary.filters')
   const formatting = useFormatting()
   const pattern = formatting.context.dateFormat ?? 'DD/MM/YYYY'
   // The text the person typed, until it is read as a day or thrown away.
+  // A field nobody typed in keeps its day: null means nobody touched it.
   const [typed, setTyped] = useState<string | null>(null)
   const [invalid, setInvalid] = useState(false)
+  const [open, setOpen] = useState(false)
 
   /** The text of the field: what the person typed, or the day of the value. */
   const text = typed ?? (value ? formatting.formatCivilDate(value) : '')
 
+  /** The state of the field, for the screen that reads the days. */
+  function reportInvalid(next: boolean) {
+    setInvalid(next)
+    onInvalid?.(next)
+  }
+
   /** The day the person wrote, read in the pattern of the tenant. */
   function commit() {
-    const written = (typed ?? '').trim()
+    // A field nobody typed in keeps the day it had: leaving it alone is not
+    // emptying it.
+    if (typed === null) return
+    const written = typed.trim()
     if (written === '') {
+      // The person emptied the field: the report reads no day.
       setTyped(null)
-      setInvalid(false)
+      reportInvalid(false)
       onChange(null)
       return
     }
     const day = parseTenantDate(written, pattern)
     if (!day) {
       // The text is not a day of the pattern of the tenant: it stays in the
-      // field, and the value of the report does not move.
-      setInvalid(true)
+      // field, the error is shown under it, and the report is not generated.
+      reportInvalid(true)
       return
     }
     setTyped(null)
-    setInvalid(false)
+    reportInvalid(false)
     onChange(day)
   }
 
@@ -91,9 +108,11 @@ export function ReportDateField({ id, label, value, onChange, today, locale, tim
         today={today}
         timeZone={timeZone}
         value={value}
+        open={open}
+        onOpenChange={setOpen}
         onValueChange={(next) => {
           setTyped(null)
-          setInvalid(false)
+          reportInvalid(false)
           onChange(typeof next === 'string' ? next : null)
         }}
         required
@@ -105,16 +124,25 @@ export function ReportDateField({ id, label, value, onChange, today, locale, tim
             value={text}
             required
             aria-invalid={invalid || undefined}
+            aria-describedby={invalid ? `${id}-error` : undefined}
             onValueChange={(next) => {
               setTyped(next)
-              setInvalid(false)
+              reportInvalid(false)
             }}
             onBlur={commit}
             onKeyDown={(event) => {
-              if (event.key !== 'Enter') return
-              // The day is read before the form would send the old value.
-              event.preventDefault()
-              commit()
+              if (event.key === 'Enter') {
+                // The day is read before the form would send the old value.
+                event.preventDefault()
+                commit()
+                return
+              }
+              if (event.key === 'ArrowDown' && event.altKey) {
+                // Alt+ArrowDown opens the calendar, the way the date field of
+                // the product always did.
+                event.preventDefault()
+                setOpen(true)
+              }
             }}
             className="min-w-0 flex-1 min-h-[44px] xl:min-h-0"
           />
@@ -142,6 +170,11 @@ export function ReportDateField({ id, label, value, onChange, today, locale, tim
           </CalendarGrid>
         </DatePickerContent>
       </DatePicker>
+      {invalid && (
+        <p id={`${id}-error`} role="alert" className="mt-1 text-xs text-pp-danger">
+          {t('invalidDate', { format: pattern })}
+        </p>
+      )}
     </div>
   )
 }
@@ -161,6 +194,11 @@ export default function SalesSummaryPage() {
   const { branchId } = useSelectedBranch(company?.tenantId)
   const [fromDate, setFromDate] = useState<string | null>(today ?? null)
   const [toDate, setToDate] = useState<string | null>(today ?? null)
+  // A field that holds a text which is not a day of the tenant stops the
+  // report: the old day is never sent while the text is there (2.7-gap
+  // review round 1).
+  const [fromInvalid, setFromInvalid] = useState(false)
+  const [toInvalid, setToInvalid] = useState(false)
   const [groupBy, setGroupBy] = useState<string>('day')
   const [data, setData] = useState<SalesSummaryData | null>(null)
   const [loading, setLoading] = useState(false)
@@ -177,6 +215,7 @@ export default function SalesSummaryPage() {
   }, [branchId])
 
   async function handleGenerate() {
+    if (fromInvalid || toInvalid) return
     if (!fromDate || !toDate) { toast.error(tc('messages.selectBothDates')); return }
     setLoading(true)
     try {
@@ -268,8 +307,8 @@ export default function SalesSummaryPage() {
           event.preventDefault()
           void handleGenerate()
         }}>
-          <ReportDateField id="sales-summary-from" label={tc('filters.fromDate')} value={fromDate} onChange={setFromDate} today={today} locale={dateLocale} timeZone={timeZone} />
-          <ReportDateField id="sales-summary-to" label={tc('filters.toDate')} value={toDate} onChange={setToDate} today={today} locale={dateLocale} timeZone={timeZone} />
+          <ReportDateField id="sales-summary-from" label={tc('filters.fromDate')} value={fromDate} onChange={setFromDate} onInvalid={setFromInvalid} today={today} locale={dateLocale} timeZone={timeZone} />
+          <ReportDateField id="sales-summary-to" label={tc('filters.toDate')} value={toDate} onChange={setToDate} onInvalid={setToInvalid} today={today} locale={dateLocale} timeZone={timeZone} />
           <div className="flex-1 min-w-[150px]">
             <label htmlFor="sales-summary-group" className="block text-sm font-medium text-pp-fg-soft mb-1">{tc('filters.groupBy')}</label>
             <select id="sales-summary-group" value={groupBy} onChange={(e) => setGroupBy(e.target.value)} className={inputClass}>
@@ -281,7 +320,7 @@ export default function SalesSummaryPage() {
               <option value="payment_method">{t('filters.groupByOptions.paymentMethod')}</option>
             </select>
           </div>
-          <button type="submit" disabled={loading} className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors">
+          <button type="submit" disabled={loading || fromInvalid || toInvalid} className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors">
             {loading ? <Loader2 size={14} className="animate-spin" /> : <TrendingUp size={14} />}
             {tc('filters.generate')}
           </button>

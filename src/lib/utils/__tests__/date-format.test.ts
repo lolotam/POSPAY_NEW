@@ -294,8 +294,25 @@ describe('the shared temporal helpers', () => {
       expect(dateFormat.parseTenantDate('32/01/2026', 'DD/MM/YYYY')).toBeNull()
       expect(dateFormat.parseTenantDate('02/13/2026', 'DD/MM/YYYY')).toBeNull()
       expect(dateFormat.parseTenantDate('30/02/2026', 'DD/MM/YYYY')).toBeNull()
+      expect(dateFormat.parseTenantDate('31/02/2026', 'DD/MM/YYYY')).toBeNull()
       expect(dateFormat.parseTenantDate('29/02/2024', 'DD/MM/YYYY')).toBe('2024-02-29')
       expect(dateFormat.parseTenantDate('02/01/2026', 'MM/DD/YYYY')).toBe('2026-02-01')
+    })
+
+    it('reads the whole text of the field, and nothing else', () => {
+      // A word in the text, or a part of a day in it, is not a day.
+      expect(dateFormat.parseTenantDate('abc02x01x2026', 'DD/MM/YYYY')).toBeNull()
+      expect(dateFormat.parseTenantDate('02/01/2026 extra', 'DD/MM/YYYY')).toBeNull()
+      expect(dateFormat.parseTenantDate('02/01/26', 'DD/MM/YYYY')).toBeNull()
+      expect(dateFormat.parseTenantDate('2026-13-01', 'YYYY-MM-DD')).toBeNull()
+      expect(dateFormat.parseTenantDate('2026-01-32', 'YYYY-MM-DD')).toBeNull()
+      expect(dateFormat.parseTenantDate('2026/02/30', 'YYYY/MM/DD')).toBeNull()
+      // A day and a month of one digit are a day of the tenant.
+      expect(dateFormat.parseTenantDate('2/1/2026', 'DD/MM/YYYY')).toBe('2026-01-02')
+      expect(dateFormat.parseTenantDate('2026-1-2', 'YYYY-MM-DD')).toBe('2026-01-02')
+      // The order of the tenant decides what the parts are.
+      expect(dateFormat.parseTenantDate('02/01/2026', 'MM/DD/YYYY')).toBe('2026-02-01')
+      expect(dateFormat.parseTenantDate('2026/01/02', 'YYYY/MM/DD')).toBe('2026-01-02')
     })
   })
 })

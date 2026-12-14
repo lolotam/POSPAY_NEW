@@ -256,6 +256,24 @@ describe('AIInsightsWidget', () => {
     expect(screen.queryByText('Any server wording')).not.toBeInTheDocument()
   })
 
+  it('reads the disabled state of a server that does not know the code yet (2.7-gap review round 1)', async () => {
+    ;(global.fetch as jest.Mock).mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        enabled: false,
+        insights: [],
+        message: 'AI features are not enabled for this company. An admin can enable AI in Settings.',
+      }),
+    } as Response)
+
+    render(<AIInsightsWidget />, { locale: 'ar' })
+
+    expect(
+      await screen.findByText('ميزات الذكاء الاصطناعي غير مفعّلة لهذه الشركة. يمكن للمسؤول تفعيلها من الإعدادات.'),
+    ).toBeInTheDocument()
+  })
+
   it('never shows an English server sentence on the Arabic screen (2.7-gap item 3)', async () => {
     ;(global.fetch as jest.Mock).mockResolvedValue({
       ok: true,

@@ -27,11 +27,12 @@ const BASE_COMPANY: CompanyContext = {
 }
 
 function renderField(
-  { locale, dateFormat, value = '2026-12-05', onChange = jest.fn() }: {
+  { locale, dateFormat, value = '2026-12-05', onChange = jest.fn(), onInvalid = jest.fn() }: {
     locale: 'en' | 'ar'
     dateFormat: string
     value?: string | null
     onChange?: (value: string | null) => void
+    onInvalid?: (invalid: boolean) => void
   },
 ) {
   renderWithIntl(
@@ -41,6 +42,7 @@ function renderField(
         label="From date"
         value={value}
         onChange={onChange}
+        onInvalid={onInvalid}
         today="2026-12-05"
         locale={locale === 'ar' ? 'ar-KW-u-nu-latn' : 'en-US'}
         timeZone="Asia/Kuwait"
@@ -48,7 +50,7 @@ function renderField(
     </CompanyContextProvider>,
     { locale },
   )
-  return onChange
+  return { onChange, onInvalid }
 }
 
 describe('the date field of the sales report (2.7-gap item 1)', () => {
@@ -66,7 +68,7 @@ describe('the date field of the sales report (2.7-gap item 1)', () => {
 
   it('reads the day the tenant writes', async () => {
     const user = userEvent.setup({ delay: null })
-    const onChange = renderField({ locale: 'en', dateFormat: 'YYYY-MM-DD' })
+    const { onChange } = renderField({ locale: 'en', dateFormat: 'YYYY-MM-DD' })
 
     const field = screen.getByLabelText('From date')
     await user.clear(field)
@@ -78,7 +80,7 @@ describe('the date field of the sales report (2.7-gap item 1)', () => {
 
   it('reads the day of a tenant that writes its days and its months first', async () => {
     const user = userEvent.setup({ delay: null })
-    const onChange = renderField({ locale: 'ar', dateFormat: 'DD.MM.YYYY' })
+    const { onChange } = renderField({ locale: 'ar', dateFormat: 'DD.MM.YYYY' })
 
     const field = screen.getByLabelText('From date')
     await user.clear(field)
@@ -90,7 +92,7 @@ describe('the date field of the sales report (2.7-gap item 1)', () => {
 
   it('keeps a text that is not a day of the tenant, and does not move the value', async () => {
     const user = userEvent.setup({ delay: null })
-    const onChange = renderField({ locale: 'en', dateFormat: 'YYYY-MM-DD' })
+    const { onChange, onInvalid } = renderField({ locale: 'en', dateFormat: 'YYYY-MM-DD' })
 
     const field = screen.getByLabelText('From date')
     await user.clear(field)
@@ -98,6 +100,60 @@ describe('the date field of the sales report (2.7-gap item 1)', () => {
     await user.tab()
 
     expect(onChange).not.toHaveBeenCalled()
+    expect(onInvalid).toHaveBeenCalledWith(true)
     expect(field).toHaveAttribute('aria-invalid', 'true')
+  })
+
+  it('shows the error of a day the calendar does not know', async () => {
+    const user = userEvent.setup({ delay: null })
+    const { onChange, onInvalid } = renderField({ locale: 'en', dateFormat: 'DD/MM/YYYY' })
+
+    const field = screen.getByLabelText('From date')
+    await user.clear(field)
+    await user.type(field, '31/02/2026')
+    await user.tab()
+
+    expect(onChange).not.toHaveBeenCalled()
+    expect(onInvalid).toHaveBeenCalledWith(true)
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Enter a valid date in the format of the company (DD/MM/YYYY).',
+    )
+  })
+
+  it('keeps the day it has when the field is left without a change', async () => {
+    const user = userEvent.setup({ delay: null })
+    const { onChange, onInvalid } = renderField({ locale: 'en', dateFormat: 'YYYY-MM-DD' })
+
+    const field = screen.getByLabelText('From date')
+    await user.click(field)
+    await user.tab()
+
+    expect(onChange).not.toHaveBeenCalled()
+    expect(onInvalid).not.toHaveBeenCalled()
+    expect(field).toHaveValue('2026-12-05')
+  })
+
+  it('empties the day when the person empties the field', async () => {
+    const user = userEvent.setup({ delay: null })
+    const { onChange } = renderField({ locale: 'en', dateFormat: 'YYYY-MM-DD' })
+
+    const field = screen.getByLabelText('From date')
+    await user.clear(field)
+    await user.tab()
+
+    expect(onChange).toHaveBeenCalledWith(null)
+  })
+
+  it('opens the calendar with Alt+ArrowDown', async () => {
+    const user = userEvent.setup({ delay: null })
+    renderField({ locale: 'en', dateFormat: 'YYYY-MM-DD' })
+
+    const field = screen.getByLabelText('From date')
+    await user.click(field)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    await user.keyboard('{Alt>}{ArrowDown}{/Alt}')
+
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
   })
 })

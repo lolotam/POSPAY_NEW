@@ -10,6 +10,17 @@ import {
 import { Button } from '@/components/ui/button'
 import { useFormatting } from '@/hooks/useFormatting'
 
+/**
+ * The sentence of the answer of a server that is older than the code.
+ *
+ * A tenant whose answer comes from a server that does not know the code yet
+ * still has to read the sentence of the server, and only that one. It is
+ * kept for the time of a mixed deployment, and the state of the answer is
+ * read from the code the moment the server sends it (2.7-gap review round 1).
+ */
+const LEGACY_DISABLED_MESSAGE =
+  'AI features are not enabled for this company. An admin can enable AI in Settings.'
+
 interface Insight {
   title: string
   description: string
@@ -110,7 +121,9 @@ export function AIInsightsWidget() {
         </div>
         <p className="text-sm text-pp-fg-muted">
           {/* The state comes from the code of the answer, never from its sentence. */}
-          {data?.code === 'AI_DISABLED' ? t('disabled') : t('unconfigured')}
+          {data?.code === 'AI_DISABLED' || data?.message === LEGACY_DISABLED_MESSAGE
+            ? t('disabled')
+            : t('unconfigured')}
         </p>
       </div>
     )

@@ -618,6 +618,7 @@
     },
     "filters": {
       "openCalendar": "افتح التقويم لحقل {field}",
+      "invalidDate": "أدخل تاريخاً صحيحاً بالصيغة التي تكتب بها الشركة ({format}).",
       "previousMonth": "الشهر السابق",
       "nextMonth": "الشهر التالي",
       "groupByOptions": {
