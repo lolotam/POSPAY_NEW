@@ -3,7 +3,7 @@ import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { warehouses, userWarehouses } from '@/lib/db/schema'
-import { eq, and, ilike, sql, or, asc, desc } from 'drizzle-orm'
+import { eq, and, ilike, sql, or, asc, desc, inArray } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
@@ -86,37 +86,35 @@ export async function GET(request: NextRequest) {
         conditions.push(eq(warehouses.isActive, true))
       }
 
-      const whereClause = conditions.length > 0 ? and(...conditions) : undefined
-
-      // If userOnly, get user's assigned warehouse IDs first
-      let userWarehouseIds: string[] = []
+      // `userOnly`: the warehouses the person works from. A person who
+      // manages the inventory (the owner, an admin, or a role granted
+      // manageInventory) works from every active warehouse of their scope;
+      // anyone else only from the warehouses assigned to them. The filter is
+      // part of the query, so the count and the pages agree with it.
       if (userOnly) {
-        const assignments = await db.select({ warehouseId: userWarehouses.warehouseId })
-          .from(userWarehouses)
-          .where(and(
-            eq(userWarehouses.userId, session.user.id),
-            eq(userWarehouses.isActive, true)
-          ))
-        userWarehouseIds = assignments.map(a => a.warehouseId)
+        conditions.push(eq(warehouses.isActive, true))
+        const managesInventory = requirePermission(session, 'manageInventory') === null
+        if (!managesInventory) {
+          const assignments = await db.select({ warehouseId: userWarehouses.warehouseId })
+            .from(userWarehouses)
+            .where(and(
+              eq(userWarehouses.userId, session.user.id),
+              eq(userWarehouses.isActive, true)
+            ))
+          const assignedIds = assignments.map(a => a.warehouseId)
+          conditions.push(assignedIds.length > 0 ? inArray(warehouses.id, assignedIds) : sql`false`)
+        }
       }
+
+      const whereClause = conditions.length > 0 ? and(...conditions) : undefined
 
       // Return all warehouses (for dropdowns)
       if (all) {
-        let result = await db.query.warehouses.findMany({
+        const result = await db.query.warehouses.findMany({
           where: whereClause,
           orderBy: (warehouses, { desc, asc }) => [desc(warehouses.isDefault), asc(warehouses.name)],
           limit: 1000,
         })
-
-        // Filter by user's warehouses if requested
-        if (userOnly) {
-          if (userWarehouseIds.length > 0) {
-            result = result.filter(w => userWarehouseIds.includes(w.id))
-          } else {
-            // No warehouse assignments = return empty array (not all warehouses)
-            result = []
-          }
-        }
 
         return NextResponse.json(result)
       }
@@ -127,27 +125,15 @@ export async function GET(request: NextRequest) {
         .from(warehouses)
         .where(whereClause)
 
-      let total = Number(count)
+      const total = Number(count)
 
       // Get paginated results
-      let result = await db.query.warehouses.findMany({
+      const result = await db.query.warehouses.findMany({
         where: whereClause,
         orderBy: (warehouses, { desc, asc }) => [desc(warehouses.isDefault), asc(warehouses.name)],
         limit: pageSize,
         offset: (page - 1) * pageSize,
       })
-
-      // Filter by user's warehouses if requested
-      if (userOnly) {
-        if (userWarehouseIds.length > 0) {
-          result = result.filter(w => userWarehouseIds.includes(w.id))
-          total = result.length
-        } else {
-          // No warehouse assignments = return empty array (not all warehouses)
-          result = []
-          total = 0
-        }
-      }
 
       const totalPages = Math.ceil(total / pageSize)
 

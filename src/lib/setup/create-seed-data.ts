@@ -9,6 +9,7 @@ import {
   posProfiles,
   posProfilePaymentMethods,
   posProfileUsers,
+  userWarehouses,
   restaurantTables,
   serviceTypeGroups,
   serviceTypes,
@@ -298,7 +299,7 @@ export async function createSeedData(
     )
   }
 
-  // 5b. Assign the owner to the POS profile
+  // 5b. Assign the owner to the POS profile and to the default warehouse
   if (ownerUserId) {
     await tx.insert(posProfileUsers).values({
       tenantId,
@@ -306,6 +307,9 @@ export async function createSeedData(
       userId: ownerUserId,
       isDefault: true,
     })
+    // QA (auto service): a screen that lists the warehouses of the person
+    // (`userOnly`) found none for the owner of a new company.
+    await tx.insert(userWarehouses).values({ tenantId, userId: ownerUserId, warehouseId: defaultWarehouse.id })
   }
 
   // 6. Business-type specific setup
@@ -1021,7 +1025,7 @@ export async function createMinimalDefaults(
     sortOrder: 0,
   })
 
-  // Assign owner to POS profile
+  // Assign owner to POS profile and to the default warehouse
   if (ownerUserId) {
     await tx.insert(posProfileUsers).values({
       tenantId,
@@ -1029,6 +1033,7 @@ export async function createMinimalDefaults(
       userId: ownerUserId,
       isDefault: true,
     })
+    await tx.insert(userWarehouses).values({ tenantId, userId: ownerUserId, warehouseId: warehouse.id })
   }
 
   // Seed COA and accounting settings even for skip path
