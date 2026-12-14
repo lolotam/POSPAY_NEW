@@ -445,6 +445,12 @@ value or the `noreply@<domain>` fallback, which may differ from the address the 
 `src/lib/auth/account-auth.ts`, middleware fallbacks and the host allow-list reference
 `retailsmarterp.com`. Setting env vars alone will not rebrand the deployment.
 *Status 2026-12-06: Partly fixed.* The middleware fallbacks (`src/middleware.ts` lines 9–10) and the cookie domain (`src/lib/auth/account-auth.ts:18`) now name `pospay.systems` (PR #57, 2026-12-05). Still open: `next.config.ts` lists `cdn.retailsmarterp.com` in `images.remotePatterns` (line 22) and `*.retailsmarterp.com` plus `cdn.retailsmarterp.com` in the CSP `img-src`, `media-src`, `connect-src` (including `wss://`) and `frame-src` (lines 79–82), next to PayHere hosts. No `retailsmarterp` host allow-list was found elsewhere in `src/`.
+*Status 2026-12-15: Fixed (CSP-CDN).* `next.config.ts` names no `retailsmarterp` host any more. The CSP is built in `src/lib/security/content-security-policy.ts`:
+- `img-src`, `media-src` and `frame-src` allow the origin of `R2_PUBLIC_URL`, by default `https://cdn.pospay.systems`.
+- `connect-src` allows `https://*.pospay.systems` and `wss://*.pospay.systems`.
+- `images.remotePatterns` allows the same CDN host.
+- `*.r2.cloudflarestorage.com` was dropped: every public file URL is built from `R2_PUBLIC_URL` (`src/lib/files/r2.ts`), and the R2 API host needs signed requests, which the browser never makes.
+- Test: `src/__tests__/csp-cdn.test.ts`.
 
 **F15c. Money precision is fixed at 2 decimals** (282 schema columns with scale 2, and
 `src/lib/utils/currency.ts`). 3-decimal currencies (KWD, BHD, OMR) are unsupported, and the

@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
 import createNextIntlPlugin from 'next-intl/plugin';
 import packageJson from './package.json';
+import { contentSecurityPolicy, r2PublicOrigin } from './src/lib/security/content-security-policy';
 
 // The app's translations (docs/pospay/specs/i18n-foundation.md). Only the
 // app-side layouts render the provider; the landing site is not wrapped.
@@ -14,12 +15,9 @@ const nextConfig: NextConfig = {
   images: {
     remotePatterns: [
       {
+        // The public file CDN (R2_PUBLIC_URL, by default cdn.pospay.systems).
         protocol: 'https',
-        hostname: '*.r2.cloudflarestorage.com',
-      },
-      {
-        protocol: 'https',
-        hostname: 'cdn.retailsmarterp.com',
+        hostname: new URL(r2PublicOrigin()).hostname,
       },
       {
         protocol: 'https',
@@ -71,19 +69,7 @@ const nextConfig: NextConfig = {
           },
           {
             key: 'Content-Security-Policy',
-            value: [
-              "default-src 'self'",
-              "script-src 'self' 'unsafe-inline' https://*.myfatoorah.com https://static.cloudflareinsights.com https://www.googletagmanager.com",
-              "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-              "font-src 'self' https://fonts.gstatic.com",
-              "img-src 'self' data: blob: https://*.r2.cloudflarestorage.com https://cdn.retailsmarterp.com https://lh3.googleusercontent.com https://images.unsplash.com https://www.google-analytics.com https://www.googletagmanager.com",
-              "media-src 'self' blob: https://cdn.retailsmarterp.com https://*.r2.cloudflarestorage.com",
-              "connect-src 'self' https://*.retailsmarterp.com wss://*.retailsmarterp.com ws://localhost:* https://api.resend.com https://*.myfatoorah.com https://generativelanguage.googleapis.com https://api.deepseek.com https://*.cloudflareinsights.com https://www.google-analytics.com https://www.googletagmanager.com https://analytics.google.com https://*.google-analytics.com https://stats.g.doubleclick.net",
-              "frame-src 'self' blob: https://cdn.retailsmarterp.com https://*.r2.cloudflarestorage.com https://*.myfatoorah.com",
-              "frame-ancestors 'self'",
-              "base-uri 'self'",
-              "form-action 'self' https://*.myfatoorah.com",
-            ].join('; ')
+            value: contentSecurityPolicy(r2PublicOrigin()),
           }
         ]
       }
