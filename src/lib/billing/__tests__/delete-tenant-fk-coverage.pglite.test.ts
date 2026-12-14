@@ -43,7 +43,7 @@ jest.mock('@/lib/db/pool', () => {
  * ticket; the live erasure path is the DELETE of src/app/api/account/companies.
  * Guarded tables (sale_item_performers) are listed on purpose and never deleted here.
  * Each entry is child.constraint->parent. The four subscription references the
- * helper detaches by UPDATE are excluded by table.
+ * helper detaches by UPDATE are excluded by constraint name.
  */
 const UNCOVERED_BASELINE = [
   'accounting_settings.accounting_settings_tenant_id_fkey->tenants',
@@ -91,7 +91,13 @@ const UNCOVERED_BASELINE = [
   'tax_templates.tax_templates_tenant_id_fkey->tenants',
 ]
 
-const DETACHED_SUBSCRIPTION_FKS = new Set(['payment_deposits', 'credit_transactions', 'payhere_transactions', 'gateway_transactions'])
+// The four references the helper detaches by UPDATE before it deletes the subscriptions.
+const DETACHED_SUBSCRIPTION_FKS = new Set([
+  'payment_deposits_subscription_id_subscriptions_id_fk',
+  'credit_transactions_subscription_id_subscriptions_id_fk',
+  'payhere_transactions_subscription_id_fkey',
+  'gateway_transactions_subscription_id_subscriptions_id_fk',
+])
 
 async function deleteOrder(tenantId: string) {
   statements.length = 0
@@ -129,6 +135,8 @@ it('freezes the uncovered foreign keys of the erasure helper', async () => {
     from pg_constraint c where c.contype='f' and c.conrelid<>c.confrelid and not c.condeferrable`)).rows
   // A table is removed when the helper deletes it, or when ON DELETE CASCADE
   // removes it together with a removed parent (at the position of that parent).
+  // Known limit: a cascade through a NULLABLE column removes only the rows that
+  // name the parent; the guard counts the whole table as removed.
   const at = new Map(order.map((table, index) => [table, index]))
   const cascaded = new Set<string>()
   for (let grew = true; grew;) {
@@ -147,7 +155,7 @@ it('freezes the uncovered foreign keys of the erasure helper', async () => {
     at.has(child) && (at.get(child)! < at.get(parent)! || (cascaded.has(child) && at.get(child) === at.get(parent)))
   const uncovered = edges
     .filter(({ rule }) => rule === 'a' || rule === 'r')
-    .filter(({ child, parent }) => at.has(parent) && !(parent === 'subscriptions' && DETACHED_SUBSCRIPTION_FKS.has(child)))
+    .filter(({ parent, name }) => at.has(parent) && !DETACHED_SUBSCRIPTION_FKS.has(name))
     .filter(({ child, parent }) => !removedBefore(child, parent))
     .map(({ child, parent, name }) => child + '.' + name + '->' + parent).sort()
   // Both directions fail: a new gap, and a gap that was closed without
@@ -222,4 +230,9 @@ it('refuses to erase a company whose file is linked from another company', async
   await pg.query('insert into collection_files(collection_id,file_id) values ($1,$2)', [collection, file])
   await expect(cascadeDeleteTenant(x)).rejects.toBeInstanceOf(CrossTenantFileLinkError)
   expect((await pg.query('select 1 from collection_files where collection_id=$1', [collection])).rows).toHaveLength(1)
+  await pg.query('delete from collection_files where collection_id=$1', [collection])
+  const folder = (await pg.query<{ id: string }>("insert into files(tenant_id,file_name,file_url,is_folder) values ($1,'Docs','private/d',true) returning id", [x])).rows[0].id
+  await pg.query('update files set folder_id=$1 where id=$2', [folder, copy])
+  await expect(cascadeDeleteTenant(x)).rejects.toBeInstanceOf(CrossTenantFileLinkError)
+  expect((await pg.query('select folder_id from files where id=$1', [copy])).rows).toEqual([{ folder_id: folder }])
 }, 120000)

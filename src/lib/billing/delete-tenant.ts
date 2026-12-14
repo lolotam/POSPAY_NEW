@@ -220,28 +220,24 @@ export async function cascadeDeleteTenant(
     // deletion until a person settled them.
     await assertNoUnsettledOnlinePayments(tx, tenantId)
 
-    // A file of the company that another company links (a member of its
-    // collection, or a copy that names it as the original) would be removed or
-    // unlinked in that company by the ON DELETE rules of the files. The check
-    // runs before the context of the company is set, so it sees the other
-    // companies too, and the erasure is refused instead.
-    const crossTenantFiles = await tx.execute(sql`
-      SELECT 1 FROM collection_files cf
-        JOIN files f ON f.id = cf.file_id
-        JOIN collections c ON c.id = cf.collection_id
-       WHERE f.tenant_id = ${tenantId} AND c.tenant_id <> ${tenantId}
-      UNION ALL
-      SELECT 1 FROM files copy
-        JOIN files f ON f.id = copy.original_file_id
-       WHERE f.tenant_id = ${tenantId} AND copy.tenant_id <> ${tenantId}
-      LIMIT 1`)
-    if ((crossTenantFiles as unknown as { rows: unknown[] }).rows.length > 0) throw new CrossTenantFileLinkError(tenantId)
-
     // The context of the company is set before the first delete: several of
     // the tables below carry a FORCED policy, and a statement without the
     // context of the company would remove nothing and then trip a foreign key.
     const scopedTx = tx as unknown as TenantDb
     await setTenantContextInTransaction(scopedTx, tenantId)
+
+    // A file of the company that another company links (a version, an audit
+    // row, an inspection photo, a collection member, or a file that names it
+    // as its latest version, original or folder) would be removed or unlinked
+    // in that company by the ON DELETE rules of the files. The guard of the
+    // files (migration 0161) locks each file of the company and reads the
+    // links of every company, so a link added meanwhile waits for the lock;
+    // the erasure is refused instead.
+    const linked = await tx.execute(sql`
+      SELECT 1 FROM files f
+       WHERE f.tenant_id = ${tenantId} AND public.pospay_file_row_has_foreign_dependencies(f.id)
+       LIMIT 1`)
+    if ((linked as unknown as { rows: unknown[] }).rows.length > 0) throw new CrossTenantFileLinkError(tenantId)
 
     // 0. The rows that name the staff, children before parents. The members of
     // a collection carry no tenant column: they go through their collection.
