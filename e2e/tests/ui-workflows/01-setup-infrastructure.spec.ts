@@ -139,7 +139,7 @@ test.describe('UI — Setup Infrastructure (All Business Types)', () => {
           data: {
             name: 'Main Warehouse',
             code: 'WH-MAIN',
-            address: '42 Galle Road, Colombo 03, Western Province, Sri Lanka',
+            address: 'Block 7, Street 42, Salmiya, Kuwait',
             isDefault: true,
           },
         })
@@ -167,7 +167,7 @@ test.describe('UI — Setup Infrastructure (All Business Types)', () => {
           data: {
             name: 'Branch Warehouse',
             code: 'WH-BRANCH',
-            address: '100 Kandy Road, Kadawatha, Gampaha District, Sri Lanka',
+            address: 'Block 6, Street 100, Farwaniya, Kuwait',
           },
         })
         if (res.ok()) {
@@ -290,7 +290,7 @@ test.describe('UI — Setup Infrastructure (All Business Types)', () => {
             paymentMethods: ['cash', 'card', 'bank_transfer'],
             receiptPrintFormat: '80mm',
             showLogoOnReceipt: true,
-            receiptHeader: `${config.companyName}\n42 Galle Road, Colombo 03\nTel: +94 11 234 5678`,
+            receiptHeader: `${config.companyName}\nBlock 7, Street 42, Salmiya\nTel: +965 2234 5678`,
             receiptFooter: 'Thank you for your business!\nGoods sold are not returnable after 7 days.',
           },
         })

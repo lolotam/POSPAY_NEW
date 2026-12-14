@@ -501,33 +501,29 @@ test.describe('UI — Master Data: Categories, Items, Customers, Suppliers', () 
 
           // ── Basic Tab ──
           // Type (individual or company)
-          if (cust.businessType) {
+          // A company fixture fills Company Name (the dialog shows no First
+          // Name for a company); any other fixture is an individual.
+          const isCompany = cust.businessType === 'company'
+          const typeSelect = modal.locator('select').first()
+          await typeSelect.waitFor({ state: 'visible', timeout: 10_000 })
+          const options = await typeSelect.locator('option').allTextContents()
+          const wanted = isCompany ? 'company' : 'individual'
+          const match = options.find(o => o.toLowerCase().includes(wanted))
+          if (match) await typeSelect.selectOption({ label: match })
+
+          if (isCompany) {
+            // FormLabel + FormInput are NOT linked via htmlFor: use the label sibling
+            const compInput = inputNearLabel(/Company Name/)
+            await compInput.waitFor({ state: 'visible', timeout: 5_000 })
+            await compInput.fill(cust.companyName || cust.name)
+          } else {
+            const fnInput = inputNearLabel(/First Name/)
+            await fnInput.waitFor({ state: 'visible', timeout: 5_000 })
+            await fnInput.fill(cust.firstName)
+
             await tryAction(async () => {
-              const typeSelect = modal.locator('select').first()
-              if (await typeSelect.isVisible()) {
-                const options = await typeSelect.locator('option').allTextContents()
-                const match = options.find(o => o.toLowerCase().includes(cust.businessType!.toLowerCase()))
-                if (match) await typeSelect.selectOption({ label: match })
-              }
-            })
-          }
-
-          // First Name — FormLabel + FormInput NOT linked via htmlFor, use label sibling
-          const fnInput = inputNearLabel(/First Name/)
-          await fnInput.waitFor({ state: 'visible', timeout: 5_000 })
-          await fnInput.fill(cust.firstName)
-
-          // Last Name
-          await tryAction(async () => {
-            const lnInput = inputNearLabel(/Last Name/)
-            if (await lnInput.isVisible()) await lnInput.fill(cust.lastName)
-          })
-
-          // Company Name
-          if (cust.companyName) {
-            await tryAction(async () => {
-              const compInput = inputNearLabel(/Company Name/)
-              if (await compInput.isVisible()) await compInput.fill(cust.companyName!)
+              const lnInput = inputNearLabel(/Last Name/)
+              if (await lnInput.isVisible()) await lnInput.fill(cust.lastName)
             })
           }
 
@@ -767,7 +763,7 @@ test.describe('UI — Master Data: Categories, Items, Customers, Suppliers', () 
             const emailInput = modal.getByLabel(/email/i).or(modal.getByPlaceholder(/supplier@/i)).first()
             if (await emailInput.isVisible()) await emailInput.fill(supp.email)
 
-            const phoneInput = modal.getByLabel(/phone/i).or(modal.getByPlaceholder(/\+94/i)).first()
+            const phoneInput = modal.getByLabel(/phone/i).or(modal.getByPlaceholder(/\+965/i)).first()
             if (await phoneInput.isVisible()) await phoneInput.fill(supp.phone)
 
             const addrArea = modal.locator('textarea').first()

@@ -395,7 +395,7 @@ test.describe('UI — Work Orders & Appointments (Auto Service)', () => {
 
           // Assessor info
           await tryAction(async () => { await fillField(page, 'Assessor Name', 'Mr. Kamal Perera') })
-          await tryAction(async () => { await fillField(page, 'Assessor Phone', '+94 77 234 5678') })
+          await tryAction(async () => { await fillField(page, 'Assessor Phone', '+965 2234 5678') })
           await tryAction(async () => { await fillField(page, 'Assessor Email', 'kamal.perera@insureco.lk') })
 
           // Add service line
