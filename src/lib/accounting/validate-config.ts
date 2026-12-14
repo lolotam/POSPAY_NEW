@@ -7,6 +7,7 @@ import { eq } from 'drizzle-orm'
 import { NextResponse } from 'next/server'
 import { withTenant, type TenantDb } from '@/lib/db'
 import { systemTenant } from '@/lib/db/system-tenant'
+import { readCustomerAdvancesAccount } from '@/lib/accounting/customer-advance'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type DbOrTx = any
@@ -178,17 +179,18 @@ function missingAccountsResponse(missing: string[]): NextResponse {
 export async function requireCustomerAdvancesAccount(
   tx: Pick<TenantDb, 'select'>,
   tenantId: string,
+  options: { settledByRecordedAccounts?: boolean } = {},
 ): Promise<NextResponse | null> {
-  const [settings] = await tx.select({
-    autoPostSales: accountingSettings.autoPostSales,
-    advanceAccountId: accountingSettings.defaultAdvanceReceivedAccountId,
-  })
-    .from(accountingSettings)
-    .where(eq(accountingSettings.tenantId, tenantId))
-    // Keep the accounting settings stable through posting.
-    .for('share')
+  const settings = await readCustomerAdvancesAccount(tx, tenantId)
 
-  return settings?.autoPostSales && !settings.advanceAccountId
+  // The money of the instalments of a layaway was credited to the account of
+  // the advance of the day they were collected. When the instalments credit
+  // the whole money of the contract, the account of today is not needed: the
+  // sale settles against the accounts the instalments built (fix round 3,
+  // P1-b).
+  if (options.settledByRecordedAccounts) return null
+
+  return settings.autoPostSales && !settings.advanceAccountId
     ? missingAccountsResponse(['Customer Advances'])
     : null
 }

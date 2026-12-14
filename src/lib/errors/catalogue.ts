@@ -234,6 +234,13 @@ export const ERROR_CATALOGUE = {
   // credit of the customer and to nowhere else.
   LAYAWAY_FULLY_PAID_CANNOT_FORFEIT: { params: {} },
   LAYAWAY_PAYOUT_REFUSED: { params: {} },
+  // The tax of the lines of a layaway that cannot be proven against the
+  // header of the contract: the invoice of the completion would carry a tax
+  // that the return of a line cannot reverse.
+  LAYAWAY_TAX_SPLIT_UNPROVEN: { params: {} },
+  // The tenders of a sale that cannot be proven (the money of a layaway that
+  // comes in through its instalments): no money is paid back on it.
+  SALE_TENDERS_UNVERIFIED: { params: {} },
 
   // The returns of a sale: a line cannot be returned more than what is left of it.
   RETURN_ITEM_OVER_QUANTITY: { params: {} },

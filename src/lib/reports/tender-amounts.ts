@@ -19,6 +19,7 @@ import { zonedDayBounds } from '@/lib/time/zoned-day-bounds'
 import { isValidTimeZone } from '@/lib/branches/timezone'
 import {
   notLayawaySummaryRow,
+  oneSummaryRowPerSale,
   readLayawaySummaryRows,
   readLayawaySummaryTenders,
 } from '@/lib/layaways/summary-payment'
@@ -235,7 +236,9 @@ export async function getTenderAmountsByMethod(
     })
   }
 
-  for (const summaryRow of summaryRows) {
+  // The money of an invoice is added once: two rows of the same invoice
+  // stand for the same money (fix round 3, P2-1).
+  for (const summaryRow of oneSummaryRowPerSale(summaryRows)) {
     const tenders = summaryTenders.get(summaryRow.saleId)
     if (!tenders) continue
     for (const tender of tenders) {

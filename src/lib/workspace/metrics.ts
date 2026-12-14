@@ -14,6 +14,7 @@ import { moneyText } from '@/lib/utils/money-values'
 import { getChangeByDay } from '@/lib/reports/tender-amounts'
 import {
   notLayawaySummaryRow,
+  oneSummaryRowPerSale,
   readLayawaySummaryRows,
   readLayawaySummaryTenders,
 } from '@/lib/layaways/summary-payment'
@@ -367,7 +368,9 @@ const CHARTS: Record<string, ChartFn> = {
     for (const row of rows) {
       totalsByMethod.set(row.method, moneyText(row.total, currency))
     }
-    for (const summaryRow of summaryRows) {
+    // The money of an invoice is added once: two rows of the same invoice
+    // stand for the same money (fix round 3, P2-1).
+    for (const summaryRow of oneSummaryRowPerSale(summaryRows)) {
       const tenders = summaryTenders.get(summaryRow.saleId)
       if (!tenders) continue
       for (const tender of tenders) {

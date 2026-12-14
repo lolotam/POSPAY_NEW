@@ -143,6 +143,8 @@
     "SALE_VOID_FAILED": "The sale could not be voided. Please try again.",
     "LAYAWAY_FULLY_PAID_CANNOT_FORFEIT": "A fully paid layaway cannot be forfeited. Cancel it instead: the amount paid goes back to the credit of the customer.",
     "LAYAWAY_PAYOUT_REFUSED": "The money of a cancelled or forfeited layaway goes back to the store credit of the customer. No cash, card or bank payout is possible.",
+    "LAYAWAY_TAX_SPLIT_UNPROVEN": "The tax of the lines of this layaway cannot be proven against its header, so the layaway cannot be completed.",
+    "SALE_TENDERS_UNVERIFIED": "The tenders of this invoice cannot be proven, so it cannot be returned.",
     "RETURN_ITEM_OVER_QUANTITY": "The quantity returned is more than what is left of the item.",
     "RETURN_SERIAL_ALREADY_RETURNED": "This serial number was already returned on an earlier return of this invoice.",
     "STOCK_TRANSFER_SOURCE_NOT_FOUND": "The source warehouse was not found, or it is inactive.",

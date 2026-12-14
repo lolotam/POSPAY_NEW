@@ -39,6 +39,39 @@ export interface LayawayPayoutRequest {
   refundMethod?: string | null
 }
 
+/**
+ * The keys a request that CANCELS a layaway may carry.
+ *
+ * The request of a cancellation names the status of the contract and why it
+ * is cancelled, and nothing else: a key that is not named here is a request
+ * the route does not know, and it may be a request for a payout (fix round 3,
+ * P2-2).
+ */
+export const LAYAWAY_CANCEL_ALLOWED_KEYS: readonly string[] = [
+  'status',
+  'cancellationReason',
+  'dueDate',
+  'notes',
+  'expectedUpdatedAt',
+  'refundToCredit',
+  'refundAmount',
+  'refundMethod',
+]
+
+/**
+ * The keys a request that FORFEITS a layaway may carry.
+ *
+ * The request of a forfeit names the share of the money that goes back to the
+ * credit of the customer and why the contract is forfeited.
+ */
+export const LAYAWAY_FORFEIT_ALLOWED_KEYS: readonly string[] = [
+  'refundPercentage',
+  'refundAmount',
+  'refundToCredit',
+  'refundMethod',
+  'reason',
+]
+
 /** The options of the reading of a payout request. */
 export interface LayawayPayoutOptions {
   /**
@@ -50,6 +83,14 @@ export interface LayawayPayoutOptions {
    * request for a payout there.
    */
   allowRefundAmount?: boolean
+  /**
+   * The keys the request may carry, when the reader knows them.
+   *
+   * A key that is not named here is a request the route does not know, and it
+   * may be a request for a payout: the refusal comes before the validation
+   * strips it (fix round 3, P2-2).
+   */
+  allowedKeys?: readonly string[]
 }
 
 /**
@@ -109,6 +150,16 @@ export function layawayPayoutRefusalFromRaw(
   const body = raw as Record<string, unknown>
 
   const refusal = { error: LAYAWAY_PAYOUT_REFUSED_MESSAGE, code: LAYAWAY_PAYOUT_REFUSED }
+
+  // The request may only carry the keys the operation names. A key that is
+  // not one of them asks for something the operation does not do, and the
+  // operation may be a payout of the money of the layaway (fix round 3,
+  // P2-2).
+  if (options.allowedKeys) {
+    for (const key of Object.keys(body)) {
+      if (!options.allowedKeys.includes(key)) return refusal
+    }
+  }
 
   if (body.refundToCredit === false) return refusal
 

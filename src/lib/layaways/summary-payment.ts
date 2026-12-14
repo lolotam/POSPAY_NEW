@@ -23,13 +23,14 @@
  * the receipt that brought it in.
  */
 
-import { and, eq, gte, inArray, lte, sql, type SQL } from 'drizzle-orm'
+import { and, eq, gte, inArray, lte, or, sql, type SQL } from 'drizzle-orm'
 import { layawayPayments, layaways, payments, sales, type PaymentMethod } from '@/lib/db/schema'
-import { compareMoney, sumMoney } from '@/lib/money'
+import { compareMoney, roundMoney, sumMoney } from '@/lib/money'
 import { moneyText } from '@/lib/utils/money-values'
 import {
   isLayawaySummaryRow,
   layawayNoOfSummaryReference,
+  layawaySummaryReference,
   LAYAWAY_SUMMARY_REFERENCE_PREFIX,
   LAYAWAY_SUMMARY_REFERENCE_PREFIX_LENGTH,
 } from '@/lib/layaways/summary-reference'
@@ -49,6 +50,71 @@ export {
   layawayNoOfSummaryReference,
   layawaySummaryReference,
 } from '@/lib/layaways/summary-reference'
+
+/**
+ * The reference of the summary row of the OLD completion.
+ *
+ * Before the marker was reserved, the completion wrote the summary of a
+ * layaway as a free text: `Layaway payments from LAY-000001`. The row was
+ * written with the method of the cash and with the receiver of the cashier
+ * who completed the contract, so it looked like an ordinary receipt of cash.
+ *
+ * A return of such an invoice would pay the money of the customer back in
+ * cash, even when the instalments were paid with a card. The reader of the
+ * money of a sale therefore recognises this reference too, and proves it
+ * against the contract it names, exactly like the new marker (fix round 3,
+ * P1-c).
+ */
+export const LAYAWAY_LEGACY_REFERENCE_PREFIX = 'Layaway payments from '
+
+/** The reference of the summary row of the old completion. */
+export function legacyLayawaySummaryReference(layawayNo: string): string {
+  return `${LAYAWAY_LEGACY_REFERENCE_PREFIX}${layawayNo}`
+}
+
+/**
+ * The number of the layaway the old free text names, when it names one.
+ */
+export function legacyLayawayNoOfReference(reference: string | null | undefined): string | null {
+  if (typeof reference !== 'string') return null
+  if (!reference.startsWith(LAYAWAY_LEGACY_REFERENCE_PREFIX)) return null
+  const layawayNo = reference.slice(LAYAWAY_LEGACY_REFERENCE_PREFIX.length).trim()
+  return layawayNo.length > 0 ? layawayNo : null
+}
+
+/** The kind of the link a payment row carries to a layaway. */
+export type LayawayLinkKind = 'marker' | 'legacy'
+
+/** A link from a payment row to the layaway it stands for. */
+export interface LayawayLink {
+  /** Whether the link is the new marker or the old free text. */
+  kind: LayawayLinkKind
+  /** The contract the link names. */
+  layawayNo: string
+}
+
+/**
+ * The link a payment row carries, when it carries one.
+ *
+ * The row of the new marker is recognised by its reference AND by the
+ * receiver it does not have: a receipt of a cashier that carries the very
+ * same words is a real receipt and never a summary. The row of the old
+ * completion carried the receiver of the cashier, so it is recognised by its
+ * free text alone.
+ */
+export function layawayLinkOfRow(row: {
+  reference?: string | null
+  receivedBy?: string | null
+}): LayawayLink | null {
+  if (isLayawaySummaryRow(row)) {
+    const layawayNo = layawayNoOfSummaryReference(row.reference ?? null)
+    if (layawayNo) return { kind: 'marker', layawayNo }
+    return null
+  }
+  const legacyNo = legacyLayawayNoOfReference(row.reference ?? null)
+  if (legacyNo) return { kind: 'legacy', layawayNo: legacyNo }
+  return null
+}
 
 /**
  * The SQL condition that matches the marker of the summary LITERALLY.
@@ -132,20 +198,25 @@ export function summariseLayawayReceipts(
   if (tenders.length === 0) {
     return { tenders, method: 'cash' }
   }
-  if (tenders.length === 1) {
-    return { tenders, method: tenders[0].method }
-  }
 
-  // Several methods: the method of the largest receipt wins, and a tie is
-  // broken by the first receipt that carries it (R08).
-  let winner = tenders[0]
-  for (const tender of tenders) {
-    if (compareMoney(tender.amount, winner.amount, currency) > 0) {
-      winner = tender
+  // Several methods: the method of the header is the method of the LARGEST
+  // SINGLE RECEIPT, and a tie is broken by the first receipt that carries it
+  // (R08). The sum of a method is never the method of the header: three
+  // thousand in cash and five thousand on a card make the invoice a card
+  // invoice, even though the cash adds up to six thousand over two
+  // instalments.
+  let winnerMethod: PaymentMethod = tenders[0].method
+  let winnerAmount = roundMoney('0', currency)
+  for (const receipt of receipts) {
+    const amount = moneyText(receipt.amount, currency)
+    if (compareMoney(amount, '0', currency) <= 0) continue
+    if (compareMoney(amount, winnerAmount, currency) > 0) {
+      winnerAmount = amount
+      winnerMethod = receipt.paymentMethod
     }
   }
 
-  return { tenders, method: winner.method }
+  return { tenders, method: winnerMethod }
 }
 
 /** The summary of the layaway, as the completion writes it. */
@@ -172,6 +243,13 @@ export interface LayawaySummaryRowInput {
   customerId?: string | null
   /** The total of the sale, when the reader knows it. */
   saleTotal?: string | null
+  /**
+   * The amount the summary row carries, when the reader knows it.
+   *
+   * The summary stands for the money that was paid: a row that carries
+   * another amount proves nothing.
+   */
+  summaryAmount?: string | null
 }
 
 /** A summary row, with the context a reader of the money needs. */
@@ -226,6 +304,8 @@ export async function readLayawaySummaryRows(
       reference: payments.reference,
       customerId: sales.customerId,
       saleTotal: sales.total,
+      // The amount the summary carries: the money the instalments brought in.
+      summaryAmount: payments.amount,
       date: (filters.period?.day ?? sql`TO_CHAR(${sales.createdAt}, 'YYYY-MM-DD')`) as SQL<string>,
       branchId: payments.branchId,
     })
@@ -277,41 +357,238 @@ export interface LayawaySummaryReceipts {
 }
 
 /**
- * The sales that carry a summary of a layaway, grouped by the contract the
- * summary names.
+ * The rows of a company that carry a link to a layaway, grouped by the
+ * contract the link names.
  *
- * A summary stands for ONE contract and ONE invoice: when two invoices of the
- * same company carry the summary of the same layaway, the summary proves
- * nothing (the reader cannot tell which invoice the instalments belong to),
- * so no reader may substitute the receipts for it.
+ * A link stands for ONE contract and ONE invoice: when two rows of the same
+ * company carry a link to the same layaway (two summary rows on one invoice,
+ * or the link of one contract on two invoices), the link proves nothing (the
+ * reader cannot tell which invoice the instalments belong to), so no reader
+ * may substitute the receipts for it.
  */
-async function readSummarySalesByLayawayNo(
+interface LayawayLinkRow {
+  /** The number of the rows that carry a link to the contract. */
+  rowCount: number
+  /** The invoice that carries the link, when there is exactly one row. */
+  saleId: string | null
+  /** The kind of the link of that row. */
+  kind: LayawayLinkKind | null
+}
+
+async function readLayawayLinkRows(
   db: DbLike,
   tenantId: string,
-): Promise<Map<string, Set<string>>> {
+  layawayNos: readonly string[],
+): Promise<Map<string, LayawayLinkRow>> {
+  const linksByLayawayNo = new Map<string, LayawayLinkRow>()
+  if (layawayNos.length === 0) return linksByLayawayNo
+
+  // The links are found by their reference: the marker of the new completion
+  // and the free text of the old one. Nothing else is read.
+  const referenceFilters: SQL[] = [
+    inArray(payments.reference, layawayNos.map(layawaySummaryReference)),
+    inArray(payments.reference, layawayNos.map(legacyLayawaySummaryReference)),
+  ]
+
   const rows = await db
-    .select({ saleId: payments.saleId, reference: payments.reference })
+    .select({
+      saleId: payments.saleId,
+      reference: payments.reference,
+      receivedBy: payments.receivedBy,
+    })
     .from(payments)
     .innerJoin(sales, and(eq(payments.saleId, sales.id), eq(sales.tenantId, tenantId)))
     .where(
       and(
         eq(payments.tenantId, tenantId),
-        layawaySummaryRow(),
-        // A voided invoice is not an invoice any more: the summary of a voided
-        // invoice proves nothing.
+        // A voided receipt is not a link, and a voided invoice is not an
+        // invoice any more: the link of a voided invoice proves nothing.
+        sql`${payments.voidedAt} IS NULL`,
         sql`${sales.status} != 'void'`,
+        or(...referenceFilters),
       ),
     )
 
-  const salesByLayawayNo = new Map<string, Set<string>>()
   for (const row of rows) {
-    const layawayNo = layawayNoOfSummaryReference(row.reference)
-    if (!layawayNo) continue
-    const set = salesByLayawayNo.get(layawayNo) ?? new Set<string>()
-    set.add(row.saleId)
-    salesByLayawayNo.set(layawayNo, set)
+    const link = layawayLinkOfRow(row)
+    if (!link) continue
+    const entry = linksByLayawayNo.get(link.layawayNo) ?? {
+      rowCount: 0,
+      saleId: null,
+      kind: null,
+    }
+    entry.rowCount += 1
+    entry.saleId = row.saleId
+    entry.kind = link.kind
+    linksByLayawayNo.set(link.layawayNo, entry)
   }
-  return salesByLayawayNo
+  return linksByLayawayNo
+}
+
+/**
+ * A link from a payment row to a layaway, with the invoice it belongs to.
+ */
+export interface LayawayLinkInput {
+  /** Whether the link is the new marker or the old free text. */
+  kind: LayawayLinkKind
+  /** The contract the link names. */
+  layawayNo: string
+  /** The invoice the link belongs to. */
+  saleId: string
+  /** The customer of the invoice, when the reader knows it. */
+  customerId?: string | null
+  /** The total of the invoice, when the reader knows it. */
+  saleTotal?: string | null
+  /** The amount the link row carries, when the reader knows it. */
+  linkAmount?: string | null
+}
+
+/** What the proof of a link says. */
+export interface LayawayLinkProof {
+  /** The contract the link names, when it exists. */
+  layawayId: string | null
+  /** Whether the link proves the receipts of its contract. */
+  proven: boolean
+  /** The receipts the link stands for. */
+  receipts: LayawayReceiptDetail[]
+}
+
+/**
+ * The proof of the links of a reader: the receipts a link stands for, when
+ * the link can be proven.
+ *
+ * A link is proven when the contract it names exists in the tenant, is
+ * completed, belongs to the same customer as the invoice, carries the same
+ * total, carries the same amount that was paid, and exactly ONE row of the
+ * company links to it (fix round 3, P1-c and P2-1). A link that cannot be
+ * proven stands for no tender at all.
+ */
+async function proveLayawayLinks(
+  db: DbLike,
+  tenantId: string,
+  links: readonly LayawayLinkInput[],
+  currency: string,
+): Promise<Map<string, LayawayLinkProof>> {
+  const proofs = new Map<string, LayawayLinkProof>()
+  const layawayNos: string[] = []
+  for (const link of links) {
+    if (!layawayNos.includes(link.layawayNo)) layawayNos.push(link.layawayNo)
+  }
+  if (layawayNos.length === 0) return proofs
+
+  const contracts = await db
+    .select()
+    .from(layaways)
+    .where(and(eq(layaways.tenantId, tenantId), inArray(layaways.layawayNo, layawayNos)))
+
+  const contractByLayawayNo = new Map<string, typeof layaways.$inferSelect>()
+  for (const contract of contracts) {
+    contractByLayawayNo.set(contract.layawayNo, contract)
+  }
+
+  const contractIds = contracts.map((contract: { id: string }) => contract.id)
+  const receipts = contractIds.length > 0
+    ? await db
+        .select({
+          id: layawayPayments.id,
+          layawayId: layawayPayments.layawayId,
+          paymentMethod: layawayPayments.paymentMethod,
+          amount: layawayPayments.amount,
+          createdAt: layawayPayments.createdAt,
+        })
+        .from(layawayPayments)
+        .where(
+          and(
+            eq(layawayPayments.tenantId, tenantId),
+            inArray(layawayPayments.layawayId, contractIds),
+          ),
+        )
+        .orderBy(layawayPayments.createdAt, layawayPayments.id)
+    : []
+
+  const receiptsByLayawayId = new Map<string, LayawayReceiptDetail[]>()
+  for (const receipt of receipts) {
+    const list = receiptsByLayawayId.get(receipt.layawayId) ?? []
+    list.push({
+      id: receipt.id,
+      paymentMethod: receipt.paymentMethod,
+      amount: receipt.amount,
+      createdAt: receipt.createdAt,
+    })
+    receiptsByLayawayId.set(receipt.layawayId, list)
+  }
+
+  const linkRows = await readLayawayLinkRows(db, tenantId, layawayNos)
+
+  for (const link of links) {
+    const contract = contractByLayawayNo.get(link.layawayNo)
+    const unproven: LayawayLinkProof = {
+      layawayId: contract?.id ?? null,
+      proven: false,
+      receipts: [],
+    }
+
+    if (!contract) {
+      proofs.set(link.saleId, unproven)
+      continue
+    }
+    if (contract.status !== 'completed') {
+      proofs.set(link.saleId, unproven)
+      continue
+    }
+
+    // The link stands for ONE invoice of the company: two rows that link to
+    // the same contract prove nothing.
+    const linkRow = linkRows.get(link.layawayNo)
+    if (
+      !linkRow ||
+      linkRow.rowCount !== 1 ||
+      linkRow.saleId !== link.saleId ||
+      linkRow.kind !== link.kind
+    ) {
+      proofs.set(link.saleId, unproven)
+      continue
+    }
+
+    // The customer of the invoice is the customer of the contract.
+    if (!contract.customerId || contract.customerId !== link.customerId) {
+      proofs.set(link.saleId, unproven)
+      continue
+    }
+
+    // The total of the invoice is the total of the contract.
+    if (link.saleTotal && compareMoney(contract.total, link.saleTotal, currency) !== 0) {
+      proofs.set(link.saleId, unproven)
+      continue
+    }
+
+    const paidText = moneyText(contract.paidAmount, currency)
+
+    // The amount the link row carries is the money that was paid.
+    if (link.linkAmount && compareMoney(link.linkAmount, paidText, currency) !== 0) {
+      proofs.set(link.saleId, unproven)
+      continue
+    }
+
+    // The receipts of the contract add up to the money that was paid.
+    const contractReceipts = receiptsByLayawayId.get(contract.id) ?? []
+    const receiptsTotal = sumMoney(
+      contractReceipts.map((receipt) => moneyText(receipt.amount, currency)),
+      currency,
+    )
+    if (compareMoney(receiptsTotal, paidText, currency) !== 0) {
+      proofs.set(link.saleId, unproven)
+      continue
+    }
+
+    proofs.set(link.saleId, {
+      layawayId: contract.id,
+      proven: true,
+      receipts: contractReceipts,
+    })
+  }
+
+  return proofs
 }
 
 /**
@@ -333,89 +610,61 @@ export async function readLayawaySummaryReceipts(
   const receiptsBySaleId = new Map<string, LayawaySummaryReceipts>()
   if (rows.length === 0) return receiptsBySaleId
 
-  const layawayNos: string[] = []
-  for (const row of rows) {
-    const layawayNo = layawayNoOfSummaryReference(row.reference)
-    if (layawayNo && !layawayNos.includes(layawayNo)) layawayNos.push(layawayNo)
-  }
-  if (layawayNos.length === 0) return receiptsBySaleId
-
-  const contracts = await db
-    .select()
-    .from(layaways)
-    .where(and(eq(layaways.tenantId, tenantId), inArray(layaways.layawayNo, layawayNos)))
-
-  const contractByLayawayNo = new Map<string, typeof layaways.$inferSelect>()
-  for (const contract of contracts) {
-    contractByLayawayNo.set(contract.layawayNo, contract)
-  }
-
-  const receipts = await db
-    .select({
-      id: layawayPayments.id,
-      layawayId: layawayPayments.layawayId,
-      paymentMethod: layawayPayments.paymentMethod,
-      amount: layawayPayments.amount,
-      createdAt: layawayPayments.createdAt,
-    })
-    .from(layawayPayments)
-    .where(
-      and(
-        eq(layawayPayments.tenantId, tenantId),
-        inArray(
-          layawayPayments.layawayId,
-          contracts.map((contract: { id: string }) => contract.id),
-        ),
-      ),
-    )
-    .orderBy(layawayPayments.createdAt, layawayPayments.id)
-
-  const receiptsByLayawayId = new Map<string, LayawayReceiptDetail[]>()
-  for (const receipt of receipts) {
-    const list = receiptsByLayawayId.get(receipt.layawayId) ?? []
-    list.push({
-      id: receipt.id,
-      paymentMethod: receipt.paymentMethod,
-      amount: receipt.amount,
-      createdAt: receipt.createdAt,
-    })
-    receiptsByLayawayId.set(receipt.layawayId, list)
-  }
-
-  // The invoices that carry a summary of a contract: exactly one, or the
-  // summary proves nothing.
-  const salesByLayawayNo = await readSummarySalesByLayawayNo(db, tenantId)
-
+  // The links of the rows, with the invoice they belong to. An invoice that
+  // carries two links proves nothing: the reader cannot tell which one of
+  // them stands for the instalments (fix round 3, P2-1).
+  const links: LayawayLinkInput[] = []
+  const linkCountBySaleId = new Map<string, number>()
   for (const row of rows) {
     const layawayNo = layawayNoOfSummaryReference(row.reference)
     if (!layawayNo) continue
+    linkCountBySaleId.set(row.saleId, (linkCountBySaleId.get(row.saleId) ?? 0) + 1)
+    links.push({
+      kind: 'marker',
+      layawayNo,
+      saleId: row.saleId,
+      customerId: row.customerId ?? null,
+      saleTotal: row.saleTotal ?? null,
+      linkAmount: row.summaryAmount ?? null,
+    })
+  }
+  if (links.length === 0) return receiptsBySaleId
 
-    const contract = contractByLayawayNo.get(layawayNo)
-    if (!contract) continue
-    if (contract.status !== 'completed') continue
-    if (row.customerId && contract.customerId !== row.customerId) continue
-    if (row.saleTotal && compareMoney(contract.total, row.saleTotal, currency) !== 0) continue
+  const proofs = await proveLayawayLinks(db, tenantId, links, currency)
 
-    const carryingSales = salesByLayawayNo.get(layawayNo)
-    if (!carryingSales || carryingSales.size !== 1) continue
+  for (const link of links) {
+    if ((linkCountBySaleId.get(link.saleId) ?? 0) !== 1) continue
+    const proof = proofs.get(link.saleId)
+    if (!proof || !proof.proven || !proof.layawayId) continue
 
-    const contractReceipts = receiptsByLayawayId.get(contract.id) ?? []
-    const receiptsTotal = sumMoney(
-      contractReceipts.map((receipt) => moneyText(receipt.amount, currency)),
-      currency,
-    )
-    if (compareMoney(receiptsTotal, moneyText(contract.paidAmount, currency), currency) !== 0) {
-      continue
-    }
-
-    receiptsBySaleId.set(row.saleId, {
-      layawayId: contract.id,
-      layawayNo: contract.layawayNo,
-      receipts: contractReceipts,
+    receiptsBySaleId.set(link.saleId, {
+      layawayId: proof.layawayId,
+      layawayNo: link.layawayNo,
+      receipts: proof.receipts,
     })
   }
 
   return receiptsBySaleId
+}
+
+/**
+ * The rows of a reader, ONE row per invoice.
+ *
+ * Two rows of the same invoice stand for the same money, so the money of an
+ * invoice is added once, by the first row that names it (fix round 3,
+ * P2-1).
+ */
+export function oneSummaryRowPerSale<T extends { saleId: string }>(
+  rows: readonly T[],
+): T[] {
+  const seen = new Set<string>()
+  const unique: T[] = []
+  for (const row of rows) {
+    if (seen.has(row.saleId)) continue
+    seen.add(row.saleId)
+    unique.push(row)
+  }
+  return unique
 }
 
 /**
@@ -540,53 +789,55 @@ export async function substituteLayawayTenders(
     voidedAt: row.voidedAt ?? null,
   }))
 
-  const summaryIndexes: number[] = []
+  // The links of the rows: the marker of the new completion and the free text
+  // of the old one. Both stand for the instalments of a contract, and both
+  // are proved the same way (fix round 3, P1-c).
+  const linkIndexes: number[] = []
+  const links: LayawayLinkInput[] = []
   for (const [index, row] of rows.entries()) {
-    if (isLayawaySummaryRow(row)) summaryIndexes.push(index)
+    const link = layawayLinkOfRow(row)
+    if (!link) continue
+    linkIndexes.push(index)
+    links.push({
+      kind: link.kind,
+      layawayNo: link.layawayNo,
+      saleId: sale.id,
+      customerId: sale.customerId ?? null,
+      saleTotal: sale.total ?? null,
+      linkAmount: moneyText(row.amount, currency),
+    })
   }
 
-  if (summaryIndexes.length === 0) {
+  if (linkIndexes.length === 0) {
     return { rows: plainRows, receipts: [], isLayawaySale: false, unverified: false }
   }
 
-  // More than one summary on the sale: nothing of it can be proven.
-  if (summaryIndexes.length > 1) {
+  // More than one link on the sale: nothing of it can be proven.
+  if (linkIndexes.length > 1) {
     return {
-      rows: plainRows.filter((_row, index) => !summaryIndexes.includes(index)),
+      rows: plainRows.filter((_row, index) => !linkIndexes.includes(index)),
       receipts: [],
       isLayawaySale: true,
       unverified: true,
     }
   }
 
-  const summaryIndex = summaryIndexes[0]
-  const summaryRow = rows[summaryIndex]
+  const linkIndex = linkIndexes[0]
+  const proofs = await proveLayawayLinks(db, tenantId, links, currency)
+  const proof = proofs.get(sale.id)
 
-  const receiptsBySaleId = await readLayawaySummaryReceipts(
-    db,
-    tenantId,
-    [
-      {
-        saleId: sale.id,
-        reference: summaryRow.reference ?? null,
-        customerId: sale.customerId ?? null,
-        saleTotal: sale.total ?? null,
-      },
-    ],
-    currency,
-  )
-  const found = receiptsBySaleId.get(sale.id)
-
-  if (!found) {
+  if (!proof || !proof.proven) {
+    // The link could not be proven: it stands for no tender at all, and the
+    // header of the sale may not stand in for it either.
     return {
-      rows: plainRows.filter((_row, index) => index !== summaryIndex),
+      rows: plainRows.filter((_row, index) => index !== linkIndex),
       receipts: [],
       isLayawaySale: true,
       unverified: true,
     }
   }
 
-  const instalments = found.receipts.map((receipt) => ({
+  const instalments = proof.receipts.map((receipt) => ({
     method: receipt.paymentMethod as string,
     amount: moneyText(receipt.amount, currency),
     appliedAmount: moneyText(receipt.amount, currency),
@@ -594,14 +845,14 @@ export async function substituteLayawayTenders(
   }))
 
   const substituted = [
-    ...plainRows.slice(0, summaryIndex),
+    ...plainRows.slice(0, linkIndex),
     ...instalments,
-    ...plainRows.slice(summaryIndex + 1),
+    ...plainRows.slice(linkIndex + 1),
   ]
 
   return {
     rows: substituted,
-    receipts: found.receipts,
+    receipts: proof.receipts,
     isLayawaySale: true,
     unverified: false,
   }

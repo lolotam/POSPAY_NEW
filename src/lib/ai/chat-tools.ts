@@ -14,6 +14,7 @@ import { branchFilter, warehouseBranchFilter, type BranchScope } from '@/lib/bra
 import {
   layawaySummaryRow,
   notLayawaySummaryRow,
+  oneSummaryRowPerSale,
   readLayawaySummaryTenders,
 } from '@/lib/layaways/summary-payment'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
@@ -138,8 +139,11 @@ export const chatTools: ChatTool[] = [
         total: sql<number>`COALESCE(SUM(${payments.amount}::numeric), 0)::float`,
         count: sql<number>`count(*)::int`,
       }).from(payments)
-        .innerJoin(sales, eq(payments.saleId, sales.id))
+        .innerJoin(sales, and(eq(payments.saleId, sales.id), eq(sales.tenantId, tenantId)))
         .where(and(
+          // Explicit tenant filters on both tables, never RLS alone (WSR-012).
+          // A missing tenant reads nothing.
+          eq(payments.tenantId, tenantId),
           gte(sales.createdAt, today),
           eq(sales.status, 'completed'),
           isNull(payments.voidedAt),
@@ -167,10 +171,24 @@ export const chatTools: ChatTool[] = [
           saleTotal: sales.total,
         })
         .from(payments)
-        .innerJoin(sales, eq(payments.saleId, sales.id))
+        .innerJoin(
+          sales,
+          tenantId
+            ? and(eq(payments.saleId, sales.id), eq(sales.tenantId, tenantId))
+            : eq(payments.saleId, sales.id),
+        )
         .where(and(
           gte(sales.createdAt, today),
           eq(sales.status, 'completed'),
+          // A voided receipt is not money that came in, and a return is not a
+          // sale: the summaries of the day are the summaries of the sales
+          // (fix round 3, P2-3).
+          isNull(payments.voidedAt),
+          eq(sales.isReturn, false),
+          // The company of the rows: the tool may run on a connection that is
+          // not restricted by the rows of the company.
+          tenantId ? eq(payments.tenantId, tenantId) : undefined,
+          tenantId ? eq(sales.tenantId, tenantId) : undefined,
           layawaySummaryRow(),
           branchFilter(scope, payments.branchId),
           branchFilter(scope, sales.branchId),
@@ -186,7 +204,9 @@ export const chatTools: ChatTool[] = [
         entry.count += Number(row.count || 0)
         totals.set(row.method, entry)
       }
-      for (const summaryRow of summaryRows) {
+      // The money of an invoice is added once: two rows of the same invoice
+      // stand for the same money (fix round 3, P2-1).
+      for (const summaryRow of oneSummaryRowPerSale(summaryRows)) {
         const tenders = summaryTenders.get(summaryRow.saleId)
         if (!tenders) continue
         for (const tender of tenders) {

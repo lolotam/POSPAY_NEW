@@ -12,6 +12,7 @@ import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
 import { getChangeByDay, getTenderAmountsByMethod, type TenderAmountsByMethod } from '@/lib/reports/tender-amounts'
 import {
   notLayawaySummaryRow,
+  oneSummaryRowPerSale,
   readLayawaySummaryRows,
   readLayawaySummaryTenders,
 } from '@/lib/layaways/summary-payment'
@@ -543,7 +544,9 @@ export async function getDailySales(
     [sql`${sales.status} != 'void'`, eq(sales.isReturn, false), branchFilter(scope, payments.branchId)],
   )
   const summaryTenders = await readLayawaySummaryTenders(db, tenantId, summaryRows, currency)
-  for (const summaryRow of summaryRows) {
+  // The money of an invoice is added once: two rows of the same invoice
+  // stand for the same money (fix round 3, P2-1).
+  for (const summaryRow of oneSummaryRowPerSale(summaryRows)) {
     const tenders = summaryTenders.get(summaryRow.saleId)
     if (!tenders) continue
     if (!paymentMap.has(summaryRow.date)) paymentMap.set(summaryRow.date, {})

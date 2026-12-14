@@ -2816,6 +2816,24 @@ export async function POST(request: NextRequest) {
                 }
               })
 
+              // The tenders of the original sale could not be proven: the
+              // money of a layaway comes in through its instalments, and a
+              // reader that cannot prove them knows nothing about the money
+              // of the invoice. No money is paid back on such an invoice, and
+              // the return is refused here, BEFORE anything is written (fix
+              // round 3, P1-c).
+              if (tendersUnverified) {
+                return {
+                  errorResponse: NextResponse.json(
+                    {
+                      error: 'The tenders of the original sale cannot be proven, so the return is refused.',
+                      code: 'SALE_TENDERS_UNVERIFIED',
+                    },
+                    { status: 400 },
+                  ),
+                }
+              }
+
               const basis = {
                 // Station 3.4 (decision D4, fix round 6): the rows the plan of
                 // the return reads are the very same rows the consumption of

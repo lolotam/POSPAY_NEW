@@ -1,17 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenantTransaction } from '@/lib/db'
-import { layaways, layawayItems, layawayPayments, sales, saleItems, payments, items as itemsTable, warehouseStock, stockMovements, warehouses, workOrderParts, workOrders, heldSales, insuranceEstimateItems, insuranceEstimates, customers } from '@/lib/db/schema'
+import { layaways, layawayItems, layawayPayments, sales, saleItems, payments, glEntries, items as itemsTable, warehouseStock, stockMovements, warehouses, workOrderParts, workOrders, heldSales, insuranceEstimateItems, insuranceEstimates, customers } from '@/lib/db/schema'
 import { nextCounterNumber } from '@/lib/db/document-number'
 import { invoiceMarksFor } from '@/lib/commissions/ownership'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { eq, and, sql } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { postSaleToGL } from '@/lib/accounting/auto-post'
-import { requireAccountingConfig, requireCustomerAdvancesAccount } from '@/lib/accounting/validate-config'
+import { requireAccountingConfig } from '@/lib/accounting/validate-config'
+import { readCustomerAdvancesAccount } from '@/lib/accounting/customer-advance'
 import type { TaxBreakdownItem } from '@/lib/utils/tax-template'
 import { toTaxBreakdownJson } from '@/lib/utils/tax-template'
 import { logError } from '@/lib/ai/error-logger'
-import { addMoney, compareMoney, mulMoney, toDbAmount } from '@/lib/money'
+import { addMoney, allocate, compareMoney, mulMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { moneyNumber, moneyText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { requireQuota } from '@/lib/db/storage-quota'
@@ -27,6 +28,7 @@ import { HierarchyConflictError } from '@/lib/branches/errors'
 import { paymentInsert, salesInsert, stockMovementInsert } from '@/lib/branches/inserts'
 import { isLayawayPaidInFull, layawayBalanceDue } from '@/lib/layaways/paid-in-full'
 import { layawaySummaryReference, summariseLayawayReceipts } from '@/lib/layaways/summary-payment'
+import { planLayawayLineTax } from '@/lib/layaways/tax-split'
 
 /**
  * The breakdown of the tax as it is stored in a JSONB column: the amounts are
@@ -128,17 +130,6 @@ export async function POST(
       }
     }
 
-    // The sale of a layaway is settled with the advance of the customer,
-    // so the company needs the account of the advance: without it the voucher
-    // of the sale would leave the receivable of the sale open.
-    //
-    // The check runs UNDER the lock of the layaway and BEFORE the first
-    // write of this route (the counter of the invoice, the sale, its lines,
-    // the stock and the summary): a company without the account is refused
-    // with nothing written at all (fix round 1, item 1).
-    const advanceAccountError = await requireCustomerAdvancesAccount(tx, session.user.tenantId)
-    if (advanceAccountError) return { error: advanceAccountError }
-
     // The money that paid the contract is the money of the contract.
     //
     // The completion settles the sale with the advance of the customer, and
@@ -151,6 +142,83 @@ export async function POST(
         error: NextResponse.json({
           error: `The payments of this layaway (${paidText}) do not add up to its total (${totalText}).`
         }, { status: 400 })
+      }
+    }
+
+    // The sale of a layaway is settled with the advance of the customer, so
+    // the company needs the account of the advance: without it the voucher of
+    // the sale would leave the receivable of the sale open.
+    //
+    // The advance is settled with the accounts the INSTALMENTS credited, not
+    // with the account of today: every instalment credited the account of the
+    // advance that was configured when it was collected, and the setting may
+    // have changed between the instalment and the completion. Without this,
+    // the account of the instalments stays credited and the account of today
+    // is debited with the same money (fix round 3, P1-b).
+    //
+    // The read runs UNDER the lock of the layaway and BEFORE the first write
+    // of this route (the counter of the invoice, the sale, its lines, the
+    // stock and the summary).
+    const instalmentCredits = await tx
+      .select({
+        accountId: glEntries.accountId,
+        credit: glEntries.credit,
+      })
+      .from(glEntries)
+      .where(and(
+        eq(glEntries.tenantId, session.user.tenantId),
+        eq(glEntries.voucherType, 'layaway_payment'),
+        eq(glEntries.voucherId, id),
+      ))
+
+    // The accounts the instalments credited, and what each of them carries.
+    const creditedByAccount = new Map<string, string>()
+    for (const entry of instalmentCredits) {
+      const credit = moneyText(entry.credit, currency)
+      if (compareMoney(credit, '0', currency) <= 0) continue
+      creditedByAccount.set(
+        entry.accountId,
+        addMoney(creditedByAccount.get(entry.accountId) ?? '0', credit, currency),
+      )
+    }
+
+    const advances = await readCustomerAdvancesAccount(tx, session.user.tenantId)
+
+    // The settlement of the sale: the accounts of the instalments, and the
+    // account of today for the money that no instalment credited.
+    const settlement = new Map<string, string>()
+    const creditedAmounts = [...creditedByAccount.values()]
+    if (creditedAmounts.length > 0) {
+      const creditedTotal = sumMoney(creditedAmounts, currency)
+      // The instalments never credit more than the contract: when they do,
+      // the money is shared between the accounts the way the largest
+      // remainder method shares it.
+      const amounts = compareMoney(creditedTotal, paidText, currency) > 0
+        ? allocate(paidText, creditedAmounts, currency)
+        : creditedAmounts
+      const accountIds = [...creditedByAccount.keys()]
+      accountIds.forEach((accountId, index) => settlement.set(accountId, amounts[index]))
+    }
+
+    const settledTotal = sumMoney([...settlement.values()], currency)
+    const remainder = subMoney(paidText, settledTotal, currency)
+    if (compareMoney(remainder, '0', currency) > 0) {
+      // The money that no instalment credited comes from the account of
+      // today: a company without the account is refused with nothing written
+      // at all (fix round 1, item 1).
+      if (advances.autoPostSales && !advances.advanceAccountId) {
+        return {
+          error: NextResponse.json({
+            error: "Accounting not configured: missing Customer Advances account. Go to Settings → Accounting to configure default accounts.",
+            code: 'GL_ACCOUNTS_MISSING',
+          }, { status: 400 }),
+        }
+      }
+      if (advances.advanceAccountId) {
+        settlement.set(
+          advances.advanceAccountId,
+          addMoney(settlement.get(advances.advanceAccountId) ?? '0', remainder, currency),
+        )
       }
     }
 
@@ -168,6 +236,9 @@ export async function POST(
         taxRate: layawayItems.taxRate,
         taxAmount: layawayItems.taxAmount,
         taxBreakdown: layawayItems.taxBreakdown,
+        // The template of the tax of the line: the invoice of the contract
+        // carries it, so a return of the line knows the tax it reverses.
+        taxTemplateId: layawayItems.taxTemplateId,
         total: layawayItems.total,
       })
       .from(layawayItems)
@@ -377,6 +448,43 @@ export async function POST(
     const saleTotal = moneyText(layaway.total, currency)
     const saleTaxBreakdown = (layaway.taxBreakdown ?? null) as unknown as TaxBreakdownItem[] | null
 
+    // The tax of every line of the invoice (fix round 3, P1-a).
+    //
+    // A contract that was created before the tax was stored with its lines
+    // carries the tax on its header only. The invoice needs the tax of every
+    // line, because the return of a line reads the tax of the line and the
+    // voucher of the return reverses the tax of the lines it returns. The
+    // split is rebuilt from the header with the largest-remainder method, so
+    // the lines add up EXACTLY to the tax of the header.
+    //
+    // A split that cannot be proven (the lines do not add up to the subtotal
+    // of the header, or the total of the header does not add up to its
+    // subtotal and its tax) is refused here, BEFORE the first write of this
+    // route: an invoice with a tax that cannot be proven is worse than no
+    // invoice at all.
+    const taxPlan = planLayawayLineTax({
+      lines: layawayItemsData.map((item) => ({
+        total: item.total,
+        taxAmount: item.taxAmount,
+        taxRate: item.taxRate,
+        taxBreakdown: (item.taxBreakdown ?? null) as unknown as TaxBreakdownItem[] | null,
+        taxTemplateId: item.taxTemplateId,
+      })),
+      subtotal: saleSubtotal,
+      taxAmount: saleTaxAmount,
+      total: saleTotal,
+      taxBreakdown: saleTaxBreakdown,
+      currency,
+    })
+    if (!taxPlan.ok) {
+      return {
+        error: NextResponse.json({
+          error: taxPlan.reason,
+          code: 'LAYAWAY_TAX_SPLIT_UNPROVEN',
+        }, { status: 400 }),
+      }
+    }
+
     // Lock order (station 1.10, F4/F6/F7): document -> customer ->
     // nextCounterNumber -> the insert of the sale -> the usage row. The row of
     // the customer is locked before the counter, so this sale and a
@@ -442,9 +550,12 @@ export async function POST(
       const item = layawayItemsData[idx]
       // A quantity is not money.
       const quantity = parseFloat(item.quantity)
-      // The tax of the line is the tax the contract stored for it (P6/R06).
-      const itemTaxAmount = moneyText(item.taxAmount, currency)
-      const itemTaxRate = item.taxRate
+      // The tax of the line is the tax the contract carries for it (P6/R06),
+      // rebuilt from the header when the contract stores it on the header
+      // only (fix round 3, P1-a).
+      const itemTax = taxPlan.lines[idx]
+      const itemTaxAmount = itemTax.taxAmount
+      const itemTaxRate = itemTax.taxRate
 
       // Create sale item with per-item tax
       await tx.insert(saleItems).values({
@@ -456,7 +567,10 @@ export async function POST(
         unitPrice: toDbAmount(item.unitPrice, currency, { integerDigits: 11 }),
         taxRate: itemTaxRate,
         taxAmount: toDbAmount(itemTaxAmount, currency, { integerDigits: 13 }),
-        taxBreakdown: toTaxBreakdownJson(item.taxBreakdown as StoredTaxBreakdown),
+        // The template of the tax of the line: the return of the line knows
+        // the tax it reverses from it.
+        taxTemplateId: itemTax.taxTemplateId,
+        taxBreakdown: toTaxBreakdownJson(itemTax.taxBreakdown as StoredTaxBreakdown),
         total: toDbAmount(item.total, currency, { integerDigits: 11 }),
       })
 
@@ -576,6 +690,12 @@ export async function POST(
       // built, and it is the total of the contract: the receivable of the
       // sale nets to zero.
       creditAmount: saleTotal,
+      // The advance settles against the accounts the instalments credited,
+      // not against the account of today (fix round 3, P1-b).
+      creditAllocations: [...settlement.entries()].map(([accountId, amount]) => ({
+        accountId,
+        amount,
+      })),
       costOfGoodsSold: moneyNumber(totalCOGS, currency),
       paymentMethod: summaryMethod,
       customerId: layaway.customerId || null,

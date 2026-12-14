@@ -18,7 +18,11 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { isLayawayPaidInFull } from '@/lib/layaways/paid-in-full'
-import { layawayPayoutRefusal, layawayPayoutRefusalFromRaw } from '@/lib/layaways/payout'
+import {
+  LAYAWAY_FORFEIT_ALLOWED_KEYS,
+  layawayPayoutRefusal,
+  layawayPayoutRefusalFromRaw,
+} from '@/lib/layaways/payout'
 import { logError } from '@/lib/ai/error-logger'
 
 /**
@@ -73,7 +77,14 @@ export async function POST(
     // refused before the validation touches it. The amount of the refund is
     // allowed here: it names the share of the money that goes back to the
     // credit of the customer.
-    const rawPayoutRefusal = layawayPayoutRefusalFromRaw(rawBody, { allowRefundAmount: true })
+    // The request of a forfeit may only carry the keys the forfeit names: a
+    // key that is not one of them asks for something the route does not do,
+    // and it may be a payout of the money of the layaway (fix round 3,
+    // P2-2).
+    const rawPayoutRefusal = layawayPayoutRefusalFromRaw(rawBody, {
+      allowRefundAmount: true,
+      allowedKeys: LAYAWAY_FORFEIT_ALLOWED_KEYS,
+    })
     if (rawPayoutRefusal) {
       return {
         error: NextResponse.json(

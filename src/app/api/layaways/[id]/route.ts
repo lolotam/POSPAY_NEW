@@ -12,7 +12,11 @@ import { updateLayawaySchema } from '@/lib/validation/schemas/layaways'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { layawayPayoutRefusal, layawayPayoutRefusalForStatus } from '@/lib/layaways/payout'
+import {
+  LAYAWAY_CANCEL_ALLOWED_KEYS,
+  layawayPayoutRefusal,
+  layawayPayoutRefusalForStatus,
+} from '@/lib/layaways/payout'
 
 // GET single layaway with items and payments
 export async function GET(
@@ -137,7 +141,13 @@ export async function PUT(
 
     // A request that cancels a layaway and asks for a payout of the money is
     // refused before the validation touches it.
-    const rawPayoutRefusal = layawayPayoutRefusalForStatus(rawBody, 'cancelled')
+    // The request of a cancellation may only carry the keys the
+    // cancellation names: a key that is not one of them asks for something
+    // the route does not do, and it may be a payout of the money of the
+    // layaway (fix round 3, P2-2).
+    const rawPayoutRefusal = layawayPayoutRefusalForStatus(rawBody, 'cancelled', {
+      allowedKeys: LAYAWAY_CANCEL_ALLOWED_KEYS,
+    })
     if (rawPayoutRefusal) {
       return {
         error: NextResponse.json(
