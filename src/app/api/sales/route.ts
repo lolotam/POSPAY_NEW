@@ -92,6 +92,43 @@ function clientTaxEvidence(
 
 type LegacyTaxComponent = Omit<TaxBreakdownItem, 'accountId'> & { accountId?: string | null }
 
+/**
+ * The method of a return: the method of the money that was paid back.
+ *
+ * The header of a return carries one method, so a refund that is split over
+ * several methods is written with the method of its largest share. The store
+ * credit of the customer is one of the ways the money went back, so it is a
+ * share like the others: a refund that went to the credit of the customer is
+ * not money of the drawer, and it is written as `credit`: the list of the
+ * sales shows the method of the refund beside the amount of the return, so a
+ * store credit refund is never shown as a cash refund.
+ *
+ * A return that paid nothing back at all (the refund only reduced what the
+ * customer still owes) has no share at all. Its method is then the method
+ * of the original sale, and never a method that was not used: such a return
+ * is never labelled `credit` by default.
+ */
+function methodOfReturn(
+  shares: readonly { method: string; amount: string }[],
+  storeCreditPart: string,
+  currency: string,
+  fallbackMethod: string | null,
+): PaymentMethod {
+  const allShares = [...shares]
+  if (compareMoney(storeCreditPart, '0', currency) > 0) {
+    allShares.push({ method: 'credit', amount: storeCreditPart })
+  }
+
+  let best: { method: string; amount: string } | null = null
+  for (const share of allShares) {
+    if (compareMoney(share.amount, '0', currency) <= 0) continue
+    if (!best || compareMoney(share.amount, best.amount, currency) > 0) best = share
+  }
+  if (best) return best.method as PaymentMethod
+
+  return ((fallbackMethod ?? 'credit') as PaymentMethod)
+}
+
 /** Reprice pre-template VAT using the rates declared by the legacy checkout. */
 function repriceLegacySaleTax(
   lines: readonly { itemId: string | null; lineTotal: number | string }[],
@@ -2183,6 +2220,9 @@ export async function POST(request: NextRequest) {
             let txOriginalSaleTotal = finalTotal
 
             let originalSaleBranchId: string | null = null
+            // Station QA (fix round 1, item 4): the method of the original
+            // sale. A return that pays nothing back keeps it.
+            let originalSalePaymentMethod: string | null = null
 
             // Station 4.3: the performers of the original lines, by line. A
             // return line copies them, so the report of the staff sales
@@ -2260,6 +2300,7 @@ export async function POST(request: NextRequest) {
               }
 
               originalSaleBranchId = originalSale.branchId
+              originalSalePaymentMethod = originalSale.paymentMethod
 
               if (originalSaleBranchId !== operationBranchId &&
                   !(await hasOriginRegisterAssignment(tx, session.user.tenantId, userId, originalSaleBranchId))) {
@@ -2280,6 +2321,48 @@ export async function POST(request: NextRequest) {
                   eq(sales.isReturn, true),
                   ne(sales.status, 'void'),
                 )))
+
+              // Station QA (fix round 1, item 2): the serial numbers that the
+              // returns that were already posted took back. A serial that one
+              // of them took cannot be returned again: the customer keeps one
+              // unit, and the second return would put a unit that was never
+              // sold back into the stock. The check runs here, inside the lock
+              // of the original sale, so two returns that race for the same
+              // serial cannot both pass it.
+              const returnedSerialIds = new Set<string>()
+              const returnedSerialRows = await withScopeElevated(tx, () => tx
+                .select({ serialNumberIds: saleItems.serialNumberIds })
+                .from(saleItems)
+                .innerJoin(sales, eq(saleItems.saleId, sales.id))
+                .where(and(
+                  eq(saleItems.tenantId, session.user.tenantId),
+                  eq(sales.returnAgainst, originalSale.id),
+                  eq(sales.isReturn, true),
+                  // A return that was voided took nothing back.
+                  ne(sales.status, 'void'),
+                )))
+              for (const row of returnedSerialRows) {
+                for (const serialId of (row.serialNumberIds as string[] | null) ?? []) {
+                  returnedSerialIds.add(serialId)
+                }
+              }
+
+              if (returnedSerialIds.size > 0) {
+                const repeatedSerialId = cartItems
+                  .flatMap((cartItem) => cartItem.serialNumberIds ?? [])
+                  .find((serialId) => returnedSerialIds.has(serialId))
+                if (repeatedSerialId) {
+                  return {
+                    errorResponse: NextResponse.json(
+                      {
+                        error: 'This serial number was already returned on an earlier return of this invoice.',
+                        code: 'RETURN_SERIAL_ALREADY_RETURNED',
+                      },
+                      { status: 400 },
+                    ),
+                  }
+                }
+              }
 
               // Prevent crediting or reversing loyalty on a different or missing customer than the original sale.
               if (originalSale.customerId && originalSale.customerId !== customerId) {
@@ -2972,6 +3055,10 @@ export async function POST(request: NextRequest) {
                 : undefined) as unknown as SalesInsert['createdAt'],
             })).returning()
             const newSale = (saleResult as typeof sales.$inferSelect[])[0]
+            // The row the answer carries. A return writes its method again
+            // once the money that was paid back is known, and the answer
+            // carries the row that was really written.
+            let saleRow = newSale
 
             // K4 / F5: the hold this sale consumes is deleted here, after the invoice
             // number was taken and the sale was written. The deletion fires the storage
@@ -3434,6 +3521,9 @@ export async function POST(request: NextRequest) {
             // refund and the server enforces it. When the request carries no
             // split, the server spreads the money that is paid back over the
             // tenders of the original sale in the proportion each of them paid.
+            // Station QA (fix round 1, item 4): the shares are read after the
+            // block, because the method of the return is decided from them.
+            const sharesByMethod = new Map<string, string>()
             if (isReturn && compareMoney(txRefundAmountText, '0', currency) > 0) {
               let shares: { method: string; amount: string }[] = []
 
@@ -3562,7 +3652,6 @@ export async function POST(request: NextRequest) {
               // Station 3.4 (decision D3): one share per method. The shares of
               // the same method are added up, so a method is written once: one
               // negative payment row and one refund row per method.
-              const sharesByMethod = new Map<string, string>()
               for (const share of shares) {
                 if (compareMoney(share.amount, '0', currency) <= 0) continue
                 sharesByMethod.set(
@@ -3719,6 +3808,37 @@ export async function POST(request: NextRequest) {
                 }))
               }
           }
+
+            // Station QA (fix round 1, item 4): the method of the return is
+            // the method of the money that was paid back. The header of the
+            // row of the return used to say 'cash' for every return, so a
+            // refund to the credit of the customer was shown as a cash
+            // refund, and a return that only reduced the debt of the customer
+            // was shown as a credit refund too. The shares are known here, so
+            // the header is written with the real method, and the answer
+            // carries the row that was really written.
+            if (isReturn) {
+              const method = methodOfReturn(
+                [...sharesByMethod.entries()].map(([shareMethod, shareAmount]) => ({
+                  method: shareMethod,
+                  amount: shareAmount,
+                })),
+                storeCreditPartText,
+                currency,
+                // A return that paid nothing back keeps the method of the
+                // original sale: it did not pay out money, it only reduced
+                // what the customer still owes.
+                originalSalePaymentMethod ?? effectiveRefundMethod,
+              )
+              if (method !== saleRow.paymentMethod) {
+                const [updatedSale] = await tx
+                  .update(sales)
+                  .set({ paymentMethod: method })
+                  .where(eq(sales.id, saleRow.id))
+                  .returning()
+                if (updatedSale) saleRow = updatedSale
+              }
+            }
 
             // === LOYALTY PROGRAM INTEGRATION ===
             if (customerId && !isReturn) {
@@ -4084,7 +4204,9 @@ export async function POST(request: NextRequest) {
             }
 
             return {
-              sale: { ...newSale, generatedGiftCards },
+              // The row that was really written: a return writes its method
+              // again once the money that was paid back is known.
+              sale: { ...saleRow, generatedGiftCards },
               refundAmount: moneyNumber(txRefundAmountText, currency),
               originalSaleTotal: txOriginalSaleTotal,
               affectedItemIds: [...new Set(txCartItems.map((i) => i.itemId).filter(Boolean))],

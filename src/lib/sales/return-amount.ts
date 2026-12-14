@@ -147,6 +147,186 @@ export interface ReturnAmountError {
 }
 
 /**
+ * The state of a line of the original sale while the returns that were
+ * already posted are read against it.
+ */
+interface SaleLineRefundState {
+  item: ReturnSourceLine
+  /** The quantity that was sold, in thousandths. */
+  origQty: number
+  storedLineTotal: string
+  storedLineDiscount: string
+  storedLineTax: string
+  storedBreakdown: TaxBreakdownItem[]
+  /** The quantity that earlier returns took, in thousandths. */
+  returnedQty: number
+  refundedLineTotal: string
+  refundedLineDiscount: string
+  refundedLineTax: string
+}
+
+/** The lines of the original sale, with the quantity that was sold on each. */
+function buildLineStates(
+  originalLines: readonly ReturnSourceLine[],
+  currency: string,
+  zero: string,
+): SaleLineRefundState[] {
+  return originalLines.map((line) => ({
+    item: line,
+    origQty: Math.abs(parseQuantityMills(line.quantity)),
+    storedLineTotal: absMoney(moneyText(line.total, currency), currency),
+    storedLineDiscount: absMoney(moneyText(line.discount || '0', currency), currency),
+    storedLineTax: absMoney(moneyText(line.taxAmount || '0', currency), currency),
+    storedBreakdown: (line.taxBreakdown as TaxBreakdownItem[] | null) || [],
+    returnedQty: 0,
+    refundedLineTotal: zero,
+    refundedLineDiscount: zero,
+    refundedLineTax: zero,
+  }))
+}
+
+/**
+ * Reads the returns that were already posted against the lines of the
+ * original sale: every line of a return takes its quantity from the line of
+ * the original sale it comes from.
+ *
+ * The rule is the rule of the amount of a return: the line of the original
+ * sale is named by the line of the return when it is known, and the item and
+ * the price are the fallback for the lines that were returned before the
+ * column existed.
+ */
+function attributeExistingReturns(
+  lineStates: SaleLineRefundState[],
+  existingReturnLines: readonly ReturnSourceLine[],
+  exactSourceLinks: boolean,
+  currency: string,
+): void {
+  const attributeExistingReturnItem = (
+    existingLine: ReturnSourceLine,
+    candidates: SaleLineRefundState[],
+  ) => {
+    let remainingQty = Math.abs(parseQuantityMills(existingLine.quantity))
+    if (remainingQty <= 0 || candidates.length === 0) return
+
+    const existingTotal = absMoney(moneyText(existingLine.total, currency), currency)
+    const existingDiscount = absMoney(moneyText(existingLine.discount || '0', currency), currency)
+    const existingTax = absMoney(moneyText(existingLine.taxAmount || '0', currency), currency)
+    const initialQty = remainingQty
+    let remTotal = existingTotal
+    let remDiscount = existingDiscount
+    let remTax = existingTax
+
+    for (let idx = 0; idx < candidates.length && remainingQty > 0; idx++) {
+      const state = candidates[idx]
+      const available = state.origQty - state.returnedQty
+      if (available <= 0) continue
+
+      const takeQty = Math.min(available, remainingQty)
+      const isLastSlice = takeQty >= remainingQty
+      const sliceTotal = isLastSlice
+        ? remTotal
+        : mulDivMoney(existingTotal, String(takeQty), String(initialQty), currency)
+      const sliceDiscount = isLastSlice
+        ? remDiscount
+        : mulDivMoney(existingDiscount, String(takeQty), String(initialQty), currency)
+      const sliceTax = isLastSlice
+        ? remTax
+        : mulDivMoney(existingTax, String(takeQty), String(initialQty), currency)
+
+      state.returnedQty += takeQty
+      state.refundedLineTotal = addMoney(state.refundedLineTotal, sliceTotal, currency)
+      state.refundedLineDiscount = addMoney(state.refundedLineDiscount, sliceDiscount, currency)
+      state.refundedLineTax = addMoney(state.refundedLineTax, sliceTax, currency)
+
+      remainingQty -= takeQty
+      remTotal = subMoney(remTotal, sliceTotal, currency)
+      remDiscount = subMoney(remDiscount, sliceDiscount, currency)
+      remTax = subMoney(remTax, sliceTax, currency)
+    }
+  }
+
+  for (const existingLine of existingReturnLines) {
+    const matchesItem = (state: SaleLineRefundState) =>
+      exactSourceLinks
+        ? (state.item.itemId || null) === (existingLine.itemId || null)
+        : ((existingLine.itemId && state.item.itemId === existingLine.itemId) ||
+          state.item.itemName === existingLine.itemName)
+    const exactPrice = lineStates.filter(
+      (state) =>
+        matchesItem(state) &&
+        compareMoney(state.item.unitPrice, existingLine.unitPrice, currency) === 0 &&
+        state.origQty - state.returnedQty > 0,
+    )
+    const fallback = lineStates.filter(
+      (state) => matchesItem(state) && state.origQty - state.returnedQty > 0,
+    )
+    // Station 4.3: a return line knows the line of the original sale it came
+    // from. When it is known, that exact line carries the quantity that is
+    // already returned. The item and the price are only the fallback for the
+    // lines that were returned before the column existed.
+    const byOriginalLine = existingLine.originalSaleItemId
+      ? lineStates.filter(
+          (state) => state.item.id === existingLine.originalSaleItemId && matchesItem(state),
+        )
+      : []
+    const candidates = exactSourceLinks || byOriginalLine.length > 0
+      ? byOriginalLine
+      : (exactPrice.length > 0 ? exactPrice : fallback)
+    attributeExistingReturnItem(existingLine, candidates)
+  }
+}
+
+/** The quantity that can still be returned on a line of the original sale. */
+export interface RemainingReturnQuantity {
+  /** The id of the line of the original sale, when the row carries one. */
+  id: string | null
+  /** The place of the line in the list of the lines of the original sale. */
+  index: number
+  itemId: string | null
+  itemName: string
+  /** What is left of the line, as the decimal text of the quantity. */
+  remaining: string
+}
+
+/**
+ * The quantity of every line of the original sale that can still be returned:
+ * what was sold, minus what the returns that were already posted took.
+ *
+ * The screen of the return prefills its lines with these quantities, so a line
+ * that was returned before is never offered again in full. A return that was
+ * voided took nothing back: the caller leaves it out of the lines.
+ *
+ * The lines of the returns are matched on the line of the original sale they
+ * come from, the way the amount of a return matches them, so the screen and
+ * the server never disagree about what is left of a line.
+ */
+export function computeRemainingReturnQuantities(input: {
+  /** The lines of the original sale. */
+  originalLines: readonly ReturnSourceLine[]
+  /** The lines of the returns that were already posted. */
+  existingReturnLines: readonly ReturnSourceLine[]
+  /** Whether a return line has to name the line of the original sale. */
+  exactSourceLinks?: boolean
+  currency: string
+}): RemainingReturnQuantity[] {
+  const zero = roundMoney('0', input.currency)
+  const lineStates = buildLineStates(input.originalLines, input.currency, zero)
+  attributeExistingReturns(
+    lineStates,
+    input.existingReturnLines,
+    !!input.exactSourceLinks,
+    input.currency,
+  )
+  return lineStates.map((state, index) => ({
+    id: state.item.id ?? null,
+    index,
+    itemId: state.item.itemId ?? null,
+    itemName: state.item.itemName,
+    remaining: quantityMillsToText(Math.max(0, state.origQty - state.returnedQty)),
+  }))
+}
+
+/**
  * Computes the amount of a return of a sale and the lines it carries.
  *
  * The rules are the rules of the server:
@@ -219,21 +399,6 @@ export function computeReturnAmount(input: {
     }
   }
 
-  interface SaleLineRefundState {
-    item: ReturnSourceLine
-    /** The quantity that was sold, in thousandths. */
-    origQty: number
-    storedLineTotal: string
-    storedLineDiscount: string
-    storedLineTax: string
-    storedBreakdown: TaxBreakdownItem[]
-    /** The quantity that earlier returns took, in thousandths. */
-    returnedQty: number
-    refundedLineTotal: string
-    refundedLineDiscount: string
-    refundedLineTax: string
-  }
-
   // Station 4.5 (section 1.6): every quantity below is an integer number of
   // thousandths, read from the decimal text of the column and never from a float.
   // A quantity the column cannot hold is refused here, before anything is prorated:
@@ -255,92 +420,13 @@ export function computeReturnAmount(input: {
     throw error
   }
 
-  const lineStates: SaleLineRefundState[] = input.originalLines.map((line) => ({
-    item: line,
-    origQty: Math.abs(parseQuantityMills(line.quantity)),
-    storedLineTotal: absMoney(moneyText(line.total, currency), currency),
-    storedLineDiscount: absMoney(moneyText(line.discount || '0', currency), currency),
-    storedLineTax: absMoney(moneyText(line.taxAmount || '0', currency), currency),
-    storedBreakdown: (line.taxBreakdown as TaxBreakdownItem[] | null) || [],
-    returnedQty: 0,
-    refundedLineTotal: zero,
-    refundedLineDiscount: zero,
-    refundedLineTax: zero,
-  }))
-
-  const attributeExistingReturnItem = (
-    existingLine: ReturnSourceLine,
-    candidates: SaleLineRefundState[],
-  ) => {
-    let remainingQty = Math.abs(parseQuantityMills(existingLine.quantity))
-    if (remainingQty <= 0 || candidates.length === 0) return
-
-    const existingTotal = absMoney(moneyText(existingLine.total, currency), currency)
-    const existingDiscount = absMoney(moneyText(existingLine.discount || '0', currency), currency)
-    const existingTax = absMoney(moneyText(existingLine.taxAmount || '0', currency), currency)
-    const initialQty = remainingQty
-    let remTotal = existingTotal
-    let remDiscount = existingDiscount
-    let remTax = existingTax
-
-    for (let idx = 0; idx < candidates.length && remainingQty > 0; idx++) {
-      const state = candidates[idx]
-      const available = state.origQty - state.returnedQty
-      if (available <= 0) continue
-
-      const takeQty = Math.min(available, remainingQty)
-      const isLastSlice = takeQty >= remainingQty
-      const sliceTotal = isLastSlice
-        ? remTotal
-        : mulDivMoney(existingTotal, String(takeQty), String(initialQty), currency)
-      const sliceDiscount = isLastSlice
-        ? remDiscount
-        : mulDivMoney(existingDiscount, String(takeQty), String(initialQty), currency)
-      const sliceTax = isLastSlice
-        ? remTax
-        : mulDivMoney(existingTax, String(takeQty), String(initialQty), currency)
-
-      state.returnedQty += takeQty
-      state.refundedLineTotal = addMoney(state.refundedLineTotal, sliceTotal, currency)
-      state.refundedLineDiscount = addMoney(state.refundedLineDiscount, sliceDiscount, currency)
-      state.refundedLineTax = addMoney(state.refundedLineTax, sliceTax, currency)
-
-      remainingQty -= takeQty
-      remTotal = subMoney(remTotal, sliceTotal, currency)
-      remDiscount = subMoney(remDiscount, sliceDiscount, currency)
-      remTax = subMoney(remTax, sliceTax, currency)
-    }
-  }
-
-  for (const existingLine of input.existingReturnLines) {
-    const matchesItem = (state: SaleLineRefundState) =>
-      input.exactSourceLinks
-        ? (state.item.itemId || null) === (existingLine.itemId || null)
-        : ((existingLine.itemId && state.item.itemId === existingLine.itemId) ||
-          state.item.itemName === existingLine.itemName)
-    const exactPrice = lineStates.filter(
-      (state) =>
-        matchesItem(state) &&
-        compareMoney(state.item.unitPrice, existingLine.unitPrice, currency) === 0 &&
-        state.origQty - state.returnedQty > 0,
-    )
-    const fallback = lineStates.filter(
-      (state) => matchesItem(state) && state.origQty - state.returnedQty > 0,
-    )
-    // Station 4.3: a return line knows the line of the original sale it came
-    // from. When it is known, that exact line carries the quantity that is
-    // already returned. The item and the price are only the fallback for the
-    // lines that were returned before the column existed.
-    const byOriginalLine = existingLine.originalSaleItemId
-      ? lineStates.filter(
-          (state) => state.item.id === existingLine.originalSaleItemId && matchesItem(state),
-        )
-      : []
-    const candidates = input.exactSourceLinks || byOriginalLine.length > 0
-      ? byOriginalLine
-      : (exactPrice.length > 0 ? exactPrice : fallback)
-    attributeExistingReturnItem(existingLine, candidates)
-  }
+  const lineStates = buildLineStates(input.originalLines, currency, zero)
+  attributeExistingReturns(
+    lineStates,
+    input.existingReturnLines,
+    !!input.exactSourceLinks,
+    currency,
+  )
 
   const storedSaleSubtotalText = absMoney(input.originalSubtotal, currency)
   const storedSaleDiscountText = absMoney(input.originalDiscount, currency)

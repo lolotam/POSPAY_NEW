@@ -1,0 +1,474 @@
+/** @jest-environment node */
+
+/**
+ * The layaway that is paid in full (station QA, P1).
+ *
+ * The status `fully_paid` was a dead end: the route of the payments wrote it,
+ * and nothing could be done with a layaway that carried it. It is now a real
+ * step of the life of a layaway:
+ *
+ *   - it can be completed, like a layaway that is paid in full in one go;
+ *   - it can be cancelled, and the money goes back to the credit of the
+ *     customer, never to the drawer of a shift;
+ *   - it cannot be forfeited: the customer has paid everything, so there is
+ *     nothing for the store to keep.
+ */
+
+import { randomUUID } from 'node:crypto'
+import { eq } from 'drizzle-orm'
+import { NextRequest } from 'next/server'
+import type { PGlite as PGliteType } from '@electric-sql/pglite'
+import { createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
+
+let pglite: PGliteType
+
+jest.mock('@/lib/db/pool', () => {
+  const makePool = () => {
+    const pool = pgliteAsPool(pglite)
+    return {
+      ...pool,
+      query: async (
+        q: string | { text: string; values?: unknown[]; rowMode?: 'array' },
+        v?: unknown[],
+      ) => (await pool.connect()).query(q, v),
+    }
+  }
+  return {
+    getSharedPool: makePool,
+    getTenantPool: makePool,
+    closeSharedPool: jest.fn(),
+  }
+})
+
+jest.mock('@/lib/auth', () => ({
+  authWithCompany: jest.fn(),
+  resolveUserIdRequired: jest.fn(),
+}))
+
+jest.mock('@/lib/db/storage-quota', () => ({
+  requireQuota: jest.fn(async () => null),
+}))
+
+jest.mock('@/lib/websocket/broadcast', () => ({
+  broadcastChange: jest.fn(),
+  logAndBroadcast: jest.fn(),
+}))
+
+jest.mock('@/lib/ai/error-logger', () => ({
+  logError: jest.fn(),
+}))
+
+jest.mock('@/lib/audit/realtime-hooks', () => ({
+  auditSaleIntegrity: jest.fn(),
+}))
+
+import { authWithCompany } from '@/lib/auth'
+import { closeAllPools, db } from '@/lib/db'
+import { __resetAppRoleCheckForTests } from '@/lib/db/tenant-context'
+import * as schema from '@/lib/db/schema'
+import { POST as completeLayaway } from '@/app/api/layaways/[id]/complete/route'
+import { POST as forfeitLayaway } from '@/app/api/layaways/[id]/forfeit/route'
+import { POST as addLayawayPayment } from '@/app/api/layaways/[id]/payments/route'
+import { PUT as updateLayaway } from '@/app/api/layaways/[id]/route'
+import { POST as createLayaway } from '@/app/api/layaways/route'
+
+const mockAuthWithCompany = authWithCompany as jest.Mock
+
+const TENANT_ID = '11111111-1111-4111-8111-111111111111'
+const ACTIVITY_ID = '11111111-1111-4111-8111-111111111112'
+const BRANCH_ID = 'b0000000-0000-4000-8000-000000000001'
+const USER_ID = '22222222-2222-4222-8222-222222222222'
+const WAREHOUSE_ID = '33333333-3333-4333-8333-333333333333'
+const CUSTOMER_ID = '66666666-6666-4666-8666-666666666666'
+const ITEM_ID = '77777777-7777-4777-8777-777777777771'
+
+/** The amount the customer paid, and the amount that goes back to the credit. */
+const PAID = '10.000'
+
+function buildSession() {
+  return {
+    user: {
+      id: USER_ID,
+      accountId: null,
+      email: 'owner@example.com',
+      name: 'Owner',
+      role: 'owner',
+      tenantId: TENANT_ID,
+      tenantSlug: 'layaway-store',
+      tenantName: 'Layaway Store',
+      businessType: 'retail',
+      aiEnabled: false,
+      isSuperAdmin: false,
+      isOwner: true,
+      mode: 'company' as const,
+    },
+  }
+}
+
+function postRequest(url: string, body?: unknown): NextRequest {
+  return new NextRequest(url, {
+    method: 'POST',
+    headers: body !== undefined ? { 'content-type': 'application/json' } : undefined,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  })
+}
+
+function putRequest(url: string, body: unknown): NextRequest {
+  return new NextRequest(url, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+}
+
+/** A layaway that is paid in full: the customer owes nothing. */
+async function seedFullyPaidLayaway(): Promise<string> {
+  const layawayId = randomUUID()
+  await db.insert(schema.layaways).values({
+    id: layawayId,
+    tenantId: TENANT_ID,
+    layawayNo: 'LW-FULL-001',
+    customerId: CUSTOMER_ID,
+    subtotal: PAID,
+    taxAmount: '0.000',
+    total: PAID,
+    depositAmount: '5.000',
+    paidAmount: PAID,
+    balanceDue: '0.000',
+    status: 'fully_paid',
+    createdBy: USER_ID,
+  })
+  await db.insert(schema.layawayItems).values({
+    tenantId: TENANT_ID,
+    layawayId,
+    itemId: ITEM_ID,
+    itemName: 'Layaway Item',
+    quantity: '1.000',
+    unitPrice: PAID,
+    total: PAID,
+  })
+  return layawayId
+}
+
+/**
+ * A layaway that was written before the rule of the paid-in-full status
+ * existed: the row says 'active' while the customer has paid the whole
+ * total. The rule reads the amounts, so this layaway is paid in full.
+ */
+async function seedActiveButPaidLayaway(): Promise<string> {
+  const layawayId = randomUUID()
+  await db.insert(schema.layaways).values({
+    id: layawayId,
+    tenantId: TENANT_ID,
+    layawayNo: 'LW-OLD-001',
+    customerId: CUSTOMER_ID,
+    subtotal: PAID,
+    taxAmount: '0.000',
+    total: PAID,
+    depositAmount: '0.000',
+    paidAmount: PAID,
+    balanceDue: '0.000',
+    status: 'active',
+    createdBy: USER_ID,
+  })
+  await db.insert(schema.layawayItems).values({
+    tenantId: TENANT_ID,
+    layawayId,
+    itemId: ITEM_ID,
+    itemName: 'Layaway Item',
+    quantity: '1.000',
+    unitPrice: PAID,
+    total: PAID,
+  })
+  return layawayId
+}
+
+/** A layaway that owes its whole total. */
+async function seedUnpaidLayaway(): Promise<string> {
+  const layawayId = randomUUID()
+  await db.insert(schema.layaways).values({
+    id: layawayId,
+    tenantId: TENANT_ID,
+    layawayNo: 'LW-OPEN-001',
+    customerId: CUSTOMER_ID,
+    subtotal: PAID,
+    taxAmount: '0.000',
+    total: PAID,
+    depositAmount: '0.000',
+    paidAmount: '0.000',
+    balanceDue: PAID,
+    status: 'active',
+    createdBy: USER_ID,
+  })
+  await db.insert(schema.layawayItems).values({
+    tenantId: TENANT_ID,
+    layawayId,
+    itemId: ITEM_ID,
+    itemName: 'Layaway Item',
+    quantity: '1.000',
+    unitPrice: PAID,
+    total: PAID,
+  })
+  return layawayId
+}
+
+async function layawayRow(layawayId: string) {
+  const [layaway] = await db
+    .select()
+    .from(schema.layaways)
+    .where(eq(schema.layaways.id, layawayId))
+  return layaway
+}
+
+describe('the layaway that is paid in full (PGlite)', () => {
+  const originalAppRole = process.env.DATABASE_APP_ROLE
+
+  beforeAll(async () => {
+    process.env.DATABASE_APP_ROLE = 'app_user'
+    pglite = await createMigratedPglite()
+    __resetAppRoleCheckForTests()
+
+    await db.insert(schema.tenants).values({
+      id: TENANT_ID,
+      name: 'Layaway Store',
+      slug: 'layaway-store',
+      email: 'owner@example.com',
+      currency: 'KWD',
+      businessType: 'retail',
+    })
+    await db.insert(schema.activities).values({
+      id: ACTIVITY_ID,
+      tenantId: TENANT_ID,
+      name: 'Main',
+      businessType: 'retail',
+      isDefault: true,
+      isActive: true,
+    })
+    await db.insert(schema.branches).values({
+      id: BRANCH_ID,
+      tenantId: TENANT_ID,
+      activityId: ACTIVITY_ID,
+      name: 'Main',
+      code: 'MAIN',
+      isDefault: true,
+      isActive: true,
+    })
+    await db.insert(schema.users).values({
+      id: USER_ID,
+      tenantId: TENANT_ID,
+      email: 'owner@example.com',
+      passwordHash: 'h',
+      fullName: 'Owner',
+      role: 'owner',
+      accessMode: 'company',
+      isActive: true,
+    })
+    await db.insert(schema.warehouses).values({
+      id: WAREHOUSE_ID,
+      tenantId: TENANT_ID,
+      branchId: BRANCH_ID,
+      name: 'Main',
+      code: 'MAIN',
+      isDefault: true,
+      isActive: true,
+    })
+    await db.insert(schema.customers).values({
+      id: CUSTOMER_ID,
+      tenantId: TENANT_ID,
+      name: 'Layaway Customer',
+      balance: '0.000',
+    })
+    await db.insert(schema.items).values({
+      id: ITEM_ID,
+      tenantId: TENANT_ID,
+      name: 'Layaway Item',
+      sellingPrice: PAID,
+      costPrice: '4.000',
+      trackStock: false,
+      trackSerialNumbers: false,
+    })
+  }, 240_000)
+
+  afterAll(async () => {
+    if (originalAppRole === undefined) delete process.env.DATABASE_APP_ROLE
+    else process.env.DATABASE_APP_ROLE = originalAppRole
+    await closeAllPools()
+    if (pglite) await pglite.close()
+  })
+
+  beforeEach(async () => {
+    jest.clearAllMocks()
+    mockAuthWithCompany.mockResolvedValue(buildSession())
+    await db.delete(schema.glEntries)
+    await db.delete(schema.activityLogs)
+    await db.delete(schema.documentCounters)
+    await db.delete(schema.customerCreditTransactions)
+    await db.delete(schema.layawayPayments)
+    await db.delete(schema.layawayItems)
+    await db.delete(schema.layaways)
+    await db.delete(schema.payments)
+    await db.delete(schema.saleItems)
+    await db.delete(schema.sales)
+    await db.update(schema.customers).set({ balance: '0.000' }).where(eq(schema.customers.id, CUSTOMER_ID))
+  })
+
+  it('completes a layaway that is paid in full', async () => {
+    const layawayId = await seedFullyPaidLayaway()
+
+    const response = await completeLayaway(
+      postRequest(`http://localhost/api/layaways/${layawayId}/complete`),
+      { params: Promise.resolve({ id: layawayId }) },
+    )
+
+    expect(response?.status).toBe(200)
+    const body = await response?.json()
+    expect(body.layaway.status).toBe('completed')
+
+    const layaway = await layawayRow(layawayId)
+    expect(layaway.status).toBe('completed')
+
+    // The layaway became a sale: the goods leave the stock of the company.
+    const sales = await db.select().from(schema.sales).where(eq(schema.sales.id, body.sale.id))
+    expect(sales).toHaveLength(1)
+    expect(sales[0].invoiceNo).toBeTruthy()
+  })
+
+  it('cancels a layaway that is paid in full and pays the money back to the credit of the customer', async () => {
+    const layawayId = await seedFullyPaidLayaway()
+
+    const response = await updateLayaway(
+      putRequest(`http://localhost/api/layaways/${layawayId}`, {
+        status: 'cancelled',
+        cancellationReason: 'The customer changed their mind',
+      }),
+      { params: Promise.resolve({ id: layawayId }) },
+    )
+
+    expect(response?.status).toBe(200)
+
+    const layaway = await layawayRow(layawayId)
+    expect(layaway.status).toBe('cancelled')
+
+    // The money goes back to the credit of the customer, and to nowhere else:
+    // the store credit of a customer is not money of a drawer.
+    const [customer] = await db
+      .select()
+      .from(schema.customers)
+      .where(eq(schema.customers.id, CUSTOMER_ID))
+    expect(customer.balance).toBe(PAID)
+
+    const credits = await db
+      .select()
+      .from(schema.customerCreditTransactions)
+      .where(eq(schema.customerCreditTransactions.referenceId, layawayId))
+    expect(credits).toHaveLength(1)
+    expect(credits[0].type).toBe('refund')
+    expect(credits[0].amount).toBe(PAID)
+    expect(credits[0].referenceType).toBe('layaway')
+
+    // No receipt of a drawer was written for the refund.
+    const payments = await db
+      .select()
+      .from(schema.payments)
+      .where(eq(schema.payments.saleId, layawayId))
+    expect(payments).toHaveLength(0)
+  })
+
+  it('refuses the forfeit of a layaway that is paid in full', async () => {
+    const layawayId = await seedFullyPaidLayaway()
+
+    const response = await forfeitLayaway(
+      postRequest(`http://localhost/api/layaways/${layawayId}/forfeit`, {
+        refundPercentage: 100,
+        refundToCredit: true,
+        reason: 'The customer did not come back',
+      }),
+      { params: Promise.resolve({ id: layawayId }) },
+    )
+
+    expect(response?.status).toBe(400)
+    const body = await response?.json()
+    expect(body.code).toBe('LAYAWAY_FULLY_PAID_CANNOT_FORFEIT')
+
+    // Nothing happened: the layaway is still paid in full.
+    const layaway = await layawayRow(layawayId)
+    expect(layaway.status).toBe('fully_paid')
+
+    const credits = await db
+      .select()
+      .from(schema.customerCreditTransactions)
+      .where(eq(schema.customerCreditTransactions.referenceId, layawayId))
+    expect(credits).toHaveLength(0)
+  })
+  it('writes a layaway whose deposit is the whole total as paid in full', async () => {
+    const response = await createLayaway(
+      postRequest('http://localhost/api/layaways', {
+        customerId: CUSTOMER_ID,
+        items: [{ itemId: ITEM_ID, itemName: 'Layaway Item', quantity: 1, unitPrice: 10 }],
+        depositAmount: 10,
+        taxAmount: 0,
+      }),
+    )
+
+    expect(response?.status).toBe(200)
+    const body = await response?.json()
+    // The rule of the paid-in-full status: the deposit that is the whole
+    // total pays the layaway in full.
+    expect(body.status).toBe('fully_paid')
+
+    const layaway = await layawayRow(body.id)
+    expect(layaway.status).toBe('fully_paid')
+    expect(layaway.paidAmount).toBe('10.000')
+    expect(layaway.balanceDue).toBe('0.000')
+  })
+
+  it('keeps a layaway active when a payment leaves 0.010 KWD due', async () => {
+    const layawayId = await seedUnpaidLayaway()
+
+    const response = await addLayawayPayment(
+      postRequest(`http://localhost/api/layaways/${layawayId}/payments`, {
+        amount: 9.99,
+        paymentMethod: 'cash',
+      }),
+      { params: Promise.resolve({ id: layawayId }) },
+    )
+
+    expect(response?.status).toBe(200)
+    const body = await response?.json()
+    // A layaway that is short of a thousandth of a dinar is not paid in
+    // full: the tolerance of a cent is gone.
+    expect(body.layawayStatus).toBe('active')
+    expect(body.remaining).toBe('0.010')
+
+    const layaway = await layawayRow(layawayId)
+    expect(layaway.status).toBe('active')
+    expect(layaway.balanceDue).toBe('0.010')
+  })
+
+  it('refuses the forfeit of a layaway that says active but is paid in full', async () => {
+    const layawayId = await seedActiveButPaidLayaway()
+
+    const response = await forfeitLayaway(
+      postRequest(`http://localhost/api/layaways/${layawayId}/forfeit`, {
+        refundPercentage: 100,
+        refundToCredit: true,
+        reason: 'The customer did not come back',
+      }),
+      { params: Promise.resolve({ id: layawayId }) },
+    )
+
+    expect(response?.status).toBe(400)
+    const body = await response?.json()
+    expect(body.code).toBe('LAYAWAY_FULLY_PAID_CANNOT_FORFEIT')
+
+    // Nothing happened: the layaway is still open and still paid in full.
+    const layaway = await layawayRow(layawayId)
+    expect(layaway.status).toBe('active')
+
+    const credits = await db
+      .select()
+      .from(schema.customerCreditTransactions)
+      .where(eq(schema.customerCreditTransactions.referenceId, layawayId))
+    expect(credits).toHaveLength(0)
+  })
+})

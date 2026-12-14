@@ -18,6 +18,7 @@ import { validateBody, validateSearchParams } from '@/lib/validation'
 import { layawaysListSchema, createLayawaySchema } from '@/lib/validation/schemas/layaways'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { isLayawayPaidInFull } from '@/lib/layaways/paid-in-full'
 
 // Minimum deposit percentage required (10% of total)
 const MIN_DEPOSIT_PERCENTAGE = 0.10
@@ -59,7 +60,7 @@ export async function GET(request: NextRequest) {
       }
 
       if (status && status !== 'all') {
-        conditions.push(eq(layaways.status, status as 'active' | 'completed' | 'cancelled' | 'forfeited'))
+        conditions.push(eq(layaways.status, status as 'active' | 'fully_paid' | 'completed' | 'cancelled' | 'forfeited'))
       }
 
       if (customerId) {
@@ -262,7 +263,11 @@ export async function POST(request: NextRequest) {
         depositAmount: toDbAmount(deposit, currency, { integerDigits: 11 }),
         paidAmount: toDbAmount(deposit, currency, { integerDigits: 11 }), // Initial payment is the deposit
         balanceDue: toDbAmount(balanceDue, currency, { integerDigits: 11 }),
-        status: 'active',
+        // Station QA (fix round 1, item 1): the status of a layaway that is
+        // paid in full is `fully_paid`, decided by the one rule of the
+        // layaways. A deposit that is the whole total pays the layaway in
+        // full.
+        status: isLayawayPaidInFull(total, deposit, currency) ? 'fully_paid' : 'active',
         dueDate: dueDate || null,
         notes: notes || null,
         createdBy: session.user.id,
@@ -299,6 +304,10 @@ export async function POST(request: NextRequest) {
             taxBreakdown: toTaxBreakdownJson(taxResult.taxBreakdown),
             total: toDbAmount(newTotal, currency, { integerDigits: 11 }),
             balanceDue: toDbAmount(newBalanceDue, currency, { integerDigits: 11 }),
+            // The tax of the template can change the total after the layaway
+            // was written, so the rule of the paid-in-full status is asked
+            // again on the total that is really stored.
+            status: isLayawayPaidInFull(newTotal, deposit, currency) ? 'fully_paid' : 'active',
           })
           .where(eq(layaways.id, newLayaway.id))
       }

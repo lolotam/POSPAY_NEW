@@ -190,6 +190,27 @@ describe('POSPage cart merging and return read-only performers (station 4.3)', (
           },
         })
       }
+      if (url.startsWith('/api/sales/orig-sale-1')) {
+        // The invoice of the return, as the server answers it: the screen
+        // needs it to know what is left of every line.
+        return ok({
+          total: '15.000',
+          subtotal: '15.000',
+          discountAmount: '0.000',
+          refundableTenders: [],
+          items: [
+            {
+              id: 'orig-si-1',
+              itemId: 'srv-1',
+              itemName: 'Haircut',
+              unitPrice: '15.000',
+              quantity: '1',
+              total: '15.000',
+            },
+          ],
+          returns: [],
+        })
+      }
       if (url.startsWith('/api/pos/performers')) {
         return ok([
           { id: 'staff-1', name: 'Amina' },

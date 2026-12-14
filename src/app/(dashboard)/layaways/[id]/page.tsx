@@ -18,6 +18,7 @@ import { CancellationReasonModal } from '@/components/modals'
 import { ConfirmModal } from '@/components/ui/confirm-modal'
 import { useCurrency } from '@/hooks/useCurrency'
 import { formatItemLabel } from '@/lib/utils/item-display'
+import { isLayawayPaidInFull } from '@/lib/layaways/paid-in-full'
 
 const paymentMethodLabels: Record<string, string> = {
   cash: 'Cash', card: 'Card', bank_transfer: 'Bank Transfer', credit: 'Credit', gift_card: 'Gift Card', knet: 'KNET',
@@ -58,7 +59,7 @@ interface LayawayDetail {
   depositAmount: string
   paidAmount: string
   balanceDue: string
-  status: 'active' | 'completed' | 'cancelled' | 'forfeited'
+  status: 'active' | 'fully_paid' | 'completed' | 'cancelled' | 'forfeited'
   dueDate: string | null
   notes: string | null
   cancellationReason: string | null
@@ -73,6 +74,7 @@ interface LayawayDetail {
 
 const statusColors: Record<string, string> = {
   active: 'bg-blue-100 text-blue-800',
+  fully_paid: 'bg-purple-100 text-purple-800',
   completed: 'bg-green-100 text-green-800',
   cancelled: 'bg-red-100 text-red-800',
   forfeited: 'bg-orange-100 text-orange-800',
@@ -80,6 +82,7 @@ const statusColors: Record<string, string> = {
 
 const statusLabels: Record<string, string> = {
   active: 'Active',
+  fully_paid: 'Fully Paid',
   completed: 'Completed',
   cancelled: 'Cancelled',
   forfeited: 'Forfeited',
@@ -392,7 +395,10 @@ export default function LayawayDetailPage({ params }: { params: Promise<{ id: st
   }
 
   const balanceDue = parseFloat(layaway.balanceDue)
-  const isFullyPaid = balanceDue <= 0.01
+  // Station QA (fix round 1, item 1): the layaway is paid in full when the
+  // amount paid covers the whole total. The rule is the one rule of the
+  // layaways, and it is exact: no tolerance of a cent.
+  const isFullyPaid = isLayawayPaidInFull(layaway.total, layaway.paidAmount, currencyCode)
   const paidAmount = parseFloat(layaway.paidAmount)
 
   return (
@@ -424,20 +430,26 @@ export default function LayawayDetailPage({ params }: { params: Promise<{ id: st
           </p>
         </div>
 
-        {/* Actions for active layaways */}
-        {layaway.status === 'active' && (
+        {/* The actions of a layaway that is still open. A layaway that is
+            paid in full is not finished yet: it can be completed, or it can
+            be cancelled, and the money goes back to the credit of the
+            customer. It cannot be forfeited: the customer has paid
+            everything, so there is nothing for the store to keep. */}
+        {(layaway.status === 'active' || layaway.status === 'fully_paid') && (
           <div className="flex gap-2">
-            <button
-              onClick={() => {
-                setPaymentData(prev => ({ ...prev, amount: moneyText(balanceDue, currencyCode) }))
-                setShowPaymentModal(true)
-              }}
-              className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700"
-            >
-              <Plus size={18} />
-              Add Payment
-            </button>
-            {isFullyPaid && (
+            {layaway.status === 'active' && (
+              <button
+                onClick={() => {
+                  setPaymentData(prev => ({ ...prev, amount: moneyText(balanceDue, currencyCode) }))
+                  setShowPaymentModal(true)
+                }}
+                className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700"
+              >
+                <Plus size={18} />
+                Add Payment
+              </button>
+            )}
+            {(isFullyPaid || layaway.status === 'fully_paid') && (
               <button
                 onClick={() => setShowCompleteModal(true)}
                 className="flex items-center gap-2 px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700"
@@ -446,13 +458,19 @@ export default function LayawayDetailPage({ params }: { params: Promise<{ id: st
                 Complete
               </button>
             )}
-            <button
-              onClick={() => setShowForfeitModal(true)}
-              className="flex items-center gap-2 px-4 py-2 bg-orange-100 text-orange-700 rounded hover:bg-orange-200"
-            >
-              <AlertTriangle size={18} />
-              Forfeit
-            </button>
+            {/* A layaway that is paid in full is never forfeited: the
+                customer has paid everything, so there is nothing for the store
+                to keep. The rule reads the amounts of the row, so an old row
+                that still says `active` is treated like a paid layaway. */}
+            {layaway.status === 'active' && !isFullyPaid && (
+              <button
+                onClick={() => setShowForfeitModal(true)}
+                className="flex items-center gap-2 px-4 py-2 bg-orange-100 text-orange-700 rounded hover:bg-orange-200"
+              >
+                <AlertTriangle size={18} />
+                Forfeit
+              </button>
+            )}
             <button
               onClick={() => setShowCancelModal(true)}
               className="flex items-center gap-2 px-4 py-2 bg-red-100 text-red-700 rounded hover:bg-red-200"

@@ -78,8 +78,11 @@ import { useCurrency } from '@/hooks/useCurrency'
 import { calculateItemTaxForCurrency, aggregateTaxBreakdownForCurrency, type ResolvedTaxTemplate, type TaxBreakdownItem } from '@/lib/utils/tax-template'
 import { POS_ITEMS_LIMIT } from '@/components/pos/types'
 import { computeReturnRefundPlan, computeStoreCreditRefundPlan, splitRefundByTender, type ReturnRefundBasis } from '@/lib/sales/tenders'
-import { computeReturnAmount } from '@/lib/sales/return-amount'
+import { computeReturnAmount, computeRemainingReturnQuantities } from '@/lib/sales/return-amount'
 import { returnReceiptSummary, salePresentationTotal } from '@/lib/sales/presentation-total'
+import { capReturnQuantity } from '@/lib/pos/return-cart'
+import { useErrorDisplay } from '@/lib/errors/adapter'
+import { resolveErrorDescriptor } from '@/lib/errors/resolve'
 import { usePOSBusinessConfig } from '@/hooks/usePOSBusinessConfig'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { useSession } from 'next-auth/react'
@@ -306,6 +309,10 @@ async function readPosTaxContext(isCompanyScope: boolean) {
 export default function POSPage() {
   const { currency: currencyCode } = useCurrency()
   const t = useTranslations('posCheckout')
+  // The refusal of the server is shown in the language of the cashier: the
+  // code of the outcome is read through the shared error mapping, and the
+  // sentence of the server is only the fallback.
+  const errorDisplay = useErrorDisplay()
   const locale = useLocale()
   // The receipt prints the date of the sale with the app formatter, in the language
   // of the screen: an Arabic screen does not print an English date.
@@ -445,6 +452,10 @@ export default function POSPage() {
   // returns that were already posted against it. The screen computes the
   // amount of the return with them, the way the server computes it.
   const [returnSale, setReturnSale] = useState<ReturnSaleData | null>(null)
+  // Station QA (fix round 1, item 3): what is left of every line of the
+  // invoice of the return, by the id of the line. A line of the cart can
+  // never carry more than what is left of the line it comes from.
+  const [returnRemainingByLine, setReturnRemainingByLine] = useState<Record<string, string>>({})
   const [refundSplit, setRefundSplit] = useState<{ method: string; amount: string }[]>([])
   const [refundSplitEdited, setRefundSplitEdited] = useState(false)
   const [showReturnLookupModal, setShowReturnLookupModal] = useState(false)
@@ -1413,7 +1424,37 @@ export default function POSPage() {
           cartPricesEqual(c.unitPrice, price, currencyCode) &&
           !c.originalSaleItemId,
         )
-        const mergedQuantity = existing ? addCartQuantity(existing.quantity, -1) : null
+
+        // Station QA (fix round 1, item 3): a line the cashier adds again
+        // belongs to the line of the invoice that carries the same item and
+        // the same price, and the quantity of the cart can never be more
+        // than what is left of that line of the invoice.
+        const invoiceLineId = invoiceLineIdOf(prev, item.id, price)
+        const remaining = invoiceLineId ? returnRemainingByLine[invoiceLineId] : undefined
+        const alreadyForLine = sumCartQuantities(
+          prev
+            .filter(c => c.itemId === item.id && cartPricesEqual(c.unitPrice, price, currencyCode))
+            .map(c => c.quantity),
+        ) ?? 0
+        const wantedForLine = addCartQuantity(alreadyForLine, -1) ?? alreadyForLine
+        const cappedTotal = capReturnQuantity({
+          wanted: wantedForLine,
+          alreadyInCart: 0,
+          remaining,
+        })
+        // The extra quantity the line of the invoice still has room for. It
+        // is never positive: a line of a return never carries more than it
+        // did.
+        const extra = Math.min(0, cappedTotal - alreadyForLine)
+        if (remaining !== undefined && extra === 0) {
+          toast.warning(t('posPage.returnQuantityLimited', {
+            name: item.name,
+            countText: String(Math.abs(alreadyForLine)),
+          }))
+          return prev
+        }
+
+        const mergedQuantity = existing ? addCartQuantity(existing.quantity, extra) : null
         if (existing && mergedQuantity === null) {
           toast.error(t('posPage.quantityNotStorable', { name: existing.name }))
           return prev
@@ -1434,9 +1475,9 @@ export default function POSPage() {
             cartLineId: `${item.id}-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
             itemId: item.id,
             name: formatItemLabel(item, company.businessType),
-            quantity: -1,
+            quantity: extra,
             unitPrice: price,
-            total: -price,
+            total: moneyNumber(mulMoney(toAmountText(price), String(extra), currencyCode), currencyCode),
             // Station 4.3: a line the cashier adds from the grid does not
             // belong to a line of the original sale, so it has no people of
             // its own. The server copies the people of the original line
@@ -1517,7 +1558,7 @@ export default function POSPage() {
     // the scale of the column. A float sum carries a digit beyond the third
     // decimal (-1.100 + 1 is -0.10000000000000009), which the checkout refuses
     // as not storable, so the return of the cashier is blocked.
-    const newQty = addCartQuantity(cartItem.quantity, delta)
+    let newQty = addCartQuantity(cartItem.quantity, delta)
     if (newQty === null) {
       toast.error(t('posPage.quantityNotStorable', { name: cartItem.name }))
       return
@@ -1525,6 +1566,18 @@ export default function POSPage() {
 
     if (isReturnMode) {
       if (newQty === 0) { removeFromCart(cartLineId); return }
+      // Station QA (fix round 1, item 3): the quantity of a line of the cart
+      // of a return can never be more than what is left of the line of the
+      // original sale it comes from.
+      const capped = capReturnLine(cartLineId, newQty, cartItem)
+      if (capped !== newQty) {
+        if (capped === 0) { removeFromCart(cartLineId); return }
+        toast.warning(t('posPage.returnQuantityLimited', {
+          name: cartItem.name,
+          countText: String(Math.abs(capped)),
+        }))
+        newQty = capped
+      }
     } else {
       if (newQty <= 0) return
     }
@@ -1593,6 +1646,40 @@ export default function POSPage() {
     ))
   }
 
+  // The line of the invoice that a line of the cart belongs to: the first
+  // line of the cart that carries the id of a line of the invoice, with the
+  // same item and the same price.
+  function invoiceLineIdOf(cartLines: CartItem[], itemId: string, unitPrice: number): string | undefined {
+    const line = cartLines.find(c =>
+      c.originalSaleItemId &&
+      c.itemId === itemId &&
+      cartPricesEqual(c.unitPrice, unitPrice, currencyCode),
+    )
+    return line?.originalSaleItemId
+  }
+
+  // Station QA (fix round 1, item 3): the quantity a line of the cart of a
+  // return may carry. The invoice holds the line once, and the returns that
+  // were already posted took part of it away, so the quantity of the line
+  // can never be more than what is left of it. The other lines of the same
+  // line of the invoice are counted (a serial line is one line per serial),
+  // so the cap is the cap of the invoice and not the cap of one line.
+  function capReturnLine(cartLineId: string, wanted: number, cartItem: CartItem): number {
+    const originalLineId = cartItem.originalSaleItemId
+    if (!originalLineId) return wanted
+    const remaining = returnRemainingByLine[originalLineId]
+    if (remaining === undefined) return wanted
+
+    const others = sumCartQuantities(
+      cart
+        .filter(c => c.cartLineId !== cartLineId && c.originalSaleItemId === originalLineId)
+        .map(c => c.quantity),
+    )
+    if (others === null) return wanted
+
+    return capReturnQuantity({ wanted, alreadyInCart: others, remaining })
+  }
+
   function setQuantityDirectly(cartLineId: string, newQty: number) {
     const cartItem = cart.find(c => c.cartLineId === cartLineId)
     if (!cartItem) return
@@ -1600,12 +1687,26 @@ export default function POSPage() {
     // Station 4.5 (section 1.6): the quantity the cashier typed is read as the
     // decimal the column stores. A quantity that carries more than three
     // decimals is refused here, not at the checkout.
-    const quantity = normalizeCartQuantity(newQty)
+    let quantity = normalizeCartQuantity(newQty)
     if (quantity === null) {
       toast.error(t('posPage.quantityNotStorable', { name: cartItem.name }))
       return
     }
     if (quantity === 0) { removeFromCart(cartLineId); return }
+
+    // Station QA (fix round 1, item 3): the typed quantity is capped by what
+    // is left of the line of the original sale.
+    if (isReturnMode) {
+      const capped = capReturnLine(cartLineId, quantity, cartItem)
+      if (capped !== quantity) {
+        if (capped === 0) { removeFromCart(cartLineId); return }
+        toast.warning(t('posPage.returnQuantityLimited', {
+          name: cartItem.name,
+          countText: String(Math.abs(capped)),
+        }))
+        quantity = capped
+      }
+    }
     setCart(cart.map(c =>
       c.cartLineId === cartLineId
         ? {
@@ -2026,6 +2127,10 @@ export default function POSPage() {
     setReturnSale(null)
     setRefundSplit([])
     setRefundSplitEdited(false)
+    // Station QA (P3): the original sale and the returns that were already
+    // posted against it. The screen reads them to know what is left of every
+    // line of the invoice.
+    let detail: ReturnSaleData | null = null
     try {
       const res = await fetch(`/api/sales/${sale.id}`)
       if (res.ok) {
@@ -2038,11 +2143,13 @@ export default function POSPage() {
         // Station 3.4 (decision D4): the original sale and the returns that
         // were already posted against it, so the screen computes the amount
         // of the return the way the server computes it.
-        setReturnSale(readReturnSaleData(data))
+        detail = readReturnSaleData(data)
+        setReturnSale(detail)
       }
     } catch {
       // The screen falls back to the method the cashier picks.
     }
+
     // D1: the return cart replaces the cart of the hold, so the hold is dropped.
     clearRecalledHold()
     setIsReturnMode(true)
@@ -2081,9 +2188,74 @@ export default function POSPage() {
       return
     }
 
+    // Station QA (fix round 1, item 3): the screen does not offer an invoice
+    // it could not read. Without the original sale and the returns that were
+    // already posted against it, the screen does not know what is left of
+    // every line of the invoice, and prefilling the quantities of the
+    // original sale would let the cashier return more than the invoice
+    // holds. The invoice is refused here, and the error of the screen says
+    // that the invoice could not be read.
+    if (!detail) {
+      toast.error(t('posPage.failedToLoadInvoiceForReturn'))
+      clearRecalledHold()
+      setRefundableTenders([])
+      setRefundBasis(null)
+      setReturnSale(null)
+      setIsReturnMode(false)
+      setReturnAgainstSale(null)
+      setShowReturnLookupModal(false)
+      return
+    }
+
+    // Station QA (P3): the quantity that is left of every line of the
+    // invoice: what was sold, minus what the returns that were already posted
+    // took. A line that was returned before is never offered again in full,
+    // and an invoice that was returned in full is not returnable at all.
+    // Station QA (fix round 1, item 2): the serial numbers of every line that
+    // are still sold, and so can still be returned.
+    const remainingByLine = new Map<string, string>()
+    const returnableSerialsByLine = new Map<string, string[]>()
+    const remainingRecord: Record<string, string> = {}
+    try {
+      for (const line of computeRemainingReturnQuantities({
+        originalLines: detail.items,
+        existingReturnLines: detail.returns.flatMap((returned) => returned.items),
+        currency: currencyCode,
+      })) {
+        if (line.id) {
+          remainingByLine.set(line.id, line.remaining)
+          remainingRecord[line.id] = line.remaining
+        }
+      }
+      for (const line of detail.items) {
+        if (line.id && line.returnableSerialNumberIds) {
+          returnableSerialsByLine.set(line.id, line.returnableSerialNumberIds)
+        }
+      }
+    } catch {
+      // A quantity the column cannot hold is refused by the server: the
+      // screen keeps the quantity of the line and lets the server refuse.
+    }
+    // What is left of every line of the invoice: the cart of the return can
+    // never carry more than this.
+    setReturnRemainingByLine(remainingRecord)
+
     const returnItems: CartItem[] = []
     for (const item of returnableItems) {
-      const serialIds = item.serialNumberIds as string[] | undefined
+      // What is left of the line. A line that was returned in full is left
+      // out of the cart of the return.
+      const remainingText = remainingByLine.get(item.id)
+      const remainingMills = remainingText !== undefined
+        ? parseQuantityMills(remainingText)
+        : Math.abs(parseQuantityMills(item.quantity))
+      if (remainingMills <= 0) continue
+      const remainingNumber = quantityMillsToNumber(remainingMills)
+      // Station QA (fix round 1, item 2): only the serials that are still
+      // sold are offered. A serial that an earlier return of this invoice
+      // took back cannot be returned again, and the server refuses the
+      // return that would.
+      const serialIds = returnableSerialsByLine.get(item.id)
+        ?? (item.serialNumberIds as string[] | undefined)
       // Station 4.3: the people who served the line of the original sale.
       // The return line carries them, read-only: the server copies them from
       // the exact line anyway.
@@ -2096,7 +2268,9 @@ export default function POSPage() {
       if (serialIds?.length) {
         // Serial-tracked: create one cart line per serial for individual removal
         const unitPrice = parseFloat(item.unitPrice)
-        for (let i = 0; i < serialIds.length; i++) {
+        // Only the serials that were not returned before are offered.
+        const serialsToReturn = Math.min(serialIds.length, Math.floor(remainingNumber))
+        for (let i = 0; i < serialsToReturn; i++) {
           returnItems.push({
             cartLineId: `return-${item.id}-${Date.now()}-${i}`,
             itemId: item.itemId ?? '',
@@ -2113,14 +2287,15 @@ export default function POSPage() {
           })
         }
       } else {
-        // Non-serial: keep existing behavior
+        // Non-serial: the line carries what is left of it.
+        const unitPrice = parseFloat(item.unitPrice)
         returnItems.push({
           cartLineId: `return-${item.id}-${Date.now()}-0`,
           itemId: item.itemId ?? '',
           name: item.itemName,
-          quantity: -quantityMillsToNumber(Math.abs(parseQuantityMills(item.quantity))),
-          unitPrice: parseFloat(item.unitPrice),
-          total: -Math.abs(parseFloat(item.total)),
+          quantity: -remainingNumber,
+          unitPrice,
+          total: -(unitPrice * remainingNumber),
           // Station 4.3: the line of the original sale this return line comes
           // from. The server copies the performers of that exact line, so a
           // line that was sold twice for two people is returned with the right
@@ -2130,6 +2305,15 @@ export default function POSPage() {
           itemKind,
         })
       }
+    }
+
+    // The invoice was returned in full: there is nothing left to return.
+    if (returnItems.length === 0) {
+      toast.error(t('posPage.nothingLeftToReturn'))
+      setIsReturnMode(false)
+      setReturnAgainstSale(null)
+      setShowReturnLookupModal(false)
+      return
     }
 
     setCart(returnItems)
@@ -2151,6 +2335,8 @@ export default function POSPage() {
     setReturnSale(null)
     setRefundSplit([])
     setRefundSplitEdited(false)
+    // What is left of the lines of the invoice belongs to this return.
+    setReturnRemainingByLine({})
     setCart([])
     // D1: the cart is empty, so the hold is not in it anymore.
     clearRecalledHold()
@@ -2803,7 +2989,12 @@ export default function POSPage() {
             // Station 4.3: a refused line of performers has a message of its
             // own, in the language of the cashier and in percent.
             const performersError = performersErrorMessage(result.json)
-            toast.error(performersError || error?.error || t('posPage.failedToProcessReturn'))
+            // Station QA (P3): a line that was returned before is refused
+            // with a code of its own, and the screen shows the sentence of
+            // the shared error mapping, not the sentence of the server.
+            const descriptor = resolveErrorDescriptor(result.json)
+            const mapped = descriptor ? errorDisplay.describe(descriptor) : null
+            toast.error(performersError || mapped || error?.error || t('posPage.failedToProcessReturn'))
           }
         }
       } catch (error) {

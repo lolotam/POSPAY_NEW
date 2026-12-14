@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl'
 import { displayMoney } from '@/lib/utils/money-values'
 import { compareMoney } from '@/lib/money'
 import { useRouter } from 'next/navigation'
+import Link from 'next/link'
 import { Calendar, CreditCard, X } from 'lucide-react'
 import { usePaginatedData } from '@/hooks'
 import { useFormatting } from '@/hooks/useFormatting'
@@ -27,7 +28,7 @@ interface Layaway {
   depositAmount: string
   paidAmount: string
   balanceDue: string
-  status: 'active' | 'completed' | 'cancelled' | 'forfeited'
+  status: 'active' | 'fully_paid' | 'completed' | 'cancelled' | 'forfeited'
   dueDate: string | null
   notes: string | null
   cancellationReason: string | null
@@ -37,6 +38,7 @@ interface Layaway {
 
 const statusColors: Record<string, string> = {
   active: 'bg-pp-info-soft text-pp-info',
+  fully_paid: 'bg-pp-accent-soft text-pp-accent',
   completed: 'bg-pp-success-soft text-pp-success',
   cancelled: 'bg-pp-danger-soft text-pp-danger',
   forfeited: 'bg-pp-warning-soft text-pp-warning',
@@ -56,12 +58,14 @@ function LayawaysPageInner() {
             : t('business.retail.sellingModule')
   const statusLabels: Record<string, string> = {
     active: t('statuses.active'),
+    fully_paid: t('statuses.fullyPaid'),
     completed: t('statuses.completed'),
     cancelled: t('statuses.cancelled'),
     forfeited: t('statuses.forfeited'),
   }
   const statusOptions: [string, string][] = [
     ['active', t('statuses.active')],
+    ['fully_paid', t('statuses.fullyPaid')],
     ['completed', t('statuses.completed')],
     ['cancelled', t('statuses.cancelled')],
     ['forfeited', t('statuses.forfeited')],
@@ -184,9 +188,16 @@ function LayawaysPageInner() {
                   <td className="px-3 py-2.5 text-[12px] whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">
                     <div className="flex items-center gap-2">
                       <CreditCard size={16} className="text-pp-fg-muted" />
-                      <span className="font-medium text-pp-primary">
+                      {/* The row opens the layaway: the number of the layaway is
+                          a link of its own, the way the rows of the other lists
+                          of the app link to their document. */}
+                      <Link
+                        href={`/c/${tenantSlug}/layaways/${layaway.id}`}
+                        className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center font-medium text-pp-primary hover:underline"
+                        onClick={(e) => e.stopPropagation()}
+                      >
                         <bdi dir="ltr">{layaway.layawayNo}</bdi>
-                      </span>
+                      </Link>
                     </div>
                   </td>
                   <td className="px-3 py-2.5 text-[12px] whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm text-pp-fg-soft">

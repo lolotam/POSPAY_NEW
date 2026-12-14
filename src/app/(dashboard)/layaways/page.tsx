@@ -3,6 +3,7 @@
 import { useState, useMemo } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
+import Link from 'next/link'
 import { Plus, Search, Calendar, CreditCard } from 'lucide-react'
 import { usePaginatedData } from '@/hooks'
 import { Pagination } from '@/components/ui/pagination'
@@ -21,7 +22,7 @@ interface Layaway {
   depositAmount: string
   paidAmount: string
   balanceDue: string
-  status: 'active' | 'completed' | 'cancelled' | 'forfeited'
+  status: 'active' | 'fully_paid' | 'completed' | 'cancelled' | 'forfeited'
   dueDate: string | null
   notes: string | null
   cancellationReason: string | null
@@ -31,6 +32,7 @@ interface Layaway {
 
 const statusColors: Record<string, string> = {
   active: 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200',
+  fully_paid: 'bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-200',
   completed: 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200',
   cancelled: 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200',
   forfeited: 'bg-orange-100 text-orange-800 dark:bg-orange-900 dark:text-orange-200',
@@ -38,6 +40,7 @@ const statusColors: Record<string, string> = {
 
 const statusLabels: Record<string, string> = {
   active: 'Active',
+  fully_paid: 'Fully Paid',
   completed: 'Completed',
   cancelled: 'Cancelled',
   forfeited: 'Forfeited',
@@ -159,6 +162,7 @@ export default function LayawaysPage() {
         >
           <option value="all">All Statuses</option>
           <option value="active">Active</option>
+          <option value="fully_paid">Fully Paid</option>
           <option value="completed">Completed</option>
           <option value="forfeited">Forfeited</option>
           <option value="cancelled">Cancelled</option>
@@ -199,9 +203,16 @@ export default function LayawaysPage() {
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-2">
                       <CreditCard size={16} className="text-gray-400" />
-                      <span className="font-medium text-blue-600 dark:text-blue-400">
+                      {/* The row opens the layaway: the number of the layaway is
+                          a link of its own, the way the rows of the other lists
+                          of the app link to their document. */}
+                      <Link
+                        href={`/layaways/${layaway.id}`}
+                        className="font-medium text-blue-600 dark:text-blue-400 hover:underline"
+                        onClick={(e) => e.stopPropagation()}
+                      >
                         {layaway.layawayNo}
-                      </span>
+                      </Link>
                     </div>
                   </td>
                   <td className="px-4 py-3 text-gray-700 dark:text-gray-300">

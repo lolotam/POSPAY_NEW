@@ -227,6 +227,16 @@ export const ERROR_CATALOGUE = {
 
   // The stock transfers of station 2.6g-rest: the two ends, the items and
   // the stock of the source.
+  // The layaways: a layaway that is paid in full cannot be forfeited.
+  LAYAWAY_FULLY_PAID_CANNOT_FORFEIT: { params: {} },
+
+  // The returns of a sale: a line cannot be returned more than what is left of it.
+  RETURN_ITEM_OVER_QUANTITY: { params: {} },
+
+  // The returns of a sale: a serial number that an earlier return of the
+  // same invoice already took back cannot be returned again.
+  RETURN_SERIAL_ALREADY_RETURNED: { params: {} },
+
   STOCK_TRANSFER_SOURCE_NOT_FOUND: { params: {} },
   STOCK_TRANSFER_DESTINATION_NOT_FOUND: { params: {} },
   STOCK_TRANSFER_INVALID_SOURCE: { params: {} },

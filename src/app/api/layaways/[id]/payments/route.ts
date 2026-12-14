@@ -16,6 +16,7 @@ import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { isLayawayPaidInFull } from '@/lib/layaways/paid-in-full'
 
 /**
  * A money amount must fit the decimals of the currency of the tenant: a third decimal
@@ -209,8 +210,11 @@ export async function POST(
     const newPaidAmount = addMoney(currentPaid, effectiveAmount, currency)
     const newBalanceDue = subMoney(moneyText(layaway.total, currency), newPaidAmount, currency)
 
-    // Check if layaway is fully paid. The tolerance is a money amount, not a percentage.
-    const isFullyPaid = compareMoney(newBalanceDue, '0.01', currency) <= 0
+    // Station QA (fix round 1, item 1): the layaway is paid in full when the
+    // amount paid covers the whole total, and the rule is the one rule of the
+    // layaways: no tolerance, no tenth of a dinar. A payment that leaves
+    // 0.010 KWD due leaves the layaway `active`.
+    const isFullyPaid = isLayawayPaidInFull(moneyText(layaway.total, currency), newPaidAmount, currency)
     const newStatus = isFullyPaid ? 'fully_paid' : 'active'
     const remainingBalance = compareMoney(newBalanceDue, '0', currency) > 0 ? newBalanceDue : '0'
 

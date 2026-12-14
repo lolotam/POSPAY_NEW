@@ -166,8 +166,11 @@ export async function PUT(
         }
       }
 
-      if (currentLayaway.status !== 'active') {
-        return { error: NextResponse.json({ error: 'Only active layaways can be cancelled' }, { status: 400 }) }
+      // A layaway that is paid in full is still a layaway the customer can
+      // walk away from. Cancelling it pays the money back to the credit of
+      // the customer, never to the drawer of the shift.
+      if (currentLayaway.status !== 'active' && currentLayaway.status !== 'fully_paid') {
+        return { error: NextResponse.json({ error: 'Only active or fully paid layaways can be cancelled' }, { status: 400 }) }
       }
 
       // Refund paid amount to customer credit balance if any payments were made
@@ -254,8 +257,8 @@ export async function PUT(
       }
     }
 
-    if (currentLayaway.status !== 'active') {
-      return { error: NextResponse.json({ error: 'Only active layaways can be edited' }, { status: 400 }) }
+    if (currentLayaway.status !== 'active' && currentLayaway.status !== 'fully_paid') {
+      return { error: NextResponse.json({ error: 'Only active or fully paid layaways can be edited' }, { status: 400 }) }
     }
 
     const updateData: Record<string, unknown> = { updatedAt: new Date() }
