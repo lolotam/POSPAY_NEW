@@ -1,9 +1,11 @@
 'use client'
+
+import { useTranslations } from 'next-intl'
+import { enumLabel } from '../_components/dealership-labels'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 import { useFormatting } from '@/hooks/useFormatting'
 
 import { useState } from 'react'
-import { displayMoney } from '@/lib/utils/money-values'
 import Link from 'next/link'
 import { Plus, ArrowDownLeft, ArrowUpRight, CreditCard } from 'lucide-react'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
@@ -39,33 +41,34 @@ const statusColors: Record<string, string> = {
   cancelled: 'bg-pp-danger-soft text-pp-danger',
 }
 
-const statusLabels: Record<string, string> = {
-  pending: 'Pending',
-  confirmed: 'Confirmed',
-  cancelled: 'Cancelled',
-}
+const statusLabels = {
+  pending: 'shared.pending',
+  confirmed: 'payments.confirmed',
+  cancelled: 'shared.cancelled',
+} as const
 
-const typeLabels: Record<string, string> = {
-  advance: 'Advance',
-  settlement: 'Settlement',
-  commission: 'Commission',
-  refund: 'Refund',
-  adjustment: 'Adjustment',
-}
+const typeLabels = {
+  advance: 'payments.advance',
+  settlement: 'payments.settlement',
+  commission: 'shared.commission',
+  refund: 'payments.refund',
+  adjustment: 'payments.adjustment',
+} as const
 
-const directionLabels: Record<string, string> = {
-  inbound: 'Inbound',
-  outbound: 'Outbound',
-}
+const directionLabels = {
+  inbound: 'payments.inbound',
+  outbound: 'payments.outbound',
+} as const
 
-const methodLabels: Record<string, string> = {
-  cash: 'Cash',
-  bank_transfer: 'Bank Transfer',
-  cheque: 'Cheque',
-  offset: 'Offset',
-}
+const methodLabels = {
+  cash: 'payments.cash',
+  bank_transfer: 'payments.bankTransfer',
+  cheque: 'payments.cheque',
+  offset: 'payments.offset',
+} as const
 
 function DealerPaymentsPageInner() {
+  const t = useTranslations('dealership')
   const formatting = useFormatting()
   const { tenantSlug, currency } = useCompany()
   const [statusFilter, setStatusFilter] = useState<string>('all')
@@ -93,15 +96,15 @@ function DealerPaymentsPageInner() {
   })
 
   const statusTabs = [
-    { key: 'all', label: 'All' },
-    { key: 'pending', label: 'Pending' },
-    { key: 'confirmed', label: 'Confirmed' },
-    { key: 'cancelled', label: 'Cancelled' },
+    { key: 'all', label: t('shared.all') },
+    { key: 'pending', label: t('shared.pending') },
+    { key: 'confirmed', label: t('payments.confirmed') },
+    { key: 'cancelled', label: t('shared.cancelled') },
   ]
 
   function formatAmount(value: string | null, currency: string): string {
     if (!value) return '-'
-    return displayMoney(value, currency)
+    return formatting.formatMoney(value, { currency, symbol: false })
   }
 
   function formatDate(value: string | null): string {
@@ -111,9 +114,9 @@ function DealerPaymentsPageInner() {
 
   return (
     <ListPageLayout
-      module="Dealership"
+      module={t('shared.module')}
       moduleHref="/dealership/inventory"
-      title="Dealer Payments"
+      title={t('payments.title')}
       actionContent={
         <div className="flex items-center gap-2">
           <Link
@@ -121,14 +124,14 @@ function DealerPaymentsPageInner() {
             className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
           >
             <Plus size={16} />
-            New Payment
+            {t('payments.newPayment')}
           </Link>
         </div>
       }
       search={search}
       setSearch={setSearch}
       onRefresh={refresh}
-      searchPlaceholder="Search by payment #, dealer, reference..."
+      searchPlaceholder={t('payments.searchByPaymentDealerReference')}
     >
       {/* Filter Tabs + Extra Filters */}
       <div className="px-4 pb-2 space-y-2">
@@ -159,12 +162,12 @@ function DealerPaymentsPageInner() {
             }}
             className="min-h-[44px] xl:min-h-0 text-sm border border-pp-border-strong rounded px-2 py-1.5 bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring"
           >
-            <option value="">All Types</option>
-            <option value="advance">Advance</option>
-            <option value="settlement">Settlement</option>
-            <option value="commission">Commission</option>
-            <option value="refund">Refund</option>
-            <option value="adjustment">Adjustment</option>
+            <option value="">{t('payments.allTypes')}</option>
+            <option value="advance">{t('payments.advance')}</option>
+            <option value="settlement">{t('payments.settlement')}</option>
+            <option value="commission">{t('shared.commission')}</option>
+            <option value="refund">{t('payments.refund')}</option>
+            <option value="adjustment">{t('payments.adjustment')}</option>
           </select>
           <select
             value={directionFilter}
@@ -174,9 +177,9 @@ function DealerPaymentsPageInner() {
             }}
             className="min-h-[44px] xl:min-h-0 text-sm border border-pp-border-strong rounded px-2 py-1.5 bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring"
           >
-            <option value="">All Directions</option>
-            <option value="inbound">Inbound (Dealer to Company)</option>
-            <option value="outbound">Outbound (Company to Dealer)</option>
+            <option value="">{t('payments.allDirections')}</option>
+            <option value="inbound">{t('payments.inboundDealerToCompany')}</option>
+            <option value="outbound">{t('payments.outboundCompanyToDealer')}</option>
           </select>
         </div>
       </div>
@@ -184,24 +187,24 @@ function DealerPaymentsPageInner() {
       {/* Table */}
       <div className="bg-pp-surface rounded border border-pp-border list-container-xl overflow-x-auto mx-4">
         <table className="w-full text-xs sm:text-sm">
-          <caption className="sr-only">Dealer payments list</caption>
+          <caption className="sr-only">{t('payments.dealerPaymentsList')}</caption>
           <thead className="bg-pp-surface-2 table-sticky-header">
             <tr>
-              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Payment No</th>
-              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Dealer</th>
-              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Type</th>
-              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Direction</th>
-              <th scope="col" className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-muted">Amount</th>
-              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Method</th>
-              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Status</th>
-              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Date</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('payments.paymentNo')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('shared.dealer')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('shared.type')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('payments.direction')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('shared.amount')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('payments.method')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('shared.status')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('shared.date')}</th>
             </tr>
           </thead>
           <tbody>
             {payments.length === 0 ? (
               <tr>
                 <td colSpan={8} className="px-4 py-8 text-center text-pp-fg-muted">
-                  {loading ? 'Loading...' : search ? 'No payments match your search' : 'No dealer payments yet. Record your first payment!'}
+                  {loading ? t('shared.loading') : search ? t('payments.noPaymentsMatchYourSearch') : t('payments.noDealerPaymentsYetRecordYourFirst')}
                 </td>
               </tr>
             ) : (
@@ -224,7 +227,7 @@ function DealerPaymentsPageInner() {
                   <td className="px-4 py-3">
                     <span className="inline-flex items-center gap-1 text-sm text-pp-fg-soft">
                       <CreditCard size={14} className="text-pp-fg-muted" />
-                      {typeLabels[payment.type] || payment.type}
+                      {enumLabel(t, typeLabels, payment.type)}
                     </span>
                   </td>
                   <td className="px-4 py-3">
@@ -238,18 +241,18 @@ function DealerPaymentsPageInner() {
                       ) : (
                         <ArrowUpRight size={14} />
                       )}
-                      {directionLabels[payment.direction] || payment.direction}
+                      {enumLabel(t, directionLabels, payment.direction)}
                     </span>
                   </td>
                   <td className="px-4 py-3 text-end font-mono text-xs sm:text-sm font-medium text-pp-fg tabular-nums">
                     <bdi dir="ltr">{formatAmount(payment.amount, currency)}</bdi>
                   </td>
                   <td className="px-4 py-3 text-sm text-pp-fg-soft">
-                    {methodLabels[payment.paymentMethod || ''] || payment.paymentMethod || '-'}
+                    {payment.paymentMethod ? enumLabel(t, methodLabels, payment.paymentMethod) : '-'}
                   </td>
                   <td className="px-4 py-3">
                     <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${statusColors[payment.status] || 'bg-pp-surface-2 text-pp-fg-soft'}`}>
-                      {statusLabels[payment.status] || payment.status}
+                      {enumLabel(t, statusLabels, payment.status)}
                     </span>
                   </td>
                   <td className="px-4 py-3 text-sm text-pp-fg-muted">

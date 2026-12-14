@@ -1,8 +1,11 @@
 'use client'
+
+import { useTranslations } from 'next-intl'
+import { enumLabel } from '../_components/dealership-labels'
+import { useFormatting } from '@/hooks/useFormatting'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState } from 'react'
-import { displayMoney } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
 import { Plus, Users } from 'lucide-react'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
@@ -34,20 +37,22 @@ const statusColors: Record<string, string> = {
   inactive: 'bg-pp-danger-soft text-pp-danger',
 }
 
-const statusLabels: Record<string, string> = {
-  active: 'Active',
-  suspended: 'Suspended',
-  inactive: 'Inactive',
-}
+const statusLabels = {
+  active: 'shared.active',
+  suspended: 'dealers.suspended',
+  inactive: 'shared.inactive',
+} as const
 
-const typeLabels: Record<string, string> = {
-  authorized: 'Authorized',
-  sub_dealer: 'Sub Dealer',
-  agent: 'Agent',
-  franchise: 'Franchise',
-}
+const typeLabels = {
+  authorized: 'dealers.authorized',
+  sub_dealer: 'dealers.subDealer',
+  agent: 'dealers.agent',
+  franchise: 'dealers.franchise',
+} as const
 
 function DealersPageInner() {
+  const t = useTranslations('dealership')
+  const formatting = useFormatting()
   const router = useRouter()
   const { tenantSlug, currency } = useCompany()
   const [statusFilter, setStatusFilter] = useState<string>('all')
@@ -71,20 +76,20 @@ function DealersPageInner() {
   })
 
   const statusTabs = [
-    { key: 'all', label: 'All' },
-    { key: 'active', label: 'Active' },
-    { key: 'suspended', label: 'Suspended' },
-    { key: 'inactive', label: 'Inactive' },
+    { key: 'all', label: t('shared.all') },
+    { key: 'active', label: t('shared.active') },
+    { key: 'suspended', label: t('dealers.suspended') },
+    { key: 'inactive', label: t('shared.inactive') },
   ]
 
   function formatAmount(value: string | null, currency: string): string {
     if (!value) return '-'
-    return displayMoney(value, currency)
+    return formatting.formatMoney(value, { currency, symbol: false })
   }
 
   function formatPercent(value: string | null): string {
     if (!value) return '-'
-    return `${parseFloat(value)}%`
+    return formatting.formatPercent(value)
   }
 
   function handleRowClick(id: string) {
@@ -93,9 +98,9 @@ function DealersPageInner() {
 
   return (
     <ListPageLayout
-      module="Dealership"
+      module={t('shared.module')}
       moduleHref="/dealership/inventory"
-      title="Dealer Network"
+      title={t('dealers.title')}
       actionContent={
         <div className="flex items-center gap-2">
           <button
@@ -103,14 +108,14 @@ function DealersPageInner() {
             className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
           >
             <Plus size={16} />
-            Add Dealer
+            {t('dealers.addDealer')}
           </button>
         </div>
       }
       search={search}
       setSearch={setSearch}
       onRefresh={refresh}
-      searchPlaceholder="Search by name, code, territory..."
+      searchPlaceholder={t('dealers.searchByNameCodeTerritory')}
     >
       {/* Filter Tabs */}
       <div className="px-4 pb-2">
@@ -137,24 +142,24 @@ function DealersPageInner() {
       {/* Table */}
       <div className="bg-pp-surface rounded border border-pp-border list-container-xl overflow-x-auto mx-4">
         <table className="w-full text-xs sm:text-sm">
-          <caption className="sr-only">Dealer network list</caption>
+          <caption className="sr-only">{t('dealers.dealerNetworkList')}</caption>
           <thead className="bg-pp-surface-2 table-sticky-header">
             <tr>
-              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Code</th>
-              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Name</th>
-              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Type</th>
-              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Territory</th>
-              <th scope="col" className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-muted">Commission</th>
-              <th scope="col" className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-muted">Credit Limit</th>
-              <th scope="col" className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-muted">Balance</th>
-              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Status</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('shared.code')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('shared.name')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('shared.type')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('shared.territory')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('shared.commission')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('shared.creditLimit')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('shared.balance')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('shared.status')}</th>
             </tr>
           </thead>
           <tbody>
             {dealers.length === 0 ? (
               <tr>
                 <td colSpan={8} className="px-4 py-8 text-center text-pp-fg-muted">
-                  {loading ? 'Loading...' : search ? 'No dealers match your search' : 'No dealers yet. Add your first dealer!'}
+                  {loading ? t('shared.loading') : search ? t('dealers.noDealersMatchYourSearch') : t('dealers.noDealersYetAddYourFirstDealer')}
                 </td>
               </tr>
             ) : (
@@ -179,7 +184,7 @@ function DealersPageInner() {
                     </div>
                   </td>
                   <td className="px-4 py-3 text-pp-fg-soft">
-                    {typeLabels[dealer.type] || dealer.type}
+                    {enumLabel(t, typeLabels, dealer.type)}
                   </td>
                   <td className="px-4 py-3 text-pp-fg-soft">
                     {dealer.territory || '-'}
@@ -201,7 +206,7 @@ function DealersPageInner() {
                   </td>
                   <td className="px-4 py-3">
                     <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${statusColors[dealer.status] || 'bg-pp-surface-2 text-pp-fg-soft'}`}>
-                      {statusLabels[dealer.status] || dealer.status}
+                      {enumLabel(t, statusLabels, dealer.status)}
                     </span>
                   </td>
                 </tr>

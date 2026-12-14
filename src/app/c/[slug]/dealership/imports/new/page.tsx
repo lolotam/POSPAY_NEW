@@ -1,5 +1,9 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
+import { useFormatting } from '@/hooks/useFormatting'
+import { currencyNameKeys, enumLabel, localizeApiError } from '../../_components/dealership-labels'
+
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 import { useRouter } from 'next/navigation'
@@ -26,7 +30,6 @@ import {
 } from '@/lib/dealership/import-tax-calculator'
 import {
   currencyDecimals,
-  formatMoney,
   moneyInputStep,
   mulMoney,
   roundDecimal,
@@ -82,6 +85,8 @@ function validateDutyRateOrNull(raw: string): string | null {
 }
 
 function NewImportPageInner() {
+  const t = useTranslations('dealership')
+  const formatting = useFormatting()
   const router = useRouter()
   const { tenantSlug } = useCompany()
   const { currency } = useCurrency()
@@ -131,8 +136,8 @@ function NewImportPageInner() {
   const sourcePlaceholder = sourceDecimals === 0 ? '0' : sourceDecimals === 3 ? '0.000' : '0.00'
   const sourceErrorText =
     sourceDecimals === 0
-      ? `Enter a valid ${cifCurrency} amount (0 decimals)`
-      : `Enter a valid ${cifCurrency} amount (up to ${sourceDecimals} decimals)`
+      ? t('importsNew.sourceAmountWhole', { currency: cifCurrency })
+      : t('importsNew.sourceAmountDecimals', { currency: cifCurrency, decimals: sourceDecimals })
   const isSameCurrency = cifCurrency === currency
 
   const fobResult = useMemo(
@@ -275,7 +280,7 @@ function NewImportPageInner() {
       !normalizedExchangeRate ||
       !normalizedDutyRate
     ) {
-      toast.error('Please enter valid FOB, exchange rate, and cost amounts')
+      toast.error(t('importsNew.pleaseEnterValidFobExchangeRateAnd'))
       return
     }
 
@@ -327,7 +332,7 @@ function NewImportPageInner() {
 
       if (!res.ok) {
         const err = await res.json()
-        toast.error(err.error || (isUpdate ? 'Failed to save import' : 'Failed to create import'))
+        toast.error(localizeApiError(formatting.context.locale, err.error, t) || (isUpdate ? t('importsNew.failedToSaveImport') : t('importsNew.failedToCreateImport')))
         return
       }
 
@@ -338,13 +343,13 @@ function NewImportPageInner() {
       }
       toast.success(
         isUpdate
-          ? `Import ${savedImport.importNo} saved successfully`
-          : `Import ${savedImport.importNo} created successfully`,
+          ? t('importsNew.importSavedSuccessfully', { importNo: savedImport.importNo })
+          : t('importsNew.importCreatedSuccessfully', { importNo: savedImport.importNo }),
       )
       router.push(`/c/${tenantSlug}/dealership/imports/${targetId}`)
     } catch (error) {
       console.error('Failed to create import:', error)
-      toast.error(isUpdate ? 'Failed to save import' : 'Failed to create import')
+      toast.error(isUpdate ? t('importsNew.failedToSaveImport') : t('importsNew.failedToCreateImport'))
     } finally {
       inFlightRef.current = false
       setSaving(false)
@@ -363,7 +368,7 @@ function NewImportPageInner() {
       !normalizedExchangeRate ||
       !normalizedDutyRate
     ) {
-      toast.error('Please enter valid FOB, exchange rate, and cost amounts')
+      toast.error(t('importsNew.pleaseEnterValidFobExchangeRateAnd'))
       return
     }
 
@@ -389,13 +394,13 @@ function NewImportPageInner() {
 
         if (!res.ok) {
           const err = await res.json()
-          toast.error(err.error || 'Failed to calculate taxes')
+          toast.error(localizeApiError(formatting.context.locale, err.error, t) || t('importsNew.failedToCalculateTaxes'))
           return
         }
 
         const result = await res.json()
         setTaxBreakdown(result.breakdown)
-        toast.success('Taxes calculated successfully')
+        toast.success(t('importsNew.taxesCalculatedSuccessfully'))
       } else {
         const createPayload = {
           fobValue: fobResult.value,
@@ -427,7 +432,7 @@ function NewImportPageInner() {
 
         if (!createRes.ok) {
           const err = await createRes.json()
-          toast.error(err.error || 'Failed to create import')
+          toast.error(localizeApiError(formatting.context.locale, err.error, t) || t('importsNew.failedToCreateImport'))
           return
         }
 
@@ -442,17 +447,17 @@ function NewImportPageInner() {
 
         if (!taxRes.ok) {
           const err = await taxRes.json()
-          toast.error(err.error || 'Failed to calculate taxes')
+          toast.error(localizeApiError(formatting.context.locale, err.error, t) || t('importsNew.failedToCalculateTaxes'))
           return
         }
 
         const result = await taxRes.json()
         setTaxBreakdown(result.breakdown)
-        toast.success(`Import ${newImport.importNo} created and taxes calculated`)
+        toast.success(t('importsNew.importCreatedAndTaxesCalculated', { importNo: newImport.importNo }))
       }
     } catch (error) {
       console.error('Failed to calculate taxes:', error)
-      toast.error('Failed to calculate taxes')
+      toast.error(t('importsNew.failedToCalculateTaxes'))
     } finally {
       inFlightRef.current = false
       setCalculating(false)
@@ -466,15 +471,15 @@ function NewImportPageInner() {
     <div className="space-y-6">
       {/* Breadcrumb */}
       <div className="flex items-center gap-2 text-sm text-pp-fg-muted flex-wrap">
-        <Link href={`/c/${tenantSlug}/dashboard`} className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 hover:text-pp-accent" aria-label="Dashboard">
+        <Link href={`/c/${tenantSlug}/dashboard`} className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 hover:text-pp-accent" aria-label={t('shared.dashboard')}>
           <Home size={14} />
         </Link>
         <ChevronRight size={14} className="rtl:-scale-x-100" />
         <Link href={`/c/${tenantSlug}/dealership/imports`} className="hover:text-pp-accent">
-          Vehicle Imports
+          {t('importsNew.title')}
         </Link>
         <ChevronRight size={14} className="rtl:-scale-x-100" />
-        <span className="text-pp-fg font-medium">New Import</span>
+        <span className="text-pp-fg font-medium">{t('importsNew.newImport')}</span>
       </div>
 
       {/* Header */}
@@ -487,9 +492,9 @@ function NewImportPageInner() {
             <ArrowLeft size={20} className="rtl:-scale-x-100" />
           </button>
           <div>
-            <h1 className="text-2xl font-bold text-pp-fg">New Vehicle Import</h1>
+            <h1 className="text-2xl font-bold text-pp-fg">{t('importsNew.newVehicleImportText')}</h1>
             <p className="text-sm text-pp-fg-muted mt-1">
-              Create a new import record with CIF and GCC customs calculations
+              {t('importsNew.createANewImportRecordWithCif')}
             </p>
           </div>
         </div>
@@ -500,7 +505,7 @@ function NewImportPageInner() {
             className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 text-sm text-pp-warning bg-pp-warning-soft border border-pp-warning rounded hover:bg-pp-warning-soft/80 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {calculating ? <Loader2 size={16} className="animate-spin" /> : <Calculator size={16} />}
-            Calculate Taxes
+            {t('importsNew.calculateTaxes')}
           </button>
           <button
             onClick={handleSave}
@@ -508,7 +513,7 @@ function NewImportPageInner() {
             className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 text-sm text-pp-primary-fg bg-pp-primary rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {saving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
-            Save Import
+            {t('importsNew.saveImport')}
           </button>
         </div>
       </div>
@@ -520,39 +525,39 @@ function NewImportPageInner() {
           <div className="bg-pp-surface rounded border border-pp-border">
             <div className="px-4 py-3 border-b border-pp-border flex items-center gap-2">
               <Car size={18} className="text-pp-accent" />
-              <h2 className="text-base font-semibold text-pp-fg">Vehicle Information</h2>
+              <h2 className="text-base font-semibold text-pp-fg">{t('importsNew.vehicleInformation')}</h2>
             </div>
             <div className="p-4 space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-medium text-pp-fg-muted uppercase tracking-wider mb-1">Make</label>
+                  <label className="block text-xs font-medium text-pp-fg-muted uppercase tracking-wider mb-1">{t('shared.make')}</label>
                   <select
                     value={makeId}
                     onChange={(e) => setMakeId(e.target.value)}
                     className="min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-sm border border-pp-border-strong rounded bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
                   >
-                    <option value="">Select make...</option>
+                    <option value="">{t('importsNew.selectMakePrompt')}</option>
                     {makes.map((m) => (
                       <option key={m.id} value={m.id}>{m.name}</option>
                     ))}
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-pp-fg-muted uppercase tracking-wider mb-1">Model</label>
+                  <label className="block text-xs font-medium text-pp-fg-muted uppercase tracking-wider mb-1">{t('shared.model')}</label>
                   <select
                     value={modelId}
                     onChange={(e) => setModelId(e.target.value)}
                     disabled={!makeId}
                     className="min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-sm border border-pp-border-strong rounded bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent disabled:opacity-50"
                   >
-                    <option value="">Select model...</option>
+                    <option value="">{t('importsNew.selectModelPrompt')}</option>
                     {models.map((m) => (
                       <option key={m.id} value={m.id}>{m.name}</option>
                     ))}
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-pp-fg-muted uppercase tracking-wider mb-1">Year</label>
+                  <label className="block text-xs font-medium text-pp-fg-muted uppercase tracking-wider mb-1">{t('shared.year')}</label>
                   <input
                     type="number"
                     min={1900}
@@ -560,25 +565,25 @@ function NewImportPageInner() {
                     step={1}
                     value={year || ''}
                     onChange={(e) => setYear(parseInt(e.target.value) || 0)}
-                    placeholder="e.g. 2024"
+                    placeholder={t('importsNew.yearExample')}
                     className="min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-sm border border-pp-border-strong rounded bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
                   />
                   {!hasValidYear && (
-                    <p className="mt-1 text-xs text-pp-danger">Enter a year between 1900 and 2100</p>
+                    <p className="mt-1 text-xs text-pp-danger">{t('importsNew.enterAYearBetween1900And2100')}</p>
                   )}
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-pp-fg-muted uppercase tracking-wider mb-1">VIN</label>
+                  <label className="block text-xs font-medium text-pp-fg-muted uppercase tracking-wider mb-1">{t('shared.vin')}</label>
                   <input
                     type="text"
                     value={vin}
                     onChange={(e) => setVin(e.target.value)}
-                    placeholder="Vehicle Identification Number"
+                    placeholder={t('importsNew.vehicleIdentificationNumber')}
                     className="min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-sm font-mono border border-pp-border-strong rounded bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-pp-fg-muted uppercase tracking-wider mb-1">Engine CC</label>
+                  <label className="block text-xs font-medium text-pp-fg-muted uppercase tracking-wider mb-1">{t('importsNew.engineCc')}</label>
                   <input
                     type="number"
                     min={0}
@@ -586,15 +591,15 @@ function NewImportPageInner() {
                     step={1}
                     value={engineCc || ''}
                     onChange={(e) => setEngineCc(parseInt(e.target.value) || 0)}
-                    placeholder="e.g. 1500"
+                    placeholder={t('importsNew.eG1500')}
                     className="min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-sm border border-pp-border-strong rounded bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
                   />
                   {!hasValidEngineCc && (
-                    <p className="mt-1 text-xs text-pp-danger">Enter an integer between 0 and 2147483647</p>
+                    <p className="mt-1 text-xs text-pp-danger">{t('importsNew.enterAnIntegerBetween0And2147483647')}</p>
                   )}
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-pp-fg-muted uppercase tracking-wider mb-1">Engine Power (kW)</label>
+                  <label className="block text-xs font-medium text-pp-fg-muted uppercase tracking-wider mb-1">{t('importsNew.enginePowerKw')}</label>
                   <input
                     type="number"
                     min={0}
@@ -602,11 +607,11 @@ function NewImportPageInner() {
                     step="0.01"
                     value={enginePowerKw || ''}
                     onChange={(e) => setEnginePowerKw(parseFloat(e.target.value) || 0)}
-                    placeholder="For electric vehicles"
+                    placeholder={t('importsNew.forElectricVehicles')}
                     className="min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-sm border border-pp-border-strong rounded bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
                   />
                   {!hasValidEnginePowerKw && (
-                    <p className="mt-1 text-xs text-pp-danger">Enter a value up to 999999.99 (up to 2 decimals)</p>
+                    <p className="mt-1 text-xs text-pp-danger">{t('importsNew.enterAValueUpTo99999999')}</p>
                   )}
                 </div>
               </div>
@@ -617,75 +622,75 @@ function NewImportPageInner() {
           <div className="bg-pp-surface rounded border border-pp-border">
             <div className="px-4 py-3 border-b border-pp-border flex items-center gap-2">
               <Ship size={18} className="text-pp-info" />
-              <h2 className="text-base font-semibold text-pp-fg">Supplier & References</h2>
+              <h2 className="text-base font-semibold text-pp-fg">{t('importsNew.supplierReferences')}</h2>
             </div>
             <div className="p-4 space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="sm:col-span-2">
-                  <label className="block text-xs font-medium text-pp-fg-muted uppercase tracking-wider mb-1">Supplier</label>
+                  <label className="block text-xs font-medium text-pp-fg-muted uppercase tracking-wider mb-1">{t('shared.supplier')}</label>
                   <select
                     value={supplierId}
                     onChange={(e) => setSupplierId(e.target.value)}
                     className="min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-sm border border-pp-border-strong rounded bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
                   >
-                    <option value="">Select supplier...</option>
+                    <option value="">{t('importsNew.selectSupplier')}</option>
                     {suppliers.map((s) => (
                       <option key={s.id} value={s.id}>{s.name}</option>
                     ))}
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-pp-fg-muted uppercase tracking-wider mb-1">Bill of Lading No</label>
+                  <label className="block text-xs font-medium text-pp-fg-muted uppercase tracking-wider mb-1">{t('importsNew.billOfLadingNo')}</label>
                   <input
                     type="text"
                     maxLength={100}
                     value={billOfLadingNo}
                     onChange={(e) => setBillOfLadingNo(e.target.value)}
-                    placeholder="e.g. MSKU1234567"
+                    placeholder={t('importsNew.eGMsku1234567')}
                     className="min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-sm border border-pp-border-strong rounded bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-pp-fg-muted uppercase tracking-wider mb-1">LC No</label>
+                  <label className="block text-xs font-medium text-pp-fg-muted uppercase tracking-wider mb-1">{t('importsNew.lcNo')}</label>
                   <input
                     type="text"
                     maxLength={100}
                     value={lcNo}
                     onChange={(e) => setLcNo(e.target.value)}
-                    placeholder="Letter of Credit No"
+                    placeholder={t('importsNew.letterOfCreditNo')}
                     className="min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-sm border border-pp-border-strong rounded bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-pp-fg-muted uppercase tracking-wider mb-1">Customs Declaration No</label>
+                  <label className="block text-xs font-medium text-pp-fg-muted uppercase tracking-wider mb-1">{t('importsNew.customsDeclarationNo')}</label>
                   <input
                     type="text"
                     maxLength={100}
                     value={customsDeclarationNo}
                     onChange={(e) => setCustomsDeclarationNo(e.target.value)}
-                    placeholder="Customs declaration number"
+                    placeholder={t('importsNew.customsDeclarationNumber')}
                     className="min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-sm border border-pp-border-strong rounded bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-pp-fg-muted uppercase tracking-wider mb-1">Port of Entry</label>
+                  <label className="block text-xs font-medium text-pp-fg-muted uppercase tracking-wider mb-1">{t('importsNew.portOfEntry')}</label>
                   <input
                     type="text"
                     maxLength={100}
                     value={portOfEntry}
                     onChange={(e) => setPortOfEntry(e.target.value)}
-                    placeholder="e.g. Shuwaikh Port, Jebel Ali"
+                    placeholder={t('importsNew.eGShuwaikhPortJebelAli')}
                     className="min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-sm border border-pp-border-strong rounded bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
                   />
                 </div>
                 <div className="sm:col-span-2">
-                  <label className="block text-xs font-medium text-pp-fg-muted uppercase tracking-wider mb-1">Import Country</label>
+                  <label className="block text-xs font-medium text-pp-fg-muted uppercase tracking-wider mb-1">{t('importsNew.importCountry')}</label>
                   <input
                     type="text"
                     maxLength={100}
                     value={importCountry}
                     onChange={(e) => setImportCountry(e.target.value)}
-                    placeholder="e.g. Japan, United Kingdom"
+                    placeholder={t('importsNew.eGJapanUnitedKingdom')}
                     className="min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-sm border border-pp-border-strong rounded bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
                   />
                 </div>
@@ -700,12 +705,12 @@ function NewImportPageInner() {
           <div className="bg-pp-surface rounded border border-pp-border">
             <div className="px-4 py-3 border-b border-pp-border flex items-center gap-2">
               <DollarSign size={18} className="text-pp-success" />
-              <h2 className="text-base font-semibold text-pp-fg">CIF & Customs Components</h2>
+              <h2 className="text-base font-semibold text-pp-fg">{t('importsNew.cifCustomsComponents')}</h2>
             </div>
             <div className="p-4 space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-medium text-pp-fg-muted uppercase tracking-wider mb-1">FOB Value *</label>
+                  <label className="block text-xs font-medium text-pp-fg-muted uppercase tracking-wider mb-1">{t('importsNew.fobValueRequiredLabel')}</label>
                   <input
                     type="number"
                     step={sourceAmountStep}
@@ -723,7 +728,7 @@ function NewImportPageInner() {
                   )}
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-pp-fg-muted uppercase tracking-wider mb-1">Freight Cost</label>
+                  <label className="block text-xs font-medium text-pp-fg-muted uppercase tracking-wider mb-1">{t('importsNew.freightCost')}</label>
                   <input
                     type="number"
                     step={sourceAmountStep}
@@ -741,7 +746,7 @@ function NewImportPageInner() {
                   )}
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-pp-fg-muted uppercase tracking-wider mb-1">Insurance Cost</label>
+                  <label className="block text-xs font-medium text-pp-fg-muted uppercase tracking-wider mb-1">{t('importsNew.insuranceCost')}</label>
                   <input
                     type="number"
                     step={sourceAmountStep}
@@ -759,7 +764,7 @@ function NewImportPageInner() {
                   )}
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-pp-fg-muted uppercase tracking-wider mb-1">CIF Currency</label>
+                  <label className="block text-xs font-medium text-pp-fg-muted uppercase tracking-wider mb-1">{t('importsNew.cifCurrency')}</label>
                   <select
                     value={cifCurrency}
                     onChange={(e) => {
@@ -770,12 +775,12 @@ function NewImportPageInner() {
                     className="min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-sm border border-pp-border-strong rounded bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
                   >
                     {IMPORT_PURCHASE_CURRENCIES.map((cur) => (
-                      <option key={cur.code} value={cur.code}>{cur.code} - {cur.name}</option>
+                      <option key={cur.code} value={cur.code}>{t('importsNew.currencyOption', { code: cur.code, name: enumLabel(t, currencyNameKeys, cur.code) })}</option>
                     ))}
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-pp-fg-muted uppercase tracking-wider mb-1">Exchange rate (to {currency}) *</label>
+                  <label className="block text-xs font-medium text-pp-fg-muted uppercase tracking-wider mb-1">{t('importsNew.exchangeRateRequired', { currency })}</label>
                   <input
                     type="number"
                     step="0.000001"
@@ -792,12 +797,12 @@ function NewImportPageInner() {
                   />
                   {!isSameCurrency && exchangeRate.trim() !== '' && !hasValidExchangeRate && (
                     <p className="mt-1 text-xs text-pp-danger">
-                      Enter a positive rate with up to 6 whole digits and 6 decimals
+                      {t('importsNew.enterAPositiveRateWithUpTo')}
                     </p>
                   )}
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-pp-fg-muted uppercase tracking-wider mb-1">Customs Duty Rate (%)</label>
+                  <label className="block text-xs font-medium text-pp-fg-muted uppercase tracking-wider mb-1">{t('importsNew.customsDutyRate')}</label>
                   <input
                     type="number"
                     step="0.01"
@@ -813,12 +818,12 @@ function NewImportPageInner() {
                   />
                   {!hasValidDutyRate && (
                     <p className="mt-1 text-xs text-pp-danger">
-                      Enter a percentage from 0 to 100 (up to 2 decimals)
+                      {t('importsNew.enterAPercentageFrom0To100')}
                     </p>
                   )}
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-pp-fg-muted uppercase tracking-wider mb-1">Additional Costs ({currency})</label>
+                  <label className="block text-xs font-medium text-pp-fg-muted uppercase tracking-wider mb-1">{t('importsNew.additionalCostsCurrency', { currency })}</label>
                   <input
                     type="number"
                     step={localAmountStep}
@@ -833,7 +838,7 @@ function NewImportPageInner() {
                   />
                   {!hasValidAdditional && (
                     <p className="mt-1 text-xs text-pp-danger">
-                      Enter a valid {currency} amount (up to {currencyDecimals(currency)} decimals)
+                      {t('importsNew.sourceAmountDecimals', { currency, decimals: currencyDecimals(currency) })}
                     </p>
                   )}
                 </div>
@@ -842,21 +847,26 @@ function NewImportPageInner() {
               {/* CIF Summary */}
               <div className="mt-4 p-3 bg-pp-info-soft rounded border border-pp-info/30">
                 <div className="flex justify-between items-center text-sm">
-                  <span className="text-pp-fg-soft">CIF Value ({cifCurrency})</span>
+                  <span className="text-pp-fg-soft">{t('shared.cifValueCurrency', { currency: cifCurrency })}</span>
                   <span className="font-semibold text-pp-fg tabular-nums">
                     <bdi dir="ltr">{formatImportMoney(cifValue, cifCurrency)}</bdi>
                   </span>
                 </div>
                 {hasValidExchangeRate && (
                   <div className="flex justify-between items-center text-sm mt-1">
-                    <span className="text-pp-fg-soft">CIF Value ({currency})</span>
+                    <span className="text-pp-fg-soft">{t('shared.cifValueCurrency', { currency: currency })}</span>
                     <span className="font-bold text-pp-info tabular-nums">
-                      <bdi dir="ltr">{formatMoney(cifValueLocal, currency)}</bdi>
+                      <bdi dir="ltr">{formatting.formatMoney(cifValueLocal, { currency })}</bdi>
                     </span>
                   </div>
                 )}
                 <div className="mt-2 text-xs text-pp-fg-muted">
-                  FOB ({formatImportMoney(normalizedFob, cifCurrency, { symbol: false })}) + Freight ({formatImportMoney(normalizedFreight, cifCurrency, { symbol: false })}) + Insurance ({formatImportMoney(normalizedInsurance, cifCurrency, { symbol: false })}) = CIF ({formatImportMoney(cifValue, cifCurrency, { symbol: false })})
+                  {t('importsNew.cifFormula', {
+                    fob: formatImportMoney(normalizedFob, cifCurrency, { symbol: false }),
+                    freight: formatImportMoney(normalizedFreight, cifCurrency, { symbol: false }),
+                    insurance: formatImportMoney(normalizedInsurance, cifCurrency, { symbol: false }),
+                    cif: formatImportMoney(cifValue, cifCurrency, { symbol: false }),
+                  })}
                 </div>
               </div>
             </div>
@@ -866,57 +876,62 @@ function NewImportPageInner() {
           <div className="bg-pp-surface rounded border border-pp-border">
             <div className="px-4 py-3 border-b border-pp-border flex items-center gap-2">
               <FileText size={18} className="text-pp-warning" />
-              <h2 className="text-base font-semibold text-pp-fg">Customs Calculation</h2>
+              <h2 className="text-base font-semibold text-pp-fg">{t('importsNew.customsCalculation')}</h2>
             </div>
             <div className="p-4">
               {!taxBreakdown ? (
                 <div className="text-center py-8">
                   <Calculator size={36} className="mx-auto text-pp-fg-muted mb-3" />
                   <p className="text-sm text-pp-fg-muted">
-                    Fill in the CIF components and duty rate, then click &quot;Calculate Taxes&quot; to see the GCC customs breakdown.
+                    {t('importsNew.fillInTheCifComponentsAndDuty')}
                   </p>
                 </div>
               ) : (
                 <div className="space-y-3">
                   <div className="flex justify-between items-center text-sm">
-                    <span className="text-pp-fg-soft">CIF ({currency})</span>
+                    <span className="text-pp-fg-soft">{t('shared.cifCurrency', { currency: currency })}</span>
                     <span className="text-pp-fg font-medium tabular-nums">
-                      <bdi dir="ltr">{formatMoney(taxBreakdown.cifValueLocal, currency)}</bdi>
+                      <bdi dir="ltr">{formatting.formatMoney(taxBreakdown.cifValueLocal, { currency })}</bdi>
                     </span>
                   </div>
                   <div className="flex justify-between items-center text-sm">
                     <span className="text-pp-fg-soft">
-                      Customs Duty
-                      <span className="ms-1 text-xs text-pp-fg-muted">({taxBreakdown.customsDutyRate}%)</span>
+                      {t('importsNew.customsDuty')}
+                      <span className="ms-1 text-xs text-pp-fg-muted">{t('shared.rateInParentheses', { rate: formatting.context.locale === 'en' ? `${taxBreakdown.customsDutyRate}%` : formatting.formatPercent(taxBreakdown.customsDutyRate) })}</span>
                     </span>
                     <span className="text-pp-fg font-medium tabular-nums">
-                      <bdi dir="ltr">{formatMoney(taxBreakdown.customsDuty, currency)}</bdi>
+                      <bdi dir="ltr">{formatting.formatMoney(taxBreakdown.customsDuty, { currency })}</bdi>
                     </span>
                   </div>
                   <div className="flex justify-between items-center text-sm">
-                    <span className="text-pp-fg-soft">Additional Costs</span>
+                    <span className="text-pp-fg-soft">{t('importsNew.additionalCosts')}</span>
                     <span className="text-pp-fg font-medium tabular-nums">
-                      <bdi dir="ltr">{formatMoney(taxBreakdown.additionalCosts, currency)}</bdi>
+                      <bdi dir="ltr">{formatting.formatMoney(taxBreakdown.additionalCosts, { currency })}</bdi>
                     </span>
                   </div>
 
                   <hr className="border-pp-border" />
                   <div className="flex justify-between items-center text-sm font-semibold">
-                    <span className="text-pp-fg-soft">Total Taxes</span>
+                    <span className="text-pp-fg-soft">{t('importsNew.totalTaxes')}</span>
                     <span className="text-pp-danger tabular-nums">
-                      <bdi dir="ltr">{formatMoney(taxBreakdown.totalTaxes, currency)}</bdi>
+                      <bdi dir="ltr">{formatting.formatMoney(taxBreakdown.totalTaxes, { currency })}</bdi>
                     </span>
                   </div>
 
                   <div className="p-3 bg-pp-success-soft rounded border border-pp-success/30">
                     <div className="flex justify-between items-center">
-                      <span className="text-sm font-bold text-pp-fg">Total Landed Cost</span>
+                      <span className="text-sm font-bold text-pp-fg">{t('importsNew.totalLandedCost')}</span>
                       <span className="text-lg font-bold text-pp-success tabular-nums">
-                        <bdi dir="ltr">{formatMoney(taxBreakdown.totalLandedCost, currency)}</bdi>
+                        <bdi dir="ltr">{formatting.formatMoney(taxBreakdown.totalLandedCost, { currency })}</bdi>
                       </span>
                     </div>
                     <p className="text-xs text-pp-fg-muted mt-1">
-                      CIF (<bdi dir="ltr">{formatMoney(taxBreakdown.cifValueLocal, currency)}</bdi>) + Customs Duty (<bdi dir="ltr">{formatMoney(taxBreakdown.customsDuty, currency)}</bdi>) + Additional Costs (<bdi dir="ltr">{formatMoney(taxBreakdown.additionalCosts, currency)}</bdi>)
+                      {t.rich('importsNew.landedCostFormula', {
+                        cif: formatting.formatMoney(taxBreakdown.cifValueLocal, { currency }),
+                        duty: formatting.formatMoney(taxBreakdown.customsDuty, { currency }),
+                        additional: formatting.formatMoney(taxBreakdown.additionalCosts, { currency }),
+                        amount: (value) => <bdi dir="ltr">{value}</bdi>,
+                      })}
                     </p>
                   </div>
                 </div>

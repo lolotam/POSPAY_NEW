@@ -1,12 +1,15 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
+import { dealershipVehicleListLabel, localizeApiError } from '@/app/c/[slug]/dealership/_components/dealership-labels'
+import { useFormatting } from '@/hooks/useFormatting'
+
 import { useState, useEffect, useCallback } from 'react'
 import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
 import { FormInput, FormSelect, FormLabel } from '@/components/ui/form-elements'
 import { LinkField, type LinkFieldOption } from '@/components/ui/link-field'
 import { toast } from '@/components/ui/toast'
-import { vehicleListLabel } from '@/lib/dealership/vehicle-names'
 
 interface VehicleOption {
   id: string
@@ -59,6 +62,8 @@ const initialFormData = {
 }
 
 export function TestDriveFormModal({ isOpen, onClose, onSuccess, editItem }: TestDriveFormModalProps) {
+  const t = useTranslations('dealership')
+  const formatting = useFormatting()
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [formData, setFormData] = useState(initialFormData)
@@ -156,11 +161,11 @@ export function TestDriveFormModal({ isOpen, onClose, onSuccess, editItem }: Tes
     e.preventDefault()
 
     if (!formData.customerName.trim()) {
-      setError('Customer name is required')
+      setError(t('testDriveForm.customerNameIsRequired'))
       return
     }
     if (!formData.scheduledDate) {
-      setError('Scheduled date is required')
+      setError(t('testDriveForm.scheduledDateIsRequired'))
       return
     }
 
@@ -197,17 +202,17 @@ export function TestDriveFormModal({ isOpen, onClose, onSuccess, editItem }: Tes
       })
 
       if (res.ok) {
-        toast.success(isEdit ? 'Test drive updated' : 'Test drive scheduled')
+        toast.success(isEdit ? t('testDriveForm.testDriveUpdated') : t('testDriveForm.testDriveScheduled'))
         onSuccess()
         handleClose()
       } else {
         const data = await res.json()
-        const message = data.error || 'Failed to save test drive'
+        const message = localizeApiError(formatting.context.locale, data.error, t) || t('testDriveForm.failedToSaveTestDrive')
         setError(message)
         if (res.status === 400) toast.error(message)
       }
     } catch {
-      setError('Failed to save test drive')
+      setError(t('testDriveForm.failedToSaveTestDrive'))
     } finally {
       setSaving(false)
     }
@@ -217,7 +222,7 @@ export function TestDriveFormModal({ isOpen, onClose, onSuccess, editItem }: Tes
     <Modal
       isOpen={isOpen}
       onClose={handleClose}
-      title={editItem ? 'Edit Test Drive' : 'Schedule Test Drive'}
+      title={editItem ? t('testDriveForm.editTestDrive') : t('testDriveForm.scheduleTestDrive')}
       size="lg"
       footer={
         <div className="flex items-center justify-end gap-3">
@@ -227,7 +232,7 @@ export function TestDriveFormModal({ isOpen, onClose, onSuccess, editItem }: Tes
             onClick={handleClose}
             className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-normal text-pp-fg-soft bg-pp-surface border border-pp-border-strong rounded shadow-none hover:bg-pp-surface-2 active:bg-pp-surface-3"
           >
-            Cancel
+            {t('shared.cancel')}
           </Button>
           <Button
             type="submit"
@@ -235,7 +240,7 @@ export function TestDriveFormModal({ isOpen, onClose, onSuccess, editItem }: Tes
             disabled={saving}
             className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50"
           >
-            {saving ? 'Saving...' : editItem ? 'Update' : 'Schedule Test Drive'}
+            {saving ? t('shared.saving') : editItem ? t('testDriveForm.update') : t('testDriveForm.scheduleTestDrive')}
           </Button>
         </div>
       }
@@ -249,16 +254,20 @@ export function TestDriveFormModal({ isOpen, onClose, onSuccess, editItem }: Tes
 
         {/* Vehicle Selection */}
         <div>
-          <FormLabel htmlFor="vehicleInventoryId">Vehicle</FormLabel>
+          <FormLabel htmlFor="vehicleInventoryId">{t('shared.vehicle')}</FormLabel>
           <FormSelect
             id="vehicleInventoryId"
             value={formData.vehicleInventoryId}
             onChange={(e) => setFormData(prev => ({ ...prev, vehicleInventoryId: e.target.value }))}
           >
-            <option value="">Select vehicle</option>
+            <option value="">{t('testDriveForm.selectVehicle')}</option>
             {vehicles.map((v) => (
               <option key={v.id} value={v.id}>
-                {`${v.stockNo ? `${v.stockNo} - ` : ''}${vehicleListLabel(v)}`}
+                {t('testDriveForm.vehicleOption', {
+                  hasStock: v.stockNo ? 'yes' : 'no',
+                  stockNo: v.stockNo ?? '',
+                  name: dealershipVehicleListLabel(v, t('shared.vehicle')),
+                })}
               </option>
             ))}
           </FormSelect>
@@ -266,37 +275,37 @@ export function TestDriveFormModal({ isOpen, onClose, onSuccess, editItem }: Tes
 
         {/* Customer Info */}
         <div className="border-t border-pp-border pt-4">
-          <h3 className="text-sm font-semibold text-pp-fg mb-3">Customer Information</h3>
+          <h3 className="text-sm font-semibold text-pp-fg mb-3">{t('testDriveForm.customerInformation')}</h3>
           <div className="space-y-3">
             <div>
-              <FormLabel htmlFor="customerName">Customer Name *</FormLabel>
+              <FormLabel htmlFor="customerName">{t('testDriveForm.customerName')}</FormLabel>
               <FormInput
                 id="customerName"
                 value={formData.customerName}
                 onChange={(e) => setFormData(prev => ({ ...prev, customerName: e.target.value }))}
-                placeholder="Full name"
+                placeholder={t('testDriveForm.fullName')}
                 required
               />
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <FormLabel htmlFor="customerPhone">Phone</FormLabel>
+                <FormLabel htmlFor="customerPhone">{t('shared.phone')}</FormLabel>
                 <FormInput
                   id="customerPhone"
                   type="tel"
                   value={formData.customerPhone}
                   onChange={(e) => setFormData(prev => ({ ...prev, customerPhone: e.target.value }))}
-                  placeholder="Phone number"
+                  placeholder={t('testDriveForm.phoneNumber')}
                 />
               </div>
               <div>
-                <FormLabel htmlFor="customerEmail">Email</FormLabel>
+                <FormLabel htmlFor="customerEmail">{t('shared.email')}</FormLabel>
                 <FormInput
                   id="customerEmail"
                   type="email"
                   value={formData.customerEmail}
                   onChange={(e) => setFormData(prev => ({ ...prev, customerEmail: e.target.value }))}
-                  placeholder="Email address"
+                  placeholder={t('testDriveForm.emailAddress')}
                 />
               </div>
             </div>
@@ -305,10 +314,10 @@ export function TestDriveFormModal({ isOpen, onClose, onSuccess, editItem }: Tes
 
         {/* Scheduling */}
         <div className="border-t border-pp-border pt-4">
-          <h3 className="text-sm font-semibold text-pp-fg mb-3">Schedule</h3>
+          <h3 className="text-sm font-semibold text-pp-fg mb-3">{t('testDriveForm.schedule')}</h3>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
-              <FormLabel htmlFor="scheduledDate">Date *</FormLabel>
+              <FormLabel htmlFor="scheduledDate">{t('testDriveForm.dateRequiredLabel')}</FormLabel>
               <FormInput
                 id="scheduledDate"
                 type="date"
@@ -318,7 +327,7 @@ export function TestDriveFormModal({ isOpen, onClose, onSuccess, editItem }: Tes
               />
             </div>
             <div>
-              <FormLabel htmlFor="scheduledTime">Time</FormLabel>
+              <FormLabel htmlFor="scheduledTime">{t('testDriveForm.time')}</FormLabel>
               <FormInput
                 id="scheduledTime"
                 type="time"
@@ -327,17 +336,17 @@ export function TestDriveFormModal({ isOpen, onClose, onSuccess, editItem }: Tes
               />
             </div>
             <div>
-              <FormLabel htmlFor="durationMinutes">Duration (min)</FormLabel>
+              <FormLabel htmlFor="durationMinutes">{t('testDriveForm.durationMin')}</FormLabel>
               <FormSelect
                 id="durationMinutes"
                 value={formData.durationMinutes}
                 onChange={(e) => setFormData(prev => ({ ...prev, durationMinutes: e.target.value }))}
               >
-                <option value="15">15 min</option>
-                <option value="30">30 min</option>
-                <option value="45">45 min</option>
-                <option value="60">60 min</option>
-                <option value="90">90 min</option>
+                <option value="15">{t('shared.durationMinutes', { count: 15, number: formatting.formatCount(15) })}</option>
+                <option value="30">{t('shared.durationMinutes', { count: 30, number: formatting.formatCount(30) })}</option>
+                <option value="45">{t('shared.durationMinutes', { count: 45, number: formatting.formatCount(45) })}</option>
+                <option value="60">{t('shared.durationMinutes', { count: 60, number: formatting.formatCount(60) })}</option>
+                <option value="90">{t('shared.durationMinutes', { count: 90, number: formatting.formatCount(90) })}</option>
               </FormSelect>
             </div>
           </div>
@@ -346,12 +355,12 @@ export function TestDriveFormModal({ isOpen, onClose, onSuccess, editItem }: Tes
         {/* Salesperson & Notes */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <FormLabel id="test-drive-salesperson-label">Salesperson</FormLabel>
+            <FormLabel id="test-drive-salesperson-label">{t('shared.salesperson')}</FormLabel>
             <div role="group" aria-labelledby="test-drive-salesperson-label">
               <LinkField
                 value={salespersonId}
                 displayValue={formData.salesperson}
-                placeholder="Select a sales rep"
+                placeholder={t('testDriveForm.selectASalesRep')}
                 fetchOptions={searchStaff}
                 onChange={(value, option) => {
                   setSalespersonTouched(true)
@@ -365,27 +374,27 @@ export function TestDriveFormModal({ isOpen, onClose, onSuccess, editItem }: Tes
             </div>
           </div>
           <div>
-            <FormLabel htmlFor="testDriveStatus">Status</FormLabel>
+            <FormLabel htmlFor="testDriveStatus">{t('shared.status')}</FormLabel>
             <FormSelect
               id="testDriveStatus"
               value={formData.status}
               onChange={(e) => setFormData(prev => ({ ...prev, status: e.target.value }))}
             >
-              <option value="scheduled">Scheduled</option>
-              <option value="in_progress">In Progress</option>
-              <option value="completed">Completed</option>
-              <option value="no_show">No Show</option>
+              <option value="scheduled">{t('testDriveForm.scheduled')}</option>
+              <option value="in_progress">{t('testDriveForm.inProgress')}</option>
+              <option value="completed">{t('shared.completed')}</option>
+              <option value="no_show">{t('testDriveForm.noShow')}</option>
             </FormSelect>
           </div>
         </div>
 
         <div>
-          <FormLabel htmlFor="notes">Notes</FormLabel>
+          <FormLabel htmlFor="notes">{t('shared.notes')}</FormLabel>
           <textarea
             id="notes"
             value={formData.notes}
             onChange={(e) => setFormData(prev => ({ ...prev, notes: e.target.value }))}
-            placeholder="Additional notes..."
+            placeholder={t('testDriveForm.additionalNotes')}
             rows={3}
             className="w-full rounded-md border border-pp-border-strong bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
           />

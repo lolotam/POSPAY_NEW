@@ -1,4 +1,7 @@
 'use client'
+
+import { useTranslations } from 'next-intl'
+import { dealershipVehicleListLabel, enumLabel } from '../_components/dealership-labels'
 import { useFormatting } from '@/hooks/useFormatting'
 
 import { useState } from 'react'
@@ -11,7 +14,6 @@ import { ConfirmModal } from '@/components/ui/confirm-modal'
 import { toast } from '@/components/ui/toast'
 import { usePaginatedData } from '@/hooks'
 import { Pagination } from '@/components/ui/pagination'
-import { vehicleListLabel } from '@/lib/dealership/vehicle-names'
 
 interface TestDrive {
   id: string
@@ -43,15 +45,16 @@ const statusColors: Record<string, string> = {
   no_show: 'bg-pp-surface-2 text-pp-fg-soft',
 }
 
-const statusLabels: Record<string, string> = {
-  scheduled: 'Scheduled',
-  in_progress: 'In Progress',
-  completed: 'Completed',
-  cancelled: 'Cancelled',
-  no_show: 'No Show',
-}
+const statusLabels = {
+  scheduled: 'testDrives.scheduled',
+  in_progress: 'testDrives.inProgress',
+  completed: 'shared.completed',
+  cancelled: 'shared.cancelled',
+  no_show: 'testDrives.noShow',
+} as const
 
 export default function TestDrivesPage() {
+  const t = useTranslations('dealership')
   const formatting = useFormatting()
   const [statusFilter, setStatusFilter] = useState<string>('all')
 
@@ -89,13 +92,13 @@ export default function TestDrivesPage() {
       const res = await fetch(`/api/test-drives/${deleteId}`, { method: 'DELETE' })
       if (res.ok) {
         refresh()
-        toast.success('Test drive deleted successfully')
+        toast.success(t('testDrives.testDriveDeletedSuccessfully'))
       } else {
-        toast.error('Failed to delete test drive')
+        toast.error(t('testDrives.failedToDeleteTestDrive'))
       }
     } catch (error) {
       console.error('Error deleting test drive:', error)
-      toast.error('Error deleting test drive')
+      toast.error(t('testDrives.errorDeletingTestDrive'))
     } finally {
       setDeleting(false)
       setDeleteId(null)
@@ -113,13 +116,13 @@ export default function TestDrivesPage() {
       })
       if (res.ok) {
         refresh()
-        toast.success('Test drive cancelled')
+        toast.success(t('testDrives.testDriveCancelled'))
       } else {
-        toast.error('Failed to cancel test drive')
+        toast.error(t('testDrives.failedToCancelTestDrive'))
       }
     } catch (error) {
       console.error('Error cancelling test drive:', error)
-      toast.error('Error cancelling test drive')
+      toast.error(t('testDrives.errorCancellingTestDrive'))
     } finally {
       setCancelling(false)
       setCancellingId(null)
@@ -138,34 +141,34 @@ export default function TestDrivesPage() {
   }
 
   if (loading && testDrives.length === 0) {
-    return <PageLoading text="Loading test drives..." />
+    return <PageLoading text={t('testDrives.loadingTestDrives')} />
   }
 
   const statusTabs = [
-    { key: 'all', label: 'All' },
-    { key: 'scheduled', label: 'Scheduled' },
-    { key: 'completed', label: 'Completed' },
-    { key: 'cancelled', label: 'Cancelled' },
+    { key: 'all', label: t('shared.all') },
+    { key: 'scheduled', label: t('testDrives.scheduled') },
+    { key: 'completed', label: t('shared.completed') },
+    { key: 'cancelled', label: t('shared.cancelled') },
   ]
 
   return (
     <ListPageLayout
-      module="Dealership"
+      module={t('shared.module')}
       moduleHref="/dealership/inventory"
-      title="Test Drives"
+      title={t('testDrives.title')}
       actionContent={
         <button
           onClick={handleAdd}
           className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
         >
           <Plus size={16} />
-          Schedule Test Drive
+          {t('testDrives.scheduleTestDrive')}
         </button>
       }
       search={search}
       setSearch={setSearch}
       onRefresh={refresh}
-      searchPlaceholder="Customer, vehicle..."
+      searchPlaceholder={t('testDrives.customerVehicle')}
     >
       {/* Filter Tabs */}
       <div className="px-4 pb-2">
@@ -192,23 +195,23 @@ export default function TestDrivesPage() {
       {/* Table */}
       <div className="bg-pp-surface rounded border border-pp-border list-container-xl overflow-x-auto mx-4">
         <table className="w-full text-xs sm:text-sm">
-          <caption className="sr-only">Test drives list</caption>
+          <caption className="sr-only">{t('testDrives.testDrivesList')}</caption>
           <thead className="bg-pp-surface-2 table-sticky-header">
             <tr>
-              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Date/Time</th>
-              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Customer</th>
-              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Vehicle</th>
-              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Salesperson</th>
-              <th scope="col" className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-muted">Duration</th>
-              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Status</th>
-              <th scope="col" className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-muted">Actions</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('testDrives.dateTime')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('shared.customer')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('shared.vehicle')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('shared.salesperson')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('testDrives.duration')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('shared.status')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('shared.actions')}</th>
             </tr>
           </thead>
           <tbody>
             {testDrives.length === 0 ? (
               <tr>
                 <td colSpan={7} className="px-4 py-8 text-center text-pp-fg-muted">
-                  {search ? 'No test drives match your search' : 'No test drives scheduled yet.'}
+                  {search ? t('testDrives.noTestDrivesMatchYourSearch') : t('testDrives.noTestDrivesScheduledYet')}
                 </td>
               </tr>
             ) : (
@@ -238,23 +241,22 @@ export default function TestDrivesPage() {
                   </td>
                   <td className="px-4 py-3 text-pp-fg-soft">
                     {td.vehicleName ||
-                      vehicleListLabel({
+                      dealershipVehicleListLabel({
                         make: td.vehicleMake,
                         model: td.vehicleModel,
                         year: td.vehicleYear,
                         stockNo: td.vehicleStockNo,
-                      }) ||
-                      '-'}
+                      }, t('shared.vehicle'))}
                   </td>
                   <td className="px-4 py-3 text-pp-fg-muted">
                     {td.salesperson || td.salespersonName || '-'}
                   </td>
                   <td className="px-4 py-3 text-end text-pp-fg-muted">
-                    {td.durationMinutes ? `${td.durationMinutes} min` : '-'}
+                    {td.durationMinutes ? t('shared.durationMinutes', { count: td.durationMinutes, number: formatting.formatCount(td.durationMinutes) }) : '-'}
                   </td>
                   <td className="px-4 py-3">
                     <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${statusColors[td.status] || 'bg-pp-surface-2 text-pp-fg-soft'}`}>
-                      {statusLabels[td.status] || td.status}
+                      {enumLabel(t, statusLabels, td.status)}
                     </span>
                   </td>
                   <td className="px-4 py-3 text-end">
@@ -265,22 +267,22 @@ export default function TestDrivesPage() {
                             setCancellingId(td.id)
                             setShowCancellationModal(true)
                           }}
-                          aria-label="Cancel test drive"
+                          aria-label={t('testDrives.cancelTestDrive')}
                           className="min-h-[44px] xl:min-h-0 px-2 py-1 text-xs text-pp-danger hover:bg-pp-danger-soft rounded"
                         >
-                          Cancel
+                          {t('shared.cancel')}
                         </button>
                       )}
                       <button
                         onClick={() => handleEdit(td)}
-                        aria-label={`Edit test drive for ${td.customerName}`}
+                        aria-label={t('testDrives.editTestDriveFor', { name: td.customerName })}
                         className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-accent hover:bg-pp-accent-soft rounded"
                       >
                         <Pencil size={16} />
                       </button>
                       <button
                         onClick={() => setDeleteId(td.id)}
-                        aria-label={`Delete test drive for ${td.customerName}`}
+                        aria-label={t('testDrives.deleteTestDriveFor', { name: td.customerName })}
                         className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-danger hover:bg-pp-danger-soft rounded"
                       >
                         <Trash2 size={16} />
@@ -320,9 +322,9 @@ export default function TestDrivesPage() {
         isOpen={!!deleteId}
         onClose={() => setDeleteId(null)}
         onConfirm={handleDelete}
-        title="Delete Test Drive"
-        message="Are you sure you want to delete this test drive record? This action cannot be undone."
-        confirmText="Delete"
+        title={t('testDrives.deleteTestDrive')}
+        message={t('testDrives.areYouSureYouWantToDelete')}
+        confirmText={t('shared.delete')}
         variant="danger"
         processing={deleting}
       />
@@ -335,8 +337,8 @@ export default function TestDrivesPage() {
           setCancellingId(null)
         }}
         onConfirm={handleCancel}
-        title="Cancel Test Drive"
-        itemName="this test drive"
+        title={t('testDrives.cancelTestDriveText')}
+        itemName={t('testDrives.thisTestDrive')}
         processing={cancelling}
       />
     </ListPageLayout>

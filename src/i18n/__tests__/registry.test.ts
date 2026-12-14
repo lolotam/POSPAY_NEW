@@ -24,7 +24,7 @@ const BASELINE_NAMESPACES = [
 
 /** The namespaces main added next to the baseline. */
 const MAIN_NAMESPACES = [
-  'commissions', 'account',
+  'commissions', 'account', 'dealership',
 ]
 
 /** The namespaces station 2.6 registers. */
@@ -37,7 +37,7 @@ function readNamespace(locale: string, file: string): Record<string, unknown> {
 }
 
 describe('the registry of the message namespaces', () => {
-  it('keeps the eighteen namespaces of the baseline, the two of main and the seven of station 2.6', () => {
+  it('keeps the eighteen namespaces of the baseline, the three added after the baseline and the seven of station 2.6', () => {
     expect(NAMESPACES).toHaveLength(
       BASELINE_NAMESPACES.length + MAIN_NAMESPACES.length + STATION_26_NAMESPACES.length,
     )
