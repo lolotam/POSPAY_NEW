@@ -16,6 +16,7 @@ import { eq } from 'drizzle-orm'
 import { NextRequest } from 'next/server'
 import * as schema from '@/lib/db/schema'
 import {
+  applyJournaledMigration,
   applyPendingMigrations,
   createMigratedPglite,
   pgliteAsPool,

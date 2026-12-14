@@ -10,4 +10,4 @@
 -- This file keeps the drizzle-kit statement of this column alone: the other
 -- statements drizzle-kit generated next to it belong to migrations 0159, 0161
 -- and 0162, which are already applied.
-ALTER TABLE "users" ADD COLUMN "session_version" integer DEFAULT 0 NOT NULL;
+ALTER TABLE "users" ADD COLUMN IF NOT EXISTS "session_version" integer DEFAULT 0 NOT NULL;
