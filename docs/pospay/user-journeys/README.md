@@ -21,7 +21,7 @@ docs/pospay/user-journeys/
 ├── supermarket/           (السوبرماركت)
 ├── restaurant/            (المطعم)
 │   ├── baseline.md · menu-management.md · pos-and-orders.md · tables-and-reservations.md
-│   └── stations/          (5.0 و5.1 و5.3 و5.6: مسودات قبل التنفيذ)
+│   └── stations/          (5.0 و5.3: اتمشوا على التطبيق؛ 5.1 و5.6: مسودات قبل التنفيذ)
 ├── salon/                 (الصالون)
 │   └── stations/          (رحلة وشروط قبول لكل محطة بعد ما تتدمج)
 ├── auto-service/          (خدمة السيارات)
