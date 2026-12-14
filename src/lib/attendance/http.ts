@@ -2,9 +2,11 @@ import { NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import type { TenantSessionContext } from '@/lib/db/tenant-context'
 import { AbortWrite } from '@/lib/idempotency/server'
+import { attendanceDiagnostic } from './diagnostics'
 import { refuse, type Refusal } from './access'
 
 export function failure({ code, status, headers }: Refusal) {
+  attendanceDiagnostic(code, status)
   return NextResponse.json({ error: code.replaceAll('_', ' ').toLowerCase(), code }, { status, headers })
 }
 
@@ -26,6 +28,7 @@ export async function attendanceResponse(handle: (session: TenantSessionContext)
       response = failure(refuse(code, 503))
     }
   }
+  if (response.headers.get('Idempotent-Replay') === 'true') attendanceDiagnostic('IDEMPOTENT_REPLAY', response.status)
   response.headers.set('Cache-Control', 'private, no-store')
   return response
 }

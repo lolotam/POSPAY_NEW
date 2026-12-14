@@ -3,6 +3,8 @@
 import { useEffect, useState, useCallback } from 'react'
 import { useRouter, useParams } from 'next/navigation'
 import Link from 'next/link'
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@ui-sdk/react/collapsible'
+import { useAttendanceNavigation } from '@/components/attendance/navigation'
 import { useSession } from 'next-auth/react'
 import { useTranslations } from 'next-intl'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
@@ -166,6 +168,10 @@ export default function DashboardPage() {
     tenantSlug: session?.user?.tenantSlug ?? slug,
   })
   const isCompany = scope?.mode === 'company'
+  const nav = useTranslations('nav.labels')
+  const [hrOpen, setHrOpen] = useState(false)
+  const links = useAttendanceNavigation(company, !!scope && hrOpen)
+  const linkClass = 'inline-flex min-h-11 items-center gap-2 rounded-lg border px-4 font-medium'
 
   useEffect(() => {
     // Chef in restaurant -> redirect to kitchen display
@@ -176,10 +182,21 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-3 min-w-0">
-      {scope && company?.attendance?.personal && (
-        <Link className="inline-flex min-h-11 items-center gap-2 rounded-lg border px-4 font-medium" href={`/c/${slug}/attendance`}>
-          <Clock size={18} aria-hidden />{attendance('title')}
-        </Link>
+      {scope && company?.userId && (
+        <Collapsible open={hrOpen} onOpenChange={setHrOpen}>
+          <CollapsibleTrigger className={linkClass}>
+            <Clock size={18} aria-hidden />{nav('attendance')}
+          </CollapsibleTrigger>
+          <CollapsiblePanel>
+            <div className="flex flex-wrap items-center gap-2 py-2" aria-live="polite">
+              {links === undefined ? attendance('loading') : !links ? attendance('service') :
+                !Object.values(links).some(Boolean) && attendance('access')}
+              {links?.personal && <Link className={linkClass} href={`/c/${slug}/attendance`}>{attendance('title')}</Link>}
+              {links?.display && <Link className={linkClass} href={`/c/${slug}/attendance/display`}>{nav('attendanceQr')}</Link>}
+              {links?.correction && <Link className={linkClass} href={`/c/${slug}/attendance/manager-correction`}>{nav('attendanceCorrection')}</Link>}
+            </div>
+          </CollapsiblePanel>
+        </Collapsible>
       )}
       {isCompany && (
         <ErrorBoundary>

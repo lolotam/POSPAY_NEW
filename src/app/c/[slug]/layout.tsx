@@ -175,11 +175,6 @@ async function CompanyLayoutContent({
     )
   }
 
-  const { attendanceNavigation } = await import('@/lib/attendance/navigation')
-  const attendance = await attendanceNavigation({
-    user: { id: session.user.id, tenantId: tenant.id, accountId: session.user.accountId },
-  })
-
   // The cookie of the session lives fifteen minutes, and the renewal of the
   // tab signs it again every five minutes: the session of an open tab never
   // expires, even when nobody touches the screen. The provider does not poll
@@ -191,7 +186,7 @@ async function CompanyLayoutContent({
         refetchInterval={0}
         refetchOnWindowFocus={false}
       >
-      <CompanyContextProvider value={{ ...companyContext, attendance }}>
+      <CompanyContextProvider value={companyContext}>
         <SessionValidator scope="company" tenantSlug={slug}>
           <ActivityTracker scope="company" tenantSlug={slug} />
           <ClientProviders>

@@ -20,6 +20,7 @@ import { broadcastAuthEvent } from '@/lib/auth/events'
 import { Logo } from '@/components/ui/logo'
 import { AlertBell } from './AlertBell'
 import { useChatStore } from '@/lib/stores/chat-store'
+import { useAttendanceNavigation } from '@/components/attendance/navigation'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
 import {
   MODULE_TABS,
@@ -55,8 +56,7 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
   })
   // The AI alerts are a company-only read: the bell is mounted only for a
   // person known to be at company level (station 1.9c, part C, R-C3).
-  const scope = resolvedScope && { ...resolvedScope, attendance: company?.attendance }
-  const isCompanyScope = scope?.mode === 'company'
+  const isCompanyScope = resolvedScope?.mode === 'company'
   const [userMenuOpen, setUserMenuOpen] = useState(false)
   const [helpMenuOpen, setHelpMenuOpen] = useState(false)
   const [bugReportOpen, setBugReportOpen] = useState(false)
@@ -75,7 +75,10 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
   const businessType = company?.businessType || session?.user?.businessType
   const t = getTerms(businessType)
   const basePath = `/c/${companySlug}`
+
   const currentModule = getModuleFromPathname(pathname, businessType)
+  const attendance = useAttendanceNavigation(company, !!resolvedScope && currentModule === 'hr')
+  const scope = resolvedScope && { ...resolvedScope, attendance: attendance ?? undefined }
 
   // Close menus on click outside
   useEffect(() => {

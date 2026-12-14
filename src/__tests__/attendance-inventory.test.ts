@@ -19,6 +19,7 @@ test.each([
   ['attendance/settings','GET','F'], ['attendance/settings','PUT','B'],
   ['my/attendance','GET','F'], ['attendance/manager-correction','GET','F'],
   ['attendance/manager-correction','POST','B'],
+  ['my/attendance/navigation','GET','F'],
 ])('handler %s %s has positive disposition %s', (route,method,d) => {
   const file = 'src/app/api/' + route + '/route.ts'
   expect(existsSync(file)).toBe(true)

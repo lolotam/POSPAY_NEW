@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useSession } from 'next-auth/react'
 import { useTranslations } from 'next-intl'
+import { useAttendanceNavigation } from '@/components/attendance/navigation'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
 import { useSidebar } from './Sidebar'
 import { getModuleFromPathname, getModuleSidebar, isDetailPage } from '@/lib/navigation/module-sidebar'
@@ -48,6 +49,8 @@ export function ModuleSidebar({ companySlug }: ModuleSidebarProps) {
   // Determine which module we're in
   const currentModule = getModuleFromPathname(pathname, businessType)
 
+  const attendance = useAttendanceNavigation(company, !!scope && currentModule === 'hr' && !isDetailPage(pathname))
+
   // Dashboard and detail pages have no sidebar
   if (!currentModule || currentModule === 'dashboard' || isDetailPage(pathname)) {
     return null
@@ -59,7 +62,7 @@ export function ModuleSidebar({ companySlug }: ModuleSidebarProps) {
     businessType,
     userRole,
     isModuleEnabled,
-    scope && { ...scope, attendance: company?.attendance },
+    scope && { ...scope, attendance: attendance ?? undefined },
     permissions ? (permission) => hasEffectivePermission(permission) : undefined,
   )
 

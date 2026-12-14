@@ -2,7 +2,8 @@
 import { fixture as f, login, request, result } from '@/lib/attendance/test-support/routes'
 import { evidence, interval } from '@/lib/attendance/test-support/fixtures'
 import { GET } from '../my/attendance/route'
-import { attendanceNavigation } from '@/lib/attendance/navigation'
+import { withTenantTransaction, type TenantSessionContext } from '@/lib/db/tenant-context'
+import { attendanceNavigation as resolveLinks } from '@/lib/attendance/navigation'
 import * as scopes from '@/lib/branches/scope'
 
 test('an unresolved request scope fails closed without exposing data', async () => {
@@ -15,6 +16,8 @@ test('an unresolved request scope fails closed without exposing data', async () 
 
 test('navigation resolves personal eligibility and permission grants independently', async () => {
   const { a, b } = f
+  const attendanceNavigation = (session: TenantSessionContext) =>
+    withTenantTransaction(session, tx => resolveLinks(tx, session, scopes.scopeOf(session)))
   expect(await attendanceNavigation(a.session(a.employee))).toEqual({ personal: true, display: false, correction: false })
   expect(await attendanceNavigation(a.session(a.manager))).toEqual({ personal: false, display: true, correction: true })
   expect(await attendanceNavigation(a.session(a.suspended))).toEqual({ personal: false, display: false, correction: false })

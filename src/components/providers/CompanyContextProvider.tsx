@@ -3,10 +3,8 @@
 import { createContext, useContext, ReactNode } from 'react'
 import type { AppLocale } from '@/i18n/config'
 import type { TerminologyMap } from '@/lib/terminology'
-import type { AttendanceNavigation } from '@/lib/navigation/module-sidebar'
 
 export interface CompanyContext {
-  attendance?: AttendanceNavigation
   userId?: string
   tenantId: string
   tenantSlug: string
