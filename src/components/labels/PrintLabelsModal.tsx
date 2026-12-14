@@ -1,5 +1,6 @@
 'use client'
 
+import { intlLocaleOf } from '@/i18n/config'
 import { useState, useEffect, useCallback } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
 import { useCurrency } from '@/hooks/useCurrency'
@@ -229,7 +230,7 @@ export function PrintLabelsModal({ isOpen, onClose, selectedItemIds }: PrintLabe
                       {row.item.barcode ? <bdi dir="ltr">{row.item.barcode}</bdi> : '-'}
                     </td>
                     <td className="px-3 py-2 text-end text-xs md:text-sm font-medium">
-                      {displayMoney(row.item.sellingPrice, currency, { symbol: true, locale: printLocale })}
+                      {displayMoney(row.item.sellingPrice, currency, { symbol: true, locale: intlLocaleOf(printLocale) })}
                     </td>
                     <td className="px-3 py-2">
                       <div className="flex items-center justify-center gap-1">

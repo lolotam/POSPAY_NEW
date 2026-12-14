@@ -3398,9 +3398,13 @@ export default function POSPage() {
         : { ...saleData, total: salePresentationTotal(saleData.total, false, currencyCode) }
       const summarySign = isReturnReceipt ? -1 : 1
       const formattedReceiptTotal = receiptFormatting.formatMoney(summary.total, { symbol: true })
-      const receiptTotal = isReturnReceipt && printLocale === 'ar'
-        ? formattedReceiptTotal.replace(/ (?=-\d)/, ' \u200e')
-        : formattedReceiptTotal
+      // In Arabic the symbol and the signed amount are isolated separately, so a
+      // sale and a return print the symbol on the same side and the minus stays
+      // next to the number.
+      const receiptAmount = receiptFormatting.formatMoney(summary.total, { symbol: false })
+      const receiptTotal = printLocale === 'ar'
+        ? `<bdi dir="rtl">${getCurrencySymbol(currencyCode, printLocale)} <bdi dir="ltr">${receiptAmount}</bdi></bdi>`
+        : `<bdi dir="ltr">${formattedReceiptTotal}</bdi>`
       const receiptTotalLabel = isReturnReceipt
         ? t('receipt.refundTotalLabel')
         : t('receipt.totalLabel')
@@ -3434,7 +3438,7 @@ export default function POSPage() {
           <div style="display:flex;justify-content:space-between"><span>${t('receipt.subtotalLabel')}</span><span>${receiptFormatting.formatMoney(summary.subtotal, { symbol: false })}</span></div>
           ${discountSign === summarySign ? `<div style="display:flex;justify-content:space-between"><span>${t('receipt.discountLabel')}</span><span><bdi dir="ltr">${isReturnReceipt ? '' : '-'}${receiptFormatting.formatMoney(summary.discountAmount, { symbol: false })}</bdi></span></div>` : ''}
           ${taxSign === summarySign ? `<div style="display:flex;justify-content:space-between"><span>${taxInclusive ? t('receipt.taxInclusiveLabel') : t('receipt.taxLabel')}</span><span>${receiptFormatting.formatMoney(summary.taxAmount, { symbol: false })}</span></div>` : ''}
-          <div style="display:flex;justify-content:space-between;font-weight:bold;font-size:12px;margin-top:4px;padding-top:4px;border-top:1px solid #ccc"><span>${receiptTotalLabel}</span><span><bdi dir="ltr">${receiptTotal}</bdi></span></div>
+          <div style="display:flex;justify-content:space-between;font-weight:bold;font-size:12px;margin-top:4px;padding-top:4px;border-top:1px solid #ccc"><span>${receiptTotalLabel}</span><span>${receiptTotal}</span></div>
         </div>
         <div style="border-top:1px dashed #999;margin:8px 0"></div>
         <div style="font-size:10px">${payments}${changeLine}</div>

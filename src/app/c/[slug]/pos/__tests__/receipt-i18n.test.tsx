@@ -588,7 +588,7 @@ describe('POS receipt i18n', () => {
     expect(print.html).toContain('9.500')
     expect(print.html).toContain('1.000')
     expect(print.html).toContain('0.500')
-    expect(print.html).toContain('د.ك 9.500')
+    expect(print.html).toContain('<bdi dir="rtl">د.ك <bdi dir="ltr">9.500</bdi></bdi>')
   })
 
   it('prints the sale date in the pattern, the clock and the zone of the tenant', async () => {
@@ -1118,7 +1118,7 @@ describe('POS receipt i18n', () => {
     await waitFor(() => expect(quickPrint).toHaveBeenCalledTimes(1))
 
     const html = lastPrintCall().html
-    expect(html).toContain('<span>المسترد:</span><span><bdi dir="ltr">د.ك \u200e-9.450</bdi></span>')
+    expect(html).toContain('<span>المسترد:</span><span><bdi dir="rtl">د.ك <bdi dir="ltr">-9.450</bdi></bdi></span>')
     expect(html).not.toContain('<span>الإجمالي:</span>')
   })
 

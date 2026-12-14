@@ -1,3 +1,4 @@
+import { intlLocaleOf, toAppLocale, DEFAULT_LOCALE } from '@/i18n/config'
 import { getLocale } from 'next-intl/server'
 import { authWithCompany } from '@/lib/auth'
 import Link from 'next/link'
@@ -281,7 +282,7 @@ async function getRecentActivity(tenantDb: TenantDb, tenantId: string, scope: Br
 }
 
 export default async function DashboardPage() {
-  const moneyLocale = await getLocale()
+  const moneyLocale = intlLocaleOf(toAppLocale(await getLocale()) ?? DEFAULT_LOCALE)
   const session = await authWithCompany()
   const tenantSlug = session?.user?.tenantSlug || ''
   const isAutoService = session?.user?.businessType === 'auto_service'

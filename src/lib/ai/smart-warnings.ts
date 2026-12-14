@@ -1,3 +1,4 @@
+import { intlLocaleOf, toAppLocale, DEFAULT_LOCALE } from '@/i18n/config'
 /**
  * AI Smart Warnings — Pre-action rule-based warning engine.
  * Pure functions, no DB queries, no AI API calls.
@@ -517,5 +518,5 @@ export function validatePaymentWarnings(data: {
 // ─── Helpers ────────────────────────────────────────────────────
 
 function formatAmount(amount: number, currency: string, locale: string): string {
-  return displayMoney(amount, currency, { symbol: true, locale })
+  return displayMoney(amount, currency, { symbol: true, locale: intlLocaleOf(toAppLocale(locale) ?? DEFAULT_LOCALE) })
 }

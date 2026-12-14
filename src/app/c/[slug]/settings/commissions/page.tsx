@@ -294,6 +294,7 @@ export default function CommissionsPage() {
 // ==================== COMMISSION RATES TAB ====================
 
 function CommissionRatesTab() {
+  const moneyLocale = useMoneyLocale()
   const { currency } = useCompany()
   const t = useTranslations('settings')
   const { messageFor, describeNetwork } = useApiError()
@@ -624,7 +625,7 @@ function CommissionRatesTab() {
                           {rate.rateType === 'percentage' ? (
                             <bdi dir="ltr">{rate.rate}%</bdi>
                           ) : (
-                            <>{currency} <bdi dir="ltr">{rate.rate}</bdi></>
+                            <bdi>{displayMoney(rate.rate, currency, { symbol: true, locale: moneyLocale })}</bdi>
                           )}
                         </span>
                       </td>

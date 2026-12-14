@@ -1,5 +1,6 @@
 'use client'
 
+import { intlLocaleOf } from '@/i18n/config'
 import { useState, useEffect, useCallback } from 'react'
 import { useLocale, useTranslations } from 'next-intl'
 import { displayMoney } from '@/lib/utils/money-values'
@@ -238,7 +239,7 @@ export default function BarcodePrintPage() {
                         {row.item.barcode ? <bdi dir="ltr">{row.item.barcode}</bdi> : <span className="text-pp-fg-muted">-</span>}
                       </td>
                       <td className="px-4 py-2.5 text-end text-[12px] md:text-sm font-medium tabular-nums whitespace-nowrap">
-                        <bdi>{displayMoney(row.item.sellingPrice, currency, { symbol: true, locale: printLocale })}</bdi>
+                        <bdi>{displayMoney(row.item.sellingPrice, currency, { symbol: true, locale: intlLocaleOf(printLocale) })}</bdi>
                       </td>
                       <td className="px-4 py-2.5">
                         <div className="flex items-center justify-center gap-1">
