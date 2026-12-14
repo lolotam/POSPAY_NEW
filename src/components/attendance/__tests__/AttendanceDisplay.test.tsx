@@ -71,3 +71,98 @@ test('switching branch discards delayed previous response', async () => {
   await act(async () => finish(reply(data)))
   expect(toCanvas).not.toHaveBeenCalled()
 })
+
+const advance = (ms: number) => act(async () => jest.advanceTimersByTimeAsync(ms))
+const reconnect = () => act(async () => { fireEvent(window, new Event('online')) })
+
+test('5xx hides the expired QR, backs off to 30s and resets after recovery', async () => {
+  const fetch = global.fetch = jest.fn().mockResolvedValueOnce(reply(data))
+  const delays = [1000, 2000, 4000, 8000, 16000, 30000, 30000]
+  delays.forEach(() => fetch.mockResolvedValueOnce(reply({ code: 'SIGNING_UNAVAILABLE' }, 503)))
+  fetch.mockResolvedValueOnce(reply(data)).mockResolvedValueOnce(reply({}, 502)).mockResolvedValue(reply(data))
+  const view = mount(<AttendanceDisplay branchId="shop" onExit={jest.fn()} />)
+  const qr = () => view.container.querySelector('canvas')
+  await advance(0)
+  expect(qr()).toBeVisible()
+  await advance(2000)
+  for (const [index, delay] of delays.entries()) {
+    expect(qr()).toBeNull()
+    await advance(delay - 1)
+    expect(fetch).toHaveBeenCalledTimes(index + 2)
+    expect(qr()).toBeNull()
+    await advance(1)
+  }
+  expect(qr()).toBeVisible()
+  expect(screen.queryByRole('alert')).toBeNull()
+  await advance(2000)
+  expect(qr()).toBeNull()
+  await advance(1000)
+  expect(qr()).toBeVisible()
+})
+
+test('network failure retries without showing a QR while the new request is pending', async () => {
+  let finish!: (response: Response) => void
+  global.fetch = jest.fn().mockRejectedValueOnce(new TypeError('offline'))
+    .mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+  const view = mount(<AttendanceDisplay branchId="shop" onExit={jest.fn()} />)
+  await advance(999)
+  expect(global.fetch).toHaveBeenCalledTimes(1)
+  await advance(1)
+  expect(global.fetch).toHaveBeenCalledTimes(2)
+  expect(view.container.querySelector('canvas')).toBeNull()
+  await act(async () => finish(reply(data)))
+  expect(view.container.querySelector('canvas')).toBeVisible()
+})
+
+test('429 respects Retry-After seconds across reconnect and visibility changes', async () => {
+  const limited = { ...reply({}, 429), headers: { get: (name: string) => name === 'Retry-After' ? '7' : null } }
+  global.fetch = jest.fn().mockResolvedValueOnce(limited).mockResolvedValue(reply(data))
+  const view = mount(<AttendanceDisplay branchId="shop" onExit={jest.fn()} />)
+  await advance(1000)
+  expect(screen.getByRole('alert')).toHaveTextContent('7 seconds')
+  await reconnect()
+  fireEvent(document, new Event('visibilitychange'))
+  await advance(5999)
+  expect(global.fetch).toHaveBeenCalledTimes(1)
+  expect(view.container.querySelector('canvas')).toBeNull()
+  await advance(1)
+  expect(global.fetch).toHaveBeenCalledTimes(2)
+  expect(view.container.querySelector('canvas')).toBeVisible()
+})
+
+test('online cancels pending backoff and resumes immediately after offline', async () => {
+  global.fetch = jest.fn().mockRejectedValueOnce(new TypeError('offline')).mockResolvedValue(reply(data))
+  const view = mount(<AttendanceDisplay branchId="shop" onExit={jest.fn()} />)
+  await advance(100)
+  await reconnect()
+  expect(view.container.querySelector('canvas')).toBeVisible()
+  await advance(1000)
+  expect(global.fetch).toHaveBeenCalledTimes(2)
+  fireEvent(window, new Event('offline'))
+  expect(view.container.querySelector('canvas')).toBeNull()
+  await reconnect()
+  expect(global.fetch).toHaveBeenCalledTimes(3)
+  expect(view.container.querySelector('canvas')).toBeVisible()
+})
+
+test.each([401, 403, 404])('%i stops presentation even after reconnect or tab restore', async status => {
+  global.fetch = jest.fn().mockResolvedValueOnce(reply({}, status)).mockResolvedValue(reply(data))
+  const view = mount(<AttendanceDisplay branchId="shop" onExit={jest.fn()} />)
+  await advance(0)
+  await reconnect()
+  fireEvent(document, new Event('visibilitychange'))
+  await advance(60000)
+  expect(global.fetch).toHaveBeenCalledTimes(1)
+  expect(screen.getByRole('alert')).toHaveTextContent('Presentation stopped')
+  expect(view.container.querySelector('canvas')).toBeNull()
+})
+
+test('unmount removes the online listener and cancels the pending retry', async () => {
+  global.fetch = jest.fn().mockResolvedValue(reply({}, 500))
+  const view = mount(<AttendanceDisplay branchId="shop" onExit={jest.fn()} />)
+  await advance(0)
+  view.unmount()
+  await reconnect()
+  await advance(60000)
+  expect(global.fetch).toHaveBeenCalledTimes(1)
+})

@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import bwip from 'bwip-js/node'
 import { loginAsTestUser, tenantUrl, TEST_TENANT } from '../../fixtures/auth'
 import en from '../../../messages/en/staff.json'
@@ -20,19 +20,34 @@ const person = '/api/my/attendance'
 const correction = '/api/attendance/manager-correction'
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 
-function decoderRequests(page: Page) {
+async function loginAndTrackDecoder(page: Page, requireStats = false) {
+  const statsFile = '.next/attendance-stats.json'
+  const reason = 'requires the production webpack build with ATTENDANCE_BUNDLE_STATS=1'
+  const hasStats = existsSync(statsFile)
+  test.skip(requireStats && !hasStats, reason)
+
+  // Capture eager requests during login too, before we can inspect the running server.
+  const scripts = new Set<string>()
+  let hotReload = false
+  page.on('websocket', socket => {
+    if (new URL(socket.url()).pathname.endsWith('/_next/webpack-hmr')) hotReload = true
+  })
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname
+    if (path.endsWith('.js')) scripts.add(path)
+  })
+  await loginAsTestUser(page)
+  const dev = hotReload || await page.locator('nextjs-portal, script[src*="/_next/static/development/"]').count() > 0
+  test.skip(requireStats && dev, reason)
+  if (!hasStats || dev) return null
+
   const stats: { chunks: { id: number; files: string[] }[]; modules: {
     name: string; chunks: number[]
-  }[] } = JSON.parse(readFileSync('.next/attendance-stats.json', 'utf8'))
+  }[] } = JSON.parse(readFileSync(statsFile, 'utf8'))
   const ids = new Set(stats.modules.filter(m => /[\\/]jsqr[\\/]/.test(m.name)).flatMap(m => m.chunks))
   const paths = stats.chunks.filter(c => ids.has(c.id)).flatMap(c => c.files).filter(f => f.endsWith('.js'))
   expect(paths.length).toBeGreaterThan(0)
-  const hits: string[] = []
-  page.on('request', request => {
-    const path = new URL(request.url()).pathname
-    if (paths.some(file => path.endsWith('/' + file))) hits.push(path)
-  })
-  return hits
+  return () => [...scripts].filter(path => paths.some(file => path.endsWith('/' + file)))
 }
 
 async function checkLayout(page: Page, root: Locator, width: number, dir: string) {
@@ -98,9 +113,8 @@ for (const locale of ['en', 'ar'] as const) {
   for (const width of [390, 820, 1024, 1440]) {
     test(`responsive ${locale} ${width}: status, assistance, correction, setup and private display`, async ({ page }) => {
       test.setTimeout(150000)
-      const hits = decoderRequests(page)
       await page.setViewportSize({ width, height: 900 })
-      await loginAsTestUser(page)
+      const hits = await loginAndTrackDecoder(page)
       await page.context().addCookies([{ name: 'pp_locale', value: locale, url: origin }])
       await page.goto(tenantUrl('/dashboard'))
       await button(page, labels.attendance).click()
@@ -173,11 +187,12 @@ for (const locale of ['en', 'ar'] as const) {
       await checkLayout(page, page.locator('main'), width, dir)
       await button(page, t.present).click()
       await expect(page.locator('[data-agent-hidden] canvas')).toBeVisible()
-      await expect(page.locator('nav,aside,textarea')).toHaveCount(0)
+      const presentation = page.locator('main:has([data-agent-hidden] canvas)')
+      await expect(presentation.locator('nav,aside,textarea')).toHaveCount(0)
       await expect(page.locator('body')).not.toContainText(token)
       await expect(page.locator('body')).not.toContainText(employee.fullName)
-      await checkLayout(page, page.locator('main'), width, dir)
-      expect(hits).toEqual([])
+      await checkLayout(page, presentation, width, dir)
+      if (hits) expect(hits()).toEqual([])
     })
   }
 }
@@ -185,8 +200,7 @@ for (const locale of ['en', 'ar'] as const) {
 for (const mode of ['native', 'fallback'] as const) {
   test(`${mode} camera, interrupted submission and exact recovery`, async ({ page }) => {
     test.setTimeout(90000)
-    const hits = decoderRequests(page)
-    await loginAsTestUser(page)
+    const hits = await loginAndTrackDecoder(page, mode === 'fallback')
     await page.context().addCookies([{ name: 'pp_locale', value: 'en', url: origin }])
     await camera(page, mode)
     const action = mode === 'fallback' ? 'clock_out' : 'clock_in'
@@ -204,7 +218,7 @@ for (const mode of ['native', 'fallback'] as const) {
     })
     await page.goto(tenantUrl('/attendance'))
     await button(page, branchText).click()
-    expect(hits).toEqual([])
+    if (hits) expect(hits()).toEqual([])
     await button(page, en.attendance[action]).click()
     await button(page, en.attendance.retrySame).click()
     await expect(page.getByText(en.attendance.recovered, { exact: false })).toBeVisible()
@@ -214,6 +228,6 @@ for (const mode of ['native', 'fallback'] as const) {
     expect(JSON.parse(writes[0].body!)).toEqual({
       token, branchId: branch.id, action, ...(action === 'clock_out' && { expectedAttendanceId: 'open' }),
     })
-    expect(hits.length > 0).toBe(mode === 'fallback')
+    if (hits) expect(hits().length > 0).toBe(mode === 'fallback')
   })
 }

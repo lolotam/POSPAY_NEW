@@ -19,6 +19,9 @@ export function AttendanceDisplay({ branchId, onExit }: { branchId: string; onEx
     const host = container.current!
     let controller: AbortController | undefined
     let timer: number | undefined
+    let stopped = false
+    let backoff = 1000
+    let limitedUntil = 0
     function clear() {
       controller?.abort()
       window.clearTimeout(timer)
@@ -28,9 +31,25 @@ export function AttendanceDisplay({ branchId, onExit }: { branchId: string; onEx
       clear()
       setDisplay(undefined)
     }
-    async function issue() {
+    function retryLater() {
       hide()
-      if (document.hidden) return
+      setError(true)
+      timer = window.setTimeout(issue, backoff)
+      backoff = Math.min(backoff * 2, 30000)
+    }
+    function waitForLimit() {
+      // Reconnecting or restoring the tab must not bypass Retry-After.
+      const wait = limitedUntil - performance.now()
+      if (wait <= 0) return false
+      setError(true)
+      setRetry(Math.ceil(wait / 1000))
+      timer = window.setTimeout(issue, Math.min(Math.ceil(wait), 2147483647))
+      return true
+    }
+    async function issue() {
+      if (stopped) return
+      hide()
+      if (document.hidden || waitForLimit()) return
       setError(false)
       setRetry(0)
       controller = new AbortController()
@@ -42,7 +61,14 @@ export function AttendanceDisplay({ branchId, onExit }: { branchId: string; onEx
         })
         if (signal.aborted) return
         if (!response.ok) {
-          if (response.status === 429) setRetry(Number(response.headers.get('Retry-After')) || 60)
+          if (response.status === 429) {
+            const seconds = Number(response.headers.get('Retry-After'))
+            limitedUntil = performance.now() + (Number.isSafeInteger(seconds) && seconds > 0 ? seconds : 60) * 1000
+            waitForLimit()
+            return
+          }
+          if (response.status >= 500 && response.status < 600) return retryLater()
+          stopped = true
           setError(true)
           return
         }
@@ -62,6 +88,7 @@ export function AttendanceDisplay({ branchId, onExit }: { branchId: string; onEx
           timer = window.setTimeout(issue, 500)
           return
         }
+        backoff = 1000
         host.replaceChildren(canvas)
         function tick() {
           if (signal.aborted) return
@@ -73,7 +100,7 @@ export function AttendanceDisplay({ branchId, onExit }: { branchId: string; onEx
         }
         tick()
       } catch {
-        if (!signal.aborted) { hide(); setError(true) }
+        if (!signal.aborted) retryLater()
       }
     }
     const visibility = () => { if (document.hidden) hide(); else void issue() }
@@ -82,6 +109,7 @@ export function AttendanceDisplay({ branchId, onExit }: { branchId: string; onEx
     window.addEventListener('pagehide', hide)
     window.addEventListener('pageshow', visibility)
     window.addEventListener('offline', offline)
+    window.addEventListener('online', issue)
     void issue()
     return () => {
       clear()
@@ -89,6 +117,7 @@ export function AttendanceDisplay({ branchId, onExit }: { branchId: string; onEx
       window.removeEventListener('pagehide', hide)
       window.removeEventListener('pageshow', visibility)
       window.removeEventListener('offline', offline)
+      window.removeEventListener('online', issue)
     }
   }, [branchId])
 

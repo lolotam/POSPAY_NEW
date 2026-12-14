@@ -68,6 +68,21 @@ test('retail QR, presentation and manual access stay tenant-local in both direct
   }
 })
 
+test('a denied recorder locks only their own row and never queries the subject', async () => {
+  const { a, pg } = f
+  const query = jest.spyOn(pg, 'query')
+  try {
+    expect(await access(a.employee, a.branchId, a.colleague, 'manual'))
+      .toMatchObject({ ok: false, code: 'CORRECTION_FORBIDDEN' })
+    const locks = query.mock.calls.filter(([text]) => /from "users".*for (?:key share|no key update|update)/i.test(text))
+    expect(locks).toHaveLength(1)
+    expect(locks[0][1]).toEqual([a.tenantId, a.employee])
+    expect(query.mock.calls.some(([, params]) => params?.includes(a.colleague))).toBe(false)
+  } finally {
+    query.mockRestore()
+  }
+})
+
 test('manager needs fresh permission and both scopes, never a personal profile or POS assignment', async () => {
   const { a,b,pg } = f
   expect((await access(a.manager,a.branchId,a.employee,'manual')).ok).toBe(true)

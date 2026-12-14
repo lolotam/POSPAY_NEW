@@ -25,3 +25,21 @@ test.each([['deferred', 0], ['initial', 1], ['missing', 1], ['unknown', 1], ['ea
     const check = spawnSync(process.execPath, ['scripts/check-attendance-bundle.mjs', '-'], { input: JSON.stringify(stats) })
     expect(check.status).toBe(status)
   })
+
+test.each(['moduleName', 'resolvedModule'])('jsqr self-reference via %s does not mask an external static import', field => {
+  const name = './node_modules/jsqr/dist/jsQR.js'
+  const importer = './src/components/attendance/AttendanceScanner.tsx'
+  const reasons = [
+    { type: 'cjs self exports reference', [field]: name },
+    { type: 'import()', moduleName: importer },
+  ]
+  const stats = { chunks: [{ id: 2, initial: false }], modules: [{ name, chunks: [2], reasons }] }
+  const check = () => spawnSync(process.execPath, ['scripts/check-attendance-bundle.mjs', '-'], {
+    input: JSON.stringify(stats), encoding: 'utf8',
+  })
+  expect(check().status).toBe(0)
+  reasons.push({ type: 'harmony import specifier', moduleName: importer })
+  const eager = check()
+  expect(eager.status).toBe(1)
+  expect(eager.stderr).toContain('Eager decoder import')
+})

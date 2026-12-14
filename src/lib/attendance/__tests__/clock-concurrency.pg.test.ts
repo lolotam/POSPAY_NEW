@@ -375,7 +375,7 @@ suite('independent attendance writers on disposable local PostgreSQL', () => {
       const until = Date.now() + 10000
       for (;;) {
         const waiting = await admin.query(`SELECT pid FROM pg_stat_activity WHERE application_name=$1
-          AND $2::int=ANY(pg_blocking_pids(pid)) AND query ILIKE '%users%for update%'`,
+          AND $2::int=ANY(pg_blocking_pids(pid)) AND query ILIKE '%users%for no key update%'`,
         [namespace, blocker.rows[0].pid])
         if (waiting.rowCount) break
         if (Date.now() >= until) throw new Error('No subject lock wait observed')
