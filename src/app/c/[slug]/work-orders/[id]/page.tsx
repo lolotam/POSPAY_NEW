@@ -255,6 +255,9 @@ interface PartGridRow {
 
 const statusColors: Record<string, string> = {
   draft: 'bg-pp-warning-soft text-pp-warning',
+  confirmed: 'bg-pp-info-soft text-pp-info',
+  in_progress: 'bg-pp-warning-soft text-pp-warning',
+  completed: 'bg-pp-success-soft text-pp-success',
   invoiced: 'bg-pp-success-soft text-pp-success',
   cancelled: 'bg-pp-danger-soft text-pp-danger',
 }
