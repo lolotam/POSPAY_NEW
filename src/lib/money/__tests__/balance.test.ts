@@ -45,6 +45,7 @@ describe('balance', () => {
 
   it('reads amounts written without a leading zero', () => {
     expect(isBalancedAmounts(['.50'], ['0.50'], 'SAR')).toBe(true)
+    expect(isBalancedAmounts(['.5'], ['0.5'], 'KWD')).toBe(true)
     expect(unallocatedPaymentAmount('.50', [], [], 'SAR')).toBe('0.50')
     expect(sumAmounts(['-.5', '1.'], 'KWD')).toBe('0.500')
   })

@@ -121,6 +121,22 @@ const STOCK_TAKE = {
       countedAt: null,
       notes: null,
     },
+    {
+      id: 'sti-3',
+      itemId: 'item-3',
+      itemName: 'Wiper Blade',
+      itemSku: 'WB-03',
+      binLocation: 'A-3',
+      // 0.3 minus 0.1 is 0.19999999999999998 in floats.
+      expectedQuantity: '0.100',
+      countedQuantity: '0.300',
+      variance: '0.200',
+      varianceValue: null,
+      costPrice: '2.000',
+      countedBy: null,
+      countedAt: null,
+      notes: null,
+    },
   ],
 }
 
@@ -278,6 +294,12 @@ describe('The dates and the money of the stock takes (T051)', () => {
 
     expect(await screen.findByText('د.ك 0.251')).toBeInTheDocument()
     expect(screen.queryByText('د.ك 0.252')).not.toBeInTheDocument()
+  })
+
+  it('computes the value of a variance whose float difference carries noise (0.3 - 0.1)', async () => {
+    renderDetail()
+
+    expect(await screen.findByText('د.ك 0.400')).toBeInTheDocument()
   })
 
   it('keeps the quantity of the row as it was counted', async () => {
