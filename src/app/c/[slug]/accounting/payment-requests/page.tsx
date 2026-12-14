@@ -254,7 +254,7 @@ function PaymentRequestsPageInner() {
                     {req.emailTo ? <bdi dir="ltr">{req.emailTo}</bdi> : '-'}
                   </td>
                   <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end font-medium text-pp-fg whitespace-nowrap">
-                    <bdi dir="ltr">{req.currency}</bdi> {displayMoney(Number(req.amount), req.currency, { symbol: true, locale: moneyLocale })}
+                    <bdi dir="ltr">{displayMoney(Number(req.amount), req.currency, { symbol: true, locale: moneyLocale })}</bdi>
                   </td>
                   <td className="px-3 py-2.5 text-center text-[12px] sm:px-4 sm:py-3 sm:text-sm">
                     <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap ${statusColors[req.status] ?? 'bg-pp-surface-2 text-pp-fg-soft'}`}>
