@@ -63,7 +63,9 @@ for(const locale of ['ar','en'] as const)for(const width of [390,820,1024,1440])
         }
       }
       await navigateTo(page,slug,'pos?restaurantOrderId='+fixture('PRINT_RUNNING_ID'))
-      await page.getByRole('button',{name:/Print.*Batch|طباعة.*دفعة/}).first().click()
+      if(width<768)await page.getByRole('tab').nth(1).click()
+      await page.locator('[data-cart-print]').click()
+      await page.locator('[data-print-batch] button:not([data-withdrawal-id])').first().click()
       await expect(page.getByTestId('paper')).toContainText(/Kitchen ticket|تذكرة المطبخ/)
       for(const record of ['SETTLED','CANCELLED']){
         await navigateTo(page,slug,'restaurant/orders')

@@ -641,7 +641,7 @@ export function CartPanel({
         </div>
 
         {/* Send to Kitchen (Restaurant) */}
-        {!isReturnMode && kitchenDocuments}
+        {!isReturnMode && (!config.enableKitchenSend || !onSendToKitchen) && kitchenDocuments}
         {config.enableKitchenSend && !isReturnMode && onSendToKitchen && (
           <div className="px-5 pb-2">
             {restaurantReview && (
@@ -649,13 +649,16 @@ export function CartPanel({
                 onClick={restaurantReview.onReview}>{restaurantReview.label}</KitchenButton>
             )}
             {restaurantError && <p role="alert" className="text-sm text-pp-danger">{restaurantError}</p>}
-            <KitchenButton type="button" aria-busy={restaurantPending}
-              onClick={onSendToKitchen}
-              disabled={!!restaurantReview || restaurantPending || !cart.length || !restaurantOrderId || (orderType === 'dine_in' && !selectedTableId)}
-              className="w-full min-h-[44px] xl:min-h-0 py-2.5 bg-pp-warning-soft text-pp-warning rounded-md font-medium hover:bg-pp-warning-soft transition-colors flex items-center justify-center gap-2 border border-pp-warning disabled:opacity-50"
-            >
-              {t('cart.sendToKitchen')}
-            </KitchenButton>
+            <div className="flex flex-wrap items-stretch gap-2">
+              <KitchenButton type="button" aria-busy={restaurantPending}
+                onClick={onSendToKitchen}
+                disabled={!!restaurantReview || restaurantPending || !cart.length || !restaurantOrderId || (orderType === 'dine_in' && !selectedTableId)}
+                className="min-w-0 flex-1 min-h-[44px] xl:min-h-0 py-2.5 bg-pp-warning-soft text-pp-warning rounded-md font-medium hover:bg-pp-warning-soft transition-colors flex items-center justify-center gap-2 border border-pp-warning disabled:opacity-50"
+              >
+                {t('cart.sendToKitchen')}
+              </KitchenButton>
+              {kitchenDocuments}
+            </div>
             {restaurantPending && <p role="status">{t('cart.saving')}</p>}
           </div>
         )}

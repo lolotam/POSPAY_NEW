@@ -1,5 +1,6 @@
 'use client'
 
+import { createPortal } from 'react-dom'
 import { Button } from '@ui-sdk/react/button'
 import { useTranslations } from 'next-intl'
 import { useEffect, useRef, useState } from 'react'
@@ -9,7 +10,7 @@ import { useKitchenTicket } from '@/hooks/useKitchenTicket'
 import { DeviceStorageError, deviceKey, enableDevice, readDevice, resetDevice, type PrintScreen } from '@/lib/print/device-print-state'
 import { canPrint, kitchenOutputs, type KitchenOutput, type OutputBranch } from '@/lib/print/output-mode'
 
-type Site={tenantId:string,branchId:string,cashierPaper?:string}
+type Site={mobileAlert?:HTMLElement|null,tenantId:string,branchId:string,cashierPaper?:string}
 type Props=Site & {screen:PrintScreen,mode:KitchenOutput,showControls?:boolean}
 const button='h-auto min-h-[44px] min-w-[44px] max-w-full rounded border px-3 whitespace-normal aria-pressed:font-bold'
 
@@ -64,7 +65,9 @@ function Controls(props:Props) {
     finally { setBusy(false) }
   }
 
+  const error=blocked||failure?t(blocked?'unavailable':failure ?? 'failed'):null
   return <>
+    {error && props.mobileAlert && createPortal(<p role="alert" className="px-3 py-1 text-sm">{error}</p>,props.mobileAlert)}
     {props.showControls!==false && <section data-print-branch={branchId} data-print-tenant={tenantId}
     className="w-full min-w-0 break-words p-2 text-start text-sm">
     <p>{t('warning')}</p>
@@ -76,7 +79,7 @@ function Controls(props:Props) {
       {confirm && <Button type="button" className={button} onClick={()=>setConfirm(false)}>{t('cancel')}</Button>}
     </div>
     {confirm && <p role="status">{t('clear')}</p>}
-    {(blocked||failure) && <p role="alert">{t(blocked?'unavailable':failure ?? 'failed')}</p>}
+    {error && <p role="alert" className={props.mobileAlert?'hidden md:block':undefined}>{error}</p>}
     </section>}
     {enabled && !blocked && <Active {...props} identity={key+screen} refreshed={()=>setFailure(null)} fail={error=>{
       if (error instanceof DeviceStorageError) {

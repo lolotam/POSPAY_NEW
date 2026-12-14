@@ -1,6 +1,7 @@
 'use client'
 
 import { Button } from '@ui-sdk/react/button'
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@ui-sdk/react/popover'
 import { Input } from '@ui-sdk/react/input'
 import { useContext, useEffect, useRef, useState } from 'react'
 import { useTranslations } from 'next-intl'
@@ -12,7 +13,8 @@ import { PrintBoundary } from './KitchenPrintBaseline'
 
 type Batch = { id:string, orderNo?:string, batchNo?:number|null, withdrawals?:{id:string,itemName:string,quantity:number}[] }
 type Order = {orderNo?:string, branchId?:string, outputMode?:BranchOutputMode, kitchenOrders?:(Batch & {items:unknown[]})[]}
-type Props = { screen:'cashier'|'kds', branchId:string, mode:KitchenOutput, batch:Batch, cashierPaper?:string, onlyVoid?:boolean }
+type PrintProgress = (state:'started'|'failed'|'done',button:HTMLElement)=>void
+type Props = { onProgress?:PrintProgress, screen:'cashier'|'kds', branchId:string, mode:KitchenOutput, batch:Batch, cashierPaper?:string, onlyVoid?:boolean }
 const style='h-auto min-h-[44px] min-w-[44px] max-w-full rounded border px-3 whitespace-normal break-all'
 
 async function load(path:string) {
@@ -21,7 +23,7 @@ async function load(path:string) {
   return res.json()
 }
 
-export function KitchenPrintActions({screen,branchId,mode,batch,cashierPaper,onlyVoid}:Props) {
+export function KitchenPrintActions({screen,branchId,mode,batch,cashierPaper,onlyVoid,onProgress}:Props) {
   const t=useTranslations('restaurant.printing')
   const ticket=useKitchenTicket()
   const baseline=useContext(PrintBoundary)
@@ -33,20 +35,24 @@ export function KitchenPrintActions({screen,branchId,mode,batch,cashierPaper,onl
   useEffect(()=>()=>{epoch.current++},[company?.tenantId,company?.userId,company?.role,batch.id,branchId,mode,screen])
   if (!canPrint(mode,screen)) return null
 
-  async function print(withdrawal?:string) {
+  async function print(button:HTMLElement,withdrawal?:string) {
     if(pending.current)return
     pending.current=true
+    onProgress?.('started',button)
     setBusy(true)
     setFailed(false)
+    let error=false
     const current=epoch.current
     try {
       await ticket({id:batch.id,branchId,screen:screen==='cashier'?'pos':'kds',baseline,
         current:()=>current===epoch.current,withdrawal,cashierPaper})
     } catch {
-      if(current===epoch.current)setFailed(true)
+      error=true
+      if(current===epoch.current && !onProgress)setFailed(true)
     } finally {
       pending.current=false
       setBusy(false)
+      if(current===epoch.current)onProgress?.(error?'failed':'done',button)
     }
   }
   const orderNo=publicNumber(batch.orderNo)
@@ -55,25 +61,43 @@ export function KitchenPrintActions({screen,branchId,mode,batch,cashierPaper,onl
     {batch.batchNo==null ? t('legacy') : <>{t('batch')} <bdi>{batch.batchNo}</bdi></>}
   </>
   return <div className="flex min-w-0 max-w-full flex-wrap gap-2" data-print-batch={batch.id}>
-    {!onlyVoid && <Button type="button" className={style} disabled={busy} onClick={()=>void print()}>
+    {!onlyVoid && <Button type="button" className={style} disabled={busy} onClick={event=>void print(event.currentTarget)}>
       {t('print')} · {reference}
     </Button>}
-    {batch.withdrawals?.map(row=><Button type="button" key={row.id} data-withdrawal-id={row.id} className={style} disabled={busy} onClick={()=>void print(row.id)}>
+    {batch.withdrawals?.map(row=><Button type="button" key={row.id} data-withdrawal-id={row.id} className={style} disabled={busy} onClick={event=>void print(event.currentTarget,row.id)}>
       {t('print')} · {t('void')} · {reference}
     </Button>)}
     {failed && <p role="alert">{t('failed')}</p>}
   </div>
 }
 
-export function OrderPrintActions({order,cashierPaper}:{order:Order,cashierPaper?:string}) {
+export function OrderPrintActions({order,cashierPaper,onProgress}:{order:Order,cashierPaper?:string,onProgress?:PrintProgress}) {
   const {branchId,outputMode}=order
   if(!branchId || !outputMode)return null
   return <>{order.kitchenOrders?.filter(batch=>batch.items.length).map(batch=>
-    <KitchenPrintActions key={batch.id} cashierPaper={cashierPaper} batch={{...batch,orderNo:order.orderNo??batch.orderNo}} screen="cashier" branchId={branchId} mode={outputMode.kitchen}/>)}</>
+    <KitchenPrintActions onProgress={onProgress} key={batch.id} cashierPaper={cashierPaper} batch={{...batch,orderNo:order.orderNo??batch.orderNo}} screen="cashier" branchId={branchId} mode={outputMode.kitchen}/>)}</>
 }
 
-export function CashierBatches({id,cashierPaper}:{id:string,cashierPaper?:string}) {
+export function CashierBatches({id,cashierPaper,compact=false}:{id:string,cashierPaper?:string,compact?:boolean}) {
   const [order,setOrder]=useState<Order>()
+  const [printFailed,setPrintFailed]=useState(false)
+  const printing=useRef(0)
+  const trigger=useRef<HTMLButtonElement>(null)
+  const progress:PrintProgress=(state,button)=>{
+    if(state==='started'){
+      printing.current++
+      setPrintFailed(false)
+      return
+    }
+    if(state==='failed')setPrintFailed(true)
+    requestAnimationFrame(()=>{
+      printing.current--
+      if(!button.isConnected || (document.activeElement!==document.body &&
+        !document.activeElement?.matches('iframe[title="Print Frame"]')))return
+      if(trigger.current?.getAttribute('aria-expanded')==='true')button.focus()
+      else trigger.current?.focus()
+    })
+  }
   const t=useTranslations('restaurant.printing')
   const [failed,setFailed]=useState(false)
   useEffect(()=>{
@@ -83,8 +107,27 @@ export function CashierBatches({id,cashierPaper}:{id:string,cashierPaper?:string
     }).catch(()=>{if(active)setFailed(true)})
     return ()=>{active=false}
   },[id])
+  if(compact && failed)return <p role="alert" className="basis-full">{t('failed')}</p>
+  if(compact && (!order?.branchId || !canPrint(order.outputMode?.kitchen,'cashier') ||
+    !order.kitchenOrders?.some(batch=>batch.items.length)))return null
+  const actions=order && <OrderPrintActions onProgress={compact?progress:undefined} order={order} cashierPaper={cashierPaper}/>
+  if(compact)return <>
+    <Popover onOpenChange={(open,details)=>{
+      // The print executor focuses its iframe before invoking the browser dialog.
+      const focusLeft=details.reason==='window-blur' ||
+        (details.reason==='focus-out' && !(details.event instanceof KeyboardEvent))
+      if(!open && focusLeft && (printing.current || document.activeElement?.matches('iframe[title="Print Frame"]')))details.cancel()
+    }}>
+      <PopoverTrigger ref={trigger} data-cart-print="" className="min-h-[44px] min-w-[44px] xl:min-h-0 shrink-0 rounded-md border px-3 text-sm">{t('batches')}</PopoverTrigger>
+      <PopoverContent keepMounted side="top" align="end" className="grid max-h-[50dvh] w-80 max-w-[90vw] gap-2 overflow-y-auto rounded-md border bg-pp-surface p-3 text-pp-fg shadow-lg">
+        <PopoverTitle>{t('batches')}</PopoverTitle>
+        {actions}
+      </PopoverContent>
+    </Popover>
+    {printFailed && <p role="alert" className="basis-full">{t('failed')}</p>}
+  </>
   return <div className="max-h-32 overflow-y-auto">{failed && <p role="alert">{t('failed')}</p>}
-    {order && <OrderPrintActions order={order} cashierPaper={cashierPaper}/>}</div>
+    {actions}</div>
 }
 
 export function KitchenHistory({branchId,records}:{branchId:string,records:{id:string,orderNo:string,batchNo?:number|null}[]}) {
@@ -95,7 +138,7 @@ export function KitchenHistory({branchId,records}:{branchId:string,records:{id:s
   const seq=useRef(0)
   const [matches,setMatches]=useState<typeof records>()
   async function search(){
-    const number=publicNumber(reference.trim())
+    const number=publicNumber(reference.trim().replace(/[٠-٩۰-۹]/g,digit=>String(digit.charCodeAt(0)-(digit>='۰'?0x6f0:0x660))))
     const current=++seq.current
     setFailed(false)
     setBatch(undefined)
@@ -105,7 +148,7 @@ export function KitchenHistory({branchId,records}:{branchId:string,records:{id:s
       const result:{data:Order[]}=await load('/api/restaurant-orders?search='+encodeURIComponent(number)+'&pageSize=100')
       if(current!==seq.current)return
       const rows=result.data.filter(order=>order.branchId===branchId && order.orderNo?.toLowerCase()===number.toLowerCase())
-        .flatMap(order=>(order.kitchenOrders??[]).map(({id,batchNo})=>({id,batchNo,orderNo:number})))
+        .flatMap(order=>(order.kitchenOrders??[]).map(({id,batchNo})=>({id,batchNo,orderNo:order.orderNo ?? number})))
       if(!rows.length)throw new Error()
       setMatches(rows)
     }catch{if(current===seq.current)setFailed(true)}
@@ -128,7 +171,7 @@ export function KitchenHistory({branchId,records}:{branchId:string,records:{id:s
         {t('history')} · {publicNumber(row.orderNo) && <><bdi>{row.orderNo}</bdi> · </>}<bdi>{row.batchNo ?? t('legacy')}</bdi>
       </Button>)}
     </div>}
-    <Input className="h-auto min-h-[44px] min-w-[44px] max-w-full border" aria-label={t('reference')} placeholder={t('reference')} value={reference}
+    <Input className="h-auto min-h-[44px] min-w-[44px] max-w-full border" aria-label={t('reference')} placeholder={t('referenceHint')} value={reference}
       onChange={e=>{seq.current++;setReference(e.target.value);setMatches(undefined);setBatch(undefined);setFailed(false)}}/>
     <Button className={style} disabled={!reference.trim()} onClick={()=>void search()}>{t('history')}</Button>
     {failed && <p role="alert">{t('failed')}</p>}

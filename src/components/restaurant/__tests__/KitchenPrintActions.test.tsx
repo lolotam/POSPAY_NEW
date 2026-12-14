@@ -144,17 +144,19 @@ test.each([17,null])('history and action labels expose only public numbers for b
   }finally{global.fetch=old}
 })
 
-test('search by public order number finds departed batches in this branch only',async()=>{
+test.each(['RO-000042','ro-٠٠٠٠٤٢','ro-۰۰۰۰۴۲'])('finds departed batches by %s in this branch only',async input=>{
   const {KitchenHistory}=await import('../KitchenPrintActions')
   const old=global.fetch
-  const order={orderNo:'ORD-42',branchId:'a',kitchenOrders:[{id:batchId,batchNo:17}]}
+  const order={orderNo:'RO-000042',branchId:'a',kitchenOrders:[{id:batchId,batchNo:17}]}
   global.fetch=jest.fn().mockResolvedValue({ok:true,json:async()=>({data:[order,
     {...order,branchId:'b',kitchenOrders:[{id:noticeId,batchNo:99}]}]})})
   try{
     renderWithIntl(<KitchenHistory branchId="a" records={[]}/>)
-    fireEvent.change(screen.getByRole('textbox'),{target:{value:'ORD-42'}})
+    fireEvent.change(screen.getByRole('textbox'),{target:{value:input}})
     fireEvent.click(screen.getByRole('button'))
-    expect(await screen.findByRole('button',{name:/ORD-42.*17/})).toBeVisible()
+    expect(global.fetch).toHaveBeenCalledWith(expect.stringContaining('search='+input.slice(0,3)+'000042&'),expect.anything())
+    expect(screen.getByRole('textbox')).toHaveAttribute('placeholder',expect.stringContaining('RO-000017'))
+    expect(await screen.findByRole('button',{name:/RO-000042.*17/})).toBeVisible()
     expect(screen.queryByRole('button',{name:/99/})).toBeNull()
     expect(document.body.textContent).not.toMatch(internal)
   }finally{global.fetch=old}

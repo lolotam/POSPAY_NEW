@@ -348,6 +348,7 @@ function RegisterPage() {
     return response
   }, [])
   const [restaurantQueue, setRestaurantQueue] = useState(() => createRestaurantQueue(restaurantFetch,()=>actorRef.current))
+  const [mobilePrintAlert,setMobilePrintAlert]=useState<HTMLDivElement|null>(null)
   const [restaurantPending, setRestaurantPending] = useState(false)
   const [editingInstructions, setEditingInstructions] = useState<CartItem | null>(null)
   const [withdrawal, setWithdrawal] = useState<{ line: CartItem; fields: object } | null>(null)
@@ -3505,38 +3506,41 @@ function RegisterPage() {
       }
     >
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      {company.businessType==='restaurant' && activeBranchId && <div className="max-h-[30dvh] shrink-0 overflow-y-auto">
-        <CashierAutoPrint tenantId={company.tenantId} branchId={activeBranchId} cashierPaper={posProfile?.receiptPrintFormat}/>
-      </div>}
+      {company.businessType==='restaurant' && <div ref={setMobilePrintAlert} className="md:hidden"/>}
       <div className="flex min-h-0 min-w-0 flex-1">
       <RegisterLayout
         itemCount={itemCount}
         products={
-          <ProductGrid
-            items={items}
-            categories={categories}
-            search={search}
-            onSearchChange={setSearch}
-            selectedCategory={selectedCategory}
-            onCategoryChange={setSelectedCategory}
-            onAddToCart={addToCart}
-            isReturnMode={isReturnMode}
-            searchingItems={searchingItems}
-            hasMoreItems={hasMoreItems}
-            activeShift={activeShift}
-            posWarehouseName={posWarehouse?.name || null}
-            onOpenShift={() => setShowShiftOpenModal(true)}
-            onCloseShift={() => setShowShiftCloseModal(true)}
-            onOpenReturnLookup={() => setShowReturnLookupModal(true)}
-            cartHasItems={cart.length > 0}
-            onReturnModeConfirm={() => setReturnModeConfirm(true)}
-            config={config}
-            businessType={company.businessType}
-          />
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+            {company.businessType==='restaurant' && activeBranchId && <div className="max-h-[30dvh] shrink-0 overflow-y-auto">
+              <CashierAutoPrint mobileAlert={mobilePrintAlert} tenantId={company.tenantId} branchId={activeBranchId} cashierPaper={posProfile?.receiptPrintFormat}/>
+            </div>}
+            <ProductGrid
+              items={items}
+              categories={categories}
+              search={search}
+              onSearchChange={setSearch}
+              selectedCategory={selectedCategory}
+              onCategoryChange={setSelectedCategory}
+              onAddToCart={addToCart}
+              isReturnMode={isReturnMode}
+              searchingItems={searchingItems}
+              hasMoreItems={hasMoreItems}
+              activeShift={activeShift}
+              posWarehouseName={posWarehouse?.name || null}
+              onOpenShift={() => setShowShiftOpenModal(true)}
+              onCloseShift={() => setShowShiftCloseModal(true)}
+              onOpenReturnLookup={() => setShowReturnLookupModal(true)}
+              cartHasItems={cart.length > 0}
+              onReturnModeConfirm={() => setReturnModeConfirm(true)}
+              config={config}
+              businessType={company.businessType}
+            />
+          </div>
         }
         cart={
           <CartPanel
-            kitchenDocuments={confirmedBill?.hasSent ? <CashierBatches cashierPaper={posProfile?.receiptPrintFormat} key={confirmedBill.id+confirmedBill.updatedAt} id={confirmedBill.id}/> : null}
+            kitchenDocuments={confirmedBill?.hasSent ? <CashierBatches compact cashierPaper={posProfile?.receiptPrintFormat} key={confirmedBill.id+confirmedBill.updatedAt} id={confirmedBill.id}/> : null}
             cart={cart}
             isReturnMode={isReturnMode}
             returnAgainstSale={returnAgainstSale}

@@ -1,6 +1,7 @@
 {
   "restaurantReceipt": "Restaurant receipts are printed manually. These preferences apply to other business types.",
   "kitchenOutput": {
+    "saved": "Kitchen output saved",
     "title": "Kitchen output",
     "kds": "Kitchen display only",
     "cashier": "Cashier printer only",

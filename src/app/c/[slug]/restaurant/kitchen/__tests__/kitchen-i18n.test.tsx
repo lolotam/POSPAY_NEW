@@ -111,6 +111,31 @@ afterEach(() => {
   jest.useRealTimers()
 })
 
+it.each([['en','takeaway','Paid'],['ar','delivery','مدفوع']] as const)('shows payment beside preparation in %s',async(locale,orderType,label)=>{
+  mockFetch.mockImplementation(async (url:string)=>({ok:true,json:async()=>url.includes('retractions')?[]:
+    [{...KITCHEN_ORDER,paid:true,orderType,status:'pending',items:[{...KITCHEN_ORDER.items[0],status:'pending'}]}]}))
+  renderKitchen(locale)
+  await screen.findByText('ORD-1001')
+  expect(screen.queryByRole('button',{name:/Remove from screen|إزالة من الشاشة/})).toBeNull()
+  expect(screen.getByText(label)).toBeVisible()
+  expect(screen.getByText(locale==='ar'?'قيد الانتظار':'Pending')).toBeVisible()
+})
+
+it.each(['en','ar'] as const)('keeps one-tap departure only for paid dine-in without a paid badge in %s',async locale=>{
+  mockFetch.mockImplementation(async (url:string,init?:RequestInit)=>({ok:true,json:async()=>init?.method==='PUT'?
+    {id:KITCHEN_ORDER.id,active:false,leftScreenAt:'2026-12-14T10:00:00Z'}:url.includes('retractions')?[]:[
+      {...KITCHEN_ORDER,paid:true},{...KITCHEN_ORDER,id:'unpaid',orderNo:'ORD-1002',paid:false,orderType:'takeaway'}
+    ]}))
+  renderKitchen(locale)
+  await screen.findByText('ORD-1002')
+  expect(screen.queryByText(/^(Paid|مدفوع)$/)).toBeNull()
+  const remove=screen.getByRole('button',{name:/Remove from screen|إزالة من الشاشة/})
+  expect(remove.closest('[data-batch-id]')).toHaveAttribute('data-batch-id',KITCHEN_ORDER.id)
+  await userEvent.setup({advanceTimers:jest.advanceTimersByTime}).click(remove)
+  expect(mockFetch).toHaveBeenCalledWith('/api/kitchen-orders/'+KITCHEN_ORDER.id,
+    expect.objectContaining({method:'PUT',body:JSON.stringify({action:'bump'})}))
+})
+
 function renderKitchen(locale: 'en' | 'ar') {
   return renderWithIntl(<KitchenDisplayPage />, { locale })
 }
@@ -460,7 +485,7 @@ it.each(['kds','cashier','absent'])('keeps pending and failed reads read-only un
       expect(screen.queryByText('ORD-1001')).toBeNull()
       expect(screen.queryByText(/Rice/)).toBeNull()
     }else{
-      for(const name of [/Grilled Salmon/,/Mint Lemonade/,/Remove from screen/,/All Ready/,/Mark Served/,/Acknowledge/]){
+      for(const name of [/Grilled Salmon/,/Mint Lemonade/,/All Ready/,/Mark Served/,/Acknowledge/]){
         expect(screen.getByRole('button',{name})).toBeEnabled()
       }
     }

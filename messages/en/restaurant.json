@@ -15,6 +15,7 @@
     "failed": "Check the printer and use manual printing for a missed ticket. Reset this branch if local history is full."
   },
   "printing": {
+    "batches": "Print batches",
     "copy": "COPY",
     "legacy": "Legacy batch",
     "orderNumber": "Order number",
@@ -30,6 +31,7 @@
     "print": "Print",
     "failed": "Could not print. Check the printer before retrying.",
     "history": "Look up batch",
+    "referenceHint": "Order number, e.g. RO-000017",
     "reference": "Order number",
     "dine_in": "Dine-in",
     "delivery": "Delivery",
@@ -210,6 +212,7 @@
   "openPos": "Open in POS",
   "commandFailed": "Change not confirmed. Refresh the order.",
   "paidBump": "Paid · Remove from screen",
+  "paid": "Paid",
   "recipeWasteOutOfRange": "Waste must be between 0% and 100%.",
   "recipeIngredient": {
     "unknownItem": "Unknown item",
