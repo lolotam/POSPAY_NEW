@@ -227,6 +227,19 @@ export function planLayawayLineTax(input: {
   // A header that adds the tax of an inclusive component a second time
   // contradicts its own breakdown, and it is refused.
   if (headerComponents) {
+    // Lines that add up to the TOTAL (and not to the subtotal) hold the
+    // prices with the tax inside them: a tax added on top of a price is
+    // never inside it, so a contract that carries one contradicts its own
+    // lines (review round 5, P1-a).
+    if (
+      !linesAreNet &&
+      headerComponents.some((component) => !component.includedInPrice)
+    ) {
+      return {
+        ok: false,
+        reason: 'The lines of the layaway hold the tax inside their prices, but the contract adds a tax on top of them.',
+      }
+    }
     const exclusiveTax = sumMoney(
       headerComponents
         .filter((component) => !component.includedInPrice)

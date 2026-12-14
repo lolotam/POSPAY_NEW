@@ -61,11 +61,23 @@ export function isLayawaySummaryRow(row: {
 }
 
 /**
+ * The shape of the number of a layaway: the `LAY-` prefix and at least six
+ * digits, the way `DOCUMENT_SERIES.layaway` writes it
+ * (`src/lib/db/document-number.ts`).
+ */
+const LAYAWAY_NO_PATTERN = /^LAY-\d{6,}$/
+
+/**
  * The number of the layaway a summary stands for, when the reference carries
- * one.
+ * a valid one.
+ *
+ * Anything after the prefix that is not the number of a layaway is not a
+ * number (review round 5, P1-c): the reference names no contract, and the
+ * readers treat the row as a summary that proves nothing, never as an
+ * ordinary receipt.
  */
 export function layawayNoOfSummaryReference(reference: string | null | undefined): string | null {
   if (!isLayawaySummaryReference(reference)) return null
   const layawayNo = reference!.slice(LAYAWAY_SUMMARY_REFERENCE_PREFIX.length).trim()
-  return layawayNo.length > 0 ? layawayNo : null
+  return LAYAWAY_NO_PATTERN.test(layawayNo) ? layawayNo : null
 }

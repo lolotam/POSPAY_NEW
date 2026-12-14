@@ -322,7 +322,7 @@ async function seedCompletedLayaway(): Promise<void> {
   await seedLayaway({
     id: LAYAWAY_A,
     tenantId: TENANT_A,
-    layawayNo: 'LAY-A-001',
+    layawayNo: 'LAY-000701',
     customerId: CUSTOMER_A,
     total: '10.000',
     paidAmount: '10.000',
@@ -354,7 +354,7 @@ async function seedCompletedLayaway(): Promise<void> {
     saleId: SALE_A,
     amount: '10.000',
     method: 'card',
-    reference: layawaySummaryReference('LAY-A-001'),
+    reference: layawaySummaryReference('LAY-000701'),
     receivedBy: null,
   })
 }
@@ -364,11 +364,11 @@ async function seedCompletedLayaway(): Promise<void> {
  *
  * Two voided summary rows of the first company are written:
  *
- * - one on the invoice of ANOTHER layaway of the company (`LAY-A-002`): a
+ * - one on the invoice of ANOTHER layaway of the company (`LAY-000702`): a
  *   summary row that was voided is not money that came in, so the report of the
  *   day must not change;
  *
- * - one on the invoice of the layaway of the report (`LAY-A-001`): a summary
+ * - one on the invoice of the layaway of the report (`LAY-000701`): a summary
  *   row that was written twice and voided once. This is where the filter of the
  *   query really bites: a second summary row on the same invoice makes the
  *   summary ambiguous, and the money of the layaway would be lost from the
@@ -379,7 +379,7 @@ async function seedVoidedSummaryRows(): Promise<void> {
   await seedLayaway({
     id: LAYAWAY_A_SECOND,
     tenantId: TENANT_A,
-    layawayNo: 'LAY-A-002',
+    layawayNo: 'LAY-000702',
     customerId: CUSTOMER_A,
     total: '200.000',
     paidAmount: '200.000',
@@ -412,7 +412,7 @@ async function seedVoidedSummaryRows(): Promise<void> {
     saleId: SALE_A_SECOND,
     amount: '200.000',
     method: 'card',
-    reference: layawaySummaryReference('LAY-A-002'),
+    reference: layawaySummaryReference('LAY-000702'),
     receivedBy: null,
     voidedAt: new Date(),
   })
@@ -425,7 +425,7 @@ async function seedVoidedSummaryRows(): Promise<void> {
     saleId: SALE_A,
     amount: '10.000',
     method: 'card',
-    reference: layawaySummaryReference('LAY-A-001'),
+    reference: layawaySummaryReference('LAY-000701'),
     receivedBy: null,
     voidedAt: new Date(),
   })
@@ -434,7 +434,7 @@ async function seedVoidedSummaryRows(): Promise<void> {
 /**
  * The case of a summary row on a return sale.
  *
- * The contract `LAY-A-003` was completed for 200.000 (100.000 in cash and
+ * The contract `LAY-000703` was completed for 200.000 (100.000 in cash and
  * 100.000 on a card), and its summary row was written on a RETURN sale of the
  * company. A return is not a sale: the summaries of the day are the summaries
  * of the sales, so the row must be ignored.
@@ -443,7 +443,7 @@ async function seedSummaryOnReturnSale(): Promise<void> {
   await seedLayaway({
     id: LAYAWAY_A_RETURN,
     tenantId: TENANT_A,
-    layawayNo: 'LAY-A-003',
+    layawayNo: 'LAY-000703',
     customerId: CUSTOMER_A,
     total: '200.000',
     paidAmount: '200.000',
@@ -476,7 +476,7 @@ async function seedSummaryOnReturnSale(): Promise<void> {
     saleId: SALE_A_RETURN,
     amount: '200.000',
     method: 'card',
-    reference: layawaySummaryReference('LAY-A-003'),
+    reference: layawaySummaryReference('LAY-000703'),
     receivedBy: null,
   })
 }
@@ -501,7 +501,7 @@ async function seedSummaryRowOfAnotherCompany(): Promise<void> {
   await seedLayaway({
     id: LAYAWAY_B,
     tenantId: TENANT_B,
-    layawayNo: 'LAY-B-001',
+    layawayNo: 'LAY-000801',
     customerId: CUSTOMER_B,
     total: '10.000',
     paidAmount: '10.000',
@@ -533,7 +533,7 @@ async function seedSummaryRowOfAnotherCompany(): Promise<void> {
     saleId: SALE_B,
     amount: '10.000',
     method: 'card',
-    reference: layawaySummaryReference('LAY-B-001'),
+    reference: layawaySummaryReference('LAY-000801'),
     receivedBy: null,
   })
   // The same summary, written on the invoice of the FIRST company: the row
@@ -548,7 +548,7 @@ async function seedSummaryRowOfAnotherCompany(): Promise<void> {
       saleId: SALE_A,
       amount: '10.000',
       method: 'card',
-      reference: layawaySummaryReference('LAY-B-001'),
+      reference: layawaySummaryReference('LAY-000801'),
       receivedBy: null,
     })
   } finally {

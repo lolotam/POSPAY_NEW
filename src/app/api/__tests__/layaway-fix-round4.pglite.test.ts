@@ -851,13 +851,20 @@ describe('the fourth round of the review of the layaway ledger (PGlite)', () => 
     expect(await returnsOf(saleId)).toHaveLength(0)
   })
 
-  it('refuses a return of a sale whose summary row names no layaway (P1-c)', async () => {
-    const saleId = '44444444-4444-4444-8444-4444444444e4'
+  // A row that carries the reserved reference of the summary but names no
+  // valid contract is a broken summary row, never an ordinary receipt: with
+  // no number at all (round 4), or with garbage after the prefix on a row
+  // that carries a receiver (round 5, Codex P1-c).
+  it.each([
+    { reference: 'LAYAWAY_SUMMARY:', receivedBy: null, saleSuffix: 'e4', paymentSuffix: 'e5', invoiceNo: 'INV-000302' },
+    { reference: 'LAYAWAY_SUMMARY:garbage', receivedBy: USER_ID, saleSuffix: 'e6', paymentSuffix: 'e7', invoiceNo: 'INV-000303' },
+  ])('refuses a return of a sale whose summary row is $reference (P1-c)', async ({ reference, receivedBy, saleSuffix, paymentSuffix, invoiceNo }) => {
+    const saleId = `44444444-4444-4444-8444-4444444444${saleSuffix}`
     await db.insert(schema.sales).values({
       id: saleId,
       tenantId: TENANT_ID,
       branchId: BRANCH_ID,
-      invoiceNo: 'INV-000302',
+      invoiceNo,
       warehouseId: WAREHOUSE_ID,
       customerId: CUSTOMER_ID,
       subtotal: '10.000',
@@ -868,18 +875,16 @@ describe('the fourth round of the review of the layaway ledger (PGlite)', () => 
       status: 'completed',
       createdBy: USER_ID,
     })
-    // A row that carries the reserved reference of the summary but names
-    // no contract: it is a broken summary row, never an ordinary receipt.
     await db.insert(schema.payments).values({
-      id: '44444444-4444-4444-8444-4444444444e5',
+      id: `44444444-4444-4444-8444-4444444444${paymentSuffix}`,
       tenantId: TENANT_ID,
       saleId,
       branchId: BRANCH_ID,
       amount: '10.000',
       appliedAmount: '10.000',
       method: 'cash',
-      reference: 'LAYAWAY_SUMMARY:',
-      receivedBy: null,
+      reference,
+      receivedBy,
     })
 
     const detail = await readAnswer(
