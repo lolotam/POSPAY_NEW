@@ -50,13 +50,27 @@ const NONE_VALUE = '__pp_warehouse_none__'
  */
 const readsInFlight = new Map<string, Promise<{ ok: boolean; status: number; data: unknown }>>()
 
-function readWarehouses(url: string): Promise<{ ok: boolean; status: number; data: unknown }> {
+type WarehouseRead = { ok: boolean; status: number; data: unknown }
+
+async function fetchWarehouseList(url: string): Promise<WarehouseRead> {
+  const res = await fetch(url)
+  return { ok: res.ok, status: res.status, data: res.ok ? await res.json() : null }
+}
+
+async function readWarehouses(url: string): Promise<WarehouseRead> {
   const inFlight = readsInFlight.get(url)
-  if (inFlight) return inFlight
-  const read = (async () => {
-    const res = await fetch(url)
-    return { ok: res.ok, status: res.status, data: res.ok ? await res.json() : null }
-  })().finally(() => readsInFlight.delete(url))
+  if (inFlight) {
+    // A caller that joined a read which then failed reads on its own once:
+    // the failure of another caller is not handed to it (review of #242).
+    try {
+      const shared = await inFlight
+      if (shared.ok) return shared
+    } catch {
+      // the read of the other caller failed: read on its own below
+    }
+    return fetchWarehouseList(url)
+  }
+  const read = fetchWarehouseList(url).finally(() => readsInFlight.delete(url))
   readsInFlight.set(url, read)
   return read
 }
@@ -106,10 +120,14 @@ export function WarehouseSelector({
       if (res.ok) {
         setWarehouses(res.data as WarehouseOption[])
       } else {
+        // The list of another read (another purpose, userOnly) may not stay
+        // selectable when this read fails.
+        setWarehouses([])
         console.error(`Error fetching warehouses (${res.status})`)
       }
     } catch (err) {
       if (requestId === fetchIdRef.current) {
+        setWarehouses([])
         console.error('Error fetching warehouses:', err)
       }
     } finally {
