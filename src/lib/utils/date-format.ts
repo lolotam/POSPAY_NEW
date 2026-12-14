@@ -107,10 +107,10 @@ const PARTS_OF_PATTERN: Record<string, Array<'day' | 'month' | 'year'>> = {
  * a year of four, and nothing else around them. A word in the text, or a
  * part of a day in it, is not a day.
  */
-function patternOf(order: Array<'day' | 'month' | 'year'>): RegExp {
+function patternOf(order: Array<'day' | 'month' | 'year'>, separator: string): RegExp {
   const source = order
     .map((part) => (part === 'year' ? '(\\d{4})' : '(\\d{1,2})'))
-    .join('[/.-]')
+    .join(separator.replace(/[.*+?^${}()|[\]\\/-]/g, '\\$&'))
   return new RegExp(`^${source}$`)
 }
 
@@ -156,8 +156,11 @@ export function parseTenantDate(
   text: string,
   dateFormatStr: string = 'DD/MM/YYYY',
 ): string | null {
-  const order = PARTS_OF_PATTERN[dateFormatStr] ?? PARTS_OF_PATTERN['DD/MM/YYYY']
-  const match = patternOf(order).exec(latinDigits(text).trim())
+  const known = dateFormatStr in PARTS_OF_PATTERN ? dateFormatStr : 'DD/MM/YYYY'
+  const order = PARTS_OF_PATTERN[known]
+  // The separator of the pattern of the tenant, and only that one.
+  const separator = known.match(/[/.-]/)?.[0] ?? '/'
+  const match = patternOf(order, separator).exec(latinDigits(text).trim())
   if (!match) return null
 
   const numbers: Record<string, number> = {}

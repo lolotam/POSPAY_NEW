@@ -316,3 +316,13 @@ describe('the shared temporal helpers', () => {
     })
   })
 })
+
+describe('parseTenantDate separators (2.7-gap round 2)', () => {
+  it('reads only the separator of the tenant pattern', () => {
+    expect(dateFormat.parseTenantDate('02/01/2026', 'DD/MM/YYYY')).toBe('2026-01-02')
+    expect(dateFormat.parseTenantDate('02.01-2026', 'DD/MM/YYYY')).toBeNull()
+    expect(dateFormat.parseTenantDate('02.01.2026', 'DD.MM.YYYY')).toBe('2026-01-02')
+    expect(dateFormat.parseTenantDate('02/01/2026', 'DD.MM.YYYY')).toBeNull()
+    expect(dateFormat.parseTenantDate('2026-01-02', 'YYYY-MM-DD')).toBe('2026-01-02')
+  })
+})

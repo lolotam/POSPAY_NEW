@@ -156,4 +156,31 @@ describe('the date field of the sales report (2.7-gap item 1)', () => {
 
     expect(screen.getByRole('dialog')).toBeInTheDocument()
   })
+
+  it('stops the report while a typed text is not read yet (review round 2)', async () => {
+    const user = userEvent.setup({ delay: null })
+    const { onChange, onInvalid } = renderField({ locale: 'en', dateFormat: 'DD/MM/YYYY' })
+
+    const field = screen.getByLabelText('From date')
+    await user.clear(field)
+    await user.type(field, '31/02/2026')
+
+    // The field still has the focus: the report is stopped, the old day is not sent.
+    expect(onInvalid).toHaveBeenLastCalledWith(true)
+    expect(onChange).not.toHaveBeenCalled()
+    expect(field).not.toHaveAttribute('aria-invalid')
+  })
+
+  it('lets the report go once a typed day is read (review round 2)', async () => {
+    const user = userEvent.setup({ delay: null })
+    const { onChange, onInvalid } = renderField({ locale: 'en', dateFormat: 'DD/MM/YYYY' })
+
+    const field = screen.getByLabelText('From date')
+    await user.clear(field)
+    await user.type(field, '01/12/2026')
+    await user.tab()
+
+    expect(onChange).toHaveBeenLastCalledWith('2026-12-01')
+    expect(onInvalid).toHaveBeenLastCalledWith(false)
+  })
 })

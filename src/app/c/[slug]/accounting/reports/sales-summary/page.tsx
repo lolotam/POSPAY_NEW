@@ -127,7 +127,12 @@ export function ReportDateField({ id, label, value, onChange, onInvalid, today, 
             aria-describedby={invalid ? `${id}-error` : undefined}
             onValueChange={(next) => {
               setTyped(next)
-              reportInvalid(false)
+              // A text not read yet stops the report until it is read, so a
+              // form sent while the field still has the focus never sends the
+              // old day; the error itself waits for the person to leave the
+              // field.
+              setInvalid(false)
+              onInvalid?.(true)
             }}
             onBlur={commit}
             onKeyDown={(event) => {
@@ -210,7 +215,11 @@ export default function SalesSummaryPage() {
   useEffect(() => {
     if (branchIdRef.current === branchId) return
     branchIdRef.current = branchId
-    if (data !== null) void handleGenerate()
+    if (data === null) return
+    // A day that cannot be read stops the report: the numbers of the other
+    // branch are taken off the screen instead of staying under this one.
+    if (fromInvalid || toInvalid) setData(null)
+    else void handleGenerate()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [branchId])
 
