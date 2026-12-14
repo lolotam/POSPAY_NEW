@@ -1,7 +1,7 @@
 // Auto-posting functions for sales, purchases, and payments
 // Called from existing API routes to create GL entries automatically
 
-import { createGLEntries, planGLPosting, reverseGLEntries, type GLEntryInput } from './gl'
+import { createGLEntries, planGLPosting, reverseGLEntries, GLAccountInvalidError, type GLEntryInput } from './gl'
 import { accountingSettings, modesOfPayment } from '@/lib/db/schema'
 import { eq, and } from 'drizzle-orm'
 import { addMoney, compareMoney, mulMoney, subMoney, sumMoney, type MoneyInput } from '@/lib/money'
@@ -2263,6 +2263,41 @@ export async function postLayawayForfeitToGL(
     fiscalYearId: config.currentFiscalYearId,
     currency,
     entries,
+    // The income account is checked on the LOCKED row, inside the writer: the
+    // account of the settings can be turned into a group, deactivated, or
+    // moved to another side of the ledger between the check of the route and
+    // the posting, and the money of the layaway must never land on an account
+    // that cannot carry it (fix round 2, P2-2).
+    accountChecks: [{
+      accountId: config.defaultIncomeAccountId,
+      check: (row) => {
+        if (!row) {
+          throw new GLAccountInvalidError(
+            'The Sales Revenue account of this company does not exist. Go to Settings → Accounting to configure default accounts.',
+          )
+        }
+        if (row.tenantId !== tenantId) {
+          throw new GLAccountInvalidError(
+            'The Sales Revenue account of this company does not belong to this company. Go to Settings → Accounting to configure default accounts.',
+          )
+        }
+        if (!row.isActive) {
+          throw new GLAccountInvalidError(
+            'The Sales Revenue account of this company is not an active account of the ledger. Go to Settings → Accounting to configure default accounts.',
+          )
+        }
+        if (row.isGroup) {
+          throw new GLAccountInvalidError(
+            'The Sales Revenue account of this company is a group of accounts, and a group never carries a voucher. Go to Settings → Accounting to configure default accounts.',
+          )
+        }
+        if (row.rootType !== 'income') {
+          throw new GLAccountInvalidError(
+            'The Sales Revenue account of this company is not an income account of the ledger. Go to Settings → Accounting to configure default accounts.',
+          )
+        }
+      },
+    }],
   })
 }
 

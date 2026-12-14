@@ -7,6 +7,7 @@ import { addMoney, allocate, compareMoney, parseMoneyInput, percentOf, subMoney,
 import { moneyText, toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { planLayawayForfeitPosting, postLayawayForfeitToGL } from '@/lib/accounting/auto-post'
+import { GLAccountInvalidError } from '@/lib/accounting/gl'
 import { readCustomerAdvancesAccount } from '@/lib/accounting/customer-advance'
 import { readLayawayAdvanceBalances } from '@/lib/layaways/receipt-accounts'
 import { requireQuota } from '@/lib/db/storage-quota'
@@ -278,6 +279,7 @@ export async function POST(
           id: chartOfAccounts.id,
           isActive: chartOfAccounts.isActive,
           isGroup: chartOfAccounts.isGroup,
+          rootType: chartOfAccounts.rootType,
         })
         .from(chartOfAccounts)
         .where(and(
@@ -303,10 +305,31 @@ export async function POST(
         }
       }
 
-      if (advanceBalances.accounts.some((account) => account.accountId === incomeAccountId)) {
+      // The money the store keeps is REVENUE: the income account has to be
+      // an income account of the ledger. A liability or an asset account would
+      // move the balance of the wrong side of the ledger, and the money of the
+      // layaway would never be income at all.
+      if (incomeAccount.rootType !== 'income') {
         return {
           error: NextResponse.json({
-            error: 'The Sales Revenue account of this company is one of the advance accounts the receipts of this layaway credited. The forfeiture cannot be posted to the ledger.',
+            error: 'The Sales Revenue account of this company is not an income account of the ledger. Go to Settings → Accounting to configure default accounts.',
+            code: 'GL_ACCOUNT_INVALID',
+          }, { status: 400 }),
+        }
+      }
+
+      // The income account cannot be the account of the advance of today, and
+      // it cannot be ANY account the advance legs of this layaway name: not
+      // the ones that carry a positive amount, and not the ones whose net is
+      // zero or negative either (a voucher that debits and credits the same
+      // account leaves the money of the layaway where it was).
+      if (
+        advances.advanceAccountId === incomeAccountId
+        || advanceBalances.advanceAccountIds.includes(incomeAccountId)
+      ) {
+        return {
+          error: NextResponse.json({
+            error: 'The Sales Revenue account of this company is an advance account of the layaway (the account of the advance of today, or an account the receipts of this layaway credited). The forfeiture cannot be posted to the ledger.',
             code: 'GL_ACCOUNT_INVALID',
           }, { status: 400 }),
         }
@@ -420,6 +443,18 @@ export async function POST(
     // forfeiture rolled back, and the caller is told (the style of the sibling
     // routes: a logged 500 with a plain message).
     logError('api/layaways/[id]/forfeit', error)
+    // The refusal of the account of the income is not a crash of the server:
+    // the ledger refused the voucher because the account can no longer carry
+    // it (it became a group, it was deactivated, or it is not an income
+    // account), and the caller is told with the code of the refusal.
+    if (error instanceof GLAccountInvalidError) {
+      return {
+        error: NextResponse.json(
+          { error: error.message, code: error.code },
+          { status: 400 },
+        ),
+      }
+    }
     return { error: NextResponse.json({ error: 'Failed to forfeit layaway' }, { status: 500 }) }
   })
 

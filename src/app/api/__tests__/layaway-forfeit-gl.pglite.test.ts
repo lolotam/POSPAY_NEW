@@ -77,6 +77,7 @@ jest.mock('@/lib/notifications/auto-trigger', () => ({
 
 import { closeAllPools, db } from '@/lib/db'
 import * as schema from '@/lib/db/schema'
+import { createGLEntries, GLAccountInvalidError } from '@/lib/accounting/gl'
 import { POST as addLayawayPayment } from '@/app/api/layaways/[id]/payments/route'
 import { POST as forfeitLayaway } from '@/app/api/layaways/[id]/forfeit/route'
 const TENANT_ID = '11111111-1111-4111-8111-1111111111c1'
@@ -191,6 +192,12 @@ const ACC_ADVANCE_C = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaca'
 const ACC_INCOME_INACTIVE = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaacb'
 /** An income account that is a group of accounts: it cannot carry a voucher. */
 const ACC_INCOME_GROUP = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaacc'
+/**
+ * An INCOME account the company also uses as the account of the advance of
+ * today. The money of a forfeited layaway must never land on it: it is the
+ * account the money of the customers rests in.
+ */
+const ACC_INCOME_AS_ADVANCE = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaacd'
 /** The layaway of these tests costs 20.000: 10.000 paid keeps it open. */
 const CONTRACT_TOTAL = '20.000'
 
@@ -273,6 +280,28 @@ async function insertAdvanceCredit(accountId: string, amount: string): Promise<v
     voucherNumber: LAYAWAY_NO,
     fiscalYearId: FY_ID,
     remarks: 'Customer layaway deposit',
+  })
+}
+
+/**
+ * A debit leg of the advance of the layaway: the mirror of a receipt, the way
+ * `reverseGLEntries` writes it, with the party of the customer kept on the
+ * leg. The account it lands on then carries LESS than nothing.
+ */
+async function insertAdvanceDebit(accountId: string, amount: string): Promise<void> {
+  await db.insert(schema.glEntries).values({
+    tenantId: TENANT_ID,
+    postingDate: '2026-02-20',
+    accountId,
+    debit: amount,
+    credit: '0.000',
+    partyType: 'customer',
+    partyId: CUSTOMER_ID,
+    voucherType: 'layaway_payment',
+    voucherId: LAYAWAY_ID,
+    voucherNumber: 'REV-' + LAYAWAY_NO,
+    fiscalYearId: FY_ID,
+    remarks: 'Reversal: Customer layaway deposit',
   })
 }
 
@@ -405,6 +434,7 @@ describe('R07: the forfeit of a layaway and the ledger (PGlite)', () => {
       { id: ACC_TAX, tenantId: TENANT_ID, currency: CURRENCY, name: 'VAT Payable', accountNumber: '4500', rootType: 'liability', accountType: 'tax' },
       { id: ACC_ADVANCE_B, tenantId: TENANT_ID, currency: CURRENCY, name: 'Customer Advances B', accountNumber: '2301', rootType: 'liability', accountType: 'current_liability' },
       { id: ACC_ADVANCE_C, tenantId: TENANT_ID, currency: CURRENCY, name: 'Customer Advances C', accountNumber: '2302', rootType: 'liability', accountType: 'current_liability' },
+      { id: ACC_INCOME_AS_ADVANCE, tenantId: TENANT_ID, currency: CURRENCY, name: 'Sales Revenue (used as the advance)', accountNumber: '4103', rootType: 'income', accountType: 'income_account' },
     ])
     // The tax template and the item that carries it. The template names the
     // account of the VAT, so it is written after the chart of accounts.
@@ -792,5 +822,169 @@ describe('R07: the forfeit of a layaway and the ledger (PGlite)', () => {
     expect(await customerBalance()).toBe('0.000')
     const [layaway] = await db.select().from(schema.layaways).where(eq(schema.layaways.id, LAYAWAY_ID))
     expect(layaway.status).toBe('active')
+  })
+
+  it('refuses the forfeit with zero changes when an advance account carries less than nothing', async () => {
+    await seedOpenLayaway()
+    await pay('10.000')                                   // A carries +10.000
+    // Another account of the layaway: a receipt credited it and a reversal
+    // debited it, so it carries LESS than nothing. The accounts that carry a
+    // positive amount still add up to the money the customer paid: only the
+    // negative account proves that the ledger and the receipts disagree.
+    await insertAdvanceDebit(ACC_ADVANCE_B, '4.000')
+    const before = await glRows()
+
+    const answer = await forfeit({ refundPercentage: 30 })
+    expect(answer.status).toBe(409)
+    expect((answer.body as { code?: string }).code).toBe('LAYAWAY_ADVANCE_MISMATCH')
+
+    // Nothing moved: the ledger, the money of the customer and the layaway.
+    expect((await glRows()).length).toBe(before.length)
+    expect(await customerBalance()).toBe('0.000')
+    const credits = await db.select().from(schema.customerCreditTransactions)
+      .where(eq(schema.customerCreditTransactions.customerId, CUSTOMER_ID))
+    expect(credits).toHaveLength(0)
+    const [layaway] = await db.select().from(schema.layaways).where(eq(schema.layaways.id, LAYAWAY_ID))
+    expect(layaway.status).toBe('active')
+  })
+
+  it('refuses the forfeit when the income account is the account of the advance of today', async () => {
+    await seedOpenLayaway()
+    await pay('10.000')                                   // credited A
+    // The account of the advance of today is a liability account that took no
+    // part in the receipts of this layaway, and it is set as the income
+    // account as well: the money of the layaway would land on the account of
+    // the advances, and the ledger would show nothing.
+    await setSettings({
+      defaultAdvanceReceivedAccountId: ACC_ADVANCE_C,
+      defaultIncomeAccountId: ACC_ADVANCE_C,
+    })
+    const before = await glRows()
+
+    const answer = await forfeit({ refundPercentage: 30 })
+    expect(answer.status).toBe(400)
+    expect((answer.body as { code?: string }).code).toBe('GL_ACCOUNT_INVALID')
+
+    // Nothing moved: the ledger, the money of the customer and the layaway.
+    expect((await glRows()).length).toBe(before.length)
+    expect(await customerBalance()).toBe('0.000')
+    const credits = await db.select().from(schema.customerCreditTransactions)
+      .where(eq(schema.customerCreditTransactions.customerId, CUSTOMER_ID))
+    expect(credits).toHaveLength(0)
+    const [layaway] = await db.select().from(schema.layaways).where(eq(schema.layaways.id, LAYAWAY_ID))
+    expect(layaway.status).toBe('active')
+  })
+
+  it('refuses the forfeit when the income account is the account of the advance of today, even when it is an income account', async () => {
+    await seedOpenLayaway()
+    await pay('10.000')                                   // credited A
+    // The account of the advance of today is an INCOME account here, so the
+    // type of the account is right and only the rule of the advance refuses
+    // it: the money of the customers would land on the income of the store.
+    await setSettings({
+      defaultAdvanceReceivedAccountId: ACC_INCOME_AS_ADVANCE,
+      defaultIncomeAccountId: ACC_INCOME_AS_ADVANCE,
+    })
+    const before = await glRows()
+
+    const answer = await forfeit({ refundPercentage: 30 })
+    expect(answer.status).toBe(400)
+    expect((answer.body as { code?: string }).code).toBe('GL_ACCOUNT_INVALID')
+
+    expect((await glRows()).length).toBe(before.length)
+    expect(await customerBalance()).toBe('0.000')
+    const credits = await db.select().from(schema.customerCreditTransactions)
+      .where(eq(schema.customerCreditTransactions.customerId, CUSTOMER_ID))
+    expect(credits).toHaveLength(0)
+    const [layaway] = await db.select().from(schema.layaways).where(eq(schema.layaways.id, LAYAWAY_ID))
+    expect(layaway.status).toBe('active')
+  })
+
+  it('refuses the forfeit when the income account is not an income account', async () => {
+    await seedOpenLayaway()
+    await pay('10.000')
+    // A liability account that took no part in the receipts: the money the
+    // store keeps is revenue, and a liability account is the wrong side of
+    // the ledger for it.
+    await setSettings({ defaultIncomeAccountId: ACC_ADVANCE_B })
+    const before = await glRows()
+
+    const answer = await forfeit({ refundPercentage: 30 })
+    expect(answer.status).toBe(400)
+    expect((answer.body as { code?: string }).code).toBe('GL_ACCOUNT_INVALID')
+
+    expect((await glRows()).length).toBe(before.length)
+    expect(await customerBalance()).toBe('0.000')
+    const credits = await db.select().from(schema.customerCreditTransactions)
+      .where(eq(schema.customerCreditTransactions.customerId, CUSTOMER_ID))
+    expect(credits).toHaveLength(0)
+    const [layaway] = await db.select().from(schema.layaways).where(eq(schema.layaways.id, LAYAWAY_ID))
+    expect(layaway.status).toBe('active')
+  })
+
+  it('refuses a posting to a group of accounts on the locked row of the ledger', async () => {
+    await db.insert(schema.chartOfAccounts).values({
+      id: ACC_INCOME_GROUP,
+      tenantId: TENANT_ID,
+      currency: CURRENCY,
+      name: 'Sales Revenue (group)',
+      accountNumber: '4102',
+      rootType: 'income',
+      accountType: 'income_account',
+      isGroup: true,
+    }).onConflictDoNothing()
+    const before = await glRows()
+
+    // The writer of the ledger locks the accounts of the voucher and refuses
+    // a group of accounts on the LOCKED row: a heading of the chart of
+    // accounts never carries a posting, and no leg of it is written.
+    await expect(db.transaction(async (tx) => {
+      await createGLEntries(tx, {
+        tenantId: TENANT_ID,
+        postingDate: '2026-01-15',
+        voucherType: 'layaway_forfeit',
+        voucherId: LAYAWAY_ID,
+        fiscalYearId: FY_ID,
+        currency: CURRENCY,
+        entries: [
+          { accountId: ACC_CASH, debit: '1.000' },
+          { accountId: ACC_INCOME_GROUP, credit: '1.000' },
+        ],
+      })
+    })).rejects.toThrow(/group/i)
+
+    expect((await glRows()).length).toBe(before.length)
+  })
+
+  it('refuses a voucher whose income account is not an income account on the locked row', async () => {
+    const before = await glRows()
+
+    // The check the forfeit of a layaway declares for its income account: it
+    // runs on the row the writer LOCKED, so an account that changed while the
+    // route was reading it is refused at the instant of the write.
+    await expect(db.transaction(async (tx) => {
+      await createGLEntries(tx, {
+        tenantId: TENANT_ID,
+        postingDate: '2026-01-15',
+        voucherType: 'layaway_forfeit',
+        voucherId: LAYAWAY_ID,
+        fiscalYearId: FY_ID,
+        currency: CURRENCY,
+        entries: [
+          { accountId: ACC_CASH, debit: '1.000' },
+          { accountId: ACC_ADVANCE, credit: '1.000' },
+        ],
+        accountChecks: [{
+          accountId: ACC_ADVANCE,
+          check: (row) => {
+            if (!row || row.rootType !== 'income') {
+              throw new GLAccountInvalidError('The Sales Revenue account is not an income account.')
+            }
+          },
+        }],
+      })
+    })).rejects.toBeInstanceOf(GLAccountInvalidError)
+
+    expect((await glRows()).length).toBe(before.length)
   })
 })

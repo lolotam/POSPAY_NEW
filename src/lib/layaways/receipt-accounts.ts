@@ -55,6 +55,18 @@ export interface LayawayAdvanceBalance {
 export interface LayawayAdvanceBalances {
   /** The accounts the receipts credited, in the order the money arrived. */
   accounts: LayawayAdvanceBalance[]
+  /**
+   * EVERY account the advance legs of the layaway name, in the order of the
+   * first leg: the accounts of `accounts` (what they carry) and the accounts
+   * whose net is zero or negative (they carry nothing, or they carry less
+   * than nothing).
+   *
+   * A caller that refuses an account which took part in the receipts of the
+   * layaway reads this list, and not `accounts`: an account whose net is zero
+   * was still credited by a receipt, and an account whose net is negative was
+   * credited and then debited.
+   */
+  advanceAccountIds: string[]
   /** What those accounts carry together. */
   total: string
   /**
@@ -148,6 +160,7 @@ export async function readLayawayAdvanceBalances(
 
   return {
     accounts,
+    advanceAccountIds: order,
     total: sumMoney(accounts.map((account) => account.amount), currency),
     negative,
   }

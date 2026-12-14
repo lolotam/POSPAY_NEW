@@ -47,9 +47,20 @@ let pglite: PGliteType
  */
 const mockRecordedSql: string[] = []
 
+/**
+ * The parameters of every recorded statement, in the order the statements ran.
+ *
+ * The values a statement carries are parameters, not text: the year a lock
+ * takes is read from the parameters of the statement that locks it, and not
+ * from its shape.
+ */
+const mockRecordedParams: unknown[][] = []
+
 jest.mock('@/lib/db/pool', () => {
   const textOf = (q: unknown): string =>
     typeof q === 'string' ? q : String((q as { text?: string } | null)?.text ?? '')
+  const paramsOf = (q: unknown, v?: unknown[]): unknown[] =>
+    Array.isArray(v) ? v : (q as { values?: unknown[] } | null)?.values ?? []
   const makePool = () => {
     const pool = pgliteAsPool(pglite)
     return {
@@ -61,6 +72,7 @@ jest.mock('@/lib/db/pool', () => {
           ...client,
           query: async (q: unknown, v?: unknown[]) => {
             mockRecordedSql.push(textOf(q))
+            mockRecordedParams.push(paramsOf(q, v))
             return original(q as string, v)
           },
         }
@@ -69,6 +81,7 @@ jest.mock('@/lib/db/pool', () => {
         const client = await pool.connect()
         try {
           mockRecordedSql.push(textOf(q))
+          mockRecordedParams.push(paramsOf(q, v))
           return await client.query(q as string, v)
         } finally {
           client.release()
@@ -259,6 +272,32 @@ function expectYearsLockedBeforeAccounts(): void {
   for (const year of years) {
     expect(year).toBeLessThan(firstAccount)
   }
+}
+
+/**
+ * Forgets the statements of the session, and their parameters with them.
+ *
+ * The two arrays are read side by side, so they are emptied together: a
+ * statement without its parameters would name the wrong year.
+ */
+function resetRecordedSql(): void {
+  mockRecordedSql.length = 0
+  mockRecordedParams.length = 0
+}
+
+/**
+ * The fiscal years the transaction locked, read from the parameters of the
+ * statements that lock a year.
+ *
+ * A year is locked with a KEY SHARE, and the year it is comes from the
+ * parameters of the statement: the statement is the same for every year, and
+ * only its parameter names the year.
+ */
+function lockedFiscalYearIds(): string[] {
+  return mockRecordedSql
+    .map((text, index) => ({ text, params: mockRecordedParams[index] }))
+    .filter(({ text }) => /fiscal_years/i.test(text) && /for key share/i.test(text))
+    .flatMap(({ params }) => params.map((value) => String(value)))
 }
 
 function jsonRequest(url: string, body: unknown): NextRequest {
@@ -462,7 +501,7 @@ describe('the ledger integrity of the cancellations (PGlite)', () => {
     await seedVoucher('work_order_part', workOrderId, '2025-06-30', FY2025)
     await seedVoucher('work_order_invoice', workOrderId, '2026-02-28', FY2026)
 
-    mockRecordedSql.length = 0
+    resetRecordedSql()
     const response = await updateWorkOrder(
       jsonRequest(`http://localhost/api/work-orders/${workOrderId}`, {
         status: 'cancelled',
@@ -553,7 +592,7 @@ describe('the ledger integrity of the cancellations (PGlite)', () => {
       },
     ])
 
-    mockRecordedSql.length = 0
+    resetRecordedSql()
     const response = await forfeitLayaway(
       postRequest(`http://localhost/api/layaways/${layawayId}/forfeit`, {
         refundPercentage: 0,
@@ -571,6 +610,12 @@ describe('the ledger integrity of the cancellations (PGlite)', () => {
     // The year of the forfeit is locked before the first account of the
     // transaction.
     expectYearsLockedBeforeAccounts()
+    // ONLY the year of the forfeit is locked: the deposit of 2025 sits in the
+    // ledger and the forfeiture never touches it, so its year is not locked
+    // at all.
+    const lockedYears = lockedFiscalYearIds()
+    expect(lockedYears).toContain(FY2026)
+    expect(lockedYears).not.toContain(FY2025)
 
     const [layaway] = await db
       .select()
@@ -614,7 +659,7 @@ describe('the ledger integrity of the cancellations (PGlite)', () => {
     await seedVoucher('payroll_run', runId, '2025-06-30', FY2025)
     await seedVoucher('salary_slip', slipId, '2026-02-28', FY2026)
 
-    mockRecordedSql.length = 0
+    resetRecordedSql()
     const response = await cancelPayrollRun(
       postRequest(`http://localhost/api/payroll-runs/${runId}/cancel`, {
         cancellationReason: 'The run was wrong',
@@ -654,7 +699,7 @@ describe('the ledger integrity of the cancellations (PGlite)', () => {
     await seedVoucher('sale', saleId, '2025-06-30', FY2025)
     await seedVoucher('payment', saleId, '2026-02-28', FY2026)
 
-    mockRecordedSql.length = 0
+    resetRecordedSql()
     const response = await voidSale(
       jsonRequest(`http://localhost/api/sales/${saleId}`, { voidReason: 'The customer returned it' }),
       { params: Promise.resolve({ id: saleId }) },
