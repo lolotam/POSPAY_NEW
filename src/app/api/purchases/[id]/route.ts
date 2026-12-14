@@ -92,6 +92,7 @@ export async function GET(
         id: purchaseItems.id,
         itemId: purchaseItems.itemId,
         itemName: purchaseItems.itemName,
+        catalogItemName: itemsTable.name,
         itemSku: itemsTable.sku,
         itemBarcode: itemsTable.barcode,
         itemOemPartNumber: itemsTable.oemPartNumber,

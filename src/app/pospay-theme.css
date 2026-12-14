@@ -454,8 +454,7 @@ html[data-theme="pospay"] body {
 
   /* Phone defaults for raw fields. The legacy mobile block in `globals.css`
    * is scoped to the legacy scope now, so the scope needs its own: 16px stops
-   * iOS from zooming on focus and 44px gives the field a finger-sized target.
-   * Buttons are not covered here; P2.3 owns them.
+   * iOS from zooming on focus. Touch target sizing also applies on tablets.
    *
    * Owner rule (2026-12-03): on a phone every table keeps all its columns and
    * scrolls sideways inside its own box, with smaller text so more fits. The
@@ -466,7 +465,6 @@ html[data-theme="pospay"] body {
     html[data-theme="pospay"]
       :is(input, select, textarea):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([data-slot]) {
       font-size: 16px; /* Prevents iOS zoom on focus */
-      min-height: 44px;
     }
 
     html[data-theme="pospay"] :where(
@@ -513,6 +511,30 @@ html[data-theme="pospay"] body {
     color: inherit;
     font-size: var(--pp-text-md);
     font-weight: 600;
+  }
+}
+
+@media screen and (width < 1280px) {
+  html[data-theme="pospay"] :where(
+    input:not([type="hidden"], [type="range"], [type="color"], [hidden], .sr-only, [aria-hidden="true"]),
+    :is(select, textarea):not([hidden], .sr-only, [aria-hidden="true"]),
+    [data-slot="select-trigger"],
+    [data-slot="checkbox"],
+    button.px-4.py-2
+  ) {
+    min-block-size: 44px;
+    min-inline-size: 44px;
+  }
+
+  html[data-theme="pospay"] :where([data-pospay-breadcrumb]) {
+    flex-wrap: wrap;
+  }
+
+  html[data-theme="pospay"] :where([data-pospay-breadcrumb] a) {
+    display: inline-flex;
+    align-items: center;
+    min-block-size: 44px;
+    min-inline-size: 44px;
   }
 }
 

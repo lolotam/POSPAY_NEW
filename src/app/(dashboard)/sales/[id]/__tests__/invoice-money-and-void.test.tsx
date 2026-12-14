@@ -139,7 +139,7 @@ function jsonResponse(body: unknown) {
   return { ok: true, json: async () => body }
 }
 
-function mockFetch(overrides: { sale?: unknown; refunds?: unknown[] } = {}) {
+function mockFetch(overrides: { sale?: unknown; refunds?: unknown[]; costCenters?: unknown[] } = {}) {
   global.fetch = jest.fn(async (input: RequestInfo | URL) => {
     const url = typeof input === 'string' ? input : input.toString()
     if (url.includes('/api/sales/sale-1/payments')) {
@@ -156,10 +156,24 @@ function mockFetch(overrides: { sale?: unknown; refunds?: unknown[] } = {}) {
     }
     if (url.includes('/api/warehouses')) return jsonResponse([])
     if (url.includes('/api/categories')) return jsonResponse([])
-    if (url.includes('/api/accounting/cost-centers')) return jsonResponse({ data: [] })
+    if (url.includes('/api/accounting/cost-centers')) return jsonResponse(overrides.costCenters ?? [])
     return jsonResponse({})
   }) as unknown as typeof fetch
 }
+
+it.each([
+  ['en', 'Customer return'],
+  ['ar', 'إرجاع من العميل'],
+] as const)('shows the sale cost-center name once and translates the stored void reason in %s', async (locale, reason) => {
+  mockFetch({
+    sale: { ...SALE, status: 'void', voidReason: 'Customer return', costCenterId: 'cc-main' },
+    costCenters: [{ id: 'cc-main', name: 'Main', code: 'Main' }],
+  })
+  renderWithIntl(<SalesInvoiceDetailPage />, { locale })
+  expect(await screen.findByText(reason)).toBeVisible()
+  expect(screen.getByText('Main', { exact: true })).toBeVisible()
+  expect(screen.queryByText('MainMain')).not.toBeInTheDocument()
+})
 
 /** The amount that stands next to a label of the summary of the invoice. */
 function amountNextTo(label: string): string {

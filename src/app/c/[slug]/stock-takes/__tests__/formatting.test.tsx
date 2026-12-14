@@ -225,6 +225,27 @@ afterEach(() => {
   jest.clearAllMocks()
 })
 
+it.each([
+  ['en', 'Error in creation'],
+  ['ar', 'خطأ في الإنشاء'],
+] as const)('translates a stored stock-take cancellation reason in %s', async (locale, label) => {
+  const fetchMock = jest.mocked(global.fetch)
+  const fallback = fetchMock.getMockImplementation()!
+  fetchMock.mockImplementation(async (input, init) => {
+    if (String(input).startsWith('/api/stock-takes/')) {
+      return jsonResponse({ ...STOCK_TAKE, status: 'cancelled', cancellationReason: 'Error in creation' })
+    }
+    return fallback(input, init)
+  })
+  renderWithIntl(
+    <CompanyContextProvider value={COMPANY}>
+      <StockTakeDetailPage />
+    </CompanyContextProvider>,
+    { locale },
+  )
+  expect(await screen.findByText(label)).toBeInTheDocument()
+})
+
 const COMPANY: CompanyContext = {
   tenantId: 'tenant-1',
   tenantSlug: 'test-shop',

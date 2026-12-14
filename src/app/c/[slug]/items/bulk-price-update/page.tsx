@@ -1,4 +1,5 @@
 'use client'
+import { useFormatting } from '@/hooks/useFormatting'
 import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
@@ -34,6 +35,7 @@ interface PreviewRow {
 
 function BulkPriceUpdatePageInner() {
   const moneyLocale = useMoneyLocale()
+  const formatting = useFormatting()
   const t = useTranslations('inventory')
   const tNav = useTranslations('nav')
   const { tenantSlug, currency } = useCompany()
@@ -79,7 +81,7 @@ function BulkPriceUpdatePageInner() {
       setUpdates(parsed)
       setPreview([])
       setResult(null)
-      toast.success(t('bulkPrice.parsedToast', { countText: String(parsed.length) }))
+      toast.success(t('bulkPrice.parsedToast', { countText: formatting.formatCount(parsed.length) }))
     }
     reader.readAsText(file)
     if (fileInputRef.current) fileInputRef.current.value = ''
@@ -120,7 +122,7 @@ function BulkPriceUpdatePageInner() {
 
   async function handleApply() {
     if (updates.length === 0) return
-    if (!confirm(t('bulkPrice.applyConfirm', { countText: String(updates.length) }))) return
+    if (!confirm(t('bulkPrice.applyConfirm', { countText: formatting.formatCount(updates.length) }))) return
     setApplying(true)
     try {
       const res = await fetch('/api/items/bulk-price-update', {
@@ -131,7 +133,7 @@ function BulkPriceUpdatePageInner() {
       if (!res.ok) throw new Error('Failed')
       const data = await res.json()
       setResult(data)
-      toast.success(t('bulkPrice.updatedOfTotal', { updated: data.updated, total: data.total }))
+      toast.success(t('bulkPrice.updatedOfTotal', { updated: formatting.formatCount(data.updated), total: formatting.formatCount(data.total) }))
     } catch {
       toast.error(t('bulkPrice.applyFailed'))
     } finally {
@@ -159,7 +161,7 @@ function BulkPriceUpdatePageInner() {
       <div className="bg-card rounded border p-4">
         <h3 className="text-sm font-medium text-foreground mb-2">{t('bulkPrice.uploadCsv')}</h3>
         <p className="text-xs text-muted-foreground mb-3">
-          {t('bulkPrice.csvFormat')}
+          {t.rich('bulkPrice.csvFormat', { headers: chunks => <bdi dir="ltr" className="font-mono">{chunks}</bdi> })}
         </p>
         <div className="flex flex-wrap items-center gap-3">
           <Button
@@ -170,7 +172,7 @@ function BulkPriceUpdatePageInner() {
             <Upload className="h-4 w-4" /> {t('bulkPrice.uploadCsv')}
           </Button>
           <input ref={fileInputRef} type="file" accept=".csv" className="hidden" onChange={handleCSVUpload} />
-          <span className="text-sm text-muted-foreground">{t('bulkPrice.itemsQueued', { count: updates.length, countText: String(updates.length) })}</span>
+          <span className="text-sm text-muted-foreground">{t('bulkPrice.itemsQueued', { count: updates.length, countText: formatting.formatCount(updates.length) })}</span>
         </div>
       </div>
 
@@ -179,16 +181,16 @@ function BulkPriceUpdatePageInner() {
         <h3 className="text-sm font-medium text-foreground mb-2">{t('bulkPrice.manualEntry')}</h3>
         <div className="flex flex-col md:flex-row md:items-end gap-3 flex-wrap">
           <div className="w-full md:w-auto">
-            <label className="text-xs text-muted-foreground">{t('bulkPrice.itemId')}</label>
-            <Input value={manualItemId} onChange={e => setManualItemId(e.target.value)} placeholder={t('bulkPrice.itemIdPlaceholder')} className="mt-1 h-auto min-h-[44px] xl:min-h-0 px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border w-full md:w-64 dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary" />
+            <label htmlFor="bulk-price-itemId" className="text-xs text-muted-foreground">{t('bulkPrice.itemId')}</label>
+            <Input id="bulk-price-itemId" value={manualItemId} onChange={e => setManualItemId(e.target.value)} placeholder={t('bulkPrice.itemIdPlaceholder')} className="mt-1 h-auto min-h-[44px] xl:min-h-0 px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border w-full md:w-64 dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary" />
           </div>
           <div className="w-full md:w-auto">
-            <label className="text-xs text-muted-foreground">{t('bulkPrice.costPrice')}</label>
-            <Input type="number" value={manualCost} onChange={e => setManualCost(e.target.value)} step={moneyInputStep(currency)} min="0" className="mt-1 h-auto min-h-[44px] xl:min-h-0 px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border w-full md:w-32 dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary" />
+            <label htmlFor="bulk-price-costPrice" className="text-xs text-muted-foreground">{t('bulkPrice.costPrice')}</label>
+            <Input id="bulk-price-costPrice" type="number" value={manualCost} onChange={e => setManualCost(e.target.value)} step={moneyInputStep(currency)} min="0" className="mt-1 h-auto min-h-[44px] xl:min-h-0 px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border w-full md:w-32 dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary" />
           </div>
           <div className="w-full md:w-auto">
-            <label className="text-xs text-muted-foreground">{t('bulkPrice.sellingPrice')}</label>
-            <Input type="number" value={manualSelling} onChange={e => setManualSelling(e.target.value)} step={moneyInputStep(currency)} min="0" className="mt-1 h-auto min-h-[44px] xl:min-h-0 px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border w-full md:w-32 dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary" />
+            <label htmlFor="bulk-price-sellingPrice" className="text-xs text-muted-foreground">{t('bulkPrice.sellingPrice')}</label>
+            <Input id="bulk-price-sellingPrice" type="number" value={manualSelling} onChange={e => setManualSelling(e.target.value)} step={moneyInputStep(currency)} min="0" className="mt-1 h-auto min-h-[44px] xl:min-h-0 px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border w-full md:w-32 dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary" />
           </div>
           <Button type="button" onClick={addManualEntry} disabled={!manualItemId} className="h-auto min-h-[44px] xl:min-h-0 w-full md:w-auto px-3 py-2 text-sm bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover">
             {t('bulkPrice.add')}
@@ -216,7 +218,7 @@ function BulkPriceUpdatePageInner() {
         <div className={`rounded border p-4 ${result.errors.length > 0 ? 'bg-pp-warning-soft border-pp-warning' : 'bg-pp-success-soft border-pp-success'}`}>
           <div className="flex items-center gap-2">
             <CheckCircle className="h-5 w-5 text-pp-success" />
-            <span className="font-medium text-foreground">{t('bulkPrice.updatedOfTotal', { updated: result.updated, total: result.total })}</span>
+            <span className="font-medium text-foreground">{t('bulkPrice.updatedOfTotal', { updated: formatting.formatCount(result.updated), total: formatting.formatCount(result.total) })}</span>
           </div>
           {result.errors.length > 0 && (
             <div className="mt-2 space-y-1">
@@ -234,7 +236,7 @@ function BulkPriceUpdatePageInner() {
       {preview.length > 0 && (
         <div className="bg-card rounded border">
           <div className="p-4 border-b">
-            <h3 className="text-sm font-medium text-foreground">{t('bulkPrice.previewTitle', { count: preview.length, countText: String(preview.length) })}</h3>
+            <h3 className="text-sm font-medium text-foreground">{t('bulkPrice.previewTitle', { count: preview.length, countText: formatting.formatCount(preview.length) })}</h3>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-xs md:text-sm">

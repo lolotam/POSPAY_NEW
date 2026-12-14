@@ -1,5 +1,6 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import { ChatConversation } from '@/lib/stores/chat-store'
 import { Users, Search } from 'lucide-react'
 import { useState, useMemo } from 'react'
@@ -52,6 +53,7 @@ export function ConversationList({
   // The formatting of the screen: every conversation of the list is
   // measured from the clock of the screen, so the list never shows two
   // different distances.
+  const t = useTranslations('layout.staffChat')
   const formatting = useFormatting()
   const referenceTime = useListReferenceTime(conversations)
   const [search, setSearch] = useState('')
@@ -76,7 +78,8 @@ export function ConversationList({
               type="text"
               value={search}
               onChange={e => setSearch(e.target.value)}
-              placeholder="Search chats..."
+              placeholder={t('search')}
+              aria-label={t('search')}
               className="ps-8"
             />
           </div>
@@ -85,7 +88,7 @@ export function ConversationList({
       <div className="flex-1 overflow-y-auto">
         {filtered.length === 0 ? (
           <div className="text-center py-8 text-pp-fg-muted text-sm">
-            {search ? 'No chats found' : 'No conversations yet'}
+            {t(search ? 'noMatches' : 'empty')}
           </div>
         ) : (
           filtered.map(convo => {
@@ -152,12 +155,12 @@ export function ConversationList({
                       }`}>
                         {convo.lastMessagePreview
                           ? `${convo.lastMessageSenderName ? convo.lastMessageSenderName.split(' ')[0] + ': ' : ''}${convo.lastMessagePreview}`
-                          : 'No messages yet'
+                          : t('noMessages')
                         }
                       </p>
                       {convo.unreadCount > 0 && (
                         <span className="ms-2 shrink-0 inline-flex items-center justify-center w-5 h-5 text-[10px] font-bold text-pp-primary-fg bg-pp-primary rounded-full">
-                          {convo.unreadCount > 9 ? '9+' : convo.unreadCount}
+                          {convo.unreadCount > 9 ? `${formatting.formatCount(9)}+` : formatting.formatCount(convo.unreadCount)}
                         </span>
                       )}
                     </div>

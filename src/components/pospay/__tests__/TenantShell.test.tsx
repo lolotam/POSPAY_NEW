@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { renderWithIntl } from '@/test-utils/intl'
 import userEvent from '@testing-library/user-event'
 import { TenantShell, type TenantShellProps } from '@/components/pospay/TenantShell'
@@ -319,6 +319,20 @@ describe('TenantShell', () => {
 
       expect(screen.getAllByTestId('alert-bell').length).toBeGreaterThan(0)
     })
+  })
+
+  it.each([
+    ['en', 'Breadcrumb', 'Stock', 'Account', 'Owner', 'Search... (Ctrl+K)'],
+    ['ar', 'مسار التنقل', 'المخزون', 'الحساب', 'المالك', 'بحث... (Ctrl+K)'],
+  ] as const)('localizes warehouse breadcrumbs, the owner card and global search in %s', async (locale, breadcrumbName, stock, account, owner, placeholder) => {
+    mockUsePathname.mockReturnValue('/c/acme/settings/warehouses')
+    const user = userEvent.setup({ delay: null })
+    renderWithIntl(<TenantShell {...DEFAULT_PROPS}>body</TenantShell>, { locale })
+    const crumbs = screen.getByRole('navigation', { name: breadcrumbName })
+    expect(within(crumbs).getByRole('link', { name: stock })).toHaveAttribute('href', '/c/acme/stock')
+    expect(screen.getByPlaceholderText(placeholder)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: account }))
+    expect(await screen.findByText(owner)).toBeInTheDocument()
   })
 
   describe('Arabic', () => {

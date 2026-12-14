@@ -1,6 +1,22 @@
 {
+  "staffChat": {
+    "title": "Team Chat",
+    "subtitle": "Chat with your team",
+    "search": "Search chats...",
+    "noMatches": "No chats found",
+    "empty": "No conversations yet",
+    "noMessages": "No messages yet",
+    "back": "Back to conversations",
+    "switchToAI": "Switch to AI Assistant",
+    "switchToStaff": "Switch to Team Chat",
+    "fullView": "Open full view",
+    "newChat": "New chat",
+    "close": "Close chat",
+    "unread": "{count, plural, one {{countText} unread message} other {{countText} unread messages}}",
+    "members": "{count, plural, one {{countText} member} other {{countText} members}}"
+  },
   "search": {
-    "placeholder": "Search... (⌘K)",
+    "placeholder": "Search... ({shortcut})",
     "label": "Search",
     "clear": "Clear search",
     "searching": "Searching...",

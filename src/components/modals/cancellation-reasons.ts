@@ -57,6 +57,20 @@ export function builtinReasonKey(
   return null
 }
 
+const SALES_INVOICE_REASON_KEYS = {
+  'Customer return': 'cancellation.builtin.customerReturn',
+  'Wrong items': 'cancellation.builtin.wrongItems',
+  'Pricing error': 'cancellation.builtin.pricingError',
+  'Payment failed': 'cancellation.builtin.paymentFailed',
+} as const
+
+export function salesInvoiceReasonKey(value: string) {
+  if (Object.hasOwn(SALES_INVOICE_REASON_KEYS, value)) {
+    return SALES_INVOICE_REASON_KEYS[value as keyof typeof SALES_INVOICE_REASON_KEYS]
+  }
+  return builtinReasonKey(value)
+}
+
 /**
  * The reasons a restaurant order carries (the seed of the restaurant tenant).
  *

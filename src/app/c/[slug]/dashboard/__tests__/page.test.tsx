@@ -165,11 +165,12 @@ function createFetchMock(
   })
 }
 
-function renderDashboard(company: CompanyContext = BASE_COMPANY) {
+function renderDashboard(company: CompanyContext = BASE_COMPANY, locale: 'ar' | 'en' = 'en') {
   return render(
     <CompanyContextProvider value={company}>
       <DashboardPage />
     </CompanyContextProvider>,
+    { locale },
   )
 }
 
@@ -309,6 +310,14 @@ describe('DashboardPage', () => {
     expect(screen.getByText('SKU-FIVE')).toBeInTheDocument()
     expect(screen.getByText('10/12/2026')).toBeInTheDocument()
     expect(screen.getByText('5 days left')).toBeInTheDocument()
+  })
+
+  it('renders the expiring-items widget in Arabic with Latin counts', async () => {
+    renderDashboard({ ...BASE_COMPANY, businessType: 'supermarket' }, 'ar')
+
+    expect(screen.getByRole('heading', { name: 'أصناف قاربت على انتهاء الصلاحية' })).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: 'عرض الكل' })).toBeInTheDocument()
+    expect(screen.getByText('يتبقّى 5 أيام')).toBeInTheDocument()
   })
 
   it('renders empty state in Expiring Soon when no items are expiring', async () => {

@@ -27,6 +27,7 @@ import { subMoney } from '@/lib/money'
 import SuppliersPage from '../../suppliers/page'
 import PurchasesPage from '../page'
 import PurchasesDetailPage from '../[id]/page'
+import PurchaseOrderDetailPage from '@/app/(dashboard)/purchase-orders/[id]/page'
 
 jest.mock('next-auth/react', () => ({
   useSession: () => ({
@@ -377,6 +378,84 @@ describe('The dates of the buying screens (T047)', () => {
 
     // 21:05 UTC is 00:05 of the second of January in Kuwait.
     expect(await screen.findByText('02/01/2026')).toBeInTheDocument()
+  })
+
+  it.each([
+    ['en', 'Draft'],
+    ['ar', 'مسودة'],
+  ] as const)('shows a draft invoice status in %s', async (locale, label) => {
+    fetchMock.mockImplementation(async (input: unknown) => String(input).startsWith('/api/purchases?')
+      ? answer({
+          data: [{ ...PURCHASE, status: 'draft' }],
+          pagination: { page: 1, pageSize: 25, total: 1, totalPages: 1 },
+        })
+      : answerFor(String(input)))
+    renderPurchaseList({ locale })
+    expect(await screen.findByText(label, { selector: 'span' })).toBeVisible()
+  })
+
+  it.each([
+    ['en', 'Select Item'],
+    ['ar', 'اختر الصنف'],
+  ] as const)('shows the catalog name and SKU for a draft line with a stored UUID in %s', async (locale, label) => {
+    const itemId = '798e43fb-9864-4c1d-ada7-f635be4420db'
+    fetchMock.mockImplementation(async (input: unknown) => {
+      const url = String(input)
+      if (url === '/api/purchases/purchase-1') {
+        return answer({
+          ...PURCHASE_DETAIL,
+          status: 'draft',
+          items: [{
+            ...PURCHASE_DETAIL.items[0],
+            itemId,
+            itemName: itemId,
+            catalogItemName: 'Blue Widget',
+          }],
+        })
+      }
+      return answerFor(url)
+    })
+    renderPurchaseDetail({ locale })
+    const field = await screen.findByRole('combobox', { name: label })
+    expect(field).toHaveValue('6281000000017 | Blue Widget | BW-001')
+  })
+
+  it.each(['en', 'ar'] as const)('shows the purchase cost-center name once in %s', async (locale) => {
+    fetchMock.mockImplementation(async (input: unknown) => {
+      const url = String(input)
+      if (url === '/api/purchases/purchase-1') return answer({ ...PURCHASE_DETAIL, costCenterId: 'cc-main' })
+      if (url === '/api/accounting/cost-centers?all=true') {
+        return answer([{ id: 'cc-main', name: 'Main', code: 'Main', isActive: true, isGroup: false }])
+      }
+      return answerFor(url)
+    })
+    renderPurchaseDetail({ locale })
+    expect(await screen.findByText('Main', { exact: true })).toBeVisible()
+    expect(screen.queryByText('MainMain')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['en', 'Receiving History', '1,234 items'],
+    ['ar', 'سجل الاستلام', '1,234 صنفًا'],
+  ] as const)('formats purchase order receipt item counts in %s', async (locale, section, label) => {
+    fetchMock.mockImplementation(async (input: unknown) => {
+      const url = String(input)
+      if (url === '/api/purchase-orders/purchase-1') {
+        return answer({
+          ...PURCHASE_DETAIL, orderNo: 'PO-0001', status: 'partially_received', items: [], linkedInvoices: [],
+        })
+      }
+      if (url === '/api/purchase-orders/purchase-1/receipts') {
+        return answer([{
+          id: 'receipt-1', receiptNo: 'RCPT-0001', status: 'completed', receiptDate: '2026-01-13',
+          totalItems: 1234, totalQtyReceived: 2500, items: [],
+        }])
+      }
+      return answerFor(url)
+    })
+    renderWithIntl(withCompany({ locale }, <PurchaseOrderDetailPage />), { locale })
+    fireEvent.click(await screen.findByRole('button', { name: section }))
+    expect(await screen.findByText(label)).toBeVisible()
   })
 
   it('writes the day of the last purchase in the pattern of the tenant', async () => {

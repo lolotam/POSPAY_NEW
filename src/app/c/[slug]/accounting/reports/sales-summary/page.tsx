@@ -2,11 +2,16 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { useTranslations } from 'next-intl'
-import { displayMoney } from '@/lib/utils/money-values'
-import { useCurrency } from '@/hooks/useCurrency'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
+import { useFormatting } from '@/hooks/useFormatting'
 import { useSelectedBranch } from '@/hooks/useSelectedBranch'
-import { TrendingUp, Loader2 } from 'lucide-react'
+import { intlLocaleOf } from '@/i18n/config'
+import { CalendarDays, ChevronLeft, ChevronRight, TrendingUp, Loader2 } from 'lucide-react'
+import {
+  CalendarDay, CalendarGrid, CalendarHeading, CalendarNext, CalendarPrevious,
+  CalendarWeekday, CalendarWeekdays, CalendarWeeks,
+  DatePicker, DatePickerContent, DatePickerInput, DatePickerTrigger,
+} from '@ui-sdk/react/date-picker'
 import { ReportPageLayout, SummaryCard } from '@/components/reports/ReportPageLayout'
 import { toast } from '@/components/ui/toast'
 import type { ExportColumn } from '@/lib/reports/export'
@@ -25,20 +30,74 @@ interface SalesSummaryData {
   data: { group: string; totalSales: number; totalReturns: number; netSales: number; orderCount: number }[]
 }
 
-function formatCurrency(amount: number, currency: string): string {
-  return displayMoney(amount, currency)
+interface ReportDateFieldProps {
+  id: string
+  label: string
+  value: string | null
+  onChange: (value: string | null) => void
+  today: string | undefined
+  locale: string
+  timeZone: string
+}
+
+function ReportDateField({ id, label, value, onChange, today, locale, timeZone }: ReportDateFieldProps) {
+  const t = useTranslations('reports.salesSummary.filters')
+  return (
+    <div className="flex-1 min-w-[150px]">
+      <label htmlFor={id} className="block text-sm font-medium text-pp-fg-soft mb-1">{label}</label>
+      <DatePicker
+        locale={locale}
+        today={today}
+        timeZone={timeZone}
+        value={value}
+        onValueChange={(next) => onChange(typeof next === 'string' ? next : null)}
+        required
+      >
+        <div data-slot="row" className="flex gap-1">
+          <DatePickerInput id={id} dir="ltr" className="min-w-0 flex-1 min-h-[44px] xl:min-h-0" />
+          <DatePickerTrigger aria-label={t('openCalendar', { field: label })} className="inline-flex items-center justify-center size-[44px] xl:size-8">
+            <CalendarDays size={16} aria-hidden="true" />
+          </DatePickerTrigger>
+        </div>
+        <DatePickerContent aria-label={label} align="start" sideOffset={4} className="z-50 bg-pp-surface border border-pp-border rounded p-2">
+          <div data-slot="row" className="flex items-center justify-between">
+            <CalendarPrevious aria-label={t('previousMonth')} className="inline-flex items-center justify-center size-[44px] xl:size-8">
+              <ChevronLeft size={16} className="rtl:rotate-180" aria-hidden="true" />
+            </CalendarPrevious>
+            <CalendarHeading />
+            <CalendarNext aria-label={t('nextMonth')} className="inline-flex items-center justify-center size-[44px] xl:size-8">
+              <ChevronRight size={16} className="rtl:rotate-180" aria-hidden="true" />
+            </CalendarNext>
+          </div>
+          <CalendarGrid>
+            <CalendarWeekdays>
+              {(index) => <CalendarWeekday index={index} />}
+            </CalendarWeekdays>
+            <CalendarWeeks>
+              {(cell) => <CalendarDay value={cell.date} className="size-[44px] xl:size-8" />}
+            </CalendarWeeks>
+          </CalendarGrid>
+        </DatePickerContent>
+      </DatePicker>
+    </div>
+  )
 }
 
 export default function SalesSummaryPage() {
-  const { currency } = useCurrency()
+  const formatting = useFormatting()
+  const formatMoney = (amount: number) => formatting.formatMoney(amount, { symbol: true })
+  const { locale, referenceTime, timeZone } = formatting.context
+  const dateLocale = new Intl.Locale(intlLocaleOf(locale), { calendar: 'gregory' }).toString()
+  const businessDay = formatting.formatDayNumber(referenceTime)
+  const today = businessDay === null ? undefined : new Date(businessDay * 86_400_000).toISOString().slice(0, 10)
   const t = useTranslations('reports.salesSummary')
   const tc = useTranslations('reports.common')
   // The branch the reports are read of (station 1.8): the choice of the
   // header, remembered for the user.
   const company = useCompanyOptional()
   const { branchId } = useSelectedBranch(company?.tenantId)
-  const [fromDate, setFromDate] = useState('')
-  const [toDate, setToDate] = useState('')
+  const [fromDate, setFromDate] = useState<string | null>(today ?? null)
+  const [toDate, setToDate] = useState<string | null>(today ?? null)
   const [groupBy, setGroupBy] = useState<string>('day')
   const [data, setData] = useState<SalesSummaryData | null>(null)
   const [loading, setLoading] = useState(false)
@@ -109,6 +168,12 @@ export default function SalesSummaryPage() {
     return group
   }
 
+  const displayGroupLabel = (group: string): string => {
+    if (data?.groupLabel === 'Date') return formatting.formatCivilDate(group)
+    if (data?.groupLabel === 'Month') return formatting.formatMonth(`${group}-01`, { includeYear: true })
+    return groupLabel(group)
+  }
+
   // The name of the column of the group: the report names the grouping it
   // made in English, and the screen shows that name in its own language.
   const groupColumnLabel = (): string => {
@@ -136,18 +201,15 @@ export default function SalesSummaryPage() {
     <ReportPageLayout
       title={t('title')}
       filterBar={
-        <div className="flex items-end gap-4 flex-wrap">
+        <form className="flex items-end gap-4 flex-wrap" onSubmit={(event) => {
+          event.preventDefault()
+          void handleGenerate()
+        }}>
+          <ReportDateField id="sales-summary-from" label={tc('filters.fromDate')} value={fromDate} onChange={setFromDate} today={today} locale={dateLocale} timeZone={timeZone} />
+          <ReportDateField id="sales-summary-to" label={tc('filters.toDate')} value={toDate} onChange={setToDate} today={today} locale={dateLocale} timeZone={timeZone} />
           <div className="flex-1 min-w-[150px]">
-            <label className="block text-sm font-medium text-pp-fg-soft mb-1">{tc('filters.fromDate')}</label>
-            <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className={inputClass} />
-          </div>
-          <div className="flex-1 min-w-[150px]">
-            <label className="block text-sm font-medium text-pp-fg-soft mb-1">{tc('filters.toDate')}</label>
-            <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className={inputClass} />
-          </div>
-          <div className="flex-1 min-w-[150px]">
-            <label className="block text-sm font-medium text-pp-fg-soft mb-1">{tc('filters.groupBy')}</label>
-            <select value={groupBy} onChange={(e) => setGroupBy(e.target.value)} className={inputClass}>
+            <label htmlFor="sales-summary-group" className="block text-sm font-medium text-pp-fg-soft mb-1">{tc('filters.groupBy')}</label>
+            <select id="sales-summary-group" value={groupBy} onChange={(e) => setGroupBy(e.target.value)} className={inputClass}>
               <option value="day">{t('filters.groupByOptions.day')}</option>
               <option value="week">{t('filters.groupByOptions.week')}</option>
               <option value="month">{t('filters.groupByOptions.month')}</option>
@@ -156,30 +218,29 @@ export default function SalesSummaryPage() {
               <option value="payment_method">{t('filters.groupByOptions.paymentMethod')}</option>
             </select>
           </div>
-          <button onClick={handleGenerate} disabled={loading} className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors">
+          <button type="submit" disabled={loading} className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors">
             {loading ? <Loader2 size={14} className="animate-spin" /> : <TrendingUp size={14} />}
             {tc('filters.generate')}
           </button>
-        </div>
+        </form>
       }
       loading={loading}
       hasData={!!data}
       emptyIcon={<TrendingUp size={40} />}
       emptyMessage={t('messages.empty')}
-      // The group of a row is a name of the company or a code of the report:
-      // the export row shows the same name the table shows.
+      // Exports preserve the report's date keys so they can be used in spreadsheets.
       exportData={data?.data.map((row) => ({ ...row, group: groupLabel(row.group) }))}
       exportColumns={exportColumns}
-      exportName="Sales Summary"
+      exportName={t('title')}
       summaryCards={data ? <>
-        <SummaryCard label={t('summary.totalSales')} value={formatCurrency(data.summary.totalSales, currency)} color="blue" />
-        <SummaryCard label={t('summary.returns')} value={formatCurrency(data.summary.totalReturns, currency)} color="red" />
-        <SummaryCard label={t('summary.netSales')} value={formatCurrency(data.summary.netSales, currency)} color="green" />
-        <SummaryCard label={t('summary.avgOrderValue')} value={formatCurrency(data.summary.avgOrderValue, currency)} color="purple" />
+        <SummaryCard label={t('summary.totalSales')} value={formatMoney(data.summary.totalSales)} color="blue" />
+        <SummaryCard label={t('summary.returns')} value={formatMoney(data.summary.totalReturns)} color="red" />
+        <SummaryCard label={t('summary.netSales')} value={formatMoney(data.summary.netSales)} color="green" />
+        <SummaryCard label={t('summary.avgOrderValue')} value={formatMoney(data.summary.avgOrderValue)} color="purple" />
       </> : undefined}
       chart={data && data.data.length > 0 ? (
         <BarChart
-          labels={data.data.map((d) => d.group)}
+          labels={data.data.map((d) => displayGroupLabel(d.group))}
           datasets={[{ label: t('columns.netSales'), data: data.data.map((d) => d.netSales) }]}
           height={250}
           color="blue"
@@ -200,13 +261,13 @@ export default function SalesSummaryPage() {
                 </tr>
               </thead>
               <tbody>
-                {data.data.map((row, i) => (
-                  <tr key={i} className="border-t border-pp-border">
-                    <td className="px-4 py-2.5 text-sm text-pp-fg">{groupLabel(row.group)}</td>
-                    <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">{formatCurrency(row.totalSales, currency)}</td>
-                    <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-danger">{formatCurrency(row.totalReturns, currency)}</td>
-                    <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums font-semibold text-pp-fg">{formatCurrency(row.netSales, currency)}</td>
-                    <td className="px-4 py-2.5 text-sm text-end text-pp-fg-soft">{row.orderCount}</td>
+                {data.data.map((row) => (
+                  <tr key={row.group} className="border-t border-pp-border">
+                    <td className="px-4 py-2.5 text-sm text-pp-fg">{displayGroupLabel(row.group)}</td>
+                    <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">{formatMoney(row.totalSales)}</td>
+                    <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-danger">{formatMoney(row.totalReturns)}</td>
+                    <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums font-semibold text-pp-fg">{formatMoney(row.netSales)}</td>
+                    <td className="px-4 py-2.5 text-sm text-end text-pp-fg-soft">{formatting.formatCount(row.orderCount)}</td>
                   </tr>
                 ))}
               </tbody>

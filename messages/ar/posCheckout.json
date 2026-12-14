@@ -258,6 +258,8 @@
     "creditExceedsBalance": "مبلغ الرصيد يتجاوز الرصيد المتاح",
     "creditExceedsTotal": "مبلغ الرصيد لا يمكن أن يتجاوز الإجمالي",
     "failedToCompleteSale": "تعذّر إتمام عملية البيع",
+    "insufficientStock": "المخزون غير كافٍ لإتمام عملية البيع.",
+    "insufficientStockLine": "المخزون غير كافٍ للصنف {name}. المطلوب {requested} والمتاح {available}.",
     "errorCompletingSale": "حدث خطأ أثناء إتمام عملية البيع",
     "giftCardCreated": "تم إنشاء بطاقة الهدايا: {cardNumber} — الرصيد: {currency} {amount}",
     "failedToLoadSaleForPrint": "تعذّر تحميل عملية البيع للطباعة",

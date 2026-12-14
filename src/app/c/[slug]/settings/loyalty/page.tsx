@@ -1,4 +1,5 @@
 'use client'
+import { useFormatting } from '@/hooks/useFormatting'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useEffect, useCallback } from 'react'
@@ -53,6 +54,7 @@ function useApiError() {
 }
 
 function LoyaltySettingsPageInner() {
+  const formatting = useFormatting()
   const t = useTranslations('settings')
   const { messageFor, describeNetwork } = useApiError()
 
@@ -215,7 +217,7 @@ function LoyaltySettingsPageInner() {
             </FieldLabel>
             <Input
               type="text"
-              value={name}
+              value={name === 'Loyalty Rewards' ? t('loyalty.defaultProgramName') : name}
               onValueChange={(value) => setName(value)}
               className={cn(hierarchyStyles.input, 'h-auto min-h-[44px] xl:min-h-0')}
             />
@@ -416,9 +418,9 @@ function LoyaltySettingsPageInner() {
           <p>{t('loyalty.howItWorks.redemptionValue')}</p>
           <p>
             {t('loyalty.howItWorks.example', {
-              rate: String(exampleRate),
+              rate: formatting.formatQuantity(exampleRate),
               tier: exampleTier ? exampleTier.name : '',
-              points: String(examplePoints),
+              points: formatting.formatCount(examplePoints),
             })}
           </p>
         </div>

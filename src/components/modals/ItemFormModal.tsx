@@ -1,8 +1,8 @@
 'use client'
 
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
+import { useState, useEffect, useCallback, useId, useMemo, useRef } from 'react'
 import { moneyInputStep } from '@/lib/money'
-import { displayMoney } from '@/lib/utils/money-values'
+import { useFormatting } from '@/hooks/useFormatting'
 import { useCurrency } from '@/hooks/useCurrency'
 import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
@@ -127,6 +127,8 @@ interface ItemFormModalProps {
 
 export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormModalProps) {
   const { currency } = useCurrency()
+  const formatting = useFormatting()
+  const formId = useId()
   const t = useTranslations('inventory')
   const tCommon = useTranslations('common')
   const tUi = useTranslations('ui')
@@ -762,8 +764,9 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
               <div className="space-y-4">
                 <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
                   <div className="md:col-span-2">
-                    <FormLabel required>{t('items.fieldName')}</FormLabel>
+                    <FormLabel htmlFor={`${formId}-fieldName`} required>{t('items.fieldName')}</FormLabel>
                     <FormInput
+                      id={`${formId}-fieldName`}
                       type="text"
                       value={formData.name}
                       onChange={(e) => setFormData({ ...formData, name: e.target.value })}
@@ -772,16 +775,18 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                     />
                   </div>
                   <div>
-                    <FormLabel>{t('items.fieldSku')}</FormLabel>
+                    <FormLabel htmlFor={`${formId}-fieldSku`}>{t('items.fieldSku')}</FormLabel>
                     <FormInput
+                      id={`${formId}-fieldSku`}
                       type="text"
                       value={formData.sku}
                       onChange={(e) => setFormData({ ...formData, sku: e.target.value })}
                     />
                   </div>
                   <div>
-                    <FormLabel>{t('common.barcode')}</FormLabel>
+                    <FormLabel htmlFor={`${formId}-barcode`}>{t('common.barcode')}</FormLabel>
                     <FormInput
+                      id={`${formId}-barcode`}
                       type="text"
                       value={formData.barcode}
                       onChange={(e) => setFormData({ ...formData, barcode: e.target.value })}
@@ -792,7 +797,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                 {/* Salon station 4.2: the kind of the item and the duration of a service */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
-                    <FormLabel>{tc('kind.label')}</FormLabel>
+                    <span className="mb-1 block text-sm font-medium">{tc('kind.label')}</span>
                     <SegmentedControl
                       aria-label={tc('kind.label')}
                       value={formData.kind}
@@ -844,9 +849,9 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                   </div>
                   {formData.kind === 'service' && (
                     <Field name="durationMinutes">
-                      <FieldLabel htmlFor="item-duration-minutes">{tc('duration.label')}</FieldLabel>
+                      <FieldLabel htmlFor={`${formId}-duration-minutes`}>{tc('duration.label')}</FieldLabel>
                       <Input
-                        id="item-duration-minutes"
+                        id={`${formId}-duration-minutes`}
                         type="number"
                         step={1}
                         min={1}
@@ -863,8 +868,9 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
 
                 <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
                   <div>
-                    <FormLabel>{categoryTerm}</FormLabel>
+                    <FormLabel htmlFor={`${formId}-category`}>{categoryTerm}</FormLabel>
                     <CreatableSelect
+                      inputId={`${formId}-category`}
                       options={categories.map(c => ({ value: c.id, label: c.name }))}
                       value={formData.categoryId}
                       onChange={(value) => setFormData({ ...formData, categoryId: value })}
@@ -878,8 +884,9 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                   </div>
                   {(isAutoService || !businessType) && (
                     <div>
-                      <FormLabel>{t('items.fieldBrand')}</FormLabel>
+                      <FormLabel htmlFor={`${formId}-fieldBrand`}>{t('items.fieldBrand')}</FormLabel>
                       <FormInput
+                        id={`${formId}-fieldBrand`}
                         type="text"
                         value={formData.brand}
                         onChange={(e) => setFormData({ ...formData, brand: e.target.value })}
@@ -888,8 +895,9 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                   )}
                   {(isAutoService || !businessType) && (
                     <div>
-                      <FormLabel>{t('items.fieldCondition')}</FormLabel>
+                      <FormLabel htmlFor={`${formId}-fieldCondition`}>{t('items.fieldCondition')}</FormLabel>
                       <FormSelect
+                        id={`${formId}-fieldCondition`}
                         value={formData.condition}
                         onChange={(e) => setFormData({ ...formData, condition: e.target.value as 'new' | 'refurbished' | 'used' })}
                       >
@@ -901,8 +909,9 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                   )}
                   {(isAutoService || !businessType) && (
                     <div>
-                      <FormLabel>{t('items.fieldWarrantyMonths')}</FormLabel>
+                      <FormLabel htmlFor={`${formId}-fieldWarrantyMonths`}>{t('items.fieldWarrantyMonths')}</FormLabel>
                       <FormInput
+                        id={`${formId}-fieldWarrantyMonths`}
                         type="number"
                         value={formData.warrantyMonths}
                         onChange={(e) => setFormData({ ...formData, warrantyMonths: e.target.value })}
@@ -911,8 +920,9 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                   )}
                   {isSupermarket && (
                     <div>
-                      <FormLabel>{t('items.fieldPluCode')}</FormLabel>
+                      <FormLabel htmlFor={`${formId}-fieldPluCode`}>{t('items.fieldPluCode')}</FormLabel>
                       <FormInput
+                        id={`${formId}-fieldPluCode`}
                         type="text"
                         value={formData.pluCode}
                         onChange={(e) => setFormData({ ...formData, pluCode: e.target.value })}
@@ -926,8 +936,9 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                 {(isAutoService || !businessType) && (
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                     <div>
-                      <FormLabel>{t('items.fieldOemPartNumber')}</FormLabel>
+                      <FormLabel htmlFor={`${formId}-fieldOemPartNumber`}>{t('items.fieldOemPartNumber')}</FormLabel>
                       <FormInput
+                        id={`${formId}-fieldOemPartNumber`}
                         type="text"
                         value={formData.oemPartNumber}
                         onChange={(e) => setFormData({ ...formData, oemPartNumber: e.target.value })}
@@ -935,8 +946,9 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                       />
                     </div>
                     <div className="md:col-span-2">
-                      <FormLabel>{t('items.fieldAlternatePartNumbers')}</FormLabel>
+                      <FormLabel htmlFor={`${formId}-fieldAlternatePartNumbers`}>{t('items.fieldAlternatePartNumbers')}</FormLabel>
                       <FormInput
+                        id={`${formId}-fieldAlternatePartNumbers`}
                         type="text"
                         value={formData.alternatePartNumbers}
                         onChange={(e) => setFormData({ ...formData, alternatePartNumbers: e.target.value })}
@@ -1011,7 +1023,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
 
                 {/* Image Upload */}
                 <div className="pt-4 border-t">
-                  <FormLabel>{t('items.productImage')}</FormLabel>
+                  <FormLabel htmlFor={`${formId}-image`}>{t('items.productImage')}</FormLabel>
                   <div className="flex flex-col sm:flex-row items-start gap-4 mt-1">
                     {/* Preview */}
                     <div className="flex-shrink-0 w-24 h-24 border-2 border-dashed border-pp-border rounded-lg flex items-center justify-center bg-pp-surface-2 overflow-hidden">
@@ -1041,6 +1053,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                         <p className="text-xs text-pp-fg-muted mt-0.5">{tUi('logoUpload.dropzoneFormats', { maxSizeMB: 5 })}</p>
                         <input
                           ref={imageInputRef}
+                          id={`${formId}-image`}
                           type="file"
                           accept="image/png,image/jpeg,image/jpg,image/webp"
                           className="hidden"
@@ -1088,8 +1101,9 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
             {activeTab === 'pricing' && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <FormLabel>{t('items.fieldCostPrice')}</FormLabel>
+                  <FormLabel htmlFor={`${formId}-fieldCostPrice`}>{t('items.fieldCostPrice')}</FormLabel>
                   <FormInput
+                    id={`${formId}-fieldCostPrice`}
                     type="number"
                     step={moneyInputStep(currency)}
                     value={formData.costPrice}
@@ -1098,8 +1112,9 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                   />
                 </div>
                 <div>
-                  <FormLabel required>{t('items.fieldSellingPrice')}</FormLabel>
+                  <FormLabel htmlFor={`${formId}-fieldSellingPrice`} required>{t('items.fieldSellingPrice')}</FormLabel>
                   <FormInput
+                    id={`${formId}-fieldSellingPrice`}
                     type="number"
                     step={moneyInputStep(currency)}
                     value={formData.sellingPrice}
@@ -1113,23 +1128,24 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                       <span className="text-pp-fg-muted">{t('items.margin')}</span>
                       <span className="font-medium">
                         {parseFloat(formData.sellingPrice) > 0
-                          ? ((parseFloat(formData.sellingPrice) - parseFloat(formData.costPrice)) / parseFloat(formData.sellingPrice) * 100).toFixed(1)
-                          : '0.0'}%
+                          ? formatting.formatPercent((parseFloat(formData.sellingPrice) - parseFloat(formData.costPrice)) / parseFloat(formData.sellingPrice), { ratio: true, minimumFractionDigits: 1, maximumFractionDigits: 1 })
+                          : formatting.formatPercent(0, { minimumFractionDigits: 1 })}
                       </span>
                     </div>
                     <div className="flex justify-between text-sm mt-1">
                       <span className="text-pp-fg-muted">{t('items.markup')}</span>
                       <span className="font-medium">
                         {parseFloat(formData.costPrice) > 0
-                          ? ((parseFloat(formData.sellingPrice) - parseFloat(formData.costPrice)) / parseFloat(formData.costPrice) * 100).toFixed(1)
-                          : 'N/A'}%
+                          ? formatting.formatPercent((parseFloat(formData.sellingPrice) - parseFloat(formData.costPrice)) / parseFloat(formData.costPrice), { ratio: true, minimumFractionDigits: 1, maximumFractionDigits: 1 })
+                          : '–'}
                       </span>
                     </div>
                   </div>
                 )}
                 <div className="md:col-span-2">
-                  <FormLabel>{t('items.fieldTaxTemplate')}</FormLabel>
+                  <FormLabel htmlFor={`${formId}-fieldTaxTemplate`}>{t('items.fieldTaxTemplate')}</FormLabel>
                   <FormSelect
+                    id={`${formId}-fieldTaxTemplate`}
                     value={formData.taxTemplateId}
                     onChange={(e) => setFormData({ ...formData, taxTemplateId: e.target.value })}
                   >
@@ -1150,8 +1166,9 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
               <div className="space-y-4">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
-                    <FormLabel>{t('items.fieldUnit')}</FormLabel>
+                    <FormLabel htmlFor={`${formId}-fieldUnit`}>{t('items.fieldUnit')}</FormLabel>
                     <FormSelect
+                      id={`${formId}-fieldUnit`}
                       value={formData.unit}
                       onChange={(e) => setFormData({ ...formData, unit: e.target.value })}
                     >
@@ -1163,6 +1180,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                       <option value="m">{t('items.unitMeters')}</option>
                       <option value="box">{t('items.unitBox')}</option>
                       <option value="pack">{t('items.unitPack')}</option>
+                      {formData.unit === 'doz' && <option value="doz">{t('items.unitDozen')}</option>}
                     </FormSelect>
                   </div>
                 </div>
@@ -1176,8 +1194,9 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
             {activeTab === 'supplier' && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <FormLabel>{t('items.fieldSupplier')}</FormLabel>
+                  <FormLabel htmlFor={`${formId}-fieldSupplier`}>{t('items.fieldSupplier')}</FormLabel>
                   <AsyncCreatableSelect
+                    inputId={`${formId}-fieldSupplier`}
                     fetchOptions={searchSuppliers}
                     cacheKey="item-form-suppliers"
                     value={formData.supplierId}
@@ -1195,16 +1214,18 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                   />
                 </div>
                 <div>
-                  <FormLabel>{t('items.fieldSupplierPartNumber')}</FormLabel>
+                  <FormLabel htmlFor={`${formId}-fieldSupplierPartNumber`}>{t('items.fieldSupplierPartNumber')}</FormLabel>
                   <FormInput
+                    id={`${formId}-fieldSupplierPartNumber`}
                     type="text"
                     value={formData.supplierPartNumber}
                     onChange={(e) => setFormData({ ...formData, supplierPartNumber: e.target.value })}
                   />
                 </div>
                 <div>
-                  <FormLabel>{t('items.fieldLeadTime')}</FormLabel>
+                  <FormLabel htmlFor={`${formId}-fieldLeadTime`}>{t('items.fieldLeadTime')}</FormLabel>
                   <FormInput
+                    id={`${formId}-fieldLeadTime`}
                     type="number"
                     value={formData.leadTimeDays}
                     onChange={(e) => setFormData({ ...formData, leadTimeDays: e.target.value })}
@@ -1217,8 +1238,9 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
             {activeTab === 'physical' && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <FormLabel>{t('items.fieldWeight')}</FormLabel>
+                  <FormLabel htmlFor={`${formId}-fieldWeight`}>{t('items.fieldWeight')}</FormLabel>
                   <FormInput
+                    id={`${formId}-fieldWeight`}
                     type="number"
                     step="0.001"
                     value={formData.weight}
@@ -1226,8 +1248,9 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                   />
                 </div>
                 <div>
-                  <FormLabel>{t('items.fieldDimensions')}</FormLabel>
+                  <FormLabel htmlFor={`${formId}-fieldDimensions`}>{t('items.fieldDimensions')}</FormLabel>
                   <FormInput
+                    id={`${formId}-fieldDimensions`}
                     type="text"
                     value={formData.dimensions}
                     onChange={(e) => setFormData({ ...formData, dimensions: e.target.value })}
@@ -1242,8 +1265,9 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
               <div className="space-y-4">
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   <div>
-                    <FormLabel>{t('items.fieldPreparationTime')}</FormLabel>
+                    <FormLabel htmlFor={`${formId}-fieldPreparationTime`}>{t('items.fieldPreparationTime')}</FormLabel>
                     <FormInput
+                      id={`${formId}-fieldPreparationTime`}
                       type="number"
                       value={formData.preparationTime}
                       onChange={(e) => setFormData({ ...formData, preparationTime: e.target.value })}
@@ -1251,8 +1275,9 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                     />
                   </div>
                   <div>
-                    <FormLabel>{t('items.fieldCalories')}</FormLabel>
+                    <FormLabel htmlFor={`${formId}-fieldCalories`}>{t('items.fieldCalories')}</FormLabel>
                     <FormInput
+                      id={`${formId}-fieldCalories`}
                       type="number"
                       value={formData.calories}
                       onChange={(e) => setFormData({ ...formData, calories: e.target.value })}
@@ -1260,8 +1285,9 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                     />
                   </div>
                   <div>
-                    <FormLabel>{t('items.fieldSpiceLevel')}</FormLabel>
+                    <FormLabel htmlFor={`${formId}-fieldSpiceLevel`}>{t('items.fieldSpiceLevel')}</FormLabel>
                     <FormSelect
+                      id={`${formId}-fieldSpiceLevel`}
                       value={formData.spiceLevel}
                       onChange={(e) => setFormData({ ...formData, spiceLevel: e.target.value })}
                     >
@@ -1274,8 +1300,9 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                   </div>
                 </div>
                 <div>
-                  <FormLabel>{t('items.fieldAllergens')}</FormLabel>
+                  <FormLabel htmlFor={`${formId}-fieldAllergens`}>{t('items.fieldAllergens')}</FormLabel>
                   <FormInput
+                    id={`${formId}-fieldAllergens`}
                     type="text"
                     value={formData.allergens}
                     onChange={(e) => setFormData({ ...formData, allergens: e.target.value })}
@@ -1284,16 +1311,18 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
-                    <FormLabel>{t('items.fieldAvailableFrom')}</FormLabel>
+                    <FormLabel htmlFor={`${formId}-fieldAvailableFrom`}>{t('items.fieldAvailableFrom')}</FormLabel>
                     <FormInput
+                      id={`${formId}-fieldAvailableFrom`}
                       type="time"
                       value={formData.availableFrom}
                       onChange={(e) => setFormData({ ...formData, availableFrom: e.target.value })}
                     />
                   </div>
                   <div>
-                    <FormLabel>{t('items.fieldAvailableTo')}</FormLabel>
+                    <FormLabel htmlFor={`${formId}-fieldAvailableTo`}>{t('items.fieldAvailableTo')}</FormLabel>
                     <FormInput
+                      id={`${formId}-fieldAvailableTo`}
                       type="time"
                       value={formData.availableTo}
                       onChange={(e) => setFormData({ ...formData, availableTo: e.target.value })}
@@ -1336,8 +1365,9 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
             {activeTab === 'freshness' && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <FormLabel>{t('items.fieldPluCode')}</FormLabel>
+                  <FormLabel htmlFor={`${formId}-fieldPluCode-2`}>{t('items.fieldPluCode')}</FormLabel>
                   <FormInput
+                    id={`${formId}-fieldPluCode-2`}
                     type="text"
                     value={formData.pluCode}
                     onChange={(e) => setFormData({ ...formData, pluCode: e.target.value })}
@@ -1345,16 +1375,18 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                   />
                 </div>
                 <div>
-                  <FormLabel>{t('items.fieldShelfLife')}</FormLabel>
+                  <FormLabel htmlFor={`${formId}-fieldShelfLife`}>{t('items.fieldShelfLife')}</FormLabel>
                   <FormInput
+                    id={`${formId}-fieldShelfLife`}
                     type="number"
                     value={formData.shelfLifeDays}
                     onChange={(e) => setFormData({ ...formData, shelfLifeDays: e.target.value })}
                   />
                 </div>
                 <div>
-                  <FormLabel>{t('items.fieldStorageTemperature')}</FormLabel>
+                  <FormLabel htmlFor={`${formId}-fieldStorageTemperature`}>{t('items.fieldStorageTemperature')}</FormLabel>
                   <FormSelect
+                    id={`${formId}-fieldStorageTemperature`}
                     value={formData.storageTemp}
                     onChange={(e) => setFormData({ ...formData, storageTemp: e.target.value })}
                   >
@@ -1365,8 +1397,9 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                   </FormSelect>
                 </div>
                 <div>
-                  <FormLabel>{t('items.fieldExpiryDate')}</FormLabel>
+                  <FormLabel htmlFor={`${formId}-fieldExpiryDate`}>{t('items.fieldExpiryDate')}</FormLabel>
                   <FormInput
+                    id={`${formId}-fieldExpiryDate`}
                     type="date"
                     value={formData.expiryDate}
                     onChange={(e) => setFormData({ ...formData, expiryDate: e.target.value })}
@@ -1450,8 +1483,9 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                       <div className="p-3 border border-pp-primary rounded bg-pp-info-soft/50 space-y-3">
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           <div>
-                            <FormLabel>{t('items.fieldMake')}</FormLabel>
+                            <FormLabel htmlFor={`${formId}-fieldMake`}>{t('items.fieldMake')}</FormLabel>
                             <CreatableSelect
+                              inputId={`${formId}-fieldMake`}
                               options={compatMakes.map(m => ({ value: m.id, label: m.name }))}
                               value={compatForm.makeId}
                               onChange={(value) => {
@@ -1468,8 +1502,9 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                             />
                           </div>
                           <div>
-                            <FormLabel>{t('items.fieldModel')}</FormLabel>
+                            <FormLabel htmlFor={`${formId}-fieldModel`}>{t('items.fieldModel')}</FormLabel>
                             <CreatableSelect
+                              inputId={`${formId}-fieldModel`}
                               options={compatModels.map(m => ({ value: m.id, label: m.name }))}
                               value={compatForm.modelId}
                               onChange={(value) => setCompatForm(prev => ({ ...prev, modelId: value }))}
@@ -1485,8 +1520,9 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                         </div>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           <div>
-                            <FormLabel>{t('items.fieldYearFrom')}</FormLabel>
+                            <FormLabel htmlFor={`${formId}-fieldYearFrom`}>{t('items.fieldYearFrom')}</FormLabel>
                             <FormInput
+                              id={`${formId}-fieldYearFrom`}
                               type="number"
                               value={compatForm.yearFrom}
                               onChange={(e) => setCompatForm(prev => ({ ...prev, yearFrom: e.target.value }))}
@@ -1496,8 +1532,9 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                             />
                           </div>
                           <div>
-                            <FormLabel>{t('items.fieldYearTo')}</FormLabel>
+                            <FormLabel htmlFor={`${formId}-fieldYearTo`}>{t('items.fieldYearTo')}</FormLabel>
                             <FormInput
+                              id={`${formId}-fieldYearTo`}
                               type="number"
                               value={compatForm.yearTo}
                               onChange={(e) => setCompatForm(prev => ({ ...prev, yearTo: e.target.value }))}
@@ -1601,10 +1638,10 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                           {supplierCosts.map((sc) => (
                             <tr key={sc.id} className="hover:bg-pp-surface-2">
                               <td className="px-3 py-2 text-pp-fg">{sc.supplierName}</td>
-                              <td className="px-3 py-2 text-end font-mono text-pp-fg">{displayMoney(parseFloat(sc.lastCostPrice), currency)}</td>
-                              <td className="px-3 py-2 text-end text-pp-fg-soft">{parseFloat(sc.totalPurchasedQty).toFixed(0)}</td>
+                              <td className="px-3 py-2 text-end font-mono text-pp-fg">{formatting.formatMoney(sc.lastCostPrice, { currency, symbol: true })}</td>
+                              <td className="px-3 py-2 text-end text-pp-fg-soft">{formatting.formatQuantity(sc.totalPurchasedQty, { maximumFractionDigits: 0 })}</td>
                               <td className="px-3 py-2 text-pp-fg-soft">
-                                {sc.lastPurchaseDate ? new Date(sc.lastPurchaseDate).toLocaleDateString() : '-'}
+                                {sc.lastPurchaseDate ? formatting.formatCivilDate(sc.lastPurchaseDate) : '-'}
                                 {sc.lastPurchaseNo && <span className="ms-1 text-xs text-pp-fg-muted">(<bdi dir="ltr">{sc.lastPurchaseNo}</bdi>)</span>}
                               </td>
                             </tr>
@@ -1639,7 +1676,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                         <tbody className="divide-y">
                           {costHistory.map((ch) => (
                             <tr key={ch.id} className="hover:bg-pp-surface-2">
-                              <td className="px-3 py-2 text-pp-fg-soft whitespace-nowrap">{new Date(ch.createdAt).toLocaleDateString()}</td>
+                              <td className="px-3 py-2 text-pp-fg-soft whitespace-nowrap">{formatting.formatCivilDate(ch.createdAt)}</td>
                               <td className="px-3 py-2">
                                 <span className={`inline-block px-2 py-0.5 rounded text-xs font-medium ${
                                   ch.source === 'purchase' ? 'bg-pp-success-soft text-pp-success' :
@@ -1652,11 +1689,11 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                               </td>
                               <td className="px-3 py-2 text-pp-fg-soft">{ch.supplierName || '-'}</td>
                               <td className="px-3 py-2 text-end font-mono whitespace-nowrap">
-                                <span className="text-pp-fg-muted">{displayMoney(parseFloat(ch.previousCostPrice), currency)}</span>
+                                <span className="text-pp-fg-muted">{formatting.formatMoney(ch.previousCostPrice, { currency, symbol: true })}</span>
                                 <ArrowRight size={12} className="inline mx-1 text-pp-fg-muted rtl:-scale-x-100" />
-                                <span className="text-pp-fg">{displayMoney(parseFloat(ch.newCostPrice), currency)}</span>
+                                <span className="text-pp-fg">{formatting.formatMoney(ch.newCostPrice, { currency, symbol: true })}</span>
                               </td>
-                              <td className="px-3 py-2 text-end text-pp-fg-soft">{ch.quantity ? parseFloat(ch.quantity).toFixed(0) : '-'}</td>
+                              <td className="px-3 py-2 text-end text-pp-fg-soft">{ch.quantity ? formatting.formatQuantity(ch.quantity, { maximumFractionDigits: 0 }) : '-'}</td>
                               <td className="px-3 py-2 text-pp-fg-soft">{ch.referenceNo ? <bdi dir="ltr">{ch.referenceNo}</bdi> : '-'}</td>
                             </tr>
                           ))}

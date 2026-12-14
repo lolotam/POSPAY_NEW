@@ -354,6 +354,29 @@ describe('ChatPage and ChatHub', () => {
     })
   })
 
+  it.each([
+    ['en', 'Open chat', 'Team Chat', 'No conversations yet', 'Close chat', 'Switch to AI Assistant'],
+    ['ar', 'فتح المحادثة', 'محادثة الفريق', 'لا توجد محادثات بعد', 'إغلاق المحادثة', 'التبديل إلى مساعد الذكاء الاصطناعي'],
+  ] as const)('localizes the staff chat panel in %s', async (locale, open, title, empty, close, ai) => {
+    currentPathname = '/c/acme/dashboard'
+    const user = userEvent.setup({ delay: null })
+    const fetchMock = jest.mocked(global.fetch)
+    const fallback = fetchMock.getMockImplementation()
+    fetchMock.mockImplementation(async (input, init) => {
+      if (input === '/api/chat/conversations') {
+        return { ok: true, json: async () => ({ data: [] }) } as Response
+      }
+      return fallback!(input, init)
+    })
+
+    await act(async () => { render(<ChatHub />, { locale }) })
+    await user.click(await screen.findByRole('button', { name: open }))
+    await user.click(await screen.findByRole('button', { name: new RegExp(title) }))
+    expect(await screen.findByText(empty)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: close })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: ai })).toBeInTheDocument()
+  })
+
   it('opens NewChatModal from ChatHub staff list header', async () => {
     const user = userEvent.setup({ delay: null })
     expect(within(await openHubNewChat(user)).getByRole('heading', { name: 'New Chat' })).toBeInTheDocument()

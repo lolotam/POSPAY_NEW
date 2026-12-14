@@ -33,7 +33,7 @@ interface Purchase {
   taxAmount: string
   total: string
   paidAmount: string
-  status: 'pending' | 'partial' | 'paid' | 'cancelled'
+  status: 'draft' | 'pending' | 'partial' | 'paid' | 'cancelled'
   notes: string | null
   isReturn: boolean
   createdByName: string | null
@@ -67,6 +67,13 @@ export default function PurchasesPage() {
 
 // ERPNext-style status configuration
 const statusConfig: Record<string, { label: string; color: string; bgColor: string; borderColor: string; dotColor: string }> = {
+  draft: {
+    label: tUi('status.draft'),
+    color: 'text-pp-fg-soft',
+    bgColor: 'bg-pp-surface-2',
+    borderColor: 'border-s-pp-border',
+    dotColor: 'bg-pp-fg-soft',
+  },
   pending: {
     label: tUi('status.unpaid'),
     color: 'text-pp-danger',

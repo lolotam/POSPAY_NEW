@@ -153,6 +153,32 @@ describe('sales namespace — cancellation reasons (A4)', () => {
     expect(onConfirm).toHaveBeenCalledWith('Customer request')
   })
 
+  it.each([
+    ['en', 'Customer request', 'Yes, Cancel Document'],
+    ['ar', 'طلب العميل', 'نعم، ألغِ المستند'],
+  ] as const)('localizes the known invoice void reason without changing its value in %s', async (locale, label, confirm) => {
+    const user = userEvent.setup({ delay: null })
+    const onConfirm = jest.fn()
+    mockFetch.mockResolvedValue({
+      ok: true,
+      json: async () => [{ reason: 'Customer request' }, { reason: 'Tenant custom reason' }],
+    })
+    renderInCompany(
+      <CancellationReasonModal
+        isOpen
+        onClose={jest.fn()}
+        onConfirm={onConfirm}
+        documentType="sales_invoice"
+        salesInvoiceCaptions
+      />,
+      locale,
+    )
+    expect(await screen.findByRole('button', { name: 'Tenant custom reason' })).toBeVisible()
+    await user.click(screen.getByRole('button', { name: label }))
+    await user.click(screen.getByRole('button', { name: confirm }))
+    expect(onConfirm).toHaveBeenCalledWith('Customer request')
+  })
+
   it('keeps free-text Other separate when tenant reasons include "Other" in both Arabic and English', async () => {
     const user = userEvent.setup({ delay: null })
     const onConfirmAr = jest.fn()

@@ -1190,6 +1190,7 @@
     }
   },
   "loyalty": {
+    "defaultProgramName": "Loyalty Rewards",
     "title": "Loyalty Program",
     "subtitle": "Configure customer loyalty rewards",
     "backToSelling": "Back to Selling",
@@ -1234,6 +1235,7 @@
     }
   },
   "posProfiles": {
+    "defaultProfileName": "Default POS",
     "title": "POS Profile",
     "loading": "Loading POS profiles...",
     "add": "Add Profile",

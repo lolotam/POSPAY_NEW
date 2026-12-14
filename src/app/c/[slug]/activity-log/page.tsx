@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl'
 import { Activity, ChevronLeft, ChevronRight, User, FileText, Wrench, Car, Package, Calendar, ShoppingCart, Download, X, Settings, CreditCard, Truck, Warehouse, ClipboardList, Users, Tag, Gift, BarChart3 } from 'lucide-react'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
 import { ExportDialog } from '@/components/import-export/ExportDialog'
+import { useActivityEntityLabel } from '@/hooks/useActivityEntityLabel'
 import { useExport } from '@/hooks/useExport'
 import { useFormatting } from '@/hooks/useFormatting'
 import { useRealtimeData } from '@/hooks/useRealtimeData'
@@ -94,6 +95,7 @@ const entityIcons: Record<string, React.ReactNode> = {
 
 export default function ActivityLogPage() {
   const t = useTranslations('staff')
+  const entityLabel = useActivityEntityLabel()
   // One context and one moment for the whole page (station 2.7): the rows
   // are measured from the same instant, and the absolute moment of a row is
   // read in the effective zone of the tenant.
@@ -117,8 +119,7 @@ export default function ActivityLogPage() {
   })
   const [users, setUsers] = useState<UserOption[]>([])
 
-  // The stored action and entity codes stay the payload; only the caption is
-  // translated, and an unknown code keeps its raw text.
+  // The stored action and entity codes stay the payload; only the captions are translated.
   const actionLabels: Record<string, string> = {
     create: t('activityLog.actions.create'),
     update: t('activityLog.actions.update'),
@@ -133,46 +134,6 @@ export default function ActivityLogPage() {
     logout: t('activityLog.actions.logout'),
     print: t('activityLog.actions.print'),
     export: t('activityLog.actions.export'),
-  }
-
-  const entityTypeLabels: Record<string, string> = {
-    work_order: t('activityLog.entityTypes.work_order'),
-    estimate: t('activityLog.entityTypes.estimate'),
-    customer: t('activityLog.entityTypes.customer'),
-    vehicle: t('activityLog.entityTypes.vehicle'),
-    item: t('activityLog.entityTypes.item'),
-    appointment: t('activityLog.entityTypes.appointment'),
-    sale: t('activityLog.entityTypes.sale'),
-    supplier: t('activityLog.entityTypes.supplier'),
-    purchase: t('activityLog.entityTypes.purchase'),
-    purchase_order: t('activityLog.entityTypes.purchase_order'),
-    category: t('activityLog.entityTypes.category'),
-    gift_card: t('activityLog.entityTypes.gift_card'),
-    employee: t('activityLog.entityTypes.employee'),
-    warehouse: t('activityLog.entityTypes.warehouse'),
-    stock_transfer: t('activityLog.entityTypes.stock_transfer'),
-    stock_take: t('activityLog.entityTypes.stock_take'),
-    held_sale: t('activityLog.entityTypes.held_sale'),
-    settings: t('activityLog.entityTypes.settings'),
-    user: t('activityLog.entityTypes.user'),
-    saved_report: t('activityLog.entityTypes.saved_report'),
-    print_template: t('activityLog.entityTypes.print_template'),
-    letter_head: t('activityLog.entityTypes.letter_head'),
-    notification_template: t('activityLog.entityTypes.notification_template'),
-    vehicle_make: t('activityLog.entityTypes.vehicle_make'),
-    vehicle_model: t('activityLog.entityTypes.vehicle_model'),
-    staff_invite: t('activityLog.entityTypes.staff_invite'),
-    custom_role: t('activityLog.entityTypes.custom_role'),
-    role_permissions: t('activityLog.entityTypes.role_permissions'),
-    sms_settings: t('activityLog.entityTypes.sms_settings'),
-    email_settings: t('activityLog.entityTypes.email_settings'),
-    warehouse_stock: t('activityLog.entityTypes.warehouse_stock'),
-    account: t('activityLog.entityTypes.account'),
-    gl_entry: t('activityLog.entityTypes.gl_entry'),
-    journal_entry: t('activityLog.entityTypes.journal_entry'),
-    payment_entry: t('activityLog.entityTypes.payment_entry'),
-    employee_profile: t('activityLog.entityTypes.employee_profile'),
-    session: t('activityLog.entityTypes.session'),
   }
 
   // Fetch users for filter dropdown
@@ -405,7 +366,7 @@ export default function ActivityLogPage() {
                         {actionLabels[log.action] ?? log.action.replace(/_/g, ' ')}
                       </span>
                       <span className="text-sm font-medium text-pp-fg">
-                        {entityTypeLabels[log.entityType] ?? log.entityType.replace(/_/g, ' ')}
+                        {entityLabel(log.entityType)}
                       </span>
                       {log.entityName && (
                         <span className="text-sm text-pp-fg-soft">

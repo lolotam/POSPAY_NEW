@@ -1,5 +1,6 @@
 'use client'
 
+import { useFormatting } from '@/hooks/useFormatting'
 import { useState, useEffect, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
 import { Button } from '@ui-sdk/react/button'
@@ -102,6 +103,7 @@ function useApiError() {
 }
 
 export default function POSProfilesPage() {
+  const formatting = useFormatting()
   const t = useTranslations('settings')
   const terminology = useTerminology()
   const { messageFor, describeNetwork } = useApiError()
@@ -284,7 +286,7 @@ export default function POSProfilesPage() {
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-semibold text-pp-fg">{profile.name}</span>
+                      <span className="font-semibold text-pp-fg">{profile.name === 'Default POS' && profile.code === 'DEFAULT' ? t('posProfiles.defaultProfileName') : profile.name}</span>
                       {profile.code && (
                         <span className="text-xs bg-pp-surface-2 px-2 py-0.5 rounded font-mono text-pp-fg-soft">
                           <bdi dir="ltr">{profile.code}</bdi>
@@ -313,14 +315,14 @@ export default function POSProfilesPage() {
                         <Users size={12} aria-hidden="true" />
                         {t('posProfiles.usersCount', {
                           count: userCount,
-                          countText: String(userCount),
+                          countText: formatting.formatCount(userCount),
                         })}
                       </span>
                       <span className="flex items-center gap-1">
                         <CreditCard size={12} aria-hidden="true" />
                         {t('posProfiles.paymentMethodsCount', {
                           count: paymentMethodCount,
-                          countText: String(paymentMethodCount),
+                          countText: formatting.formatCount(paymentMethodCount),
                         })}
                       </span>
                     </div>

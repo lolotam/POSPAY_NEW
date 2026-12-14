@@ -1,12 +1,16 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import { useTranslations } from 'next-intl'
 import {
   Sparkles, TrendingUp, TrendingDown, Minus,
   AlertTriangle, Lightbulb, BarChart3, Info,
   RefreshCw, Loader2,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { useFormatting } from '@/hooks/useFormatting'
+
+const disabledMessage = 'AI features are not enabled for this company. An admin can enable AI in Settings.'
 
 interface Insight {
   title: string
@@ -51,6 +55,8 @@ const trendIcons = {
 }
 
 export function AIInsightsWidget() {
+  const t = useTranslations('workspace.dashboard.insights')
+  const { formatWallTime } = useFormatting()
   const [data, setData] = useState<InsightsData | null>(null)
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
@@ -80,11 +86,11 @@ export function AIInsightsWidget() {
       <div className="bg-pp-surface rounded-pp-lg border border-pp-border p-4 min-w-0">
         <div className="flex items-center gap-2 mb-3">
           <Sparkles size={18} className="text-pp-accent" />
-          <h3 className="font-semibold text-pp-fg">AI Insights</h3>
+          <h3 className="font-semibold text-pp-fg">{t('title')}</h3>
         </div>
         <div className="flex items-center justify-center py-6">
           <Loader2 size={20} className="animate-spin text-pp-accent" />
-          <span className="ms-2 text-sm text-pp-fg-muted">Analyzing your business data...</span>
+          <span className="ms-2 text-sm text-pp-fg-muted">{t('analyzing')}</span>
         </div>
       </div>
     )
@@ -95,10 +101,10 @@ export function AIInsightsWidget() {
       <div className="bg-pp-surface rounded-pp-lg border border-pp-border p-4 min-w-0">
         <div className="flex items-center gap-2 mb-3">
           <Sparkles size={18} className="text-pp-fg-muted" />
-          <h3 className="font-semibold text-pp-fg">AI Insights</h3>
+          <h3 className="font-semibold text-pp-fg">{t('title')}</h3>
         </div>
         <p className="text-sm text-pp-fg-muted">
-          {data?.message || 'AI features are not configured.'}
+          {data?.message === disabledMessage ? t('disabled') : data?.message || t('unconfigured')}
         </p>
       </div>
     )
@@ -109,9 +115,9 @@ export function AIInsightsWidget() {
       <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
         <div className="flex items-center gap-2 min-w-0">
           <Sparkles size={18} className="text-pp-accent shrink-0" />
-          <h3 className="font-semibold text-pp-fg">AI Insights</h3>
+          <h3 className="font-semibold text-pp-fg">{t('title')}</h3>
           <span className="text-[10px] bg-pp-accent-soft text-pp-accent-soft-fg px-1.5 py-0.5 rounded-full font-medium">
-            AI
+            {t('badge')}
           </span>
         </div>
         <Button
@@ -121,8 +127,8 @@ export function AIInsightsWidget() {
           onClick={() => fetchInsights(true)}
           disabled={refreshing}
           className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 text-pp-fg-muted focus-visible:ring-offset-pp-surface rounded-pp-md"
-          title="Refresh insights"
-          aria-label="Refresh insights"
+          title={t('refresh')}
+          aria-label={t('refresh')}
         >
           <RefreshCw size={14} className={refreshing ? 'animate-spin' : ''} />
         </Button>
@@ -130,7 +136,7 @@ export function AIInsightsWidget() {
 
       {data.insights.length === 0 ? (
         <p className="text-sm text-pp-fg-muted py-4 text-center">
-          Not enough data yet for insights. Keep using the system!
+          {t('empty')}
         </p>
       ) : (
         <div className="space-y-2.5">
@@ -176,10 +182,10 @@ export function AIInsightsWidget() {
       {data.generatedAt && (
         <div className="mt-3 pt-2 border-t border-pp-border flex flex-wrap items-center justify-between gap-2">
           <span className="text-[10px] text-pp-fg-muted">
-            Updated {new Date(data.generatedAt).toLocaleTimeString()}
+            {t('updated', { time: formatWallTime(data.generatedAt, { seconds: true }) })}
           </span>
           <span className="text-[10px] text-pp-accent flex items-center gap-1">
-            <Sparkles size={9} /> Powered by AI
+            <Sparkles size={9} /> {t('poweredBy')}
           </span>
         </div>
       )}

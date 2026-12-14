@@ -443,6 +443,15 @@ describe('BarcodePrintPage', () => {
     expect(within(row).getByText('9876543210123')).toBeInTheDocument()
   })
 
+  it.each([
+    ['en', 'Letter (Sheet)', 'Search by name, SKU, or barcode...'],
+    ['ar', 'ورق بحجم الرسائل الأمريكي', 'ابحث بالاسم أو رمز الصنف أو الباركود...'],
+  ] as const)('shows paper and item search in %s', async (locale, paper, search) => {
+    renderPage({ locale })
+    expect(await screen.findByRole('option', { name: paper })).toHaveValue('Letter')
+    expect(screen.getByPlaceholderText(search)).toBeInTheDocument()
+  })
+
   it('writes the price of a row the same way in Arabic, with Latin digits', async () => {
     const user = userEvent.setup({ delay: null })
     renderPage({ locale: 'ar' })

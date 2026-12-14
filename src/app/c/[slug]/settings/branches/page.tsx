@@ -1,5 +1,6 @@
 'use client'
 
+import { useFormatting } from '@/hooks/useFormatting'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSession } from 'next-auth/react'
 import { useLocale, useTranslations } from 'next-intl'
@@ -125,7 +126,14 @@ export default function BranchesSettingsPage() {
   const { data: session, status: sessionStatus } = useSession()
   const { tenantSlug, role: companyRole } = useCompany()
   const locale = useLocale()
+  const formatting = useFormatting()
   const t = useTranslations('settings')
+
+  const displayActivityName = useCallback((name: string, nameAr: string | null) => {
+    const key = `businessTypes.${name}` as Parameters<typeof t>[0]
+    if (locale === 'ar' && nameAr?.trim()) return nameAr
+    return t.has(key) ? t(key) : displayLocalizedName(locale, name, nameAr)
+  }, [locale, t])
 
   const role = companyRole || session?.user?.role || ''
   const canManageTenant = sessionStatus !== 'loading' && hasPermission(role, 'manageTenant')
@@ -249,22 +257,18 @@ export default function BranchesSettingsPage() {
   const activitySelectItems = useMemo(() => {
     const items = activeActivities.map((activity) => ({
       value: activity.id,
-      label: displayLocalizedName(locale, activity.name, activity.nameAr),
+      label: displayActivityName(activity.name, activity.nameAr),
       disabled: false,
     }))
     if (editingBranch && !items.some((item) => item.value === editingBranch.activityId)) {
       items.unshift({
         value: editingBranch.activityId,
-        label: displayLocalizedName(
-          locale,
-          editingBranch.activityName,
-          editingBranch.activityNameAr,
-        ),
+        label: displayActivityName(editingBranch.activityName, editingBranch.activityNameAr),
         disabled: true,
       })
     }
     return items
-  }, [activeActivities, editingBranch, locale])
+  }, [activeActivities, editingBranch, displayActivityName])
 
   const branchesById = useMemo(
     () => new Map(branches.map((branch) => [branch.id, branch])),
@@ -702,11 +706,7 @@ export default function BranchesSettingsPage() {
             <tbody className="divide-y divide-pp-border">
               {branches.map((branch) => {
                 const branchLabel = displayLocalizedName(locale, branch.name, branch.nameAr)
-                const activityLabel = displayLocalizedName(
-                  locale,
-                  branch.activityName,
-                  branch.activityNameAr,
-                )
+                const activityLabel = displayActivityName(branch.activityName, branch.activityNameAr)
                 const isActionBusy = pendingActionId === branch.id
 
                 return (
@@ -749,10 +749,10 @@ export default function BranchesSettingsPage() {
                       )}
                     </td>
                     <td className="px-2.5 py-2.5 text-end tabular-nums whitespace-nowrap text-pp-fg sm:px-4">
-                      {branch.warehouseCount}
+                      {formatting.formatCount(branch.warehouseCount)}
                     </td>
                     <td className="px-2.5 py-2.5 text-end tabular-nums whitespace-nowrap text-pp-fg sm:px-4">
-                      {branch.posProfileCount}
+                      {formatting.formatCount(branch.posProfileCount)}
                     </td>
                     <td className="px-2.5 py-2 text-end whitespace-nowrap sm:px-4">
                       <div className="inline-flex items-center justify-end gap-1.5">

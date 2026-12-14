@@ -359,6 +359,21 @@ describe('ThemeToggle on ui-sdk Menu', () => {
 })
 
 describe('GlobalSearch on ui-sdk Autocomplete', () => {
+  it.each([
+    ['en', 'Win32', 'Search... (Ctrl+K)'],
+    ['ar', 'Win32', 'بحث... (Ctrl+K)'],
+    ['en', 'MacIntel', 'Search... (⌘K)'],
+    ['ar', 'MacIntel', 'بحث... (⌘K)'],
+  ] as const)('uses the %s placeholder for %s', (locale, platform, placeholder) => {
+    const platformGetter = jest.spyOn(window.navigator, 'platform', 'get').mockReturnValue(platform)
+    try {
+      renderWithIntl(<GlobalSearch />, { locale })
+      expect(screen.getByRole('combobox')).toHaveAttribute('placeholder', placeholder)
+    } finally {
+      platformGetter.mockRestore()
+    }
+  })
+
   it('focuses the field through the owner ref, supports ArrowDown then Enter navigation, and caps panel height', async () => {
     const user = userEvent.setup({ delay: null })
     const inputRef = { current: null as HTMLInputElement | null }
