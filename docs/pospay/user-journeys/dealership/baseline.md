@@ -63,7 +63,7 @@
 2. اختار «MAKE» (مثال Toyota) و«MODEL» واكتب «YEAR» و«ENGINE CC» (مثال `2000`) و«FOB VALUE» (مثال `4000`) و«EXCHANGE RATE (TO KWD)» (مثال `0.307`).
    - **النتيجة:** ملخص «CIF Value (KWD)» بيتحسب (`KWD 1,228.000`) والأزرار بتتفعّل.
 3. اضغط «Save Import».
-   - **النتيجة:** رسالة «Import IM-<تاريخ>-001 created and taxes calculated»، وقسم «Customs Calculation» بيعرض «CIF (KWD)» `1,228.000` و«Customs Duty (5.00%)» `61.400` و«Total Taxes» `61.400` و«Total Landed Cost» `KWD 1,289.400`. الصفحة بتفضل على «New Import» (مش بتروح للقايمة). في «مسار الاستيراد» الصف: «Import No» `IM-20261214-001`، المركبة «Not linked»، «CIF Value» `KWD 1,228.000`، «Total Taxes» `KWD 61.400`، «Landed Cost» `KWD 1,289.400`، «Pending».
+   - **النتيجة:** رسالة «Import IM-<تاريخ>-<رقم> created and taxes calculated» (لو ضغطت «Calculate Taxes» قبل الحفظ بيظهر «Import IM-... saved successfully»)، وقسم «Customs Calculation» بيعرض «CIF (KWD)» `1,228.000` و«Customs Duty (5.00%)» `61.400` و«Total Taxes» `61.400` و«Total Landed Cost» `KWD 1,289.400`. بعد الحفظ بتنتقل لوحدها لصفحة تفاصيل الاستيراد (`/dealership/imports/<id>`). في بيئة التطوير أول انتقال ممكن ياخد حوالي 15 إلى 20 ثانية (تجميع الصفحة)، فاستنى قبل ما تكرر الحفظ. في «مسار الاستيراد» الصف: «Import No» `IM-20261214-001`، المركبة «Not linked»، «CIF Value» `KWD 1,228.000`، «Total Taxes» `KWD 61.400`، «Landed Cost» `KWD 1,289.400`، «Pending».
 
 ## شروط القبول
 1. إضافة مقرض بتعرض «Financing option added» والصف بقيمه الصحيحة (بما فيها «Rate Range»).
@@ -73,13 +73,12 @@
 5. «Schedule Test Drive» بيعرض «Test drive scheduled» والصف فيه المركبة بالماركة والموديل واسم «Salesperson»، و«Salesperson» غير مطابق لموظف بيترفض برسالة «Salesperson must match one staff member».
 6. «New Valuation» بيعرض «Trade-in valuation created» والصف بالماركة والموديل والسنة والقيم بثلاث خانات.
 7. «Add Dealer» بيفتح النموذج، و«Create Dealer» بيعرض «Dealer created» وبيفتح صفحة الوكيل بالبيانات اللي اتكتبت.
-8. «New Import» بيفتح صفحة الاستيراد، وبعد تعبئة الحقول المطلوبة «Save Import» بيعرض «Import … created and taxes calculated» وبيحسب الجمارك (5% من `1,228.000` = `61.400`) والتكلفة الواصلة `1,289.400`، والصف بيظهر في «مسار الاستيراد».
+8. «New Import» بيفتح صفحة الاستيراد، وبعد تعبئة الحقول المطلوبة «Save Import» بيعرض «Import … created and taxes calculated» (أو «saved successfully») وبينقلك لصفحة التفاصيل، وبيحسب الجمارك (5% من `1,228.000` = `61.400`) والتكلفة الواصلة `1,289.400`، والصف بيظهر في «مسار الاستيراد».
 9. الأرقام المالية بثلاث خانات عشرية.
 10. شاشات المخزون والمبيعات والتمويل وتجارب القيادة والاستبدال والوكلاء (وإضافة وكيل) على 390 و820 من غير تمرير أفقي.
 
 ## ثغرات وقيود معروفة
 - «Salesperson» في تجربة القيادة خانة نص حر من غير قايمة اقتراحات، ولازم تطابق اسم موظف بالظبط، وإلا الحفظ بيرفض: **جديد** (P3، تجربة استخدام).
-- بعد «Save Import» الصفحة بتفضل على «New Import» (من غير انتقال لقايمة «مسار الاستيراد») والمدخلات فاضلة مكانها، فممكن تضغط الحفظ مرتين وتتكرر السجلات: **جديد** (P3، يتأكد).
 - «Supplier» في الاستيراد فاضي لأن مفيش موردين في الشركة التجريبية، والحقل اختياري: ما اتجرّبش اختيار مورد.
 - «New Sale» في «مبيعات السيارات» لسه مش مبنية: بتظهر «Vehicle sale creation coming soon» (متوقع، مش خطأ).
 - وحدة «المعرض» كلها بالإنجليزي على الشاشة العربي (عناوين، أزرار، حقول، رسائل): **جديد** (i18n، اتبلّغ).
