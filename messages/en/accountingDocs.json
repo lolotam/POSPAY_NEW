@@ -269,6 +269,7 @@
     "selectPartyFirst": "Select a party first",
     "fetchInvoicesFailed": "Failed to fetch invoices",
     "enterAmountFirst": "Enter paid amount first",
+    "amountPrecision": "Amounts accept only the decimals of the currency",
     "requiredFields": "Payment type, posting date, and amount are required",
     "partyRequired": "Select a party",
     "modeRequired": "Please select a mode of payment",

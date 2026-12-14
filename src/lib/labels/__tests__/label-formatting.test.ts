@@ -183,6 +183,12 @@ describe('The values a label encodes (T048)', () => {
     expect(await renderText('item.discountCode', ITEM, 'KWD')).toBe('MAKE.PTT')
   })
 
+  it('encodes the stored price in a barcode, never the grouped text a person reads', async () => {
+    await renderBarcode('item.sellingPrice', ITEM)
+
+    expect(mockBarcodeRender).toHaveBeenCalledWith('ean13', '1234.500', expect.anything())
+  })
+
   it('keeps the barcode payload of the item as it is stored', async () => {
     await renderBarcode('item.barcode', ITEM)
 

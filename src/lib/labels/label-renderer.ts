@@ -177,7 +177,11 @@ async function renderElement(
 
   switch (el.type) {
     case 'barcode': {
-      const rawData = resolveField(el.dataField, item, el.customValue, currencySymbol, tenantName, undefined, currency)
+      // A barcode encodes the amount as it is stored, never the grouped text a
+      // person reads: the scanner and the printer read one value.
+      const rawData = el.dataField === 'item.sellingPrice' || el.dataField === 'item.costPrice'
+        ? moneyText(item?.[el.dataField === 'item.sellingPrice' ? 'sellingPrice' : 'costPrice'] ?? '0', currency)
+        : resolveField(el.dataField, item, el.customValue, currencySymbol, tenantName, undefined, currency)
       const barcodeData = (rawData && !validateBarcodeData(el.format, rawData))
         ? rawData
         : getBarcodeFallbackData(el.format)

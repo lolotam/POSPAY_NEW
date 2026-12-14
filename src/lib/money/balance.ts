@@ -11,10 +11,11 @@
  * never refuses a line that the route posts.
  */
 
+import { currencyDecimals } from './currencies'
 import { addMoney, isZeroMoney, roundMoney, subMoney, sumMoney, type MoneyInput } from './money'
 
 /** The text of a decimal amount. */
-const DECIMAL_TEXT = /^[+-]?\d+(?:\.\d+)?$/
+const DECIMAL_TEXT = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/
 
 /**
  * The amount of a line as the text the money module reads, at the decimals of
@@ -24,16 +25,51 @@ const DECIMAL_TEXT = /^[+-]?\d+(?:\.\d+)?$/
  * the screens read an empty field.
  */
 function amountText(value: MoneyInput | null | undefined, currency: string): string {
-  if (value === null || value === undefined || value === '') return roundMoney('0', currency)
-  if (typeof value === 'number') {
-    if (!Number.isFinite(value)) return roundMoney('0', currency)
-    return roundMoney(value, currency)
+  const text = decimalText(value)
+  if (text === null) return roundMoney('0', currency)
+  try {
+    return roundMoney(text, currency)
+  } catch {
+    // An amount with more digits than the money module reads is no amount.
+    return roundMoney('0', currency)
   }
+}
 
+/** The text of an amount that is a decimal, or null when it is not one. */
+function decimalText(value: MoneyInput | null | undefined): string | null {
+  if (value === null || value === undefined || value === '') return null
+  if (typeof value === 'number') return Number.isFinite(value) ? String(value) : null
   const trimmed = value.trim()
-  if (!DECIMAL_TEXT.test(trimmed)) return roundMoney('0', currency)
+  return DECIMAL_TEXT.test(trimmed) ? trimmed : null
+}
 
-  return roundMoney(trimmed, currency)
+/**
+ * Whether an amount carries a digit beyond the decimals of the currency, or
+ * more digits than the money module reads.
+ *
+ * The routes refuse such an amount, so a screen that rounds it to the currency
+ * must not tell the person that the lines balance: nine point nine nine five
+ * is no amount in Riyal.
+ */
+function hasExcessDigits(value: MoneyInput | null | undefined, currency: string): boolean {
+  const text = decimalText(value)
+  if (text === null) return typeof value === 'number' && Number.isFinite(value)
+  const fraction = text.split('.')[1] ?? ''
+  if (/[^0]/.test(fraction.slice(currencyDecimals(currency)))) return true
+  try {
+    roundMoney(text, currency)
+    return false
+  } catch {
+    return true
+  }
+}
+
+/** Whether any of the amounts carries more precision than the currency holds. */
+export function hasExcessPrecision(
+  values: readonly (MoneyInput | null | undefined)[],
+  currency: string,
+): boolean {
+  return values.some((value) => hasExcessDigits(value, currency))
 }
 
 /**
@@ -73,6 +109,7 @@ export function isBalancedAmounts(
   credits: readonly MoneyInput[],
   currency: string,
 ): boolean {
+  if (hasExcessPrecision(debits, currency) || hasExcessPrecision(credits, currency)) return false
   return isZeroMoney(balanceDifference(debits, credits, currency), currency)
 }
 

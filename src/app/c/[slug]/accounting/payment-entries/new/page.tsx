@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import { useTranslations } from 'next-intl'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 import { moneyInputStep } from '@/lib/money'
-import { compareMoney, subMoney, sumAmounts, unallocatedPaymentAmount } from '@/lib/money'
+import { compareMoney, hasExcessPrecision, subMoney, sumAmounts, unallocatedPaymentAmount } from '@/lib/money'
 import { moneyNumber, moneyText } from '@/lib/utils/money-values'
 import { useFormatting } from '@/hooks/useFormatting'
 import { useRouter, useSearchParams } from 'next/navigation'
@@ -412,6 +412,10 @@ function NewPaymentEntryPageInner() {
     }
     if (!form.modeOfPaymentId) {
       toast.error(t('newPaymentEntry.modeRequired'))
+      return
+    }
+    if (hasExcessPrecision([form.paidAmount, ...allocatedAmounts, ...deductionAmounts], currency)) {
+      toast.error(t('newPaymentEntry.amountPrecision'))
       return
     }
 
