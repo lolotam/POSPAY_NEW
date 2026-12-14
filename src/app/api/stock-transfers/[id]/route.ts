@@ -806,8 +806,11 @@ function missingSerialsRefusal(
     if (missing.length === 0) return null
     return { error: 'Missing serial numbers are named on an item without serial numbers', code: 'SERIAL_SHORTFALL_MISMATCH' }
   }
-  if (shortMilli % 1000 !== 0) {
-    return { error: 'A serial-tracked item arrives short by whole units', code: 'SERIAL_SHORTFALL_MISMATCH' }
+  // The ship moves ceil(quantity) serials, so a fractional line carries one
+  // serial more than its whole units and no count of names can say which
+  // part arrived: a short receipt of such a line is refused, as before.
+  if (line.shippedMilli % 1000 !== 0 || line.receivedMilli % 1000 !== 0) {
+    return { error: 'A serial-tracked line with a fractional quantity cannot be received short', code: 'SERIAL_SHORTFALL_MISMATCH' }
   }
   // A receipt without the field comes from a client that cannot name serials:
   // it is refused even when an unserialized unit could explain the shortfall,
@@ -828,15 +831,6 @@ function missingSerialsRefusal(
       error: atLeast === atMost
         ? `Name the ${atLeast} serial number(s) that did not arrive`
         : `Name between ${atLeast} and ${atMost} serial number(s) that did not arrive`,
-      code: missing.length === 0 ? 'SERIAL_SHORTFALL_NAMES_REQUIRED' : 'SERIAL_SHORTFALL_MISMATCH',
-    }
-  }
-  // The ship moves ceil(quantity) serials, so a fractional line can carry
-  // one more serial than whole units: the serials left can never exceed the
-  // units that arrived.
-  if (shipped.length - missing.length > Math.ceil(line.receivedMilli / 1000)) {
-    return {
-      error: `Name at least ${shipped.length - Math.ceil(line.receivedMilli / 1000)} serial number(s) that did not arrive`,
       code: missing.length === 0 ? 'SERIAL_SHORTFALL_NAMES_REQUIRED' : 'SERIAL_SHORTFALL_MISMATCH',
     }
   }
