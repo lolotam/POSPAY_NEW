@@ -1,15 +1,9 @@
 import { screen, waitFor } from '@testing-library/react'
 import { renderWithIntl as render } from '@/test-utils/intl'
 import userEvent from '@testing-library/user-event'
-import { __resetSharedReadsForTests } from '@/lib/client/shared-read'
 import { StockTransferFormModal } from '@/components/modals/StockTransferFormModal'
 
 const mockPush = jest.fn()
-
-// The warehouse selector reads through the shared read, keyed by the session.
-jest.mock('next-auth/react', () => ({
-  useSession: () => ({ data: { user: { id: 'user-1', tenantId: 'tenant-1' } }, status: 'authenticated' }),
-}))
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: mockPush }),
@@ -91,7 +85,6 @@ describe('StockTransferFormModal', () => {
   const originalFetch = global.fetch
 
   beforeEach(() => {
-    __resetSharedReadsForTests()
     jest.clearAllMocks()
     global.fetch = createFetchMock()
   })

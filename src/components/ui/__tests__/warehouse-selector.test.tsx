@@ -26,13 +26,7 @@ beforeAll(() => {
   }
 })
 
-// QA #226: the selector reads through the shared read, keyed by the session.
-jest.mock('next-auth/react', () => ({
-  useSession: () => ({ data: { user: { id: 'user-1', tenantId: 'tenant-1' } }, status: 'authenticated' }),
-}))
-
 import { WarehouseSelector, useUserWarehouse } from '@/components/ui/warehouse-selector'
-import { __resetSharedReadsForTests } from '@/lib/client/shared-read'
 
 function createDeferred<T>() {
   let resolve!: (value: T) => void
@@ -54,7 +48,6 @@ describe('WarehouseSelector on ui-sdk Select', () => {
 
   beforeEach(() => {
     jest.clearAllMocks()
-    __resetSharedReadsForTests()
   })
 
   afterEach(() => {
@@ -328,9 +321,7 @@ describe('WarehouseSelector on ui-sdk Select', () => {
       expect(consoleErrorSpy).toHaveBeenCalledWith('Error fetching warehouses (503)')
     })
 
-    // Trigger refetch -> rejected fetch. The list of this URL was read a
-    // moment ago and the shared read would serve it: start from no answer.
-    __resetSharedReadsForTests()
+    // Trigger refetch -> rejected fetch
     rerender(<WarehouseSelector value={null} onChange={jest.fn()} userOnly={false} />)
     await waitFor(() => {
       expect(consoleErrorSpy).toHaveBeenCalledWith(
@@ -340,7 +331,7 @@ describe('WarehouseSelector on ui-sdk Select', () => {
     })
   })
 
-  it('reads the list once when a screen mounts the selector more than once (QA #226)', async () => {
+  it('reads the list once when a screen mounts the selector twice at the same moment (QA #226)', async () => {
     const fetchMock = jest.fn(async () => ({ ok: true, status: 200, json: async () => twoWarehouses }) as Response)
     global.fetch = fetchMock
 
@@ -351,8 +342,23 @@ describe('WarehouseSelector on ui-sdk Select', () => {
       </>,
     )
 
-    await waitFor(() => expect(screen.getAllByRole('combobox')[1]).not.toBeDisabled())
+    await waitFor(() => {
+      for (const trigger of screen.getAllByRole('combobox')) expect(trigger).not.toBeDisabled()
+    })
     expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('reads the list again for a selector that mounts after the first read was answered', async () => {
+    const fetchMock = jest.fn(async () => ({ ok: true, status: 200, json: async () => twoWarehouses }) as Response)
+    global.fetch = fetchMock
+
+    const first = renderWithIntl(<WarehouseSelector value={null} onChange={jest.fn()} userOnly />)
+    await waitFor(() => expect(screen.getByRole('combobox')).not.toBeDisabled())
+    first.unmount()
+    renderWithIntl(<WarehouseSelector value={null} onChange={jest.fn()} userOnly />)
+    await waitFor(() => expect(screen.getByRole('combobox')).not.toBeDisabled())
+
+    expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
   it('preserves useUserWarehouse hook behavior', async () => {
