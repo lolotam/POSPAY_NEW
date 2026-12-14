@@ -77,6 +77,7 @@ jest.mock('@/lib/notifications/auto-trigger', () => ({
 import { closeAllPools, db } from '@/lib/db'
 import * as schema from '@/lib/db/schema'
 import { POST as addLayawayPayment } from '@/app/api/layaways/[id]/payments/route'
+import { POST as createLayaway } from '@/app/api/layaways/route'
 const TENANT_ID = '11111111-1111-4111-8111-1111111111c1'
 const ACTIVITY_ID = '22222222-2222-4222-8222-2222222222c1'
 const BRANCH_ID = '33333333-3333-4333-8333-3333333333c1'
@@ -215,6 +216,34 @@ async function pay(amount: string, paymentMethod: 'cash' | 'card' = 'cash'): Pro
 
 async function setSettings(values: Partial<typeof schema.accountingSettings.$inferInsert>): Promise<void> {
   await db.update(schema.accountingSettings).set(values).where(eq(schema.accountingSettings.tenantId, TENANT_ID))
+}
+
+/**
+ * Creates a layaway with a deposit: the deposit is posted to the ledger in
+ * the same transaction as the create.
+ */
+async function createLayawayWithDeposit(depositAmount: string): Promise<RouteAnswer> {
+  return readAnswer(
+    await createLayaway(
+      postRequest('http://localhost/api/layaways', {
+        customerId: CUSTOMER_ID,
+        items: [{ itemId: ITEM_ID, itemName: 'Layaway Item', quantity: 1, unitPrice: 20 }],
+        depositAmount: Number(depositAmount),
+        taxAmount: 0,
+      }),
+    ),
+  )
+}
+
+/** Nothing of the create was kept: no layaway, no line, no receipt, no ledger row. */
+async function expectNothingCreated(glBefore: number): Promise<void> {
+  const contracts = await db.select().from(schema.layaways).where(eq(schema.layaways.tenantId, TENANT_ID))
+  expect(contracts).toHaveLength(0)
+  const lines = await db.select().from(schema.layawayItems).where(eq(schema.layawayItems.tenantId, TENANT_ID))
+  expect(lines).toHaveLength(0)
+  const receipts = await db.select().from(schema.layawayPayments).where(eq(schema.layawayPayments.tenantId, TENANT_ID))
+  expect(receipts).toHaveLength(0)
+  expect((await glRows()).length).toBe(glBefore)
 }
 
 /** Nothing of the instalment was kept: no receipt, no paid amount, no ledger row. */
@@ -434,5 +463,44 @@ describe('R34: an instalment whose posting fails is not saved (PGlite)', () => {
     expect((answer.body as { code?: string }).code).toBe('GL_POSTING_FAILED')
     await expectNothingSaved(before)
     await setSettings({ currentFiscalYearId: FY_ID })
+  })
+
+  // The deposit of a new layaway is posted to the ledger in the same
+  // transaction as the create: a refusal of the ledger rolls the whole create
+  // back, so no layaway, no line, no receipt and no ledger row are kept.
+  it('refuses the layaway with a deposit and keeps nothing when the ledger refuses the posting (inactive cash account)', async () => {
+    await db.update(schema.chartOfAccounts).set({ isActive: false }).where(eq(schema.chartOfAccounts.id, ACC_CASH))
+    const before = (await glRows()).length
+
+    const answer = await createLayawayWithDeposit('5.000')
+    expect(answer.status).toBe(409)
+    expect((answer.body as { code?: string }).code).toBe('GL_POSTING_FAILED')
+    await expectNothingCreated(before)
+  })
+
+  it('refuses the layaway with a deposit and keeps nothing when the advance account is not configured while posting is on', async () => {
+    await setSettings({ defaultAdvanceReceivedAccountId: null })
+    const before = (await glRows()).length
+
+    const answer = await createLayawayWithDeposit('5.000')
+    expect(answer.status).toBe(400)
+    expect((answer.body as { code?: string }).code).toBe('GL_ACCOUNTS_MISSING')
+    await expectNothingCreated(before)
+  })
+
+  it('creates the layaway with a deposit and without any ledger row when posting is off (guard)', async () => {
+    await setSettings({ autoPostSales: false })
+    const before = (await glRows()).length
+
+    const answer = await createLayawayWithDeposit('5.000')
+    expect(answer.status).toBe(200)
+    expect((await glRows()).length).toBe(before)
+
+    const contracts = await db.select().from(schema.layaways).where(eq(schema.layaways.tenantId, TENANT_ID))
+    expect(contracts).toHaveLength(1)
+    expect(contracts[0].paidAmount).toBe('5.000')
+    const receipts = await db.select().from(schema.layawayPayments).where(eq(schema.layawayPayments.tenantId, TENANT_ID))
+    expect(receipts).toHaveLength(1)
+    expect(receipts[0].amount).toBe('5.000')
   })
 })

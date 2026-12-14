@@ -8,6 +8,7 @@ import { addMoney, compareMoney, mulMoney, subMoney, sumMoney, type MoneyInput }
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyNumber, moneyText } from '@/lib/utils/money-values'
 import { ensureKnetModeOfPayment } from '@/lib/accounting/modes-of-payment'
+import { LayawayPostingAccountsMissingError, LayawayPostingFailedError } from '@/lib/accounting/layaway-posting'
 import type { TaxBreakdownItem } from '@/lib/utils/tax-template'
 
 // Accept any drizzle DB instance (PgTransaction or NodePgDatabase)
@@ -2079,67 +2080,88 @@ export async function postLayawayPaymentToGL(
   const config = await getAccountingConfig(tx, tenantId)
   if (!config || !config.autoPostSales) return null
 
-  if (!config.currentFiscalYearId) {
-    throw new Error('No active fiscal year configured. Please set a current fiscal year in Accounting Settings.')
-  }
-
-  if (!config.defaultAdvanceReceivedAccountId || !config.defaultCashAccountId) {
-    return null // Required accounts not configured, skip
-  }
-
   // The currency of the tenant decides the decimals of every amount posted here.
   const currency = await getTenantCurrency(tx, tenantId)
 
   const amount = moneyNumber(data.amount, currency)
   if (amount <= 0) return null
 
-  const costCenterId = data.costCenterId || config.defaultCostCenterId || null
+  // Station R34: with the posting ON the voucher is mandatory. A payment that
+  // is kept without its voucher leaves the books wrong, so a refusal of the
+  // ledger rolls the transaction of the caller back instead of being logged
+  // and ignored. The two refusals are told apart: a missing account is a
+  // setting of the company (GL_ACCOUNTS_MISSING), any other refusal is a
+  // state of the books (GL_POSTING_FAILED).
+  try {
+    if (!config.defaultAdvanceReceivedAccountId || !config.defaultCashAccountId) {
+      throw new LayawayPostingAccountsMissingError()
+    }
 
-  // Resolve payment account from Modes of Payment
-  const modeAccount = await resolvePaymentAccountFromMode(tx, tenantId, data.paymentMethod)
-  let paymentAccountId: string
-  if (modeAccount) {
-    paymentAccountId = modeAccount
-  } else if (data.paymentMethod === 'cash') {
-    paymentAccountId = config.defaultCashAccountId
-  } else if (
-    data.paymentMethod === 'bank_transfer' ||
-    data.paymentMethod === 'card' ||
-    data.paymentMethod === 'knet'
-  ) {
-    paymentAccountId = config.defaultBankAccountId || config.defaultCashAccountId
-  } else {
-    console.warn(`[GL] No Mode of Payment found for layaway method "${data.paymentMethod}" (tenant: ${tenantId}). Falling back to default Cash account.`)
-    paymentAccountId = config.defaultCashAccountId
+    if (!config.currentFiscalYearId) {
+      throw new LayawayPostingFailedError(
+        'No active fiscal year configured. Please set a current fiscal year in Accounting Settings.'
+      )
+    }
+
+    const costCenterId = data.costCenterId || config.defaultCostCenterId || null
+
+    // Resolve payment account from Modes of Payment
+    const modeAccount = await resolvePaymentAccountFromMode(tx, tenantId, data.paymentMethod)
+    let paymentAccountId: string
+    if (modeAccount) {
+      paymentAccountId = modeAccount
+    } else if (data.paymentMethod === 'cash') {
+      paymentAccountId = config.defaultCashAccountId
+    } else if (
+      data.paymentMethod === 'bank_transfer' ||
+      data.paymentMethod === 'card' ||
+      data.paymentMethod === 'knet'
+    ) {
+      paymentAccountId = config.defaultBankAccountId || config.defaultCashAccountId
+    } else {
+      console.warn(`[GL] No Mode of Payment found for layaway method "${data.paymentMethod}" (tenant: ${tenantId}). Falling back to default Cash account.`)
+      paymentAccountId = config.defaultCashAccountId
+    }
+
+    const entries: GLEntryInput[] = [
+      {
+        accountId: paymentAccountId,
+        debit: amount,
+        costCenterId,
+        remarks: `Layaway deposit received (${data.paymentMethod})`,
+      },
+      {
+        accountId: config.defaultAdvanceReceivedAccountId,
+        credit: amount,
+        partyType: 'customer',
+        partyId: data.customerId,
+        costCenterId,
+        remarks: 'Customer layaway deposit',
+      },
+    ]
+
+    return await createGLEntries(tx, {
+      tenantId,
+      postingDate: data.paymentDate,
+      voucherType: 'layaway_payment',
+      voucherId: data.layawayId,
+      voucherNumber: data.layawayNo,
+      fiscalYearId: config.currentFiscalYearId,
+      currency,
+      entries,
+    })
+  } catch (error) {
+    // The refusals of this function keep their own code: the caller maps them
+    // to the answer of the route.
+    if (error instanceof LayawayPostingAccountsMissingError || error instanceof LayawayPostingFailedError) {
+      throw error
+    }
+
+    throw new LayawayPostingFailedError(
+      error instanceof Error ? error.message : 'The ledger refused the voucher of the payment.',
+      { cause: error },
+    )
   }
-
-  const entries: GLEntryInput[] = [
-    {
-      accountId: paymentAccountId,
-      debit: amount,
-      costCenterId,
-      remarks: `Layaway deposit received (${data.paymentMethod})`,
-    },
-    {
-      accountId: config.defaultAdvanceReceivedAccountId,
-      credit: amount,
-      partyType: 'customer',
-      partyId: data.customerId,
-      costCenterId,
-      remarks: 'Customer layaway deposit',
-    },
-  ]
-
-  return createGLEntries(tx, {
-    tenantId,
-    postingDate: data.paymentDate,
-    voucherType: 'layaway_payment',
-    voucherId: data.layawayId,
-    voucherNumber: data.layawayNo,
-    fiscalYearId: config.currentFiscalYearId,
-    currency,
-    entries,
-  })
 }
 
 // ─── Layaway Forfeit GL ─────────────────────────────────────────

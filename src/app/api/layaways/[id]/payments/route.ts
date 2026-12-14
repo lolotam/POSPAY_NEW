@@ -4,6 +4,7 @@ import { layaways, layawayPayments, users } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { postLayawayPaymentToGL } from '@/lib/accounting/auto-post'
+import { layawayPostingRefusal } from '@/lib/accounting/layaway-posting'
 import { addMoney, compareMoney, parseMoneyInput, subMoney, toDbAmount } from '@/lib/money'
 import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
@@ -203,19 +204,21 @@ export async function POST(
     }).returning()
 
     // Post payment to GL: Dr Cash/Bank, Cr Advance Received
-    try {
-      await postLayawayPaymentToGL(tx, session.user.tenantId, {
-        layawayId: id,
-        layawayNo: layaway.layawayNo,
-        paymentDate: new Date().toISOString().split('T')[0],
-        amount: moneyNumber(effectiveAmount, currency),
-        paymentMethod: effectiveMethod,
-        customerId: layaway.customerId,
-        costCenterId: null,
-      })
-    } catch (glErr) {
-      console.warn('[GL] Failed to post layaway payment GL entry:', glErr)
-    }
+    //
+    // Station R34: with the automatic posting ON the voucher is mandatory. A
+    // refusal of the ledger is not logged and forgotten: it leaves the
+    // transaction, the transaction rolls back and the answer of the route is
+    // the coded refusal (see the catch below). With the posting OFF nothing
+    // is posted and the instalment is kept as it was.
+    await postLayawayPaymentToGL(tx, session.user.tenantId, {
+      layawayId: id,
+      layawayNo: layaway.layawayNo,
+      paymentDate: new Date().toISOString().split('T')[0],
+      amount: moneyNumber(effectiveAmount, currency),
+      paymentMethod: effectiveMethod,
+      customerId: layaway.customerId,
+      costCenterId: null,
+    })
 
     // Update layaway paidAmount, balanceDue, and status
     const currentPaid = moneyText(layaway.paidAmount, currency)
@@ -250,6 +253,15 @@ export async function POST(
       tenantId: session.user.tenantId,
       id,
     }
+  }).catch((error: unknown) => {
+    // Station R34: a refusal of the ledger leaves the transaction, so the
+    // transaction rolls back and nothing of the instalment is kept (no
+    // receipt, no paid amount, no ledger row). The answer of the route is
+    // built here, outside the transaction: a missing account is a setting of
+    // the company (400), any other refusal is a state of the books (409).
+    const refusal = layawayPostingRefusal(error)
+    if (!refusal) throw error
+    return { error: NextResponse.json(refusal.body, { status: refusal.status }) }
   })
 
   if (!result) {
