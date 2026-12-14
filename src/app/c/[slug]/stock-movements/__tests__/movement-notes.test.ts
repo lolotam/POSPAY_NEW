@@ -46,11 +46,17 @@ describe('the sign of a movement', () => {
   })
 
   it.each([
-    ['Stock take ST-1: surplus of 4 units', '4.000', '+'],
-    ['Stock take ST-1: shortage of 3 units', '3.000', '-'],
-    ['Bulk adjustment: recount', '3.000', ''],
-    [null, '3.000', ''],
-  ])('a stock-take adjustment with the note %s and quantity %s shows "%s"', (note, quantity, sign) => {
-    expect(movementSign('adjustment', quantity, note)).toBe(sign)
+    ['Stock take ST-1: surplus of 4 units', '4.000', 'stock_take', '+'],
+    ['Stock take ST-1: shortage of 3 units', '3.000', 'stock_take', '-'],
+    ['Stock take ST-1: shortage of 3 units', '0.000', 'stock_take', ''],
+    ['Stock take A: shortage-9: surplus of 2 units', '2.000', 'stock_take', '+'],
+    ['Bulk adjustment: recount', '3.000', 'stock_take', ''],
+    [null, '3.000', 'stock_take', ''],
+    // A person's reason that copies the prefix must not set the sign.
+    ['Stock take ST-9: surplus', '3.000', 'bulk_adjustment', ''],
+    ['Stock take ST-9: shortage', '3.000', 'manual_adjustment', ''],
+    ['Stock take ST-9: shortage', '3.000', null, ''],
+  ])('an adjustment with the note %s, quantity %s and reference %s shows "%s"', (note, quantity, reference, sign) => {
+    expect(movementSign('adjustment', quantity, note, reference)).toBe(sign)
   })
 })
