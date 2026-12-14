@@ -12,7 +12,7 @@
 
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { NextRequest } from 'next/server'
-import { eq, sql } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import jwt from 'jsonwebtoken'
 import bcrypt from 'bcryptjs'
 import * as schema from '@/lib/db/schema'
@@ -541,6 +541,38 @@ describe('the routes that write a person end the sessions opened before the writ
 
     const user = await capturedTransferAuthorize!({ transferToken }, AUTHORIZE_REQUEST)
     expect(user).toBeNull()
+  })
+
+  async function issueFor(slug: string) {
+    mockAccountSession = {
+      user: { id: ACCOUNT_TRANSFER, accountId: ACCOUNT_TRANSFER, email: 'transfer@routes.test' },
+    }
+    return issueTransfer(
+      new NextRequest('http://localhost/api/account-auth/transfer', {
+        method: 'POST',
+        headers: REQUEST_HEADERS,
+        body: JSON.stringify({ tenantSlug: slug }),
+      }),
+    )
+  }
+
+  it('the transfer issuer refuses a company that is not active', async () => {
+    await withoutTenant((tx) => tx.update(schema.tenants).set({ status: 'locked' }).where(eq(schema.tenants.id, TENANT_B)))
+    try {
+      expect((await issueFor(SLUG_B)).status).toBe(404)
+    } finally {
+      await withoutTenant((tx) => tx.update(schema.tenants).set({ status: 'active' }).where(eq(schema.tenants.id, TENANT_B)))
+    }
+  })
+
+  it('the transfer issuer refuses a membership that is not active', async () => {
+    const membership = and(eq(schema.accountTenants.accountId, ACCOUNT_TRANSFER), eq(schema.accountTenants.tenantId, TENANT_B))
+    await withoutTenant((tx) => tx.update(schema.accountTenants).set({ isActive: false }).where(membership))
+    try {
+      expect((await issueFor(SLUG_B)).status).toBe(403)
+    } finally {
+      await withoutTenant((tx) => tx.update(schema.accountTenants).set({ isActive: true }).where(membership))
+    }
   })
 
   it('a transfer token that carries no version is refused (S-10)', async () => {

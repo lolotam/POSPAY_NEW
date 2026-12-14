@@ -127,6 +127,7 @@ export const SYSTEM_PATH_ALLOWLIST: readonly string[] = [
   // The transfer token is minted from the account portal, which has no company
   // session: the version of the sessions of the person is read on the company of
   // the slug.
+  // account portal, no company session; auth = accountAuth + active membership
   'src/app/api/account-auth/transfer/route.ts',
   // The account usage breakdown reads the storage of a company of the account.
   'src/app/api/account/usage/[tenantId]/breakdown/route.ts',
@@ -321,6 +322,7 @@ export const PRIVILEGED_DB_REASONS: Readonly<Record<string, string>> = {
   // settings and the shared vehicle reference data sit outside the branch
   // hierarchy.
   'src/app/api/account-auth/heartbeat/route.ts': 'accounts',
+  // account portal, no company session; auth = accountAuth + active membership
   'src/app/api/account-auth/transfer/route.ts': 'tenants, account_tenants',
   'src/app/api/account-auth/validate/route.ts': 'accounts',
   'src/app/api/ai/chat/route.ts': 'tenants',

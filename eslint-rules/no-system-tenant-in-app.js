@@ -32,6 +32,7 @@ const ALLOWED_FILES = {
   // The transfer token is minted from the account portal, which has no company
   // session: the version of the sessions of the person is read on the company of
   // the slug.
+  // account portal, no company session; auth = accountAuth + active membership
   'src/app/api/account-auth/transfer/route.ts': 'the transfer token is minted from the account portal, which has no company session',
   // The account usage breakdown reads the storage of a company of the account.
   'src/app/api/account/usage/[tenantId]/breakdown/route.ts': 'the account usage breakdown has no company session',
