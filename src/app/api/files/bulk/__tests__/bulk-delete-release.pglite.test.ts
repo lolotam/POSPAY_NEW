@@ -65,6 +65,9 @@ const PUBLIC_THUMB = `https://cdn.example.com/thumbnails/${SLUG}/ab/doc-thumb.pn
 const PRIVATE_COPY = `/storage/private/${SLUG}/ab/doc-copy.png`
 const SHARED_URL = `https://cdn.example.com/${SLUG}/cd/shared.png`
 
+const SAME_CONTENT_A = 'c2300000-0000-4000-8000-000000000005'
+const SAME_CONTENT_B = 'c2300000-0000-4000-8000-000000000006'
+const FAIL_FIRST = 'c2300000-0000-4000-8000-000000000007'
 const ROW_REFUSED = 'c2300000-0000-4000-8000-000000000004'
 const ROW_WITH_COPY = 'c2300000-0000-4000-8000-000000000001'
 const SHARED_A = 'c2300000-0000-4000-8000-000000000002'
@@ -188,5 +191,33 @@ describe('the bulk delete releases the objects of the deleted rows (PGlite)', ()
     expect(response.status).toBe(503)
     expect(await rowsLeft([ROW_REFUSED])).toBe(1)
     expect(deletedKeys()).toEqual([])
+  })
+
+  it('keeps the object of a row left with the same content under another url form', async () => {
+    await withoutTenant((tx) => tx.insert(schema.files).values([
+      fileRow(SAME_CONTENT_A, `https://cdn.example.com/${SLUG}/gh/same.png`, { contentHash: 'same-content' }),
+      fileRow(SAME_CONTENT_B, `/uploads/${SLUG}/gh//same.png`, { contentHash: 'same-content' }),
+    ]))
+
+    const response = await bulk(bulkDelete([SAME_CONTENT_A]))
+
+    expect(response.status).toBe(200)
+    expect(deletedKeys()).toEqual([])
+  })
+
+  it('keeps removing the other objects when one removal fails, and still answers the committed delete', async () => {
+    await withoutTenant((tx) => tx.insert(schema.files).values(
+      fileRow(FAIL_FIRST, `https://cdn.example.com/${SLUG}/ij/one.png`, {
+        thumbnailUrl: `https://cdn.example.com/thumbnails/${SLUG}/ij/one-thumb.png`,
+        privateFileUrl: `/storage/private/${SLUG}/ij/one.png`,
+      })
+    ))
+    mockDelete.mockRejectedValueOnce(new Error('bucket down'))
+
+    const response = await bulk(bulkDelete([FAIL_FIRST]))
+
+    expect(response.status).toBe(200)
+    expect(await rowsLeft([FAIL_FIRST])).toBe(0)
+    expect(mockDelete).toHaveBeenCalledTimes(3)
   })
 })
