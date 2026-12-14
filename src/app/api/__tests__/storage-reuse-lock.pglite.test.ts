@@ -168,7 +168,7 @@ describe('a writer that reuses a stored object locks its source first (PGlite)',
 
     expect(response.status).toBe(200)
     expect(mockUpload).not.toHaveBeenCalled()
-    const lock = indexOf(/from "files".*for share skip locked/is)
+    const lock = indexOf(/from "files"[\s\S]*for share skip locked/i)
     const insert = indexOf(/insert into "files"/i)
     expect(lock).toBeGreaterThanOrEqual(0)
     expect(insert).toBeGreaterThan(lock)
@@ -191,7 +191,7 @@ describe('a writer that reuses a stored object locks its source first (PGlite)',
     }))
 
     expect(response.status).toBe(200)
-    const lock = indexOf(/from "files".*for share/is)
+    const lock = indexOf(/from "files"[\s\S]*for share/i)
     const insert = indexOf(/insert into "files"/i)
     expect(lock).toBeGreaterThanOrEqual(0)
     expect(insert).toBeGreaterThan(lock)
