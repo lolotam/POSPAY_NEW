@@ -15,6 +15,7 @@ import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { canReuseStoredObject } from '@/lib/files/attachment-storage'
 import { privateStorageUnavailableResponse } from '@/lib/files/private-storage-http'
+import { assertPrivateStorageForUrls } from '@/lib/files/r2'
 import { lockRowForReuse } from '@/lib/files/reuse-lock'
 import { deleteObjectIfUnreferenced } from '@/lib/files/storage-lifecycle'
 
@@ -183,19 +184,29 @@ export async function POST(
         fileUrl = stored.fileUrl
       }
 
-      // Delete old diagram file records
-      const oldFiles = await db.query.files.findMany({
-        where: and(
+      // Delete old diagram file records. The rows are locked (in id order) so
+      // a version saved meanwhile is either waited for or seen, and the urls
+      // released are those the DELETE returned as well as those read.
+      const oldFiles = await db.select().from(files)
+        .where(and(
+          eq(files.tenantId, session.user.tenantId),
           eq(files.attachedToType, 'vehicle-type'),
           eq(files.attachedToId, id),
           eq(files.attachedToField, 'diagram'),
-        ),
-      })
+        ))
+        .orderBy(files.id)
+        .for('update')
+      // A private object cannot be removed without the private bucket: refused
+      // (503) before the rows go.
+      assertPrivateStorageForUrls(oldFiles.flatMap((old) => [old.fileUrl, old.thumbnailUrl, old.privateFileUrl]))
 
       for (const old of oldFiles) {
-        await db.delete(files).where(eq(files.id, old.id))
-        for (const url of [old.fileUrl, old.thumbnailUrl, old.privateFileUrl]) {
-          if (url) releasedUrls.add(url)
+        const removed = await db.delete(files).where(eq(files.id, old.id))
+          .returning({ fileUrl: files.fileUrl, thumbnailUrl: files.thumbnailUrl, privateFileUrl: files.privateFileUrl })
+        for (const row of [old, ...removed]) {
+          for (const url of [row.fileUrl, row.thumbnailUrl, row.privateFileUrl]) {
+            if (url) releasedUrls.add(url)
+          }
         }
       }
 
@@ -314,23 +325,28 @@ export async function DELETE(
         )
       }
 
-      // Delete file records
-      const diagramFiles = await db.query.files.findMany({
-        where: and(
+      // Delete file records, locked in id order (see the POST above).
+      const diagramFiles = await db.select().from(files)
+        .where(and(
           eq(files.attachedToType, 'vehicle-type'),
           eq(files.attachedToId, id),
           eq(files.attachedToField, 'diagram'),
           eq(files.tenantId, session.user.tenantId),
-        ),
-      })
+        ))
+        .orderBy(files.id)
+        .for('update')
+      assertPrivateStorageForUrls(diagramFiles.flatMap((f) => [f.fileUrl, f.thumbnailUrl, f.privateFileUrl]))
 
       // The objects are released after the commit, through the reference scan
       // (#245 review round 3, P1): a removal inside the transaction lost the
       // object of a row that an abort (a detected deadlock) put back.
       for (const f of diagramFiles) {
-        await db.delete(files).where(eq(files.id, f.id))
-        for (const url of [f.fileUrl, f.thumbnailUrl, f.privateFileUrl]) {
-          if (url) deleteReleased.add(url)
+        const removed = await db.delete(files).where(eq(files.id, f.id))
+          .returning({ fileUrl: files.fileUrl, thumbnailUrl: files.thumbnailUrl, privateFileUrl: files.privateFileUrl })
+        for (const row of [f, ...removed]) {
+          for (const url of [row.fileUrl, row.thumbnailUrl, row.privateFileUrl]) {
+            if (url) deleteReleased.add(url)
+          }
         }
       }
 

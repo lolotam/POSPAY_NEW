@@ -297,4 +297,55 @@ describe('a writer that reuses a stored object locks its source first (PGlite)',
     expect(removal).toBeGreaterThan(commit)
     mockDelete.mockImplementation(async () => true)
   })
+
+  it('refuses to delete a private diagram while the private bucket is missing, keeping the row (#245 follow-up)', async () => {
+    const saved = ['R2_PRIVATE_BUCKET_NAME', 'R2_PRIVATE_ACCESS_KEY_ID', 'R2_PRIVATE_SECRET_ACCESS_KEY'].map((k) => [k, process.env[k]] as const)
+    for (const [k] of saved) delete process.env[k]
+    const rowId = 'd2450000-0000-4000-8000-0000000005f1'
+    try {
+      await withoutTenant(async (tx) => {
+        await tx.delete(schema.files).where(and(eq(schema.files.attachedToType, 'vehicle-type'), eq(schema.files.attachedToId, VEHICLE_TYPE_ID)))
+        await tx.insert(schema.files).values({
+          id: rowId, tenantId: TENANT_ID, fileName: 'diagram.png', fileType: 'image/png', fileSize: 16, isPrivate: true,
+          fileUrl: 'private/' + SLUG + '/diagram-private.png', uploadedBy: OWNER_ID,
+          attachedToType: 'vehicle-type', attachedToId: VEHICLE_TYPE_ID, attachedToField: 'diagram',
+        })
+      })
+
+      const response = await deleteDiagram(
+        new NextRequest(`http://localhost/api/vehicle-types/${VEHICLE_TYPE_ID}/diagram`, { method: 'DELETE' }),
+        { params: Promise.resolve({ id: VEHICLE_TYPE_ID }) },
+      )
+
+      expect(response.status).toBe(503)
+      expect(mockDelete).not.toHaveBeenCalled()
+      const rows = await withoutTenant((tx) => tx.select({ id: schema.files.id }).from(schema.files).where(eq(schema.files.id, rowId)))
+      expect(rows).toHaveLength(1)
+    } finally {
+      for (const [k, v] of saved) if (v === undefined) delete process.env[k]; else process.env[k] = v
+      await withoutTenant((tx) => tx.delete(schema.files).where(eq(schema.files.id, rowId)))
+    }
+  })
+
+  it('locks the diagram rows before deleting them (#245 follow-up)', async () => {
+    const form = new FormData()
+    form.append('file', new File([Buffer.concat([Buffer.from(pngBytes()), Buffer.from('lock-order')])], 'lock.png', { type: 'image/png' }))
+    const upload = await uploadDiagram(
+      new NextRequest(`http://localhost/api/vehicle-types/${VEHICLE_TYPE_ID}/diagram`, { method: 'POST', body: form }),
+      { params: Promise.resolve({ id: VEHICLE_TYPE_ID }) },
+    )
+    expect(upload.status).toBeLessThan(300)
+    recorded.length = 0
+
+    const response = await deleteDiagram(
+      new NextRequest(`http://localhost/api/vehicle-types/${VEHICLE_TYPE_ID}/diagram`, { method: 'DELETE' }),
+      { params: Promise.resolve({ id: VEHICLE_TYPE_ID }) },
+    )
+
+    expect(response.status).toBe(200)
+    const lock = indexOf(/from "files"[\s\S]*for update/i)
+    const removal = indexOf(/delete from "files"/i)
+    expect(lock).toBeGreaterThanOrEqual(0)
+    expect(removal).toBeGreaterThan(lock)
+  })
 })

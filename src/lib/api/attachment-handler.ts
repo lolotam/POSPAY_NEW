@@ -369,13 +369,15 @@ export function createAttachmentHandler(options: AttachmentHandlerOptions) {
         const parent = parentOf(await options.validateEntity(db, entityId, scope))
         if (!parent.exists) return NextResponse.json({ error: 'Not found' }, { status: 404 })
 
-        const attachment = await db.query.files.findFirst({
-          where: and(
+        // Locked, so a version saved meanwhile is waited for or seen.
+        const [attachment] = await db.select().from(files)
+          .where(and(
             eq(files.id, attachmentId),
+            eq(files.tenantId, session.user.tenantId),
             eq(files.attachedToType, options.entityType),
             eq(files.attachedToId, entityId),
-          ),
-        })
+          ))
+          .for('update')
 
         if (!attachment) return NextResponse.json({ error: 'Attachment not found' }, { status: 404 })
 
@@ -383,13 +385,18 @@ export function createAttachmentHandler(options: AttachmentHandlerOptions) {
         // (503) before the row goes.
         assertPrivateStorageForUrls([attachment.fileUrl, attachment.privateFileUrl])
 
-        await db.delete(files).where(eq(files.id, attachmentId))
+        const removed = await db.delete(files).where(eq(files.id, attachmentId))
+          .returning({ fileUrl: files.fileUrl, privateFileUrl: files.privateFileUrl })
 
         // The objects go after the commit, through the reference scan of the
         // company (every table that can name a key, diagram views, items and
         // the logo included): removing them here lost an object when the
         // transaction rolled back after it (PR #245 round 4).
-        for (const object of objectUrlsOfRow(attachment)) releasedUrls.push(object.url)
+        for (const row of [attachment, ...removed]) {
+          for (const object of objectUrlsOfRow(row)) {
+            if (!releasedUrls.includes(object.url)) releasedUrls.push(object.url)
+          }
+        }
 
         // The event carries the branch of the parent, so the listeners of that
         // branch see the attachment (B16).
