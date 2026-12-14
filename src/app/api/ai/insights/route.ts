@@ -40,7 +40,7 @@ export async function GET() {
     })
 
     // The insights are written in the language of the person's screen.
-    const locale = await readRequestLocale()
+    const locale = await readRequestLocale({ accountId: session.user.accountId ?? null })
     const cacheKey = `${tenantId}:${locale}`
 
     // Check cache
@@ -171,7 +171,7 @@ export async function GET() {
       const aiInsights = await generateJSON<{ insights: Insight[] }>(
         `Analyze these business metrics and generate 3-5 actionable insights:\n\n${metricsText}`,
         {
-          systemPrompt: SYSTEM_PROMPTS.businessInsights + '\n' + outputLanguageInstruction(locale) + '\n\nRespond with JSON: { "insights": [{ "title": "...", "description": "...", "type": "trend|alert|opportunity|info", "trend": "up|down|stable" }] }',
+          systemPrompt: SYSTEM_PROMPTS.businessInsights + '\n' + outputLanguageInstruction(locale, currency) + '\n\nRespond with JSON: { "insights": [{ "title": "...", "description": "...", "type": "trend|alert|opportunity|info", "trend": "up|down|stable" }] }',
           maxTokens: 800,
           temperature: 0.5,
         }

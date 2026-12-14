@@ -55,6 +55,12 @@ jest.mock('@/lib/websocket/broadcast', () => ({
   logAndBroadcast: jest.fn(),
 }))
 
+// ai/insights reads the language of the screen from the request cookies.
+jest.mock('next/headers', () => ({
+  cookies: jest.fn(async () => ({ get: () => undefined })),
+  headers: jest.fn(async () => new Headers()),
+}))
+
 jest.mock('@/lib/ai/gemini', () => ({
   generateJSON: jest.fn(async () => ({ insights: [{ title: 'T', description: 'D', type: 'info' }] })),
   generateText: jest.fn(async () => 'Mock AI answer'),

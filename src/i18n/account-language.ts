@@ -26,14 +26,21 @@ export const getSignedInAccountLanguage = cache(async (): Promise<string | null>
     const session = isCompanyPage ? await auth() : await accountAuth()
     const accountId = session?.user?.accountId
     if (!accountId) return null
-
-    const [row] = await db
-      .select({ language: accounts.language })
-      .from(accounts)
-      .where(eq(accounts.id, accountId))
-      .limit(1)
-    return row?.language ?? null
+    return await accountLanguageById(accountId)
   } catch {
     return null
   }
 })
+
+/**
+ * The saved language of one account, or `null`. An API route already holds
+ * the session of its own area, so it asks by the account of that session.
+ */
+export async function accountLanguageById(accountId: string): Promise<string | null> {
+  const [row] = await db
+    .select({ language: accounts.language })
+    .from(accounts)
+    .where(eq(accounts.id, accountId))
+    .limit(1)
+  return row?.language ?? null
+}

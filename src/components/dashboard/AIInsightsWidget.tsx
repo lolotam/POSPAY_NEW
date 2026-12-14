@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
-import { useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from 'next-intl'
 import {
   Sparkles, TrendingUp, TrendingDown, Minus,
   AlertTriangle, Lightbulb, BarChart3, Info,
@@ -93,9 +93,12 @@ export function AIInsightsWidget() {
     }
   }, [])
 
+  // A change of language refreshes the page without remounting the card, so
+  // the insights are read again in the new language.
+  const locale = useLocale()
   useEffect(() => {
     fetchInsights()
-  }, [fetchInsights])
+  }, [fetchInsights, locale])
 
   if (loading) {
     return (

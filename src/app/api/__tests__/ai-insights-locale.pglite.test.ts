@@ -43,7 +43,13 @@ jest.mock('@/lib/ai/gemini', () => ({
 }))
 
 jest.mock('next/headers', () => ({ cookies: jest.fn() }))
-jest.mock('@/i18n/account-language', () => ({ getSignedInAccountLanguage: jest.fn(async () => null) }))
+// The route asks by the account of its own company session; the lookup of a
+// page (which could read another area's session) must not be used.
+jest.mock('@/i18n/account-language', () => ({
+  accountLanguageById: jest.fn(async (accountId: string) => (accountId === mockAccountEn ? 'en' : null)),
+  getSignedInAccountLanguage: jest.fn(async () => { throw new Error('a route must not read the page session') }),
+}))
+const mockAccountEn = '77777777-7777-4777-8777-7777777777e1'
 
 import { cookies } from 'next/headers'
 import { authWithCompany } from '@/lib/auth'
@@ -51,15 +57,26 @@ import { generateJSON } from '@/lib/ai/gemini'
 import { withoutTenant } from '@/lib/db'
 import { __resetAppRoleCheckForTests } from '@/lib/db/tenant-context'
 import { GET as getAiInsights } from '@/app/api/ai/insights/route'
+import { outputLanguageInstruction } from '@/lib/ai/prompts'
 
 const TENANT_ID = '11111111-1111-4111-8111-1111111111e1'
 const OWNER_ID = '22222222-2222-4222-8222-2222222222e1'
 
 /** The request carries this `pp_locale` cookie. */
-function withLocaleCookie(value: string) {
+function withLocaleCookie(value?: string) {
   ;(cookies as unknown as jest.Mock).mockImplementation(async () => ({
-    get: (name: string) => (name === 'pp_locale' ? { value } : undefined),
+    get: (name: string) => (value !== undefined && name === 'pp_locale' ? { value } : undefined),
   }))
+}
+
+function signInAs(accountId: string | null) {
+  ;(authWithCompany as jest.Mock).mockResolvedValue({
+    user: {
+      id: OWNER_ID, accountId, email: 'o@insights.test', name: 'Owner', role: 'owner',
+      tenantId: TENANT_ID, tenantSlug: 'insights-locale', tenantName: 'Insights Co', businessType: 'retail',
+      aiEnabled: true, isSuperAdmin: false, isOwner: true, mode: 'company' as const,
+    },
+  })
 }
 
 /** The system prompt of the last call to the AI client. */
@@ -106,20 +123,40 @@ describe('AI insights in the language of the screen (PGlite)', () => {
     if (pglite) await pglite.close()
   })
 
+  it('without a language cookie, uses the language of the company session\'s account', async () => {
+    withLocaleCookie()
+    signInAs(mockAccountEn)
+    expect((await getAiInsights()).status).toBe(200)
+    expect(generateJSON).toHaveBeenCalledTimes(1)
+    expect(lastSystemPrompt()).toContain('Write every title and description in English.')
+    signInAs(null)
+    jest.mocked(generateJSON).mockClear()
+  })
+
   it('asks for Arabic on an Arabic screen and for English on an English one, each cached on its own', async () => {
     withLocaleCookie('ar')
     expect((await getAiInsights()).status).toBe(200)
     expect(lastSystemPrompt()).toContain('Write every title and description in Modern Standard Arabic.')
     expect(lastSystemPrompt()).toContain('Latin digits')
 
+    expect(generateJSON).toHaveBeenCalledTimes(1)
+
+    // The English answer of the first test is its own cache entry: the Arabic
+    // one did not replace it, and it did not answer the Arabic screen.
     withLocaleCookie('en')
     expect((await getAiInsights()).status).toBe(200)
-    // A cached Arabic answer would have stopped this second call.
-    expect(generateJSON).toHaveBeenCalledTimes(2)
-    expect(lastSystemPrompt()).toContain('Write every title and description in English.')
+    expect(generateJSON).toHaveBeenCalledTimes(1)
 
     withLocaleCookie('ar')
     expect((await getAiInsights()).status).toBe(200)
-    expect(generateJSON).toHaveBeenCalledTimes(2)
+    expect(generateJSON).toHaveBeenCalledTimes(1)
+  })
+
+})
+
+describe('outputLanguageInstruction', () => {
+  it('writes money with the decimals of the currency', () => {
+    expect(outputLanguageInstruction('ar', 'KWD')).toContain('3 decimals, for example KWD 12.500')
+    expect(outputLanguageInstruction('en', 'SAR')).toContain('2 decimals, for example SAR 12.50')
   })
 })

@@ -1,7 +1,8 @@
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AIInsightsWidget } from '@/components/dashboard/AIInsightsWidget'
-import { renderWithIntl as render } from '@/test-utils/intl'
+import { IntlTestProvider, renderWithIntl as render } from '@/test-utils/intl'
+import { render as renderPlain } from '@testing-library/react'
 
 const ENABLED_INSIGHTS_RESPONSE = {
   enabled: true,
@@ -292,5 +293,14 @@ describe('AIInsightsWidget', () => {
     render(<AIInsightsWidget />, { locale: 'ar' })
     expect(await screen.findByText('Revenue Up 18%')).toHaveAttribute('dir', 'auto')
     expect(screen.getByText('Weekly sales are trending higher than last week.')).toHaveAttribute('dir', 'auto')
+  })
+
+  it('reads the insights again when the language of the screen changes', async () => {
+    ;(global.fetch as jest.Mock).mockResolvedValue({ ok: true, json: async () => ENABLED_INSIGHTS_RESPONSE })
+    const view = renderPlain(<IntlTestProvider locale="ar"><AIInsightsWidget /></IntlTestProvider>)
+    await screen.findByText('Revenue Up 18%')
+    expect(global.fetch).toHaveBeenCalledTimes(1)
+    view.rerender(<IntlTestProvider locale="en"><AIInsightsWidget /></IntlTestProvider>)
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(2))
   })
 })
