@@ -220,6 +220,8 @@ interface ServiceGridRow {
   id: string
   serviceTypeId: string
   serviceName: string
+  // The saved activity summary uses the original fallback name.
+  activityName?: string
   technicianId: string
   hours: number
   rate: string
@@ -234,6 +236,8 @@ interface PartGridRow {
   id: string
   itemId: string
   itemName: string
+  // The saved activity summary uses the original fallback name.
+  activityName?: string
   quantity: number
   unitPrice: string
   total?: string
@@ -251,15 +255,61 @@ interface PartGridRow {
 
 const statusColors: Record<string, string> = {
   draft: 'bg-pp-warning-soft text-pp-warning',
+  confirmed: 'bg-pp-info-soft text-pp-info',
+  in_progress: 'bg-pp-warning-soft text-pp-warning',
+  completed: 'bg-pp-success-soft text-pp-success',
   invoiced: 'bg-pp-success-soft text-pp-success',
   cancelled: 'bg-pp-danger-soft text-pp-danger',
 }
 
-const statusLabels: Record<string, string> = {
-  draft: 'Draft',
-  invoiced: 'Invoiced',
-  cancelled: 'Cancelled',
-}
+type AutoServiceKey = Parameters<ReturnType<typeof useTranslations<'autoService'>>>[0]
+
+const statusLabelKeys = {
+  draft: 'shared.workOrderStatus.draft',
+  confirmed: 'shared.workOrderStatus.confirmed',
+  in_progress: 'shared.workOrderStatus.in_progress',
+  completed: 'shared.workOrderStatus.completed',
+  invoiced: 'shared.workOrderStatus.invoiced',
+  cancelled: 'shared.workOrderStatus.cancelled',
+} satisfies Record<string, AutoServiceKey>
+
+const historyStatusLabelKeys = {
+  draft: 'workOrder.detail.historyStatus.draft',
+  confirmed: 'workOrder.detail.historyStatus.confirmed',
+  in_progress: 'workOrder.detail.historyStatus.in_progress',
+  completed: 'workOrder.detail.historyStatus.completed',
+  invoiced: 'workOrder.detail.historyStatus.invoiced',
+  cancelled: 'workOrder.detail.historyStatus.cancelled',
+} satisfies Record<string, AutoServiceKey>
+
+const priorityLabelKeys = {
+  low: 'workOrder.detail.priority.low',
+  normal: 'workOrder.detail.priority.normal',
+  high: 'workOrder.detail.priority.high',
+  urgent: 'workOrder.detail.priority.urgent',
+} satisfies Record<string, AutoServiceKey>
+
+const priorityDisplayLabelKeys = {
+  low: 'workOrder.detail.priorityDisplay.low',
+  normal: 'workOrder.detail.priorityDisplay.normal',
+  high: 'workOrder.detail.priorityDisplay.high',
+  urgent: 'workOrder.detail.priorityDisplay.urgent',
+} satisfies Record<string, AutoServiceKey>
+
+const inspectionTypeLabelKeys = {
+  'Check-in': 'workOrder.detail.inspectionType.checkIn',
+  'Check-out': 'workOrder.detail.inspectionType.checkOut',
+} satisfies Record<string, AutoServiceKey>
+
+const paymentMethodLabelKeys = {
+  cash: 'workOrder.detail.paymentMethod.cash',
+  card: 'workOrder.detail.paymentMethod.card',
+  bank_transfer: 'workOrder.detail.paymentMethod.bank_transfer',
+  credit: 'workOrder.detail.paymentMethod.credit',
+  gift_card: 'workOrder.detail.paymentMethod.gift_card',
+  online: 'workOrder.detail.paymentMethod.online',
+  knet: 'workOrder.detail.paymentMethod.knet',
+} satisfies Record<string, AutoServiceKey>
 
 const statusTransitions: Record<string, string[]> = {
   draft: ['cancelled'],
@@ -267,18 +317,13 @@ const statusTransitions: Record<string, string[]> = {
   cancelled: [],
 }
 
-const priorityOptions = [
-  { value: 'low', label: 'Low' },
-  { value: 'normal', label: 'Normal' },
-  { value: 'high', label: 'High' },
-  { value: 'urgent', label: 'Urgent' },
-]
-
 function toServiceGridRow(service: WorkOrderService): ServiceGridRow {
+  const name = service.serviceType?.name || service.description
   return {
     id: service.id,
     serviceTypeId: service.serviceTypeId || '',
-    serviceName: service.serviceType?.name || service.description || 'Custom Service',
+    serviceName: name || 'Custom Service',
+    activityName: name ? undefined : 'Custom Service',
     technicianId: service.technician?.id || '',
     hours: parseFloat(service.hours) || 0,
     rate: service.rate ?? '0',
@@ -313,6 +358,13 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
   const formatting = useFormatting()
   const locale = useLocale()
   const moneyLocale = useMoneyLocale()
+  const t = useTranslations('autoService')
+  const displayLabel = (value: string, keys: Partial<Record<string, AutoServiceKey>>) => {
+    const key = Object.hasOwn(keys, value) ? keys[value] : undefined
+    return key ? t(key) : value
+  }
+  const serviceNameForDisplay = (row: ServiceGridRow) => row.activityName ? t('workOrder.detail.labels.customService') : row.serviceName
+  const partNameForDisplay = (row: PartGridRow) => row.activityName ? t('workOrder.detail.labels.unknownItem') : row.itemName
   const tPrint = useTranslations('print')
   const tValidation = useTranslations('errors.workOrder')
   const isCreateMode = id === 'new'
@@ -618,20 +670,24 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
     const result = await res.json()
     const data: Item[] = result.data || result
     return data.map((item) => {
-      const option = buildItemSearchOption(item, businessType, { showStock: true, formatStock: formatting.formatQuantity })
+      const option = buildItemSearchOption(item, businessType, {
+        showStock: true,
+        formatStock: formatting.formatQuantity,
+        stockLabel: () => t('workOrder.detail.labels.stockAvailable'),
+      })
       return { ...option, data: { ...option.data, taxTemplateId: item.taxTemplateId ?? null } }
     })
-  }, [businessType, formData.warehouseId, formatting])
+  }, [businessType, formData.warehouseId, formatting, t])
 
   const serviceColumns = useMemo((): ColumnDef<ServiceGridRow>[] => [
     {
       key: 'serviceName',
-      label: 'Service Type',
+      label: t('workOrder.detail.labels.serviceType'),
       type: 'link',
       width: '30%',
       fetchOptions: searchServiceTypes,
-      placeholder: 'Search services...',
-      createLabel: 'Add service type',
+      placeholder: t('workOrder.detail.placeholders.searchServices'),
+      createLabel: t('workOrder.detail.actions.addServiceType'),
       onCreateNew: (name) => {
         setPendingServiceTypeName(name)
         setShowServiceTypeModal(true)
@@ -641,6 +697,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
         return {
           serviceTypeId: value as string,
           serviceName: option?.label || '',
+          activityName: undefined,
           rate: String(option?.data?.defaultRate ?? '0'),
           hours: parseFloat(option?.data?.defaultHours as string || '1'),
         }
@@ -648,15 +705,15 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
     },
     {
       key: 'technicianId',
-      label: 'Technician',
+      label: t('workOrder.detail.labels.technician'),
       type: 'select',
       width: '20%',
       options: technicianOptions,
-      placeholder: 'Select...',
+      placeholder: t('workOrder.detail.placeholders.select'),
     },
     {
       key: 'hours',
-      label: 'Hours',
+      label: t('workOrder.detail.labels.hours'),
       type: 'number',
       width: '12%',
       align: 'right',
@@ -667,7 +724,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
     },
     {
       key: 'rate',
-      label: 'Rate',
+      label: t('workOrder.detail.labels.rate'),
       type: 'currency',
       width: '15%',
       align: 'right',
@@ -678,24 +735,24 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
     },
     {
       key: 'amount',
-      label: 'Amount',
+      label: t('workOrder.detail.labels.amount'),
       type: 'currency',
       width: '15%',
       align: 'right',
       precision: currencyDecimals(currency),
       calculate: serviceAmount,
     },
-  ], [searchServiceTypes, technicianOptions, currency, serviceAmount])
+  ], [searchServiceTypes, technicianOptions, currency, serviceAmount, t])
 
   const partColumns = useMemo((): ColumnDef<PartGridRow>[] => [
     {
       key: 'itemName',
-      label: 'Item',
+      label: t('workOrder.detail.labels.item'),
       type: 'link',
       width: '30%',
       fetchOptions: searchItems,
-      placeholder: 'Search parts...',
-      createLabel: 'Add item',
+      placeholder: t('workOrder.detail.placeholders.searchParts'),
+      createLabel: t('workOrder.detail.actions.addItem'),
       onCreateNew: (name) => {
         setPendingItemName(name)
         setShowItemModal(true)
@@ -708,6 +765,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
         return {
           itemId: value as string,
           itemName: formatItemLabel({ name, barcode, sku, oemPartNumber }, businessType),
+          activityName: undefined,
           unitPrice: String(option?.data?.sellingPrice ?? '0'),
           taxTemplateId: (option?.data?.taxTemplateId as string | null) ?? null,
           availableStock: parseFloat(option?.data?.availableStock as string || '0'),
@@ -716,7 +774,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
     },
     {
       key: 'quantity',
-      label: 'Qty',
+      label: t('workOrder.detail.labels.quantity'),
       type: 'number',
       width: '10%',
       align: 'right',
@@ -727,7 +785,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
     },
     {
       key: 'unitPrice',
-      label: 'Unit Price',
+      label: t('workOrder.detail.labels.unitPrice'),
       type: 'currency',
       width: '15%',
       align: 'right',
@@ -738,7 +796,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
     },
     {
       key: 'total',
-      label: 'Total',
+      label: t('workOrder.detail.labels.total'),
       type: 'currency',
       width: '15%',
       align: 'right',
@@ -747,7 +805,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
     },
     {
       key: 'availableStock',
-      label: 'Stock',
+      label: t('workOrder.detail.labels.stock'),
       type: 'readonly',
       width: '12%',
       align: 'right',
@@ -761,7 +819,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
         )
       },
     },
-  ], [searchItems, businessType, currency, partAmount])
+  ], [searchItems, businessType, currency, partAmount, t])
 
   // ============================================
   // DATA FETCHING
@@ -899,6 +957,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
           id: p.id,
           itemId: p.itemId,
           itemName: p.item ? formatItemLabel(p.item, businessType) : 'Unknown Item',
+          activityName: p.item ? undefined : 'Unknown Item',
           quantity: parseFloat(p.quantity) || 0,
           unitPrice: p.unitPrice ?? '0',
           total: p.total,
@@ -1250,7 +1309,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
     if (row.id.startsWith('temp-')) {
       setServices(prev => prev.filter(s => s.id !== row.id))
     } else {
-      if (row.serviceName) setDeletedServiceNames(prev => [...prev, row.serviceName])
+      if (row.serviceName) setDeletedServiceNames(prev => [...prev, row.activityName ?? row.serviceName])
       setServices(prev => prev.map(s => s.id === row.id ? { ...s, isDeleted: true } : s))
     }
   }
@@ -1259,7 +1318,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
     if (row.id.startsWith('temp-')) {
       setParts(prev => prev.filter(p => p.id !== row.id))
     } else {
-      if (row.itemName) setDeletedPartNames(prev => [...prev, row.itemName])
+      if (row.itemName) setDeletedPartNames(prev => [...prev, row.activityName ?? row.itemName])
       setParts(prev => prev.map(p => p.id === row.id ? { ...p, isDeleted: true } : p))
     }
   }
@@ -1297,23 +1356,23 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
   async function handleSave() {
     // Validate required fields
     if (!formData.vehicleId) {
-      setAlertModal({ open: true, title: 'Validation Error', message: 'Vehicle is required', variant: 'error' })
+      setAlertModal({ open: true, title: t('workOrder.detail.validation.title'), message: t('workOrder.detail.validation.vehicleRequired'), variant: 'error' })
       return
     }
     if (!formData.customerId) {
-      setAlertModal({ open: true, title: 'Validation Error', message: 'Customer is required', variant: 'error' })
+      setAlertModal({ open: true, title: t('workOrder.detail.validation.title'), message: t('workOrder.detail.validation.customerRequired'), variant: 'error' })
       return
     }
     if (!formData.odometerIn || !isValidPositiveNumber(formData.odometerIn) || parseInt(formData.odometerIn) <= 0) {
-      setAlertModal({ open: true, title: 'Validation Error', message: 'Valid odometer reading is required', variant: 'error' })
+      setAlertModal({ open: true, title: t('workOrder.detail.validation.title'), message: t('workOrder.detail.validation.odometerRequired'), variant: 'error' })
       return
     }
     if (!formData.warehouseId) {
-      setAlertModal({ open: true, title: 'Validation Error', message: 'Warehouse is required', variant: 'error' })
+      setAlertModal({ open: true, title: t('workOrder.detail.validation.title'), message: t('workOrder.detail.validation.warehouseRequired'), variant: 'error' })
       return
     }
     if (costCenters.length > 0 && !formData.costCenterId) {
-      setAlertModal({ open: true, title: 'Validation Error', message: 'Cost Center is required', variant: 'error' })
+      setAlertModal({ open: true, title: t('workOrder.detail.validation.title'), message: t('workOrder.detail.validation.costCenterRequired'), variant: 'error' })
       return
     }
 
@@ -1336,8 +1395,8 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
       if (part.quantity > part.availableStock) {
         setAlertModal({
           open: true,
-          title: 'Insufficient Stock',
-          message: `Not enough stock for "${part.itemName}". Available: ${part.availableStock.toFixed(0)}`,
+          title: t('workOrder.detail.validation.stockTitle'),
+          message: t('workOrder.detail.validation.stock', { name: partNameForDisplay(part), available: part.availableStock.toFixed(0) }),
           variant: 'warning'
         })
         return
@@ -1385,11 +1444,11 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
 
         if (res.ok) {
           const newWorkOrder = await res.json()
-          toast.success('Work order created')
+          toast.success(t('workOrder.detail.state.created'))
           router.push(`/c/${slug}/work-orders/${newWorkOrder.id}`)
         } else {
           const data = await res.json()
-          setAlertModal({ open: true, title: 'Error', message: data.error || 'Failed to create work order', variant: 'error' })
+          setAlertModal({ open: true, title: t('workOrder.detail.errors.title'), message: data.error || t('workOrder.detail.errors.create'), variant: 'error' })
         }
       } else {
         // Update existing work order
@@ -1423,11 +1482,11 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
         // Detect modified services/parts (dirty, not new, not deleted)
         const dirtyServicesList = services.filter(s => s.isDirty && !s.isNew && !s.isDeleted)
         for (const s of dirtyServicesList) {
-          itemChanges.push(`${s.serviceName} modified`)
+          itemChanges.push(`${s.activityName ?? s.serviceName} modified`)
         }
         const dirtyPartsList = parts.filter(p => p.isDirty && !p.isNew && !p.isDeleted)
         for (const p of dirtyPartsList) {
-          itemChanges.push(`${p.itemName} modified`)
+          itemChanges.push(`${p.activityName ?? p.itemName} modified`)
         }
         const changesSummary = itemChanges.length > 0 ? itemChanges.join('; ') : undefined
 
@@ -1451,11 +1510,11 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
           })
 
           if (res.status === 409) {
-            setAlertModal({ open: true, title: 'Conflict', message: 'Work order was modified by another user. Please refresh.', variant: 'warning' })
+            setAlertModal({ open: true, title: t('workOrder.detail.errors.conflictTitle'), message: t('workOrder.detail.errors.conflict'), variant: 'warning' })
             hasErrors = true
           } else if (!res.ok) {
             const data = await res.json()
-            setAlertModal({ open: true, title: 'Error', message: data.error || 'Failed to update work order', variant: 'error' })
+            setAlertModal({ open: true, title: t('workOrder.detail.errors.title'), message: data.error || t('workOrder.detail.errors.update'), variant: 'error' })
             hasErrors = true
           } else {
             const updated = await res.json()
@@ -1592,7 +1651,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
       }
     } catch (error) {
       console.error('Error saving work order:', error)
-      setAlertModal({ open: true, title: 'Error', message: 'Failed to save work order', variant: 'error' })
+      setAlertModal({ open: true, title: t('workOrder.detail.errors.title'), message: t('workOrder.detail.errors.save'), variant: 'error' })
     } finally {
       setSavingState(false)
       if (!isCreateMode) {
@@ -1610,6 +1669,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
       id: p.id,
       itemId: p.itemId,
       itemName: p.item ? formatItemLabel(p.item, businessType) : 'Unknown Item',
+      activityName: p.item ? undefined : 'Unknown Item',
       quantity: parseFloat(p.quantity) || 0,
       unitPrice: p.unitPrice ?? '0',
       total: p.total,
@@ -1655,7 +1715,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
   async function handleSubmit() {
     if (!workOrder) return
     if (workOrder.services.length === 0 && workOrder.parts.length === 0) {
-      setAlertModal({ open: true, title: 'Validation Error', message: 'Add at least one service or part before submitting', variant: 'error' })
+      setAlertModal({ open: true, title: t('workOrder.detail.validation.title'), message: t('workOrder.detail.validation.linesRequired'), variant: 'error' })
       return
     }
 
@@ -1670,20 +1730,20 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
         }),
       })
       if (res.ok) {
-        toast.success('Work order submitted and invoice created')
+        toast.success(t('workOrder.detail.state.submitted'))
         fetchWorkOrder()
         triggerSaveAnimation()
       } else {
         const data = await res.json()
         if (data.code === 'CONFLICT') {
-          setAlertModal({ open: true, title: 'Conflict', message: 'Work order was modified by another user. Please refresh.', variant: 'warning' })
+          setAlertModal({ open: true, title: t('workOrder.detail.errors.conflictTitle'), message: t('workOrder.detail.errors.conflict'), variant: 'warning' })
         } else {
-          setAlertModal({ open: true, title: 'Submit Error', message: data.error || 'Failed to create invoice', variant: 'error' })
+          setAlertModal({ open: true, title: t('workOrder.detail.errors.submitTitle'), message: data.error || t('workOrder.detail.errors.createInvoice'), variant: 'error' })
         }
       }
     } catch (error) {
       console.error('Error submitting work order:', error)
-      setAlertModal({ open: true, title: 'Submit Error', message: 'Failed to create invoice', variant: 'error' })
+      setAlertModal({ open: true, title: t('workOrder.detail.errors.submitTitle'), message: t('workOrder.detail.errors.createInvoice'), variant: 'error' })
     } finally {
       setSavingState(false)
       settleMutation()
@@ -1730,7 +1790,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
         triggerSaveAnimation()
       } else {
         const data = await res.json()
-        setAlertModal({ open: true, title: 'Error', message: data.error || 'Failed to delete inspection', variant: 'error' })
+        setAlertModal({ open: true, title: t('workOrder.detail.errors.title'), message: data.error || t('workOrder.detail.errors.deleteInspection'), variant: 'error' })
       }
     } catch (error) {
       console.error('Error deleting inspection:', error)
@@ -1815,11 +1875,11 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
   // ============================================
 
   if (loading) {
-    return <PageLoading text={isCreateMode ? 'Preparing form...' : 'Loading work order...'} />
+    return <PageLoading text={isCreateMode ? t('workOrder.detail.state.preparing') : t('workOrder.detail.state.loading')} />
   }
 
   if (!isCreateMode && !workOrder) {
-    return <div className="flex items-center justify-center h-64">Work order not found</div>
+    return <div className="flex items-center justify-center h-64">{t('workOrder.detail.state.notFound')}</div>
   }
 
   return (
@@ -1828,20 +1888,20 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
       <div className="sticky top-0 z-20 bg-pp-surface border-b border-pp-border px-4 sm:px-6 py-3 flex-shrink-0">
         {/* Row 1: Breadcrumb */}
         <nav className="flex items-center flex-wrap gap-1 text-xs text-pp-fg-muted mb-2">
-          <Link href={`/c/${slug}/dashboard`} className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 hover:text-pp-fg" aria-label="Dashboard">
+          <Link href={`/c/${slug}/dashboard`} className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 hover:text-pp-fg" aria-label={t('workOrder.detail.actions.dashboard')}>
             <Home size={14} />
           </Link>
           <ChevronRight size={12} className="rtl:-scale-x-100" />
           <Link href={`/c/${slug}/work-orders`} className="hover:text-pp-fg">
-            Auto Service
+            {t('shared.module')}
           </Link>
           <ChevronRight size={12} className="rtl:-scale-x-100" />
           <Link href={`/c/${slug}/work-orders`} className="hover:text-pp-fg">
-            Work Orders
+            {t('workOrder.detail.sections.workOrders')}
           </Link>
           <ChevronRight size={12} className="rtl:-scale-x-100" />
           <span className="text-pp-fg font-medium">
-            {isCreateMode ? 'New' : <bdi dir="ltr">{workOrder?.orderNo}</bdi>}
+            {isCreateMode ? t('workOrder.detail.actions.new') : <bdi dir="ltr">{workOrder?.orderNo}</bdi>}
           </span>
         </nav>
 
@@ -1849,17 +1909,17 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
         <div className="flex items-center justify-between gap-2 mb-2">
           <div className="flex items-center gap-3 min-w-0">
             <h1 className="text-xl font-bold text-pp-fg truncate">
-              {isCreateMode ? 'New Work Order' : <bdi dir="ltr">{workOrder?.orderNo}</bdi>}
+              {isCreateMode ? t('workOrders.list.new') : <bdi dir="ltr">{workOrder?.orderNo}</bdi>}
             </h1>
             {justSaved && (
               <span className="flex items-center gap-1 text-xs font-medium text-pp-success animate-pulse">
-                <CheckCircle size={14} /> Saved
+                <CheckCircle size={14} /> {t('workOrder.detail.state.saved')}
               </span>
             )}
           </div>
           {!isCreateMode && workOrder && (
             <span className={`px-3 py-1 text-xs font-semibold rounded-full ${statusColors[workOrder.status]}`}>
-              {statusLabels[workOrder.status]}
+              {displayLabel(workOrder.status, statusLabelKeys)}
             </span>
           )}
         </div>
@@ -1868,29 +1928,35 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
       {/* ===================== CONNECTIONS BAR ===================== */}
       {!isCreateMode && (linkedEstimate || linkedAppointment || workOrder?.saleId) && (
         <div className="flex items-center gap-2 px-4 sm:px-6 py-2 bg-pp-surface-2 border-b border-pp-border flex-shrink-0 flex-wrap">
-          <span className="text-xs text-pp-fg-muted me-1">Connections:</span>
+          <span className="text-xs text-pp-fg-muted me-1">{t('workOrder.detail.sections.connections')}</span>
           {workOrder?.saleId && (
             <Link href={`/c/${slug}/sales/${workOrder.saleId}`} className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-full bg-pp-success-soft text-pp-success hover:opacity-90">
               <CreditCard size={12} />
-              Invoice
+              {t('workOrder.detail.labels.invoice')}
             </Link>
           )}
           {paymentEntriesData.length > 0 && (
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-full bg-pp-info-soft text-pp-info">
               <CreditCard size={12} />
-              {paymentEntriesData.length} Payment{paymentEntriesData.length !== 1 ? 's' : ''}
+              {t('workOrder.detail.labels.paymentCount', { count: paymentEntriesData.length })}
             </span>
           )}
           {linkedEstimate && (
             <Link href={`/c/${slug}/insurance-estimates/${linkedEstimate.id}`} className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-full bg-pp-info-soft text-pp-info hover:opacity-90">
               <FileText size={12} />
-              Estimate <bdi dir="ltr">{linkedEstimate.estimateNo}</bdi>
+              {t.rich('workOrder.detail.labels.linkedEstimate', {
+                number: linkedEstimate.estimateNo,
+                identifier: (chunks) => <bdi dir="ltr">{chunks}</bdi>,
+              })}
             </Link>
           )}
           {linkedAppointment && (
             <Link href={`/c/${slug}/appointments?date=${linkedAppointment.scheduledDate}`} className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-full bg-pp-info-soft text-pp-info hover:opacity-90">
               <Calendar size={12} />
-              Appointment <bdi dir="ltr">{linkedAppointment.scheduledDate}</bdi>
+              {t.rich('workOrder.detail.labels.linkedAppointment', {
+                date: linkedAppointment.scheduledDate,
+                identifier: (chunks) => <bdi dir="ltr">{chunks}</bdi>,
+              })}
             </Link>
           )}
         </div>
@@ -1900,7 +1966,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
       {!isCreateMode && workOrder?.status === 'cancelled' && workOrder.cancellationReason && (
         <div className="px-4 sm:px-6 py-3 bg-pp-danger-soft border-b border-pp-danger flex-shrink-0">
           <p className="text-sm text-pp-danger">
-            <span className="font-medium">Cancellation Reason:</span> {workOrder.cancellationReason}
+            <span className="font-medium">{t('workOrder.detail.labels.cancellationReason')}</span> {workOrder.cancellationReason}
           </p>
         </div>
       )}
@@ -1911,7 +1977,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
             <AlertCircle size={18} className="text-pp-warning mt-0.5 flex-shrink-0" />
             <div className="flex-1 min-w-0">
               <h3 className="font-medium text-pp-warning text-sm">
-                This vehicle has {pendingAppointments.length} scheduled appointment{pendingAppointments.length !== 1 ? 's' : ''}
+                {t('workOrder.detail.state.pendingAppointments', { count: pendingAppointments.length })}
               </h3>
               <div className="mt-2 space-y-2">
                 {pendingAppointments.map(apt => (
@@ -1931,7 +1997,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
                       onClick={() => linkAppointmentToWorkOrder(apt.id)}
                       className="min-h-[44px] xl:min-h-0 px-2.5 py-1 bg-pp-warning text-pp-primary-fg text-xs rounded hover:opacity-90"
                     >
-                      Link to This Order
+                      {t('workOrder.detail.actions.linkToOrder')}
                     </button>
                   </div>
                 ))}
@@ -1951,14 +2017,14 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
             <div className="px-4 py-3 border-b border-pp-border">
               <h2 className="text-xs font-semibold uppercase tracking-wide text-pp-fg-muted flex items-center gap-2">
                 <Car size={14} />
-                Vehicle & Customer
+                {t('workOrder.detail.sections.vehicleCustomer')}
               </h2>
             </div>
             <div className="p-4 space-y-4">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {/* Vehicle */}
                 <div>
-                  <FormLabel required>Vehicle</FormLabel>
+                  <FormLabel required>{t('workOrder.detail.labels.vehicle')}</FormLabel>
                   {canModify ? (
                     <CreatableSelect
                       options={filteredVehicles.map(v => ({
@@ -1968,8 +2034,8 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
                       value={formData.vehicleId}
                       onChange={handleVehicleChange}
                       onCreateNew={() => setShowVehicleModal(true)}
-                      placeholder="Search or select vehicle..."
-                      createLabel="Add new vehicle"
+                      placeholder={t('workOrder.detail.placeholders.searchVehicle')}
+                      createLabel={t('workOrder.detail.actions.addVehicle')}
                     />
                   ) : (
                     <p className="text-sm font-medium text-pp-fg mt-1">
@@ -1979,28 +2045,28 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
                           {workOrder.vehicle.year ? `${workOrder.vehicle.year} ` : ''}
                           {workOrder.vehicle.make} {workOrder.vehicle.model}
                         </>
-                      ) : 'No vehicle'}
+                      ) : t('workOrder.detail.empty.vehicle')}
                     </p>
                   )}
                 </div>
 
                 {/* Customer */}
                 <div>
-                  <FormLabel required>Customer</FormLabel>
+                  <FormLabel required>{t('workOrder.detail.labels.customer')}</FormLabel>
                   {canModify ? (
                     <CreatableSelect
                       options={filteredCustomers.map(c => ({ value: c.id, label: c.name }))}
                       value={formData.customerId}
                       onChange={handleCustomerChange}
                       onCreateNew={(name) => { setPendingCustomerName(name); setShowCustomerModal(true) }}
-                      placeholder="Search or select customer..."
-                      createLabel="Add new customer"
+                      placeholder={t('workOrder.detail.placeholders.searchCustomer')}
+                      createLabel={t('workOrder.detail.actions.addCustomer')}
                     />
                   ) : (
-                    <p className="text-sm font-medium text-pp-fg mt-1">{workOrder?.customer?.name || 'No customer'}</p>
+                    <p className="text-sm font-medium text-pp-fg mt-1">{workOrder?.customer?.name || t('workOrder.detail.empty.customer')}</p>
                   )}
                   {selectedCustomer && (
-                    <p className="text-xs text-pp-fg-muted mt-1">{selectedCustomer.phone ? <bdi dir="ltr">{selectedCustomer.phone}</bdi> : 'No phone'}</p>
+                    <p className="text-xs text-pp-fg-muted mt-1">{selectedCustomer.phone ? <bdi dir="ltr">{selectedCustomer.phone}</bdi> : t('workOrder.detail.empty.phone')}</p>
                   )}
                 </div>
               </div>
@@ -2008,14 +2074,14 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 {/* Odometer */}
                 <div>
-                  <FormLabel required>Odometer In (km)</FormLabel>
+                  <FormLabel required>{t('workOrder.detail.labels.odometerIn')}</FormLabel>
                   {canModify ? (
                     <FormInput
                       type="number"
                       min="1"
                       value={formData.odometerIn}
                       onChange={(e) => setFormData(prev => ({ ...prev, odometerIn: e.target.value }))}
-                      placeholder="Enter odometer reading"
+                      placeholder={t('workOrder.detail.placeholders.odometer')}
                     />
                   ) : (
                     <p className="text-sm font-medium text-pp-fg mt-1 tabular-nums">{workOrder?.odometerIn !== undefined && workOrder?.odometerIn !== null ? formatting.formatCount(workOrder.odometerIn) : '-'}</p>
@@ -2024,36 +2090,39 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
 
                 {/* Priority */}
                 <div>
-                  <FormLabel>Priority</FormLabel>
+                  <FormLabel>{t('workOrder.detail.labels.priority')}</FormLabel>
                   {canModify ? (
                     <FormSelect
                       value={formData.priority}
                       onChange={(e) => setFormData(prev => ({ ...prev, priority: e.target.value }))}
                     >
-                      {priorityOptions.map(opt => (
-                        <option key={opt.value} value={opt.value}>{opt.label}</option>
+                      {!Object.hasOwn(priorityLabelKeys, formData.priority) && (
+                        <option value={formData.priority}>{formData.priority}</option>
+                      )}
+                      {Object.entries(priorityLabelKeys).map(([value, labelKey]) => (
+                        <option key={value} value={value}>{t(labelKey)}</option>
                       ))}
                     </FormSelect>
                   ) : (
-                    <p className="text-sm font-medium text-pp-fg mt-1 capitalize">{workOrder?.priority || 'normal'}</p>
+                    <p className="text-sm font-medium text-pp-fg mt-1 capitalize">{displayLabel(workOrder?.priority || 'normal', priorityDisplayLabelKeys)}</p>
                   )}
                 </div>
 
                 {/* Warehouse */}
                 <div>
-                  <FormLabel required={isCreateMode}>Warehouse</FormLabel>
+                  <FormLabel required={isCreateMode}>{t('workOrder.detail.labels.warehouse')}</FormLabel>
                   {isCreateMode ? (
                     <WarehouseSelector
                       value={formData.warehouseId}
                       onChange={(newId) => setFormData(prev => ({ ...prev, warehouseId: newId }))}
                       userOnly={false}
-                      placeholder="Select warehouse"
+                      placeholder={t('workOrder.detail.placeholders.warehouse')}
                       className="w-full"
                       required={true}
                     />
                   ) : (
                     <p className="text-sm font-medium text-pp-fg mt-1">
-                      {workOrder?.warehouse ? <>{workOrder.warehouse.name} (<bdi dir="ltr">{workOrder.warehouse.code}</bdi>)</> : 'Not assigned'}
+                      {workOrder?.warehouse ? <>{workOrder.warehouse.name} (<bdi dir="ltr">{workOrder.warehouse.code}</bdi>)</> : t('workOrder.detail.empty.notAssigned')}
                     </p>
                   )}
                 </div>
@@ -2061,20 +2130,20 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
                 {/* Cost Center */}
                 {costCenters.length > 0 && (
                   <div>
-                    <FormLabel required>Cost Center</FormLabel>
+                    <FormLabel required>{t('workOrder.detail.labels.costCenter')}</FormLabel>
                     {canModify ? (
                       <FormSelect
                         value={formData.costCenterId}
                         onChange={(e) => setFormData(prev => ({ ...prev, costCenterId: e.target.value }))}
                       >
-                        <option value="">Select Cost Center</option>
+                        <option value="">{t('workOrder.detail.placeholders.costCenter')}</option>
                         {costCenters.map(cc => (
                           <option key={cc.id} value={cc.id}>{cc.name}</option>
                         ))}
                       </FormSelect>
                     ) : (
                       <p className="text-sm font-medium text-pp-fg mt-1">
-                        {costCenters.find(cc => cc.id === workOrder?.costCenterId)?.name || 'None'}
+                        {costCenters.find(cc => cc.id === workOrder?.costCenterId)?.name || t('workOrder.detail.empty.none')}
                       </p>
                     )}
                   </div>
@@ -2085,7 +2154,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
               {hasMismatch && (
                 <div className="p-3 bg-pp-warning-soft border border-pp-warning rounded text-sm text-pp-warning flex items-start gap-2">
                   <AlertCircle size={16} className="mt-0.5 flex-shrink-0" />
-                  <span>The selected vehicle belongs to a different customer.</span>
+                  <span>{t('workOrder.detail.validation.customerMismatch')}</span>
                 </div>
               )}
             </div>
@@ -2095,34 +2164,34 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
           <div className="bg-pp-surface rounded border border-pp-border">
             <div className="px-4 py-3 border-b border-pp-border">
               <h2 className="text-xs font-semibold uppercase tracking-wide text-pp-fg-muted">
-                Notes
+                {t('workOrder.detail.sections.notes')}
               </h2>
             </div>
             <div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <FormLabel>Customer Complaint</FormLabel>
+                <FormLabel>{t('workOrder.detail.labels.customerComplaint')}</FormLabel>
                 {canModify ? (
                   <FormTextarea
                     value={formData.customerComplaint}
                     onChange={(e) => setFormData(prev => ({ ...prev, customerComplaint: e.target.value }))}
                     rows={3}
-                    placeholder="Describe the customer's complaint..."
+                    placeholder={t('workOrder.detail.placeholders.complaint')}
                   />
                 ) : (
-                  <p className="text-sm text-pp-fg-soft mt-1">{workOrder?.customerComplaint || <span className="text-pp-fg-muted">No complaint recorded</span>}</p>
+                  <p className="text-sm text-pp-fg-soft mt-1">{workOrder?.customerComplaint || <span className="text-pp-fg-muted">{t('workOrder.detail.empty.complaint')}</span>}</p>
                 )}
               </div>
               <div>
-                <FormLabel>Diagnosis</FormLabel>
+                <FormLabel>{t('workOrder.detail.labels.diagnosis')}</FormLabel>
                 {canModify ? (
                   <FormTextarea
                     value={formData.diagnosis}
                     onChange={(e) => setFormData(prev => ({ ...prev, diagnosis: e.target.value }))}
                     rows={3}
-                    placeholder="Enter diagnosis..."
+                    placeholder={t('workOrder.detail.placeholders.diagnosis')}
                   />
                 ) : (
-                  <p className="text-sm text-pp-fg-soft mt-1">{workOrder?.diagnosis || <span className="text-pp-fg-muted">No diagnosis added</span>}</p>
+                  <p className="text-sm text-pp-fg-soft mt-1">{workOrder?.diagnosis || <span className="text-pp-fg-muted">{t('workOrder.detail.empty.diagnosis')}</span>}</p>
                 )}
               </div>
             </div>
@@ -2134,7 +2203,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
             <div className="px-4 py-3 border-b border-pp-border flex flex-wrap justify-between items-center gap-3">
               <h2 className="text-xs font-semibold uppercase tracking-wide text-pp-fg-muted flex items-center gap-2">
                 <Wrench size={14} />
-                Services
+                {t('workOrder.detail.sections.services')}
               </h2>
               {!isCreateMode && canModify && services.filter(s => !s.isDeleted).length > 0 && (
                 <div className="flex flex-wrap items-center gap-2">
@@ -2144,7 +2213,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
                     className="min-h-[44px] xl:min-h-0 px-2 py-1 text-xs border border-pp-border-strong rounded bg-pp-surface text-pp-fg"
                     disabled={assigningToAll}
                   >
-                    <option value="">Select Technician</option>
+                    <option value="">{t('workOrder.detail.placeholders.technician')}</option>
                     {technicians.map(tech => (
                       <option key={tech.id} value={tech.id}>{tech.fullName}</option>
                     ))}
@@ -2154,14 +2223,14 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
                     disabled={!bulkTechnicianId || assigningToAll}
                     className="min-h-[44px] xl:min-h-0 px-2 py-1 text-xs bg-pp-surface-2 text-pp-fg-soft rounded hover:bg-pp-surface-3 disabled:opacity-50"
                   >
-                    {assigningToAll ? 'Assigning...' : 'Assign to All'}
+                    {assigningToAll ? t('workOrder.detail.actions.assigning') : t('workOrder.detail.actions.assignAll')}
                   </button>
                 </div>
               )}
             </div>
             <EditableGrid
               columns={serviceColumns}
-              data={services.filter(s => !s.isDeleted)}
+              data={services.filter(s => !s.isDeleted).map(s => ({ ...s, serviceName: serviceNameForDisplay(s) }))}
               onChange={handleServicesGridChange}
               onRowAdd={handleServiceAdd}
               onRowDelete={handleServiceDelete}
@@ -2169,10 +2238,10 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
               showRowNumbers
               showDeleteButton={canModify || false}
               showAddButton={canModify || false}
-              addButtonLabel="Add Service"
-              emptyMessage="No services added"
+              addButtonLabel={t('workOrder.detail.actions.addService')}
+              emptyMessage={t('workOrder.detail.empty.services')}
               maxHeight="350px"
-              footerTotals={[{ key: 'serviceName', label: 'Total:' }, { key: 'amount' }]}
+              footerTotals={[{ key: 'serviceName', label: t('workOrder.detail.labels.totalFooter') }, { key: 'amount' }]}
               highlightNewRows
               disabled={!canModify}
             />
@@ -2183,12 +2252,12 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
             <div className="px-4 py-3 border-b border-pp-border">
               <h2 className="text-xs font-semibold uppercase tracking-wide text-pp-fg-muted flex items-center gap-2">
                 <Package size={14} />
-                Parts
+                {t('workOrder.detail.sections.parts')}
               </h2>
             </div>
             <EditableGrid
               columns={partColumns}
-              data={parts.filter(p => !p.isDeleted)}
+              data={parts.filter(p => !p.isDeleted).map(p => ({ ...p, itemName: partNameForDisplay(p) }))}
               onChange={handlePartsGridChange}
               onRowAdd={handlePartAdd}
               onRowDelete={handlePartDelete}
@@ -2196,10 +2265,10 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
               showRowNumbers
               showDeleteButton={canModify || false}
               showAddButton={canModify || false}
-              addButtonLabel="Add Part"
-              emptyMessage="No parts added"
+              addButtonLabel={t('workOrder.detail.actions.addPart')}
+              emptyMessage={t('workOrder.detail.empty.parts')}
               maxHeight="350px"
-              footerTotals={[{ key: 'itemName', label: 'Total:' }, { key: 'total' }]}
+              footerTotals={[{ key: 'itemName', label: t('workOrder.detail.labels.totalFooter') }, { key: 'total' }]}
               highlightNewRows
               disabled={!canModify}
               businessType={businessType}
@@ -2216,9 +2285,9 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
               >
                 <h2 className="text-xs font-semibold uppercase tracking-wide text-pp-fg-muted flex items-center gap-2">
                   <CreditCard size={14} />
-                  Payment History
+                  {t('workOrder.detail.sections.paymentHistory')}
                 </h2>
-                <span className="text-xs text-pp-fg-muted">{showPaymentHistory ? 'Hide' : 'Show'}</span>
+                <span className="text-xs text-pp-fg-muted">{showPaymentHistory ? t('workOrder.detail.actions.hide') : t('workOrder.detail.actions.show')}</span>
               </button>
               {showPaymentHistory && (
                 <div className="border-t border-pp-border">
@@ -2226,18 +2295,18 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
                     <table className="w-full text-xs sm:text-sm">
                       <thead className="bg-pp-surface-2">
                         <tr>
-                          <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted uppercase">Date</th>
-                          <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted uppercase">Method</th>
-                          <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted uppercase">Reference</th>
-                          <th className="px-3 py-2 text-end text-xs font-medium text-pp-fg-muted uppercase">Amount</th>
-                          <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted uppercase">By</th>
+                          <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted uppercase">{t('workOrder.detail.labels.date')}</th>
+                          <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted uppercase">{t('workOrder.detail.labels.method')}</th>
+                          <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted uppercase">{t('workOrder.detail.labels.reference')}</th>
+                          <th className="px-3 py-2 text-end text-xs font-medium text-pp-fg-muted uppercase">{t('workOrder.detail.labels.amount')}</th>
+                          <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted uppercase">{t('workOrder.detail.labels.by')}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-pp-border">
                         {salePayments.map((payment) => (
                           <tr key={payment.id} className="hover:bg-pp-surface-2">
                             <td className="px-3 py-2 text-xs sm:text-sm">{formatting.formatCivilDate(payment.createdAt)}</td>
-                            <td className="px-3 py-2 text-xs sm:text-sm capitalize">{payment.method}</td>
+                            <td className="px-3 py-2 text-xs sm:text-sm capitalize">{displayLabel(payment.method, paymentMethodLabelKeys)}</td>
                             <td className="px-3 py-2 text-xs sm:text-sm text-pp-fg-muted">{payment.reference ? <bdi dir="ltr">{payment.reference}</bdi> : '-'}</td>
                             <td className="px-3 py-2 text-end text-xs sm:text-sm font-medium text-pp-success tabular-nums"><bdi>{formatCurrencyWithSymbol(payment.amount, currency, moneyLocale)}</bdi></td>
                             <td className="px-3 py-2 text-xs sm:text-sm text-pp-fg-muted">{payment.receivedBy || '-'}</td>
@@ -2248,7 +2317,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
                             <td className="px-3 py-2 text-xs sm:text-sm">{formatting.formatCivilDate(pe.postingDate)}</td>
                             <td className="px-3 py-2 text-xs sm:text-sm">
                               <span className="px-2 py-0.5 rounded text-xs font-medium bg-pp-info-soft text-pp-info">
-                                Payment Entry
+                                {t('workOrder.detail.labels.paymentEntry')}
                               </span>
                             </td>
                             <td className="px-3 py-2 text-xs sm:text-sm">
@@ -2279,14 +2348,14 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
 
             {/* Order Summary */}
             <div className="bg-pp-surface rounded border border-pp-border p-4">
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-pp-fg-muted mb-3">Order Summary</h3>
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-pp-fg-muted mb-3">{t('workOrder.detail.sections.orderSummary')}</h3>
               <div className="space-y-2 text-sm">
                 <div className="flex justify-between">
-                  <span className="text-pp-fg-soft">Services</span>
+                  <span className="text-pp-fg-soft">{t('workOrder.detail.sections.services')}</span>
                   <span className="text-pp-fg tabular-nums"><bdi dir="ltr">{formatting.formatMoney(totals.servicesTotal, { symbol: false })}</bdi></span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-pp-fg-soft">Parts</span>
+                  <span className="text-pp-fg-soft">{t('workOrder.detail.sections.parts')}</span>
                   <span className="text-pp-fg tabular-nums"><bdi dir="ltr">{formatting.formatMoney(totals.partsTotal, { symbol: false })}</bdi></span>
                 </div>
                 <div className="flex justify-between">
@@ -2295,7 +2364,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
                 </div>
                 <div className="border-t border-pp-border pt-2 mt-2">
                   <div className="flex justify-between text-base font-bold">
-                    <span className="text-pp-fg">Total</span>
+                    <span className="text-pp-fg">{t('workOrder.detail.labels.total')}</span>
                     <span className="text-pp-fg tabular-nums"><bdi dir="ltr">{formatting.formatMoney(totals.total, { symbol: false })}</bdi></span>
                   </div>
                 </div>
@@ -2305,47 +2374,48 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
             {/* Details */}
             {!isCreateMode && workOrder && (
               <div className="bg-pp-surface rounded border border-pp-border p-4">
-                <h3 className="text-xs font-semibold uppercase tracking-wide text-pp-fg-muted mb-3">Details</h3>
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-pp-fg-muted mb-3">{t('workOrder.detail.sections.details')}</h3>
                 <div className="space-y-2.5 text-sm">
                   <div className="flex justify-between">
-                    <span className="text-pp-fg-muted">Status</span>
+                    <span className="text-pp-fg-muted">{t('workOrder.detail.labels.status')}</span>
                     <span className={`px-2 py-0.5 text-xs font-medium rounded-full ${statusColors[workOrder.status]}`}>
-                      {statusLabels[workOrder.status]}
+                      {displayLabel(workOrder.status, statusLabelKeys)}
                     </span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-pp-fg-muted">Priority</span>
-                    <span className="capitalize text-pp-fg">{workOrder.priority}</span>
+                    <span className="text-pp-fg-muted">{t('workOrder.detail.labels.priority')}</span>
+                    <span className="capitalize text-pp-fg">{displayLabel(workOrder.priority, priorityDisplayLabelKeys)}</span>
                   </div>
                   {workOrder.assignedUser && (
                     <div className="flex justify-between">
-                      <span className="text-pp-fg-muted">Assigned</span>
+                      <span className="text-pp-fg-muted">{t('workOrder.detail.labels.assigned')}</span>
                       <span className="text-pp-fg">{workOrder.assignedUser.fullName}</span>
                     </div>
                   )}
                   {workOrder.warehouse && (
                     <div className="flex justify-between">
-                      <span className="text-pp-fg-muted">Warehouse</span>
+                      <span className="text-pp-fg-muted">{t('workOrder.detail.labels.warehouse')}</span>
                       <span className="text-pp-fg">{workOrder.warehouse.name}</span>
                     </div>
                   )}
                   {workOrder.saleId && (
                     <div className="flex justify-between">
-                      <span className="text-pp-fg-muted">Invoice</span>
-                      <Link href={`/c/${slug}/sales/${workOrder.saleId}`} className="text-pp-accent hover:underline text-xs">View Invoice</Link>
+                      <span className="text-pp-fg-muted">{t('workOrder.detail.labels.invoice')}</span>
+                      <Link href={`/c/${slug}/sales/${workOrder.saleId}`} className="text-pp-accent hover:underline text-xs">{t('workOrder.detail.actions.viewInvoice')}</Link>
                     </div>
                   )}
                   <div className="border-t border-pp-border pt-2 mt-2 space-y-1.5">
                     <div className="flex justify-between text-xs">
-                      <span className="text-pp-fg-muted">Created</span>
+                      <span className="text-pp-fg-muted">{t('workOrder.detail.labels.created')}</span>
                       <span className="text-pp-fg-muted">
-                        {formatting.formatCivilDate(workOrder.createdAt)}
-                        {workOrder.createdByUser && ` by ${workOrder.createdByUser.fullName}`}
+                        {workOrder.createdByUser
+                          ? t('workOrder.detail.labels.createdBy', { date: formatting.formatCivilDate(workOrder.createdAt), name: workOrder.createdByUser.fullName })
+                          : formatting.formatCivilDate(workOrder.createdAt)}
                       </span>
                     </div>
                     {workOrder.updatedAt && (
                       <div className="flex justify-between text-xs">
-                        <span className="text-pp-fg-muted">Modified</span>
+                        <span className="text-pp-fg-muted">{t('workOrder.detail.labels.modified')}</span>
                         <span className="text-pp-fg-muted">{formatting.formatCivilDate(workOrder.updatedAt)}</span>
                       </div>
                     )}
@@ -2359,18 +2429,18 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
               <div className="bg-pp-surface rounded border border-pp-border p-4">
                 <h3 className="text-xs font-semibold uppercase tracking-wide text-pp-fg-muted mb-3 flex items-center gap-2">
                   <ClipboardCheck size={14} />
-                  Inspections
+                  {t('workOrder.detail.sections.inspections')}
                 </h3>
                 {inspections.length === 0 ? (
                   <div className="space-y-2">
-                    <p className="text-xs text-pp-fg-muted">No inspections yet.</p>
+                    <p className="text-xs text-pp-fg-muted">{t('workOrder.detail.empty.inspections')}</p>
                     {canModify && (
                       <button
                         onClick={() => openInspectionModal('check_in')}
                         className="min-h-[44px] xl:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs bg-pp-success text-pp-primary-fg rounded hover:opacity-90"
                       >
                         <Plus size={14} />
-                        Start Check-in
+                        {t('workOrder.detail.actions.startCheckIn')}
                       </button>
                     )}
                   </div>
@@ -2394,7 +2464,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
                         className="min-h-[44px] xl:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover w-full justify-center"
                       >
                         <Plus size={14} />
-                        Start Check-out
+                        {t('workOrder.detail.actions.startCheckOut')}
                       </button>
                     )}
                   </div>
@@ -2416,14 +2486,14 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
                 >
                   <h3 className="text-xs font-semibold uppercase tracking-wide text-pp-fg-muted flex items-center gap-2">
                     <Clock size={14} />
-                    Service History
+                    {t('workOrder.detail.sections.serviceHistory')}
                   </h3>
-                  <span className="text-xs text-pp-fg-muted">{showServiceHistory ? 'Hide' : 'Show'}</span>
+                  <span className="text-xs text-pp-fg-muted">{showServiceHistory ? t('workOrder.detail.actions.hide') : t('workOrder.detail.actions.show')}</span>
                 </button>
                 {showServiceHistory && (
                   <div className="border-t border-pp-border p-3 max-h-64 overflow-y-auto">
                     {serviceHistory.length === 0 ? (
-                      <p className="text-xs text-pp-fg-muted">No previous service records.</p>
+                      <p className="text-xs text-pp-fg-muted">{t('workOrder.detail.empty.serviceHistory')}</p>
                     ) : (
                       <div className="space-y-2">
                         {serviceHistory.map((entry) => (
@@ -2434,11 +2504,11 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
                                 entry.status === 'invoiced' ? 'bg-pp-success-soft text-pp-success' :
                                 entry.status === 'cancelled' ? 'bg-pp-danger-soft text-pp-danger' :
                                 'bg-pp-warning-soft text-pp-warning'
-                              }`}>{entry.status}</span>
+                              }`}>{displayLabel(entry.status, historyStatusLabelKeys)}</span>
                             </div>
                             <div className="text-xs text-pp-fg-muted">
                               {formatting.formatCivilDate(entry.createdAt)}
-                              {entry.odometerIn && ` - ${formatting.formatCount(entry.odometerIn)} km`}
+                              {entry.odometerIn && t('workOrder.detail.labels.historyMileage', { distance: formatting.formatCount(entry.odometerIn) })}
                               {' - '}
                               <bdi>{formatCurrencyWithSymbol(entry.total, currency, moneyLocale)}</bdi>
                             </div>
@@ -2462,7 +2532,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
         if (!isCreateMode && hasDirtyChanges) {
           a.push({
             key: 'discard',
-            label: 'Discard',
+            label: t('workOrder.detail.actions.discard'),
             icon: <RotateCcw size={14} />,
             variant: 'outline',
             position: 'left',
@@ -2473,7 +2543,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
         if (!isCreateMode && allowedTransitions.includes('cancelled')) {
           a.push({
             key: 'cancel',
-            label: 'Cancel',
+            label: t('shared.cancel'),
             variant: 'danger',
             position: 'left',
             disabled: saving,
@@ -2495,7 +2565,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
         if (isCreateMode) {
           a.push({
             key: 'create',
-            label: 'Create Work Order',
+            label: t('workOrder.detail.actions.create'),
             icon: <Save size={14} />,
             variant: 'primary',
             loading: saving,
@@ -2505,7 +2575,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
         if (!isCreateMode && workOrder?.status === 'draft' && hasDirtyChanges) {
           a.push({
             key: 'save',
-            label: 'Save',
+            label: t('workOrder.detail.actions.save'),
             icon: <Save size={14} />,
             variant: 'primary',
             loading: saving,
@@ -2515,24 +2585,24 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
         if (!isCreateMode && workOrder?.status === 'draft' && !hasDirtyChanges) {
           a.push({
             key: 'submit',
-            label: 'Submit',
+            label: t('workOrder.detail.actions.submit'),
             icon: <CheckCircle size={14} />,
             variant: 'success',
             loading: saving,
             disabled: workOrder.services.length === 0 && workOrder.parts.length === 0,
             onClick: handleSubmit,
             confirmation: {
-              title: 'Submit Work Order',
-              message: 'This will create an invoice for this work order. Are you sure you want to proceed?',
+              title: t('workOrder.detail.dialogs.submitTitle'),
+              message: t('workOrder.detail.dialogs.submitMessage'),
               variant: 'default',
-              confirmText: 'Submit & Create Invoice',
+              confirmText: t('workOrder.detail.dialogs.submitConfirm'),
             },
           })
         }
         if (!isCreateMode && workOrder?.status === 'invoiced') {
           a.push({
             key: 'payment',
-            label: 'Get Payment',
+            label: t('workOrder.detail.actions.getPayment'),
             icon: <CreditCard size={14} />,
             variant: 'success',
             loading: saving,
@@ -2584,31 +2654,34 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
         isOpen={showCancellationModal}
         onClose={() => { setShowCancellationModal(false); setEstimateAction(''); setAppointmentAction('') }}
         onConfirm={(reason) => updateStatus('cancelled', reason)}
-        title="Cancel Work Order"
-        itemName={workOrder ? `Work Order ${workOrder.orderNo}` : undefined}
+        title={t('workOrder.detail.dialogs.cancelTitle')}
+        itemName={workOrder ? t('workOrder.detail.dialogs.orderName', { number: workOrder.orderNo }) : undefined}
         processing={saving}
-        warningMessage={workOrder?.status === 'invoiced' ? 'This work order has been invoiced. Cancelling will void the invoice.' : undefined}
+        warningMessage={workOrder?.status === 'invoiced' ? t('workOrder.detail.dialogs.voidWarning') : undefined}
         confirmDisabled={Boolean((linkedEstimate && !estimateAction) || (linkedAppointment && !appointmentAction))}
         documentType="work_order"
       >
         {linkedEstimate && (
           <div className="p-3 bg-pp-info-soft border border-pp-info rounded">
             <p className="text-pp-info text-sm font-medium mb-3">
-              Linked to estimate <span className="font-bold"><bdi dir="ltr">{linkedEstimate.estimateNo}</bdi></span>. What should happen to it? <span className="text-pp-danger">*</span>
+              {t.rich('workOrder.detail.dialogs.linkedEstimate', {
+                number: linkedEstimate.estimateNo,
+                identifier: (chunks) => <span className="font-bold"><bdi dir="ltr">{chunks}</bdi></span>,
+              })} <span className="text-pp-danger">*</span>
             </p>
             <div className="space-y-2">
               <label className="flex items-start gap-2 p-2 rounded border border-pp-border cursor-pointer hover:bg-pp-surface-2">
                 <input type="radio" name="estimateAction" value="revert" checked={estimateAction === 'revert'} onChange={() => setEstimateAction('revert')} className="mt-1" />
                 <div>
-                  <span className="font-medium text-pp-fg">Revert to Approved</span>
-                  <p className="text-xs text-pp-fg-soft">Estimate can be converted to a new work order</p>
+                  <span className="font-medium text-pp-fg">{t('workOrder.detail.dialogs.revertEstimate')}</span>
+                  <p className="text-xs text-pp-fg-soft">{t('workOrder.detail.dialogs.revertEstimateHint')}</p>
                 </div>
               </label>
               <label className="flex items-start gap-2 p-2 rounded border border-pp-border cursor-pointer hover:bg-pp-surface-2">
                 <input type="radio" name="estimateAction" value="cancel" checked={estimateAction === 'cancel'} onChange={() => setEstimateAction('cancel')} className="mt-1" />
                 <div>
-                  <span className="font-medium text-pp-fg">Also Cancel Estimate</span>
-                  <p className="text-xs text-pp-fg-soft">Both will be cancelled</p>
+                  <span className="font-medium text-pp-fg">{t('workOrder.detail.dialogs.cancelEstimate')}</span>
+                  <p className="text-xs text-pp-fg-soft">{t('workOrder.detail.dialogs.cancelBoth')}</p>
                 </div>
               </label>
             </div>
@@ -2617,21 +2690,24 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
         {linkedAppointment && (
           <div className="p-3 bg-pp-info-soft border border-pp-info rounded">
             <p className="text-pp-info text-sm font-medium mb-3">
-              Linked to appointment on <span className="font-bold"><bdi dir="ltr">{linkedAppointment.scheduledDate}</bdi></span>. What should happen to it? <span className="text-pp-danger">*</span>
+              {t.rich('workOrder.detail.dialogs.linkedAppointment', {
+                date: linkedAppointment.scheduledDate,
+                identifier: (chunks) => <span className="font-bold"><bdi dir="ltr">{chunks}</bdi></span>,
+              })} <span className="text-pp-danger">*</span>
             </p>
             <div className="space-y-2">
               <label className="flex items-start gap-2 p-2 rounded border border-pp-border cursor-pointer hover:bg-pp-surface-2">
                 <input type="radio" name="appointmentAction" value="revert" checked={appointmentAction === 'revert'} onChange={() => setAppointmentAction('revert')} className="mt-1" />
                 <div>
-                  <span className="font-medium text-pp-fg">Revert to Scheduled</span>
-                  <p className="text-xs text-pp-fg-soft">Appointment can be converted to a new work order</p>
+                  <span className="font-medium text-pp-fg">{t('workOrder.detail.dialogs.revertAppointment')}</span>
+                  <p className="text-xs text-pp-fg-soft">{t('workOrder.detail.dialogs.revertAppointmentHint')}</p>
                 </div>
               </label>
               <label className="flex items-start gap-2 p-2 rounded border border-pp-border cursor-pointer hover:bg-pp-surface-2">
                 <input type="radio" name="appointmentAction" value="cancel" checked={appointmentAction === 'cancel'} onChange={() => setAppointmentAction('cancel')} className="mt-1" />
                 <div>
-                  <span className="font-medium text-pp-fg">Also Cancel Appointment</span>
-                  <p className="text-xs text-pp-fg-soft">Both will be cancelled</p>
+                  <span className="font-medium text-pp-fg">{t('workOrder.detail.dialogs.cancelAppointment')}</span>
+                  <p className="text-xs text-pp-fg-soft">{t('workOrder.detail.dialogs.cancelBoth')}</p>
                 </div>
               </label>
             </div>
@@ -2644,9 +2720,9 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
         isOpen={deleteInspectionConfirm.open}
         onClose={() => setDeleteInspectionConfirm({ open: false, id: null, type: '' })}
         onConfirm={handleDeleteInspection}
-        title="Delete Inspection"
-        message={`Are you sure you want to delete this ${deleteInspectionConfirm.type} Inspection? This action cannot be undone.`}
-        confirmText="Delete"
+        title={t('workOrder.detail.dialogs.deleteInspection')}
+        message={t('workOrder.detail.dialogs.deleteInspectionMessage', { type: displayLabel(deleteInspectionConfirm.type, inspectionTypeLabelKeys) })}
+        confirmText={t('shared.delete')}
         variant="danger"
       />
 
