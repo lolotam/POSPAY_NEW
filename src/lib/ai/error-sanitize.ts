@@ -32,11 +32,48 @@ const MAX_TEXT = 4000
 const MAX_CAUSE_DEPTH = 5
 const PG_FIELDS = ['code', 'constraint', 'table', 'column', 'schema', 'routine'] as const
 const SQLSTATE = /^[0-9A-Z]{5}$/
+const UNPRINTABLE = '(unprintable thrown value)'
+
+// A token carried in a path segment (an invitation, a reset link, a payment
+// reference) is withheld. The segment runs to the next slash or space, so no
+// part of the token is left behind.
+const TOKEN_PATH = /\/(invites|invite|reset-password|verify-email|pay)\/[^\s/]+/g
+// A url inside a text: it stops at a space, a quote or a closing bracket, so
+// the punctuation that follows it in the text stays where it is.
+const EMBEDDED_URL = /https?:\/\/[^\s<>"'`)\]]+/gi
+
+// SEC-AILOG M6: the only fields of a browser info that may be stored.
+const BROWSER_FIELDS = ['userAgent', 'language', 'platform', 'screen', 'viewport', 'timezone'] as const
+const BROWSER_SIZE_FIELDS = ['screen', 'viewport'] as const
+const MAX_FIELD = 200
+const MAX_BROWSER_INFO = 2000
 
 type Fields = Partial<Record<(typeof PG_FIELDS)[number], string>>
 
 function cap(text: string): string {
   return text.length > MAX_TEXT ? text.slice(0, MAX_TEXT) : text
+}
+
+/**
+ * The text of a thrown value, whatever it is: a value with no prototype
+ * (Object.create(null)) cannot be converted to a primitive, so it is reported
+ * as such instead of throwing inside the logger.
+ */
+function safeText(value: unknown): string {
+  try {
+    return String(value)
+  } catch {
+    return UNPRINTABLE
+  }
+}
+
+/** The stack of an error, or an empty text when reading it throws. */
+function safeStack(error: Error): string {
+  try {
+    return String(error.stack ?? '')
+  } catch {
+    return ''
+  }
 }
 
 /** Walks the error and its causes, at most MAX_CAUSE_DEPTH deep. */
@@ -48,6 +85,13 @@ function chainOf(error: unknown): unknown[] {
     current = (current as { cause?: unknown }).cause
   }
   return chain
+}
+
+/** The class of a link, read from its constructor: its name may be the generic one. */
+function classNameOf(link: unknown): string {
+  const ctor = (link as { constructor?: unknown } | null)?.constructor
+  const name = typeof ctor === 'function' ? (ctor as { name?: unknown }).name : undefined
+  return typeof name === 'string' && name ? name : 'Error'
 }
 
 function isDatabaseError(link: unknown): boolean {
@@ -97,72 +141,150 @@ export function sanitizeErrorMessage(message: string): string {
   const failed = text.indexOf('Failed query:')
   if (failed >= 0) text = text.slice(0, failed) + 'Failed query (SQL and parameters withheld)'
   // "Key (email)=(a@b.c) already exists": the value may run over lines, so
-  // everything after the opening of the value is withheld.
-  const key = text.indexOf('Key (')
+  // everything after the opening of the value is withheld. Postgres may write
+  // the column without a space, so the match is /Key\s*\(/.
+  const key = text.search(/Key\s*\(/)
   const eq = key >= 0 ? text.indexOf(')=(', key) : -1
   if (eq >= 0) text = `${text.slice(0, eq)})=(withheld)`
-  text = text
-    .split('\n')
-    .filter((line) => !/^\s*params:/i.test(line))
-    .join('\n')
-  // Any other text that reads as SQL is withheld whole: one statement keyword
-  // and one clause keyword, matched word by word (linear, no backtracking).
+  text = dropParamsBlocks(text)
+  // A url quoted in the text is cut like any other url: no query, no fragment,
+  // no token in its path.
+  text = sanitizeUrlsInText(text)
+  // Any other text that reads as SQL is withheld whole.
   if (looksLikeSql(text)) return '(message withheld: it quotes SQL)'
   return text.trim()
 }
 
+const PARAMS_LINE = /^\s*params:/i
+const NEW_FIELD_LINE = /^[A-Za-z][A-Za-z0-9_ .-]*:/
+
+/**
+ * Removes a params block: the line that starts it and every line that
+ * continues it (an indented line, a line inside a value whose quote is still
+ * open, any line that does not start a new labelled field at column 0).
+ */
+function dropParamsBlocks(text: string): string {
+  const kept: string[] = []
+  let inBlock = false
+  let quote: string | null = null
+  for (const line of text.split('\n')) {
+    if (!inBlock) {
+      if (PARAMS_LINE.test(line)) {
+        inBlock = true
+        quote = quoteAfter(line, null)
+      } else {
+        kept.push(line)
+      }
+      continue
+    }
+    if (quote === null && NEW_FIELD_LINE.test(line)) {
+      inBlock = false
+      kept.push(line)
+      continue
+    }
+    quote = quoteAfter(line, quote)
+  }
+  return kept.join('\n')
+}
+
+/** The quote still open at the end of a line, or null when every quote is closed. */
+function quoteAfter(line: string, open: string | null): string | null {
+  let current = open
+  for (let index = 0; index < line.length; index++) {
+    const char = line[index]
+    if (char === '\\') {
+      index++
+      continue
+    }
+    if (current === null) {
+      if (char === '"' || char === "'" || char === '`') current = char
+    } else if (char === current) {
+      current = null
+    }
+  }
+  return current
+}
+
 const STATEMENT_WORDS = new Set(['select', 'insert', 'update', 'delete', 'with'])
 const CLAUSE_WORDS = new Set(['from', 'into', 'set', 'values', 'where', 'returning', 'join'])
+const SQL_PUNCTUATION = new Set(["'", '"', '`', '*'])
 
+/**
+ * Whether the text reads as SQL: one statement keyword and one clause
+ * keyword, or one statement keyword followed by what only a statement has (a
+ * quoted literal, a star, a placeholder). The words are read one by one, so
+ * the scan is linear and nothing backtracks.
+ */
 function looksLikeSql(text: string): boolean {
   let statement = false
   let clause = false
-  for (const word of text.toLowerCase().split(/[^a-z_]+/)) {
-    if (STATEMENT_WORDS.has(word)) statement = true
-    else if (statement && CLAUSE_WORDS.has(word)) clause = true
+  const lower = text.toLowerCase()
+  const words = /[a-z_]+/g
+  for (;;) {
+    const match = words.exec(lower)
+    if (!match) break
+    const word = match[0]
+    if (STATEMENT_WORDS.has(word)) {
+      statement = true
+      if (startsSqlToken(lower, match.index + word.length)) return true
+    } else if (statement && CLAUSE_WORDS.has(word)) {
+      clause = true
+    }
     if (statement && clause) return true
   }
   return false
 }
 
-/** The frame lines of a stack, read after the end of the original message. */
+/** Whether what follows a statement keyword belongs to a statement, not to prose. */
+function startsSqlToken(text: string, from: number): boolean {
+  let index = from
+  while (index < text.length && (text[index] === ' ' || text[index] === '\t')) index++
+  const next = text[index]
+  if (next === undefined) return false
+  if (SQL_PUNCTUATION.has(next)) return true
+  return next === '$' && /[0-9]/.test(text[index + 1] ?? '')
+}
+
+/**
+ * The frame lines of a stack, read after the end of the original message.
+ * The stack is accepted only when it starts with the header of the error
+ * ("${name}: ${message}"): a stack with any other header yields no frames
+ * rather than lines of the message read as frames. A frame may name a page
+ * url, so every kept line goes through the url sanitizer.
+ */
 function framesOf(error: Error): string[] {
   const stack = error.stack
   if (!stack) return []
-  // The frames start after the whole original message. A stack whose header
-  // is not the message (a custom stack) yields no frames rather than lines of
-  // the message read as frames.
   const header = `${error.name}: ${error.message}`
-  let body: string
-  if (stack.startsWith(header)) body = stack.slice(header.length)
-  else {
-    const at = error.message ? stack.indexOf(error.message) : -1
-    if (at < 0) return []
-    body = stack.slice(at + error.message.length)
-  }
-  return cap(body)
+  if (!stack.startsWith(header)) return []
+  return cap(stack.slice(header.length))
     .split('\n')
     .filter((line) => /^ {4}at \S/.test(line))
     .slice(0, 30)
+    .map((line) => sanitizeUrlsInText(line))
 }
 
 /** Sanitizes a thrown value into the message, stack and identity that may be stored and analysed. */
 export function sanitizeError(error: unknown): SanitizedError {
   if (!(error instanceof Error)) {
-    const message = sanitizeErrorMessage(String(error))
+    const message = sanitizeErrorMessage(safeText(error))
     return { message, identity: message }
   }
 
   const chain = chainOf(error)
   let message: string
   let identity: string
-  if (chain.some(isDatabaseError)) {
-    const fields = databaseFields(chain.filter(isDatabaseError))
+  const databaseLinks = chain.filter(isDatabaseError)
+  if (databaseLinks.length > 0) {
+    const fields = databaseFields(databaseLinks)
     const summary = PG_FIELDS.filter((field) => fields[field]).map((field) => `${field}=${fields[field]}`).join(' ')
-    message = `Database error${summary ? ` [${summary}]` : ''} (SQL, parameters and values withheld)`
+    // The class is read from the constructor: a DrizzleQueryError leaves its
+    // name at 'Error', and the class is what tells the errors apart.
+    const className = classNameOf(databaseLinks[0])
+    message = `${className}: Database error${summary ? ` [${summary}]` : ''} (SQL, parameters and values withheld)`
     const query = queryText(chain)
     identity = query
-      ? `${summary}:${crypto.createHash('sha256').update(query).digest('hex')}`
+      ? `${className}:${summary}:${crypto.createHash('sha256').update(query).digest('hex')}`
       : message
   } else {
     message = sanitizeErrorMessage(error.message)
@@ -179,8 +301,68 @@ export function sanitizeUrl(url: string | null | undefined): string | null {
   if (!url) return null
   const end = url.search(/[?#]/)
   const path = cap(end >= 0 ? url.slice(0, end) : url)
-  // A token carried in the path (an invitation link) is withheld as well.
-  return path.replace(/\/(invite|invites|reset-password|verify-email)\/[^/]+/g, '/$1/(token)')
+  // A token carried in the path (an invitation link, a payment reference) is
+  // withheld as well.
+  return path.replace(TOKEN_PATH, '/$1/(token)')
+}
+
+/**
+ * The urls quoted in a text, cut like any other url: no query, no fragment, no
+ * token in the path. Each line is read on its own, so a url never spans two
+ * lines of a stack.
+ */
+export function sanitizeUrlsInText(text: string): string {
+  return text
+    .split('\n')
+    .map((line) =>
+      line
+        .replace(EMBEDDED_URL, (url) => sanitizeUrl(url) ?? '')
+        .replace(TOKEN_PATH, '/$1/(token)'),
+    )
+    .join('\n')
+}
+
+/**
+ * The browser info of a client error report, reduced to what carries no data of
+ * the person: six names, each a string of at most MAX_FIELD characters, or a
+ * numeric width and height for the screen and the viewport. Every other field
+ * is dropped, and the serialized object stays under MAX_BROWSER_INFO
+ * characters.
+ */
+export function sanitizeBrowserInfo(input: unknown): Record<string, unknown> | null {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return null
+  const source = input as Record<string, unknown>
+  const safe: Record<string, unknown> = {}
+
+  for (const field of BROWSER_FIELDS) {
+    const value = source[field]
+    if (typeof value === 'string') {
+      const text = value.slice(0, MAX_FIELD)
+      if (text) safe[field] = text
+      continue
+    }
+    const mayCarrySize = (BROWSER_SIZE_FIELDS as readonly string[]).includes(field)
+    if (mayCarrySize && value && typeof value === 'object' && !Array.isArray(value)) {
+      const size = sizeOf(value as Record<string, unknown>)
+      if (size) safe[field] = size
+    }
+  }
+
+  const keys = Object.keys(safe)
+  while (keys.length > 0 && JSON.stringify(safe).length > MAX_BROWSER_INFO) {
+    delete safe[keys.pop() as string]
+  }
+  return keys.length > 0 ? safe : null
+}
+
+/** The numeric width and height of a screen or a viewport, and nothing else. */
+function sizeOf(value: Record<string, unknown>): { width?: number; height?: number } | null {
+  const size: { width?: number; height?: number } = {}
+  for (const key of ['width', 'height'] as const) {
+    const measure = value[key]
+    if (typeof measure === 'number' && Number.isFinite(measure)) size[key] = measure
+  }
+  return size.width !== undefined || size.height !== undefined ? size : null
 }
 
 /**
@@ -189,6 +371,6 @@ export function sanitizeUrl(url: string | null | undefined): string | null {
  * console's error formatting slow.
  */
 export function boundedRawError(error: unknown): string {
-  if (!(error instanceof Error)) return cap(String(error))
-  return cap(`${error.name}: ${error.message}`) + '\n' + cap(error.stack ?? '')
+  if (!(error instanceof Error)) return cap(safeText(error))
+  return cap(`${safeText(error.name)}: ${safeText(error.message)}`) + '\n' + cap(safeStack(error))
 }

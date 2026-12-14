@@ -1,4 +1,4 @@
-import { sanitizeErrorMessage, sanitizeUrl } from '@/lib/ai/error-sanitize'
+import { sanitizeBrowserInfo, sanitizeErrorMessage, sanitizeUrl, sanitizeUrlsInText } from '@/lib/ai/error-sanitize'
 import { NextRequest, NextResponse } from 'next/server'
 import { auth } from '@/lib/auth'
 import { withTenant, withoutTenant, type TenantDb } from '@/lib/db'
@@ -105,12 +105,14 @@ export async function POST(request: NextRequest) {
           level: 'error',
           source: 'frontend',
           message: sanitizeErrorMessage(error.message).slice(0, 2000),
-          // A browser stack names page urls, whose query may carry a token.
-          stack: stack ? sanitizeErrorMessage(stack).replace(/[?#][^\s)]*/g, '') : null,
+          // A browser stack names page urls, whose query or path may carry a token:
+          // every line goes through the url sanitizer (M3).
+          stack: stack ? sanitizeUrlsInText(sanitizeErrorMessage(stack)).replace(/[?#][^\s)]*/g, '') : null,
           errorSource: 'frontend',
           reportedUrl: sanitizeUrl(error.url),
           userAgent: userAgent || null,
-          browserInfo: browserInfo || null,
+          // Only the whitelisted fields of the browser info are stored (M6).
+          browserInfo: sanitizeBrowserInfo(browserInfo),
           errorFingerprint: fingerprint,
           occurrenceCount: 1,
           lastOccurredAt: new Date(),
