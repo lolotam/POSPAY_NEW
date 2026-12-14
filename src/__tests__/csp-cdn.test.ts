@@ -57,10 +57,16 @@ describe('the CSP of the built config allows the public file CDN', () => {
 
 describe('r2PublicOrigin', () => {
   it('falls back to cdn.pospay.systems when the URL is unset, unreadable or not https', () => {
-    expect(r2PublicOrigin(undefined)).toBe(DEFAULT_R2_PUBLIC_ORIGIN)
+    const saved = process.env.R2_PUBLIC_URL
+    delete process.env.R2_PUBLIC_URL
+    try {
+      expect(r2PublicOrigin(undefined)).toBe(DEFAULT_R2_PUBLIC_ORIGIN)
+      expect(directive(contentSecurityPolicy(), 'img-src')).toContain(DEFAULT_R2_PUBLIC_ORIGIN)
+    } finally {
+      if (saved !== undefined) process.env.R2_PUBLIC_URL = saved
+    }
     expect(r2PublicOrigin('')).toBe(DEFAULT_R2_PUBLIC_ORIGIN)
     expect(r2PublicOrigin('not a url')).toBe(DEFAULT_R2_PUBLIC_ORIGIN)
     expect(r2PublicOrigin('http://cdn.example.test')).toBe(DEFAULT_R2_PUBLIC_ORIGIN)
-    expect(directive(contentSecurityPolicy(), 'img-src')).toContain(DEFAULT_R2_PUBLIC_ORIGIN)
   })
 })
