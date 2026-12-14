@@ -27,6 +27,10 @@ const mockRedirect = jest.fn((path: string) => {
 })
 const mockDbTouched = jest.fn()
 
+jest.mock('next-intl/server', () => ({
+  getLocale: jest.fn(async () => 'en'),
+}))
+
 jest.mock('next/navigation', () => ({
   redirect: (path: string) => mockRedirect(path),
 }))

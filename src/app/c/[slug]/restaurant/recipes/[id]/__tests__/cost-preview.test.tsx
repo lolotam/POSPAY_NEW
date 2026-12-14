@@ -180,13 +180,13 @@ describe('The preview of the cost of a recipe (station 2.7d)', () => {
     // is needed, divided by the share that is left after the waste.
 
     // The preview of the screen carries the symbol of the currency.
-    const shown = displayMoney(expected, 'KWD', { symbol: true })
+    const shown = displayMoney(expected, 'KWD', { symbol: true, locale: 'en' })
     await waitFor(() => {
       expect(screen.getByText(shown)).toBeInTheDocument()
     })
     // The cost without the waste is the cost of the quantity that is needed.
     expect(
-      screen.getByText(displayMoney(mulMoney(FLOUR.costPrice, Number(quantityInput), 'KWD'), 'KWD', { symbol: true })),
+      screen.getByText(displayMoney(mulMoney(FLOUR.costPrice, Number(quantityInput), 'KWD'), 'KWD', { symbol: true, locale: 'en' })),
     ).toBeInTheDocument()
 
     for (const invalid of ['-1', '101']) {
@@ -233,6 +233,6 @@ describe('The preview of the cost of a recipe (station 2.7d)', () => {
     // The row of the waste carries the number: the base cost of the line is
     // the same number at a waste of 100%, so the row is read, not the page.
     const wasteRow = (await screen.findByText(/With waste \(100%\)/)).parentElement
-    expect(wasteRow?.textContent).toContain(displayMoney(expected, 'KWD', { symbol: true }))
+    expect(wasteRow?.textContent).toContain(displayMoney(expected, 'KWD', { symbol: true, locale: 'en' }))
   })
 })
