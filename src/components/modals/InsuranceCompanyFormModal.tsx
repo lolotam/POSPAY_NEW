@@ -1,5 +1,6 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import { useState, useEffect, useId } from 'react'
 import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
@@ -38,6 +39,7 @@ export function InsuranceCompanyFormModal({
   editCompany = null,
   initialName = '',
 }: InsuranceCompanyFormModalProps) {
+  const t = useTranslations('autoService')
   const company = useCompanyOptional()
   const currency = company?.currency ?? DEFAULT_CURRENCY_CODE
   const formId = useId()
@@ -56,9 +58,9 @@ export function InsuranceCompanyFormModal({
   })
 
   const tabs: { key: TabType; label: string; icon: React.ReactNode }[] = [
-    { key: 'basic', label: 'Company Info', icon: <Building2 size={16} /> },
-    { key: 'contact', label: 'Contact', icon: <Phone size={16} /> },
-    { key: 'settings', label: 'Settings', icon: <Shield size={16} /> },
+    { key: 'basic', label: t('modals.insuranceCompany.tabs.basic'), icon: <Building2 size={16} /> },
+    { key: 'contact', label: t('modals.insuranceCompany.tabs.contact'), icon: <Phone size={16} /> },
+    { key: 'settings', label: t('modals.insuranceCompany.tabs.settings'), icon: <Shield size={16} /> },
   ]
 
   // Initialize form when modal opens
@@ -95,7 +97,7 @@ export function InsuranceCompanyFormModal({
     e.preventDefault()
 
     if (!formData.name.trim()) {
-      setError('Company name is required')
+      setError(t('modals.insuranceCompany.nameRequired'))
       return
     }
 
@@ -117,16 +119,18 @@ export function InsuranceCompanyFormModal({
 
       if (res.ok) {
         const company = await res.json()
-        toast.success(editCompany ? 'Insurance company updated successfully' : 'Insurance company created successfully')
+        toast.success(editCompany ? t('modals.insuranceCompany.updated') : t('modals.insuranceCompany.created'))
         onSaved(company)
         handleClose()
       } else {
         const data = await res.json()
-        setError(data.error || `Failed to ${editCompany ? 'update' : 'create'} insurance company`)
+        setError(data.error || (editCompany
+          ? t('modals.insuranceCompany.updateFailed')
+          : t('modals.insuranceCompany.createFailed')))
       }
     } catch (err) {
       console.error('Error saving insurance company:', err)
-      setError(`Failed to ${editCompany ? 'update' : 'create'} insurance company`)
+      setError(editCompany ? t('modals.insuranceCompany.updateFailed') : t('modals.insuranceCompany.createFailed'))
     } finally {
       setSaving(false)
     }
@@ -152,7 +156,7 @@ export function InsuranceCompanyFormModal({
     <Modal
       isOpen={isOpen}
       onClose={handleClose}
-      title={editCompany ? 'Edit Insurance Company' : 'New Insurance Company'}
+      title={editCompany ? t('modals.insuranceCompany.edit') : t('modals.insuranceCompany.new')}
       size="lg"
       footer={
         <div className="flex justify-end gap-2">
@@ -163,7 +167,7 @@ export function InsuranceCompanyFormModal({
             disabled={saving}
             className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg-soft shadow-none hover:bg-pp-surface-2 active:bg-pp-surface-3 disabled:opacity-50"
           >
-            Cancel
+            {t('shared.cancel')}
           </Button>
           <Button
             type="submit"
@@ -172,7 +176,7 @@ export function InsuranceCompanyFormModal({
             disabled={saving}
             className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50"
           >
-            {saving ? 'Saving...' : editCompany ? 'Update Company' : 'Create Company'}
+            {saving ? t('shared.saving') : editCompany ? t('modals.insuranceCompany.update') : t('modals.insuranceCompany.create')}
           </Button>
         </div>
       }
@@ -212,31 +216,31 @@ export function InsuranceCompanyFormModal({
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-sm font-medium mb-1 text-pp-fg-soft">
-                    Company Name <span className="text-pp-danger">*</span>
+                    {t('modals.insuranceCompany.fields.companyName')} <span className="text-pp-danger">*</span>
                   </label>
                   <Input
                     type="text"
                     value={formData.name}
                     onChange={(e) => setFormData(prev => ({ ...prev, name: e.target.value }))}
                     className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg rounded focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-accent placeholder:text-pp-fg-muted"
-                    placeholder="e.g., Sri Lanka Insurance Corporation General"
+                    placeholder={t('modals.insuranceCompany.companyExample')}
                     autoFocus
                   />
                 </div>
 
                 <div>
                   <label className="block text-sm font-medium mb-1 text-pp-fg-soft">
-                    Short Name / Abbreviation
+                    {t('modals.insuranceCompany.fields.shortName')}
                   </label>
                   <Input
                     type="text"
                     value={formData.shortName}
                     onChange={(e) => setFormData(prev => ({ ...prev, shortName: e.target.value }))}
                     className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg rounded focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-accent placeholder:text-pp-fg-muted"
-                    placeholder="e.g., SLIC"
+                    placeholder={t('modals.insuranceCompany.shortNameExample')}
                   />
                   <p className="text-xs text-pp-fg-muted mt-1">
-                    Used in dropdowns and tables for quick identification
+                    {t('modals.insuranceCompany.shortNameHelp')}
                   </p>
                 </div>
               </div>
@@ -245,9 +249,9 @@ export function InsuranceCompanyFormModal({
               {editCompany && (
                 <div className="flex items-center justify-between p-4 border border-pp-border rounded">
                   <div>
-                    <label className="block text-sm font-medium text-pp-fg-soft">Company Status</label>
+                    <label className="block text-sm font-medium text-pp-fg-soft">{t('modals.insuranceCompany.fields.status')}</label>
                     <p className="text-xs text-pp-fg-muted">
-                      Inactive companies will not appear in insurance dropdowns
+                      {t('modals.insuranceCompany.statusHelp')}
                     </p>
                   </div>
                   <label className="relative inline-flex items-center cursor-pointer">
@@ -259,7 +263,7 @@ export function InsuranceCompanyFormModal({
                     />
                     <div className="w-11 h-6 bg-pp-surface-3 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-pp-ring/30 rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-pp-surface after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-pp-surface after:border-pp-border-strong after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-pp-accent"></div>
                     <span className="ms-3 text-sm font-medium text-pp-fg-soft">
-                      {formData.isActive ? 'Active' : 'Inactive'}
+                      {formData.isActive ? t('shared.companyStatus.active') : t('shared.companyStatus.inactive')}
                     </span>
                   </label>
                 </div>
@@ -273,7 +277,7 @@ export function InsuranceCompanyFormModal({
               <div>
                 <label className="block text-sm font-medium mb-1 text-pp-fg-soft">
                   <Phone size={14} className="inline me-1" />
-                  Main Phone
+                  {t('modals.insuranceCompany.fields.phone')}
                 </label>
                 <Input
                   type="tel"
@@ -287,7 +291,7 @@ export function InsuranceCompanyFormModal({
               <div>
                 <label className="block text-sm font-medium mb-1 text-pp-fg-soft">
                   <Mail size={14} className="inline me-1" />
-                  Email
+                  {t('modals.insuranceCompany.fields.email')}
                 </label>
                 <Input
                   type="email"
@@ -301,14 +305,14 @@ export function InsuranceCompanyFormModal({
               <div className="md:col-span-2">
                 <label className="block text-sm font-medium mb-1 text-pp-fg-soft">
                   <Phone size={14} className="inline me-1" />
-                  Claim Hotline
+                  {t('modals.insuranceCompany.fields.hotline')}
                 </label>
                 <Input
                   type="tel"
                   value={formData.claimHotline}
                   onChange={(e) => setFormData(prev => ({ ...prev, claimHotline: e.target.value }))}
                   className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg rounded focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-accent placeholder:text-pp-fg-muted"
-                  placeholder="1-800-CLAIMS or 011-XXXXXXX"
+                  placeholder={t('modals.insuranceCompany.hotlineExample')}
                 />
               </div>
             </div>
@@ -320,7 +324,7 @@ export function InsuranceCompanyFormModal({
               <div>
                 <label className="block text-sm font-medium mb-1 text-pp-fg-soft">
                   <DollarSign size={14} className="inline me-1" />
-                  Estimate Threshold ({currency})
+                  {t('modals.insuranceCompany.fields.threshold', { currency })}
                 </label>
                 <Input
                   type="number"
@@ -329,10 +333,10 @@ export function InsuranceCompanyFormModal({
                   value={formData.estimateThreshold}
                   onChange={(e) => setFormData(prev => ({ ...prev, estimateThreshold: e.target.value }))}
                   className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg rounded focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-accent placeholder:text-pp-fg-muted"
-                  placeholder="e.g., 50000"
+                  placeholder={t('modals.insuranceCompany.thresholdExample')}
                 />
                 <p className="text-xs text-pp-fg-muted mt-1">
-                  Estimates below this amount may be auto-approved
+                  {t('modals.insuranceCompany.thresholdHelp')}
                 </p>
               </div>
 
@@ -345,9 +349,9 @@ export function InsuranceCompanyFormModal({
                     className="w-5 h-5 rounded border-pp-border-strong text-pp-accent focus:ring-pp-ring"
                   />
                   <div>
-                    <span className="text-sm font-medium text-pp-fg-soft">Partner Garage</span>
+                    <span className="text-sm font-medium text-pp-fg-soft">{t('modals.insuranceCompany.partnerGarage')}</span>
                     <p className="text-xs text-pp-fg-muted">
-                      Your garage is a partner of this insurance company
+                      {t('modals.insuranceCompany.partnerGarageHelp')}
                     </p>
                   </div>
                 </label>
@@ -356,7 +360,7 @@ export function InsuranceCompanyFormModal({
               {formData.isPartnerGarage && (
                 <div className="p-3 bg-pp-success-soft rounded">
                   <p className="text-sm text-pp-success">
-                    As a partner garage, claims from this company may have expedited processing and direct billing.
+                    {t('modals.insuranceCompany.partnerBenefits')}
                   </p>
                 </div>
               )}

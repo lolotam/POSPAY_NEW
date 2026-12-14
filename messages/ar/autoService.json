@@ -1,0 +1,294 @@
+{
+  "vehicles": {
+    "deleted": "تم حذف المركبة",
+    "deleteFailed": "تعذّر حذف المركبة",
+    "loading": "جارٍ تحميل المركبات...",
+    "title": "المركبة",
+    "add": "إضافة مركبة",
+    "search": "البحث في المركبات...",
+    "caption": "قائمة المركبات",
+    "columns": {
+      "type": "النوع"
+    },
+    "noResults": "لم يتم العثور على مركبات",
+    "empty": "لا توجد مركبات بعد",
+    "emptyHint": "أضف مركبتك الأولى للبدء",
+    "deleteTitle": "حذف المركبة"
+  },
+  "shared": {
+    "module": "خدمات المركبات",
+    "import": "استيراد",
+    "export": "تصدير",
+    "columns": {
+      "plate": "لوحة المركبة",
+      "customer": "العميل",
+      "created": "تاريخ الإنشاء",
+      "actions": "الإجراءات",
+      "total": "الإجمالي",
+      "status": "الحالة",
+      "vehicle": "المركبة"
+    },
+    "delete": "حذف",
+    "groups": {
+      "created": "تم إنشاء المجموعة",
+      "new": "مجموعة جديدة",
+      "create": "إنشاء المجموعة",
+      "requiredName": "اسم المجموعة *",
+      "example": "مثال: خدمات المحرك"
+    },
+    "description": "الوصف",
+    "cancel": "إلغاء",
+    "saving": "جارٍ الحفظ...",
+    "optionalDescription": "وصف اختياري",
+    "allStatuses": "جميع الحالات",
+    "update": "تحديث",
+    "create": "إنشاء",
+    "requiredName": "الاسم *",
+    "serviceType": {
+      "new": "نوع خدمة جديد",
+      "hours": "الساعات الافتراضية",
+      "hoursExample": "مثال: 1.5"
+    },
+    "creating": "جارٍ الإنشاء...",
+    "companyStatus": {
+      "active": "نشطة",
+      "inactive": "غير نشطة"
+    },
+    "editNamed": "تعديل {name}",
+    "deleteNamed": "حذف {name}",
+    "confirmDelete": "هل تريد حذف «{name}»؟ لا يمكن التراجع عن هذا الإجراء.",
+    "workOrderStatus": {
+      "draft": "مسودة",
+      "invoiced": "صدرت فاتورته",
+      "cancelled": "ملغى"
+    },
+    "paymentStatus": {
+      "paid": "مدفوع",
+      "partial": "مدفوع جزئياً",
+      "unpaid": "غير مدفوع",
+      "void": "ملغى"
+    },
+    "estimateStatus": {
+      "awaiting_review": "بانتظار المراجعة",
+      "draft": "مسودة",
+      "submitted": "تم الإرسال",
+      "under_review": "قيد المراجعة",
+      "approved": "معتمد",
+      "partially_approved": "معتمد جزئياً",
+      "rejected": "مرفوض",
+      "work_order_created": "تم إنشاء أمر العمل",
+      "cancelled": "ملغى"
+    },
+    "estimateType": {
+      "insurance": "تأمين",
+      "direct": "مباشر"
+    },
+    "bodyType": {
+      "motorcycle": "دراجة نارية",
+      "scooter": "سكوتر",
+      "three_wheeler": "مركبة بثلاث عجلات",
+      "sedan": "سيدان",
+      "hatchback": "هاتشباك",
+      "suv": "مركبة رياضية متعددة الاستخدامات",
+      "pickup": "بيك أب",
+      "van": "فان",
+      "coupe": "كوبيه",
+      "wagon": "ستيشن واغن",
+      "convertible": "سيارة مكشوفة",
+      "mini_truck": "شاحنة صغيرة",
+      "lorry": "شاحنة ثقيلة",
+      "bus": "حافلة",
+      "other": "أخرى"
+    }
+  },
+  "serviceTypes": {
+    "groups": {
+      "updated": "تم تحديث المجموعة",
+      "saveFailed": "تعذّر حفظ المجموعة",
+      "cannotDeleteTitle": "تعذّر حذف المجموعة",
+      "cannotDeleteMessage": "لا يمكن حذف مجموعة تحتوي على أنواع خدمات. انقل أنواع الخدمات أو احذفها أولاً.",
+      "deleted": "تم حذف المجموعة",
+      "deleteFailed": "تعذّر حذف المجموعة",
+      "add": "إضافة مجموعة",
+      "caption": "أنواع الخدمات في المجموعة",
+      "empty": "لا توجد أنواع خدمات في هذه المجموعة",
+      "ungrouped": "بلا مجموعة",
+      "ungroupedCaption": "أنواع الخدمات بلا مجموعة",
+      "edit": "تعديل المجموعة",
+      "update": "تحديث المجموعة",
+      "deleteTitle": "حذف المجموعة",
+      "confirmDelete": "هل تريد حذف مجموعة «{name}»؟ لا يمكن التراجع عن هذا الإجراء.",
+      "count": "({count})"
+    },
+    "deleted": "تم حذف نوع الخدمة",
+    "deleteFailed": "تعذّر حذف نوع الخدمة",
+    "loading": "جارٍ تحميل أنواع الخدمات...",
+    "title": "نوع الخدمة",
+    "add": "إضافة نوع خدمة",
+    "search": "البحث في أنواع الخدمات...",
+    "columns": {
+      "name": "الاسم",
+      "hours": "الساعات",
+      "rate": "التعرفة"
+    },
+    "empty": "لا توجد أنواع خدمات بعد. أضف أول نوع خدمة!",
+    "deleteTitle": "حذف نوع الخدمة"
+  },
+  "workOrders": {
+    "list": {
+      "loading": "جارٍ تحميل أوامر العمل...",
+      "title": "أمر العمل",
+      "new": "أمر عمل جديد",
+      "search": "البحث في أوامر العمل...",
+      "caption": "قائمة أوامر العمل",
+      "columns": {
+        "number": "رقم الأمر",
+        "payment": "الدفع"
+      },
+      "noResults": "لا توجد أوامر عمل تطابق عوامل التصفية",
+      "empty": "لا توجد أوامر عمل بعد. أنشئ أول أمر عمل!"
+    }
+  },
+  "insurance": {
+    "list": {
+      "loading": "جارٍ تحميل التقديرات...",
+      "title": "تقدير التأمين",
+      "new": "تقدير جديد",
+      "search": "رقم التقدير، المطالبة، الوثيقة...",
+      "allCompanies": "جميع الشركات",
+      "stats": {
+        "drafts": "المسودات",
+        "pendingReview": "بانتظار المراجعة",
+        "converted": "المحوّلة إلى أوامر عمل",
+        "approved": "المعتمدة"
+      },
+      "caption": "قائمة تقديرات التأمين",
+      "columns": {
+        "number": "رقم التقدير",
+        "insurance": "التأمين",
+        "original": "المبلغ الأصلي",
+        "approved": "المبلغ المعتمد"
+      },
+      "noResults": "لا توجد تقديرات تطابق عوامل التصفية",
+      "empty": "لا توجد تقديرات بعد. أنشئ أول تقدير!",
+      "revision": "مراجعة {number}"
+    }
+  },
+  "modals": {
+    "vehicle": {
+      "tabs": {
+        "basic": "البيانات الأساسية",
+        "identification": "بيانات التعريف",
+        "owner": "المالك",
+        "history": "السجل"
+      },
+      "invalidYear": "يرجى إدخال سنة صحيحة",
+      "makeModelRequired": "الماركة والطراز مطلوبان",
+      "updated": "تم تحديث المركبة",
+      "created": "تمت إضافة المركبة",
+      "saveFailed": "تعذّر حفظ المركبة",
+      "edit": "تعديل المركبة",
+      "new": "مركبة جديدة",
+      "update": "تحديث المركبة",
+      "create": "إضافة المركبة",
+      "fields": {
+        "make": "الماركة *",
+        "model": "الطراز *",
+        "year": "سنة الصنع",
+        "type": "نوع المركبة",
+        "color": "اللون",
+        "vin": "VIN / رقم الهيكل",
+        "notes": "ملاحظات"
+      },
+      "selectMake": "اختر الماركة",
+      "addMake": "إضافة ماركة",
+      "selectModel": "اختر الطراز",
+      "addModel": "إضافة طراز",
+      "selectType": "اختر نوع المركبة",
+      "plateExample": "مثال: ABC-1234",
+      "vinPlaceholder": "رقم VIN من 17 خانة",
+      "selectCustomer": "اختر العميل",
+      "addCustomer": "إضافة عميل",
+      "notesPlaceholder": "أي ملاحظات إضافية عن هذه المركبة...",
+      "history": {
+        "loading": "جارٍ تحميل السجل...",
+        "ownerRemoved": "تمت إزالة المالك",
+        "unassigned": "غير معيّن",
+        "empty": "لا توجد تغييرات مسجلة على الملكية",
+        "ownerChanged": "تم تغيير المالك إلى {name}"
+      },
+      "yearRange": "يجب أن تكون السنة بين {min} و{max}",
+      "typeOption": "{name} ({bodyType})"
+    },
+    "vehicleType": {
+      "nameRequired": "الاسم مطلوب",
+      "updated": "تم تحديث نوع المركبة",
+      "created": "تمت إضافة نوع المركبة",
+      "saveFailed": "تعذّر حفظ نوع المركبة",
+      "edit": "تعديل نوع المركبة",
+      "create": "إضافة نوع مركبة",
+      "nameExample": "مثال: سكوتر كهربائي",
+      "bodyType": "نوع الهيكل",
+      "bodyTypeLocked": "لا يمكن تغيير نوع الهيكل بعد الإنشاء",
+      "wheelCount": "عدد العجلات",
+      "wheels": "{count, plural, zero {عجلة} one {عجلة} two {عجلتان} few {عجلات} many {عجلة} other {عجلة}}"
+    },
+    "serviceType": {
+      "groupCreateFailed": "تعذّر إنشاء المجموعة",
+      "invalidHours": "يجب أن تكون الساعات الافتراضية رقماً موجباً صالحاً",
+      "invalidRate": "يجب أن تكون التعرفة الافتراضية رقماً موجباً صالحاً",
+      "updated": "تم تحديث نوع الخدمة",
+      "created": "تمت إضافة نوع الخدمة",
+      "saveFailed": "تعذّر حفظ نوع الخدمة",
+      "edit": "تعديل نوع الخدمة",
+      "group": "المجموعة",
+      "selectGroup": "اختر المجموعة (اختياري)",
+      "createGroupLabel": "إنشاء مجموعة",
+      "hourlyRate": "التعرفة الافتراضية (لكل ساعة)",
+      "rateExample": "مثال: 75.00"
+    },
+    "quickServiceType": {
+      "createFailed": "تعذّر إنشاء نوع الخدمة",
+      "create": "إنشاء نوع الخدمة",
+      "name": "اسم الخدمة *",
+      "nameExample": "مثال: تغيير الزيت، صيانة الفرامل، صيانة شاملة",
+      "rate": "التعرفة الافتراضية",
+      "rateExample": "مثال: 500.00"
+    },
+    "insuranceCompany": {
+      "tabs": {
+        "basic": "بيانات الشركة",
+        "contact": "التواصل",
+        "settings": "الإعدادات"
+      },
+      "nameRequired": "اسم الشركة مطلوب",
+      "updated": "تم تحديث شركة التأمين بنجاح",
+      "created": "تمت إضافة شركة التأمين بنجاح",
+      "edit": "تعديل شركة التأمين",
+      "new": "شركة تأمين جديدة",
+      "update": "تحديث الشركة",
+      "create": "إضافة الشركة",
+      "fields": {
+        "companyName": "اسم الشركة",
+        "shortName": "الاسم المختصر / الاختصار",
+        "status": "حالة الشركة",
+        "phone": "الهاتف الرئيسي",
+        "email": "البريد الإلكتروني",
+        "hotline": "الخط الساخن للمطالبات",
+        "threshold": "حد مبلغ التقدير ({currency})"
+      },
+      "companyExample": "مثال: Sri Lanka Insurance Corporation General",
+      "shortNameExample": "مثال: SLIC",
+      "shortNameHelp": "يُستخدم في القوائم المنسدلة والجداول للتعرّف على الشركة بسرعة",
+      "statusHelp": "لا تظهر الشركات غير النشطة في قوائم التأمين المنسدلة",
+      "hotlineExample": "1-800-CLAIMS أو 011-XXXXXXX",
+      "thresholdExample": "مثال: 50000",
+      "thresholdHelp": "قد تُعتمد التقديرات التي تقل عن هذا المبلغ تلقائياً",
+      "partnerGarage": "ورشة شريكة",
+      "partnerGarageHelp": "ورشتك شريكة لشركة التأمين هذه",
+      "partnerBenefits": "بصفتك ورشة شريكة، قد تستفيد مطالبات هذه الشركة من المعالجة السريعة والفوترة المباشرة.",
+      "updateFailed": "تعذّر تحديث شركة التأمين",
+      "createFailed": "تعذّر إضافة شركة التأمين"
+    }
+  }
+}

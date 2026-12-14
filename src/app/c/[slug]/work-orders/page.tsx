@@ -1,5 +1,6 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import { useState } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
 import { useFormatting } from '@/hooks/useFormatting'
@@ -58,11 +59,11 @@ const statusColors: Record<string, string> = {
   cancelled: 'bg-pp-danger-soft text-pp-danger',
 }
 
-const statusLabels: Record<string, string> = {
-  draft: 'Draft',
-  invoiced: 'Invoiced',
-  cancelled: 'Cancelled',
-}
+const statusLabelKeys = {
+  draft: 'shared.workOrderStatus.draft',
+  invoiced: 'shared.workOrderStatus.invoiced',
+  cancelled: 'shared.workOrderStatus.cancelled',
+} as const
 
 const paymentStatusColors: Record<string, string> = {
   paid: 'bg-pp-success-soft text-pp-success',
@@ -71,14 +72,15 @@ const paymentStatusColors: Record<string, string> = {
   void: 'bg-pp-surface-2 text-pp-fg-muted',
 }
 
-const paymentStatusLabels: Record<string, string> = {
-  paid: 'Paid',
-  partial: 'Partial',
-  unpaid: 'Unpaid',
-  void: 'Void',
-}
+const paymentStatusLabelKeys = {
+  paid: 'shared.paymentStatus.paid',
+  partial: 'shared.paymentStatus.partial',
+  unpaid: 'shared.paymentStatus.unpaid',
+  void: 'shared.paymentStatus.void',
+} as const
 
 export default function WorkOrdersPage() {
+  const t = useTranslations('autoService')
   // Station 2.7d: the day and the time of the order are read through the
   // shared formatting layer, in the zone of the screen.
   const formatting = useFormatting()
@@ -115,15 +117,15 @@ export default function WorkOrdersPage() {
   })
 
   if (loading && workOrders.length === 0) {
-    return <PageLoading text="Loading work orders..." />
+    return <PageLoading text={t('workOrders.list.loading')} />
   }
 
   return (
     <>
     <ListPageLayout
-      module="Auto Service"
+      module={t('shared.module')}
       moduleHref="/auto-service"
-      title="Work Order"
+      title={t('workOrders.list.title')}
       actionContent={
         <div className="flex items-center gap-2">
           <button
@@ -131,20 +133,20 @@ export default function WorkOrdersPage() {
             className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border border-pp-border-strong rounded hover:bg-pp-surface-2"
           >
             <Download size={14} />
-            Export
+            {t('shared.export')}
           </button>
           <button
             onClick={() => router.push(`/c/${slug}/work-orders/new`)}
             className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
           >
-            New Work Order
+            {t('workOrders.list.new')}
           </button>
         </div>
       }
       search={search}
       setSearch={setSearch}
       onRefresh={refresh}
-      searchPlaceholder="Search work orders..."
+      searchPlaceholder={t('workOrders.list.search')}
       filterContent={
         <>
           <select
@@ -152,9 +154,9 @@ export default function WorkOrdersPage() {
             onChange={(e) => setStatusFilter(e.target.value)}
             className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
           >
-            <option value="">All Statuses</option>
-            {Object.entries(statusLabels).map(([value, label]) => (
-              <option key={value} value={value}>{label}</option>
+            <option value="">{t('shared.allStatuses')}</option>
+            {Object.entries(statusLabelKeys).map(([value, labelKey]) => (
+              <option key={value} value={value}>{t(labelKey)}</option>
             ))}
           </select>
           {statusFilter && (
@@ -167,23 +169,23 @@ export default function WorkOrdersPage() {
     >
       <div className="bg-pp-surface rounded border border-pp-border overflow-x-auto">
         <table className="w-full text-xs sm:text-sm">
-          <caption className="sr-only">List of work orders</caption>
+          <caption className="sr-only">{t('workOrders.list.caption')}</caption>
           <thead className="bg-pp-surface-2">
             <tr>
-              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Order No</th>
-              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Status</th>
-              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Customer</th>
-              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Vehicle</th>
-              <th scope="col" className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-muted">Total</th>
-              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Payment</th>
-              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Created</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('workOrders.list.columns.number')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('shared.columns.status')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('shared.columns.customer')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('shared.columns.vehicle')}</th>
+              <th scope="col" className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-muted">{t('shared.columns.total')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('workOrders.list.columns.payment')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('shared.columns.created')}</th>
             </tr>
           </thead>
           <tbody>
             {workOrders.length === 0 ? (
               <tr>
                 <td colSpan={7} className="px-4 py-8 text-center text-pp-fg-muted">
-                  {search || statusFilter ? 'No work orders match your filters' : 'No work orders yet. Create your first work order!'}
+                  {search || statusFilter ? t('workOrders.list.noResults') : t('workOrders.list.empty')}
                 </td>
               </tr>
             ) : (
@@ -200,7 +202,7 @@ export default function WorkOrdersPage() {
                   </td>
                   <td className="px-4 py-3">
                     <span className={`px-2 py-1 text-xs font-medium rounded-full ${statusColors[wo.status]}`}>
-                      {statusLabels[wo.status]}
+                      {statusLabelKeys[wo.status as keyof typeof statusLabelKeys] && t(statusLabelKeys[wo.status as keyof typeof statusLabelKeys])}
                     </span>
                     {wo.status === 'cancelled' && wo.cancellationReason && (
                       <p className="text-xs text-pp-danger mt-1" title={wo.cancellationReason}>
@@ -228,7 +230,7 @@ export default function WorkOrdersPage() {
                   <td className="px-4 py-3">
                     {wo.paymentStatus ? (
                       <span className={`px-2 py-1 text-xs font-medium rounded-full ${paymentStatusColors[wo.paymentStatus]}`}>
-                        {paymentStatusLabels[wo.paymentStatus]}
+                        {t(paymentStatusLabelKeys[wo.paymentStatus])}
                       </span>
                     ) : (
                       <span className="text-pp-fg-muted text-xs">-</span>

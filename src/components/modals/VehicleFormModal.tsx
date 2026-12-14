@@ -1,5 +1,6 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import { useState, useEffect, useCallback } from 'react'
 import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
@@ -9,7 +10,6 @@ import { CustomerFormModal, VehicleMakeModal, VehicleModelModal } from '@/compon
 import { Timeline, TimelineItemData } from '@/components/ui/timeline'
 import { toast } from '@/components/ui/toast'
 import { isValidPositiveInteger } from '@/lib/utils/validation'
-import { bodyTypeDisplayNames } from '@/lib/data/default-vehicle-types'
 import { Car, CreditCard, User, History, Loader2 } from 'lucide-react'
 
 type TabType = 'basic' | 'identification' | 'owner' | 'history'
@@ -83,7 +83,26 @@ const initialFormData = {
   notes: '',
 }
 
+const bodyTypeLabelKeys = {
+  motorcycle: 'shared.bodyType.motorcycle',
+  scooter: 'shared.bodyType.scooter',
+  three_wheeler: 'shared.bodyType.three_wheeler',
+  sedan: 'shared.bodyType.sedan',
+  hatchback: 'shared.bodyType.hatchback',
+  suv: 'shared.bodyType.suv',
+  pickup: 'shared.bodyType.pickup',
+  van: 'shared.bodyType.van',
+  coupe: 'shared.bodyType.coupe',
+  wagon: 'shared.bodyType.wagon',
+  convertible: 'shared.bodyType.convertible',
+  mini_truck: 'shared.bodyType.mini_truck',
+  lorry: 'shared.bodyType.lorry',
+  bus: 'shared.bodyType.bus',
+  other: 'shared.bodyType.other',
+} as const
+
 export function VehicleFormModal({ isOpen, onClose, onSaved, editVehicle }: VehicleFormModalProps) {
+  const t = useTranslations('autoService')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [activeTab, setActiveTab] = useState<TabType>('basic')
@@ -231,10 +250,10 @@ export function VehicleFormModal({ isOpen, onClose, onSaved, editVehicle }: Vehi
   }
 
   const tabs: { key: TabType; label: string; icon: React.ReactNode; editOnly?: boolean }[] = [
-    { key: 'basic', label: 'Basic Info', icon: <Car size={16} /> },
-    { key: 'identification', label: 'Identification', icon: <CreditCard size={16} /> },
-    { key: 'owner', label: 'Owner', icon: <User size={16} /> },
-    { key: 'history', label: 'History', icon: <History size={16} />, editOnly: true },
+    { key: 'basic', label: t('modals.vehicle.tabs.basic'), icon: <Car size={16} /> },
+    { key: 'identification', label: t('modals.vehicle.tabs.identification'), icon: <CreditCard size={16} /> },
+    { key: 'owner', label: t('modals.vehicle.tabs.owner'), icon: <User size={16} /> },
+    { key: 'history', label: t('modals.vehicle.tabs.history'), icon: <History size={16} />, editOnly: true },
   ]
 
   function handleMakeChange(makeId: string) {
@@ -267,18 +286,18 @@ export function VehicleFormModal({ isOpen, onClose, onSaved, editVehicle }: Vehi
 
     // Validate year if provided
     if (formData.year && !isValidPositiveInteger(formData.year)) {
-      setError('Please enter a valid year')
+      setError(t('modals.vehicle.invalidYear'))
       return
     }
 
     const yearNum = formData.year ? parseInt(formData.year) : null
     if (yearNum !== null && (yearNum < 1900 || yearNum > 2100)) {
-      setError('Year must be between 1900 and 2100')
+      setError(t('modals.vehicle.yearRange', { min: 1900, max: 2100 }))
       return
     }
 
     if (!formData.make || !formData.model) {
-      setError('Make and Model are required')
+      setError(t('modals.vehicle.makeModelRequired'))
       return
     }
 
@@ -306,15 +325,15 @@ export function VehicleFormModal({ isOpen, onClose, onSaved, editVehicle }: Vehi
       })
 
       if (res.ok) {
-        toast.success(editVehicle ? 'Vehicle updated' : 'Vehicle created')
+        toast.success(editVehicle ? t('modals.vehicle.updated') : t('modals.vehicle.created'))
         onSaved()
         handleClose()
       } else {
         const data = await res.json()
-        setError(data.error || 'Failed to save vehicle')
+        setError(data.error || t('modals.vehicle.saveFailed'))
       }
     } catch {
-      setError('Failed to save vehicle')
+      setError(t('modals.vehicle.saveFailed'))
     } finally {
       setSaving(false)
     }
@@ -325,7 +344,7 @@ export function VehicleFormModal({ isOpen, onClose, onSaved, editVehicle }: Vehi
       <Modal
         isOpen={isOpen}
         onClose={handleClose}
-        title={editVehicle ? 'Edit Vehicle' : 'New Vehicle'}
+        title={editVehicle ? t('modals.vehicle.edit') : t('modals.vehicle.new')}
         size="lg"
         footer={
           <div className="flex justify-end gap-2">
@@ -335,7 +354,7 @@ export function VehicleFormModal({ isOpen, onClose, onSaved, editVehicle }: Vehi
               onClick={handleClose}
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg-soft shadow-none hover:bg-pp-surface-2 active:bg-pp-surface-3"
             >
-              Cancel
+              {t('shared.cancel')}
             </Button>
             <Button
               type="submit"
@@ -343,7 +362,7 @@ export function VehicleFormModal({ isOpen, onClose, onSaved, editVehicle }: Vehi
               disabled={saving || !formData.make || !formData.model}
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50"
             >
-              {saving ? 'Saving...' : editVehicle ? 'Update Vehicle' : 'Create Vehicle'}
+              {saving ? t('shared.saving') : editVehicle ? t('modals.vehicle.update') : t('modals.vehicle.create')}
             </Button>
           </div>
         }
@@ -385,7 +404,7 @@ export function VehicleFormModal({ isOpen, onClose, onSaved, editVehicle }: Vehi
             {activeTab === 'basic' && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium mb-1 text-pp-fg-soft">Make *</label>
+                  <label className="block text-sm font-medium mb-1 text-pp-fg-soft">{t('modals.vehicle.fields.make')}</label>
                   <CreatableSelect
                     options={makes.map(m => ({ value: m.id, label: m.name }))}
                     value={formData.makeId}
@@ -394,12 +413,12 @@ export function VehicleFormModal({ isOpen, onClose, onSaved, editVehicle }: Vehi
                       setPendingNewName(name)
                       setShowMakeModal(true)
                     }}
-                    placeholder="Select Make"
-                    createLabel="Add make"
+                    placeholder={t('modals.vehicle.selectMake')}
+                    createLabel={t('modals.vehicle.addMake')}
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium mb-1 text-pp-fg-soft">Model *</label>
+                  <label className="block text-sm font-medium mb-1 text-pp-fg-soft">{t('modals.vehicle.fields.model')}</label>
                   <CreatableSelect
                     options={models.map(m => ({ value: m.id, label: m.name }))}
                     value={formData.modelId}
@@ -408,13 +427,13 @@ export function VehicleFormModal({ isOpen, onClose, onSaved, editVehicle }: Vehi
                       setPendingNewName(name)
                       setShowModelModal(true)
                     }}
-                    placeholder="Select Model"
-                    createLabel="Add model"
+                    placeholder={t('modals.vehicle.selectModel')}
+                    createLabel={t('modals.vehicle.addModel')}
                     disabled={!formData.makeId}
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium mb-1 text-pp-fg-soft">Year</label>
+                  <label className="block text-sm font-medium mb-1 text-pp-fg-soft">{t('modals.vehicle.fields.year')}</label>
                   <Input
                     type="number"
                     min="1900"
@@ -425,22 +444,28 @@ export function VehicleFormModal({ isOpen, onClose, onSaved, editVehicle }: Vehi
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium mb-1 text-pp-fg-soft">Vehicle Type</label>
+                  <label className="block text-sm font-medium mb-1 text-pp-fg-soft">{t('modals.vehicle.fields.type')}</label>
                   <select
                     value={formData.vehicleTypeId}
                     onChange={(e) => setFormData({ ...formData, vehicleTypeId: e.target.value })}
                     className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
                   >
-                    <option value="">Select Vehicle Type</option>
-                    {vehicleTypes.map(vt => (
-                      <option key={vt.id} value={vt.id}>
-                        {vt.name} ({bodyTypeDisplayNames[vt.bodyType] || vt.bodyType})
-                      </option>
-                    ))}
+                    <option value="">{t('modals.vehicle.selectType')}</option>
+                    {vehicleTypes.map(vt => {
+                      const bodyTypeLabelKey = bodyTypeLabelKeys[vt.bodyType as keyof typeof bodyTypeLabelKeys]
+                      return (
+                        <option key={vt.id} value={vt.id}>
+                          {t('modals.vehicle.typeOption', {
+                            name: vt.name,
+                            bodyType: t(bodyTypeLabelKey ?? 'shared.bodyType.other'),
+                          })}
+                        </option>
+                      )
+                    })}
                   </select>
                 </div>
                 <div>
-                  <label className="block text-sm font-medium mb-1 text-pp-fg-soft">Color</label>
+                  <label className="block text-sm font-medium mb-1 text-pp-fg-soft">{t('modals.vehicle.fields.color')}</label>
                   <Input
                     type="text"
                     value={formData.color}
@@ -455,23 +480,23 @@ export function VehicleFormModal({ isOpen, onClose, onSaved, editVehicle }: Vehi
             {activeTab === 'identification' && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium mb-1 text-pp-fg-soft">License Plate</label>
+                  <label className="block text-sm font-medium mb-1 text-pp-fg-soft">{t('shared.columns.plate')}</label>
                   <Input
                     type="text"
                     value={formData.licensePlate}
                     onChange={(e) => setFormData({ ...formData, licensePlate: e.target.value.toUpperCase() })}
                     className="h-auto min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-accent placeholder:text-pp-fg-muted"
-                    placeholder="e.g., ABC-1234"
+                    placeholder={t('modals.vehicle.plateExample')}
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium mb-1 text-pp-fg-soft">VIN / Chassis No</label>
+                  <label className="block text-sm font-medium mb-1 text-pp-fg-soft">{t('modals.vehicle.fields.vin')}</label>
                   <Input
                     type="text"
                     value={formData.vin}
                     onChange={(e) => setFormData({ ...formData, vin: e.target.value.toUpperCase() })}
                     className="h-auto min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-accent placeholder:text-pp-fg-muted"
-                    placeholder="17-character VIN"
+                    placeholder={t('modals.vehicle.vinPlaceholder')}
                   />
                 </div>
               </div>
@@ -481,7 +506,7 @@ export function VehicleFormModal({ isOpen, onClose, onSaved, editVehicle }: Vehi
             {activeTab === 'owner' && (
               <div className="space-y-4">
                 <div>
-                  <label className="block text-sm font-medium mb-1 text-pp-fg-soft">Customer</label>
+                  <label className="block text-sm font-medium mb-1 text-pp-fg-soft">{t('shared.columns.customer')}</label>
                   <CreatableSelect
                     options={customers.map(c => ({ value: c.id, label: c.name }))}
                     value={formData.customerId}
@@ -490,18 +515,18 @@ export function VehicleFormModal({ isOpen, onClose, onSaved, editVehicle }: Vehi
                       setPendingNewName(name)
                       setShowCustomerModal(true)
                     }}
-                    placeholder="Select Customer"
-                    createLabel="Add customer"
+                    placeholder={t('modals.vehicle.selectCustomer')}
+                    createLabel={t('modals.vehicle.addCustomer')}
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium mb-1 text-pp-fg-soft">Notes</label>
+                  <label className="block text-sm font-medium mb-1 text-pp-fg-soft">{t('modals.vehicle.fields.notes')}</label>
                   <textarea
                     value={formData.notes}
                     onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
                     rows={3}
                     className="w-full px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-2 focus:ring-pp-ring placeholder:text-pp-fg-muted"
-                    placeholder="Any additional notes about this vehicle..."
+                    placeholder={t('modals.vehicle.notesPlaceholder')}
                   />
                 </div>
               </div>
@@ -513,7 +538,7 @@ export function VehicleFormModal({ isOpen, onClose, onSaved, editVehicle }: Vehi
                 {historyLoading ? (
                   <div className="flex items-center justify-center py-8">
                     <Loader2 size={20} className="animate-spin text-pp-fg-muted me-2" />
-                    <span className="text-sm text-pp-fg-muted">Loading history...</span>
+                    <span className="text-sm text-pp-fg-muted">{t('modals.vehicle.history.loading')}</span>
                   </div>
                 ) : (
                   <Timeline
@@ -521,17 +546,17 @@ export function VehicleFormModal({ isOpen, onClose, onSaved, editVehicle }: Vehi
                       id: entry.id,
                       type: 'status_change',
                       title: entry.customerName
-                        ? `Owner changed to ${entry.customerName}`
-                        : 'Owner removed',
+                        ? t('modals.vehicle.history.ownerChanged', { name: entry.customerName })
+                        : t('modals.vehicle.history.ownerRemoved'),
                       description: entry.notes || undefined,
                       timestamp: entry.changedAt,
                       user: entry.changedByName ? { name: entry.changedByName } : undefined,
                       metadata: {
-                        fromStatus: entry.previousCustomerName || 'Unassigned',
-                        toStatus: entry.customerName || 'Unassigned',
+                        fromStatus: entry.previousCustomerName || t('modals.vehicle.history.unassigned'),
+                        toStatus: entry.customerName || t('modals.vehicle.history.unassigned'),
                       },
                     }))}
-                    emptyMessage="No ownership changes recorded"
+                    emptyMessage={t('modals.vehicle.history.empty')}
                   />
                 )}
               </div>

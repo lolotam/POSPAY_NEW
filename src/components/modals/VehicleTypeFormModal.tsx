@@ -1,12 +1,12 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import { useState, useEffect } from 'react'
 import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
 import { FormInput, FormSelect, FormTextarea, FormField } from '@/components/ui/form-elements'
 import { toast } from '@/components/ui/toast'
 import { Loader2 } from 'lucide-react'
-import { bodyTypeDisplayNames } from '@/lib/data/default-vehicle-types'
 import { useIsMobile } from '@/hooks/useResponsive'
 
 interface VehicleType {
@@ -34,7 +34,26 @@ const initialFormData = {
   wheelCount: 4,
 }
 
+const bodyTypeLabelKeys = {
+  motorcycle: 'shared.bodyType.motorcycle',
+  scooter: 'shared.bodyType.scooter',
+  three_wheeler: 'shared.bodyType.three_wheeler',
+  sedan: 'shared.bodyType.sedan',
+  hatchback: 'shared.bodyType.hatchback',
+  suv: 'shared.bodyType.suv',
+  pickup: 'shared.bodyType.pickup',
+  van: 'shared.bodyType.van',
+  coupe: 'shared.bodyType.coupe',
+  wagon: 'shared.bodyType.wagon',
+  convertible: 'shared.bodyType.convertible',
+  mini_truck: 'shared.bodyType.mini_truck',
+  lorry: 'shared.bodyType.lorry',
+  bus: 'shared.bodyType.bus',
+  other: 'shared.bodyType.other',
+} as const
+
 export function VehicleTypeFormModal({ isOpen, onClose, onSaved, editType }: VehicleTypeFormModalProps) {
+  const t = useTranslations('autoService')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [formData, setFormData] = useState(initialFormData)
@@ -65,7 +84,7 @@ export function VehicleTypeFormModal({ isOpen, onClose, onSaved, editType }: Veh
     e.preventDefault()
 
     if (!formData.name.trim()) {
-      setError('Name is required')
+      setError(t('modals.vehicleType.nameRequired'))
       return
     }
 
@@ -88,15 +107,15 @@ export function VehicleTypeFormModal({ isOpen, onClose, onSaved, editType }: Veh
       })
 
       if (res.ok) {
-        toast.success(editType ? 'Vehicle type updated' : 'Vehicle type created')
+        toast.success(editType ? t('modals.vehicleType.updated') : t('modals.vehicleType.created'))
         onSaved()
         handleClose()
       } else {
         const data = await res.json()
-        setError(data.error || 'Failed to save vehicle type')
+        setError(data.error || t('modals.vehicleType.saveFailed'))
       }
     } catch {
-      setError('Failed to save vehicle type')
+      setError(t('modals.vehicleType.saveFailed'))
     } finally {
       setSaving(false)
     }
@@ -108,7 +127,7 @@ export function VehicleTypeFormModal({ isOpen, onClose, onSaved, editType }: Veh
     <Modal
       isOpen={isOpen}
       onClose={handleClose}
-      title={editType ? 'Edit Vehicle Type' : 'Create Vehicle Type'}
+      title={editType ? t('modals.vehicleType.edit') : t('modals.vehicleType.create')}
       size={isMobile ? 'full' : 'md'}
       footer={
         <div className="flex flex-col sm:flex-row justify-end gap-2">
@@ -118,7 +137,7 @@ export function VehicleTypeFormModal({ isOpen, onClose, onSaved, editType }: Veh
             onClick={handleClose}
             className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg-soft shadow-none hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg-soft dark:border-pp-border-strong dark:hover:bg-pp-surface-2"
           >
-            Cancel
+            {t('shared.cancel')}
           </Button>
           <Button
             type="submit"
@@ -127,7 +146,7 @@ export function VehicleTypeFormModal({ isOpen, onClose, onSaved, editType }: Veh
             className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
           >
             {saving && <Loader2 size={16} className="animate-spin" />}
-            {editType ? 'Update' : 'Create'}
+            {editType ? t('shared.update') : t('shared.create')}
           </Button>
         </div>
       }
@@ -139,32 +158,32 @@ export function VehicleTypeFormModal({ isOpen, onClose, onSaved, editType }: Veh
           </div>
         )}
 
-        <FormField label="Name *" required>
+        <FormField label={t('shared.requiredName')} required>
           <FormInput
             type="text"
             value={formData.name}
             onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-            placeholder="e.g., Electric Scooter"
+            placeholder={t('modals.vehicleType.nameExample')}
             required
           />
         </FormField>
 
-        <FormField label="Body Type">
+        <FormField label={t('modals.vehicleType.bodyType')}>
           <FormSelect
             value={formData.bodyType}
             onChange={(e) => setFormData({ ...formData, bodyType: e.target.value })}
             disabled={!!editType}
           >
-            {Object.entries(bodyTypeDisplayNames).map(([value, label]) => (
-              <option key={value} value={value}>{label}</option>
+            {Object.entries(bodyTypeLabelKeys).map(([value, labelKey]) => (
+              <option key={value} value={value}>{t(labelKey)}</option>
             ))}
           </FormSelect>
           {editType && (
-            <p className="text-xs text-pp-fg-muted mt-1">Body type cannot be changed after creation</p>
+            <p className="text-xs text-pp-fg-muted mt-1">{t('modals.vehicleType.bodyTypeLocked')}</p>
           )}
         </FormField>
 
-        <FormField label="Wheel Count">
+        <FormField label={t('modals.vehicleType.wheelCount')}>
           <div className="flex items-center gap-2">
             <FormInput
               type="number"
@@ -174,16 +193,16 @@ export function VehicleTypeFormModal({ isOpen, onClose, onSaved, editType }: Veh
               max={20}
               className="w-24"
             />
-            <span className="text-sm text-pp-fg-muted">wheels</span>
+            <span className="text-sm text-pp-fg-muted">{t('modals.vehicleType.wheels', { count: formData.wheelCount })}</span>
           </div>
         </FormField>
 
-        <FormField label="Description">
+        <FormField label={t('shared.description')}>
           <FormTextarea
             value={formData.description}
             onChange={(e) => setFormData({ ...formData, description: e.target.value })}
             rows={2}
-            placeholder="Optional description"
+            placeholder={t('shared.optionalDescription')}
           />
         </FormField>
       </form>
