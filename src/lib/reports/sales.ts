@@ -2,6 +2,9 @@
 // All reports query from sales, sale_items, payments tables
 
 import { eq, and, sql, gte, lte } from 'drizzle-orm'
+import { zonedDayBounds } from '@/lib/time/zoned-day-bounds'
+import { isValidTimeZone } from '@/lib/branches/timezone'
+import { FALLBACK_TIME_ZONE } from '@/i18n/formatting'
 import { sales, saleItems, payments, refunds, items, glEntries, chartOfAccounts, paymentEntries, paymentEntryReferences } from '@/lib/db/schema'
 import { branchFilter, type BranchScope } from '@/lib/branches/scope'
 import { addMoney, compareMoney, mulDivMoney, roundMoney, subMoney, sumMoney } from '@/lib/money'
@@ -150,11 +153,23 @@ export async function getSalesSummary(
     fromDate: string
     toDate: string
     groupBy?: 'day' | 'week' | 'month' | 'customer' | 'salesperson' | 'payment_method'
+    /** The zone the days of the report are read in (the tenant zone). */
+    timeZone?: string
   },
   currency: string,
   scope: BranchScope
 ) {
   const { fromDate, toDate, groupBy = 'day' } = filters
+  // The days of the report start and end where the business is, not where
+  // the server runs. created_at holds UTC, so a day is read in the zone.
+  const requestedZone = filters.timeZone ?? FALLBACK_TIME_ZONE
+  const timeZone = isValidTimeZone(requestedZone) ? requestedZone : FALLBACK_TIME_ZONE
+  const { start: rangeStart, end: rangeEnd } = zonedDayBounds(fromDate, toDate, timeZone)
+  // The zone is written into the statement, not bound: a bound value in the
+  // select list and in GROUP BY are two different parameters to Postgres. It
+  // is checked as an IANA name first, so nothing else can reach the text.
+  const zoneLiteral = sql.raw(`'${timeZone.replace(/'/g, "''")}'`)
+  const localCreatedAt = sql`((${sales.createdAt} AT TIME ZONE 'UTC') AT TIME ZONE ${zoneLiteral})`
 
   // The branch of the sale itself, not the branch of the stock location of
   // today: a sale keeps the branch it was made at (station 1.8). The scope
@@ -172,8 +187,8 @@ export async function getSalesSummary(
     .from(sales)
     .where(and(
       eq(sales.tenantId, tenantId),
-      gte(sales.createdAt, new Date(fromDate)),
-      lte(sales.createdAt, new Date(toDate + 'T23:59:59')),
+      gte(sales.createdAt, rangeStart),
+      lte(sales.createdAt, rangeEnd),
       sql`${sales.status} != 'void'`,
       branchCondition,
     ))
@@ -224,8 +239,8 @@ export async function getSalesSummary(
       .innerJoin(sales, eq(refunds.saleId, sales.id))
       .where(and(
         eq(refunds.tenantId, tenantId),
-        gte(refunds.createdAt, new Date(fromDate)),
-        lte(refunds.createdAt, new Date(toDate + 'T23:59:59')),
+        gte(refunds.createdAt, rangeStart),
+        lte(refunds.createdAt, rangeEnd),
         // A return that was voided paid nothing back.
         sql`${sales.status} != 'void'`,
         // The branch the refund was paid at, which is the stamp of the refund
@@ -308,11 +323,11 @@ export async function getSalesSummary(
 
   switch (groupBy) {
     case 'week':
-      groupExpr = sql`TO_CHAR(DATE_TRUNC('week', ${sales.createdAt}), 'YYYY-"W"IW')`
+      groupExpr = sql`TO_CHAR(DATE_TRUNC('week', ${localCreatedAt}), 'YYYY-"W"IW')`
       groupLabel = 'Week'
       break
     case 'month':
-      groupExpr = sql`TO_CHAR(${sales.createdAt}, 'YYYY-MM')`
+      groupExpr = sql`TO_CHAR(${localCreatedAt}, 'YYYY-MM')`
       groupLabel = 'Month'
       break
     case 'customer':
@@ -324,7 +339,7 @@ export async function getSalesSummary(
       groupLabel = 'Salesperson'
       break
     default:
-      groupExpr = sql`TO_CHAR(${sales.createdAt}, 'YYYY-MM-DD')`
+      groupExpr = sql`TO_CHAR(${localCreatedAt}, 'YYYY-MM-DD')`
       groupLabel = 'Date'
   }
 
@@ -337,8 +352,8 @@ export async function getSalesSummary(
     .from(sales)
     .where(and(
       eq(sales.tenantId, tenantId),
-      gte(sales.createdAt, new Date(fromDate)),
-      lte(sales.createdAt, new Date(toDate + 'T23:59:59')),
+      gte(sales.createdAt, rangeStart),
+      lte(sales.createdAt, rangeEnd),
       sql`${sales.status} != 'void'`,
       branchCondition,
     ))

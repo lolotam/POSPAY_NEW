@@ -14,6 +14,9 @@ import { posDailySummarySchema } from '@/lib/validation/schemas/pos'
 import { addMoney, subMoney, sumMoney } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { readBranchTimeZone } from '@/lib/branches/read-timezone'
+import { getTenantPresentationSettings } from '@/lib/utils/tenant-settings'
+import { resolveTimeZone } from '@/i18n/formatting'
+import { zonedDayBounds } from '@/lib/time/zoned-day-bounds'
 
 // GET daily summary - aggregate all shifts for a given date
 export async function GET(request: NextRequest) {
@@ -35,10 +38,6 @@ export async function GET(request: NextRequest) {
       parsed.data.branchId === 'all' || parsed.data.branchId === ''
         ? null
         : parsed.data.branchId
-
-    // Parse date range for the given day
-    const dayStart = new Date(dateStr + 'T00:00:00')
-    const dayEnd = new Date(dateStr + 'T23:59:59.999')
 
     return await withTenant(session, async (db) => {
       // Station 1.9b (B4): the branch filter of the summary is the scope of
@@ -68,6 +67,14 @@ export async function GET(request: NextRequest) {
         : null
 
       const currency = await getTenantCurrency(db, session.user.tenantId)
+      // The day of the summary is the day of the tenant, not of the server
+      // (station 2.7): the page picks its day in the tenant zone too.
+      const settings = await getTenantPresentationSettings(db, session.user.tenantId)
+      const { start: dayStart, end: dayEnd } = zonedDayBounds(
+        dateStr,
+        dateStr,
+        resolveTimeZone({ tenantTimeZone: settings.timezone }),
+      )
       // Get all closing entries for the date
       const closingEntries = await db.query.posClosingEntries.findMany({
         where: and(

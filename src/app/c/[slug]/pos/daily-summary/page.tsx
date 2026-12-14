@@ -92,9 +92,12 @@ export default function DailySummaryPage() {
     (DAILY_SHIFT_STATUSES as readonly string[]).includes(status)
       ? t(`dailySummary.status.${status}` as Parameters<typeof t>[0])
       : status
+  // The first day is today in the zone of the tenant, as the server reads
+  // the day (station 2.7); the UTC date is yesterday for hours after midnight.
+  const tenantFormatting = useFormatting()
   const [selectedDate, setSelectedDate] = useState(() => {
-    const today = new Date()
-    return today.toISOString().split('T')[0]
+    const businessDay = tenantFormatting.formatDayNumber(tenantFormatting.context.referenceTime)
+    return new Date((businessDay ?? Math.floor(Date.now() / 86_400_000)) * 86_400_000).toISOString().slice(0, 10)
   })
   const [data, setData] = useState<DailySummaryData | null>(null)
   // The day and the branch the numbers on the screen belong to. The print
