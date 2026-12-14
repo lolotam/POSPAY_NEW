@@ -5,6 +5,8 @@ import { getLandingAnnualAmount } from '../annual-plan'
 import { OfferCard } from '../OfferCard'
 
 jest.mock('server-only', () => ({}), { virtual: true })
+// The cache itself is covered in annual-plan-cache.test.ts; here it passes through.
+jest.mock('next/cache', () => ({ unstable_cache: (fn: unknown) => fn }))
 jest.mock('@/lib/billing/plan', () => ({ getCurrentPlanPrice: jest.fn() }))
 
 const currentPlan = jest.mocked(getCurrentPlanPrice)

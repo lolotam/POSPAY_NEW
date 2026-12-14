@@ -1,4 +1,5 @@
 import 'server-only'
+import { unstable_cache } from 'next/cache'
 
 /**
  * The yearly plan price that the landing site shows.
@@ -13,6 +14,29 @@ import 'server-only'
  * currency that is not the one of the platform), the answer is null and the
  * offer card falls back to the words that carry no number.
  */
+
+/** How long the landing keeps the plan price, in seconds. A moved price shows within five minutes. */
+export const LANDING_PLAN_REVALIDATE_SECONDS = 300
+
+/** The cache key and tag of the plan price the landing shows. */
+export const LANDING_PLAN_CACHE_KEY = 'landing-annual-plan'
+
+/**
+ * The plan price, read once per five minutes.
+ *
+ * The root layout reads request headers, so the landing pages render on every
+ * request; this cache keeps those renders off the database. A failed read
+ * throws, and a thrown read is never cached.
+ */
+export const readLandingPlanPrice = unstable_cache(
+  async () => {
+    const { getCurrentPlanPrice } = await import('@/lib/billing/plan')
+    const plan = await getCurrentPlanPrice()
+    return { amount: plan.amount, currency: plan.currency }
+  },
+  [LANDING_PLAN_CACHE_KEY],
+  { revalidate: LANDING_PLAN_REVALIDATE_SECONDS, tags: [LANDING_PLAN_CACHE_KEY] },
+)
 
 /** The currency the landing prices are written in. */
 const LANDING_CURRENCY = 'KWD'
@@ -49,8 +73,7 @@ function toLandingAmount(amount: string): string | null {
  */
 export async function getLandingAnnualAmount(): Promise<string | null> {
   try {
-    const { getCurrentPlanPrice } = await import('@/lib/billing/plan')
-    const plan = await getCurrentPlanPrice()
+    const plan = await readLandingPlanPrice()
 
     if (plan.currency !== LANDING_CURRENCY) return null
 
