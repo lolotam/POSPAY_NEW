@@ -187,11 +187,16 @@ export function sessionsText(value: string): number | null {
   return Number.isSafeInteger(count) ? count : null
 }
 
-/** A draft of a rule of a percentage, the rule the screens start from. */
+/**
+ * A draft of a rule of a percentage, the rule the screens start from.
+ *
+ * The percentage starts empty: a plan that pays nothing is not a plan, so the
+ * rule asks for its rate instead of carrying a silent zero.
+ */
 export function emptyDraft(): PlanBodyDraft {
   return {
     kind: 'PER_ITEM_PCT',
-    percent: '0',
+    percent: '',
     amount: '0',
     accumulator: 'AMOUNT',
     bands: [{ from: '0', calcKind: 'PCT', value: '0' }],
@@ -297,8 +302,23 @@ function buildBands(draft: PlanBodyDraft): WireStep[] {
     calc:
       band.calcKind === 'FIXED'
         ? { kind: 'FIXED' as const, amount: amountText(band.value) ?? '0.000' }
-        : { kind: 'PCT' as const, bps: percentToBps(band.value) ?? 0 },
+        : percentCalc(band.value),
   }))
+}
+
+/**
+ * The calculation of a percentage, as the API reads it.
+ *
+ * A percentage that is not a percentage is not written as a zero: the
+ * calculation carries no basis points at all, and the API refuses the body
+ * instead of storing a rule that pays nothing.
+ *
+ * @param percent The percentage as the person typed it
+ * @returns The calculation of the API
+ */
+function percentCalc(percent: string): WireCalc {
+  const bps = percentToBps(percent)
+  return bps === null ? { kind: 'PCT' } : { kind: 'PCT', bps }
 }
 
 /**
@@ -337,7 +357,7 @@ export function buildPlanBody(draft: PlanBodyDraft): WirePlanBody {
           steps: [
             {
               from: { kind: 'AMOUNT', value: '0.000' },
-              calc: { kind: 'PCT', bps: percentToBps(draft.percent) ?? 0 },
+              calc: percentCalc(draft.percent),
             },
           ],
         },
@@ -371,7 +391,7 @@ export function buildPlanBody(draft: PlanBodyDraft): WirePlanBody {
       return {
         base: {
           enabled: true,
-          calc: { kind: 'PCT', bps: percentToBps(draft.percent) ?? 0 },
+          calc: percentCalc(draft.percent),
         },
         tiers: { enabled: false },
         package_sale: packageSale,

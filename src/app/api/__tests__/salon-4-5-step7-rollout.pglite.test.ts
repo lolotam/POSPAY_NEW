@@ -158,7 +158,7 @@ function planBody(bps: number): CommissionPlanWire {
   }
 }
 
-function actAsOwner(userId = USER_OWNER) {
+function actAsOwner(userId = USER_OWNER, businessType: 'salon' | 'auto_service' = 'salon') {
   mockAuthWithCompany.mockImplementation(async () => ({
     user: {
       id: userId,
@@ -169,7 +169,7 @@ function actAsOwner(userId = USER_OWNER) {
       tenantId: TENANT_ID,
       tenantSlug: 'salon-45-step7',
       tenantName: 'Salon 4.5 step 7',
-      businessType: 'salon',
+      businessType,
       aiEnabled: false,
       isSuperAdmin: false,
       isOwner: true,
@@ -177,6 +177,26 @@ function actAsOwner(userId = USER_OWNER) {
     },
   }))
   mockResolveUserIdRequired.mockResolvedValue(userId)
+}
+
+/**
+ * The business type of the company of the test.
+ *
+ * The legacy engine of the commissions (the rates, the calculator, the
+ * payouts) belongs to the companies that do NOT run the engine of the salon
+ * (the plans and the statements), so the scenario of the auto service runs on
+ * a company whose business type is the auto service. The session of the
+ * request carries the business type of the company, so the switch is followed
+ * by another actAs.
+ */
+async function setBusinessType(businessType: 'salon' | 'auto_service'): Promise<void> {
+  await withoutTenant(async (tx) => {
+    await tx
+      .update(schema.tenants)
+      .set({ businessType })
+      .where(eq(schema.tenants.id, TENANT_ID))
+  })
+  actAsOwner(USER_OWNER, businessType)
 }
 
 /** Pins the instant every operation of the test samples after its locks. */
@@ -549,7 +569,7 @@ describe('station 4.5 step 7: reconciliation, replay and the coverage of step 5 
   beforeEach(async () => {
     jest.clearAllMocks()
     failNextLedgerInsert = false
-    actAsOwner()
+    await setBusinessType('salon')
     await cleanState()
     await setActivation(true)
     await openShiftForCashier({
@@ -875,6 +895,11 @@ describe('station 4.5 step 7: reconciliation, replay and the coverage of step 5 
   })
 
   it('keeps the calculate and pay path of the auto service unchanged', async () => {
+    // The legacy engine of the commissions belongs to the companies that do
+    // NOT run the engine of the salon, so the scenario of the auto service
+    // runs on a company whose business type is the auto service.
+    await setBusinessType('auto_service')
+
     // The cashier sells in the garage here, so the open shift of the cashier is
     // the one of that branch.
     await openShiftForCashier({

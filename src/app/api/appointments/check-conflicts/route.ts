@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { withAuthTenant } from '@/lib/db'
+import { withTenant } from '@/lib/db'
+import { openServiceCenterSession } from '@/lib/appointments/guard'
 import { appointments } from '@/lib/db/schema'
 import { eq, and, ne, or } from 'drizzle-orm'
-import { requirePermission } from '@/lib/auth/roles'
 import { validateBody } from '@/lib/validation/helpers'
 import { checkAppointmentConflictsSchema } from '@/lib/validation/schemas/dealership'
 import { branchFilter, scopeOf } from '@/lib/branches/scope'
@@ -11,14 +11,22 @@ import { hierarchyErrorResponse } from '@/lib/branches/http'
 // A18: Check for appointment time slot conflicts
 export async function POST(request: NextRequest) {
   try {
+  // The module of the service center belongs to the auto service and to the
+  // dealership: a company of another business type gets 404, so the route does
+  // not disclose that it exists.
+  // The guard reads the session ONCE and hands that session to the
+  // transaction below: a second read of the session is a second answer of
+  // the server, and the business type of the company may have changed
+  // between the two answers (no TOCTOU).
+  const guard = await openServiceCenterSession()
+  if (guard.refusal) return guard.refusal
+  const session = guard.session!
+
   const parsed = await validateBody(request, checkAppointmentConflictsSchema)
   if (!parsed.success) return parsed.response
   const { scheduledDate, scheduledTime, durationMinutes, excludeAppointmentId } = parsed.data
 
-  const result = await withAuthTenant(async (session, db) => {
-    const permError = requirePermission(session, 'manageAppointments')
-    if (permError) return { error: permError }
-
+  const result = await withTenant(session, async (db) => {
     // Calculate start and end times for the new appointment
     const [hours, minutes] = scheduledTime.split(':').map(Number)
     const startMinutes = hours * 60 + minutes
@@ -114,10 +122,6 @@ export async function POST(request: NextRequest) {
     }
   })
 
-  if (!result) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  }
-  if ('error' in result) return result.error
   return NextResponse.json(result.data)
   } catch (error) {
     // Station 1.9: a refusal of the branch scope is a 403 with a stable

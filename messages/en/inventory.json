@@ -39,6 +39,7 @@
   },
   "business": {
     "retail": {
+      "namePlaceholder": "e.g., Engine Parts, Brake Parts, Accessories",
       "item": "Product",
       "items": "Products",
       "addItem": "Add Product",
@@ -54,6 +55,7 @@
       "stockModule": "Stock"
     },
     "restaurant": {
+      "namePlaceholder": "e.g., Main Course, Appetizer, Dessert",
       "item": "Menu Item",
       "items": "Menu Items",
       "addItem": "Add Menu Item",
@@ -69,6 +71,7 @@
       "stockModule": "Pantry"
     },
     "supermarket": {
+      "namePlaceholder": "e.g., Dairy, Frozen, Beverages",
       "item": "Product",
       "items": "Products",
       "addItem": "Add Product",
@@ -84,6 +87,7 @@
       "stockModule": "Inventory"
     },
     "auto_service": {
+      "namePlaceholder": "e.g., Engine Parts, Brake Parts, Accessories",
       "item": "Part",
       "items": "Parts",
       "addItem": "Add Part",
@@ -99,6 +103,7 @@
       "stockModule": "Parts"
     },
     "dealership": {
+      "namePlaceholder": "e.g., Sedan, SUV, Pickup",
       "item": "Vehicle",
       "items": "Vehicles",
       "addItem": "Add Vehicle",
@@ -114,6 +119,7 @@
       "stockModule": "Vehicle Inventory"
     },
     "salon": {
+      "namePlaceholder": "e.g., Haircut and Styling, Coloring, Manicure",
       "item": "Service",
       "items": "Services",
       "addItem": "Add Service",

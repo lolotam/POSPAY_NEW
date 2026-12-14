@@ -10,6 +10,8 @@ import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateCommissionSchema } from '@/lib/validation/schemas/commissions'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { assertRowFoundInScope, scopeOf, visibleRow } from '@/lib/branches/scope'
+import { requireNonSalonBusinessType } from '@/lib/commissions/salon-guard'
+import { legacyEngineRefusalResponse, lockAndAssertLegacyEngine } from '@/lib/commissions/legacy-cutover'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import type { TenantDb } from '@/lib/db/tenant-context'
 
@@ -57,6 +59,12 @@ export async function GET(
     // who manage commissions; staff read their own through /api/my/commissions.
     const permError = requirePermission(session, 'manageCommissions')
     if (permError) return permError
+
+    // The legacy engine of the commissions belongs to the companies that do
+    // not run the engine of the salon: a salon gets 404 and never learns that
+    // the route exists.
+    const businessRefusal = requireNonSalonBusinessType(session.user.businessType)
+    if (businessRefusal) return businessRefusal
 
     const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
@@ -126,6 +134,12 @@ export async function PUT(
     const permError = requirePermission(session, 'manageCommissions')
     if (permError) return permError
 
+    // The legacy engine of the commissions belongs to the companies that do
+    // not run the engine of the salon: a salon gets 404 and never learns that
+    // the route exists.
+    const businessRefusal = requireNonSalonBusinessType(session!.user.businessType)
+    if (businessRefusal) return businessRefusal
+
     const userId = await resolveUserIdRequired(session!)
 
     const paramsParsed = validateParams(await params, idParamSchema)
@@ -137,6 +151,23 @@ export async function PUT(
 
     // Execute with RLS tenant context
     return await withTenant(session!, async (db) => {
+      // Station 4.6: EVERY write of the legacy engine takes the advisory
+      // lock of the cutover BEFORE it reads the row it changes, the SAME
+      // lock the cutover of the company to the salon takes around its count
+      // and its switch, so the two cannot interleave: the cutover either
+      // sees the row the writer wrote and refuses, or it refuses nothing
+      // and the company has not become a salon yet.
+      //
+      // The approval of a commission creates an open row of the legacy
+      // engine (a commission that is approved and that no payout took) and
+      // the void of a commission closes one, so BOTH take the lock.
+      //
+      // The lock is taken first and the business type of the company is read
+      // AFTER it, from the database: the value of the session is never the
+      // authority, because a session that was opened before the cutover
+      // still carries the business type the company had before it.
+      await lockAndAssertLegacyEngine(db, session!.user.tenantId)
+
       // Get current commission
       const existingCommission = await db.query.commissions.findFirst({
         where: eq(commissions.id, id),
@@ -204,6 +235,11 @@ export async function PUT(
       return NextResponse.json(updated)
     })
   } catch (error) {
+    // Station 4.6: the refusal of the legacy engine (the company is a salon
+    // when the lock is taken) is a 404 and not a server fault.
+    const legacyRefusal = legacyEngineRefusalResponse(error)
+    if (legacyRefusal) return legacyRefusal
+
     // Station 1.9b: a refusal of the branch scope is a 403, not a server
     // fault. The mapping comes before the log (B14).
     const refusal = hierarchyErrorResponse(error)

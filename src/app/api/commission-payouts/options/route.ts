@@ -6,6 +6,7 @@ import { commissions, users } from '@/lib/db/schema'
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { requireNonSalonBusinessType } from '@/lib/commissions/salon-guard'
 import { logError } from '@/lib/ai/error-logger'
 
 /**
@@ -40,6 +41,12 @@ export async function GET() {
 
       const permError = requirePermission(session, 'manageCommissions')
       if (permError) return permError
+
+      // The legacy engine of the commissions does not belong to a salon: the
+      // refusal of the business type comes after the refusals of the person
+      // (403) and before the body of the request (400).
+      const businessRefusal = requireNonSalonBusinessType(session.user.businessType)
+      if (businessRefusal) return businessRefusal
 
       const owing = await db
         .selectDistinct({ userId: commissions.userId })

@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { resolveUserIdRequired } from '@/lib/auth'
-import { withAuthTenant, withAuthTenantTransaction } from '@/lib/db'
+import { openServiceCenterSession } from '@/lib/appointments/guard'
+import { withTenant, withTenantTransaction } from '@/lib/db'
 import { appointments, customers, vehicles, serviceTypes, tenants } from '@/lib/db/schema'
 import { eq, and, gte, lte, desc, sql } from 'drizzle-orm'
-import { requirePermission } from '@/lib/auth/roles'
 import { DEFAULT_TIMEZONE } from '@/lib/money/currencies'
 import { generateActivityDescription } from '@/lib/utils/activity-log'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -60,6 +60,17 @@ function isDateTimeInPast(dateStr: string, timeStr: string, timezone: string): b
 // GET all appointments for the tenant (with pagination)
 export async function GET(request: NextRequest) {
   try {
+  // The module of the service center belongs to the auto service and to the
+  // dealership: a company of another business type gets 404, so the route does
+  // not disclose that it exists.
+  // The guard reads the session ONCE and hands that session to the
+  // transaction below: a second read of the session is a second answer of
+  // the server, and the business type of the company may have changed
+  // between the two answers (no TOCTOU).
+  const guard = await openServiceCenterSession()
+  if (guard.refusal) return guard.refusal
+  const session = guard.session!
+
   const { searchParams } = new URL(request.url)
   const startDate = searchParams.get('startDate')
   const endDate = searchParams.get('endDate')
@@ -76,11 +87,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Invalid workOrderId format' }, { status: 400 })
   }
 
-  const result = await withAuthTenant(async (session, db) => {
-    // Issue #97: Require permission to view appointments
-    const permError = requirePermission(session, 'manageAppointments')
-    if (permError) return { error: permError }
-
+  const result = await withTenant(session, async (db) => {
     // Build where conditions - RLS handles tenant filtering
     const conditions: ReturnType<typeof eq>[] = []
 
@@ -170,13 +177,6 @@ export async function GET(request: NextRequest) {
     }
   })
 
-  if (!result) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  }
-  if ('error' in result) {
-    return result.error
-  }
-
   if ('isAll' in result && result.isAll) {
     return NextResponse.json(result.data)
   }
@@ -219,22 +219,76 @@ function formatDateToISO(date: Date): string {
 // POST create new appointment
 export async function POST(request: NextRequest) {
   try {
-  const parsed = await validateBody(request, createAppointmentSchema)
-  if (!parsed.success) return parsed.response
+  // The module of the service center belongs to the auto service and to the
+  // dealership: a company of another business type gets 404, so the route does
+  // not disclose that it exists.
+  //
+  // The guard reads the session ONCE and hands that session to the
+  // transaction below: a second read of the session is a second answer of the
+  // server, and the business type of the company may have changed between the
+  // two answers (no TOCTOU).
+  const guard = await openServiceCenterSession()
+  if (guard.refusal) return guard.refusal
+  const session = guard.session!
 
-  const {
-    customerId, vehicleId, serviceTypeId, scheduledDate, scheduledTime, durationMinutes: duration, notes,
-    recurrencePattern: pattern, recurrenceEndDate,
-    confirmCustomerMismatch
-  } = parsed.data
+  const result = await withTenantTransaction(session, async (tx) => {
+    // Station 1.8: an appointment has no stock location of its own, so it
+    // takes the default branch of the company. The recurring children copy
+    // the stamp of the parent in this same transaction.
+    //
+    // Station 1.9, K6: the appointment lands in this branch, so the branch
+    // has to be inside the scope of the person. The refusal of the scope
+    // (403) comes before the body of the request (400) and before any
+    // conflict (409), so a person who may not write in the default branch
+    // is refused with 403 and not with 400.
+    //
+    // The READINESS of the hierarchy is a question of its own: a company
+    // whose default branch is missing or inactive is not ready to receive an
+    // appointment, and that answer (409) comes after the body of the
+    // request is read (400). The two refusals are therefore split: the
+    // branch is resolved for the scope of the person, and the readiness of
+    // the hierarchy is answered only when the body of the request is valid.
+    let resolvedBranchId: string | null = null
+    let readinessConflict: NextResponse | null = null
+    try {
+      resolvedBranchId = await branchOfDefault(
+        tx,
+        session.user.tenantId
+      )
+    } catch (error) {
+      const conflict = hierarchyErrorResponse(error)
+      if (!conflict) throw error
+      // The hierarchy is not ready. The answer waits for the body of the
+      // request: a request with a broken body is answered with the broken
+      // body and not with the state of the hierarchy.
+      readinessConflict = conflict
+    }
+    if (resolvedBranchId !== null) {
+      requireBranchAccess(scopeOf(session), resolvedBranchId)
+    }
 
-  const result = await withAuthTenantTransaction(async (session, tx) => {
-    // Check permission
-    const permError = requirePermission(session, 'manageAppointments')
-    if (permError) return { error: permError }
+    // The body of the request is read after the refusals of the person.
+    const parsed = await validateBody(request, createAppointmentSchema)
+    if (!parsed.success) return { error: parsed.response }
 
-    const quotaError = await requireQuota(session.user.tenantId, 'standard')
-    if (quotaError) return { error: quotaError }
+    // The hierarchy is not ready: the appointment has no branch to land in.
+    if (resolvedBranchId === null) {
+      return {
+        error:
+          readinessConflict ??
+          NextResponse.json(
+            { error: 'The company has no default branch.' },
+            { status: 409 },
+          ),
+      }
+    }
+    const appointmentBranchId = resolvedBranchId
+
+    const {
+      customerId, vehicleId, serviceTypeId, scheduledDate, scheduledTime, durationMinutes: duration, notes,
+      recurrencePattern: pattern, recurrenceEndDate,
+      confirmCustomerMismatch
+    } = parsed.data
 
     // Spec 007 (WSR-012): every client-supplied relationship of this
     // operation is checked against the authenticated tenant and the effective
@@ -304,25 +358,15 @@ export async function POST(request: NextRequest) {
       return { error: NextResponse.json({ error: 'Invalid service type' }, { status: 400 }) }
     }
 
-    // Station 1.8: an appointment has no stock location of its own, so it
-    // takes the default branch of the company. The recurring children copy
-    // the stamp of the parent in this same transaction.
-    let appointmentBranchId: string | null = null
-    try {
-      appointmentBranchId = await branchOfDefault(
-        tx,
-        session.user.tenantId
-      )
-    } catch (error) {
-      const conflict = hierarchyErrorResponse(error)
-      if (conflict) return { error: conflict }
-      throw error
-    }
-
-    // Station 1.9, K6: the appointment lands in this branch, so the branch
-    // has to be inside the scope of the person. The recurring children copy
-    // the stamp of the parent, so the same check answers for them.
-    requireBranchAccess(scopeOf(session), appointmentBranchId)
+    // The quota of the company is asked AFTER every refusal of the
+    // request: the refusal of the scope of the person (403), the body of the
+    // request (400), the readiness of the hierarchy (409), the references
+    // that do not exist (400) and the mismatch of the vehicle (409). A
+    // request that is refused for a reason of its own never reaches the
+    // quota of the plan, and the quota is asked before the first write, so
+    // a refused request writes nothing.
+    const quotaError = await requireQuota(session.user.tenantId, 'standard')
+    if (quotaError) return { error: quotaError }
 
     // Create the first (parent) appointment
     const [parent] = await tx.insert(appointments).values(appointmentInsert({
@@ -397,9 +441,6 @@ export async function POST(request: NextRequest) {
     }
   })
 
-  if (!result) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  }
   if ('error' in result) {
     return result.error
   }

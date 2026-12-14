@@ -17,6 +17,7 @@ import {
   salonStatementCsvFilename,
   serializeSalonStatementCsv,
 } from '@/lib/commissions/statements/csv'
+import { requireSalonBusinessType } from '@/lib/commissions/salon-guard'
 import { logError } from '@/lib/ai/error-logger'
 
 // Station 4.6 (contracts/api.md section 10, contracts/csv.md): the complete file
@@ -43,6 +44,14 @@ export async function GET(
         session.user.id,
       )
       if (access.refusal) return access.refusal
+
+      // The routes of the station are the routes of a salon company: a company
+      // of another business type gets 404, so the route does not disclose that
+      // it exists. The refusal of the business type comes after the refusal
+      // of the person (the scope of the screen and the permission of the
+      // station), the way the staff file of station 4.13 orders its refusals.
+      const businessRefusal = requireSalonBusinessType(session.user.businessType)
+      if (businessRefusal) return businessRefusal
 
       const paramsParsed = validateParams(await params, idParamSchema)
       if (!paramsParsed.success) return await invalidRequest(paramsParsed.response)

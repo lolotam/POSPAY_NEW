@@ -137,9 +137,43 @@ const WH_FOREIGN = 'cccc4444-4444-4444-8444-444444444443'
 const PROFILE_A = 'dddd1111-1111-4111-8111-111111111113'
 const PROFILE_B1 = 'dddd2222-2222-4222-8222-222222222223'
 
+// The company of the module of the service center.
+//
+// The module of the service center (the work orders, the appointments, the
+// service types and the vehicles) belongs to the auto service and to the
+// dealership. The scenario of the appointments therefore runs on a company of
+// that module, and the company of the data of the suite stays a restaurant:
+// the stored business type of the company and the business type of its
+// session are always the same.
+const TENANT_C = '44444444-4444-4444-8444-444444444441'
+const USER_C = '33333333-3333-4333-8333-333333333341'
+const ACT_C = 'aaaa3333-3333-4333-8333-333333333341'
+const BRANCH_C = 'bbbb4444-4444-4444-8444-444444444441'
+const BRANCH_C2 = 'bbbb5555-5555-4555-8555-555555555551'
+const WH_C = 'cccc4444-4444-4444-8444-444444444441'
+const WH_C2 = 'cccc5555-5555-4555-8555-555555555551'
+const CUSTOMER_C = '55555555-5555-4555-8555-555555555551'
+const VEHICLE_C = '66666666-6666-4666-8666-666666666661'
+const SERVICE_TYPE_C = '77777777-7777-4777-8777-777777777771'
+
 type Role = 'owner' | 'manager' | 'cashier' | 'waiter'
 
-function buildSession(userId: string, role: Role = 'owner', tenantId = TENANT_A) {
+/**
+ * The business type of the company of the request.
+ *
+ * The suite runs on a restaurant company, the company of the data of the
+ * suite, and on a company of the module of the service center for the
+ * scenario of the appointments. The business type of the session is always
+ * the business type that the company stores, so the two never disagree.
+ */
+type BusinessType = 'restaurant' | 'auto_service'
+
+function buildSession(
+  userId: string,
+  role: Role = 'owner',
+  tenantId = TENANT_A,
+  businessType: BusinessType = 'restaurant',
+) {
   return {
     user: {
       id: userId,
@@ -148,9 +182,11 @@ function buildSession(userId: string, role: Role = 'owner', tenantId = TENANT_A)
       name: `User ${userId}`,
       role,
       tenantId,
-      tenantSlug: tenantId === TENANT_A ? 'round1-a' : 'round1-b',
-      tenantName: tenantId === TENANT_A ? 'Round 1 A' : 'Round 1 B',
-      businessType: 'restaurant',
+      tenantSlug:
+        tenantId === TENANT_A ? 'round1-a' : tenantId === TENANT_C ? 'round1-c' : 'round1-b',
+      tenantName:
+        tenantId === TENANT_A ? 'Round 1 A' : tenantId === TENANT_C ? 'Round 1 C' : 'Round 1 B',
+      businessType,
       aiEnabled: false,
       isSuperAdmin: false,
       isOwner: role === 'owner',
@@ -159,8 +195,13 @@ function buildSession(userId: string, role: Role = 'owner', tenantId = TENANT_A)
   }
 }
 
-function useActor(userId: string, role: Role = 'owner', tenantId = TENANT_A) {
-  mockAuthWithCompany.mockResolvedValue(buildSession(userId, role, tenantId))
+function useActor(
+  userId: string,
+  role: Role = 'owner',
+  tenantId = TENANT_A,
+  businessType: BusinessType = 'restaurant',
+) {
+  mockAuthWithCompany.mockResolvedValue(buildSession(userId, role, tenantId, businessType))
   mockResolveUserIdRequired.mockResolvedValue(userId)
 }
 
@@ -236,6 +277,17 @@ async function seedBaseline() {
         id: ACT_B,
         tenantId: TENANT_B,
         name: 'Foreign Ops',
+        // The default activity of a company carries the business type of
+        // that company: TENANT_B is stored as an auto_service company, so
+        // its default activity says auto_service and not restaurant.
+        businessType: 'auto_service',
+        isDefault: true,
+        isActive: true,
+      },
+      {
+        id: ACT_C,
+        tenantId: TENANT_C,
+        name: 'Service Ops',
         businessType: 'auto_service',
         isDefault: true,
         isActive: true,
@@ -268,6 +320,24 @@ async function seedBaseline() {
         name: 'Foreign Branch',
         code: 'BR-F',
         isDefault: true,
+        isActive: true,
+      },
+      {
+        id: BRANCH_C,
+        tenantId: TENANT_C,
+        activityId: ACT_C,
+        name: 'Service Branch (Default)',
+        code: 'BR-C',
+        isDefault: true,
+        isActive: true,
+      },
+      {
+        id: BRANCH_C2,
+        tenantId: TENANT_C,
+        activityId: ACT_C,
+        name: 'Service Branch 2',
+        code: 'BR-C2',
+        isDefault: false,
         isActive: true,
       },
     ])
@@ -307,6 +377,24 @@ async function seedBaseline() {
         name: 'Foreign Warehouse',
         code: 'WH-F',
         isDefault: true,
+        isActive: true,
+      },
+      {
+        id: WH_C,
+        tenantId: TENANT_C,
+        branchId: BRANCH_C,
+        name: 'Service Warehouse',
+        code: 'WH-C',
+        isDefault: true,
+        isActive: true,
+      },
+      {
+        id: WH_C2,
+        tenantId: TENANT_C,
+        branchId: BRANCH_C2,
+        name: 'Service Warehouse 2',
+        code: 'WH-C2',
+        isDefault: false,
         isActive: true,
       },
     ])
@@ -406,6 +494,17 @@ describe('Station 1.8 fix round 1 (commit 987f5b1) adversarial tests (PGlite)', 
           taxRate: '0',
           taxInclusive: false,
         },
+        {
+          id: TENANT_C,
+          name: 'Round 1 C',
+          slug: 'round1-c',
+          email: 'c@example.com',
+          businessType: 'auto_service',
+          currency: 'KWD',
+          timezone: 'UTC',
+          taxRate: '0',
+          taxInclusive: false,
+        },
       ])
 
       await tx.insert(schema.users).values([
@@ -431,6 +530,14 @@ describe('Station 1.8 fix round 1 (commit 987f5b1) adversarial tests (PGlite)', 
           email: 'userb@example.com',
           passwordHash: '$2b$10$placeholderhashforseedonly0000000000000000000000',
           fullName: 'User B',
+          role: 'owner',
+        },
+        {
+          id: USER_C,
+          tenantId: TENANT_C,
+          email: 'userc@example.com',
+          passwordHash: '$2b$10$placeholderhashforseedonly0000000000000000000000',
+          fullName: 'User C',
           role: 'owner',
         },
       ])
@@ -461,6 +568,30 @@ describe('Station 1.8 fix round 1 (commit 987f5b1) adversarial tests (PGlite)', 
         id: SERVICE_TYPE_ID,
         tenantId: TENANT_A,
         name: 'Brake Service',
+        defaultHours: '1.00',
+        defaultRate: '20.000',
+      })
+
+      await tx.insert(schema.customers).values({
+        id: CUSTOMER_C,
+        tenantId: TENANT_C,
+        name: 'Service Customer',
+      })
+
+      await tx.insert(schema.vehicles).values({
+        id: VEHICLE_C,
+        tenantId: TENANT_C,
+        customerId: CUSTOMER_C,
+        make: 'Toyota',
+        model: 'Corolla',
+        year: 2023,
+        licensePlate: 'KWT-303',
+      })
+
+      await tx.insert(schema.serviceTypes).values({
+        id: SERVICE_TYPE_C,
+        tenantId: TENANT_C,
+        name: 'Oil Service',
         defaultHours: '1.00',
         defaultRate: '20.000',
       })
@@ -565,34 +696,41 @@ describe('Station 1.8 fix round 1 (commit 987f5b1) adversarial tests (PGlite)', 
     const WO_FOREIGN = 'e2000000-0000-4000-8000-000000000099'
 
     beforeEach(async () => {
+      // The module of the service center belongs to the auto service and to
+      // the dealership: the scenario of the appointments runs on a company of
+      // that module, and that company stores the business type its session
+      // carries. The data of the suite stays the data of a restaurant
+      // company.
+      useActor(USER_C, 'owner', TENANT_C, 'auto_service')
+
       await withoutTenant(async (tx) => {
         await tx.insert(schema.workOrders).values([
           {
             id: WO_A1,
-            tenantId: TENANT_A,
+            tenantId: TENANT_C,
             orderNo: 'WO-A1',
-            warehouseId: WH_A,
-            branchId: BRANCH_A,
+            warehouseId: WH_C,
+            branchId: BRANCH_C,
             status: 'draft',
-            createdBy: USER_1,
+            createdBy: USER_C,
           },
           {
             id: WO_A2,
-            tenantId: TENANT_A,
+            tenantId: TENANT_C,
             orderNo: 'WO-A2',
-            warehouseId: WH_A,
-            branchId: BRANCH_A,
+            warehouseId: WH_C,
+            branchId: BRANCH_C,
             status: 'draft',
-            createdBy: USER_1,
+            createdBy: USER_C,
           },
           {
             id: WO_B1,
-            tenantId: TENANT_A,
+            tenantId: TENANT_C,
             orderNo: 'WO-B1',
-            warehouseId: WH_B1,
-            branchId: BRANCH_B,
+            warehouseId: WH_C2,
+            branchId: BRANCH_C2,
             status: 'draft',
-            createdBy: USER_1,
+            createdBy: USER_C,
           },
           {
             id: WO_FOREIGN,
@@ -606,11 +744,11 @@ describe('Station 1.8 fix round 1 (commit 987f5b1) adversarial tests (PGlite)', 
         ])
         await tx.insert(schema.appointments).values({
           id: APPT_A,
-          tenantId: TENANT_A,
-          branchId: BRANCH_A,
-          customerId: CUSTOMER_ID,
-          vehicleId: VEHICLE_ID,
-          serviceTypeId: SERVICE_TYPE_ID,
+          tenantId: TENANT_C,
+          branchId: BRANCH_C,
+          customerId: CUSTOMER_C,
+          vehicleId: VEHICLE_C,
+          serviceTypeId: SERVICE_TYPE_C,
           scheduledDate: '2030-07-01',
           scheduledTime: '10:00:00',
           durationMinutes: 60,
@@ -684,6 +822,29 @@ describe('Station 1.8 fix round 1 (commit 987f5b1) adversarial tests (PGlite)', 
         tx.select().from(schema.appointments).where(eq(schema.appointments.id, APPT_A))
       )
       expect(afterRelink.workOrderId).toBe(WO_A1)
+    })
+
+    it('answers 404 to a company that does not own the module of the service center', async () => {
+      // The restaurant company of the suite stores the business type of a
+      // restaurant and its session carries it too: the module of the
+      // service center is not its own, so the route does not disclose that
+      // it exists and nothing is written.
+      useActor(USER_1, 'owner', TENANT_A, 'restaurant')
+
+      const res = mustRespond(
+        await updateAppointment(
+          makeRequest('http://localhost/api/appointments/' + APPT_A, 'PUT', {
+            workOrderId: WO_A1,
+          }),
+          idParams(APPT_A)
+        )
+      )
+      expect(res.status).toBe(404)
+
+      const [apptAfter] = await withoutTenant((tx) =>
+        tx.select().from(schema.appointments).where(eq(schema.appointments.id, APPT_A))
+      )
+      expect(apptAfter.workOrderId).toBeNull()
     })
   })
 

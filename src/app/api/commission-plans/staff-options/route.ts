@@ -6,6 +6,7 @@ import { users } from '@/lib/db/schema'
 import { and, asc, eq } from 'drizzle-orm'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { requireSalonBusinessType } from '@/lib/commissions/salon-guard'
 import { logError } from '@/lib/ai/error-logger'
 
 /**
@@ -43,6 +44,13 @@ export async function GET() {
     return await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen.
       requireCompanyScreen(scopeOf(session))
+
+      // The plans are the commission engine of the salon: a company of
+      // another business type gets 404, so the route does not disclose that
+      // it exists. The refusal comes after the refusals of the person (403)
+      // and before the body of the request (400).
+      const businessRefusal = requireSalonBusinessType(session.user.businessType)
+      if (businessRefusal) return businessRefusal
 
       // The company of the rows is named in the read, and not only in the
       // RLS: a reader of another company never sees a staff member.

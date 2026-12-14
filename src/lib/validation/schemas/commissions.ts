@@ -157,7 +157,7 @@ const planCalcSchema = z
         : calc.amount !== undefined && calc.bps === undefined,
     {
       message:
-        'A PCT calculation carries a percentage in bps, and a FIXED calculation carries an amount',
+        'A percentage is required: a PCT calculation carries a percentage in bps, and a FIXED calculation carries an amount',
       path: ['kind'],
     },
   )

@@ -9,6 +9,7 @@ import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { branchFilter, scopeOf } from '@/lib/branches/scope'
+import { requireServiceCenterBusinessType } from '@/lib/appointments/guard'
 
 // GET pending appointments for a vehicle (not yet converted to work order)
 export async function GET(
@@ -23,6 +24,13 @@ export async function GET(
 
     const permError = requirePermission(session, 'manageVehicles')
     if (permError) return permError
+
+    // The module of the service center belongs to the auto service and to the
+    // dealership: a company of another business type gets 404, so the route
+    // does not disclose that it exists. The refusal comes after the refusals
+    // of the person (403) and before the body of the request (400).
+    const businessRefusal = requireServiceCenterBusinessType(session.user.businessType)
+    if (businessRefusal) return businessRefusal
 
     const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response

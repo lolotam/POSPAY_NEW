@@ -39,6 +39,7 @@
   },
   "business": {
     "retail": {
+      "namePlaceholder": "مثال: قطع المحرك، قطع الفرامل، الإكسسوارات",
       "item": "صنف",
       "items": "الأصناف",
       "addItem": "إضافة صنف",
@@ -54,6 +55,7 @@
       "stockModule": "المخزون"
     },
     "restaurant": {
+      "namePlaceholder": "مثال: طبق رئيسي، مقبلات، حلويات",
       "item": "صنف القائمة",
       "items": "أصناف القائمة",
       "addItem": "إضافة صنف قائمة",
@@ -69,6 +71,7 @@
       "stockModule": "المؤونة"
     },
     "supermarket": {
+      "namePlaceholder": "مثال: ألبان، مجمدات، مشروبات",
       "item": "صنف",
       "items": "الأصناف",
       "addItem": "إضافة صنف",
@@ -84,6 +87,7 @@
       "stockModule": "المخزون"
     },
     "auto_service": {
+      "namePlaceholder": "مثال: قطع المحرك، قطع الفرامل، الإكسسوارات",
       "item": "قطعة",
       "items": "القطع",
       "addItem": "إضافة قطعة",
@@ -99,6 +103,7 @@
       "stockModule": "القطع"
     },
     "dealership": {
+      "namePlaceholder": "مثال: سيدان، دفع رباعي، بيك أب",
       "item": "مركبة",
       "items": "المركبات",
       "addItem": "إضافة مركبة",
@@ -114,6 +119,7 @@
       "stockModule": "مخزون السيارات"
     },
     "salon": {
+      "namePlaceholder": "مثال: قص وتصفيف، صبغة، عناية بالأظافر",
       "item": "خدمة",
       "items": "الخدمات",
       "addItem": "إضافة خدمة",

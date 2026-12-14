@@ -12,6 +12,7 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
 import { commissionRateMatrixGetSchema, commissionRateMatrixUpdateSchema } from '@/lib/validation/schemas/commissions'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { requireNonSalonBusinessType } from '@/lib/commissions/salon-guard'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET commission rates matrix for a user
@@ -24,6 +25,12 @@ export async function GET(request: NextRequest) {
 
     const permError = requirePermission(session, 'manageCommissions')
     if (permError) return permError
+
+    // The legacy engine of the commissions belongs to the companies that do
+    // not run the engine of the salon: a salon gets 404 and never learns that
+    // the route exists.
+    const businessRefusal = requireNonSalonBusinessType(session.user.businessType)
+    if (businessRefusal) return businessRefusal
 
     const paramsParsed = validateSearchParams(request, commissionRateMatrixGetSchema)
     if (!paramsParsed.success) return paramsParsed.response
@@ -110,6 +117,12 @@ export async function PUT(request: NextRequest) {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
+
+      // The legacy engine of the commissions does not belong to a salon: the
+      // refusal of the business type comes after the refusals of the person
+      // (403) and before the body of the request (400).
+      const businessRefusal = requireNonSalonBusinessType(session.user.businessType)
+      if (businessRefusal) return businessRefusal
 
       const parsed = await validateBody(request, commissionRateMatrixUpdateSchema)
       if (!parsed.success) return parsed.response

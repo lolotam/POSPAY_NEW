@@ -187,13 +187,17 @@ export function PlanRuleEditor({ draft, errors, onChange }: PlanRuleEditorProps)
       {showsPercent && (
         <Field name="percent" invalid={errors.percent ? true : undefined} className={hierarchyStyles.field}>
           <FieldLabel className={hierarchyStyles.fieldLabel}>
-            {t('plans.fields.percent')}
+            {t('plans.fields.percent')}{' '}
+            <span className="text-pp-danger" aria-hidden="true">
+              *
+            </span>
           </FieldLabel>
           <Input
             value={draft.percent}
             type="text"
             inputMode="decimal"
             dir="ltr"
+            required
             placeholder="12.5"
             onValueChange={(value) => onChange({ ...draft, percent: value })}
             className={hierarchyStyles.input}

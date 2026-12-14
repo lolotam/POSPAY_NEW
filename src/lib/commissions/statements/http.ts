@@ -49,6 +49,45 @@ export function moneyRangeExceeded(): NextResponse {
 }
 
 /**
+ * The stable code of the refusal of a writer of the salon engine for a
+ * company that left the salon.
+ *
+ * The code tells this refusal apart from the refusal of the switch away from
+ * the salon (SALON_STATEMENTS_UNPAID) and from every other conflict of the
+ * station, and it never changes meaning.
+ */
+export const SALON_ENGINE_INACTIVE = 'SALON_ENGINE_INACTIVE'
+
+/**
+ * The refusal of the approval of a statement of a company that is not a salon
+ * anymore.
+ *
+ * The answer is 409 with the stable code, and it carries the sentence of the
+ * reader in both languages of the product: the screen shows the sentence of
+ * the language it reads, and the code lets it tell this refusal apart from
+ * every other conflict.
+ *
+ * The refusal is written when the company left the salon WHILE the request
+ * was running: the row of the company is the authority, and the request took
+ * the lock of the cutover before it read it, so the request and the switch
+ * cannot cross.
+ */
+export function salonEngineInactiveResponse(): NextResponse {
+  return NextResponse.json(
+    {
+      error:
+        'The salon commission engine of this company is no longer active. The statement was not approved.',
+      code: SALON_ENGINE_INACTIVE,
+      message: {
+        en: 'The salon commission engine of this company is no longer active. The statement was not approved.',
+        ar: 'لم يعد محرك عمولات الصالون في هذه الشركة نشطاً. لم تتم الموافقة على الكشف.',
+      },
+    },
+    { status: 409 },
+  )
+}
+
+/**
  * A refusal of the settlement with its stable code (contracts/api.md section 11).
  * No refusal of a failed settlement ever reports a paid statement.
  */

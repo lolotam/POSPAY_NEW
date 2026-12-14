@@ -14,7 +14,9 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody } from '@/lib/validation/helpers'
 import { calculateCommissionSchema } from '@/lib/validation/schemas/commissions'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { requireNonSalonBusinessType } from '@/lib/commissions/salon-guard'
 import { assertLegacyCommissionOwnership, SalonOwnershipError } from '@/lib/commissions/ownership'
+import { legacyEngineRefusalResponse, lockAndAssertLegacyEngine } from '@/lib/commissions/legacy-cutover'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 
@@ -128,14 +130,33 @@ export async function POST(request: NextRequest) {
     const permError = requirePermission(session, 'manageCommissions')
     if (permError) return permError
 
-    const quotaError = await requireQuota(session!.user.tenantId, 'standard')
-    if (quotaError) return quotaError
-
     // Execute with RLS tenant context
     return await withTenant(session!, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session!))
+
+      // The legacy engine of the commissions does not belong to a salon: the
+      // refusal of the business type comes after the refusals of the person
+      // (403) and before the body of the request (400).
+      const businessRefusal = requireNonSalonBusinessType(session!.user.businessType)
+      if (businessRefusal) return businessRefusal
+
+      // Station 4.6: the calculation of a legacy commission is a write of
+      // the legacy engine, so it takes the advisory lock of the cutover
+      // FIRST, inside this transaction, BEFORE it reads anything of the
+      // company: the currency, the person of the commission and the
+      // ownership of the invoice are all read under the lock.
+      //
+      // The business type of the company is read AFTER the lock, from the
+      // database: the value of the session is never the authority, because a
+      // session that was opened before the cutover still carries the business
+      // type the company had before it. A company that became a salon is
+      // refused with 404 BEFORE the ownership of the invoice is read, so the
+      // refusal never leaks the conflict of the ownership (409) of an
+      // invoice of a company that is not there any more.
+      await lockAndAssertLegacyEngine(db as unknown as TenantDb, session!.user.tenantId)
+
       const parsed = await validateBody(request, calculateCommissionSchema)
       if (!parsed.success) return parsed.response
       const { saleId, workOrderId, userId } = parsed.data
@@ -355,7 +376,11 @@ export async function POST(request: NextRequest) {
       }
 
       // Create commission records in transaction with duplicate re-check (FOR UPDATE)
-      const createdCommissions = await db.transaction(async (tx) => {
+      const outcome = await db.transaction(async (tx) => {
+        // Station 4.6: the advisory lock of the cutover is ALREADY held by
+        // this transaction: it was taken first, before the first read of the
+        // company, and the write below runs under it.
+        //
         // Station 4.5: the ownership is verified again in the write itself, on
         // the same connection and under the same locks, so the invoice that is
         // written is the invoice that was checked.
@@ -380,6 +405,25 @@ export async function POST(request: NextRequest) {
           throw new Error('COMMISSION_ALREADY_EXISTS')
         }
 
+        // The quota of the company is asked AFTER every refusal of the
+        // request: the refusals of the person (403), the body of the request
+        // (400), the user, the sale and the work order that do not exist
+        // (404), the invoice that the salon commission owns (409) and the
+        // commission that is already calculated (400 and 409). A request that
+        // is refused for a reason of its own never reaches the quota of the
+        // plan, and the quota is asked before the first write, so a refused
+        // request writes nothing.
+        // The quota is asked ON the transaction of the writer: a second
+        // connection would read outside the transaction that holds the lock
+        // of the cutover.
+        const quotaError = await requireQuota(
+          session!.user.tenantId,
+          'standard',
+          undefined,
+          tx as unknown as TenantDb,
+        )
+        if (quotaError) return { kind: 'quota' as const, response: quotaError }
+
         const results = []
 
         for (const calc of calculations) {
@@ -401,8 +445,13 @@ export async function POST(request: NextRequest) {
           results.push(newCommission)
         }
 
-        return results
+        return { kind: 'created' as const, createdCommissions: results }
       })
+
+      // The quota of the plan refused the request: nothing was written, and
+      // the answer of the plan is the answer of the route.
+      if (outcome.kind === 'quota') return outcome.response
+      const createdCommissions = outcome.createdCommissions
 
       // Calculate total commission
       const totalCommissionStr = sumMoney(
@@ -421,6 +470,11 @@ export async function POST(request: NextRequest) {
       })
     })
   } catch (error) {
+    // Station 4.6: the refusal of the legacy engine (the company is a salon
+    // when the lock is taken) is a 404 and not a server fault.
+    const legacyRefusal = legacyEngineRefusalResponse(error)
+    if (legacyRefusal) return legacyRefusal
+
     // Station 1.9b: a refusal of the branch scope is a 403, not a server
     // fault. The mapping comes before the log (B14).
     const refusal = hierarchyErrorResponse(error)

@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { resolveUserId } from '@/lib/auth/resolve-user'
-import { withAuthTenant, withAuthTenantTransaction } from '@/lib/db'
+import { openServiceCenterSession } from '@/lib/appointments/guard'
+import { withTenant, withTenantTransaction } from '@/lib/db'
 import { appointments, workOrders, workOrderServices, customers, vehicles, serviceTypes, warehouses, tenants } from '@/lib/db/schema'
 import { eq, and } from 'drizzle-orm'
 import { nextCounterNumber } from '@/lib/db/document-number'
 import { DEFAULT_TIMEZONE } from '@/lib/money/currencies'
-import { requirePermission } from '@/lib/auth/roles'
 import { generateActivityDescription } from '@/lib/utils/activity-log'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { triggerNotification } from '@/lib/notifications/auto-trigger'
@@ -67,11 +67,22 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+  // The module of the service center belongs to the auto service and to the
+  // dealership: a company of another business type gets 404, so the route does
+  // not disclose that it exists.
+  // The guard reads the session ONCE and hands that session to the
+  // transaction below: a second read of the session is a second answer of
+  // the server, and the business type of the company may have changed
+  // between the two answers (no TOCTOU).
+  const guard = await openServiceCenterSession()
+  if (guard.refusal) return guard.refusal
+  const session = guard.session!
+
   const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-  const result = await withAuthTenant(async (session, db) => {
+  const result = await withTenant(session, async (db) => {
     const appointment = await db.query.appointments.findFirst({
       where: and(eq(appointments.id, id), eq(appointments.tenantId, session.user.tenantId)),
       with: {
@@ -92,9 +103,6 @@ export async function GET(
     return { data: visible }
   })
 
-  if (!result) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  }
   if ('error' in result) {
     return result.error
   }
@@ -114,14 +122,22 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+  // The module of the service center belongs to the auto service and to the
+  // dealership: a company of another business type gets 404, so the route does
+  // not disclose that it exists.
+  // The guard reads the session ONCE and hands that session to the
+  // transaction below: a second read of the session is a second answer of
+  // the server, and the business type of the company may have changed
+  // between the two answers (no TOCTOU).
+  const guard = await openServiceCenterSession()
+  if (guard.refusal) return guard.refusal
+  const session = guard.session!
+
   const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-  const result = await withAuthTenantTransaction(async (session, db) => {
-    const permError = requirePermission(session, 'manageAppointments')
-    if (permError) return { error: permError }
-
+  const result = await withTenantTransaction(session, async (db) => {
     const userId = await resolveUserId(session)
 
     // Spec 007, review round 5, finding CB-R5-01: the work order is locked
@@ -658,7 +674,6 @@ export async function PUT(
     return { data: updated }
   })
 
-  if (!result) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   if ('error' in result) return result.error
   return NextResponse.json(result.data)
   } catch (error) {
@@ -682,14 +697,22 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+  // The module of the service center belongs to the auto service and to the
+  // dealership: a company of another business type gets 404, so the route does
+  // not disclose that it exists.
+  // The guard reads the session ONCE and hands that session to the
+  // transaction below: a second read of the session is a second answer of
+  // the server, and the business type of the company may have changed
+  // between the two answers (no TOCTOU).
+  const guard = await openServiceCenterSession()
+  if (guard.refusal) return guard.refusal
+  const session = guard.session!
+
   const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-  const result = await withAuthTenantTransaction(async (session, tx) => {
-    const permError = requirePermission(session, 'manageAppointments')
-    if (permError) return { error: permError }
-
+  const result = await withTenantTransaction(session, async (tx) => {
     const userId = await resolveUserId(session)
 
     // Check if appointment exists (RLS filters by tenant)
@@ -822,7 +845,6 @@ export async function DELETE(
     return { data: { success: true, childrenDeleted: childAppointments.length } }
   })
 
-  if (!result) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   if ('error' in result) return result.error
   return NextResponse.json(result.data)
   } catch (error) {

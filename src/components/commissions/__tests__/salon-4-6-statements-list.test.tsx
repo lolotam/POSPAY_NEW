@@ -10,11 +10,15 @@
  * The picker of the employees is searched ON THE SERVER: the employees
  * beyond the first hundred are reachable, and a late answer of a search never
  * overwrites the answer of a newer one.
+ *
+ * The clock of the test is the clock of the screen: the debounce of the
+ * search and the answers of the API are waited for explicitly, so the suite
+ * says the same thing on a free machine and on a loaded one.
  */
 
 import fs from 'node:fs'
 import path from 'node:path'
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen } from '@testing-library/react'
 import { renderWithIntl } from '@/test-utils/intl'
 
 jest.mock('next/navigation', () => ({
@@ -49,6 +53,9 @@ const STATEMENTS = 26
 
 /** The number of employees of the company. */
 const STAFF = 120
+
+/** The delay of the search of the employee picker, in milliseconds. */
+const STAFF_SEARCH_DELAY = 300
 
 /** The message of one key of the catalog of the station. */
 function message(key: string): string {
@@ -104,6 +111,32 @@ function json(body: unknown): Response {
   } as Response
 }
 
+/**
+ * Lets every pending answer of the API arrive.
+ *
+ * The screen answers with a promise, and a promise is not a clock: the suite
+ * waits for the answers it asked for instead of waiting for a duration that
+ * happens to be long enough on a free machine.
+ */
+async function drainAnswers(rounds = 10): Promise<void> {
+  await act(async () => {
+    for (let round = 0; round < rounds; round += 1) {
+      await Promise.resolve()
+    }
+  })
+}
+
+/**
+ * Lets the debounce of the search of the picker elapse, and then lets the
+ * answers of the request it triggers arrive.
+ */
+async function elapseSearchDebounce(): Promise<void> {
+  await act(async () => {
+    jest.advanceTimersByTime(STAFF_SEARCH_DELAY)
+  })
+  await drainAnswers()
+}
+
 /** The control of the pager that moves the screen to a numbered page. */
 function pageControl(page: number): HTMLElement {
   const numbered = screen.getAllByRole('button').find((button) => {
@@ -143,7 +176,13 @@ describe('station 4.6: the history of the statements is paginated', () => {
   const originalFetch = global.fetch
   const listCalls: URLSearchParams[] = []
 
+  beforeEach(() => {
+    jest.useFakeTimers({ doNotFake: ['performance'] })
+  })
+
   afterEach(() => {
+    jest.clearAllTimers()
+    jest.useRealTimers()
     global.fetch = originalFetch
     listCalls.length = 0
   })
@@ -186,16 +225,16 @@ describe('station 4.6: the history of the statements is paginated', () => {
     renderWithIntl(<SalonStatementsScreen />)
 
     // The first page of the history is the page the API answered.
-    expect(await screen.findByText('PAY-000001')).toBeInTheDocument()
+    await drainAnswers()
+    expect(screen.getByText('PAY-000001')).toBeInTheDocument()
 
     // The statements beyond the first page are reachable: the pager of the
     // screen asks for them.
     fireEvent.click(pageControl(2))
+    await drainAnswers()
 
-    await waitFor(() =>
-      expect(listCalls.some((params) => params.get('page') === '2')).toBe(true),
-    )
-    expect(await screen.findByText('PAY-000026')).toBeInTheDocument()
+    expect(listCalls.some((params) => params.get('page') === '2')).toBe(true)
+    expect(screen.getByText('PAY-000026')).toBeInTheDocument()
     expect(screen.queryByText('PAY-000001')).toBeNull()
   })
 
@@ -203,25 +242,24 @@ describe('station 4.6: the history of the statements is paginated', () => {
     mockApi()
     renderWithIntl(<SalonStatementsScreen />)
 
-    expect(await screen.findByText('PAY-000001')).toBeInTheDocument()
+    await drainAnswers()
+    expect(screen.getByText('PAY-000001')).toBeInTheDocument()
 
     // The reader moves to the second page of the history.
     fireEvent.click(pageControl(2))
-    await waitFor(() =>
-      expect(listCalls.some((params) => params.get('page') === '2')).toBe(true),
-    )
+    await drainAnswers()
+    expect(listCalls.some((params) => params.get('page') === '2')).toBe(true)
 
     // A change of a filter returns the reader to the first page: the page he
     // was on belonged to the previous filters.
     fireEvent.change(selectWithValue('APPROVED'), { target: { value: 'APPROVED' } })
+    await drainAnswers()
 
-    await waitFor(() =>
-      expect(
-        listCalls.some(
-          (params) => params.get('status') === 'APPROVED' && params.get('page') === '1',
-        ),
-      ).toBe(true),
-    )
+    expect(
+      listCalls.some(
+        (params) => params.get('status') === 'APPROVED' && params.get('page') === '1',
+      ),
+    ).toBe(true)
   })
 })
 
@@ -229,7 +267,13 @@ describe('station 4.6: the employee picker reaches every employee of the company
   const originalFetch = global.fetch
   const staffCalls: URLSearchParams[] = []
 
+  beforeEach(() => {
+    jest.useFakeTimers({ doNotFake: ['performance'] })
+  })
+
   afterEach(() => {
+    jest.clearAllTimers()
+    jest.useRealTimers()
     global.fetch = originalFetch
     staffCalls.length = 0
   })
@@ -263,22 +307,18 @@ describe('station 4.6: the employee picker reaches every employee of the company
     renderWithIntl(<SalonStatementsScreen />)
 
     // The picker is asked for the first hundred employees of the company.
-    await waitFor(() => expect(staffCalls.length).toBeGreaterThan(0))
+    await drainAnswers()
+    expect(staffCalls.length).toBeGreaterThan(0)
 
     // The reader searches for an employee that is not among the first
     // hundred: the search is asked of the server.
     fireEvent.change(staffSearch(), { target: { value: 'Stylist 101' } })
+    await elapseSearchDebounce()
 
-    await waitFor(
-      () =>
-        expect(
-          staffCalls.some((params) => (params.get('search') ?? '') === 'Stylist 101'),
-        ).toBe(true),
-      { timeout: 3000 },
-    )
+    expect(staffCalls.some((params) => (params.get('search') ?? '') === 'Stylist 101')).toBe(true)
 
     // The employee is offered, and it can be chosen.
-    const option = await screen.findByRole('option', { name: /Stylist 101/ })
+    const option = screen.getByRole('option', { name: /Stylist 101/ })
     expect(option).toBeInTheDocument()
     expect((option as HTMLOptionElement).value).toBe('employee-101')
   })
@@ -323,24 +363,24 @@ describe('station 4.6: the employee picker reaches every employee of the company
     }) as unknown as typeof fetch
 
     renderWithIntl(<SalonStatementsScreen />)
-    await waitFor(() => expect(staffCalls.length).toBeGreaterThan(0))
+    await drainAnswers()
+    expect(staffCalls.length).toBeGreaterThan(0)
 
     // The reader searches for the employee 101, and the answer is on its
     // way; then it searches for the employee 102, whose answer arrives at
     // once. Neither of them is among the first hundred of the picker.
     fireEvent.change(staffSearch(), { target: { value: 'Stylist 101' } })
-    await waitFor(
-      () => expect(staffCalls.some((params) => params.get('search') === 'Stylist 101')).toBe(true),
-      { timeout: 3000 },
-    )
-    fireEvent.change(staffSearch(), { target: { value: 'Stylist 102' } })
+    await elapseSearchDebounce()
+    expect(staffCalls.some((params) => params.get('search') === 'Stylist 101')).toBe(true)
 
-    expect(await screen.findByRole('option', { name: /Stylist 102/ })).toBeInTheDocument()
+    fireEvent.change(staffSearch(), { target: { value: 'Stylist 102' } })
+    await elapseSearchDebounce()
+    expect(screen.getByRole('option', { name: /Stylist 102/ })).toBeInTheDocument()
 
     // The held answer of the first search arrives last: it changes nothing.
     releaseFirst()
     await firstDelivered
-    await new Promise((resolve) => setTimeout(resolve, 50))
+    await drainAnswers()
 
     expect(screen.getByRole('option', { name: /Stylist 102/ })).toBeInTheDocument()
     expect(screen.queryByRole('option', { name: /Stylist 101/ })).toBeNull()

@@ -14,7 +14,10 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { validateSearchParams, validateBody } from '@/lib/validation/helpers'
 import { commissionPayoutsListSchema, createCommissionPayoutSchema } from '@/lib/validation/schemas/commissions'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { requireNonSalonBusinessType } from '@/lib/commissions/salon-guard'
+import { legacyEngineRefusalResponse, lockAndAssertLegacyEngine } from '@/lib/commissions/legacy-cutover'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import type { TenantDb } from '@/lib/db/tenant-context'
 
 // GET all commission payouts for the tenant (with pagination and filters)
 export async function GET(request: NextRequest) {
@@ -28,15 +31,23 @@ export async function GET(request: NextRequest) {
     const permError = requirePermission(session, 'manageCommissions')
     if (permError) return permError
 
-    const parsed = validateSearchParams(request, commissionPayoutsListSchema)
-    if (!parsed.success) return parsed.response
-    const { all, page, pageSize, search, userId, status, dateFrom, dateTo } = parsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
+
+      // The legacy engine of the commissions does not belong to a salon: the
+      // refusal of the business type comes after the refusals of the person
+      // (403) and before the body of the request (400).
+      const businessRefusal = requireNonSalonBusinessType(session.user.businessType)
+      if (businessRefusal) return businessRefusal
+
+      // The body of the request is read after the refusals of the person and
+      // of the business type.
+      const parsed = validateSearchParams(request, commissionPayoutsListSchema)
+      if (!parsed.success) return parsed.response
+      const { all, page, pageSize, search, userId, status, dateFrom, dateTo } = parsed.data
 
       // Build where conditions (tenantId filter handled by RLS)
       //
@@ -179,9 +190,6 @@ export async function POST(request: NextRequest) {
     const permError = requirePermission(session, 'manageCommissions')
     if (permError) return permError
 
-    const quotaError = await requireQuota(session.user.tenantId, 'standard')
-    if (quotaError) return quotaError
-
     const currentUserId = await resolveUserIdRequired(session)
 
     // Execute with RLS tenant context
@@ -189,6 +197,26 @@ export async function POST(request: NextRequest) {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
+
+      // The legacy engine of the commissions does not belong to a salon: the
+      // refusal of the business type comes after the refusals of the person
+      // (403) and before the body of the request (400).
+      const businessRefusal = requireNonSalonBusinessType(session.user.businessType)
+      if (businessRefusal) return businessRefusal
+
+      // Station 4.6: the creation of a legacy payout is a write of the legacy
+      // engine, so it takes the advisory lock of the cutover FIRST, inside
+      // this transaction, BEFORE it reads anything of the company: the
+      // currency of the company and the person of the payout are read under
+      // the lock.
+      //
+      // The lock is taken first and the business type of the company is read
+      // AFTER it, from the database: the value of the session is never the
+      // authority, because a session that was opened before the cutover still
+      // carries the business type the company had before it. A company that
+      // became a salon is refused with 404 and NOTHING is written.
+      await lockAndAssertLegacyEngine(db as unknown as TenantDb, session.user.tenantId)
+
       const parsed = await validateBody(request, createCommissionPayoutSchema)
       if (!parsed.success) return parsed.response
       const { userId, periodStart, periodEnd, notes } = parsed.data
@@ -207,6 +235,14 @@ export async function POST(request: NextRequest) {
 
       // Create payout and link commissions in transaction (all inside tx to prevent double-payout)
       const result = await db.transaction(async (tx) => {
+        // Station 4.6: the advisory lock of the cutover, the SAME lock the
+        // cutover of the company to the salon takes around its count and its
+        // switch, is ALREADY held by this transaction: it was taken first,
+        // before the first read of the company. A payout that is written
+        // while the cutover runs therefore waits for the cutover, and the
+        // cutover never counts a set of rows that this write has already
+        // changed.
+        //
         // Find all approved commissions for user in period without payoutId (inside tx with lock)
         const eligibleCommissions = await tx
           .select()
@@ -223,6 +259,24 @@ export async function POST(request: NextRequest) {
         if (eligibleCommissions.length === 0) {
           throw new Error('NO_ELIGIBLE_COMMISSIONS')
         }
+
+        // The quota of the company is asked after the refusals of the person
+        // (403), of the business type (404) and of the body of the request
+        // (400), and after EVERY refusal that can be decided without a
+        // write: a request that is refused for a reason of its own (there is
+        // no eligible commission to pay) never reaches the quota of the
+        // plan. The quota is asked before the first write of the payout, so
+        // a refused request writes nothing.
+        // The quota is asked ON the transaction of the writer: a second
+        // connection would read outside the transaction that holds the lock
+        // of the cutover.
+        const quotaError = await requireQuota(
+          session.user.tenantId,
+          'standard',
+          undefined,
+          tx as unknown as TenantDb,
+        )
+        if (quotaError) return { kind: 'quota' as const, response: quotaError }
 
         // Calculate total amount
         const totalAmountStr = sumMoney(
@@ -254,20 +308,35 @@ export async function POST(request: NextRequest) {
             .where(eq(commissions.id, commission.id))
         }
 
-        return { payout: newPayout, count: eligibleCommissions.length, total: Number(totalAmountStr) }
+        return {
+          kind: 'created' as const,
+          payout: newPayout,
+          count: eligibleCommissions.length,
+          total: Number(totalAmountStr),
+        }
       })
 
+      // The quota of the plan refused the request: nothing was written, and
+      // the answer of the plan is the answer of the route.
+      if (result.kind === 'quota') return result.response
+      const { payout, count, total } = result
+
       // Broadcast the change
-      logAndBroadcast(session.user.tenantId, 'commission-payout', 'created', result.payout.id)
+      logAndBroadcast(session.user.tenantId, 'commission-payout', 'created', payout.id)
       logAndBroadcast(session.user.tenantId, 'commission', 'updated', 'bulk')
 
       return NextResponse.json({
-        ...result.payout,
-        commissionsIncluded: result.count,
-        totalAmount: result.total,
+        ...payout,
+        commissionsIncluded: count,
+        totalAmount: total,
       })
     })
   } catch (error) {
+    // Station 4.6: the refusal of the legacy engine (the company is a salon
+    // when the lock is taken) is a 404 and not a server fault.
+    const legacyRefusal = legacyEngineRefusalResponse(error)
+    if (legacyRefusal) return legacyRefusal
+
     // Station 1.9b: a refusal of the branch scope is a 403, not a server
     // fault. The mapping comes before the log (B14).
     const refusal = hierarchyErrorResponse(error)

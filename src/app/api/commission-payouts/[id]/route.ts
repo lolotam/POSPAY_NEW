@@ -3,7 +3,7 @@ import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { commissionPayouts, commissions, users, sales, workOrders } from '@/lib/db/schema'
-import { and, eq } from 'drizzle-orm'
+import { and, eq, inArray } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { postCommissionPayoutToGL } from '@/lib/accounting/auto-post'
@@ -11,6 +11,15 @@ import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateCommissionPayoutSchema } from '@/lib/validation/schemas/commissions'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { requireNonSalonBusinessType } from '@/lib/commissions/salon-guard'
+import { legacyEngineRefusalResponse, lockAndAssertLegacyEngine } from '@/lib/commissions/legacy-cutover'
+import {
+  PAYOUT_STATUS_CHANGED,
+  PAYOUT_STATUS_TRANSITIONS,
+  PayoutStatusConflictError,
+  payoutStatusConflictResponse,
+  payoutStatusesBefore,
+} from '@/lib/commissions/payout-lifecycle'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET single commission payout with linked commissions
@@ -28,15 +37,23 @@ export async function GET(
     const permError = requirePermission(session, 'manageCommissions')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
+
+      // The legacy engine of the commissions does not belong to a salon: the
+      // refusal of the business type comes after the refusals of the person
+      // (403) and before the body of the request (400).
+      const businessRefusal = requireNonSalonBusinessType(session.user.businessType)
+      if (businessRefusal) return businessRefusal
+
+      // The id of the request is read after the refusals of the person and of
+      // the business type.
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
 
       // Get payout with user info
       const [payout] = await db
@@ -109,6 +126,17 @@ export async function GET(
   }
 }
 
+/**
+ * The payout disappeared between the read that precedes the write and the
+ * write itself.
+ */
+class PayoutNotFoundError extends Error {
+  constructor() {
+    super('PAYOUT_NOT_FOUND')
+    this.name = 'PayoutNotFoundError'
+  }
+}
+
 // PUT update commission payout (approve/pay/cancel)
 export async function PUT(
   request: NextRequest,
@@ -126,12 +154,35 @@ export async function PUT(
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session!))
+
+      // The legacy engine of the commissions does not belong to a salon: the
+      // refusal of the business type comes after the refusals of the person
+      // (403) and before the body of the request (400).
+      const businessRefusal = requireNonSalonBusinessType(session!.user.businessType)
+      if (businessRefusal) return businessRefusal
+
       const paramsParsed = validateParams(await params, idParamSchema)
       if (!paramsParsed.success) return paramsParsed.response
       const { id } = paramsParsed.data
       const parsed = await validateBody(request, updateCommissionPayoutSchema)
       if (!parsed.success) return parsed.response
       const { status, paymentMethod, paymentReference, notes } = parsed.data
+
+      // Station 4.6: EVERY write of the legacy engine takes the advisory
+      // lock of the cutover BEFORE it reads the row it changes, the SAME
+      // lock the cutover of the company to the salon takes around its count
+      // and its switch, so the two cannot interleave.
+      //
+      // The approval of a payout opens the money of the staff, the payment
+      // closes it, and the CANCELLATION of a payout gives its commissions
+      // back: they stay approved and no payout takes them, so they are open
+      // rows of the legacy engine again. All of them take the lock.
+      //
+      // The lock is taken first and the business type of the company is read
+      // AFTER it, from the database: the value of the session is never the
+      // authority, because a session that was opened before the cutover
+      // still carries the business type the company had before it.
+      await lockAndAssertLegacyEngine(db, session!.user.tenantId)
 
       // Get current payout
       // Station 4.6: a salon statement is never approved, paid or cancelled
@@ -149,20 +200,23 @@ export async function PUT(
 
       if (status) {
         // Validate status transitions
-        const validTransitions: Record<string, string[]> = {
-          'draft': ['approved', 'cancelled'],
-          'approved': ['paid', 'cancelled'],
-          'paid': [], // Cannot transition from paid
-          'cancelled': [], // Cannot transition from cancelled
-        }
+        const validTransitions = PAYOUT_STATUS_TRANSITIONS
 
         const currentStatus = existingPayout.status
         const allowedNextStatuses = validTransitions[currentStatus] || []
 
         if (!allowedNextStatuses.includes(status)) {
-          return NextResponse.json({
-            error: `Cannot transition from "${currentStatus}" to "${status}". Allowed transitions: ${allowedNextStatuses.join(', ') || 'none'}`
-          }, { status: 400 })
+          // The state of the payout conflicts with the state the request asks
+          // for: a payout that is paid is never re-opened, and a payout that
+          // is cancelled is never paid. The answer is the conflict of the
+          // payout, with the stable code the client reads.
+          return NextResponse.json(
+            {
+              error: `Cannot transition from "${currentStatus}" to "${status}". Allowed transitions: ${allowedNextStatuses.join(', ') || 'none'}`,
+              code: PAYOUT_STATUS_CHANGED,
+            },
+            { status: 409 },
+          )
         }
 
         updateData.status = status
@@ -206,14 +260,39 @@ export async function PUT(
 
       // Update payout and commissions in transaction
       const result = await db.transaction(async (tx) => {
-        const [updated] = await tx.update(commissionPayouts)
-          .set(updateData)
+        // Station 4.6: the change of the state of a payout is a COMPARE AND
+        // SET: the write carries the state the row must be in, so two
+        // people who approve the same payout at the same time cannot both
+        // write, and a payout that is paid can never be re-opened.
+        const expectedFrom = status ? payoutStatusesBefore(status) : []
+        const conditions = [
+          eq(commissionPayouts.id, id),
           // Station 4.6: the legacy lifecycle never writes a salon
           // statement, and the filter of the origin is on the write itself
           // and not only on the read that precedes it (P2 of the fourth
           // review).
-          .where(and(eq(commissionPayouts.id, id), eq(commissionPayouts.origin, 'legacy')))
+          eq(commissionPayouts.origin, 'legacy'),
+        ]
+        if (expectedFrom.length > 0) {
+          conditions.push(inArray(commissionPayouts.status, [...expectedFrom]))
+        }
+
+        const [updated] = await tx.update(commissionPayouts)
+          .set(updateData)
+          .where(and(...conditions))
           .returning()
+
+        // The row was not written: it is not in the state the write
+        // expected, because somebody else moved it. The payout is left
+        // exactly as it is, and the client is told to reload it.
+        if (!updated) {
+          if (expectedFrom.length === 0) {
+            // A write without a change of the state found no row at all:
+            // the payout is gone.
+            throw new PayoutNotFoundError()
+          }
+          throw new PayoutStatusConflictError()
+        }
 
         // Update linked commissions status if payout is paid or cancelled
         if (status === 'paid') {
@@ -247,6 +326,18 @@ export async function PUT(
       return NextResponse.json(result)
     })
   } catch (error) {
+    // Station 4.6: the refusal of the legacy engine (the company is a salon
+    // when the lock is taken) is a 404, and the conflict of the state of the
+    // payout is a 409. Neither of them is a server fault.
+    const legacyRefusal = legacyEngineRefusalResponse(error)
+    if (legacyRefusal) return legacyRefusal
+    if (error instanceof PayoutStatusConflictError) {
+      return payoutStatusConflictResponse()
+    }
+    if (error instanceof PayoutNotFoundError) {
+      return NextResponse.json({ error: 'Commission payout not found' }, { status: 404 })
+    }
+
     // Station 1.9b: a refusal of the branch scope is a 403, not a server
     // fault. The mapping comes before the log (B14).
     const refusal = hierarchyErrorResponse(error)

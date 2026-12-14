@@ -9,6 +9,7 @@ import { SalonStatementAmountError } from '@/lib/commissions/statements/money'
 import { salonStatementsPayableSchema } from '@/lib/validation/schemas/salon-statements'
 import { authorizeSalonStatementOperation } from '@/lib/commissions/statements/access'
 import { listPayableSalonStatements } from '@/lib/commissions/statements/read'
+import { requireSalonBusinessType } from '@/lib/commissions/salon-guard'
 import { logError } from '@/lib/ai/error-logger'
 
 // Station 4.6 (contracts/api.md section 8): the settlement queue of the
@@ -35,6 +36,14 @@ export async function GET(request: NextRequest) {
         session.user.id,
       )
       if (access.refusal) return access.refusal
+
+      // The routes of the station are the routes of a salon company: a company
+      // of another business type gets 404, so the route does not disclose that
+      // it exists. The refusal of the business type comes after the refusal
+      // of the person (the scope of the screen and the permission of the
+      // station), the way the staff file of station 4.13 orders its refusals.
+      const businessRefusal = requireSalonBusinessType(session.user.businessType)
+      if (businessRefusal) return businessRefusal
 
       const parsed = validateSearchParams(request, salonStatementsPayableSchema)
       if (!parsed.success) return await invalidRequest(parsed.response)

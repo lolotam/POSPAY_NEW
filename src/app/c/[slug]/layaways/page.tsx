@@ -49,15 +49,17 @@ function LayawaysPageInner() {
   const t = useTranslations('sales')
   const { currency: currencyCode } = useCurrency()
   const moneyLocale = useMoneyLocale()
-  const { tenantSlug, businessType } = useCompany()
+  const company = useCompany()
+  const { tenantSlug, businessType } = company
   // The business-type module terms keep the English contract of
   // `src/lib/terminology.ts` and are translated at this render site.
   const sellingModuleTerm =
-    businessType === 'restaurant' ? t('business.restaurant.sellingModule')
+    company.terms?.sellingModule ??
+    (businessType === 'restaurant' ? t('business.restaurant.sellingModule')
       : businessType === 'supermarket' ? t('business.supermarket.sellingModule')
         : businessType === 'auto_service' ? t('business.auto_service.sellingModule')
           : businessType === 'dealership' ? t('business.dealership.sellingModule')
-            : t('business.retail.sellingModule')
+            : t('business.retail.sellingModule'))
   const statusLabels: Record<string, string> = {
     active: t('statuses.active'),
     fully_paid: t('statuses.fullyPaid'),

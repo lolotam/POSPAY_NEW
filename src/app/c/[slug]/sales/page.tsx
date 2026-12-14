@@ -146,31 +146,39 @@ export default function SalesPage() {
   const { currency: currencyCode } = useCurrency()
   const moneyLocale = useMoneyLocale()
   const router = useRouter()
-  const { tenantSlug, businessType } = useCompany()
+  const company = useCompany()
+  const { tenantSlug, businessType } = company
   // The business-type terms keep the English contract of
   // `src/lib/terminology.ts` and are translated at this render site.
+  // The terms of the salon travel with the company context
+  // (settings.salonTerms), so they win over the terms of the other business
+  // types: the sidebar says "the visits" and the page says the same word.
   const sellingModuleTerm =
-    businessType === 'restaurant' ? t('business.restaurant.sellingModule')
+    company.terms?.sellingModule ??
+    (businessType === 'restaurant' ? t('business.restaurant.sellingModule')
       : businessType === 'supermarket' ? t('business.supermarket.sellingModule')
         : businessType === 'auto_service' ? t('business.auto_service.sellingModule')
           : businessType === 'dealership' ? t('business.dealership.sellingModule')
-            : t('business.retail.sellingModule')
+            : t('business.retail.sellingModule'))
   const saleTerm =
-    businessType === 'restaurant' ? t('business.restaurant.sale')
+    company.terms?.sale ??
+    (businessType === 'restaurant' ? t('business.restaurant.sale')
       : businessType === 'supermarket' ? t('business.supermarket.sale')
         : businessType === 'auto_service' ? t('business.auto_service.sale')
           : businessType === 'dealership' ? t('business.dealership.sale')
-            : t('business.retail.sale')
+            : t('business.retail.sale'))
   const newSaleTerm =
-    businessType === 'restaurant' ? t('business.restaurant.newSale')
+    company.terms?.newSale ??
+    (businessType === 'restaurant' ? t('business.restaurant.newSale')
       : businessType === 'supermarket' ? t('business.supermarket.newSale')
         : businessType === 'auto_service' ? t('business.auto_service.newSale')
           : businessType === 'dealership' ? t('business.dealership.newSale')
-            : t('business.retail.newSale')
+            : t('business.retail.newSale'))
   const walkInCustomerTerm =
-    businessType === 'restaurant' ? t('business.restaurant.walkInCustomer')
+    company.terms?.walkInCustomer ??
+    (businessType === 'restaurant' ? t('business.restaurant.walkInCustomer')
       : businessType === 'dealership' ? t('business.dealership.walkInCustomer')
-        : t('business.retail.walkInCustomer')
+        : t('business.retail.walkInCustomer'))
   const paymentMethodLabels: Record<string, string> = {
     cash: t('paymentMethods.cash'),
     card: t('paymentMethods.card'),
@@ -553,7 +561,7 @@ export default function SalesPage() {
                               setShowVoidModal(true)
                             }}
                             aria-label={t('salesList.voidSale', { invoiceNo: sale.invoiceNo })}
-                            className="min-h-[44px] xl:min-h-0 px-3 py-1.5 bg-pp-danger-soft text-pp-danger text-sm rounded hover:bg-pp-danger-soft flex items-center gap-1 border border-pp-danger"
+                            className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 px-3 py-1.5 bg-pp-danger-soft text-pp-danger text-sm rounded hover:bg-pp-danger-soft flex items-center gap-1 border border-pp-danger"
                           >
                             <Ban size={14} />
                             {t('salesList.void')}
@@ -582,7 +590,7 @@ export default function SalesPage() {
                                 // open the reason (fix round 2, P2-3).
                                 e.stopPropagation()
                               }}
-                              className="min-h-[44px] xl:min-h-0 px-3 py-1.5 bg-pp-danger-soft text-pp-danger text-sm rounded opacity-60 cursor-not-allowed flex items-center gap-1 border border-pp-danger"
+                              className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 px-3 py-1.5 bg-pp-danger-soft text-pp-danger text-sm rounded opacity-60 cursor-not-allowed flex items-center gap-1 border border-pp-danger"
                             >
                               <Ban size={14} />
                               {t('salesList.void')}

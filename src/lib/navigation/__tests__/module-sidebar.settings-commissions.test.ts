@@ -17,8 +17,8 @@ const SETTINGS_TAB = MODULE_TABS.find((tab) => tab.key === 'settings')!
  */
 const COMPANY: NavScope = { mode: 'company' }
 
-function settingsHrefs(role?: string): string[] {
-  return getModuleSidebar('settings', 'salon', role, undefined, COMPANY).flatMap((section) =>
+function settingsHrefs(role?: string, businessType = 'salon'): string[] {
+  return getModuleSidebar('settings', businessType, role, undefined, COMPANY).flatMap((section) =>
     section.items.map((item) => item.href)
   )
 }
@@ -30,7 +30,6 @@ describe('the settings module for a manager of the commissions', () => {
 
   it('shows sales_manager only the 3 manageCommissions entries and no other settings entry', () => {
     expect(settingsHrefs('sales_manager')).toEqual([
-      '/settings/commissions',
       '/settings/commission-plans',
       '/settings/commission-service-overrides',
       '/settings/salon-statements',
@@ -40,7 +39,6 @@ describe('the settings module for a manager of the commissions', () => {
   it('shows manager the same 3 commission entries alone', () => {
     expect(isModuleTabVisible(SETTINGS_TAB, 'salon', 'manager', undefined, COMPANY)).toBe(true)
     expect(settingsHrefs('manager')).toEqual([
-      '/settings/commissions',
       '/settings/commission-plans',
       '/settings/commission-service-overrides',
       '/settings/salon-statements',
@@ -58,7 +56,6 @@ describe('the settings module for a manager of the commissions', () => {
     expect(hrefs).toEqual(
       expect.arrayContaining([
         '/settings/staff',
-        '/settings/commissions',
         '/settings/commission-plans',
         '/settings/commission-service-overrides',
         '/settings/notifications',
@@ -66,6 +63,14 @@ describe('the settings module for a manager of the commissions', () => {
         '/settings/module-access',
       ])
     )
+  })
+
+  it('hides the old commission rates screen from a salon and keeps it for the auto service', () => {
+    // The salon has its own engine of commissions (the plans, the overrides and
+    // the statements). The old screen of the rates reads the table of the
+    // commissions of the auto service, and it stays empty in a salon.
+    expect(settingsHrefs('owner')).not.toContain('/settings/commissions')
+    expect(settingsHrefs('owner', 'auto_service')).toContain('/settings/commissions')
   })
 
   it('keeps the full manageSettings entries visible for system_manager', () => {

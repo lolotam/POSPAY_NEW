@@ -105,6 +105,42 @@ describe('ItemFormModal service kind toggle', () => {
     expect(screen.getByRole('option', { name: pieces })).toHaveValue('pcs')
   })
 
+  it('opens a new item of a salon as a service', async () => {
+    // The dialog of a salon is the dialog of a service: the kind of a new
+    // item is a service, and not a product.
+    render(
+      <CompanyContextProvider value={SALON_COMPANY}>
+        <ItemFormModal
+          isOpen={true}
+          onClose={jest.fn()}
+          onSaved={jest.fn()}
+          editItem={null}
+        />
+      </CompanyContextProvider>,
+    )
+
+    expect(await screen.findByPlaceholderText('e.g. 30')).toBeInTheDocument()
+    expect(screen.queryByLabelText(/Non-Inventory Item/i)).not.toBeInTheDocument()
+    expect(screen.queryByLabelText(/Track Batches\/Lots/i)).not.toBeInTheDocument()
+    expect(screen.queryByLabelText(/Track Serial Numbers/i)).not.toBeInTheDocument()
+  })
+
+  it('opens a new item of a retail company as a product', async () => {
+    render(
+      <CompanyContextProvider value={{ ...SALON_COMPANY, businessType: 'retail' }}>
+        <ItemFormModal
+          isOpen={true}
+          onClose={jest.fn()}
+          onSaved={jest.fn()}
+          editItem={null}
+        />
+      </CompanyContextProvider>,
+    )
+
+    expect(await screen.findByLabelText(/Non-Inventory Item/i)).toBeInTheDocument()
+    expect(screen.queryByPlaceholderText('e.g. 30')).not.toBeInTheDocument()
+  })
+
   it('shows duration and hides stock, batch, and serial fields when switching to service', async () => {
     const user = userEvent.setup({ delay: null })
 
@@ -119,13 +155,20 @@ describe('ItemFormModal service kind toggle', () => {
       </CompanyContextProvider>,
     )
 
-    // Initially a product: stock/batch/serial checkboxes are shown and duration is hidden.
-    expect(await screen.findByLabelText(/Non-Inventory Item/i)).toBeInTheDocument()
-    expect(screen.getByLabelText(/Track Batches\/Lots/i)).toBeInTheDocument()
-    expect(screen.getByLabelText(/Track Serial Numbers/i)).toBeInTheDocument()
+    // A salon opens on a service: the duration is asked and the flags of the
+    // stock are not.
+    expect(await screen.findByPlaceholderText('e.g. 30')).toBeInTheDocument()
+
+    // Switch to product: the flags of the stock come back.
+    await user.click(screen.getByText('Product'))
+
+    await waitFor(() => {
+      expect(screen.getByLabelText(/Non-Inventory Item/i)).toBeInTheDocument()
+    })
     expect(screen.queryByPlaceholderText('e.g. 30')).not.toBeInTheDocument()
 
-    // Switch to service.
+    // Switch back to service: the duration shows again and the stock flags of
+    // the product are hidden (Salon 4.2 review item 6).
     await user.click(screen.getByText('Service'))
 
     await waitFor(() => {
@@ -134,20 +177,56 @@ describe('ItemFormModal service kind toggle', () => {
     expect(screen.queryByLabelText(/Non-Inventory Item/i)).not.toBeInTheDocument()
     expect(screen.queryByLabelText(/Track Batches\/Lots/i)).not.toBeInTheDocument()
     expect(screen.queryByLabelText(/Track Serial Numbers/i)).not.toBeInTheDocument()
+  })
 
-    // Switch back to product: duration hides and the stock flags of the product
-    // are restored (Salon 4.2 review item 6), so the item is tracked again and
-    // the batch/serial options come back.
-    await user.click(screen.getByText('Product'))
+  it('sends a service without the flags of a stock when a salon creates an item', async () => {
+    const user = userEvent.setup({ delay: null })
+    const bodies: Array<Record<string, unknown>> = []
 
-    await waitFor(() => {
-      expect(screen.queryByPlaceholderText('e.g. 30')).not.toBeInTheDocument()
+    global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString()
+      if (url === '/api/categories?all=true') {
+        return { ok: true, status: 200, json: async () => [] } as Response
+      }
+      if (url === '/api/accounting/tax-templates?all=true') {
+        return { ok: true, status: 200, json: async () => [] } as Response
+      }
+      if (url === '/api/items') {
+        bodies.push(JSON.parse(String(init?.body ?? '{}')))
+        return { ok: true, status: 200, json: async () => ({ id: 'item-1' }) } as Response
+      }
+      return {
+        ok: false,
+        status: 404,
+        json: async () => ({ error: 'Unexpected URL: ' + url }),
+      } as Response
     })
-    const nonInventoryCheckbox = screen.getByLabelText(/Non-Inventory Item/i)
-    expect(nonInventoryCheckbox).toBeInTheDocument()
-    expect(nonInventoryCheckbox).not.toBeChecked()
 
-    expect(screen.getByLabelText(/Track Batches\/Lots/i)).toBeInTheDocument()
-    expect(screen.getByLabelText(/Track Serial Numbers/i)).toBeInTheDocument()
+    render(
+      <CompanyContextProvider value={SALON_COMPANY}>
+        <ItemFormModal
+          isOpen={true}
+          onClose={jest.fn()}
+          onSaved={jest.fn()}
+          editItem={null}
+        />
+      </CompanyContextProvider>,
+    )
+
+    await user.type(await screen.findByRole('textbox', { name: /Name/i }), 'Haircut')
+    await user.type(await screen.findByPlaceholderText('e.g. 30'), '30')
+
+    await user.click(screen.getByRole('button', { name: /Create Service/i }))
+
+    // The API refuses a service that tracks a stock, so the payload of a new
+    // item of a salon carries the kind and the flags that go with it.
+    await waitFor(() => expect(bodies).toHaveLength(1))
+    expect(bodies[0]).toMatchObject({
+      kind: 'service',
+      durationMinutes: 30,
+      trackStock: false,
+      trackBatches: false,
+      trackSerialNumbers: false,
+    })
   })
 })

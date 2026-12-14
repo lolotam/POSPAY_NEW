@@ -7,6 +7,7 @@ import { logError } from '@/lib/ai/error-logger'
 import { requirePermission } from '@/lib/auth/roles'
 import { validateSearchParams } from '@/lib/validation/helpers'
 import { myCommissionsListSchema } from '@/lib/validation/schemas/hr'
+import { requireNonSalonBusinessType } from '@/lib/commissions/salon-guard'
 
 /**
  * The columns of the legacy answer of the self-service payouts.
@@ -48,6 +49,14 @@ export async function GET(request: NextRequest) {
 
     const permError = requirePermission(session, 'viewOwnCommissions')
     if (permError) return permError
+
+    // The self-service shows the commissions and the payouts of the legacy
+    // engine of the commissions. A salon runs the engine of the plans and the
+    // statements, so the route answers 404 and never discloses that it
+    // exists. The refusal comes after the refusal of the person (403) and
+    // before the body of the request (400).
+    const businessRefusal = requireNonSalonBusinessType(session.user.businessType)
+    if (businessRefusal) return businessRefusal
 
     const parsed = validateSearchParams(request, myCommissionsListSchema)
     if (!parsed.success) return parsed.response

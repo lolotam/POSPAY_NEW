@@ -9,6 +9,7 @@ import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { requireSalonBusinessType } from '@/lib/commissions/salon-guard'
 import { commissionErrorResponse } from '@/lib/commissions/rules'
 
 // One version of a plan (station 4.4).
@@ -30,12 +31,23 @@ export async function GET(
     const permError = requirePermission(session, 'manageCommissions')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-
     return await withTenant(session, async (db) => {
+      // The screen of a version has no branch dimension: a scoped person is
+      // refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
+
+      // A version of a plan belongs to the commission engine of the salon: a
+      // company of another business type gets 404, so the route does not
+      // disclose that it exists. The refusal comes after the refusals of the
+      // person (403) and before the body of the request (400).
+      const businessRefusal = requireSalonBusinessType(session.user.businessType)
+      if (businessRefusal) return businessRefusal
+
+      // The body of the request is read after the refusals of the person and
+      // of the business type.
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
 
       const row = await db
         .select({

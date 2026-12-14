@@ -8,10 +8,20 @@
  * Both identifier paths are exercised, alone and together: the sale, the work
  * order and the pair. A salon invoice is refused even when it earns nothing,
  * and a legacy invoice keeps working exactly as before.
+ *
+ * The legacy engine of the commissions belongs to the companies that do NOT
+ * run the engine of the salon (the plans and the statements), so the scenarios
+ * of the legacy calculator run on a retail company. The salon rows the company
+ * carries (the activation of the salon engine, the invoices the salon
+ * commission owns) outlive the business type of the company: it is the mark
+ * of the invoice, and not the business type, that the legacy calculator
+ * refuses. A salon gets 404 on the route of the legacy calculator, and the
+ * last scenario of the suite keeps that block visible.
  */
 
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { NextRequest } from 'next/server'
+import { eq } from 'drizzle-orm'
 import * as schema from '@/lib/db/schema'
 import { createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
 
@@ -74,7 +84,7 @@ const LINE_LEGACY = '11111111-6666-4666-8666-111111114915'
 const WO_SALON = '22222222-1111-4111-8111-111111114921'
 const WO_LEGACY = '22222222-2222-4222-8222-111111114922'
 
-function actAsOwner() {
+function actAsOwner(businessType: 'salon' | 'retail' = 'retail') {
   mockAuthWithCompany.mockImplementation(async () => ({
     user: {
       id: USER_OWNER,
@@ -85,7 +95,7 @@ function actAsOwner() {
       tenantId: TENANT_ID,
       tenantSlug: 'salon-45',
       tenantName: 'Salon 4.5',
-      businessType: 'salon',
+      businessType,
       aiEnabled: false,
       isSuperAdmin: false,
       isOwner: true,
@@ -93,6 +103,24 @@ function actAsOwner() {
     },
   }))
   mockResolveUserIdRequired.mockResolvedValue(USER_OWNER)
+}
+
+/**
+ * The business type of the company of the test.
+ *
+ * The legacy engine of the commissions belongs to the companies that do NOT
+ * run the engine of the salon, so the scenarios of the legacy calculator run
+ * on a retail company. The session of the request carries the business type
+ * of the company, so the switch is followed by another actAs.
+ */
+async function setBusinessType(businessType: 'salon' | 'retail'): Promise<void> {
+  await withoutTenant(async (tx) => {
+    await tx
+      .update(schema.tenants)
+      .set({ businessType })
+      .where(eq(schema.tenants.id, TENANT_ID))
+  })
+  actAsOwner(businessType)
 }
 
 function makeRequest(body: unknown): NextRequest {
@@ -123,7 +151,7 @@ describe('station 4.5 step 5: the legacy calculator and the salon ownership (PGl
         name: 'Salon 4.5',
         slug: 'salon-45',
         email: 'owner@salon45.test',
-        businessType: 'salon',
+        businessType: 'retail',
         currency: 'KWD',
         taxRate: '0',
         taxInclusive: false,
@@ -296,7 +324,7 @@ describe('station 4.5 step 5: the legacy calculator and the salon ownership (PGl
 
   beforeEach(async () => {
     jest.clearAllMocks()
-    actAsOwner()
+    await setBusinessType('retail')
     await withoutTenant(async (tx) => {
       await tx.delete(schema.commissions)
     })
@@ -375,5 +403,53 @@ describe('station 4.5 step 5: the legacy calculator and the salon ownership (PGl
     const rows = await commissionRows()
     expect(rows).toHaveLength(1)
     expect(rows[0].saleId).toBe(SALE_LEGACY)
+  })
+
+  it('answers 404 to a stale session after the cutover, without leaking the conflict of the ownership', async () => {
+    // The session is STALE: it still carries the business type the company
+    // had before the cutover, while the row of the company is already a
+    // salon. The session is never the authority.
+    await withoutTenant(async (tx) => {
+      await tx
+        .update(schema.tenants)
+        .set({ businessType: 'salon' })
+        .where(eq(schema.tenants.id, TENANT_ID))
+    })
+    actAsOwner('retail')
+
+    // The invoice of the request belongs to the salon commission: a writer
+    // that reads the ownership BEFORE it takes the lock of the cutover
+    // answers 409 and never reaches the refusal of the legacy engine.
+    const res = await calculateCommission(
+      makeRequest({ saleId: SALE_SALON, userId: USER_STYLIST }),
+    )
+
+    // The refusal of the legacy engine comes FIRST: the answer is the 404
+    // of the route, and the conflict of the ownership never leaks.
+    expect(res.status).toBe(404)
+    expect(await res.json()).toEqual({ error: 'Not found' })
+    expect(await commissionRows()).toEqual([])
+  })
+
+  it('answers 404 to a salon company on every path of the legacy calculator', async () => {
+    // The legacy engine of the commissions belongs to the companies that do
+    // NOT run the engine of the salon (the plans and the statements), so a
+    // salon gets 404 on every path of the legacy family, and it never learns
+    // that the route exists.
+    await setBusinessType('salon')
+
+    for (const body of [
+      { saleId: SALE_SALON, userId: USER_STYLIST },
+      { workOrderId: WO_SALON, userId: USER_STYLIST },
+      { saleId: SALE_LEGACY, workOrderId: WO_LEGACY, userId: USER_STYLIST },
+    ]) {
+      const res = await calculateCommission(makeRequest(body))
+      expect(res.status).toBe(404)
+      expect(((await res.json()) as { error: string }).error).toBe('Not found')
+    }
+
+    // Nothing was written: the refusal of the business type comes before the
+    // body of the request.
+    expect(await commissionRows()).toEqual([])
   })
 })
