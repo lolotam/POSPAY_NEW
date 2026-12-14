@@ -3,6 +3,7 @@
 import { useTranslations } from 'next-intl'
 import { useState } from 'react'
 import { Check, AlertTriangle, X, Minus, Camera, ChevronDown, ChevronRight, MessageSquare } from 'lucide-react'
+import { isChecklistItemAnswered } from '@/lib/vehicles/checklist-answer'
 
 interface ChecklistItem {
   id: string
@@ -82,10 +83,13 @@ export function ChecklistForm({
   }
 
   const getCategoryProgress = (category: Category) => {
-    const answered = category.items.filter(item => {
-      const response = getResponse(item.id)
-      return response?.response || response?.value
-    }).length
+    // The rule of an answer is the rule of the server: a checkbox is
+    // answered by the answer of the inspection, and an item that carries a
+    // value of its own (a choice, a text, a number) is answered by that
+    // value. The answer of the inspection never answers a number.
+    const answered = category.items.filter((item) =>
+      isChecklistItemAnswered(item.itemType, getResponse(item.id)),
+    ).length
     return { answered, total: category.items.length }
   }
 

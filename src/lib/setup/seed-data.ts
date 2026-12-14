@@ -1,6 +1,8 @@
 // Seed data constants for post-company-creation setup wizard
 // Business-type-specific defaults
 
+import { defaultGccInsurers } from '@/lib/data/default-gcc-insurers'
+
 export interface CategorySeed {
   name: string
   selected?: boolean
@@ -294,7 +296,6 @@ export interface VehicleTypeSeed {
 export const defaultVehicleTypes: VehicleTypeSeed[] = [
   { name: 'Motorcycle', bodyType: 'motorcycle', wheelCount: 2, description: 'Two-wheeled motorized vehicle' },
   { name: 'Scooter', bodyType: 'scooter', wheelCount: 2, description: 'Light two-wheeled vehicle with step-through frame' },
-  { name: 'Three Wheeler', bodyType: 'three_wheeler', wheelCount: 3, description: 'Auto rickshaw or tuk-tuk' },
   { name: 'Sedan', bodyType: 'sedan', wheelCount: 4, description: 'Four-door passenger car' },
   { name: 'Hatchback', bodyType: 'hatchback', wheelCount: 4, description: 'Compact car with rear door' },
   { name: 'SUV', bodyType: 'suv', wheelCount: 4, description: 'Sport utility vehicle' },
@@ -417,18 +418,11 @@ export interface InsuranceCompanySeed {
   shortName: string
 }
 
-export const defaultInsuranceCompanies: InsuranceCompanySeed[] = [
-  { name: 'Sri Lanka Insurance Corporation', shortName: 'SLIC' },
-  { name: 'Allianz Insurance Lanka', shortName: 'Allianz' },
-  { name: 'Ceylinco General Insurance', shortName: 'Ceylinco' },
-  { name: 'Fairfirst Insurance', shortName: 'Fairfirst' },
-  { name: 'AIA Insurance Lanka', shortName: 'AIA' },
-  { name: 'HNB Assurance', shortName: 'HNB' },
-  { name: 'Janashakthi Insurance', shortName: 'Janashakthi' },
-  { name: 'Union Assurance', shortName: 'Union' },
-  { name: 'Continental Insurance Lanka', shortName: 'Continental' },
-  { name: 'Cooperative Insurance', shortName: 'Co-op' },
-]
+// The insurers of the Gulf: the list a new company starts with.
+export const defaultInsuranceCompanies: InsuranceCompanySeed[] = defaultGccInsurers.map((insurer) => ({
+  name: insurer.name,
+  shortName: insurer.shortName,
+}))
 
 // ==================== PRINT TEMPLATES & DOCUMENT TYPES ====================
 

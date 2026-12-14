@@ -5,6 +5,7 @@ import { Plus, Pencil, Trash2, Building2, Phone, Mail, CheckCircle } from 'lucid
 import { usePaginatedData } from '@/hooks'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
+import { defaultGccInsurers } from '@/lib/data/default-gcc-insurers'
 import {
   Pagination,
   StatusBadge,
@@ -30,22 +31,6 @@ interface InsuranceCompany {
   createdAt: string
 }
 
-// Sri Lankan licensed general insurance companies (Source: IRCSL - ircsl.gov.lk)
-const SRI_LANKAN_INSURERS = [
-  { name: 'Sri Lanka Insurance Corporation General', shortName: 'SLIC', claimHotline: '011-2357357', email: '' },
-  { name: 'Ceylinco General Insurance', shortName: 'Ceylinco', claimHotline: '011-4702702', email: 'ceylincoinsurance@ceyins.lk' },
-  { name: 'Allianz Insurance Lanka', shortName: 'Allianz', claimHotline: '011-2303300', email: 'info.lk@allianz.com' },
-  { name: "People's Insurance PLC", shortName: "People's", claimHotline: '011-2206306', email: 'pilassist@peoplesinsurance.lk' },
-  { name: 'Fairfirst Insurance Limited', shortName: 'Fairfirst', claimHotline: '011-2428428', email: 'info@fairfirst.lk' },
-  { name: 'LOLC General Insurance PLC', shortName: 'LOLC', claimHotline: '011-5008080', email: 'enquiry@lolcgeneral.com' },
-  { name: 'Continental Insurance Lanka', shortName: 'Continental', claimHotline: '011-2800200', email: 'info@cilanka.com' },
-  { name: 'HNB General Insurance', shortName: 'HNB', claimHotline: '1303', email: 'info@hnbgeneral.com' },
-  { name: 'Orient Insurance Limited', shortName: 'Orient', claimHotline: '011-7454454', email: 'info@orientinsurance.lk' },
-  { name: 'Cooperative Insurance Company PLC', shortName: 'CICL', claimHotline: '011-2557300', email: '' },
-  { name: 'National Insurance Trust Fund', shortName: 'NITF', claimHotline: '011-4321600', email: 'mail@nitf.lk' },
-  { name: 'Amana Takaful PLC', shortName: 'Amana', claimHotline: '011-7501000', email: 'info@takaful.lk' },
-  { name: 'SANASA General Insurance Company', shortName: 'SANASA', claimHotline: '072-5575575', email: 'info@sgic.lk' },
-]
 
 export default function InsuranceCompaniesPage() {
   const company = useCompanyOptional()
@@ -70,7 +55,7 @@ export default function InsuranceCompaniesPage() {
     storageKey: 'insurance-companies-page-size',
   })
 
-  async function seedSriLankanInsurers() {
+  async function seedDefaultGccInsurers() {
     setSeeding(true)
     try {
       const allRes = await fetch('/api/insurance-companies?all=true')
@@ -81,12 +66,12 @@ export default function InsuranceCompaniesPage() {
       const allCompanies: InsuranceCompany[] = await allRes.json()
       const existingNames = allCompanies.map(c => c.name.toLowerCase())
 
-      const toAdd = SRI_LANKAN_INSURERS.filter(
+      const toAdd = defaultGccInsurers.filter(
         insurer => !existingNames.includes(insurer.name.toLowerCase())
       )
 
       if (toAdd.length === 0) {
-        toast.info('All Sri Lankan insurers already exist')
+        toast.info('All default GCC insurers already exist')
         return
       }
 
@@ -99,7 +84,7 @@ export default function InsuranceCompaniesPage() {
       }
 
       await fetchCompanies()
-      toast.success(`Added ${toAdd.length} Sri Lankan insurance companies`)
+      toast.success(`Added ${toAdd.length} default GCC insurance companies`)
     } catch (error) {
       console.error('Error seeding insurers:', error)
       toast.error('Failed to add insurers')
@@ -151,12 +136,12 @@ export default function InsuranceCompaniesPage() {
         <div className="flex flex-wrap gap-2">
           <Button
             variant="secondary"
-            onClick={seedSriLankanInsurers}
+            onClick={seedDefaultGccInsurers}
             disabled={seeding}
             className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 border border-pp-border-strong bg-pp-surface text-pp-fg shadow-none hover:bg-pp-surface-2 active:bg-pp-surface-3"
           >
             <Building2 size={18} className="me-1" />
-            {seeding ? 'Adding...' : 'Add Sri Lankan Insurers'}
+            {seeding ? 'Adding...' : 'Add default GCC insurers'}
           </Button>
           <Button
             onClick={() => setShowModal(true)}
@@ -193,7 +178,7 @@ export default function InsuranceCompaniesPage() {
                   <EmptyState
                     icon={<Building2 size={24} />}
                     title={search ? 'No insurance companies found' : 'No insurance companies yet'}
-                    description={search ? 'Try adjusting your search terms' : 'Add Sri Lankan insurers or create your own'}
+                    description={search ? 'Try adjusting your search terms' : 'Add the default GCC insurers or create your own'}
                     action={
                       !search && (
                         <Button

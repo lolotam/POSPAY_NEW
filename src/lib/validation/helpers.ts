@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import type { ZodType, ZodError } from 'zod'
 import { errorResponse } from '@/lib/errors/response'
-import { isValidParams, type ErrorCode, type ErrorParams } from '@/lib/errors/catalogue'
+import { isErrorCode, isValidParams, type ErrorCode, type ErrorParams } from '@/lib/errors/catalogue'
 import type { FieldIssue } from '@/lib/errors/contract'
 
 type ValidationSuccess<T> = { success: true; data: T }
@@ -11,6 +11,9 @@ type BodyValidationOptions = { keepNulls?: boolean; preserveBlankFields?: readon
 
 /** The refusal of the validator, as the contract describes it. */
 type ZodIssue = ZodError['issues'][number]
+
+/** The refusal that the validator wrote itself. */
+type CustomZodIssue = Extract<ZodIssue, { code: 'custom' }>
 
 /**
  * Parse and validate JSON request body against a Zod schema.
@@ -238,9 +241,25 @@ function fieldIssueOf(issue: ZodIssue): FieldIssue {
       return fieldIssue(field, 'UNRECOGNIZED_KEYS', { keys: issue.keys.join(', ').slice(0, 200) })
     case 'invalid_union':
       return fieldIssue(field, 'INVALID_UNION')
+    case 'custom':
+      return customIssueOf(field, issue)
     default:
       return fieldIssue(field, 'INVALID_VALUE')
   }
+}
+
+/**
+ * The descriptor of a refusal that the validator wrote itself.
+ *
+ * A validator that refuses a value in its own words names the outcome of the
+ * refusal in the parameters of the refusal: the code of the catalogue is the
+ * name of an outcome, so the display side can translate it instead of
+ * showing the sentence of the server. A refusal that names no known code
+ * keeps the generic one.
+ */
+function customIssueOf(field: string, issue: CustomZodIssue): FieldIssue {
+  const code = issue.params?.code
+  return isErrorCode(code) ? fieldIssue(field, code) : fieldIssue(field, 'INVALID_VALUE')
 }
 
 /**

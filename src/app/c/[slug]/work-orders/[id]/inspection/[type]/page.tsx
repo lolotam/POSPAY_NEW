@@ -9,6 +9,9 @@ import {
   Loader2, Trash2, Check
 } from 'lucide-react'
 import { toast } from '@/components/ui/toast'
+import { errorContractHeaders } from '@/lib/errors/contract'
+import { resolveErrorDescriptor } from '@/lib/errors/resolve'
+import { useErrorDisplay } from '@/lib/errors/adapter'
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { attachmentUrlOf } from '@/lib/files/attachment-url'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
@@ -131,6 +134,7 @@ type TabType = 'checklist' | 'diagram' | 'photos' | 'summary'
 
 export default function InspectionPage() {
   const t = useTranslations('autoService')
+  const { describe } = useErrorDisplay()
   const params = useParams()
   const router = useRouter()
   const { tenantSlug } = useCompany()
@@ -458,7 +462,7 @@ export default function InspectionPage() {
     try {
       const res = await fetch(`/api/work-orders/${workOrderId}/inspections/${inspection.id}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...errorContractHeaders() },
         body: JSON.stringify({
           status: 'completed',
           fuelLevel,
@@ -470,8 +474,10 @@ export default function InspectionPage() {
         toast.success(t('inspection.feedback.inspectionCompleted'))
         router.push(`/c/${tenantSlug}/work-orders/${workOrderId}`)
       } else {
-        const data = await res.json()
-        toast.error(data.error || t('inspection.feedback.completeInspectionFailed'))
+        // The refusal of the server is shown in the language of the screen.
+        const data = await res.json().catch(() => null)
+        const descriptor = resolveErrorDescriptor(data)
+        toast.error(descriptor ? describe(descriptor) : t('inspection.feedback.completeInspectionFailed'))
       }
     } catch (error) {
       console.error('Error completing inspection:', error)

@@ -16,6 +16,7 @@ import { useRealtimeData } from '@/hooks'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { DocumentCommentsAndActivity } from '@/components/ui/document-comments'
 import { useFormatting } from '@/hooks/useFormatting'
+import { appointmentDetailPath, readCreatedAppointmentId } from '@/lib/appointments/created-appointment'
 
 interface Customer {
   id: string
@@ -474,8 +475,16 @@ export default function AppointmentDetailPage() {
         } else {
           toast.success('Appointment created')
         }
-        const appointmentPath = tenantSlug ? `/c/${tenantSlug}/appointments/${data.id}` : `/appointments/${data.id}`
-        router.replace(appointmentPath)
+        // The route answers the parent appointment under `appointment`, so the
+        // id of the new appointment is read from there and not from the root
+        // of the answer: a reader that asks the root finds nothing and builds
+        // the address of an appointment that does not exist.
+        const createdId = readCreatedAppointmentId(data)
+        if (!createdId) {
+          setCreateError('Failed to create appointment')
+          return
+        }
+        router.replace(appointmentDetailPath(tenantSlug, createdId))
       } else {
         const data = await res.json()
         setCreateError(data.error || 'Failed to create appointment')

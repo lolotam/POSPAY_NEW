@@ -10,6 +10,7 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody } from '@/lib/validation/helpers'
 import { createVehicleTypeSchema } from '@/lib/validation/schemas/vehicles'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { dedupeVehicleTypes } from '@/lib/vehicles/vehicle-type-identity'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET all vehicle types (system defaults + tenant custom)
@@ -49,7 +50,11 @@ export async function GET(request: NextRequest) {
         orderBy: (types, { asc, desc }) => [desc(types.isSystemDefault), asc(types.name)],
       })
 
-      return NextResponse.json(result)
+      // A company that seeded its own copy of the vehicle types owns two
+      // rows for one type: the row of the system defaults and the row of the
+      // company. The user sees one entry for them, and the entry carries the
+      // name of the company.
+      return NextResponse.json(dedupeVehicleTypes(result, session.user.tenantId))
     })
   } catch (error) {
     logError('api/vehicle-types', error)

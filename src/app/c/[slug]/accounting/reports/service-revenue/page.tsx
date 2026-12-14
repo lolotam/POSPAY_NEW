@@ -13,6 +13,8 @@ import BarChart from '@/components/workspace/charts/BarChart'
 interface ServiceRevenueData {
   services: {
     description: string
+    /** The row is a free-text line, not a service type. */
+    isCustom?: boolean
     jobCount: number
     totalHours: number
     totalRevenue: number
@@ -51,10 +53,17 @@ export default function ServiceRevenuePage() {
   const top10 = data?.services.slice(0, 10) || []
 
   // The API names the service without a description 'General Service'.
-  function serviceLabel(description: string): string {
+  function serviceName(description: string): string {
     if (description === 'General Service') return t('messages.generalService')
     if (!description) return t('messages.unknown')
     return description
+  }
+
+  // A line without a service type is not a service type, even when it carries
+  // the same name: the row of a free-text line carries a mark of its own.
+  function serviceLabel(row: ServiceRevenueData['services'][number]): string {
+    const name = serviceName(row.description)
+    return row.isCustom ? `${name} ${t('messages.customLabel')}` : name
   }
 
   // The export columns are built here: the header is a translated text, the
@@ -100,7 +109,7 @@ export default function ServiceRevenuePage() {
         <SummaryCard label={t('summary.services')} value={(data.services.length).toString()} color="purple" />
       </> : undefined}
       chart={top10.length > 0 ? (
-        <BarChart labels={top10.map((d) => serviceLabel(d.description).slice(0, 20))} datasets={[{ label: t('columns.revenue'), data: top10.map((d) => d.totalRevenue) }]} height={250} color="blue" />
+        <BarChart labels={top10.map((d) => serviceLabel(d).slice(0, 20))} datasets={[{ label: t('columns.revenue'), data: top10.map((d) => d.totalRevenue) }]} height={250} color="blue" />
       ) : undefined}
     >
       {data && (
@@ -118,7 +127,12 @@ export default function ServiceRevenuePage() {
               <tbody>
                 {data.services.map((row, i) => (
                   <tr key={i} className="border-t border-pp-border">
-                    <td className="px-4 py-2.5 text-sm text-pp-fg">{serviceLabel(row.description)}</td>
+                    <td className="px-4 py-2.5 text-sm text-pp-fg">
+                      {serviceName(row.description)}
+                      {row.isCustom && (
+                        <span className="text-pp-fg-soft"> {t('messages.customLabel')}</span>
+                      )}
+                    </td>
                     <td className="px-4 py-2.5 text-sm text-end text-pp-fg-soft">{row.jobCount}</td>
                     <td className="px-4 py-2.5 text-sm text-end text-pp-fg-soft">{row.totalHours}</td>
                     <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums font-semibold text-pp-fg">{formatCurrency(row.totalRevenue, currency)}</td>

@@ -27,6 +27,9 @@ import { CreatableSelect } from '@/components/ui/creatable-select'
 import { LinkField } from '@/components/ui/link-field'
 import { WarehouseSelector } from '@/components/ui/warehouse-selector'
 import { useRealtimeDataMultiple } from '@/hooks/useRealtimeData'
+import { errorContractHeaders } from '@/lib/errors/contract'
+import { fieldIssueOf } from '@/lib/errors/field-issues'
+import { missingEstimateCreateField, type EstimateCreateField } from '@/lib/insurance/estimate-create-validation'
 import { useFormatting } from '@/hooks/useFormatting'
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { toast } from '@/components/ui/toast'
@@ -398,6 +401,9 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
   translationsRef.current = t
 
   const fetchEstimate = useCallback(async () => {
+    // The create screen has no estimate to read: the route of a new estimate
+    // would refuse the path, and the screen would show a refusal of nothing.
+    if (isCreateMode) return
     try {
       const res = await fetch(`/api/insurance-estimates/${estimateId}`)
       if (res.ok) {
@@ -420,7 +426,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
     } finally {
       setLoading(false)
     }
-  }, [estimateId])
+  }, [estimateId, isCreateMode])
 
   useEffect(() => {
     if (isCreateMode) {
@@ -570,26 +576,43 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
     }))
   }
 
+  /** The sentence of a field the form refuses to send. */
+  function createFieldMessage(field: EstimateCreateField): string {
+    switch (field) {
+      case 'vehicleId':
+        return t('insurance.detail.validation.vehicleRequired')
+      case 'customerId':
+        return t('insurance.detail.validation.customerRequired')
+      case 'odometerIn':
+        return t('insurance.detail.validation.odometerRequired')
+      case 'warehouseId':
+        return t('insurance.detail.validation.warehouseRequired')
+      case 'insuranceCompanyId':
+        return t('insurance.detail.validation.insurerRequired')
+      case 'incidentDate':
+        return t('insurance.detail.validation.incidentDateRequired')
+    }
+  }
+
+  /**
+   * The sentence of the refusal of the server for the date of the incident.
+   *
+   * The server refuses a date of the future in its own words: the display
+   * side shows the sentence of that refusal in the language of the screen,
+   * and not the sentence of a field that is missing.
+   */
+  function incidentDateServerMessage(code: string): string {
+    if (code === 'DATE_IN_FUTURE') {
+      return t('insurance.detail.validation.incidentDateInFuture')
+    }
+    return t('insurance.detail.validation.incidentDateRequired')
+  }
+
   async function handleCreateEstimate(confirmMismatch = false) {
     // Validate required fields
-    if (!createFormData.vehicleId) {
-      setCreateError(t('insurance.detail.validation.vehicleRequired'))
-      return
-    }
-    if (!createFormData.customerId) {
-      setCreateError(t('insurance.detail.validation.customerRequired'))
-      return
-    }
-    if (!createFormData.odometerIn || parseInt(createFormData.odometerIn) <= 0) {
-      setCreateError(t('insurance.detail.validation.odometerRequired'))
-      return
-    }
-    if (!createWarehouseId) {
-      setCreateError(t('insurance.detail.validation.warehouseRequired'))
-      return
-    }
-    if (createFormData.estimateType === 'insurance' && !createFormData.insuranceCompanyId) {
-      setCreateError(t('insurance.detail.validation.insurerRequired'))
+    const missingField = missingEstimateCreateField(createFormData, createWarehouseId)
+    if (missingField) {
+      setCreateError(createFieldMessage(missingField))
       return
     }
 
@@ -626,7 +649,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
 
       const res = await fetch('/api/insurance-estimates', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...errorContractHeaders() },
         body: JSON.stringify({
           estimateType: createFormData.estimateType,
           customerId: createFormData.customerId || null,
@@ -656,8 +679,15 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
           setCreateError(data.message || t('insurance.detail.feedback.createFailed'))
         }
       } else {
-        const data = await res.json()
-        setCreateError(data.error || t('insurance.detail.feedback.createFailed'))
+        const data = await res.json().catch(() => null)
+        // The refusal of a field of the request is shown on the field itself,
+        // in the language of the screen.
+        const incidentDateIssue = fieldIssueOf(data, 'incidentDate')
+        if (incidentDateIssue) {
+          setCreateError(incidentDateServerMessage(incidentDateIssue.code))
+        } else {
+          setCreateError(data?.error || t('insurance.detail.feedback.createFailed'))
+        }
       }
     } catch (err) {
       console.error('Error creating estimate:', err)
@@ -1715,7 +1745,9 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('insurance.detail.incidentDate')}</label>
+                  <label className="block text-sm font-medium text-pp-fg-soft mb-1">
+                    {t('insurance.detail.incidentDate')} <span className="text-pp-danger">*</span>
+                  </label>
                   <input
                     type="date"
                     value={createFormData.incidentDate}
@@ -3530,7 +3562,12 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                 <Button
                   type="button"
                   variant="default"
-                  onClick={() => setCompleteReviewConfirm({ open: true, status: finalStatus })}
+                  onClick={() => {
+                    // One dialog at a time: the sheet of the review closes
+                    // before the confirmation opens.
+                    setShowCompleteReviewModal(false)
+                    setCompleteReviewConfirm({ open: true, status: finalStatus })
+                  }}
                   disabled={processing}
                   className={`h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-pp-primary-fg rounded disabled:opacity-50 flex items-center gap-2 ${config.color}`}
                 >
