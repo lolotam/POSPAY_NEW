@@ -286,4 +286,11 @@ describe('AIInsightsWidget', () => {
     expect(await screen.findByText('لم تُضبط ميزات الذكاء الاصطناعي.')).toBeInTheDocument()
     expect(screen.queryByText('AI provider key is missing')).not.toBeInTheDocument()
   })
+
+  it('lets each AI sentence take its own direction, so its punctuation stays in place', async () => {
+    ;(global.fetch as jest.Mock).mockResolvedValue({ ok: true, json: async () => ENABLED_INSIGHTS_RESPONSE })
+    render(<AIInsightsWidget />, { locale: 'ar' })
+    expect(await screen.findByText('Revenue Up 18%')).toHaveAttribute('dir', 'auto')
+    expect(screen.getByText('Weekly sales are trending higher than last week.')).toHaveAttribute('dir', 'auto')
+  })
 })

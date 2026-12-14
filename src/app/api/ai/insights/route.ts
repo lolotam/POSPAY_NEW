@@ -4,12 +4,14 @@ import { withTenant } from '@/lib/db'
 import { sales, saleItems, items, workOrders, warehouseStock, tenants } from '@/lib/db/schema'
 import { sql, eq, gte, lte, and, desc } from 'drizzle-orm'
 import { generateJSON, isAIEnabledForTenant } from '@/lib/ai/gemini'
-import { SYSTEM_PROMPTS, formatMetricsForPrompt } from '@/lib/ai/prompts'
+import { SYSTEM_PROMPTS, formatMetricsForPrompt, outputLanguageInstruction } from '@/lib/ai/prompts'
+import { readRequestLocale } from '@/i18n/request-locale'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
-// Simple in-memory cache per tenant (1 hour TTL)
+// Simple in-memory cache per tenant and language (1 hour TTL): an Arabic and
+// an English screen of one company never share an answer.
 const insightsCache = new Map<string, { data: unknown; expires: number }>()
 
 interface Insight {
@@ -37,8 +39,12 @@ export async function GET() {
       requireCompanyScreen(scopeOf(session))
     })
 
+    // The insights are written in the language of the person's screen.
+    const locale = await readRequestLocale()
+    const cacheKey = `${tenantId}:${locale}`
+
     // Check cache
-    const cached = insightsCache.get(tenantId)
+    const cached = insightsCache.get(cacheKey)
     if (cached && cached.expires > Date.now()) {
       return NextResponse.json(cached.data)
     }
@@ -165,7 +171,7 @@ export async function GET() {
       const aiInsights = await generateJSON<{ insights: Insight[] }>(
         `Analyze these business metrics and generate 3-5 actionable insights:\n\n${metricsText}`,
         {
-          systemPrompt: SYSTEM_PROMPTS.businessInsights + '\n\nRespond with JSON: { "insights": [{ "title": "...", "description": "...", "type": "trend|alert|opportunity|info", "trend": "up|down|stable" }] }',
+          systemPrompt: SYSTEM_PROMPTS.businessInsights + '\n' + outputLanguageInstruction(locale) + '\n\nRespond with JSON: { "insights": [{ "title": "...", "description": "...", "type": "trend|alert|opportunity|info", "trend": "up|down|stable" }] }',
           maxTokens: 800,
           temperature: 0.5,
         }
@@ -186,7 +192,7 @@ export async function GET() {
       }
 
       // Cache for 1 hour
-      insightsCache.set(tenantId, { data: result, expires: Date.now() + 3600000 })
+      insightsCache.set(cacheKey, { data: result, expires: Date.now() + 3600000 })
 
       return NextResponse.json(result)
     })

@@ -1,3 +1,4 @@
+import type { AppLocale } from '@/i18n/config'
 // System prompts and templates for AI features
 
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
@@ -67,6 +68,20 @@ Keep responses to 2-3 sentences. Be specific with numbers. Use simple language.`
  * Format business metrics data for AI prompt.
  * The amounts are tenant money, so the caller passes the tenant's currency.
  */
+/**
+ * The language rule a prompt adds when its answer is shown to a person: the
+ * language of that person's screen. Names and codes stay as the data gives
+ * them; numbers use Latin digits and money keeps three decimals (station 2.7).
+ */
+export function outputLanguageInstruction(locale: AppLocale): string {
+  const language = locale === 'ar' ? 'Modern Standard Arabic' : 'English'
+  return [
+    `Write every title and description in ${language}.`,
+    'Keep product names, item codes and currency codes exactly as they appear in the data.',
+    'Write numbers with Latin digits (0-9); write money with three decimals, for example KWD 12.500.',
+  ].join('\n')
+}
+
 export function formatMetricsForPrompt(metrics: {
   todaySales?: number
   todayCount?: number

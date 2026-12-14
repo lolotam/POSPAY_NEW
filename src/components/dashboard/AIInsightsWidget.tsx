@@ -174,7 +174,9 @@ export function AIInsightsWidget() {
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-1.5">
-                    <span className="min-w-0 text-sm font-medium text-pp-fg wrap-anywhere">
+                    {/* The text comes from the AI: auto keeps a sentence in the
+                        other script readable inside the page's direction. */}
+                    <span dir="auto" className="min-w-0 text-sm font-medium text-pp-fg wrap-anywhere">
                       {insight.title}
                     </span>
                     {TrendIcon && (
@@ -188,7 +190,7 @@ export function AIInsightsWidget() {
                       />
                     )}
                   </div>
-                  <p className="text-xs text-pp-fg-muted mt-0.5 leading-relaxed wrap-anywhere">
+                  <p dir="auto" className="text-xs text-pp-fg-muted mt-0.5 leading-relaxed wrap-anywhere">
                     {insight.description}
                   </p>
                 </div>
