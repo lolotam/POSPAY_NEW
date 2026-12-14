@@ -1,4 +1,4 @@
-import { screen, waitFor, fireEvent } from '@testing-library/react'
+import { act, screen, waitFor, fireEvent } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWithIntl as render } from '@/test-utils/intl'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
@@ -265,6 +265,7 @@ describe('ShiftCloseModal', () => {
     // B8: the bills of the shift that is closed are read before anything is
     // confirmed, and the shift of the colleague can be chosen.
     expect(await screen.findByText(/Open table bills/)).toBeInTheDocument()
+    expect(screen.getByText('KWD 4.750')).toBeVisible()
     expect(screen.getByText('RO-000003')).toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: /shift to close/i })).toBeInTheDocument()
 
@@ -467,4 +468,28 @@ describe('ShiftCloseModal footer controls (T007)', () => {
     )
     expect(postCall).toBeUndefined()
   })
+})
+
+it('distinguishes unavailable withdrawal totals from an empty shift',async()=>{
+ const {SentItemVoids}=await import('../SentItemVoids')
+ render(<SentItemVoids data={{}} currency="KWD"/>,{locale:'en'})
+ expect(screen.getByRole('alert')).toHaveTextContent(/unavailable/i)
+})
+
+let mockPreview:()=>Promise<void>
+jest.mock('@/hooks/useRealtimeData',()=>({useRealtimeData:(fn:typeof mockPreview)=>{mockPreview=fn;return {}}}))
+it('refreshes withdrawals independently while preserving a counted amount',async()=>{
+ const original=global.fetch
+ const response=(data:object)=>({ok:true,json:async()=>({...EMPTY_SHIFT,...data})})
+ const fetcher=jest.fn().mockResolvedValueOnce(response({sentItemVoidsByUser:[],sentItemVoidCount:0,sentItemVoidValue:'0.000'}))
+ .mockResolvedValueOnce(response({sentItemVoidsByUser:[{userId:'a',userName:'Alex',count:2,value:'3.500'}],sentItemVoidCount:2,sentItemVoidValue:'3.500'}))
+ global.fetch=fetcher
+ try{
+   render(<CompanyContextProvider value={KWD_COMPANY}><ShiftCloseModal isOpen shift={EMPTY_SHIFT} onClose={jest.fn()} onShiftClosed={jest.fn()}/></CompanyContextProvider>)
+   const input=await screen.findByRole('spinbutton')
+   fireEvent.change(input,{target:{value:'21'}})
+   await act(async()=>mockPreview())
+   expect(screen.getByText('Alex')).toBeVisible()
+   expect(input).toHaveValue(21)
+ }finally{global.fetch=original}
 })

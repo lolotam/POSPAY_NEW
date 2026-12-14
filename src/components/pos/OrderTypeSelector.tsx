@@ -1,6 +1,7 @@
 'use client'
 
 import { UtensilsCrossed, ShoppingBag, Truck } from 'lucide-react'
+import { Button } from '@ui-sdk/react/button'
 import { useTranslations } from 'next-intl'
 
 type OrderType = 'dine_in' | 'takeaway' | 'delivery'
@@ -22,7 +23,7 @@ export function OrderTypeSelector({ value, onChange, disabled }: OrderTypeSelect
   return (
     <div className="flex bg-pp-surface-2 rounded p-1 gap-1">
       {ORDER_TYPES.map(({ value: type, label, icon: Icon }) => (
-        <button
+        <Button type="button" aria-pressed={value === type}
           key={type}
           onClick={() => onChange(type)}
           disabled={disabled}
@@ -34,7 +35,7 @@ export function OrderTypeSelector({ value, onChange, disabled }: OrderTypeSelect
         >
           <Icon size={14} className="shrink-0" />
           <span className="truncate">{label}</span>
-        </button>
+        </Button>
       ))}
     </div>
   )

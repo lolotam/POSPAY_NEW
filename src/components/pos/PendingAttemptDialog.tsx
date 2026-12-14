@@ -26,6 +26,7 @@ export interface PendingAttemptDialogProps {
   processing?: boolean
   /** The text that tells the cashier what the stored request is. */
   message?: string
+  resendLabel?: string
 }
 
 /**
@@ -42,6 +43,7 @@ export function PendingAttemptDialog({
   onDiscard,
   processing = false,
   message,
+  resendLabel,
 }: PendingAttemptDialogProps) {
   const t = useTranslations('posCheckout')
   // A caller may bring its own text; the default tells the cashier what the
@@ -117,7 +119,7 @@ export function PendingAttemptDialog({
             className="inline-flex h-auto min-h-[44px] items-center justify-center gap-2 rounded-[var(--pp-radius-md)] border border-pp-primary bg-pp-primary px-4 py-2 text-sm font-medium text-pp-primary-fg hover:bg-pp-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
           >
             {processing && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
-            {t('pendingAttempt.resend')}
+            {resendLabel ?? t('pendingAttempt.resend')}
           </Button>
         </div>
       </DialogContent>

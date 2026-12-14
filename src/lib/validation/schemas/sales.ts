@@ -113,7 +113,7 @@ const refundTenderSchema = z.object({
   amount: currencyAmountSchema,
 })
 
-export const createSaleSchema = z.object({
+const genericSaleSchema = z.object({
   customerId: optionalUuid,
   vehicleId: optionalUuid,
   customerName: z.string().max(255).optional(),
@@ -205,6 +205,38 @@ export const createSaleSchema = z.object({
 // GET /api/reports/sales-by-staff
 // The dates are checked here: a date that is not a date is a bad request and
 // never a failed query.
+// Preserve the normalized legacy request for replay. New restaurant evidence
+// is read from the original JSON before numeric retail coercion.
+const exactAmount = z.string().regex(/^\d{1,11}(?:\.\d{1,3})?$/)
+const restaurantEvidence = z.object({
+  expectedUpdatedAt: z.string().datetime(),
+  orderType: z.enum(['dine_in','takeaway','delivery']),
+  restaurantOrderId: z.string().uuid(),
+  subtotal:exactAmount,discount:exactAmount.optional(),tax:exactAmount.optional(),total:exactAmount,
+  tipAmount:exactAmount.optional(),amountPaid:exactAmount.optional(),creditAmount:exactAmount.optional(),
+  cartItems:z.array(z.object({
+    restaurantOrderItemId:z.string().uuid(),unitPrice:exactAmount,total:exactAmount,
+    discount:exactAmount.optional(),taxAmount:exactAmount.optional(),
+  })),
+})
+export const createSaleSchema = z.unknown().transform((raw,ctx)=>{
+  const sale=genericSaleSchema.safeParse(raw)
+  if(!sale.success) {
+    for (const issue of sale.error.issues) ctx.issues.push({...issue,input:undefined})
+    return z.NEVER
+  }
+  let restaurant: z.infer<typeof restaurantEvidence> | undefined
+  if (raw && typeof raw==='object' && 'expectedUpdatedAt' in raw && sale.data.restaurantOrderId && !sale.data.isReturn) {
+    const parsed=restaurantEvidence.safeParse(raw)
+    if(!parsed.success) {
+      for (const issue of parsed.error.issues) ctx.issues.push({...issue,input:undefined})
+      return z.NEVER
+    }
+    restaurant=parsed.data
+  }
+  return {...sale.data, ...(restaurant && {restaurant})}
+})
+
 export const salesByStaffQuerySchema = z.object({
   fromDate: dateStringSchema,
   toDate: dateStringSchema,

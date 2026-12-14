@@ -606,3 +606,20 @@ export function toDbAmount(
 
   return formatDecimal(rounded, STORAGE_DECIMALS)
 }
+
+/** Split an accepted discount in stable caller order, without allocating to zero lines. */
+export function allocateDiscount(
+  lineTotals: readonly MoneyInput[],
+  discount: MoneyInput,
+  currency: string,
+): string[] {
+  const units = lineTotals.map(line => toMinor(line, currency))
+  const amount = toMinor(discount, currency)
+  const sum = units.reduce((total, line) => total + line, BigInt(0))
+  if (units.some(line => line < BigInt(0)) || amount < BigInt(0) || amount > sum) {
+    throw new RangeError('Discount outside bill bounds')
+  }
+  if (amount === BigInt(0)) return units.map(() => fromMinor(BigInt(0), currency))
+  if (amount === sum) return units.map(line => fromMinor(line, currency))
+  return allocate(fromMinor(amount, currency), units.map(line => fromMinor(line, currency)), currency)
+}

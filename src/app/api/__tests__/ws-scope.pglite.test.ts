@@ -432,6 +432,12 @@ describe('Station 1.9b.ii (B20, B22): ws-token uid, scope PUT refresh, deactivat
     expect(sseId).toBeTruthy()
     ws.sent = []
 
+    notifyDataChange(TENANT_ID, 'restaurant-order', 'updated', 'other-branch', {}, [BRANCH_B])
+    notifyDataChange(TENANT_ID, 'kitchen-order', 'created', 'other-branch-batch', {}, [BRANCH_B])
+    notifyDataChange(TENANT_ID, 'table', 'updated', 'company-table')
+    expect(ws.sent).toEqual([])
+    expect(sseEvents).toEqual([])
+
     // Initially scoped to Branch A: receives A only, without data
     notifyDataChange(TENANT_ID, 'sale', 'created', 'sale-before-a', { total: '10' }, [BRANCH_A])
     notifyDataChange(TENANT_ID, 'sale', 'created', 'sale-before-b', { total: '20' }, [BRANCH_B])

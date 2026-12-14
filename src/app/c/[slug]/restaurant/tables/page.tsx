@@ -1,4 +1,7 @@
 'use client'
+import { Button as StationButton } from '@ui-sdk/react/button'
+import { Textarea as StationTextarea } from '@ui-sdk/react/textarea'
+import { RestaurantSelect } from '@/components/restaurant/RestaurantSelect'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useEffect, useCallback } from 'react'
@@ -139,6 +142,7 @@ function RestaurantTablesPageInner() {
   }, [])
 
   // Real-time updates for table groups
+  useRealtimeData(()=>refresh(),{entityType:'table',refreshOnMount:false,reconcile:true})
   useRealtimeData(fetchGroups, { entityType: 'table-group' })
 
   // Initial data load
@@ -352,7 +356,7 @@ function RestaurantTablesPageInner() {
                 <span className="text-sm text-pp-fg-soft">
                   {t('tables.selected', { count: selectedTableIds.length, countText: String(selectedTableIds.length) })}
                 </span>
-                <button
+                <StationButton
                   onClick={() => {
                     if (selectedTableIds.length < 2) {
                       toast.error(t('tables.merge.minTwo'))
@@ -361,40 +365,40 @@ function RestaurantTablesPageInner() {
                     setShowMergeModal(true)
                   }}
                   disabled={selectedTableIds.length < 2}
-                  className="min-h-[44px] xl:min-h-0 inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="max-lg:min-w-[44px] min-h-[44px] xl:min-h-0 inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <Link2 size={16} />
                   {t('tables.mergeSelected', { count: selectedTableIds.length, countText: String(selectedTableIds.length) })}
-                </button>
-                <button
+                </StationButton>
+                <StationButton
                   onClick={() => {
                     setMergeMode(false)
                     setSelectedTableIds([])
                   }}
-                  className="min-h-[44px] xl:min-h-0 inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-pp-fg-soft bg-pp-surface-2 hover:bg-pp-surface-3 rounded transition-colors"
+                  className="max-lg:min-w-[44px] min-h-[44px] xl:min-h-0 inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-pp-fg-soft bg-pp-surface-2 hover:bg-pp-surface-3 rounded transition-colors"
                 >
                   <X size={16} />
                   {t('tables.cancel')}
-                </button>
+                </StationButton>
               </>
             ) : (
               <>
-                <button
+                <StationButton
                   onClick={() => setMergeMode(true)}
-                  className="min-h-[44px] xl:min-h-0 inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-pp-info bg-pp-info-soft hover:bg-pp-surface-3 rounded transition-colors"
+                  className="max-lg:min-w-[44px] min-h-[44px] xl:min-h-0 inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-pp-info bg-pp-info-soft hover:bg-pp-surface-3 rounded transition-colors"
                 >
                   <Link2 size={16} />
                   {t('tables.mergeTables')}
-                </button>
-                <button
+                </StationButton>
+                <StationButton
                   onClick={() => {
                     setEditingTable(null)
                     setShowFormModal(true)
                   }}
-                  className="min-h-[44px] xl:min-h-0 inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover rounded transition-colors"
+                  className="max-lg:min-w-[44px] min-h-[44px] xl:min-h-0 inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover rounded transition-colors"
                 >
                   {t('tables.newTable')}
-                </button>
+                </StationButton>
               </>
             )}
           </div>
@@ -409,20 +413,11 @@ function RestaurantTablesPageInner() {
         searchPlaceholder={t('tables.searchPlaceholder')}
         filterContent={
           <>
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border border-pp-border-strong rounded focus:outline-none focus:ring-1 focus:ring-pp-ring bg-pp-surface text-pp-fg"
-            >
-              <option value="">{t('tables.allStatuses')}</option>
-              {Object.entries(statusLabels).map(([value, label]) => (
-                <option key={value} value={value}>{label}</option>
-              ))}
-            </select>
+            <RestaurantSelect value={statusFilter} label={t('tables.allStatuses')} options={statusLabels} onChange={setStatusFilter}/>
             {statusFilter && (
-              <button onClick={() => setStatusFilter('')} className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 flex items-center justify-center text-xs text-pp-fg-muted hover:text-pp-danger px-2 py-1.5">
+              <StationButton onClick={() => setStatusFilter('')} className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 flex items-center justify-center text-xs text-pp-fg-muted hover:text-pp-danger px-2 py-1.5">
                 <X size={14} />
-              </button>
+              </StationButton>
             )}
           </>
         }
@@ -462,10 +457,10 @@ function RestaurantTablesPageInner() {
                         )}
                       </div>
                     </div>
-                    <button
+                    <StationButton
                       onClick={() => handleSplit(group.id)}
                       disabled={splitting === group.id}
-                      className="ms-2 min-h-[44px] xl:min-h-0 inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-pp-danger bg-pp-danger-soft hover:bg-pp-danger/20 rounded-md transition-colors disabled:opacity-50"
+                      className="max-lg:min-w-[44px] ms-2 min-h-[44px] xl:min-h-0 inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-pp-danger bg-pp-danger-soft hover:bg-pp-danger/20 rounded-md transition-colors disabled:opacity-50"
                     >
                       {splitting === group.id ? (
                         <Loader2 size={12} className="animate-spin" />
@@ -473,7 +468,7 @@ function RestaurantTablesPageInner() {
                         <Unlink size={12} />
                       )}
                       {t('tables.split')}
-                    </button>
+                    </StationButton>
                   </div>
                 ))}
               </div>
@@ -543,12 +538,12 @@ function RestaurantTablesPageInner() {
                       )}
                     </div>
                     {!mergeMode && (
-                      <button
+                      <StationButton
                         onClick={(e) => handleEditClick(table, e)}
                         className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 flex items-center justify-center p-1.5 text-pp-fg-muted hover:text-pp-fg-soft hover:bg-pp-surface-2 rounded transition-colors"
                       >
                         <Edit size={16} />
-                      </button>
+                      </StationButton>
                     )}
                   </div>
 
@@ -563,7 +558,7 @@ function RestaurantTablesPageInner() {
                   {/* Server assignment */}
                   {!mergeMode && (
                     <div className="mb-2 relative">
-                      <button
+                      <StationButton
                         onClick={(e) => {
                           e.stopPropagation()
                           setServerDropdownOpen(
@@ -571,7 +566,7 @@ function RestaurantTablesPageInner() {
                           )
                         }}
                         disabled={assigningServer === table.id}
-                        className={`
+                        className={`max-lg:min-w-[44px] 
                           min-h-[44px] xl:min-h-0 w-full text-start flex items-center gap-1.5 px-2 py-1 text-xs rounded border transition-colors
                           ${serverName
                             ? 'bg-pp-accent-soft border-pp-accent/30 text-pp-accent-soft-fg'
@@ -588,7 +583,7 @@ function RestaurantTablesPageInner() {
                           {serverName || t('tables.assignServer')}
                         </span>
                         <ChevronDown size={12} />
-                      </button>
+                      </StationButton>
 
                       {/* Server dropdown */}
                       {serverDropdownOpen === table.id && (
@@ -602,15 +597,15 @@ function RestaurantTablesPageInner() {
                           />
                           <div className="absolute top-full start-0 end-0 mt-1 bg-pp-surface border border-pp-border rounded shadow-pp-md z-20 max-h-48 overflow-y-auto">
                             {table.serverId && (
-                              <button
+                              <StationButton
                                 onClick={(e) => {
                                   e.stopPropagation()
                                   handleAssignServer(table.id, null)
                                 }}
-                                className="min-h-[44px] xl:min-h-0 w-full text-start px-3 py-2 text-xs text-pp-danger hover:bg-pp-danger-soft border-b border-pp-border"
+                                className="max-lg:min-w-[44px] min-h-[44px] xl:min-h-0 w-full text-start px-3 py-2 text-xs text-pp-danger hover:bg-pp-danger-soft border-b border-pp-border"
                               >
                                 {t('tables.unassignServer')}
-                              </button>
+                              </StationButton>
                             )}
                             {servers.length === 0 ? (
                               <div className="px-3 py-2 text-xs text-pp-fg-muted">
@@ -618,20 +613,20 @@ function RestaurantTablesPageInner() {
                               </div>
                             ) : (
                               servers.map((server) => (
-                                <button
+                                <StationButton
                                   key={server.id}
                                   onClick={(e) => {
                                     e.stopPropagation()
                                     handleAssignServer(table.id, server.id)
                                   }}
-                                  className={`
+                                  className={`max-lg:min-w-[44px] 
                                     min-h-[44px] xl:min-h-0 w-full text-start px-3 py-2 text-xs hover:bg-pp-surface-2 flex items-center justify-between
                                     ${table.serverId === server.id ? 'bg-pp-accent-soft text-pp-accent-soft-fg' : 'text-pp-fg-soft'}
                                   `}
                                 >
                                   <span>{server.fullName}</span>
                                   <span className="text-pp-fg-muted capitalize">{server.role}</span>
-                                </button>
+                                </StationButton>
                               ))
                             )}
                           </div>
@@ -829,32 +824,19 @@ function RestaurantTablesPageInner() {
 
           <div>
             <FormLabel optional>{t('tables.merge.assignServer')}</FormLabel>
-            <select
-              value={mergeFormData.serverId}
-              onChange={(e) =>
-                setMergeFormData({ ...mergeFormData, serverId: e.target.value })
-              }
-              className="min-h-[44px] xl:min-h-0 w-full h-9 px-2.5 py-1.5 text-sm rounded-md border bg-pp-surface border-pp-border-strong text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
-            >
-              <option value="">{t('tables.merge.noServerAssigned')}</option>
-              {servers.map((server) => (
-                <option key={server.id} value={server.id}>
-                  {server.fullName} ({server.role})
-                </option>
-              ))}
-            </select>
+            <RestaurantSelect value={mergeFormData.serverId} label={t('tables.merge.noServerAssigned')} options={Object.fromEntries(servers.map(server=>[server.id,server.fullName+' ('+server.role+')']))} onChange={serverId=>setMergeFormData({...mergeFormData,serverId})}/>
           </div>
 
           <div>
             <FormLabel optional>{t('tables.merge.notes')}</FormLabel>
-            <textarea
+            <StationTextarea
               value={mergeFormData.notes}
               onChange={(e) =>
                 setMergeFormData({ ...mergeFormData, notes: e.target.value })
               }
               placeholder={t('tables.merge.notesPlaceholder')}
               rows={2}
-              className="w-full px-2.5 py-1.5 text-sm rounded-md border bg-pp-surface border-pp-border-strong text-pp-fg placeholder:text-pp-fg-muted focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
+              className="max-lg:min-h-[44px] max-lg:min-w-[44px] w-full px-2.5 py-1.5 text-sm rounded-md border bg-pp-surface border-pp-border-strong text-pp-fg placeholder:text-pp-fg-muted focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
             />
           </div>
         </div>

@@ -2,6 +2,8 @@
 
 import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { getCurrencySymbol } from '@/lib/money/currencies'
+import { Button as OptionButton } from '@ui-sdk/react/button'
+
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
 import { Loader2, Check } from 'lucide-react'
@@ -16,10 +18,11 @@ interface ModifierPickerModalProps {
   itemId: string | null
   itemName: string
   onClose: () => void
+  initialSelection?: SelectedModifier[]
   onConfirm: (modifiers: SelectedModifier[]) => void
 }
 
-export function ModifierPickerModal({ isOpen, itemId, itemName, onClose, onConfirm }: ModifierPickerModalProps) {
+export function ModifierPickerModal({ isOpen, itemId, itemName, onClose, onConfirm, initialSelection }: ModifierPickerModalProps) {
   const t = useTranslations('pos')
   const { currency: currencyCode } = useCurrency()
   const moneyLocale = useMoneyLocale()
@@ -57,7 +60,7 @@ export function ModifierPickerModal({ isOpen, itemId, itemName, onClose, onConfi
         // Pre-select defaults
         const defaults: Record<string, Set<string>> = {}
         for (const group of data) {
-          const defaultMods = group.modifiers.filter(m => m.isDefault).map(m => m.id)
+          const defaultMods = group.modifiers.filter(m => initialSelection ? initialSelection.some(row => row.id === m.id) : m.isDefault).map(m => m.id)
           if (defaultMods.length > 0) {
             defaults[group.id] = new Set(defaultMods)
           }
@@ -75,7 +78,7 @@ export function ModifierPickerModal({ isOpen, itemId, itemName, onClose, onConfi
         setLoading(false)
       }
     }
-  }, [itemId])
+  }, [itemId, initialSelection])
 
   useEffect(() => {
     if (!isOpen || !itemId) {
@@ -222,7 +225,7 @@ export function ModifierPickerModal({ isOpen, itemId, itemName, onClose, onConfi
                   const price = parseFloat(mod.price) || 0
 
                   return (
-                    <button
+                    <OptionButton
                       key={mod.id}
                       type="button"
                       onClick={() => toggleModifier(group.id, mod.id, group.maxSelections)}
@@ -249,7 +252,7 @@ export function ModifierPickerModal({ isOpen, itemId, itemName, onClose, onConfi
                           </span>
                         )}
                       </span>
-                    </button>
+                    </OptionButton>
                   )
                 })}
               </div>

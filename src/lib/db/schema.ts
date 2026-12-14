@@ -2583,6 +2583,10 @@ export const sales = pgTable('sales', {
   voidReason: text('void_reason'),
   voidedAt: timestamp('voided_at'),
   restaurantOrderId: uuid('restaurant_order_id'),
+  restaurantOrderNo: varchar('restaurant_order_no', { length: 50 }),
+  restaurantOrderType: orderTypeEnum('restaurant_order_type'),
+  restaurantTableName: varchar('restaurant_table_name', { length: 50 }),
+  restaurantServerName: text('restaurant_server_name'),
   salesOrderId: uuid('sales_order_id'), // References sales_orders.id (no FK to avoid circular dep, added after table defined)
   createdBy: uuid('created_by').references(() => users.id),
   costCenterId: uuid('cost_center_id').references(() => costCenters.id),
@@ -2597,12 +2601,14 @@ export const sales = pgTable('sales', {
 }, (table) => [
   foreignKey({
     name: 'sales_restaurant_order_id_fkey',
-    columns: [table.restaurantOrderId],
-    foreignColumns: [restaurantOrders.id],
+    columns: [table.tenantId, table.restaurantOrderId],
+    foreignColumns: [restaurantOrders.tenantId, restaurantOrders.id],
   }),
   index('idx_sales_cost_center_id').on(table.costCenterId),
   index('idx_sales_customer_id').on(table.customerId),
   index('idx_sales_opening_entry').on(table.posOpeningEntryId),
+  uniqueIndex('sale_live_order').on(table.tenantId, table.restaurantOrderId)
+    .where(sql`${table.restaurantOrderId} IS NOT NULL AND ${table.status} <> 'void' AND ${table.isReturn} = false`),
   index('idx_sales_restaurant_order_id').on(table.restaurantOrderId),
   index('idx_sales_sales_order').on(table.salesOrderId),
   index('idx_sales_status').on(table.status),
@@ -2678,6 +2684,9 @@ export interface SalonExpectedStaffMember {
 }
 
 export const saleItems = pgTable('sale_items', {
+  restaurantOrderItemId: uuid('restaurant_order_item_id'),
+  restaurantModifiers: jsonb('restaurant_modifiers'),
+  restaurantNotes: text('restaurant_notes'),
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   saleId: uuid('sale_id').notNull().references(() => sales.id),
@@ -2716,6 +2725,8 @@ export const saleItems = pgTable('sale_items', {
     columns: [table.tenantId, table.originalSaleItemId],
     foreignColumns: [table.tenantId, table.id],
   }),
+  // Both reverse restaurant references are deferred by the migration.
+  foreignKey({ name: 'sale_line_order_fk', columns: [table.tenantId, table.restaurantOrderItemId], foreignColumns: [restaurantOrderItems.tenantId, restaurantOrderItems.id] }),
   index('idx_sale_items_tenant_original').on(table.tenantId, table.originalSaleItemId),
   // Station 4.5: the targets of the composite foreign keys of the ledger. The
   // key of station 4.3 covers (tenant_id, id); the ledger also names the
@@ -2976,12 +2987,13 @@ export const restaurantTables = pgTable('restaurant_tables', {
   occupiedAt: timestamp('occupied_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow(),
-}, (table) => [
+}, (table): import('drizzle-orm/pg-core').PgTableExtraConfigValue[] => [
+  unique('restaurantTables_tenant_id_id_key').on(table.tenantId, table.id),
   foreignKey({
     name: 'restaurant_tables_current_order_id_fkey',
-    columns: [table.currentOrderId],
-    foreignColumns: [restaurantOrders.id],
-  }),
+    columns: [table.tenantId, table.currentOrderId],
+    foreignColumns: [restaurantOrders.tenantId, restaurantOrders.id],
+  }).onDelete('set null'), // SQL clears current_order_id only.
   foreignKey({
     name: 'restaurant_tables_table_group_id_fkey',
     columns: [table.tableGroupId],
@@ -3044,6 +3056,10 @@ export const restaurantOrders = pgTable('restaurant_orders', {
   orderType: orderTypeEnum('order_type').notNull().default('dine_in'),
   status: varchar('status', { length: 50 }).notNull().default('open'),
   customerCount: integer('customer_count').default(1),
+  discountType: discountTypeEnum('discount_type'),
+  discountValue: decimal('discount_value', { precision: 14, scale: 3 }),
+  discountAmount: decimal('discount_amount', { precision: 14, scale: 3 }).notNull().default('0'),
+  discountReason: text('discount_reason'),
   subtotal: decimal('subtotal', { precision: 14, scale: 3 }).notNull().default('0'),
   taxAmount: decimal('tax_amount', { precision: 14, scale: 3 }).notNull().default('0'),
   taxBreakdown: jsonb('tax_breakdown'),
@@ -3067,6 +3083,12 @@ export const restaurantOrders = pgTable('restaurant_orders', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (table) => [
+  unique('restaurantOrders_tenant_id_id_key').on(table.tenantId, table.id),
+  unique('ro_branch_key').on(table.tenantId, table.branchId, table.id),
+  uniqueIndex('ro_running_table').on(table.tenantId, table.tableId)
+    .where(sql`${table.tableId} IS NOT NULL AND ${table.orderType} = 'dine_in' AND ${table.status} IN ('open','closed')`),
+  check('ro_discount_valid', sql`${table.discountAmount} >= 0 AND ${table.discountValue} >= 0`),
+  foreignKey({ name: 'ro_table_fk', columns: [table.tenantId, table.tableId], foreignColumns: [restaurantTables.tenantId, restaurantTables.id] }),
   index('idx_restaurant_orders_status').on(table.status),
   index('idx_restaurant_orders_tenant_status').on(table.tenantId, table.status, table.createdAt),
   index('idx_restaurant_orders_tenant_branch').on(table.tenantId, table.branchId),
@@ -3080,32 +3102,89 @@ export const restaurantOrders = pgTable('restaurant_orders', {
 export const restaurantOrderItems = pgTable('restaurant_order_items', {
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
-  orderId: uuid('order_id').notNull().references(() => restaurantOrders.id),
+  orderId: uuid('order_id').notNull(),
   itemId: uuid('item_id').references(() => items.id),
   itemName: varchar('item_name', { length: 255 }).notNull(),
   quantity: integer('quantity').notNull(),
   unitPrice: decimal('unit_price', { precision: 14, scale: 3 }).notNull(),
+  performers: jsonb('performers').$type<Array<{ userId: string; shareBps: number }>>(),
   modifiers: jsonb('modifiers').default('[]'),
   notes: text('notes'),
   status: varchar('status', { length: 50 }).default('pending'),
-})
+}, (table) => [
+  unique('restaurantOrderItems_tenant_id_id_key').on(table.tenantId, table.id),
+  foreignKey({ name: 'roi_order_fk', columns: [table.tenantId, table.orderId], foreignColumns: [restaurantOrders.tenantId, restaurantOrders.id] }).onDelete('cascade'),
+  check('roi_amounts', sql`${table.quantity} >= 0 AND ${table.unitPrice} >= 0`),
+  index('roi_order').on(table.tenantId, table.orderId),
+])
 
 export const kitchenOrders = pgTable('kitchen_orders', {
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
-  restaurantOrderId: uuid('restaurant_order_id').notNull().references(() => restaurantOrders.id),
+  restaurantOrderId: uuid('restaurant_order_id').notNull(),
+  batchNo: integer('batch_no'),
+  leftScreenAt: timestamp('left_screen_at'),
   status: kitchenOrderStatusEnum('status').notNull().default('pending'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  unique('kitchenOrders_tenant_id_id_key').on(table.tenantId, table.id),
+  foreignKey({ name: 'ko_order_fk', columns: [table.tenantId, table.restaurantOrderId], foreignColumns: [restaurantOrders.tenantId, restaurantOrders.id] }).onDelete('cascade'),
+  check('ko_number', sql`${table.batchNo} > 0`),
+  unique('ko_batch').on(table.tenantId, table.restaurantOrderId, table.batchNo),
+  index('ko_reconcile').on(table.tenantId, table.updatedAt, table.id),
+])
 
 export const kitchenOrderItems = pgTable('kitchen_order_items', {
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
-  kitchenOrderId: uuid('kitchen_order_id').notNull().references(() => kitchenOrders.id),
-  restaurantOrderItemId: uuid('restaurant_order_item_id').notNull().references(() => restaurantOrderItems.id),
+  kitchenOrderId: uuid('kitchen_order_id').notNull(),
+  restaurantOrderItemId: uuid('restaurant_order_item_id').notNull(),
+  submittedQuantity: integer('submitted_quantity'),
+  legacyBaselineQuantity: integer('legacy_baseline_quantity'),
   status: kitchenOrderStatusEnum('status').notNull().default('pending'),
-})
+}, (table) => [
+  unique('kitchenOrderItems_tenant_id_id_key').on(table.tenantId, table.id),
+  foreignKey({ name: 'koi_batch_fk', columns: [table.tenantId, table.kitchenOrderId], foreignColumns: [kitchenOrders.tenantId, kitchenOrders.id] }).onDelete('cascade'),
+  foreignKey({ name: 'koi_line_fk', columns: [table.tenantId, table.restaurantOrderItemId], foreignColumns: [restaurantOrderItems.tenantId, restaurantOrderItems.id] }).onDelete('cascade'),
+  check('koi_quantities', sql`${table.submittedQuantity} > 0 AND ${table.legacyBaselineQuantity} >= 0 AND num_nonnulls(${table.submittedQuantity}, ${table.legacyBaselineQuantity}) <= 1`),
+  uniqueIndex('koi_verified_line').on(table.tenantId, table.kitchenOrderId, table.restaurantOrderItemId).where(sql`${table.submittedQuantity} IS NOT NULL`),
+  index('koi_line').on(table.tenantId, table.restaurantOrderItemId),
+])
+
+export const restaurantOrderItemVoids = pgTable('restaurant_order_item_voids', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+  branchId: uuid('branch_id').notNull(),
+  correctionId: uuid('correction_id').notNull(),
+  restaurantOrderId: uuid('restaurant_order_id').notNull(),
+  restaurantOrderItemId: uuid('restaurant_order_item_id').notNull(),
+  kitchenOrderItemId: uuid('kitchen_order_item_id').notNull(),
+  quantity: integer('quantity').notNull(),
+  unitPrice: decimal('unit_price', { precision: 14, scale: 3 }).notNull(),
+  value: decimal('value', { precision: 16, scale: 3 }).notNull(),
+  reason: text('reason').notNull(),
+  voidedBy: uuid('voided_by').notNull(),
+  voidedAt: timestamp('voided_at', { withTimezone: true }).notNull(),
+  posOpeningEntryId: uuid('pos_opening_entry_id'),
+  acknowledgedBy: uuid('acknowledged_by'),
+  acknowledgedAt: timestamp('acknowledged_at', { withTimezone: true }),
+}, t => [
+  unique('void_correction').on(t.tenantId, t.correctionId, t.kitchenOrderItemId),
+  check('void_amount', sql`${t.quantity} > 0 AND ${t.unitPrice} >= 0 AND ${t.value} = ${t.quantity} * ${t.unitPrice}`),
+  check('void_ack', sql`(${t.acknowledgedAt} IS NULL) = (${t.acknowledgedBy} IS NULL)`),
+  foreignKey({ columns: [t.tenantId, t.branchId, t.restaurantOrderId], foreignColumns: [restaurantOrders.tenantId, restaurantOrders.branchId, restaurantOrders.id] }).onDelete('cascade'),
+  foreignKey({ columns: [t.tenantId, t.restaurantOrderItemId], foreignColumns: [restaurantOrderItems.tenantId, restaurantOrderItems.id] }).onDelete('cascade'),
+  foreignKey({ columns: [t.tenantId, t.kitchenOrderItemId], foreignColumns: [kitchenOrderItems.tenantId, kitchenOrderItems.id] }).onDelete('cascade'),
+  foreignKey({ columns: [t.tenantId, t.voidedBy], foreignColumns: [users.tenantId, users.id] }),
+  foreignKey({ columns: [t.tenantId, t.acknowledgedBy], foreignColumns: [users.tenantId, users.id] }),
+  // The migration limits SET NULL to the opening column.
+  foreignKey({ columns: [t.tenantId, t.branchId, t.posOpeningEntryId], foreignColumns: [posOpeningEntries.tenantId, posOpeningEntries.branchId, posOpeningEntries.id] }).onDelete('set null'),
+  index('void_allocation').on(t.tenantId, t.kitchenOrderItemId),
+  index('void_daily').on(t.tenantId, t.branchId, t.voidedAt, t.voidedBy),
+  index('void_shift').on(t.tenantId, t.posOpeningEntryId, t.voidedBy),
+  index('void_outstanding').on(t.tenantId, t.branchId, t.voidedAt).where(sql`${t.acknowledgedAt} IS NULL`),
+])
 
 // ============================================
 // Recipes & Waste Log (Restaurant / Food Cost)
@@ -5764,7 +5843,7 @@ export const stockTransferItemsRelations = relations(stockTransferItems, ({ one 
 // POS profile relations
 export const posProfilesRelations = relations(posProfiles, ({ one, many }) => ({
   tenant: one(tenants, { fields: [posProfiles.tenantId], references: [tenants.id] }),
-  warehouse: one(warehouses, { fields: [posProfiles.warehouseId], references: [warehouses.id] }),
+  warehouse: one(warehouses, { fields: [posProfiles.tenantId, posProfiles.warehouseId], references: [warehouses.tenantId, warehouses.id] }),
   branch: one(branches, {
     fields: [posProfiles.tenantId, posProfiles.branchId],
     references: [branches.tenantId, branches.id],
@@ -5801,10 +5880,10 @@ export const posProfileItemGroupsRelations = relations(posProfileItemGroups, ({ 
 // POS Opening Entry relations
 export const posOpeningEntriesRelations = relations(posOpeningEntries, ({ one, many }) => ({
   tenant: one(tenants, { fields: [posOpeningEntries.tenantId], references: [tenants.id] }),
-  posProfile: one(posProfiles, { fields: [posOpeningEntries.posProfileId], references: [posProfiles.id] }),
-  user: one(users, { fields: [posOpeningEntries.userId], references: [users.id], relationName: 'posOpeningUser' }),
+  posProfile: one(posProfiles, { fields: [posOpeningEntries.tenantId, posOpeningEntries.posProfileId], references: [posProfiles.tenantId, posProfiles.id] }),
+  user: one(users, { fields: [posOpeningEntries.tenantId, posOpeningEntries.userId], references: [users.tenantId, users.id], relationName: 'posOpeningUser' }),
   cancelledByUser: one(users, { fields: [posOpeningEntries.cancelledBy], references: [users.id], relationName: 'posOpeningCancelledBy' }),
-  warehouse: one(warehouses, { fields: [posOpeningEntries.warehouseId], references: [warehouses.id] }),
+  warehouse: one(warehouses, { fields: [posOpeningEntries.tenantId, posOpeningEntries.warehouseId], references: [warehouses.tenantId, warehouses.id] }),
   branch: one(branches, {
     fields: [posOpeningEntries.tenantId, posOpeningEntries.branchId],
     references: [branches.tenantId, branches.id],
@@ -6095,7 +6174,7 @@ export const salesRelations = relations(sales, ({ one, many }) => ({
   posOpeningEntry: one(posOpeningEntries, { fields: [sales.posOpeningEntryId], references: [posOpeningEntries.id] }),
   user: one(users, { fields: [sales.tenantId, sales.createdBy], references: [users.tenantId, users.id] }),
   workOrder: one(workOrders, { fields: [sales.workOrderId], references: [workOrders.id] }),
-  restaurantOrder: one(restaurantOrders, { fields: [sales.restaurantOrderId], references: [restaurantOrders.id] }),
+  restaurantOrder: one(restaurantOrders, { fields: [sales.tenantId, sales.restaurantOrderId], references: [restaurantOrders.tenantId, restaurantOrders.id] }),
   items: many(saleItems),
   payments: many(payments),
   refunds: many(refunds),
@@ -6533,28 +6612,28 @@ export const restaurantOrdersRelations = relations(restaurantOrders, ({ one, man
   createdByUser: one(users, { fields: [restaurantOrders.createdBy], references: [users.id] }),
   sale: one(sales, { fields: [restaurantOrders.saleId], references: [sales.id] }),
   items: many(restaurantOrderItems),
-  kitchenOrder: one(kitchenOrders),
+  kitchenOrders: many(kitchenOrders),
 }))
 
 // Restaurant Order Items relations
 export const restaurantOrderItemsRelations = relations(restaurantOrderItems, ({ one }) => ({
   tenant: one(tenants, { fields: [restaurantOrderItems.tenantId], references: [tenants.id] }),
-  order: one(restaurantOrders, { fields: [restaurantOrderItems.orderId], references: [restaurantOrders.id] }),
+  order: one(restaurantOrders, { fields: [restaurantOrderItems.tenantId, restaurantOrderItems.orderId], references: [restaurantOrders.tenantId, restaurantOrders.id] }),
   item: one(items, { fields: [restaurantOrderItems.itemId], references: [items.id] }),
 }))
 
 // Kitchen Orders relations
 export const kitchenOrdersRelations = relations(kitchenOrders, ({ one, many }) => ({
   tenant: one(tenants, { fields: [kitchenOrders.tenantId], references: [tenants.id] }),
-  restaurantOrder: one(restaurantOrders, { fields: [kitchenOrders.restaurantOrderId], references: [restaurantOrders.id] }),
+  restaurantOrder: one(restaurantOrders, { fields: [kitchenOrders.tenantId, kitchenOrders.restaurantOrderId], references: [restaurantOrders.tenantId, restaurantOrders.id] }),
   items: many(kitchenOrderItems),
 }))
 
 // Kitchen Order Items relations
 export const kitchenOrderItemsRelations = relations(kitchenOrderItems, ({ one }) => ({
   tenant: one(tenants, { fields: [kitchenOrderItems.tenantId], references: [tenants.id] }),
-  kitchenOrder: one(kitchenOrders, { fields: [kitchenOrderItems.kitchenOrderId], references: [kitchenOrders.id] }),
-  restaurantOrderItem: one(restaurantOrderItems, { fields: [kitchenOrderItems.restaurantOrderItemId], references: [restaurantOrderItems.id] }),
+  kitchenOrder: one(kitchenOrders, { fields: [kitchenOrderItems.tenantId, kitchenOrderItems.kitchenOrderId], references: [kitchenOrders.tenantId, kitchenOrders.id] }),
+  restaurantOrderItem: one(restaurantOrderItems, { fields: [kitchenOrderItems.tenantId, kitchenOrderItems.restaurantOrderItemId], references: [restaurantOrderItems.tenantId, restaurantOrderItems.id] }),
 }))
 
 // Recipes relations
@@ -7342,7 +7421,7 @@ export const taxTemplateItems = pgTable('tax_template_items', {
 export const taxTemplateItemsRelations = relations(taxTemplateItems, ({ one }) => ({
   tenant: one(tenants, { fields: [taxTemplateItems.tenantId], references: [tenants.id] }),
   taxTemplate: one(taxTemplates, { fields: [taxTemplateItems.taxTemplateId], references: [taxTemplates.id] }),
-  account: one(chartOfAccounts, { fields: [taxTemplateItems.accountId], references: [chartOfAccounts.id] }),
+  account: one(chartOfAccounts, { fields: [taxTemplateItems.tenantId, taxTemplateItems.accountId], references: [chartOfAccounts.tenantId, chartOfAccounts.id] }),
 }))
 
 // ==================== PHASE 6: Period Closing ====================

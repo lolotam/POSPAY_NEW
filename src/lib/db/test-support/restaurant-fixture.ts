@@ -1,10 +1,13 @@
 import type { PGlite } from '@electric-sql/pglite'
+import type { Pool } from 'pg'
+import { drizzle as postgres } from 'drizzle-orm/node-postgres'
 import { drizzle } from 'drizzle-orm/pglite'
 import * as schema from '@/lib/db/schema'
 
 // Seed as the migration owner before handing the session to the restricted pool.
-export async function seedRestaurantFixture(pg: PGlite) {
-  const db = drizzle(pg)
+export async function seedRestaurantFixture(pg: PGlite | Pool) {
+  const db = 'exec' in pg ? drizzle(pg) : postgres(pg)
+  const execute = (sql:string, values:unknown[]) => 'exec' in pg ? pg.query(sql,values) : pg.query(sql,values)
   async function company(slug: string) {
     const [tenant] = await db.insert(schema.tenants).values({
       slug, name: slug, email: slug + '@example.test', currency: 'KWD', businessType: 'restaurant',
@@ -26,11 +29,11 @@ export async function seedRestaurantFixture(pg: PGlite) {
         tenantId, activityId: activity.id, code, name: code, isDefault,
       }).returning()
       const branchId = site.id
-      const [warehouse] = await db.insert(schema.warehouses).values({
-        tenantId, branchId, name: code, code, isDefault,
-      }).returning()
-      const warehouseId = warehouse.id
+      const warehouseId = crypto.randomUUID()
       async function open(userId: string, number: string) {
+        await db.insert(schema.warehouses).values({
+          id: warehouseId, tenantId, branchId, name: code, code, isDefault,
+        }).onConflictDoNothing({ target: schema.warehouses.id })
         const [profile] = await db.insert(schema.posProfiles).values({
           tenantId, branchId, warehouseId, name: number, status: 'active',
         }).returning()
@@ -50,12 +53,13 @@ export async function seedRestaurantFixture(pg: PGlite) {
       const [item] = await db.insert(schema.items).values({
         tenantId, name: 'Hummus', sku: code + '-H', sellingPrice: '1.250', costPrice: '0.300',
       }).returning()
-      const [order] = await db.insert(schema.restaurantOrders).values({
-        tenantId, branchId, orderNo: code + '-1', orderType: 'takeaway', total: '1.250', subtotal: '1.250',
-      }).returning()
-      const [line] = await db.insert(schema.restaurantOrderItems).values({
-        tenantId, orderId: order.id, itemId: item.id, itemName: item.name, quantity: 1, unitPrice: '1.250',
-      }).returning()
+      // Seed only predecessor columns so the same data can exercise pending replay.
+      const order = { id: crypto.randomUUID(), tenantId, branchId }
+      await execute(`insert into restaurant_orders (id,tenant_id,branch_id,order_no,order_type,total,subtotal)
+        values ($1,$2,$3,$4,'takeaway',1.250,1.250)`, [order.id, tenantId, branchId, code + '-1'])
+      const line = { id: crypto.randomUUID(), tenantId, itemId: item.id, itemName: item.name }
+      await execute(`insert into restaurant_order_items (id,tenant_id,order_id,item_id,item_name,quantity,unit_price)
+        values ($1,$2,$3,$4,$5,1,1.250)`, [line.id, tenantId, order.id, item.id, item.name])
       return { branchId, warehouseId, order, line, open }
     }
     return { tenantId, actor, branch }

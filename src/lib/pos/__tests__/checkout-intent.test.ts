@@ -833,3 +833,17 @@ describe('POS checkout intent', () => {
     })
   })
 })
+
+it('separates two bill attempts and keeps exact method and key',async()=>{
+ const api=await import('../checkout-intent')
+ for(const billId of ['one','two']){
+   const scope={tenantId:'a',userId:'u',kind:'sale' as const,billId}
+   const intent=api.beginIntent(scope)
+   expect(api.persistAttempt(intent,{method:'DELETE',endpoint:'/api/'+billId,body:{billId}})).toBe(true)
+ }
+ for(const billId of ['one','two']){
+   const scope={tenantId:'a',userId:'u',kind:'sale' as const,billId}
+   expect(api.getPendingAttempt(scope)).toMatchObject({method:'DELETE',body:{billId}})
+   api.clearIntent(scope)
+ }
+})

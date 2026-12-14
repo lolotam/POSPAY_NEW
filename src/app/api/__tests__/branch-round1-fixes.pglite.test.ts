@@ -167,7 +167,7 @@ function useActor(userId: string, role: Role = 'owner', tenantId = TENANT_A) {
 function makeRequest(url: string, method: string, body?: unknown): NextRequest {
   return new NextRequest(url, {
     method,
-    headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+    headers: body !== undefined ? { 'Content-Type': 'application/json', ...((url.includes('/restaurant-orders') || url.endsWith('/sales')) ? { 'Idempotency-Key': crypto.randomUUID() } : {}) } : undefined,
     body: body !== undefined ? JSON.stringify(body) : undefined,
   })
 }
@@ -504,6 +504,7 @@ describe('Station 1.8 fix round 1 (commit 987f5b1) adversarial tests (PGlite)', 
       useActor(USER_2, 'waiter')
       const noShiftOrderRes = await createRestaurantOrder(
         makeRequest('http://localhost/api/restaurant-orders', 'POST', {
+          items: [{ itemId: ITEM_ID, quantity: 1, unitPrice: '12.000' }],
           orderType: 'takeaway',
         })
       )
@@ -518,27 +519,28 @@ describe('Station 1.8 fix round 1 (commit 987f5b1) adversarial tests (PGlite)', 
       // Create restaurant order WITHOUT posOpeningEntryId -> takes shift branch BRANCH_B
       const shiftOrderRes = await createRestaurantOrder(
         makeRequest('http://localhost/api/restaurant-orders', 'POST', {
-          orderType: 'takeaway',
+          items: [{ itemId: ITEM_ID, quantity: 1, unitPrice: '12.000' }],
+          orderType: 'takeaway', customerId: CUSTOMER_ID,
         })
       )
       expect(shiftOrderRes.status).toBe(200)
-      const shiftOrder = (await shiftOrderRes.json()) as { id: string; branchId: string | null }
+      const shiftOrder = (await shiftOrderRes.json()) as { id: string; updatedAt: string; items: {id:string}[]; branchId: string | null }
       expect(shiftOrder.branchId).toBe(BRANCH_B)
 
       // Paying that order via POST /api/sales in the same shift succeeds
       const payRes = await createSale(
         makeRequest('http://localhost/api/sales', 'POST', {
           customerId: CUSTOMER_ID,
-          restaurantOrderId: shiftOrder.id,
+          restaurantOrderId: shiftOrder.id, orderType: 'takeaway', expectedUpdatedAt: shiftOrder.updatedAt,
           posOpeningEntryId: openingB.id,
           warehouseId: WH_B1,
-          cartItems: [{ itemId: ITEM_ID, name: 'Menu / Part Item', quantity: 1, unitPrice: 12, discount: 0 }],
+          cartItems: [{ itemId: ITEM_ID, name: 'Menu / Part Item', quantity: 1, restaurantOrderItemId: shiftOrder.items[0].id, unitPrice: '12.000', total: '12.000', discount: '0' }],
           paymentMethod: 'cash',
-          subtotal: 12,
-          discount: 0,
-          tax: 0,
-          total: 12,
-          amountPaid: 12,
+          subtotal: '12.000',
+          discount: '0.000',
+          tax: '0.000',
+          total: '12.000',
+          amountPaid: '12.000',
         })
       )
       expect(payRes.status).toBe(200)

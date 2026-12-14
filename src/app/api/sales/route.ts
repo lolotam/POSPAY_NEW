@@ -1,3 +1,5 @@
+import { verifyCheckout, nextBillVersion } from '@/lib/pos/restaurant-bill'
+import { settleKitchen } from '@/lib/pos/restaurant-kitchen'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
@@ -998,6 +1000,16 @@ export async function POST(request: NextRequest) {
         let operationBranchId!: string
 
         return runIdempotentWrite(db, reservation, async () => {
+          // A revision-bound hold must still report the original shift conflict.
+          const restaurantCheckout = !isReturn && (restaurantOrderId || session.user.businessType === 'restaurant')
+          const validateHoldFirst = restaurantCheckout && heldSaleId && heldSaleRevision && !restaurantOrderId
+          if (restaurantCheckout && !validateHoldFirst) {
+            const denied = requirePermission(session,'manageRestaurantOrders')
+            if (denied) return denied
+            if (!restaurantOrderId || !parsed.data.restaurant || heldSaleId || !idempotencyKey) {
+              return NextResponse.json({error:'A confirmed restaurant bill is required'}, {status:400})
+            }
+          }
           // The currency of the tenant decides the number of decimals of every
           // amount in this request. The lookup is one query; when the database
           // cannot answer it the request continues with the default currency
@@ -1543,6 +1555,10 @@ export async function POST(request: NextRequest) {
             }
           }
 
+          if (validateHoldFirst) {
+            return NextResponse.json({error:'A confirmed restaurant bill is required'}, {status:400})
+          }
+
           if (!shiftCheck.ok) {
             return NextResponse.json(
               shiftCheck.reason
@@ -1563,6 +1579,10 @@ export async function POST(request: NextRequest) {
           if (orderBranchId) {
             await lockBranchTableBills(db, session.user.tenantId, orderBranchId)
           }
+
+          const restaurant = restaurantOrderId && !isReturn
+            ? await verifyCheckout(db, session.user.tenantId, scopeOf(session), parsed.data) : null
+          let restaurantOrderUpdatedAt: Date | undefined
 
           // Resolve denormalized names
           let resolvedCustomerName = customerName
@@ -1735,7 +1755,7 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: 'Tax calculation mismatch. Please refresh and try again.' }, { status: 400 })
           }
           const netLineTotals = expandedCartItems.map((line) => line.total)
-          const taxableLineTotals = compareMoney(finalDiscount, '0', currency) > 0
+          const taxableLineTotals = restaurant ? restaurant.ordered.map(row => row.taxable) : compareMoney(finalDiscount, '0', currency) > 0
             ? allocate(subMoney(calculatedSubtotal, finalDiscount, currency), netLineTotals, currency)
             : netLineTotals
           const taxLines = expandedCartItems.map((line, index) => ({
@@ -1750,7 +1770,7 @@ export async function POST(request: NextRequest) {
           storedBreakdown = serverTaxResult.taxBreakdown
           // Older checkouts can declare taxes for a sale with no resolved templates.
           // Recompute those taxes on the same discounted bases as template taxes.
-          if (customer?.taxExempt !== true && bodyTaxBreakdown?.length &&
+          if (!restaurant && customer?.taxExempt !== true && bodyTaxBreakdown?.length &&
               perItemTax?.every((line) => line.taxTemplateId === null) &&
               !bodyTaxBreakdown.some((component) => component.taxComponentId) &&
               !cartItems.some((line) => line.taxTemplateId || line.taxBreakdown?.some((component) => component.taxComponentId))) {
@@ -1765,7 +1785,7 @@ export async function POST(request: NextRequest) {
             storedBreakdown = legacy.taxBreakdown
           }
           finalTax = moneyNumber(sumMoney((storedBreakdown ?? []).map((part) => part.amount), currency), currency)
-          const exclusiveTax = computePosExclusiveTax(storedBreakdown ?? [], currency)
+          const exclusiveTax = restaurant?.tax.exclusiveTax ?? computePosExclusiveTax(storedBreakdown ?? [], currency)
           let loyaltyValue = '0'
           if (loyaltyPointsRedeemed && loyaltyPointsRedeemed > 0) {
             if (!customerId || !customer) {
@@ -1863,7 +1883,9 @@ export async function POST(request: NextRequest) {
             // the item plus the price of its modifiers, and the price of a
             // modifier is the price of the database, never the price the
             // client sent.
-            const linePrices = await resolveCartLinePrices({
+            const linePrices = restaurant ? new Map<number, {price:string;error?:string}>(
+              restaurant.ordered.map((entry,index)=>[index,{price:entry.fields.unitPrice}])
+            ) : await resolveCartLinePrices({
               db,
               tenantId: session.user.tenantId,
               currency,
@@ -2221,6 +2243,7 @@ export async function POST(request: NextRequest) {
                 return { errorResponse: NextResponse.json({ error: 'Restaurant order already invoiced' }, { status: 409 }) }
               }
 
+              if (restaurant) await settleKitchen(tx as unknown as TenantDb,restaurant.order)
               linkedRestaurantOrderId = lockedOrder.id
             }
 
@@ -3145,6 +3168,7 @@ export async function POST(request: NextRequest) {
               costCenterId: costCenterId || null,
               workOrderId: workOrderId || null,
               restaurantOrderId: restaurantOrderId || null,
+              ...restaurant?.snapshot,
               // Station 4.5: the marks of the invoice (section 2.2).
               salonPostingEpoch: salonActivation === null ? 0 : 1,
               salonPostingWriter: salonActivation === null ? null : 'pos',
@@ -3246,13 +3270,14 @@ export async function POST(request: NextRequest) {
                   ...(isReturn
                     ? {}
                     : { tipAmount: toDbAmount(saleTipText, currency, { integerDigits: 11 }) }),
-                  updatedAt: new Date(),
+                  updatedAt: nextBillVersion,
                 })
                 .where(and(
                   eq(restaurantOrders.id, linkedRestaurantOrderId),
                   eq(restaurantOrders.tenantId, session.user.tenantId),
                 ))
-                .returning({ id: restaurantOrders.id })
+                .returning({ id: restaurantOrders.id,updatedAt:restaurantOrders.updatedAt })
+              restaurantOrderUpdatedAt = updatedOrders[0]?.updatedAt
 
               if (updatedOrders.length !== 1) {
                 return { errorResponse: NextResponse.json({ error: 'Restaurant order could not be invoiced' }, { status: 409 }) }
@@ -3483,6 +3508,7 @@ export async function POST(request: NextRequest) {
               taxTemplateId: itemTaxTemplateId,
               taxBreakdown: toTaxBreakdownJson(itemTaxBreakdown ?? null),
               total: toDbAmount(cartItem.total, currency, { integerDigits: 11 }), // Negative for returns
+              ...restaurant?.ordered[cartItem.cartIndex]?.fields,
               serialNumberIds: cartItem.serialNumberIds?.length ? cartItem.serialNumberIds : null,
               // Station 4.3: a return line keeps the line of the original sale
               // it comes from. The next return of the same invoice is matched
@@ -4417,7 +4443,7 @@ export async function POST(request: NextRequest) {
             }
 
           }
-          return NextResponse.json(result)
+          return NextResponse.json(restaurant ? {...result,restaurantOrderUpdatedAt} : result)
         }, {
           operationBranch: () => operationBranchId,
           scope: scopeOf(session),

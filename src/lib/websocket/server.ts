@@ -34,6 +34,8 @@ const MAX_CONNECTIONS_PER_TENANT = 100
  * cannot bring an old scope back.
  */
 interface ConnectionScopeState {
+  restaurantAccess?: boolean
+  tableAccess?: boolean
   /** The tenant `users.id` the scope belongs to (the `uid` claim of the token). */
   uid?: string
   /** The scope of the connection; `undefined` when it was never loaded (fail closed). */
@@ -80,6 +82,8 @@ interface DecodedToken {
 
 /** What the scope loader answers for one connection. */
 export interface ConnectionScope {
+  restaurantAccess?: boolean
+  tableAccess?: boolean
   /** The branch scope of the person. */
   scope: BranchScope
   /** False when the person is inactive: the connection is closed (B21). */
@@ -264,7 +268,7 @@ class WebSocketManager {
       existingClient.tenantId = decoded.tenantId
       existingClient.mode = decoded.mode
       existingClient.uid = decoded.uid
-      existingClient.scope = loaded.scope
+      Object.assign(existingClient, loaded)
       existingClient.tokenExp = decoded.exp
 
       // Reset subscriptions
@@ -302,7 +306,7 @@ class WebSocketManager {
       subscriptions: new Set(),
       isAlive: true,
       uid: decoded.uid,
-      scope: loaded.scope,
+      ...loaded,
       tokenExp: decoded.exp,
     }
 
@@ -508,7 +512,7 @@ class WebSocketManager {
    * When no loader is registered the connection keeps no scope at all, and a
    * connection without a scope receives no event of a branch entity type.
    */
-  private async loadConnectionScope(decoded: DecodedToken): Promise<{ scope?: BranchScope } | null> {
+  private async loadConnectionScope(decoded: DecodedToken): Promise<ConnectionScopeState | null> {
     if (decoded.mode !== 'tenant' || !decoded.tenantId) return {}
     if (!decoded.uid) return null
     if (!this.scopeLoader) return {}
@@ -516,7 +520,7 @@ class WebSocketManager {
     try {
       const loaded = await this.scopeLoader(decoded.tenantId, decoded.uid)
       if (!loaded.active) return null
-      return { scope: loaded.scope }
+      return { scope: loaded.scope, restaurantAccess: loaded.restaurantAccess, tableAccess: loaded.tableAccess }
     } catch (error) {
       console.error('[WebSocket] Scope load failed:', (error as Error)?.message || error)
       return null
@@ -537,6 +541,8 @@ class WebSocketManager {
     entityType: EntityType,
     branchIds?: string[]
   ): boolean {
+    if ((entityType === 'restaurant-order' || entityType === 'kitchen-order') && !client.restaurantAccess) return false
+    if (entityType === 'table' && (!client.tableAccess || client.scope?.mode !== 'company')) return false
     // Codex final review P1 #1: a ledger event names the voucher behind it, so
     // it reaches a company-wide connection only.
     if (COMPANY_ONLY_ENTITY_TYPES.has(entityType)) {
@@ -569,7 +575,9 @@ class WebSocketManager {
       type: message.type,
       action: message.action,
       tenantId: message.tenantId,
-      userId: message.userId,
+      ...(message.userId === undefined ? {} : { userId: message.userId }),
+      ...(message.type === 'kitchen-order' && typeof message.data?.restaurantOrderId === 'string'
+        ? { restaurantOrderId: message.data.restaurantOrderId } : {}),
       id: message.id,
       timestamp: message.timestamp,
     }
@@ -863,8 +871,8 @@ class WebSocketManager {
         }
         const prevWsScope = ws?.scope
         const prevSseScope = sse?.scope
-        if (ws) ws.scope = loaded.scope
-        if (sse) sse.scope = loaded.scope
+        if (ws) Object.assign(ws, { scope: loaded.scope, restaurantAccess: loaded.restaurantAccess, tableAccess: loaded.tableAccess })
+        if (sse) Object.assign(sse, { scope: loaded.scope, restaurantAccess: loaded.restaurantAccess, tableAccess: loaded.tableAccess })
         // A narrowed scope drops the resource subscriptions it no longer allows.
         if (ws) await this.pruneResourceSubscriptions(ws, loaded.scope)
         // Notify the client UI so any cached company-level scope is dropped immediately.
@@ -978,7 +986,7 @@ class WebSocketManager {
       write: writeFn,
       end: endFn,
       uid: decoded.uid,
-      scope: loaded.scope,
+      ...loaded,
       tokenExp: decoded.exp,
     })
 

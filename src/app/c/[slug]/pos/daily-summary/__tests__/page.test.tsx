@@ -23,6 +23,7 @@ jest.mock('next-auth/react', () => ({
   useSession: jest.fn(() => ({ data: null, status: 'unauthenticated' })),
 }))
 
+const mockSummarySubscription=jest.fn()
 jest.mock('@/hooks/useRealtimeData', () => {
   const { useEffect, useRef } = jest.requireActual('react')
   return {
@@ -30,7 +31,8 @@ jest.mock('@/hooks/useRealtimeData', () => {
     // keeps the last callback in a ref: a new callback does not start another
     // read. The mock behaves the same way, so a page that stops reading the
     // summary of the chosen date fails the test below.
-    useRealtimeData: (fetchFn: () => void) => {
+    useRealtimeData: (fetchFn: () => void,options:object) => {
+      mockSummarySubscription(options)
       const read = useRef(fetchFn)
       useEffect(() => {
         read.current = fetchFn
@@ -144,6 +146,13 @@ describe('DailySummaryPage', () => {
     localStorage.clear()
   })
 
+  it('subscribes to authorized restaurant withdrawals without losing either shift event',async()=>{
+    renderWithIntl(<CompanyContextProvider value={KWD_COMPANY}><DailySummaryPage/></CompanyContextProvider>)
+    await waitFor(()=>expect(mockSummarySubscription).toHaveBeenCalledWith(expect.objectContaining({
+      entityType:expect.arrayContaining(['restaurant-order','pos-shift','pos-closing']),
+      reconcile:true,
+    })))
+  })
   it('gives the date field the shared input marker and the 44px responsive minima', async () => {
     renderWithIntl(
       <CompanyContextProvider value={KWD_COMPANY}>

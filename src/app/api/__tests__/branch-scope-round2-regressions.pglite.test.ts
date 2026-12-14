@@ -869,8 +869,8 @@ describe('Station 1.9a: fix round 2 regressions (PGlite)', () => {
 
       const res = await updateRestaurantOrder(
         makeRequest(`http://localhost/api/restaurant-orders/${orderId}`, 'PUT', {
-          status: 'completed',
-        }),
+          status: 'completed', expectedUpdatedAt: '2026-12-01T00:00:00.000Z',
+        }, { 'Idempotency-Key': crypto.randomUUID() }),
         idParams(orderId)
       )
 

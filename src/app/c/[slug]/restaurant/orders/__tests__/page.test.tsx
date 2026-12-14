@@ -5,7 +5,8 @@
  * language of the screen, and a reason the tenant typed keeps its own text.
  */
 
-import { screen } from '@testing-library/react'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { toast } from '@/components/ui/toast'
 import { renderWithIntl } from '@/test-utils/intl'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
 
@@ -149,5 +150,29 @@ describe('restaurant orders list', () => {
     renderPage('en')
 
     expect(await screen.findByText('Wrong order')).toBeInTheDocument()
+  })
+})
+
+describe.each(['ar','en'] as const)('order creation errors in %s', locale=>{
+  it.each(['network','table'])('localizes %s failures without exposing raw text',async failure=>{
+    const report=jest.spyOn(toast,'error').mockImplementation(()=>undefined)
+    const ar=locale==='ar'
+    try {
+      global.fetch=jest.fn(async (url:string,init?:RequestInit)=>{
+        if(init?.method==='POST'){
+          if(failure==='network')throw new Error('Private network detail')
+          return {ok:false,json:async()=>({code:'TABLE_UNAVAILABLE',error:'Private SQL detail'})}
+        }
+        return {ok:true,json:async()=>url.includes('/api/items')?[{id:'item',name:'Hummus',sellingPrice:'1.250'}]:[]}
+      }) as unknown as typeof fetch
+      renderPage(locale)
+      fireEvent.click(await screen.findByRole('button',{name:ar?'طلب جديد':'New Order'}))
+      fireEvent.click(await screen.findByRole('button',{name:'Hummus'}))
+      fireEvent.click(await screen.findByRole('button',{name:ar?'إنشاء الطلب':'Create Order'}))
+      const expected=failure==='table'
+        ? (ar?'الطاولة غير متاحة. اختر طاولة أخرى.':'Table is not available. Choose another table.')
+        : (ar?'تعذّر إنشاء الطلب':'Failed to create order')
+      await waitFor(()=>expect(report).toHaveBeenCalledWith(expected))
+    } finally {report.mockRestore()}
   })
 })

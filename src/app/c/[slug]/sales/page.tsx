@@ -350,9 +350,10 @@ export default function SalesPage() {
         body: JSON.stringify({ voidReason: reason }),
       })
       if (res.ok) {
+        const needsTable = (await res.json().catch(()=>null))?.warningCode === 'TABLE_REASSIGN_REQUIRED'
         setShowVoidModal(false)
         setVoidingSaleId(null)
-        setAlertModal({ open: true, title: t('salesList.voidedTitle'), message: t('salesList.voidedMessage', { invoiceNo: voidingSaleNo }), variant: 'success' })
+        setAlertModal({ open: true, title: t('salesList.voidedTitle'), message: t(needsTable ? 'salesList.voidTableInUse' : 'salesList.voidedMessage', { invoiceNo: voidingSaleNo }), variant: 'success' })
         fetchSales()
       } else {
         const data = await res.json().catch(() => null)

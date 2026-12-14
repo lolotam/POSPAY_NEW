@@ -1,6 +1,6 @@
 'use client'
 
-import { useMoneyLocale } from '@/hooks/useMoneyLocale'
+import {SentItemVoids,type VoidTotals} from '@/components/pos/SentItemVoids'
 import { useState, useCallback, useEffect, useRef } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
 import { compareMoney, isZeroMoney, sumMoney } from '@/lib/money'
@@ -8,6 +8,7 @@ import { CalendarDays, TrendingUp, TrendingDown, DollarSign, Receipt, AlertTrian
 import { useRealtimeData, useCurrency } from '@/hooks'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
 import { useSelectedBranch } from '@/hooks/useSelectedBranch'
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useFormatting } from '@/hooks/useFormatting'
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { Input } from '@/components/ui/input'
@@ -40,7 +41,7 @@ interface ShiftSummary {
   reconciliation: ReconciliationItem[]
 }
 
-interface DailySummaryData {
+interface DailySummaryData extends VoidTotals {
   date: string
   totalShifts: number
   summary: {
@@ -202,7 +203,7 @@ export default function DailySummaryPage() {
       })
   }, [selectedDate, branchId])
 
-  useRealtimeData(fetchSummary, { entityType: ['pos-shift', 'pos-closing'] })
+  useRealtimeData(fetchSummary, { entityType: ['pos-shift', 'pos-closing', 'restaurant-order'], reconcile:true, requiresCompanyScope:false })
 
   // Station 1.8 (K1): the summary on the screen belongs to the branch of the
   // header. When the branch changes, the summary is read again, so the
@@ -334,6 +335,7 @@ export default function DailySummaryPage() {
           </div>
         )}
 
+        {visibleData && <SentItemVoids data={visibleData} currency={currency}/>}
         {/* Summary Cards */}
         {summary && (
           <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-6">
@@ -390,8 +392,8 @@ export default function DailySummaryPage() {
               <h3 className="font-semibold text-pp-fg">{t('dailySummary.reconciliation')}</h3>
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
+              <table className="w-full whitespace-nowrap text-xs sm:text-sm">
+                <thead className="text-[11px] sm:text-sm">
                   <tr className="border-b bg-pp-surface-2">
                     <th className="text-start p-3 font-medium text-pp-fg-soft">{t('dailySummary.method')}</th>
                     <th className="text-end p-3 font-medium text-pp-fg-soft">{t('dailySummary.opening')}</th>
@@ -476,7 +478,7 @@ export default function DailySummaryPage() {
                       className="w-full flex items-center justify-between p-4 text-start hover:bg-pp-surface-2 transition-colors min-h-[44px] xl:min-h-0"
                     >
                       <div className="flex items-center gap-4">
-                        {isExpanded ? <ChevronDown size={16} className="text-pp-fg-muted" /> : <ChevronRight size={16} className="text-pp-fg-muted rtl:-scale-x-100" aria-hidden="true" />}
+                        {isExpanded ? <ChevronDown size={16} className="text-pp-fg-muted" aria-hidden="true" /> : <ChevronRight size={16} className="text-pp-fg-muted rtl:-scale-x-100" aria-hidden="true" />}
                         <div>
                           <div className="flex items-center gap-2">
                             <span className="font-medium text-pp-fg">{shift.entryNumber}</span>
@@ -526,8 +528,8 @@ export default function DailySummaryPage() {
                           className="overflow-x-auto"
                           data-testid="shift-reconciliation-scroll"
                         >
-                          <table className="w-full text-xs sm:text-sm">
-                            <thead>
+                          <table className="w-full whitespace-nowrap text-xs sm:text-sm">
+                            <thead className="text-[11px] sm:text-sm">
                               <tr className="text-xs text-pp-fg-muted border-b">
                                 <th className="text-start py-2 font-medium">{t('dailySummary.method')}</th>
                                 <th className="text-end py-2 font-medium">{t('dailySummary.opening')}</th>

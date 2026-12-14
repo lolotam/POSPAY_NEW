@@ -120,11 +120,12 @@ it.each(['ar', 'en'] as const)('keeps fractional quantities in warehouse setting
   expect(row.getByText('1.125')).toBeInTheDocument()
 })
 
-it('localizes the delivery status filter in Arabic', () => {
+it('localizes the delivery status filter in Arabic', async () => {
   renderPage(<DeliveriesPage />, 'ar')
-  expect(screen.queryByRole('option', { name: 'All Statuses' })).toBeNull()
-  expect(screen.getByRole('option', { name: 'كل الحالات' })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'إرسال للتوصيل' })).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('combobox', { name: 'كل الحالات' }))
+  expect(await screen.findByRole('option', { name: 'كل الحالات' })).toBeInTheDocument()
+  expect(screen.queryByRole('option', { name: 'All Statuses' })).toBeNull()
 })
 
 it('localizes the reservations table caption in Arabic', async () => {
@@ -164,6 +165,7 @@ it.each(['ar', 'en'] as const)('uses the tenant day for HR recovery instants in 
 
 it.each(['ar', 'en'] as const)('uses the tenant clock for delivery instants in %s', async (locale) => {
   renderPage(<DeliveriesPage />, locale)
+  expect(await screen.findByText(locale === 'ar' ? 'د.ك 1,234.567' : 'KWD 1,234.567')).toBeVisible()
   expect(await screen.findByText('02:15')).toBeInTheDocument()
 })
 

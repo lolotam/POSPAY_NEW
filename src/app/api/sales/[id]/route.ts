@@ -1,7 +1,9 @@
+import {isRunningTableConflict} from '@/lib/pos/restaurant-table-conflict'
+import {lockDiningTables, nextBillVersion} from '@/lib/pos/restaurant-bill'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { sales, saleItems, stockMovements, payments, customers, customerCreditTransactions, warehouseStock, loyaltyTransactions, salesOrders, salesOrderItems, refunds, giftCards, giftCardTransactions, restaurantOrders } from '@/lib/db/schema'
+import { sales, saleItems, stockMovements, payments, customers, customerCreditTransactions, warehouseStock, loyaltyTransactions, salesOrders, salesOrderItems, refunds, giftCards, giftCardTransactions, restaurantTables, restaurantOrders } from '@/lib/db/schema'
 import { eq, and, asc, inArray, isNull, ne, or, sql, type SQL } from 'drizzle-orm'
 import { hasPermission, requirePermission } from '@/lib/auth/roles'
 import { allocateSerials } from '@/lib/inventory/serial-numbers'
@@ -70,17 +72,19 @@ export async function GET(
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
       const sale = await db.query.sales.findFirst({
-        where: eq(sales.id, id),
+        where: and(eq(sales.tenantId,session.user.tenantId),eq(sales.id, id)),
         with: {
           customer: true,
           user: { columns: { id: true, fullName: true, email: true, role: true } },
           items: {
+            where:(line,{eq})=>eq(line.tenantId,session.user.tenantId),
             with: {
               item: true,
               // Station 4.3: the people who served the line, with their name
               // (the name comes from the join to the user, so a renamed
               // person shows the new name).
               performers: {
+                where:(person,{eq})=>eq(person.tenantId,session.user.tenantId),
                 with: {
                   user: { columns: { id: true, fullName: true } },
                 },
@@ -92,6 +96,7 @@ export async function GET(
           // proportional split of a refund therefore lands on the same
           // tender on both sides.
           payments: {
+            where:(payment,{eq})=>eq(payment.tenantId,session.user.tenantId),
             orderBy: () => paymentRowsInTenderOrder,
           },
         },
@@ -569,6 +574,25 @@ export async function PUT(
         for (const branchId of [...voidBranchIds].sort()) {
           await lockBranchTableBills(tx, session.user.tenantId, branchId)
         }
+
+        // Match drawer settlement: branch, order and dining table before ledger locks.
+        const [voidLinkedOrder] = await tx
+          .select({
+            id: restaurantOrders.id,
+            status: restaurantOrders.status,
+            tableId: restaurantOrders.tableId, orderType: restaurantOrders.orderType,
+          })
+          .from(restaurantOrders)
+          .where(and(
+            eq(restaurantOrders.tenantId, session.user.tenantId),
+            or(...voidOrderLinks),
+          ))
+          .limit(1)
+          .for('update')
+        const [table] = voidLinkedOrder?.status === 'completed' &&
+          voidLinkedOrder.orderType === 'dine_in' && voidLinkedOrder.tableId
+          ? await lockDiningTables(tx as unknown as TenantDb, session.user.tenantId, [voidLinkedOrder.tableId])
+          : []
 
         // Lock and get current sale (RLS scopes the query)
         const [sale] = await tx
@@ -1060,31 +1084,44 @@ export async function PUT(
         // carries an invoice, and the table would owe money that nobody can
         // collect. The order goes back to the state the drawer settles from
         // ('closed'), and the link to the void invoice is cut.
-        const [voidLinkedOrder] = await tx
-          .select({
-            id: restaurantOrders.id,
-            status: restaurantOrders.status,
-          })
-          .from(restaurantOrders)
-          .where(and(
-            eq(restaurantOrders.tenantId, session.user.tenantId),
-            or(...voidOrderLinks),
-          ))
-          .limit(1)
-          .for('update')
-
+        let needsTable = false
+        let reclaimedTableId: string | null = null
         let reopenedOrderId: string | null = null
         if (voidLinkedOrder && voidLinkedOrder.status === 'completed') {
-          await tx.update(restaurantOrders)
-            .set({
+          const {tableId,orderType} = voidLinkedOrder
+          const tenantId = session.user.tenantId
+          const reopen = (db: typeof tx, detach: boolean) =>
+            db.update(restaurantOrders).set({
+              ...(detach && {tableId:null}),
               status: 'closed',
               saleId: null,
-              updatedAt: new Date(),
-            })
-            .where(and(
-              eq(restaurantOrders.id, voidLinkedOrder.id),
-              eq(restaurantOrders.tenantId, session.user.tenantId),
-            ))
+              updatedAt: nextBillVersion,
+            }).where(and(eq(restaurantOrders.id,voidLinkedOrder.id),eq(restaurantOrders.tenantId,tenantId)))
+          if (orderType === 'dine_in' && tableId) {
+            const [other] = await tx.select({id:restaurantOrders.id}).from(restaurantOrders)
+              .where(and(eq(restaurantOrders.tenantId,tenantId),eq(restaurantOrders.tableId,tableId),
+                eq(restaurantOrders.orderType,'dine_in'),inArray(restaurantOrders.status,['open','closed']),
+                ne(restaurantOrders.id,voidLinkedOrder.id))).limit(1)
+            if (table?.isActive && !other && (table.currentOrderId === voidLinkedOrder.id ||
+              (!table.currentOrderId && ['available','reserved'].includes(table.status)))) {
+              // A unique violation aborts the statement's transaction. Use a savepoint
+              // so a late table collision cannot undo the invoice reversal.
+              try {
+                await tx.transaction(async savepoint => {
+                  await reopen(savepoint, false)
+                })
+                reclaimedTableId = tableId
+              } catch (error) {
+                if (!isRunningTableConflict(error)) throw error
+              }
+              if (reclaimedTableId) {
+                await tx.update(restaurantTables).set({status:'occupied',currentOrderId:voidLinkedOrder.id,occupiedAt:new Date()})
+                  .where(and(eq(restaurantTables.tenantId,tenantId),eq(restaurantTables.id,tableId)))
+              }
+            }
+            needsTable = !reclaimedTableId
+          }
+          if (!reclaimedTableId) await reopen(tx, needsTable)
           reopenedOrderId = voidLinkedOrder.id
         }
 
@@ -1097,7 +1134,7 @@ export async function PUT(
 
         // WS-2/WS-3: Return affected itemIds and warehouseId for specific broadcasts
         const affectedItemIds = [...new Set(saleItemsList.map(i => i.itemId).filter(Boolean))] as string[]
-        return { voidedSale, affectedItemIds, warehouseId: sale.warehouseId, restoredSalesOrderId, reopenedOrderId }
+        return { voidedSale, affectedItemIds, warehouseId: sale.warehouseId, restoredSalesOrderId, reopenedOrderId, reclaimedTableId, needsTable }
       })
 
       // Broadcast the change to connected clients
@@ -1110,6 +1147,7 @@ export async function PUT(
       })
       // Fix round 3 (MEDIUM): the order of a voided invoice was reopened, so
       // the Orders screen sees the table that can be invoiced again.
+      if (result.reclaimedTableId) logAndBroadcast(session.user.tenantId,'table','updated',result.reclaimedTableId)
       if (result.reopenedOrderId) {
         logAndBroadcast(session.user.tenantId, 'restaurant-order', 'updated', result.reopenedOrderId, {
           branchIds: [result.voidedSale.branchId],
@@ -1128,7 +1166,7 @@ export async function PUT(
         logAndBroadcast(session.user.tenantId, 'sales-order', 'updated', result.restoredSalesOrderId)
       }
 
-      return NextResponse.json(result.voidedSale)
+      return NextResponse.json(result.needsTable ? {...result.voidedSale,warningCode:'TABLE_REASSIGN_REQUIRED'} : result.voidedSale)
     })
   } catch (error) {
     const message = error instanceof Error ? error.message : ''

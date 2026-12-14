@@ -80,18 +80,21 @@ export async function PUT(
       const { name, area, capacity, status, positionX, positionY, width, height, shape, rotation } = parsed.data
 
       // Verify table exists
-      const existing = await db.query.restaurantTables.findFirst({
-        where: eq(restaurantTables.id, id),
-      })
+      const [existing] = await db.select().from(restaurantTables)
+        .where(and(eq(restaurantTables.tenantId, session.user.tenantId), eq(restaurantTables.id, id))).for('update')
 
       if (!existing) {
         return NextResponse.json({ error: 'Table not found' }, { status: 404 })
       }
 
+      if (existing.currentOrderId && status !== undefined && status !== existing.status) {
+        return NextResponse.json({ error: 'Table in use' }, { status: 409 })
+      }
       // Check for duplicate name (if name is being changed)
       if (name && name !== existing.name) {
         const duplicate = await db.query.restaurantTables.findFirst({
           where: and(
+            eq(restaurantTables.tenantId, session.user.tenantId),
             eq(restaurantTables.name, name),
             eq(restaurantTables.isActive, true),
             ne(restaurantTables.id, id)
@@ -119,7 +122,7 @@ export async function PUT(
 
       const [updated] = await db.update(restaurantTables)
         .set(updateData)
-        .where(eq(restaurantTables.id, id))
+        .where(and(eq(restaurantTables.tenantId, session.user.tenantId), eq(restaurantTables.id, id)))
         .returning()
 
       // Broadcast the change
@@ -161,18 +164,18 @@ export async function DELETE(
       const { id } = paramsParsed.data
 
       // Verify table exists
-      const existing = await db.query.restaurantTables.findFirst({
-        where: eq(restaurantTables.id, id),
-      })
+      const [existing] = await db.select().from(restaurantTables)
+        .where(and(eq(restaurantTables.tenantId, session.user.tenantId), eq(restaurantTables.id, id))).for('update')
 
       if (!existing) {
         return NextResponse.json({ error: 'Table not found' }, { status: 404 })
       }
 
+      if (existing.currentOrderId) return NextResponse.json({ error: 'Table in use' }, { status: 409 })
       // Soft delete
       await db.update(restaurantTables)
         .set({ isActive: false })
-        .where(eq(restaurantTables.id, id))
+        .where(and(eq(restaurantTables.tenantId, session.user.tenantId), eq(restaurantTables.id, id)))
 
       // Broadcast the change
       logAndBroadcast(session.user.tenantId, 'table', 'deleted', id)

@@ -1,11 +1,13 @@
 'use client'
 
+import { Button } from '@ui-sdk/react/button'
 import { useTranslations } from 'next-intl'
 import type { RestaurantTable } from './types'
 
 interface TableSelectorProps {
   tables: RestaurantTable[]
   selectedTableId: string | null
+  onOccupied?:(id:string)=>void
   onSelect: (tableId: string) => void
   disabled?: boolean
 }
@@ -16,7 +18,7 @@ const STATUS_COLORS: Record<string, { bg: string; border: string; text: string }
   reserved: { bg: 'bg-pp-warning-soft', border: 'border-pp-warning', text: 'text-pp-warning' },
 }
 
-export function TableSelector({ tables, selectedTableId, onSelect, disabled }: TableSelectorProps) {
+export function TableSelector({ tables, selectedTableId, onSelect, onOccupied, disabled }: TableSelectorProps) {
   const t = useTranslations('pos')
 
   if (tables.length === 0) {
@@ -33,11 +35,11 @@ export function TableSelector({ tables, selectedTableId, onSelect, disabled }: T
         const colors = STATUS_COLORS[table.status] || STATUS_COLORS.available
 
         return (
-          <button
+          <Button type="button" aria-pressed={isSelected}
             key={table.id}
-            onClick={() => onSelect(table.id)}
-            disabled={disabled || (!isAvailable && !isSelected)}
-            className={`relative py-2 px-1 rounded border-2 text-center transition-all ${
+            onClick={() => table.status==='occupied' && onOccupied ? onOccupied(table.id) : onSelect(table.id)}
+            disabled={disabled || (!isAvailable && !isSelected && !(table.status==='occupied' && onOccupied))}
+            className={`relative min-h-11 min-w-11 py-2 px-1 rounded border-2 text-center transition-all ${
               isSelected
                 ? 'border-pp-primary bg-pp-info-soft ring-2 ring-pp-ring'
                 : `${colors.bg} ${colors.border} ${isAvailable ? 'hover:ring-2 hover:ring-pp-ring' : 'opacity-60 cursor-not-allowed'}`
@@ -49,7 +51,7 @@ export function TableSelector({ tables, selectedTableId, onSelect, disabled }: T
             {table.capacity > 0 && (
               <span className="block text-[10px] text-pp-fg-muted">{t('table.capacity', { countText: String(table.capacity) })}</span>
             )}
-          </button>
+          </Button>
         )
       })}
     </div>

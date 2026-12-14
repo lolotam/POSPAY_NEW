@@ -19,6 +19,9 @@ import { Input } from '@/components/ui/input'
 import { OrderTypeSelector } from './OrderTypeSelector'
 import { TableSelector } from './TableSelector'
 import { PerformerPicker } from './PerformerPicker'
+import { Input as DeliveryInput } from '@ui-sdk/react/input'
+import type { ConfirmedBill } from '@/lib/pos/restaurant-queue'
+import { Button as KitchenButton } from '@ui-sdk/react/button'
 import { useTranslations } from 'next-intl'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
 import { useCurrency } from '@/hooks/useCurrency'
@@ -81,15 +84,24 @@ interface CartPanelProps {
   onOrderTypeChange?: (type: 'dine_in' | 'takeaway' | 'delivery') => void
   tables?: RestaurantTable[]
   selectedTableId?: string | null
+  onRunningBills?:(tableId?:string)=>void
   onTableSelect?: (tableId: string) => void
   tipAmount?: number
   onTipChange?: (amount: number) => void
   onSendToKitchen?: () => void
   restaurantOrderId?: string | null
+  deliveryBill?: ConfirmedBill | null
+  onDeliveryChange?: (fields:object)=>void
+  serviceLocked?: boolean
+  allowTableReassignment?: boolean
+  restaurantPending?: boolean
+  restaurantError?: string
+  restaurantReview?: {label:string;onReview:()=>void}
 
   // Station 4.3: the people who may serve a line in the branch of the sale,
   // and the performers of the lines of the cart.
   staff?: StaffOption[]
+  onEditInstructions?: (line: CartItem) => void
   onUpdatePerformers?: (cartLineId: string, performers: PerformerShare[]) => void
   defaultStaffId?: string | null
   onDefaultStaffChange?: (userId: string | null) => void
@@ -137,12 +149,19 @@ export function CartPanel({
   onOrderTypeChange,
   tables,
   selectedTableId,
-  onTableSelect,
+  onRunningBills, onTableSelect,
   tipAmount,
   onTipChange,
   onSendToKitchen,
   restaurantOrderId,
+  deliveryBill, onDeliveryChange,
+  serviceLocked = false,
+  allowTableReassignment = false,
+  restaurantPending = false,
+  restaurantError,
+  restaurantReview,
   staff = [],
+  onEditInstructions,
   onUpdatePerformers,
   defaultStaffId,
   onDefaultStaffChange,
@@ -191,12 +210,12 @@ export function CartPanel({
             )}
           </div>
           {isReturnMode && (
-            <button
+            <KitchenButton
               onClick={onCancelReturnMode}
               className="px-3 py-1.5 bg-pp-surface-3 text-pp-fg-soft rounded text-sm font-medium hover:bg-pp-surface-3"
             >
               {t('common.cancel')}
-            </button>
+            </KitchenButton>
           )}
         </div>
 
@@ -299,8 +318,22 @@ export function CartPanel({
           <div className="mt-2">
             <OrderTypeSelector
               value={orderType || 'dine_in'}
+              disabled={serviceLocked || restaurantPending}
               onChange={onOrderTypeChange}
             />
+          </div>
+        )}
+        {orderType === 'delivery' && deliveryBill && onDeliveryChange && (
+          <div className="grid grid-cols-2 gap-2">
+            {(['deliveryAddress','deliveryPhone','deliveryNotes','deliveryFee'] as const).map(field=>(
+              <label className="text-xs" key={field+deliveryBill.updatedAt}>{t(`cart.${field}`)}
+                <DeliveryInput className="min-h-11 w-full border" defaultValue={deliveryBill[field] ?? ''}
+                  disabled={restaurantPending} onBlur={e=>{
+                    const value=e.currentTarget.value.trim()
+                    if(value !== (deliveryBill[field] ?? '')) onDeliveryChange({[field]:value || (field==='deliveryFee'?'0':null)})
+                  }}/>
+              </label>
+            ))}
           </div>
         )}
         {config.showTableSelector && tables && onTableSelect && orderType === 'dine_in' && !isReturnMode && (
@@ -308,7 +341,8 @@ export function CartPanel({
             <TableSelector
               tables={tables}
               selectedTableId={selectedTableId || null}
-              onSelect={onTableSelect}
+              disabled={(serviceLocked && !allowTableReassignment) || restaurantPending}
+              onOccupied={onRunningBills} onSelect={onTableSelect}
             />
           </div>
         )}
@@ -364,6 +398,15 @@ export function CartPanel({
                         {t('cart.weightLine', { weight: formatting.formatQuantity(item.weight, { minimumFractionDigits: 3, maximumFractionDigits: 3 }), unit: kgUnit, currency: getCurrencySymbol(currencyCode, moneyLocale), price: displayMoney(item.unitPrice, currencyCode) })}
                       </p>
                     )}
+                    {item.restaurantOrderItemId && onEditInstructions && (
+                      <KitchenButton type="button" disabled={restaurantPending} className="min-h-11 text-sm text-pp-primary"
+                        onClick={() => onEditInstructions(item)}>{t('cart.editInstructions')}</KitchenButton>
+                    )}
+                    {item.unsentQuantity !== undefined && (
+                      <p className="text-xs text-pp-fg-muted" data-order-line={item.restaurantOrderItemId}>
+                        {t('cart.quantities', { sent: item.sentQuantity ?? 0, unsent: item.unsentQuantity, voided: item.voidedQuantity ?? 0 })}
+                      </p>
+                    )}
                     {item.modifiers && item.modifiers.length > 0 && (
                       <p className="text-xs text-pp-fg-muted mt-0.5">
                         {item.modifiers.map(m => m.price > 0 ? `${m.name} (+${displayMoney(m.price, currencyCode)})` : m.name).join(', ')}
@@ -387,25 +430,25 @@ export function CartPanel({
                       />
                     )}
                   </div>
-                  <button
+                  <KitchenButton
                     onClick={() => onRemoveFromCart(item.cartLineId)}
                     aria-label={t('cart.removeItem')}
                     className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
                   >
                     <Trash2 size={18} />
-                  </button>
+                  </KitchenButton>
                 </div>
 
                 <div className="flex items-center justify-between">
                   {/* Quantity Controls */}
                   <div className="flex items-center gap-1 bg-pp-surface rounded border p-1">
-                    <button
+                    <KitchenButton
                       onClick={() => onUpdateQuantity(item.cartLineId, -1)}
                       aria-label={t('cart.decreaseQuantity')}
                       className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 w-8 h-8 flex items-center justify-center rounded-md hover:bg-pp-surface-2 transition-colors"
                     >
                       <Minus size={16} />
-                    </button>
+                    </KitchenButton>
                     <Input
                       type="number"
                       size="sm"
@@ -427,13 +470,13 @@ export function CartPanel({
                       onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
                       className="w-14 text-center font-bold !border-0 !ring-0 !shadow-none xl:!h-7"
                     />
-                    <button
+                    <KitchenButton
                       onClick={() => onUpdateQuantity(item.cartLineId, 1)}
                       aria-label={t('cart.increaseQuantity')}
                       className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 w-8 h-8 flex items-center justify-center rounded-md hover:bg-pp-surface-2 transition-colors"
                     >
                       <Plus size={16} />
-                    </button>
+                    </KitchenButton>
                   </div>
 
                   {/* Price */}
@@ -477,8 +520,9 @@ export function CartPanel({
             the panel. */}
         <div className="md:max-h-[45dvh] md:overflow-y-auto">
         {/* Held Sales Indicator */}
-        {!isReturnMode && heldSales.length > 0 && (
-          <button
+        {!isReturnMode && onRunningBills && <KitchenButton className="min-h-11 w-full" disabled={restaurantPending} onClick={()=>onRunningBills()}>{t("running.title")}</KitchenButton>}
+        {!isReturnMode && !onSendToKitchen && heldSales.length > 0 && (
+          <KitchenButton
             onClick={onShowHeldSales}
             className="w-full px-5 py-3 bg-pp-warning-soft border-b border-pp-warning flex items-center justify-between hover:bg-pp-warning-soft transition-colors"
           >
@@ -487,7 +531,7 @@ export function CartPanel({
               <span className="font-medium">{t('cart.heldSales', { count: heldSales.length, countText: String(heldSales.length) })}</span>
             </div>
             <ChevronRight size={18} className="text-pp-warning rtl:-scale-x-100" aria-hidden="true" />
-          </button>
+          </KitchenButton>
         )}
 
         {/* Totals */}
@@ -498,7 +542,7 @@ export function CartPanel({
           </div>
           {/* Discount Row */}
           {!isReturnMode && (
-            <button
+            <KitchenButton
               onClick={() => allowDiscount && onShowDiscount()}
               className={`flex justify-between w-full min-h-[44px] xl:min-h-0 text-start ${
                 discountAmount > 0 ? 'text-pp-success' : 'text-pp-fg-muted hover:text-pp-fg-soft'
@@ -518,7 +562,7 @@ export function CartPanel({
                 {/* The zero of the discount is money of the currency of the company: it carries its decimals (QA-017). */}
                 {discountAmount > 0 ? `-${displayMoney(discountAmount, currencyCode, { symbol: true, locale: moneyLocale })}` : `${displayMoney(0, currencyCode, { symbol: true, locale: moneyLocale })}`}
               </span>
-            </button>
+            </KitchenButton>
           )}
           {/* Tax Row */}
           {(tax > 0 || !isTaxExempt) && (
@@ -597,13 +641,19 @@ export function CartPanel({
         {/* Send to Kitchen (Restaurant) */}
         {config.enableKitchenSend && !isReturnMode && onSendToKitchen && (
           <div className="px-5 pb-2">
-            <button
+            {restaurantReview && (
+              <KitchenButton type="button" className="min-h-11 min-w-11 w-full text-pp-primary" disabled={restaurantPending}
+                onClick={restaurantReview.onReview}>{restaurantReview.label}</KitchenButton>
+            )}
+            {restaurantError && <p role="alert" className="text-sm text-pp-danger">{restaurantError}</p>}
+            <KitchenButton type="button" aria-busy={restaurantPending}
               onClick={onSendToKitchen}
-              disabled={cart.length === 0 || !restaurantOrderId}
+              disabled={!!restaurantReview || restaurantPending || !cart.length || !restaurantOrderId || (orderType === 'dine_in' && !selectedTableId)}
               className="w-full min-h-[44px] xl:min-h-0 py-2.5 bg-pp-warning-soft text-pp-warning rounded-md font-medium hover:bg-pp-warning-soft transition-colors flex items-center justify-center gap-2 border border-pp-warning disabled:opacity-50"
             >
               {t('cart.sendToKitchen')}
-            </button>
+            </KitchenButton>
+            {restaurantPending && <p role="status">{t('cart.saving')}</p>}
           </div>
         )}
 
@@ -611,26 +661,26 @@ export function CartPanel({
 
         {/* Action Buttons */}
         <div className="px-5 pb-5 grid grid-cols-3 gap-3">
-          <button
+          <KitchenButton
             onClick={onClearCart}
-            disabled={cart.length === 0}
+            disabled={restaurantPending || cart.length === 0}
             className="py-3.5 bg-pp-surface-2 text-pp-fg-soft rounded-md font-medium hover:bg-pp-surface-3 transition-colors disabled:opacity-50"
           >
             {t('cart.clear')}
-          </button>
-          {!isReturnMode && (
-            <button
+          </KitchenButton>
+          {!isReturnMode && !onSendToKitchen && (
+            <KitchenButton
               onClick={onHoldSale}
-              disabled={cart.length === 0 || holdingInProgress}
+              disabled={restaurantPending || cart.length === 0 || holdingInProgress}
               className="py-3.5 bg-pp-warning-soft text-pp-warning rounded-md font-medium hover:bg-pp-warning-soft transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
             >
               <Pause size={18} />
               {t('cart.hold')}
-            </button>
+            </KitchenButton>
           )}
-          <button
+          <KitchenButton
             onClick={onOpenPayment}
-            disabled={cart.length === 0 || paymentDisabled}
+            disabled={restaurantPending || cart.length === 0 || paymentDisabled}
             className={`py-3.5 text-pp-primary-fg rounded-md font-bold shadow-pp-lg hover:shadow-pp-lg transition-all disabled:opacity-50 ${
               isReturnMode
                 ? 'bg-gradient-to-r from-pp-danger to-pp-danger col-span-2'
@@ -638,7 +688,7 @@ export function CartPanel({
             }`}
           >
             {isReturnMode ? t('cart.processRefund') : payNowTerm}
-          </button>
+          </KitchenButton>
         </div>
       </div>
     </div>

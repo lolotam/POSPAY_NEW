@@ -1,6 +1,11 @@
 'use client'
 
-import { useMoneyLocale } from '@/hooks/useMoneyLocale'
+import { CancellationReasonModal } from '@/components/modals/CancellationReasonModal'
+import { InstructionEditor } from '@/components/restaurant/InstructionEditor'
+import { RunningBillsModal } from '@/components/pos/RunningBillsModal'
+import { OrderDetailDrawer } from '@/components/restaurant/OrderDetailDrawer'
+import { Button as BillButton } from '@ui-sdk/react/button'
+import { canPayRestaurant, recoverPaid, createRestaurantQueue, type ConfirmedLine } from '@/lib/pos/restaurant-queue'
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { displayMoney, moneyText, moneyNumber, toAmountText } from '@/lib/utils/money-values'
 import {
@@ -107,10 +112,12 @@ import { describePerformerError } from '@/lib/sales/performer-error'
 import { labelWithValue } from '@/lib/utils/label'
 import { recalledHoldAddBack } from '@/lib/pos/hold-stock'
 import { useLocale, useTranslations } from 'next-intl'
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useFormatting } from '@/hooks/useFormatting'
 
 /** The answer of a sale: the fields the POS needs after the write. */
 type SaleResponse = {
+  restaurantOrderUpdatedAt?: string
   id?: string
   invoiceNo?: string
   total?: string
@@ -334,6 +341,24 @@ export default function POSPage() {
   // code of the outcome is read through the shared error mapping, and the
   // sentence of the server is only the fallback.
   const errorDisplay = useErrorDisplay()
+  const kitchenText = useTranslations('pos.cart')
+  const actorRef=useRef<{tenantId:string;userId:string}|null>(null)
+  const tableUnavailable = useRef(false)
+  const restaurantFetch = useCallback<typeof fetch>(async (...args) => {
+    tableUnavailable.current = false
+    const response = await fetch(...args)
+    if (response.status === 409) {
+      const refusal = await response.clone().json().catch(() => null)
+      tableUnavailable.current = refusal?.code === 'TABLE_UNAVAILABLE'
+    }
+    return response
+  }, [])
+  const [restaurantQueue, setRestaurantQueue] = useState(() => createRestaurantQueue(restaurantFetch,()=>actorRef.current))
+  const [restaurantPending, setRestaurantPending] = useState(false)
+  const [editingInstructions, setEditingInstructions] = useState<CartItem | null>(null)
+  const [withdrawal, setWithdrawal] = useState<{ line: CartItem; fields: object } | null>(null)
+  const [reviewOpen,setReviewOpen]=useState(false)
+  const [restaurantError, setRestaurantError] = useState('')
   const locale = useLocale()
   // The receipt prints the date of the sale with the app formatter, in the language
   // of the screen: an Arabic screen does not print an English date.
@@ -426,7 +451,8 @@ export default function POSPage() {
   // Idempotency (station 1.10): the tenant, the cashier and the pending checkout attempt
   const tenantId = company.tenantId
   const userId = session?.user?.id ?? null
-  const [checkoutIntent, setCheckoutIntent] = useState<{ kind: CheckoutIntentKind; key: string; checkoutId: string } | null>(null)
+  useEffect(()=>{actorRef.current=userId?{tenantId,userId}:null},[tenantId,userId])
+  const [checkoutIntent, setCheckoutIntent] = useState<{ kind: CheckoutIntentKind; billId?:string; key: string; checkoutId: string } | null>(null)
   const [pendingAttempt, setPendingAttempt] = useState<CheckoutAttempt | null>(null)
   // The recovery window is only a window: closing it hides the dialog, it never drops the
   // stored attempt (station 1.10, F2).
@@ -880,8 +906,9 @@ export default function POSPage() {
     }
   }, [])
 
+  const { scope } = useMyScope()
   const fetchTables = useCallback(async () => {
-    if (!config.showTableSelector) return
+    if (!config.showTableSelector || scope?.mode!=='company') return
     try {
       const res = await fetch('/api/restaurant-tables?all=true')
       if (res.ok) {
@@ -892,7 +919,7 @@ export default function POSPage() {
     } catch (error) {
       console.error('Error fetching tables:', error)
     }
-  }, [config.showTableSelector])
+  }, [config.showTableSelector,scope?.mode])
 
   const fetchLoyaltyProgram = useCallback(async () => {
     try {
@@ -915,14 +942,15 @@ export default function POSPage() {
   // level, so a branch-limited person never starts a request the server
   // refuses. The rest of the register works without them (station 1.9c,
   // part C).
-  const { scope } = useMyScope()
   const isCompanyScope = scope?.mode === 'company'
   const paymentDataKey = scope ? `${company.tenantId}:${company.userId}:${scope.mode}` : null
   // Wait for the known scope and its tax reads. Company payment also waits for
   // cost centers so it cannot skip a cost center the POS profile requires.
   const currentPaymentData = paymentData?.key === paymentDataKey ? paymentData : null
   const taxContextFailed = currentPaymentData !== null && !currentPaymentData.taxContext
-  const paymentBlocked = currentPaymentData === null || (!isReturnMode && taxContextFailed)
+  const paymentBlocked = (!isReturnMode && config.enableKitchenSend &&
+    !canPayRestaurant(restaurantQueue.current(),restaurantPending || restaurantError===t('reviewBill') || !!restaurantQueue.disputed() || !!restaurantQueue.reviewDraft() || restaurantQueue.pending())) ||
+    currentPaymentData === null || (!isReturnMode && taxContextFailed)
   const taxTemplatesMap = currentPaymentData?.taxContext?.map ?? emptyTaxTemplates
   const defaultTaxTemplate = currentPaymentData?.taxContext?.defaultTemplate ?? null
   const hasCostCenters = currentPaymentData?.hasCostCenters ?? false
@@ -951,9 +979,14 @@ export default function POSPage() {
   }, [isCompanyScope, paymentDataKey, taxRetry])
 
   useEffect(() => {
-    Promise.all([fetchCategories(), fetchCustomers(), fetchVehicles(), fetchMakes(), fetchHeldSales(), fetchActiveShift(), fetchTenantInfo(), fetchLoyaltyProgram(), fetchTables(), fetchBranchZones()])
+    Promise.all([fetchCategories(), fetchCustomers(), fetchVehicles(), fetchMakes(), fetchHeldSales(), fetchActiveShift(), fetchTenantInfo(), fetchLoyaltyProgram(), fetchBranchZones()])
       .finally(() => setLoading(false))
-  }, [fetchCategories, fetchCustomers, fetchVehicles, fetchMakes, fetchHeldSales, fetchActiveShift, fetchTenantInfo, fetchLoyaltyProgram, fetchTables, fetchBranchZones])
+  }, [fetchCategories, fetchCustomers, fetchVehicles, fetchMakes, fetchHeldSales, fetchActiveShift, fetchTenantInfo, fetchLoyaltyProgram, fetchBranchZones])
+
+  // Resolving table scope must not reload the shift or reset checkout state.
+  useEffect(() => {
+    void fetchTables()
+  }, [fetchTables])
 
   useEffect(() => {
     if (posWarehouse) {
@@ -976,7 +1009,18 @@ export default function POSPage() {
   useRealtimeData(fetchVehicles, { entityType: 'vehicle', refreshOnMount: false })
   useRealtimeData(fetchHeldSales, { entityType: ['held-sale', 'pos-closing'], refreshOnMount: false })
   useRealtimeData(fetchActiveShift, { entityType: 'pos-shift', refreshOnMount: false })
-  useRealtimeData(fetchTables, { entityType: 'table', refreshOnMount: false })
+  useRealtimeData(fetchTables, { entityType: 'table', reconcile:true, refreshOnMount: false })
+  useRealtimeData(async()=>{
+    const current=restaurantQueue.current()
+    if(!current || restaurantQueue.pending())return
+    const response=await fetch('/api/restaurant-orders/'+current.id)
+    if(!response.ok)return
+    const latest=await response.json()
+    if(current===restaurantQueue.current() && latest.updatedAt!==current.updatedAt){
+      setRestaurantError(t('reviewBill'))
+      if(latest.paid && ['open','closed'].includes(latest.status))setRecovery(current.id)
+    }
+  },{entityType:'restaurant-order',enabled:!!restaurantOrderId,refreshOnMount:false,reconcile:true})
 
   // Supermarket: barcode auto-add effect
   useEffect(() => {
@@ -1035,28 +1079,30 @@ export default function POSPage() {
     if (!userId || cart.length === 0) return
     const kind: CheckoutIntentKind = isReturnMode ? 'return' : 'sale'
     setCheckoutIntent((previous) => {
-      if (previous && previous.kind === kind) return previous
-      const intent = beginIntent({ tenantId, userId, kind })
-      return { kind, key: intent.key, checkoutId: intent.checkoutId }
+      const billId=kind==='sale'?restaurantOrderId??undefined:undefined
+      if(previous && previous.kind===kind && previous.billId===billId)return previous
+      const intent = beginIntent({ tenantId, userId, kind,billId })
+      return { kind,billId, key: intent.key, checkoutId: intent.checkoutId }
     })
-  }, [cart.length, isReturnMode, tenantId, userId])
+  }, [cart.length, isReturnMode, tenantId, userId,restaurantOrderId])
 
   // A checkout of this cashier that was never confirmed is offered for a resend.
   useEffect(() => {
     if (!userId) return
     const kinds: CheckoutIntentKind[] = ['sale', 'return']
     for (const kind of kinds) {
-      const stored = getPendingAttempt({ tenantId, userId, kind })
+      const billId=kind==='sale'?restaurantOrderId??undefined:undefined
+      const stored = getPendingAttempt({ tenantId, userId, kind,billId })
       if (!stored) continue
       // The page was loaded again: the answer of a request that is still marked as sent is
       // unknown, so the attempt is marked as unknown before it is offered again.
-      const attempt = markAttemptUnknown({ tenantId, userId, kind }) ?? stored
+      const attempt = markAttemptUnknown({ tenantId, userId, kind,billId }) ?? stored
       setPendingAttempt(attempt)
       setRecoveryOpen(true)
       toast.warning(t('posPage.earlierCheckoutNotConfirmed'))
       return
     }
-  }, [tenantId, userId])
+  }, [tenantId, userId,restaurantOrderId, t])
 
   /**
    * The checkout that is on screen: the request the cart would send now.
@@ -1088,7 +1134,7 @@ export default function POSPage() {
    */
   async function resendPendingAttempt() {
     if (!pendingAttempt || !userId) return
-    const scope = { tenantId, userId, kind: pendingAttempt.kind }
+    const scope = { tenantId, userId, kind: pendingAttempt.kind,billId:pendingAttempt.billId }
     const stored = getPendingAttempt(scope)
     if (!stored) {
       setPendingAttempt(null)
@@ -1146,33 +1192,18 @@ export default function POSPage() {
    * was confirmed by a resend completes its restaurant order and prints its receipt
    * (station 1.10, F3).
    */
-  function runPostSaleSteps(attempt: CheckoutAttempt, saleId?: string) {
+  function runPostSaleSteps(attempt: CheckoutAttempt, saleId?: string, version?:string) {
     if (!saleId) return
     const body = (attempt.body ?? {}) as { restaurantOrderId?: string; tipAmount?: number }
     if (body.restaurantOrderId) {
-      fetch(`/api/restaurant-orders/${body.restaurantOrderId}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          status: 'completed',
-          skipSaleCreation: true,
-          saleId,
-          tipAmount: body.tipAmount ? String(body.tipAmount) : undefined,
-        }),
-      })
-        .then(async (res) => {
-          // F8: the sale is already saved. When the completion of the order fails, the
-          // cashier must finish it from the restaurant screen; the sale must not be
-          // paid a second time.
-          if (res.ok) return
-          const error = (await res.json().catch(() => null)) as { error?: string } | null
-          toast.error(
-            error?.error || t('posPage.restaurantOrderPending')
-          )
-        })
-        .catch(() => {
+      if (!version) toast.error(t('posPage.restaurantOrderPending'))
+      else {
+        const id=body.restaurantOrderId
+        void recoverPaid(fetch,{id,saleId,updatedAt:version}).then(()=>fetchTables()).catch(()=>{
+          setRecovery(id)
           toast.error(t('posPage.restaurantOrderPending'))
         })
+      }
     }
     // A return has no receipt, exactly like the normal return path.
     if (attempt.kind === 'sale' && posProfile?.printReceiptOnComplete) {
@@ -1214,7 +1245,7 @@ export default function POSPage() {
 
     // The restaurant order is completed and the receipt is printed, also for a
     // replayed answer (station 1.10, F3).
-    runPostSaleSteps(attempt, saleId ?? undefined)
+    runPostSaleSteps(attempt, saleId ?? undefined, sale.restaurantOrderUpdatedAt)
 
     if (selectedCustomer?.id && loyaltyProgram) {
       fetchCustomers()
@@ -1238,7 +1269,7 @@ export default function POSPage() {
   /** Drops the stored attempt: the cashier decides that it must not be sent again. */
   function discardPendingAttempt() {
     if (!pendingAttempt || !userId) return
-    clearIntent({ tenantId, userId, kind: pendingAttempt.kind })
+    clearIntent({ tenantId, userId, kind: pendingAttempt.kind,billId:pendingAttempt.billId })
     setPendingAttempt(null)
     setRecoveryOpen(false)
     setDiscardConfirmOpen(false)
@@ -1254,7 +1285,7 @@ export default function POSPage() {
   /** The cashier confirms that an earlier attempt with other content must be dropped. */
   function discardConflictingAttempt() {
     if (!userId) return
-    clearIntent({ tenantId, userId, kind: conflictNotice.kind })
+    clearIntent({ tenantId, userId, kind: conflictNotice.kind,billId:conflictNotice.kind==='sale'?restaurantOrderId??undefined:undefined })
     setConflictNotice({ open: false, kind: 'sale' })
     setCheckoutIntent(null)
     toast.info(t('posPage.earlierAttemptDiscarded'))
@@ -1383,7 +1414,7 @@ export default function POSPage() {
     const total = moneyNumber(mulMoney(toAmountText(unitPrice), '1', currencyCode), currencyCode)
 
     // With modifiers, always add as new line (different modifier combos = different lines)
-    setCart([...cart, {
+    const draft: CartItem = {
       cartLineId: `${item.id}-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
       itemId: item.id,
       name: formatItemLabel(item, company.businessType),
@@ -1395,11 +1426,11 @@ export default function POSPage() {
       // Station 4.3: the people who serve this line.
       performers: performersForNewLine(item.kind).length > 0 ? performersForNewLine(item.kind) : undefined,
       itemKind: item.kind,
-    }])
-
-    // If restaurant order exists, send item to order (and kitchen)
-    if (restaurantOrderId) {
-      sendItemToRestaurantOrder(item, modifiers, unitPrice).catch(console.error)
+    }
+    if (config.enableKitchenSend) {
+      void saveRestaurantLine(draft)
+    } else {
+      setCart(previous => [...previous, draft])
     }
 
     setModifierPickerItem(null)
@@ -1683,6 +1714,7 @@ export default function POSPage() {
       }
     }
 
+    if (cartItem.restaurantOrderItemId) return void correctLine(cartItem,{quantity:newQty})
     setCart(cart.map(c =>
       c.cartLineId === cartLineId
         ? {
@@ -1697,12 +1729,16 @@ export default function POSPage() {
   // Station 4.3: the people who serve a line of the cart. The line keeps
   // its place in the cart: only its performers change.
   function updatePerformers(cartLineId: string, performers: PerformerShare[]) {
+    const line = cart.find(row => row.cartLineId === cartLineId)
+    if (line?.restaurantOrderItemId) return void correctLine(line,{performers})
     setCart(cart.map(c =>
       c.cartLineId === cartLineId ? { ...c, performers } : c
     ))
   }
 
   function removeFromCart(cartLineId: string) {
+    const line = cart.find(row => row.cartLineId === cartLineId)
+    if (line?.restaurantOrderItemId) return void correctLine(line,{quantity:0})
     const next = cart.filter(c => c.cartLineId !== cartLineId)
     setCart(next)
     // D1: the cart is empty, so the hold is not in it anymore.
@@ -1715,6 +1751,8 @@ export default function POSPage() {
       return
     }
     const normalizedPrice = normalizeCartPrice(newPrice, currencyCode)
+    const line = cart.find(row => row.cartLineId === cartLineId)
+    if (line?.restaurantOrderItemId) return void correctLine(line,{unitPrice:toAmountText(normalizedPrice)})
     setCart(cart.map(c =>
       c.cartLineId === cartLineId
         ? {
@@ -1802,6 +1840,7 @@ export default function POSPage() {
         quantity = capped
       }
     }
+    if (cartItem.restaurantOrderItemId) return void correctLine(cartItem, { quantity })
     setCart(cart.map(c =>
       c.cartLineId === cartLineId
         ? {
@@ -1823,6 +1862,8 @@ export default function POSPage() {
     setLoyaltyPointsToRedeem('')
     setShowLoyaltyRedeem(false)
     setRestaurantOrderId(null)
+    setRestaurantQueue(createRestaurantQueue(restaurantFetch,()=>actorRef.current))
+    setRestaurantError('')
     setSelectedTableId(null)
     setTipAmount(0)
     setGiftCardNumber('')
@@ -1833,14 +1874,14 @@ export default function POSPage() {
       // An attempt that was never settled is not dropped by a cart action: the cashier must
       // resend it or discard it, otherwise a second sale could be created (station 1.10, F1).
       const pending =
-        getPendingAttempt({ tenantId, userId, kind: 'sale' }) ??
+        getPendingAttempt({ tenantId, userId, kind: 'sale',billId:restaurantOrderId??undefined }) ??
         getPendingAttempt({ tenantId, userId, kind: 'return' })
       if (pending) {
         setPendingAttempt(pending)
         setRecoveryOpen(true)
         toast.warning(t('posPage.earlierCheckoutUnconfirmed'))
       } else {
-        clearIntent({ tenantId, userId, kind: 'sale' })
+        clearIntent({ tenantId, userId, kind: 'sale',billId:restaurantOrderId??undefined })
         clearIntent({ tenantId, userId, kind: 'return' })
       }
     }
@@ -1848,113 +1889,136 @@ export default function POSPage() {
 
   // ─── Restaurant Functions ───────────────────────────────────
 
-  async function handleTableSelect(tableId: string) {
-    if (!config.showTableSelector) return
+  async function updateRestaurantHeader(fields: object, apply: () => void) {
+    if (!restaurantOrderId) return apply()
+    if (restaurantQueue.pending()) return
+    setRestaurantPending(true)
+    setRestaurantError('')
+    try {
+      await restaurantQueue.header(fields)
+      apply()
+    } catch {
+      setRestaurantError(kitchenText('saveFailed'))
+    } finally {
+      setRestaurantPending(restaurantQueue.pending())
+    }
+  }
 
-    // If already selected, deselect
-    if (tableId === selectedTableId) {
-      setSelectedTableId(null)
+  const currentBill = restaurantQueue.current()
+  const allowTableReassignment = currentBill?.status === 'closed' && currentBill.orderType === 'dine_in' &&
+    !currentBill.tableId && !currentBill.paid && !currentBill.saleId
+
+  async function changeService(type: typeof orderType, tableId: string | null) {
+    if (restaurantQueue.pending()) return
+    setRestaurantError('')
+    if (restaurantOrderId) {
+      setRestaurantPending(true)
+      try {
+        if (allowTableReassignment && type === 'dine_in' && tableId) {
+          await restaurantQueue.header({tableId})
+        } else {
+          await restaurantQueue.changeService({ orderType: type, tableId })
+        }
+      } catch {
+        setRestaurantError(kitchenText(tableUnavailable.current ? 'tableUnavailable' : 'assignmentFailed'))
+        return
+      } finally {
+        setRestaurantPending(restaurantQueue.pending())
+      }
+    }
+    setOrderType(type)
+    setSelectedTableId(tableId)
+  }
+
+  function handleTableSelect(tableId: string) {
+    void changeService('dine_in', selectedTableId === tableId ? null : tableId)
+  }
+
+  async function correctLine(line: CartItem, fields: {
+    quantity?: number; affectedSentQuantity?: number; performers?: PerformerShare[]; unitPrice?: string
+  }, cancellationReason?: string) {
+    if (!line.restaurantOrderItemId || restaurantQueue.pending()) return
+    if (!cancellationReason && ((fields.quantity ?? line.quantity) < (line.sentQuantity ?? 0) || fields.affectedSentQuantity)) {
+      setWithdrawal({line, fields})
       return
     }
-
-    setSelectedTableId(tableId)
-
-    // Auto-create restaurant order when table is selected (dine_in)
-    if (orderType === 'dine_in' && !restaurantOrderId) {
-      try {
-        const res = await fetch('/api/restaurant-orders', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            tableId,
-            customerId: selectedCustomer?.id,
-            orderType: 'dine_in',
-            // Station 1.8: the order belongs to the branch of the shift the
-            // cashier works in, so the id of that shift travels with it.
-            posOpeningEntryId: activeShift?.id,
-          }),
-        })
-        if (res.ok) {
-          const order = await res.json()
-          setRestaurantOrderId(order.id)
-          toast.success(t('posPage.tableAssigned', { orderNo: order.orderNo }))
-          fetchTables() // Refresh table statuses
-        } else {
-          const error = await res.json()
-          toast.error(error.error || t('posPage.failedToCreateOrder'))
-          setSelectedTableId(null)
-        }
-      } catch (error) {
-        console.error('Error creating restaurant order:', error)
-        toast.error(t('posPage.failedToCreateOrder'))
-        setSelectedTableId(null)
-      }
+    setRestaurantPending(true)
+    setRestaurantError('')
+    try {
+      const result = await restaurantQueue.correct(line.restaurantOrderItemId,{...fields,cancellationReason})
+      if (!result.items.length) clearCart()
+      else setCart(result.items.map(item => {
+        const original = cart.find(row => row.restaurantOrderItemId === item.id)
+        const draft = original ?? { ...line, cartLineId: crypto.randomUUID() }
+        const unitPrice = moneyNumber(item.unitPrice ?? toAmountText(draft.unitPrice), currencyCode)
+        return withConfirmedQuantity({ ...draft, unitPrice,
+          total: moneyNumber(mulMoney(toAmountText(unitPrice),String(item.quantity),currencyCode),currencyCode),
+          notes: item.notes ?? undefined,
+          modifiers: item.modifiers?.map(mod => ({...mod,groupId:'',groupName:'',price:moneyNumber(mod.price,currencyCode)})),
+          performers: item.id === line.restaurantOrderItemId ? fields.performers ?? draft.performers : draft.performers,
+        },item)
+      }))
+      setWithdrawal(null)
+      setEditingInstructions(null)
+    } catch {
+      setRestaurantError(kitchenText('saveFailed'))
+    } finally {
+      setRestaurantPending(restaurantQueue.pending())
     }
   }
 
-  async function ensureRestaurantOrder(): Promise<string | null> {
-    if (restaurantOrderId) return restaurantOrderId
-
-    // For takeaway/delivery, create order on first item add
-    if (!config.showTableSelector) return null
-
-    try {
-      const body: Record<string, unknown> = {
-        orderType,
-        customerId: selectedCustomer?.id,
-        // Station 1.8: the order belongs to the branch of the shift the
-        // cashier works in, so the id of that shift travels with it.
-        posOpeningEntryId: activeShift?.id,
-      }
-      if (orderType === 'dine_in' && selectedTableId) {
-        body.tableId = selectedTableId
-      }
-
-      const res = await fetch('/api/restaurant-orders', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      })
-      if (res.ok) {
-        const order = await res.json()
-        setRestaurantOrderId(order.id)
-        return order.id
-      }
-    } catch (error) {
-      console.error('Error creating restaurant order:', error)
-    }
-    return null
+  function withConfirmedQuantity(draft: CartItem, line: ConfirmedLine): CartItem {
+    return { ...draft, restaurantOrderItemId: line.id, quantity: line.quantity,
+      sentQuantity: line.sentQuantity, unsentQuantity: line.unsentQuantity, voidedQuantity: line.voidedQuantity }
   }
 
-  async function sendItemToRestaurantOrder(item: Item, modifiers: SelectedModifier[], unitPrice: number) {
-    const orderId = await ensureRestaurantOrder()
-    if (!orderId) return
-
+  async function saveRestaurantLine(draft: CartItem) {
+    setRestaurantPending(true)
+    setRestaurantError('')
     try {
-      await fetch(`/api/restaurant-orders/${orderId}/items`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          itemId: item.id,
-          itemName: item.name,
-          quantity: 1,
-          unitPrice,
-          modifiers: modifiers.length > 0 ? modifiers : undefined,
-        }),
+      const bill = await restaurantQueue.add({
+        orderType, customerId: selectedCustomer?.id, posOpeningEntryId: activeShift?.id,
+        tipAmount: toAmountText(tipAmount),
+        ...(saleDiscount.value > 0 && {discountType:saleDiscount.type, discountValue:toAmountText(saleDiscount.value),
+          discountReason:saleDiscount.reason}),
+        tableId: orderType === 'dine_in' ? selectedTableId ?? undefined : undefined,
+      }, {
+        itemId: draft.itemId, quantity: draft.quantity, unitPrice: moneyText(toAmountText(draft.unitPrice), currencyCode),
+        modifiers: draft.modifiers?.map(({ id }) => ({ id })), performers: draft.performers,
       })
-    } catch (error) {
-      console.error('Error adding item to restaurant order:', error)
+      setRestaurantOrderId(bill.id)
+      setCart(previous => {
+        const known = new Set(previous.map(row => row.restaurantOrderItemId))
+        const added = bill.items.find(row => !known.has(row.id))
+        return added ? [...previous, withConfirmedQuantity(draft, added)] : previous
+      })
+    } catch {
+      setRestaurantError(kitchenText(tableUnavailable.current ? 'tableUnavailable' : 'saveFailed'))
+    } finally {
+      setRestaurantPending(restaurantQueue.pending())
     }
   }
 
   async function handleSendToKitchen() {
-    if (!restaurantOrderId || cart.length === 0) return
-    toast.success(t('posPage.itemsSentToKitchen'))
+    if (!restaurantOrderId || !cart.length || restaurantQueue.pending()) return
+    setRestaurantPending(true)
+    setRestaurantError('')
+    try {
+      const { order, sentQuantity } = await restaurantQueue.send()
+      setCart(previous => previous.map(draft => {
+        const confirmed = order.items.find(line => line.id === draft.restaurantOrderItemId)
+        return confirmed ? withConfirmedQuantity(draft, confirmed) : draft
+      }))
+      toast.success(sentQuantity ? t('posPage.itemsSentToKitchen') : kitchenText('nothingToSend'))
+    } catch {
+      setRestaurantError(kitchenText('sendFailed'))
+    } finally {
+      setRestaurantPending(restaurantQueue.pending())
+    }
   }
 
-  // ─── Held Sales Functions ─────────────────────────────────────
-
   async function holdSale() {
+    if (config.enableKitchenSend) return
     if (cart.length === 0) return
     setHoldingInProgress(true)
     try {
@@ -2018,6 +2082,7 @@ export default function POSPage() {
   }
 
   function recallHeldSale(heldSale: HeldSale) {
+    if (config.enableKitchenSend) return
     if (cart.length > 0) {
       setRecallConfirm({ open: true, heldSale })
       return
@@ -2645,9 +2710,65 @@ export default function POSPage() {
     }
   }, [cart, subtotal, discountAmount, isTaxExempt, isReturnMode, taxTemplatesMap, defaultTaxTemplate, currencyCode])
 
+  const [picker,setPicker]=useState<{tableId?:string}|null>(null)
+  const [recovery,setRecovery]=useState<string|null>(null)
+  const [requestedBill,setRequestedBill]=useState<string|null>(null)
+  const requestedOrder = useRef(false)
+  useEffect(()=>{
+    if(!config.enableKitchenSend||!userId||restaurantOrderId||cart.length||requestedBill||
+      new URLSearchParams(window.location.search).has('restaurantOrderId'))return
+    if(!getPendingAttempt({tenantId,userId,kind:'sale',billId:'command-new'}))return
+    let active=true
+    setRestaurantPending(true)
+    void restaurantQueue.resume().then(order=>{
+      if(active && order)setRequestedBill(order.id)
+      else if(active && restaurantQueue.current())setRequestedBill(restaurantQueue.current()!.id)
+    }).catch(()=>{if(active)setRestaurantError(kitchenText('saveFailed'))})
+      .finally(()=>{if(active)setRestaurantPending(false)})
+    return ()=>{active=false}
+  },[config.enableKitchenSend,userId,tenantId,cart.length,restaurantOrderId,requestedBill,restaurantQueue,kitchenText])
+  useEffect(()=>{
+    if(!config.enableKitchenSend || (!requestedBill && (requestedOrder.current || cart.length || restaurantOrderId)) || restaurantQueue.pending()) return
+    const id=requestedBill ?? new URLSearchParams(window.location.search).get('restaurantOrderId')
+    if(!userId || !id)return
+    const controller=new AbortController()
+    setRestaurantPending(true)
+    restaurantQueue.resume(id).then(()=>fetch('/api/restaurant-orders/'+encodeURIComponent(id),{signal:controller.signal})).then(async response=>{
+      const order=await response.json()
+      if(controller.signal.aborted) return
+      if(!response.ok || order.id!==id || !order.canOpenPos || order.paid || !['open','closed'].includes(order.status))
+        throw new Error('Order unavailable')
+      const rows:CartItem[]=order.items.map((line:ConfirmedLine & {itemId:string;itemName:string;performers?:CartItem['performers']})=>{
+        if(!line.unitPrice || !line.itemId) throw new Error('Invalid order item')
+        return withConfirmedQuantity({cartLineId:line.id,itemId:line.itemId,name:line.itemName,quantity:line.quantity,
+          unitPrice:moneyNumber(line.unitPrice,currencyCode),notes:line.notes??undefined,performers:line.performers??undefined,
+          modifiers:line.modifiers?.map(m=>({...m,groupId:'',groupName:'',price:moneyNumber(m.price,currencyCode)})),
+          total:moneyNumber(mulMoney(line.unitPrice,String(line.quantity),currencyCode),currencyCode)},line)
+      })
+      restaurantQueue.hydrate(order)
+      setReviewOpen(false)
+      setTenders([])
+      setSaleDiscount({type:order.discountType??"percentage",value:Number(order.discountValue??0),reason:order.discountReason??""})
+      setRestaurantError("")
+      requestedOrder.current=true
+      setRequestedBill(null)
+      setRestaurantPending(false)
+      setRestaurantOrderId(id)
+      setOrderType(order.orderType)
+      setSelectedTableId(order.tableId)
+      setSelectedCustomer(order.customer??null)
+      setTipAmount(moneyNumber(order.tipAmount??'0',currencyCode))
+      setCart(rows)
+    }).catch(()=>{if(!controller.signal.aborted) toast.error(t('orderUnavailable'))})
+      .finally(()=>{if(!controller.signal.aborted){setRequestedBill(null);setRestaurantPending(false)}})
+    return ()=>controller.abort()
+  },[requestedBill,userId,cart.length,restaurantOrderId,restaurantQueue,config.enableKitchenSend,currencyCode,t])
+
+  const confirmedBill = restaurantOrderId ? restaurantQueue.current() : null
   const total = useMemo(() => {
+    if (confirmedBill?.total) return moneyNumber(subMoney(confirmedBill.total,confirmedBill.tipAmount ?? '0',currencyCode),currencyCode)
     return moneyNumber(computePosTotal(afterDiscount, saleTaxBreakdown, currencyCode), currencyCode)
-  }, [afterDiscount, saleTaxBreakdown, currencyCode])
+  }, [afterDiscount, saleTaxBreakdown, currencyCode, confirmedBill])
 
   // Station 3.4 (decision D4): the plan of the return. The money that is paid
   // back is the smaller of the amount of the return and the money that is
@@ -2815,11 +2936,12 @@ export default function POSPage() {
       customerName: selectedCustomer?.name,
       vehiclePlate: selectedVehicle?.licensePlate,
       vehicleDescription: selectedVehicle ? `${selectedVehicle.year ? `${selectedVehicle.year} ` : ''}${selectedVehicle.make} ${selectedVehicle.model}` : undefined,
-      cartItems: cartWithTax.map((ci) => ({
-        ...ci,
-        unitPrice: moneyText(ci.unitPrice, currencyCode),
-        total: moneyText(ci.total, currencyCode),
-      })),
+      cartItems: cartWithTax.map(ci=>{
+        const line=confirmedBill?.items.find(row=>row.id===ci.restaurantOrderItemId)
+        const unitPrice=line?.unitPrice ?? moneyText(ci.unitPrice,currencyCode)
+        return {...ci,unitPrice,total:line ? mulMoney(unitPrice,String(line.quantity),currencyCode) : moneyText(ci.total,currencyCode),
+          ...(line && {restaurantOrderItemId:line.id,notes:line.notes??undefined,taxAmount:undefined,discount:'0'})}
+      }),
       // Station 3.4: the list of the tenders. The single method of the older
       // clients is not sent with it: the server works with the list. A sale
       // that is paid with the store credit of the customer alone has no
@@ -2832,19 +2954,21 @@ export default function POSPage() {
             giftCardId: tender.giftCardId || undefined,
           }))
         : undefined,
-      subtotal: moneyText(subtotal, currencyCode),
-      discount: moneyText(discountAmount, currencyCode),
+      subtotal: confirmedBill?.subtotal ?? moneyText(subtotal, currencyCode),
+      discount: confirmedBill?.discountAmount ?? moneyText(discountAmount, currencyCode),
       discountType: saleDiscount.value > 0 ? saleDiscount.type : undefined,
       discountReason: saleDiscount.value > 0 ? saleDiscount.reason : undefined,
-      tax: moneyText(tax, currencyCode),
+      tax: confirmedBill?.taxAmount ?? moneyText(tax, currencyCode),
       taxBreakdown: saleTaxBreakdown.length > 0 ? saleTaxBreakdown : undefined,
       total: payableTotalText,
-      creditAmount: creditVal,
+      creditAmount: confirmedBill ? moneyText(creditVal,currencyCode) : creditVal,
       addOverpaymentToCredit: false,
       loyaltyPointsRedeemed: loyaltyRedeemPoints > 0 ? loyaltyRedeemPoints : undefined,
       loyaltyRedeemValue: loyaltyRedeemValue > 0 ? loyaltyRedeemValue : undefined,
       restaurantOrderId: restaurantOrderId || undefined,
-      tipAmount: tip > 0 ? tip : undefined,
+      expectedUpdatedAt:confirmedBill?.updatedAt,
+      orderType:confirmedBill?.orderType,
+      tipAmount: confirmedBill ? confirmedBill.tipAmount ?? '0' : tip > 0 ? tip : undefined,
       giftCardId: paymentMethod === 'gift_card' && giftCardInfo ? giftCardInfo.id : undefined,
       // A recalled hold is consumed by this sale, it is not deleted before it (K4).
       heldSaleId: recalledHeldSaleId || undefined,
@@ -3196,7 +3320,7 @@ export default function POSPage() {
       const resolved = resolveSubmitAttempt({
         tenantId,
         userId,
-        kind: 'sale',
+        kind: 'sale', billId:restaurantOrderId??undefined,
         endpoint: '/api/sales',
         body,
         intentKey: checkoutIntent?.kind === 'sale' ? checkoutIntent.key : null,
@@ -3225,7 +3349,7 @@ export default function POSPage() {
       const result = await submitCheckout({ fetchImpl: fetch, attempt: resolved.attempt })
       // F3: a 2xx is only a finished write when the answer of the sale can be read.
       const outcome = result.networkError ? 'retry-same' : classifyResponse(result.status, { body: result.json })
-      recordOutcome({ tenantId, userId, kind: 'sale' }, outcome)
+      recordOutcome({ tenantId, userId, kind: 'sale',billId:restaurantOrderId??undefined }, outcome)
       if (outcome === 'done') {
         const sale = (result.json ?? {}) as SaleResponse
         // F10: the same handler as the resend of an earlier attempt: the gift cards of
@@ -3349,7 +3473,17 @@ export default function POSPage() {
         } catch { /* non-critical */ }
       }
 
-      const receiptItems = (saleData.items || []).map((item: { id: string; itemName: string; quantity: string; unitPrice: string; discount: string; total: string; serialNumberIds?: string[]; performers?: Array<{ userId: string; shareBps: number; user?: { id: string; fullName: string } | null }> }) => {
+      const serviceLabels:Record<string,string>={
+        takeaway:t('service.takeaway'),delivery:t('service.delivery'),dine_in:t('service.dineIn'),
+      }
+      const serviceLines=[
+        [t('service.order'),saleData.restaurantOrderNo],
+        [t('service.type'),serviceLabels[saleData.restaurantOrderType]],
+        [t('service.table'),saleData.restaurantTableName],
+        [t('service.server'),saleData.restaurantServerName],
+      ].filter(([,value])=>typeof value==='string' && value).map(([label,value])=>
+        '<div>'+escapeHtml(label)+' <bdi>'+escapeHtml(value)+'</bdi></div>').join('')
+      const receiptItems = (saleData.items || []).map((item: { restaurantModifiers?:{name:string}[]|null;restaurantNotes?:string|null;id: string; itemName: string; quantity: string; unitPrice: string; discount: string; total: string; serialNumberIds?: string[]; performers?: Array<{ userId: string; shareBps: number; user?: { id: string; fullName: string } | null }> }) => {
         const serialNumbers = (item.serialNumberIds || []).map(id => serialMap.get(id)).filter(Boolean)
         const serialLine = serialNumbers.length > 0
           ? `<div style="font-size:9px;color:#666;margin-top:1px">${t('receipt.serialPrefix')}<bdi dir="ltr">${serialNumbers.map(s => escapeHtml(s!)).join(', ')}</bdi></div>`
@@ -3376,6 +3510,8 @@ export default function POSPage() {
             <span>${receiptFormatting.formatMoney(item.total, { symbol: false })}</span>
           </div>
           ${compareMoney(item.discount || '0', '0', currencyCode) > 0 ? `<div style="display:flex;justify-content:space-between;font-size:10px;color:#666"><span>${t('receipt.discount')}</span><span><bdi dir="ltr">-${receiptFormatting.formatMoney(item.discount, { symbol: false })}</bdi></span></div>` : ''}
+          ${(item.restaurantModifiers??[]).map(modifier=>'<div><bdi>'+escapeHtml(modifier.name)+'</bdi></div>').join('')}
+          ${item.restaurantNotes?'<div><bdi>'+escapeHtml(item.restaurantNotes)+'</bdi></div>':''}
           ${performerLine}
           ${serialLine}
         </div>
@@ -3429,6 +3565,7 @@ export default function POSPage() {
         <div style="font-size:10px">
           <div style="display:flex;justify-content:space-between"><span>${t('receipt.receiptLabel')}</span><span style="font-weight:500"><bdi dir="ltr">${escapeHtml(saleData.invoiceNo)}</bdi></span></div>
           <div style="display:flex;justify-content:space-between"><span>${t('receipt.dateLabel')}</span><span>${escapeHtml(receiptFormatting.formatDateTime(saleData.createdAt))}</span></div>
+          ${serviceLines}
           ${saleData.customerName ? `<div style="display:flex;justify-content:space-between"><span>${t('receipt.customerLabel')}</span><span>${escapeHtml(saleData.customerName)}</span></div>` : ''}
         </div>
         <div style="border-top:1px dashed #999;margin:8px 0"></div>
@@ -3462,9 +3599,11 @@ export default function POSPage() {
         locale: printLocale,
       })
 
-      // Auto-close success modal after print dialog closes
-      setLastSale(null)
-      setLastSaleId(null)
+      // A restaurant receipt can be reprinted from the accepted sale.
+      if (!saleData.restaurantOrderNo) {
+        setLastSale(null)
+        setLastSaleId(null)
+      }
     } catch (error) {
       console.error('Error printing receipt:', error)
       toast.error(t('posPage.failedToPrintReceipt'))
@@ -3510,12 +3649,12 @@ export default function POSPage() {
           <h2 className="text-2xl font-bold text-pp-fg">{t('posPage.startShiftTitle')}</h2>
           <p className="text-pp-fg-muted mt-2 mb-6">{t('posPage.startShiftHint')}</p>
 
-          <button
+          <BillButton
             onClick={() => setShowShiftOpenModal(true)}
-            className="w-full py-4 bg-gradient-to-r from-pp-success to-pp-success text-pp-primary-fg rounded-2xl font-bold text-lg shadow-pp-lg hover:from-pp-success hover:to-pp-success transition-all"
+            className="max-lg:min-h-[44px] max-lg:min-w-[44px] w-full py-4 bg-gradient-to-r from-pp-success to-pp-success text-pp-primary-fg rounded-2xl font-bold text-lg shadow-pp-lg hover:from-pp-success hover:to-pp-success transition-all"
           >
             {t('posPage.openShift')}
-          </button>
+          </BillButton>
 
           <ShiftOpenModal
             isOpen={showShiftOpenModal}
@@ -3577,7 +3716,7 @@ export default function POSPage() {
             selectedVehicle={selectedVehicle}
             customers={customers}
             filteredVehicles={filteredVehicles}
-            onCustomerChange={setSelectedCustomer}
+            onCustomerChange={customer=>void updateRestaurantHeader({customerId:customer?.id ?? null},()=>setSelectedCustomer(customer))}
             onVehicleSelect={handleVehicleSelect}
             onCreateCustomer={(name) => { setPendingCustomerName(name); setShowCustomerModal(true) }}
             onCreateVehicle={() => setShowVehicleModal(true)}
@@ -3605,26 +3744,39 @@ export default function POSPage() {
             paymentNotice={!isReturnMode && taxContextFailed && (
               <div role="alert" className="p-3 text-sm text-pp-danger">
                 {t('taxLookup.unavailable')}{' '}
-                <button type="button" className="min-h-[44px] xl:min-h-0 underline" onClick={() => setTaxRetry((attempt) => attempt + 1)}>
+                <BillButton type="button" className="max-lg:min-w-[44px] min-h-[44px] xl:min-h-0 underline" onClick={() => setTaxRetry((attempt) => attempt + 1)}>
                   {t('taxLookup.retry')}
-                </button>
+                </BillButton>
               </div>
             )}
             allowDiscount={allowDiscount}
             onShowDiscount={() => setShowDiscountModal(true)}
             loyaltyProgram={loyaltyProgram}
             orderType={orderType}
-            onOrderTypeChange={config.showOrderTypeSelector ? setOrderType : undefined}
+            onOrderTypeChange={config.showOrderTypeSelector ? type => void changeService(type, type === 'dine_in' ? selectedTableId : null) : undefined}
             tables={tables}
             selectedTableId={selectedTableId}
-            onTableSelect={config.showTableSelector ? handleTableSelect : undefined}
+            onRunningBills={config.enableKitchenSend?tableId=>setPicker({tableId}):undefined}
+            onTableSelect={config.showTableSelector && isCompanyScope ? handleTableSelect : undefined}
             tipAmount={tipAmount}
-            onTipChange={config.enableTips ? setTipAmount : undefined}
+            onTipChange={config.enableTips ? tip=>void updateRestaurantHeader({tipAmount:toAmountText(tip)},()=>setTipAmount(tip)) : undefined}
             onSendToKitchen={config.enableKitchenSend ? handleSendToKitchen : undefined}
             restaurantOrderId={restaurantOrderId}
+            restaurantError={restaurantError}
+            restaurantReview={restaurantQueue.reviewDraft()
+              ? {label:t('reviewDraft'),onReview:()=>setReviewOpen(true)}
+              : restaurantOrderId && (restaurantQueue.disputed() || restaurantError===t('reviewBill'))
+                ? {label:t('reviewBill'),onReview:()=>setRequestedBill(restaurantOrderId)}
+                : undefined}
+            restaurantPending={restaurantPending}
+            deliveryBill={confirmedBill}
+            onDeliveryChange={fields=>void updateRestaurantHeader(fields,()=>{})}
+            serviceLocked={currentBill?.hasSent || allowTableReassignment}
+            allowTableReassignment={allowTableReassignment}
             // Station 4.3: the people who may serve a line in the branch of the
             // sale, and the performers of the lines of the cart.
             staff={staff}
+            onEditInstructions={setEditingInstructions}
             onUpdatePerformers={updatePerformers}
             defaultStaffId={defaultStaffId}
             onDefaultStaffChange={setDefaultStaffId}
@@ -3632,7 +3784,31 @@ export default function POSPage() {
         }
       />
 
+      {picker && <RunningBillsModal currency={currencyCode} tableId={picker.tableId} onClose={()=>setPicker(null)}
+        onSelect={(id,paid)=>{
+          if(restaurantPending || restaurantQueue.pending() || restaurantQueue.disputed() || restaurantQueue.reviewDraft())return
+          if(paid){setPicker(null);setRecovery(id);return}
+          if(cart.length && (!restaurantOrderId || !window.confirm(t('switchBill'))))return
+          setPicker(null);setRequestedBill(id)
+        }}/>}
+      {recovery && <OrderDetailDrawer orderId={recovery} isOpen onClose={()=>setRecovery(null)} onOrderUpdated={fetchTables}/>}
+      {restaurantQueue.reviewDraft() && <>
+        <PendingAttemptDialog isOpen={reviewOpen} processing={restaurantPending}
+          message={t('reapplyWarning')} resendLabel={t('reapply')}
+          onClose={()=>setReviewOpen(false)}
+          onDiscard={()=>{restaurantQueue.discardDraft();setReviewOpen(false);setRestaurantError('')}}
+          onResend={async()=>{
+            if(restaurantPending||restaurantQueue.pending())return
+            setRestaurantPending(true)
+            try {
+              const accepted=await restaurantQueue.reapply()
+              setRequestedBill(accepted.id)
+            } catch {setRestaurantError(kitchenText('saveFailed'))}
+            finally {setReviewOpen(false);setRestaurantPending(false)}
+          }}/>
+      </>}
       <POSPaymentModal
+        confirmedRestaurantTotal={confirmedBill?.total}
         isOpen={showPayment}
         onClose={() => setShowPayment(false)}
         onCompleteSale={completeSale}
@@ -3865,8 +4041,9 @@ export default function POSPage() {
       <DiscountModal
         isOpen={showDiscountModal}
         onClose={() => setShowDiscountModal(false)}
-        onApply={(discount) => setSaleDiscount(discount)}
-        onRemove={() => setSaleDiscount({ type: 'percentage', value: 0, reason: '' })}
+        onApply={discount=>void updateRestaurantHeader({discountType:discount.type,discountValue:toAmountText(discount.value),
+          discountReason:discount.reason},()=>setSaleDiscount(discount))}
+        onRemove={()=>void updateRestaurantHeader({discountType:null},()=>setSaleDiscount({type:'percentage',value:0,reason:''}))}
         currentDiscount={saleDiscount}
         subtotal={Math.abs(subtotal)}
         maxDiscountPercent={maxDiscountPct}
@@ -3894,6 +4071,13 @@ export default function POSPage() {
       />
 
       {/* Restaurant: Modifier Picker Modal */}
+      {editingInstructions && !withdrawal && <InstructionEditor line={editingInstructions}
+        onClose={() => setEditingInstructions(null)}
+        onConfirm={fields => void correctLine(editingInstructions, fields)} />}
+      <CancellationReasonModal listedOnly restaurantCaptions documentType="sales_order"
+        isOpen={!!withdrawal} processing={restaurantPending}
+        onClose={() => setWithdrawal(null)}
+        onConfirm={reason => { if (withdrawal) void correctLine(withdrawal.line,withdrawal.fields,reason) }} />
       <ModifierPickerModal
         isOpen={showModifierPicker}
         itemId={modifierPickerItem?.id || null}

@@ -132,10 +132,12 @@ function signIn(tenantId: string, id: string, tenantSlug: string) {
   } })
 }
 
-function complete(id: string, body: object) {
+async function complete(id: string, body: object) {
+  const [current]=await db.select().from(schema.restaurantOrders).where(eq(schema.restaurantOrders.id,id))
+
   return updateRestaurantOrder(new NextRequest('http://localhost/api/restaurant-orders/' + id, {
-    method: 'PUT', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ status: 'completed', ...body }),
+    method: 'PUT', headers: { 'content-type': 'application/json','Idempotency-Key':crypto.randomUUID() },
+    body: JSON.stringify({ status: 'completed', expectedUpdatedAt:current.updatedAt, ...(current.saleId && {saleId:current.saleId}), ...body }),
   }), { params: Promise.resolve({ id }) })
 }
 
@@ -147,8 +149,8 @@ async function settle(path: 'pos' | 'drawer') {
   signIn(tenantId, shift.userId, path === 'pos' ? 'kitchen-a' : 'kitchen-b')
   await seedLedger({ tenantId })
   const [customer] = await db.insert(schema.customers).values({ tenantId, name: 'Guest', balance: '2.000' }).returning()
-  await db.update(schema.restaurantOrders).set({ customerId: customer.id, status: 'closed', createdBy: shift.userId })
-    .where(and(eq(schema.restaurantOrders.tenantId, tenantId), eq(schema.restaurantOrders.id, order.id)))
+  const [confirmed]=await db.update(schema.restaurantOrders).set({ customerId: customer.id, status: 'closed', createdBy: shift.userId })
+    .where(and(eq(schema.restaurantOrders.tenantId, tenantId), eq(schema.restaurantOrders.id, order.id))).returning()
   const [ingredient] = await db.insert(schema.items).values({
     tenantId, name: 'Tahini', sku: 'T', costPrice: '0.200', sellingPrice: '0.500', trackStock: true,
   }).returning()
@@ -168,7 +170,7 @@ async function settle(path: 'pos' | 'drawer') {
       method: 'POST', headers: { 'content-type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
       body: JSON.stringify({
         customerId: customer.id, warehouseId, posOpeningEntryId: shift.id, restaurantOrderId: order.id,
-        cartItems: [{ itemId, name: line.itemName, quantity: 1, unitPrice: '1.250' }],
+        expectedUpdatedAt:confirmed.updatedAt,orderType:confirmed.orderType,cartItems: [{ restaurantOrderItemId:line.id,total:'1.250',itemId, name: line.itemName, quantity: 1, unitPrice: '1.250' }],
         subtotal: '1.250', discount: '0.000', tax: '0.000', total: '1.250', payments,
       }),
     }))

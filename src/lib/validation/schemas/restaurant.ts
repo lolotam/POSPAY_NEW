@@ -16,15 +16,23 @@ export const kitchenOrdersListSchema = z.object({
   sortBy: z.enum(['createdAt', 'updatedAt']).default('createdAt'),
   sortOrder: z.enum(['asc', 'desc']).default('asc'),
   activeOnly: z.string().optional().transform(v => v === 'true'),
-})
+  updatedSince:z.string().datetime().optional(),
+  departedSince:z.string().datetime().optional(),
+  afterUpdatedAt:z.string().datetime().optional(),
+  afterId:z.string().uuid().optional(),
+  pageSize:z.coerce.number().int().min(1).max(100).default(100),
+}).refine(v=>!!v.afterUpdatedAt===!!v.afterId && !(v.updatedSince && v.departedSince) &&
+  (v.updatedSince || v.departedSince ? !v.activeOnly : !v.afterId))
 
 // PUT /api/kitchen-orders/[id]
 export const updateKitchenOrderSchema = z.object({
-  status: kitchenOrderStatusSchema,
-})
+  action: z.enum(['bump','all_ready','mark_served']),
+}).strict()
 
 // PUT /api/kitchen-orders/[id]/items/[itemId]
 export const updateKitchenOrderItemSchema = z.object({
+  expectedStatus: kitchenOrderStatusSchema,
+  expectedRemainingQuantity: z.number().int().positive(),
   status: kitchenOrderStatusSchema,
 })
 
@@ -32,6 +40,7 @@ export const updateKitchenOrderItemSchema = z.object({
 
 // GET /api/restaurant-orders
 export const restaurantOrdersListSchema = paginatedSearchSchema.extend({
+  running:z.enum(['true','false']).optional().transform(v=>v==='true'),
   status: z.string().max(50).optional(),
   tableId: z.string().uuid().optional(),
   orderType: orderTypeSchema.optional(),
@@ -41,52 +50,60 @@ export const restaurantOrdersListSchema = paginatedSearchSchema.extend({
   endDate: z.string().optional(),
 })
 
+const restaurantMoney = z.string().regex(/^\d{1,11}(?:\.\d{1,3})?$/)
+const restaurantLine = z.object({
+  itemId: uuidSchema,
+  itemName: shortTextSchema.optional(),
+  quantity: z.number().int().positive().max(2147483647),
+  unitPrice: restaurantMoney,
+  notes: z.string().max(500).nullable().optional(),
+  modifiers: z.array(z.object({ id: uuidSchema })).max(100).optional(),
+  performers: z.array(z.object({ userId: uuidSchema, shareBps: z.number().int().positive().max(10000) })).optional(),
+})
+
+export const sendRestaurantOrderSchema = z.object({ expectedUpdatedAt: z.string().datetime() }).strict()
+
 // POST /api/restaurant-orders
 export const createRestaurantOrderSchema = z.object({
   tableId: optionalUuid,
   customerId: optionalUuid,
-  // The shift the order is taken in (station 1.8). The server derives the
-  // branch of the order from that shift; the branch itself is never
-  // accepted from the request.
+  serverId: optionalUuid,
   posOpeningEntryId: optionalUuid,
   orderType: orderTypeSchema.default('dine_in'),
-  customerCount: z.coerce.number().int().min(1).default(1),
-  deliveryAddress: z.string().max(500).optional(),
-  deliveryPhone: z.string().max(20).optional(),
-  deliveryNotes: z.string().max(1000).optional(),
-  deliveryFee: z.coerce.number().min(0).optional(),
-}).refine(
-  (data) => {
-    if (data.orderType === 'dine_in' && !data.tableId) {
-      return false
-    }
-    return true
-  },
-  { message: 'Table is required for dine-in orders', path: ['tableId'] }
-).refine(
-  (data) => {
-    if (data.orderType === 'delivery' && !data.deliveryAddress) {
-      return false
-    }
-    return true
-  },
-  { message: 'Delivery address is required for delivery orders', path: ['deliveryAddress'] }
-)
+  customerCount: z.coerce.number().int().positive().default(1),
+  deliveryAddress: z.string().max(500).nullish(),
+  deliveryPhone: z.string().max(20).nullish(),
+  deliveryNotes: z.string().max(1000).nullish(),
+  deliveryFee: restaurantMoney.optional(),
+  tipAmount: restaurantMoney.optional(),
+  discountType: z.enum(['fixed','percentage']).optional(),
+  discountValue: restaurantMoney.optional(),
+  discountReason: z.string().trim().max(500).optional(),
+  total: restaurantMoney.optional(),
+  items: z.array(restaurantLine).min(1).max(500),
+}).refine(data => !data.tableId || data.orderType === 'dine_in', { message: 'Invalid table assignment' })
+  .refine(data => !!data.discountType === (data.discountValue !== undefined), { message: 'Invalid discount' })
 
 // PUT /api/restaurant-orders/[id]
 export const updateRestaurantOrderSchema = z.object({
   status: z.enum(['open', 'closed', 'completed', 'cancelled']).optional(),
-  tipAmount: z.coerce.number().min(0, 'Tip amount must be a non-negative number').optional(),
+  orderType: orderTypeSchema.optional(),
+  tableId: optionalUuid,
+  customerId: optionalUuid,
+  tipAmount: restaurantMoney.optional(),
+  discountType: z.enum(['fixed','percentage']).nullish(),
+  discountValue: restaurantMoney.nullish(),
+  discountReason: z.string().trim().max(500).nullish(),
   cancellationReason: z.string().trim().max(1000).optional(),
   expectedUpdatedAt: z.string().datetime().optional(),
   deliveryStatus: deliveryStatusSchema.optional(),
-  deliveryAddress: z.string().max(500).optional(),
-  deliveryPhone: z.string().max(20).optional(),
-  deliveryNotes: z.string().max(1000).optional(),
+  deliveryAddress: z.string().max(500).nullish(),
+  deliveryPhone: z.string().max(20).nullish(),
+  deliveryNotes: z.string().max(1000).nullish(),
   driverName: z.string().max(255).optional(),
   driverPhone: z.string().max(20).optional(),
   estimatedDeliveryTime: z.string().optional().nullable(),
-  deliveryFee: z.coerce.number().min(0).optional(),
+  deliveryFee: restaurantMoney.optional(),
   skipSaleCreation: z.boolean().optional(),
   saleId: optionalUuid,
   // B9: the tenders the cashier chose when settling the bill in the Orders
@@ -101,25 +118,35 @@ export const updateRestaurantOrderSchema = z.object({
     // payment of a sale is refused.
     reference: salePaymentReferenceSchema.max(255).optional(),
   })).optional(),
-})
+}).strict().refine(data => !data.tableId || !data.orderType || data.orderType === 'dine_in',
+  { message: 'Only dine-in orders can have a table' })
 
 // POST /api/restaurant-orders/[id]/items
-export const addRestaurantOrderItemSchema = z.object({
-  itemId: optionalUuid,
-  itemName: shortTextSchema,
-  quantity: z.coerce.number().int().positive('Quantity must be a positive integer'),
-  unitPrice: currencyAmountSchema,
-  modifiers: z.array(z.any()).optional(),
-  notes: z.string().max(500).optional(),
-})
+export const addRestaurantOrderItemSchema = restaurantLine.extend({ expectedUpdatedAt: z.string().datetime() })
 
 // PUT /api/restaurant-orders/[id]/items/[itemId]
-export const updateRestaurantOrderItemSchema = z.object({
-  quantity: z.coerce.number().int().positive('Quantity must be a positive integer').optional(),
-  modifiers: z.array(z.any()).optional(),
-  notes: z.string().max(500).optional().nullable(),
-  status: kitchenOrderStatusSchema.optional(),
-})
+export const removeRestaurantOrderItemSchema = z.object({
+  expectedUpdatedAt: z.string().datetime(),
+  cancellationReason: z.string().trim().min(1).max(500).optional(),
+}).strict()
+
+export const updateRestaurantOrderItemSchema = removeRestaurantOrderItemSchema.extend({
+  quantity: z.number().int().min(0).max(2147483647).optional(),
+  unitPrice: restaurantMoney.optional(),
+  modifiers: restaurantLine.shape.modifiers,
+  performers: restaurantLine.shape.performers,
+  notes: restaurantLine.shape.notes,
+  affectedQuantity: z.number().int().positive().optional(),
+  affectedSentQuantity: z.number().int().nonnegative().optional(),
+}).refine(data => {
+  if (data.notes !== undefined || data.modifiers !== undefined) {
+    return data.affectedQuantity !== undefined && data.affectedSentQuantity !== undefined &&
+      data.affectedSentQuantity <= data.affectedQuantity && data.quantity === undefined &&
+      data.unitPrice === undefined && data.performers === undefined
+  }
+  return data.affectedQuantity === undefined && data.affectedSentQuantity === undefined &&
+    [data.quantity, data.unitPrice, data.performers].filter(value => value !== undefined).length === 1
+}, { message: 'Ambiguous correction' })
 
 // ==================== RESTAURANT TABLES ====================
 

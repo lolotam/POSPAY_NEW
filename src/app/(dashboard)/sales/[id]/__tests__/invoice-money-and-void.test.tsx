@@ -68,9 +68,10 @@ jest.mock('@/components/providers/CompanyContextProvider', () => ({
 jest.mock('@/components/modals', () => ({
   // The reason of the void is a dialog of its own, so the test sees whether
   // it opened.
-  CancellationReasonModal: ({ isOpen }: { isOpen?: boolean }) =>
+  CancellationReasonModal: ({ isOpen, onConfirm }: { isOpen?: boolean; onConfirm:(reason:string)=>void }) =>
     isOpen
-      ? React.createElement('div', { role: 'dialog', 'aria-label': 'Void reason' })
+      ? React.createElement('div', { role: 'dialog', 'aria-label': 'Void reason' },
+        React.createElement('button', {onClick:()=>onConfirm('Wrong order')}, 'Confirm void'))
       : null,
   ItemModal: () => null,
   CustomerFormModal: () => null,
@@ -423,4 +424,32 @@ describe('The invoice of a sale (RTL)', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Void' })).toBeInTheDocument())
     expect(screen.getByRole('button', { name: 'Void' })).not.toBeDisabled()
   })
+})
+
+
+import {toast} from '@/components/ui/toast'
+
+describe.each(['ar','en'] as const)('invoice void in %s', locale=>{
+ it.each(['failure','detached'])('localizes %s',async outcome=>{
+  const success=jest.spyOn(toast,'success').mockImplementation(()=>undefined)
+  const failure=jest.spyOn(toast,'error').mockImplementation(()=>undefined)
+  try {
+    mockFetch()
+    renderWithIntl(<SalesInvoiceDetailPage />, {locale})
+    fireEvent.click(await screen.findByRole('button',{name:locale==='ar'?'إبطال':'Void'}))
+    const confirm=await screen.findByRole('button',{name:'Confirm void'})
+    if(outcome==='failure'){
+      ;(global.fetch as jest.Mock).mockResolvedValueOnce({ok:false,json:async()=>({error:'Internal SQL detail'})})
+      fireEvent.click(confirm)
+      await waitFor(()=>expect(failure).toHaveBeenCalledWith(locale==='ar'?'تعذّر إبطال الفاتورة':'Failed to void invoice'))
+      return
+    }
+    ;(global.fetch as jest.Mock).mockResolvedValueOnce(jsonResponse({warningCode:'TABLE_REASSIGN_REQUIRED'}))
+    fireEvent.click(confirm)
+    await waitFor(()=>expect(success).toHaveBeenCalledWith(locale==='ar'
+      ? 'تم إبطال الفاتورة INV-000017. الطاولة قيد الاستخدام. عيّن طاولة أخرى للطلب.'
+      : 'Sale INV-000017 was voided. The table is in use. Assign another table to the order.'))
+  } finally {success.mockRestore();failure.mockRestore()}
+})
+
 })

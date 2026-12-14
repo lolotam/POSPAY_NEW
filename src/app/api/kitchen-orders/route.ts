@@ -2,9 +2,10 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { kitchenOrders, restaurantOrders } from '@/lib/db/schema'
-import { eq, and, desc, asc, or, inArray } from 'drizzle-orm'
-import { branchFilter, scopeOf } from '@/lib/branches/scope'
+import { kitchenTickets,kitchenReadScope } from '@/lib/pos/restaurant-kitchen'
+import { and,eq,asc,sql,isNotNull,or,gte } from 'drizzle-orm'
+import { kitchenOrders as batches,restaurantOrders } from '@/lib/db/schema'
+import { branchFilter,scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { logError } from '@/lib/ai/error-logger'
 import { validateSearchParams } from '@/lib/validation/helpers'
@@ -26,102 +27,31 @@ export async function GET(request: NextRequest) {
     const { status, sortBy, sortOrder, activeOnly } = parsed.data
 
     return await withTenant(session, async (db) => {
-      // Build where conditions
-      const conditions = []
-
-      if (status) {
-        conditions.push(eq(kitchenOrders.status, status))
+      const {updatedSince,afterUpdatedAt,afterId,departedSince,pageSize}=parsed.data
+      const serverTime=new Date().toISOString()
+      const tenantId=session.user.tenantId
+      const scope=scopeOf(session)
+      const headers={'X-Server-Time':serverTime,'X-Kitchen-Scope':kitchenReadScope(tenantId,session.user.id,scope)}
+      if(updatedSince || departedSince){
+        const lower=departedSince?Math.min(Date.parse(departedSince),Date.now()-720000):Date.parse(updatedSince!)-30000
+        const stamp=sql`date_trunc('milliseconds',${batches.updatedAt})`
+        const rows=await db.select({id:batches.id,updatedAt:sql<string>`to_char(${stamp}, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`}).from(batches)
+          .innerJoin(restaurantOrders,and(eq(restaurantOrders.id,batches.restaurantOrderId),eq(restaurantOrders.tenantId,tenantId)))
+          .where(and(eq(batches.tenantId,tenantId),branchFilter(scope,restaurantOrders.branchId),
+            departedSince ? and(isNotNull(batches.leftScreenAt),
+              or(gte(batches.leftScreenAt,new Date(lower)),gte(batches.updatedAt,new Date(lower)))) :
+              gte(batches.updatedAt,new Date(lower)),
+            afterId?sql`(${stamp},${batches.id}) > (${afterUpdatedAt}::timestamp,${afterId}::uuid)`:undefined))
+          .orderBy(asc(stamp),asc(batches.id)).limit(pageSize+1)
+        const page=rows.slice(0,pageSize)
+        const tickets=page.length?await kitchenTickets(db,tenantId,scope,page.map(row=>row.id)):[]
+        const byId=new Map(tickets.map(ticket=>[ticket.id,ticket]))
+        const data=page.map(row=>byId.get(row.id))
+        return NextResponse.json({data,cursor:page.at(-1)??null,hasMore:rows.length>pageSize,serverTime},{headers})
       }
-
-      // Active orders: pending, preparing, or ready (not served or cancelled)
-      if (activeOnly) {
-        conditions.push(
-          or(
-            eq(kitchenOrders.status, 'pending'),
-            eq(kitchenOrders.status, 'preparing'),
-            eq(kitchenOrders.status, 'ready')
-          )
-        )
-      }
-
-      // Station 1.9, K9: a kitchen order belongs to the branch of its
-      // restaurant order, so the list only holds the orders of the branches
-      // inside the scope of the person. A company-wide person sees every
-      // kitchen order.
-      const scoped = branchFilter(scopeOf(session), restaurantOrders.branchId)
-      if (scoped) {
-        conditions.push(
-          inArray(
-            kitchenOrders.restaurantOrderId,
-            db.select({ id: restaurantOrders.id }).from(restaurantOrders).where(scoped)
-          )
-        )
-      }
-
-      const whereClause = conditions.length > 0 ? and(...conditions) : undefined
-
-      // Build order by clause
-      const orderByClause = sortBy === 'createdAt'
-        ? (sortOrder === 'desc' ? desc(kitchenOrders.createdAt) : asc(kitchenOrders.createdAt))
-        : (sortOrder === 'desc' ? desc(kitchenOrders.updatedAt) : asc(kitchenOrders.updatedAt))
-
-      const result = await db.query.kitchenOrders.findMany({
-        where: whereClause,
-        with: {
-          restaurantOrder: {
-            with: {
-              table: true,
-            },
-          },
-          items: {
-            with: {
-              restaurantOrderItem: true,
-            },
-          },
-        },
-        orderBy: [orderByClause],
-      })
-
-      // Transform the result to include item details in a more accessible format
-      const transformedResult = result.map(kitchenOrder => {
-        const items = Array.isArray(kitchenOrder.items) ? kitchenOrder.items : []
-        const itemsWithDetails = items.map(kitchenItem => {
-          const orderItem = Array.isArray(kitchenItem.restaurantOrderItem) ? kitchenItem.restaurantOrderItem[0] : kitchenItem.restaurantOrderItem
-          return {
-            id: kitchenItem.id,
-            status: kitchenItem.status,
-            restaurantOrderItemId: kitchenItem.restaurantOrderItemId,
-            itemName: orderItem?.itemName || 'Unknown',
-            quantity: orderItem?.quantity || 0,
-            modifiers: orderItem?.modifiers || [],
-            notes: orderItem?.notes || null,
-          }
-        })
-
-        const restaurantOrder = Array.isArray(kitchenOrder.restaurantOrder) ? kitchenOrder.restaurantOrder[0] : kitchenOrder.restaurantOrder
-        const table = restaurantOrder ? (Array.isArray(restaurantOrder.table) ? restaurantOrder.table[0] : restaurantOrder.table) : null
-
-        return {
-          id: kitchenOrder.id,
-          status: kitchenOrder.status,
-          createdAt: kitchenOrder.createdAt,
-          updatedAt: kitchenOrder.updatedAt,
-          restaurantOrderId: kitchenOrder.restaurantOrderId,
-          orderNo: restaurantOrder?.orderNo || 'Unknown',
-          orderType: restaurantOrder?.orderType || 'dine_in',
-          tableName: table?.name || null,
-          tableArea: table?.area || null,
-          items: itemsWithDetails,
-          // Summary stats
-          totalItems: itemsWithDetails.length,
-          pendingItems: itemsWithDetails.filter(i => i.status === 'pending').length,
-          preparingItems: itemsWithDetails.filter(i => i.status === 'preparing').length,
-          readyItems: itemsWithDetails.filter(i => i.status === 'ready').length,
-          servedItems: itemsWithDetails.filter(i => i.status === 'served').length,
-        }
-      })
-
-      return NextResponse.json(transformedResult)
+      const tickets=await kitchenTickets(db,tenantId,scope,undefined,activeOnly)
+      return NextResponse.json(tickets.filter(t=>(!status||t.status===status)&&(!activeOnly||t.active))
+        .sort((a,b)=>(sortOrder==='asc'?1:-1)*(a[sortBy].getTime()-b[sortBy].getTime())),{headers})
     })
   } catch (error) {
     // Station 1.9: a refusal of the branch scope is a 403 with a stable

@@ -1,3 +1,4 @@
+import {restaurantVoidSummary} from '@/lib/pos/restaurant-void-summary'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
@@ -194,6 +195,7 @@ export async function GET(request: NextRequest) {
       )
 
       const body = {
+        ...await restaurantVoidSummary(db,session.user.tenantId,currency,{from:dayStart,until:dayEnd,branchIds:branch.branchIds}),
         date: dateStr,
         totalShifts: closingEntries.length,
         summary: {

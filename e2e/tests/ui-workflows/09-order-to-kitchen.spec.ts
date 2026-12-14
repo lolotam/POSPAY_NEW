@@ -1,4 +1,6 @@
-﻿import { expect, test, type Page } from '@playwright/test'
+﻿import ar from '../../../messages/ar/pos.json'
+import en from '../../../messages/en/pos.json'
+import { expect, test, type Page } from '@playwright/test'
 import { loginViaAPI, navigateTo, posClickItem, setLocaleCookie } from './ui-helpers'
 
 function configured(key: string) {
@@ -53,25 +55,108 @@ for (const locale of ['ar', 'en'] as const) {
         expect((await sales.request.get('/api/kitchen-orders?activeOnly=true')).status()).toBe(403)
         const pos = await cashier.newPage()
         const kitchen = await cook.newPage()
+        const lostNotification=width===820
+        if(lostNotification)await kitchen.routeWebSocket(/.*/,socket=>{
+          const server=socket.connectToServer()
+          server.onMessage(message=>{
+            if(!String(message).includes('kitchen-order')&&!String(message).includes('restaurant-order'))socket.send(message)
+          })
+        })
+        // Collect the real print document in this browser without opening a native print dialog.
+        await pos.addInitScript(()=>{
+          const append=document.body?.appendChild ?? Node.prototype.appendChild
+          Node.prototype.appendChild=function<T extends Node>(node:T):T{
+            const added=append.call(this,node) as T
+            if(node instanceof HTMLIFrameElement && node.title==='Print Frame' && node.contentWindow){
+              node.contentWindow.print=()=>{
+                const receipt=document.createElement('output')
+                receipt.hidden=true
+                receipt.dataset.testid='printed-kitchen-receipt'
+                receipt.textContent=node.contentDocument?.body.textContent??''
+                document.body.append(receipt)
+              }
+            }
+            return added
+          }
+        })
         await navigateTo(kitchen, slug, 'restaurant/kitchen')
         await navigateTo(pos, slug, 'pos')
         for (const page of [pos, kitchen]) {
           await expect(page.locator('html')).toHaveAttribute('dir', locale === 'ar' ? 'rtl' : 'ltr')
           await checkLayout(page, width)
         }
+        await pos.getByRole('button',{name:/Takeaway|سفري/i}).click()
         await posClickItem(pos, 'Hummus')
+        const cart=(locale==='ar'?ar:en).cart
+        const note='بدون ملح • Please pack separately • '.repeat(4).trim()
+        await pos.getByRole('button',{name:cart.editInstructions}).first().click()
+        await pos.getByLabel(cart.instructions).fill(note)
+        await Promise.all([
+          pos.waitForResponse(r=>r.request().method()==='PUT' && r.url().includes('/items/') && r.ok()),
+          pos.getByRole('button',{name:cart.confirmCorrection}).click(),
+        ])
+        await Promise.all([
+          pos.waitForResponse(r=>r.request().method()==='POST' && r.url().endsWith('/items') && r.ok()),
+          posClickItem(pos,'Hummus'),
+        ])
         const [response] = await Promise.all([
           pos.waitForResponse(r => r.request().method() === 'POST' && /\/restaurant-orders\/[^/]+\/send$/.test(r.url())),
           pos.getByRole('button', { name: /send to kitchen|إرسال.*مطبخ/i }).click(),
         ])
         const confirmed = Date.now()
         expect(response.status()).toBe(200)
-        const { batch } = await response.json()
+        const { batch,order } = await response.json()
         expect(batch.id).toBeTruthy()
         const card = kitchen.locator('[data-batch-id="' + batch.id + '"]')
-        await expect(card).toContainText('Hummus', { timeout: 2000 })
-        expect(Date.now() - confirmed).toBeLessThanOrEqual(2000)
+        const deadline=lostNotification?20000:2000
+        await expect(card).toContainText('Hummus',{timeout:deadline})
+        await expect(card).toContainText(note)
+        expect(Date.now() - confirmed).toBeLessThanOrEqual(deadline)
         await expect(card).toHaveCount(1)
+        await expect(card).toContainText(order.orderNo)
+        await expect(card).toContainText(/Batch 1|دفعة 1/)
+        const portions=card.getByRole('button',{name:/Hummus/i})
+        await expect(portions).toHaveCount(2)
+        const [started]=await Promise.all([
+          kitchen.waitForResponse(r=>r.request().method()==='PUT' && r.url().includes('/items/')),
+          portions.first().click(),
+        ])
+        expect((await started.json()).item.status).toBe('preparing')
+        await checkLayout(kitchen,width)
+        await navigateTo(pos,slug,'restaurant/orders')
+        await pos.getByText(order.orderNo,{exact:true}).first().click()
+        await pos.getByRole('button',{name:/Open in POS|فتح في نقطة البيع/i}).click()
+        await expect(pos).toHaveURL(new RegExp('restaurantOrderId='+order.id))
+        await expect(pos.getByText('Hummus').first()).toBeVisible()
+        for (const [action,label] of [['all_ready',/All Ready|الكل جاهز/i],['mark_served',/Mark Served|تقديم الأصناف/i]] as const){
+          const [result]=await Promise.all([
+            kitchen.waitForResponse(r=>r.request().method()==='PUT' && r.url().endsWith('/kitchen-orders/'+batch.id)),
+            card.getByRole('button',{name:label}).click()
+          ])
+          expect(result.request().postDataJSON()).toEqual({action})
+          expect((await result.json()).outcome).toBe('complete')
+        }
+        await expect(card).toHaveCount(0)
+        await pos.getByRole('button',{name:/Pay Bill|ادفع الفاتورة/i}).click()
+        const payment=pos.getByRole('dialog').last()
+        await payment.getByRole('button',{name:/Exact|المبلغ بالضبط/i}).first().click()
+        const [paid]=await Promise.all([
+          pos.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/api/sales')),
+          payment.getByRole('button',{name:/Complete Sale|إتمام البيع/i}).click(),
+        ])
+        expect(paid.ok()).toBe(true)
+        const print=pos.getByRole('button',{name:/Print Receipt|طباعة الإيصال/i})
+        for(let i=0;i<2;i++){
+          const output=pos.getByTestId('printed-kitchen-receipt')
+          const before=await output.count()
+          await print.click()
+          await expect(output.nth(before)).toContainText(order.orderNo)
+          await expect(output.nth(before)).toContainText(note)
+          await expect(output.nth(before)).toContainText('Hummus')
+        }
+        await navigateTo(pos,slug,'pos/daily-summary')
+        await expect(pos.getByText(/Sent items withdrawn|الأصناف المسحوبة بعد الإرسال/)).toBeVisible()
+        await checkLayout(pos,width)
       } finally {
         await Promise.all(contexts.map(context => context.close()))
       }

@@ -23,6 +23,7 @@ const TARGET_TABLES: Record<string, { table: string; stamps: string[] }> = {
   purchaseOrders: { table: 'purchase_orders', stamps: ['branchId'] },
   purchases: { table: 'purchases', stamps: ['branchId'] },
   workOrders: { table: 'work_orders', stamps: ['branchId'] },
+  restaurantOrderItemVoids: { table: 'restaurant_order_item_voids', stamps: ['branchId'] },
   restaurantOrders: { table: 'restaurant_orders', stamps: ['branchId'] },
   appointments: { table: 'appointments', stamps: ['branchId'] },
   dayEndSessions: { table: 'day_end_sessions', stamps: ['branchId'] },
@@ -91,6 +92,7 @@ const EXPECTED_BRANCH_WRITERS: WriterEntry[] = [
   // write them through the same module.
   // Fix round 4 (item 1): the collection of an invoice pins the money its
   // header carried as a row of its own, the way the payment route pins it.
+  { file: 'src/lib/pos/restaurant-kitchen.ts', table: 'restaurant_order_item_voids', inserts: 1 },
   { file: 'src/lib/sales/invoice-collection.ts', table: 'payments', inserts: 1 },
   { file: 'src/lib/sales/sale-finalisation.ts', table: 'payments', inserts: 1 },
   { file: 'src/lib/sales/sale-finalisation.ts', table: 'stock_movements', inserts: 1 },
@@ -135,6 +137,7 @@ const EXPECTED_BRANCH_MUTATIONS: MutationEntry[] = [
   { file: 'src/app/api/branches/[id]/assignments/route.ts', table: 'posProfiles', mutations: 1 },
   { file: 'src/app/api/branches/[id]/assignments/route.ts', table: 'warehouses', mutations: 1 },
   { file: 'src/app/api/held-sales/[id]/route.ts', table: 'heldSales', mutations: 2 },
+  { file: 'src/app/api/kitchen-orders/retractions/[id]/acknowledge/route.ts', table: 'restaurantOrderItemVoids', mutations: 1 },
   { file: 'src/app/api/pos-closing-entries/[id]/route.ts', table: 'posClosingEntries', mutations: 1 },
   { file: 'src/app/api/pos-closing-entries/[id]/route.ts', table: 'posOpeningEntries', mutations: 1 },
   { file: 'src/app/api/pos-opening-entries/[id]/close/route.ts', table: 'posOpeningEntries', mutations: 1 },
@@ -161,10 +164,11 @@ const EXPECTED_BRANCH_MUTATIONS: MutationEntry[] = [
   { file: 'src/app/api/purchases/route.ts', table: 'purchases', mutations: 1 },
   { file: 'src/app/api/restaurant-orders/[id]/items/[itemId]/route.ts', table: 'restaurantOrders', mutations: 1 },
   { file: 'src/app/api/restaurant-orders/[id]/items/route.ts', table: 'restaurantOrders', mutations: 1 },
+  { file: 'src/app/api/restaurant-orders/[id]/route.ts', table: 'restaurantOrders', mutations: 5 },
   // The recovery of the tip of the invoice of the order writes the row of the
   // order again: the row is locked and checked against the scope of the person
   // before it is written.
-  { file: 'src/app/api/restaurant-orders/[id]/route.ts', table: 'restaurantOrders', mutations: 3 },
+  { file: 'src/app/api/restaurant-orders/route.ts', table: 'restaurantOrders', mutations: 1 },
   { file: 'src/app/api/sales/[id]/payments/route.ts', table: 'sales', mutations: 1 },
   { file: 'src/app/api/sales/[id]/route.ts', table: 'payments', mutations: 1 },
   // Fix round 3 (MEDIUM): the void of the invoice of a completed table reopens
@@ -196,6 +200,7 @@ const EXPECTED_BRANCH_MUTATIONS: MutationEntry[] = [
   { file: 'src/lib/payments/gateways/tenant-sale-payment.ts', table: 'sales', mutations: 1 },
   // Fix round 3 (HIGH-1, HIGH-3): the collection of the balance of an invoice
   // writes the invoice it collects on.
+  { file: 'src/lib/pos/restaurant-kitchen.ts', table: 'restaurantOrders', mutations: 1 },
   { file: 'src/lib/sales/invoice-collection.ts', table: 'sales', mutations: 1 },
   { file: 'src/lib/setup/create-seed-data.ts', table: 'posProfiles', mutations: 2 },
   { file: 'src/lib/setup/create-seed-data.ts', table: 'warehouses', mutations: 1 },
@@ -270,9 +275,7 @@ const EXPECTED_CHILD_WRITERS: ChildEntry[] = [
   { file: 'src/app/api/purchases/[id]/route.ts', table: 'warehouseStock', count: 1 },
   { file: 'src/app/api/purchases/route.ts', table: 'purchaseItems', count: 1 },
   { file: 'src/app/api/reservations/route.ts', table: 'reservations', count: 1 },
-  { file: 'src/app/api/restaurant-orders/[id]/items/route.ts', table: 'kitchenOrderItems', count: 1 },
   { file: 'src/app/api/restaurant-orders/[id]/route.ts', table: 'saleItems', count: 1 },
-  { file: 'src/app/api/restaurant-orders/route.ts', table: 'kitchenOrders', count: 1 },
   { file: 'src/app/api/restaurant-tables/merge/route.ts', table: 'tableGroupMembers', count: 1 },
   { file: 'src/app/api/sales-orders/[id]/create-invoice/route.ts', table: 'saleItems', count: 1 },
   { file: 'src/app/api/sales-orders/[id]/route.ts', table: 'salesOrderItems', count: 1 },
@@ -311,6 +314,8 @@ const EXPECTED_CHILD_WRITERS: ChildEntry[] = [
   { file: 'src/app/api/work-orders/route.ts', table: 'workOrderServices', count: 1 },
   { file: 'src/lib/inventory/serial-numbers.ts', table: 'serialNumberMovements', count: 3 },
   // Fix round 2 moved the stock of a sale into the shared finalisation (B9 P1).
+  { file: 'src/lib/pos/restaurant-kitchen.ts', table: 'kitchenOrderItems', count: 1 },
+  { file: 'src/lib/pos/restaurant-kitchen.ts', table: 'kitchenOrders', count: 1 },
   { file: 'src/lib/sales/sale-finalisation.ts', table: 'warehouseStock', count: 1 },
 ]
 const EXPECTED_CHILD_MUTATIONS: ChildEntry[] = [
@@ -337,9 +342,6 @@ const EXPECTED_CHILD_MUTATIONS: ChildEntry[] = [
   { file: 'src/app/api/insurance-estimates/[id]/route.ts', table: 'insuranceEstimates', count: 2 },
   { file: 'src/app/api/insurance-estimates/[id]/submit/route.ts', table: 'insuranceEstimates', count: 1 },
   { file: 'src/app/api/item-batches/[id]/route.ts', table: 'itemBatches', count: 1 },
-  { file: 'src/app/api/kitchen-orders/[id]/items/[itemId]/route.ts', table: 'kitchenOrderItems', count: 1 },
-  { file: 'src/app/api/kitchen-orders/[id]/items/[itemId]/route.ts', table: 'kitchenOrders', count: 1 },
-  { file: 'src/app/api/kitchen-orders/[id]/route.ts', table: 'kitchenOrderItems', count: 1 },
   { file: 'src/app/api/kitchen-orders/[id]/route.ts', table: 'kitchenOrders', count: 1 },
   { file: 'src/app/api/layaways/[id]/complete/route.ts', table: 'warehouseStock', count: 1 },
   { file: 'src/app/api/layaways/[id]/route.ts', table: 'layawayItems', count: 1 },
@@ -372,11 +374,6 @@ const EXPECTED_CHILD_MUTATIONS: ChildEntry[] = [
   { file: 'src/app/api/purchases/[id]/route.ts', table: 'purchasePayments', count: 1 },
   { file: 'src/app/api/purchases/[id]/route.ts', table: 'warehouseStock', count: 3 },
   { file: 'src/app/api/reservations/[id]/route.ts', table: 'reservations', count: 2 },
-  { file: 'src/app/api/restaurant-orders/[id]/items/[itemId]/route.ts', table: 'kitchenOrderItems', count: 2 },
-  { file: 'src/app/api/restaurant-orders/[id]/items/[itemId]/route.ts', table: 'kitchenOrders', count: 1 },
-  { file: 'src/app/api/restaurant-orders/[id]/items/route.ts', table: 'kitchenOrders', count: 1 },
-  { file: 'src/app/api/restaurant-orders/[id]/route.ts', table: 'kitchenOrderItems', count: 1 },
-  { file: 'src/app/api/restaurant-orders/[id]/route.ts', table: 'kitchenOrders', count: 2 },
   { file: 'src/app/api/restaurant-orders/[id]/route.ts', table: 'warehouseStock', count: 1 },
   { file: 'src/app/api/sales-orders/[id]/create-invoice/route.ts', table: 'salesOrderItems', count: 1 },
   { file: 'src/app/api/sales-orders/[id]/create-invoice/route.ts', table: 'salesOrders', count: 1 },
@@ -436,6 +433,8 @@ const EXPECTED_CHILD_MUTATIONS: ChildEntry[] = [
   // same transaction and checked (station 1.9b, backlog 8).
   { file: 'src/lib/payments/gateways/tenant-sale-payment.ts', table: 'gatewayTransactions', count: 4 },
   // Fix round 2 moved the stock of a sale into the shared finalisation (B9 P1).
+  { file: 'src/lib/pos/restaurant-kitchen.ts', table: 'kitchenOrderItems', count: 4 },
+  { file: 'src/lib/pos/restaurant-kitchen.ts', table: 'kitchenOrders', count: 3 },
   { file: 'src/lib/sales/sale-finalisation.ts', table: 'warehouseStock', count: 1 },
 ]
 /* CHILD-MANIFEST-END */

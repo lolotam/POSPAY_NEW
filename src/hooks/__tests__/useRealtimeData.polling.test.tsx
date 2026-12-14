@@ -1,10 +1,11 @@
 import { act, renderHook } from '@testing-library/react'
 
+let mockListener:((event:object)=>void)|undefined
 let mockIsConnected = false
 
 jest.mock('@/hooks/useWebSocket', () => ({
   useWebSocket: () => ({ isConnected: mockIsConnected }),
-  wsClient: null,
+  wsClient: {onDataChange:(_type:string,fn:typeof mockListener)=>{mockListener=fn;return ()=>{mockListener=undefined}}},
 }))
 
 import { useRealtimeData, useRealtimeDataMultiple } from '@/hooks/useRealtimeData'
@@ -104,4 +105,38 @@ describe('the polling fallback of a surface that read its data', () => {
     })
     expect(fn).toHaveBeenCalledTimes(2)
   })
+})
+
+it('reconciles kitchen identities every 15 seconds even while connected',()=>{
+ jest.useFakeTimers()
+ mockIsConnected=true
+ const refresh=jest.fn()
+ const hook=renderHook(()=>useRealtimeData(refresh,{entityType:'kitchen-order',refreshOnMount:false,reconcile:true}))
+ try{
+   refresh.mockClear()
+   act(()=>jest.advanceTimersByTime(15000))
+   expect(refresh).toHaveBeenCalledTimes(1)
+ }finally{hook.unmount();jest.useRealTimers()}
+})
+
+it('captures unique creations before debounce and reconciles on visibility and reconnect',()=>{
+ jest.useFakeTimers()
+ mockIsConnected=true
+ const capture=jest.fn(),refresh=jest.fn()
+ const hook=renderHook(()=>useRealtimeData(refresh,{entityType:'kitchen-order',onKitchenCreation:capture,reconcile:true,refreshOnMount:false}))
+ try{
+  refresh.mockClear()
+  const event={id:'1',tenantId:'a',action:'created',type:'kitchen-order'}
+  act(()=>{mockListener?.(event);mockListener?.(event);mockListener?.({...event,id:'2'})})
+  expect(capture).toHaveBeenCalledTimes(2)
+  expect(refresh).not.toHaveBeenCalled()
+  act(()=>document.dispatchEvent(new Event('visibilitychange')))
+  expect(refresh).toHaveBeenCalledTimes(1)
+  mockIsConnected=false
+  hook.rerender()
+  refresh.mockClear()
+  mockIsConnected=true
+  hook.rerender()
+  expect(refresh).toHaveBeenCalledTimes(1)
+ }finally{hook.unmount();jest.useRealTimers()}
 })

@@ -10,6 +10,8 @@ import {
 import type { EntityType, DataChangeEvent } from '@/lib/websocket/events'
 
 interface UseRealtimeDataOptions {
+  reconcile?:boolean
+  onKitchenCreation?:(event:DataChangeEvent)=>void
   /** Entity type to listen for (e.g., 'item', 'work-order') */
   entityType: EntityType | EntityType[]
   /** Whether realtime updates are enabled (default: true) */
@@ -87,7 +89,7 @@ export function useRealtimeData(
   options: UseRealtimeDataOptions
 ) {
   const {
-    entityType,
+    entityType,reconcile=false,onKitchenCreation,
     enabled = true,
     filterIds,
     refreshOnMount = true,
@@ -98,6 +100,10 @@ export function useRealtimeData(
   } = options
 
   const { isConnected } = useWebSocket()
+  const observed=useRef(new Set<string>())
+  const capture=useRef(onKitchenCreation)
+  useEffect(()=>{capture.current=onKitchenCreation},[onKitchenCreation])
+  useEffect(()=>{observed.current.clear()},[coalesceKey,enabled])
   const fetchFnRef = useRef(fetchFn)
   useEffect(() => { fetchFnRef.current = fetchFn })
 
@@ -143,6 +149,13 @@ export function useRealtimeData(
         }
       }
 
+      if(event.type==='kitchen-order' && event.action==='created' && capture.current){
+        const identity=event.tenantId+':'+event.id
+        if(!observed.current.has(identity)){
+          observed.current.add(identity)
+          capture.current(event)
+        }
+      }
       // The events of a burst are gathered into one window: the surfaces
       // that share the key are refreshed once, and the read carries the
       // change that arrived last.
@@ -163,7 +176,8 @@ export function useRealtimeData(
 
   // Polling fallback when WebSocket is disconnected
   useEffect(() => {
-    if (!enabled || isConnected) return
+    if (!enabled || (isConnected && !reconcile)) return
+    if(isConnected && reconcile)fetchFnRef.current({source:'poll',fresh:false})
 
     const interval = pollingInterval ?? 15000
     if (interval <= 0) return
@@ -172,7 +186,7 @@ export function useRealtimeData(
     // interval: the page has just read its data, so there is nothing to poll
     // for yet. Without a mount read the polls are staggered, so many pages
     // do not ask at the same moment.
-    const initialDelay = (mountRead ?? refreshOnMount) ? interval : Math.random() * 3000
+    const initialDelay = reconcile || (mountRead ?? refreshOnMount) ? interval : Math.random() * 3000
     let timer: ReturnType<typeof setTimeout> | null = null
     let intervalId: ReturnType<typeof setInterval> | null = null
     let visible = !document.hidden
@@ -199,7 +213,7 @@ export function useRealtimeData(
       if (intervalId) clearInterval(intervalId)
       document.removeEventListener('visibilitychange', handleVisibility)
     }
-  }, [enabled, isConnected, pollingInterval, refreshOnMount, mountRead])
+  }, [enabled, isConnected, pollingInterval, refreshOnMount, mountRead,reconcile])
 
   const refresh = useCallback(() => {
     fetchFnRef.current({ source: 'manual', fresh: true, since: Date.now() })
