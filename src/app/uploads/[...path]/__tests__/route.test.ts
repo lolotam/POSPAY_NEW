@@ -23,6 +23,23 @@ describe('/uploads/[...path]', () => {
     expect(response.headers.get('location')).toBeNull()
   })
 
+  it.each([
+    ['the private folder itself', ['private']],
+    ['an encoded separator', ['private%2Facme%2Fid.pdf']],
+    ['an encoded backslash', ['private%5Cacme', 'id.pdf']],
+    ['a backslash', ['private\\acme', 'id.pdf']],
+    ['an empty leading segment', ['', 'private', 'acme', 'id.pdf']],
+  ])('refuses a private key reached through %s', async (_label, segments) => {
+    const response = await call(segments)
+    expect(response.status).toBe(404)
+    expect(response.headers.get('location')).toBeNull()
+  })
+
+  it('refuses a traversal', async () => {
+    const response = await call(['acme', '%2E%2E', 'private', 'x.pdf'])
+    expect(response.status).toBe(403)
+  })
+
   it('redirects a public key to the CDN', async () => {
     const response = await call(['acme', 'logo.png'])
     expect(response.status).toBe(301)

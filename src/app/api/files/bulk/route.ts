@@ -5,7 +5,8 @@ import { withTenant } from '@/lib/db'
 import { files } from '@/lib/db/schema'
 import { eq, inArray, sql } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { deleteStoredFile } from '@/lib/files'
+import { deleteStoredFile, keyFromUrl } from '@/lib/files'
+import { assertPrivateStorageConfigured, isPrivateKey } from '@/lib/files/r2'
 import { logFileAudit, getRequestMeta } from '@/lib/files'
 import { logError } from '@/lib/ai/error-logger'
 import { invalidateStorageCache } from '@/lib/db/storage-quota'
@@ -59,6 +60,17 @@ export async function POST(request: NextRequest) {
 
           if (filesToDelete.length === 0) {
             return NextResponse.json({ success: true, affected: 0 })
+          }
+
+          // A private object cannot be removed without the private bucket: the
+          // request is refused (503) BEFORE the rows go, so no row is dropped
+          // while its object stays behind.
+          if (filesToDelete.some((file) =>
+            [file.fileUrl, file.thumbnailUrl, file.privateFileUrl].some((url) => {
+              const key = url ? keyFromUrl(url) : null
+              return key !== null && isPrivateKey(key)
+            }))) {
+            assertPrivateStorageConfigured()
           }
 
           // Delete DB records

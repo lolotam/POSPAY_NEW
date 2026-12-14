@@ -142,6 +142,12 @@ jest.mock('@/lib/db/tenant-context', () => {
   }
 })
 
+// The objects of the staff file live in the private bucket (PR #230): its
+// configuration is present, so the removal reaches the in-memory bucket.
+process.env.R2_PRIVATE_BUCKET_NAME = 'test-private-bucket'
+process.env.R2_PRIVATE_ACCESS_KEY_ID = 'test-private-key'
+process.env.R2_PRIVATE_SECRET_ACCESS_KEY = 'test-private-secret'
+
 jest.mock('@aws-sdk/client-s3', () => ({
   S3Client: MockS3Client,
   ListObjectsV2Command: MockListObjectsV2Command,

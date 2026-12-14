@@ -213,6 +213,8 @@ export async function PUT(
             }
           }
         } catch (err) {
+          const storageUnavailable = privateStorageUnavailableResponse(err)
+          if (storageUnavailable) return storageUnavailable
           logError('api/files/[id]', err)
           return NextResponse.json({ error: 'Failed to move file' }, { status: 500 })
         }

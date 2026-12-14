@@ -70,11 +70,10 @@ import { Client } from 'pg'
 import {
   CopyObjectCommand,
   DeleteObjectCommand,
-  GetObjectCommand,
   HeadObjectCommand,
-  PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3'
+import { copyAcrossBuckets } from './relocate-private-objects.mjs'
 
 /** The minimum grace period before a public original may be deleted. */
 export const MINIMUM_GRACE_DAYS = 30
@@ -358,11 +357,10 @@ export function createRoutedStorage({ publicClient, publicBucket, privateClient,
             new CopyObjectCommand({ ...input, Bucket: target.bucket, CopySource: `${source.bucket}/${sourceKey}` })
           )
         }
-        const read = await source.client.send(new GetObjectCommand({ Bucket: source.bucket, Key: sourceKey }))
-        const body = Buffer.from(await read.Body.transformToByteArray())
-        return target.client.send(
-          new PutObjectCommand({ Bucket: target.bucket, Key: input.Key, Body: body, ContentType: read.ContentType })
-        )
+        // One token cannot reach both buckets: a read from one and a write to
+        // the other, with the metadata of the source and a proof of the size.
+        await copyAcrossBuckets({ source, target, sourceKey, targetKey: input.Key })
+        return {}
       }
       const target = route(input.Key)
       const Rebuilt = command.constructor

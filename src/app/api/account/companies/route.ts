@@ -632,6 +632,15 @@ export async function DELETE(request: NextRequest) {
     try {
       tenantFileKeys = await collectTenantFileKeys(tenant.slug, tenantId)
     } catch (listError) {
+      // The private files of the company cannot be listed without the
+      // private bucket: the company is not deleted, so they are never left
+      // behind with nothing naming them.
+      if (listError instanceof Error && listError.name === 'PrivateStorageUnavailableError') {
+        return NextResponse.json(
+          { error: 'File storage is not available. Please try again later.' },
+          { status: 503 },
+        )
+      }
       logError('api/account/companies DELETE', listError, { tenantId })
       // The listing failed: the company is deleted anyway, and its files stay
       // in the bucket until the admin cleanup of the bucket removes them.

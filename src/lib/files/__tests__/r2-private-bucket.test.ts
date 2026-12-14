@@ -7,6 +7,7 @@
  */
 const sent: Array<{ client: number; command: string; input: Record<string, unknown> }> = []
 let clientCount = 0
+const createdClients: Array<Record<string, unknown>> = []
 
 jest.mock('@aws-sdk/client-s3', () => {
   class Command {
@@ -19,7 +20,9 @@ jest.mock('@aws-sdk/client-s3', () => {
   return {
     S3Client: class {
       id = ++clientCount
-      constructor(public config: { credentials: { accessKeyId: string } }) {}
+      constructor(public config: Record<string, unknown>) {
+        createdClients.push(config)
+      }
       async send(command: Command) {
         sent.push({
           client: this.id,
@@ -103,6 +106,38 @@ describe('private keys live in the private bucket', () => {
   })
 })
 
+describe('the private client and the canonical key', () => {
+  it('builds the private client from the private credentials and the shared endpoint', async () => {
+    setPrivateEnv(PRIVATE_ENV)
+    process.env.R2_ENDPOINT = 'https://account.r2.example'
+    const r2 = await loadR2()
+
+    await r2.getFromR2('private/acme/doc.pdf')
+
+    expect(createdClients.at(-1)).toEqual(
+      expect.objectContaining({
+        endpoint: 'https://account.r2.example',
+        credentials: { accessKeyId: 'private-key-id', secretAccessKey: 'private-secret' },
+      }),
+    )
+  })
+
+  it.each(['private', '/private/acme/x', '//private//acme', '\\private\\acme'])('treats %s as private', async (key) => {
+    const r2 = await loadR2()
+    expect(r2.isPrivateKey(key)).toBe(true)
+  })
+
+  it.each(['privatex/a', 'acme/private/a', ''])('treats %s as public', async (key) => {
+    const r2 = await loadR2()
+    expect(r2.isPrivateKey(key)).toBe(false)
+  })
+
+  it('maps a legacy url with doubled slashes to the canonical private key', async () => {
+    const r2 = await loadR2()
+    expect(r2.keyFromUrl('/uploads//private/acme/doc.pdf')).toBe('private/acme/doc.pdf')
+  })
+})
+
 describe('fails closed without the private bucket', () => {
   it.each([
     ['no private variables', {}],
@@ -126,6 +161,8 @@ describe('fails closed without the private bucket', () => {
     await expect(r2.existsInR2(key)).rejects.toBeInstanceOf(r2.PrivateStorageUnavailableError)
     await expect(r2.listByPrefix('private/acme/')).rejects.toBeInstanceOf(r2.PrivateStorageUnavailableError)
     await expect(r2.deleteManyFromR2([key])).rejects.toBeInstanceOf(r2.PrivateStorageUnavailableError)
+    await expect(r2.listObjectPage('private/acme/')).rejects.toBeInstanceOf(r2.PrivateStorageUnavailableError)
+    expect(() => r2.assertPrivateStorageConfigured()).toThrow(r2.PrivateStorageUnavailableError)
 
     expect(sent).toEqual([])
   })

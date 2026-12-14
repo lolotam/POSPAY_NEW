@@ -23,6 +23,7 @@ import { canReuseStoredObject } from '@/lib/files/attachment-storage'
 import { objectUrlsOfRow, storedUrlsOfKey } from '@/lib/files/attachment-refcount'
 import { serializeAttachmentRow } from '@/lib/files/attachment-serialize'
 import { isBranchParentedAttachmentType } from '@/lib/files/attachment-access'
+import { privateStorageUnavailableResponse } from '@/lib/files/private-storage-http'
 
 /**
  * What the validator of the parent answers.
@@ -187,6 +188,8 @@ export function createAttachmentHandler(options: AttachmentHandlerOptions) {
     } catch (error) {
       const refusal = hierarchyErrorResponse(error)
       if (refusal) return refusal
+      const storageUnavailable = privateStorageUnavailableResponse(error)
+      if (storageUnavailable) return storageUnavailable
       console.error(`Error fetching ${options.entityType} attachments:`, error)
       return NextResponse.json({ error: 'Failed to fetch attachments' }, { status: 500 })
     }
@@ -328,6 +331,8 @@ export function createAttachmentHandler(options: AttachmentHandlerOptions) {
     } catch (error) {
       const refusal = hierarchyErrorResponse(error)
       if (refusal) return refusal
+      const storageUnavailable = privateStorageUnavailableResponse(error)
+      if (storageUnavailable) return storageUnavailable
       console.error(`Error uploading ${options.entityType} attachment:`, error)
       return NextResponse.json({ error: 'Failed to upload attachment' }, { status: 500 })
     }
@@ -435,6 +440,8 @@ export function createAttachmentHandler(options: AttachmentHandlerOptions) {
     } catch (error) {
       const refusal = hierarchyErrorResponse(error)
       if (refusal) return refusal
+      const storageUnavailable = privateStorageUnavailableResponse(error)
+      if (storageUnavailable) return storageUnavailable
       console.error(`Error deleting ${options.entityType} attachment:`, error)
       return NextResponse.json({ error: 'Failed to delete attachment' }, { status: 500 })
     }

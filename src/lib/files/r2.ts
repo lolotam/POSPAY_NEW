@@ -76,9 +76,33 @@ function privateS3Client(config: PrivateStorageConfig): S3Client {
   return privateClient.client
 }
 
-/** True when the key (or listing prefix) belongs to the private bucket. */
+/**
+ * The canonical form of an object key: backslashes read as slashes, runs of
+ * slashes collapsed, no leading slash. A key that differs only in those ways
+ * names the same object for the decision of its bucket, so a legacy url such
+ * as `/uploads//private/...` can never reach the public bucket.
+ */
+export function normalizeObjectKey(key: string): string {
+  return key.replace(/\\/g, '/').replace(/\/{2,}/g, '/').replace(/^\/+/, '')
+}
+
+/**
+ * True when the key (or listing prefix) belongs to the private bucket: the
+ * `private` folder itself or anything under it, in canonical form.
+ */
 export function isPrivateKey(key: string): boolean {
-  return key.startsWith(PRIVATE_KEY_PREFIX)
+  const canonical = normalizeObjectKey(key)
+  return canonical === PRIVATE_KEY_PREFIX.slice(0, -1) || canonical.startsWith(PRIVATE_KEY_PREFIX)
+}
+
+/**
+ * Refuses (PrivateStorageUnavailableError) unless the private bucket and its
+ * credentials are configured. A caller that is about to drop the rows naming
+ * private objects checks this FIRST, so the rows never go while the objects
+ * cannot be removed.
+ */
+export function assertPrivateStorageConfigured(): void {
+  privateStorageConfig()
 }
 
 /** The client that holds the key: the private one for a private key. */
@@ -347,17 +371,17 @@ export function cdnUrl(key: string): string {
 export function keyFromUrl(url: string): string | null {
   // CDN URL: https://cdn.retailsmarterp.com/tenantSlug/ab/hash-123.png
   if (PUBLIC_URL && url.startsWith(PUBLIC_URL + '/')) {
-    return url.slice(PUBLIC_URL.length + 1)
+    return normalizeObjectKey(url.slice(PUBLIC_URL.length + 1))
   }
 
   // Legacy local path: /uploads/tenantSlug/ab/hash-123.png
   if (url.startsWith('/uploads/')) {
-    return url.slice('/uploads/'.length)
+    return normalizeObjectKey(url.slice('/uploads/'.length))
   }
 
   // Legacy private path: /storage/private/tenantSlug/ab/hash-123.png
   if (url.startsWith('/storage/private/')) {
-    return 'private/' + url.slice('/storage/private/'.length)
+    return 'private/' + normalizeObjectKey(url.slice('/storage/private/'.length))
   }
 
   return null
