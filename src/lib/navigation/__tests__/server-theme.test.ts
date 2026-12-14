@@ -5,6 +5,9 @@ import path from 'node:path'
 import { NextRequest } from 'next/server'
 import { THEME_REQUEST_HEADER, resolveServerThemeAttribute } from '../product-theme'
 
+const mockHeaders = jest.fn()
+jest.mock('next/headers', () => ({ headers: async () => mockHeaders() }))
+jest.mock('next/font/google', () => ({ Inter: () => ({ variable: 'inter-var' }) }))
 jest.mock('@/lib/edge-db', () => ({
   edgeDb: { getTenantBySlug: jest.fn(async () => ({ slug: 'demo' })) },
 }))
@@ -85,5 +88,33 @@ describe('middleware forwards the theme decision to the server components', () =
     )
     expect(response.headers.get('x-middleware-rewrite')).toContain('/c/demo/inventory')
     expect(response.headers.get(`x-middleware-request-${THEME_REQUEST_HEADER}`)).toBe('pospay')
+  })
+})
+
+describe('middleware routes and themes on the same host', () => {
+  it('uses the forwarded public host when the server hands Next an internal URL', async () => {
+    const { middleware } = await import('@/middleware')
+    const response = await middleware(
+      new NextRequest('http://0.0.0.0:3000/inventory', { headers: { 'x-forwarded-host': 'demo.pospay.systems' } }),
+    )
+    expect(response.headers.get('x-middleware-rewrite')).toContain('/c/demo/inventory')
+    expect(response.headers.get(`x-middleware-request-${THEME_REQUEST_HEADER}`)).toBe('pospay')
+  })
+})
+
+describe('the root layout renders what the middleware decided', () => {
+  async function renderedDataTheme(value: string | null): Promise<unknown> {
+    mockHeaders.mockReturnValue({ get: (name: string) => (name === THEME_REQUEST_HEADER ? value : null) })
+    const { default: RootLayout } = await import('@/app/layout')
+    const html = (await RootLayout({ children: null })) as { props: Record<string, unknown> }
+    return html.props['data-theme']
+  }
+
+  it('ships data-theme="pospay" for a product request', async () => {
+    expect(await renderedDataTheme('pospay')).toBe('pospay')
+  })
+
+  it.each([[''], [null]])('ships no data-theme when the decision is %p', async (value) => {
+    expect(await renderedDataTheme(value)).toBeUndefined()
   })
 })
