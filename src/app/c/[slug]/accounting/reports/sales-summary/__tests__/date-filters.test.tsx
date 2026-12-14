@@ -8,8 +8,9 @@ jest.mock('@/components/i18n/FormattingClockProvider', () => ({
   useFormattingClock: () => new Date('2026-12-13T20:05:00Z'),
 }))
 
+let mockBranchId = 'branch-1'
 jest.mock('@/hooks/useSelectedBranch', () => ({
-  useSelectedBranch: () => ({ branchId: 'branch-1' }),
+  useSelectedBranch: () => ({ branchId: mockBranchId }),
 }))
 
 jest.mock('@/components/reports/ReportPageLayout', () => ({
@@ -19,7 +20,10 @@ jest.mock('@/components/reports/ReportPageLayout', () => ({
 }))
 
 const originalFetch = globalThis.fetch
-afterEach(() => { globalThis.fetch = originalFetch })
+afterEach(() => {
+  globalThis.fetch = originalFetch
+  mockBranchId = 'branch-1'
+})
 
 // The tenant writes its dates with the pattern of its own settings
 // (DD/MM/YYYY here), in every language of the screen (2.7-gap item 1).
@@ -96,4 +100,39 @@ it('does not generate the report while a field holds a day the calendar does not
 
   fireEvent.click(generate)
   expect(globalThis.fetch).not.toHaveBeenCalled()
+})
+
+// A day that cannot be read stops the report: when the branch changes, the
+// numbers of the other branch leave the screen instead of staying under the
+// new one (2.7-gap review round 2).
+it('takes the numbers of the old branch off the screen when the branch changes under an unreadable day', async () => {
+  globalThis.fetch = jest.fn(async () => ({
+    ok: true,
+    json: async () => ({
+      summary: { totalSales: 1234.5, totalReturns: 34.5, netSales: 1200, avgOrderValue: 120 },
+      data: [],
+    }),
+  } as Response))
+  const company = {
+    tenantId: 'tenant', tenantSlug: 'market', tenantName: 'Market', businessType: 'supermarket',
+    role: 'owner', isOwner: true, currency: 'KWD', timezone: 'Asia/Dubai',
+    dateFormat: 'DD/MM/YYYY', timeFormat: '24h',
+  } as const
+  const { rerender } = renderWithIntl(
+    <CompanyContextProvider value={company}><SalesSummaryPage /></CompanyContextProvider>,
+    { locale: 'en' },
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Generate' }))
+  expect(await screen.findByText(/KWD 1,234\.500/)).toBeVisible()
+
+  const fromDate = screen.getByLabelText('From Date', { selector: 'input' }) as HTMLInputElement
+  fireEvent.focus(fromDate)
+  fireEvent.input(fromDate, { target: { value: '31/02/2026' } })
+  fireEvent.blur(fromDate)
+
+  mockBranchId = 'branch-2'
+  rerender(<CompanyContextProvider value={company}><SalesSummaryPage /></CompanyContextProvider>)
+
+  await waitFor(() => expect(screen.queryByText(/KWD 1,234\.500/)).not.toBeInTheDocument())
+  expect(globalThis.fetch).toHaveBeenCalledTimes(1)
 })

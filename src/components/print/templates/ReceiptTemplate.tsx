@@ -112,7 +112,7 @@ export function ReceiptTemplate({
    * item 4).
    */
   const formatTotalAmount = (value: string) => (
-    <bdi dir={dir} className="whitespace-nowrap ms-auto">
+    <bdi dir={dir} className="whitespace-nowrap ms-auto" data-total-amount="">
       {getCurrencySymbol(currency, locale)} <bdi dir="ltr">{formatAmountWithoutSymbol(value)}</bdi>
     </bdi>
   )

@@ -92,8 +92,8 @@ export function ListPageLayout({
       {/* Title Bar - Stacked on mobile */}
       <div className="px-4 py-2 bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700">
         <div className={cn(
-          "flex items-center justify-between",
-          isMobile ? "flex-col gap-3" : "flex-row"
+          "flex items-center justify-between gap-3",
+          isMobile ? "flex-col" : "flex-row"
         )}>
           <div className={cn(
             "flex items-center gap-3",
@@ -118,8 +118,7 @@ export function ListPageLayout({
           {/* Action button/Content - Full width on mobile */}
           {(actionContent || actionButton) && (
             <div className={cn(
-              "w-full",
-              isMobile ? "mt-2" : ""
+              isMobile ? "w-full mt-2" : "flex min-w-0 justify-end"
             )}>
               {actionContent || (actionButton && (
                 <button
