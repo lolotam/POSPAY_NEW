@@ -1,5 +1,7 @@
 'use client'
 
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
+import { getCurrencySymbol } from '@/lib/money/currencies'
 import { useState, useEffect, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
 import { moneyInputStep, mulMoney, percentOf, subMoney, sumMoney } from '@/lib/money'
@@ -71,6 +73,7 @@ export function CreateLayawayModal({
   const t = useTranslations('sales')
   const company = useCompanyOptional()
   const { currency: currencyCode } = useCurrency()
+  const moneyLocale = useMoneyLocale()
   const businessType = company?.businessType || null
 
   const [saving, setSaving] = useState(false)
@@ -287,7 +290,7 @@ export function CreateLayawayModal({
       setAlertModal({
         open: true,
         title: t('layawayModal.invalidDeposit'),
-        message: t('layawayModal.minDepositMessage', { currency: currencyCode, amount: displayMoney(minDeposit, currencyCode) }),
+        message: t('layawayModal.minDepositMessage', { currency: getCurrencySymbol(currencyCode, moneyLocale), amount: displayMoney(minDeposit, currencyCode) }),
         variant: 'warning',
       })
       return
@@ -509,7 +512,7 @@ export function CreateLayawayModal({
                     </div>
                     <div className="text-end">
                       <p className="font-medium text-pp-fg">
-                        {currencyCode} {displayMoney(parseFloat(item.sellingPrice), currencyCode)}
+                        {displayMoney(parseFloat(item.sellingPrice), currencyCode, { symbol: true, locale: moneyLocale })}
                       </p>
                       <p className="text-xs text-pp-fg-muted">
                         {t('layawayModal.stock', { count: parseFloat(item.availableStock || item.currentStock).toFixed(0) })}
@@ -554,7 +557,7 @@ export function CreateLayawayModal({
                         />
                       </div>
                       <div className="w-24 text-end font-medium text-pp-fg">
-                        {currencyCode} {displayMoney(mulMoney(toAmountText(item.unitPrice), String(item.quantity), currencyCode), currencyCode)}
+                        {displayMoney(mulMoney(toAmountText(item.unitPrice), String(item.quantity), currencyCode), currencyCode, { symbol: true, locale: moneyLocale })}
                       </div>
                       <button
                         onClick={() => removeFromCart(index)}
@@ -571,7 +574,7 @@ export function CreateLayawayModal({
                 <div className="px-4 py-3 bg-pp-surface-2 border-t border-pp-border">
                   <div className="flex justify-between font-medium text-lg">
                     <span className="text-pp-fg">{t('layawayModal.totalLabel')}</span>
-                    <span className="text-pp-fg">{currencyCode} {displayMoney(total, currencyCode)}</span>
+                    <span className="text-pp-fg">{displayMoney(total, currencyCode, { symbol: true, locale: moneyLocale })}</span>
                   </div>
                 </div>
               )}
@@ -610,7 +613,7 @@ export function CreateLayawayModal({
               </div>
               <div className="flex justify-between text-lg font-bold border-t border-pp-border pt-2 mt-2">
                 <span className="text-pp-fg">{t('layawayModal.totalLabel')}</span>
-                <span className="text-pp-fg">{currencyCode} {displayMoney(total, currencyCode)}</span>
+                <span className="text-pp-fg">{displayMoney(total, currencyCode, { symbol: true, locale: moneyLocale })}</span>
               </div>
             </div>
 
@@ -622,7 +625,7 @@ export function CreateLayawayModal({
                 step={moneyInputStep(currencyCode)}
                 value={depositAmount}
                 onChange={(e) => setDepositAmount(e.target.value)}
-                placeholder={t('layawayModal.minDepositPlaceholder', { currency: currencyCode, amount: displayMoney(minDeposit, currencyCode) })}
+                placeholder={t('layawayModal.minDepositPlaceholder', { currency: getCurrencySymbol(currencyCode, moneyLocale), amount: displayMoney(minDeposit, currencyCode) })}
               />
               <div className="flex gap-2 mt-2">
                 <button
@@ -676,12 +679,12 @@ export function CreateLayawayModal({
               <div className="bg-pp-info-soft border border-pp-info rounded-pp-sm p-3">
                 <div className="flex justify-between text-sm">
                   <span className="text-pp-fg-soft">{t('layawayModal.depositLabel')}</span>
-                  <span className="font-medium text-pp-success">{currencyCode} {displayMoney(parseFloat(depositAmount), currencyCode)}</span>
+                  <span className="font-medium text-pp-success">{displayMoney(parseFloat(depositAmount), currencyCode, { symbol: true, locale: moneyLocale })}</span>
                 </div>
                 <div className="flex justify-between text-sm">
                   <span className="text-pp-fg-soft">{t('layawayModal.remainingBalanceLabel')}</span>
                   <span className="font-medium text-pp-warning">
-                    {currencyCode} {displayMoney(subMoney(toAmountText(total), toAmountText(depositAmount), currencyCode), currencyCode)}
+                    {displayMoney(subMoney(toAmountText(total), toAmountText(depositAmount), currencyCode), currencyCode, { symbol: true, locale: moneyLocale })}
                   </span>
                 </div>
               </div>

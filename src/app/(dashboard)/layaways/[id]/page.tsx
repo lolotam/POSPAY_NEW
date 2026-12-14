@@ -1,5 +1,6 @@
 'use client'
 
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useState, useEffect, use, useCallback } from 'react'
 import { moneyInputStep } from '@/lib/money'
 import { displayMoney, moneyText } from '@/lib/utils/money-values'
@@ -92,6 +93,7 @@ export default function LayawayDetailPage({ params }: { params: Promise<{ id: st
   const { id } = use(params)
   const router = useRouter()
   const { currency: currencyCode } = useCurrency()
+  const moneyLocale = useMoneyLocale()
   const { tenantSlug, businessType } = useCompany()
 
   const [layaway, setLayaway] = useState<LayawayDetail | null>(null)
@@ -166,7 +168,7 @@ export default function LayawayDetailPage({ params }: { params: Promise<{ id: st
       setAlertModal({
         open: true,
         title: 'Amount Exceeds Balance',
-        message: `Payment amount cannot exceed remaining balance of ${currencyCode} ${displayMoney(balanceDue, currencyCode)}`,
+        message: `Payment amount cannot exceed remaining balance of ${displayMoney(balanceDue, currencyCode, { symbol: true, locale: moneyLocale })}`,
         variant: 'warning',
       })
       return
@@ -193,7 +195,7 @@ export default function LayawayDetailPage({ params }: { params: Promise<{ id: st
           title: 'Payment Added',
           message: data.autoCompleted
             ? 'Payment recorded. Layaway is now fully paid and ready for completion.'
-            : `Payment of ${currencyCode} ${displayMoney(amount, currencyCode)} recorded successfully.`,
+            : `Payment of ${displayMoney(amount, currencyCode, { symbol: true, locale: moneyLocale })} recorded successfully.`,
           variant: 'success',
         })
         fetchLayaway()
@@ -557,10 +559,10 @@ export default function LayawayDetailPage({ params }: { params: Promise<{ id: st
                         {parseFloat(item.quantity).toFixed(0)}
                       </td>
                       <td className="px-4 py-3 text-right dark:text-white">
-                        {currencyCode} {displayMoney(parseFloat(item.unitPrice), currencyCode)}
+                        {displayMoney(parseFloat(item.unitPrice), currencyCode, { symbol: true, locale: moneyLocale })}
                       </td>
                       <td className="px-4 py-3 text-right font-medium dark:text-white">
-                        {currencyCode} {displayMoney(parseFloat(item.total), currencyCode)}
+                        {displayMoney(parseFloat(item.total), currencyCode, { symbol: true, locale: moneyLocale })}
                       </td>
                     </tr>
                   ))}
@@ -606,7 +608,7 @@ export default function LayawayDetailPage({ params }: { params: Promise<{ id: st
                       </p>
                     </div>
                     <span className="font-medium text-green-600 dark:text-green-400">
-                      + {currencyCode} {displayMoney(parseFloat(payment.amount), currencyCode)}
+                      + {displayMoney(parseFloat(payment.amount), currencyCode, { symbol: true, locale: moneyLocale })}
                     </span>
                   </div>
                 ))}
@@ -650,32 +652,32 @@ export default function LayawayDetailPage({ params }: { params: Promise<{ id: st
             <div className="space-y-3">
               <div className="flex justify-between text-sm">
                 <span className="text-gray-500 dark:text-gray-400">Subtotal:</span>
-                <span className="dark:text-white">{currencyCode} {displayMoney(parseFloat(layaway.subtotal), currencyCode)}</span>
+                <span className="dark:text-white">{displayMoney(parseFloat(layaway.subtotal), currencyCode, { symbol: true, locale: moneyLocale })}</span>
               </div>
               {parseFloat(layaway.taxAmount) > 0 && (
                 <div className="flex justify-between text-sm">
                   <span className="text-gray-500 dark:text-gray-400">Tax:</span>
-                  <span className="dark:text-white">{currencyCode} {displayMoney(parseFloat(layaway.taxAmount), currencyCode)}</span>
+                  <span className="dark:text-white">{displayMoney(parseFloat(layaway.taxAmount), currencyCode, { symbol: true, locale: moneyLocale })}</span>
                 </div>
               )}
               <div className="flex justify-between text-lg font-bold border-t dark:border-gray-700 pt-3">
                 <span className="dark:text-white">Total:</span>
-                <span className="dark:text-white">{currencyCode} {displayMoney(parseFloat(layaway.total), currencyCode)}</span>
+                <span className="dark:text-white">{displayMoney(parseFloat(layaway.total), currencyCode, { symbol: true, locale: moneyLocale })}</span>
               </div>
               <div className="flex justify-between text-sm">
                 <span className="text-gray-500 dark:text-gray-400">Initial Deposit:</span>
-                <span className="dark:text-white">{currencyCode} {displayMoney(parseFloat(layaway.depositAmount), currencyCode)}</span>
+                <span className="dark:text-white">{displayMoney(parseFloat(layaway.depositAmount), currencyCode, { symbol: true, locale: moneyLocale })}</span>
               </div>
               <div className="flex justify-between text-sm text-green-600 dark:text-green-400">
                 <span>Total Paid:</span>
-                <span>{currencyCode} {displayMoney(paidAmount, currencyCode)}</span>
+                <span>{displayMoney(paidAmount, currencyCode, { symbol: true, locale: moneyLocale })}</span>
               </div>
               <div className="flex justify-between text-lg font-bold border-t dark:border-gray-700 pt-3">
                 <span className={balanceDue > 0 ? 'text-orange-600 dark:text-orange-400' : 'text-green-600 dark:text-green-400'}>
                   Balance Due:
                 </span>
                 <span className={balanceDue > 0 ? 'text-orange-600 dark:text-orange-400' : 'text-green-600 dark:text-green-400'}>
-                  {currencyCode} {displayMoney(balanceDue, currencyCode)}
+                  {displayMoney(balanceDue, currencyCode, { symbol: true, locale: moneyLocale })}
                 </span>
               </div>
             </div>
@@ -731,7 +733,7 @@ export default function LayawayDetailPage({ params }: { params: Promise<{ id: st
           <div className="bg-gray-50 dark:bg-gray-700 rounded p-3">
             <div className="flex justify-between text-sm">
               <span className="text-gray-500 dark:text-gray-400">Balance Due:</span>
-              <span className="font-medium text-orange-600">{currencyCode} {displayMoney(balanceDue, currencyCode)}</span>
+              <span className="font-medium text-orange-600">{displayMoney(balanceDue, currencyCode, { symbol: true, locale: moneyLocale })}</span>
             </div>
           </div>
 
@@ -857,7 +859,7 @@ export default function LayawayDetailPage({ params }: { params: Promise<{ id: st
         <div className="space-y-4">
           <div className="bg-orange-50 dark:bg-orange-900/20 border border-orange-200 dark:border-orange-800 rounded p-3">
             <p className="text-sm text-orange-800 dark:text-orange-200">
-              Customer has paid {currencyCode} {displayMoney(paidAmount, currencyCode)}. You can choose to refund a percentage of this amount.
+              Customer has paid {displayMoney(paidAmount, currencyCode, { symbol: true, locale: moneyLocale })}. You can choose to refund a percentage of this amount.
             </p>
           </div>
 
@@ -877,13 +879,13 @@ export default function LayawayDetailPage({ params }: { params: Promise<{ id: st
             <div className="flex justify-between text-sm mt-2">
               <span className="text-gray-500 dark:text-gray-400">Refund Amount:</span>
               <span className="font-medium text-green-600">
-                {currencyCode} {displayMoney((paidAmount * forfeitData.refundPercentage / 100), currencyCode)}
+                {displayMoney((paidAmount * forfeitData.refundPercentage / 100), currencyCode, { symbol: true, locale: moneyLocale })}
               </span>
             </div>
             <div className="flex justify-between text-sm">
               <span className="text-gray-500 dark:text-gray-400">Forfeited Amount:</span>
               <span className="font-medium text-orange-600">
-                {currencyCode} {displayMoney((paidAmount * (100 - forfeitData.refundPercentage) / 100), currencyCode)}
+                {displayMoney((paidAmount * (100 - forfeitData.refundPercentage) / 100), currencyCode, { symbol: true, locale: moneyLocale })}
               </span>
             </div>
           </div>

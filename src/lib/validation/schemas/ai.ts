@@ -26,6 +26,7 @@ export const updateErrorLogSchema = z.object({
 // POST /api/ai/validate-action
 export const validateActionSchema = z.object({
   action: z.enum(['sale', 'return', 'purchase', 'stock_adjustment', 'price_change', 'payment']),
+  locale: z.enum(['ar', 'en']).optional(),
   data: z.record(z.string(), z.any()),
 })
 

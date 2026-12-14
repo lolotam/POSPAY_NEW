@@ -184,8 +184,8 @@ describe('station 4.6: the settlement of a paid statement', () => {
       await screen.findByText(message('ar', 'salonStatements.settlement.title')),
     ).toBeInTheDocument()
 
-    expect(screen.getByText(amountOf('SAR', '10.01'))).toBeInTheDocument()
-    expect(screen.getByText(amountOf('SAR', '0.005'))).toBeInTheDocument()
+    expect(screen.getByText(amountOf('﷼', '10.01'))).toBeInTheDocument()
+    expect(screen.getByText(amountOf('﷼', '0.005'))).toBeInTheDocument()
     expect(screen.getByText(REFERENCE)).toBeInTheDocument()
     const settledAt = screen.getByText(message('ar', 'salonStatements.settlement.paidAt'))
     expect(settledAt.parentElement?.textContent ?? '').toMatch(/2026/)

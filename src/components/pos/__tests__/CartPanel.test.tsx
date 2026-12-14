@@ -130,10 +130,10 @@ describe('CartPanel', () => {
   it('renders the Arabic cart copy, keeps the money output and drops the English labels', async () => {
     renderCartPanel({}, 'ar')
 
-    // Tenant data and the monetary output stay untouched.
+    // Tenant data keeps its original text and the amount gets an Arabic prefix.
     expect(await screen.findByText('Brake Pad')).toBeInTheDocument()
-    expect(screen.getByText('KWD 6.250')).toBeInTheDocument()
-    expect(screen.getByText('KWD 8.000')).toBeInTheDocument()
+    expect(screen.getByText('د.ك 6.250')).toBeInTheDocument()
+    expect(screen.getByText('د.ك 8.000')).toBeInTheDocument()
 
     expect(screen.getByText('الأصناف (3)')).toBeInTheDocument()
     expect(screen.getByText('الضريبة')).toBeInTheDocument()

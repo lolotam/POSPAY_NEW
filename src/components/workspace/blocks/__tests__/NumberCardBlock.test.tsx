@@ -16,7 +16,7 @@ const KWD_COMPANY: CompanyContext = {
   timeFormat: '12h',
 }
 
-function renderCard(data: NumberCardBlockType['data'], value = 1234.5, company: CompanyContext = KWD_COMPANY) {
+function renderCard(data: NumberCardBlockType['data'], value = 1234.5, company: CompanyContext = KWD_COMPANY, locale: 'en' | 'ar' = 'en') {
   const block: NumberCardBlockType = {
     id: 'nc1',
     type: 'number_card',
@@ -31,7 +31,8 @@ function renderCard(data: NumberCardBlockType['data'], value = 1234.5, company: 
         metrics={{ [data.metricKey]: { value } }}
         loading={false}
       />
-    </CompanyContextProvider>
+    </CompanyContextProvider>,
+    { locale },
   )
 }
 
@@ -131,7 +132,7 @@ describe('NumberCardBlock through the shared formatting layer', () => {
     }
   })
 
-  it('shows the amount of a money card with the code and decimals of the company currency', () => {
+  it.each([['en', 'KWD'], ['ar', 'د.ك']] as const)('shows the amount of a money card in %s', (locale, prefix) => {
     const { container } = renderCard(
       {
         label: "Today's Revenue",
@@ -142,9 +143,10 @@ describe('NumberCardBlock through the shared formatting layer', () => {
         money: true,
       },
       1234.5,
+      KWD_COMPANY,
+      locale,
     )
 
-    expect(container.textContent).toContain('KWD')
-    expect(container.textContent).toContain('1,234.500')
+    expect(container.textContent).toContain(`${prefix} 1,234.500`)
   })
 })

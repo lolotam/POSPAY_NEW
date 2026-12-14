@@ -303,7 +303,7 @@ describe('DailySummaryPage breadcrumb and currency', () => {
     expect(screen.queryByText(/د\.ك/)).toBeNull()
   })
 
-  it('shows the Arabic summary with the code of the currency too', async () => {
+  it('shows the Arabic summary with the Arabic currency prefix', async () => {
     renderWithIntl(
       <CompanyContextProvider value={KWD_COMPANY}>
         <DailySummaryPage />
@@ -311,8 +311,8 @@ describe('DailySummaryPage breadcrumb and currency', () => {
       { locale: 'ar' },
     )
 
-    expect((await screen.findAllByText('KWD 12.500')).length).toBeGreaterThan(0)
-    expect(screen.queryByText(/د\.ك/)).toBeNull()
+    expect((await screen.findAllByText('د.ك 12.500')).length).toBeGreaterThan(0)
+    expect(screen.queryByText(/KWD/)).toBeNull()
   })
 })
 

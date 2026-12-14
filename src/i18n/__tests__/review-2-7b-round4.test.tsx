@@ -49,10 +49,10 @@ const COMPANY: CompanyContext = {
   locale: 'en',
 }
 
-function Providers({ children }: { children: ReactNode }) {
+function Providers({ children, locale }: { children: ReactNode; locale: 'en' | 'ar' }) {
   return (
-    <IntlTestProvider>
-      <CompanyContextProvider value={COMPANY}>
+    <IntlTestProvider locale={locale}>
+      <CompanyContextProvider value={{ ...COMPANY, locale }}>
         <FormattingClockProvider referenceTime={REFERENCE}>{children}</FormattingClockProvider>
       </CompanyContextProvider>
     </IntlTestProvider>
@@ -69,8 +69,10 @@ const CONTEXT: FormattingContext = {
   referenceTime: REFERENCE,
 }
 
-function fCurrencyOf(): (amount: number | string | null | undefined, decimals?: number) => string {
-  const { result } = renderHook(() => useCurrency(), { wrapper: Providers })
+function fCurrencyOf(locale: 'en' | 'ar' = 'en'): (amount: number | string | null | undefined, decimals?: number) => string {
+  const { result } = renderHook(() => useCurrency(), {
+    wrapper: ({ children }) => <Providers locale={locale}>{children}</Providers>,
+  })
   return result.current.fCurrency
 }
 
@@ -115,10 +117,10 @@ describe('2.7b review round 4: a float amount reaches the presentation without i
     expect(displayMoney(Number.MAX_SAFE_INTEGER, 'KWD')).toBe('9,007,199,254,740,991.000')
   })
 
-  it('fCurrency keeps every digit of a wide amount', () => {
-    const fCurrency = fCurrencyOf()
+  it.each([['en', 'KWD'], ['ar', 'د.ك']] as const)('fCurrency keeps every digit of a wide amount in %s', (locale, prefix) => {
+    const fCurrency = fCurrencyOf(locale)
     expect(fCurrency(Number('9999999999999.998'))).toContain('9,999,999,999,999.998')
-    expect(fCurrency(Number.MAX_SAFE_INTEGER)).toBe('KWD 9,007,199,254,740,991.000')
+    expect(fCurrency(Number.MAX_SAFE_INTEGER)).toBe(`${prefix} 9,007,199,254,740,991.000`)
   })
 
   it('reads the exponent form of a number as the decimal it stands for', () => {
@@ -142,7 +144,8 @@ describe('2.7b review round 4: a float amount reaches the presentation without i
 describe('2.7b review round 4: the factory reads a number the way the screen helpers do', () => {
   it('shows the amount of a float sum instead of the placeholder', () => {
     const formatting = createFormatting(CONTEXT)
-    expect(formatting.formatMoney(0.1 + 0.2)).toBe('KWD 0.300')
+    expect(formatting.formatMoney(0.1 + 0.2, { symbol: true })).toBe('KWD 0.300')
+    expect(createFormatting({ ...CONTEXT, locale: 'ar' }).formatMoney(0.1 + 0.2, { symbol: true })).toBe('د.ك 0.300')
   })
 
   it('shows the amount of a float product', () => {

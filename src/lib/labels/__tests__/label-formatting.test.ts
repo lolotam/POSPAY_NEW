@@ -71,7 +71,7 @@ async function renderText(
   field: DynamicField,
   item: LabelItemData,
   currency: string,
-  options?: { isCurrency?: boolean },
+  options?: { isCurrency?: boolean; currencySymbol?: string },
 ): Promise<string> {
   const element: TextElement = {
     id: 'el-1',
@@ -93,7 +93,7 @@ async function renderText(
   const html = await renderLabelHtml(
     { widthMm: 50, heightMm: 30, elements: [element] },
     item,
-    'د.ك',
+    options?.currencySymbol ?? 'د.ك',
     'Test Shop',
     CODE_WORD,
     currency,
@@ -150,10 +150,10 @@ describe('The visible price of a label (T048)', () => {
     ).toBe('5.50')
   })
 
-  it('writes the symbol of the currency in front of the price', async () => {
-    expect(
-      await renderText('item.sellingPrice', ITEM, 'KWD', { isCurrency: true }),
-    ).toBe('د.ك1,234.500')
+  it.each(['KWD', 'د.ك'])('separates the %s prefix from selling and cost prices', async (currencySymbol) => {
+    const options = { isCurrency: true, currencySymbol }
+    expect(await renderText('item.sellingPrice', ITEM, 'KWD', options)).toBe(`${currencySymbol} 1,234.500`)
+    expect(await renderText('item.costPrice', ITEM, 'KWD', options)).toBe(`${currencySymbol} 5.500`)
   })
 
   it('keeps the price of a label free of the rounding of a float', async () => {

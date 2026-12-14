@@ -323,7 +323,7 @@ describe('POSPaymentModal', () => {
     renderPaymentModal({ locale: 'ar' })
 
     expect(await screen.findByText('إجمالي المبلغ')).toBeInTheDocument()
-    expect(screen.getByText('KWD 7.209')).toBeInTheDocument()
+    expect(screen.getByText('د.ك 7.209')).toBeInTheDocument()
 
     // The checkout tenders keep their own Arabic names.
     expect(screen.getByRole('button', { name: 'نقداً' })).toBeInTheDocument()
@@ -451,7 +451,7 @@ describe('POSPaymentModal', () => {
     await user.click(screen.getByRole('button', { name: '10' }))
     expect(arabic.onAmountPaidSpy).toHaveBeenLastCalledWith('10.000')
     expect(screen.getByText('المبلغ المستحق للعميل')).toBeInTheDocument()
-    expect(screen.getByText('KWD 3.791')).toBeInTheDocument()
+    expect(screen.getByText('د.ك 3.791')).toBeInTheDocument()
   })
 
   it('enforces gift card unusable and partial-balance guards in Arabic', async () => {
@@ -498,9 +498,9 @@ describe('POSPaymentModal', () => {
     const cardNumber = screen.getByText('GC-001')
     expect(cardNumber.tagName).toBe('BDI')
     expect(cardNumber).toHaveAttribute('dir', 'ltr')
-    expect(screen.getByText('KWD 3.000')).toBeInTheDocument()
+    expect(screen.getByText('د.ك 3.000')).toBeInTheDocument()
     expect(
-      screen.getByText('رصيد البطاقة أقل من الإجمالي. المتبقي KWD 4.209 يحتاج إلى دفعة أخرى.'),
+      screen.getByText('رصيد البطاقة أقل من الإجمالي. المتبقي د.ك 4.209 يحتاج إلى دفعة أخرى.'),
     ).toBeInTheDocument()
     // The card carries its balance only: a card of 3.000 does not settle a
     // sale of 7.209, so the sale waits for another tender.
@@ -807,7 +807,7 @@ describe('POSPaymentModal quick cash (T005 and T009)', () => {
     await user.click(await screen.findByRole('button', { name: '10' }))
     await waitFor(() => {
       expect(arabic.onAmountPaidSpy).toHaveBeenCalledWith('10.000')
-      expect(screen.getByText('KWD 2.791')).toBeInTheDocument()
+      expect(screen.getByText('د.ك 2.791')).toBeInTheDocument()
     })
   })
 })

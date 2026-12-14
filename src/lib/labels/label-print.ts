@@ -1,5 +1,6 @@
 'use client'
 
+import type { AppLocale } from '@/i18n/config'
 import type { LabelTemplate, LabelItemData, PrintLabelConfig } from './types'
 import { renderLabelHtml, getShapeBorderRadius } from './label-renderer'
 import { executePrint } from '@/lib/print/print-executor'
@@ -77,7 +78,8 @@ export async function printLabels(
   tenantName: string | undefined,
   codeWord: string | undefined,
   currency: string,
-  title: string
+  title: string,
+  locale?: AppLocale
 ): Promise<boolean> {
   // Generate all label HTML
   const labelHtmls: string[] = []
@@ -101,5 +103,5 @@ export async function printLabels(
   // The label artwork keeps its own direction, like the on-screen preview.
   const content = `<div class="labels-grid" dir="ltr">${labelHtmls.join('')}</div>`
 
-  return executePrint(title, styles, content)
+  return executePrint(title, styles, content, locale)
 }

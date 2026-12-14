@@ -588,7 +588,7 @@ describe('POS receipt i18n', () => {
     expect(print.html).toContain('9.500')
     expect(print.html).toContain('1.000')
     expect(print.html).toContain('0.500')
-    expect(print.html).toContain('د.ك 9.500')
+    expect(print.html).toContain('<bdi dir="rtl">د.ك <bdi dir="ltr">9.500</bdi></bdi>')
   })
 
   it('prints the sale date in the pattern, the clock and the zone of the tenant', async () => {
@@ -1118,7 +1118,7 @@ describe('POS receipt i18n', () => {
     await waitFor(() => expect(quickPrint).toHaveBeenCalledTimes(1))
 
     const html = lastPrintCall().html
-    expect(html).toContain('<span>المسترد:</span><span><bdi dir="ltr">د.ك -9.450</bdi></span>')
+    expect(html).toContain('<span>المسترد:</span><span><bdi dir="rtl">د.ك <bdi dir="ltr">-9.450</bdi></bdi></span>')
     expect(html).not.toContain('<span>الإجمالي:</span>')
   })
 
@@ -1151,6 +1151,38 @@ describe('POS receipt i18n', () => {
     afterEach(() => {
       mockRealPrint.enabled = false
       jest.restoreAllMocks()
+      document.querySelectorAll('iframe[title="Print Frame"]').forEach(frame => frame.remove())
+    })
+
+    it.each([
+      ['58mm', 'en'], ['58mm', 'ar'],
+      ['80mm', 'en'], ['80mm', 'ar'],
+    ] as const)('constrains the %s quickPrint document to the paper and lets long names wrap in %s', async (width, locale) => {
+      mockRealPrint.enabled = true
+      const longName = (locale === 'ar' ? 'حبوبالقهوة' : 'EspressoBeans').repeat(12)
+      const sale = { ...SALE, items: [{ ...SALE.items[0], itemName: longName }] }
+      const user = await completeSale(locale, makeShift({ receiptPrintFormat: width }), { sale })
+      await user.click(await screen.findByRole('button', { name: LABELS[locale].printReceipt }))
+
+      const printed = await waitFor(() => {
+        const doc = document.querySelector('iframe')?.contentDocument
+        expect(doc?.querySelector('.print-content')).toBeInTheDocument()
+        return doc!
+      })
+      const content = printed.querySelector<HTMLElement>('.print-content')!
+      const receipt = content.firstElementChild as HTMLElement
+      const styles = printed.querySelector('style')?.textContent
+      expect(styles).toMatch(new RegExp(`@page\\s*\\{\\s*size:\\s*${width} 297mm`))
+      expect(styles).toMatch(/\.print-content\s*\{\s*width:\s*100%/)
+      expect(receipt).toHaveAttribute('lang', locale)
+      expect(receipt.style.maxWidth).toBe('100%')
+      // jsdom does not lay out text. Check the width and wrapping rules that
+      // apply to every line in the actual print document, including a long token.
+      expect(receipt.style.overflowWrap).toBe('anywhere')
+      expect(Array.from(receipt.querySelectorAll<HTMLElement>('[style]')).every(line =>
+        !line.style.minWidth && !line.style.width && line.style.whiteSpace !== 'nowrap',
+      )).toBe(true)
+      expect(receipt).toHaveTextContent(longName)
     })
 
     /**

@@ -1,4 +1,5 @@
 'use client'
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useFormatting } from '@/hooks/useFormatting'
 
 import React, { useState, useEffect, use, useMemo, useCallback } from 'react'
@@ -274,6 +275,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ id: 
   const { id } = use(params)
   const router = useRouter()
   const { tenantSlug, businessType, currency } = useCompany()
+  const moneyLocale = useMoneyLocale()
   const formatting = useFormatting()
   const isCreateMode = id === 'new'
 
@@ -2148,7 +2150,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ id: 
                 )}
                 <div className="flex justify-between text-lg font-bold mt-2">
                   <span>Total:</span>
-                  <span>{currency} {displayMoney(total, currency)}</span>
+                  <span>{displayMoney(total, currency, { symbol: true, locale: moneyLocale })}</span>
                 </div>
               </div>
 
@@ -2157,7 +2159,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ id: 
                   <div className="flex justify-between items-center">
                     <div>
                       <div className="text-sm font-medium text-green-800">Customer Credit Available</div>
-                      <div className="text-lg font-bold text-green-700">{currency} {displayMoney(customerCredit, currency)}</div>
+                      <div className="text-lg font-bold text-green-700">{displayMoney(customerCredit, currency, { symbol: true, locale: moneyLocale })}</div>
                     </div>
                     <button
                       type="button"
@@ -2218,30 +2220,30 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ id: 
                 {creditUsed > 0 && (
                   <div className="flex justify-between text-sm">
                     <span>Credit Used:</span>
-                    <span className="text-green-600">{currency} {displayMoney(creditUsed, currency)}</span>
+                    <span className="text-green-600">{displayMoney(creditUsed, currency, { symbol: true, locale: moneyLocale })}</span>
                   </div>
                 )}
                 {effectiveCashCardPaid > 0 && (
                   <div className="flex justify-between text-sm">
                     <span>{paymentData.method === 'cash' ? 'Cash' : paymentData.method === 'card' ? 'Card' : 'Transfer'}:</span>
-                    <span>{currency} {displayMoney(effectiveCashCardPaid, currency)}</span>
+                    <span>{displayMoney(effectiveCashCardPaid, currency, { symbol: true, locale: moneyLocale })}</span>
                   </div>
                 )}
                 <div className="flex justify-between font-medium border-t pt-1 mt-1">
                   <span>Total Paid:</span>
-                  <span>{currency} {displayMoney(totalPaid, currency)}</span>
+                  <span>{displayMoney(totalPaid, currency, { symbol: true, locale: moneyLocale })}</span>
                 </div>
               </div>
 
               {balanceDue > 0 && (
                 <div className="bg-yellow-50 border border-yellow-200 rounded p-3 text-sm">
-                  <span className="text-yellow-800">Balance due: <strong>{currency} {displayMoney(balanceDue, currency)}</strong></span>
+                  <span className="text-yellow-800">Balance due: <strong>{displayMoney(balanceDue, currency, { symbol: true, locale: moneyLocale })}</strong></span>
                 </div>
               )}
 
               {overpayment > 0 && paymentData.method === 'cash' && (
                 <div className="bg-blue-50 border border-blue-200 rounded p-3">
-                  <div className="text-sm text-blue-800 mb-2">Overpayment: <strong>{currency} {displayMoney(overpayment, currency)}</strong></div>
+                  <div className="text-sm text-blue-800 mb-2">Overpayment: <strong>{displayMoney(overpayment, currency, { symbol: true, locale: moneyLocale })}</strong></div>
                   <div className="flex gap-2">
                     <button
                       type="button"
@@ -2283,7 +2285,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ id: 
                   balanceDue > 0 ? 'bg-orange-600 hover:bg-orange-700' : 'bg-green-600 hover:bg-green-700'
                 }`}
               >
-                {saving ? 'Creating...' : balanceDue > 0 ? `Create Invoice (Balance: ${currency} ${displayMoney(balanceDue, currency)})` : 'Create Invoice'}
+                {saving ? 'Creating...' : balanceDue > 0 ? `Create Invoice (Balance: ${displayMoney(balanceDue, currency, { symbol: true, locale: moneyLocale })})` : 'Create Invoice'}
               </button>
             </div>
           </Modal>

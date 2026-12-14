@@ -1,5 +1,6 @@
 'use client'
 
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useState, useCallback, useEffect, useRef } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
 import { compareMoney, isZeroMoney, sumMoney } from '@/lib/money'
@@ -68,6 +69,7 @@ const DAILY_SHIFT_STATUSES = ['draft', 'submitted', 'cancelled'] as const
 
 export default function DailySummaryPage() {
   const { currency } = useCurrency()
+  const moneyLocale = useMoneyLocale()
   // The branch the reports are read of (station 1.8): the choice of the
   // header, remembered for the user.
   const company = useCompanyOptional()
@@ -340,7 +342,7 @@ export default function DailySummaryPage() {
                 <DollarSign size={14} /> {t('dailySummary.totalSales')}
               </div>
               <p className="text-xl font-bold text-pp-fg">
-                {displayMoney(summary.totalSales, currency, { symbol: 'code' })}
+                {displayMoney(summary.totalSales, currency, { symbol: true, locale: moneyLocale })}
               </p>
             </div>
             <div className="bg-pp-surface border rounded p-4">
@@ -348,7 +350,7 @@ export default function DailySummaryPage() {
                 <TrendingDown size={14} /> {t('dailySummary.returns')}
               </div>
               <p className="text-xl font-bold text-pp-danger">
-                {displayMoney(summary.totalReturns, currency, { symbol: 'code' })}
+                {displayMoney(summary.totalReturns, currency, { symbol: true, locale: moneyLocale })}
               </p>
             </div>
             <div className="bg-pp-surface border rounded p-4">
@@ -356,7 +358,7 @@ export default function DailySummaryPage() {
                 <TrendingUp size={14} /> {t('dailySummary.netSales')}
               </div>
               <p className="text-xl font-bold text-pp-success">
-                {displayMoney(summary.netSales, currency, { symbol: 'code' })}
+                {displayMoney(summary.netSales, currency, { symbol: true, locale: moneyLocale })}
               </p>
             </div>
             <div className="bg-pp-surface border rounded p-4">
@@ -375,7 +377,7 @@ export default function DailySummaryPage() {
                 totalVarianceIsZero ? 'text-pp-fg' :
                 totalVarianceIsPositive ? 'text-pp-success' : 'text-pp-danger'
               }`}>
-                {compareMoney(totalVariance, '0', currency) >= 0 ? '+' : ''}{displayMoney(totalVariance, currency, { symbol: 'code' })}
+                {compareMoney(totalVariance, '0', currency) >= 0 ? '+' : ''}{displayMoney(totalVariance, currency, { symbol: true, locale: moneyLocale })}
               </p>
             </div>
           </div>
@@ -405,19 +407,19 @@ export default function DailySummaryPage() {
                         {methodLabel(pm.paymentMethod)}
                       </td>
                       <td className="p-3 text-end text-pp-fg-soft">
-                        {displayMoney(pm.openingAmount, currency, { symbol: 'code' })}
+                        {displayMoney(pm.openingAmount, currency, { symbol: true, locale: moneyLocale })}
                       </td>
                       <td className="p-3 text-end text-pp-fg-soft">
-                        {displayMoney(pm.expectedAmount, currency, { symbol: 'code' })}
+                        {displayMoney(pm.expectedAmount, currency, { symbol: true, locale: moneyLocale })}
                       </td>
                       <td className="p-3 text-end text-pp-fg font-medium">
-                        {displayMoney(pm.actualAmount, currency, { symbol: 'code' })}
+                        {displayMoney(pm.actualAmount, currency, { symbol: true, locale: moneyLocale })}
                       </td>
                       <td className={`p-3 text-end font-medium ${
                         isZeroMoney(pm.variance, currency) ? 'text-pp-fg-soft' :
                         compareMoney(pm.variance, '0', currency) > 0 ? 'text-pp-success' : 'text-pp-danger'
                       }`}>
-                        {compareMoney(pm.variance, '0', currency) >= 0 ? '+' : ''}{displayMoney(pm.variance, currency, { symbol: 'code' })}
+                        {compareMoney(pm.variance, '0', currency) >= 0 ? '+' : ''}{displayMoney(pm.variance, currency, { symbol: true, locale: moneyLocale })}
                       </td>
                     </tr>
                   ))}
@@ -496,7 +498,7 @@ export default function DailySummaryPage() {
                       <div className="flex items-center gap-6 text-sm">
                         <div className="text-end">
                           <div className="text-pp-fg-muted text-xs">{t('dailySummary.netSales')}</div>
-                          <div className="font-medium text-pp-fg">{displayMoney(shift.netSales, currency, { symbol: 'code' })}</div>
+                          <div className="font-medium text-pp-fg">{displayMoney(shift.netSales, currency, { symbol: true, locale: moneyLocale })}</div>
                         </div>
                         <div className="text-end">
                           <div className="text-pp-fg-muted text-xs">{t('dailySummary.txns')}</div>
@@ -508,7 +510,7 @@ export default function DailySummaryPage() {
                             isZeroMoney(shiftVariance, currency) ? 'text-pp-fg-soft' :
                             compareMoney(shiftVariance, '0', currency) > 0 ? 'text-pp-success' : 'text-pp-danger'
                           }`}>
-                            {compareMoney(shiftVariance, '0', currency) >= 0 ? '+' : ''}{displayMoney(shiftVariance, currency, { symbol: 'code' })}
+                            {compareMoney(shiftVariance, '0', currency) >= 0 ? '+' : ''}{displayMoney(shiftVariance, currency, { symbol: true, locale: moneyLocale })}
                           </div>
                         </div>
                       </div>
@@ -540,14 +542,14 @@ export default function DailySummaryPage() {
                                   <td className="py-2 text-pp-fg">
                                     {methodLabel(rec.paymentMethod)}
                                   </td>
-                                  <td className="py-2 text-end text-pp-fg-muted">{displayMoney(rec.openingAmount, currency, { symbol: 'code' })}</td>
-                                  <td className="py-2 text-end text-pp-fg-muted">{displayMoney(rec.expectedAmount, currency, { symbol: 'code' })}</td>
-                                  <td className="py-2 text-end text-pp-fg">{displayMoney(rec.actualAmount, currency, { symbol: 'code' })}</td>
+                                  <td className="py-2 text-end text-pp-fg-muted">{displayMoney(rec.openingAmount, currency, { symbol: true, locale: moneyLocale })}</td>
+                                  <td className="py-2 text-end text-pp-fg-muted">{displayMoney(rec.expectedAmount, currency, { symbol: true, locale: moneyLocale })}</td>
+                                  <td className="py-2 text-end text-pp-fg">{displayMoney(rec.actualAmount, currency, { symbol: true, locale: moneyLocale })}</td>
                                   <td className={`py-2 text-end font-medium ${
                                     isZeroMoney(rec.variance, currency) ? 'text-pp-fg-muted' :
                                     compareMoney(rec.variance, '0', currency) > 0 ? 'text-pp-success' : 'text-pp-danger'
                                   }`}>
-                                    {compareMoney(rec.variance, '0', currency) >= 0 ? '+' : ''}{displayMoney(rec.variance, currency, { symbol: 'code' })}
+                                    {compareMoney(rec.variance, '0', currency) >= 0 ? '+' : ''}{displayMoney(rec.variance, currency, { symbol: true, locale: moneyLocale })}
                                   </td>
                                 </tr>
                               ))}

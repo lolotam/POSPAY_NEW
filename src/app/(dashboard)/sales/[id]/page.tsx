@@ -1368,8 +1368,8 @@ export default function SalesInvoiceDetailPage() {
                             )}
                           </td>
                           <td className="px-4 py-2 text-end">{formatting.formatQuantity(item.quantity)}</td>
-                          <td className="px-4 py-2 text-end">{formatting.formatMoney(item.unitPrice)}</td>
-                          <td className="px-4 py-2 text-end font-medium">{formatting.formatMoney(item.total)}</td>
+                          <td className="px-4 py-2 text-end">{formatting.formatMoney(item.unitPrice, { symbol: true })}</td>
+                          <td className="px-4 py-2 text-end font-medium">{formatting.formatMoney(item.total, { symbol: true })}</td>
                         </tr>
                       )
                     })}
@@ -1382,7 +1382,7 @@ export default function SalesInvoiceDetailPage() {
                     <div className="w-64 space-y-1">
                       <div className="flex justify-between text-sm">
                         <span className="text-pp-fg-muted">{t('salesInvoice.subtotal')}</span>
-                        <span>{formatting.formatMoney(sale.subtotal)}</span>
+                        <span>{formatting.formatMoney(sale.subtotal, { symbol: true })}</span>
                       </div>
                       {parseFloat(sale.discountAmount) > 0 && (
                         <div className="flex justify-between text-sm text-pp-danger">
@@ -1398,7 +1398,7 @@ export default function SalesInvoiceDetailPage() {
                       )}
                       <div className="flex justify-between text-sm font-semibold text-pp-fg border-t pt-1">
                         <span>{t('salesInvoice.summaryTotal')}</span>
-                        <span>{formatting.formatMoney(sale.total)}</span>
+                        <span>{formatting.formatMoney(sale.total, { symbol: true })}</span>
                       </div>
                       <div className="flex justify-between text-sm text-pp-success">
                         <span>{scopePartial ? t('salesInvoice.paidInYourBranches') : t('salesInvoice.paid')}</span>
@@ -1632,7 +1632,7 @@ export default function SalesInvoiceDetailPage() {
             <hr className="border-pp-border" />
             <div className="flex justify-between text-sm font-semibold">
               <span className="text-pp-fg">{t('salesInvoice.summaryTotal')}</span>
-              <span className="text-pp-fg">{formatting.formatMoney(sale.total)}</span>
+              <span className="text-pp-fg">{formatting.formatMoney(sale.total, { symbol: true })}</span>
             </div>
             {hasBalanceDue && (
               <div className="flex justify-between text-sm font-semibold text-pp-warning">

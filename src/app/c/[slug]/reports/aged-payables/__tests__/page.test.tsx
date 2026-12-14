@@ -158,13 +158,14 @@ describe('AgedPayablesPage', () => {
     global.fetch = originalFetch
   })
 
-  it('fetches aged payables on mount and renders KWD 3-decimal bucket cells, summary cards, and totals row', async () => {
+  it.each([['en', 'KWD'], ['ar', 'د.ك']] as const)('renders three-decimal bucket cells, cards and totals in %s', async (locale, prefix) => {
     const today = new Date().toISOString().slice(0, 10)
 
     renderWithIntl(
       <CompanyContextProvider value={KWD_COMPANY}>
         <AgedPayablesPage />
       </CompanyContextProvider>,
+      { locale },
     )
 
     await waitFor(() => {
@@ -173,38 +174,39 @@ describe('AgedPayablesPage', () => {
 
     const row1 = await screen.findByRole('row', { name: /Al-Noor Parts/ })
     const row2 = screen.getByRole('row', { name: /Gulf Motors/ })
-    const totalRow = screen.getByRole('row', { name: /^Total\b/ })
+    const totalLabel = locale === 'ar' ? 'الإجمالي' : 'Total'
+    const totalRow = screen.getByRole('row', { name: new RegExp(`^${totalLabel} `) })
 
     expect(within(row1).getAllByRole('cell').map((c) => c.textContent)).toEqual([
       'Al-Noor Parts',
-      'KWD 4.720',
-      'KWD 0.125',
+      `${prefix} 4.720`,
+      `${prefix} 0.125`,
       '-',
-      'KWD 10.000',
-      'KWD 14.845',
+      `${prefix} 10.000`,
+      `${prefix} 14.845`,
     ])
 
     expect(within(row2).getAllByRole('cell').map((c) => c.textContent)).toEqual([
       'Gulf Motors',
       '-',
-      'KWD 2.500',
-      'KWD 5.100',
+      `${prefix} 2.500`,
+      `${prefix} 5.100`,
       '-',
-      'KWD 7.600',
+      `${prefix} 7.600`,
     ])
 
     expect(within(totalRow).getAllByRole('cell').map((c) => c.textContent)).toEqual([
-      'Total',
-      'KWD 4.720',
-      'KWD 2.625',
-      'KWD 5.100',
-      'KWD 10.000',
-      'KWD 22.445',
+      totalLabel,
+      `${prefix} 4.720`,
+      `${prefix} 2.625`,
+      `${prefix} 5.100`,
+      `${prefix} 10.000`,
+      `${prefix} 22.445`,
     ])
 
-    expect(screen.getByText('2 suppliers')).toBeInTheDocument()
-    expect(screen.getAllByText('KWD 22.445')).toHaveLength(2)
-    expect(screen.getAllByText('KWD 2.625')).toHaveLength(2)
+    expect(screen.getByText(locale === 'ar' ? 'موردان' : '2 suppliers')).toBeInTheDocument()
+    expect(screen.getAllByText(`${prefix} 22.445`)).toHaveLength(2)
+    expect(screen.getAllByText(`${prefix} 2.625`)).toHaveLength(2)
   })
 
   it('sends updated asOfDate param when Generate is clicked and updates rendered report', async () => {

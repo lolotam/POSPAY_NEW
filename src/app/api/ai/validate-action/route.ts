@@ -26,7 +26,7 @@ export async function POST(request: NextRequest) {
       requireCompanyScreen(scopeOf(session))
       const parsed = await validateBody(request, validateActionSchema)
       if (!parsed.success) return parsed.response
-      const { action } = parsed.data
+      const { action, locale } = parsed.data
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const data = parsed.data.data as any
 
@@ -42,11 +42,11 @@ export async function POST(request: NextRequest) {
 
       switch (action) {
         case 'sale':
-          warnings = validateSaleWarnings(data, currency)
+          warnings = validateSaleWarnings(data, currency, locale)
           break
 
         case 'return':
-          warnings = validateReturnWarnings(data, currency)
+          warnings = validateReturnWarnings(data, currency, locale)
           break
 
         case 'purchase': {
@@ -96,7 +96,7 @@ export async function POST(request: NextRequest) {
             averagePurchasePrice: item.itemId ? priceMap[item.itemId]?.avgPrice : undefined,
           }))
 
-          warnings = validatePurchaseWarnings({ ...data, items: enrichedItems }, currency)
+          warnings = validatePurchaseWarnings({ ...data, items: enrichedItems }, currency, locale)
           break
         }
 
@@ -124,14 +124,14 @@ export async function POST(request: NextRequest) {
                 newSellingPrice: parseFloat(data.newSellingPrice || '0'),
                 oldCostPrice: parseFloat(currentItem.costPrice || '0'),
                 newCostPrice: parseFloat(data.newCostPrice || '0'),
-              }, currency)
+              }, currency, locale)
             }
           }
           break
         }
 
         case 'payment':
-          warnings = validatePaymentWarnings(data, currency)
+          warnings = validatePaymentWarnings(data, currency, locale)
           break
 
         default:

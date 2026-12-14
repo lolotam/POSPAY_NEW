@@ -67,7 +67,7 @@ export function PurchaseOrderTemplate({
    * changed by it.
    */
   const formatAmount = (value: string | null) =>
-    formatting.formatMoney(value, { currency })
+    formatting.formatMoney(value, { currency, symbol: true })
 
   /** The day of the document, in the pattern of the tenant. */
   const formatDate = (date: string | null) =>

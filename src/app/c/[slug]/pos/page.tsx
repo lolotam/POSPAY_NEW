@@ -1,5 +1,6 @@
 'use client'
 
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { displayMoney, moneyText, moneyNumber, toAmountText } from '@/lib/utils/money-values'
 import {
@@ -21,7 +22,7 @@ import { isValidTimeZone } from '@/lib/branches/timezone'
 import { Clock, Loader2 } from 'lucide-react'
 import { CustomerFormModal, VehicleModal } from '@/components/modals'
 import { ConfirmModal } from '@/components/ui/confirm-modal'
-import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
+import { DEFAULT_CURRENCY_CODE, getCurrencySymbol } from '@/lib/money/currencies'
 import {
   ShiftOpenModal,
   ShiftCloseModal,
@@ -327,6 +328,7 @@ async function readPosTaxContext(isCompanyScope: boolean) {
 
 export default function POSPage() {
   const { currency: currencyCode } = useCurrency()
+  const moneyLocale = useMoneyLocale()
   const t = useTranslations('posCheckout')
   // The refusal of the server is shown in the language of the cashier: the
   // code of the outcome is read through the shared error mapping, and the
@@ -1204,7 +1206,7 @@ export default function POSPage() {
       for (const card of sale.generatedGiftCards) {
         toast.success(t('posPage.giftCardCreated', {
           cardNumber: card.cardNumber,
-          currency: currencyCode,
+          currency: getCurrencySymbol(currencyCode, moneyLocale),
           amount: displayMoney(card.balance, currencyCode),
         }))
       }
@@ -3138,8 +3140,8 @@ export default function POSPage() {
             // hold enough cash for this refund.
             toast.error(
               t('payment.refundCashExceedsDrawer', {
-                amount: displayMoney(error.requestedCash, currencyCode, { symbol: 'code' }),
-                available: displayMoney(error.availableCash, currencyCode, { symbol: 'code' }),
+                amount: displayMoney(error.requestedCash, currencyCode, { symbol: true, locale: moneyLocale }),
+                available: displayMoney(error.availableCash, currencyCode, { symbol: true, locale: moneyLocale }),
               })
             )
           } else {
@@ -3395,6 +3397,14 @@ export default function POSPage() {
         ? returnReceiptSummary(saleData, currencyCode)
         : { ...saleData, total: salePresentationTotal(saleData.total, false, currencyCode) }
       const summarySign = isReturnReceipt ? -1 : 1
+      const formattedReceiptTotal = receiptFormatting.formatMoney(summary.total, { symbol: true })
+      // In Arabic the symbol and the signed amount are isolated separately, so a
+      // sale and a return print the symbol on the same side and the minus stays
+      // next to the number.
+      const receiptAmount = receiptFormatting.formatMoney(summary.total, { symbol: false })
+      const receiptTotal = printLocale === 'ar'
+        ? `<bdi dir="rtl">${getCurrencySymbol(currencyCode, printLocale)} <bdi dir="ltr">${receiptAmount}</bdi></bdi>`
+        : `<bdi dir="ltr">${formattedReceiptTotal}</bdi>`
       const receiptTotalLabel = isReturnReceipt
         ? t('receipt.refundTotalLabel')
         : t('receipt.totalLabel')
@@ -3412,7 +3422,7 @@ export default function POSPage() {
 
       // The wrapper carries the language and the direction, so the print
       // document and the fallback window both read in the right direction.
-      const html = `<div lang="${printLocale}" dir="${printLocale === 'ar' ? 'rtl' : 'ltr'}">
+      const html = `<div lang="${printLocale}" dir="${printLocale === 'ar' ? 'rtl' : 'ltr'}" style="max-width:100%;overflow-wrap:anywhere">
         <div style="text-align:center;margin-bottom:8px">${headerLines}</div>
         ${posProfile?.receiptHeader ? `<div style="text-align:center;font-size:10px;margin-bottom:8px">${escapeHtml(posProfile.receiptHeader)}</div>` : ''}
         <div style="border-top:1px dashed #999;margin:8px 0"></div>
@@ -3428,7 +3438,7 @@ export default function POSPage() {
           <div style="display:flex;justify-content:space-between"><span>${t('receipt.subtotalLabel')}</span><span>${receiptFormatting.formatMoney(summary.subtotal, { symbol: false })}</span></div>
           ${discountSign === summarySign ? `<div style="display:flex;justify-content:space-between"><span>${t('receipt.discountLabel')}</span><span><bdi dir="ltr">${isReturnReceipt ? '' : '-'}${receiptFormatting.formatMoney(summary.discountAmount, { symbol: false })}</bdi></span></div>` : ''}
           ${taxSign === summarySign ? `<div style="display:flex;justify-content:space-between"><span>${taxInclusive ? t('receipt.taxInclusiveLabel') : t('receipt.taxLabel')}</span><span>${receiptFormatting.formatMoney(summary.taxAmount, { symbol: false })}</span></div>` : ''}
-          <div style="display:flex;justify-content:space-between;font-weight:bold;font-size:12px;margin-top:4px;padding-top:4px;border-top:1px solid #ccc"><span>${receiptTotalLabel}</span><span><bdi dir="ltr">${receiptFormatting.formatMoney(summary.total, { symbol: true })}</bdi></span></div>
+          <div style="display:flex;justify-content:space-between;font-weight:bold;font-size:12px;margin-top:4px;padding-top:4px;border-top:1px solid #ccc"><span>${receiptTotalLabel}</span><span>${receiptTotal}</span></div>
         </div>
         <div style="border-top:1px dashed #999;margin:8px 0"></div>
         <div style="font-size:10px">${payments}${changeLine}</div>
