@@ -25,8 +25,13 @@ import {
   hasOpenLegacyCommissions,
   legacyCommissionsOpenResponse,
   lockLegacyCommissionCutover,
+  readStoredBusinessType,
   type OpenLegacyCommissions,
 } from '@/lib/commissions/legacy-cutover'
+import {
+  countUnpaidSalonStatements,
+  salonStatementsUnpaidResponse,
+} from '@/lib/commissions/statements/outstanding'
 
 // PATCH an activity: edit its fields or run one explicit action
 export async function PATCH(
@@ -48,6 +53,7 @@ export async function PATCH(
       | { kind: 'notFound' }
       | { kind: 'conflict'; reason: HierarchyReason; message: string }
       | { kind: 'legacyCommissionsOpen'; open: OpenLegacyCommissions }
+      | { kind: 'salonStatementsUnpaid'; count: number }
       | { kind: 'updated'; data: typeof activities.$inferSelect; changed: boolean }
       | { kind: 'invalid'; response: NextResponse }
 
@@ -115,6 +121,36 @@ export async function PATCH(
             const open = await countOpenLegacyCommissions(db, tenantId)
             if (hasOpenLegacyCommissions(open)) {
               return { kind: 'legacyCommissionsOpen' as const, open }
+            }
+          }
+
+          // Station 4.6: the switch AWAY from the salon is the mirror of the
+          // switch to it. A statement of the salon that is approved and was
+          // never paid is money the company still owes to its staff, and the
+          // engine of the legacy engine never pays it: a company that leaves
+          // the salon while such a statement is open would strand it, and the
+          // staff would wait for a transfer that no screen of the company can
+          // produce any more.
+          //
+          // The check runs in this transaction, under the SAME advisory lock
+          // of the cutover, so the rows it counts are the rows the switch
+          // finds. The company settles its statements first, and the switch
+          // then goes through.
+          //
+          // The authority of the business type of the company is the ROW OF
+          // THE COMPANY and not the default activity: a company that carries a
+          // salon activity and a company row that is not a salon still runs
+          // the legacy engine (station 4.5). The switch away from the salon
+          // is the write of a business type that is not the salon over a
+          // company row that is a salon.
+          const storedBusinessType = await readStoredBusinessType(db, tenantId)
+          if (
+            storedBusinessType === 'salon' &&
+            !isSalonBusinessType(existing.businessType)
+          ) {
+            const unpaidStatements = await countUnpaidSalonStatements(db, tenantId)
+            if (unpaidStatements > 0) {
+              return { kind: 'salonStatementsUnpaid' as const, count: unpaidStatements }
             }
           }
 
@@ -205,6 +241,9 @@ export async function PATCH(
     }
     if (outcome.kind === 'legacyCommissionsOpen') {
       return legacyCommissionsOpenResponse(outcome.open)
+    }
+    if (outcome.kind === 'salonStatementsUnpaid') {
+      return salonStatementsUnpaidResponse(outcome.count)
     }
 
     if (outcome.changed) {

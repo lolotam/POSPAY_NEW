@@ -9,9 +9,12 @@
  * reconciliation of the summary, the readable evidence, and the empty, loading
  * and denied states.
  *
- * The screens do not exist yet, so they are resolved at run time: the suite
- * fails with the name of the missing module until T020 lands, and the type
- * check of the repository stays green meanwhile.
+ * The suite renders the CLIENT screens of the station, and not the pages that
+ * mount them: a page is a server component, and it reads the session of the
+ * company on the server (the database, the crypto of the tokens), so it can
+ * never be loaded by a test of the browser. The answer of a page of a company
+ * that is not a salon (the page of "not found") is the subject of
+ * __tests__/page.test.tsx, which runs on the server.
  */
 
 import { Suspense } from 'react'
@@ -77,27 +80,8 @@ jest.mock('@/hooks', () => {
   }
 })
 
-// The pages mount the screens inside <CompanyScopeGuard>, which reads the
-// scope of the caller: the screens are rendered for a person at company level.
-jest.mock('@/hooks/useMyScope', () => ({
-  useMyScope: () => ({ scope: { mode: 'company' }, loading: false }),
-}))
-
-// The detail page mounts the screen inside the permission gate of the station
-// (tasks.md T049): the person of these tests holds Manage Commissions.
-jest.mock('@/hooks/useEffectivePermissions', () => ({
-  useEffectivePermissions: () => ({
-    permissions: { manageCommissions: true, manageAccounting: true },
-    loading: false,
-    stale: false,
-    hasPermission: (permission: string) =>
-      permission === 'manageCommissions' || permission === 'manageAccounting',
-    refresh: jest.fn(),
-  }),
-}))
-
-const LIST_SCREEN = '@/app/c/[slug]/settings/salon-statements/page'
-const DETAIL_SCREEN = '@/app/c/[slug]/settings/salon-statements/[id]/page'
+const LIST_SCREEN = '@/components/commissions/SalonStatementsScreen'
+const DETAIL_SCREEN = '@/components/commissions/SalonStatementDetailScreen'
 
 const STATEMENT_ID = '3f73cf5f-e7d0-4413-b503-f209753cb14e'
 const EMPLOYEE_ID = '1fd69cca-20de-4fe0-b8d7-e0fc646cd24d'
@@ -140,11 +124,18 @@ function message(locale: Locale, path: string): string {
   return value
 }
 
-async function loadScreen(specifier: string): Promise<ComponentType<Record<string, unknown>>> {
+async function loadScreen(
+  specifier: string,
+  exportName: string,
+): Promise<ComponentType<Record<string, unknown>>> {
   try {
-    const loaded = (await import(specifier)) as { default?: ComponentType<Record<string, unknown>> }
-    if (!loaded.default) throw new Error('the module exports no default screen')
-    return loaded.default
+    const loaded = (await import(specifier)) as Record<
+      string,
+      ComponentType<Record<string, unknown>> | undefined
+    >
+    const screen = loaded[exportName]
+    if (!screen) throw new Error(`the module exports no ${exportName} screen`)
+    return screen
   } catch (error) {
     throw new Error(
       `The salon statement screen ${specifier} does not exist yet (tasks.md T020): ${String(error)}`,
@@ -338,7 +329,7 @@ describe('station 4.6 US1: the preparation screens of the salon commission state
   })
 
   async function renderList(locale: Locale = 'en') {
-    const Screen = await loadScreen(LIST_SCREEN)
+    const Screen = await loadScreen(LIST_SCREEN, 'SalonStatementsScreen')
     return renderWithIntl(
       <CompanyContextProvider value={COMPANY}>
         <Suspense fallback={null}>
@@ -350,12 +341,11 @@ describe('station 4.6 US1: the preparation screens of the salon commission state
   }
 
   async function renderDetail(locale: Locale = 'en') {
-    const Screen = await loadScreen(DETAIL_SCREEN)
-    const params = Promise.resolve({ slug: 'test-shop', id: STATEMENT_ID })
+    const Screen = await loadScreen(DETAIL_SCREEN, 'SalonStatementDetailScreen')
     return renderWithIntl(
       <CompanyContextProvider value={COMPANY}>
         <Suspense fallback={null}>
-          <Screen params={params} />
+          <Screen />
         </Suspense>
       </CompanyContextProvider>,
       { locale },
