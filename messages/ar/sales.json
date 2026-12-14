@@ -111,7 +111,8 @@
     "giftCard": "بطاقة هدايا",
     "storeCredit": "رصيد المتجر",
     "online": "دفع إلكتروني",
-    "knet": "كي نت"
+    "knet": "كي نت",
+    "split": "مقسّم"
   },
   "reportPaymentMethods": {
     "cash": "نقداً",

@@ -41,6 +41,7 @@ import {
   saleOutstanding,
   type SaleReturnInputRow,
 } from '@/lib/sales/outstanding'
+import { readSalePaymentMethods } from '@/lib/sales/payment-methods'
 import { paymentRowsInTenderOrder } from '@/lib/sales/payment-order'
 import { computeReturnAmount, type ExpandedCartItem } from '@/lib/sales/return-amount'
 import { computeRefundedByMethod } from '@/lib/sales/refund-consumption'
@@ -309,6 +310,23 @@ export async function GET(request: NextRequest) {
         offset,
       })
 
+      // Fix round 2 (R20): the header of a sale carries ONE method, so an
+      // invoice that was settled with several tenders (3.000 in cash and 2.000
+      // on a card) says only the first one and the list of the sales showed a
+      // lie about the money that came in. The methods that were really
+      // received are read here, in ONE query for the whole page: a query per
+      // row would be an N+1 on every page of the list.
+      //
+      // The reading is tenant-scoped like the rest of the query, and it runs
+      // under the scope of the person: a payment row always carries the branch
+      // of its sale, so the rows of the sales of the page are the rows of the
+      // branches the person may see.
+      const methodsBySaleId = await readSalePaymentMethods(
+        db,
+        session.user.tenantId,
+        result.map((sale: typeof result[0]) => sale.id),
+      )
+
       // Get returns only for original sales on the current page (not all returns in DB)
       const originalSaleIds = result
         .filter((s: { isReturn: boolean | null }) => !s.isReturn)
@@ -509,6 +527,11 @@ export async function GET(request: NextRequest) {
             ...item,
             performers: publicPerformers(item.performers),
           })),
+          // Fix round 2 (R20): the methods the invoice really received. A
+          // sale that carries no payment row (old data, paid before the
+          // tenders existed) carries none, and the screen falls back to the
+          // method of the header.
+          paymentMethods: methodsBySaleId.get(sale.id) ?? [],
           originalSale,
           returnStatus,
           linkedReturns,

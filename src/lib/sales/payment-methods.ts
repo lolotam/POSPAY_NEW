@@ -1,0 +1,76 @@
+import { and, asc, eq, inArray, isNull, or, sql } from 'drizzle-orm'
+import { payments } from '@/lib/db/schema'
+import type { TenantDb } from '@/lib/db/tenant-context'
+import { notLegacyHeaderPinRow } from '@/lib/sales/outstanding'
+
+/**
+ * The methods an invoice was really paid with (fix round 2, R20).
+ *
+ * The header of a sale carries ONE method, so an invoice that was settled with
+ * several tenders (3.000 in cash and 2.000 on a card) says only the first one.
+ * The list of the sales shows the method of the invoice beside its amount, so
+ * the header was lying about the money that came in: the cashier read "cash"
+ * for an invoice that was half card.
+ *
+ * The truth is in the payment rows of the sale: the write path of the sale
+ * writes one row per tender, in the order the cashier gave them (station 3.4).
+ * This reading answers the DISTINCT methods of those rows, in that order.
+ *
+ * The rules of the reading:
+ *
+ * - A receipt that was voided is not money that came in: it is left out.
+ * - A receipt that settled nothing of the invoice (its applied part is zero)
+ *   is not a method the invoice was paid with: it is left out. A receipt that
+ *   was written before the column existed carries no applied part, and it
+ *   settled the whole of what it carried: it stays.
+ * - The row that pins the money a sale carried on its header before the
+ *   tenders existed is not a tender: it is the header of the sale under
+ *   another name. It is left out, so an old sale that was paid before the
+ *   tenders existed falls back to the method of its header.
+ * - A return keeps the method of its header (fix round 1): the caller decides
+ *   that, not this reading.
+ *
+ * The reading is one query for the whole page: a query per row of the list
+ * would be an N+1 on every page of the list.
+ */
+export async function readSalePaymentMethods(
+  db: TenantDb,
+  tenantId: string,
+  saleIds: readonly string[],
+): Promise<Map<string, string[]>> {
+  const methodsBySaleId = new Map<string, string[]>()
+  if (saleIds.length === 0) return methodsBySaleId
+
+  const rows = await db
+    .select({ saleId: payments.saleId, method: payments.method })
+    .from(payments)
+    .where(
+      and(
+        // The tenant of the read is the tenant of the session: a payment row
+        // of another company is never read, whatever the database answers.
+        eq(payments.tenantId, tenantId),
+        inArray(payments.saleId, [...saleIds]),
+        // A voided receipt is not money that came in.
+        isNull(payments.voidedAt),
+        // A receipt that settled nothing of the invoice is not a method the
+        // invoice was paid with. A receipt without an applied part settled
+        // everything it carried.
+        or(isNull(payments.appliedAmount), sql`${payments.appliedAmount} > 0`),
+        // The row that pins the money of the header is not a tender.
+        notLegacyHeaderPinRow(),
+      ),
+    )
+    // The order of the tenders is the order the cashier gave them.
+    .orderBy(asc(payments.sortOrder), asc(payments.createdAt))
+
+  for (const row of rows) {
+    const methods = methodsBySaleId.get(row.saleId)
+    if (!methods) {
+      methodsBySaleId.set(row.saleId, [row.method])
+      continue
+    }
+    if (!methods.includes(row.method)) methods.push(row.method)
+  }
+
+  return methodsBySaleId
+}

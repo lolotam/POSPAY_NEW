@@ -24,6 +24,7 @@ import { errorContractHeaders } from '@/lib/errors/contract'
 import { resolveErrorDescriptor } from '@/lib/errors/resolve'
 import { useErrorDisplay } from '@/lib/errors/adapter'
 import { Input } from '@/components/ui/input'
+import { PaymentMethodCell } from '@/components/sales/PaymentMethodCell'
 
 interface SaleItem {
   id: string
@@ -67,6 +68,10 @@ interface Sale {
   // debt. It travels as exact decimal text at the decimals of the currency.
   balanceDue?: string
   paymentMethod: string
+  // Fix round 2 (R20): the methods the invoice really received, when the
+  // server answered them. The header carries one method only, so a sale that
+  // was paid with several tenders says only the first one.
+  paymentMethods?: string[]
   status: string
   createdAt: string
   customer: {
@@ -510,17 +515,17 @@ export default function SalesPage() {
                         {sale.isReturn && (
                           <div className="text-xs text-pp-danger">{t('salesList.refund')}</div>
                         )}
-                        <div className="text-sm mt-1">
-                          <span className={`px-2 py-0.5 rounded-full text-xs ${
-                            sale.paymentMethod === 'cash'
-                              ? 'bg-pp-success-soft text-pp-success'
-                              : sale.paymentMethod === 'credit'
-                                ? 'bg-pp-accent-soft text-pp-accent'
-                                : 'bg-pp-info-soft text-pp-primary'
-                          }`}>
-                            {paymentMethodLabels[sale.paymentMethod] || sale.paymentMethod}
-                          </span>
-                        </div>
+                        {/* Fix round 2 (R20): the cell shows the methods the
+                            invoice really received. A sale that was paid with
+                            several tenders says "split", and the methods are
+                            written under it. */}
+                        <PaymentMethodCell
+                          headerMethod={sale.paymentMethod}
+                          methods={sale.paymentMethods}
+                          isReturn={sale.isReturn}
+                          labels={paymentMethodLabels}
+                          splitLabel={t('paymentMethods.split')}
+                        />
                       </div>
                       <div className="flex items-center gap-2">
                         {!sale.isReturn && sale.status !== 'void' && hasBalanceDue(sale, currencyCode) && (
