@@ -51,7 +51,6 @@ jest.mock('@/lib/ai/error-logger', () => ({
 }))
 
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
-import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withoutTenant } from '@/lib/db'
 import { __resetAppRoleCheckForTests } from '@/lib/db/tenant-context'
 import { GET as listWarehouses } from '@/app/api/warehouses/route'
