@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission, Permission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { files } from '@/lib/db/schema'
+import { files, fileVersions } from '@/lib/db/schema'
 import { eq, and } from 'drizzle-orm'
 import { broadcastChange } from '@/lib/websocket/broadcast'
 import type { EntityType } from '@/lib/websocket/events'
@@ -16,7 +16,6 @@ import { attachmentsPrivateEnabled } from '@/lib/files/attachment-privacy'
 import { canReuseStoredObject } from '@/lib/files/attachment-storage'
 import { assertPrivateStorageForUrls } from '@/lib/files/r2'
 import { deleteObjectIfUnreferenced } from '@/lib/files/storage-lifecycle'
-import { objectUrlsOfRow } from '@/lib/files/attachment-refcount'
 import { serializeAttachmentRow } from '@/lib/files/attachment-serialize'
 import { isBranchParentedAttachmentType } from '@/lib/files/attachment-access'
 import { privateStorageUnavailableResponse } from '@/lib/files/private-storage-http'
@@ -369,19 +368,26 @@ export function createAttachmentHandler(options: AttachmentHandlerOptions) {
         const parent = parentOf(await options.validateEntity(db, entityId, scope))
         if (!parent.exists) return NextResponse.json({ error: 'Not found' }, { status: 404 })
 
-        const attachment = await db.query.files.findFirst({
-          where: and(
+        // Locked, so a version saved meanwhile is waited for or seen.
+        const [attachment] = await db.select().from(files)
+          .where(and(
             eq(files.id, attachmentId),
+            eq(files.tenantId, session.user.tenantId),
             eq(files.attachedToType, options.entityType),
             eq(files.attachedToId, entityId),
-          ),
-        })
+          ))
+          .for('update')
 
         if (!attachment) return NextResponse.json({ error: 'Attachment not found' }, { status: 404 })
 
-        // A private object cannot be removed without the private bucket: refused
-        // (503) before the row goes.
-        assertPrivateStorageForUrls([attachment.fileUrl, attachment.privateFileUrl])
+        // The objects of the row, its thumbnail and its saved versions (removed
+        // with the row by the cascade) are gathered under the lock; a private
+        // one without the private bucket refuses (503) before the row goes.
+        const versionUrls = (await db.select({ fileUrl: fileVersions.fileUrl }).from(fileVersions)
+          .where(and(eq(fileVersions.tenantId, session.user.tenantId), eq(fileVersions.fileId, attachmentId))))
+          .map((version) => version.fileUrl)
+        const objectUrls = [attachment.fileUrl, attachment.thumbnailUrl, attachment.privateFileUrl, ...versionUrls]
+        assertPrivateStorageForUrls(objectUrls)
 
         await db.delete(files).where(eq(files.id, attachmentId))
 
@@ -389,7 +395,9 @@ export function createAttachmentHandler(options: AttachmentHandlerOptions) {
         // company (every table that can name a key, diagram views, items and
         // the logo included): removing them here lost an object when the
         // transaction rolled back after it (PR #245 round 4).
-        for (const object of objectUrlsOfRow(attachment)) releasedUrls.push(object.url)
+        for (const url of objectUrls) {
+          if (url && !releasedUrls.includes(url)) releasedUrls.push(url)
+        }
 
         // The event carries the branch of the parent, so the listeners of that
         // branch see the attachment (B16).
