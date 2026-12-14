@@ -36,7 +36,7 @@ export async function resolveUserId(
   return await withTenant(systemTenant(targetTenantId, 'the session user resolution has no company session'), async (db) => {
     // First check if session.user.id is a valid users.id
     const userExists = await db.query.users.findFirst({
-      where: eq(users.id, session.user.id),
+      where: and(eq(users.id, session.user.id), eq(users.tenantId, targetTenantId)),
       columns: { id: true }
     })
 
@@ -130,7 +130,7 @@ async function autoCreateUserFromAccount(
             passwordHash: '',
             sessionVersion: raiseSessionVersion,
           })
-          .where(eq(users.id, existingUnlinked.id))
+          .where(and(eq(users.id, existingUnlinked.id), eq(users.tenantId, tenantId)))
           .returning({ id: users.id, tenantId: users.tenantId })
         return { id: linked.id, ended: [{ tenantId: linked.tenantId, userId: linked.id }] }
       }

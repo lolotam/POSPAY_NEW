@@ -38,7 +38,7 @@ export async function GET(
     const [purchase] = await db
       .select({ id: purchases.id, branchId: purchases.branchId })
       .from(purchases)
-      .where(eq(purchases.id, id))
+      .where(and(eq(purchases.id, id), eq(purchases.tenantId, session.user.tenantId)))
 
     // Station 1.9b, disposition P: the payments are the children of the
     // invoice, so the parent is checked first and a hidden parent answers like
@@ -205,7 +205,7 @@ export async function POST(
     const [purchase] = await tx
       .select()
       .from(purchases)
-      .where(eq(purchases.id, id))
+      .where(and(eq(purchases.id, id), eq(purchases.tenantId, session.user.tenantId)))
       .for('update')
 
     // Station 1.9, K6: the invoice is a row of a branch, so the branch it
@@ -277,7 +277,7 @@ export async function POST(
         status: newStatus,
         updatedAt: new Date(),
       })
-      .where(eq(purchases.id, id))
+      .where(and(eq(purchases.id, id), eq(purchases.tenantId, session.user.tenantId)))
 
     // Update supplier balance with audit trail (reduce what we owe them)
     if (purchase.supplierId) {
@@ -285,7 +285,7 @@ export async function POST(
       const [currentSupplier] = await tx
         .select({ balance: suppliers.balance })
         .from(suppliers)
-        .where(eq(suppliers.id, purchase.supplierId))
+        .where(and(eq(suppliers.id, purchase.supplierId), eq(suppliers.tenantId, session.user.tenantId)))
         .for('update')
 
       const previousBalanceStr = currentSupplier?.balance || '0'
@@ -293,7 +293,7 @@ export async function POST(
 
       await tx.update(suppliers)
         .set({ balance: toDbAmount(newBalanceStr, currency, { integerDigits: 11 }) })
-        .where(eq(suppliers.id, purchase.supplierId))
+        .where(and(eq(suppliers.id, purchase.supplierId), eq(suppliers.tenantId, session.user.tenantId)))
 
       // Create audit record
       await tx.insert(supplierBalanceAudit).values({
