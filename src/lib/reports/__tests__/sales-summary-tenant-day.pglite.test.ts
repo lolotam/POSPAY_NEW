@@ -79,13 +79,31 @@ describe('sales summary reads the day in the zone of the tenant', () => {
       // 00:30 on 15 Dec in Kuwait
       sale('22222222-2222-4222-8222-222222222224', 'INV-4', '80.000', '2026-12-14T21:30:00Z'),
     ])
+    await db.insert(schema.payments).values(
+      [
+        ['22222222-2222-4222-8222-222222222221', '10.000'],
+        ['22222222-2222-4222-8222-222222222222', '20.000'],
+        ['22222222-2222-4222-8222-222222222223', '40.000'],
+        ['22222222-2222-4222-8222-222222222224', '80.000'],
+      ].map(([saleId, amount]) => ({ tenantId: TENANT, saleId, branchId: BRANCH, amount, method: 'cash' as const })),
+    )
+  })
+
+  it('cuts the payment-method rows at the same instants as the totals', async () => {
+    const result = await run('2026-12-14', '2026-12-14', 'Asia/Kuwait', 'payment_method')
+    const rows = result.data as { group: string; totalSales: string; orderCount: number }[]
+    const cash = rows.find((row) => row.group.toLowerCase() === 'cash')
+    // INV-2 (20.000) and INV-3 (40.000): the same two sales as the totals.
+    expect(Number(cash?.totalSales)).toBe(60)
+    expect(cash?.orderCount).toBe(2)
+    expect(Number(result.summary.totalSales)).toBe(60)
   })
 
   afterAll(async () => {
     if (pglite) await pglite.close()
   })
 
-  const run = (fromDate: string, toDate: string, timeZone?: string, groupBy: 'day' | 'month' = 'day') =>
+  const run = (fromDate: string, toDate: string, timeZone?: string, groupBy: 'day' | 'month' | 'payment_method' = 'day') =>
     getSalesSummary(db as never, TENANT, { fromDate, toDate, groupBy, timeZone }, 'KWD', COMPANY_SCOPE)
 
   it('counts the sales between 00:00 and 24:00 Kuwait time on the 14th, and no others', async () => {

@@ -122,7 +122,7 @@ async function getUncollectedAmounts(
 async function tenderAmountsByMethodForScope(
   db: DbInstance,
   tenantId: string,
-  filters: { fromDate: string; toDate: string },
+  filters: { fromDate: string; toDate: string; timeZone?: string },
   currency: string,
   scope: BranchScope,
 ): Promise<TenderAmountsByMethod[]> {
@@ -210,7 +210,7 @@ export async function getSalesSummary(
     const tenderAmounts = await tenderAmountsByMethodForScope(
       db,
       tenantId,
-      { fromDate, toDate },
+      { fromDate, toDate, timeZone },
       currency,
       scope,
     )
