@@ -7,6 +7,7 @@
 
 type NoteKey =
   | 'stockMovements.notes.voidedSale'
+  | 'stockMovements.notes.layawaySale'
   | 'stockMovements.notes.cancelledWorkOrder'
   | 'stockMovements.notes.countSurplusUnits'
   | 'stockMovements.notes.countShortageUnits'
@@ -23,6 +24,7 @@ type Translate = (key: NoteKey, values?: Record<string, string | number>) => str
 
 const PATTERNS: { pattern: RegExp; key: NoteKey; values: (m: RegExpExecArray) => Record<string, string | number> }[] = [
   { pattern: /^Purchase Invoice (.+) submitted$/, key: 'stockMovements.purchaseSubmitted', values: (m) => ({ invoiceNo: m[1] }) },
+  { pattern: /^Sale from layaway (.+)$/, key: 'stockMovements.notes.layawaySale', values: (m) => ({ layawayNo: m[1] }) },
   { pattern: /^Stock restored from voided sale (.+)$/, key: 'stockMovements.notes.voidedSale', values: (m) => ({ invoiceNo: m[1] }) },
   { pattern: /^Stock restored from cancelled Work Order (.+)$/, key: 'stockMovements.notes.cancelledWorkOrder', values: (m) => ({ orderNo: m[1] }) },
   { pattern: /^Stock take (.+): surplus of (\d+(?:\.\d+)?) units$/, key: 'stockMovements.notes.countSurplusUnits', values: (m) => ({ countNo: m[1], units: m[2] }) },
@@ -51,8 +53,12 @@ export function translateMovementNote(note: string | null, translate: Translate)
  * writers store the size of the difference without its direction, so a plus
  * would be wrong on a shortage.
  */
-export function movementSign(type: string, quantity: string): '+' | '-' | '' {
+export function movementSign(type: string, quantity: string, note?: string | null): '+' | '-' | '' {
   if (type === 'out') return '-'
   if (type === 'in') return '+'
+  // A stock take stores the size of the difference and writes its direction
+  // into the note, from the variance of the count.
+  const direction = /^Stock take .+: (surplus|shortage)\b/.exec(note ?? '')?.[1]
+  if (direction && Number(quantity) > 0) return direction === 'surplus' ? '+' : '-'
   return ''
 }

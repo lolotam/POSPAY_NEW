@@ -75,6 +75,13 @@ export default function StockMovementsPage() {
     stock_transfer_cancelled: t('stockMovements.referenceTypes.stock_transfer_cancelled'),
     work_order: t('stockMovements.referenceTypes.work_order'),
     manual_adjustment: t('stockMovements.referenceTypes.manual_adjustment'),
+    stock_take: t('stockMovements.referenceTypes.stock_take'),
+    bulk_adjustment: t('stockMovements.referenceTypes.bulk_adjustment'),
+    layaway: t('stockMovements.referenceTypes.layaway'),
+    restaurant_order: t('stockMovements.referenceTypes.restaurant_order'),
+    work_order_cancelled: t('stockMovements.referenceTypes.work_order_cancelled'),
+    purchase_receipt_cancel: t('stockMovements.referenceTypes.purchase_receipt_cancel'),
+    manual: t('stockMovements.referenceTypes.manual'),
   }
 
   const typeOptions: [string, string][] = [
@@ -296,7 +303,7 @@ export default function StockMovementsPage() {
                       </span>
                     </td>
                     <td className="px-4 py-3 text-[12px] md:text-sm whitespace-nowrap text-end font-mono">
-                      <bdi dir="ltr">{movementSign(movement.type, movement.quantity)}{formatting.formatQuantity(movement.type === 'out' ? movement.quantity.replace(/^-/, '') : movement.quantity)}</bdi>
+                      <bdi dir="ltr">{movementSign(movement.type, movement.quantity, movement.notes)}{formatting.formatQuantity(movement.type === 'out' ? movement.quantity.replace(/^-/, '') : movement.quantity)}</bdi>
                     </td>
                     <td className="px-4 py-3 text-[12px] md:text-sm whitespace-nowrap">
                       {refLink ? (
