@@ -44,7 +44,9 @@ export const ON_ACCOUNT_GROUP = 'on_account'
 async function getUncollectedAmounts(
   db: DbInstance,
   tenantId: string,
-  filters: { fromDate: string; toDate: string },
+  // The instants of the tenant's days, the bounds of every other row of the
+  // summary (a server-time window left this row out of step with the totals).
+  bounds: { start: Date; end: Date },
   currency: string,
   scope: BranchScope,
 ): Promise<{ salesAmount: string; returnsAmount: string; orderCount: number }> {
@@ -60,8 +62,8 @@ async function getUncollectedAmounts(
     .from(sales)
     .where(and(
       eq(sales.tenantId, tenantId),
-      gte(sales.createdAt, new Date(filters.fromDate)),
-      lte(sales.createdAt, new Date(filters.toDate + 'T23:59:59')),
+      gte(sales.createdAt, bounds.start),
+      lte(sales.createdAt, bounds.end),
       sql`${sales.status} != 'void'`,
       eq(sales.isReturn, false),
       // The branch of the sale itself narrows the rows (station 1.9b, B2).
@@ -83,8 +85,8 @@ async function getUncollectedAmounts(
     )
     .where(and(
       eq(sales.tenantId, tenantId),
-      gte(sales.createdAt, new Date(filters.fromDate)),
-      lte(sales.createdAt, new Date(filters.toDate + 'T23:59:59')),
+      gte(sales.createdAt, bounds.start),
+      lte(sales.createdAt, bounds.end),
       sql`${sales.status} != 'void'`,
       eq(sales.isReturn, true),
       // The branch of the sale itself narrows the rows (station 1.9b, B2).
@@ -272,7 +274,7 @@ export async function getSalesSummary(
     const uncollected = await getUncollectedAmounts(
       db,
       tenantId,
-      { fromDate, toDate },
+      { start: rangeStart, end: rangeEnd },
       currency,
       scope,
     )
