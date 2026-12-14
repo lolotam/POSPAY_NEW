@@ -8538,3 +8538,125 @@ export const staffDocumentReminders = pgTable('staff_document_reminders', {
       AND ${table.messageParams} = jsonb_build_object('thresholdDays', ${table.thresholdDays}::text)`,
   ),
 ])
+
+// ==================== SALON ATTENDANCE ====================
+
+export const attendanceRecords = pgTable('attendance_records', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
+  userId: uuid('user_id').notNull(),
+  branchId: uuid('branch_id').notNull(),
+  clockInAt: timestamp('clock_in_at', { withTimezone: true }).notNull(),
+  clockInTimezone: text('clock_in_timezone').notNull(),
+  clockInLocalDate: date('clock_in_local_date').notNull(),
+  clockInLocalTime: time('clock_in_local_time').notNull(),
+  clockInOffsetMinutes: smallint('clock_in_offset_minutes').notNull(),
+  clockOutAt: timestamp('clock_out_at', { withTimezone: true }),
+  clockOutTimezone: text('clock_out_timezone'),
+  clockOutLocalDate: date('clock_out_local_date'),
+  clockOutLocalTime: time('clock_out_local_time'),
+  clockOutOffsetMinutes: smallint('clock_out_offset_minutes'),
+}, t => [
+  unique('attendance_records_tenant_id_key').on(t.tenantId, t.id),
+  unique('attendance_records_identity').on(t.tenantId, t.id, t.userId, t.branchId),
+  foreignKey({ name: 'attendance_records_user_id_fk', columns: [t.tenantId, t.userId], foreignColumns: [users.tenantId, users.id] }),
+  foreignKey({ name: 'attendance_records_branch_id_fk', columns: [t.tenantId, t.branchId], foreignColumns: [branches.tenantId, branches.id] }),
+  check('attendance_records_chronology', sql`clock_out_at IS NULL OR clock_out_at >= clock_in_at`),
+  check('attendance_records_closure', sql`num_nonnulls(clock_out_at, clock_out_timezone,
+    clock_out_local_date, clock_out_local_time, clock_out_offset_minutes) IN (0, 5)`),
+  check('attendance_records_zones', sql`clock_in_timezone ~ '[^[:space:]]'
+    AND (clock_out_timezone IS NULL OR clock_out_timezone ~ '[^[:space:]]')`),
+  check('attendance_records_offsets', sql`clock_in_offset_minutes BETWEEN -720 AND 840
+    AND (clock_out_offset_minutes IS NULL OR clock_out_offset_minutes BETWEEN -720 AND 840)`),
+  uniqueIndex('attendance_records_one_open').on(t.tenantId, t.userId).where(sql`clock_out_at IS NULL`),
+  index('attendance_records_person_history').on(t.tenantId, t.userId, t.clockInAt.desc(), t.id.desc()),
+  index('attendance_records_branch').on(t.tenantId, t.branchId, t.clockInAt.desc()),
+])
+
+export const attendanceWindowConsumptions = pgTable('attendance_window_consumptions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
+  userId: uuid('user_id').notNull(),
+  branchId: uuid('branch_id').notNull(),
+  attendanceId: uuid('attendance_id').notNull(),
+  action: text('action').$type<'clock_in' | 'clock_out'>().notNull(),
+  occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull(),
+  recordedAt: timestamp('recorded_at', { withTimezone: true }).notNull(),
+  source: text('source').$type<'qr' | 'manual'>().notNull(),
+  recordedBy: uuid('recorded_by').notNull(),
+  reason: text('reason'),
+  windowStart: timestamp('window_start', { withTimezone: true }).notNull(),
+  windowEnd: timestamp('window_end', { withTimezone: true }).notNull(),
+  windowSeconds: smallint('window_seconds').notNull(),
+  signingKeyId: varchar('signing_key_id', { length: 64 }),
+  tokenVersion: smallint('token_version'),
+}, t => [
+  foreignKey({ name: 'attendance_consumptions_user_id_fk', columns: [t.tenantId, t.userId], foreignColumns: [users.tenantId, users.id] }),
+  foreignKey({ name: 'attendance_consumptions_branch_id_fk', columns: [t.tenantId, t.branchId], foreignColumns: [branches.tenantId, branches.id] }),
+  foreignKey({ name: 'attendance_consumptions_recorded_by_fk', columns: [t.tenantId, t.recordedBy], foreignColumns: [users.tenantId, users.id] }),
+  foreignKey({
+    name: 'attendance_consumptions_interval_fk',
+    columns: [t.tenantId, t.attendanceId, t.userId, t.branchId],
+    foreignColumns: [attendanceRecords.tenantId, attendanceRecords.id, attendanceRecords.userId, attendanceRecords.branchId],
+  }),
+  check('attendance_consumptions_action', sql`action IN ('clock_in', 'clock_out')`),
+  check('attendance_consumptions_source', sql`source IN ('qr', 'manual')`),
+  check('attendance_consumptions_duration', sql`window_seconds IN (30, 45, 60)`),
+  check('attendance_consumptions_end', sql`window_end = window_start + window_seconds * interval '1 second'`),
+  check('attendance_consumptions_recording', sql`window_start <= recorded_at AND recorded_at < window_end`),
+  check('attendance_consumptions_start_second', sql`window_start = date_trunc('second', window_start)`),
+  check('attendance_consumptions_end_second', sql`window_end = date_trunc('second', window_end)`),
+  check('attendance_consumptions_effective', sql`occurred_at <= recorded_at`),
+  // SQL UNKNOWN passes CHECK. Require signing and manual evidence explicitly and trim ECMAScript whitespace.
+  check('attendance_consumptions_evidence', sql`(
+    source = 'qr' AND recorded_by = user_id AND reason IS NULL AND occurred_at = recorded_at
+    AND signing_key_id IS NOT NULL AND char_length(signing_key_id) BETWEEN 1 AND 64
+    AND char_length(btrim(signing_key_id)) > 0 AND token_version IS NOT NULL AND token_version = 1
+  ) OR (
+    source = 'manual' AND recorded_by <> user_id AND reason IS NOT NULL
+    AND char_length(reason) BETWEEN 1 AND 500
+    AND reason = btrim(reason, U&'\\0009\\000A\\000B\\000C\\000D\\0020\\00A0\\1680\\2000\\2001\\2002\\2003\\2004\\2005\\2006\\2007\\2008\\2009\\200A\\2028\\2029\\202F\\205F\\3000\\FEFF')
+    AND signing_key_id IS NULL AND token_version IS NULL
+  )`),
+  uniqueIndex('attendance_consumptions_once').on(t.tenantId, t.userId, t.branchId, t.windowStart),
+  uniqueIndex('attendance_consumptions_endpoint').on(t.tenantId, t.attendanceId, t.action),
+  index('attendance_consumptions_latest').on(t.tenantId, t.userId, t.occurredAt.desc(), t.recordedAt.desc(), t.id.desc()),
+  index('attendance_consumptions_branch').on(t.tenantId, t.branchId, t.windowStart.desc()),
+  index('attendance_consumptions_recorder').on(t.tenantId, t.recordedBy, t.recordedAt.desc()),
+])
+
+export const attendanceQrSettings = pgTable('attendance_qr_settings', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
+  branchId: uuid('branch_id'),
+  rotationSeconds: smallint('rotation_seconds'),
+  currentWindowStart: timestamp('current_window_start', { withTimezone: true }),
+  currentWindowSeconds: smallint('current_window_seconds'),
+  updatedBy: uuid('updated_by'),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  foreignKey({ name: 'attendance_settings_branch_id_fk', columns: [t.tenantId, t.branchId], foreignColumns: [branches.tenantId, branches.id] }),
+  foreignKey({ name: 'attendance_settings_updated_by_fk', columns: [t.tenantId, t.updatedBy], foreignColumns: [users.tenantId, users.id] }),
+  check('attendance_settings_rotation', sql`rotation_seconds IS NULL OR rotation_seconds IN (30, 45, 60)`),
+  check('attendance_settings_default', sql`branch_id IS NOT NULL OR rotation_seconds IS NOT NULL`),
+  check('attendance_settings_duration', sql`current_window_seconds IS NULL OR current_window_seconds IN (30, 45, 60)`),
+  check('attendance_settings_pair', sql`(current_window_start IS NULL) = (current_window_seconds IS NULL)`),
+  check('attendance_settings_branch_window', sql`branch_id IS NOT NULL OR current_window_start IS NULL`),
+  check('attendance_settings_whole_second', sql`current_window_start IS NULL OR current_window_start = date_trunc('second', current_window_start)`),
+  uniqueIndex('attendance_qr_settings_tenant').on(t.tenantId).where(sql`branch_id IS NULL`),
+  uniqueIndex('attendance_qr_settings_branch').on(t.tenantId, t.branchId).where(sql`branch_id IS NOT NULL`),
+  index('attendance_qr_settings_actor').on(t.tenantId, t.updatedBy),
+])
+
+export const attendanceRateLimits = pgTable('attendance_rate_limits', {
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
+  userId: uuid('user_id').notNull(),
+  category: text('category').notNull(),
+  windowStartedAt: timestamp('window_started_at', { withTimezone: true }).notNull(),
+  attempts: integer('attempts').notNull().default(1),
+}, t => [
+  primaryKey({ name: 'attendance_rate_limits_pkey', columns: [t.tenantId, t.userId, t.category] }),
+  foreignKey({ name: 'attendance_limits_user_id_fk', columns: [t.tenantId, t.userId], foreignColumns: [users.tenantId, users.id] }),
+  check('attendance_limits_attempts', sql`attempts >= 1`),
+  check('attendance_limits_category', sql`category IN ('attendance-issue', 'attendance-scan', 'attendance-settings', 'attendance-correction')`),
+])

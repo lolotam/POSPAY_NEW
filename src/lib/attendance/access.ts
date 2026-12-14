@@ -1,0 +1,115 @@
+import { and, eq, inArray } from 'drizzle-orm'
+import { requireFreshPermission } from '@/lib/auth/require-fresh-permission'
+import { loadBranchScope, type BranchScope } from '@/lib/branches/scope'
+import { accountTenants, activities, attendanceWindowConsumptions as endpoints,
+  branches, employeeProfiles, tenants, users } from '@/lib/db/schema'
+import type { TenantDb, TenantSessionContext } from '@/lib/db/tenant-context'
+
+export type Refusal = {
+  ok: false
+  code: string
+  status: number
+  headers?: { 'Retry-After': string }
+}
+
+export function refuse(code: string, status: number): Refusal {
+  return { ok: false, code, status }
+}
+
+type Identity = { id: string; accountId: string | null; membershipId: string | null }
+const identity = { id: users.id, accountId: users.accountId, active: users.isActive }
+
+// Count inactive duplicates too. Neither an arbitrary first match nor a newly
+// provisioned user is a valid historical attendance identity.
+async function localUser(tx: TenantDb, tenantId: string, id: string, accountId?: string | null): Promise<Identity | null> {
+  const rows = await tx.select(identity).from(users).where(and(
+    eq(users.tenantId, tenantId), accountId ? eq(users.accountId, accountId) : eq(users.id, id),
+  )).limit(2)
+  const person = rows[0]
+  if (rows.length !== 1 || !person.active) return null
+  if (person.id !== id && id !== accountId) return null
+  if (!person.accountId) return { id: person.id, accountId: null, membershipId: null }
+  if (!accountId) return localUser(tx, tenantId, person.id, person.accountId)
+
+  const memberships = await tx.select({ id: accountTenants.id, active: accountTenants.isActive })
+    .from(accountTenants).where(and(eq(accountTenants.tenantId, tenantId), eq(accountTenants.accountId, accountId))).limit(2)
+  if (memberships.length !== 1 || !memberships[0].active) return null
+  return { id: person.id, accountId, membershipId: memberships[0].id }
+}
+
+export function resolveActor(tx: TenantDb, { user }: TenantSessionContext) {
+  return localUser(tx, user.tenantId, user.id, user.accountId)
+}
+
+function covers(scope: BranchScope, branchId: string) {
+  return scope.mode === 'company' || scope.branchIds.includes(branchId)
+}
+
+export type AttendanceAccess = {
+  session: TenantSessionContext
+  actorId: string
+  subjectId: string
+  branchId: string
+  source: 'qr' | 'manual' | 'display'
+}
+
+type Authorized = {
+  ok: true
+  actor: Identity
+  tenantTimeZone: string
+  branchTimeZone: string | null
+}
+
+// Called inside the protected operation, even after a separate admission transaction.
+export async function authorizeAttendance(tx: TenantDb, input: AttendanceAccess): Promise<Authorized | Refusal> {
+  const { session, actorId, subjectId, branchId, source } = input
+  const { tenantId } = session.user
+  const manual = source === 'manual'
+  const display = source === 'display'
+  const denied = manual ? 'CORRECTION_FORBIDDEN' : display ? 'DISPLAY_FORBIDDEN' : 'ATTENDANCE_INELIGIBLE'
+  if (!display) {
+    if (manual ? actorId === subjectId : actorId !== subjectId) return refuse(denied, 403)
+    await tx.select({ id: users.id }).from(users)
+      .where(and(eq(users.tenantId, tenantId), inArray(users.id, [actorId, subjectId])))
+      .orderBy(users.id).for('update')
+  }
+  const actor = await resolveActor(tx, session)
+  if (!actor || actor.id !== actorId) return refuse(denied, 403)
+  if (manual || display) {
+    const permission = await requireFreshPermission(tx, {
+      userId: actor.id, accountId: actor.accountId, permission: manual ? 'manageEmployees' : 'displayAttendanceQr',
+    })
+    if (permission.kind !== 'granted') return refuse(denied, 403)
+  }
+  const [branch] = await tx.select({ branchTimeZone: branches.timezone, tenantTimeZone: tenants.timezone })
+    .from(branches)
+    .innerJoin(activities, and(eq(activities.tenantId, tenantId), eq(activities.id, branches.activityId)))
+    .innerJoin(tenants, eq(tenants.id, branches.tenantId))
+    .where(and(eq(branches.tenantId, tenantId), eq(branches.id, branchId), eq(branches.isActive, true),
+      eq(activities.isActive, true), eq(activities.businessType, 'salon')))
+  if (!branch) return refuse('BRANCH_UNAVAILABLE', 404)
+  if (!covers(await loadBranchScope(tx, tenantId, actor.id), branchId)) return refuse('BRANCH_FORBIDDEN', 403)
+  if (!display) {
+    const unavailable = manual ? refuse('EMPLOYEE_UNAVAILABLE', 404) : refuse(denied, 403)
+    if (manual && (!await localUser(tx, tenantId, subjectId) ||
+      !covers(await loadBranchScope(tx, tenantId, subjectId), branchId))) return unavailable
+    const [profile] = await tx.select({ id: employeeProfiles.id }).from(employeeProfiles)
+      .where(and(eq(employeeProfiles.tenantId, tenantId), eq(employeeProfiles.userId, subjectId),
+        eq(employeeProfiles.employmentStatus, 'active')))
+    if (!profile) return unavailable
+  }
+  return { ok: true, actor, ...branch }
+}
+
+// The endpoint's composite FK binds the retained resource to this subject
+// and branch. A later clock-out does not invalidate the original clock-in.
+export async function hasRecordedEndpoint(tx: TenantDb,
+  input: AttendanceAccess & { action: 'clock_in' | 'clock_out' }, attendanceId: string) {
+  const [record] = await tx.select({ id: endpoints.id }).from(endpoints).where(and(
+    eq(endpoints.tenantId, input.session.user.tenantId), eq(endpoints.attendanceId, attendanceId),
+    eq(endpoints.userId, input.subjectId), eq(endpoints.recordedBy, input.actorId),
+    eq(endpoints.branchId, input.branchId), eq(endpoints.action, input.action),
+    eq(endpoints.source, input.source === 'manual' ? 'manual' : 'qr'),
+  ))
+  return !!record
+}

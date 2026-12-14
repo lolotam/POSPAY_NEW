@@ -33,6 +33,9 @@
  */
 export const BRANCH_STAMPED_TABLES: readonly string[] = [
   'appointments',
+  'attendanceQrSettings',
+  'attendanceRecords',
+  'attendanceWindowConsumptions',
   'dayEndSessions',
   'heldSales',
   'payments',
@@ -81,6 +84,9 @@ export const RLS_BRANCH_TABLES: readonly string[] = [
  * `RLS_BRANCH_TABLES` they equal `BRANCH_STAMPED_TABLES`.
  */
 export const NON_RLS_BRANCH_TABLES: Readonly<Record<string, string>> = {
+  attendanceQrSettings: 'Tenant defaults are shared. Branch coordination and overrides require fresh salon branch access.',
+  attendanceRecords: 'Personal history and the single open interval span branches. Corrections check both people at the selected branch.',
+  attendanceWindowConsumptions: 'Personal endpoint history spans branches. New evidence follows the authorized interval and submission window.',
   posProfiles: 'Joined for register names from sales and shifts of in-scope rows after a register moved branch; protected by F and D in part i.',
   stockMovements: 'Ledger whose balance aggregations and cross-branch transfer/return/receive transactions read movements across branches inside one transaction; protected by F in part i (OD-2).',
   warehouses: 'Joined across 39 routes for transfer destinations, purchase receipts and POS profiles; hiding rows would turn joins into NULLs; protected by W and F in part i.',
