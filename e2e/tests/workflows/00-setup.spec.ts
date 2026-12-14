@@ -156,8 +156,8 @@ test.describe('Workflow Setup — Register & Configure All Business Types', () =
           data: {
             name: 'Main Warehouse',
             code: 'WH-MAIN',
-            address: '123 Main Street, Colombo 07, Western Province, Sri Lanka',
-            phone: '+94111111111',
+            address: 'Block 1, Street 123, Sharq, Kuwait City, Kuwait',
+            phone: '+96511111111',
             email: `main@${config.slug}.test`,
             isDefault: true,
           },
@@ -178,8 +178,8 @@ test.describe('Workflow Setup — Register & Configure All Business Types', () =
           data: {
             name: 'Branch Warehouse',
             code: 'WH-BRANCH',
-            address: '456 Branch Road, Kandy, Central Province, Sri Lanka',
-            phone: '+94222222222',
+            address: 'Block 5, Street 12, Hawalli, Kuwait',
+            phone: '+96522222222',
             email: `branch@${config.slug}.test`,
           },
         })
@@ -274,7 +274,7 @@ test.describe('Workflow Setup — Register & Configure All Business Types', () =
             printReceiptOnComplete: false,
             receiptPrintFormat: '80mm',
             showLogoOnReceipt: true,
-            receiptHeader: `${config.companyName}\n123 Main Street, Colombo\nTel: +94 11 234 5678`,
+            receiptHeader: `${config.companyName}\nBlock 1, Street 123, Sharq\nTel: +965 2234 5678`,
             receiptFooter: 'Thank you for your business!\nExchange within 7 days with receipt.',
             defaultPaymentMethod: 'cash',
             allowCreditSale: true,

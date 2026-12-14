@@ -316,7 +316,7 @@ test.describe('Workflow — Sales Flows', () => {
             customerName: company.customers[0].name,
             warehouseId: company.warehouseA,
             expectedDeliveryDate: daysFromNow(3),
-            deliveryAddress: '42 Galle Road, Colombo 03, Sri Lanka',
+            deliveryAddress: 'Block 7, Street 42, Salmiya, Kuwait',
             notes: `E2E Sales Order for ${type} — scheduled delivery in 3 days, customer to confirm availability by phone`,
             items: items.map((item) => ({
               itemId: item.id,

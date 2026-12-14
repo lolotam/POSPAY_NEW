@@ -264,7 +264,7 @@ test.describe('Workflow — Auto Service / Dealership Flows', () => {
               incidentDescription: 'Front bumper damage from low-speed parking incident in shopping mall car park. Bumper cracked, left fog light housing broken, minor paint transfer on fender.',
               odometerIn: 48000,
               assessorName: 'Chaminda Perera',
-              assessorPhone: '+94770990011',
+              assessorPhone: '+96570990011',
               assessorEmail: 'assessor@insurance.test',
               items: [
                 ...(serviceType
