@@ -64,6 +64,9 @@ export function TestDriveFormModal({ isOpen, onClose, onSuccess, editItem }: Tes
   const [formData, setFormData] = useState(initialFormData)
   const [vehicles, setVehicles] = useState<VehicleOption[]>([])
   const [staff, setStaff] = useState<StaffMember[]>([])
+  // Whether a person picked or cleared the salesperson in this form. Until then
+  // a record that is edited keeps the member it was saved with.
+  const [salespersonTouched, setSalespersonTouched] = useState(false)
 
   const fetchVehicles = useCallback(async () => {
     try {
@@ -96,6 +99,16 @@ export function TestDriveFormModal({ isOpen, onClose, onSuccess, editItem }: Tes
     }
   }, [])
 
+  // The staff member of a saved record is found by the name the record shows,
+  // when one member of the company carries it: the picker then holds an id, and
+  // clearing the field is a change the form can see.
+  const savedMember = !salespersonTouched && editItem?.salesperson
+    ? staff.filter((member) => member.name.toLowerCase() === editItem.salesperson!.trim().toLowerCase())
+    : []
+  const salespersonId = salespersonTouched
+    ? formData.salespersonId
+    : savedMember.length === 1 ? savedMember[0].id : ''
+
   const searchStaff = useCallback(async (search: string): Promise<LinkFieldOption[]> => {
     const needle = search.trim().toLowerCase()
     return staff
@@ -108,6 +121,7 @@ export function TestDriveFormModal({ isOpen, onClose, onSuccess, editItem }: Tes
       fetchVehicles()
       fetchStaff()
       if (editItem) {
+        setSalespersonTouched(false)
         setFormData({
           vehicleInventoryId: editItem.vehicleInventoryId || '',
           customerName: editItem.customerName || '',
@@ -128,6 +142,7 @@ export function TestDriveFormModal({ isOpen, onClose, onSuccess, editItem }: Tes
   }, [isOpen, editItem, fetchVehicles, fetchStaff])
 
   function resetForm() {
+    setSalespersonTouched(false)
     setFormData(initialFormData)
     setError('')
   }
@@ -169,11 +184,13 @@ export function TestDriveFormModal({ isOpen, onClose, onSuccess, editItem }: Tes
           scheduledTime: formData.scheduledTime || null,
           durationMinutes: formData.durationMinutes ? parseInt(formData.durationMinutes) : 30,
           // The salesperson is a staff member of the company: the picker sends
-          // the id. A record that was saved with a name the staff list cannot
-          // match keeps that name until someone picks another member.
-          ...(formData.salespersonId
-            ? { salespersonId: formData.salespersonId }
-            : { salesperson: formData.salesperson || null }),
+          // the id. A record that nobody changed sends nothing, so the server
+          // keeps the member it has, even when the name of that member moved.
+          ...(salespersonId
+            ? { salespersonId }
+            : salespersonTouched
+              ? { salespersonId: null }
+              : {}),
           notes: formData.notes || null,
           status: formData.status,
         }),
@@ -329,18 +346,23 @@ export function TestDriveFormModal({ isOpen, onClose, onSuccess, editItem }: Tes
         {/* Salesperson & Notes */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <FormLabel>Salesperson</FormLabel>
-            <LinkField
-              value={formData.salespersonId}
-              displayValue={formData.salesperson}
-              placeholder="Select a sales rep"
-              fetchOptions={searchStaff}
-              onChange={(value, option) => setFormData(prev => ({
-                ...prev,
-                salespersonId: value,
-                salesperson: option?.label ?? '',
-              }))}
-            />
+            <FormLabel id="test-drive-salesperson-label">Salesperson</FormLabel>
+            <div role="group" aria-labelledby="test-drive-salesperson-label">
+              <LinkField
+                value={salespersonId}
+                displayValue={formData.salesperson}
+                placeholder="Select a sales rep"
+                fetchOptions={searchStaff}
+                onChange={(value, option) => {
+                  setSalespersonTouched(true)
+                  setFormData(prev => ({
+                    ...prev,
+                    salespersonId: value,
+                    salesperson: option?.label ?? '',
+                  }))
+                }}
+              />
+            </div>
           </div>
           <div>
             <FormLabel htmlFor="testDriveStatus">Status</FormLabel>

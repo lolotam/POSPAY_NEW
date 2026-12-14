@@ -133,4 +133,39 @@ describe('the vehicle of a test drive', () => {
     expect(posted!.body.salespersonId).toBe('u1')
     expect(posted!.body.salesperson).toBeUndefined()
   })
+
+  it('sends the id of the member a saved record names when nobody changes it', async () => {
+    const editItem = {
+      id: 'td-1', vehicleInventoryId: 'v1', customerName: 'Customer One', customerPhone: null,
+      customerEmail: null, scheduledDate: '2026-12-20', scheduledTime: null, durationMinutes: 30,
+      salesperson: 'Sales Rep One', status: 'scheduled', notes: null,
+    }
+    renderWithIntl(<TestDriveFormModal isOpen onClose={() => {}} onSuccess={() => {}} editItem={editItem} />)
+
+    await screen.findByRole('option', { name: 'STK-000001 - 2024 Toyota Corolla' })
+    fireEvent.click(screen.getByRole('button', { name: /Update/ }))
+
+    await waitFor(() => expect(posted).not.toBeNull())
+    expect(posted!.body.salesperson).toBeUndefined()
+    expect(posted!.body.salespersonId).toBe('u1')
+  })
+
+  it('clears the salesperson of a saved record when the field is emptied', async () => {
+    const user = userEvent.setup({ delay: null })
+    const editItem = {
+      id: 'td-1', vehicleInventoryId: 'v1', customerName: 'Customer One', customerPhone: null,
+      customerEmail: null, scheduledDate: '2026-12-20', scheduledTime: null, durationMinutes: 30,
+      salesperson: 'Sales Rep One', status: 'scheduled', notes: null,
+    }
+    renderWithIntl(<TestDriveFormModal isOpen onClose={() => {}} onSuccess={() => {}} editItem={editItem} />)
+
+    await screen.findByRole('option', { name: 'STK-000001 - 2024 Toyota Corolla' })
+    const input = screen.getAllByRole('combobox').find((el) => el.tagName === 'INPUT')!
+    await waitFor(() => expect(input).toHaveValue('Sales Rep One'))
+    await user.clear(input)
+    fireEvent.click(screen.getByRole('button', { name: /Update/ }))
+
+    await waitFor(() => expect(posted).not.toBeNull())
+    expect(posted!.body.salespersonId).toBeNull()
+  })
 })
