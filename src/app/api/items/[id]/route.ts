@@ -12,6 +12,7 @@ import { updateItemSchema } from '@/lib/validation/schemas/items'
 import { deleteFromR2, keyFromUrl } from '@/lib/files'
 import { deleteFilesByDocument } from '@/lib/utils/file-cleanup'
 import { adjustFileStorage } from '@/lib/db/storage-quota'
+import { deleteObjectIfUnreferenced } from '@/lib/files/storage-lifecycle'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { MoneyRangeError, MoneyScaleError, parseMoneyInput, toDbAmount } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
@@ -95,7 +96,10 @@ export async function PUT(
     const { id } = paramsParsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session!, async (db) => {
+    // The image this update takes off the item, released after the commit of
+    // the whole request (withTenant is the outer transaction).
+    let releasedImage: { url: string; size: number } | null = null
+    const response = await withTenant(session!, async (db) => {
       // Station 1.9b (review round 3, finding 1): the item catalog is shared
       // master data of the company, so the screen is company-only. A scoped
       // person is refused before the body is read and before any query
@@ -103,7 +107,9 @@ export async function PUT(
       // changed for every branch at once.
       requireCompanyScreen(scopeOf(session!))
 
-      const parsed = await validateBody(request, updateItemSchema)
+      // imageUrl keeps its null and "": an omitted image stays, an explicit null
+      // or "" removes it. Every other field keeps the rules of the validator.
+      const parsed = await validateBody(request, updateItemSchema, { preserveBlankFields: ['imageUrl'] })
       if (!parsed.success) return parsed.response
       const {
         name, sku, barcode, categoryId, costPrice, sellingPrice, unit, isActive, trackStock, trackBatches, trackSerialNumbers, expectedUpdatedAt,
@@ -167,6 +173,15 @@ export async function PUT(
         // Store old prices for post-update anomaly detection
         oldSellingPrice = Number(moneyText(currentItem.sellingPrice || '0', currency))
         oldCostPrice = Number(moneyText(currentItem.costPrice || '0', currency))
+
+        // An omitted image is unchanged (a client that does not send the field
+        // no longer clears the image). null or "" removes it; another url
+        // replaces it. The image taken off is released after the commit.
+        const nextImageUrl = imageUrl === undefined ? currentItem.imageUrl : (imageUrl || null)
+        const imageChanged = nextImageUrl !== currentItem.imageUrl
+        if (imageChanged && currentItem.imageUrl) {
+          releasedImage = { url: currentItem.imageUrl, size: currentItem.imageSize || 0 }
+        }
 
         // Optimistic locking - check if record was modified since client fetched it
         if (expectedUpdatedAt) {
@@ -316,7 +331,8 @@ export async function PUT(
             weight: weight ? String(weight) : null,
             dimensions: dimensions || null,
             warrantyMonths: warrantyMonths || null,
-            imageUrl: imageUrl || null,
+            imageUrl: imageChanged ? nextImageUrl : undefined,
+            imageSize: imageChanged ? null : undefined,
             supersededBy: supersededBy || null,
             // Restaurant fields
             preparationTime: preparationTime !== undefined ? (preparationTime || null) : undefined,
@@ -395,6 +411,12 @@ export async function PUT(
 
       return NextResponse.json(result)
     })
+    const released = releasedImage as { url: string; size: number } | null
+    if (released) {
+      if (released.size) adjustFileStorage(session!.user.tenantId, -released.size).catch(() => {})
+      await deleteObjectIfUnreferenced(session!.user.tenantId, released.url, session!.user.tenantSlug, 'items.image_update').catch(() => {})
+    }
+    return response
   } catch (error) {
     // Station 1.9b: a refusal of the branch scope is a 403 with a stable
     // reason, never a 500.

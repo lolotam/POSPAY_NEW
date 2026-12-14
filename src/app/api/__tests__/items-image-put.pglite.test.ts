@@ -1,0 +1,137 @@
+/** @jest-environment node */
+
+/**
+ * The image of an item on PUT /api/items/[id]: an omitted imageUrl leaves the
+ * image as it is (a client that did not send the field used to clear it and
+ * orphan its object), an explicit null removes it. The image taken off is
+ * released after the commit through the reference scan, and its size leaves
+ * the storage counter.
+ */
+
+import type { PGlite as PGliteType } from '@electric-sql/pglite'
+import { eq } from 'drizzle-orm'
+import { NextRequest } from 'next/server'
+import * as schema from '@/lib/db/schema'
+import { createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
+
+let pglite: PGliteType
+let testPool: ReturnType<typeof pgliteAsPool>
+
+function getTestPool() {
+  if (!testPool) throw new Error('PGlite testPool is not initialized yet')
+  return testPool
+}
+
+jest.mock('@/lib/db/pool', () => ({
+  getSharedPool: () => getTestPool(),
+  getTenantPool: () => getTestPool(),
+  closeSharedPool: jest.fn(),
+}))
+jest.mock('@/lib/auth', () => ({ authWithCompany: jest.fn() }))
+jest.mock('@/lib/db/storage-quota', () => ({
+  requireQuota: jest.fn(async () => null),
+  adjustFileStorage: jest.fn(async () => {}),
+}))
+jest.mock('@/lib/websocket/broadcast', () => ({ broadcastChange: jest.fn(), logAndBroadcast: jest.fn() }))
+jest.mock('@/lib/ai/error-logger', () => ({ logError: jest.fn() }))
+jest.mock('@/lib/ai/anomaly-detector', () => ({ checkPriceChangeAnomalies: jest.fn() }))
+jest.mock('@/lib/files/storage-lifecycle', () => ({ deleteObjectIfUnreferenced: jest.fn(async () => {}) }))
+
+import { authWithCompany } from '@/lib/auth'
+import { withoutTenant } from '@/lib/db'
+import { adjustFileStorage } from '@/lib/db/storage-quota'
+import { deleteObjectIfUnreferenced } from '@/lib/files/storage-lifecycle'
+import { PUT as updateItem } from '@/app/api/items/[id]/route'
+
+const TENANT_ID = '11111111-1111-4111-8111-11111111a1e1'
+const USER_ID = '22222222-2222-4222-8222-22222222a1e1'
+const ITEM_ID = '55555555-5555-4555-8555-55555555a1e1'
+const IMAGE = 'https://cdn.example.com/items-image/ab/photo.webp'
+
+const mockRelease = deleteObjectIfUnreferenced as jest.Mock
+const mockAdjust = adjustFileStorage as jest.Mock
+
+function put(body: Record<string, unknown>) {
+  return updateItem(
+    new NextRequest(`http://localhost/api/items/${ITEM_ID}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Photo item', sellingPrice: '1.000', ...body }),
+    }),
+    { params: Promise.resolve({ id: ITEM_ID }) },
+  )
+}
+
+async function stored() {
+  const [row] = await withoutTenant((tx) =>
+    tx.select({ imageUrl: schema.items.imageUrl, imageSize: schema.items.imageSize }).from(schema.items).where(eq(schema.items.id, ITEM_ID)))
+  return row
+}
+
+async function resetImage() {
+  await withoutTenant((tx) => tx.update(schema.items).set({ imageUrl: IMAGE, imageSize: 2048 }).where(eq(schema.items.id, ITEM_ID)))
+}
+
+describe('the image of an item on update (PGlite)', () => {
+  beforeAll(async () => {
+    pglite = await createMigratedPglite()
+    testPool = pgliteAsPool(pglite)
+    ;(authWithCompany as jest.Mock).mockResolvedValue({
+      user: {
+        id: USER_ID, email: 'owner@items-image.test', name: 'Owner', role: 'owner', tenantId: TENANT_ID,
+        tenantSlug: 'items-image', businessType: 'retail', isOwner: true, mode: 'company',
+      },
+    })
+    await withoutTenant(async (tx) => {
+      await tx.insert(schema.tenants).values({
+        id: TENANT_ID, name: 'Items Image', slug: 'items-image', email: 'owner@items-image.test',
+        businessType: 'retail', currency: 'KWD',
+      })
+      await tx.insert(schema.users).values({
+        id: USER_ID, tenantId: TENANT_ID, email: 'owner@items-image.test', passwordHash: 'h',
+        fullName: 'Owner', role: 'owner', accessMode: 'company', isActive: true,
+      })
+      await tx.insert(schema.items).values({ id: ITEM_ID, tenantId: TENANT_ID, name: 'Photo item', sellingPrice: '1.000' })
+    })
+  }, 240_000)
+
+  afterAll(async () => {
+    if (pglite) await pglite.close()
+  })
+
+  beforeEach(async () => {
+    await resetImage()
+    mockRelease.mockClear()
+    mockAdjust.mockClear()
+  })
+
+  it('keeps the image when the body does not name it', async () => {
+    const response = await put({})
+    expect(response.status).toBe(200)
+    expect(await stored()).toEqual({ imageUrl: IMAGE, imageSize: 2048 })
+    expect(mockRelease).not.toHaveBeenCalled()
+  })
+
+  it('keeps the image when the body names the same one', async () => {
+    const response = await put({ imageUrl: IMAGE })
+    expect(response.status).toBe(200)
+    expect(await stored()).toEqual({ imageUrl: IMAGE, imageSize: 2048 })
+    expect(mockRelease).not.toHaveBeenCalled()
+  })
+
+  it('removes the image on an explicit null and releases it after the commit', async () => {
+    // The release runs after the commit: the row it scans no longer names the
+    // image. (The route swallows a failure of the release, so the row is read
+    // here and checked below.)
+    let seenByRelease: unknown
+    mockRelease.mockImplementationOnce(async () => {
+      seenByRelease = await stored()
+    })
+    const response = await put({ imageUrl: null })
+    expect(response.status).toBe(200)
+    expect(seenByRelease).toEqual({ imageUrl: null, imageSize: null })
+    expect(await stored()).toEqual({ imageUrl: null, imageSize: null })
+    expect(mockRelease).toHaveBeenCalledWith(TENANT_ID, IMAGE, 'items-image', 'items.image_update')
+    expect(mockAdjust).toHaveBeenCalledWith(TENANT_ID, -2048)
+  })
+})
