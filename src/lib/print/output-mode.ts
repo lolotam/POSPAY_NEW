@@ -7,8 +7,14 @@ export function canPrint(mode: KitchenOutput | undefined, screen: 'cashier' | 'k
   return screen === 'kds' ? mode === 'kitchen_pc' : mode === 'cashier' || mode === 'cashier_kds'
 }
 
-export function visibleOnBoard(branches: Pick<OutputBranch,'id'|'outputMode'>[], selected: string, branchId: string) {
-  if (selected && selected !== branchId) return false
-  const mode = branches.find(row => row.id === branchId)?.outputMode.kitchen
-  return mode !== 'cashier'
+type BoardOutputs = Pick<OutputBranch,'id'|'outputMode'>[] | null
+
+// Only a successful snapshot can establish the KDS default for omitted branches.
+export function boardMode(branches: BoardOutputs, branchId: string): KitchenOutput | 'unknown' {
+  if (branches === null) return 'unknown'
+  return branches.find(row => row.id === branchId)?.outputMode.kitchen ?? 'kds'
+}
+
+export function visibleOnBoard(branches: BoardOutputs, selected: string, branchId: string) {
+  return (!selected || selected === branchId) && boardMode(branches,branchId) !== 'cashier'
 }

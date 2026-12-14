@@ -22,7 +22,7 @@ interface Notice {
   batchNo?: number|null
 }
 
-export function Retractions({fetcher = fetch,visible,printable}:{printable?:(id:string)=>boolean,fetcher?:typeof fetch,visible?:(branchId:string)=>boolean}) {
+export function Retractions({fetcher = fetch,visible,printable,readOnly=false}:{readOnly?:boolean,printable?:(id:string)=>boolean,fetcher?:typeof fetch,visible?:(branchId:string)=>boolean}) {
   const t = useTranslations('restaurant.drawer')
   const printing = useTranslations('restaurant.printing')
   const sales = useTranslations('sales')
@@ -85,8 +85,8 @@ export function Retractions({fetcher = fetch,visible,printable}:{printable?:(id:
         <span className="min-w-0 break-words max-sm:basis-full">{reason ? sales(reason) : row.reason}</span>
         {printable?.(row.branchId) && <KitchenPrintActions onlyVoid branchId={row.branchId} mode="kitchen_pc" screen="kds"
           batch={{id:row.kitchenOrderId,orderNo:row.orderNo,batchNo:row.batchNo,withdrawals:[row]}}/>}
-        <Button className="h-auto min-h-[44px] min-w-[44px] max-w-full px-3 bg-pp-surface rounded" disabled={!!busy}
-          onClick={()=>void acknowledge(row.id)}>{t('acknowledge')}</Button>
+        {!readOnly && <Button className="h-auto min-h-[44px] min-w-[44px] max-w-full px-3 bg-pp-surface rounded" disabled={!!busy}
+          onClick={()=>void acknowledge(row.id)}>{t('acknowledge')}</Button>}
       </div>
     })}
   </section>

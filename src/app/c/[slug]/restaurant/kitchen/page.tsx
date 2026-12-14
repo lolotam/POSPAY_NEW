@@ -26,7 +26,7 @@ interface KitchenItem {
 }
 
 import { publicNumber } from '@/lib/print/documents'
-import { visibleOnBoard, type OutputBranch } from '@/lib/print/output-mode'
+import { boardMode, kitchenOutputs, visibleOnBoard, type OutputBranch } from '@/lib/print/output-mode'
 
 interface KitchenOrder {
   branchId: string
@@ -110,9 +110,11 @@ function KitchenBoard() {
 
   const [outputRead,setOutputRead] = useState<{
     status: 'unknown' | 'loaded' | 'failed'
-    branches: OutputBranch[]
-  }>({status:'unknown',branches:[]})
-  const outputs = outputRead.branches
+    branches: OutputBranch[] | null
+  }>({status:'unknown',branches:null})
+  const outputs = outputRead.branches ?? []
+  const readOnly = outputRead.branches === null
+  const printable = (id:string) => boardMode(outputRead.branches,id)==='kitchen_pc'
   const [selected,setSelected] = useState('')
   useEffect(()=>{
     let disposed = false
@@ -122,7 +124,7 @@ function KitchenBoard() {
       try {
         const res = await fetch('/api/kitchen-orders?view=outputs')
         const rows = res.ok ? (await res.json()).branches : null
-        if (!Array.isArray(rows) || rows.some(row=>!row?.id || !row.outputMode?.kitchen)) throw new Error()
+        if (!Array.isArray(rows) || rows.some(row=>!row?.id || !kitchenOutputs.includes(row.outputMode?.kitchen))) throw new Error()
         if (!disposed && current===sequence) {
           setOutputRead({status:'loaded',branches:rows})
           setSelected(id=>rows.length>1 && rows.some(row=>row.id===id) ? id : '')
@@ -369,7 +371,7 @@ function KitchenBoard() {
     })
   }
 
-  const visible = (id:string) => visibleOnBoard(outputs,selected,id)
+  const visible = (id:string) => visibleOnBoard(outputRead.branches,selected,id)
   const displayed = orders.filter(order=>visible(order.branchId))
   const disabled = displayed.length === 0 && outputs.length > 0 && !outputs.some(row=>visible(row.id))
   if (loading) {
@@ -399,7 +401,10 @@ function KitchenBoard() {
         </Action>
       </div>
 
-      {!accessLost && <Retractions key={scopeKey} visible={visible} printable={id=>outputs.some(row=>row.id===id && row.outputMode.kitchen==='kitchen_pc')} />}
+      {!accessLost && readOnly && (
+        <p role="status" className="shrink-0 bg-pp-warning-soft px-4 py-2 text-pp-fg">{t('kitchen.outputsUnknown')}</p>
+      )}
+      {!accessLost && <Retractions key={scopeKey} visible={visible} printable={printable} readOnly={readOnly} />}
       <section className="min-w-0 max-h-[40dvh] shrink-0 overflow-y-auto bg-pp-surface-2">
         {outputs.length>1 && <div className="flex flex-wrap gap-2 p-2">
           {[{id:'',name:t('output.all')},...outputs].map(row=><Action key={row.id} aria-pressed={selected===row.id}
@@ -433,9 +438,9 @@ function KitchenBoard() {
                 key={order.id} data-batch-id={order.id}
                 className={`min-w-0 break-words rounded border-2 overflow-hidden shadow-pp-xs ${statusColors[order.status]}`}
               >
-                {outputs.some(row=>row.id===order.branchId && row.outputMode.kitchen==='kitchen_pc') &&
+                {printable(order.branchId) &&
                   <KitchenPrintActions batch={order} screen="kds" branchId={order.branchId} mode="kitchen_pc"/>}
-                {order.paid && <Action className="h-auto min-h-[44px] min-w-[44px] max-w-full px-3" onClick={()=>bump(order)}>{t('paidBump')}</Action>}
+                {!readOnly && order.paid && <Action className="h-auto min-h-[44px] min-w-[44px] max-w-full px-3" onClick={()=>bump(order)}>{t('paidBump')}</Action>}
                 <div className="flex flex-wrap justify-between gap-2 px-3 pt-2 text-sm">
                   {order.batchNo!=null && <span>{t('ticketBatch',{number:String(order.batchNo)})}</span>}
                   {order.serverName && <bdi className="break-words">{order.serverName}</bdi>}
@@ -471,17 +476,8 @@ function KitchenBoard() {
 
                 {/* Card Body - Items */}
                 <div className="p-3 space-y-2">
-                  {order.items.map((item) => (
-                    <Action
-                      key={item.id}
-                      onClick={() => handleUpdateItemStatus(order.id, item.id, item.status, item.quantity)}
-                      disabled={updatingItem === item.id || item.status === 'served' || item.status === 'cancelled'}
-                      className={`h-auto min-h-[44px] w-full whitespace-normal text-start p-2 rounded transition-all ${itemStatusColors[item.status]} ${
-                        item.status !== 'served' && item.status !== 'cancelled'
-                          ? 'hover:opacity-80 cursor-pointer'
-                          : 'cursor-default'
-                      } disabled:opacity-60`}
-                    >
+                  {order.items.map(item => {
+                    const content = (
                       <div className="flex w-full items-start justify-between">
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2">
@@ -505,15 +501,28 @@ function KitchenBoard() {
                           {statusLabels[item.status]}
                         </span>
                       </div>
-                    </Action>
-                  ))}
+                    )
+                    const className = `min-h-[44px] w-full whitespace-normal text-start p-2 rounded ${itemStatusColors[item.status]}`
+                    if (readOnly) return <div key={item.id} className={className}>{content}</div>
+                    const finished = item.status === 'served' || item.status === 'cancelled'
+                    return (
+                      <Action
+                        key={item.id}
+                        onClick={() => handleUpdateItemStatus(order.id, item.id, item.status, item.quantity)}
+                        disabled={updatingItem === item.id || finished}
+                        className={`${className} h-auto transition-all disabled:opacity-60 ${finished ? 'cursor-default' : 'hover:opacity-80 cursor-pointer'}`}
+                      >
+                        {content}
+                      </Action>
+                    )
+                  })}
                 </div>
 
                 <p className="px-3 text-sm">{t('portions',{served:order.servedItems,total:order.totalItems})}</p>
-                {retry[order.id] && <Action className="h-auto min-h-[44px] min-w-[44px] max-w-full px-3" disabled={updatingOrder===order.id}
+                {!readOnly && retry[order.id] && <Action className="h-auto min-h-[44px] min-w-[44px] max-w-full px-3" disabled={updatingOrder===order.id}
                   onClick={()=>bulk(order,retry[order.id]!)}>{t('retryKitchen')}</Action>}
                 {/* Card Footer - Actions */}
-                <div className="p-3 bg-pp-surface/70 border-t border-pp-border flex gap-2">
+                {!readOnly && <div className="p-3 bg-pp-surface/70 border-t border-pp-border flex gap-2">
                   {(order.pendingItems > 0 || order.preparingItems > 0) && (
                     <Action
                       onClick={() => bulk(order,'all_ready')}
@@ -542,7 +551,7 @@ function KitchenBoard() {
                       {t('kitchen.markServed')}
                     </Action>
                   )}
-                </div>
+                </div>}
 
                 {/* Progress Bar */}
                 <div className="h-1 flex bg-pp-surface-3">

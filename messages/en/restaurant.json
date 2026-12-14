@@ -251,6 +251,7 @@
     }
   },
   "kitchen": {
+    "outputsUnknown": "Branch print settings are loading or unavailable. Kitchen actions are paused.",
     "live": "Live",
     "refresh": "Refresh",
     "loading": "Loading kitchen display...",

@@ -378,12 +378,17 @@ it('keeps visible tickets and withdrawals through failed polls and hides only kn
   renderKitchen('en')
   await screen.findByText(/Withdrawal-main/)
   expect(screen.getAllByText('ORD-1001')[0]).toBeVisible()
+  expect(screen.queryAllByRole('button',{name:'Acknowledge'})).toHaveLength(0)
+  expect(screen.getByText(/actions are paused/i)).toBeVisible()
   for(let i=0;i<2;i++){
     await act(async()=>{await jest.advanceTimersByTimeAsync(15000)})
     expect(screen.queryByText(/Withdrawal-main/)).toBeNull()
     expect(screen.queryAllByText('ORD-1001')).toHaveLength(0)
     expect(screen.getAllByText('ORD-OTHER')[0]).toBeVisible()
     expect(screen.getByText(/Withdrawal-absent/)).toBeVisible()
+    expect(screen.getByRole('button',{name:'Acknowledge'})).toBeVisible()
+    expect(screen.getByRole('button',{name:'All Ready'})).toBeVisible()
+    expect(screen.queryByText(/actions are paused/i)).toBeNull()
   }
   expect(outputs).toHaveBeenCalledTimes(3)
 })
@@ -418,4 +423,47 @@ test('branch filters hide controls without stopping another kitchen PC observer'
     await act(async()=>{window.dispatchEvent(new CustomEvent('pospay:kitchen-created',{detail:id}))})
     expect(printPrepared).toHaveBeenCalledTimes(1)
   }finally{localStorage.removeItem(key)}
+})
+
+it.each(['kds','cashier','absent'])('keeps pending and failed reads read-only until %s is confirmed',async mode=>{
+  let finish!:()=>void
+  const pending=new Promise<void>(resolve=>{finish=resolve})
+  const branches=mode==='absent'?[]:[{id:'main',name:'Main',outputMode:{kitchen:mode}}]
+  const outputs=jest.fn().mockImplementationOnce(async()=>{await pending;return {ok:false,status:503}})
+    .mockResolvedValueOnce({ok:true,json:async()=>({branches:[{id:'main',outputMode:{kitchen:'invalid'}}]})})
+    .mockResolvedValueOnce({ok:true,json:async()=>({branches})})
+    .mockRejectedValue(new Error('offline'))
+  const notice={id:'notice',branchId:'main',itemName:'Rice',orderNo:'ORD-OLD',reason:'Wrong order',quantity:1}
+  global.fetch=jest.fn(async url=>String(url).includes('view=outputs')?outputs():
+    {ok:true,json:async()=>String(url).includes('retractions')?[notice]:[{...KITCHEN_ORDER,paid:true}]})
+  renderKitchen('en')
+  await screen.findByText(/Rice/)
+  const paused=()=>{
+    expect(screen.getByText('ORD-1001')).toBeVisible()
+    expect(screen.getByText(/Grilled Salmon/)).toBeVisible()
+    expect(screen.getByText('Extra Cheese')).toBeVisible()
+    expect(screen.getByText(/Mint Lemonade/)).toBeVisible()
+    expect(screen.getByText(/Rice/)).toBeVisible()
+    expect(document.querySelector('[data-batch-id] button')).toBeNull()
+    expect(screen.queryByRole('button',{name:'Acknowledge'})).toBeNull()
+    expect(screen.getByText(/actions are paused/i)).toBeVisible()
+  }
+  paused()
+  await act(async()=>{finish()})
+  paused()
+  await act(async()=>{window.dispatchEvent(new Event('focus'))})
+  paused()
+  for(let i=0;i<2;i++){
+    await act(async()=>{window.dispatchEvent(new Event('focus'))})
+    expect(screen.queryByText(/actions are paused/i)).toBeNull()
+    if(mode==='cashier'){
+      expect(screen.queryByText('ORD-1001')).toBeNull()
+      expect(screen.queryByText(/Rice/)).toBeNull()
+    }else{
+      for(const name of [/Grilled Salmon/,/Mint Lemonade/,/Remove from screen/,/All Ready/,/Mark Served/,/Acknowledge/]){
+        expect(screen.getByRole('button',{name})).toBeEnabled()
+      }
+    }
+  }
+  expect(outputs).toHaveBeenCalledTimes(4)
 })
