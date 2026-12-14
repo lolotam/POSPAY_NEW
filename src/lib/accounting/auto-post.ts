@@ -8,6 +8,11 @@ import { addMoney, compareMoney, mulMoney, subMoney, sumMoney, type MoneyInput }
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyNumber, moneyText } from '@/lib/utils/money-values'
 import { ensureKnetModeOfPayment } from '@/lib/accounting/modes-of-payment'
+import {
+  LayawayPostingAccountsMissingError,
+  LayawayPostingFailedError,
+  GL_POSTING_FAILED_MESSAGE,
+} from '@/lib/accounting/layaway-posting'
 import type { TaxBreakdownItem } from '@/lib/utils/tax-template'
 
 // Accept any drizzle DB instance (PgTransaction or NodePgDatabase)
@@ -2079,19 +2084,31 @@ export async function postLayawayPaymentToGL(
   const config = await getAccountingConfig(tx, tenantId)
   if (!config || !config.autoPostSales) return null
 
-  if (!config.currentFiscalYearId) {
-    throw new Error('No active fiscal year configured. Please set a current fiscal year in Accounting Settings.')
-  }
-
-  if (!config.defaultAdvanceReceivedAccountId || !config.defaultCashAccountId) {
-    return null // Required accounts not configured, skip
-  }
-
   // The currency of the tenant decides the decimals of every amount posted here.
   const currency = await getTenantCurrency(tx, tenantId)
 
   const amount = moneyNumber(data.amount, currency)
   if (amount <= 0) return null
+
+  // Station R34: with the posting ON the voucher is mandatory. A payment that
+  // is kept without its voucher leaves the books wrong, so a refusal of the
+  // ledger rolls the transaction of the caller back instead of being logged
+  // and ignored. The two refusals are told apart: a missing account is a
+  // setting of the company (GL_ACCOUNTS_MISSING), any other refusal is a
+  // state of the books (GL_POSTING_FAILED).
+  //
+  // The reads of the settings and of the accounts stay OUTSIDE the try of the
+  // writer: a failure of the database while they are read is a fault of the
+  // server (the 500 of the route), never a refusal of the ledger (409).
+  if (!config.defaultAdvanceReceivedAccountId || !config.defaultCashAccountId) {
+    throw new LayawayPostingAccountsMissingError()
+  }
+
+  if (!config.currentFiscalYearId) {
+    throw new LayawayPostingFailedError(
+      'No active fiscal year configured. Please set a current fiscal year in Accounting Settings.'
+    )
+  }
 
   const costCenterId = data.costCenterId || config.defaultCostCenterId || null
 
@@ -2102,11 +2119,24 @@ export async function postLayawayPaymentToGL(
     paymentAccountId = modeAccount
   } else if (data.paymentMethod === 'cash') {
     paymentAccountId = config.defaultCashAccountId
+  } else if (data.paymentMethod === 'knet') {
+    // Station 3.4 (decision D1): the money of a KNET tender is money of the
+    // bank, never money of the drawer. A company without a bank account cannot
+    // post a KNET instalment: the voucher is refused (a missing account of the
+    // company, 400) instead of posting the money of the bank to the cash
+    // account of the company.
+    if (!config.defaultBankAccountId) {
+      throw new LayawayPostingAccountsMissingError(
+        'Accounting not configured: missing Bank account for the KNET payment. Go to Settings → Accounting to configure default accounts.'
+      )
+    }
+    paymentAccountId = config.defaultBankAccountId
   } else if (
     data.paymentMethod === 'bank_transfer' ||
-    data.paymentMethod === 'card' ||
-    data.paymentMethod === 'knet'
+    data.paymentMethod === 'card'
   ) {
+    // The card and the bank transfer keep the rule of the main: the account
+    // of the bank, else the cash account of the company.
     paymentAccountId = config.defaultBankAccountId || config.defaultCashAccountId
   } else {
     console.warn(`[GL] No Mode of Payment found for layaway method "${data.paymentMethod}" (tenant: ${tenantId}). Falling back to default Cash account.`)
@@ -2130,16 +2160,29 @@ export async function postLayawayPaymentToGL(
     },
   ]
 
-  return createGLEntries(tx, {
-    tenantId,
-    postingDate: data.paymentDate,
-    voucherType: 'layaway_payment',
-    voucherId: data.layawayId,
-    voucherNumber: data.layawayNo,
-    fiscalYearId: config.currentFiscalYearId,
-    currency,
-    entries,
-  })
+  // ONLY the writer of the ledger is wrapped here: a refusal of the ledger is
+  // a state of the books (409), and the error that caused it travels as the
+  // cause of the refusal, for the log, never in the answer of the route.
+  try {
+    return await createGLEntries(tx, {
+      tenantId,
+      postingDate: data.paymentDate,
+      voucherType: 'layaway_payment',
+      voucherId: data.layawayId,
+      voucherNumber: data.layawayNo,
+      fiscalYearId: config.currentFiscalYearId,
+      currency,
+      entries,
+    })
+  } catch (error) {
+    // The refusals of this function keep their own code: the caller maps them
+    // to the answer of the route.
+    if (error instanceof LayawayPostingAccountsMissingError || error instanceof LayawayPostingFailedError) {
+      throw error
+    }
+
+    throw new LayawayPostingFailedError(GL_POSTING_FAILED_MESSAGE, { cause: error })
+  }
 }
 
 // ─── Layaway Forfeit GL ─────────────────────────────────────────

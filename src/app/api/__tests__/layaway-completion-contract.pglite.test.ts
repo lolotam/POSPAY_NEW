@@ -406,7 +406,19 @@ describe('the contract of a layaway at the completion (PGlite)', () => {
       .where(eq(schema.accountingSettings.tenantId, TENANT_ID))
 
     await seedLayaway()
+
+    // Station R34: with the automatic posting ON the instalment itself is
+    // refused when the advance account is missing, because the voucher of the
+    // money cannot be written. The instalments of this contract are therefore
+    // taken with the posting OFF, and what this contract is about is the
+    // refusal of the COMPLETION, which is checked with the posting ON.
+    await db.update(schema.accountingSettings)
+      .set({ autoPostSales: false })
+      .where(eq(schema.accountingSettings.tenantId, TENANT_ID))
     await payInstalments(LAYAWAY_ID, [['4.000', 'cash'], ['6.000', 'card']])
+    await db.update(schema.accountingSettings)
+      .set({ autoPostSales: true })
+      .where(eq(schema.accountingSettings.tenantId, TENANT_ID))
 
     const completed = await readAnswer(
       await completeLayaway(
