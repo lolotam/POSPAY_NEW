@@ -343,7 +343,9 @@ describe('the labels of the workspace charts (PGlite)', () => {
     // the actual queries as well so foreign joins also need a tenant filter.
     const chartQueries = queries.filter((query) => query.startsWith('select '))
     const joinQueries = chartQueries.filter((query) => query.includes(' inner join '))
-    expect(joinQueries).toHaveLength(8)
+    // sales_by_payment_method reads 3 joined queries per tenant: tenders,
+    // layaway summary rows (substituted by their instalments), and overpaid sales.
+    expect(joinQueries).toHaveLength(10)
     for (const query of joinQueries) {
       const tables = [...query.matchAll(/(?:from|inner join) "([^"]+)"/g)]
       for (const [, table] of tables) {

@@ -7,12 +7,16 @@ import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { addMoney, compareMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { moneyText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
-import { reverseGLEntries } from '@/lib/accounting/gl'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateLayawaySchema } from '@/lib/validation/schemas/layaways'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import {
+  LAYAWAY_CANCEL_ALLOWED_KEYS,
+  layawayPayoutRefusal,
+  layawayPayoutRefusalForStatus,
+} from '@/lib/layaways/payout'
 
 // GET single layaway with items and payments
 export async function GET(
@@ -129,6 +133,30 @@ export async function PUT(
     if (!paramsParsed.success) return { error: paramsParsed.response }
     const { id } = paramsParsed.data
 
+    // The RAW body of the request, read before the validation: the
+    // validation strips the fields it does not know and drops the empty
+    // values, so a field that asks for a payout can be gone by the time the
+    // parsed body is read (fix round 1, item 5).
+    const rawBody = await request.clone().json().catch(() => null)
+
+    // A request that cancels a layaway and asks for a payout of the money is
+    // refused before the validation touches it.
+    // The request of a cancellation may only carry the keys the
+    // cancellation names: a key that is not one of them asks for something
+    // the route does not do, and it may be a payout of the money of the
+    // layaway (fix round 3, P2-2).
+    const rawPayoutRefusal = layawayPayoutRefusalForStatus(rawBody, 'cancelled', {
+      allowedKeys: LAYAWAY_CANCEL_ALLOWED_KEYS,
+    })
+    if (rawPayoutRefusal) {
+      return {
+        error: NextResponse.json(
+          { error: rawPayoutRefusal.error, code: rawPayoutRefusal.code },
+          { status: 400 },
+        ),
+      }
+    }
+
     const parsed = await validateBody(request, updateLayawaySchema)
     if (!parsed.success) return { error: parsed.response }
     const { dueDate, notes, status, cancellationReason, expectedUpdatedAt } = parsed.data
@@ -138,6 +166,25 @@ export async function PUT(
 
     // Handle cancellation with transaction
     if (status === 'cancelled') {
+      // The money of a cancelled layaway goes back to the credit of the
+      // customer and to nowhere else (owner decision C of 2026-12-11). A
+      // request that asks for a payout of any kind is refused here, before
+      // anything is written, and the refusal carries a code the screen can
+      // show in the language of the cashier.
+      const payoutRefusal = layawayPayoutRefusal({
+        refundToCredit: parsed.data.refundToCredit,
+        refundAmount: parsed.data.refundAmount,
+        refundMethod: parsed.data.refundMethod,
+      })
+      if (payoutRefusal) {
+        return {
+          error: NextResponse.json(
+            { error: payoutRefusal.error, code: payoutRefusal.code },
+            { status: 400 },
+          ),
+        }
+      }
+
       // The currency of the tenant decides the decimals of every amount below.
       const currency = await getTenantCurrency(tx, session.user.tenantId)
 
@@ -214,13 +261,14 @@ export async function PUT(
         }
       }
 
-      // Reverse GL entries for layaway payments (Dr Cash, Cr Advance were posted)
-      try {
-        await reverseGLEntries(tx, session.user.tenantId, 'layaway_payment', id)
-      } catch {
-        // No GL entries to reverse is fine — may not have been posted
-      }
-
+      // The ledger of the receipts of the layaway stays as it is (R07).
+      //
+      // The money of the layaway never left the store: it is in the drawer
+      // of the shift that collected it, and it becomes the store credit of
+      // the customer. Reversing the receipts would book the cash of the store
+      // down and would remove the advance of the customer, and both are
+      // wrong: the cancellation consumes no journal balance and needs no new
+      // posting.
       const [updated] = await tx.update(layaways)
         .set({
           status: 'cancelled',

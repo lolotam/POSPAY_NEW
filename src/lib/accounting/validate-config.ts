@@ -7,6 +7,7 @@ import { eq } from 'drizzle-orm'
 import { NextResponse } from 'next/server'
 import { withTenant, type TenantDb } from '@/lib/db'
 import { systemTenant } from '@/lib/db/system-tenant'
+import { readCustomerAdvancesAccount } from '@/lib/accounting/customer-advance'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type DbOrTx = any
@@ -164,20 +165,43 @@ function missingAccountsResponse(missing: string[]): NextResponse {
   }, { status: 400 })
 }
 
-export async function requireOverpaymentAdvanceAccount(
+/**
+ * The Customer Advances account of a company that posts its sales.
+ *
+ * A sale that settles with the advance of the customer needs the account: the
+ * completion of a layaway pays the sale with the money the instalments
+ * brought in, so without the account the voucher of the sale would leave the
+ * receivable of the sale open and the advance of the customer untouched.
+ *
+ * A company that does not post its sales needs no account: nothing is written
+ * to the ledger.
+ */
+export async function requireCustomerAdvancesAccount(
   tx: Pick<TenantDb, 'select'>,
-  tenantId: string
+  tenantId: string,
+  options: { settledByRecordedAccounts?: boolean } = {},
 ): Promise<NextResponse | null> {
-  const [settings] = await tx.select({
-    autoPostSales: accountingSettings.autoPostSales,
-    advanceAccountId: accountingSettings.defaultAdvanceReceivedAccountId,
-  })
-    .from(accountingSettings)
-    .where(eq(accountingSettings.tenantId, tenantId))
-    // Keep the accounting settings stable through posting.
-    .for('share')
+  const settings = await readCustomerAdvancesAccount(tx, tenantId)
 
-  return settings?.autoPostSales && !settings.advanceAccountId
+  // The money of the instalments of a layaway was credited to the account of
+  // the advance of the day they were collected. When the instalments credit
+  // the whole money of the contract, the account of today is not needed: the
+  // sale settles against the accounts the instalments built (fix round 3,
+  // P1-b).
+  if (options.settledByRecordedAccounts) return null
+
+  return settings.autoPostSales && !settings.advanceAccountId
     ? missingAccountsResponse(['Customer Advances'])
     : null
+}
+
+/**
+ * The account of the overpayment of a sale: the same account of the advance of
+ * the customer.
+ */
+export async function requireOverpaymentAdvanceAccount(
+  tx: Pick<TenantDb, 'select'>,
+  tenantId: string,
+): Promise<NextResponse | null> {
+  return requireCustomerAdvancesAccount(tx, tenantId)
 }

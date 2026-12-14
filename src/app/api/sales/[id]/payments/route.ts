@@ -23,6 +23,7 @@ import { findLatestShiftOfCashier, findOpenShiftOfCashier } from '@/lib/branches
 import { paymentInsert } from '@/lib/branches/inserts'
 import { requireBranchAccess, COMPANY_SCOPE, scopeOf, visibleRow, withScopeElevated, type ScopeElevationClient } from '@/lib/branches/scope'
 import { LEGACY_HEADER_PRIOR_ROWS_REFERENCE, LEGACY_HEADER_REFERENCE, isLegacyHeaderPinRow } from '@/lib/utils/pos-calculations'
+import { substituteLayawayTenders } from '@/lib/layaways/summary-payment'
 import { errorResponse } from '@/lib/errors/response'
 import { lockBranchTableBills } from '@/lib/pos/open-table-bills'
 
@@ -85,6 +86,71 @@ export async function GET(
           receivedByUser: { columns: { id: true, fullName: true, email: true, role: true } },
         },
       })
+
+      // The tenders of the invoice, with the summary of a layaway replaced by
+      // the instalments it stands for (R06, R08).
+      //
+      // The summary is not a tender and its reference is an internal marker:
+      // the list of the receipts of the invoice shows the instalments the
+      // summary stands for, and never the marker itself.
+      //
+      // The proof of the summary reads the contract of the company and the
+      // receipts that brought its money in, and the money of the invoice may
+      // live in another branch: the money tables hide the rows of the other
+      // branches from a scoped person. The read therefore runs with the scope
+      // of the branch lifted, the way the other readers of the money of a
+      // sale read (fix round 4, P1-c).
+      const layawaySubstitution = await withScopeElevated(
+        db as unknown as ScopeElevationClient,
+        async () =>
+          substituteLayawayTenders(
+            db,
+            session.user.tenantId,
+            {
+              id: sale.id,
+              customerId: sale.customerId,
+              total: moneyText(sale.total, currency),
+            },
+            salePayments.map((payment) => ({
+              method: payment.method,
+              amount: moneyText(payment.amount, currency),
+              appliedAmount:
+                payment.appliedAmount === null || payment.appliedAmount === undefined
+                  ? null
+                  : moneyText(payment.appliedAmount, currency),
+              voidedAt: payment.voidedAt,
+              reference: payment.reference,
+              receivedBy: payment.receivedBy,
+            })),
+            currency,
+          ),
+      )
+
+      const layawayReceiptRows = layawaySubstitution.receipts.map((receipt) => ({
+        id: receipt.id,
+        amount: moneyText(receipt.amount, currency),
+        method: receipt.paymentMethod,
+        reference: null as string | null,
+        receivedBy: null as string | null,
+        createdAt: receipt.createdAt,
+      }))
+
+      // The receipts of the invoice, as the answer shows them. The amount of a
+      // receipt is written at the decimals of the currency, so the answer
+      // carries the same text the money module works with (QA-049).
+      const displayPayments = layawaySubstitution.isLayawaySale
+        ? layawayReceiptRows
+        : salePayments.map((p) => {
+            const receivedByUser = Array.isArray(p.receivedByUser) ? p.receivedByUser[0] : p.receivedByUser
+            return {
+              id: p.id,
+              amount: moneyText(p.amount, currency),
+              method: p.method,
+              reference: p.reference as string | null,
+              receivedBy: receivedByUser?.fullName || null,
+              createdAt: p.createdAt,
+            }
+          })
 
       // Fetch PE-based payment entry references for this sale
       const peRefs = await db
@@ -188,21 +254,7 @@ export async function GET(
             paidAmount: sale.paidAmount,
             status: sale.status,
           },
-          payments: salePayments.map(p => {
-            const receivedByUser = Array.isArray(p.receivedByUser) ? p.receivedByUser[0] : p.receivedByUser
-            return {
-              id: p.id,
-              // The amount of a receipt is written at the decimals of the
-              // currency, so the answer carries the same text the money module
-              // works with (QA-049). A company person reads the answer of
-              // today, unchanged.
-              amount: moneyText(p.amount, currency),
-              method: p.method,
-              reference: p.reference,
-              receivedBy: receivedByUser?.fullName || null,
-              createdAt: p.createdAt,
-            }
-          }),
+          payments: displayPayments,
           paymentEntries: peRefs.map(pe => ({
             id: pe.id,
             paymentEntryId: pe.paymentEntryId,
@@ -259,9 +311,26 @@ export async function GET(
       // scope lets it through; it is the money of every branch, so it is
       // answered the way the header is: not at all. A receipt of a cashier
       // that carries the same free text is a real receipt and stays.
-      const scopedPaymentRows = salePayments.filter(
-        (p) => !isLegacyHeaderPinRow({ reference: p.reference, receivedBy: p.receivedBy }),
-      )
+      //
+      // The receipts of a layaway are the instalments of a contract of the
+      // company, read with the scope lifted for the balance only: their
+      // details are a company screen (/api/layaways/[id]/payments refuses a
+      // scoped person), so a scoped person gets the totals and no rows.
+      const scopedPaymentRows = layawaySubstitution.isLayawaySale
+        ? []
+        : salePayments
+            .filter((p) => !isLegacyHeaderPinRow({ reference: p.reference, receivedBy: p.receivedBy }))
+            .map((p) => {
+              const receivedByUser = Array.isArray(p.receivedByUser) ? p.receivedByUser[0] : p.receivedByUser
+              return {
+                id: p.id,
+                amount: moneyText(p.amount, currency),
+                method: p.method,
+                reference: p.reference as string | null,
+                receivedBy: receivedByUser?.fullName || null,
+                createdAt: p.createdAt,
+              }
+            })
 
       return NextResponse.json({
         sale: {
@@ -275,20 +344,8 @@ export async function GET(
           // the currency, like every other balance of the answer.
           paidAmountInScope: moneyText(inScopeAllocations.directPaid, currency),
         },
-        payments: scopedPaymentRows.map(p => {
-          const receivedByUser = Array.isArray(p.receivedByUser) ? p.receivedByUser[0] : p.receivedByUser
-          return {
-            id: p.id,
-            // The amount of a receipt is written at the decimals of the
-            // currency, so the answer carries the same text the money module
-            // works with (QA-049).
-            amount: moneyText(p.amount, currency),
-            method: p.method,
-            reference: p.reference,
-            receivedBy: receivedByUser?.fullName || null,
-            createdAt: p.createdAt,
-          }
-        }),
+        payments: scopedPaymentRows,
+        layawayReceiptsHidden: layawaySubstitution.isLayawaySale,
         // The allocation to this sale stays; the total of the voucher does
         // not, because a voucher may cover invoices of other branches.
         paymentEntries: peRefs.map(pe => ({

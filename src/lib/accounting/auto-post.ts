@@ -199,6 +199,17 @@ interface SalePostingData {
   total: MoneyInput
   amountPaid: MoneyInput
   creditAmount: MoneyInput
+  /**
+   * The accounts of the advance that settle the sale, per account.
+   *
+   * The completion of a layaway settles the sale with the advance the
+   * instalments built, and every instalment credited the account of the
+   * advance that was configured when it was collected. The sale settles
+   * against THOSE accounts, not against the account of today: the setting
+   * may have changed between the instalment and the completion (fix round 3,
+   * P1-b).
+   */
+  creditAllocations?: { accountId: string; amount: MoneyInput }[]
   overpaymentCredit?: MoneyInput
   costOfGoodsSold: MoneyInput // Total cost of items sold (for COGS entry)
   paymentMethod: string
@@ -601,16 +612,44 @@ export async function postSaleToGL(
     }
 
     // If customer credit (store credit/advance) used, settle that portion of receivable
-    if (compareMoney(data.creditAmount, '0', currency) > 0 && advanceAccountId) {
+    //
+    // The money that settles the sale with the advance of the customer needs
+    // the account of the advance: without it the receivable of the sale would
+    // stay open and the voucher would not balance. A company without the
+    // account is refused with GL_ACCOUNTS_MISSING, exactly the way a return
+    // to the store credit is refused above: the line is never skipped
+    // silently (fix round 1, item 1).
+    if (compareMoney(data.creditAmount, '0', currency) > 0) {
+      // The accounts the advance was credited to: the accounts the caller
+      // names, or the account of the company when it names none.
+      const creditAllocations = data.creditAllocations && data.creditAllocations.length > 0
+        ? data.creditAllocations
+        : advanceAccountId
+          ? [{ accountId: advanceAccountId, amount: data.creditAmount }]
+          : []
+      if (creditAllocations.length === 0) {
+        throw new Error('GL_ACCOUNTS_MISSING: Cannot post a sale settled with customer credit — missing Customer Advances account. Configure in Settings → Accounting.')
+      }
+      // The accounts add up to the money that settles the sale: a voucher
+      // that does not balance is never written.
+      const allocatedTotal = sumMoney(
+        creditAllocations.map((allocation) => moneyText(allocation.amount, currency)),
+        currency,
+      )
+      if (compareMoney(allocatedTotal, moneyText(data.creditAmount, currency), currency) !== 0) {
+        throw new Error('GL_ACCOUNTS_MISSING: The accounts of the customer advance do not add up to the money that settles the sale.')
+      }
       // Dr Customer Advance/Deposit (liability reduction)
-      entries.push({
-        accountId: advanceAccountId,
-        debit: data.creditAmount,
-        partyType: data.customerId ? 'customer' : null,
-        partyId: data.customerId || null,
-        costCenterId,
-        remarks: 'Customer credit applied to sale',
-      })
+      for (const allocation of creditAllocations) {
+        entries.push({
+          accountId: allocation.accountId,
+          debit: allocation.amount,
+          partyType: data.customerId ? 'customer' : null,
+          partyId: data.customerId || null,
+          costCenterId,
+          remarks: 'Customer credit applied to sale',
+        })
+      }
 
       // Cr Accounts Receivable for the credit that settled this sale.
       const creditOverpayment = subMoney(overpayment, cashOverpayment, currency)

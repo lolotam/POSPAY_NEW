@@ -1,4 +1,4 @@
-import { sql, eq, gte, desc, and } from 'drizzle-orm'
+import { sql, eq, gte, desc, and, isNull } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import {
   sales, saleItems, items, customers, workOrders, categories, warehouseStock,
@@ -11,6 +11,14 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import type * as schema from '@/lib/db/schema'
 import type { Permission } from '@/lib/auth/roles'
 import { branchFilter, warehouseBranchFilter, type BranchScope } from '@/lib/branches/scope'
+import {
+  layawaySummaryRow,
+  notLayawaySummaryRow,
+  oneSummaryRowPerSale,
+  readLayawaySummaryTenders,
+} from '@/lib/layaways/summary-payment'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { DEFAULT_CURRENCY_CODE } from '@/lib/money'
 
 type DB = NodePgDatabase<typeof schema>
 
@@ -116,26 +124,105 @@ export const chatTools: ChatTool[] = [
     description: 'Get sales breakdown by payment method for today',
     category: 'sales',
     requiredPermission: 'viewReports',
-    execute: async (scope, db) => {
+    execute: async (scope, db, params) => {
       const today = new Date()
       today.setHours(0, 0, 0, 0)
+      const tenantId = params?.tenantId ?? ''
+
+      // The company of the rows. The filter of the company is the only thing
+      // that keeps the rows of the other companies out of the report (the
+      // tool may run on a connection that is not restricted by the rows of
+      // the company), so a tool that does not know its company reads nothing
+      // at all: it never runs a query without the filter of the company
+      // (fix round 4, P2).
+      if (!tenantId) return 'No payment data today.'
+
+      // The tenders of today.
+      //
+      // A voided receipt is not money that came in, and the summary of a
+      // layaway is not a tender at all: the money of the layaway came in
+      // through its instalments, and the completion took no money (R06, R08).
       const results = await db.select({
         method: payments.method,
         total: sql<number>`COALESCE(SUM(${payments.amount}::numeric), 0)::float`,
         count: sql<number>`count(*)::int`,
       }).from(payments)
-        .innerJoin(sales, eq(payments.saleId, sales.id))
+        .innerJoin(sales, and(eq(payments.saleId, sales.id), eq(sales.tenantId, tenantId)))
         .where(and(
+          // Explicit tenant filters on both tables, never RLS alone (WSR-012).
+          // The company is known here: the tool reads nothing without it.
+          eq(payments.tenantId, tenantId),
+          eq(sales.tenantId, tenantId),
           gte(sales.createdAt, today),
           eq(sales.status, 'completed'),
+          isNull(payments.voidedAt),
+          notLayawaySummaryRow(),
           branchFilter(scope, payments.branchId),
           branchFilter(scope, sales.branchId),
         ))
         .groupBy(payments.method)
 
-      if (results.length === 0) return 'No payment data today.'
-      return 'Payment breakdown today:\n' + results.map(r =>
-        `- ${r.method}: ${(r.total || 0).toLocaleString()} (${r.count} transactions)`
+      // The summaries of the layaways of today: the breakdown shows the
+      // receipts they stand for, so the money of a layaway is counted once,
+      // by the receipt that brought it in.
+      //
+      // The summaries are read with the very same day and the very same
+      // branch rules as the tenders above, so the two never disagree on the
+      // money of a day.
+      const currency = await getTenantCurrency(db, tenantId).catch(() => DEFAULT_CURRENCY_CODE)
+      const summaryRows = await db
+        .select({
+          saleId: payments.saleId,
+          reference: payments.reference,
+          customerId: sales.customerId,
+          saleTotal: sales.total,
+        })
+        .from(payments)
+        .innerJoin(
+          sales,
+          and(eq(payments.saleId, sales.id), eq(sales.tenantId, tenantId)),
+        )
+        .where(and(
+          gte(sales.createdAt, today),
+          eq(sales.status, 'completed'),
+          // A voided receipt is not money that came in, and a return is not a
+          // sale: the summaries of the day are the summaries of the sales
+          // (fix round 3, P2-3).
+          isNull(payments.voidedAt),
+          eq(sales.isReturn, false),
+          // The company of the rows: the tool may run on a connection that is
+          // not restricted by the rows of the company.
+          eq(payments.tenantId, tenantId),
+          eq(sales.tenantId, tenantId),
+          layawaySummaryRow(),
+          branchFilter(scope, payments.branchId),
+          branchFilter(scope, sales.branchId),
+        ))
+      const summaryTenders = await readLayawaySummaryTenders(db, tenantId, summaryRows, currency)
+
+      const totals = new Map<string, { total: number; count: number }>()
+      for (const row of results) {
+        const entry = totals.get(row.method) ?? { total: 0, count: 0 }
+        entry.total += Number(row.total || 0)
+        entry.count += Number(row.count || 0)
+        totals.set(row.method, entry)
+      }
+      // The money of an invoice is added once: two rows of the same invoice
+      // stand for the same money (fix round 3, P2-1).
+      for (const summaryRow of oneSummaryRowPerSale(summaryRows)) {
+        const tenders = summaryTenders.get(summaryRow.saleId)
+        if (!tenders) continue
+        for (const tender of tenders) {
+          const entry = totals.get(tender.method) ?? { total: 0, count: 0 }
+          entry.total += Number(tender.amount || 0)
+          entry.count += 1
+          totals.set(tender.method, entry)
+        }
+      }
+
+      if (totals.size === 0) return 'No payment data today.'
+      return 'Payment breakdown today:\n' + [...totals.entries()].map(([method, entry]) =>
+        `- ${method}: ${entry.total.toLocaleString()} (${entry.count} transactions)`
       ).join('\n')
     },
   },

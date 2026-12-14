@@ -32,6 +32,7 @@ import { computeRefundedByMethod } from '@/lib/sales/refund-consumption'
 import { branchFilter, requireBranchAccess, COMPANY_SCOPE, scopeOf, visibleRow, withScopeElevated, type ScopeElevationClient } from '@/lib/branches/scope'
 import { publicPerformers } from '@/lib/sales/performers'
 import { isLegacyHeaderPinRow } from '@/lib/utils/pos-calculations'
+import { substituteLayawayTenders } from '@/lib/layaways/summary-payment'
 import {
   assertNoActiveReturn,
   postSalonReversals,
@@ -50,7 +51,72 @@ import { readBranchTimeZone } from '@/lib/branches/read-timezone'
  */
 const GIFT_CARD_ISSUANCE_TYPES = new Set(['issuance', 'issue'])
 
+/**
+ * The payment rows of a sale, in the order the cashier gave them in.
+ *
+ * The read runs with the scope of the branch lifted, so the rows of the money
+ * of a sale are all of them read, whatever branch they live in: the summary
+ * of a layaway is the row that proves the tenders of the invoice, and a
+ * reader that cannot see it cannot prove anything (station 1.9c.ii).
+ */
+async function readSaleTenderRows(
+  db: TenantDb,
+  tenantId: string,
+  saleId: string,
+  currency: string,
+) {
+  const rows = await db
+    .select({
+      method: payments.method,
+      amount: payments.amount,
+      appliedAmount: payments.appliedAmount,
+      voidedAt: payments.voidedAt,
+      reference: payments.reference,
+      receivedBy: payments.receivedBy,
+    })
+    .from(payments)
+    .where(and(eq(payments.saleId, saleId), eq(payments.tenantId, tenantId)))
+    .orderBy(...paymentRowsInTenderOrder)
+
+  return rows.map((payment) => ({
+    method: payment.method,
+    amount: moneyText(payment.amount, currency),
+    appliedAmount:
+      payment.appliedAmount === null || payment.appliedAmount === undefined
+        ? null
+        : moneyText(payment.appliedAmount, currency),
+    voidedAt: payment.voidedAt,
+    reference: payment.reference,
+    receivedBy: payment.receivedBy,
+  }))
+}
+
 // GET single sale
+/**
+ * The rows of the basis of a refund, one per method: the money and the
+ * settled part of every live row of the method, added up. The rows of a
+ * layaway are the instalments of a contract of the company, and a scoped
+ * person may read the money of a method, never the instalments.
+ */
+function totalsPerMethod(
+  rows: ReturnRefundBasis['rows'],
+  currency: string,
+): ReturnRefundBasis['rows'] {
+  const byMethod = new Map<string, { amounts: string[]; applied: string[] }>()
+  for (const row of rows) {
+    if (row.voidedAt) continue
+    const entry = byMethod.get(row.method) ?? { amounts: [], applied: [] }
+    entry.amounts.push(row.amount)
+    entry.applied.push(row.appliedAmount ?? row.amount)
+    byMethod.set(row.method, entry)
+  }
+  return Array.from(byMethod, ([method, entry]) => ({
+    method,
+    amount: sumMoney(entry.amounts, currency),
+    appliedAmount: sumMoney(entry.applied, currency),
+  }))
+}
+
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -147,16 +213,6 @@ export async function GET(
       // Filter payment data to only include safe fields. The amount of a
       // receipt is written at the decimals of the currency, so the answer
       // carries the same text the money module works with (QA-049).
-      const filteredPayments = (sale.payments || []).map(p => ({
-        id: p.id,
-        amount: moneyText(p.amount, currency),
-        method: p.method,
-        reference: p.reference,
-        receivedBy: p.receivedBy,
-        createdAt: p.createdAt,
-        voidedAt: p.voidedAt,
-      }))
-
       // One definition decides what is paid: the payments of the sale, the
       // payment entries that were allocated to it and the journal entries
       // that were reconciled with it. A journal entry that was cancelled is
@@ -182,9 +238,31 @@ export async function GET(
       // twice. The money of the branches of the person is a figure of its own
       // (paidAmountInScope, read below with the scope of the person), and it
       // never feeds the balance.
-      const { allocations, earlierRefunds, saleOverpayments, earlierReturns } = await withScopeElevated(
+      const { allocations, earlierRefunds, saleOverpayments, earlierReturns, layawaySubstitution } = await withScopeElevated(
         db as unknown as ScopeElevationClient,
         async () => ({
+          // The tenders of the sale, with the summary of a layaway replaced by
+          // the instalments it stands for (R06, R08).
+          //
+          // The summary of a layaway is NOT a tender: the money of the
+          // layaway came in through its instalments, and the completion took
+          // no money at all. A reader of the money of a tender therefore
+          // reads the instalments, so the money of a layaway is capped by the
+          // tenders that really brought it in. The read of the rows runs with
+          // the scope of the branch lifted, so the row that carries the link
+          // is read whatever branch it lives in: a reader that cannot see it
+          // cannot prove the instalments (fix round 3, P1-c).
+          layawaySubstitution: await substituteLayawayTenders(
+            db,
+            session.user.tenantId,
+            {
+              id: sale.id,
+              customerId: sale.customerId,
+              total: moneyText(sale.total, currency),
+            },
+            await readSaleTenderRows(db, session.user.tenantId, sale.id, currency),
+            currency,
+          ),
           allocations: await readSalePaymentAllocations(
             // Station 1.9c.ii (R-B2): the mode is named. This read runs
             // with the branch scope of the transaction lifted, so the
@@ -252,6 +330,30 @@ export async function GET(
         currency,
       )
 
+      // The receipts of the sale, as the cashier sees them. The summary of a
+      // layaway is not a tender and its reference is an internal marker: the
+      // answer shows the instalments the summary stands for, and never the
+      // marker itself.
+      const filteredPayments = layawaySubstitution.isLayawaySale
+        ? layawaySubstitution.receipts.map((receipt) => ({
+            id: receipt.id,
+            amount: moneyText(receipt.amount, currency),
+            method: receipt.paymentMethod,
+            reference: null,
+            receivedBy: null,
+            createdAt: receipt.createdAt,
+            voidedAt: null,
+          }))
+        : (sale.payments || []).map(p => ({
+            id: p.id,
+            amount: moneyText(p.amount, currency),
+            method: p.method,
+            reference: p.reference,
+            receivedBy: p.receivedBy,
+            createdAt: p.createdAt,
+            voidedAt: p.voidedAt,
+          }))
+
       const creditedOverpayment = sumMoney(
         saleOverpayments.map((row) => moneyText(row.amount, currency)),
         currency,
@@ -264,19 +366,7 @@ export async function GET(
       // The voided rows are kept: the plan of the return drops them, so
       // the screen of the sale and the return itself read the same rows
       // and never disagree.
-      const basisRows = (sale.payments || []).map((payment) => ({
-        method: payment.method,
-        amount: moneyText(payment.amount, currency),
-        // Station 3.4, fix round 7: the part of the receipt that settled the
-        // invoice. The rest of it is the change the cashier gave back or the
-        // money that was credited to the customer, and it is never paid back
-        // in money.
-        appliedAmount:
-          payment.appliedAmount === null || payment.appliedAmount === undefined
-            ? null
-            : moneyText(payment.appliedAmount, currency),
-        voidedAt: payment.voidedAt,
-      }))
+      const basisRows = layawaySubstitution.rows
 
       // Station 3.4 (decision D4, fix round 6): a sale that was paid
       // without a tender list carries no payment row at all: its money is
@@ -286,8 +376,15 @@ export async function GET(
       // and the return itself read the very same tenders.
       const refundRows = saleRefundRows({
         rows: basisRows,
-        headerPaymentMethod: sale.paymentMethod ?? undefined,
-        headerPaidAmount: moneyText(sale.paidAmount, currency),
+        // A summary that could not be proven is not a tender, and the header
+        // of the sale may not stand in for it either: the tenders of such a
+        // sale are unknown, so no money is paid back on it.
+        headerPaymentMethod: layawaySubstitution.unverified
+          ? undefined
+          : (sale.paymentMethod ?? undefined),
+        headerPaidAmount: layawaySubstitution.unverified
+          ? undefined
+          : moneyText(sale.paidAmount, currency),
         // The money of the sale that was paid before the tenders existed: it
         // is a tender of the sale like any other, and a return may pay it
         // back (station 3.4, fix round 7).
@@ -334,9 +431,15 @@ export async function GET(
         receivableOutstanding: outstanding,
         // A sale that was paid without a tender list can carry no payment
         // row: the engine of the shift reads the money of such a sale from
-        // the header of the sale.
-        headerPaymentMethod: sale.paymentMethod ?? undefined,
-        headerPaidAmount: moneyText(sale.paidAmount, currency),
+        // the header of the sale. A layaway whose tenders could not be proven
+        // is the other way round: the header may NOT stand in for the
+        // instalments it cannot name.
+        headerPaymentMethod: layawaySubstitution.unverified
+          ? undefined
+          : (sale.paymentMethod ?? undefined),
+        headerPaidAmount: layawaySubstitution.unverified
+          ? undefined
+          : moneyText(sale.paidAmount, currency),
         // The money of the sale that was paid before the tenders existed.
         legacyHeaderAmount: allocations.legacyHeaderPaid,
       }
@@ -418,6 +521,10 @@ export async function GET(
           // Station 3.4 (decision D4): the money that can still be paid back
           // over the money tenders of the sale.
           refundableMoneyTotal: refundable.ok ? refundable.plan.refundableMoneyTotal : '0',
+          // The tenders of the sale could not be proven: no money is paid
+          // back on it, a return of it goes to the store credit of the
+          // customer.
+          tendersUnverified: layawaySubstitution.unverified,
           // Station QA (shift prefill): the money of the invoice travels as
           // exact decimal text at the decimals of the currency, so a fil is
           // never rounded away by a number on the way out.
@@ -469,18 +576,40 @@ export async function GET(
       // scope lets it through; it is the money of every branch, so it is
       // answered the way the header is: not at all. A receipt of a cashier
       // that carries the same free text is a real receipt and stays.
-      const scopedPayments = filteredPayments.filter((payment) => !isLegacyHeaderPinRow(payment))
+      //
+      // The receipts of a layaway are the instalments of a contract of the
+      // company, read with the scope lifted for the balance and the plan of
+      // the refund only: their details are a company screen
+      // (/api/layaways/[id]/payments refuses a scoped person), so a scoped
+      // person gets the totals and no rows.
+      // The same rule holds for the basis of the plan of the return: a scoped
+      // person gets the money of every method of the layaway, never the
+      // instalments one by one (Codex bot on PR #240). The plan reads the
+      // totals the same way, and they are the totals refundableTenders
+      // already answers.
+      const scopedRefundBasis: ReturnRefundBasis = layawaySubstitution.isLayawaySale
+        ? { ...refundBasis, rows: totalsPerMethod(refundBasis.rows, currency) }
+        : refundBasis
+
+      const scopedPayments = layawaySubstitution.isLayawaySale
+        ? []
+        : filteredPayments.filter((payment) => !isLegacyHeaderPinRow(payment))
 
       return NextResponse.json({
         ...saleWithoutHeader,
         receipt,
         items: publicItems,
         payments: scopedPayments,
+        layawayReceiptsHidden: layawaySubstitution.isLayawaySale,
         ...(mayPostReturn
           ? {
               refundableTenders: refundable.ok ? refundable.plan.tenders : [],
-              refundBasis,
+              refundBasis: scopedRefundBasis,
               refundableMoneyTotal: refundable.ok ? refundable.plan.refundableMoneyTotal : '0',
+              // The tenders of the sale could not be proven: no money is paid
+              // back on it, a return of it goes to the store credit of the
+              // customer.
+              tendersUnverified: layawaySubstitution.unverified,
             }
           : {}),
         // Station QA (shift prefill): the money of the invoice travels as

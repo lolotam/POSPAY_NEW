@@ -10,6 +10,12 @@ import { branchFilter, type BranchScope } from '@/lib/branches/scope'
 import { addMoney, compareMoney, mulDivMoney, roundMoney, subMoney, sumMoney } from '@/lib/money'
 import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
 import { getChangeByDay, getTenderAmountsByMethod, type TenderAmountsByMethod } from '@/lib/reports/tender-amounts'
+import {
+  notLayawaySummaryRow,
+  oneSummaryRowPerSale,
+  readLayawaySummaryRows,
+  readLayawaySummaryTenders,
+} from '@/lib/layaways/summary-payment'
 import { utcTimestampToIso } from '@/lib/db/utc-timestamp'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -509,6 +515,9 @@ export async function getDailySales(
       sql`${sales.status} != 'void'`,
       sql`${payments.voidedAt} IS NULL`,
       eq(sales.isReturn, false),
+      // A summary of a layaway is not a tender: the money of the layaway came
+      // in through its receipts, and the summary stands for them (R06, R08).
+      notLayawaySummaryRow(),
       // The branch the payment was taken at, which is the stamp of the
       // payment itself (station 1.8). The scope of the person narrows it
       // (station 1.9b, B2).
@@ -523,6 +532,29 @@ export async function getDailySales(
     if (!paymentMap.has(row.date)) paymentMap.set(row.date, {})
     const map = paymentMap.get(row.date)!
     map[row.method] = moneyNumber(row.amount, currency)
+  }
+
+  // The summaries of the layaways of the period: the breakdown shows the
+  // receipts they stand for, so the money of a layaway is counted once, by
+  // the receipt that brought it in, and the day of the sale is kept (R08).
+  const summaryRows = await readLayawaySummaryRows(
+    db,
+    tenantId,
+    { fromDate: filters.fromDate, toDate: filters.toDate },
+    [sql`${sales.status} != 'void'`, eq(sales.isReturn, false), branchFilter(scope, payments.branchId)],
+  )
+  const summaryTenders = await readLayawaySummaryTenders(db, tenantId, summaryRows, currency)
+  // The money of an invoice is added once: two rows of the same invoice
+  // stand for the same money (fix round 3, P2-1).
+  for (const summaryRow of oneSummaryRowPerSale(summaryRows)) {
+    const tenders = summaryTenders.get(summaryRow.saleId)
+    if (!tenders) continue
+    if (!paymentMap.has(summaryRow.date)) paymentMap.set(summaryRow.date, {})
+    const map = paymentMap.get(summaryRow.date)!
+    for (const tender of tenders) {
+      const current = moneyText(map[tender.method] ?? 0, currency)
+      map[tender.method] = moneyNumber(addMoney(current, tender.amount, currency), currency)
+    }
   }
 
   // Station 3.4: the cash of a day is counted without the change the sales of

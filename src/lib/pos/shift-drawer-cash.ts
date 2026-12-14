@@ -25,6 +25,7 @@ import type { TenantDb } from '@/lib/db/tenant-context'
 import { addMoney, roundMoney } from '@/lib/money'
 import { toAmountText } from '@/lib/utils/money-values'
 import { withScopeElevated, type ScopeElevationClient } from '@/lib/branches/scope'
+import { notLayawaySummaryRow } from '@/lib/layaways/summary-payment'
 import {
   computeShiftKeptByMethod,
   groupRefundsBySaleId,
@@ -196,6 +197,9 @@ export async function loadShiftDrawerEntry(
         and(
           eq(payments.tenantId, tenantId),
           eq(payments.posOpeningEntryId, openingEntryId),
+          // A summary of a layaway is not money of a drawer: the completion
+          // takes no money (R06, R08).
+          notLayawaySummaryRow(),
           or(isNull(saleTable.posOpeningEntryId), ne(saleTable.posOpeningEntryId, openingEntryId)),
           closingTime ? lte(payments.createdAt, closingTime) : undefined,
         ),

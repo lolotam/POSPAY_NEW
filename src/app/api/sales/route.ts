@@ -44,6 +44,7 @@ import {
   type SaleReturnInputRow,
 } from '@/lib/sales/outstanding'
 import { readSalePaymentMethods } from '@/lib/sales/payment-methods'
+import { substituteLayawayTenders } from '@/lib/layaways/summary-payment'
 import { paymentRowsInTenderOrder } from '@/lib/sales/payment-order'
 import { computeReturnAmount, type ExpandedCartItem } from '@/lib/sales/return-amount'
 import { computeRefundedByMethod } from '@/lib/sales/refund-consumption'
@@ -2619,7 +2620,7 @@ export async function POST(request: NextRequest) {
               // Every read of this block may live in another branch, so they
               // all run with the scope of the transaction lifted: the scope
               // is restored right after the read, also when the read fails.
-              const { originalRows, refundBasis } = await withScopeElevated(tx, async () => {
+              const { originalRows, refundBasis, tendersUnverified } = await withScopeElevated(tx, async () => {
                 // The payment rows of the original sale, read under its lock:
                 // the money tables hide the rows of another branch.
                 const originalPaymentRows = await tx.select({
@@ -2633,6 +2634,11 @@ export async function POST(request: NextRequest) {
                   appliedAmount: payments.appliedAmount,
                   voidedAt: payments.voidedAt,
                   createdAt: payments.createdAt,
+                  // The marker of the summary of a layaway and the receiver
+                  // of the row: the row of the system carries no receiver, a
+                  // receipt of a cashier carries one (R06, R08).
+                  reference: payments.reference,
+                  receivedBy: payments.receivedBy,
                 })
                   .from(payments)
                   .where(and(
@@ -2714,19 +2720,49 @@ export async function POST(request: NextRequest) {
                 // itself, and it does it once: the rows that are already
                 // transformed would carry the money of the legacy header a
                 // second time.
-                const originalRows = originalPaymentRows.map((row) => ({
-                  method: row.method,
-                  amount: moneyText(row.amount, currency),
-                  appliedAmount:
-                    row.appliedAmount === null || row.appliedAmount === undefined
-                      ? null
-                      : moneyText(row.appliedAmount, currency),
-                  voidedAt: row.voidedAt,
-                }))
+                // The tenders of the original sale, with the summary of a
+                // layaway replaced by the instalments it stands for (R06,
+                // R08).
+                //
+                // The summary is not a tender: the money of the layaway came
+                // in through its instalments, and the completion took no
+                // money at all. A return may therefore only pay back the
+                // tenders that really brought the money in, and a summary
+                // that cannot be proven pays nothing back at all: the return
+                // goes to the store credit of the customer.
+                const layawaySubstitution = await substituteLayawayTenders(
+                  tx,
+                  session.user.tenantId,
+                  {
+                    id: originalSale.id,
+                    customerId: originalSale.customerId,
+                    total: moneyText(originalSale.total, currency),
+                  },
+                  originalPaymentRows.map((row) => ({
+                    method: row.method,
+                    amount: moneyText(row.amount, currency),
+                    appliedAmount:
+                      row.appliedAmount === null || row.appliedAmount === undefined
+                        ? null
+                        : moneyText(row.appliedAmount, currency),
+                    voidedAt: row.voidedAt,
+                    reference: row.reference,
+                    receivedBy: row.receivedBy,
+                  })),
+                  currency,
+                )
+
+                const originalRows = layawaySubstitution.rows
                 const refundRows = saleRefundRows({
                   rows: originalRows,
-                  headerPaymentMethod: originalSale.paymentMethod ?? undefined,
-                  headerPaidAmount: moneyText(originalSale.paidAmount, currency),
+                  // A summary that could not be proven is not a tender, and
+                  // the header of the sale may not stand in for it either.
+                  headerPaymentMethod: layawaySubstitution.unverified
+                    ? undefined
+                    : (originalSale.paymentMethod ?? undefined),
+                  headerPaidAmount: layawaySubstitution.unverified
+                    ? undefined
+                    : moneyText(originalSale.paidAmount, currency),
                   // The money of the sale that was paid before the tenders
                   // existed: it is a tender of the sale like any other, and a
                   // return may pay it back (station 3.4, fix round 7).
@@ -2761,6 +2797,10 @@ export async function POST(request: NextRequest) {
                 return {
                   originalRows,
                   refundRows,
+                  // The tenders of the sale could not be proven: no money is
+                  // paid back on it, the return goes to the store credit of
+                  // the customer.
+                  tendersUnverified: layawaySubstitution.unverified,
                   refundBasis: {
                     creditedOverpayment,
                     refundedByMethod,
@@ -2776,6 +2816,24 @@ export async function POST(request: NextRequest) {
                 }
               })
 
+              // The tenders of the original sale could not be proven: the
+              // money of a layaway comes in through its instalments, and a
+              // reader that cannot prove them knows nothing about the money
+              // of the invoice. No money is paid back on such an invoice, and
+              // the return is refused here, BEFORE anything is written (fix
+              // round 3, P1-c).
+              if (tendersUnverified) {
+                return {
+                  errorResponse: NextResponse.json(
+                    {
+                      error: 'The tenders of the original sale cannot be proven, so the return is refused.',
+                      code: 'SALE_TENDERS_UNVERIFIED',
+                    },
+                    { status: 400 },
+                  ),
+                }
+              }
+
               const basis = {
                 // Station 3.4 (decision D4, fix round 6): the rows the plan of
                 // the return reads are the very same rows the consumption of
@@ -2790,9 +2848,15 @@ export async function POST(request: NextRequest) {
                 receivableOutstanding: refundBasis.receivableOutstanding,
                 // A sale that was paid without a tender list can carry no
                 // payment row: the engine of the shift reads the money of
-                // such a sale from the header of the sale.
-                headerPaymentMethod: originalSale.paymentMethod ?? undefined,
-                headerPaidAmount: moneyText(originalSale.paidAmount, currency),
+                // such a sale from the header of the sale. A layaway whose
+                // tenders could not be proven is the other way round: the
+                // header may NOT stand in for the instalments it cannot name.
+                headerPaymentMethod: tendersUnverified
+                  ? undefined
+                  : (originalSale.paymentMethod ?? undefined),
+                headerPaidAmount: tendersUnverified
+                  ? undefined
+                  : moneyText(originalSale.paidAmount, currency),
                 // The money of the sale that was paid before the tenders
                 // existed.
                 legacyHeaderAmount: refundBasis.legacyHeaderPaid,

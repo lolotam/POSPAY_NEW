@@ -14,6 +14,7 @@ import {
   sumMoney,
 } from '@/lib/money'
 import { displayMoney, toAmountText } from '@/lib/utils/money-values'
+import { isLayawaySummaryRow } from '@/lib/layaways/summary-payment'
 
 /**
  * The reference of the payment row that pins the money a sale carried on its
@@ -275,7 +276,9 @@ export function computeShiftKeptByMethod(input: ComputeShiftKeptInput): ShiftKep
     // source), never because of the words of its reference alone: a real
     // receipt that happens to carry a reserved word is money of the drawer.
     const activePayments = sale.payments.filter(
-      (p) => !p.voidedAt && !isPriorRowsSystemPin(p),
+      // A summary of a layaway is not money of a drawer: the completion takes
+      // no money, and the receipts of the layaway carried it (R06, R08).
+      (p) => !p.voidedAt && !isPriorRowsSystemPin(p) && !isLayawaySummaryRow(p),
     )
 
     // The branch of a sale is decided on every row it carries, the legacy
@@ -415,6 +418,8 @@ export function computeShiftKeptByMethod(input: ComputeShiftKeptInput): ShiftKep
   for (const payment of input.extraPayments ?? []) {
     if (payment.voidedAt) continue
     if (isPriorRowsSystemPin(payment)) continue
+    // A summary of a layaway is not money of a drawer (R06, R08).
+    if (isLayawaySummaryRow(payment)) continue
     // Store credit is not money in the drawer, and neither is a payment the
     // customer made on the page of the provider.
     if (payment.method === 'credit' || payment.method === 'online') continue
