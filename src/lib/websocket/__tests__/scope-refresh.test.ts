@@ -53,12 +53,13 @@ class FakeWebSocket extends EventEmitter {
 
 function signWsToken(
   id: string,
-  options: { uid?: string; expiresInSeconds?: number } = {}
+  options: { uid?: string; expiresInSeconds?: number; sv?: number } = {}
 ): string {
   return jwt.sign(
     {
       id,
       ...(options.uid ? { uid: options.uid } : {}),
+      ...(options.sv === undefined ? {} : { sv: options.sv }),
       name: `User ${id}`,
       tenantId: TENANT_ID,
       tenantSlug: 'refresh-test',
@@ -133,6 +134,37 @@ describe('Station 1.9b.ii (B20-B23): live scope refresh, disconnect, and token e
     const wsInactive = await connectFakeWs(validToken)
     expect(wsInactive.closedWith?.code).toBe(4002)
     expect(await wsManager.addSSEClient(validToken, () => true)).toBeNull()
+  })
+
+  it('refreshUserScope sends no scope-changed to a connection that is still pending (#6b, (b))', async () => {
+    const uid = 'user-pending-refresh'
+    let activeScope: BranchScope = COMPANY_SCOPE
+    currentLoader = async () => ({ active: true, scope: activeScope })
+
+    const token = signWsToken('account-id-pending', { uid })
+    const ws = await connectFakeWs(token)
+    const sseRaw: Array<Record<string, unknown>> = []
+    const sseId = await wsManager.addSSEClient(token, (chunk) => {
+      if (chunk.startsWith('data: ')) sseRaw.push(JSON.parse(chunk.slice(6)) as Record<string, unknown>)
+      return true
+    })
+    expect(sseId).toBeTruthy()
+
+    // The post-registration read of both connections has not passed yet.
+    const internals = wsManager as unknown as {
+      clients: Map<unknown, { userId?: string; pending?: boolean }>
+      sseClients: Map<string, { pending?: boolean }>
+    }
+    for (const client of internals.clients.values()) client.pending = true
+    internals.sseClients.get(sseId as string)!.pending = true
+
+    ws.sent = []
+    sseRaw.length = 0
+    activeScope = { mode: 'scoped', branchIds: [BRANCH_A] }
+    await wsManager.refreshUserScope(TENANT_ID, uid)
+
+    expect(ws.sent).not.toContainEqual({ type: 'scope-changed' })
+    expect(sseRaw).not.toContainEqual({ type: 'scope-changed' })
   })
 
   it('refreshUserScope narrows and widens a live WS + SSE connection in place (B21)', async () => {
@@ -282,6 +314,47 @@ describe('Station 1.9b.ii (B20-B23): live scope refresh, disconnect, and token e
     } finally {
       jest.useRealTimers()
       // Restore normal init state for subsequent tests
+      wsManager.shutdown()
+      wsManager.init()
+    }
+  })
+
+  it('the heartbeat sweep closes WS and SSE connections whose session version moved on (#6b S-03)', async () => {
+    jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick'] })
+    try {
+      wsManager.shutdown()
+      wsManager.init()
+      let version = 0
+      wsManager.setScopeLoader(async () => ({
+        active: true,
+        scope: COMPANY_SCOPE,
+        sessionVersion: version,
+      }))
+
+      const uid = 'user-heartbeat-sv'
+      const token = signWsToken('account-heartbeat', { uid, sv: 0 })
+      const ws = await connectFakeWs(token)
+      expect(ws.sent.some((message) => message.type === 'authenticated')).toBe(true)
+
+      let sseEnded = false
+      const sseId = await wsManager.addSSEClient(token, () => true, () => {
+        sseEnded = true
+      })
+      expect(sseId).toBeTruthy()
+
+      // The sessions of the person are ended while the notice never reached the
+      // server: the sweep of the heartbeat reads the version of the row again,
+      // so a connection that was registered after the notice is closed too.
+      version = 1
+      jest.advanceTimersByTime(31_000)
+      for (let tick = 0; tick < 30; tick++) {
+        await new Promise<void>((resolve) => setImmediate(resolve))
+      }
+
+      expect(ws.closedWith?.code).toBe(4002)
+      expect(sseEnded).toBe(true)
+    } finally {
+      jest.useRealTimers()
       wsManager.shutdown()
       wsManager.init()
     }

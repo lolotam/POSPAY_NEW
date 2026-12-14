@@ -402,7 +402,8 @@
       "update": "تحديث",
       "edit": "تعديل",
       "activate": "تفعيل",
-      "deactivate": "إلغاء التفعيل"
+      "deactivate": "إلغاء التفعيل",
+      "revokeSessions": "إبطال الجلسات"
     },
     "fields": {
       "fullName": "الاسم الكامل",
@@ -456,7 +457,8 @@
       "invitationResent": "تمت إعادة إرسال الدعوة إلى {email}",
       "invitationCancelled": "تم إلغاء الدعوة",
       "warehousesUpdated": "تم تحديث تعيينات المخازن",
-      "ownStatus": "لا يمكنك تغيير حالتك"
+      "ownStatus": "لا يمكنك تغيير حالتك",
+      "sessionsRevoked": "تم إبطال الجلسات"
     }
   },
   "aiConsent": {

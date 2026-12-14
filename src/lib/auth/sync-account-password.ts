@@ -1,6 +1,7 @@
 import { withoutTenant } from '@/lib/db'
 import { accounts, users } from '@/lib/db/schema'
 import { and, eq, isNull, lt, or } from 'drizzle-orm'
+import { notifySessionsEnded, raiseSessionVersion, type EndedSessions } from '@/lib/auth/session-bump'
 
 /**
  * Set an account's password hash and copy it onto every company-level user row of that
@@ -25,7 +26,7 @@ export async function setAccountPassword(
   changedAt: Date,
   opts: { issuedBefore?: Date } = {}
 ): Promise<boolean> {
-  return withoutTenant(async (tx) => {
+  const outcome = await withoutTenant(async (tx) => {
     const guard = opts.issuedBefore
       ? or(isNull(accounts.passwordChangedAt), lt(accounts.passwordChangedAt, opts.issuedBefore))
       : undefined
@@ -36,15 +37,31 @@ export async function setAccountPassword(
       .where(and(eq(accounts.id, accountId), guard))
       .returning({ id: accounts.id })
 
-    if (!updated) return false
+    if (!updated) return null
 
-    await tx
+    const ended = await tx
       .update(users)
-      .set({ passwordHash, passwordChangedAt: changedAt, updatedAt: changedAt })
+      // The version of the sessions of every linked row rises in the SAME statement
+      // as the hash: the jwt callback compares it for equality, so a company session
+      // opened before this change ends at its next refresh, however often it refreshes.
+      .set({
+        passwordHash,
+        passwordChangedAt: changedAt,
+        updatedAt: changedAt,
+        sessionVersion: raiseSessionVersion,
+      })
       .where(eq(users.accountId, accountId))
+      .returning({ tenantId: users.tenantId, userId: users.id })
 
-    return true
+    return ended
   })
+
+  if (!outcome) return false
+
+  // S-03: the live WebSocket and SSE connections of every linked person are closed
+  // after the commit, so a connection is never closed for a write that rolled back.
+  notifySessionsEnded(outcome)
+  return true
 }
 
 /**
@@ -58,7 +75,7 @@ export async function linkGoogleAndClearPassword(
   googleId: string,
   now: Date
 ): Promise<void> {
-  await withoutTenant(async (tx) => {
+  const ended: EndedSessions[] = await withoutTenant(async (tx) => {
     await tx
       .update(accounts)
       .set({
@@ -74,9 +91,22 @@ export async function linkGoogleAndClearPassword(
       })
       .where(eq(accounts.id, accountId))
 
-    await tx
+    const rows = await tx
       .update(users)
-      .set({ passwordHash: '', passwordChangedAt: now, updatedAt: now })
+      // Same rule as setAccountPassword: the company sessions opened with the
+      // dropped password end with the hash, in the same statement.
+      .set({
+        passwordHash: '',
+        passwordChangedAt: now,
+        updatedAt: now,
+        sessionVersion: raiseSessionVersion,
+      })
       .where(eq(users.accountId, accountId))
+      .returning({ tenantId: users.tenantId, userId: users.id })
+
+    return rows
   })
+
+  // S-03: the live connections of every linked person are closed after the commit.
+  notifySessionsEnded(ended)
 }

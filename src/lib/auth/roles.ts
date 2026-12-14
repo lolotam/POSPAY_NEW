@@ -385,6 +385,23 @@ export type RoleGrantCheck =
   | { allowed: true }
   | { allowed: false; code: typeof ROLE_ESCALATION_DENIED; message: string }
 
+/**
+ * The reader a grant check asks: "does this role hold this permission in this
+ * company?".
+ *
+ * The default is `hasPermission`, which answers from the permission cache of
+ * the application (five minutes). A write that decides inside a lock on the
+ * rows of the persons passes a reader of the rows of its own transaction
+ * instead (src/lib/auth/fresh-role-grant.ts), so a permission the company
+ * changed a minute ago is not invisible to it.
+ */
+export type RoleGrantHolds = (
+  role: string,
+  permission: Permission,
+  tenantId: string | undefined,
+  customRoleId: string | null,
+) => boolean
+
 const ALL_PERMISSIONS = Object.keys(ROLE_PERMISSIONS) as Permission[]
 
 function escalationDenied(message: string): RoleGrantCheck {
@@ -420,7 +437,11 @@ export function sessionRoleActor(session: Session | CompanySession | null): Role
  * Both sides are read with the effective permissions of the company (tenant
  * overrides and custom roles included), never with the bare role name.
  */
-export function checkRoleGrant(actor: RoleGrantActor, target: RoleGrantTarget): RoleGrantCheck {
+export function checkRoleGrant(
+  actor: RoleGrantActor,
+  target: RoleGrantTarget,
+  holds: RoleGrantHolds = hasPermission,
+): RoleGrantCheck {
   if (!target.role) return escalationDenied('A role is required.')
   if (target.role === 'owner') {
     return escalationDenied('The owner role cannot be assigned from the company.')
@@ -440,7 +461,7 @@ export function checkRoleGrant(actor: RoleGrantActor, target: RoleGrantTarget): 
 
   const tenantId = actor.tenantId
   const actorHolds = (permission: Permission) =>
-    hasPermission(actor.role, permission, tenantId, actor.customRoleId ?? null)
+    holds(actor.role, permission, tenantId, actor.customRoleId ?? null)
 
   // Every non-owner, an existing system manager included, passes the whole
   // subset check on the role the target would end up with.
@@ -449,7 +470,7 @@ export function checkRoleGrant(actor: RoleGrantActor, target: RoleGrantTarget): 
       !!target.permissions && Object.prototype.hasOwnProperty.call(target.permissions, permission)
     const targetHolds = explicit
       ? target.permissions![permission] === true
-      : hasPermission(target.role, permission, tenantId, target.customRoleId ?? null)
+      : holds(target.role, permission, tenantId, target.customRoleId ?? null)
     if (!targetHolds) continue
 
     if (!actorHolds(permission)) {

@@ -17,10 +17,15 @@ export async function seedRestaurantFixture(pg: PGlite | Pool) {
       tenantId, name: 'Restaurant', businessType: 'restaurant', isDefault: true,
     }).returning()
     async function actor(name: string, branchId?: string) {
-      const [user] = await db.insert(schema.users).values({
-        tenantId, fullName: name, email: name + '@' + slug + '.test', passwordHash: 'fixture',
-        role: branchId ? 'manager' : 'owner', accessMode: branchId ? 'scoped' : 'company',
-      }).returning()
+      // Raw SQL: the restaurant migration tests seed a database replayed only to
+      // 0165, which predates columns the current schema adds later (e.g. 0167
+      // users.session_version); a schema insert would name them.
+      const userResult = await execute(
+        `insert into users (tenant_id, full_name, email, password_hash, role, access_mode)
+         values ($1, $2, $3, 'fixture', $4, $5) returning id`,
+        [tenantId, name, name + '@' + slug + '.test', branchId ? 'manager' : 'owner', branchId ? 'scoped' : 'company'],
+      )
+      const user = userResult.rows[0] as { id: string }
       if (branchId) await db.insert(schema.userScopes).values({ tenantId, userId: user.id, branchId })
       return user.id
     }

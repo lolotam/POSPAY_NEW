@@ -6,6 +6,7 @@ import { users, accountTenants } from '@/lib/db/schema'
 import { eq, and } from 'drizzle-orm'
 import { requirePermission, canModifyUser, checkRoleGrant, ROLE_ESCALATION_DENIED } from '@/lib/auth/roles'
 import { resolveActiveActor, grantActorOf, actorPermissionRefusal } from '@/lib/auth/actor'
+import { raiseSessionVersion } from '@/lib/auth/session-bump'
 import { logAndBroadcast, notifyUserScopeChanged } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validatePasswordStrength } from '@/lib/utils/validation'
@@ -98,7 +99,7 @@ export async function PUT(
     }
 
     // Execute with RLS tenant context
-    return await withTenant(session, async (db) => {
+    const outcome = await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
@@ -212,12 +213,35 @@ export async function PUT(
           updatedAt: new Date(),
         }
 
+        // Every real change of the identity, of the authority or of the state of
+        // the person ends every session opened before it, in the same statement.
+        // The same value again is not a change, so nothing ends.
+        let ended = false
+
         if (fullName !== undefined) updateData.fullName = fullName
-        if (email !== undefined) updateData.email = email
+        if (email !== undefined) {
+          updateData.email = email
+          if (email !== current.email) {
+            updateData.sessionVersion = raiseSessionVersion
+            ended = true
+          }
+        }
         if (role !== undefined) {
           updateData.role = role
+          if (role !== current.role) {
+            updateData.sessionVersion = raiseSessionVersion
+            ended = true
+          }
         }
-        if (isActive !== undefined) updateData.isActive = isActive
+        if (isActive !== undefined) {
+          updateData.isActive = isActive
+          // The jwt callback refuses an inactive row, and the raised version keeps
+          // a token invalid whatever the row says later.
+          if (isActive !== current.isActive) {
+            updateData.sessionVersion = raiseSessionVersion
+            ended = true
+          }
+        }
 
         // Hash new password if provided
         if (password) {
@@ -229,6 +253,12 @@ export async function PUT(
           // A changed password invalidates the sessions of the person at once
           // (src/lib/auth/index.ts reads this column).
           updateData.passwordChangedAt = new Date()
+          // The version of the sessions rises in the SAME statement as the password.
+          // The jwt callback compares it for equality, because the timestamp alone
+          // cannot end a session that keeps refreshing (Auth.js re-signs the cookie
+          // with a fresh `iat` on every refresh).
+          updateData.sessionVersion = raiseSessionVersion
+          ended = true
         }
 
         // Update user
@@ -248,7 +278,7 @@ export async function PUT(
 
         // Sync isActive to accountTenants when status changes
         if (isActive !== undefined && current.accountId) {
-          await db.update(accountTenants)
+          await tx.update(accountTenants)
             .set({ isActive, updatedAt: new Date() })
             .where(and(
               eq(accountTenants.accountId, current.accountId),
@@ -256,19 +286,45 @@ export async function PUT(
             ))
         }
 
-        return updated
+        // S-11 (round 3): the role of a linked person is the role of the
+        // membership of the account in this company. A role change that left the
+        // membership behind would hand the old role back at the next transfer
+        // sign-in (src/lib/auth/index.ts signs the session with the role of the
+        // membership), so the membership follows the row in the SAME transaction
+        // as the write, like the state above.
+        if (role !== undefined && role !== current.role && current.accountId) {
+          await tx.update(accountTenants)
+            .set({
+              role: role as typeof accountTenants.role.enumValues[number],
+              isOwner: role === 'owner',
+              updatedAt: new Date(),
+            })
+            .where(and(
+              eq(accountTenants.accountId, current.accountId),
+              eq(accountTenants.tenantId, session.user.tenantId)
+            ))
+        }
+
+        return { updated, ended }
       })
 
-      // Broadcast the change
-      logAndBroadcast(session.user.tenantId, 'user', 'updated', id)
-
-      // B22: a deactivated person loses its live connections at once.
-      if (isActive === false) {
-        notifyUserScopeChanged(session.user.tenantId, id, 'disconnect')
-      }
-
-      return NextResponse.json(result)
+      return { ...result, id }
     })
+
+    // A refusal of the guards is the answer of the route.
+    if (outcome instanceof NextResponse) return outcome
+
+    // The broadcast and the notice that closes the live connections of the person
+    // go out after the commit of the write, so a connection is never closed for a
+    // write that was rolled back.
+    logAndBroadcast(session.user.tenantId, 'user', 'updated', outcome.id)
+
+    // B22: a person whose sessions were ended loses its live connections at once.
+    if (outcome.ended) {
+      notifyUserScopeChanged(session.user.tenantId, outcome.id, 'disconnect')
+    }
+
+    return NextResponse.json(outcome.updated)
   } catch (error) {
     // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
     const refusal = hierarchyErrorResponse(error)
@@ -333,13 +389,15 @@ export async function DELETE(
     }
 
     // Execute with RLS tenant context
-    return await withTenant(session, async (db) => {
+    const outcome = await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
 
       const paramsParsed = validateParams(await params, idParamSchema)
-      if (!paramsParsed.success) return paramsParsed.response
+      if (!paramsParsed.success) {
+        return { kind: 'refused' as const, response: paramsParsed.response }
+      }
       const { id } = paramsParsed.data
 
       // QA-021 (fix round 2): the guard of the operation and the grant check
@@ -347,17 +405,23 @@ export async function DELETE(
       // transaction, never the role the session was signed with.
       const actor = await resolveActiveActor(db, session)
       if (!actor) {
-        return NextResponse.json(
-          { error: 'Only a staff user of the company may deactivate a user' },
-          { status: 403 }
-        )
+        return {
+          kind: 'refused' as const,
+          response: NextResponse.json(
+            { error: 'Only a staff user of the company may deactivate a user' },
+            { status: 403 }
+          ),
+        }
       }
       const permError = actorPermissionRefusal(actor, session.user.tenantId, 'manageUsers')
-      if (permError) return permError
+      if (permError) return { kind: 'refused' as const, response: permError }
 
       // Cannot delete self
       if (id === actor.id) {
-        return NextResponse.json({ error: 'You cannot deactivate your own account' }, { status: 400 })
+        return {
+          kind: 'refused' as const,
+          response: NextResponse.json({ error: 'You cannot deactivate your own account' }, { status: 400 }),
+        }
       }
 
       // Check user exists (explicit tenant predicate, WSR-012)
@@ -373,12 +437,18 @@ export async function DELETE(
         .limit(1)
 
       if (!user) {
-        return NextResponse.json({ error: 'User not found' }, { status: 404 })
+        return {
+          kind: 'refused' as const,
+          response: NextResponse.json({ error: 'User not found' }, { status: 404 }),
+        }
       }
 
       // Role hierarchy: cannot deactivate users at or above your rank
       if (!canModifyUser(actor.role, user.role)) {
-        return NextResponse.json({ error: 'You do not have permission to deactivate this user' }, { status: 403 })
+        return {
+          kind: 'refused' as const,
+          response: NextResponse.json({ error: 'You do not have permission to deactivate this user' }, { status: 403 }),
+        }
       }
 
       // QA-021: a deactivation may not touch a person who holds a permission
@@ -390,13 +460,19 @@ export async function DELETE(
           customRoleId: user.customRoleId,
         })
         if (!grant.allowed) {
-          return NextResponse.json({ error: grant.message, code: grant.code }, { status: 403 })
+          return {
+            kind: 'refused' as const,
+            response: NextResponse.json({ error: grant.message, code: grant.code }, { status: 403 }),
+          }
         }
       }
 
       // Soft delete - set isActive to false
+      // The version of the sessions rises in the same statement as the deactivation,
+      // so a token of the person can never become valid again, even after a later
+      // reactivation.
       await db.update(users)
-        .set({ isActive: false, updatedAt: new Date() })
+        .set({ isActive: false, updatedAt: new Date(), sessionVersion: raiseSessionVersion })
         .where(and(eq(users.tenantId, session.user.tenantId), eq(users.id, id)))
 
       // Sync to accountTenants if user has a linked account
@@ -409,14 +485,25 @@ export async function DELETE(
           ))
       }
 
-      // Broadcast the change
-      logAndBroadcast(session.user.tenantId, 'user', 'deleted', id)
-
-      // B22: a deactivated person loses its live connections at once.
-      notifyUserScopeChanged(session.user.tenantId, id, 'disconnect')
-
-      return NextResponse.json({ success: true })
+      // The id travels out of the transaction: the notice below runs after the
+      // commit, and the id of the request is no longer in scope there.
+      return { kind: 'deleted' as const, id }
     })
+
+    // A refusal of the guards is the answer of the route.
+    if (outcome.kind === 'refused') return outcome.response
+
+    // The broadcast and the notice that closes the live connections of the person
+    // go out after the commit of the write, so a connection is never closed for a
+    // write that was rolled back (S-19, round 3): a client that reopens a
+    // connection at once reads the committed state, never the state of a
+    // transaction that is still open.
+    logAndBroadcast(session.user.tenantId, 'user', 'deleted', outcome.id)
+
+    // B22: a deactivated person loses its live connections at once.
+    notifyUserScopeChanged(session.user.tenantId, outcome.id, 'disconnect')
+
+    return NextResponse.json({ success: true })
   } catch (error) {
     // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
     const refusal = hierarchyErrorResponse(error)

@@ -13,6 +13,7 @@ import { updateCustomRoleSchema } from '@/lib/validation/schemas/role-permission
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { endSessionsWhere, notifySessionsEnded, peopleOfCustomRole, samePermissionSet } from '@/lib/auth/session-bump'
 
 // PUT /api/custom-roles/[id] — Update a custom role
 export async function PUT(
@@ -50,25 +51,33 @@ export async function PUT(
         return NextResponse.json({ error: 'Cannot base custom roles on owner' }, { status: 400 })
       }
 
-      // Check role exists (RLS scopes)
-      const existing = await db.query.customRoles.findFirst({
-        where: eq(customRoles.id, id),
-      })
+      // S-18 (round 3): the row of the role is locked before anything is read
+      // from it. Every writer of this role takes the same lock, so the state the
+      // decision of the bump is taken on is the state the write runs on.
+      const [existing] = await db
+        .select()
+        .from(customRoles)
+        .where(eq(customRoles.id, id))
+        .for('update')
       if (!existing) return { error: 'Custom role not found', status: 404 }
 
       // QA-021: the role the update would leave behind is checked as a whole
       // (base role + the overrides it would carry), before anything is written.
       const resultingBaseRole = baseRole ?? existing.baseRole
-      let resultingPermissions: Record<string, boolean> = permissions ?? {}
-      if (permissions === undefined) {
-        const currentOverrides = await db
-          .select()
-          .from(rolePermissionOverrides)
-          .where(eq(rolePermissionOverrides.customRoleId, id))
-        resultingPermissions = Object.fromEntries(
-          currentOverrides.map((o) => [o.permissionKey, o.isGranted])
-        )
-      }
+      // The overrides the role carries now. The grant check needs the permissions
+      // the update would leave behind, and the sessions of the people who hold the
+      // role end only when this write really changes them (#6b).
+      const currentOverrides = await db
+        .select({
+          permissionKey: rolePermissionOverrides.permissionKey,
+          isGranted: rolePermissionOverrides.isGranted,
+        })
+        .from(rolePermissionOverrides)
+        .where(eq(rolePermissionOverrides.customRoleId, id))
+      const currentPermissions: Record<string, boolean> = Object.fromEntries(
+        currentOverrides.map((o) => [o.permissionKey, o.isGranted])
+      )
+      const resultingPermissions: Record<string, boolean> = permissions ?? currentPermissions
       const grant = checkRoleGrant(grantActorOf(actor, session.user.tenantId), {
         role: resultingBaseRole,
         permissions: resultingPermissions,
@@ -88,27 +97,18 @@ export async function PUT(
       if (color !== undefined) updateData.color = color
       if (isActive !== undefined) updateData.isActive = isActive
 
-      const [updated] = await db.update(customRoles)
-        .set(updateData)
-        .where(eq(customRoles.id, id))
-        .returning()
+      // The overrides this write would leave behind: only the keys the route
+      // keeps (a known permission, and never an owner-only one that is granted).
+      const allPermissions = Object.keys(ROLE_PERMISSIONS) as Permission[]
+      const toInsert: Array<{
+        tenantId: string
+        customRoleId: string
+        permissionKey: string
+        isGranted: boolean
+        updatedBy: string
+      }> = []
 
-      // Update permissions if provided
       if (permissions !== undefined) {
-        // Delete existing custom role permissions
-        await db.delete(rolePermissionOverrides).where(
-          and(eq(rolePermissionOverrides.customRoleId, id))
-        )
-
-        const allPermissions = Object.keys(ROLE_PERMISSIONS) as Permission[]
-        const toInsert: Array<{
-          tenantId: string
-          customRoleId: string
-          permissionKey: string
-          isGranted: boolean
-          updatedBy: string
-        }> = []
-
         for (const [permKey, granted] of Object.entries(permissions)) {
           if (!allPermissions.includes(permKey as Permission)) continue
           if (granted && OWNER_ONLY_PERMISSIONS.includes(permKey as Permission)) continue
@@ -121,13 +121,63 @@ export async function PUT(
             updatedBy: session.user.id,
           })
         }
-
-        if (toInsert.length > 0) {
-          await db.insert(rolePermissionOverrides).values(toInsert)
-        }
       }
 
-      return { role: updated }
+      const [updated] = await db.update(customRoles)
+        .set(updateData)
+        .where(eq(customRoles.id, id))
+        .returning()
+
+      // Update permissions if provided. S-18 (round 3): the permissions are
+      // compared from the rows the delete really removed and the rows the insert
+      // really wrote, never from the read above. A request that commits between
+      // that read and these writes leaves rows the delete removes, and those rows
+      // are part of the change.
+      let removedPermissions = currentPermissions
+      let nextPermissions = currentPermissions
+      if (permissions !== undefined) {
+        const removed = await db
+          .delete(rolePermissionOverrides)
+          .where(and(eq(rolePermissionOverrides.customRoleId, id)))
+          .returning({
+            permissionKey: rolePermissionOverrides.permissionKey,
+            isGranted: rolePermissionOverrides.isGranted,
+          })
+        removedPermissions = Object.fromEntries(
+          removed.map((row) => [row.permissionKey, row.isGranted])
+        )
+
+        const inserted =
+          toInsert.length > 0
+            ? await db
+                .insert(rolePermissionOverrides)
+                .values(toInsert)
+                .returning({
+                  permissionKey: rolePermissionOverrides.permissionKey,
+                  isGranted: rolePermissionOverrides.isGranted,
+                })
+            : []
+        nextPermissions = Object.fromEntries(
+          inserted.map((row) => [row.permissionKey, row.isGranted])
+        )
+      }
+
+      // What the sessions of the people who hold the role may claim changes only
+      // when the permissions, the base role or the state of the role changes. A
+      // name, a colour or a description is not part of a session. The base role
+      // and the state come from the locked row above.
+      const claimsChanged =
+        !samePermissionSet(removedPermissions, nextPermissions) ||
+        (baseRole !== undefined && baseRole !== existing.baseRole) ||
+        (isActive !== undefined && isActive !== existing.isActive)
+
+      // A real change ends every session of every person who holds the role, in
+      // the SAME transaction as the write.
+      const ended = claimsChanged
+        ? await endSessionsWhere(db, peopleOfCustomRole(session.user.tenantId, id))
+        : []
+
+      return { role: updated, ended }
     })
 
     if (result instanceof NextResponse) return result
@@ -137,6 +187,8 @@ export async function PUT(
     }
 
     invalidatePermissionCache(session.user.tenantId)
+    // The live connections of the people whose sessions ended close after the commit.
+    notifySessionsEnded(result.ended)
     logAndBroadcast(session.user.tenantId, 'settings', 'updated', 'role-permissions', { userId: session.user.id })
 
     return NextResponse.json(result.role)

@@ -245,6 +245,15 @@ export const idParamSchema = z.object({
   id: uuidSchema,
 })
 
+/**
+ * The body of a route that takes no field: any JSON object is accepted.
+ *
+ * The route still reads the body through `validateBody`, so a request that is
+ * not JSON is refused with 415 and a malformed one with 400, exactly like a
+ * route with fields.
+ */
+export const anyJsonBodySchema = z.looseObject({})
+
 /** Optimistic locking mixin */
 export const optimisticLockSchema = z.object({
   expectedUpdatedAt: z.string().datetime().optional(),

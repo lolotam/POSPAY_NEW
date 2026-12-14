@@ -11,6 +11,7 @@ import { validateBody } from '@/lib/validation/helpers'
 import { resetRolePermissionsSchema } from '@/lib/validation/schemas/role-permissions'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { endSessionsWhere, notifySessionsEnded, peopleOfBuiltInRole } from '@/lib/auth/session-bump'
 
 // POST /api/role-permissions/reset — Reset a role's permissions to system defaults
 export async function POST(request: Request) {
@@ -37,18 +38,31 @@ export async function POST(request: Request) {
         return { error: NextResponse.json({ error: 'Owner permissions cannot be modified' }, { status: 400 }) }
       }
 
-      await db.delete(rolePermissionOverrides).where(
-        and(
-          eq(rolePermissionOverrides.role, role as typeof rolePermissionOverrides.role.enumValues[number]),
+      const removed = await db
+        .delete(rolePermissionOverrides)
+        .where(
+          and(
+            eq(rolePermissionOverrides.role, role as typeof rolePermissionOverrides.role.enumValues[number]),
+          )
         )
-      )
+        .returning({ id: rolePermissionOverrides.id })
 
-      return { ok: true }
+      // A reset that removes nothing is not a change: nothing ends. A reset that
+      // removes overrides ends every session of the people the role reaches, in
+      // the SAME transaction as the delete.
+      const ended =
+        removed.length > 0
+          ? await endSessionsWhere(db, peopleOfBuiltInRole(session.user.tenantId, role))
+          : []
+
+      return { ok: true, ended }
     })
 
     if ('error' in outcome) return outcome.error
 
     invalidatePermissionCache(session.user.tenantId)
+    // The live connections of the people whose sessions ended close after the commit.
+    notifySessionsEnded(outcome.ended)
     logAndBroadcast(session.user.tenantId, 'settings', 'updated', 'role-permissions', { userId: session.user.id })
 
     return NextResponse.json({ success: true })

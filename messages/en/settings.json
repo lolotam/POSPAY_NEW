@@ -402,7 +402,8 @@
       "update": "Update",
       "edit": "Edit",
       "activate": "Activate",
-      "deactivate": "Deactivate"
+      "deactivate": "Deactivate",
+      "revokeSessions": "Revoke sessions"
     },
     "fields": {
       "fullName": "Full Name",
@@ -456,7 +457,8 @@
       "invitationResent": "Invitation resent to {email}",
       "invitationCancelled": "Invitation cancelled",
       "warehousesUpdated": "Warehouse assignments updated",
-      "ownStatus": "You cannot change your own status"
+      "ownStatus": "You cannot change your own status",
+      "sessionsRevoked": "Sessions revoked"
     }
   },
   "aiConsent": {

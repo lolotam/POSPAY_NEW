@@ -50,9 +50,11 @@ export function ActivityTracker({
     sessionRef.current = session
   }, [session])
 
-  // Determine the correct login URL based on scope
+  // Determine the correct login URL based on scope. A session the server ended
+  // is not an explicit logout: the login page of the company is told why, so it
+  // never opens a new company session from the account session by itself.
   const loginUrl = scope === 'company' && tenantSlug
-    ? `/c/${tenantSlug}/login`
+    ? `/c/${tenantSlug}/login?reason=revoked`
     : '/login'
 
   // The endpoint that renews the cookie of the session, and reads whether the

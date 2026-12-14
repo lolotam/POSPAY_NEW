@@ -145,6 +145,10 @@ const C_ROUTES_WITHOUT_A_COMPANY_ONLY_SCREEN: readonly string[] = [
   'src/app/api/suppliers/[id]/route.ts',
   'src/app/api/suppliers/route.ts',
   'src/app/api/tenant/route.ts',
+  // POSPAY #6b: revoking the sessions of a person. The staff screen that
+  // offers it is partly company-only, so the action keeps its 403 for a
+  // branch-limited person and no listed screen calls it.
+  'src/app/api/users/[id]/revoke-sessions/route.ts',
   'src/app/api/users/[id]/route.ts',
   'src/app/api/users/[id]/scope/route.ts',
   'src/app/api/users/invites/[id]/resend/route.ts',

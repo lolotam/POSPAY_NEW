@@ -145,6 +145,7 @@ export default function StaffPage() {
   const [toggling, setToggling] = useState<string | null>(null)
   const [resending, setResending] = useState<string | null>(null)
   const [cancelling, setCancelling] = useState<string | null>(null)
+  const [revoking, setRevoking] = useState<string | null>(null)
 
   // Warehouse assignment state
   const [showWarehouseModal, setShowWarehouseModal] = useState(false)
@@ -420,6 +421,27 @@ export default function StaffPage() {
       toast.error(describeNetwork())
     } finally {
       setToggling(null)
+    }
+  }
+
+  async function revokeSessions(user: User) {
+    setRevoking(user.id)
+    try {
+      const res = await fetch(`/api/users/${user.id}/revoke-sessions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...errorContractHeaders() },
+        body: '{}',
+      })
+
+      if (res.ok) {
+        toast.success(t('staff.toasts.sessionsRevoked'))
+      } else {
+        toast.error(await describeFailure(res))
+      }
+    } catch {
+      toast.error(describeNetwork())
+    } finally {
+      setRevoking(null)
     }
   }
 
@@ -977,6 +999,25 @@ export default function StaffPage() {
             )}
 
             <div className="flex flex-wrap items-center justify-end gap-2 border-t border-pp-border pt-4">
+              {editingUser && (
+                <Button
+                  type="button"
+                  data-variant="secondary"
+                  pendingAnnouncement=""
+                  disabled={submitting || revoking === editingUser.id}
+                  onClick={() => {
+                    void revokeSessions(editingUser)
+                  }}
+                  className={cn(hierarchyStyles.secondaryButton, 'me-auto')}
+                >
+                  {revoking === editingUser.id ? (
+                    <Loader2 size={16} className="animate-spin" aria-hidden="true" />
+                  ) : (
+                    <ShieldX size={16} aria-hidden="true" />
+                  )}
+                  <span>{t('staff.actions.revokeSessions')}</span>
+                </Button>
+              )}
               <DialogClose
                 disabled={submitting}
                 render={

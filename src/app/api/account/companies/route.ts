@@ -319,7 +319,12 @@ export async function POST(request: NextRequest) {
       // when the account has no memberships yet, so parallel first-company requests
       // would both pass the check below; the accounts row always exists and serialises them.
       const [lockedAccount] = await tx
-        .select({ id: accounts.id, trialUsedAt: accounts.trialUsedAt })
+        .select({
+          id: accounts.id,
+          trialUsedAt: accounts.trialUsedAt,
+          // The hash the users row below copies, read under this lock (S-02).
+          passwordHash: accounts.passwordHash,
+        })
         .from(accounts)
         .where(eq(accounts.id, accountId))
         .for('update')
@@ -510,7 +515,9 @@ export async function POST(request: NextRequest) {
         accountId,
         email: account.email,
         fullName: account.fullName,
-        passwordHash: account.passwordHash,
+        // The hash of the locked account row, so a password sync that committed
+        // after the read above can never leave a stale copy on the new row.
+        passwordHash: lockedAccount?.passwordHash ?? account.passwordHash,
         role: 'owner',
       })
 

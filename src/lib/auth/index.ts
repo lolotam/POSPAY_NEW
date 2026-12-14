@@ -5,7 +5,7 @@ import jwt from 'jsonwebtoken'
 import crypto from 'crypto'
 import { db, withTenant } from '@/lib/db'
 import { users, tenants, accounts, accountTenants } from '@/lib/db/schema'
-import { eq, and } from 'drizzle-orm'
+import { eq, and, sql } from 'drizzle-orm'
 import { checkRateLimit, recordRateLimitAttempt, clearRateLimit, LOGIN_RATE_LIMIT } from '@/lib/auth/rate-limit'
 import { getClientIp } from '@/lib/http/client-ip'
 import { isAccountActive } from '@/lib/auth/account-status'
@@ -128,13 +128,23 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
             throw new Error('Invalid credentials')
           }
 
-          // 3. Validate password against users.passwordHash. An empty hash (cleared by a Google
-          // link of an unverified account) must never reach bcrypt: reject like a wrong password.
-          if (!user.passwordHash) {
+          // 3. Validate the password. A row linked to an account signs in with
+          // the account password (AC6): the account holds the one hash, and a
+          // link clears the copy the row carried (S-14). An unlinked row uses
+          // its own hash. An empty hash (cleared by a Google link of an
+          // unverified account, on the account and its rows alike) must never
+          // reach bcrypt: reject like a wrong password.
+          const passwordHash = user.accountId
+            ? (await db.query.accounts.findFirst({
+                where: eq(accounts.id, user.accountId),
+                columns: { passwordHash: true },
+              }))?.passwordHash
+            : user.passwordHash
+          if (!passwordHash) {
             await recordFailedAttempt(email)
             throw new Error('Invalid credentials')
           }
-          const isValidPassword = await bcrypt.compare(password, user.passwordHash)
+          const isValidPassword = await bcrypt.compare(password, passwordHash)
           if (!isValidPassword) {
             await recordFailedAttempt(email)
             throw new Error('Invalid credentials')
@@ -182,6 +192,8 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
             isSuperAdmin: user.isSuperAdmin,
             isOwner: user.role === 'owner',
             mode: 'company' as const,
+            // The version of the sessions of the person at the moment of the sign-in.
+            sessionVersion: user.sessionVersion,
             sessionToken: crypto.randomBytes(32).toString('hex'),
             _sessionMeta: { ip: reqIp, userAgent: reqUserAgent },
           }
@@ -228,11 +240,21 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
             jti?: string
             ip?: string
             userAgent?: string
+            /** The version of the sessions of the person when the token was issued. */
+            sv?: number
           }
 
           if (payload.type !== 'company-transfer') {
             throw new Error('Invalid token type')
           }
+
+          // S-10: the token is bound to the version of the sessions of the person
+          // at the moment it was issued, and a token that carries none cannot be
+          // told from a token of a session that was ended: it is refused.
+          if (typeof payload.sv !== 'number') {
+            throw new Error('Transfer token carries no session version')
+          }
+          const tokenVersion = payload.sv
 
           // Single use: consume the token id before any account, tenant or user work
           if (!(await consumeTransferTokenId(payload.jti))) {
@@ -272,31 +294,95 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
             throw new Error('No access to this company')
           }
 
-          // Find or create user record
-          let user = await withTenant(systemTenant(tenant.id, 'the authentication callbacks have no company session'), async (tdb) => {
-            return tdb.query.users.findFirst({
+          // Find or create the user record. The hash the row copies is read under a
+          // lock on the account row, inside the transaction that writes the users
+          // row: a password sync that commits between the earlier read and this copy
+          // would otherwise leave a stale hash on the new row (S-02).
+          //
+          // The transaction runs on the privileged login: accounts is a global table
+          // and app_user may not lock a row of it, so a tenant-scoped transaction
+          // cannot take this lock. The users row keeps its own tenant predicate, and
+          // the tenant context is set for it.
+          const { user, lockedAccount, lockedMembership } = await db.transaction(async (tx) => {
+            const [locked] = await tx
+              .select({
+                id: accounts.id,
+                email: accounts.email,
+                fullName: accounts.fullName,
+                passwordHash: accounts.passwordHash,
+                isActive: accounts.isActive,
+              })
+              .from(accounts)
+              .where(eq(accounts.id, accountId))
+              .for('update')
+
+            if (!locked) throw new Error('Account not found')
+            // S-13: the state of the account is read again under the lock, so an
+            // account that was deactivated after the first read refuses the sign-in.
+            if (!locked.isActive) throw new Error('Account is inactive')
+
+            await tx.execute(sql`SELECT set_config('app.tenant_id', ${tenant.id}, true)`)
+            // K2: the branch scope of the transaction, next to the tenant scope.
+            await tx.execute(sql`SELECT set_config('app.branch_ids', '*', true)`)
+
+            // S-13: the membership is read again under the lock, so a membership
+            // that was deactivated after the first read refuses the sign-in.
+            const [member] = await tx
+              .select({
+                role: accountTenants.role,
+                isOwner: accountTenants.isOwner,
+                customRoleId: accountTenants.customRoleId,
+                isActive: accountTenants.isActive,
+              })
+              .from(accountTenants)
+              .where(and(
+                eq(accountTenants.accountId, accountId),
+                eq(accountTenants.tenantId, tenant.id)
+              ))
+              .for('update')
+
+            if (!member) throw new Error('No access to this company')
+            if (!member.isActive) throw new Error('The access to this company is no longer active')
+
+            const existing = await tx.query.users.findFirst({
               where: and(
                 eq(users.accountId, accountId),
                 eq(users.tenantId, tenant.id)
               ),
             })
-          })
 
-          if (!user) {
-            const [newUser] = await withTenant(systemTenant(tenant.id, 'the authentication callbacks have no company session'), async (tdb) => {
-              return tdb.insert(users).values({
+            // S-10: the version of the sessions of the person, read inside the
+            // transaction that writes the row. A person who has no row in the
+            // company yet is at version 0.
+            const rowVersion = existing ? Number(existing.sessionVersion) : 0
+            if (rowVersion !== tokenVersion) {
+              throw new Error('The sessions of the person were ended after the token was issued')
+            }
+
+            // S-13: a row that is no longer active must not open a session.
+            if (existing && !existing.isActive) {
+              throw new Error('The person is no longer active in this company')
+            }
+
+            if (existing) {
+              return { user: existing, lockedAccount: locked, lockedMembership: member }
+            }
+
+            const [created] = await tx
+              .insert(users)
+              .values({
                 tenantId: tenant.id,
                 accountId: accountId,
-                email: account.email,
-                fullName: account.fullName || account.email.split('@')[0],
-                passwordHash: account.passwordHash || '',
-                role: membership.role,
+                email: locked.email,
+                fullName: locked.fullName || locked.email.split('@')[0],
+                passwordHash: locked.passwordHash || '',
+                role: member.role,
                 isActive: true,
                 isSuperAdmin: false,
-              }).returning()
-            })
-            user = newUser
-          }
+              })
+              .returning()
+            return { user: created, lockedAccount: locked, lockedMembership: member }
+          })
 
           // Update last login on account and user records
           const now = new Date()
@@ -322,19 +408,29 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
 
           return {
             id: user.id,
-            accountId: account.id,
-            email: account.email,
-            name: account.fullName,
-            role: membership.role,
-            customRoleId: user.customRoleId || membership.customRoleId || null,
+            accountId: lockedAccount.id,
+            email: lockedAccount.email,
+            name: lockedAccount.fullName,
+            // S-11 (round 3): the session is signed with the role of the ROW of
+            // the person in this company, never with the role of the membership:
+            // a person who was demoted in the company must not get the old role
+            // back through the account portal. Every role change of a linked
+            // person writes the membership in the same transaction, so the two
+            // agree; the row is the one the company manages.
+            role: user.role,
+            customRoleId: user.customRoleId || lockedMembership.customRoleId || null,
             tenantId: tenant.id,
             tenantSlug: tenant.slug,
             tenantName: tenant.name,
             businessType: tenant.businessType,
             aiEnabled: tenant.aiEnabled,
             isSuperAdmin: user.isSuperAdmin || false,
-            isOwner: membership.isOwner,
+            // The owner of a company is the person whose row says so, exactly as
+            // the credentials provider reads it.
+            isOwner: user.role === 'owner',
             mode: 'company' as const,
+            // The version of the sessions of the person at the moment of the sign-in.
+            sessionVersion: user.sessionVersion,
             sessionToken: crypto.randomBytes(32).toString('hex'),
             _sessionMeta: { ip: transferIp, userAgent: transferUA },
           }
@@ -405,6 +501,10 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         token.isOwner = user.isOwner
         token.mode = 'company'
         token.invalid = false
+        // The version of the sessions of the person this token is signed with. Every
+        // refresh compares it with the row for equality, so a bump on the row ends
+        // this token for good.
+        token.sv = typeof user.sessionVersion === 'number' ? user.sessionVersion : 0
 
         // Store session token for JWT tracking
         if (user.sessionToken) {
@@ -430,6 +530,13 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
 
       // Validate user and tenant on every request (users-first)
       if (!user && token.tenantId && token.id) {
+        // A token that was invalidated once stays invalid: only a new sign-in (the
+        // branch above, which resets `invalid`) can make it valid again. A refresh
+        // never re-validates it, whatever the database answers next.
+        if (token.invalid) {
+          return token
+        }
+
         try {
           // 1. Validate tenant is still active
           const tenant = await db.query.tenants.findFirst({
@@ -455,7 +562,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
                 eq(users.id, token.id as string),
                 eq(users.isActive, true)
               ),
-              columns: { id: true, accountId: true, passwordChangedAt: true },
+              columns: { id: true, accountId: true, sessionVersion: true, passwordChangedAt: true },
             })
           })
 
@@ -471,8 +578,30 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
             return token
           }
 
-          // 3. Invalidate session if password was changed after token was issued
-          if (userRecord.passwordChangedAt && token.iat) {
+          // 3. The version of the sessions of the person: an EQUALITY check. A
+          // company session relies on this alone. The timestamp of the password
+          // cannot carry it, because Auth.js re-signs the cookie with a fresh iat
+          // on every refresh, so a tab that keeps refreshing would outlive the
+          // change, and a sign-in in the very second of the change would be
+          // refused (S-04). A token signed before this column existed carries no
+          // version and counts as version 0.
+          const tokenVersion = typeof token.sv === 'number' ? token.sv : 0
+          const rowVersion = typeof userRecord.sessionVersion === 'number' ? userRecord.sessionVersion : 0
+          if (tokenVersion !== rowVersion) {
+            token.invalid = true
+            return token
+          }
+
+          // S-12: a token signed BEFORE this column existed carries no version. The
+          // equality check alone would accept it although a password change that
+          // happened before the upgrade already ended it, so a token without a
+          // version also passes the check the sessions relied on before the
+          // column: the timestamp of the password against the `iat` of the token.
+          if (
+            typeof token.sv !== 'number' &&
+            userRecord.passwordChangedAt &&
+            typeof token.iat === 'number'
+          ) {
             const pwChangedSec = Math.floor(userRecord.passwordChangedAt.getTime() / 1000)
             if (pwChangedSec >= token.iat) {
               token.invalid = true
@@ -480,15 +609,22 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
             }
           }
 
+          // A token that carried no version is re-signed with the version it was
+          // checked against, so the next refresh compares a version with a version
+          // (S-09).
+          token.sv = rowVersion
+
           token.logoUrl = tenant.logoUrl || undefined
           token.aiEnabled = tenant.aiEnabled
           token.businessType = tenant.businessType
-
-          if (token.invalid) {
-            token.invalid = false
-          }
         } catch (error) {
-          console.error('[JWT] Session validation DB error (keeping session):', error)
+          // S-17: a session that cannot be checked is not a session any more. The
+          // version of the sessions is what ends a session, so a read that fails
+          // ends it too (fail closed): nobody can keep a revoked token alive by
+          // making the read fail.
+          console.error('[JWT] Session validation DB error (ending session):', error)
+          token.invalid = true
+          return token
         }
       }
 
@@ -538,6 +674,10 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         session.user.logoUrl = token.logoUrl as string | undefined
         session.user.avatarUrl = token.avatarUrl as string | undefined
         session.user.sessionToken = token.sessionToken as string | undefined
+        // The version of the sessions this session was signed with: the realtime
+        // token is bound to it, so a token minted before a revoke cannot open a
+        // connection after it.
+        session.user.sessionVersion = typeof token.sv === 'number' ? token.sv : 0
       }
       return session
     },
@@ -571,6 +711,8 @@ declare module 'next-auth' {
     logoUrl?: string
     avatarUrl?: string
     sessionToken?: string
+    /** The version of the sessions of the person (`users.session_version`) at sign-in. */
+    sessionVersion?: number
     _sessionMeta?: { ip: string; userAgent: string }
   }
 
@@ -592,6 +734,8 @@ declare module 'next-auth' {
       logoUrl?: string
       avatarUrl?: string
       sessionToken?: string
+      /** The version of the sessions (users.session_version) the session was signed with. */
+      sessionVersion?: number
     }
   }
 
@@ -610,6 +754,8 @@ declare module 'next-auth' {
     isOwner: boolean
     mode: 'account' | 'company'
     invalid?: boolean
+    /** The version of the sessions of the person the token was signed with. */
+    sv?: number
     logoUrl?: string
     avatarUrl?: string
     sessionToken?: string
@@ -634,6 +780,8 @@ export interface CompanySession {
     isSuperAdmin: boolean
     isOwner: boolean
     mode: 'company'
+    /** The version of the sessions (users.session_version) the session was signed with. */
+    sessionVersion?: number
   }
 }
 

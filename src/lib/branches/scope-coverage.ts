@@ -124,6 +124,11 @@ export const SYSTEM_PATH_ALLOWLIST: readonly string[] = [
   // The staff password reset runs on the tenant of the token or of the payload.
   'src/app/api/auth/staff-forgot-password/route.ts',
   'src/app/api/auth/staff-reset-password/route.ts',
+  // The transfer token is minted from the account portal, which has no company
+  // session: the version of the sessions of the person is read on the company of
+  // the slug.
+  // account portal, no company session; auth = accountAuth + active membership
+  'src/app/api/account-auth/transfer/route.ts',
   // The account usage breakdown reads the storage of a company of the account.
   'src/app/api/account/usage/[tenantId]/breakdown/route.ts',
   // The client error report may arrive without a tenant at all.
@@ -317,6 +322,7 @@ export const PRIVILEGED_DB_REASONS: Readonly<Record<string, string>> = {
   // settings and the shared vehicle reference data sit outside the branch
   // hierarchy.
   'src/app/api/account-auth/heartbeat/route.ts': 'accounts',
+  // account portal, no company session; auth = accountAuth + active membership
   'src/app/api/account-auth/transfer/route.ts': 'tenants, account_tenants',
   'src/app/api/account-auth/validate/route.ts': 'accounts',
   'src/app/api/ai/chat/route.ts': 'tenants',
@@ -1189,6 +1195,7 @@ export const HANDLER_DISPOSITIONS: Readonly<Record<string, HandlerDisposition>> 
   "src/app/api/tenant/route.ts#PUT": { d: 'C', reason: 'Company profile write: the profile is the configuration of every branch.' },
   "src/app/api/tenants/[tenantId]/currency/route.ts#GET": { d: 'T', reason: "The company profile is the configuration every branch shares." },
   "src/app/api/users/[id]/route.ts#DELETE": { d: 'C', reason: "Staff administration and the scope grants are company-wide: a scoped person may not read or change them." },
+  "src/app/api/users/[id]/revoke-sessions/route.ts#POST": { d: 'C', reason: "Staff administration and the scope grants are company-wide: a scoped person may not read or change them." },
   "src/app/api/users/[id]/route.ts#GET": { d: 'C', reason: "Staff administration and the scope grants are company-wide: a scoped person may not read or change them." },
   "src/app/api/users/[id]/route.ts#PUT": { d: 'C', reason: "Staff administration and the scope grants are company-wide: a scoped person may not read or change them." },
   "src/app/api/users/[id]/scope/route.ts#GET": { d: 'C', reason: "Staff administration and the scope grants are company-wide: a scoped person may not read or change them." },

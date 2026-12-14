@@ -37,6 +37,7 @@ import {
   LogOut,
   Menu as MenuIcon,
   MessageCircle,
+  MonitorX,
   MoreVertical,
   PanelLeft,
   Check,
@@ -69,6 +70,7 @@ import { CompanySwitcher } from '@/components/layout/CompanySwitcher'
 import { BranchSwitcher } from '@/components/layout/BranchSwitcher'
 import { AlertBell } from '@/components/layout/AlertBell'
 import { ConnectionDot } from '@/components/ui/connection-status'
+import { toast } from '@/components/ui/toast'
 import { ThemeToggle } from '@/components/ui/theme-toggle'
 import { BugReportModal } from '@/components/modals/BugReportModal'
 import { SystemAnnouncement } from '@/components/layout/SystemAnnouncement'
@@ -455,6 +457,27 @@ export function TenantShell({
     window.location.href = `${basePath}/login?logout=true`
   }
 
+  // ── Logout from every device ─────────────────────────────────────────────
+  // The server raises the version of the sessions of this person, so every
+  // token of theirs dies at its next refresh; this device then signs out.
+  async function handleLogoutAllDevices() {
+    try {
+      const res = await fetch('/api/auth/logout-all', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      })
+      if (!res.ok) {
+        toast.error(tNav('logoutAllFailed'))
+        return
+      }
+    } catch {
+      toast.error(tNav('logoutAllFailed'))
+      return
+    }
+    await handleLogout()
+  }
+
   // ── Sidebar state ────────────────────────────────────────────────────────
   useEffect(() => {
     // Read the saved state after hydration, and never write it on mount.
@@ -665,6 +688,10 @@ export function TenantShell({
           <MenuSeparator />
           <LanguageMenuGroup />
           <MenuSeparator />
+          <MenuItem className="min-h-[44px]" onSelect={() => handleLogoutAllDevices()}>
+            <MonitorX aria-hidden="true" className="size-[14px]" />
+            {tNav('logoutAllDevices')}
+          </MenuItem>
           <MenuItem className="min-h-[44px]" destructive onSelect={() => { void handleLogout() }}>
             <LogOut aria-hidden="true" className="size-[14px]" />
             {tNav('logout')}
@@ -999,6 +1026,15 @@ export function TenantShell({
           <User aria-hidden="true" className="size-[16px] shrink-0" />
           {tNav('activityLog')}
         </Link>
+        <Button
+          type="button"
+          pendingAnnouncement=""
+          onClick={() => { void handleLogoutAllDevices() }}
+          className="flex min-h-[44px] w-full items-center gap-[8px] rounded-pp-md px-[8px] text-pp-sm text-pp-fg-soft transition-colors duration-[var(--pp-duration-fast)] ease-[var(--pp-ease)] hover:bg-pp-surface-2 hover:text-pp-fg"
+        >
+          <MonitorX aria-hidden="true" className="size-[16px] shrink-0" />
+          {tNav('logoutAllDevices')}
+        </Button>
         <button
           type="button"
           onClick={() => { void handleLogout() }}

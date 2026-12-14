@@ -154,17 +154,25 @@ function CompanyLoginForm({ slug }: { slug: string }) {
 
     // Check if already logged into this company
     const isExplicitLogout = searchParams.get('logout') === 'true'
+    // A session the server ended (a revoke, a deactivation, a password change) is
+    // not a logout the person asked for: the page must not open a new company
+    // session from the account session by itself. The person signs in again.
+    const isRevoked = searchParams.get('reason') === 'revoked'
 
     fetch('/api/auth/session')
       .then(res => res.ok ? res.json() : null)
       .then(data => {
-        if (data?.user?.tenantSlug === slug && !isExplicitLogout) {
+        // A session the server ended answers with a user whose id is empty,
+        // whatever the address says: the page must not open a new company
+        // session from the account session by itself in that case.
+        const endedByServer = Boolean(data?.user) && !data.user.id
+        if (data?.user?.tenantSlug === slug && !isExplicitLogout && !endedByServer) {
           // Station 4.13, P2-10: the session that is already open ends at
           // the same destination as the login with the password.
           destinationAfterLogin().then((destination) => router.push(destination))
         } else {
-          // Skip auto-transfer if user explicitly logged out
-          if (isExplicitLogout) {
+          // Skip auto-transfer if user explicitly logged out or the session was revoked
+          if (isExplicitLogout || isRevoked || endedByServer) {
             setCheckingSession(false)
             return
           }

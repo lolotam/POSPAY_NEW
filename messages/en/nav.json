@@ -13,6 +13,8 @@
   "settings": "Settings",
   "activityLog": "Activity Log",
   "logout": "Logout",
+  "logoutAllDevices": "Log out of all devices",
+  "logoutAllFailed": "Could not sign out of all devices. Please try again.",
   "closeMenu": "Close menu",
   "language": "Language",
   "account": "Account",

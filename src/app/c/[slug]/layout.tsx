@@ -67,8 +67,15 @@ async function CompanyLayoutContent({
   // ── AUTH CHECK ──
   const session = await auth()
 
-  if (!session || !session.user?.id) {
+  if (!session) {
     redirect(`/c/${slug}/login`)
+  }
+
+  // A session the server ended is not a missing session: the session callback
+  // answers a session whose user carries an empty id. The login page must not
+  // open a new company session from the account session by itself in that case.
+  if (!session.user?.id) {
+    redirect(`/c/${slug}/login?reason=revoked`)
   }
 
   // ── TENANT CONTEXT CHECK ──

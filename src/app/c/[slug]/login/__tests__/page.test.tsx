@@ -172,8 +172,12 @@ describe('CompanyLoginPage', () => {
   })
 
   it('redirects immediately with router.push when already signed in to the company', async () => {
+    // The session endpoint always names the person of a live session: the id is
+    // the proof that the server did not end it. A session whose id is empty is
+    // the shape of a session the server ended (src/lib/auth/index.ts), so the
+    // payload of a live session carries one.
     global.fetch = createFetchMock({
-      authSession: { user: { tenantSlug: 'acme' } },
+      authSession: { user: { id: 'user-1', tenantSlug: 'acme' } },
     })
 
     await renderLoginPage()
@@ -190,7 +194,7 @@ describe('CompanyLoginPage', () => {
     // the company it names is verified against the session.
     currentSearchParams = new URLSearchParams('destination=staff-documents&company=tenant-acme')
     global.fetch = createFetchMock({
-      authSession: { user: { tenantSlug: 'acme', tenantId: 'tenant-acme' } },
+      authSession: { user: { id: 'u-1', tenantSlug: 'acme', tenantId: 'tenant-acme' } },
     })
 
     await renderLoginPage()
@@ -200,6 +204,25 @@ describe('CompanyLoginPage', () => {
     })
 
     currentSearchParams = new URLSearchParams()
+  })
+
+  it('does not redirect and does not open a session from the account when the server ended the session', async () => {
+    global.fetch = createFetchMock({
+      // The id of the person is empty: the session was ended by the server
+      // (a revoke, a deactivation, a password change).
+      authSession: { user: { id: '', tenantSlug: '' } },
+      accountSession: { user: { id: 'acc-1', name: 'Sara Ali', email: 'sara@acme.test' } },
+    })
+
+    await renderLoginPage()
+
+    expect(await screen.findByRole('heading', { level: 2, name: 'Staff Sign In' })).toBeInTheDocument()
+    expect(mockPush).not.toHaveBeenCalled()
+    expect(global.fetch).not.toHaveBeenCalledWith('/api/account-auth/session')
+    expect(global.fetch).not.toHaveBeenCalledWith(
+      '/api/account-auth/transfer',
+      expect.anything(),
+    )
   })
 
   it('shows quick-login button when account session auto-transfer fails and retries transfer on click', async () => {

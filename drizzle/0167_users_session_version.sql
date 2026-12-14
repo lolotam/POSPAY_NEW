@@ -1,0 +1,13 @@
+-- The version of the sessions of a person (POSPAY #6b, part 1).
+--
+-- A company session is a JWT that Auth.js re-signs with a fresh `iat` on every
+-- refresh, so `password_changed_at` alone cannot end a session that keeps
+-- refreshing. The token carries the value of this counter it was signed with and
+-- the jwt callback compares the two for equality; every event that must end the
+-- open sessions of the person raises the counter by one in the same statement
+-- that changes the row.
+--
+-- This file keeps the drizzle-kit statement of this column alone: the other
+-- statements drizzle-kit generated next to it belong to migrations 0159, 0161
+-- and 0162, which are already applied.
+ALTER TABLE "users" ADD COLUMN IF NOT EXISTS "session_version" integer DEFAULT 0 NOT NULL;

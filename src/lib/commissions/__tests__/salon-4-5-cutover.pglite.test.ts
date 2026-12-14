@@ -16,6 +16,7 @@ import { eq } from 'drizzle-orm'
 import { NextRequest } from 'next/server'
 import * as schema from '@/lib/db/schema'
 import {
+  applyJournaledMigration,
   applyPendingMigrations,
   createMigratedPglite,
   pgliteAsPool,
@@ -208,6 +209,10 @@ describe('station 4.5 round 1: the cutover of migration 0158 (PGlite)', () => {
     // The companies exist BEFORE migration 0158 is applied: they are the
     // committed tenant set the cutover has to enumerate.
     pglite = await createMigratedPglite({ until: '0156_accounts_phone_optional' })
+    // The fixture is written with the schema of the repository, which carries the
+    // version of the sessions (0167): the column has to exist before the first
+    // insert of a person, whatever the fence of the cutover is.
+    await applyJournaledMigration(pglite, '0167_users_session_version')
     // The pool answers the seeding of the companies below, so it is built
     // before the first statement of the fixture and not after the migration.
     const basePool = pgliteAsPool(pglite)
