@@ -39,7 +39,7 @@ export async function GET(
     return await withTenant(session, async (db) => {
       // Verify warehouse exists (RLS scopes to tenant)
       const warehouse = await db.query.warehouses.findFirst({
-        where: eq(warehouses.id, warehouseId),
+        where: and(eq(warehouses.id, warehouseId), eq(warehouses.tenantId, session.user.tenantId)),
       })
 
       if (!warehouse) {
@@ -82,8 +82,8 @@ export async function GET(
       const [{ count }] = await db
         .select({ count: sql<number>`count(*)` })
         .from(warehouseStock)
-        .innerJoin(items, eq(warehouseStock.itemId, items.id))
-        .innerJoin(warehouses, eq(warehouseStock.warehouseId, warehouses.id))
+        .innerJoin(items, and(eq(warehouseStock.itemId, items.id), eq(items.tenantId, session.user.tenantId)))
+        .innerJoin(warehouses, and(eq(warehouseStock.warehouseId, warehouses.id), eq(warehouses.tenantId, session.user.tenantId)))
         .where(and(
           whereClause,
           search ? ilike(items.name, `%${escapeLikePattern(search)}%`) : sql`1=1`
@@ -116,8 +116,8 @@ export async function GET(
           }
         })
         .from(warehouseStock)
-        .innerJoin(items, eq(warehouseStock.itemId, items.id))
-        .innerJoin(warehouses, eq(warehouseStock.warehouseId, warehouses.id))
+        .innerJoin(items, and(eq(warehouseStock.itemId, items.id), eq(items.tenantId, session.user.tenantId)))
+        .innerJoin(warehouses, and(eq(warehouseStock.warehouseId, warehouses.id), eq(warehouses.tenantId, session.user.tenantId)))
         .where(and(
           whereClause,
           search ? ilike(items.name, `%${escapeLikePattern(search)}%`) : sql`1=1`
@@ -177,7 +177,7 @@ export async function POST(
     return await withTenantTransaction(session!, async (tx) => {
       // Verify warehouse exists (RLS scopes to tenant)
       const warehouse = await tx.query.warehouses.findFirst({
-        where: eq(warehouses.id, warehouseId),
+        where: and(eq(warehouses.id, warehouseId), eq(warehouses.tenantId, session!.user.tenantId)),
       })
 
       if (!warehouse) {
@@ -203,7 +203,7 @@ export async function POST(
 
       // Verify item exists (RLS scopes to tenant)
       const item = await tx.query.items.findFirst({
-        where: eq(items.id, itemId),
+        where: and(eq(items.id, itemId), eq(items.tenantId, session!.user.tenantId)),
       })
 
       if (!item) {
@@ -264,7 +264,7 @@ export async function POST(
 
         const [updated] = await tx.update(warehouseStock)
           .set(updates)
-          .where(eq(warehouseStock.id, stockRecord.id))
+          .where(and(eq(warehouseStock.id, stockRecord.id), eq(warehouseStock.tenantId, session!.user.tenantId)))
           .returning()
 
         logAndBroadcast(session!.user.tenantId, 'warehouse-stock', 'updated', warehouseId, { branchIds: [warehouse.branchId] })
@@ -319,7 +319,7 @@ export async function POST(
 
       const [updated] = await tx.update(warehouseStock)
         .set(updates)
-        .where(eq(warehouseStock.id, stockRecord.id))
+        .where(and(eq(warehouseStock.id, stockRecord.id), eq(warehouseStock.tenantId, session!.user.tenantId)))
         .returning()
 
       // Record stock movement. The branch of the movement was checked above,

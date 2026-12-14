@@ -577,7 +577,7 @@ export async function POST(
 
       // Fetch complete closing entry with reconciliation
       const completeClosing = await db.query.posClosingEntries.findFirst({
-        where: eq(posClosingEntries.id, closingEntry.id),
+        where: and(eq(posClosingEntries.id, closingEntry.id), eq(posClosingEntries.tenantId, session.user.tenantId)),
         with: {
           openingEntry: {
             with: {

@@ -108,6 +108,16 @@ export async function POST(
         return { error: NextResponse.json({ error: 'Cannot return items from a draft or cancelled purchase' }, { status: 400 }) }
       }
 
+      // The supplier of the invoice must belong to the company, checked
+      // before any write (T105 batch A review).
+      if (originalPurchase.supplierId) {
+        const [ownSupplier] = await tx.select({ id: suppliers.id }).from(suppliers)
+          .where(and(eq(suppliers.id, originalPurchase.supplierId), eq(suppliers.tenantId, session.user.tenantId)))
+        if (!ownSupplier) {
+          return { error: NextResponse.json({ error: 'The supplier of this purchase was not found' }, { status: 409 }) }
+        }
+      }
+
       // The currency of the tenant decides the number of decimals of every amount.
       const currency = await getTenantCurrency(tx, session.user.tenantId)
 
@@ -410,7 +420,7 @@ export async function POST(
                   currentStock: sql`GREATEST(0, ${warehouseStock.currentStock} - ${returnQty})`,
                   updatedAt: new Date(),
                 })
-                .where(eq(warehouseStock.id, existingStock.id))
+                .where(and(eq(warehouseStock.id, existingStock.id), eq(warehouseStock.tenantId, session.user.tenantId)))
             }
 
             // Create stock movement record
@@ -437,7 +447,7 @@ export async function POST(
         const [currentSupplier] = await tx
           .select({ balance: suppliers.balance })
           .from(suppliers)
-          .where(eq(suppliers.id, originalPurchase.supplierId))
+          .where(and(eq(suppliers.id, originalPurchase.supplierId), eq(suppliers.tenantId, session.user.tenantId)))
           .for('update')
 
         const previousBalance = moneyText(currentSupplier?.balance || '0', currency)
@@ -445,7 +455,7 @@ export async function POST(
 
         await tx.update(suppliers)
           .set({ balance: toDbAmount(newBalance, currency, { integerDigits: 11 }) })
-          .where(eq(suppliers.id, originalPurchase.supplierId))
+          .where(and(eq(suppliers.id, originalPurchase.supplierId), eq(suppliers.tenantId, session.user.tenantId)))
 
         await tx.insert(supplierBalanceAudit).values({
           tenantId: session.user.tenantId,

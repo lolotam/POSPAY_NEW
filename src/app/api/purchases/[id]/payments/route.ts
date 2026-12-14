@@ -38,7 +38,7 @@ export async function GET(
     const [purchase] = await db
       .select({ id: purchases.id, branchId: purchases.branchId })
       .from(purchases)
-      .where(eq(purchases.id, id))
+      .where(and(eq(purchases.id, id), eq(purchases.tenantId, session.user.tenantId)))
 
     // Station 1.9b, disposition P: the payments are the children of the
     // invoice, so the parent is checked first and a hidden parent answers like
@@ -62,8 +62,8 @@ export async function GET(
         createdAt: purchasePayments.createdAt,
       })
       .from(purchasePayments)
-      .leftJoin(users, eq(purchasePayments.createdBy, users.id))
-      .where(eq(purchasePayments.purchaseId, id))
+      .leftJoin(users, and(eq(purchasePayments.createdBy, users.id), eq(users.tenantId, session.user.tenantId)))
+      .where(and(eq(purchasePayments.purchaseId, id), eq(purchasePayments.tenantId, session.user.tenantId)))
       .orderBy(desc(purchasePayments.createdAt))
 
     // Fetch PE-based payment entry references for this purchase
@@ -80,11 +80,12 @@ export async function GET(
         paidAmount: paymentEntries.paidAmount,
       })
       .from(paymentEntryReferences)
-      .innerJoin(paymentEntries, eq(paymentEntryReferences.paymentEntryId, paymentEntries.id))
+      .innerJoin(paymentEntries, and(eq(paymentEntryReferences.paymentEntryId, paymentEntries.id), eq(paymentEntries.tenantId, session.user.tenantId)))
       .where(
         and(
           eq(paymentEntryReferences.referenceType, 'purchase'),
           eq(paymentEntryReferences.referenceId, id),
+          eq(paymentEntryReferences.tenantId, session.user.tenantId),
           eq(paymentEntries.status, 'submitted')
         )
       )
@@ -100,12 +101,13 @@ export async function GET(
         postingDate: journalEntries.postingDate,
       })
       .from(paymentEntryReferences)
-      .innerJoin(journalEntryItems, eq(paymentEntryReferences.sourceJeItemId, journalEntryItems.id))
-      .innerJoin(journalEntries, eq(journalEntryItems.journalEntryId, journalEntries.id))
+      .innerJoin(journalEntryItems, and(eq(paymentEntryReferences.sourceJeItemId, journalEntryItems.id), eq(journalEntryItems.tenantId, session.user.tenantId)))
+      .innerJoin(journalEntries, and(eq(journalEntryItems.journalEntryId, journalEntries.id), eq(journalEntries.tenantId, session.user.tenantId)))
       .where(
         and(
           eq(paymentEntryReferences.referenceType, 'purchase'),
           eq(paymentEntryReferences.referenceId, id),
+          eq(paymentEntryReferences.tenantId, session.user.tenantId),
           isNotNull(paymentEntryReferences.sourceJeItemId)
         )
       )
@@ -205,7 +207,7 @@ export async function POST(
     const [purchase] = await tx
       .select()
       .from(purchases)
-      .where(eq(purchases.id, id))
+      .where(and(eq(purchases.id, id), eq(purchases.tenantId, session.user.tenantId)))
       .for('update')
 
     // Station 1.9, K6: the invoice is a row of a branch, so the branch it
@@ -227,6 +229,17 @@ export async function POST(
 
     if (purchase.status === 'paid') {
       return { error: NextResponse.json({ error: 'Purchase is already fully paid' }, { status: 400 }) }
+    }
+
+    // The supplier of the invoice must belong to the company: a reference to
+    // a supplier of another company would skip the balance and still record
+    // the payment (T105 batch A review). Checked before any write.
+    if (purchase.supplierId) {
+      const [ownSupplier] = await tx.select({ id: suppliers.id }).from(suppliers)
+        .where(and(eq(suppliers.id, purchase.supplierId), eq(suppliers.tenantId, session.user.tenantId)))
+      if (!ownSupplier) {
+        return { error: NextResponse.json({ error: 'The supplier of this purchase was not found' }, { status: 409 }) }
+      }
     }
 
     const totalAmountStr = subMoney(purchase.total, '0', currency)
@@ -277,7 +290,7 @@ export async function POST(
         status: newStatus,
         updatedAt: new Date(),
       })
-      .where(eq(purchases.id, id))
+      .where(and(eq(purchases.id, id), eq(purchases.tenantId, session.user.tenantId)))
 
     // Update supplier balance with audit trail (reduce what we owe them)
     if (purchase.supplierId) {
@@ -285,7 +298,7 @@ export async function POST(
       const [currentSupplier] = await tx
         .select({ balance: suppliers.balance })
         .from(suppliers)
-        .where(eq(suppliers.id, purchase.supplierId))
+        .where(and(eq(suppliers.id, purchase.supplierId), eq(suppliers.tenantId, session.user.tenantId)))
         .for('update')
 
       const previousBalanceStr = currentSupplier?.balance || '0'
@@ -293,7 +306,7 @@ export async function POST(
 
       await tx.update(suppliers)
         .set({ balance: toDbAmount(newBalanceStr, currency, { integerDigits: 11 }) })
-        .where(eq(suppliers.id, purchase.supplierId))
+        .where(and(eq(suppliers.id, purchase.supplierId), eq(suppliers.tenantId, session.user.tenantId)))
 
       // Create audit record
       await tx.insert(supplierBalanceAudit).values({
