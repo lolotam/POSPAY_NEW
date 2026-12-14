@@ -166,7 +166,9 @@ interface InsuranceEstimate {
   revisions: Revision[]
 }
 
-const statusConfig: Record<string, { color: string; bgColor: string; icon: React.ComponentType<{ size?: number }>; labelKey: string }> = {
+type AutoServiceKey = Parameters<ReturnType<typeof useTranslations<'autoService'>>>[0]
+
+const statusConfig: Record<string, { color: string; bgColor: string; icon: React.ComponentType<{ size?: number }>; labelKey: AutoServiceKey }> = {
   draft: { color: 'text-pp-fg-soft', bgColor: 'bg-pp-surface-2', icon: FileText, labelKey: 'insurance.detail.status.draft' },
   submitted: { color: 'text-pp-info', bgColor: 'bg-pp-info-soft', icon: Clock, labelKey: 'insurance.detail.status.submitted' },
   under_review: { color: 'text-pp-warning', bgColor: 'bg-pp-warning-soft', icon: AlertCircle, labelKey: 'insurance.detail.status.under_review' },
@@ -185,7 +187,7 @@ const itemStatusColors: Record<string, string> = {
   requires_reinspection: 'bg-pp-info-soft text-pp-info',
 }
 
-const itemStatusKeys: Record<string, string> = {
+const itemStatusKeys: Record<string, AutoServiceKey> = {
   pending: 'insurance.detail.itemStatus.pending',
   approved: 'insurance.detail.itemStatus.approved',
   price_adjusted: 'insurance.detail.itemStatus.price_adjusted',
@@ -193,13 +195,13 @@ const itemStatusKeys: Record<string, string> = {
   requires_reinspection: 'insurance.detail.itemStatus.requires_reinspection',
 }
 
-const reviewStatusKeys: Record<string, string> = {
+const reviewStatusKeys: Record<string, AutoServiceKey> = {
   approved: 'insurance.detail.reviewStatus.approved',
   partially_approved: 'insurance.detail.reviewStatus.partially_approved',
   rejected: 'insurance.detail.reviewStatus.rejected',
 }
 
-const estimateTypeKeys: Record<string, string> = {
+const estimateTypeKeys: Record<string, AutoServiceKey> = {
   insurance: 'insurance.detail.type.insurance',
   direct: 'insurance.detail.type.direct',
 }
