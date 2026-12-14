@@ -1,7 +1,7 @@
 'use client'
 
 import { useTranslations } from 'next-intl'
-import { labelKey } from '../_components/dealership-labels'
+import { enumLabel } from '../_components/dealership-labels'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 import { useFormatting } from '@/hooks/useFormatting'
 
@@ -227,7 +227,7 @@ function DealerPaymentsPageInner() {
                   <td className="px-4 py-3">
                     <span className="inline-flex items-center gap-1 text-sm text-pp-fg-soft">
                       <CreditCard size={14} className="text-pp-fg-muted" />
-                      {t(labelKey(typeLabels, payment.type))}
+                      {enumLabel(t, typeLabels, payment.type)}
                     </span>
                   </td>
                   <td className="px-4 py-3">
@@ -241,18 +241,18 @@ function DealerPaymentsPageInner() {
                       ) : (
                         <ArrowUpRight size={14} />
                       )}
-                      {t(labelKey(directionLabels, payment.direction))}
+                      {enumLabel(t, directionLabels, payment.direction)}
                     </span>
                   </td>
                   <td className="px-4 py-3 text-end font-mono text-xs sm:text-sm font-medium text-pp-fg tabular-nums">
                     <bdi dir="ltr">{formatAmount(payment.amount, currency)}</bdi>
                   </td>
                   <td className="px-4 py-3 text-sm text-pp-fg-soft">
-                    {payment.paymentMethod ? t(labelKey(methodLabels, payment.paymentMethod)) : '-'}
+                    {payment.paymentMethod ? enumLabel(t, methodLabels, payment.paymentMethod) : '-'}
                   </td>
                   <td className="px-4 py-3">
                     <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${statusColors[payment.status] || 'bg-pp-surface-2 text-pp-fg-soft'}`}>
-                      {t(labelKey(statusLabels, payment.status))}
+                      {enumLabel(t, statusLabels, payment.status)}
                     </span>
                   </td>
                   <td className="px-4 py-3 text-sm text-pp-fg-muted">

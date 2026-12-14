@@ -1,7 +1,7 @@
 'use client'
 
 import { useLocale, useTranslations } from 'next-intl'
-import { dealershipVehicleLabel, vehicleConditionKeys, labelKey } from '../_components/dealership-labels'
+import { dealershipVehicleLabel, vehicleConditionKeys, enumLabel } from '../_components/dealership-labels'
 
 import { useState, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
@@ -277,7 +277,7 @@ export default function VehicleInventoryPage() {
                     {vehicle.vin ? <bdi dir="ltr">{`...${vehicle.vin.slice(-6)}`}</bdi> : '-'}
                   </td>
                   <td className="px-4 py-3">
-                    <span className="capitalize text-pp-fg-soft">{vehicle.condition ? t(labelKey(vehicleConditionKeys, vehicle.condition)) : vehicle.condition}</span>
+                    <span className="capitalize text-pp-fg-soft">{vehicle.condition ? enumLabel(t, vehicleConditionKeys, vehicle.condition) : vehicle.condition}</span>
                   </td>
                   <td className="px-4 py-3 text-end text-pp-fg-muted tabular-nums">
                     {vehicle.mileage != null ? formatting.formatCount(vehicle.mileage) : '-'}
@@ -287,7 +287,7 @@ export default function VehicleInventoryPage() {
                   </td>
                   <td className="px-4 py-3">
                     <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${statusColors[vehicle.status] || 'bg-pp-surface-2 text-pp-fg-soft'}`}>
-                      {t(labelKey(statusLabels, vehicle.status))}
+                      {enumLabel(t, statusLabels, vehicle.status)}
                     </span>
                   </td>
                   <td className="px-4 py-3 text-end" onClick={(e) => e.stopPropagation()}>

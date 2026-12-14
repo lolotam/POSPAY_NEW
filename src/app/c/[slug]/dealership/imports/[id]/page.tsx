@@ -1,7 +1,7 @@
 'use client'
 
 import { useLocale, useTranslations } from 'next-intl'
-import { documentStatusKeys, documentTypeKeys, labelKey, localizeApiError } from '../../_components/dealership-labels'
+import { documentStatusKeys, documentTypeKeys, enumLabel, localizeApiError } from '../../_components/dealership-labels'
 
 import { useState, useCallback, use } from 'react'
 import { useRouter } from 'next/navigation'
@@ -203,7 +203,7 @@ function ImportDetailPageInner({ params }: { params: Promise<{ slug: string; id:
             <div className="flex items-center gap-3 flex-wrap">
               <h1 className="text-2xl font-bold text-pp-fg"><bdi dir="ltr">{data.importNo}</bdi></h1>
               <span className={`px-2.5 py-1 rounded-full text-xs font-medium ${statusColors[data.status] || 'bg-pp-surface-2 text-pp-fg-soft'}`}>
-                {t(labelKey(statusLabels, data.status))}
+                {enumLabel(t, statusLabels, data.status)}
               </span>
             </div>
             <p className="text-sm text-pp-fg-muted mt-1">
@@ -627,7 +627,7 @@ function DocumentsTab({ documents, importId, tenantSlug: _tenantSlug }: { docume
                   </td>
                   <td className="px-4 py-3">
                     <span className="text-sm text-pp-fg-soft capitalize">
-                      {t(labelKey(documentTypeKeys, doc.documentType))}
+                      {enumLabel(t, documentTypeKeys, doc.documentType)}
                     </span>
                   </td>
                   <td className="px-4 py-3">
@@ -643,7 +643,7 @@ function DocumentsTab({ documents, importId, tenantSlug: _tenantSlug }: { docume
                           ? 'bg-pp-success-soft text-pp-success'
                           : 'bg-pp-surface-2 text-pp-fg-soft'
                     }`}>
-                      {doc.isExpired ? t('importsDetail.expired') : doc.status ? t(labelKey(documentStatusKeys, doc.status)) : doc.status}
+                      {doc.isExpired ? t('importsDetail.expired') : doc.status ? enumLabel(t, documentStatusKeys, doc.status) : doc.status}
                     </span>
                   </td>
                   <td className="px-4 py-3 text-sm text-pp-fg-muted">

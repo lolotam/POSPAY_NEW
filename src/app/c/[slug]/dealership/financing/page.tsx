@@ -1,7 +1,7 @@
 'use client'
 
 import { useTranslations } from 'next-intl'
-import { labelKey } from '../_components/dealership-labels'
+import { enumLabel } from '../_components/dealership-labels'
 import { useFormatting } from '@/hooks/useFormatting'
 
 import { useState } from 'react'
@@ -154,7 +154,7 @@ export default function FinancingOptionsPage() {
                     </div>
                   </td>
                   <td className="px-4 py-3 text-pp-fg-soft">
-                    {opt.loanType && t(labelKey(loanTypeLabels, opt.loanType))}
+                    {opt.loanType && enumLabel(t, loanTypeLabels, opt.loanType)}
                   </td>
                   <td className="px-4 py-3 text-pp-fg-muted tabular-nums">
                     {opt.interestRateMin && opt.interestRateMax

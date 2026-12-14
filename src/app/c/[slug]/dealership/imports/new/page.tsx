@@ -2,7 +2,7 @@
 
 import { useTranslations } from 'next-intl'
 import { useFormatting } from '@/hooks/useFormatting'
-import { currencyNameKeys, labelKey, localizeApiError } from '../../_components/dealership-labels'
+import { currencyNameKeys, enumLabel, localizeApiError } from '../../_components/dealership-labels'
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
@@ -775,7 +775,7 @@ function NewImportPageInner() {
                     className="min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-sm border border-pp-border-strong rounded bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
                   >
                     {IMPORT_PURCHASE_CURRENCIES.map((cur) => (
-                      <option key={cur.code} value={cur.code}>{t('importsNew.currencyOption', { code: cur.code, name: t(labelKey(currencyNameKeys, cur.code)) })}</option>
+                      <option key={cur.code} value={cur.code}>{t('importsNew.currencyOption', { code: cur.code, name: enumLabel(t, currencyNameKeys, cur.code) })}</option>
                     ))}
                   </select>
                 </div>

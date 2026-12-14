@@ -1,7 +1,7 @@
 'use client'
 
 import { useTranslations } from 'next-intl'
-import { labelKey } from '../_components/dealership-labels'
+import { enumLabel } from '../_components/dealership-labels'
 import { useFormatting } from '@/hooks/useFormatting'
 
 import { useState } from 'react'
@@ -233,7 +233,7 @@ export default function VehicleSalesPage() {
                   </td>
                   <td className="px-4 py-3">
                     <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${statusColors[sale.status] || 'bg-pp-surface-2 text-pp-fg-soft'}`}>
-                      {t(labelKey(statusLabels, sale.status))}
+                      {enumLabel(t, statusLabels, sale.status)}
                     </span>
                   </td>
                   <td className="px-4 py-3 text-end">

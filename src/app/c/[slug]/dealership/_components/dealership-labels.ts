@@ -152,6 +152,20 @@ export function labelKey<Key extends string>(
   return value && Object.hasOwn(keys, value) ? keys[value] : 'shared.unknown'
 }
 
+/**
+ * The label of a stored enum value. A value the map does not know is shown as
+ * it is stored, never hidden behind "unknown": the column of the record is free
+ * text in places and other screens write their own values into it.
+ */
+export function enumLabel<Key extends string>(
+  translate: (key: Key) => string,
+  keys: Readonly<Record<string, Key>>,
+  value: string | null | undefined,
+): string {
+  if (!value) return translate('shared.unknown' as Key)
+  return Object.hasOwn(keys, value) ? translate(keys[value]) : value
+}
+
 type ApiErrorKey = (typeof apiErrorKeys)[keyof typeof apiErrorKeys]
 
 export function localizeApiError(

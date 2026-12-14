@@ -1,7 +1,7 @@
 'use client'
 
 import { useLocale, useTranslations } from 'next-intl'
-import { documentStatusKeys, documentTypeKeys, paymentDirectionKeys, paymentMethodKeys, paymentTypeKeys, labelKey, localizeApiError } from '../../_components/dealership-labels'
+import { documentStatusKeys, documentTypeKeys, paymentDirectionKeys, paymentMethodKeys, paymentTypeKeys, enumLabel, localizeApiError } from '../../_components/dealership-labels'
 import { useFormatting } from '@/hooks/useFormatting'
 
 import { useState, useCallback, use } from 'react'
@@ -293,12 +293,12 @@ function DealerDetailPageInner({ params }: { params: Promise<{ slug: string; id:
             <div className="flex flex-wrap items-center gap-3">
               <h1 className="text-2xl font-bold text-pp-fg">{dealer.name}</h1>
               <span className={`px-2.5 py-1 rounded-full text-xs font-medium ${statusColors[dealer.status || 'active'] || 'bg-pp-surface-2 text-pp-fg-soft'}`}>
-                {t(labelKey(dealerStatusKeys, dealer.status || 'active'))}
+                {enumLabel(t, dealerStatusKeys, dealer.status || 'active')}
               </span>
             </div>
             <p className="text-sm text-pp-fg-muted mt-1">
               <bdi dir="ltr">{dealer.code}</bdi>
-              {dealer.type ? t('dealersDetail.detailSeparator', { value: t(labelKey(typeLabels, dealer.type)) }) : ''}
+              {dealer.type ? t('dealersDetail.detailSeparator', { value: enumLabel(t, typeLabels, dealer.type) }) : ''}
               {dealer.territory ? ` | ${dealer.territory}` : ''}
             </p>
           </div>
@@ -369,7 +369,7 @@ function OverviewTab({ dealer, balance, creditLimit, currency }: { dealer: Deale
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <InfoField label={t('shared.name')} value={dealer.name} />
               <InfoField label={t('shared.code')} value={dealer.code} mono />
-              <InfoField label={t('shared.type')} value={dealer.type ? t(labelKey(typeLabels, dealer.type)) : null} />
+              <InfoField label={t('shared.type')} value={dealer.type ? enumLabel(t, typeLabels, dealer.type) : null} />
               <InfoField label={t('shared.territory')} value={dealer.territory} icon={<MapPin size={14} />} />
               <InfoField label={t('dealersDetail.paymentTerms')} value={dealer.paymentTermDays ? t('dealersDetail.paymentDays', { count: dealer.paymentTermDays, number: formatting.formatCount(dealer.paymentTermDays) }) : null} />
               <InfoField label={t('shared.active')} value={dealer.isActive ? t('shared.yes') : t('shared.no')} />
@@ -572,7 +572,7 @@ function InventoryTab({ allocations, tenantSlug, currency }: { allocations: Deal
                 </td>
                 <td className="px-4 py-3">
                   <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${allocationStatusColors[alloc.status] || 'bg-pp-surface-2 text-pp-fg-soft'}`}>
-                    {t(labelKey(allocationStatusKeys, alloc.status))}
+                    {enumLabel(t, allocationStatusKeys, alloc.status)}
                   </span>
                 </td>
                 <td className="px-4 py-3 text-xs sm:text-sm text-end text-pp-fg font-medium tabular-nums">
@@ -624,7 +624,7 @@ function PaymentsTab({ payments, currency }: { payments: DealerPayment[]; curren
             return (
               <tr key={payment.id} className="hover:bg-pp-surface-2">
                 <td className="px-4 py-3 text-xs sm:text-sm font-mono text-pp-fg"><bdi dir="ltr">{payment.paymentNo}</bdi></td>
-                <td className="px-4 py-3 text-xs sm:text-sm text-pp-fg-soft capitalize">{t(labelKey(paymentTypeKeys, payment.type))}</td>
+                <td className="px-4 py-3 text-xs sm:text-sm text-pp-fg-soft capitalize">{enumLabel(t, paymentTypeKeys, payment.type)}</td>
                 <td className="px-4 py-3">
                   <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${
                     payment.direction === 'inbound'
@@ -638,11 +638,11 @@ function PaymentsTab({ payments, currency }: { payments: DealerPayment[]; curren
                   <bdi dir="ltr">{formatting.formatMoney(payment.amount || '0', { currency, symbol: false })}</bdi>
                 </td>
                 <td className="px-4 py-3 text-xs sm:text-sm text-pp-fg-soft capitalize">
-                  {payment.paymentMethod ? t(labelKey(paymentMethodKeys, payment.paymentMethod)) : '-'}
+                  {payment.paymentMethod ? enumLabel(t, paymentMethodKeys, payment.paymentMethod) : '-'}
                 </td>
                 <td className="px-4 py-3">
                   <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${paymentStatusColors[payment.status] || 'bg-pp-surface-2 text-pp-fg-soft'}`}>
-                    {t(labelKey(paymentStatusKeys, payment.status))}
+                    {enumLabel(t, paymentStatusKeys, payment.status)}
                   </span>
                 </td>
                 <td className="px-4 py-3 text-xs sm:text-sm text-pp-fg-muted">
@@ -728,8 +728,8 @@ function StatementTab({ statement, currency }: { statement: Statement | null; cu
                     <td className="px-4 py-3 text-xs sm:text-sm font-mono text-pp-fg"><bdi dir="ltr">{entry.paymentNo}</bdi></td>
                     <td className="px-4 py-3 text-xs sm:text-sm text-pp-fg-soft capitalize">
                       {t('dealersDetail.statementEntry', {
-                        type: t(labelKey(paymentTypeKeys, entry.type)),
-                        direction: t(labelKey(paymentDirectionKeys, entry.direction)),
+                        type: enumLabel(t, paymentTypeKeys, entry.type),
+                        direction: enumLabel(t, paymentDirectionKeys, entry.direction),
                       })}
                       {entry.notes && <span className="text-pp-fg-muted"> - {entry.notes}</span>}
                     </td>
@@ -844,7 +844,7 @@ function DocumentsTab({ documents, dealerId }: { documents: VehicleDocument[]; d
                     </div>
                   </td>
                   <td className="px-4 py-3 text-xs sm:text-sm text-pp-fg-soft capitalize">
-                    {t(labelKey(documentTypeKeys, doc.documentType))}
+                    {enumLabel(t, documentTypeKeys, doc.documentType)}
                   </td>
                   <td className="px-4 py-3 text-xs sm:text-sm text-pp-fg-soft font-mono">
                     {doc.documentNo ? <bdi dir="ltr">{doc.documentNo}</bdi> : '-'}
@@ -857,7 +857,7 @@ function DocumentsTab({ documents, dealerId }: { documents: VehicleDocument[]; d
                           ? 'bg-pp-success-soft text-pp-success'
                           : 'bg-pp-surface-2 text-pp-fg-soft'
                     }`}>
-                      {doc.isExpired ? t('dealersDetail.expired') : doc.status ? t(labelKey(documentStatusKeys, doc.status)) : doc.status}
+                      {doc.isExpired ? t('dealersDetail.expired') : doc.status ? enumLabel(t, documentStatusKeys, doc.status) : doc.status}
                     </span>
                   </td>
                   <td className="px-4 py-3 text-xs sm:text-sm text-pp-fg-muted">

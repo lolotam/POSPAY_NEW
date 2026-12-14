@@ -1,7 +1,7 @@
 'use client'
 
 import { useTranslations } from 'next-intl'
-import { tradeInConditionKeys, labelKey } from '../_components/dealership-labels'
+import { tradeInConditionKeys, enumLabel } from '../_components/dealership-labels'
 import { useFormatting } from '@/hooks/useFormatting'
 
 import { useState } from 'react'
@@ -202,7 +202,7 @@ export default function TradeInsPage() {
                     {ti.mileage != null ? formatting.formatCount(ti.mileage) : '-'}
                   </td>
                   <td className="px-4 py-3">
-                    <span className="capitalize text-pp-fg-soft">{ti.condition ? t(labelKey(tradeInConditionKeys, ti.condition)) : ti.condition}</span>
+                    <span className="capitalize text-pp-fg-soft">{ti.condition ? enumLabel(t, tradeInConditionKeys, ti.condition) : ti.condition}</span>
                   </td>
                   <td className="px-4 py-3 text-end font-medium text-pp-fg tabular-nums">
                     {ti.appraisalValue ? <bdi dir="ltr">{formatting.formatMoney(ti.appraisalValue, { currency, symbol: false })}</bdi> : '-'}
@@ -212,7 +212,7 @@ export default function TradeInsPage() {
                   </td>
                   <td className="px-4 py-3">
                     <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${statusColors[ti.status] || 'bg-pp-surface-2 text-pp-fg-soft'}`}>
-                      {t(labelKey(statusLabels, ti.status))}
+                      {enumLabel(t, statusLabels, ti.status)}
                     </span>
                   </td>
                   <td className="px-4 py-3 text-end">

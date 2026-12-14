@@ -1,7 +1,7 @@
 'use client'
 
 import { useTranslations } from 'next-intl'
-import { dealershipVehicleLabel, bodyTypeKeys, drivetrainKeys, fuelTypeKeys, transmissionKeys, vehicleConditionKeys, labelKey } from '../../_components/dealership-labels'
+import { dealershipVehicleLabel, bodyTypeKeys, drivetrainKeys, fuelTypeKeys, transmissionKeys, vehicleConditionKeys, enumLabel } from '../../_components/dealership-labels'
 import { useFormatting } from '@/hooks/useFormatting'
 
 import { useState, useCallback, use } from 'react'
@@ -156,7 +156,7 @@ export default function VehicleDetailPage({ params }: { params: Promise<{ slug: 
                 {vehicleTitle(vehicle) || vehicle.stockNo}
               </h1>
               <span className={`px-2.5 py-1 rounded-full text-xs font-medium ${statusColors[vehicle.status] || 'bg-pp-surface-2 text-pp-fg-soft'}`}>
-                {t(labelKey(statusLabels, vehicle.status))}
+                {enumLabel(t, statusLabels, vehicle.status)}
               </span>
             </div>
             <p className="text-sm text-pp-fg-muted mt-1">
@@ -182,18 +182,18 @@ export default function VehicleDetailPage({ params }: { params: Promise<{ slug: 
               <InfoField label={t('shared.year')} value={vehicle.year?.toString()} />
               <InfoField label={t('inventoryDetail.trim')} value={vehicle.trim} />
               <InfoField label={t('shared.vin')} value={vehicle.vin} mono />
-              <InfoField label={t('shared.condition')} value={vehicle.condition ? t(labelKey(vehicleConditionKeys, vehicle.condition)) : null} capitalize />
+              <InfoField label={t('shared.condition')} value={vehicle.condition ? enumLabel(t, vehicleConditionKeys, vehicle.condition) : null} capitalize />
               <InfoField label={t('inventoryDetail.exteriorColor')} value={vehicle.exteriorColor} />
               <InfoField label={t('inventoryDetail.interiorColor')} value={vehicle.interiorColor} />
-              <InfoField label={t('inventoryDetail.bodyType')} value={vehicle.bodyType ? t(labelKey(bodyTypeKeys, vehicle.bodyType)) : null} capitalize />
+              <InfoField label={t('inventoryDetail.bodyType')} value={vehicle.bodyType ? enumLabel(t, bodyTypeKeys, vehicle.bodyType) : null} capitalize />
               <InfoField label={t('shared.mileage')} value={vehicle.mileage != null ? t('inventoryDetail.mileageMiles', { value: formatting.formatCount(vehicle.mileage) }) : null} />
             </div>
             <hr className="border-pp-border" />
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <InfoField label={t('inventoryDetail.engine')} value={vehicle.engine} icon={<Settings2 size={14} />} />
-              <InfoField label={t('inventoryDetail.transmission')} value={vehicle.transmission ? t(labelKey(transmissionKeys, vehicle.transmission)) : null} />
-              <InfoField label={t('inventoryDetail.fuelType')} value={vehicle.fuelType ? t(labelKey(fuelTypeKeys, vehicle.fuelType)) : null} icon={<Fuel size={14} />} capitalize />
-              <InfoField label={t('inventoryDetail.drivetrain')} value={vehicle.drivetrain ? t(labelKey(drivetrainKeys, vehicle.drivetrain)) : null} capitalize />
+              <InfoField label={t('inventoryDetail.transmission')} value={vehicle.transmission ? enumLabel(t, transmissionKeys, vehicle.transmission) : null} />
+              <InfoField label={t('inventoryDetail.fuelType')} value={vehicle.fuelType ? enumLabel(t, fuelTypeKeys, vehicle.fuelType) : null} icon={<Fuel size={14} />} capitalize />
+              <InfoField label={t('inventoryDetail.drivetrain')} value={vehicle.drivetrain ? enumLabel(t, drivetrainKeys, vehicle.drivetrain) : null} capitalize />
             </div>
             {vehicle.location && (
               <>

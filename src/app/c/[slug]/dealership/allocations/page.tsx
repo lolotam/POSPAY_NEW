@@ -1,7 +1,7 @@
 'use client'
 
 import { useTranslations } from 'next-intl'
-import { labelKey } from '../_components/dealership-labels'
+import { enumLabel } from '../_components/dealership-labels'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 import { useFormatting } from '@/hooks/useFormatting'
 
@@ -232,7 +232,7 @@ function DealerAllocationsPageInner() {
                   </td>
                   <td className="px-4 py-3">
                     <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${statusColors[alloc.status] || 'bg-pp-surface-2 text-pp-fg-soft'}`}>
-                      {t(labelKey(statusLabels, alloc.status))}
+                      {enumLabel(t, statusLabels, alloc.status)}
                     </span>
                     {alloc.status === 'returned' && alloc.returnedAt && (
                       <div className="text-xs text-pp-fg-muted mt-0.5">

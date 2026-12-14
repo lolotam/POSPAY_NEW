@@ -1,7 +1,7 @@
 'use client'
 
 import { useTranslations } from 'next-intl'
-import { dealershipVehicleLabel, labelKey } from '../_components/dealership-labels'
+import { dealershipVehicleLabel, enumLabel } from '../_components/dealership-labels'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState } from 'react'
@@ -217,7 +217,7 @@ function VehicleImportsPageInner() {
                   </td>
                   <td className="px-4 py-3">
                     <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${statusColors[item.status] || 'bg-pp-surface-2 text-pp-fg-soft'}`}>
-                      {t(labelKey(statusLabels, item.status))}
+                      {enumLabel(t, statusLabels, item.status)}
                     </span>
                   </td>
                   <td className="px-4 py-3 text-sm text-pp-fg-muted">

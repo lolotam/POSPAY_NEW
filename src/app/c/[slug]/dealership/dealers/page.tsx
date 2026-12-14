@@ -1,7 +1,7 @@
 'use client'
 
 import { useTranslations } from 'next-intl'
-import { labelKey } from '../_components/dealership-labels'
+import { enumLabel } from '../_components/dealership-labels'
 import { useFormatting } from '@/hooks/useFormatting'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
@@ -184,7 +184,7 @@ function DealersPageInner() {
                     </div>
                   </td>
                   <td className="px-4 py-3 text-pp-fg-soft">
-                    {t(labelKey(typeLabels, dealer.type))}
+                    {enumLabel(t, typeLabels, dealer.type)}
                   </td>
                   <td className="px-4 py-3 text-pp-fg-soft">
                     {dealer.territory || '-'}
@@ -206,7 +206,7 @@ function DealersPageInner() {
                   </td>
                   <td className="px-4 py-3">
                     <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${statusColors[dealer.status] || 'bg-pp-surface-2 text-pp-fg-soft'}`}>
-                      {t(labelKey(statusLabels, dealer.status))}
+                      {enumLabel(t, statusLabels, dealer.status)}
                     </span>
                   </td>
                 </tr>
