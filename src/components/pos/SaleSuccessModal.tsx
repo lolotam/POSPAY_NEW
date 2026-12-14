@@ -1,5 +1,6 @@
 'use client'
 
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useState } from 'react'
 import { CheckCircle, Printer } from 'lucide-react'
 import { displayMoney } from '@/lib/utils/money-values'
@@ -27,6 +28,7 @@ const SUCCESS_BUSINESS_TYPES = [
 
 export function SaleSuccessModal({ lastSale, lastSaleId, onDismiss, onPrintReceipt }: SaleSuccessModalProps) {
   const { currency: currencyCode } = useCurrency()
+  const moneyLocale = useMoneyLocale()
   const company = useCompanyOptional()
   const t = useTranslations('posCheckout')
 
@@ -74,7 +76,7 @@ export function SaleSuccessModal({ lastSale, lastSaleId, onDismiss, onPrintRecei
             {shownSale.isReturn ? t('success.refundAmount') : t('success.total')}
           </p>
           <p className={`text-4xl font-bold ${shownSale.isReturn ? 'text-pp-danger' : 'text-pp-fg'}`}>
-            {currencyCode} {displayMoney(shownSale.total, currencyCode)}
+            {displayMoney(shownSale.total, currencyCode, { symbol: true, locale: moneyLocale })}
           </p>
         </div>
         <div className="space-y-3">

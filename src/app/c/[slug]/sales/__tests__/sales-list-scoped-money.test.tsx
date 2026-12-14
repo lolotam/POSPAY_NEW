@@ -245,6 +245,6 @@ describe('The list of the sales of the tenant (station 2.7d)', () => {
     // The pattern and the clock of the tenant decide, not the language.
     expect(screen.getByText('01/12/2026 12:00')).toBeInTheDocument()
     // The digits of the product are the Latin ones (decision D1).
-    expect(screen.getAllByText('KWD 1,234,567.890').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('د.ك 1,234,567.890').length).toBeGreaterThan(0)
   })
 })

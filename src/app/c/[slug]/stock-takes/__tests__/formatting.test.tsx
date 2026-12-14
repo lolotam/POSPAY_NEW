@@ -276,30 +276,30 @@ describe('The dates and the money of the stock takes (T051)', () => {
     expect(await screen.findByText(/02\/01\/2026/)).toBeInTheDocument()
   })
 
-  it('shows the total of the variance as the server stored it', async () => {
-    renderDetail()
+  it.each([['en', 'KWD'], ['ar', 'د.ك']] as const)('shows the total of the variance as the server stored it in %s', async (locale, prefix) => {
+    renderDetail({ locale })
 
-    expect(await screen.findByText('KWD 1,234.500')).toBeInTheDocument()
+    expect(await screen.findByText(`${prefix} 1,234.500`)).toBeInTheDocument()
   })
 
-  it('shows the value of the variance of the row as the server stored it', async () => {
-    renderDetail()
+  it.each([['en', 'KWD'], ['ar', 'د.ك']] as const)('shows the value of the variance of the row as the server stored it in %s', async (locale, prefix) => {
+    renderDetail({ locale })
 
     // The server stored 2.468 for a variance of 2.500 times a cost of 0.987.
-    expect(await screen.findByText('KWD 2.468')).toBeInTheDocument()
+    expect(await screen.findByText(`${prefix} 2.468`)).toBeInTheDocument()
   })
 
-  it('shows the value a historical row carries, not a cost rounded before multiplying', async () => {
-    renderDetail()
+  it.each([['en', 'KWD'], ['ar', 'د.ك']] as const)('shows the value a historical row carries, not a cost rounded before multiplying in %s', async (locale, prefix) => {
+    renderDetail({ locale })
 
-    expect(await screen.findByText('KWD 0.251')).toBeInTheDocument()
-    expect(screen.queryByText('KWD 0.252')).not.toBeInTheDocument()
+    expect(await screen.findByText(`${prefix} 0.251`)).toBeInTheDocument()
+    expect(screen.queryByText(`${prefix} 0.252`)).not.toBeInTheDocument()
   })
 
-  it('computes the value of a variance whose float difference carries noise (0.3 - 0.1)', async () => {
-    renderDetail()
+  it.each([['en', 'KWD'], ['ar', 'د.ك']] as const)('computes the value of a variance whose float difference carries noise (0.3 - 0.1) in %s', async (locale, prefix) => {
+    renderDetail({ locale })
 
-    expect(await screen.findByText('KWD 0.400')).toBeInTheDocument()
+    expect(await screen.findByText(`${prefix} 0.400`)).toBeInTheDocument()
   })
 
   it('keeps the quantity of the row as it was counted', async () => {

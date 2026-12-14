@@ -1,5 +1,6 @@
 'use client'
 
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useState, useEffect, useRef } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
 import { computeWeightedLinePrice } from '@/lib/pos/cart-money'
@@ -21,6 +22,7 @@ interface WeightInputModalProps {
 export function WeightInputModal({ isOpen, item, onClose, onConfirm }: WeightInputModalProps) {
   const t = useTranslations('pos')
   const { currency: currencyCode } = useCurrency()
+  const moneyLocale = useMoneyLocale()
   const [weight, setWeight] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
 
@@ -73,7 +75,7 @@ export function WeightInputModal({ isOpen, item, onClose, onConfirm }: WeightInp
         <div className="bg-pp-surface-2 rounded-md p-3">
           <p className="font-semibold text-pp-fg">{shownItem.name}</p>
           <p className="text-sm text-pp-fg-muted mt-1">
-            {currencyCode} {displayMoney(unitPrice, currencyCode)} / {unit}
+            {displayMoney(unitPrice, currencyCode, { symbol: true, locale: moneyLocale })} / {unit}
           </p>
         </div>
 
@@ -100,10 +102,10 @@ export function WeightInputModal({ isOpen, item, onClose, onConfirm }: WeightInp
         {weightNum > 0 && (
           <div className="flex justify-between items-center bg-pp-info-soft rounded-md p-3">
             <span className="text-sm text-pp-fg-soft">
-              {weightNum.toFixed(3)} {unit} x {currencyCode} {displayMoney(unitPrice, currencyCode)}
+              {weightNum.toFixed(3)} {unit} x {displayMoney(unitPrice, currencyCode, { symbol: true, locale: moneyLocale })}
             </span>
             <span className="text-lg font-bold text-pp-primary">
-              {currencyCode} {displayMoney(total, currencyCode)}
+              {displayMoney(total, currencyCode, { symbol: true, locale: moneyLocale })}
             </span>
           </div>
         )}

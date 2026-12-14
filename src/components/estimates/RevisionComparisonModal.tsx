@@ -1,5 +1,6 @@
 'use client'
 
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useState, useEffect } from 'react'
 import { ArrowRight, Plus, Minus, Edit } from 'lucide-react'
 import { Modal } from '@/components/ui/modal'
@@ -50,6 +51,7 @@ interface Props {
 export function RevisionComparisonModal({ isOpen, onClose, revisions, estimateId }: Props) {
   const company = useCompanyOptional()
   const currency = company?.currency ?? DEFAULT_CURRENCY_CODE
+  const moneyLocale = useMoneyLocale()
   const [leftRevision, setLeftRevision] = useState<string>('')
   const [rightRevision, setRightRevision] = useState<string>('')
   const [leftData, setLeftData] = useState<FullRevision | null>(null)
@@ -95,7 +97,7 @@ export function RevisionComparisonModal({ isOpen, onClose, revisions, estimateId
 
   const formatAmount = (value: unknown) => {
     const num = parseFloat(String(value || 0))
-    return displayMoney(num, currency, { symbol: 'code' })
+    return displayMoney(num, currency, { symbol: true, locale: moneyLocale })
   }
 
   const formatDate = (dateStr: string) => {

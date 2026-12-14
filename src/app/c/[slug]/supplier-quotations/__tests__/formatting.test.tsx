@@ -135,10 +135,10 @@ afterEach(() => {
 })
 
 describe('The money of a supplier quotation (T052)', () => {
-  it('reads the total at the minor unit of the currency', async () => {
-    renderPage()
+  it.each([['en', 'KWD'], ['ar', 'د.ك']] as const)('reads the total at the minor unit in %s', async (locale, prefix) => {
+    renderPage({ locale })
 
-    expect(await screen.findByText('KWD 1,234.500')).toBeInTheDocument()
+    expect(await screen.findByText(`${prefix} 1,234.500`)).toBeInTheDocument()
   })
 
   it('reads the total of a riyal at two decimals', async () => {

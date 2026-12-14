@@ -1,5 +1,7 @@
 'use client'
 
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
+import { getCurrencySymbol } from '@/lib/money/currencies'
 import { useMemo, useRef, useState, useCallback, useEffect } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
 import { Search, ScanBarcode, Package, RotateCcw, Loader2, Warehouse, ChevronLeft, ChevronRight, Scale } from 'lucide-react'
@@ -142,6 +144,7 @@ export function ProductGrid({
 }: ProductGridProps) {
   const t = useTranslations('pos')
   const { currency: currencyCode } = useCurrency()
+  const moneyLocale = useMoneyLocale()
   // Station 2.7d: the count of the stock is written with the grouping of the
   // language of the screen.
   const formatting = useFormatting()
@@ -312,13 +315,13 @@ export function ProductGrid({
                 )}
                 {(config.enableCoreChargeDisplay && item.coreCharge && parseFloat(item.coreCharge) > 0) && (
                   <div className="text-xs text-pp-accent font-medium mb-1">
-                    {t('productGrid.coreCharge', { currency: currencyCode, amount: displayMoney(item.coreCharge, currencyCode) })}
+                    {t('productGrid.coreCharge', { currency: getCurrencySymbol(currencyCode, moneyLocale), amount: displayMoney(item.coreCharge, currencyCode) })}
                   </div>
                 )}
 
                 <div className="flex items-end justify-between">
                   <span className="text-lg font-bold text-pp-primary">
-                    {currencyCode} {displayMoney(item.sellingPrice, currencyCode)}
+                    {displayMoney(item.sellingPrice, currencyCode, { symbol: true, locale: moneyLocale })}
                     {config.enableWeighableItems && item.isWeighable && (
                       <span className="text-xs font-normal text-pp-fg-muted">{t('productGrid.perKg')}</span>
                     )}

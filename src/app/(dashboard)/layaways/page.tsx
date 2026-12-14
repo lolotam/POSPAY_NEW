@@ -1,5 +1,6 @@
 'use client'
 
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useState, useMemo } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
@@ -48,6 +49,7 @@ const statusLabels: Record<string, string> = {
 
 export default function LayawaysPage() {
   const { currency: currencyCode } = useCurrency()
+  const moneyLocale = useMoneyLocale()
   const router = useRouter()
   const [statusFilter, setStatusFilter] = useState<string>('all')
   const [showCreateModal, setShowCreateModal] = useState(false)
@@ -219,15 +221,15 @@ export default function LayawaysPage() {
                     {layaway.customerName || 'Unknown Customer'}
                   </td>
                   <td className="px-4 py-3 text-right font-medium dark:text-white">
-                    {currencyCode} {displayMoney(parseFloat(layaway.total), currencyCode)}
+                    {displayMoney(parseFloat(layaway.total), currencyCode, { symbol: true, locale: moneyLocale })}
                   </td>
                   <td className="px-4 py-3 text-right text-green-600 dark:text-green-400">
-                    {currencyCode} {displayMoney(parseFloat(layaway.paidAmount), currencyCode)}
+                    {displayMoney(parseFloat(layaway.paidAmount), currencyCode, { symbol: true, locale: moneyLocale })}
                   </td>
                   <td className="px-4 py-3 text-right">
                     {parseFloat(layaway.balanceDue) > 0 ? (
                       <span className="text-orange-600 dark:text-orange-400 font-medium">
-                        {currencyCode} {displayMoney(parseFloat(layaway.balanceDue), currencyCode)}
+                        {displayMoney(parseFloat(layaway.balanceDue), currencyCode, { symbol: true, locale: moneyLocale })}
                       </span>
                     ) : (
                       <span className="text-gray-400">-</span>

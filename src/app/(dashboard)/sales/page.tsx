@@ -1,5 +1,6 @@
 'use client'
 
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useState, useMemo } from 'react'
 import { compareMoney, moneyInputStep } from '@/lib/money'
 import { displayMoney } from '@/lib/utils/money-values'
@@ -136,6 +137,7 @@ export default function SalesPage() {
   const formatting = useFormatting()
   const t = useTerminology()
   const { currency: currencyCode } = useCurrency()
+  const moneyLocale = useMoneyLocale()
   const { tenantSlug, businessType } = useCompany()
   const { showExportDialog, openExport, closeExport } = useExport()
 
@@ -477,11 +479,11 @@ export default function SalesPage() {
                     <div className="text-right flex items-center gap-3">
                       <div>
                         <div className={`font-bold text-lg ${sale.isReturn ? 'text-red-600' : ''}`}>
-                          {sale.isReturn ? '-' : ''}{currencyCode} {displayMoney(Math.abs(parseFloat(sale.total)), currencyCode)}
+                          {sale.isReturn ? '-' : ''}{displayMoney(Math.abs(parseFloat(sale.total)), currencyCode, { symbol: true, locale: moneyLocale })}
                         </div>
                         {!sale.isReturn && hasBalanceDue(sale, currencyCode) && (
                           <div className="text-sm text-orange-600 font-medium">
-                            Due: {currencyCode} {displayMoney(dueOf(sale), currencyCode)}
+                            Due: {displayMoney(dueOf(sale), currencyCode, { symbol: true, locale: moneyLocale })}
                           </div>
                         )}
                         {sale.isReturn && (
@@ -639,15 +641,15 @@ export default function SalesPage() {
                   </div>
                   <div className="flex justify-between text-sm">
                     <span>Total:</span>
-                    <span className="font-medium">{currencyCode} {displayMoney(parseFloat(paymentModal.sale.total), currencyCode)}</span>
+                    <span className="font-medium">{displayMoney(parseFloat(paymentModal.sale.total), currencyCode, { symbol: true, locale: moneyLocale })}</span>
                   </div>
                   <div className="flex justify-between text-sm">
                     <span>{paymentModal.scopePartial ? 'Paid in your branches:' : 'Paid:'}</span>
-                    <span className="text-green-600 font-medium">{currencyCode} {displayMoney(parseFloat(paymentModal.totalPaid), currencyCode)}</span>
+                    <span className="text-green-600 font-medium">{displayMoney(parseFloat(paymentModal.totalPaid), currencyCode, { symbol: true, locale: moneyLocale })}</span>
                   </div>
                   <div className="flex justify-between text-lg font-bold mt-2 pt-2 border-t">
                     <span>Balance Due:</span>
-                    <span className="text-orange-600">{currencyCode} {displayMoney(balanceDue, currencyCode)}</span>
+                    <span className="text-orange-600">{displayMoney(balanceDue, currencyCode, { symbol: true, locale: moneyLocale })}</span>
                   </div>
                 </div>
 
@@ -670,7 +672,7 @@ export default function SalesPage() {
                               {formatting.formatDateTime(payment.createdAt)}
                             </span>
                           </div>
-                          <span className="font-medium">{currencyCode} {displayMoney(parseFloat(payment.amount), currencyCode)}</span>
+                          <span className="font-medium">{displayMoney(parseFloat(payment.amount), currencyCode, { symbol: true, locale: moneyLocale })}</span>
                         </div>
                       ))}
                     </div>
@@ -683,7 +685,7 @@ export default function SalesPage() {
                     <div className="flex justify-between items-center">
                       <div>
                         <div className="text-sm font-medium text-green-800">Customer Credit Available</div>
-                        <div className="text-lg font-bold text-green-700">{currencyCode} {displayMoney(customerCredit, currencyCode)}</div>
+                        <div className="text-lg font-bold text-green-700">{displayMoney(customerCredit, currencyCode, { symbol: true, locale: moneyLocale })}</div>
                       </div>
                       <div className="flex flex-col gap-1">
                         <button
@@ -786,7 +788,7 @@ export default function SalesPage() {
                 <div>
                   <label className="block text-sm font-medium mb-1">
                     {paymentData.method === 'cash' ? 'Cash' : paymentData.method === 'card' ? 'Card' : 'Transfer'} Amount
-                    {paymentData.method !== 'cash' && <span className="text-gray-500 font-normal"> (max: {currencyCode} {displayMoney(remainingAfterCredit, currencyCode)})</span>}
+                    {paymentData.method !== 'cash' && <span className="text-gray-500 font-normal"> (max: {displayMoney(remainingAfterCredit, currencyCode, { symbol: true, locale: moneyLocale })})</span>}
                   </label>
                   <FormInput
                     type="number"
@@ -861,18 +863,18 @@ export default function SalesPage() {
                   {creditUsed > 0 && (
                     <div className="flex justify-between text-sm">
                       <span>Credit Used:</span>
-                      <span className="text-green-600">{currencyCode} {displayMoney(creditUsed, currencyCode)}</span>
+                      <span className="text-green-600">{displayMoney(creditUsed, currencyCode, { symbol: true, locale: moneyLocale })}</span>
                     </div>
                   )}
                   {effectiveCashAmount > 0 && (
                     <div className="flex justify-between text-sm">
                       <span>{paymentData.method === 'cash' ? 'Cash' : paymentData.method === 'card' ? 'Card' : 'Transfer'}:</span>
-                      <span>{currencyCode} {displayMoney(effectiveCashAmount, currencyCode)}</span>
+                      <span>{displayMoney(effectiveCashAmount, currencyCode, { symbol: true, locale: moneyLocale })}</span>
                     </div>
                   )}
                   <div className="flex justify-between font-medium border-t pt-1 mt-1">
                     <span>Total Payment:</span>
-                    <span>{currencyCode} {displayMoney(totalPayment, currencyCode)}</span>
+                    <span>{displayMoney(totalPayment, currencyCode, { symbol: true, locale: moneyLocale })}</span>
                   </div>
                 </div>
 
@@ -880,7 +882,7 @@ export default function SalesPage() {
                 {overpayment > 0 && paymentData.method === 'cash' && (
                   <div className="bg-blue-50 border border-blue-200 rounded p-3">
                     <div className="text-sm text-blue-800 mb-2">
-                      Overpayment: <strong>{currencyCode} {displayMoney(overpayment, currencyCode)}</strong>
+                      Overpayment: <strong>{displayMoney(overpayment, currencyCode, { symbol: true, locale: moneyLocale })}</strong>
                     </div>
                     <div className="flex gap-2">
                       <button
@@ -915,7 +917,7 @@ export default function SalesPage() {
                 {remainingAfterPayment > 0 && totalPayment > 0 && (
                   <div className="bg-yellow-50 border border-yellow-200 rounded p-3 text-sm">
                     <span className="text-yellow-800">
-                      Remaining balance after payment: <strong>{currencyCode} {displayMoney(remainingAfterPayment, currencyCode)}</strong>
+                      Remaining balance after payment: <strong>{displayMoney(remainingAfterPayment, currencyCode, { symbol: true, locale: moneyLocale })}</strong>
                     </span>
                   </div>
                 )}
@@ -935,7 +937,7 @@ export default function SalesPage() {
                   remainingAfterPayment > 0 ? 'bg-orange-600 hover:bg-orange-700' : 'bg-green-600 hover:bg-green-700'
                 }`}
               >
-                {processing ? 'Processing...' : `Add Payment - ${currencyCode} ${displayMoney(totalPayment, currencyCode)}`}
+                {processing ? 'Processing...' : `Add Payment - ${displayMoney(totalPayment, currencyCode, { symbol: true, locale: moneyLocale })}`}
               </button>
             </div>
           </Modal>

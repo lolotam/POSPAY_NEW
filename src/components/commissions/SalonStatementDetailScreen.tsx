@@ -387,7 +387,7 @@ export function SalonStatementDetailScreen() {
                     <dt className="text-muted-foreground">
                       {t('salonStatements.settlement.amount')}
                     </dt>
-                    <dd>{formatting.formatMoney(settled, { currency: detail.currency })}</dd>
+                    <dd>{formatting.formatMoney(settled, { currency: detail.currency, symbol: true })}</dd>
                   </div>
                 )}
                 {difference !== null && (
@@ -398,6 +398,7 @@ export function SalonStatementDetailScreen() {
                     <dd>
                       {formatting.formatMoney(difference, {
                         currency: detail.currency,
+                        symbol: true,
                         decimals: STATEMENT_SCALE,
                       })}
                     </dd>

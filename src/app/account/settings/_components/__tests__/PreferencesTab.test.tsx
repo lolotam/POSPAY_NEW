@@ -137,6 +137,7 @@ describe('the preferences tab in its language', () => {
     expect(screen.getByText(enMessages.settings.preferences.dateFormat)).toBeInTheDocument()
     expect(screen.getByText(enMessages.settings.preferences.currency)).toBeInTheDocument()
     expect(screen.getByText(enMessages.settings.preferences.currencyHint)).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'Kuwaiti Dinar (KWD)' })).toBeInTheDocument()
   })
 
   it('names the theme, the language, the timezone, the date format and the currency in Arabic', () => {
@@ -162,6 +163,7 @@ describe('the preferences tab in its language', () => {
     expect(screen.getByText(arMessages.settings.preferences.dateFormat)).toBeInTheDocument()
     expect(screen.getByText(arMessages.settings.preferences.currency)).toBeInTheDocument()
     expect(screen.getByText(arMessages.settings.preferences.currencyHint)).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'Kuwaiti Dinar (د.ك)' })).toBeInTheDocument()
   })
 
   it('saves the preferences and tells it in English', async () => {

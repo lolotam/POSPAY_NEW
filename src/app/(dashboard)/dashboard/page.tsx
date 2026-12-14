@@ -1,3 +1,4 @@
+import { getLocale } from 'next-intl/server'
 import { authWithCompany } from '@/lib/auth'
 import Link from 'next/link'
 import { db, withTenant } from '@/lib/db'
@@ -280,6 +281,7 @@ async function getRecentActivity(tenantDb: TenantDb, tenantId: string, scope: Br
 }
 
 export default async function DashboardPage() {
+  const moneyLocale = await getLocale()
   const session = await authWithCompany()
   const tenantSlug = session?.user?.tenantSlug || ''
   const isAutoService = session?.user?.businessType === 'auto_service'
@@ -330,7 +332,7 @@ export default async function DashboardPage() {
           <div className="flex items-center justify-between">
             <div>
               <p className="text-gray-500 text-sm font-medium">Today&apos;s Sales</p>
-              <p className="text-2xl font-bold mt-1">{currencyCode} {displayMoney(stats.todaySales, currencyCode)}</p>
+              <p className="text-2xl font-bold mt-1">{displayMoney(stats.todaySales, currencyCode, { symbol: true, locale: moneyLocale })}</p>
               <p className="text-xs text-gray-400 mt-1">{stats.todayTransactions} transaction{stats.todayTransactions !== 1 ? 's' : ''}</p>
             </div>
             <div className="w-12 h-12 bg-green-100 rounded-md flex items-center justify-center">
@@ -343,7 +345,7 @@ export default async function DashboardPage() {
           <div className="flex items-center justify-between">
             <div>
               <p className="text-gray-500 text-sm font-medium">This Month</p>
-              <p className="text-2xl font-bold mt-1">{currencyCode} {displayMoney(stats.monthSales, currencyCode)}</p>
+              <p className="text-2xl font-bold mt-1">{displayMoney(stats.monthSales, currencyCode, { symbol: true, locale: moneyLocale })}</p>
               <p className="text-xs text-gray-400 mt-1">{stats.monthTransactions} transaction{stats.monthTransactions !== 1 ? 's' : ''}</p>
             </div>
             <div className="w-12 h-12 bg-blue-100 rounded-md flex items-center justify-center">
@@ -603,7 +605,7 @@ export default async function DashboardPage() {
                     </p>
                   </div>
                   <span className="font-semibold text-green-600">
-                    {currencyCode} {displayMoney(parseFloat(sale.total), currencyCode)}
+                    {displayMoney(parseFloat(sale.total), currencyCode, { symbol: true, locale: moneyLocale })}
                   </span>
                 </Link>
               ))}
@@ -651,7 +653,7 @@ export default async function DashboardPage() {
                       </p>
                     </div>
                     <span className="font-semibold">
-                      {currencyCode} {displayMoney(parseFloat(wo.total), currencyCode)}
+                      {displayMoney(parseFloat(wo.total), currencyCode, { symbol: true, locale: moneyLocale })}
                     </span>
                   </Link>
                 ))}

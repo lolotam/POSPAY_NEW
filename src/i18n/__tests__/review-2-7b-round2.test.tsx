@@ -43,10 +43,10 @@ const COMPANY: CompanyContext = {
   locale: 'en',
 }
 
-function Providers({ children }: { children: ReactNode }) {
+function Providers({ children, locale }: { children: ReactNode; locale: 'en' | 'ar' }) {
   return (
-    <IntlTestProvider>
-      <CompanyContextProvider value={COMPANY}>
+    <IntlTestProvider locale={locale}>
+      <CompanyContextProvider value={{ ...COMPANY, locale }}>
         <FormattingClockProvider referenceTime={REFERENCE}>{children}</FormattingClockProvider>
       </CompanyContextProvider>
     </IntlTestProvider>
@@ -78,8 +78,10 @@ const WIDE_AMOUNT = Number('9999999999999.998')
  */
 const BOUNDARY_AMOUNT = 1.2344999999999997
 
-function fCurrencyOf(): (amount: number | string | null | undefined, decimals?: number) => string {
-  const { result } = renderHook(() => useCurrency(), { wrapper: Providers })
+function fCurrencyOf(locale: 'en' | 'ar' = 'en'): (amount: number | string | null | undefined, decimals?: number) => string {
+  const { result } = renderHook(() => useCurrency(), {
+    wrapper: ({ children }) => <Providers locale={locale}>{children}</Providers>,
+  })
   return result.current.fCurrency
 }
 
@@ -111,8 +113,8 @@ describe('2.7b review round 2: a number reaches the presentation as its exact de
     expect(displayMoney(Number.MAX_SAFE_INTEGER, 'KWD')).toBe('9,007,199,254,740,991.000')
   })
 
-  it('fCurrency shows the whole of Number.MAX_SAFE_INTEGER', () => {
-    expect(fCurrencyOf()(Number.MAX_SAFE_INTEGER)).toBe('KWD 9,007,199,254,740,991.000')
+  it.each([['en', 'KWD'], ['ar', 'د.ك']] as const)('fCurrency shows the whole of Number.MAX_SAFE_INTEGER in %s', (locale, prefix) => {
+    expect(fCurrencyOf(locale)(Number.MAX_SAFE_INTEGER)).toBe(`${prefix} 9,007,199,254,740,991.000`)
   })
 
   it('reads the exponent form of a number as the decimal it stands for', () => {

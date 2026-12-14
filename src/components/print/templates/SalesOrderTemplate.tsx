@@ -68,7 +68,7 @@ export function SalesOrderTemplate({
    * changed by it.
    */
   const formatAmount = (value: string | null) =>
-    formatting.formatMoney(value, { currency })
+    formatting.formatMoney(value, { currency, symbol: true })
 
   /** The instant of the document, in the zone and in the clock of the tenant. */
   const formatDateTime = (date: string | null) =>

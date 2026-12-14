@@ -1,5 +1,6 @@
 'use client'
 
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useCallback, useEffect, useRef } from 'react'
 import { addMoney, compareMoney, moneyInputStep, mulMoney, roundMoney, subMoney, sumMoney } from '@/lib/money'
 import { displayMoney, moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
@@ -11,7 +12,7 @@ import { Field, FieldDescription, FieldLabel } from '@ui-sdk/react/field'
 import { useCurrency } from '@/hooks/useCurrency'
 import { useFormatting } from '@/hooks/useFormatting'
 import { getCurrencyNotes } from '@/lib/utils/countries'
-import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
+import { DEFAULT_CURRENCY_CODE, getCurrencySymbol } from '@/lib/money/currencies'
 import { useTranslations } from 'next-intl'
 import type { Customer, PaymentMethodConfig, LoyaltyProgram, GiftCardInfo, PosTender, RefundableTender } from './types'
 
@@ -169,6 +170,7 @@ export function POSPaymentModal({
   onLookupGiftCard,
 }: POSPaymentModalProps) {
   const { currency: currencyCode } = useCurrency()
+  const moneyLocale = useMoneyLocale()
   const t = useTranslations('posCheckout')
   // Station 2.7d: the tender suggestions of the drawer are written with the
   // grouping of the language of the screen, and they keep the precision of
@@ -489,7 +491,7 @@ export function POSPaymentModal({
                 : t('payment.totalAmount')}
           </p>
           <p className={`text-4xl font-bold ${isReturnMode ? 'text-pp-danger' : 'text-pp-fg'}`}>
-            {currencyCode} {isReturnMode ? displayMoney(Math.abs(total), currencyCode) : displayMoney(payableTotalText, currencyCode)}
+            {displayMoney(isReturnMode ? Math.abs(total) : payableTotalText, currencyCode, { symbol: true, locale: moneyLocale })}
           </p>
         </div>
 
@@ -502,14 +504,14 @@ export function POSPaymentModal({
             <div className="flex items-center justify-between gap-3">
               <span className="text-sm text-pp-fg-soft">{t('payment.refundMoneyPart')}</span>
               <span className="text-sm font-semibold text-pp-fg">
-                {currencyCode} {displayMoney(refundMoneyText, currencyCode)}
+                {displayMoney(refundMoneyText, currencyCode, { symbol: true, locale: moneyLocale })}
               </span>
             </div>
             {compareMoney(refundReceivableText, zeroText, currencyCode) > 0 && (
               <div className="flex items-center justify-between gap-3">
                 <span className="text-sm text-pp-fg-soft">{t('payment.refundReceivablePart')}</span>
                 <span className="text-sm font-semibold text-pp-fg">
-                  {currencyCode} {displayMoney(refundReceivableText, currencyCode)}
+                  {displayMoney(refundReceivableText, currencyCode, { symbol: true, locale: moneyLocale })}
                 </span>
               </div>
             )}
@@ -517,7 +519,7 @@ export function POSPaymentModal({
               <div className="flex items-center justify-between gap-3">
                 <span className="text-sm text-pp-fg-soft">{t('payment.refundStoreCreditPart')}</span>
                 <span className="text-sm font-semibold text-pp-fg">
-                  {currencyCode} {displayMoney(refundStoreCreditText, currencyCode)}
+                  {displayMoney(refundStoreCreditText, currencyCode, { symbol: true, locale: moneyLocale })}
                 </span>
               </div>
             )}
@@ -586,7 +588,7 @@ export function POSPaymentModal({
                     </div>
                     <div className="flex flex-wrap items-center gap-3">
                       <FieldDescription className="text-xs text-pp-fg-muted">
-                        {t('payment.refundableAmount')}: {currencyCode} {displayMoney(tender.refundable, currencyCode)}
+                        {t('payment.refundableAmount')}: {displayMoney(tender.refundable, currencyCode, { symbol: true, locale: moneyLocale })}
                       </FieldDescription>
                       <Input
                         type="number"
@@ -679,7 +681,7 @@ export function POSPaymentModal({
                 {loyaltyRedeemPoints > 0 && (
                   <p className="text-xs text-pp-accent">
                     {t('payment.discountValue', {
-                      currency: currencyCode,
+                      currency: getCurrencySymbol(currencyCode, moneyLocale),
                       amount: displayMoney(loyaltyRedeemValueCalc, currencyCode),
                     })}
                   </p>
@@ -730,7 +732,7 @@ export function POSPaymentModal({
                 <Wallet className="text-pp-success" size={20} aria-hidden="true" />
                 <span className="font-medium text-pp-success">{t('payment.customerCredit')}</span>
               </div>
-              <span className="text-lg font-bold text-pp-success">{currencyCode} {displayMoney(customerCredit, currencyCode)}</span>
+              <span className="text-lg font-bold text-pp-success">{displayMoney(customerCredit, currencyCode, { symbol: true, locale: moneyLocale })}</span>
             </div>
             <div className="flex gap-2">
               <button
@@ -837,7 +839,7 @@ export function POSPaymentModal({
                       {tenderLabel(tender.method)}
                     </span>
                     <span className="ms-auto flex items-baseline gap-1 text-sm font-bold text-pp-fg">
-                      <span className="text-[10px] font-normal text-pp-fg-muted">{currencyCode}</span>
+                      <span className="text-[10px] font-normal text-pp-fg-muted">{getCurrencySymbol(currencyCode, moneyLocale)}</span>
                       <span>{displayMoney(tender.amount, currencyCode)}</span>
                     </span>
                     <Button
@@ -933,13 +935,13 @@ export function POSPaymentModal({
                     <div className="text-center">
                       <p className="text-xs text-pp-fg-muted">{t('payment.availableBalance')}</p>
                       <p className="text-2xl font-bold text-pp-warning">
-                        {currencyCode} {displayMoney(giftCardInfo.currentBalance, currencyCode)}
+                        {displayMoney(giftCardInfo.currentBalance, currencyCode, { symbol: true, locale: moneyLocale })}
                       </p>
                     </div>
                     {compareMoney(toAmountText(giftCardInfo.currentBalance), remainingAfterCreditText, currencyCode) < 0 && (
                       <p className="text-xs text-pp-warning mt-2 text-center">
                         {t('payment.cardBalanceLessThanTotal', {
-                          currency: currencyCode,
+                          currency: getCurrencySymbol(currencyCode, moneyLocale),
                           amount: displayMoney(subMoney(remainingAfterCreditText, toAmountText(giftCardInfo.currentBalance), currencyCode), currencyCode),
                         })}
                       </p>
@@ -1007,7 +1009,7 @@ export function POSPaymentModal({
               {selectedCustomer
                 ? t('payment.customerWillOwe', {
                     name: selectedCustomer.name,
-                    currency: currencyCode,
+                    currency: getCurrencySymbol(currencyCode, moneyLocale),
                     amount: displayMoney(payableTotalText, currencyCode),
                   })
                 : t('payment.selectCustomerForCredit')}
@@ -1021,7 +1023,7 @@ export function POSPaymentModal({
             <p className="text-sm text-pp-success font-medium uppercase tracking-wide">
               {t('payment.changeDue')}
             </p>
-            <p className="text-4xl font-black text-pp-success mt-1">{currencyCode} {displayMoney(changeText, currencyCode)}</p>
+            <p className="text-4xl font-black text-pp-success mt-1">{displayMoney(changeText, currencyCode, { symbol: true, locale: moneyLocale })}</p>
           </div>
         )}
 
@@ -1029,7 +1031,7 @@ export function POSPaymentModal({
         {!isReturnMode && compareMoney(balanceDueText, zeroText, currencyCode) > 0 && (
           <div className="bg-pp-warning-soft border-2 border-pp-warning rounded-2xl p-4 text-center">
             <p className="text-sm text-pp-warning font-medium">{t('payment.balanceDue')}</p>
-            <p className="text-2xl font-bold text-pp-warning">{currencyCode} {displayMoney(balanceDueText, currencyCode)}</p>
+            <p className="text-2xl font-bold text-pp-warning">{displayMoney(balanceDueText, currencyCode, { symbol: true, locale: moneyLocale })}</p>
           </div>
         )}
       </div>

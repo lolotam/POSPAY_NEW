@@ -1,7 +1,9 @@
 import { useState, useCallback } from 'react'
+import { useLocale } from 'next-intl'
 import type { SmartWarning } from '@/lib/ai/smart-warnings'
 
 export function useSmartWarnings(action: string) {
+  const locale = useLocale()
   const [warnings, setWarnings] = useState<SmartWarning[]>([])
   const [loading, setLoading] = useState(false)
 
@@ -11,7 +13,7 @@ export function useSmartWarnings(action: string) {
       const res = await fetch('/api/ai/validate-action', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, data }),
+        body: JSON.stringify({ action, data, locale }),
       })
       if (res.ok) {
         const result = await res.json()
@@ -26,7 +28,7 @@ export function useSmartWarnings(action: string) {
     }
     setWarnings([])
     return []
-  }, [action])
+  }, [action, locale])
 
   const clearWarnings = useCallback(() => setWarnings([]), [])
 

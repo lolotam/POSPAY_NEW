@@ -1,4 +1,5 @@
 'use client'
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useFormatting } from '@/hooks/useFormatting'
 
 import { useCallback, useEffect, useId, useMemo, useState } from 'react'
@@ -894,6 +895,7 @@ function CommissionRatesTab() {
 // ==================== COMMISSIONS TAB ====================
 
 function CommissionsTab() {
+  const moneyLocale = useMoneyLocale()
   const formatting = useFormatting()
   const { currency } = useCompany()
   const t = useTranslations('settings')
@@ -1046,7 +1048,7 @@ function CommissionsTab() {
   }
 
   function formatAmount(amount: string | number) {
-    return displayMoney(amount, currency, { symbol: 'code' })
+    return displayMoney(amount, currency, { symbol: true, locale: moneyLocale })
   }
 
   return (
@@ -1316,6 +1318,7 @@ function CommissionsTab() {
 // ==================== PAYOUTS TAB ====================
 
 function PayoutsTab() {
+  const moneyLocale = useMoneyLocale()
   const formatting = useFormatting()
   const { currency } = useCompany()
   const t = useTranslations('settings')
@@ -1625,7 +1628,7 @@ function PayoutsTab() {
   }
 
   function formatAmount(amount: string | number) {
-    return displayMoney(amount, currency, { symbol: 'code' })
+    return displayMoney(amount, currency, { symbol: true, locale: moneyLocale })
   }
 
   return (

@@ -1,9 +1,11 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
-import { useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from 'next-intl'
+import { displayMoney } from '@/lib/utils/money-values'
+import { getCurrencySymbol } from '@/lib/money/currencies'
+import { resolvePrintLocale } from '@/lib/print/print-executor'
 import { useCurrency } from '@/hooks/useCurrency'
-import { useFormatting } from '@/hooks/useFormatting'
 import { Printer, Minus, Plus, X, Search, Tag } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -22,12 +24,13 @@ interface ItemWithQty {
 
 export default function BarcodePrintPage() {
   const t = useTranslations('inventory')
-  const { currency, currencySymbol } = useCurrency()
+  const { currency } = useCurrency()
+  const printLocale = resolvePrintLocale(useLocale())
+  const currencySymbol = getCurrencySymbol(currency, printLocale)
   // The price a person reads is the text of the shared formatting layer: the
   // amount is read from the text it is stored as, and the language of the
-  // screen writes it. The amount the label encodes is a different value, and
+  // print document writes it. The amount the label encodes is a different value, and
   // it travels to the printer as it is stored.
-  const formatting = useFormatting()
   const [templates, setTemplates] = useState<LabelTemplate[]>([])
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>('')
   const [items, setItems] = useState<ItemWithQty[]>([])
@@ -153,7 +156,8 @@ export default function BarcodePrintPage() {
         company?.tenantName,
         codeWord,
         currency,
-        t('labels.printTitle')
+        t('labels.printTitle'),
+        printLocale
       )
       if (!success) {
         toast.error(t('labels.printDialogFailed'))
@@ -234,7 +238,7 @@ export default function BarcodePrintPage() {
                         {row.item.barcode ? <bdi dir="ltr">{row.item.barcode}</bdi> : <span className="text-pp-fg-muted">-</span>}
                       </td>
                       <td className="px-4 py-2.5 text-end text-[12px] md:text-sm font-medium tabular-nums whitespace-nowrap">
-                        <bdi>{formatting.formatMoney(row.item.sellingPrice, { symbol: true, currency })}</bdi>
+                        <bdi>{displayMoney(row.item.sellingPrice, currency, { symbol: true, locale: printLocale })}</bdi>
                       </td>
                       <td className="px-4 py-2.5">
                         <div className="flex items-center justify-center gap-1">

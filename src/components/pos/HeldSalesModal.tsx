@@ -1,5 +1,6 @@
 'use client'
 
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { Clock, Play, Trash2 } from 'lucide-react'
 import { displayMoney } from '@/lib/utils/money-values'
 import { useCurrency } from '@/hooks/useCurrency'
@@ -18,6 +19,7 @@ interface HeldSalesModalProps {
 export function HeldSalesModal({ isOpen, onClose, heldSales, onRecall, onDelete }: HeldSalesModalProps) {
   const t = useTranslations('pos')
   const { currency: currencyCode } = useCurrency()
+  const moneyLocale = useMoneyLocale()
 
   return (
     <Modal
@@ -45,7 +47,7 @@ export function HeldSalesModal({ isOpen, onClose, heldSales, onRecall, onDelete 
                   <div className="text-sm text-pp-fg-muted">{new Date(held.createdAt).toLocaleString()}</div>
                 </div>
                 <div className="text-end">
-                  <div className="text-lg font-bold">{currencyCode} {displayMoney(parseFloat(held.subtotal), currencyCode)}</div>
+                  <div className="text-lg font-bold">{displayMoney(parseFloat(held.subtotal), currencyCode, { symbol: true, locale: moneyLocale })}</div>
                   <div className="text-xs text-pp-fg-muted">{t('held.itemCount', { count: held.cartItems.length, countText: String(held.cartItems.length) })}</div>
                 </div>
               </div>

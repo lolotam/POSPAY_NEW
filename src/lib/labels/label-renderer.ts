@@ -140,9 +140,9 @@ function resolveField(
     case 'item.sku': return item.sku || ''
     case 'item.barcode': return item.barcode || ''
     case 'item.sellingPrice':
-      return (currencySymbol || '') + formatVisiblePrice(item.sellingPrice, currency)
+      return (currencySymbol ? `${currencySymbol} ` : '') + formatVisiblePrice(item.sellingPrice, currency)
     case 'item.costPrice':
-      return (currencySymbol || '') + formatVisiblePrice(item.costPrice, currency)
+      return (currencySymbol ? `${currencySymbol} ` : '') + formatVisiblePrice(item.costPrice, currency)
     case 'item.priceCode': {
       const cost = parseFloat(item.costPrice)
       return codeWord?.length === 10 ? encodePriceCode(cost, codeWord, currency) : moneyText(cost, currency)

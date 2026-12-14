@@ -1,5 +1,6 @@
 'use client'
 
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useState, useEffect, useMemo, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
 import { useFormatting } from '@/hooks/useFormatting'
@@ -160,6 +161,7 @@ function lineTotalOf(quantity: number, unitPrice: number, currency: string): num
 
 export default function POSPage() {
   const { currency: currencyCode } = useCurrency()
+  const moneyLocale = useMoneyLocale()
   // Warehouse profile for POS
   const {
     warehouse: posWarehouse,
@@ -1382,7 +1384,7 @@ export default function POSPage() {
     // numbers and their balances are in the replayed body (station 1.10, F10).
     if (sale.generatedGiftCards?.length) {
       for (const card of sale.generatedGiftCards) {
-        toast.success(`Gift Card Created: ${card.cardNumber} — Balance: ${currencyCode} ${displayMoney(card.balance, currencyCode)}`)
+        toast.success(`Gift Card Created: ${card.cardNumber} — Balance: ${displayMoney(card.balance, currencyCode, { symbol: true, locale: moneyLocale })}`)
       }
     }
 
@@ -1399,7 +1401,7 @@ export default function POSPage() {
     if (options.resetCart && consumedHoldId) fetchHeldSales()
 
     if (attempt.kind === 'return') {
-      toast.success(`Return processed. Refund amount: ${currencyCode} ${displayMoney(saleTotal, currencyCode)}`)
+      toast.success(`Return processed. Refund amount: ${displayMoney(saleTotal, currencyCode, { symbol: true, locale: moneyLocale })}`)
     }
   }
 
@@ -1830,7 +1832,7 @@ export default function POSPage() {
                 <div className="text-sm text-gray-500">{item.sku || '-'}</div>
                 <div className="mt-2 flex justify-between items-center">
                   <span className="font-bold text-blue-600">
-                    {currencyCode} {displayMoney(item.sellingPrice, currencyCode)}
+                    {displayMoney(item.sellingPrice, currencyCode, { symbol: true, locale: moneyLocale })}
                   </span>
                   <span className="text-xs text-gray-400">
                     {item.trackStock ? `Available: ${formatting.formatCount(parseFloat(item.availableStock))}` : 'In Stock'}
@@ -2167,7 +2169,7 @@ export default function POSPage() {
                   </div>
                   <div className={`flex justify-between text-lg font-bold mt-2 ${isReturnMode ? 'text-red-700' : ''}`}>
                     <span>{isReturnMode ? 'Refund Amount:' : 'Total:'}</span>
-                    <span>{currencyCode} {displayMoney(Math.abs(total), currencyCode)}</span>
+                    <span>{displayMoney(Math.abs(total), currencyCode, { symbol: true, locale: moneyLocale })}</span>
                   </div>
                 </div>
 
@@ -2229,7 +2231,7 @@ export default function POSPage() {
                     <div className="flex justify-between items-center">
                       <div>
                         <div className="text-sm font-medium text-green-800">Customer Credit Available</div>
-                        <div className="text-lg font-bold text-green-700">{currencyCode} {displayMoney(customerCredit, currencyCode)}</div>
+                        <div className="text-lg font-bold text-green-700">{displayMoney(customerCredit, currencyCode, { symbol: true, locale: moneyLocale })}</div>
                       </div>
                       <div className="flex flex-col gap-1">
                         <button
@@ -2352,7 +2354,7 @@ export default function POSPage() {
                 <div>
                   <label className="block text-sm font-medium mb-1">
                     {paymentMethod === 'cash' ? 'Cash' : paymentMethod === 'card' ? 'Card' : 'Transfer'} Amount
-                    {paymentMethod !== 'cash' && <span className="text-gray-500 font-normal"> (max: {currencyCode} {displayMoney(remainingAfterCredit, currencyCode)})</span>}
+                    {paymentMethod !== 'cash' && <span className="text-gray-500 font-normal"> (max: {displayMoney(remainingAfterCredit, currencyCode, { symbol: true, locale: moneyLocale })})</span>}
                   </label>
                   <FormInput
                     type="number"
@@ -2416,18 +2418,18 @@ export default function POSPage() {
                   {creditUsed > 0 && (
                     <div className="flex justify-between text-sm">
                       <span>Credit Used:</span>
-                      <span className="text-green-600">{currencyCode} {displayMoney(creditUsed, currencyCode)}</span>
+                      <span className="text-green-600">{displayMoney(creditUsed, currencyCode, { symbol: true, locale: moneyLocale })}</span>
                     </div>
                   )}
                   {effectiveCashCardPaid > 0 && (
                     <div className="flex justify-between text-sm">
                       <span>{paymentMethod === 'cash' ? 'Cash' : paymentMethod === 'card' ? 'Card' : 'Transfer'}:</span>
-                      <span>{currencyCode} {displayMoney(effectiveCashCardPaid, currencyCode)}</span>
+                      <span>{displayMoney(effectiveCashCardPaid, currencyCode, { symbol: true, locale: moneyLocale })}</span>
                     </div>
                   )}
                   <div className="flex justify-between font-medium border-t pt-1 mt-1">
                     <span>Total Paid:</span>
-                    <span>{currencyCode} {displayMoney(totalPaid, currencyCode)}</span>
+                    <span>{displayMoney(totalPaid, currencyCode, { symbol: true, locale: moneyLocale })}</span>
                   </div>
                 </div>
                 )}
@@ -2442,7 +2444,7 @@ export default function POSPage() {
                   </div>
                   <div className="flex justify-between font-bold text-lg border-t border-red-200 pt-2 mt-2">
                     <span>Refund Amount:</span>
-                    <span className="text-red-600">{currencyCode} {displayMoney(Math.abs(total), currencyCode)}</span>
+                    <span className="text-red-600">{displayMoney(Math.abs(total), currencyCode, { symbol: true, locale: moneyLocale })}</span>
                   </div>
                   <div className="flex justify-between text-sm text-gray-600">
                     <span>Refund Method:</span>
@@ -2461,7 +2463,7 @@ export default function POSPage() {
                 {/* Change (for cash only) - Normal sale mode only */}
                 {!isReturnMode && change > 0 && (
                   <div className="bg-green-50 border border-green-200 rounded p-3 text-center">
-                    <span className="text-green-800 font-bold text-xl">Change: {currencyCode} {displayMoney(change, currencyCode)}</span>
+                    <span className="text-green-800 font-bold text-xl">Change: {displayMoney(change, currencyCode, { symbol: true, locale: moneyLocale })}</span>
                   </div>
                 )}
 
@@ -2469,7 +2471,7 @@ export default function POSPage() {
                 {!isReturnMode && balanceDue > 0 && (
                   <div className="bg-yellow-50 border border-yellow-200 rounded p-3 text-sm">
                     <span className="text-yellow-800">
-                      Balance due: <strong>{currencyCode} {displayMoney(balanceDue, currencyCode)}</strong>
+                      Balance due: <strong>{displayMoney(balanceDue, currencyCode, { symbol: true, locale: moneyLocale })}</strong>
                     </span>
                   </div>
                 )}
@@ -2524,9 +2526,9 @@ export default function POSPage() {
                 {processing
                   ? 'Processing...'
                   : isReturnMode
-                    ? `Process Refund (${currencyCode} ${displayMoney(Math.abs(total), currencyCode)})`
+                    ? `Process Refund (${displayMoney(Math.abs(total), currencyCode, { symbol: true, locale: moneyLocale })})`
                     : balanceDue > 0
-                      ? `Complete (Balance: ${currencyCode} ${displayMoney(balanceDue, currencyCode)})`
+                      ? `Complete (Balance: ${displayMoney(balanceDue, currencyCode, { symbol: true, locale: moneyLocale })})`
                       : 'Complete Sale'}
               </button>
             </div>
@@ -2555,7 +2557,7 @@ export default function POSPage() {
             <div className={`rounded-md p-4 mb-6 ${lastSale.isReturn ? 'bg-red-50 dark:bg-red-900/20' : 'bg-gray-50 dark:bg-gray-800'}`}>
               <p className="text-sm text-gray-500 dark:text-gray-400">{lastSale.isReturn ? 'Refund Amount' : 'Total Amount'}</p>
               <p className={`text-3xl font-bold ${lastSale.isReturn ? 'text-red-600' : 'text-gray-900 dark:text-white'}`}>
-                {currencyCode} {displayMoney(lastSale.total, currencyCode)}
+                {displayMoney(lastSale.total, currencyCode, { symbol: true, locale: moneyLocale })}
               </p>
             </div>
             <button
@@ -2603,7 +2605,7 @@ export default function POSPage() {
                       </div>
                     </div>
                     <div className="text-right">
-                      <div className="font-bold dark:text-white">{currencyCode} {displayMoney(held.subtotal, currencyCode)}</div>
+                      <div className="font-bold dark:text-white">{displayMoney(held.subtotal, currencyCode, { symbol: true, locale: moneyLocale })}</div>
                       <div className="text-xs text-gray-500 dark:text-gray-400">
                         {held.cartItems.length} item{held.cartItems.length !== 1 ? 's' : ''}
                       </div>
@@ -2835,7 +2837,7 @@ export default function POSPage() {
         onClose={() => setShowReturnConfirmation(false)}
         onConfirm={() => completeSale()}
         title="Confirm Return"
-        message={`Process refund of ${currencyCode} ${displayMoney(Math.abs(total), currencyCode)} via ${refundMethod === 'cash' ? 'Cash' : refundMethod === 'card' ? 'Card' : 'Customer Credit'}?`}
+        message={`Process refund of ${displayMoney(Math.abs(total), currencyCode, { symbol: true, locale: moneyLocale })} via ${refundMethod === 'cash' ? 'Cash' : refundMethod === 'card' ? 'Card' : 'Customer Credit'}?`}
         confirmText="Process Return"
         variant="warning"
       />
@@ -2913,7 +2915,7 @@ export default function POSPage() {
                       </div>
                     </div>
                     <div className="text-right">
-                      <div className="font-bold dark:text-white">{currencyCode} {displayMoney(sale.total, currencyCode)}</div>
+                      <div className="font-bold dark:text-white">{displayMoney(sale.total, currencyCode, { symbol: true, locale: moneyLocale })}</div>
                     </div>
                   </div>
                 </button>

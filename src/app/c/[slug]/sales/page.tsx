@@ -1,5 +1,7 @@
 'use client'
 
+import { getCurrencySymbol } from '@/lib/money/currencies'
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useState, useMemo } from 'react'
 import { useTranslations } from 'next-intl'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip'
@@ -142,6 +144,7 @@ export default function SalesPage() {
   const t = useTranslations('sales')
   const { describe, describeNetwork } = useErrorDisplay()
   const { currency: currencyCode } = useCurrency()
+  const moneyLocale = useMoneyLocale()
   const router = useRouter()
   const { tenantSlug, businessType } = useCompany()
   // The business-type terms keep the English contract of
@@ -505,11 +508,11 @@ export default function SalesPage() {
                     <div className="text-end flex items-center gap-3">
                       <div>
                         <div className={`font-bold text-lg ${sale.isReturn ? 'text-pp-danger' : ''}`}>
-                          {sale.isReturn ? '-' : ''}{currencyCode} {displayMoney(absMoney(sale.total, currencyCode), currencyCode)}
+                          {sale.isReturn ? '-' : ''}{displayMoney(absMoney(sale.total, currencyCode), currencyCode, { symbol: true, locale: moneyLocale })}
                         </div>
                         {!sale.isReturn && hasBalanceDue(sale, currencyCode) && (
                           <div className="text-sm text-pp-warning font-medium">
-                            {t('salesList.due')} {currencyCode} {displayMoney(dueOf(sale), currencyCode)}
+                            {t('salesList.due')} {displayMoney(dueOf(sale), currencyCode, { symbol: true, locale: moneyLocale })}
                           </div>
                         )}
                         {sale.isReturn && (
@@ -730,15 +733,15 @@ export default function SalesPage() {
                   </div>
                   <div className="flex justify-between text-sm">
                     <span>{t('salesList.totalPaidLabel')}</span>
-                    <span className="font-medium">{currencyCode} {displayMoney(paymentModal.sale.total, currencyCode)}</span>
+                    <span className="font-medium">{displayMoney(paymentModal.sale.total, currencyCode, { symbol: true, locale: moneyLocale })}</span>
                   </div>
                   <div className="flex justify-between text-sm">
                     <span>{paymentModal.scopePartial ? t('salesList.paidInYourBranches') : t('salesList.paidLabel')}</span>
-                    <span className="text-pp-success font-medium">{currencyCode} {displayMoney(paymentModal.totalPaid, currencyCode)}</span>
+                    <span className="text-pp-success font-medium">{displayMoney(paymentModal.totalPaid, currencyCode, { symbol: true, locale: moneyLocale })}</span>
                   </div>
                   <div className="flex justify-between text-lg font-bold mt-2 pt-2 border-t">
                     <span>{t('salesList.balanceDueLabel')}</span>
-                    <span className="text-pp-warning">{currencyCode} {displayMoney(balanceDueText, currencyCode)}</span>
+                    <span className="text-pp-warning">{displayMoney(balanceDueText, currencyCode, { symbol: true, locale: moneyLocale })}</span>
                   </div>
                 </div>
 
@@ -761,7 +764,7 @@ export default function SalesPage() {
                               {formatting.formatDateTime(payment.createdAt)}
                             </span>
                           </div>
-                          <span className="font-medium">{currencyCode} {displayMoney(parseFloat(payment.amount), currencyCode)}</span>
+                          <span className="font-medium">{displayMoney(parseFloat(payment.amount), currencyCode, { symbol: true, locale: moneyLocale })}</span>
                         </div>
                       ))}
                     </div>
@@ -774,7 +777,7 @@ export default function SalesPage() {
                     <div className="flex justify-between items-center">
                       <div>
                         <div className="text-sm font-medium text-pp-success">{t('salesList.customerCreditAvailable')}</div>
-                        <div className="text-lg font-bold text-pp-success">{currencyCode} {displayMoney(customerCredit, currencyCode)}</div>
+                        <div className="text-lg font-bold text-pp-success">{displayMoney(customerCredit, currencyCode, { symbol: true, locale: moneyLocale })}</div>
                       </div>
                       <div className="flex flex-col gap-1">
                         <button
@@ -876,7 +879,7 @@ export default function SalesPage() {
                 <div>
                   <label className="block text-sm font-medium mb-1">
                     {t('salesList.amountLabel', { method: paymentData.method === 'cash' ? t('paymentMethods.cash') : paymentData.method === 'card' ? t('paymentMethods.card') : t('paymentMethods.transfer') })}
-                    {paymentData.method !== 'cash' && <span className="text-pp-fg-muted font-normal"> {t('salesList.maxAmount', { currency: currencyCode, amount: displayMoney(remainingAfterCreditText, currencyCode) })}</span>}
+                    {paymentData.method !== 'cash' && <span className="text-pp-fg-muted font-normal"> {t('salesList.maxAmount', { currency: getCurrencySymbol(currencyCode, moneyLocale), amount: displayMoney(remainingAfterCreditText, currencyCode) })}</span>}
                   </label>
                   <Input
                     type="number"
@@ -951,18 +954,18 @@ export default function SalesPage() {
                   {creditUsed > 0 && (
                     <div className="flex justify-between text-sm">
                       <span>{t('salesList.creditUsed')}</span>
-                      <span className="text-pp-success">{currencyCode} {displayMoney(creditUsed, currencyCode)}</span>
+                      <span className="text-pp-success">{displayMoney(creditUsed, currencyCode, { symbol: true, locale: moneyLocale })}</span>
                     </div>
                   )}
                   {effectiveCashAmount > 0 && (
                     <div className="flex justify-between text-sm">
                       <span>{paymentData.method === 'cash' ? t('paymentMethods.cash') : paymentData.method === 'card' ? t('paymentMethods.card') : t('paymentMethods.transfer')}:</span>
-                      <span>{currencyCode} {displayMoney(effectiveCashAmountText, currencyCode)}</span>
+                      <span>{displayMoney(effectiveCashAmountText, currencyCode, { symbol: true, locale: moneyLocale })}</span>
                     </div>
                   )}
                   <div className="flex justify-between font-medium border-t pt-1 mt-1">
                     <span>{t('salesList.totalPayment')}</span>
-                    <span>{currencyCode} {displayMoney(totalPaymentText, currencyCode)}</span>
+                    <span>{displayMoney(totalPaymentText, currencyCode, { symbol: true, locale: moneyLocale })}</span>
                   </div>
                 </div>
 
@@ -970,7 +973,7 @@ export default function SalesPage() {
                 {overpayment > 0 && paymentData.method === 'cash' && (
                   <div className="bg-pp-info-soft border border-pp-primary rounded p-3">
                     <div className="text-sm text-pp-info mb-2">
-                      {t('salesList.overpayment')} <strong>{currencyCode} {displayMoney(overpaymentText, currencyCode)}</strong>
+                      {t('salesList.overpayment')} <strong>{displayMoney(overpaymentText, currencyCode, { symbol: true, locale: moneyLocale })}</strong>
                     </div>
                     <div className="flex gap-2">
                       <button
@@ -1005,7 +1008,7 @@ export default function SalesPage() {
                 {remainingAfterPayment > 0 && totalPayment > 0 && (
                   <div className="bg-pp-warning-soft border border-pp-warning rounded p-3 text-sm">
                     <span className="text-pp-warning">
-                      {t('salesList.remainingBalance')} <strong>{currencyCode} {displayMoney(remainingAfterPaymentText, currencyCode)}</strong>
+                      {t('salesList.remainingBalance')} <strong>{displayMoney(remainingAfterPaymentText, currencyCode, { symbol: true, locale: moneyLocale })}</strong>
                     </span>
                   </div>
                 )}
@@ -1025,7 +1028,7 @@ export default function SalesPage() {
                     remainingAfterPayment > 0 ? 'bg-pp-warning hover:bg-pp-warning' : 'bg-pp-success hover:bg-pp-success'
                   }`}
                 >
-                  {processing ? t('common.processing') : t('salesList.addPaymentSubmit', { currency: currencyCode, amount: displayMoney(totalPaymentText, currencyCode) })}
+                  {processing ? t('common.processing') : t('salesList.addPaymentSubmit', { currency: getCurrencySymbol(currencyCode, moneyLocale), amount: displayMoney(totalPaymentText, currencyCode) })}
                 </button>
               </div>
             </div>

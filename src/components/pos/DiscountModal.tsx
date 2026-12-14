@@ -1,5 +1,7 @@
 'use client'
 
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
+import { getCurrencySymbol } from '@/lib/money/currencies'
 import { useState, useEffect } from 'react'
 import { displayMoney, moneyText } from '@/lib/utils/money-values'
 import { Percent, DollarSign, Trash2 } from 'lucide-react'
@@ -32,6 +34,7 @@ export function DiscountModal({
 }: DiscountModalProps) {
   const t = useTranslations('pos')
   const { currency: currencyCode } = useCurrency()
+  const moneyLocale = useMoneyLocale()
   const [type, setType] = useState<'percentage' | 'fixed'>(currentDiscount.type)
   const [value, setValue] = useState(currentDiscount.value > 0 ? String(currentDiscount.value) : '')
   const [reason, setReason] = useState(currentDiscount.reason)
@@ -205,11 +208,11 @@ export function DiscountModal({
           <div className="bg-pp-info-soft border border-pp-primary rounded-md p-3 text-center">
             <p className="text-sm text-pp-primary">{t('discount.amount')}</p>
             <p className="text-xl font-bold text-pp-primary">
-              {currencyCode} {displayMoney(calculatedAmount, currencyCode)}
+              {displayMoney(calculatedAmount, currencyCode, { symbol: true, locale: moneyLocale })}
             </p>
             {type === 'percentage' && (
               <p className="text-xs text-pp-primary mt-1">
-                {t('discount.percentPreview', { value: String(numericValue), currency: currencyCode, amount: displayMoney(subtotal, currencyCode) })}
+                {t('discount.percentPreview', { value: String(numericValue), currency: getCurrencySymbol(currencyCode, moneyLocale), amount: displayMoney(subtotal, currencyCode) })}
               </p>
             )}
           </div>

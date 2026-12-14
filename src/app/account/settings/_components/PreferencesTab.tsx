@@ -8,7 +8,8 @@ import { Button } from '@ui-sdk/react/button'
 import { Label } from '@ui-sdk/react/label'
 import { useTheme } from '@/components/providers/ThemeProvider'
 import { toast } from '@/components/ui/toast'
-import { CURRENCIES as SUPPORTED_CURRENCIES } from '@/lib/money/currencies'
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
+import { CURRENCIES as SUPPORTED_CURRENCIES, getCurrencySymbol } from '@/lib/money/currencies'
 import { isAppLocale } from '@/i18n/config'
 import { readLocaleCookie, writeLocaleCookie } from '@/i18n/cookie'
 import { withSavedTimezone } from './timezone-options'
@@ -50,11 +51,6 @@ const DATE_FORMATS = [
   { value: 'DD.MM.YYYY', key: 'ddmmyyyyDot' },
 ]
 
-const CURRENCY_OPTIONS = SUPPORTED_CURRENCIES.map((currency) => ({
-  value: currency.code,
-  label: `${currency.nameEn} (${currency.symbol})`,
-}))
-
 interface PreferencesTabProps {
   preferences: { language: string; timezone: string; dateFormat: string; currency: string }
   onPreferencesChange: (p: { language: string; timezone: string; dateFormat: string; currency: string }) => void
@@ -64,6 +60,11 @@ export function PreferencesTab({ preferences, onPreferencesChange }: Preferences
   const { theme, setTheme } = useTheme()
   const t = useTranslations('account')
   const tUi = useTranslations('ui')
+  const moneyLocale = useMoneyLocale()
+  const currencyOptions = SUPPORTED_CURRENCIES.map(({ code, nameEn }) => ({
+    value: code,
+    label: `${nameEn} (${getCurrencySymbol(code, moneyLocale)})`,
+  }))
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   const router = useRouter()
@@ -125,7 +126,7 @@ export function PreferencesTab({ preferences, onPreferencesChange }: Preferences
       options: timezoneOptions,
     },
     { label: t('settings.preferences.dateFormat'), icon: Calendar, value: preferences.dateFormat, key: 'dateFormat', options: dateFormatOptions },
-    { label: t('settings.preferences.currency'), value: preferences.currency, key: 'currency', options: CURRENCY_OPTIONS, hint: t('settings.preferences.currencyHint') },
+    { label: t('settings.preferences.currency'), value: preferences.currency, key: 'currency', options: currencyOptions, hint: t('settings.preferences.currencyHint') },
   ]
 
   return (

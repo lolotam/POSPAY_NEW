@@ -1,5 +1,7 @@
 'use client'
 
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
+import { getCurrencySymbol } from '@/lib/money/currencies'
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
 import { Loader2, Check } from 'lucide-react'
@@ -20,6 +22,7 @@ interface ModifierPickerModalProps {
 export function ModifierPickerModal({ isOpen, itemId, itemName, onClose, onConfirm }: ModifierPickerModalProps) {
   const t = useTranslations('pos')
   const { currency: currencyCode } = useCurrency()
+  const moneyLocale = useMoneyLocale()
   const [groups, setGroups] = useState<ModifierGroupForPOS[]>([])
   const [loading, setLoading] = useState(false)
   const [selections, setSelections] = useState<Record<string, Set<string>>>({}) // groupId -> set of modifierIds
@@ -167,7 +170,7 @@ export function ModifierPickerModal({ isOpen, itemId, itemName, onClose, onConfi
         <>
           {totalModPrice > 0 && (
             <p className="text-sm text-pp-fg-muted mb-2 text-center">
-              {t('modifier.total', { currency: currencyCode, amount: displayMoney(totalModPrice, currencyCode) })}
+              {t('modifier.total', { currency: getCurrencySymbol(currencyCode, moneyLocale), amount: displayMoney(totalModPrice, currencyCode) })}
             </p>
           )}
           <Button
@@ -242,7 +245,7 @@ export function ModifierPickerModal({ isOpen, itemId, itemName, onClose, onConfi
                         </span>
                         {price > 0 && (
                           <span className="text-sm text-pp-fg-muted">
-                            +{currencyCode} {displayMoney(price, currencyCode)}
+                            +{displayMoney(price, currencyCode, { symbol: true, locale: moneyLocale })}
                           </span>
                         )}
                       </span>

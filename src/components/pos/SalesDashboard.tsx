@@ -7,6 +7,7 @@ import { InfoCard } from '@/components/ui/section-card'
 import { useRealtimeData } from '@/hooks'
 import { useCurrency } from '@/hooks/useCurrency'
 import { displayMoney } from '@/lib/utils/money-values'
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 
 interface DashboardStats {
   today: {
@@ -37,9 +38,10 @@ interface DashboardStats {
 export function SalesDashboard() {
   const t = useTranslations('sales')
   const { currency: currencyCode } = useCurrency()
+  const moneyLocale = useMoneyLocale()
 
   function formatAmount(amount: number): string {
-    return `${currencyCode} ${displayMoney(amount, currencyCode)}`
+    return displayMoney(amount, currencyCode, { symbol: true, locale: moneyLocale })
   }
   const [stats, setStats] = useState<DashboardStats | null>(null)
 

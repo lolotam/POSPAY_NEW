@@ -1,5 +1,7 @@
 'use client'
 
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
+import { getCurrencySymbol } from '@/lib/money/currencies'
 import type { ReactNode } from 'react'
 import { Plus, Minus, Trash2, ShoppingBag, Pause, Clock, ChevronRight, User, Car, Tag, Star, Heart, ChevronDown, Check } from 'lucide-react'
 import {
@@ -147,6 +149,7 @@ export function CartPanel({
 }: CartPanelProps) {
   const t = useTranslations('pos')
   const { currency: currencyCode } = useCurrency()
+  const moneyLocale = useMoneyLocale()
   // Station 2.7d: the weights and the money of the cart are written through
   // the shared formatting layer, so the grouping and the digits of the text
   // are the ones of the language of the screen.
@@ -358,7 +361,7 @@ export function CartPanel({
                     )}
                     {item.weight && item.isWeighable && (
                       <p className="text-xs text-pp-warning mt-0.5">
-                        {t('cart.weightLine', { weight: formatting.formatQuantity(item.weight, { minimumFractionDigits: 3, maximumFractionDigits: 3 }), unit: kgUnit, currency: currencyCode, price: displayMoney(item.unitPrice, currencyCode) })}
+                        {t('cart.weightLine', { weight: formatting.formatQuantity(item.weight, { minimumFractionDigits: 3, maximumFractionDigits: 3 }), unit: kgUnit, currency: getCurrencySymbol(currencyCode, moneyLocale), price: displayMoney(item.unitPrice, currencyCode) })}
                       </p>
                     )}
                     {item.modifiers && item.modifiers.length > 0 && (
@@ -368,7 +371,7 @@ export function CartPanel({
                     )}
                     {item.coreCharge && item.coreCharge > 0 && (
                       <p className="text-xs text-pp-accent mt-0.5">
-                        {t('cart.coreCharge', { currency: currencyCode, amount: displayMoney(mulMoney(toAmountText(item.coreCharge), String(Math.abs(item.quantity)), currencyCode), currencyCode) })}
+                        {t('cart.coreCharge', { currency: getCurrencySymbol(currencyCode, moneyLocale), amount: displayMoney(mulMoney(toAmountText(item.coreCharge), String(Math.abs(item.quantity)), currencyCode), currencyCode) })}
                       </p>
                     )}
                     {/* Station 4.3: the people who served this line. The picker
@@ -436,7 +439,7 @@ export function CartPanel({
                   {/* Price */}
                   <div className="text-end">
                     <div className={`text-lg font-bold ${item.total < 0 ? 'text-pp-danger' : 'text-pp-fg'}`}>
-                      {currencyCode} {displayMoney(Math.abs(item.total), currencyCode)}
+                      {displayMoney(Math.abs(item.total), currencyCode, { symbol: true, locale: moneyLocale })}
                     </div>
                     <div className="flex items-center gap-1 text-xs text-pp-fg-muted justify-end">
                       <span>@</span>
@@ -491,7 +494,7 @@ export function CartPanel({
         <div className="px-5 py-4 space-y-2">
           <div className="flex justify-between text-pp-fg-soft">
             <span>{t('cart.itemsCount', { countText: String(itemCount) })}</span>
-            <span>{currencyCode} {displayMoney(Math.abs(subtotal), currencyCode)}</span>
+            <span>{displayMoney(Math.abs(subtotal), currencyCode, { symbol: true, locale: moneyLocale })}</span>
           </div>
           {/* Discount Row */}
           {!isReturnMode && (
@@ -513,7 +516,7 @@ export function CartPanel({
               </span>
               <span>
                 {/* The zero of the discount is money of the currency of the company: it carries its decimals (QA-017). */}
-                {discountAmount > 0 ? `-${currencyCode} ${displayMoney(discountAmount, currencyCode)}` : `${currencyCode} ${displayMoney(0, currencyCode)}`}
+                {discountAmount > 0 ? `-${displayMoney(discountAmount, currencyCode, { symbol: true, locale: moneyLocale })}` : `${displayMoney(0, currencyCode, { symbol: true, locale: moneyLocale })}`}
               </span>
             </button>
           )}
@@ -524,7 +527,7 @@ export function CartPanel({
                 {t('cart.tax')}
                 {isTaxExempt && <span className="text-xs text-pp-warning ms-1">{t('cart.exempt')}</span>}
               </span>
-              <span>{currencyCode} {displayMoney(tax, currencyCode)}</span>
+              <span>{displayMoney(tax, currencyCode, { symbol: true, locale: moneyLocale })}</span>
             </div>
           )}
           {/* Tip Row (Restaurant) */}
@@ -572,12 +575,12 @@ export function CartPanel({
                 <Star size={14} />
                 {t('cart.redeemPoints', { countText: String(loyaltyRedeemPoints) })}
               </span>
-              <span>-{currencyCode} {displayMoney(loyaltyRedeemValue, currencyCode)}</span>
+              <span>-{displayMoney(loyaltyRedeemValue, currencyCode, { symbol: true, locale: moneyLocale })}</span>
             </div>
           )}
           <div className={`flex justify-between text-2xl font-bold pt-2 border-t ${isReturnMode ? 'text-pp-danger' : 'text-pp-fg'}`}>
             <span>{isReturnMode ? t('cart.refund') : t('cart.total')}</span>
-            <span>{currencyCode} {displayMoney(isReturnMode ? Math.abs(total) : (() => {
+            <span>{displayMoney(isReturnMode ? Math.abs(total) : (() => {
               const tip = config.enableTips ? (tipAmount || 0) : 0
               const rawPayable = addMoney(
                 subMoney(toAmountText(total), toAmountText(loyaltyRedeemValue), currencyCode),
@@ -585,7 +588,7 @@ export function CartPanel({
                 currencyCode,
               )
               return compareMoney(rawPayable, '0', currencyCode) < 0 ? roundMoney('0', currencyCode) : rawPayable
-            })(), currencyCode)}</span>
+            })(), currencyCode, { symbol: true, locale: moneyLocale })}</span>
           </div>
         </div>
 

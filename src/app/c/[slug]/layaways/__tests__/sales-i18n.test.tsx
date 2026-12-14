@@ -220,12 +220,12 @@ describe('layaway list — Arabic render', () => {
     // The digits of the product are the Latin ones (decision D1).
     expect(screen.queryByText(/٠٥/)).toBeNull()
   })
-  it('keeps the customer name, the layaway number and the monetary text untouched', async () => {
+  it('keeps the customer and layaway identifiers and localizes the currency prefix', async () => {
     renderLayaways('ar')
 
     expect(await screen.findByText('Fatima Al-Sabah')).toBeInTheDocument()
     expect(screen.getByText('LW-2026-0007')).toBeInTheDocument()
-    expect(screen.getByText('KWD 12.500')).toBeInTheDocument()
-    expect(screen.getByText('KWD 10.000')).toBeInTheDocument()
+    expect(screen.getByText('د.ك 12.500')).toBeInTheDocument()
+    expect(screen.getByText('د.ك 10.000')).toBeInTheDocument()
   })
 })

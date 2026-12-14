@@ -146,8 +146,7 @@ describe('ShiftOpenModal', () => {
     expect(input.type).toBe('text')
     expect(input).toHaveAttribute('inputmode', 'decimal')
 
-    // The prefix is the SYMBOL of the currency of the company, not a dollar
-    // sign and not the code.
+    // The English UI uses the company's ISO currency code as the prefix.
     const field = input.parentElement as HTMLElement
     const prefix = field.querySelector('span') as HTMLElement
     expect(prefix).toHaveTextContent('KWD')

@@ -12,7 +12,9 @@ import { printLabels } from '@/lib/labels/label-print'
 import { toast } from '@/components/ui/toast'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
 import type { LabelTemplate, LabelItemData, PrintLabelConfig } from '@/lib/labels/types'
-import { useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from 'next-intl'
+import { getCurrencySymbol } from '@/lib/money/currencies'
+import { resolvePrintLocale } from '@/lib/print/print-executor'
 
 interface PrintLabelsModalProps {
   isOpen: boolean
@@ -26,7 +28,9 @@ interface ItemWithQty {
 }
 
 export function PrintLabelsModal({ isOpen, onClose, selectedItemIds }: PrintLabelsModalProps) {
-  const { currency, currencySymbol } = useCurrency()
+  const { currency } = useCurrency()
+  const printLocale = resolvePrintLocale(useLocale())
+  const currencySymbol = getCurrencySymbol(currency, printLocale)
   const t = useTranslations('inventory')
   const tCommon = useTranslations('common')
   const [templates, setTemplates] = useState<LabelTemplate[]>([])
@@ -128,7 +132,8 @@ export function PrintLabelsModal({ isOpen, onClose, selectedItemIds }: PrintLabe
         company?.tenantName,
         codeWord,
         currency,
-        t('labels.printTitle')
+        t('labels.printTitle'),
+        printLocale
       )
       if (!success) {
         toast.error(t('labels.printDialogFailed'))
@@ -224,7 +229,7 @@ export function PrintLabelsModal({ isOpen, onClose, selectedItemIds }: PrintLabe
                       {row.item.barcode ? <bdi dir="ltr">{row.item.barcode}</bdi> : '-'}
                     </td>
                     <td className="px-3 py-2 text-end text-xs md:text-sm font-medium">
-                      {currencySymbol}{displayMoney(parseFloat(row.item.sellingPrice), currency)}
+                      {displayMoney(row.item.sellingPrice, currency, { symbol: true, locale: printLocale })}
                     </td>
                     <td className="px-3 py-2">
                       <div className="flex items-center justify-center gap-1">

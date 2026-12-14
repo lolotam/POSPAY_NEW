@@ -378,6 +378,7 @@ describe('BarcodePrintPage', () => {
       'MAKEPROFIT',
       'KWD',
       'Barcode Labels',
+      'en',
     )
   })
 

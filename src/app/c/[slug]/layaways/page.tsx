@@ -1,4 +1,5 @@
 'use client'
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useMemo } from 'react'
@@ -47,6 +48,7 @@ const statusColors: Record<string, string> = {
 function LayawaysPageInner() {
   const t = useTranslations('sales')
   const { currency: currencyCode } = useCurrency()
+  const moneyLocale = useMoneyLocale()
   const { tenantSlug, businessType } = useCompany()
   // The business-type module terms keep the English contract of
   // `src/lib/terminology.ts` and are translated at this render site.
@@ -204,15 +206,15 @@ function LayawaysPageInner() {
                     {layaway.customerName || t('layaways.unknownCustomer')}
                   </td>
                   <td className="px-3 py-2.5 text-[12px] whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm text-end font-medium text-pp-fg">
-                    {currencyCode} {displayMoney(layaway.total, currencyCode)}
+                    {displayMoney(layaway.total, currencyCode, { symbol: true, locale: moneyLocale })}
                   </td>
                   <td className="px-3 py-2.5 text-[12px] whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm text-end text-pp-success">
-                    {currencyCode} {displayMoney(layaway.paidAmount, currencyCode)}
+                    {displayMoney(layaway.paidAmount, currencyCode, { symbol: true, locale: moneyLocale })}
                   </td>
                   <td className="px-3 py-2.5 text-[12px] whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm text-end">
                     {compareMoney(layaway.balanceDue, '0', currencyCode) > 0 ? (
                       <span className="text-pp-warning font-medium">
-                        {currencyCode} {displayMoney(layaway.balanceDue, currencyCode)}
+                        {displayMoney(layaway.balanceDue, currencyCode, { symbol: true, locale: moneyLocale })}
                       </span>
                     ) : (
                       <span className="text-pp-fg-muted">-</span>

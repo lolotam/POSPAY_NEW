@@ -462,15 +462,18 @@ describe('The money of the purchases (T047)', () => {
 
 describe('The six currencies of the buying screens (T047)', () => {
   const cases = [
-    { code: 'KWD', total: '1234.500', text: 'KWD 1,234.500' },
-    { code: 'BHD', total: '1234.500', text: 'BHD 1,234.500' },
-    { code: 'OMR', total: '1234.500', text: 'OMR 1,234.500' },
-    { code: 'SAR', total: '1234.500', text: 'SAR 1,234.50' },
-    { code: 'AED', total: '1234.500', text: 'AED 1,234.50' },
-    { code: 'QAR', total: '1234.500', text: 'QAR 1,234.50' },
+    { code: 'KWD', total: '1234.500', text: 'KWD 1,234.500', arabicText: 'د.ك 1,234.500' },
+    { code: 'BHD', total: '1234.500', text: 'BHD 1,234.500', arabicText: '.د.ب 1,234.500' },
+    { code: 'OMR', total: '1234.500', text: 'OMR 1,234.500', arabicText: 'ر.ع. 1,234.500' },
+    { code: 'SAR', total: '1234.500', text: 'SAR 1,234.50', arabicText: '﷼ 1,234.50' },
+    { code: 'AED', total: '1234.500', text: 'AED 1,234.50', arabicText: 'د.إ 1,234.50' },
+    { code: 'QAR', total: '1234.500', text: 'QAR 1,234.50', arabicText: 'ر.ق 1,234.50' },
   ]
 
-  it.each(cases)('reads the total of a purchase in $code', async ({ code, total, text }) => {
+  it.each(cases.flatMap((entry) => [
+    { ...entry, locale: 'en' as const, expected: entry.text },
+    { ...entry, locale: 'ar' as const, expected: entry.arabicText },
+  ]))('reads the total of a purchase in $code ($locale)', async ({ code, total, locale, expected }) => {
     fetchMock.mockImplementation(async (input: unknown) => {
       const url = String(input)
       if (url.startsWith('/api/purchases?')) {
@@ -482,9 +485,9 @@ describe('The six currencies of the buying screens (T047)', () => {
       return answerFor(url)
     })
 
-    renderPurchaseList({ company: { currency: code } })
+    renderPurchaseList({ company: { currency: code }, locale })
 
-    expect(await screen.findByText(text)).toBeInTheDocument()
+    expect(await screen.findByText(expected)).toBeInTheDocument()
   })
 })
 

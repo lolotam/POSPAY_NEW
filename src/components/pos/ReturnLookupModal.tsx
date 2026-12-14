@@ -1,5 +1,6 @@
 'use client'
 
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { Search, Package, Loader2 } from 'lucide-react'
 import { displayMoney } from '@/lib/utils/money-values'
 import { Modal } from '@/components/ui/modal'
@@ -32,6 +33,7 @@ export function ReturnLookupModal({
 }: ReturnLookupModalProps) {
   const t = useTranslations('pos')
   const { currency: currencyCode } = useCurrency()
+  const moneyLocale = useMoneyLocale()
   // Station 2.7d: the day of the sale is read in the zone of the screen, and
   // the amount of the sale keeps every digit of its column.
   const formatting = useFormatting()
@@ -106,7 +108,7 @@ export function ReturnLookupModal({
                     </span>
                   </span>
                   <span className="text-end">
-                    <span className="block font-bold text-lg">{currencyCode} {displayMoney(sale.total, currencyCode)}</span>
+                    <span className="block font-bold text-lg">{displayMoney(sale.total, currencyCode, { symbol: true, locale: moneyLocale })}</span>
                     <span className="block text-xs text-pp-fg-muted">{t('returnLookup.itemCount', { count: sale.items?.length || 0, countText: String(sale.items?.length || 0) })}</span>
                   </span>
                 </span>
