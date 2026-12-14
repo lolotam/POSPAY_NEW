@@ -9,13 +9,13 @@ export interface PaymentMethodCellProps {
    * The distinct methods the invoice really received, when the server
    * answered them. A sale that carries none (old data, paid before the
    * tenders existed) falls back to the method of its header.
+   *
+   * A return carries the tenders its refund was paid back with, read from
+   * the refund rows of the return (fix round 3, P1-3): a refund that went
+   * to the store credit of the customer is one of them, and a return that
+   * paid nothing back carries none.
    */
   methods?: string[] | null
-  /**
-   * A return keeps the method of its header (fix round 1): the header of a
-   * return carries the method of the money that was paid back.
-   */
-  isReturn?: boolean
   /** The label of every method, by its code. */
   labels: Record<string, string>
   /** The label of an invoice that was paid with more than one method. */
@@ -58,7 +58,9 @@ function distinctMethods(methods: readonly string[] | null | undefined): string[
  *   money was;
  * - no payment row at all (old data): the method of the header, the way the
  *   cell of today reads it;
- * - a return: the method of its header (fix round 1).
+ * - a return: the tenders its refund was paid back with (fix round 3, P1-3),
+ *   read from the refund rows of the return. A return that paid nothing back
+ *   has no tender, and the cell reads the method of its header.
  *
  * The badge is a span and not a button: every button of a phone screen is
  * given a height of 44 pixels, and a badge of that height would break the row
@@ -70,14 +72,13 @@ function distinctMethods(methods: readonly string[] | null | undefined): string[
 export function PaymentMethodCell({
   headerMethod,
   methods,
-  isReturn,
   labels,
   splitLabel,
 }: PaymentMethodCellProps) {
-  // A return keeps the method of its header: the money that was paid back is
-  // the money the header names.
-  const received = isReturn ? [] : distinctMethods(methods)
-  // A sale that carries no payment row falls back to the method of its header.
+  // The methods the money really came in (a sale) or really went back (a
+  // return). A sale that carries no payment row (old data) and a return that
+  // paid nothing back fall back to the method of the header.
+  const received = distinctMethods(methods)
   const shown = received.length > 0 ? received : [headerMethod]
   const split = shown.length > 1
 

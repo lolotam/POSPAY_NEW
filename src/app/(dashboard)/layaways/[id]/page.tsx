@@ -437,7 +437,11 @@ export default function LayawayDetailPage({ params }: { params: Promise<{ id: st
             everything, so there is nothing for the store to keep. */}
         {(layaway.status === 'active' || layaway.status === 'fully_paid') && (
           <div className="flex gap-2">
-            {layaway.status === 'active' && (
+            {/* Station QA (fix round 3, P1-1): a layaway that is still
+                open takes a payment, and so does a layaway whose row says
+                `fully_paid` while the customer still owes money: the row can
+                be stale, the amounts are the truth. */}
+            {(layaway.status === 'active' || (layaway.status === 'fully_paid' && balanceDue > 0)) && (
               <button
                 onClick={() => {
                   setPaymentData(prev => ({ ...prev, amount: moneyText(balanceDue, currencyCode) }))
@@ -449,7 +453,12 @@ export default function LayawayDetailPage({ params }: { params: Promise<{ id: st
                 Add Payment
               </button>
             )}
-            {(isFullyPaid || layaway.status === 'fully_paid') && (
+            {/* Station QA (fix round 3, P1-1): the layaway is completed when
+                the customer has paid the whole total. The rule is the one
+                rule of the layaways and it is exact: a row that says
+                `fully_paid` while the customer still owes money is not
+                completed, the server refuses it. */}
+            {isFullyPaid && (
               <button
                 onClick={() => setShowCompleteModal(true)}
                 className="flex items-center gap-2 px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700"

@@ -494,7 +494,6 @@ export default function SalesPage() {
                         <PaymentMethodCell
                           headerMethod={sale.paymentMethod}
                           methods={sale.paymentMethods}
-                          isReturn={sale.isReturn}
                           labels={paymentMethodLabels}
                           splitLabel="Split"
                         />

@@ -81,6 +81,7 @@ import { authWithCompany } from '@/lib/auth'
 import { closeAllPools, db } from '@/lib/db'
 import * as schema from '@/lib/db/schema'
 import { GET as listSales } from '@/app/api/sales/route'
+import { LEGACY_HEADER_PRIOR_ROWS_REFERENCE } from '@/lib/utils/pos-calculations'
 
 const mockAuthWithCompany = authWithCompany as jest.Mock
 
@@ -99,6 +100,17 @@ const SINGLE_SALE = '77777777-7777-4777-8777-7777777777e2'
 const OLD_SALE = '77777777-7777-4777-8777-7777777777e3'
 /** An invoice whose only receipt was voided. */
 const VOIDED_SALE = '77777777-7777-4777-8777-7777777777e4'
+/** An invoice whose first receipt settled nothing of the invoice. */
+const ZERO_APPLIED_SALE = '77777777-7777-4777-8777-7777777777e5'
+/** An invoice that carries the row that pins the money of its header. */
+const PRIOR_ROWS_SALE = '77777777-7777-4777-8777-7777777777e6'
+/** An invoice paid with two receipts of the same method. */
+const DUPLICATE_SALE = '77777777-7777-4777-8777-7777777777e7'
+/** Another company, with its own invoice and its own receipt. */
+const OTHER_TENANT_ID = '99999999-9999-4999-8999-9999999999e1'
+const OTHER_BRANCH_ID = '99999999-9999-4999-8999-9999999999e2'
+const OTHER_WAREHOUSE_ID = '99999999-9999-4999-8999-9999999999e3'
+const OTHER_SALE = '99999999-9999-4999-8999-9999999999e4'
 
 function buildSession() {
   return {
@@ -234,6 +246,48 @@ describe('the methods the list of the sales answers (PGlite)', () => {
         paymentMethod: 'cash',
         status: 'pending',
       },
+      {
+        id: ZERO_APPLIED_SALE,
+        tenantId: TENANT_ID,
+        branchId: BRANCH_ID,
+        warehouseId: WAREHOUSE_ID,
+        invoiceNo: 'INV-M-5',
+        customerId: CUSTOMER_ID,
+        customerName: 'Customer',
+        subtotal: '5.000',
+        total: '5.000',
+        paidAmount: '5.000',
+        paymentMethod: 'cash',
+        status: 'completed',
+      },
+      {
+        id: PRIOR_ROWS_SALE,
+        tenantId: TENANT_ID,
+        branchId: BRANCH_ID,
+        warehouseId: WAREHOUSE_ID,
+        invoiceNo: 'INV-M-6',
+        customerId: CUSTOMER_ID,
+        customerName: 'Customer',
+        subtotal: '5.000',
+        total: '5.000',
+        paidAmount: '5.000',
+        paymentMethod: 'cash',
+        status: 'completed',
+      },
+      {
+        id: DUPLICATE_SALE,
+        tenantId: TENANT_ID,
+        branchId: BRANCH_ID,
+        warehouseId: WAREHOUSE_ID,
+        invoiceNo: 'INV-M-7',
+        customerId: CUSTOMER_ID,
+        customerName: 'Customer',
+        subtotal: '5.000',
+        total: '5.000',
+        paidAmount: '5.000',
+        paymentMethod: 'cash',
+        status: 'completed',
+      },
     ])
 
     await db.insert(schema.payments).values([
@@ -292,7 +346,132 @@ describe('the methods the list of the sales answers (PGlite)', () => {
         voidedAt: new Date('2026-12-02T08:00:00Z'),
         sortOrder: 0,
       },
+      // A receipt that settled nothing of the invoice is not a method the
+      // invoice was paid with. The card did settle it, so the invoice
+      // carries the card only.
+      {
+        tenantId: TENANT_ID,
+        saleId: ZERO_APPLIED_SALE,
+        branchId: BRANCH_ID,
+        amount: '3.000',
+        appliedAmount: '0.000',
+        method: 'cash',
+        receivedBy: USER_ID,
+        sortOrder: 0,
+      },
+      {
+        tenantId: TENANT_ID,
+        saleId: ZERO_APPLIED_SALE,
+        branchId: BRANCH_ID,
+        amount: '5.000',
+        appliedAmount: '5.000',
+        method: 'card',
+        receivedBy: USER_ID,
+        sortOrder: 1,
+      },
+      // The row that pins the money the header carried before the tenders
+      // existed is not a tender: the invoice carries the card only.
+      {
+        tenantId: TENANT_ID,
+        saleId: PRIOR_ROWS_SALE,
+        branchId: BRANCH_ID,
+        amount: '5.000',
+        method: 'cash',
+        reference: LEGACY_HEADER_PRIOR_ROWS_REFERENCE,
+        receivedBy: null,
+        sortOrder: 0,
+      },
+      {
+        tenantId: TENANT_ID,
+        saleId: PRIOR_ROWS_SALE,
+        branchId: BRANCH_ID,
+        amount: '5.000',
+        appliedAmount: '5.000',
+        method: 'card',
+        receivedBy: USER_ID,
+        sortOrder: 1,
+      },
+      // Two receipts of the same method: the method is named once.
+      {
+        tenantId: TENANT_ID,
+        saleId: DUPLICATE_SALE,
+        branchId: BRANCH_ID,
+        amount: '3.000',
+        appliedAmount: '3.000',
+        method: 'cash',
+        receivedBy: USER_ID,
+        sortOrder: 0,
+      },
+      {
+        tenantId: TENANT_ID,
+        saleId: DUPLICATE_SALE,
+        branchId: BRANCH_ID,
+        amount: '2.000',
+        appliedAmount: '2.000',
+        method: 'cash',
+        receivedBy: USER_ID,
+        sortOrder: 1,
+      },
     ])
+
+    // Another company, with its own invoice and its own receipt: the
+    // reading is scoped to the company of the session, so the receipt of the
+    // other company never appears in the list of this one.
+    await db.insert(schema.tenants).values({
+      id: OTHER_TENANT_ID,
+      name: 'Other Store',
+      slug: 'other-store',
+      email: 'other@example.com',
+      currency: 'KWD',
+    })
+    await db.insert(schema.activities).values({
+      id: OTHER_BRANCH_ID,
+      tenantId: OTHER_TENANT_ID,
+      name: 'retail',
+      businessType: 'retail',
+      isDefault: true,
+      isActive: true,
+    })
+    await db.insert(schema.branches).values({
+      id: OTHER_BRANCH_ID,
+      tenantId: OTHER_TENANT_ID,
+      activityId: OTHER_BRANCH_ID,
+      name: 'Main',
+      code: 'MAIN',
+      isDefault: true,
+      isActive: true,
+    })
+    await db.insert(schema.warehouses).values({
+      id: OTHER_WAREHOUSE_ID,
+      tenantId: OTHER_TENANT_ID,
+      branchId: OTHER_BRANCH_ID,
+      name: 'Main',
+      code: 'MAIN',
+      isDefault: true,
+    })
+    await db.insert(schema.sales).values({
+      id: OTHER_SALE,
+      tenantId: OTHER_TENANT_ID,
+      branchId: OTHER_BRANCH_ID,
+      warehouseId: OTHER_WAREHOUSE_ID,
+      invoiceNo: 'INV-O-1',
+      customerName: 'Other Customer',
+      subtotal: '7.000',
+      total: '7.000',
+      paidAmount: '7.000',
+      paymentMethod: 'knet',
+      status: 'completed',
+    })
+    await db.insert(schema.payments).values({
+      tenantId: OTHER_TENANT_ID,
+      saleId: OTHER_SALE,
+      branchId: OTHER_BRANCH_ID,
+      amount: '7.000',
+      appliedAmount: '7.000',
+      method: 'knet',
+      receivedBy: null,
+      sortOrder: 0,
+    })
   }, 240_000)
 
   afterAll(async () => {
@@ -332,5 +511,37 @@ describe('the methods the list of the sales answers (PGlite)', () => {
 
     // A voided receipt is not money that came in.
     expect(rows.get(VOIDED_SALE)?.paymentMethods).toEqual([])
+  })
+
+  it('leaves out the receipts that are not money that came in', async () => {
+    const res = await listSales(listRequest())
+    expect(res.status).toBe(200)
+    const body = (await res.json()) as {
+      data: Array<{ id: string; paymentMethod: string; paymentMethods: string[] }>
+    }
+
+    const rows = new Map(body.data.map((row) => [row.id, row]))
+
+    // A receipt that settled nothing of the invoice is not a method the
+    // invoice was paid with: the card did settle it, so the invoice carries
+    // the card only.
+    expect(rows.get(ZERO_APPLIED_SALE)?.paymentMethods).toEqual(['card'])
+
+    // The row that pins the money the header carried before the tenders
+    // existed is not a tender: the invoice carries the card only.
+    expect(rows.get(PRIOR_ROWS_SALE)?.paymentMethods).toEqual(['card'])
+
+    // Two receipts of the same method: the method is named once.
+    expect(rows.get(DUPLICATE_SALE)?.paymentMethods).toEqual(['cash'])
+
+    // The receipt of another company is never read: the reading is scoped
+    // to the company of the session, so the receipt of the other company
+    // never names a method of a row of this list. The invoice of the other
+    // company may be on the page (the rows of the other company are hidden
+    // by the database itself), and it carries no method either.
+    for (const row of body.data) {
+      expect(row.paymentMethods).not.toContain('knet')
+    }
+    expect(rows.get(OTHER_SALE)?.paymentMethods ?? []).toEqual([])
   })
 })

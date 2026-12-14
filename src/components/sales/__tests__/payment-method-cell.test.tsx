@@ -81,20 +81,52 @@ describe('The method of an invoice in the list of the sales', () => {
     expect(screen.queryByText('Split')).toBeNull()
   })
 
-  it('keeps the method of the header of a return', () => {
+  it('names the tenders a return was paid back with', () => {
     render(
       <PaymentMethodCell
         headerMethod="card"
-        methods={['cash', 'card']}
-        isReturn
+        methods={['card']}
         labels={LABELS}
         splitLabel="Split"
       />,
     )
 
-    // A return keeps the method of its header (fix round 1): the header of a
-    // return carries the method of the money that was paid back.
+    // A return carries the tenders its refund was paid back with, read from
+    // the refund rows of the return (fix round 3, P1-3).
     expect(screen.getByText('Card')).toBeInTheDocument()
+    expect(screen.queryByText('Split')).toBeNull()
+  })
+
+  it('names the split of a return that was paid back with several tenders', () => {
+    render(
+      <PaymentMethodCell
+        headerMethod="credit"
+        methods={['card', 'credit']}
+        labels={LABELS}
+        splitLabel="Split"
+      />,
+    )
+
+    // A refund of 8.000 on a card and 2.000 to the store credit of the
+    // customer: the header names the credit of the customer, and the cell
+    // names the split, so the cashier reads what the money really did.
+    expect(screen.getByText('Split')).toBeInTheDocument()
+    expect(screen.getAllByText('Card + Credit').length).toBeGreaterThan(0)
+  })
+
+  it('falls back to the method of the header of a return that paid nothing back', () => {
+    render(
+      <PaymentMethodCell
+        headerMethod="credit"
+        methods={[]}
+        labels={LABELS}
+        splitLabel="Split"
+      />,
+    )
+
+    // A return that only reduced what the customer still owes paid nothing
+    // back: the header is all there is.
+    expect(screen.getByText('Credit')).toBeInTheDocument()
     expect(screen.queryByText('Split')).toBeNull()
   })
 

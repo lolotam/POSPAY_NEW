@@ -11,7 +11,7 @@ import { requireAccountingConfig } from '@/lib/accounting/validate-config'
 import type { TaxBreakdownItem } from '@/lib/utils/tax-template'
 import { toTaxBreakdownJson } from '@/lib/utils/tax-template'
 import { logError } from '@/lib/ai/error-logger'
-import { addMoney, compareMoney, mulMoney, subMoney, toDbAmount } from '@/lib/money'
+import { addMoney, mulMoney, subMoney, toDbAmount } from '@/lib/money'
 import { moneyNumber, moneyText } from '@/lib/utils/money-values'
 import { roundDecimalValue } from '@/lib/utils/round'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
@@ -27,6 +27,7 @@ import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireBranchAccess, requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { HierarchyConflictError } from '@/lib/branches/errors'
 import { paymentInsert, salesInsert, stockMovementInsert } from '@/lib/branches/inserts'
+import { isLayawayPaidInFull, layawayBalanceDue } from '@/lib/layaways/paid-in-full'
 
 // POST complete a layaway (convert to sale)
 export async function POST(
@@ -105,10 +106,16 @@ export async function POST(
       }
     }
 
-    // Verify all payments have been made (balance due should be 0 or very close).
-    // The tolerance is a money amount, not a percentage.
-    const balanceDue = moneyText(layaway.balanceDue, currency)
-    if (compareMoney(balanceDue, '0.01', currency) > 0) {
+    // Station QA (fix round 3, P1-1): the layaway is completed when the
+    // customer has paid the whole total. The rule is the one rule of the
+    // layaways (`isLayawayPaidInFull`): nothing is rounded away and no
+    // tolerance is allowed. A layaway that is short of a thousandth of a
+    // dinar still owes money, so it is not completed: the old check let a
+    // balance of up to 0.010 KWD through.
+    const totalText = moneyText(layaway.total, currency)
+    const paidText = moneyText(layaway.paidAmount, currency)
+    if (!isLayawayPaidInFull(totalText, paidText, currency)) {
+      const balanceDue = layawayBalanceDue(totalText, paidText, currency)
       return {
         error: NextResponse.json({
           error: `Layaway has outstanding balance of ${moneyText(balanceDue, currency)}. All payments must be made before completing.`

@@ -19,6 +19,7 @@ import { eq } from 'drizzle-orm'
 import { NextRequest } from 'next/server'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
+import { subMoney } from '@/lib/money'
 
 let pglite: PGliteType
 
@@ -81,6 +82,9 @@ const USER_ID = '22222222-2222-4222-8222-222222222222'
 const WAREHOUSE_ID = '33333333-3333-4333-8333-333333333333'
 const CUSTOMER_ID = '66666666-6666-4666-8666-666666666666'
 const ITEM_ID = '77777777-7777-4777-8777-777777777771'
+/** An item whose tax template adds a VAT of 10% to the price. */
+const TAXED_ITEM_ID = '77777777-7777-4777-8777-777777777773'
+const TAX_TEMPLATE_ID = '99999999-9999-4999-8999-999999999999'
 
 /** The amount the customer paid, and the amount that goes back to the credit. */
 const PAID = '10.000'
@@ -210,6 +214,75 @@ async function seedUnpaidLayaway(): Promise<string> {
     total: PAID,
   })
   return layawayId
+}
+
+/**
+ * A layaway whose row says `fully_paid` while the customer still owes
+ * money: the row is stale, the amounts are the truth. The rule of the
+ * paid-in-full status reads the amounts, so this layaway is NOT paid in
+ * full: it takes a payment, and it is not completed.
+ */
+async function seedStaleFullyPaidLayaway(due: string): Promise<string> {
+  const layawayId = randomUUID()
+  const paid = subMoney(PAID, due, 'KWD')
+  await db.insert(schema.layaways).values({
+    id: layawayId,
+    tenantId: TENANT_ID,
+    layawayNo: `LW-STALE-${due}`,
+    customerId: CUSTOMER_ID,
+    subtotal: PAID,
+    taxAmount: '0.000',
+    total: PAID,
+    depositAmount: paid,
+    paidAmount: paid,
+    balanceDue: due,
+    status: 'fully_paid',
+    createdBy: USER_ID,
+  })
+  await db.insert(schema.layawayItems).values({
+    tenantId: TENANT_ID,
+    layawayId,
+    itemId: ITEM_ID,
+    itemName: 'Layaway Item',
+    quantity: '1.000',
+    unitPrice: PAID,
+    total: PAID,
+  })
+  return layawayId
+}
+
+/**
+ * An item whose tax template adds a VAT of 10% to the price: the total
+ * of a layaway of this item is 11.000, whatever the request says about
+ * the tax.
+ */
+async function seedTaxedItem() {
+  await db.delete(schema.taxTemplateItems).where(eq(schema.taxTemplateItems.taxTemplateId, TAX_TEMPLATE_ID))
+  await db.delete(schema.taxTemplates).where(eq(schema.taxTemplates.id, TAX_TEMPLATE_ID))
+  await db.delete(schema.items).where(eq(schema.items.id, TAXED_ITEM_ID))
+  await db.insert(schema.taxTemplates).values({
+    id: TAX_TEMPLATE_ID,
+    tenantId: TENANT_ID,
+    name: 'VAT 10%',
+    isActive: true,
+  })
+  await db.insert(schema.taxTemplateItems).values({
+    tenantId: TENANT_ID,
+    taxTemplateId: TAX_TEMPLATE_ID,
+    taxName: 'VAT',
+    rate: '10.00',
+    includedInPrice: false,
+  })
+  await db.insert(schema.items).values({
+    id: TAXED_ITEM_ID,
+    tenantId: TENANT_ID,
+    name: 'Taxed Item',
+    sellingPrice: '10.000',
+    costPrice: '4.000',
+    trackStock: false,
+    trackSerialNumbers: false,
+    taxTemplateId: TAX_TEMPLATE_ID,
+  })
 }
 
 async function layawayRow(layawayId: string) {
@@ -470,5 +543,121 @@ describe('the layaway that is paid in full (PGlite)', () => {
       .from(schema.customerCreditTransactions)
       .where(eq(schema.customerCreditTransactions.referenceId, layawayId))
     expect(credits).toHaveLength(0)
+  })
+
+  // Station QA (fix round 3, P1-1): a layaway that still owes money is not
+  // completed, not even a thousandth of a dinar. The check of the route used
+  // to let a balance of up to 0.010 KWD through.
+  it('refuses the completion of a layaway that still owes 0.010 KWD', async () => {
+    const layawayId = await seedStaleFullyPaidLayaway('0.010')
+
+    const response = await completeLayaway(
+      postRequest(`http://localhost/api/layaways/${layawayId}/complete`),
+      { params: Promise.resolve({ id: layawayId }) },
+    )
+
+    expect(response?.status).toBe(400)
+    const body = await response?.json()
+    expect(body.error).toContain('0.010')
+
+    // Nothing happened: the layaway was not completed.
+    const layaway = await layawayRow(layawayId)
+    expect(layaway.status).toBe('fully_paid')
+    const sales = await db.select().from(schema.sales)
+    expect(sales).toHaveLength(0)
+  })
+
+  it('refuses the completion of a layaway that still owes 0.001 KWD', async () => {
+    const layawayId = await seedStaleFullyPaidLayaway('0.001')
+
+    const response = await completeLayaway(
+      postRequest(`http://localhost/api/layaways/${layawayId}/complete`),
+      { params: Promise.resolve({ id: layawayId }) },
+    )
+
+    expect(response?.status).toBe(400)
+    const body = await response?.json()
+    expect(body.error).toContain('0.001')
+
+    // Nothing happened: the layaway was not completed.
+    const layaway = await layawayRow(layawayId)
+    expect(layaway.status).toBe('fully_paid')
+    const sales = await db.select().from(schema.sales)
+    expect(sales).toHaveLength(0)
+  })
+
+  it('takes a payment on a layaway that says fully_paid while the customer still owes 0.010', async () => {
+    const layawayId = await seedStaleFullyPaidLayaway('0.010')
+
+    const response = await addLayawayPayment(
+      postRequest(`http://localhost/api/layaways/${layawayId}/payments`, {
+        amount: 0.010,
+        paymentMethod: 'cash',
+      }),
+      { params: Promise.resolve({ id: layawayId }) },
+    )
+
+    expect(response?.status).toBe(200)
+    const body = await response?.json()
+    // The payment covered the whole total, so the rule of the paid-in-full
+    // status says the layaway is paid in full.
+    expect(body.layawayStatus).toBe('fully_paid')
+    expect(body.remaining).toBe('0.000')
+
+    const layaway = await layawayRow(layawayId)
+    expect(layaway.status).toBe('fully_paid')
+    expect(layaway.paidAmount).toBe('10.000')
+    expect(layaway.balanceDue).toBe('0.000')
+  })
+
+  // Station QA (fix round 3, P1-2): the total of the layaway is the total
+  // the template of the tax computes, and the deposit is measured against
+  // that total: the deposit of the whole total pays the layaway in full,
+  // and a deposit above the total is refused.
+  it('writes a layaway whose deposit is the whole recomputed total as paid in full', async () => {
+    await seedTaxedItem()
+
+    const response = await createLayaway(
+      postRequest('http://localhost/api/layaways', {
+        customerId: CUSTOMER_ID,
+        items: [{ itemId: TAXED_ITEM_ID, itemName: 'Taxed Item', quantity: 1, unitPrice: 10 }],
+        depositAmount: 11,
+        taxAmount: 0,
+      }),
+    )
+
+    expect(response?.status).toBe(200)
+    const body = await response?.json()
+    // The total of the layaway is the total the template computes: 10.000
+    // plus the VAT of 10%. The request said nothing about the tax.
+    expect(body.total).toBe('11.000')
+    // The deposit is that whole total, so the layaway is paid in full.
+    expect(body.status).toBe('fully_paid')
+
+    const layaway = await layawayRow(body.id)
+    expect(layaway.status).toBe('fully_paid')
+    expect(layaway.total).toBe('11.000')
+    expect(layaway.balanceDue).toBe('0.000')
+  })
+
+  it('refuses a deposit that is above the total of the layaway', async () => {
+    await seedTaxedItem()
+
+    const response = await createLayaway(
+      postRequest('http://localhost/api/layaways', {
+        customerId: CUSTOMER_ID,
+        items: [{ itemId: TAXED_ITEM_ID, itemName: 'Taxed Item', quantity: 1, unitPrice: 10 }],
+        depositAmount: 11.001,
+        taxAmount: 0,
+      }),
+    )
+
+    expect(response?.status).toBe(400)
+    const body = await response?.json()
+    expect(body.error).toBe('Deposit cannot exceed total amount')
+
+    // Nothing was written.
+    const layaways = await db.select().from(schema.layaways)
+    expect(layaways).toHaveLength(0)
   })
 })

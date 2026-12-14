@@ -544,22 +544,26 @@ function LayawayDetailPageInner({ params }: { params: Promise<{ id: string }> })
             onClick: () => setShowCancelModal(true),
           })
         }
-        // Only a layaway that is still open can take a payment, and only an
-        // open layaway that is not paid in full can be forfeited: the customer
-        // of a fully paid layaway has paid everything, so there is nothing for
-        // the store to keep. The rule reads the amounts of the row, so an old
-        // row that still says `active` is treated like a paid layaway.
-        if (layaway.status === 'active') {
-          if (!isFullyPaid) {
-            a.push({
-              key: 'forfeit',
-              label: t('layawayDetail.forfeit'),
-              icon: <AlertTriangle className="w-4 h-4" />,
-              variant: 'warning',
-              position: 'left',
-              onClick: () => setShowForfeitModal(true),
-            })
-          }
+        // Only an open layaway that is not paid in full can be forfeited:
+        // the customer of a fully paid layaway has paid everything, so there
+        // is nothing for the store to keep. The rule reads the amounts of the
+        // row, so an old row that still says `active` is treated like a paid
+        // layaway.
+        if (layaway.status === 'active' && !isFullyPaid) {
+          a.push({
+            key: 'forfeit',
+            label: t('layawayDetail.forfeit'),
+            icon: <AlertTriangle className="w-4 h-4" />,
+            variant: 'warning',
+            position: 'left',
+            onClick: () => setShowForfeitModal(true),
+          })
+        }
+        // Station QA (fix round 3, P1-1): a layaway that is still open takes a
+        // payment, and so does a layaway whose row says `fully_paid` while
+        // the customer still owes money: the row can be stale, the amounts
+        // are the truth. A layaway that is paid in full owes nothing.
+        if (layaway.status === 'active' || (layaway.status === 'fully_paid' && balanceDue > 0)) {
           a.push({
             key: 'payment',
             label: t('layawayDetail.addPayment'),
@@ -568,7 +572,11 @@ function LayawayDetailPageInner({ params }: { params: Promise<{ id: string }> })
             onClick: () => { setPaymentData(prev => ({ ...prev, amount: moneyText(balanceDue, currencyCode) })); setShowPaymentModal(true) },
           })
         }
-        if (isFullyPaid || layaway.status === 'fully_paid') {
+        // Station QA (fix round 3, P1-1): the layaway is completed when the
+        // customer has paid the whole total. The rule is the one rule of the
+        // layaways, and it is exact: a row that says `fully_paid` while the
+        // customer still owes money is not completed, the server refuses it.
+        if (isFullyPaid) {
           a.push({
             key: 'complete',
             label: t('layawayDetail.complete'),

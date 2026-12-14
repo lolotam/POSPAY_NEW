@@ -120,6 +120,17 @@ function methodOfReturn(
     allShares.push({ method: 'credit', amount: storeCreditPart })
   }
 
+  // Station QA (fix round 3, P1-3): the store credit of the customer is not
+  // money of the drawer: a refund that went to the credit of the customer is
+  // a refund to the credit, whatever the size of the other shares. The
+  // header names `credit` as soon as one share went to the credit of the
+  // customer. The list of the sales shows the split of the refund beside
+  // this header, so the split is never lost.
+  for (const share of allShares) {
+    if (share.method !== 'credit') continue
+    if (compareMoney(share.amount, '0', currency) > 0) return 'credit' as PaymentMethod
+  }
+
   let best: { method: string; amount: string } | null = null
   for (const share of allShares) {
     if (compareMoney(share.amount, '0', currency) <= 0) continue
@@ -340,7 +351,7 @@ export async function GET(request: NextRequest) {
       // filtered by scope and nothing else.
       const isScoped = scope.mode !== 'company'
 
-      const { bySaleId: returnsBySaleId, moneyRows: pageReturnRows } = await pageReturns(
+      const { bySaleId: returnsBySaleId, moneyRows: pageReturnRows, refundMethodsByReturnId } = await pageReturns(
         db,
         session.user.tenantId,
         originalSaleIds,
@@ -351,7 +362,19 @@ export async function GET(request: NextRequest) {
         // Station QA (shift prefill): that money is the money of the balance
         // of every sale of the page, a company person included. The `all=true`
         // array of a company person carries no balance, so it reads no refund.
-        { withRefundMoney: isScoped || !all },
+        //
+        // Station QA (fix round 3, P1-3): the rows of the refund also say how
+        // the money of every return of the page went back, and the list names
+        // that split. The ids of the returns of the page travel in the same
+        // query, so the refunds of the page are read once.
+        {
+          withRefundMoney: isScoped || !all,
+          pageReturnIds: all
+            ? []
+            : result
+                .filter((s: { isReturn: boolean | null }) => s.isReturn)
+                .map((s: { id: string }) => s.id),
+        },
       )
 
       const paidInScopeBySaleId = new Map<string, string>()
@@ -471,6 +494,26 @@ export async function GET(request: NextRequest) {
       }
 
       // Add return information to each sale
+      //
+      // Station QA (fix round 3, P1-3): the ways the money of a return went
+      // back. The money tenders come first, in the order of the tenders of
+      // the return, and the store credit of the customer comes last: it is
+      // not money of a drawer, it is the credit of the customer.
+      const returnMethodsOf = (saleId: string): string[] => {
+        const methods = [...(methodsBySaleId.get(saleId) ?? [])]
+        // The store credit of the customer is not money of a drawer: it comes
+        // last, whatever the order the rows of the refund came back in.
+        const refundMethods = refundMethodsByReturnId.get(saleId) ?? []
+        for (const method of refundMethods) {
+          if (method === 'credit') continue
+          if (!methods.includes(method)) methods.push(method)
+        }
+        if (refundMethods.includes('credit') && !methods.includes('credit')) {
+          methods.push('credit')
+        }
+        return methods
+      }
+
       const salesWithReturnInfo = result.map((sale: typeof result[0]) => {
         // For returns, get the original sale info
         let originalSale = null
@@ -531,7 +574,13 @@ export async function GET(request: NextRequest) {
           // sale that carries no payment row (old data, paid before the
           // tenders existed) carries none, and the screen falls back to the
           // method of the header.
-          paymentMethods: methodsBySaleId.get(sale.id) ?? [],
+          // Station QA (fix round 3, P1-3): a return names the tenders its
+          // refund was paid back with, read from the refund rows of the
+          // return. A return that paid nothing back carries none, and the
+          // screen falls back to the method of its header.
+          paymentMethods: sale.isReturn
+            ? returnMethodsOf(sale.id)
+            : (methodsBySaleId.get(sale.id) ?? []),
           originalSale,
           returnStatus,
           linkedReturns,
@@ -640,7 +689,7 @@ async function pageReturns(
   db: TenantDb,
   tenantId: string,
   originalSaleIds: string[],
-  options: { withRefundMoney: boolean }
+  options: { withRefundMoney: boolean; pageReturnIds?: string[] }
 ): Promise<{
   bySaleId: Map<string, Array<{ id: string; invoiceNo: string; total: string; branchId: string | null }>>
   /**
@@ -655,13 +704,22 @@ async function pageReturns(
    * answer of a company person, which reads no refund.
    */
   moneyRows: SaleReturnInputRow[]
+  /**
+   * The ways the money of every return of the page went back, read from the
+   * rows of the refund (fix round 3, P1-3). A return that was paid back to
+   * the store credit of the customer has a row of its own there.
+   */
+  refundMethodsByReturnId: Map<string, string[]>
 }> {
   const bySaleId = new Map<
     string,
     Array<{ id: string; invoiceNo: string; total: string; branchId: string | null }>
   >()
   const moneyRows: SaleReturnInputRow[] = []
-  if (originalSaleIds.length === 0) return { bySaleId, moneyRows }
+  const refundMethodsByReturnId = new Map<string, string[]>()
+  if (originalSaleIds.length === 0 && (options.pageReturnIds?.length ?? 0) === 0) {
+    return { bySaleId, moneyRows, refundMethodsByReturnId }
+  }
 
   // One elevation for both reads: the returns of the page and, for the answer
   // of a scoped person, the refunds of those returns.
@@ -697,7 +755,16 @@ async function pageReturns(
         ))
 
       const returnIds = returnRows.map((row) => row.id)
-      if (!options.withRefundMoney || returnIds.length === 0) {
+      // The ids of the returns whose refunds are read: the returns of the
+      // sales of the page (the money of the page) and the returns that are
+      // rows of the page themselves (the ways their money went back).
+      const idsWithRefunds = [...new Set([...returnIds, ...(options.pageReturnIds ?? [])])]
+      // The rows of the refund are read for the money of the page, and for
+      // the ways the money of the returns of the page went back. The array of
+      // the dropdowns of a company person reads no refund at all: it carries
+      // no balance and no method.
+      const wantsRefunds = options.withRefundMoney || (options.pageReturnIds?.length ?? 0) > 0
+      if (!wantsRefunds || idsWithRefunds.length === 0) {
         return { rows: returnRows, refundRows: [] }
       }
 
@@ -717,8 +784,12 @@ async function pageReturns(
         .from(refunds)
         .where(and(
           eq(refunds.tenantId, tenantId),
-          sql`${refunds.saleId} = ANY(${sql.param([...returnIds])}::uuid[])`,
+          sql`${refunds.saleId} = ANY(${sql.param([...idsWithRefunds])}::uuid[])`,
         ))
+        // The refunds are read in the order they were made, the way the
+        // screen of the invoice reads them: the split of a return is the
+        // order the money went back in.
+        .orderBy(asc(refunds.createdAt), asc(refunds.id))
 
       return { rows: returnRows, refundRows: refundsOfReturns }
     }
@@ -729,6 +800,9 @@ async function pageReturns(
     string,
     Array<{ method: string | null; amount: string | null }>
   >()
+  // The ways the money of every return went back (fix round 3, P1-3): the
+  // rows of the refund are the truth of the split, and the store credit of
+  // the customer is one of them.
   for (const row of refundRows) {
     const existing = refundsByReturnId.get(row.saleId) ?? []
     existing.push({
@@ -736,6 +810,11 @@ async function pageReturns(
       amount: row.amount === null || row.amount === undefined ? null : String(row.amount),
     })
     refundsByReturnId.set(row.saleId, existing)
+
+    if (!row.method) continue
+    const methods = refundMethodsByReturnId.get(row.saleId) ?? []
+    if (!methods.includes(row.method)) methods.push(row.method)
+    refundMethodsByReturnId.set(row.saleId, methods)
   }
 
   for (const row of rows) {
@@ -764,7 +843,7 @@ async function pageReturns(
     }
   }
 
-  return { bySaleId, moneyRows }
+  return { bySaleId, moneyRows, refundMethodsByReturnId }
 }
 
 // POST create new sale

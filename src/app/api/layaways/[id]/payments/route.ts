@@ -16,7 +16,7 @@ import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { isLayawayPaidInFull } from '@/lib/layaways/paid-in-full'
+import { isLayawayPaidInFull, layawayBalanceDue } from '@/lib/layaways/paid-in-full'
 
 /**
  * A money amount must fit the decimals of the currency of the tenant: a third decimal
@@ -149,19 +149,33 @@ export async function POST(
       return { error: NextResponse.json({ error: 'Layaway not found' }, { status: 404 }) }
     }
 
-    if (layaway.status !== 'active') {
-      return { error: NextResponse.json({ error: 'Layaway is not active' }, { status: 400 }) }
-    }
-
     // The currency of the tenant decides the decimals of every amount below.
     const currency = await getTenantCurrency(tx, session.user.tenantId)
+
+    // Station QA (fix round 3, P1-1): a layaway that is still `active` takes
+    // a payment, and so does a layaway whose row says `fully_paid` while the
+    // customer still owes money: the row can be stale, the amounts are the
+    // truth. A layaway that is paid in full owes nothing, and a layaway that
+    // was cancelled, completed or forfeited takes no payment at all.
+    const totalText = moneyText(layaway.total, currency)
+    const paidText = moneyText(layaway.paidAmount, currency)
+    // What is left to pay: the total minus the amount paid. The stored
+    // balance is taken when it is bigger, so an old row whose balance is out
+    // of step with its amounts never refuses a payment the customer owes.
+    const dueFromAmounts = layawayBalanceDue(totalText, paidText, currency)
+    const storedDue = moneyText(layaway.balanceDue, currency)
+    const currentBalanceDue = compareMoney(dueFromAmounts, storedDue, currency) > 0 ? dueFromAmounts : storedDue
+    const owesMoney = compareMoney(currentBalanceDue, '0', currency) > 0
+
+    if (layaway.status !== 'active' && !(layaway.status === 'fully_paid' && owesMoney)) {
+      return { error: NextResponse.json({ error: 'Layaway is not active' }, { status: 400 }) }
+    }
 
     const amountError = moneyError('Payment amount', amount, currency)
     if (amountError) {
       return { error: NextResponse.json({ error: amountError }, { status: 400 }) }
     }
 
-    const currentBalanceDue = moneyText(layaway.balanceDue, currency)
     const paymentAmount = moneyText(amount, currency)
 
     // Account for floating point precision with small tolerance.
@@ -208,13 +222,13 @@ export async function POST(
     // Update layaway paidAmount, balanceDue, and status
     const currentPaid = moneyText(layaway.paidAmount, currency)
     const newPaidAmount = addMoney(currentPaid, effectiveAmount, currency)
-    const newBalanceDue = subMoney(moneyText(layaway.total, currency), newPaidAmount, currency)
+    const newBalanceDue = subMoney(totalText, newPaidAmount, currency)
 
     // Station QA (fix round 1, item 1): the layaway is paid in full when the
     // amount paid covers the whole total, and the rule is the one rule of the
     // layaways: no tolerance, no tenth of a dinar. A payment that leaves
     // 0.010 KWD due leaves the layaway `active`.
-    const isFullyPaid = isLayawayPaidInFull(moneyText(layaway.total, currency), newPaidAmount, currency)
+    const isFullyPaid = isLayawayPaidInFull(totalText, newPaidAmount, currency)
     const newStatus = isFullyPaid ? 'fully_paid' : 'active'
     const remainingBalance = compareMoney(newBalanceDue, '0', currency) > 0 ? newBalanceDue : '0'
 

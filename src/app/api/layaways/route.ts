@@ -216,13 +216,46 @@ export async function POST(request: NextRequest) {
         itemTotals.push(mulMoney(item.unitPrice, item.quantity, currency))
       }
 
-      const subtotal = sumMoney(itemTotals, currency)
-      const tax = moneyText(taxAmount, currency)
-      const total = addMoney(subtotal, tax, currency)
+      // Station QA (fix round 3, P1-2): the total of the layaway is decided
+      // BEFORE the row is written, not after it. The template of the tax of
+      // the company is computed first, and the total the helper returns is
+      // the total of the layaway: the tax that is already inside the prices
+      // is not added a second time.
+      const lineItems = items.map((item, index) => ({
+        itemId: item.itemId || null,
+        lineTotal: itemTotals[index],
+      }))
+      const taxResult = await recalculateDocumentTax(tx, session.user.tenantId, lineItems, { type: 'sales' })
+      const taxBreakdown = taxResult.taxBreakdown && taxResult.taxBreakdown.length > 0
+        ? taxResult.taxBreakdown
+        : null
+
+      // The amounts of the layaway: the ones of the template when the
+      // company has one, the ones of the request otherwise.
+      const subtotal = taxBreakdown
+        ? moneyText(taxResult.subtotal, currency)
+        : sumMoney(itemTotals, currency)
+      const tax = taxBreakdown
+        ? moneyText(taxResult.totalTax, currency)
+        : moneyText(taxAmount, currency)
+      // The total is the total the helper returns: the subtotal plus the tax
+      // that is not already inside the prices.
+      const total = taxBreakdown
+        ? moneyText(taxResult.total, currency)
+        : addMoney(subtotal, tax, currency)
 
       // Validate deposit amount. The minimum deposit is 10% of the total: a percentage
       // is a factor, not an amount.
       const deposit = moneyText(depositAmount || 0, currency)
+
+      // Station QA (fix round 3, P1-2): the deposit is measured against the
+      // total that is really stored, not against the total of the request: a
+      // deposit that is above the total of the layaway is refused, with the
+      // message of today.
+      if (compareMoney(deposit, total, currency) > 0) {
+        return { error: NextResponse.json({ error: 'Deposit cannot exceed total amount' }, { status: 400 }) }
+      }
+
       const minDeposit = mulMoney(total, MIN_DEPOSIT_PERCENTAGE, currency)
 
       if (compareMoney(deposit, minDeposit, currency) < 0) {
@@ -231,10 +264,6 @@ export async function POST(request: NextRequest) {
             error: `Minimum deposit required is ${moneyText(minDeposit, currency)} (${(MIN_DEPOSIT_PERCENTAGE * 100).toFixed(0)}% of total)`
           }, { status: 400 }),
         }
-      }
-
-      if (compareMoney(deposit, total, currency) > 0) {
-        return { error: NextResponse.json({ error: 'Deposit cannot exceed total amount' }, { status: 400 }) }
       }
 
       const balanceDue = subMoney(total, deposit, currency)
@@ -259,6 +288,8 @@ export async function POST(request: NextRequest) {
         customerId,
         subtotal: toDbAmount(subtotal, currency, { integerDigits: 11 }),
         taxAmount: toDbAmount(tax, currency, { integerDigits: 11 }),
+        // The breakdown of the tax of the template, when the company has one.
+        taxBreakdown: toTaxBreakdownJson(taxBreakdown),
         total: toDbAmount(total, currency, { integerDigits: 11 }),
         depositAmount: toDbAmount(deposit, currency, { integerDigits: 11 }),
         paidAmount: toDbAmount(deposit, currency, { integerDigits: 11 }), // Initial payment is the deposit
@@ -266,7 +297,8 @@ export async function POST(request: NextRequest) {
         // Station QA (fix round 1, item 1): the status of a layaway that is
         // paid in full is `fully_paid`, decided by the one rule of the
         // layaways. A deposit that is the whole total pays the layaway in
-        // full.
+        // full. The total is already the total that is stored, so the rule is
+        // asked on it.
         status: isLayawayPaidInFull(total, deposit, currency) ? 'fully_paid' : 'active',
         dueDate: dueDate || null,
         notes: notes || null,
@@ -285,32 +317,6 @@ export async function POST(request: NextRequest) {
       }))
 
       await tx.insert(layawayItems).values(layawayItemsData)
-
-      // Dual mode: try template-based tax recalculation
-      const lineItems = items.map((item, index) => ({
-        itemId: item.itemId || null,
-        lineTotal: itemTotals[index],
-      }))
-      const taxResult = await recalculateDocumentTax(tx, session.user.tenantId, lineItems, { type: 'sales' })
-
-      if (taxResult.taxBreakdown && taxResult.taxBreakdown.length > 0) {
-        // Template configured — update with computed values
-        const newTotal = addMoney(taxResult.subtotal, taxResult.totalTax, currency)
-        const newBalanceDue = subMoney(newTotal, deposit, currency)
-        await tx.update(layaways)
-          .set({
-            subtotal: toDbAmount(taxResult.subtotal, currency, { integerDigits: 11 }),
-            taxAmount: toDbAmount(taxResult.totalTax, currency, { integerDigits: 11 }),
-            taxBreakdown: toTaxBreakdownJson(taxResult.taxBreakdown),
-            total: toDbAmount(newTotal, currency, { integerDigits: 11 }),
-            balanceDue: toDbAmount(newBalanceDue, currency, { integerDigits: 11 }),
-            // The tax of the template can change the total after the layaway
-            // was written, so the rule of the paid-in-full status is asked
-            // again on the total that is really stored.
-            status: isLayawayPaidInFull(newTotal, deposit, currency) ? 'fully_paid' : 'active',
-          })
-          .where(eq(layaways.id, newLayaway.id))
-      }
 
       // Record the initial deposit payment
       await tx.insert(layawayPayments).values({

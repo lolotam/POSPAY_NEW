@@ -1,7 +1,8 @@
-import { and, asc, eq, inArray, isNull, or, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm'
 import { payments } from '@/lib/db/schema'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { notLegacyHeaderPinRow } from '@/lib/sales/outstanding'
+import { paymentRowsInTenderOrder } from '@/lib/sales/payment-order'
 
 /**
  * The methods an invoice was really paid with (fix round 2, R20).
@@ -60,8 +61,11 @@ export async function readSalePaymentMethods(
         notLegacyHeaderPinRow(),
       ),
     )
-    // The order of the tenders is the order the cashier gave them.
-    .orderBy(asc(payments.sortOrder), asc(payments.createdAt))
+    // The order of the tenders is the order the cashier gave them: the
+    // shared definition of that order (station 3.4, decision D3) is used
+    // here, so the list of the sales and the screen of the invoice read the
+    // tenders of a sale in the same order.
+    .orderBy(...paymentRowsInTenderOrder)
 
   for (const row of rows) {
     const methods = methodsBySaleId.get(row.saleId)
