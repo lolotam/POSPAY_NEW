@@ -6,6 +6,7 @@ import { SYSTEM_PROMPTS, formatErrorForPrompt } from './prompts'
 import { eq, and, gte, sql, isNull } from 'drizzle-orm'
 import crypto from 'crypto'
 import { systemTenant } from '@/lib/db/system-tenant'
+import { sanitizeError, sanitizeErrorMessage } from './error-sanitize'
 
 export type ErrorSource = 'system' | 'user_report' | 'frontend'
 
@@ -20,6 +21,13 @@ interface ErrorContext {
   userAgent?: string
   browserInfo?: Record<string, unknown>
   errorSource?: ErrorSource
+  /**
+   * SEC-AILOG: an error with no company is analysed by the AI provider only
+   * when the caller states it is the platform's own (a job or path that
+   * reads no company data). Without a company and without this flag, the
+   * error is stored but never sent out.
+   */
+  platformOnly?: boolean
   // Allow additional debug context properties
   [key: string]: unknown
 }
@@ -67,8 +75,8 @@ async function _logErrorAsync(
   error: unknown,
   context?: ErrorContext
 ): Promise<void> {
-  const message = error instanceof Error ? error.message : String(error)
-  const stack = error instanceof Error ? error.stack : undefined
+  // SEC-AILOG: SQL text and bound values never reach the log or the AI.
+  const { message, stack } = sanitizeError(error)
 
   await _logAsync('error', source, message, stack, context)
 }
@@ -80,6 +88,9 @@ async function _logAsync(
   stack?: string,
   context?: ErrorContext
 ): Promise<void> {
+  // A warning or info text built by a caller may quote a query as well.
+  message = sanitizeErrorMessage(message)
+
   // Generate group hash for similar error grouping
   const groupHash = generateGroupHash(source, message)
 
@@ -156,7 +167,9 @@ async function _logAsync(
           const [t] = await dbInst.select({ aiEnabled: tenants.aiEnabled }).from(tenants).where(eq(tenants.id, tenantId)).limit(1)
           return t?.aiEnabled ?? false
         })
-      : true // System errors (no tenant) still get AI analysis
+      // SEC-AILOG: without a company there is no consent to read; only an
+      // error its caller marks as the platform's own is analysed.
+      : context?.platformOnly === true
 
     if (shouldAnalyze) {
       analyzeErrorAsync(result.logEntry.id, source, message, stack, context?.method, context?.path, result.logEntry.tenantId).catch(() => {
