@@ -11,6 +11,7 @@ import { updateWarehouseSchema } from '@/lib/validation/schemas/stock'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { assertWarehouseBranchAgreement, hierarchyErrorResponse, lockHierarchy } from '@/lib/branches'
 import { assertRowFoundInScope, requireCompanyScope, scopeOf, visibleRow } from '@/lib/branches/scope'
+import { warehouseConflictResponse } from '@/lib/warehouses/unique-conflict'
 
 // GET single warehouse with summary
 export async function GET(
@@ -156,7 +157,7 @@ export async function PUT(
         const defaultCount = await db
           .select({ count: sql<number>`count(*)` })
           .from(warehouses)
-          .where(eq(warehouses.isDefault, true))
+          .where(and(eq(warehouses.isDefault, true), eq(warehouses.tenantId, session!.user.tenantId)))
 
         if (Number(defaultCount[0].count) === 1) {
           return NextResponse.json({
@@ -169,7 +170,7 @@ export async function PUT(
       if (isDefault === true && !existing.isDefault) {
         await db.update(warehouses)
           .set({ isDefault: false })
-          .where(eq(warehouses.isDefault, true))
+          .where(and(eq(warehouses.isDefault, true), eq(warehouses.tenantId, session!.user.tenantId)))
       }
 
       // If deactivating, check if warehouse is in use (RLS scopes)
@@ -242,6 +243,8 @@ export async function PUT(
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)
     if (scopeRefusal) return scopeRefusal
+    const conflict = warehouseConflictResponse(error)
+    if (conflict) return conflict
 
     logError('api/warehouses/[id]', error)
     return NextResponse.json({ error: 'Failed to update warehouse' }, { status: 500 })

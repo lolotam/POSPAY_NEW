@@ -1184,6 +1184,13 @@
       "when": 1797270001000,
       "tag": "0168_branch_kitchen_output",
       "breakpoints": true
+    },
+    {
+      "idx": 171,
+      "version": "7",
+      "when": 1797280510580,
+      "tag": "0171_warehouse_unique_indexes",
+      "breakpoints": true
     }
   ]
 }
