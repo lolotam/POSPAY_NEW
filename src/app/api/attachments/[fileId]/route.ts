@@ -15,6 +15,8 @@ import { isReservedPathUrl } from '@/lib/files/reserved-key-spaces'
 import { requireCompanyScreen, scopeOf, visibleRow } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { logError } from '@/lib/ai/error-logger'
+import { privateStorageUnavailableResponse } from '@/lib/files/private-storage-http'
+import { assertPrivateStorageForUrls } from '@/lib/files/r2'
 
 /** The types the browser may render inline; every other type is downloaded. */
 const SAFE_INLINE_TYPES = new Set([
@@ -259,6 +261,10 @@ export async function GET(
       userAgent,
     })
 
+    // A private object is served only while the private bucket is
+    // configured: checked before a conditional answer too (503, never 304).
+    assertPrivateStorageForUrls([objectUrl])
+
     // ETag support: the browser does not download what it already holds.
     if (etag && clientHoldsObject(request.headers.get('if-none-match'), etag)) {
       return new NextResponse(null, {
@@ -293,6 +299,8 @@ export async function GET(
     const refusal = hierarchyErrorResponse(error)
     if (refusal) return withNoStore(refusal)
 
+    const storageUnavailable = privateStorageUnavailableResponse(error)
+    if (storageUnavailable) return withNoStore(storageUnavailable)
     logError('api/attachments/[fileId]', error)
     return withNoStore(
       NextResponse.json({ error: 'Failed to read attachment' }, { status: 500 })

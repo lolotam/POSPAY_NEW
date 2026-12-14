@@ -61,6 +61,11 @@ jest.mock('@/lib/db/storage-quota', () => ({
 jest.mock('@/lib/files/r2', () => {
   const objects = new Map<string, Buffer>()
   return {
+    // The private bucket is configured in this test (PR #230): its guards pass.
+    assertPrivateStorageForUrls: jest.fn(),
+    assertPrivateStorageConfigured: jest.fn(),
+    isPrivateKey: jest.requireActual('@/lib/files/r2').isPrivateKey,
+    normalizeObjectKey: jest.requireActual('@/lib/files/r2').normalizeObjectKey,
     __objects: objects,
     uploadToR2: jest.fn(async (key: string, buffer: Buffer) => {
       objects.set(key, buffer)

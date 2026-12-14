@@ -6,6 +6,7 @@ import { files } from '@/lib/db/schema'
 import { eq, inArray, sql } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { deleteStoredFile } from '@/lib/files'
+import { assertPrivateStorageForUrls } from '@/lib/files/r2'
 import { logFileAudit, getRequestMeta } from '@/lib/files'
 import { logError } from '@/lib/ai/error-logger'
 import { invalidateStorageCache } from '@/lib/db/storage-quota'
@@ -13,6 +14,7 @@ import { validateBody } from '@/lib/validation/helpers'
 import { bulkFileOperationSchema } from '@/lib/validation/schemas/files'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { privateStorageUnavailableResponse } from '@/lib/files/private-storage-http'
 
 // POST bulk operations on files
 export async function POST(request: NextRequest) {
@@ -59,6 +61,11 @@ export async function POST(request: NextRequest) {
           if (filesToDelete.length === 0) {
             return NextResponse.json({ success: true, affected: 0 })
           }
+
+          // A private object cannot be removed without the private bucket: the
+          // request is refused (503) BEFORE the rows go, so no row is dropped
+          // while its object stays behind.
+          assertPrivateStorageForUrls(filesToDelete.flatMap((file) => [file.fileUrl, file.thumbnailUrl, file.privateFileUrl]))
 
           // Delete DB records
           await db.delete(files).where(inArray(files.id, fileIds))
@@ -202,6 +209,8 @@ export async function POST(request: NextRequest) {
     const refusal = hierarchyErrorResponse(error)
     if (refusal) return refusal
 
+    const storageUnavailable = privateStorageUnavailableResponse(error)
+    if (storageUnavailable) return storageUnavailable
     logError('api/files/bulk', error)
     return NextResponse.json({ error: 'Failed to perform bulk operation' }, { status: 500 })
   }

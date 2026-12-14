@@ -20,6 +20,155 @@ const r2 = new S3Client({
 const BUCKET = process.env.R2_BUCKET_NAME || 'retailsmart-uploads'
 const PUBLIC_URL = (process.env.R2_PUBLIC_URL || '').replace(/\/$/, '')
 
+/** The prefix of every confidential object (staff files, private attachments). */
+export const PRIVATE_KEY_PREFIX = 'private/'
+
+/**
+ * The private bucket is not configured: its name or one of its credentials is
+ * missing, or the name is the public bucket. Every read, write, listing or
+ * deletion of a private key refuses instead of falling back to the public
+ * bucket; the routes answer 503.
+ */
+export class PrivateStorageUnavailableError extends Error {
+  constructor() {
+    super(
+      'Private file storage is not configured (R2_PRIVATE_BUCKET_NAME, R2_PRIVATE_ACCESS_KEY_ID, R2_PRIVATE_SECRET_ACCESS_KEY)'
+    )
+    this.name = 'PrivateStorageUnavailableError'
+  }
+}
+
+interface PrivateStorageConfig {
+  bucket: string
+  accessKeyId: string
+  secretAccessKey: string
+}
+
+/**
+ * The private bucket and its own credentials (a token scoped to that bucket
+ * only), read on every call so a deployment that sets them needs no restart
+ * of this module. Missing or shared with the public bucket: refused.
+ */
+function privateStorageConfig(): PrivateStorageConfig {
+  const bucket = (process.env.R2_PRIVATE_BUCKET_NAME || '').trim()
+  const accessKeyId = (process.env.R2_PRIVATE_ACCESS_KEY_ID || '').trim()
+  const secretAccessKey = (process.env.R2_PRIVATE_SECRET_ACCESS_KEY || '').trim()
+  if (!bucket || !accessKeyId || !secretAccessKey || bucket === BUCKET) {
+    throw new PrivateStorageUnavailableError()
+  }
+  return { bucket, accessKeyId, secretAccessKey }
+}
+
+let privateClient: { key: string; client: S3Client } | null = null
+
+function privateS3Client(config: PrivateStorageConfig): S3Client {
+  const cacheKey = `${config.accessKeyId}:${config.secretAccessKey}`
+  if (!privateClient || privateClient.key !== cacheKey) {
+    privateClient = {
+      key: cacheKey,
+      client: new S3Client({
+        region: 'auto',
+        endpoint: process.env.R2_ENDPOINT,
+        credentials: { accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey },
+      }),
+    }
+  }
+  return privateClient.client
+}
+
+/**
+ * The canonical form of an object key: backslashes read as slashes, runs of
+ * slashes collapsed, no leading slash. A key that differs only in those ways
+ * names the same object for the decision of its bucket, so a legacy url such
+ * as `/uploads//private/...` can never reach the public bucket.
+ */
+export function normalizeObjectKey(key: string): string {
+  return key.replace(/\\/g, '/').replace(/\/{2,}/g, '/').replace(/^\/+/, '')
+}
+
+/**
+ * True when the key (or listing prefix) belongs to the private bucket: the
+ * `private` folder itself or anything under it, in canonical form.
+ */
+export function isPrivateKey(key: string): boolean {
+  const canonical = normalizeObjectKey(key)
+  return canonical === PRIVATE_KEY_PREFIX.slice(0, -1) || canonical.startsWith(PRIVATE_KEY_PREFIX)
+}
+
+/**
+ * Refuses (PrivateStorageUnavailableError) unless the private bucket and its
+ * credentials are configured. A caller that is about to drop the rows naming
+ * private objects checks this FIRST, so the rows never go while the objects
+ * cannot be removed.
+ */
+export function assertPrivateStorageConfigured(): void {
+  privateStorageConfig()
+}
+
+/**
+ * Refuses (PrivateStorageUnavailableError) when any of the urls names a
+ * private object and the private bucket is not configured. A route calls it
+ * BEFORE it drops a row or answers from a cache, so a missing configuration is
+ * a 503 and never a quiet success.
+ */
+export function assertPrivateStorageForUrls(urls: Array<string | null | undefined>): void {
+  if (urls.some((url) => url && urlNamesPrivateObject(url))) assertPrivateStorageConfigured()
+}
+
+function decodedOrSame(value: string): string {
+  try {
+    return decodeURIComponent(value)
+  } catch {
+    return value
+  }
+}
+
+/**
+ * True when a stored url or key names a private object, in every form a row
+ * may carry: the current CDN form, a legacy `/uploads/` or
+ * `/storage/private/` path (encoded or not), an older CDN host (its path is
+ * read as the key, only when the url is not on the current CDN base), or a
+ * bare key. A false positive only asks for the
+ * configuration; a false negative would let a row go while its object stays.
+ */
+export function urlNamesPrivateObject(url: string): boolean {
+  const candidates: string[] = []
+  const key = keyFromUrl(url)
+  if (key !== null) candidates.push(key, decodedOrSame(key))
+  if (key === null && /^https?:\/\//i.test(url)) {
+    try {
+      const path = new URL(url).pathname
+      candidates.push(path, decodedOrSame(path))
+    } catch {
+      // Not a url the bucket could serve: nothing more to read from it.
+    }
+  } else if (!url.startsWith('/')) {
+    candidates.push(url, decodedOrSame(url))
+  }
+  return candidates.some((candidate) => isPrivateKey(candidate))
+}
+
+/** The client that holds the key: the private one for a private key. */
+function clientFor(key: string): S3Client {
+  return isPrivateKey(key) ? privateS3Client(privateStorageConfig()) : r2
+}
+
+function clientForBucket(bucket: string): S3Client {
+  return bucket === BUCKET ? r2 : privateS3Client(privateStorageConfig())
+}
+
+/**
+ * The bucket of a key. A key under `private/` lives in the private bucket,
+ * which has no public access at all, so no public URL can ever reach it.
+ */
+export function bucketFor(key: string): string {
+  return isPrivateKey(key) ? privateStorageConfig().bucket : BUCKET
+}
+
+function rethrowIfPrivateUnavailable(error: unknown): void {
+  if (error instanceof PrivateStorageUnavailableError) throw error
+}
+
 /**
  * Whether stored CDN URLs can be mapped back to R2 keys at all.
  */
@@ -35,9 +184,9 @@ export async function uploadToR2(
   buffer: Buffer,
   contentType: string
 ): Promise<string> {
-  await r2.send(
+  await clientFor(key).send(
     new PutObjectCommand({
-      Bucket: BUCKET,
+      Bucket: bucketFor(key),
       Key: key,
       Body: buffer,
       ContentType: contentType,
@@ -51,14 +200,15 @@ export async function uploadToR2(
  */
 export async function deleteFromR2(key: string): Promise<boolean> {
   try {
-    await r2.send(
+    await clientFor(key).send(
       new DeleteObjectCommand({
-        Bucket: BUCKET,
+        Bucket: bucketFor(key),
         Key: key,
       })
     )
     return true
-  } catch {
+  } catch (error) {
+    rethrowIfPrivateUnavailable(error)
     return false
   }
 }
@@ -70,9 +220,9 @@ export async function getFromR2(
   key: string
 ): Promise<{ buffer: Buffer; contentType: string } | null> {
   try {
-    const response = await r2.send(
+    const response = await clientFor(key).send(
       new GetObjectCommand({
-        Bucket: BUCKET,
+        Bucket: bucketFor(key),
         Key: key,
       })
     )
@@ -82,7 +232,8 @@ export async function getFromR2(
       buffer: Buffer.from(bytes),
       contentType: response.ContentType || 'application/octet-stream',
     }
-  } catch {
+  } catch (error) {
+    rethrowIfPrivateUnavailable(error)
     return null
   }
 }
@@ -92,14 +243,15 @@ export async function getFromR2(
  */
 export async function existsInR2(key: string): Promise<boolean> {
   try {
-    await r2.send(
+    await clientFor(key).send(
       new HeadObjectCommand({
-        Bucket: BUCKET,
+        Bucket: bucketFor(key),
         Key: key,
       })
     )
     return true
-  } catch {
+  } catch (error) {
+    rethrowIfPrivateUnavailable(error)
     return false
   }
 }
@@ -113,9 +265,9 @@ export async function listByPrefix(prefix: string): Promise<string[]> {
   let continuationToken: string | undefined
 
   do {
-    const response = await r2.send(
+    const response = await clientFor(prefix).send(
       new ListObjectsV2Command({
-        Bucket: BUCKET,
+        Bucket: bucketFor(prefix),
         Prefix: prefix,
         ContinuationToken: continuationToken,
         MaxKeys: 1000,
@@ -139,25 +291,37 @@ export async function listByPrefix(prefix: string): Promise<string[]> {
 export async function deleteManyFromR2(keys: string[]): Promise<number> {
   if (keys.length === 0) return 0
 
+  // A batch goes to one bucket: the keys are grouped by the bucket they live
+  // in (a private key refuses here when the private bucket is not set).
+  const byBucket = new Map<string, string[]>()
+  for (const key of keys) {
+    const bucket = bucketFor(key)
+    const bucketKeys = byBucket.get(bucket)
+    if (bucketKeys) bucketKeys.push(key)
+    else byBucket.set(bucket, [key])
+  }
+
   let deleted = 0
-  // R2/S3 batch delete supports up to 1000 keys per request
-  for (let i = 0; i < keys.length; i += 1000) {
-    const batch = keys.slice(i, i + 1000)
-    try {
-      const response = await r2.send(
-        new DeleteObjectsCommand({
-          Bucket: BUCKET,
-          Delete: {
-            Objects: batch.map(key => ({ Key: key })),
-            Quiet: true,
-          },
-        })
-      )
-      deleted += batch.length - (response.Errors?.length || 0)
-    } catch {
-      // Fall back to individual deletes
-      for (const key of batch) {
-        if (await deleteFromR2(key)) deleted++
+  for (const [bucket, bucketKeys] of byBucket) {
+    // R2/S3 batch delete supports up to 1000 keys per request
+    for (let i = 0; i < bucketKeys.length; i += 1000) {
+      const batch = bucketKeys.slice(i, i + 1000)
+      try {
+        const response = await clientForBucket(bucket).send(
+          new DeleteObjectsCommand({
+            Bucket: bucket,
+            Delete: {
+              Objects: batch.map(key => ({ Key: key })),
+              Quiet: true,
+            },
+          })
+        )
+        deleted += batch.length - (response.Errors?.length || 0)
+      } catch {
+        // Fall back to individual deletes
+        for (const key of batch) {
+          if (await deleteFromR2(key)) deleted++
+        }
       }
     }
   }
@@ -181,9 +345,9 @@ export async function putPrivateObjectToR2(
   buffer: Buffer,
   contentType: string
 ): Promise<void> {
-  await r2.send(
+  await clientFor(key).send(
     new PutObjectCommand({
-      Bucket: BUCKET,
+      Bucket: bucketFor(key),
       Key: key,
       Body: buffer,
       ContentType: contentType,
@@ -215,9 +379,9 @@ export async function listObjectPage(
   maxKeys: number = 500,
   continuationToken?: string
 ): Promise<ObjectPage> {
-  const response = await r2.send(
+  const response = await clientFor(prefix).send(
     new ListObjectsV2Command({
-      Bucket: BUCKET,
+      Bucket: bucketFor(prefix),
       Prefix: prefix,
       ContinuationToken: continuationToken,
       MaxKeys: maxKeys,
@@ -252,17 +416,17 @@ export function cdnUrl(key: string): string {
 export function keyFromUrl(url: string): string | null {
   // CDN URL: https://cdn.retailsmarterp.com/tenantSlug/ab/hash-123.png
   if (PUBLIC_URL && url.startsWith(PUBLIC_URL + '/')) {
-    return url.slice(PUBLIC_URL.length + 1)
+    return normalizeObjectKey(url.slice(PUBLIC_URL.length + 1))
   }
 
   // Legacy local path: /uploads/tenantSlug/ab/hash-123.png
   if (url.startsWith('/uploads/')) {
-    return url.slice('/uploads/'.length)
+    return normalizeObjectKey(url.slice('/uploads/'.length))
   }
 
   // Legacy private path: /storage/private/tenantSlug/ab/hash-123.png
   if (url.startsWith('/storage/private/')) {
-    return 'private/' + url.slice('/storage/private/'.length)
+    return 'private/' + normalizeObjectKey(url.slice('/storage/private/'.length))
   }
 
   return null

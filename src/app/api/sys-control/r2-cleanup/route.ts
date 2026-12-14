@@ -8,7 +8,7 @@ import { withRateLimit, adminRateLimitKey, validateAdminSession } from '@/lib/ad
 import { logAdminAction } from '@/lib/admin/audit'
 import { logError } from '@/lib/ai/error-logger'
 import { getClientIp } from '@/lib/http/client-ip'
-import { listByPrefix, deleteManyFromR2, keyFromUrl, isR2PublicUrlConfigured } from '@/lib/files/r2'
+import { listByPrefix, deleteManyFromR2, keyFromUrl, isR2PublicUrlConfigured, isPrivateKey } from '@/lib/files/r2'
 import {
   EXTRA_STORAGE_REFERENCE_COLUMNS,
   isStorageReferenceColumn,
@@ -219,7 +219,11 @@ export async function analyzeBucket(): Promise<R2Analysis> {
   // space: the removal of those objects belongs to the dedicated path of the
   // station, which checks the references of the company under the lock of the
   // key.
-  const orphanedKeys = allKeys.filter(key => !keepKeys.has(key) && !isReservedKeySpace(key))
+  // A legacy `private/` key that still sits in the public bucket is never
+  // planned: its prefix routes a removal to the private bucket, so the object
+  // would stay where it is while the run counts it as removed. Such objects
+  // are moved by scripts/relocate-private-objects.mjs.
+  const orphanedKeys = allKeys.filter(key => !keepKeys.has(key) && !isReservedKeySpace(key) && !isPrivateKey(key))
   // Station 4.13, P1-1: the health of the mapping is the REAL intersection
   // between the objects of the bucket and the references of the database,
   // and the intersection is taken over the objects that are NOT of a

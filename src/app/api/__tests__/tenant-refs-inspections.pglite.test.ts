@@ -72,6 +72,11 @@ jest.mock('@/lib/notifications/auto-trigger', () => ({
 const mockObjectStore = new Map<string, Buffer>()
 
 jest.mock('@/lib/files/r2', () => ({
+  // The private bucket is configured in this test (PR #230): its guards pass.
+  assertPrivateStorageForUrls: jest.fn(),
+  assertPrivateStorageConfigured: jest.fn(),
+  isPrivateKey: jest.requireActual('@/lib/files/r2').isPrivateKey,
+  normalizeObjectKey: jest.requireActual('@/lib/files/r2').normalizeObjectKey,
   uploadToR2: jest.fn(async (key: string, buffer: Buffer) => {
     mockObjectStore.set(key, buffer)
     return 'https://r2.test/' + key

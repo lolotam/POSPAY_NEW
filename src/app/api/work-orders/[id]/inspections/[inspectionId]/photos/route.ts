@@ -32,6 +32,8 @@ import {
   serializeInspectionPhoto,
   serializeInspectionPhotos,
 } from '@/lib/files/attachment-serialize'
+import { privateStorageUnavailableResponse } from '@/lib/files/private-storage-http'
+import { assertPrivateStorageForUrls } from '@/lib/files/r2'
 
 const MAX_PHOTOS_PER_INSPECTION = 20
 const MAX_FILE_SIZE = 5 * 1024 * 1024 // 5MB
@@ -97,6 +99,8 @@ export async function GET(
     const scopeRefusal = hierarchyErrorResponse(error)
     if (scopeRefusal) return scopeRefusal
 
+    const storageUnavailable = privateStorageUnavailableResponse(error)
+    if (storageUnavailable) return storageUnavailable
     logError('api/work-orders/[id]/inspections/[inspectionId]/photos', error)
     return NextResponse.json({ error: 'Failed to fetch photos' }, { status: 500 })
   }
@@ -357,6 +361,8 @@ export async function POST(
     const scopeRefusal = hierarchyErrorResponse(error)
     if (scopeRefusal) return scopeRefusal
 
+    const storageUnavailable = privateStorageUnavailableResponse(error)
+    if (storageUnavailable) return storageUnavailable
     logError('api/work-orders/[id]/inspections/[inspectionId]/photos', error)
     return NextResponse.json({ error: 'Failed to upload photo' }, { status: 500 })
   }
@@ -490,6 +496,10 @@ export async function DELETE(
         }
       }
 
+      // The objects of a private photo can be released only while the private
+      // bucket is configured: refused (503) before the first write.
+      assertPrivateStorageForUrls([photo.photoUrl, photo.privatePhotoUrl, fileToRemove?.fileUrl, fileToRemove?.privateFileUrl])
+
       // Spec 007, verify pass (R4V-02): every check above runs before the
       // first write, so a refusal leaves the transaction without a change.
       // Delete from inspectionPhotos junction table
@@ -543,6 +553,8 @@ export async function DELETE(
     const scopeRefusal = hierarchyErrorResponse(error)
     if (scopeRefusal) return scopeRefusal
 
+    const storageUnavailable = privateStorageUnavailableResponse(error)
+    if (storageUnavailable) return storageUnavailable
     logError('api/work-orders/[id]/inspections/[inspectionId]/photos', error)
     return NextResponse.json({ error: 'Failed to delete photo' }, { status: 500 })
   }

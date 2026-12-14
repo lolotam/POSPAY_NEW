@@ -10,6 +10,8 @@ import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { isBranchParentedAttachmentType } from '@/lib/files/attachment-access'
 import { isReservedPathUrl } from '@/lib/files/reserved-key-spaces'
+import { privateStorageUnavailableResponse } from '@/lib/files/private-storage-http'
+import { assertPrivateStorageForUrls } from '@/lib/files/r2'
 
 const SAFE_INLINE_IMAGE_TYPES = new Set([
   'image/jpeg',
@@ -86,11 +88,22 @@ export async function GET(
         return NextResponse.json({ error: 'File not found on storage' }, { status: 404 })
       }
 
+      // A private object is served only while the private bucket is
+      // configured: the check runs before a conditional answer too, so a
+      // missing configuration is a 503, never a 304. Only the object this
+      // path serves is checked: a public thumbnail of a private original is
+      // still served.
+      assertPrivateStorageForUrls([file.thumbnailUrl || file.fileUrl])
+
       // ETag support — skip re-download if browser already has this version
       const etag = file.contentHash ? `"thumb-${file.contentHash}"` : null
       if (etag) {
         const ifNoneMatch = request.headers.get('if-none-match')
         if (ifNoneMatch === etag) {
+          // The cached copy may be the private original (the thumbnail
+          // fallback): a conditional answer needs every object it could stand
+          // for to be reachable.
+          assertPrivateStorageForUrls([file.thumbnailUrl, file.fileUrl])
           return new NextResponse(null, { status: 304, headers: { ETag: etag } })
         }
       }
@@ -175,6 +188,8 @@ export async function GET(
     const refusal = hierarchyErrorResponse(error)
     if (refusal) return refusal
 
+    const storageUnavailable = privateStorageUnavailableResponse(error)
+    if (storageUnavailable) return storageUnavailable
     return NextResponse.json({ error: 'Failed to load thumbnail' }, { status: 500 })
   }
 }

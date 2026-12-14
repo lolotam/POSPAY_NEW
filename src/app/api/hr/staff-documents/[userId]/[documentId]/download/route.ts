@@ -12,6 +12,7 @@ import {
   StaffDocumentError,
   readStaffDocumentForDownload,
 } from '@/lib/staff-documents/documents'
+import { privateStorageUnavailableResponse } from '@/lib/files/private-storage-http'
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -77,6 +78,14 @@ export async function GET(
       return NextResponse.json(
         { error: 'The document is not available.', code: error.code },
         { status: error.status, headers: STAFF_DOCUMENT_NO_STORE_HEADERS },
+      )
+    }
+
+    // The private bucket is not configured: a 503, never a fallback.
+    if (privateStorageUnavailableResponse(error)) {
+      return NextResponse.json(
+        { error: 'The document is not available.', code: 'STORAGE_UNAVAILABLE' },
+        { status: 503, headers: STAFF_DOCUMENT_NO_STORE_HEADERS },
       )
     }
 

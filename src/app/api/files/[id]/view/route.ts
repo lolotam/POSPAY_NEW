@@ -13,6 +13,7 @@ import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { isBranchParentedAttachmentType } from '@/lib/files/attachment-access'
 import { isReservedUrl } from '@/lib/files/reserved-key-spaces'
+import { privateStorageUnavailableResponse } from '@/lib/files/private-storage-http'
 
 // GET serve a file inline for in-browser viewing (not as download)
 export async function GET(
@@ -124,6 +125,8 @@ export async function GET(
     const refusal = hierarchyErrorResponse(error)
     if (refusal) return refusal
 
+    const storageUnavailable = privateStorageUnavailableResponse(error)
+    if (storageUnavailable) return storageUnavailable
     logError('api/files/[id]/view', error)
     return NextResponse.json({ error: 'Failed to view file' }, { status: 500 })
   }

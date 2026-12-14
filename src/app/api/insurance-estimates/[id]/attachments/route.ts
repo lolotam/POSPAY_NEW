@@ -26,6 +26,8 @@ import {
 } from '@/lib/files/storage-lifecycle'
 import { serializeAttachmentRow } from '@/lib/files/attachment-serialize'
 import { assertReferencesAvailable, referenceErrorResponse, type TenantReference } from '@/lib/validation/tenant-references'
+import { privateStorageUnavailableResponse } from '@/lib/files/private-storage-http'
+import { assertPrivateStorageForUrls } from '@/lib/files/r2'
 
 // E23: Photo attachments API for estimates (backed by unified files table)
 
@@ -109,6 +111,8 @@ export async function GET(
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)
     if (scopeRefusal) return scopeRefusal
+    const storageUnavailable = privateStorageUnavailableResponse(error)
+    if (storageUnavailable) return storageUnavailable
     logError('api/insurance-estimates/[id]/attachments', error)
     return NextResponse.json({ error: 'Failed to fetch attachments' }, { status: 500 })
   }
@@ -431,6 +435,8 @@ export async function POST(
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)
     if (scopeRefusal) return scopeRefusal
+    const storageUnavailable = privateStorageUnavailableResponse(error)
+    if (storageUnavailable) return storageUnavailable
     logError('api/insurance-estimates/[id]/attachments', error)
     return NextResponse.json({ error: 'Failed to upload attachment' }, { status: 500 })
   }
@@ -518,6 +524,10 @@ export async function DELETE(
         return { response: NextResponse.json({ error: 'This attachment cannot be deleted because a record of another company points at it.' }, { status: 409 }), urls: [] as string[] }
       }
 
+      // The objects of a private attachment can be released only while the
+      // private bucket is configured: refused (503) before the row goes.
+      assertPrivateStorageForUrls([attachment.fileUrl, attachment.privateFileUrl, attachment.thumbnailUrl])
+
       // Delete from database
       await db.delete(files).where(and(eq(files.id, attachmentId), eq(files.attachedToType, 'estimate'), eq(files.attachedToId, estimateId), eq(files.tenantId, session.user.tenantId)))
 
@@ -561,6 +571,8 @@ export async function DELETE(
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)
     if (scopeRefusal) return scopeRefusal
+    const storageUnavailable = privateStorageUnavailableResponse(error)
+    if (storageUnavailable) return storageUnavailable
     logError('api/insurance-estimates/[id]/attachments', error)
     return NextResponse.json({ error: 'Failed to delete attachment' }, { status: 500 })
   }

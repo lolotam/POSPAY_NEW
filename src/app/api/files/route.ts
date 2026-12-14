@@ -19,6 +19,7 @@ import { attachmentsPrivateEnabled } from '@/lib/files/attachment-privacy'
 import { canReuseStoredObject } from '@/lib/files/attachment-storage'
 import { serializeFileManagerRow } from '@/lib/files/attachment-serialize'
 import { isBranchParentedAttachmentType } from '@/lib/files/attachment-access'
+import { privateStorageUnavailableResponse } from '@/lib/files/private-storage-http'
 
 // GET list files with filters
 export async function GET(request: NextRequest) {
@@ -138,6 +139,8 @@ export async function GET(request: NextRequest) {
     const refusal = hierarchyErrorResponse(error)
     if (refusal) return refusal
 
+    const storageUnavailable = privateStorageUnavailableResponse(error)
+    if (storageUnavailable) return storageUnavailable
     logError('api/files', error)
     return NextResponse.json({ error: 'Failed to list files' }, { status: 500 })
   }
@@ -311,6 +314,8 @@ export async function POST(request: NextRequest) {
     const refusal = hierarchyErrorResponse(error)
     if (refusal) return refusal
 
+    const storageUnavailable = privateStorageUnavailableResponse(error)
+    if (storageUnavailable) return storageUnavailable
     logError('api/files', error)
     return NextResponse.json({ error: 'Failed to upload file' }, { status: 500 })
   }

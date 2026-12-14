@@ -18,6 +18,7 @@ import { isBranchParentedAttachmentType } from '@/lib/files/attachment-access'
 import { isPrivateStoredUrl } from '@/lib/files/attachment-storage'
 import { serializeFileManagerRow, serializeFileVersionRow } from '@/lib/files/attachment-serialize'
 import { attachmentsPrivateEnabled } from '@/lib/files/attachment-privacy'
+import { privateStorageUnavailableResponse } from '@/lib/files/private-storage-http'
 
 // GET list all versions of a file
 export async function GET(
@@ -94,6 +95,8 @@ export async function GET(
     const refusal = hierarchyErrorResponse(error)
     if (refusal) return refusal
 
+    const storageUnavailable = privateStorageUnavailableResponse(error)
+    if (storageUnavailable) return storageUnavailable
     logError('api/files/[id]/versions', error)
     return NextResponse.json({ error: 'Failed to list file versions' }, { status: 500 })
   }
@@ -288,6 +291,8 @@ export async function POST(
     const refusal = hierarchyErrorResponse(error)
     if (refusal) return refusal
 
+    const storageUnavailable = privateStorageUnavailableResponse(error)
+    if (storageUnavailable) return storageUnavailable
     logError('api/files/[id]/versions', error)
     return NextResponse.json({ error: 'Failed to create file version' }, { status: 500 })
   }

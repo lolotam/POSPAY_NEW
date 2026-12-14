@@ -73,6 +73,7 @@ import {
   HeadObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3'
+import { canonicalKey, copyAcrossBuckets, isPrivateKey } from './relocate-private-objects.mjs'
 
 /** The minimum grace period before a public original may be deleted. */
 export const MINIMUM_GRACE_DAYS = 30
@@ -331,6 +332,63 @@ async function unresolvedByType(client, tenantId) {
 
 // ------------------------------------------------------------------- the run
 
+/**
+ * The two buckets behind one `send`: a key under `private/` lives in the
+ * private bucket (its own scoped token), every other key in the public one.
+ * The commands of this script name the public bucket; the router rewrites the
+ * bucket of a private key, and a copy between the two buckets becomes a read
+ * from one and a write to the other (one token cannot reach both).
+ */
+/** A private target key that is not in canonical form: the row is skipped as a conflict. */
+export class NonCanonicalPrivateKeyError extends Error {
+  constructor(key) {
+    super(`the private key ${key} is not canonical: skipped as a conflict`)
+    this.name = 'NonCanonicalPrivateKeyError'
+    this.key = key
+  }
+}
+
+export function createRoutedStorage({ publicClient, publicBucket, privateClient, privateBucket }) {
+  // The bucket is decided on the canonical key, as the app decides it. A
+  // private key that is not already canonical is refused, never rewritten:
+  // two different sources (`acme/x.pdf`, `acme//x.pdf`) would otherwise land
+  // on one object and the second copy would replace the first.
+  //
+  // A read (Head, Get, the source of a copy) of a non-canonical private key
+  // reads the canonical object, the one the app reads; a write or a removal
+  // under a non-canonical private key is refused.
+  const route = (key, { write = false } = {}) => {
+    if (!isPrivateKey(key)) return { client: publicClient, bucket: publicBucket, key }
+    const canonical = canonicalKey(key)
+    if (write && canonical !== key) throw new NonCanonicalPrivateKeyError(key)
+    return { client: privateClient, bucket: privateBucket, key: canonical }
+  }
+  const READS = new Set(['HeadObjectCommand', 'GetObjectCommand'])
+
+  return {
+    async send(command) {
+      const input = command.input
+      if (command instanceof CopyObjectCommand) {
+        const sourceKey = String(input.CopySource).slice(`${publicBucket}/`.length)
+        const source = route(sourceKey)
+        const target = route(input.Key, { write: true })
+        if (source.bucket === target.bucket) {
+          return target.client.send(
+            new CopyObjectCommand({ ...input, Bucket: target.bucket, Key: target.key, CopySource: `${source.bucket}/${source.key}` })
+          )
+        }
+        // One token cannot reach both buckets: a read from one and a write to
+        // the other, with the metadata of the source and a proof of the size.
+        await copyAcrossBuckets({ source, target, sourceKey: source.key, targetKey: target.key })
+        return {}
+      }
+      const target = route(input.Key, { write: !READS.has(command.constructor.name) })
+      const Rebuilt = command.constructor
+      return target.client.send(new Rebuilt({ ...input, Bucket: target.bucket, Key: target.key }))
+    },
+  }
+}
+
 /** True when the object exists in the bucket. */
 async function objectExists(s3, key) {
   try {
@@ -403,6 +461,12 @@ export async function planCopyRow(s3, row, { reverse = false, isDryRun = false }
   }
 
   if (targetKey === sourceKey) return { state: 'alreadyPrivate', privateKey: sourceKey }
+
+  // The apply run refuses a non-canonical private target key: the dry run
+  // reports the same conflict instead of counting it as a copy.
+  if (isPrivateKey(targetKey) && canonicalKey(targetKey) !== targetKey) {
+    return { state: 'conflict', targetKey }
+  }
 
   if (isDryRun) {
     const exists = await objectExists(s3, sourceKey)
@@ -817,13 +881,33 @@ async function main() {
     console.warn('R2_PUBLIC_URL is not set: the legacy /uploads/ paths are read as public keys.')
   }
 
-  const s3 = new S3Client({
-    region: 'auto',
-    endpoint: process.env.R2_ENDPOINT,
-    credentials: {
-      accessKeyId: process.env.R2_ACCESS_KEY_ID || '',
-      secretAccessKey: process.env.R2_SECRET_ACCESS_KEY || '',
-    },
+  // The private objects live in their own bucket with their own token: the
+  // script refuses to run without them rather than write a private object
+  // into the public bucket.
+  const privateBucket = (process.env.R2_PRIVATE_BUCKET_NAME || '').trim()
+  const privateAccessKeyId = (process.env.R2_PRIVATE_ACCESS_KEY_ID || '').trim()
+  const privateSecret = (process.env.R2_PRIVATE_SECRET_ACCESS_KEY || '').trim()
+  if (!privateBucket || !privateAccessKeyId || !privateSecret || privateBucket === BUCKET) {
+    throw new Error(
+      'Set R2_PRIVATE_BUCKET_NAME, R2_PRIVATE_ACCESS_KEY_ID and R2_PRIVATE_SECRET_ACCESS_KEY (a bucket other than R2_BUCKET_NAME) before running this script.'
+    )
+  }
+  const s3 = createRoutedStorage({
+    publicClient: new S3Client({
+      region: 'auto',
+      endpoint: process.env.R2_ENDPOINT,
+      credentials: {
+        accessKeyId: process.env.R2_ACCESS_KEY_ID || '',
+        secretAccessKey: process.env.R2_SECRET_ACCESS_KEY || '',
+      },
+    }),
+    publicBucket: BUCKET,
+    privateClient: new S3Client({
+      region: 'auto',
+      endpoint: process.env.R2_ENDPOINT,
+      credentials: { accessKeyId: privateAccessKeyId, secretAccessKey: privateSecret },
+    }),
+    privateBucket,
   })
 
   const client = new Client({ connectionString: databaseUrl })
@@ -868,6 +952,7 @@ async function main() {
       unresolvedBranch: 0,
       unknownUrl: 0,
       sourceChanged: 0,
+      conflicts: 0,
       notPrivate: 0,
       skipped: 0,
     }
@@ -884,6 +969,7 @@ async function main() {
         missingObject: 0,
         unknownUrl: 0,
         sourceChanged: 0,
+        conflicts: 0,
         notPrivate: 0,
         unresolved: 0,
         skipped: 0,
@@ -924,6 +1010,11 @@ async function main() {
                 counts.unknownUrl += 1
                 continue
               }
+              if (plan.state === 'conflict') {
+                counts.conflicts += 1
+                console.log(`  ! ${row.id}: the private key ${plan.targetKey} is not canonical: skipped as a conflict`)
+                continue
+              }
               if (plan.state === 'alreadyPrivate') {
                 counts.alreadyPrivate += 1
                 continue
@@ -960,6 +1051,13 @@ async function main() {
               }
               counts.copied += 1
             } catch (error) {
+              // A non-canonical private target key is a conflict: the row is
+              // skipped and nothing is written for it.
+              if (error instanceof NonCanonicalPrivateKeyError) {
+                counts.conflicts += 1
+                console.log(`  ! ${row.id}: ${error.message}`)
+                continue
+              }
               counts.missingObject += 1
               console.log(`  ! ${row.id}: ${error instanceof Error ? error.message : String(error)}`)
             }
@@ -1029,6 +1127,7 @@ async function main() {
       console.log(`  missing object:    ${counts.missingObject}`)
       console.log(`  unknown url:       ${counts.unknownUrl}`)
       if (counts.sourceChanged) console.log(`  source changed:    ${counts.sourceChanged}`)
+      if (counts.conflicts) console.log(`  conflicts:         ${counts.conflicts}`)
       if (counts.notPrivate) console.log(`  not private yet:   ${counts.notPrivate}`)
       if (counts.skipped) console.log(`  skipped:           ${counts.skipped}`)
       if (counts.recoveredLog) console.log(`  recovered log:    ${counts.recoveredLog}`)
@@ -1046,6 +1145,7 @@ async function main() {
       totals.missingObject += counts.missingObject
       totals.unknownUrl += counts.unknownUrl
       totals.sourceChanged += counts.sourceChanged
+      totals.conflicts += counts.conflicts
       totals.notPrivate += counts.notPrivate
       totals.skipped += counts.skipped
       totals.unresolvedBranch += counts.unresolved
@@ -1060,6 +1160,7 @@ async function main() {
     console.log(`  missing object:    ${totals.missingObject}`)
     console.log(`  unknown url:       ${totals.unknownUrl}`)
     if (totals.sourceChanged) console.log(`  source changed:    ${totals.sourceChanged}`)
+    if (totals.conflicts) console.log(`  conflicts:         ${totals.conflicts}`)
     if (totals.notPrivate) console.log(`  not private yet:   ${totals.notPrivate}`)
     if (totals.skipped) console.log(`  skipped:           ${totals.skipped}`)
     console.log(`  unresolved branch: ${totals.unresolvedBranch}`)

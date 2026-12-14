@@ -153,6 +153,7 @@ ALTER ROLE pospay_tenant PASSWORD '<كلمة سرية>';
 | المتغير | ما هو |
 |---|---|
 | `R2_ENDPOINT` و`R2_BUCKET_NAME` و`R2_ACCESS_KEY_ID` و`R2_SECRET_ACCESS_KEY` و`R2_PUBLIC_URL` | تخزين الملفات المرفوعة (Cloudflare R2). bucket مختلف عن bucket النسخ الاحتياطي |
+| `R2_PRIVATE_BUCKET_NAME` و`R2_PRIVATE_ACCESS_KEY_ID` و`R2_PRIVATE_SECRET_ACCESS_KEY` | الـ bucket الخاص (مستندات الموظفين والمرفقات الخاصة): bucket بلا وصول عام وtoken خاص به وحده، على نفس `R2_ENDPOINT`. بدون الثلاثة كل قراءة أو كتابة لملف خاص ترد 503 |
 | `NEXT_PUBLIC_SUPPORT_EMAIL` و`NEXT_PUBLIC_CONTACT_EMAIL` و`NEXT_PUBLIC_SYSTEM_EMAIL_FROM` | الافتراضي `<role>@pospay.systems` |
 | `NEXT_PUBLIC_SALES_PHONE` و`NEXT_PUBLIC_SALES_WHATSAPP` | أرقام المبيعات في صفحة الهبوط |
 | `NEXT_PUBLIC_GA_MEASUREMENT_ID` | Google Analytics |

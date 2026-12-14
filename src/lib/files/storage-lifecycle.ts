@@ -450,7 +450,11 @@ export async function deleteObjectIfUnreferenced(
       key: storageKeyOf(url),
       reason: error instanceof Error ? error.message : String(error),
     })
-    return { deleted: false, kept: false, referenceCount, failed: false }
+    // The private bucket is not configured: the object is still there and
+    // the removal is owed, so the answer says it failed (never a quiet
+    // "not deleted").
+    const unavailable = error instanceof Error && error.name === 'PrivateStorageUnavailableError'
+    return { deleted: false, kept: false, referenceCount, failed: unavailable }
   }
 
   if (!deleted) {

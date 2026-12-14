@@ -14,6 +14,7 @@ import { checkUploadedFileType } from '@/lib/uploads/file-signature'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { canReuseStoredObject } from '@/lib/files/attachment-storage'
+import { privateStorageUnavailableResponse } from '@/lib/files/private-storage-http'
 
 // GET diagram for a vehicle type
 export async function GET(
@@ -62,6 +63,8 @@ export async function GET(
       })
     })
   } catch (error) {
+    const storageUnavailable = privateStorageUnavailableResponse(error)
+    if (storageUnavailable) return storageUnavailable
     logError('api/vehicle-types/[id]/diagram', error)
     return NextResponse.json({ error: 'Failed to fetch diagram' }, { status: 500 })
   }
@@ -244,6 +247,8 @@ export async function POST(
     // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
     const refusal = hierarchyErrorResponse(error)
     if (refusal) return refusal
+    const storageUnavailable = privateStorageUnavailableResponse(error)
+    if (storageUnavailable) return storageUnavailable
     logError('api/vehicle-types/[id]/diagram', error)
     return NextResponse.json({ error: 'Failed to upload diagram' }, { status: 500 })
   }
@@ -331,6 +336,8 @@ export async function DELETE(
     // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
     const refusal = hierarchyErrorResponse(error)
     if (refusal) return refusal
+    const storageUnavailable = privateStorageUnavailableResponse(error)
+    if (storageUnavailable) return storageUnavailable
     logError('api/vehicle-types/[id]/diagram', error)
     return NextResponse.json({ error: 'Failed to delete diagram' }, { status: 500 })
   }
