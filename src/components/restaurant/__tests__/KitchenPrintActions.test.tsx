@@ -134,7 +134,8 @@ test.each([17,null])('history and action labels expose only public numbers for b
     fireEvent.click(screen.getByRole('button',{name:/ORD-42/}))
     await screen.findByRole('button',{name:/VOID/})
     expect(screen.getByRole('textbox')).not.toHaveValue(batchId)
-    const buttons=screen.getAllByRole('button').filter(b=>!b.hasAttribute('disabled'))
+    // The fold toggle carries no number; the three labels with numbers are checked.
+    const buttons=screen.getAllByRole('button').filter(b=>!b.hasAttribute('disabled')&&!b.hasAttribute('aria-expanded'))
     expect(buttons).toHaveLength(3)
     for(const button of buttons){
       expect(button.textContent).not.toMatch(internal)
@@ -153,7 +154,7 @@ test.each(['RO-000042','ro-٠٠٠٠٤٢','ro-۰۰۰۰۴۲'])('finds departed bat
   try{
     renderWithIntl(<KitchenHistory branchId="a" records={[]}/>)
     fireEvent.change(screen.getByRole('textbox'),{target:{value:input}})
-    fireEvent.click(screen.getByRole('button'))
+    fireEvent.click(screen.getByRole('button',{name:'Look up batch'}))
     expect(global.fetch).toHaveBeenCalledWith(expect.stringContaining('search='+input.slice(0,3)+'000042&'),expect.anything())
     expect(screen.getByRole('textbox')).toHaveAttribute('placeholder',expect.stringContaining('RO-000017'))
     expect(await screen.findByRole('button',{name:/RO-000042.*17/})).toBeVisible()
@@ -166,4 +167,63 @@ test('legacy documents cannot expose an internal order reference',()=>{
   renderWithIntl(<KitchenPrintActions {...props} batch={batch}/>)
   expect(screen.getByRole('button')).toHaveTextContent('Legacy batch')
   expect(document.body.textContent).not.toMatch(internal)
+})
+
+describe('batch lookup outcomes and the fold on small screens',()=>{
+  it.each([
+    ['an unknown number',{data:[]}],
+    ['a number in another branch',{data:[{orderNo:'RO-000099',branchId:'b',kitchenOrders:[{id:'x',batchNo:1}]}]}],
+  ])('says the order was not found for %s, not that printing failed',async(_case,body)=>{
+    const {KitchenHistory}=await import('../KitchenPrintActions')
+    const old=global.fetch
+    global.fetch=jest.fn().mockResolvedValue({ok:true,json:async()=>body})
+    try{
+      renderWithIntl(<KitchenHistory branchId="a" records={[]}/>)
+      fireEvent.change(screen.getByRole('textbox'),{target:{value:'RO-000099'}})
+      fireEvent.click(screen.getByRole('button',{name:'Look up batch'}))
+      expect((await screen.findByRole('alert')).textContent).toBe('No order with this number in this branch.')
+    }finally{global.fetch=old}
+  })
+
+  it('says printing failed when the lookup request breaks',async()=>{
+    const {KitchenHistory}=await import('../KitchenPrintActions')
+    const old=global.fetch
+    global.fetch=jest.fn().mockResolvedValue({ok:false,json:async()=>({})})
+    try{
+      renderWithIntl(<KitchenHistory branchId="a" records={[]}/>)
+      fireEvent.change(screen.getByRole('textbox'),{target:{value:'RO-000099'}})
+      fireEvent.click(screen.getByRole('button',{name:'Look up batch'}))
+      expect((await screen.findByRole('alert')).textContent).toBe('Could not print. Check the printer before retrying.')
+    }finally{global.fetch=old}
+  })
+
+  it('folds the lookup behind a 44px toggle below md and opens it on demand',async()=>{
+    const {KitchenHistory}=await import('../KitchenPrintActions')
+    renderWithIntl(<KitchenHistory branchId="a" records={[]}/>)
+    const toggle=screen.getByRole('button',{name:'Show batch lookup'})
+    expect(toggle).toHaveClass('min-h-[44px]','md:hidden')
+    expect(toggle).toHaveAttribute('aria-expanded','false')
+    const panel=screen.getByRole('textbox').parentElement!
+    expect(panel).toHaveClass('hidden','md:flex')
+    expect(toggle).toHaveAttribute('aria-controls',panel.id)
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded','true')
+    expect(panel).not.toHaveClass('hidden')
+    expect(panel).toHaveClass('md:flex')
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded','false')
+    expect(panel).toHaveClass('hidden','md:flex')
+  })
+
+  it('says the order has no batches yet when it is in this branch without one',async()=>{
+    const {KitchenHistory}=await import('../KitchenPrintActions')
+    const old=global.fetch
+    global.fetch=jest.fn().mockResolvedValue({ok:true,json:async()=>({data:[{orderNo:'RO-000099',branchId:'a',kitchenOrders:[]}]})})
+    try{
+      renderWithIntl(<KitchenHistory branchId="a" records={[]}/>)
+      fireEvent.change(screen.getByRole('textbox'),{target:{value:'RO-000099'}})
+      fireEvent.click(screen.getByRole('button',{name:'Look up batch'}))
+      expect((await screen.findByRole('alert')).textContent).toBe('This order has no kitchen batches yet.')
+    }finally{global.fetch=old}
+  })
 })
