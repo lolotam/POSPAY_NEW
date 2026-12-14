@@ -147,7 +147,7 @@ export default function StockTransferDetailPage() {
     fetchTransfer()
   }, [fetchTransfer])
 
-  async function performAction(action: string, data?: Record<string, unknown>) {
+  async function performAction(action: string, data?: Record<string, unknown>): Promise<boolean> {
     const res = await fetch(`/api/stock-transfers/${id}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -157,10 +157,11 @@ export default function StockTransferDetailPage() {
     if (res.ok) {
       toast.success(actionMessages[action] || t('stockTransfers.detail.actionCompleted'))
       fetchTransfer()
-    } else {
-      const error = await res.json()
-      toast.error(error.error || t('stockTransfers.detail.actionFailed'))
+      return true
     }
+    const error = await res.json()
+    toast.error(error.error || t('stockTransfers.detail.actionFailed'))
+    return false
   }
 
   const receiptIsShort = (transfer?.items ?? []).some((item) => {
@@ -187,11 +188,12 @@ export default function StockTransferDetailPage() {
     receivingRef.current = true
     setProcessing(true)
     try {
-      await performAction('receive', {
+      const received = await performAction('receive', {
         receivedItems: built.receivedItems,
         ...(receiptIsShort ? { shortfallReason: shortfallReason.trim() } : {}),
       })
-      setShowReceiveModal(false)
+      // A refused receipt keeps the dialog open so the quantities can be fixed.
+      if (received) setShowReceiveModal(false)
     } finally {
       receivingRef.current = false
       setProcessing(false)

@@ -217,6 +217,8 @@ describe('the receipt of a stock transfer (PGlite)', () => {
         { transferItemId: LINE_1, receivedQuantity: 5 },
         { transferItemId: LINE_2, receivedQuantity: 3 },
       ],
+      // With the reason, so the refusal can only come from the claim.
+      shortfallReason: 'Damaged in transit',
     })
 
     expect(res.status).toBe(400)

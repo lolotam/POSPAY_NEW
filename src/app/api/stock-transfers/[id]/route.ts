@@ -740,15 +740,39 @@ async function handleShip(db: any, session: any, transfer: any, userId: string) 
   return NextResponse.json(result)
 }
 
-// STW-5: match by transferItem.id (line-item ID) not itemId (product ID); a
-// line the receipt does not name arrives in full.
+// Quantities are numeric(12,3): the receipt works in thousandths so a
+// shortfall is exact and matches what the columns store.
+const toMilli = (value: string | number) => Math.round(Number(value) * 1000)
+
+type ReceiptLine = { shippedMilli: number; receivedMilli: number }
+
+/**
+ * STW-5: the received quantity of each line, keyed by the id of the line. A
+ * line named by its id wins; a product id is accepted only when exactly one
+ * line carries that product. A line the receipt does not name arrives in full.
+ */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function receivedQuantityOf(transferItem: any, receivedItems: any[] | undefined): number {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const receivedItem = receivedItems?.find((r: any) =>
-    r.transferItemId === transferItem.id || r.itemId === transferItem.itemId
-  )
-  return receivedItem ? parseFloat(receivedItem.receivedQuantity) : parseFloat(transferItem.quantity)
+function resolveReceipt(lines: any[], receivedItems: any[] | undefined): Map<string, ReceiptLine> | string {
+  const receipt = new Map<string, ReceiptLine>()
+  for (const line of lines) {
+    receipt.set(line.id, { shippedMilli: toMilli(line.quantity), receivedMilli: toMilli(line.quantity) })
+  }
+  const named = new Set<string>()
+  const entries = receivedItems ?? []
+  for (const entry of entries.filter((r) => r.transferItemId)) {
+    const line = receipt.get(entry.transferItemId)
+    if (!line) return 'A received line does not belong to this transfer'
+    line.receivedMilli = toMilli(entry.receivedQuantity)
+    named.add(entry.transferItemId)
+  }
+  for (const entry of entries.filter((r) => !r.transferItemId && r.itemId)) {
+    const matches = lines.filter((line) => line.itemId === entry.itemId)
+    if (matches.length !== 1) return 'A received item matches more than one line: name the line'
+    if (named.has(matches[0].id)) continue
+    receipt.get(matches[0].id)!.receivedMilli = toMilli(entry.receivedQuantity)
+    named.add(matches[0].id)
+  }
+  return receipt
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -767,12 +791,25 @@ async function handleReceive(db: any, session: any, transfer: any, receivedItems
   // it is written off (Dr stock adjustment, Cr stock), so the accounting
   // configuration is checked before anything is written, as the stock take
   // and the stock adjustment routes do.
+  const receipt = resolveReceipt(transfer.items, receivedItems)
+  if (typeof receipt === 'string') {
+    return NextResponse.json({ error: receipt }, { status: 400 })
+  }
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const hasShortLine = transfer.items.some((transferItem: any) => {
-    const received = receivedQuantityOf(transferItem, receivedItems)
-    return received < parseFloat(transferItem.quantity)
+  const shortLines = transfer.items.filter((transferItem: any) => {
+    const line = receipt.get(transferItem.id)!
+    return line.receivedMilli < line.shippedMilli
   })
-  if (hasShortLine) {
+  if (shortLines.length > 0) {
+    // A lost serial number would stay available at the destination: a short
+    // receipt of a serial-tracked item is refused until it can name them.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    if (shortLines.some((transferItem: any) => transferItem.item?.trackSerialNumbers)) {
+      return NextResponse.json({
+        error: 'A serial-tracked item cannot be received short yet',
+        code: 'SERIAL_SHORTFALL_UNSUPPORTED',
+      }, { status: 400 })
+    }
     if (!shortfallReason) {
       return NextResponse.json({
         error: 'A reason is required when goods arrive short',
@@ -782,6 +819,12 @@ async function handleReceive(db: any, session: any, transfer: any, receivedItems
     const lossAcctError = await requireAccountingConfig(db, session.user.tenantId, 'stock_adjustment')
     if (lossAcctError) return lossAcctError
   }
+
+  // The transfer posting runs after the receipt commits: its configuration is
+  // checked before anything is written, so a refusal never follows a saved
+  // receipt.
+  const acctError = await requireAccountingConfig(db, session.user.tenantId, 'stock_transfer')
+  if (acctError) return acctError
 
   // Issue #64: Wrap receive in transaction with FOR UPDATE locks
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -833,13 +876,19 @@ async function handleReceive(db: any, session: any, transfer: any, receivedItems
     // branch of the destination has to be inside the scope of the person.
     requireBranchAccess(scopeOf(session), destinationBranchId)
 
+    // The write-offs are posted after every line has its stock and movements,
+    // so two receipts never wait on each other between stock rows and GL rows.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const losses: { movementId: string; transferItem: any; shortfall: number }[] = []
+
     // Process each item
     for (const transferItem of transfer.items) {
-      const receivedQty = receivedQuantityOf(transferItem, receivedItems)
+      const line = receipt.get(transferItem.id)!
+      const receivedQty = line.receivedMilli / 1000
 
       // STW-2: Validate received quantity doesn't exceed transferred
-      const transferredQty = parseFloat(transferItem.quantity)
-      if (receivedQty > transferredQty) {
+      const transferredQty = line.shippedMilli / 1000
+      if (line.receivedMilli > line.shippedMilli) {
         throw new Error(`VALIDATION:Cannot receive ${receivedQty} of ${transferItem.item?.name || 'item'} when only ${transferredQty} was transferred`)
       }
 
@@ -897,7 +946,7 @@ async function handleReceive(db: any, session: any, transfer: any, receivedItems
         createdBy: userId,
       }))
 
-      const shortfall = transferredQty - receivedQty
+      const shortfall = (line.shippedMilli - line.receivedMilli) / 1000
       if (shortfall > 0) {
         const [loss] = await tx.insert(stockMovements).values(stockMovementInsert({
           tenantId: session.user.tenantId,
@@ -912,20 +961,23 @@ async function handleReceive(db: any, session: any, transfer: any, receivedItems
           createdBy: userId,
         })).returning()
 
-        // Written off at the unit cost the transfer posting itself uses.
-        const costPrice = parseFloat(transferItem.item?.costPrice || '0')
-        if (costPrice > 0) {
-          await postStockAdjustmentToGL(tx, session.user.tenantId, {
-            adjustmentId: loss.id,
-            tenantId: session.user.tenantId,
-            itemName: transferItem.item?.name || 'Item',
-            quantityChange: -shortfall,
-            costPrice,
-            costCenterId: transfer.costCenterId || null,
-            notes: `Transit loss on transfer ${transfer.transferNo}: ${shortfallReason}`,
-          })
-        }
+        losses.push({ movementId: loss.id, transferItem, shortfall })
       }
+    }
+
+    // Written off at the unit cost the transfer posting itself uses.
+    for (const { movementId, transferItem, shortfall } of losses) {
+      const costPrice = parseFloat(transferItem.item?.costPrice || '0')
+      if (costPrice <= 0) continue
+      await postStockAdjustmentToGL(tx, session.user.tenantId, {
+        adjustmentId: movementId,
+        tenantId: session.user.tenantId,
+        itemName: transferItem.item?.name || 'Item',
+        quantityChange: -shortfall,
+        costPrice,
+        costCenterId: transfer.costCenterId || null,
+        notes: `Transit loss on transfer ${transfer.transferNo}: ${shortfallReason}`,
+      })
     }
 
     return updated
@@ -935,11 +987,7 @@ async function handleReceive(db: any, session: any, transfer: any, receivedItems
   await logStatusChange(db, session.user.tenantId, userId, 'stock_transfer', transfer.id,
     'in_transit', 'completed')
 
-  // Pre-validate accounting config before GL posting
-  const acctError = await requireAccountingConfig(db, session.user.tenantId, 'stock_transfer')
-  if (acctError) return acctError
-
-  // Post stock transfer to GL
+  // Post stock transfer to GL (its configuration was checked before the receipt)
   const glItems = transfer.items.map((ti: { item?: { name?: string; costPrice?: string }; quantity: string }) => ({
     itemName: ti.item?.name || 'Item',
     quantity: parseFloat(ti.quantity),

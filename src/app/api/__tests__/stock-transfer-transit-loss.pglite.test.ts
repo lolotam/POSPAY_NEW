@@ -51,6 +51,18 @@ jest.mock('@/lib/ai/error-logger', () => ({
   logError: jest.fn(),
 }))
 
+let mockFailWriteOff = false
+jest.mock('@/lib/accounting/auto-post', () => {
+  const actual = jest.requireActual('@/lib/accounting/auto-post')
+  return {
+    ...actual,
+    postStockAdjustmentToGL: jest.fn((...args: unknown[]) => {
+      if (mockFailWriteOff) throw new Error('GL_ACCOUNTS_MISSING: simulated')
+      return actual.postStockAdjustmentToGL(...args)
+    }),
+  }
+})
+
 jest.mock('@/lib/accounting/validate-config', () => ({
   requireAccountingConfig: jest.fn(async () => null),
 }))
@@ -71,21 +83,27 @@ const BRANCH_ID = '44444444-4444-4444-8444-4444444444b1'
 const WH_FROM = '55555555-5555-4555-8555-5555555555b1'
 const WH_TO = '55555555-5555-4555-8555-5555555555b2'
 const ITEM = 'b0000000-0000-4000-8000-0000000000b1'
+const SERIAL_ITEM = 'b0000000-0000-4000-8000-0000000000b2'
+const OTHER_TENANT_ID = '11111111-1111-4111-8111-1111111111c1'
 const FISCAL_YEAR_ID = 'ffffffff-ffff-4fff-8fff-fffffffffff1'
 const STOCK_ACCOUNT = '99999999-9999-4999-8999-9999999999b1'
 const ADJUSTMENT_ACCOUNT = '99999999-9999-4999-8999-9999999999b2'
 
 let seq = 0
-async function newTransfer(shipped: string) {
+async function newTransfer(shipped: string, options: { itemId?: string; secondLine?: string } = {}) {
   seq += 1
   const id = `a0000000-0000-4000-8000-00000000b0${String(seq).padStart(2, '0')}`
   const line = `c0000000-0000-4000-8000-00000000b0${String(seq).padStart(2, '0')}`
+  const itemId = options.itemId ?? ITEM
   await withoutTenant(async (tx) => {
     await tx.insert(schema.stockTransfers).values({
       id, tenantId: TENANT_ID, transferNo: `ST2026009${String(seq).padStart(2, '0')}`, fromWarehouseId: WH_FROM, toWarehouseId: WH_TO,
       fromBranchId: BRANCH_ID, toBranchId: BRANCH_ID, status: 'in_transit',
     })
-    await tx.insert(schema.stockTransferItems).values({ id: line, tenantId: TENANT_ID, transferId: id, itemId: ITEM, quantity: shipped })
+    await tx.insert(schema.stockTransferItems).values({ id: line, tenantId: TENANT_ID, transferId: id, itemId, quantity: shipped })
+    if (options.secondLine) {
+      await tx.insert(schema.stockTransferItems).values({ tenantId: TENANT_ID, transferId: id, itemId, quantity: options.secondLine })
+    }
   })
   return { id, line }
 }
@@ -163,7 +181,11 @@ describe('a short receipt of a stock transfer is a transit loss (PGlite)', () =>
         { id: WH_TO, tenantId: TENANT_ID, branchId: BRANCH_ID, name: 'To', code: 'WH-T', isDefault: false, isActive: true },
       ])
       await tx.insert(schema.users).values({ id: OWNER_ID, tenantId: TENANT_ID, email: 'owner@loss.test', passwordHash: 'h', fullName: 'Owner', role: 'owner', accessMode: 'company', isActive: true })
-      await tx.insert(schema.items).values({ id: ITEM, tenantId: TENANT_ID, name: 'Item', kind: 'product', trackStock: true, sellingPrice: '10.000', costPrice: '2.500' })
+      await tx.insert(schema.items).values([
+        { id: ITEM, tenantId: TENANT_ID, name: 'Item', kind: 'product', trackStock: true, sellingPrice: '10.000', costPrice: '2.500' },
+        { id: SERIAL_ITEM, tenantId: TENANT_ID, name: 'Phone', kind: 'product', trackStock: true, trackSerialNumbers: true, sellingPrice: '10.000', costPrice: '2.500' },
+      ])
+      await tx.insert(schema.tenants).values({ id: OTHER_TENANT_ID, name: 'Other Co', slug: 'loss-other', email: 'owner@other.test' })
       // What is left at the source after the shipments.
       await tx.insert(schema.warehouseStock).values({ tenantId: TENANT_ID, warehouseId: WH_FROM, itemId: ITEM, currentStock: '10.000', minStock: '0' })
       await tx.insert(schema.fiscalYears).values({ id: FISCAL_YEAR_ID, tenantId: TENANT_ID, name: '2020-2035', startDate: '2020-01-01', endDate: '2035-12-31', isClosed: false })
@@ -231,7 +253,11 @@ describe('a short receipt of a stock transfer is a transit loss (PGlite)', () =>
     expect(loss.referenceType).toBe('stock_transfer_loss')
     expect(loss.notes).toBe('One box broken on the road')
 
-    // One unit at 2.500 leaves the stock account into the adjustment account.
+    // The transfer posting moved the shipped value stock to stock (net zero)...
+    const transferEntries = await withoutTenant((tx) => tx.select().from(schema.glEntries)
+      .where(and(eq(schema.glEntries.voucherType, 'stock_transfer'), eq(schema.glEntries.voucherId, id))))
+    expect(transferEntries.length).toBeGreaterThan(0)
+    // ...and one unit at 2.500 leaves the stock account into the adjustment account.
     expect(await balanceOf(ADJUSTMENT_ACCOUNT)).toBe(2.5)
     expect(await balanceOf(STOCK_ACCOUNT)).toBe(-2.5)
 
@@ -251,5 +277,76 @@ describe('a short receipt of a stock transfer is a transit loss (PGlite)', () =>
     const state = await readTransfer(id)
     expect(state.movements.map((row) => row.type)).toEqual(['in'])
     expect(await balanceOf(ADJUSTMENT_ACCOUNT)).toBe(adjustmentBefore)
+  })
+
+  it('keeps quantities exact to the thousandth', async () => {
+    const { id, line } = await newTransfer('0.125')
+    const destinationBefore = await stockAt(WH_TO)
+
+    const res = await receive(id, { receivedItems: [{ transferItemId: line, receivedQuantity: 0.0625 }], shortfallReason: 'Spilled' })
+
+    expect(res.status).toBe(200)
+    const credited = Math.round((await stockAt(WH_TO) - destinationBefore) * 1000)
+    const state = await readTransfer(id)
+    const net = state.movements.filter((row) => row.warehouseId === WH_TO)
+      .reduce((sum, row) => sum + Math.round(Number(row.quantity) * 1000), 0)
+    expect(net).toBe(credited)
+  })
+
+  it('refuses a product id that matches two lines, and writes nothing', async () => {
+    const { id } = await newTransfer('5.000', { secondLine: '5.000' })
+
+    const res = await receive(id, { receivedItems: [{ itemId: ITEM, receivedQuantity: 4 }], shortfallReason: 'Broken' })
+
+    expect(res.status).toBe(400)
+    const state = await readTransfer(id)
+    expect(state.transfer.status).toBe('in_transit')
+    expect(state.movements).toHaveLength(0)
+  })
+
+  it('refuses a short receipt of a serial-tracked item', async () => {
+    const { id, line } = await newTransfer('2.000', { itemId: SERIAL_ITEM })
+
+    const res = await receive(id, { receivedItems: [{ transferItemId: line, receivedQuantity: 1 }], shortfallReason: 'Lost' })
+
+    expect(res.status).toBe(400)
+    expect((await res.json()).code).toBe('SERIAL_SHORTFALL_UNSUPPORTED')
+    expect((await readTransfer(id)).transfer.status).toBe('in_transit')
+  })
+
+  it('rolls the whole receipt back when the write-off fails', async () => {
+    const { id, line } = await newTransfer('4.000')
+    const destinationBefore = await stockAt(WH_TO)
+    const adjustmentBefore = await balanceOf(ADJUSTMENT_ACCOUNT)
+    mockFailWriteOff = true
+    try {
+      const res = await receive(id, { receivedItems: [{ transferItemId: line, receivedQuantity: 3 }], shortfallReason: 'Broken' })
+      expect(res.status).toBeGreaterThanOrEqual(400)
+    } finally {
+      mockFailWriteOff = false
+    }
+
+    const state = await readTransfer(id)
+    expect(state.transfer.status).toBe('in_transit')
+    expect(state.movements).toHaveLength(0)
+    expect(await stockAt(WH_TO)).toBe(destinationBefore)
+    expect(await balanceOf(ADJUSTMENT_ACCOUNT)).toBe(adjustmentBefore)
+  })
+
+  it('another company sees neither the transfer nor its losses', async () => {
+    const { id, line } = await newTransfer('4.000')
+    await receive(id, { receivedItems: [{ transferItemId: line, receivedQuantity: 3 }], shortfallReason: 'Broken' })
+    ;(authWithCompany as jest.Mock).mockResolvedValueOnce({
+      user: {
+        id: OWNER_ID, accountId: null, email: 'owner@other.test', name: 'Other', role: 'owner',
+        tenantId: OTHER_TENANT_ID, tenantSlug: 'loss-other', tenantName: 'Other Co', businessType: 'retail',
+        aiEnabled: false, isSuperAdmin: false, isOwner: true, mode: 'company' as const,
+      },
+    })
+
+    const res = await getTransfer(new NextRequest(`http://localhost/api/stock-transfers/${id}`), { params: Promise.resolve({ id }) })
+
+    expect(res.status).toBe(404)
+    expect(JSON.stringify(await res.json())).not.toContain('Broken')
   })
 })

@@ -122,7 +122,8 @@ export default function StockTransferDetailPage() {
     fetchTransfer()
   }, [fetchTransfer])
 
-  async function performAction(action: string, data?: Record<string, unknown>) {
+  async function performAction(action: string, data?: Record<string, unknown>): Promise<boolean> {
+    let succeeded = false
     setProcessing(true)
     setActionType(action)
 
@@ -144,6 +145,7 @@ export default function StockTransferDetailPage() {
         }
         toast.success(actionMessages[action] || 'Action completed')
         fetchTransfer()
+        succeeded = true
       } else {
         const error = await res.json()
         toast.error(error.error || 'Action failed')
@@ -157,6 +159,7 @@ export default function StockTransferDetailPage() {
       setShowConfirm(false)
       setConfirmAction(null)
     }
+    return succeeded
   }
 
   function openConfirmModal(action: string, title: string, message: string) {
@@ -184,11 +187,12 @@ export default function StockTransferDetailPage() {
       return
     }
 
-    await performAction('receive', {
+    const received = await performAction('receive', {
         receivedItems: built.receivedItems,
         ...(receiptIsShort ? { shortfallReason: shortfallReason.trim() } : {}),
       })
-    setShowReceiveModal(false)
+    // A refused receipt keeps the dialog open so the quantities can be fixed.
+    if (received) setShowReceiveModal(false)
   }
 
   function formatDate(dateString: string | null) {
