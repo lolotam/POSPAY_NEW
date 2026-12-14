@@ -339,13 +339,25 @@ async function unresolvedByType(client, tenantId) {
  * bucket of a private key, and a copy between the two buckets becomes a read
  * from one and a write to the other (one token cannot reach both).
  */
+/** A private target key that is not in canonical form: the row is skipped as a conflict. */
+export class NonCanonicalPrivateKeyError extends Error {
+  constructor(key) {
+    super(`the private key ${key} is not canonical: skipped as a conflict`)
+    this.name = 'NonCanonicalPrivateKeyError'
+    this.key = key
+  }
+}
+
 export function createRoutedStorage({ publicClient, publicBucket, privateClient, privateBucket }) {
-  // The bucket is decided on the canonical key, as the app decides it, and a
-  // private object is addressed by that canonical key, the one the app reads.
-  const route = (key) =>
-    isPrivateKey(key)
-      ? { client: privateClient, bucket: privateBucket, key: canonicalKey(key) }
-      : { client: publicClient, bucket: publicBucket, key }
+  // The bucket is decided on the canonical key, as the app decides it. A
+  // private key that is not already canonical is refused, never rewritten:
+  // two different sources (`acme/x.pdf`, `acme//x.pdf`) would otherwise land
+  // on one object and the second copy would replace the first.
+  const route = (key) => {
+    if (!isPrivateKey(key)) return { client: publicClient, bucket: publicBucket, key }
+    if (canonicalKey(key) !== key) throw new NonCanonicalPrivateKeyError(key)
+    return { client: privateClient, bucket: privateBucket, key }
+  }
 
   return {
     async send(command) {
@@ -928,6 +940,7 @@ async function main() {
       unresolvedBranch: 0,
       unknownUrl: 0,
       sourceChanged: 0,
+      conflicts: 0,
       notPrivate: 0,
       skipped: 0,
     }
@@ -944,6 +957,7 @@ async function main() {
         missingObject: 0,
         unknownUrl: 0,
         sourceChanged: 0,
+        conflicts: 0,
         notPrivate: 0,
         unresolved: 0,
         skipped: 0,
@@ -1020,6 +1034,13 @@ async function main() {
               }
               counts.copied += 1
             } catch (error) {
+              // A non-canonical private target key is a conflict: the row is
+              // skipped and nothing is written for it.
+              if (error instanceof NonCanonicalPrivateKeyError) {
+                counts.conflicts += 1
+                console.log(`  ! ${row.id}: ${error.message}`)
+                continue
+              }
               counts.missingObject += 1
               console.log(`  ! ${row.id}: ${error instanceof Error ? error.message : String(error)}`)
             }
@@ -1089,6 +1110,7 @@ async function main() {
       console.log(`  missing object:    ${counts.missingObject}`)
       console.log(`  unknown url:       ${counts.unknownUrl}`)
       if (counts.sourceChanged) console.log(`  source changed:    ${counts.sourceChanged}`)
+      if (counts.conflicts) console.log(`  conflicts:         ${counts.conflicts}`)
       if (counts.notPrivate) console.log(`  not private yet:   ${counts.notPrivate}`)
       if (counts.skipped) console.log(`  skipped:           ${counts.skipped}`)
       if (counts.recoveredLog) console.log(`  recovered log:    ${counts.recoveredLog}`)
@@ -1106,6 +1128,7 @@ async function main() {
       totals.missingObject += counts.missingObject
       totals.unknownUrl += counts.unknownUrl
       totals.sourceChanged += counts.sourceChanged
+      totals.conflicts += counts.conflicts
       totals.notPrivate += counts.notPrivate
       totals.skipped += counts.skipped
       totals.unresolvedBranch += counts.unresolved
@@ -1120,6 +1143,7 @@ async function main() {
     console.log(`  missing object:    ${totals.missingObject}`)
     console.log(`  unknown url:       ${totals.unknownUrl}`)
     if (totals.sourceChanged) console.log(`  source changed:    ${totals.sourceChanged}`)
+    if (totals.conflicts) console.log(`  conflicts:         ${totals.conflicts}`)
     if (totals.notPrivate) console.log(`  not private yet:   ${totals.notPrivate}`)
     if (totals.skipped) console.log(`  skipped:           ${totals.skipped}`)
     console.log(`  unresolved branch: ${totals.unresolvedBranch}`)

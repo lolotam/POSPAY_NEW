@@ -90,8 +90,10 @@ export async function GET(
 
       // A private object is served only while the private bucket is
       // configured: the check runs before a conditional answer too, so a
-      // missing configuration is a 503, never a 304.
-      assertPrivateStorageForUrls([file.thumbnailUrl, file.fileUrl])
+      // missing configuration is a 503, never a 304. Only the object this
+      // path serves is checked: a public thumbnail of a private original is
+      // still served.
+      assertPrivateStorageForUrls([file.thumbnailUrl || file.fileUrl])
 
       // ETag support — skip re-download if browser already has this version
       const etag = file.contentHash ? `"thumb-${file.contentHash}"` : null

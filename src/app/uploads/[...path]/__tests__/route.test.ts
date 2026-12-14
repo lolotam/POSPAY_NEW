@@ -30,6 +30,7 @@ describe('/uploads/[...path]', () => {
     ['a backslash', ['private\\acme', 'id.pdf']],
     ['a control character', ['\u0009private', 'acme', 'id.pdf']],
     ['an encoded control character', ['%09private', 'acme', 'id.pdf']],
+    ['a control character that appears only in the served key', ['acme', 'a%2509.png']],
     ['an empty leading segment', ['', 'private', 'acme', 'id.pdf']],
   ])('refuses a private key reached through %s', async (_label, segments) => {
     const response = await call(segments)
@@ -40,6 +41,11 @@ describe('/uploads/[...path]', () => {
   it('refuses a traversal', async () => {
     const response = await call(['acme', '%2E%2E', 'private', 'x.pdf'])
     expect(response.status).toBe(403)
+  })
+
+  it('redirects a legacy public name with a literal percent sign', async () => {
+    const response = await call(['acme', '100%.png'])
+    expect(response.status).toBe(301)
   })
 
   it('redirects a public key to the CDN', async () => {

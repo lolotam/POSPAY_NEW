@@ -138,4 +138,19 @@ describe('scripts/migrate-private-attachments.mjs createRoutedStorage', () => {
     expect(answer.after.priv).toEqual(['private/acme/br/doc.pdf'])
     expect(answer.meta).toEqual({ ContentType: 'application/pdf', CacheControl: 'private' })
   })
+
+  it('refuses a private target key that is not canonical, and writes nothing', () => {
+    const answer = run<{ error: string; priv: string[] }>(`
+      const { CopyObjectCommand } = await import('@aws-sdk/client-s3');
+      const storage = migrate.createRoutedStorage({ publicClient: publicSide.client, publicBucket: 'pub', privateClient: privateSide.client, privateBucket: 'priv' });
+      objects.pub.set('acme//item.pdf', { Body: Buffer.from('b'), meta: {} });
+      let error = '';
+      try {
+        await storage.send(new CopyObjectCommand({ Bucket: 'pub', Key: 'private/acme//item.pdf', CopySource: 'pub/acme//item.pdf' }));
+      } catch (e) { error = e.name; }
+      return { error, priv: snapshot().priv };
+    `)
+    expect(answer.error).toBe('NonCanonicalPrivateKeyError')
+    expect(answer.priv).toEqual([])
+  })
 })

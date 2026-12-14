@@ -6,6 +6,19 @@ import { isPrivateKey, normalizeObjectKey } from '@/lib/files/r2'
  * Backward compatibility for old /uploads/... URLs.
  * Redirects to CDN URL on Cloudflare R2.
  */
+function decodedOrSame(value: string): string {
+  try {
+    return decodeURIComponent(value)
+  } catch {
+    return value
+  }
+}
+
+function hasControlCharacter(value: string): boolean {
+  // eslint-disable-next-line no-control-regex
+  return /[\u0000-\u001f\u007f]/.test(value)
+}
+
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ path: string[] }> }
@@ -16,16 +29,12 @@ export async function GET(
   // decoded once more (an encoded separator never slips past the checks),
   // backslashes read as slashes, runs of slashes collapsed. The redirect is
   // built from that same form, so what was checked is what is served.
-  let decoded: string
-  try {
-    decoded = segments.map((segment) => decodeURIComponent(segment)).join('/')
-  } catch {
-    return NextResponse.json({ error: 'Not found' }, { status: 404 })
-  }
+  // A segment that is not valid percent-encoding (a legacy name with a
+  // literal %) is kept as it is.
+  const decoded = segments.map(decodedOrSame).join('/')
   // A control character is dropped by the URL parser of the redirect, so the
   // key that was checked would not be the key that is served: refused.
-  // eslint-disable-next-line no-control-regex
-  if (/[\u0000-\u001f\u007f]/.test(decoded)) {
+  if (hasControlCharacter(decoded)) {
     return NextResponse.json({ error: 'Not found' }, { status: 404 })
   }
   const filePath = normalizeObjectKey(decoded)
@@ -52,11 +61,11 @@ export async function GET(
     target = new URL(cdnUrl(filePath), request.url)
     if (!target.href.startsWith(base)) throw new Error('outside the CDN base')
     const relative = target.href.slice(base.length).split(/[?#]/)[0]
-    servedKeys = [relative, decodeURIComponent(relative)]
+    servedKeys = [relative, decodedOrSame(relative)]
   } catch {
     return NextResponse.json({ error: 'Not found' }, { status: 404 })
   }
-  if (servedKeys.some((key) => !normalizeObjectKey(key) || isPrivateKey(key))) {
+  if (servedKeys.some((key) => !normalizeObjectKey(key) || isPrivateKey(key) || hasControlCharacter(key))) {
     return NextResponse.json({ error: 'Not found' }, { status: 404 })
   }
   return NextResponse.redirect(target, 301)

@@ -112,11 +112,39 @@ export function assertPrivateStorageConfigured(): void {
  * a 503 and never a quiet success.
  */
 export function assertPrivateStorageForUrls(urls: Array<string | null | undefined>): void {
-  const touchesPrivate = urls.some((url) => {
-    const key = url ? keyFromUrl(url) : null
-    return key !== null && isPrivateKey(key)
-  })
-  if (touchesPrivate) assertPrivateStorageConfigured()
+  if (urls.some((url) => url && urlNamesPrivateObject(url))) assertPrivateStorageConfigured()
+}
+
+function decodedOrSame(value: string): string {
+  try {
+    return decodeURIComponent(value)
+  } catch {
+    return value
+  }
+}
+
+/**
+ * True when a stored url or key names a private object, in every form a row
+ * may carry: the current CDN form, a legacy `/uploads/` or
+ * `/storage/private/` path (encoded or not), an older CDN host (its path is
+ * read as the key), or a bare key. A false positive only asks for the
+ * configuration; a false negative would let a row go while its object stays.
+ */
+export function urlNamesPrivateObject(url: string): boolean {
+  const candidates: string[] = []
+  const key = keyFromUrl(url)
+  if (key !== null) candidates.push(key, decodedOrSame(key))
+  if (/^https?:\/\//i.test(url)) {
+    try {
+      const path = new URL(url).pathname
+      candidates.push(path, decodedOrSame(path))
+    } catch {
+      // Not a url the bucket could serve: nothing more to read from it.
+    }
+  } else if (!url.startsWith('/')) {
+    candidates.push(url, decodedOrSame(url))
+  }
+  return candidates.some((candidate) => isPrivateKey(candidate))
 }
 
 /** The client that holds the key: the private one for a private key. */

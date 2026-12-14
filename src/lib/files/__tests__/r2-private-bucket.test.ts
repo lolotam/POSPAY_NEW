@@ -144,6 +144,24 @@ describe('the private client and the canonical key', () => {
   })
 })
 
+describe('urlNamesPrivateObject', () => {
+  it.each([
+    'private/acme/x.pdf',
+    '/storage/private/acme/x.pdf',
+    '/uploads/private/acme/x.pdf',
+    '/uploads/private%2Facme%2Fx.pdf',
+    'https://old-cdn.example/private/acme/x.pdf',
+  ])('reads %s as private', async (url) => {
+    const r2 = await loadR2()
+    expect(r2.urlNamesPrivateObject(url)).toBe(true)
+  })
+
+  it.each(['acme/logo.png', '/uploads/acme/logo.png', 'https://cdn.example/acme/logo.png'])('reads %s as public', async (url) => {
+    const r2 = await loadR2()
+    expect(r2.urlNamesPrivateObject(url)).toBe(false)
+  })
+})
+
 describe('fails closed without the private bucket', () => {
   it.each([
     ['no private variables', {}],

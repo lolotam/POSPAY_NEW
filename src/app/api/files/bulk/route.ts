@@ -78,11 +78,6 @@ export async function POST(request: NextRequest) {
               })
               if (!otherRef) {
                 await deleteStoredFile(file.fileUrl, session.user.tenantSlug, file.thumbnailUrl).catch(() => {})
-                // The private copy of the file is an object of its own, released
-                // with the original.
-                if (file.privateFileUrl && file.privateFileUrl !== file.fileUrl) {
-                  await deleteStoredFile(file.privateFileUrl, session.user.tenantSlug).catch(() => {})
-                }
               }
             }
 
