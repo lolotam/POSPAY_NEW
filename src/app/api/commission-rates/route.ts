@@ -22,6 +22,10 @@ export async function GET(request: NextRequest) {
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
+    // SEC-COMM-1: commission amounts and payout references are for the people
+    // who manage commissions; staff read their own through /api/my/commissions.
+    const permError = requirePermission(session, 'manageCommissions')
+    if (permError) return permError
 
     const parsed = validateSearchParams(request, commissionRatesListSchema)
     if (!parsed.success) return parsed.response
