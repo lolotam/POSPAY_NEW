@@ -311,8 +311,13 @@ export async function GET(
       // scope lets it through; it is the money of every branch, so it is
       // answered the way the header is: not at all. A receipt of a cashier
       // that carries the same free text is a real receipt and stays.
+      //
+      // The receipts of a layaway are the instalments of a contract of the
+      // company, read with the scope lifted for the balance only: their
+      // details are a company screen (/api/layaways/[id]/payments refuses a
+      // scoped person), so a scoped person gets the totals and no rows.
       const scopedPaymentRows = layawaySubstitution.isLayawaySale
-        ? layawayReceiptRows
+        ? []
         : salePayments
             .filter((p) => !isLegacyHeaderPinRow({ reference: p.reference, receivedBy: p.receivedBy }))
             .map((p) => {
@@ -340,6 +345,7 @@ export async function GET(
           paidAmountInScope: moneyText(inScopeAllocations.directPaid, currency),
         },
         payments: scopedPaymentRows,
+        layawayReceiptsHidden: layawaySubstitution.isLayawaySale,
         // The allocation to this sale stays; the total of the voucher does
         // not, because a voucher may cover invoices of other branches.
         paymentEntries: peRefs.map(pe => ({

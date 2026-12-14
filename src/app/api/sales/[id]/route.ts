@@ -551,13 +551,22 @@ export async function GET(
       // scope lets it through; it is the money of every branch, so it is
       // answered the way the header is: not at all. A receipt of a cashier
       // that carries the same free text is a real receipt and stays.
-      const scopedPayments = filteredPayments.filter((payment) => !isLegacyHeaderPinRow(payment))
+      //
+      // The receipts of a layaway are the instalments of a contract of the
+      // company, read with the scope lifted for the balance and the plan of
+      // the refund only: their details are a company screen
+      // (/api/layaways/[id]/payments refuses a scoped person), so a scoped
+      // person gets the totals and no rows.
+      const scopedPayments = layawaySubstitution.isLayawaySale
+        ? []
+        : filteredPayments.filter((payment) => !isLegacyHeaderPinRow(payment))
 
       return NextResponse.json({
         ...saleWithoutHeader,
         receipt,
         items: publicItems,
         payments: scopedPayments,
+        layawayReceiptsHidden: layawaySubstitution.isLayawaySale,
         ...(mayPostReturn
           ? {
               refundableTenders: refundable.ok ? refundable.plan.tenders : [],

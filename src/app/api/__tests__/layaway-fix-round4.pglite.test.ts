@@ -114,6 +114,7 @@ import { POST as createLayaway } from '@/app/api/layaways/route'
 import { POST as addLayawayPayment } from '@/app/api/layaways/[id]/payments/route'
 import { POST as completeLayaway } from '@/app/api/layaways/[id]/complete/route'
 import { GET as getSale } from '@/app/api/sales/[id]/route'
+import { GET as getSalePayments } from '@/app/api/sales/[id]/payments/route'
 import { POST as createSale } from '@/app/api/sales/route'
 
 const TENANT_ID = '11111111-1111-4111-8111-1111111111d1'
@@ -124,6 +125,7 @@ const OTHER_BRANCH_ID = '33333333-3333-4333-8333-3333333333d2'
 const BRANCH_ID = '33333333-3333-4333-8333-3333333333d1'
 const WAREHOUSE_ID = '44444444-4444-4444-8444-4444444444d1'
 const USER_ID = '55555555-5555-4555-8555-5555555555d1'
+const SCOPED_USER_ID = '55555555-5555-4555-8555-5555555555d2'
 const CUSTOMER_ID = '66666666-6666-4666-8666-6666666666d1'
 const OTHER_CUSTOMER_ID = '66666666-6666-4666-8666-6666666666d2'
 
@@ -166,6 +168,20 @@ function buildSession() {
       isSuperAdmin: false,
       isOwner: true,
       mode: 'company' as const,
+    },
+  }
+}
+
+function buildScopedSession() {
+  const session = buildSession()
+  return {
+    user: {
+      ...session.user,
+      id: SCOPED_USER_ID,
+      email: 'cashier@layaway-gl.test',
+      name: 'Cashier',
+      role: 'cashier' as const,
+      isOwner: false,
     },
   }
 }
@@ -911,6 +927,65 @@ describe('the fourth round of the review of the layaway ledger (PGlite)', () => 
     expect(refused.status).toBe(400)
     expect((refused.body as { code?: string }).code).toBe('SALE_TENDERS_UNVERIFIED')
     expect(await returnsOf(saleId)).toHaveLength(0)
+  })
+
+  // Codex bot on PR #240 (P1): the receipts of a layaway are read with the
+  // scope lifted for the balance only. Their details are a company screen
+  // (/api/layaways/[id]/payments refuses a scoped person), so a branch-scoped
+  // person gets the balance and no receipt rows; a company person is
+  // unchanged.
+  describe('the receipts of a layaway behind a sale', () => {
+    let saleId = ''
+
+    beforeAll(async () => {
+      await db.insert(schema.users).values({
+        id: SCOPED_USER_ID,
+        tenantId: TENANT_ID,
+        email: 'cashier@layaway-gl.test',
+        passwordHash: 'h',
+        fullName: 'Cashier',
+        role: 'cashier',
+        accessMode: 'scoped',
+        isActive: true,
+      })
+      await db.insert(schema.userScopes).values({
+        tenantId: TENANT_ID,
+        userId: SCOPED_USER_ID,
+        branchId: BRANCH_ID,
+        createdBy: USER_ID,
+      })
+    })
+
+    beforeEach(async () => {
+      mockCompanySession = buildSession()
+      const layaway = await createLayawayThroughTheRoute({
+        items: [{ itemId: PLAIN_ITEM_ID, itemName: 'Plain Item', quantity: 1, unitPrice: 10 }],
+        depositAmount: 10,
+      })
+      saleId = await completeThroughTheRoute(layaway.id)
+    })
+
+    afterEach(() => {
+      mockCompanySession = buildSession()
+    })
+
+    it.each([
+      { route: 'GET /api/sales/[id]', read: () => getSale(getRequest('http://localhost/api/sales/' + saleId), idParams(saleId)) },
+      { route: 'GET /api/sales/[id]/payments', read: () => getSalePayments(getRequest('http://localhost/api/sales/' + saleId + '/payments'), idParams(saleId)) },
+    ])('$route gives a scoped person the balance and no receipt rows', async ({ read }) => {
+      const company = await readAnswer(await read())
+      expect(company.status).toBe(200)
+      const companyBody = company.body as { payments: unknown[]; balanceDue?: string }
+      expect(companyBody.payments).toHaveLength(1)
+
+      mockCompanySession = buildScopedSession()
+      const scoped = await readAnswer(await read())
+      expect(scoped.status).toBe(200)
+      const body = scoped.body as { payments: unknown[]; balanceDue?: string; layawayReceiptsHidden?: boolean }
+      expect(body.payments).toHaveLength(0)
+      expect(body.layawayReceiptsHidden).toBe(true)
+      expect(body.balanceDue).toBe('0.000')
+    })
   })
 
   it('reads the receipts of the company only in the audit of the sales (P2)', async () => {
