@@ -614,8 +614,7 @@ describe('the ledger integrity of the cancellations (PGlite)', () => {
     // ledger and the forfeiture never touches it, so its year is not locked
     // at all.
     const lockedYears = lockedFiscalYearIds()
-    expect(lockedYears).toContain(FY2026)
-    expect(lockedYears).not.toContain(FY2025)
+    expect(lockedYears).toEqual([FY2026])
 
     const [layaway] = await db
       .select()

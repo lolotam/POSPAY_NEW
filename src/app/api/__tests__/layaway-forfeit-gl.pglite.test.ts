@@ -77,7 +77,7 @@ jest.mock('@/lib/notifications/auto-trigger', () => ({
 
 import { closeAllPools, db } from '@/lib/db'
 import * as schema from '@/lib/db/schema'
-import { createGLEntries, GLAccountInvalidError } from '@/lib/accounting/gl'
+import { createGLEntries, GLAccountInvalidError, reverseGLEntries } from '@/lib/accounting/gl'
 import { POST as addLayawayPayment } from '@/app/api/layaways/[id]/payments/route'
 import { POST as forfeitLayaway } from '@/app/api/layaways/[id]/forfeit/route'
 const TENANT_ID = '11111111-1111-4111-8111-1111111111c1'
@@ -187,6 +187,7 @@ function creditOf(rows: GlRow[], accountId: string): number {
 
 /** Two more advance accounts, for a change of the default between receipts. */
 const ACC_ADVANCE_B = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaac9'
+const ACC_BANK_GROUP = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaacf'
 const ACC_ADVANCE_C = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaca'
 /** An income account that is not active: it cannot carry a voucher. */
 const ACC_INCOME_INACTIVE = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaacb'
@@ -922,38 +923,45 @@ describe('R07: the forfeit of a layaway and the ledger (PGlite)', () => {
     expect(layaway.status).toBe('active')
   })
 
-  it('refuses a posting to a group of accounts on the locked row of the ledger', async () => {
+  it('still posts and reverses a card sale on a group bank account (regression of R07 round 3, P1-a/b)', async () => {
+    // The onboarding maps card, bank transfer and KNET to the bank GROUP
+    // account (1120). The R07 check of the income account is scoped to the
+    // voucher of the forfeiture: every other posting, and the reversal of an
+    // old posting on that group, still goes through.
     await db.insert(schema.chartOfAccounts).values({
-      id: ACC_INCOME_GROUP,
+      id: ACC_BANK_GROUP,
       tenantId: TENANT_ID,
       currency: CURRENCY,
-      name: 'Sales Revenue (group)',
-      accountNumber: '4102',
-      rootType: 'income',
-      accountType: 'income_account',
+      name: 'Banks (group)',
+      accountNumber: '1120',
+      rootType: 'asset',
+      accountType: 'bank',
       isGroup: true,
     }).onConflictDoNothing()
-    const before = await glRows()
+    const voucherId = '99999999-9999-4999-8999-99999999aa01'
 
-    // The writer of the ledger locks the accounts of the voucher and refuses
-    // a group of accounts on the LOCKED row: a heading of the chart of
-    // accounts never carries a posting, and no leg of it is written.
-    await expect(db.transaction(async (tx) => {
+    await db.transaction(async (tx) => {
       await createGLEntries(tx, {
         tenantId: TENANT_ID,
         postingDate: '2026-01-15',
-        voucherType: 'layaway_forfeit',
-        voucherId: LAYAWAY_ID,
+        voucherType: 'sale',
+        voucherId,
         fiscalYearId: FY_ID,
         currency: CURRENCY,
         entries: [
-          { accountId: ACC_CASH, debit: '1.000' },
-          { accountId: ACC_INCOME_GROUP, credit: '1.000' },
+          { accountId: ACC_BANK_GROUP, debit: '5.000' },
+          { accountId: ACC_INCOME, credit: '5.000' },
         ],
       })
-    })).rejects.toThrow(/group/i)
+    })
+    expect((await voucherRows('sale', voucherId)).length).toBe(2)
 
-    expect((await glRows()).length).toBe(before.length)
+    await db.transaction(async (tx) => {
+      await reverseGLEntries(tx, TENANT_ID, 'sale', voucherId)
+    })
+    const rows = await glRows()
+    expect(netCredit(rows.filter((r) => r.voucherId === voucherId), ACC_BANK_GROUP)).toBe(0)
+    expect(netCredit(rows.filter((r) => r.voucherId === voucherId), ACC_INCOME)).toBe(0)
   })
 
   it('refuses a voucher whose income account is not an income account on the locked row', async () => {

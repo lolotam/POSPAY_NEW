@@ -486,18 +486,6 @@ export async function createGLEntries(
     throw new Error(`Cannot post to inactive account(s): ${names}`)
   }
 
-  // A group of accounts is a HEADING of the chart of accounts, not an account
-  // of the ledger: it never carries a posting. The check runs on the LOCKED
-  // row, so an account that became a group after the caller read it is
-  // refused here, and never takes a movement of money.
-  const groupAccounts = uniqueAccountIds
-    .map((id) => plan.accounts.get(id))
-    .filter((account): account is GLAccountRow => !!account && account.isGroup)
-  if (groupAccounts.length > 0) {
-    const names = groupAccounts.map((a) => a.name).join(', ')
-    throw new Error(`Cannot post to group account(s): ${names}`)
-  }
-
   // Fix round 3 (HIGH-5): the accounts of the voucher are locked in ONE
   // fixed order (the id of the account) BEFORE any balance of them is
   // updated.
