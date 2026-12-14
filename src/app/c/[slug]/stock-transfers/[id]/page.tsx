@@ -10,6 +10,7 @@ import { toast } from '@/components/ui/toast'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Modal } from '@/components/ui/modal'
+import { builtinReasonKey } from '@/components/modals/cancellation-reasons'
 import { CancellationReasonModal } from '@/components/modals'
 import { DetailPageActions, type ActionConfig } from '@/components/ui/detail-page-actions'
 import { useRealtimeDocument } from '@/hooks'
@@ -73,6 +74,13 @@ export default function StockTransferDetailPage() {
   const t = useTranslations('inventory')
   const tUi = useTranslations('ui')
   const tCommon = useTranslations('common')
+  const tSales = useTranslations('sales')
+  // QA #226: a built-in reason of a transfer is stored as its fixed value and
+  // shown in the language of the screen; a reason someone typed stays as is.
+  const reasonCaption = (reason: string) => {
+    const key = builtinReasonKey(reason, 'stock_transfer')
+    return key ? tSales(key) : reason
+  }
   const params = useParams()
   const router = useRouter()
   const { tenantSlug, businessType } = useCompany()
@@ -310,7 +318,7 @@ export default function StockTransferDetailPage() {
         {transfer.status === 'rejected' && transfer.rejectionReason && (
           <div className="mt-4 p-3 bg-pp-danger-soft rounded border border-pp-danger">
             <div className="text-xs text-pp-danger mb-1">{t('stockTransfers.detail.rejectionReason')}</div>
-            <div className="text-sm text-pp-danger">{transfer.rejectionReason}</div>
+            <div className="text-sm text-pp-danger">{reasonCaption(transfer.rejectionReason)}</div>
           </div>
         )}
 
@@ -344,7 +352,7 @@ export default function StockTransferDetailPage() {
         {transfer.cancellationReason && (
           <div className="mt-4 p-3 bg-pp-danger-soft rounded border border-pp-danger">
             <div className="text-xs text-pp-danger mb-1">{t('stockTransfers.detail.cancellationReason')}</div>
-            <div className="text-sm text-pp-danger">{transfer.cancellationReason}</div>
+            <div className="text-sm text-pp-danger">{reasonCaption(transfer.cancellationReason)}</div>
           </div>
         )}
       </div>
