@@ -9,6 +9,7 @@
  */
 import { renderToStaticMarkup } from 'react-dom/server'
 import CompanyLayout from '../layout'
+jest.mock('@/lib/attendance/navigation', () => ({ attendanceNavigation: async () => undefined }))
 import { resolveDateFormat, resolveTimeFormat } from '@/i18n/formatting'
 
 const mockAuth = jest.fn()

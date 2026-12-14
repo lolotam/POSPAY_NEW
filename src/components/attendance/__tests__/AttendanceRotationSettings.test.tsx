@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { mount, branch, reply } from '../test-support'
-import Page from '@/app/c/[slug]/attendance/display/page'
+import Page from '@/app/c/(presentation)/[slug]/attendance/display/page'
 
 const data = {
   tenantDefaultSeconds: 30, allowedSeconds: [30, 45, 60], canEditTenantDefault: true,

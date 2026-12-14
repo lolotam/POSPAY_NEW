@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback } from 'react'
 import { useRouter, useParams } from 'next/navigation'
+import Link from 'next/link'
 import { useSession } from 'next-auth/react'
 import { useTranslations } from 'next-intl'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
@@ -145,6 +146,7 @@ function ExpiringItemsWidget() {
 }
 
 export default function DashboardPage() {
+  const attendance = useTranslations('staff.attendance')
   const router = useRouter()
   const params = useParams()
   const { data: session } = useSession()
@@ -174,6 +176,11 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-3 min-w-0">
+      {scope && company?.attendance?.personal && (
+        <Link className="inline-flex min-h-11 items-center gap-2 rounded-lg border px-4 font-medium" href={`/c/${slug}/attendance`}>
+          <Clock size={18} aria-hidden />{attendance('title')}
+        </Link>
+      )}
       {isCompany && (
         <ErrorBoundary>
           <WorkspaceRenderer workspaceKey="dashboard" />

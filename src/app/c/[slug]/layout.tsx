@@ -1,9 +1,6 @@
-import { auth } from '@/lib/auth'
+import { requireCompanySession } from '@/lib/company/require-company-session'
 import { redirect } from 'next/navigation'
 import { headers } from 'next/headers'
-import { db } from '@/lib/db'
-import { accounts } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
 import { ConditionalSidebar } from '@/components/layout/ConditionalSidebar'
 import { Navbar } from '@/components/layout/Navbar'
 import { SessionProvider } from 'next-auth/react'
@@ -23,11 +20,10 @@ import { POSPAY_PHASE2_ENABLED } from '@/lib/navigation/product-theme'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 import { isPublicTenantPath } from '@/lib/navigation/tenant-public-paths'
 import { AppIntlProvider } from '@/components/i18n/AppIntlProvider'
-import { AttendanceShell } from '@/components/attendance/AttendanceShell'
 import { getLocale } from 'next-intl/server'
 import { toAppLocale } from '@/i18n/config'
 import { getSalonTerms } from '@/lib/terminology-salon'
-import { loadCompanyMembership, loadCompanyTenant } from '@/lib/company/screen-context'
+import { loadCompanyMembership } from '@/lib/company/screen-context'
 
 interface CompanyLayoutProps {
   children: React.ReactNode
@@ -65,54 +61,7 @@ async function CompanyLayoutContent({
     )
   }
 
-  // ── AUTH CHECK ──
-  const session = await auth()
-
-  if (!session) {
-    redirect(`/c/${slug}/login`)
-  }
-
-  // A session the server ended is not a missing session: the session callback
-  // answers a session whose user carries an empty id. The login page must not
-  // open a new company session from the account session by itself in that case.
-  if (!session.user?.id) {
-    redirect(`/c/${slug}/login?reason=revoked`)
-  }
-
-  // ── TENANT CONTEXT CHECK ──
-  // If the session is for a different company,
-  // redirect to the company login page so the user can sign in to this specific company.
-  if (session.user.tenantSlug !== slug) {
-    redirect(`/c/${slug}/login`)
-  }
-
-  // Super admins cannot access company pages - redirect to admin panel
-  if (session.user.accountId) {
-    const account = await db.query.accounts.findFirst({
-      where: eq(accounts.id, session.user.accountId),
-      columns: { isSuperAdmin: true },
-    })
-    if (account?.isSuperAdmin) {
-      redirect('/sys-control')
-    }
-  }
-
-  // ── TENANT LOOKUP ──
-  // The tenant of the session, not the tenant of the slug alone: the slug of
-  // the address and the tenant of the session have to be the same company.
-  if (!session.user.tenantId) {
-    redirect(`/c/${slug}/login`)
-  }
-
-  const tenant = await loadCompanyTenant({
-    tenantId: session.user.tenantId,
-    slug,
-  })
-
-  if (!tenant) {
-    // Company not found - redirect to account page
-    redirect('/account')
-  }
+  const { session, tenant } = await requireCompanySession(slug)
 
   // ── LOCKED PAGE: Auth required, skip status check (breaks redirect loop) ──
   const isLockedPage = pathname === `/c/${slug}/locked`
@@ -226,6 +175,11 @@ async function CompanyLayoutContent({
     )
   }
 
+  const { attendanceNavigation } = await import('@/lib/attendance/navigation')
+  const attendance = await attendanceNavigation({
+    user: { id: session.user.id, tenantId: tenant.id, accountId: session.user.accountId },
+  })
+
   // The cookie of the session lives fifteen minutes, and the renewal of the
   // tab signs it again every five minutes: the session of an open tab never
   // expires, even when nobody touches the screen. The provider does not poll
@@ -237,12 +191,11 @@ async function CompanyLayoutContent({
         refetchInterval={0}
         refetchOnWindowFocus={false}
       >
-      <CompanyContextProvider value={companyContext}>
+      <CompanyContextProvider value={{ ...companyContext, attendance }}>
         <SessionValidator scope="company" tenantSlug={slug}>
           <ActivityTracker scope="company" tenantSlug={slug} />
           <ClientProviders>
             <SubdomainUrlCleaner />
-            <AttendanceShell display={children}>
             {POSPAY_PHASE2_ENABLED ? (
               // The phase 2 shell replaces the navbar and the module sidebar.
               <>
@@ -283,7 +236,6 @@ async function CompanyLayoutContent({
                 <ChatHub />
               </div>
             )}
-            </AttendanceShell>
           </ClientProviders>
         </SessionValidator>
       </CompanyContextProvider>

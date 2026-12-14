@@ -1,8 +1,8 @@
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm'
 import { branchFilter, loadBranchScope, type BranchScope } from '@/lib/branches/scope'
-import { activities, branches, employeeProfiles, attendanceRecords as records, attendanceWindowConsumptions as endpoints } from '@/lib/db/schema'
+import { activities, branches, attendanceRecords as records, attendanceWindowConsumptions as endpoints } from '@/lib/db/schema'
 import type { TenantDb, TenantSessionContext } from '@/lib/db/tenant-context'
-import { resolveActor, refuse } from './access'
+import { activeProfile, resolveActor, refuse } from './access'
 import { isAttendanceEnabledFor } from './enablement'
 
 export const branchFields = { id: branches.id, name: branches.name, nameAr: branches.nameAr, code: branches.code }
@@ -41,9 +41,7 @@ export async function personalStatus(tx: TenantDb, session: TenantSessionContext
   const actor = await resolveActor(tx, session)
   if (!actor) return refuse('ATTENDANCE_INELIGIBLE', 403)
   const userId = actor.id
-  const [profile] = await tx.select({ id: employeeProfiles.id }).from(employeeProfiles)
-    .where(and(eq(employeeProfiles.tenantId, tenantId), eq(employeeProfiles.userId, userId), eq(employeeProfiles.employmentStatus, 'active')))
-  if (!profile) return refuse('ATTENDANCE_INELIGIBLE', 403)
+  if (!await activeProfile(tx, tenantId, userId)) return refuse('ATTENDANCE_INELIGIBLE', 403)
   const scope = await loadBranchScope(tx, tenantId, userId)
   const open = await openInterval(tx, tenantId, userId)
   const options = await eligibleBranches(tx, tenantId, scope, requestScope)

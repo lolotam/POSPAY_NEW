@@ -48,13 +48,14 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
   const company = useCompanyOptional()
   const { mobileOpen, setMobileOpen } = useSidebar()
   const { isModuleEnabled } = useModuleAccess()
-  const { scope } = useMyScope({
+  const { scope: resolvedScope } = useMyScope({
     userId: session?.user?.id,
     tenantId: session?.user?.tenantId,
     tenantSlug: session?.user?.tenantSlug ?? companySlug,
   })
   // The AI alerts are a company-only read: the bell is mounted only for a
   // person known to be at company level (station 1.9c, part C, R-C3).
+  const scope = resolvedScope && { ...resolvedScope, attendance: company?.attendance }
   const isCompanyScope = scope?.mode === 'company'
   const [userMenuOpen, setUserMenuOpen] = useState(false)
   const [helpMenuOpen, setHelpMenuOpen] = useState(false)

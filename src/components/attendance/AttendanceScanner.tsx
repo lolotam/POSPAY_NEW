@@ -56,18 +56,46 @@ export function AttendanceScanner({ onScan, onCancel, onRefresh }: Props) {
       }
       try {
         const Native = (window as Window & { BarcodeDetector?: Detector }).BarcodeDetector
-        if (!Native || !(await Native.getSupportedFormats()).includes('qr_code')) return fail('decoder')
+        let reader: InstanceType<Detector> | undefined
+        try {
+          if (Native && (await Native.getSupportedFormats()).includes('qr_code')) {
+            reader = new Native({ formats: ['qr_code'] })
+          }
+        } catch { reader = undefined }
         if (stopped) return
-        const reader = new Native({ formats: ['qr_code'] })
+        let fallback: (() => string | undefined) | undefined
+        const decode = async () => {
+          if (reader) {
+            try { return (await reader.detect(element))[0]?.rawValue }
+            catch { reader = undefined }
+          }
+          if (stopped) return
+          if (!fallback) {
+            const { default: jsQR } = await import('jsqr')
+            if (stopped) return
+            const canvas = document.createElement('canvas')
+            const context = canvas.getContext('2d', { willReadFrequently: true })
+            if (!context) throw new Error('decoder')
+            fallback = () => {
+              const { videoWidth: width, videoHeight: height } = element
+              if (!width || !height) return
+              if (canvas.width !== width) canvas.width = width
+              if (canvas.height !== height) canvas.height = height
+              context.drawImage(element, 0, 0, width, height)
+              return jsQR(context.getImageData(0, 0, width, height).data, width, height)?.data
+            }
+          }
+          return fallback()
+        }
         const read = async () => {
           if (stopped) return
           try {
-            const [code] = await reader.detect(element)
+            const code = await decode()
             if (stopped) return
             if (!navigator.onLine) return offline()
-            if (code?.rawValue) {
+            if (code) {
               stop()
-              onScan(code.rawValue)
+              onScan(code)
             } else frame = requestAnimationFrame(read)
           } catch { fail('decoder') }
         }
@@ -91,7 +119,7 @@ export function AttendanceScanner({ onScan, onCancel, onRefresh }: Props) {
       className="aspect-square w-full rounded-xl bg-black object-cover" />
     {problem ? <>
       <p role="alert">{t(problem)}</p>
-      {problem !== 'offline' && <p>{t('help')}</p>}
+      {problem === 'decoder' && <p>{t('help')}</p>}
       <div className="flex flex-wrap gap-2">
         <Button className={primary} onClick={() => { setProblem(undefined); setAttempt(n => n + 1) }}>{t('retry')}</Button>
         <Button className={button} onClick={onRefresh}>{t('refresh')}</Button>

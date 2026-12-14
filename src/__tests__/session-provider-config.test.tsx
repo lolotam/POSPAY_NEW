@@ -15,6 +15,7 @@
 
 import { renderToStaticMarkup } from 'react-dom/server'
 import CompanyLayout from '@/app/c/[slug]/layout'
+jest.mock('@/lib/attendance/navigation', () => ({ attendanceNavigation: async () => undefined }))
 import AccountLayout from '@/app/account/layout'
 
 /** The props the provider of the layout was given. */

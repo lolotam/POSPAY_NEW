@@ -2,6 +2,43 @@
 import { fixture as f, login, request, result } from '@/lib/attendance/test-support/routes'
 import { evidence, interval } from '@/lib/attendance/test-support/fixtures'
 import { GET } from '../my/attendance/route'
+import { attendanceNavigation } from '@/lib/attendance/navigation'
+import * as scopes from '@/lib/branches/scope'
+
+test('an unresolved request scope fails closed without exposing data', async () => {
+  login(f.a)
+  const scope = jest.spyOn(scopes, 'scopeOf').mockImplementation(() => { throw new Error('scope missing') })
+  try {
+    expect((await result(await GET(request('GET')), 403)).code).toBe('SCOPE_UNAVAILABLE')
+  } finally { scope.mockRestore() }
+})
+
+test('navigation resolves personal eligibility and permission grants independently', async () => {
+  const { a, b } = f
+  expect(await attendanceNavigation(a.session(a.employee))).toEqual({ personal: true, display: false, correction: false })
+  expect(await attendanceNavigation(a.session(a.manager))).toEqual({ personal: false, display: true, correction: true })
+  expect(await attendanceNavigation(a.session(a.suspended))).toEqual({ personal: false, display: false, correction: false })
+  expect(await attendanceNavigation(a.session(b.manager))).toBeUndefined()
+  expect(await attendanceNavigation(a.session(a.revoked.id))).toBeUndefined()
+})
+
+test('mixed endpoints keep the stored calendar, break ties by recording time and hide inactive activity', async () => {
+  const { a, pg } = f
+  const employee = await a.person('cashier', 'company', 'active')
+  const c = { ...a, employee, branchId: a.shop }
+  const id = await interval(pg, c, true)
+  await evidence(pg, c, id, false)
+  await evidence(pg, c, id, true, { occurred_at: '2026-12-11 23:00Z' })
+  await pg.query("update attendance_records set clock_out_at=clock_in_at,clock_out_local_time=clock_in_local_time, clock_out_local_date=clock_in_local_date where tenant_id=$1 and id=$2", [a.tenantId, id])
+  await pg.query("update branches set timezone='Asia/Dubai' where tenant_id=$1 and id=$2", [a.tenantId, a.shop])
+  login(c)
+  const data = await result(await GET(request('GET')))
+  expect(data.latestAction).toMatchObject({ action: 'clock_out', timeZone: 'UTC', localDate: '2026-12-11', localTime: '23:00:00.000' })
+  expect(JSON.stringify(data)).not.toMatch(/reason|recordedBy|source|Missed scan/)
+  await pg.query("update activities set is_active=false where tenant_id=$1 and name='Shop'", [a.tenantId])
+  try { expect((await result(await GET(request('GET')))).latestAction).toBeNull() }
+  finally { await pg.query("update activities set is_active=true where tenant_id=$1 and name='Shop'", [a.tenantId]) }
+})
 
 test('self only, active profile, no parameters', async () => {
   login(f.a, f.a.manager)

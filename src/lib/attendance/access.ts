@@ -42,8 +42,19 @@ export function resolveActor(tx: TenantDb, { user }: TenantSessionContext) {
   return localUser(tx, user.tenantId, user.id, user.accountId)
 }
 
-function covers(scope: BranchScope, branchId: string) {
+export function covers(scope: BranchScope, branchId: string) {
   return scope.mode === 'company' || scope.branchIds.includes(branchId)
+}
+
+export async function activeProfile(tx: TenantDb, tenantId: string, id: string) {
+  const [profile] = await tx.select({ id: employeeProfiles.id }).from(employeeProfiles)
+    .where(and(eq(employeeProfiles.tenantId, tenantId), eq(employeeProfiles.userId, id),
+      eq(employeeProfiles.employmentStatus, 'active')))
+  return !!profile
+}
+
+export async function eligibleEmployee(tx: TenantDb, tenantId: string, id: string) {
+  return !!await localUser(tx, tenantId, id) && await activeProfile(tx, tenantId, id)
 }
 
 export type AttendanceAccess = {
@@ -95,10 +106,7 @@ export async function authorizeAttendance(tx: TenantDb, input: AttendanceAccess)
     const unavailable = manual ? refuse('EMPLOYEE_UNAVAILABLE', 404) : refuse(denied, 403)
     if (manual && (!await localUser(tx, tenantId, subjectId) ||
       !covers(await loadBranchScope(tx, tenantId, subjectId), branchId))) return unavailable
-    const [profile] = await tx.select({ id: employeeProfiles.id }).from(employeeProfiles)
-      .where(and(eq(employeeProfiles.tenantId, tenantId), eq(employeeProfiles.userId, subjectId),
-        eq(employeeProfiles.employmentStatus, 'active')))
-    if (!profile) return unavailable
+    if (!await activeProfile(tx, tenantId, subjectId)) return unavailable
   }
   return { ok: true, actor, ...branch }
 }

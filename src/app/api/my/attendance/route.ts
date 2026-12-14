@@ -9,7 +9,11 @@ import { emptyRead } from '@/lib/validation/schemas/attendance'
 export async function GET(request: Request) {
   return attendanceResponse(async session => {
     if (!emptyRead(request)) return failure(refuse('INVALID_REQUEST', 400))
-    const result = await withTenantTransaction(session, tx => personalStatus(tx, session, scopeOf(session)))
+    const result = await withTenantTransaction(session, async tx => {
+      let scope
+      try { scope = scopeOf(session) } catch { return refuse('SCOPE_UNAVAILABLE', 403) }
+      return personalStatus(tx, session, scope)
+    })
     return result.ok ? NextResponse.json(result.body) : failure(result)
   })
 }

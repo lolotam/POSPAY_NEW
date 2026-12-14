@@ -1,10 +1,32 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { createAgent } from '@ui-sdk/react/agent'
+import { raw } from 'bwip-js/browser'
 import { camera, mount, branch, reply } from '../test-support'
 import Page from '@/app/c/[slug]/attendance/page'
 import { AttendanceScanner } from '../AttendanceScanner'
 
 afterEach(() => jest.restoreAllMocks())
+
+test('the installed fallback reads a real QR from camera pixels without a native detector', async () => {
+  camera()
+  Object.assign(window, { BarcodeDetector: undefined })
+  const [qr] = raw({ bcid: 'qrcode', text: 'local-test-challenge' })
+  if (!('pixs' in qr)) throw new Error('Missing matrix')
+  const width = (qr.pixx + 8) * 4
+  const data = new Uint8ClampedArray(width * width * 4).fill(255)
+  for (let y = 0; y < qr.pixy * 4; y++) for (let x = 0; x < qr.pixx * 4; x++) {
+    const i = ((y + 16) * width + x + 16) * 4
+    if (qr.pixs[(y >> 2) * qr.pixx + (x >> 2)]) data.fill(0, i, i + 3)
+  }
+  jest.spyOn(HTMLVideoElement.prototype, 'videoWidth', 'get').mockReturnValue(width)
+  jest.spyOn(HTMLVideoElement.prototype, 'videoHeight', 'get').mockReturnValue(width)
+  jest.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+    drawImage: jest.fn(), getImageData: () => ({ data }),
+  } as unknown as CanvasRenderingContext2D)
+  const submit = jest.fn()
+  mount(<AttendanceScanner onScan={submit} onCancel={jest.fn()} onRefresh={jest.fn()} />)
+  await waitFor(() => expect(submit).toHaveBeenCalledWith('local-test-challenge'))
+})
 
 test('branch and explicit intent precede capture, repeated codes submit once', async () => {
   const { getUserMedia, stop, detect } = camera()

@@ -4,15 +4,14 @@ import { loadBranchScope, type BranchScope } from '@/lib/branches/scope'
 import { attendanceRecords as records, attendanceWindowConsumptions as endpoints, branches } from '@/lib/db/schema'
 import { withTenantTransaction, type TenantDb, type TenantSessionContext } from '@/lib/db/tenant-context'
 import { hashRequest, runIdempotentWrite } from '@/lib/idempotency/server'
-import type { ClockInput } from '@/lib/validation/schemas/attendance'
+import type { ClockInput, CorrectionInput } from '@/lib/validation/schemas/attendance'
+import { logActivityTx } from '@/lib/utils/activity-log'
 import { refuse, resolveActor, type Identity } from './access'
 import { branchFields, eligibleBranches, openInterval } from './history'
 import { failure } from './http'
 import { validatePunch, type Evidence } from './punch-policy'
 
-const operation = 'attendance.clock.v1'
-
-function calendar({ occurredAt, timeZone }: Evidence) {
+export function calendar({ occurredAt, timeZone }: Pick<Evidence, 'occurredAt' | 'timeZone'>) {
   const format = new Intl.DateTimeFormat('en-GB', {
     timeZone, calendar: 'gregory', numberingSystem: 'latn', hourCycle: 'h23',
     year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
@@ -25,7 +24,9 @@ function calendar({ occurredAt, timeZone }: Evidence) {
   return { localDate, localTime, timeZone, offsetMinutes }
 }
 
-async function transition(tx: TenantDb, tenantId: string, userId: string, input: ClockInput, evidence: Evidence) {
+async function transition(tx: TenantDb, tenantId: string, recordedBy: string, input: ClockInput | CorrectionInput, evidence: Evidence) {
+  const manual = 'employeeUserId' in input
+  const userId = manual ? input.employeeUserId : recordedBy
   const { branchId, action } = input
   const { occurredAt, recordedAt, signingKeyId, tokenVersion, windowSeconds } = evidence
   const windowStart = new Date(evidence.windowStart * 1000)
@@ -37,6 +38,7 @@ async function transition(tx: TenantDb, tenantId: string, userId: string, input:
 
   const open = await openInterval(tx, tenantId, userId)
   if (open && open.branchId !== branchId) {
+    if (manual) return failure(refuse('ASSISTANCE_REQUIRED', 409))
     const options = await eligibleBranches(tx, tenantId, await loadBranchScope(tx, tenantId, userId))
     if (!options.some(option => option.id === open.branchId)) return failure(refuse('ASSISTANCE_REQUIRED', 409))
   }
@@ -63,20 +65,37 @@ async function transition(tx: TenantDb, tenantId: string, userId: string, input:
       .returning({ id: records.id })
   if (!record) return failure(refuse(action === 'clock_in' ? 'ALREADY_CLOCKED_IN' : 'ATTENDANCE_CHANGED', 409))
   const [consumed] = await tx.insert(endpoints).values({
-    tenantId, userId, branchId, attendanceId: record.id, action, occurredAt, recordedAt, source: 'qr', recordedBy: userId,
-    reason: null, windowStart, windowEnd, windowSeconds, signingKeyId, tokenVersion,
+    tenantId, userId, branchId, attendanceId: record.id, action, occurredAt, recordedAt, source: manual ? 'manual' : 'qr', recordedBy,
+    reason: manual ? input.reason : null, windowStart, windowEnd, windowSeconds, signingKeyId, tokenVersion,
   }).onConflictDoNothing().returning({ id: endpoints.id })
   if (!consumed) return failure(refuse('WINDOW_ALREADY_USED', 409))
+  if (manual) {
+    await logActivityTx(tx, {
+      tenantId, userId: recordedBy, action: action === 'clock_in' ? 'create' : 'update',
+      entityType: 'attendance_record', entityId: record.id, createdAt: recordedAt,
+      metadata: { employeeUserId: userId, branchId, attendanceAction: action, source: 'manual', reason: input.reason,
+        occurredAt: occurredAt.toISOString(), recordedAt: recordedAt.toISOString() },
+    })
+    return NextResponse.json({ id: record.id, employeeUserId: userId, branchId, action, source: 'manual',
+      status: action === 'clock_in' ? 'clocked_in' : 'clocked_out', occurredAt, recordedAt, ...local })
+  }
   const [branch] = await tx.select(branchFields).from(branches).where(and(eq(branches.tenantId, tenantId), eq(branches.id, branchId)))
   if (!branch) return failure(refuse('BRANCH_UNAVAILABLE', 404))
   return NextResponse.json({ id: record.id, action, status: action === 'clock_in' ? 'clocked_in' : 'clocked_out', branch, recordedAt, ...local })
 }
 
 export async function clock(session: TenantSessionContext, actor: Identity,
-  scope: BranchScope, input: ClockInput, key: string | null) {
+  scope: BranchScope, input: ClockInput | CorrectionInput, key: string | null) {
   const { tenantId } = session.user
-  const { action, branchId, token } = input
-  const intent = { session, actorId: actor.id, subjectId: actor.id, branchId, token, action, source: 'qr' as const }
+  const { action, branchId } = input
+  const manual = 'employeeUserId' in input
+  if (manual && !key) return failure(refuse('INVALID_IDEMPOTENCY_KEY', 400))
+  const operation = manual ? 'attendance.manager-correction.v1' : 'attendance.clock.v1'
+  const subjectId = manual ? input.employeeUserId : actor.id
+  const common = { session, actorId: actor.id, subjectId, branchId, action }
+  const intent = manual
+    ? { ...common, source: 'manual' as const, occurredAt: input.occurredAt ? new Date(input.occurredAt) : undefined }
+    : { ...common, source: 'qr' as const, token: input.token }
   const admitted = await validatePunch({ ...intent, stage: 'admit' })
   if (!admitted.ok) return failure(admitted)
   return withTenantTransaction(session, async tx => {
@@ -84,9 +103,10 @@ export async function clock(session: TenantSessionContext, actor: Identity,
     if (!access.ok) return failure(access)
     const current = await resolveActor(tx, session)
     if (!current || actor.id !== current.id || actor.membershipId !== current.membershipId) {
-      return failure(refuse('ATTENDANCE_INELIGIBLE', 403))
+      return failure(refuse(manual ? 'CORRECTION_FORBIDDEN' : 'ATTENDANCE_INELIGIBLE', 403))
     }
-    const routeResources = input.action === 'clock_in' ? { branchId } : { branchId, expectedAttendanceId: input.expectedAttendanceId }
+    const routeResources = { branchId, ...(manual && { employeeUserId: subjectId }),
+      ...(input.action === 'clock_out' && { expectedAttendanceId: input.expectedAttendanceId }) }
     const reservation = key ? {
       tenantId, key, userId: actor.id, membershipId: actor.membershipId, membershipActive: true, scope: operation,
       routeResources, requestHash: hashRequest(operation, routeResources, input),
@@ -100,11 +120,14 @@ export async function clock(session: TenantSessionContext, actor: Identity,
     }, {
       scope, operationBranch: () => branchId,
       authorizeReplay: async stored => {
-        if (!stored.resourceId || !stored.branchId ||
+        if (!stored.resourceId || stored.branchId !== branchId || stored.routeResources?.branchId !== branchId ||
+          (manual && stored.routeResources.employeeUserId !== subjectId) ||
+          (input.action === 'clock_out' && (stored.resourceId !== input.expectedAttendanceId ||
+            stored.routeResources.expectedAttendanceId !== input.expectedAttendanceId)) ||
           (scope.mode !== 'company' && !scope.branchIds.includes(stored.branchId))) return failure(refuse('REPLAY_FORBIDDEN', 403))
         const replay = await validatePunch({
           ...intent, tx, stage: 'replay', stored: {
-            tenantId, actorId: actor.id, subjectId: actor.id, action, branchId: stored.branchId, attendanceId: stored.resourceId,
+            tenantId, actorId: actor.id, subjectId, action, branchId: stored.branchId, attendanceId: stored.resourceId,
           }
         })
         return replay.ok ? null : failure(replay)

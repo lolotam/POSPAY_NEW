@@ -137,7 +137,7 @@ export function TenantShell({
 
   // The branch scope of the person: a branch-limited person is not offered
   // the company-only screens (station 1.9c, part C, R-C3).
-  const { scope } = useMyScope({
+  const { scope: resolvedScope } = useMyScope({
     userId: session?.user?.id,
     tenantId: session?.user?.tenantId,
     tenantSlug: session?.user?.tenantSlug ?? companySlug,
@@ -146,6 +146,7 @@ export function TenantShell({
   // The AI alerts are a company-only read: the bell is mounted only for a
   // person known to be at company level, so nobody starts a request the server
   // refuses (station 1.9c, part C, R-C3).
+  const scope = resolvedScope && { ...resolvedScope, attendance: company?.attendance }
   const isCompanyScope = scope?.mode === 'company'
 
   const isMdUp = useBreakpoint('md', 'up')

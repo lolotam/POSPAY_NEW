@@ -2,10 +2,7 @@ import { act, screen, fireEvent } from '@testing-library/react'
 import { toCanvas } from 'bwip-js/browser'
 import { mount, branch, reply } from '../test-support'
 import { AttendanceDisplay } from '../AttendanceDisplay'
-import { AttendanceShell } from '../AttendanceShell'
-import { useSelectedLayoutSegments } from 'next/navigation'
-
-jest.mock('next/navigation', () => ({ useSelectedLayoutSegments: jest.fn() }))
+import { existsSync, readFileSync } from 'node:fs'
 
 jest.mock('bwip-js/browser', () => ({ toCanvas: jest.fn() }))
 const data = { branch, token: 'private-challenge', serverNow: '2026-12-12T00:00:28Z', window: { seconds: 30, end: '2026-12-12T00:00:30Z' } }
@@ -13,14 +10,17 @@ beforeEach(() => { jest.useFakeTimers(); jest.clearAllMocks() })
 afterEach(() => { jest.useRealTimers(); jest.restoreAllMocks() })
 
 test('company navigation strips account and chat UI only for display', () => {
-  jest.mocked(useSelectedLayoutSegments).mockReturnValue(['attendance', 'display'])
-  const page = <AttendanceShell display={<p>Presentation</p>}><p>Account and chat</p></AttendanceShell>
-  const view = mount(page)
-  expect(screen.queryByText('Account and chat')).toBeNull()
-  view.unmount()
-  jest.mocked(useSelectedLayoutSegments).mockReturnValue(['attendance'])
-  mount(page)
-  expect(screen.getByText('Account and chat')).toBeTruthy()
+  const group = 'src/app/c/(presentation)/[slug]/attendance/display'
+  expect(existsSync(group + '/page.tsx')).toBe(true)
+  expect(existsSync('src/app/c/[slug]/attendance/display/page.tsx')).toBe(false)
+  const layout = readFileSync(group + '/layout.tsx', 'utf8')
+  expect(layout).toContain('SessionValidator')
+  expect(layout).toContain('requireCompanySession')
+  expect(layout).not.toMatch(/ChatHub|Navbar|TenantShell|AttendanceShell/)
+  const company = readFileSync('src/app/c/[slug]/layout.tsx', 'utf8')
+  expect(company).toContain('<ChatHub')
+  expect(company).toContain('<Navbar')
+  expect(company).not.toContain('AttendanceShell')
 })
 
 test('expired canvas disappears even if the next response never arrives', async () => {

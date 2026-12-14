@@ -302,6 +302,7 @@ export const BRANCH_CHILD_TABLES: readonly string[] = [
  */
 export const SCOPE_AWARE_LIBRARIES: readonly string[] = [
   '@/lib/attendance/clock',
+  '@/lib/attendance/manager-correction',
   '@/lib/attendance/settings',
   '@/lib/attendance/history',
   '@/lib/reports/sales',
@@ -378,6 +379,8 @@ export interface HandlerDisposition {
  */
 export const HANDLER_DISPOSITIONS: Readonly<Record<string, HandlerDisposition>> = {
   'src/app/api/attendance/clock/route.ts#POST': { d: 'B' },
+  'src/app/api/attendance/manager-correction/route.ts#GET': { d: 'F' },
+  'src/app/api/attendance/manager-correction/route.ts#POST': { d: 'B' },
   'src/app/api/attendance/settings/route.ts#GET': { d: 'F' },
   'src/app/api/attendance/settings/route.ts#PUT': { d: 'B' },
   'src/app/api/attendance/display-token/route.ts#POST': { d: 'B' },

@@ -2,6 +2,35 @@
 import { fixture as f, challenge, login, result, scan } from '../test-support/routes'
 import { calendar, evidence, interval } from '../test-support/fixtures'
 import { POST } from '@/app/api/attendance/clock/route'
+import { randomUUID } from 'node:crypto'
+
+test.each(['insert', 'close', 'consume', 'finish'])('failure after %s leaves only admission', async stage => {
+  const { a, pg } = f
+  const employee = await a.person('cashier', a.second, 'active')
+  login(a, employee)
+  const open = stage === 'close' ? await interval(pg, { ...a, employee, branchId: a.second }) : undefined
+  const qr = await challenge(a, a.second)
+  const key = randomUUID()
+  const event = stage === 'insert' ? 'INSERT ON attendance_records' : stage === 'close' ? 'UPDATE ON attendance_records'
+    : stage === 'consume' ? 'INSERT ON attendance_window_consumptions' : 'UPDATE ON idempotency_keys'
+  const table = event.split(' ')[2]
+  await pg.exec(`CREATE FUNCTION interrupt_write() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+    RAISE EXCEPTION 'fixture'; END $$;
+    CREATE TRIGGER interrupt AFTER ${event} FOR EACH ROW EXECUTE FUNCTION interrupt_write()`)
+  try {
+    await result(await POST(scan(qr, open, key)), 503)
+    const args = [a.tenantId, employee]
+    for (const name of ['attendance_window_consumptions', 'idempotency_keys']) {
+      expect((await pg.query('select user_id from ' + name + ' where tenant_id=$1 and user_id=$2', args)).rows).toEqual([])
+    }
+    expect((await pg.query('select id,clock_out_at from attendance_records where tenant_id=$1 and user_id=$2', args)).rows)
+      .toEqual(open ? [{ id: open, clock_out_at: null }] : [])
+    expect((await pg.query('select attempts from attendance_rate_limits where tenant_id=$1 and user_id=$2', args)).rows).toEqual([{ attempts: 1 }])
+  } finally { await pg.exec('DROP TRIGGER interrupt ON ' + table + '; DROP FUNCTION interrupt_write()') }
+  const { id } = await result(await POST(scan(qr, open, key)))
+  expect((await pg.query('select status, resource_id from idempotency_keys where tenant_id=$1 and key=$2', [a.tenantId, key])).rows)
+    .toEqual([{ status: 'done', resource_id: id }])
+})
 
 test.each([
   ['Asia/Dubai', 'Asia/Dubai', '2026-12-13', '00:05:00.000', 240],

@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { writeFileSync } from 'node:fs';
 import createNextIntlPlugin from 'next-intl/plugin';
 import packageJson from './package.json';
 import { contentSecurityPolicy, r2PublicOrigin } from './src/lib/security/content-security-policy';
@@ -8,6 +9,24 @@ import { contentSecurityPolicy, r2PublicOrigin } from './src/lib/security/conten
 const withNextIntl = createNextIntlPlugin('./src/i18n/request.ts');
 
 const nextConfig: NextConfig = {
+  // Opt-in client stats for a production next build --webpack.
+  ...(process.env.ATTENDANCE_BUNDLE_STATS === '1' && {
+    webpack(config, { dev, isServer }) {
+      if (!dev && !isServer) {
+        config.plugins.push({
+          apply(compiler: { hooks: { done: { tap(name: string, callback: (stats: {
+            toJson(options: Record<string, boolean>): unknown
+          }) => void): void } } }) {
+            compiler.hooks.done.tap('AttendanceBundle', stats => {
+              const evidence = stats.toJson({ all: false, ids: true, chunks: true, modules: true, nestedModules: true, reasons: true })
+              writeFileSync('.next/attendance-stats.json', JSON.stringify(evidence))
+            })
+          },
+        })
+      }
+      return config
+    },
+  }),
   env: {
     APP_VERSION: packageJson.version,
   },

@@ -8,6 +8,22 @@ export const clockSchema = z.discriminatedUnion('action', [
 ])
 export type ClockInput = z.infer<typeof clockSchema>
 
+export const correctionQuery = z.object({ branchId: branchId.optional(), employeeUserId: branchId.optional() })
+  .strict().refine(value => !value.employeeUserId || !!value.branchId)
+
+const correctionFields = {
+  branchId, employeeUserId: branchId,
+  reason: z.string().trim().refine(value => !/[\u0000\ud800-\udfff]/u.test(value) &&
+    value.length > 0 && Array.from(value).length <= 500),
+  occurredAt: z.iso.datetime({ offset: true }).refine(value =>
+    /T\d\d:\d\d:\d\d/.test(value) && Number.isFinite(Date.parse(value))).optional(),
+}
+export const correctionSchema = z.discriminatedUnion('action', [
+  z.object({ ...correctionFields, action: z.literal('clock_in') }).strict(),
+  z.object({ ...correctionFields, action: z.literal('clock_out'), expectedAttendanceId: branchId }).strict(),
+])
+export type CorrectionInput = z.infer<typeof correctionSchema>
+
 export const displaySchema = z.object({ branchId }).strict()
 export const rotation = z.union([z.literal(30), z.literal(45), z.literal(60)])
 export const settingsSchema = z.union([

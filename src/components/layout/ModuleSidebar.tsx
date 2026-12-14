@@ -59,7 +59,7 @@ export function ModuleSidebar({ companySlug }: ModuleSidebarProps) {
     businessType,
     userRole,
     isModuleEnabled,
-    scope,
+    scope && { ...scope, attendance: company?.attendance },
     permissions ? (permission) => hasEffectivePermission(permission) : undefined,
   )
 
