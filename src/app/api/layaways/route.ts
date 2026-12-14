@@ -7,7 +7,7 @@ import { eq, and, ilike, sql, desc, or } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { postLayawayPaymentToGL } from '@/lib/accounting/auto-post'
-import { layawayPostingRefusal } from '@/lib/accounting/layaway-posting'
+import { layawayPostingRefusal, logLayawayPostingRefusal } from '@/lib/accounting/layaway-posting'
 import { addMoney, compareMoney, mulMoney, parseMoneyInput, subMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
@@ -175,8 +175,12 @@ export async function GET(request: NextRequest) {
 
 // POST create new layaway
 export async function POST(request: NextRequest) {
+  // The company of the request, for the log of a refused posting (R34): the
+  // refusal is logged outside the transaction, where the session is gone.
+  let requestTenantId: string | undefined
   try {
     const result = await withAuthTenantTransaction(async (session, tx) => {
+      requestTenantId = session.user.tenantId
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       try {
@@ -383,8 +387,7 @@ export async function POST(request: NextRequest) {
       // The reason of the refusal never leaves the server: the answer of the
       // route carries the fixed sentence of the code, and the error that
       // caused the refusal (the cause of the error) goes to the log.
-      const cause = error instanceof Error && error.cause ? error.cause : error
-      logError('api/layaways', cause)
+      logLayawayPostingRefusal('api/layaways', error, requestTenantId)
       return NextResponse.json(postingRefusal.body, { status: postingRefusal.status })
     }
 

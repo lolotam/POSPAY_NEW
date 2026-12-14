@@ -1,4 +1,5 @@
 import enErrors from '../../../messages/en/errors.json'
+import { logError } from '@/lib/ai/error-logger'
 
 /**
  * The refusals of the posting of a layaway deposit or instalment (R34).
@@ -93,4 +94,26 @@ export function layawayPostingRefusal(error: unknown): LayawayPostingRefusal | n
   }
 
   return null
+}
+
+/**
+ * Logs a refusal of the posting of a layaway deposit or instalment (R34).
+ *
+ * The error log can send what it records to an AI provider, and it asks the
+ * company for its consent only when it knows the company. So the log always
+ * carries the company, and only a clean sentence of the refusal (its code and
+ * the kind of the error behind it): the raw error, whose sentence can carry
+ * the SQL of the query and the values it carried, stays in the console of the
+ * server.
+ *
+ * @param source - The route that refused the payment
+ * @param error - The refusal the posting threw
+ * @param tenantId - The company of the payment
+ */
+export function logLayawayPostingRefusal(source: string, error: unknown, tenantId: string | undefined): void {
+  const refusal = layawayPostingRefusal(error)
+  const cause = error instanceof Error && error.cause !== undefined ? error.cause : error
+  const kind = cause instanceof Error ? cause.name : typeof cause
+  console.error(`[${source}] layaway posting refused`, cause)
+  logError(source, new Error(`${refusal?.body.code ?? GL_POSTING_FAILED_CODE}: the ledger refused the layaway payment (${kind})`), { tenantId })
 }
