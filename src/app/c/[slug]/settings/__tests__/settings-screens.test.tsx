@@ -238,11 +238,13 @@ describe('the live administration screens of the settings', () => {
     },
   )
 
-  it.each([['en', 'Loyalty Rewards'], ['ar', 'مكافآت الولاء']] as const)(
-    'localizes the default loyalty program in %s',
-    async (locale, label) => {
+  // The program name is editable data: the field shows the stored value in
+  // every language, so saving never writes a translation over it.
+  it.each(['en', 'ar'] as const)(
+    'shows the stored loyalty program name in %s',
+    async (locale) => {
       renderWithIntl(<LoyaltyPage />, { locale })
-      expect(await screen.findByDisplayValue(label)).toBeInTheDocument()
+      expect(await screen.findByDisplayValue('Loyalty Rewards')).toBeInTheDocument()
     },
   )
 
