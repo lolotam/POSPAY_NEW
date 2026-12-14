@@ -13,7 +13,7 @@ Require an authenticated active local company user, applicable active membership
 
 Apply current station 1.9 scope.
 
-Return only active branches of active salon activities.
+Check `isAttendanceEnabledFor(tenant/activity)` (FR-006) for reads and updates across all business types. Use the current tenant for company defaults. Offer only authorized active branches of active parent activities with attendance enabled.
 
 Configuration and display do not require an employee profile.
 
@@ -88,7 +88,7 @@ Requires company scope and `displayAttendanceQr`.
 }
 ```
 
-Requires current access to the selected active salon branch.
+Requires current access to the selected active branch under FR-006.
 
 ### Restore branch inheritance
 
@@ -100,7 +100,7 @@ Requires current access to the selected active salon branch.
 }
 ```
 
-Clear the configured override while preserving the active issued window.
+Apply the same branch authorization and FR-006 checks as for changing an override. Clear the configured override while preserving the active issued window.
 
 ### Validation
 

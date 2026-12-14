@@ -5,7 +5,7 @@
 
 ## Purpose
 
-Issue or refresh the authenticated attendance challenge for one eligible branch.
+Issue or refresh the authenticated attendance challenge for one eligible branch. Sign with the exact purpose `attendance`.
 
 ## Authorization
 
@@ -16,7 +16,7 @@ Require:
 - Active account membership where applicable.
 - Fresh `displayAttendanceQr` permission.
 - Current station 1.9 branch access.
-- Active branch of an active salon activity in the current tenant.
+- An active branch and active parent activity in the current tenant. Require `isAttendanceEnabledFor(tenant/activity)` (FR-006) for issuance and refresh across all business types.
 
 A display operator does not require an employee profile.
 

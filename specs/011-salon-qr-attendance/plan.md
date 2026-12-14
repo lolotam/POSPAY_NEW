@@ -10,7 +10,7 @@
 
 ## Summary
 
-Implement authenticated branch QR attendance and approved manager correction for missing attendance endpoints.
+Implement authenticated branch QR attendance and approved manager correction for missing attendance endpoints across all business types with employees.
 
 Use PostgreSQL for authoritative time, durable consumption, idempotency and concurrency coordination.
 
@@ -89,7 +89,17 @@ Use `requireFreshPermission` for display, settings and manager authorization, su
 
 Reuse `src/lib/branches/staff.ts` where appropriate. Independently enforce employee profile, membership and target branch eligibility.
 
-Reject unresolved scope, ambiguous identity, inactive targets, self-correction and inactive or non-salon hierarchy.
+Reject unresolved scope, ambiguous identity, inactive targets, self-correction, inactive branches or parent activities and disabled attendance.
+
+### Attendance enablement and navigation (owner, 2026-12-14)
+
+Use `isAttendanceEnabledFor(tenant/activity)` in `src/lib/attendance/enablement.ts` as the only enablement check. It returns `true` for every business type in 4.7. Future module control will supply a per-company toggle here. Keep migration `0170` unchanged.
+
+In B2, remove the B1 salon predicate at `src/lib/attendance/access.ts:89`. Use tenant-scoped data for the helper. Apply it to branch lists, settings, display, personal status, punches, corrections and replay authorization. No route or query filters attendance by business type. Keep `validatePunch(ctx)` as the shared write policy.
+
+Place personal status and QR display/configuration under HR for every business type without `salonOnly`. Retain employee eligibility for personal access and fresh `displayAttendanceQr` with existing scope for operators. Preserve `manageEmployees` for corrections.
+
+Issue and verify only purpose `attendance` in `src/lib/attendance/token.ts`. No production tokens have been issued, so `salon-attendance` needs no transitional support.
 
 ### API surface
 
@@ -179,7 +189,7 @@ Historical endpoints retain their stored timezone, date, time and offset.
 
 1. Authenticate and resolve the local operator.
 2. Commit the issuance allowance independently.
-3. Revalidate identity, permission, scope and active salon eligibility.
+3. Revalidate identity, permission, scope, active branch and parent activity, and attendance enablement under FR-006.
 4. Establish or read the tenant settings row.
 5. Acquire the tenant-default read lock before the branch lock.
 6. Capture authoritative time.
@@ -478,6 +488,7 @@ src/components/attendance/AttendanceRotationSettings.tsx
 src/components/attendance/AttendanceManagerCorrection.tsx
 src/components/attendance/__tests__/
 src/lib/attendance/access.ts
+src/lib/attendance/enablement.ts
 src/lib/attendance/punch-policy.ts
 src/lib/attendance/token.ts
 src/lib/attendance/windows.ts
@@ -524,8 +535,8 @@ The PM reserved `0169` for another station and assigned `0170` to station 4.7. N
 1. Validate conventions, installed documentation, existing timezone resolution and dependency evidence.
 2. Write foundational failing tests, including attribution, shared-window constraints and punch policy refusals on all three write paths.
 3. Implement schema, isolation, authorization, signing, coordination, counters, lifecycle and `validatePunch(ctx)` before the write routes.
-4. Implement US1 Clock In with personal-read prerequisites and camera assistance.
-5. Implement US2 Clock Out.
+4. Start B2 (Phase 3) with T123–T126. Reproduce the B1 access and purpose failures, correct them and pass both suites before routes. Implement US1 Clock In with personal-read prerequisites and camera assistance.
+5. Implement US2 Clock Out. Verify the retail Clock In and Clock Out pair and two-tenant isolation with PGlite.
 6. Implement US3 presentation and configuration.
 7. Implement US4 recovery and concurrency proof.
 8. Implement US5 personal attendance presentation.
