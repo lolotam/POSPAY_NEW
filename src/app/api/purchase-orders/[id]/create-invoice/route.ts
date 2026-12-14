@@ -146,11 +146,7 @@ export async function POST(
     }
 
     // R33: a linked invoice line carries the catalogue name, not the name the order line stored.
-    // An order line whose item is not an item of the tenant is refused before any write.
     const itemNames = await catalogueItemNames(tx, session.user.tenantId, linkedItemIds)
-    if (unknownItemIds(linkedItemIds, itemNames).length > 0) {
-      return { error: NextResponse.json({ error: 'Item not found' }, { status: 400 }) }
-    }
 
     // Issue #37: Validate received quantities before processing
     if (receivedQuantities) {
@@ -205,6 +201,16 @@ export async function POST(
         purchaseOrderItemId: item.id,
       }
     }).filter(item => parseFloat(item.quantity) > 0)
+
+    // An invoiced line whose item is not an item of the tenant is refused
+    // before any write. Lines that receive nothing are not invoiced, so they
+    // do not block the rest.
+    const invoicedItemIds = invoiceItems
+      .map((item) => item.itemId)
+      .filter((value): value is string => Boolean(value))
+    if (unknownItemIds(invoicedItemIds, itemNames).length > 0) {
+      return { error: NextResponse.json({ error: 'Item not found' }, { status: 400 }) }
+    }
 
     if (invoiceItems.length === 0) {
       return { error: NextResponse.json({ error: 'No items to receive (all quantities are 0)' }, { status: 400 }) }

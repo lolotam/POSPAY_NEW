@@ -36,7 +36,7 @@ const TENANT_ID = '11111111-1111-4111-8111-111111111111'
 const USER_ID = '22222222-2222-4222-8222-222222222222'
 const SUPPLIER_ID = '33333333-3333-4333-8333-333333333333'
 const WAREHOUSE_ID = '44444444-4444-4444-8444-444444444444'
-const ITEM_ID = '55555555-5555-4555-8555-555555555555'
+const ITEM_ID = 'abcdef55-5555-4555-8555-555555555555'
 const OTHER_TENANT_ID = '66666666-6666-4666-8666-666666666666'
 const OTHER_ITEM_ID = '77777777-7777-4777-8777-777777777777'
 
@@ -121,6 +121,7 @@ import { POST as addPurchaseItem } from '@/app/api/purchases/[id]/items/route'
 import { POST as createPurchase } from '@/app/api/purchases/route'
 import { POST as createInvoiceFromOrder } from '@/app/api/purchase-orders/[id]/create-invoice/route'
 import { POST as returnPurchase } from '@/app/api/purchases/[id]/return/route'
+import { POST as addOrderItem } from '@/app/api/purchase-orders/[id]/items/route'
 
 // Station 1.8: the branch of the company that the fixtures below use.
 const BRANCH_ID = 'b0000000-0000-4000-8000-000000000001'
@@ -410,5 +411,30 @@ describe('R33: purchase draft line name (PGlite)', () => {
     const returned = await testDb.select().from(schema.purchaseItems)
       .where(eq(schema.purchaseItems.itemName, 'Washer'))
     expect(returned).toHaveLength(1)
+  })
+
+  it('an order line of another tenant that receives nothing does not block invoicing the rest', async () => {
+    const { o, rows } = await order([
+      { itemId: ITEM_ID, itemName: 'Washer' },
+      { itemId: OTHER_ITEM_ID, itemName: 'Foreign' },
+    ])
+    const res = await invoiceRequest(o.id, { [rows[0].id]: '1', [rows[1].id]: '0' })
+    expect(res.status).toBe(200)
+    const lines = await testDb.select().from(schema.purchaseItems)
+    expect(lines.map((l) => l.itemName)).toEqual(['Washer'])
+  })
+
+  it.each([
+    ['a name', { itemName: 'Washer' }, 200],
+    ['no name', {}, 400],
+  ])('adding a purchase order line with %s', async (_label, extra, status) => {
+    const { o } = await order([{ itemId: null, itemName: 'Delivery' }])
+    await testDb.update(schema.purchaseOrders).set({ status: 'draft' }).where(eq(schema.purchaseOrders.id, o.id))
+    const res = await addOrderItem(new NextRequest(`http://localhost/api/purchase-orders/${o.id}/items`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ itemId: ITEM_ID, quantity: 1, unitPrice: 1, ...extra }),
+    }), { params: Promise.resolve({ id: o.id }) })
+    expect(res.status).toBe(status)
   })
 })
