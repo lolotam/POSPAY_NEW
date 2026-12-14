@@ -238,6 +238,12 @@ export const ERROR_CATALOGUE = {
   // header of the contract: the invoice of the completion would carry a tax
   // that the return of a line cannot reverse.
   LAYAWAY_TAX_SPLIT_UNPROVEN: { params: {} },
+  // The ledger of a layaway: the account the money lands on is missing or
+  // cannot carry the voucher, and the advance of the layaway does not hold
+  // what the customer paid.
+  GL_ACCOUNTS_MISSING: { params: {} },
+  GL_ACCOUNT_INVALID: { params: {} },
+  LAYAWAY_ADVANCE_MISMATCH: { params: {} },
   // The tenders of a sale that cannot be proven (the money of a layaway that
   // comes in through its instalments): no money is paid back on it.
   SALE_TENDERS_UNVERIFIED: { params: {} },

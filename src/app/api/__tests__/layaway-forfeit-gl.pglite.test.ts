@@ -187,6 +187,10 @@ function creditOf(rows: GlRow[], accountId: string): number {
 /** Two more advance accounts, for a change of the default between receipts. */
 const ACC_ADVANCE_B = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaac9'
 const ACC_ADVANCE_C = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaca'
+/** An income account that is not active: it cannot carry a voucher. */
+const ACC_INCOME_INACTIVE = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaacb'
+/** An income account that is a group of accounts: it cannot carry a voucher. */
+const ACC_INCOME_GROUP = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaacc'
 /** The layaway of these tests costs 20.000: 10.000 paid keeps it open. */
 const CONTRACT_TOTAL = '20.000'
 
@@ -249,6 +253,66 @@ async function customerBalance(): Promise<string> {
   const [row] = await db.select({ balance: schema.customers.balance }).from(schema.customers)
     .where(eq(schema.customers.id, CUSTOMER_ID))
   return row.balance
+}
+
+/**
+ * One more advance credit of the layaway: what a second write of the same
+ * receipt would leave in the ledger.
+ */
+async function insertAdvanceCredit(accountId: string, amount: string): Promise<void> {
+  await db.insert(schema.glEntries).values({
+    tenantId: TENANT_ID,
+    postingDate: '2026-01-15',
+    accountId,
+    debit: '0.000',
+    credit: amount,
+    partyType: 'customer',
+    partyId: CUSTOMER_ID,
+    voucherType: 'layaway_payment',
+    voucherId: LAYAWAY_ID,
+    voucherNumber: LAYAWAY_NO,
+    fiscalYearId: FY_ID,
+    remarks: 'Customer layaway deposit',
+  })
+}
+
+/**
+ * The mirror rows of a reversal of a receipt: the legs `reverseGLEntries`
+ * writes, with the party of the customer kept on the leg of the advance.
+ */
+async function reverseReceipt(
+  advanceAccountId: string,
+  cashAccountId: string,
+  amount: string,
+): Promise<void> {
+  await db.insert(schema.glEntries).values([
+    {
+      tenantId: TENANT_ID,
+      postingDate: '2026-02-20',
+      accountId: cashAccountId,
+      debit: '0.000',
+      credit: amount,
+      voucherType: 'layaway_payment',
+      voucherId: LAYAWAY_ID,
+      voucherNumber: 'REV-' + LAYAWAY_NO,
+      fiscalYearId: FY_ID,
+      remarks: 'Reversal: Layaway deposit received (cash)',
+    },
+    {
+      tenantId: TENANT_ID,
+      postingDate: '2026-02-20',
+      accountId: advanceAccountId,
+      debit: amount,
+      credit: '0.000',
+      partyType: 'customer',
+      partyId: CUSTOMER_ID,
+      voucherType: 'layaway_payment',
+      voucherId: LAYAWAY_ID,
+      voucherNumber: 'REV-' + LAYAWAY_NO,
+      fiscalYearId: FY_ID,
+      remarks: 'Reversal: Customer layaway deposit',
+    },
+  ])
 }
 
 describe('R07: the forfeit of a layaway and the ledger (PGlite)', () => {
@@ -441,6 +505,9 @@ describe('R07: the forfeit of a layaway and the ledger (PGlite)', () => {
     const credits = await db.select().from(schema.customerCreditTransactions)
       .where(eq(schema.customerCreditTransactions.customerId, CUSTOMER_ID))
     expect(credits).toHaveLength(1)
+    expect(credits[0].amount).toBe('3.000')
+    expect(credits[0].referenceType).toBe('layaway')
+    expect(credits[0].referenceId).toBe(LAYAWAY_ID)
   })
 
   it('the advance never goes negative and the cash never goes down when everything is forfeited', async () => {
@@ -550,6 +617,7 @@ describe('R07: the forfeit of a layaway and the ledger (PGlite)', () => {
 
     const answer = await forfeit({ refundPercentage: 30 })
     expect(answer.status).toBe(400)
+    expect((answer.body as { code?: string }).code).toBe('GL_ACCOUNTS_MISSING')
 
     expect((await glRows()).length).toBe(before.length)
     const [layaway] = await db.select().from(schema.layaways).where(eq(schema.layaways.id, LAYAWAY_ID))
@@ -577,5 +645,152 @@ describe('R07: the forfeit of a layaway and the ledger (PGlite)', () => {
     expect((await forfeit({ refundPercentage: 30 })).status).toBe(400)
     expect((await glRows()).length).toBe(before.length)
     expect(await customerBalance()).toBe('3.000')
+  })
+
+  it('refuses the forfeit with zero changes when the ledger was written twice', async () => {
+    await seedOpenLayaway()
+    await pay('10.000')
+    // The same credit of the advance, written a second time.
+    await insertAdvanceCredit(ACC_ADVANCE, '10.000')
+    const before = await glRows()
+
+    const answer = await forfeit({ refundPercentage: 30 })
+    expect(answer.status).toBe(409)
+    expect((answer.body as { code?: string }).code).toBe('LAYAWAY_ADVANCE_MISMATCH')
+
+    // Nothing moved: the ledger, the money of the customer and the layaway.
+    expect((await glRows()).length).toBe(before.length)
+    expect(await customerBalance()).toBe('0.000')
+    const credits = await db.select().from(schema.customerCreditTransactions)
+    expect(credits).toHaveLength(0)
+    const [layaway] = await db.select().from(schema.layaways).where(eq(schema.layaways.id, LAYAWAY_ID))
+    expect(layaway.status).toBe('active')
+  })
+
+  it('refuses the forfeit with zero changes when a receipt was reversed', async () => {
+    await seedOpenLayaway()
+    await pay('10.000')
+    // The receipt was reversed: the advance carries nothing any more.
+    await reverseReceipt(ACC_ADVANCE, ACC_CASH, '10.000')
+    const before = await glRows()
+
+    const answer = await forfeit({ refundPercentage: 30 })
+    expect(answer.status).toBe(409)
+    expect((answer.body as { code?: string }).code).toBe('LAYAWAY_ADVANCE_MISMATCH')
+
+    expect((await glRows()).length).toBe(before.length)
+    expect(await customerBalance()).toBe('0.000')
+    const credits = await db.select().from(schema.customerCreditTransactions)
+    expect(credits).toHaveLength(0)
+    const [layaway] = await db.select().from(schema.layaways).where(eq(schema.layaways.id, LAYAWAY_ID))
+    expect(layaway.status).toBe('active')
+  })
+
+  it('refuses the forfeit even when there is nothing to post, when a receipt was never posted', async () => {
+    await seedOpenLayaway()
+    await setSettings({ autoPostSales: false })
+    await pay('4.000')                                       // never posted
+    await setSettings({ autoPostSales: true })
+    const before = await glRows()
+
+    // The whole paid amount goes back as credit, so there is nothing to post.
+    const answer = await forfeit({ refundPercentage: 100 })
+    expect(answer.status).toBe(409)
+    expect((answer.body as { code?: string }).code).toBe('LAYAWAY_ADVANCE_MISMATCH')
+
+    // No store credit, no ledger row, no closed layaway.
+    expect((await glRows()).length).toBe(before.length)
+    expect(await customerBalance()).toBe('0.000')
+    const credits = await db.select().from(schema.customerCreditTransactions)
+    expect(credits).toHaveLength(0)
+    const [layaway] = await db.select().from(schema.layaways).where(eq(schema.layaways.id, LAYAWAY_ID))
+    expect(layaway.status).toBe('active')
+  })
+
+  it('writes no ledger rows when posting is switched off after the receipts were posted', async () => {
+    await seedOpenLayaway()
+    await pay('10.000')                                      // posted
+    const before = await glRows()
+    await setSettings({ autoPostSales: false })
+
+    const answer = await forfeit({ refundPercentage: 30 })
+    expect(answer.status).toBe(200)
+
+    // The receipts of the layaway stay as they are, and nothing is posted.
+    const after = await glRows()
+    expect(after.length).toBe(before.length)
+    expect(after.filter((row) => row.voucherType === 'layaway_payment')).toEqual(
+      before.filter((row) => row.voucherType === 'layaway_payment'),
+    )
+    expect(await voucherRows('layaway_forfeit', LAYAWAY_ID)).toHaveLength(0)
+
+    // The store credit of 3.000 is still given.
+    expect(await customerBalance()).toBe('3.000')
+    const credits = await db.select().from(schema.customerCreditTransactions)
+      .where(eq(schema.customerCreditTransactions.customerId, CUSTOMER_ID))
+    expect(credits).toHaveLength(1)
+    expect(credits[0].amount).toBe('3.000')
+    expect(credits[0].referenceType).toBe('layaway')
+    expect(credits[0].referenceId).toBe(LAYAWAY_ID)
+  })
+
+  it('refuses the forfeit when the income account is one of the advance accounts', async () => {
+    await seedOpenLayaway()
+    await pay('10.000')
+    // The income account is the very account the receipts credited.
+    await setSettings({ defaultIncomeAccountId: ACC_ADVANCE })
+    const before = await glRows()
+
+    const answer = await forfeit({ refundPercentage: 30 })
+    expect(answer.status).toBe(400)
+    expect((answer.body as { code?: string }).code).toBe('GL_ACCOUNT_INVALID')
+
+    expect((await glRows()).length).toBe(before.length)
+    expect(await customerBalance()).toBe('0.000')
+    const [layaway] = await db.select().from(schema.layaways).where(eq(schema.layaways.id, LAYAWAY_ID))
+    expect(layaway.status).toBe('active')
+  })
+
+  it('refuses the forfeit when the income account is inactive or a group of accounts', async () => {
+    await seedOpenLayaway()
+    await pay('10.000')
+    await db.insert(schema.chartOfAccounts).values([
+      {
+        id: ACC_INCOME_INACTIVE,
+        tenantId: TENANT_ID,
+        currency: CURRENCY,
+        name: 'Sales Revenue (inactive)',
+        accountNumber: '4101',
+        rootType: 'income',
+        accountType: 'income_account',
+        isActive: false,
+      },
+      {
+        id: ACC_INCOME_GROUP,
+        tenantId: TENANT_ID,
+        currency: CURRENCY,
+        name: 'Sales Revenue (group)',
+        accountNumber: '4102',
+        rootType: 'income',
+        accountType: 'income_account',
+        isGroup: true,
+      },
+    ])
+    const before = await glRows()
+
+    await setSettings({ defaultIncomeAccountId: ACC_INCOME_INACTIVE })
+    const inactive = await forfeit({ refundPercentage: 30 })
+    expect(inactive.status).toBe(400)
+    expect((inactive.body as { code?: string }).code).toBe('GL_ACCOUNT_INVALID')
+
+    await setSettings({ defaultIncomeAccountId: ACC_INCOME_GROUP })
+    const group = await forfeit({ refundPercentage: 30 })
+    expect(group.status).toBe(400)
+    expect((group.body as { code?: string }).code).toBe('GL_ACCOUNT_INVALID')
+
+    expect((await glRows()).length).toBe(before.length)
+    expect(await customerBalance()).toBe('0.000')
+    const [layaway] = await db.select().from(schema.layaways).where(eq(schema.layaways.id, LAYAWAY_ID))
+    expect(layaway.status).toBe('active')
   })
 })

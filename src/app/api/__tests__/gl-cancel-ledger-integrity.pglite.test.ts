@@ -503,7 +503,55 @@ describe('the ledger integrity of the cancellations (PGlite)', () => {
       status: 'active',
       createdBy: USER_ID,
     })
-    await seedVoucher('layaway_payment', layawayId, '2025-06-30', FY2025)
+    // The receipt of the layaway, and the advance leg the ledger wrote for
+    // it: the leg that carries the party of the customer is the advance, and
+    // the leg of the drawer carries no party.
+    const advanceAccountId = '88888888-8888-4888-8888-888888888803'
+    await db.insert(schema.chartOfAccounts).values({
+      id: advanceAccountId,
+      tenantId: TENANT_ID,
+      name: 'Customer Advances',
+      accountNumber: '2300',
+      rootType: 'liability',
+      accountType: 'current_liability',
+      isGroup: false,
+      currency: 'KWD',
+      balance: '0.000',
+      isActive: true,
+    })
+    await db.insert(schema.layawayPayments).values({
+      tenantId: TENANT_ID,
+      layawayId,
+      amount: '10.000',
+      paymentMethod: 'cash',
+      receivedBy: USER_ID,
+    })
+    await db.insert(schema.glEntries).values([
+      {
+        tenantId: TENANT_ID,
+        postingDate: '2025-06-30',
+        accountId: ACCOUNT_A,
+        debit: '10.000',
+        credit: '0.000',
+        voucherType: 'layaway_payment',
+        voucherId: layawayId,
+        voucherNumber: 'LW-000901',
+        fiscalYearId: FY2025,
+      },
+      {
+        tenantId: TENANT_ID,
+        postingDate: '2025-06-30',
+        accountId: advanceAccountId,
+        debit: '0.000',
+        credit: '10.000',
+        partyType: 'customer',
+        partyId: CUSTOMER_ID,
+        voucherType: 'layaway_payment',
+        voucherId: layawayId,
+        voucherNumber: 'LW-000901',
+        fiscalYearId: FY2025,
+      },
+    ])
 
     mockRecordedSql.length = 0
     const response = await forfeitLayaway(
@@ -782,7 +830,55 @@ describe('the ledger integrity of the cancellations (PGlite)', () => {
     })
     // The receipts of the layaway sit in a closed year: they are never
     // reversed, so the closed year does not stop the forfeiture.
-    await seedVoucher('layaway_payment', layawayId, '2027-01-15', FY2027_CLOSED)
+    // The receipt of the layaway, and the advance leg the ledger wrote for
+    // it: the leg that carries the party of the customer is the advance, and
+    // the leg of the drawer carries no party.
+    const advanceAccountId = '88888888-8888-4888-8888-888888888804'
+    await db.insert(schema.chartOfAccounts).values({
+      id: advanceAccountId,
+      tenantId: TENANT_ID,
+      name: 'Customer Advances',
+      accountNumber: '2301',
+      rootType: 'liability',
+      accountType: 'current_liability',
+      isGroup: false,
+      currency: 'KWD',
+      balance: '0.000',
+      isActive: true,
+    })
+    await db.insert(schema.layawayPayments).values({
+      tenantId: TENANT_ID,
+      layawayId,
+      amount: '10.000',
+      paymentMethod: 'cash',
+      receivedBy: USER_ID,
+    })
+    await db.insert(schema.glEntries).values([
+      {
+        tenantId: TENANT_ID,
+        postingDate: '2027-01-15',
+        accountId: ACCOUNT_A,
+        debit: '10.000',
+        credit: '0.000',
+        voucherType: 'layaway_payment',
+        voucherId: layawayId,
+        voucherNumber: 'LW-000902',
+        fiscalYearId: FY2027_CLOSED,
+      },
+      {
+        tenantId: TENANT_ID,
+        postingDate: '2027-01-15',
+        accountId: advanceAccountId,
+        debit: '0.000',
+        credit: '10.000',
+        partyType: 'customer',
+        partyId: CUSTOMER_ID,
+        voucherType: 'layaway_payment',
+        voucherId: layawayId,
+        voucherNumber: 'LW-000902',
+        fiscalYearId: FY2027_CLOSED,
+      },
+    ])
 
     // The year of the forfeiture is closed: the voucher of the forfeiture
     // cannot be written.
@@ -791,9 +887,21 @@ describe('the ledger integrity of the cancellations (PGlite)', () => {
       .set({ currentFiscalYearId: FY2027_CLOSED })
       .where(eq(schema.accountingSettings.tenantId, TENANT_ID))
 
+    // The ledger and the money of the customer before the forfeiture.
+    const rowsBefore = (
+      await db.select({ id: schema.glEntries.id }).from(schema.glEntries)
+        .where(eq(schema.glEntries.tenantId, TENANT_ID))
+    ).length
+    const [customerBefore] = await db
+      .select()
+      .from(schema.customers)
+      .where(eq(schema.customers.id, CUSTOMER_ID))
+
     const response = await forfeitLayaway(
       postRequest(`http://localhost/api/layaways/${layawayId}/forfeit`, {
-        refundPercentage: 0,
+        // A partial refund: the store credit is written before the voucher,
+        // so the rollback has something of the customer to roll back.
+        refundPercentage: 30,
         reason: 'The customer did not come back',
       }),
       { params: Promise.resolve({ id: layawayId }) },
@@ -810,6 +918,25 @@ describe('the ledger integrity of the cancellations (PGlite)', () => {
     expect(await reversalLegs('layaway_payment', layawayId)).toBe(0)
     // The forfeit itself was not posted either.
     expect(await voucherLegs('layaway_forfeit', layawayId)).toBe(0)
+
+    // The store credit of the refund rolled back with the voucher: the money
+    // of the customer, the credit transactions and the ledger are as they
+    // were before the forfeiture.
+    const [customerAfter] = await db
+      .select()
+      .from(schema.customers)
+      .where(eq(schema.customers.id, CUSTOMER_ID))
+    expect(customerAfter.balance).toBe(customerBefore.balance)
+    const creditTxns = await db
+      .select()
+      .from(schema.customerCreditTransactions)
+      .where(eq(schema.customerCreditTransactions.tenantId, TENANT_ID))
+    expect(creditTxns).toHaveLength(0)
+    const rowsAfter = (
+      await db.select({ id: schema.glEntries.id }).from(schema.glEntries)
+        .where(eq(schema.glEntries.tenantId, TENANT_ID))
+    ).length
+    expect(rowsAfter).toBe(rowsBefore)
 
     // The company posts in 2026 again.
     await db

@@ -1,14 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenantTransaction } from '@/lib/db'
-import { layaways, customers, customerCreditTransactions } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
+import { layaways, customers, customerCreditTransactions, chartOfAccounts } from '@/lib/db/schema'
+import { and, eq } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { addMoney, allocate, compareMoney, parseMoneyInput, percentOf, subMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { addMoney, allocate, compareMoney, parseMoneyInput, percentOf, subMoney, toDbAmount } from '@/lib/money'
 import { moneyText, toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { planLayawayForfeitPosting, postLayawayForfeitToGL } from '@/lib/accounting/auto-post'
 import { readCustomerAdvancesAccount } from '@/lib/accounting/customer-advance'
-import { readLayawayReceiptCredits } from '@/lib/layaways/receipt-accounts'
+import { readLayawayAdvanceBalances } from '@/lib/layaways/receipt-accounts'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
@@ -216,17 +216,55 @@ export async function POST(
     // The read runs UNDER the lock of the layaway and BEFORE the first write
     // of this route (the credit of the customer, the voucher, the status).
     const advances = await readCustomerAdvancesAccount(tx, session.user.tenantId)
-    const postsToLedger = advances.autoPostSales && compareMoney(forfeitedText, '0', currency) > 0
+
+    // THE PROOF OF THE ADVANCE (station layaway cash, R07).
+    //
+    // The forfeited money leaves the accounts the receipts of the layaway
+    // credited. The proof runs UNDER the lock of the layaway and BEFORE the
+    // first write of this route, and it runs whenever the company posts its
+    // sales, even when there is nothing to post (F = 0): a forfeiture that
+    // cannot be proven must not close the layaway, and it must not hand the
+    // customer a store credit that no advance backs.
+    //
+    // The proof is exact: what the advance accounts carry has to be the money
+    // the customer paid, no more and no less. More means the ledger was
+    // written twice, less means a receipt was never posted, and a negative net
+    // means a receipt was reversed.
+    const advanceBalances = advances.autoPostSales
+      ? await readLayawayAdvanceBalances(tx, session.user.tenantId, id, currency)
+      : null
+
+    if (advanceBalances) {
+      const total = advanceBalances.total
+      const proven = !advanceBalances.negative
+        && compareMoney(total, paidAmount, currency) === 0
+      if (!proven) {
+        return {
+          error: NextResponse.json({
+            error: advanceBalances.negative
+              ? 'The advance accounts of this layaway carry less than nothing: the receipts of the layaway were reversed. The money of the layaway cannot be posted to the ledger.'
+              : `The advance accounts of this layaway carry ${moneyText(total, currency)}, which is not the ${moneyText(paidAmount, currency)} the customer paid. The money of the layaway cannot be posted to the ledger.`,
+            code: 'LAYAWAY_ADVANCE_MISMATCH',
+          }, { status: 409 }),
+        }
+      }
+    }
 
     // The debit lines of the voucher: the accounts the receipts credited, and
     // the share of the forfeited money each of them carries.
     let debitLines: { accountId: string; amount: string }[] = []
 
-    if (postsToLedger) {
-      // The income account is where the forfeited money lands. A company that
-      // posts its sales and has no income account is refused BEFORE the first
-      // write: the voucher of the forfeiture cannot be written without it.
-      if (!advances.incomeAccountId) {
+    if (advanceBalances && compareMoney(forfeitedText, '0', currency) > 0) {
+      // The income account is where the forfeited money lands. It has to be an
+      // account of THIS company, active, postable, and it cannot be one of
+      // the advance accounts the forfeiture debits: a voucher that debits and
+      // credits the same account leaves the money of the layaway where it
+      // was.
+      //
+      // The check runs UNDER the lock of the settings (the read of the
+      // settings above) and BEFORE the first write of this route.
+      const incomeAccountId = advances.incomeAccountId
+      if (!incomeAccountId) {
         return {
           error: NextResponse.json({
             error: 'Accounting not configured: missing Sales Revenue account. Go to Settings → Accounting to configure default accounts.',
@@ -235,24 +273,42 @@ export async function POST(
         }
       }
 
-      // The money the receipts credited has to carry the forfeiture: an
-      // advance that was never posted cannot fund a debit of the ledger.
-      const receiptCredits = await readLayawayReceiptCredits(
-        tx,
-        session.user.tenantId,
-        id,
-        currency,
-      )
-      const creditedTotal = sumMoney(
-        receiptCredits.map((receipt) => receipt.amount),
-        currency,
-      )
-      if (compareMoney(creditedTotal, paidAmount, currency) < 0) {
+      const [incomeAccount] = await tx
+        .select({
+          id: chartOfAccounts.id,
+          isActive: chartOfAccounts.isActive,
+          isGroup: chartOfAccounts.isGroup,
+        })
+        .from(chartOfAccounts)
+        .where(and(
+          eq(chartOfAccounts.id, incomeAccountId),
+          eq(chartOfAccounts.tenantId, session.user.tenantId),
+        ))
+
+      if (!incomeAccount) {
         return {
           error: NextResponse.json({
-            error: `The receipts of this layaway credited ${moneyText(creditedTotal, currency)}, which is less than the ${moneyText(paidAmount, currency)} the customer paid. The forfeited money cannot be posted to the ledger.`,
-            code: 'LAYAWAY_ADVANCE_MISMATCH',
-          }, { status: 409 }),
+            error: 'The Sales Revenue account of this company does not exist. Go to Settings → Accounting to configure default accounts.',
+            code: 'GL_ACCOUNTS_MISSING',
+          }, { status: 400 }),
+        }
+      }
+
+      if (!incomeAccount.isActive || incomeAccount.isGroup) {
+        return {
+          error: NextResponse.json({
+            error: 'The Sales Revenue account of this company is not a usable account of the ledger: it is inactive or a group of accounts. Go to Settings → Accounting to configure default accounts.',
+            code: 'GL_ACCOUNT_INVALID',
+          }, { status: 400 }),
+        }
+      }
+
+      if (advanceBalances.accounts.some((account) => account.accountId === incomeAccountId)) {
+        return {
+          error: NextResponse.json({
+            error: 'The Sales Revenue account of this company is one of the advance accounts the receipts of this layaway credited. The forfeiture cannot be posted to the ledger.',
+            code: 'GL_ACCOUNT_INVALID',
+          }, { status: 400 }),
         }
       }
 
@@ -261,11 +317,11 @@ export async function POST(
       // account of the earlier receipt.
       const shares = allocate(
         forfeitedText,
-        receiptCredits.map((receipt) => receipt.amount),
+        advanceBalances.accounts.map((account) => account.amount),
         currency,
       )
-      debitLines = receiptCredits
-        .map((receipt, index) => ({ accountId: receipt.accountId, amount: shares[index] }))
+      debitLines = advanceBalances.accounts
+        .map((account, index) => ({ accountId: account.accountId, amount: shares[index] }))
         .filter((line) => compareMoney(line.amount, '0', currency) > 0)
 
       // The accounts of the voucher are declared before the first write, so
