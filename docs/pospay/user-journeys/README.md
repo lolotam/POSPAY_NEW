@@ -23,6 +23,7 @@ docs/pospay/user-journeys/
 ├── salon/                 (الصالون)
 │   └── stations/          (رحلة وشروط قبول لكل محطة بعد ما تتدمج)
 ├── auto-service/          (خدمة السيارات)
+│   └── baseline.md · work-orders-and-inspections.md · appointments.md · insurance-estimates.md · reports-and-settings.md
 └── dealership/            (معرض السيارات)
 ```
 
