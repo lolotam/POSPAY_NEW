@@ -46,6 +46,16 @@ export interface GLPostingInput {
    * tenant row, so a caller that already knows it does not pay for a second query.
    */
   currency?: string
+  /**
+   * The checks the caller runs on the LOCKED row of its accounts.
+   *
+   * A caller that knows the classification its accounts must carry (the root
+   * type of an income account, for instance) declares it here, and the writer
+   * runs it on the row it LOCKED: the classification the caller checks is the
+   * classification of the account at the instant of the write, and a change
+   * that waits for the lock is refused until the transaction commits.
+   */
+  accountChecks?: readonly GLAccountExpectation[]
 }
 
 /**
@@ -130,6 +140,50 @@ interface GLAccountRow {
   id: string
   name: string
   isActive: boolean
+  /** The company the account belongs to. */
+  tenantId: string
+  /** A group of accounts never carries a posting. */
+  isGroup: boolean
+  /** The side of the ledger the account belongs to (asset, liability, income, expense, equity). */
+  rootType: string
+}
+
+/**
+ * The row of an account, as the plan reads it on the LOCKED row.
+ *
+ * A caller that knows the classification its account must carry (the root
+ * type of an income account, for instance) declares it, and the writer runs
+ * the check on the row it LOCKED: the classification the caller checks is the
+ * classification of the account at the instant of the write, and a change
+ * that waits for the lock is refused until the transaction commits.
+ */
+export type GLLockedAccountRow = GLAccountRow
+
+/**
+ * The check a caller runs on the LOCKED row of one of its accounts.
+ *
+ * The row is null when the account is not one of the company of the voucher.
+ */
+export interface GLAccountExpectation {
+  accountId: string
+  check?: (row: GLLockedAccountRow | null) => void
+}
+
+/**
+ * The failure of a check a caller runs on the LOCKED row of one of its
+ * accounts.
+ *
+ * The code travels with the failure, so the route that asked for the posting
+ * answers the caller with the code of the refusal (GL_ACCOUNT_INVALID)
+ * instead of the sentence of the server.
+ */
+export class GLAccountInvalidError extends Error {
+  readonly code = 'GL_ACCOUNT_INVALID'
+
+  constructor(message: string) {
+    super(message)
+    this.name = 'GLAccountInvalidError'
+  }
 }
 
 /**
@@ -322,6 +376,9 @@ async function acquireGLLocks(tx: DbOrTx, plan: GLLockPlan): Promise<GLLockPlan>
         id: chartOfAccounts.id,
         name: chartOfAccounts.name,
         isActive: chartOfAccounts.isActive,
+        tenantId: chartOfAccounts.tenantId,
+        isGroup: chartOfAccounts.isGroup,
+        rootType: chartOfAccounts.rootType,
       })
       .from(chartOfAccounts)
       .where(inArray(chartOfAccounts.id, accounts))
@@ -395,6 +452,16 @@ export async function createGLEntries(
         throw new Error(`Posting date ${postingDate} is outside fiscal year "${fy.name}" (${fy.startDate} to ${fy.endDate})`)
       }
     }
+  }
+
+  // The checks of the caller run on the LOCKED row, BEFORE the generic
+  // checks of the writer: a caller that knows the classification its account
+  // must carry (the root type of an income account, for instance) refuses the
+  // voucher with its own error, and the row it reads is the row the
+  // transaction holds the lock on until it commits.
+  for (const expectation of input.accountChecks ?? []) {
+    const account = plan.accounts.get(expectation.accountId) ?? null
+    expectation.check?.(account)
   }
 
   // Validate all target accounts are active before posting.

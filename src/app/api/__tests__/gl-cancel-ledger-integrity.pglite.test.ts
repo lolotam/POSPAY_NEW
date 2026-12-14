@@ -47,9 +47,20 @@ let pglite: PGliteType
  */
 const mockRecordedSql: string[] = []
 
+/**
+ * The parameters of every recorded statement, in the order the statements ran.
+ *
+ * The values a statement carries are parameters, not text: the year a lock
+ * takes is read from the parameters of the statement that locks it, and not
+ * from its shape.
+ */
+const mockRecordedParams: unknown[][] = []
+
 jest.mock('@/lib/db/pool', () => {
   const textOf = (q: unknown): string =>
     typeof q === 'string' ? q : String((q as { text?: string } | null)?.text ?? '')
+  const paramsOf = (q: unknown, v?: unknown[]): unknown[] =>
+    Array.isArray(v) ? v : (q as { values?: unknown[] } | null)?.values ?? []
   const makePool = () => {
     const pool = pgliteAsPool(pglite)
     return {
@@ -61,6 +72,7 @@ jest.mock('@/lib/db/pool', () => {
           ...client,
           query: async (q: unknown, v?: unknown[]) => {
             mockRecordedSql.push(textOf(q))
+            mockRecordedParams.push(paramsOf(q, v))
             return original(q as string, v)
           },
         }
@@ -69,6 +81,7 @@ jest.mock('@/lib/db/pool', () => {
         const client = await pool.connect()
         try {
           mockRecordedSql.push(textOf(q))
+          mockRecordedParams.push(paramsOf(q, v))
           return await client.query(q as string, v)
         } finally {
           client.release()
@@ -259,6 +272,32 @@ function expectYearsLockedBeforeAccounts(): void {
   for (const year of years) {
     expect(year).toBeLessThan(firstAccount)
   }
+}
+
+/**
+ * Forgets the statements of the session, and their parameters with them.
+ *
+ * The two arrays are read side by side, so they are emptied together: a
+ * statement without its parameters would name the wrong year.
+ */
+function resetRecordedSql(): void {
+  mockRecordedSql.length = 0
+  mockRecordedParams.length = 0
+}
+
+/**
+ * The fiscal years the transaction locked, read from the parameters of the
+ * statements that lock a year.
+ *
+ * A year is locked with a KEY SHARE, and the year it is comes from the
+ * parameters of the statement: the statement is the same for every year, and
+ * only its parameter names the year.
+ */
+function lockedFiscalYearIds(): string[] {
+  return mockRecordedSql
+    .map((text, index) => ({ text, params: mockRecordedParams[index] }))
+    .filter(({ text }) => /fiscal_years/i.test(text) && /for key share/i.test(text))
+    .flatMap(({ params }) => params.map((value) => String(value)))
 }
 
 function jsonRequest(url: string, body: unknown): NextRequest {
@@ -462,7 +501,7 @@ describe('the ledger integrity of the cancellations (PGlite)', () => {
     await seedVoucher('work_order_part', workOrderId, '2025-06-30', FY2025)
     await seedVoucher('work_order_invoice', workOrderId, '2026-02-28', FY2026)
 
-    mockRecordedSql.length = 0
+    resetRecordedSql()
     const response = await updateWorkOrder(
       jsonRequest(`http://localhost/api/work-orders/${workOrderId}`, {
         status: 'cancelled',
@@ -485,7 +524,7 @@ describe('the ledger integrity of the cancellations (PGlite)', () => {
     expect(workOrder.status).toBe('cancelled')
   })
 
-  it('forfeits a layaway whose deposit sits in one year and whose forfeit posts in another, and writes both vouchers', async () => {
+  it('forfeits a layaway whose deposit sits in one year and whose forfeit posts in another, and keeps the receipts', async () => {
     const layawayId = randomUUID()
     await db.insert(schema.layaways).values({
       id: layawayId,
@@ -503,9 +542,57 @@ describe('the ledger integrity of the cancellations (PGlite)', () => {
       status: 'active',
       createdBy: USER_ID,
     })
-    await seedVoucher('layaway_payment', layawayId, '2025-06-30', FY2025)
+    // The receipt of the layaway, and the advance leg the ledger wrote for
+    // it: the leg that carries the party of the customer is the advance, and
+    // the leg of the drawer carries no party.
+    const advanceAccountId = '88888888-8888-4888-8888-888888888803'
+    await db.insert(schema.chartOfAccounts).values({
+      id: advanceAccountId,
+      tenantId: TENANT_ID,
+      name: 'Customer Advances',
+      accountNumber: '2300',
+      rootType: 'liability',
+      accountType: 'current_liability',
+      isGroup: false,
+      currency: 'KWD',
+      balance: '0.000',
+      isActive: true,
+    })
+    await db.insert(schema.layawayPayments).values({
+      tenantId: TENANT_ID,
+      layawayId,
+      amount: '10.000',
+      paymentMethod: 'cash',
+      receivedBy: USER_ID,
+    })
+    await db.insert(schema.glEntries).values([
+      {
+        tenantId: TENANT_ID,
+        postingDate: '2025-06-30',
+        accountId: ACCOUNT_A,
+        debit: '10.000',
+        credit: '0.000',
+        voucherType: 'layaway_payment',
+        voucherId: layawayId,
+        voucherNumber: 'LW-000901',
+        fiscalYearId: FY2025,
+      },
+      {
+        tenantId: TENANT_ID,
+        postingDate: '2025-06-30',
+        accountId: advanceAccountId,
+        debit: '0.000',
+        credit: '10.000',
+        partyType: 'customer',
+        partyId: CUSTOMER_ID,
+        voucherType: 'layaway_payment',
+        voucherId: layawayId,
+        voucherNumber: 'LW-000901',
+        fiscalYearId: FY2025,
+      },
+    ])
 
-    mockRecordedSql.length = 0
+    resetRecordedSql()
     const response = await forfeitLayaway(
       postRequest(`http://localhost/api/layaways/${layawayId}/forfeit`, {
         refundPercentage: 0,
@@ -515,12 +602,19 @@ describe('the ledger integrity of the cancellations (PGlite)', () => {
     )
 
     expect(response?.status).toBe(200)
-    // The deposit of 2025 is reversed, and the forfeit of 2026 is posted.
-    expect(await reversalLegs('layaway_payment')).toBe(2)
+    // The deposit of 2025 is NOT reversed: the money never left the drawer,
+    // and the ledger of the receipts stays as it is (station layaway cash,
+    // R07). The forfeit of 2026 is posted on top of it.
+    expect(await reversalLegs('layaway_payment')).toBe(0)
     expect(await voucherLegs('layaway_forfeit', layawayId)).toBe(2)
-    // The year of the deposit and the year of the forfeit are locked before
-    // the first account of the transaction.
+    // The year of the forfeit is locked before the first account of the
+    // transaction.
     expectYearsLockedBeforeAccounts()
+    // ONLY the year of the forfeit is locked: the deposit of 2025 sits in the
+    // ledger and the forfeiture never touches it, so its year is not locked
+    // at all.
+    const lockedYears = lockedFiscalYearIds()
+    expect(lockedYears).toEqual([FY2026])
 
     const [layaway] = await db
       .select()
@@ -564,7 +658,7 @@ describe('the ledger integrity of the cancellations (PGlite)', () => {
     await seedVoucher('payroll_run', runId, '2025-06-30', FY2025)
     await seedVoucher('salary_slip', slipId, '2026-02-28', FY2026)
 
-    mockRecordedSql.length = 0
+    resetRecordedSql()
     const response = await cancelPayrollRun(
       postRequest(`http://localhost/api/payroll-runs/${runId}/cancel`, {
         cancellationReason: 'The run was wrong',
@@ -604,7 +698,7 @@ describe('the ledger integrity of the cancellations (PGlite)', () => {
     await seedVoucher('sale', saleId, '2025-06-30', FY2025)
     await seedVoucher('payment', saleId, '2026-02-28', FY2026)
 
-    mockRecordedSql.length = 0
+    resetRecordedSql()
     const response = await voidSale(
       jsonRequest(`http://localhost/api/sales/${saleId}`, { voidReason: 'The customer returned it' }),
       { params: Promise.resolve({ id: saleId }) },
@@ -760,7 +854,7 @@ describe('the ledger integrity of the cancellations (PGlite)', () => {
     expect(await reversalLegs('payroll_run', runId)).toBe(0)
   })
 
-  it('rolls the forfeit of a layaway back when the ledger refuses the reversal', async () => {
+  it('rolls the forfeit of a layaway back when the ledger refuses the voucher', async () => {
     const layawayId = randomUUID()
     await db.insert(schema.layaways).values({
       id: layawayId,
@@ -778,12 +872,80 @@ describe('the ledger integrity of the cancellations (PGlite)', () => {
       status: 'active',
       createdBy: USER_ID,
     })
-    // The year of the deposit is closed: the reversal cannot be written.
-    await seedVoucher('layaway_payment', layawayId, '2027-01-15', FY2027_CLOSED)
+    // The receipts of the layaway sit in a closed year: they are never
+    // reversed, so the closed year does not stop the forfeiture.
+    // The receipt of the layaway, and the advance leg the ledger wrote for
+    // it: the leg that carries the party of the customer is the advance, and
+    // the leg of the drawer carries no party.
+    const advanceAccountId = '88888888-8888-4888-8888-888888888804'
+    await db.insert(schema.chartOfAccounts).values({
+      id: advanceAccountId,
+      tenantId: TENANT_ID,
+      name: 'Customer Advances',
+      accountNumber: '2301',
+      rootType: 'liability',
+      accountType: 'current_liability',
+      isGroup: false,
+      currency: 'KWD',
+      balance: '0.000',
+      isActive: true,
+    })
+    await db.insert(schema.layawayPayments).values({
+      tenantId: TENANT_ID,
+      layawayId,
+      amount: '10.000',
+      paymentMethod: 'cash',
+      receivedBy: USER_ID,
+    })
+    await db.insert(schema.glEntries).values([
+      {
+        tenantId: TENANT_ID,
+        postingDate: '2027-01-15',
+        accountId: ACCOUNT_A,
+        debit: '10.000',
+        credit: '0.000',
+        voucherType: 'layaway_payment',
+        voucherId: layawayId,
+        voucherNumber: 'LW-000902',
+        fiscalYearId: FY2027_CLOSED,
+      },
+      {
+        tenantId: TENANT_ID,
+        postingDate: '2027-01-15',
+        accountId: advanceAccountId,
+        debit: '0.000',
+        credit: '10.000',
+        partyType: 'customer',
+        partyId: CUSTOMER_ID,
+        voucherType: 'layaway_payment',
+        voucherId: layawayId,
+        voucherNumber: 'LW-000902',
+        fiscalYearId: FY2027_CLOSED,
+      },
+    ])
+
+    // The year of the forfeiture is closed: the voucher of the forfeiture
+    // cannot be written.
+    await db
+      .update(schema.accountingSettings)
+      .set({ currentFiscalYearId: FY2027_CLOSED })
+      .where(eq(schema.accountingSettings.tenantId, TENANT_ID))
+
+    // The ledger and the money of the customer before the forfeiture.
+    const rowsBefore = (
+      await db.select({ id: schema.glEntries.id }).from(schema.glEntries)
+        .where(eq(schema.glEntries.tenantId, TENANT_ID))
+    ).length
+    const [customerBefore] = await db
+      .select()
+      .from(schema.customers)
+      .where(eq(schema.customers.id, CUSTOMER_ID))
 
     const response = await forfeitLayaway(
       postRequest(`http://localhost/api/layaways/${layawayId}/forfeit`, {
-        refundPercentage: 0,
+        // A partial refund: the store credit is written before the voucher,
+        // so the rollback has something of the customer to roll back.
+        refundPercentage: 30,
         reason: 'The customer did not come back',
       }),
       { params: Promise.resolve({ id: layawayId }) },
@@ -800,5 +962,30 @@ describe('the ledger integrity of the cancellations (PGlite)', () => {
     expect(await reversalLegs('layaway_payment', layawayId)).toBe(0)
     // The forfeit itself was not posted either.
     expect(await voucherLegs('layaway_forfeit', layawayId)).toBe(0)
+
+    // The store credit of the refund rolled back with the voucher: the money
+    // of the customer, the credit transactions and the ledger are as they
+    // were before the forfeiture.
+    const [customerAfter] = await db
+      .select()
+      .from(schema.customers)
+      .where(eq(schema.customers.id, CUSTOMER_ID))
+    expect(customerAfter.balance).toBe(customerBefore.balance)
+    const creditTxns = await db
+      .select()
+      .from(schema.customerCreditTransactions)
+      .where(eq(schema.customerCreditTransactions.tenantId, TENANT_ID))
+    expect(creditTxns).toHaveLength(0)
+    const rowsAfter = (
+      await db.select({ id: schema.glEntries.id }).from(schema.glEntries)
+        .where(eq(schema.glEntries.tenantId, TENANT_ID))
+    ).length
+    expect(rowsAfter).toBe(rowsBefore)
+
+    // The company posts in 2026 again.
+    await db
+      .update(schema.accountingSettings)
+      .set({ currentFiscalYearId: FY2026 })
+      .where(eq(schema.accountingSettings.tenantId, TENANT_ID))
   })
 })
