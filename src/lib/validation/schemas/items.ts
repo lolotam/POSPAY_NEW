@@ -175,6 +175,8 @@ export const serialNumbersListSchema = paginatedSearchSchema.extend({
 // PUT /api/items/[id]
 export const updateItemSchema = createItemSchema.merge(optimisticLockSchema).extend({
   isActive: z.boolean().optional(),
+  // Omitted: the image stays. null or "": the image is removed.
+  imageUrl: z.string().max(2000).nullish(),
 })
 
 // PUT /api/categories/[id]

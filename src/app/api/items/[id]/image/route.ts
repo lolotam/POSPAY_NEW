@@ -3,7 +3,7 @@ import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { items } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { uploadToR2, deleteFromR2, keyFromUrl } from '@/lib/files'
 import { requireQuota, adjustFileStorage } from '@/lib/db/storage-quota'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -58,11 +58,13 @@ export async function POST(
         return NextResponse.json({ error: typeCheck.error, code: typeCheck.code }, { status: 400 })
       }
 
-      // Verify item exists
-      const item = await db.query.items.findFirst({
-        where: eq(items.id, itemId),
-        columns: { id: true, imageUrl: true, imageSize: true },
-      })
+      // The row of the item is locked before the object is written: every image
+      // of an item has one key, and the release of an update (PUT
+      // /api/items/[id]) takes the same lock before it removes that key.
+      const [item] = await db.select({ id: items.id, imageUrl: items.imageUrl, imageSize: items.imageSize })
+        .from(items)
+        .where(and(eq(items.id, itemId), eq(items.tenantId, session!.user.tenantId)))
+        .for('update')
 
       if (!item) {
         return NextResponse.json({ error: 'Item not found' }, { status: 404 })
@@ -119,10 +121,12 @@ export async function DELETE(
       if (!paramsParsed.success) return paramsParsed.response
       const { id: itemId } = paramsParsed.data
 
-      const item = await db.query.items.findFirst({
-        where: eq(items.id, itemId),
-        columns: { id: true, imageUrl: true, imageSize: true },
-      })
+      // Locked like the upload and the release of an update, so two removals
+      // never take the same size off the counter (PR #250 verify, P2).
+      const [item] = await db.select({ id: items.id, imageUrl: items.imageUrl, imageSize: items.imageSize })
+        .from(items)
+        .where(and(eq(items.id, itemId), eq(items.tenantId, session!.user.tenantId)))
+        .for('update')
 
       if (!item) {
         return NextResponse.json({ error: 'Item not found' }, { status: 404 })

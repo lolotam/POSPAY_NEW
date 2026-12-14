@@ -32,6 +32,7 @@ import {
   insuranceEstimateAttachments,
   items,
   staffDocuments,
+  tenants,
   vehicleDocuments,
   vehicleTypeDiagramViews,
 } from '@/lib/db/schema'
@@ -239,6 +240,14 @@ async function scanStorageKeyReferences(db: TenantDb, tenantId: string, url: str
     .where(and(eq(items.tenantId, tenantId), keyMatch(items.imageUrl, key)))
   references.push(...collectReferences('items', itemRows, ['imageUrl'], key))
 
+  // The logo of the company (PR #250 review): an item image or another row
+  // can name the same object, and releasing it must not take the logo.
+  const tenantRows = await db
+    .select({ id: tenants.id, logoUrl: tenants.logoUrl })
+    .from(tenants)
+    .where(and(eq(tenants.id, tenantId), keyMatch(tenants.logoUrl, key)))
+  references.push(...collectReferences('tenants', tenantRows, ['logoUrl'], key))
+
   // Station 4.13, T086: a document of the staff file names its object in the
   // staff_documents table, and the scan reads EVERY column that can hold the
   // key. The rows are read with the tenant in the predicate, so the answer is
@@ -389,7 +398,10 @@ export async function deleteObjectIfUnreferenced(
   url: string,
   tenantSlug: string,
   operation: string,
-  options?: { allowReservedKeySpace?: boolean },
+  // db: a transaction of the caller to run the reference scan in, so a caller
+  // that holds a lock does not wait for a second connection of the pool
+  // (PR #250 review). It must read every branch of the tenant.
+  options?: { allowReservedKeySpace?: boolean; db?: TenantDb },
 ): Promise<StorageDeletionOutcome> {
   const key = storageKeyOf(url)
 
@@ -413,7 +425,9 @@ export async function deleteObjectIfUnreferenced(
 
   let referenceCount = 0
   try {
-    referenceCount = (await storageKeyReferences(tenantId, url)).length
+    referenceCount = (options?.db
+      ? await scanStorageKeyReferences(options.db, tenantId, url)
+      : await storageKeyReferences(tenantId, url)).length
   } catch (error) {
     // Spec 007, review round 2 (CX-R2-06): the scan failed after the commit
     // of the transaction that released the object. The object stays, the

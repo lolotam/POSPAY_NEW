@@ -104,7 +104,7 @@
   "app/api/invites/[token]/accept/route.ts": 3,
   "app/api/item-batches/[id]/route.ts": 2,
   "app/api/items/[id]/batches/route.ts": 1,
-  "app/api/items/[id]/image/route.ts": 4,
+  "app/api/items/[id]/image/route.ts": 2,
   "app/api/items/[id]/reservations/route.ts": 1,
   "app/api/items/[id]/route.ts": 5,
   "app/api/items/[id]/serial-numbers/route.ts": 1,
