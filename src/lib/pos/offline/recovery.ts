@@ -78,6 +78,8 @@ export async function clearPartition(db:IDBDatabase,row:Locked,acks:Ack[],token:
 }
 export async function managerReset(db:IDBDatabase,row:Locked){
  const acks:Ack[]=await requestValue(db.transaction('receipts').objectStore('receipts').getAll(range(row)))
- const {token,publicKeys}=await send('devices/'+row.deviceId+'/reset',{userId:row.userId,acks:acks.map(a=>a.ack)})
- await clearPartition(db,row,acks,token,publicKeys)
+ const verified=acks.filter(a=>a.actionId&&a.ack)
+ if(!verified.length||verified.some(a=>a.state!=='final_disposition_confirmed'))throw Error('Pending obligations')
+ const {token,publicKeys}=await send('devices/'+row.deviceId+'/reset',{userId:row.userId,acks:verified.map(a=>a.ack)})
+ await clearPartition(db,row,verified,token,publicKeys)
 }

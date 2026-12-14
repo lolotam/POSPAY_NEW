@@ -70,3 +70,69 @@ it('reconciles 30 explicit batches from persisted reads after duplicate sends an
    expect(await read('activeOnly=false')).toEqual([])
  }finally{await f.pg.close()}
 },180000)
+
+it('verifies frozen handoff history before accepting the next revision',async()=>{
+ const f=await commands()
+ try{
+   const parent=f.make()
+   const order=await (await submit(parent)).json()
+   const {batch}=submitPortions({...order,localRevision:0})
+   const key=await crypto.subtle.importKey('jwk',f.key.privateKey.export({format:'jwk'}),{name:'ECDSA',namedCurve:'P-256'},false,['sign'])
+   const original=disposition(batch,'uncertain')
+   const send={...f.make(2,{operation:'kitchen.send',body:batch,clientOrderId:parent.clientOrderId,dependsOn:[parent.actionId]}),frozen:await freezeBatch(original,key)}
+   expect((await submit(send)).status).toBe(200)
+   function change(n:number,revision:number,state:string){
+     return f.make(n,{operation:'kitchen.handoff',body:{...original.history[1],revision,disposition:state,batchId:batch.batchId},
+       clientOrderId:parent.clientOrderId,dependsOn:[send.actionId]})
+   }
+   for(const [cmd,reason] of [[change(3,2,'handed'),'Revision changed'],[change(4,3,'not_handed'),'Manager verification required']] as const){
+     const response=await submit(cmd)
+     expect([response.status,await response.json()]).toEqual([409,expect.objectContaining({outcome:'conflict',reason})])
+   }
+   const accepted=change(5,3,'handed')
+   const ok=await submit(accepted)
+   expect([ok.status,await ok.json()]).toEqual([200,expect.objectContaining({batchId:batch.batchId,revision:3})])
+   expect((await submit(accepted)).status).toBe(200)
+   expect((await f.pg.query('select offline_delivery_required from kitchen_orders where tenant_id=$1 and id=$2',[f.a.tenantId,batch.batchId])).rows).toEqual([{offline_delivery_required:false}])
+ }finally{await f.pg.close()}
+},120000)
+
+import {POST as approve} from '../pos/offline/reviews/[reviewId]/approve/route'
+import {call} from '@/lib/db/test-support/offline-fixture'
+it('approves frozen kitchen work from a confirmed offline parent without substituting the reviewer',async()=>{
+ const f=await commands()
+ try{
+   const parent=f.make()
+   const order=await (await submit(parent)).json()
+   const {batch}=submitPortions({...order,localRevision:0})
+   const key=await crypto.subtle.importKey('jwk',f.key.privateKey.export({format:'jwk'}),{name:'ECDSA',namedCurve:'P-256'},false,['sign'])
+   const send={...f.make(2,{operation:'kitchen.send',body:batch,clientOrderId:parent.clientOrderId,dependsOn:[parent.actionId]}),frozen:await freezeBatch(disposition(batch,'handed'),key)}
+   const {tenantId}=f.scope
+   await f.pg.query("update pos_offline_grants set issued_at=now()-interval '25 hours',expires_at=now()-interval '1 hour' where tenant_id=$1 and id=$2",[tenantId,f.grantId])
+   expect((await submit(send)).status).toBe(409)
+   login(f.colleague,tenantId,'manager')
+   const [review]=(await f.pg.query<{id:string,chain_digest:string}>('select id,chain_digest from pos_offline_reviews where tenant_id=$1 and action_id=$2',[tenantId,send.actionId])).rows
+   const result=await call(approve,{decisionId:crypto.randomUUID(),expectedReviewVersion:'1',chainDigest:review.chain_digest,reason:'Verified handoff'},{reviewId:review.id})
+   expect([result.status,await result.json()]).toEqual([200,expect.objectContaining({result:expect.objectContaining({batchId:batch.batchId,id:order.id})})])
+   expect((await f.pg.query('select offline_handoff_by from kitchen_orders where tenant_id=$1 and id=$2',[tenantId,batch.batchId])).rows).toEqual([{offline_handoff_by:f.cashier}])
+ }finally{await f.pg.close()}
+},120000)
+
+import {cashBill,attempt} from '@/lib/db/test-support/offline-cash'
+it('rolls automatic preparation and sale back together on wrong quantities or invoice failure',async()=>{
+ const f=await commands()
+ try{
+   const key=await crypto.subtle.importKey('jwk',f.key.privateKey.export({format:'jwk'}),{name:'ECDSA',namedCurve:'P-256'},false,['sign'])
+   for(const i of [1,3]){
+     const {order,body,common}=await cashBill(f,i)
+     const {batch}=submitPortions({...order,localRevision:0})
+     if(i===1)batch.items[0].quantity++
+     else await f.pg.exec("alter table sales add constraint force_failure check (invoice_no is null) not valid")
+     const pay=f.make(i+1,{...common,operation:'sale.create',body:{...body,automatic:batch}})
+     const result=await attempt({...pay,frozen:await freezeBatch(batch,key)})
+     expect(result.status).toBe(409)
+   }
+   for(const tenant of [f.a,f.b])for(const table of ['kitchen_orders','sales','payments'])
+     expect((await f.pg.query('select id from '+table+' where tenant_id=$1',[tenant.tenantId])).rows).toEqual([])
+ }finally{await f.pg.close()}
+},120000)

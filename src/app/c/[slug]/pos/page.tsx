@@ -91,7 +91,7 @@ import {
   beginIntent,
   clearIntent,
   classifyResponse,
-  getPendingAttempt,
+  getPendingAttempt,restaurantPayment,
   markAttemptUnknown,
   recordOutcome,
   resolveSubmitAttempt,
@@ -109,6 +109,7 @@ import { CashierAutoPrint } from '@/components/restaurant/KitchenAutoPrintToggle
 import { KitchenPrintBaseline } from '@/components/restaurant/KitchenPrintBaseline'
 import { creationEvent } from '@/hooks/useKitchenAutoPrint'
 import { CashierBatches } from '@/components/restaurant/KitchenPrintActions'
+import { checkoutRecovery } from '@/lib/pos/offline/queue'
 import type { Prepared } from '@/lib/pos/offline/local'
 import { PreparedRegister } from '@/components/pos/PreparedRegister'
 import { OfflineReview } from '@/components/pos/OfflineReview'
@@ -1145,7 +1146,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     try {
       const result = await submitCheckout({ fetchImpl: fetch, attempt: stored })
       // F3: a 2xx is only a finished write when the answer of the sale can be read.
-      const outcome = result.networkError ? 'retry-same' : classifyResponse(result.status, { body: result.json })
+      const outcome = result.networkError || (restaurantPayment(stored) && result.status>=200 && result.status<300 && checkoutRecovery(stored,result.json).state==='review') ? 'retry-same' : classifyResponse(result.status, { body: result.json })
       recordOutcome(scope, outcome)
       if (outcome === 'done') {
         const sale = (result.json ?? {}) as SaleResponse
@@ -1170,7 +1171,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
             : t('posPage.serverDidNotConfirm')
         )
       } else if (outcome === 'conflict') {
-        setConflictNotice({ open: true, kind: pendingAttempt.kind })
+        if (!restaurantPayment(stored)) setConflictNotice({ open: true, kind: pendingAttempt.kind })
         toast.error(t('posPage.conflictDifferentContentShort'))
       } else {
         // The request certainly did not commit: the attempt is dropped.
@@ -1265,7 +1266,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
 
   /** Drops the stored attempt: the cashier decides that it must not be sent again. */
   function discardPendingAttempt() {
-    if (!pendingAttempt || !userId) return
+    if (!pendingAttempt || !userId || restaurantPayment(pendingAttempt)) return
     clearIntent({ tenantId, userId, kind: pendingAttempt.kind,billId:pendingAttempt.billId })
     setPendingAttempt(null)
     setRecoveryOpen(false)
@@ -3337,7 +3338,12 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
       // A stored attempt is never replaced by a new key: an answer that was lost must not
       // become a second sale (station 1.10, F1).
       if (resolved.conflict) {
-        setConflictNotice({ open: true, kind: 'sale' })
+        if (restaurantPayment(resolved.attempt)) {
+          setPendingAttempt(resolved.attempt)
+          setRecoveryOpen(true)
+        } else {
+          setConflictNotice({ open: true, kind: 'sale' })
+        }
         toast.error(t('posPage.conflictDifferentContent'))
         return
       }
@@ -3350,7 +3356,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
 
       const result = await submitCheckout({ fetchImpl: fetch, attempt: resolved.attempt })
       // F3: a 2xx is only a finished write when the answer of the sale can be read.
-      const outcome = result.networkError ? 'retry-same' : classifyResponse(result.status, { body: result.json })
+      const outcome = result.networkError || (restaurantPayment(resolved.attempt) && result.status>=200 && result.status<300 && checkoutRecovery(resolved.attempt,result.json).state==='review') ? 'retry-same' : classifyResponse(result.status, { body: result.json })
       recordOutcome({ tenantId, userId, kind: 'sale',billId:restaurantOrderId??undefined }, outcome)
       if (outcome === 'done') {
         const sale = (result.json ?? {}) as SaleResponse
@@ -3371,7 +3377,12 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
             : t('posPage.serverBusySale')
         )
       } else if (outcome === 'conflict') {
-        setConflictNotice({ open: true, kind: 'sale' })
+        if (restaurantPayment(resolved.attempt)) {
+          setPendingAttempt(resolved.attempt)
+          setRecoveryOpen(true)
+        } else {
+          setConflictNotice({ open: true, kind: 'sale' })
+        }
         toast.error(t('posPage.conflictDifferentContent'))
       } else {
         const error = result.json as { error?: string; code?: string; reason?: string } | null
@@ -3787,7 +3798,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
         isOpen={recoveryOpen && pendingAttempt !== null}
         onClose={() => setRecoveryOpen(false)}
         onResend={resendPendingAttempt}
-        onDiscard={requestDiscardPendingAttempt}
+        onDiscard={pendingAttempt && restaurantPayment(pendingAttempt) ? undefined : requestDiscardPendingAttempt}
         processing={processing}
       />
 

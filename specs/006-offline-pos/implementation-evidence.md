@@ -127,3 +127,75 @@ npx.cmd playwright test --list --project=ui-workflows 12-offline-pos 13-offline-
 Targeted TypeScript compiler API diagnostics covered 120 files, with zero diagnostics. Targeted ESLint passed. The shell build passed. Playwright discovered 10 tests in two workflows. An isolated Chromium run against the built loopback assets passed 10/10, including both languages and all four widths for locked shell recovery. These checks cover privacy and locked reloads. They do not establish authenticated layout, printing, peripheral behavior or an installed iPad recovery. T085 remains open. Full Jest and project-wide TypeScript are CI gates for T028 and T086. Independent reviews, pilot acceptance, PR and merge remain with the lead and PM. Automatic settlement batches belong to 5.7a.
 
 The first backend group passed 154/158 tests in 37/38 suites before the branch writer inventory correction. All four failures belonged to that inventory. The updated writer suite passed 18/18. The final targeted group passed 245/245 tests in 46/46 suites, exit 0, including the FK, tenant-id, branch scope and branch writer guards. A prior 245/245 run had emitted a late HTTP broadcast error. The delivery test now registers and restores a local broadcast processor, asserts no event on a stale revision and exactly one scoped event on success. Its isolated rerun and the final group exited cleanly. The 30-batch case was added after the initial backend run and passed alongside the original kitchen test. Counts across overlapping groups are not additive.
+
+## T089 financial contract check
+
+Both 5.0 writers use planTenders, sale finalisation and settleKitchen. Direct checkout verifies the locked restaurant prices. Completion with skipSaleCreation and the matching sale ID skips ordinary sale creation and retains the linked tip path. Cash is retained net of change and linked to the opening in recordSaleTenders. Shift drawer calculation uses the bounded payment and sale reads. postIfEnabled returns the effective setting and throws PostingRequiredError on a missing required result. The new late adjustment must use this helper. The restaurant writer has a legacy catch for recipe stock failure. Do not treat that catch as proof of financial atomicity. R1 late electronic collection and R3 on-account exposure remain disabled offline. R2 automatic loyalty earnings in the current sales route still use floating-point multiplication followed by Math.floor. Do not route affected offline customer settlements through that arithmetic.
+
+T090 and T092 passed the receipt, rollback and scope migration checks. T091 and the deletion portion of T093 remain open. With actual GL and chart rows in both tenants, the authorized deletion reaches delete-tenant.ts:440 and fails on chart_of_accounts_tenant_id_fkey. That pre-existing path does not explicitly remove gl_entries or chart_of_accounts. The rollback and tenant B preservation checks ran. No cascade or change to the deletion implementation was made.
+
+## Fable follow-up and 5.7a local scope
+
+- Reconciliation now separates reviewers from original cashiers. A terminal unpaid decision explicitly resolves blocked descendants with PARENT_REJECTED and an event. A financial descendant instead enters review with its full original amount.
+- Recovery uses database limits per network source and verified device/grant pair. Kitchen delivery fixtures run replay and include frozen disposition revisions.
+- K2 uses a disposable localhost database and real route writers, including both direct and synchronized command races and two reviewers. No DATABASE_URL_TEST was supplied here. T044, T051 and T096 remain pending PostgreSQL execution.
+- The 0169 snapshot is generated offline. Financial additions are nullable, preserving existing records. No additional migration or cascading money relation was introduced.
+- T091 and the deletion proof in T093 are blocked. With actual posted financial evidence the shared deletion routine leaves chart_of_accounts rows, then fails on chart_of_accounts_tenant_id_fkey. The financial fixture stays enabled. The lead owns delete-tenant.ts.
+- The prepared register is a separate render tree. Its durable queue and batch uploader replace the connected checkout's submit and completion callbacks. Unprovable legacy responses stay protected. A verified sale and a stable versioned completion share a strict local commit.
+- The approved cash lane accepts guest sales only. It does not invoke late KNET/card collection (R1), loyalty accrual/redemption (R2) or credit issuance (R3). Customer-linked loyalty is excluded because exact earning arithmetic is unavailable.
+
+### Phase 26 targeted validation, 2026-12-15
+
+The local gate was restricted to targeted Jest with one worker and targeted TypeScript diagnostics. Full Jest and project-wide tsc remain CI gates. These counts use the last run of each distinct group. Repeated and filtered runs are excluded.
+
+Each row below uses the command `node node_modules/jest/bin/jest.js --ci --maxWorkers=1 '<pattern>'`. Run the lines separately in PowerShell to capture each exit code.
+
+```powershell
+# scope  5 suites, 57 passed
+node node_modules/jest/bin/jest.js --ci --maxWorkers=1 'offline-migration.pglite|delete-tenant-fk-coverage.pglite|branch-(scope|writers)-ratchet|tenant-id-only-predicates-ratchet'
+# review  6 suites, 18 passed
+node node_modules/jest/bin/jest.js --ci --maxWorkers=1 'offline-(review|kitchen|quarantine|limits|delivery|origin).pglite'
+# money  6 suites, 14 passed
+node node_modules/jest/bin/jest.js --ci --maxWorkers=1 'offline-(close|settlement|receipt|money|money-disposition|reauthorization).pglite'
+# late  4 suites, 15 passed
+node node_modules/jest/bin/jest.js --ci --maxWorkers=1 'offline-(late-sale|audit|variance).pglite'
+# sync  7 suites, 14 passed
+node node_modules/jest/bin/jest.js --ci --maxWorkers=1 'offline-(sync|orders|pricing|savepoint|permanent-command|snapshot|grant).pglite'
+# ui  15 suites, 92 passed
+node node_modules/jest/bin/jest.js --ci --maxWorkers=1 '(RunningBillsModal|Offline(Bills|Lock|Payment|Queue|Review|Status|Ticket|Delivery)|LateSales|ShiftCloseModal|PaymentMethodReconciliationTable|receipt-i18n|order-to-kitchen-(payment|recovery))\.test'
+# unit  18 suites, 132 passed
+node node_modules/jest/bin/jest.js --ci --maxWorkers=1 '(offline-(authority|cash|checkout|crypto|documents|handoff|installation|local|money|partition-recovery|queue|reachability|store|sync|worker)|checkout-intent|post-if-enabled|tenders)\.test'
+# regression  12 suites, 95 passed
+node node_modules/jest/bin/jest.js --ci --maxWorkers=1 'order-to-kitchen-(settlement|settlement-rollback|settlement-validation|exact-money|parity|daily-voids|shift-voids|delivery|service-types).pglite|shift-expected-cash.pglite|qa-shift-cash-guard.pglite|pos-daily-summary/__tests__/route.timezone'
+# delete  1 suites, 1 passed, 1 failed
+node node_modules/jest/bin/jest.js --ci --maxWorkers=1 'offline-delete-tenant.pglite'
+# writers  4 suites, 62 passed
+node node_modules/jest/bin/jest.js --ci --maxWorkers=1 'b9-drawer-sale-finalisation.pglite|sale-idempotency(-rollback)?.pglite|branch-scope-strict-404.pglite'
+# access  5 suites, 7 passed
+node node_modules/jest/bin/jest.js --ci --maxWorkers=1 'offline-(device|credential|settings|parents).pglite|offline-credential.test'
+# sales  4 suites, 16 passed
+node node_modules/jest/bin/jest.js --ci --maxWorkers=1 'sales-list-(split-payment|void|scoped-money).test'
+```
+
+Across 87 distinct suites, 86 passed and 1 failed. 523 tests passed and 1 test failed. The isolated deletion suite passed its 0168 control and failed its 0169 fixture on the existing chart FK described above. There was no failed new edge in the FK coverage guard. The initial review group reported all 18 passing but exited with an asynchronous HTTP broadcast after teardown. A verbose rerun also showed background requests. The shared test fixture now installs the in-process broadcast processor per test and restores it afterward. The final review group exited cleanly. The delivery test still verifies actual post-commit messages.
+
+- `node node_modules/jest/bin/jest.js --ci --maxWorkers=1 --silent=false -t 'SC-001' 'offline-sync.pglite'` reported 33,517 ms for stable authorized recovery of 40 orders. This measures the local scripted scenario only.
+- `npm.cmd run build:offline` succeeded. Playwright ran the isolated Chromium workflows 12, 13 and 14 with one worker against the built assets and fixture routes. 20 passed including the simulated outage and the 50 interrupted attempts. Workflow 14 passed its eight Arabic and English width combinations again after the review UI changes. The temporary loopback server and runner configuration were removed. `npx.cmd playwright test --list --project=ui-workflows` listed 761 tests in 18 files.
+- Targeted TypeScript compiler API diagnostics covered 169 selected roots including offline workflows and affected route and UI files. No syntactic or semantic diagnostics.
+- `npm.cmd run validate:migrations` passed with 170 files, 0000 through 0169. Offline Drizzle comparison of the refreshed 0169 snapshot reported no schema changes. No database migration was applied.
+- `npx.cmd eslint .` initially failed on 10 errors in generated minified public/pos-shell.js. ESLint now ignores that output file. The source modules remain linted. The rerun passed with 0 errors and 151 warnings.
+- K2 **not run: no local Postgres**. With a disposable localhost DATABASE_URL_TEST, the lead can run `node node_modules/jest/bin/jest.js --ci --maxWorkers=1 'offline-(review|settlement)-concurrency.pg.test'` on PostgreSQL 18. This is outstanding for T044, T051 and T096. Physical printing, iPad restart, pilot measurements, independent review and release remain outstanding.
+
+### Financial scope and evidence
+
+T089 checked the contract and the relevance of R1–R3. For each of T090–T139 the guest cash path has no runtime dependency on R1 (late electronic collections), R2 (loyalty arithmetic) or R3 (credit-limit enforcement). No result here certifies those capabilities. This slice excludes customer-linked settlement, card, KNET, credit and loyalty. The prepared register uses OfflinePayment in the isolated shell. The connected POSPaymentModal, RegisterLayout and shift and return overlays are not imported into that shell.
+
+The F3 reference uses KWD 20.000 opening cash and 35.750 retained cash, giving 55.750 expected and no variance at that count. M1 covers KWD 4.750 already counted in full, received separately in full, and split 3.000 counted plus 1.750 separately received. In the split posted case the adjustment debits Cash Over/Short and credits Cash for 3.000. The submitted closure stays unchanged. With posting disabled no GL or adjustment is created. Required posting failures leave the review open with 4.750 outstanding. The closed-shift tests include collected and interrupted attempts whose original bill had not yet been created.
+
+The single 0169 migration adds 22 nullable columns in this slice. No financial backfill or new ledger table is required.
+
+- `restaurant_orders` adds `pending_offline_action_id`.
+- `sales` adds `offline_receipt_no`. The final invoice uses the existing `invoice_no`.
+- `pos_offline_actions` adds `offline_receipt_no`, `sale_id`, `currency`, `amount`, `cash_retained`.
+- `pos_offline_reviews` adds `original_amount`, `unresolved_amount`, `currency`, `result_sale_id`, `reconciliation_reference`.
+- `pos_offline_action_events` adds `opening_entry_id`, `closing_entry_id`, `sale_id`, `currency`, `sale_amount`, `cash_retained`, `cash_already_counted`, `cash_received_separately`, `auto_post_sales`, `adjustment_voucher_id`.

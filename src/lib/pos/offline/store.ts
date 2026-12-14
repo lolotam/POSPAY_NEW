@@ -137,3 +137,40 @@ export function completed(tx:IDBTransaction){
     tx.onabort=()=>reject(tx.error??Error('Transaction aborted'))
   })
 }
+
+export async function preserveLegacy(db:IDBDatabase,scope:Partition,key:CryptoKey,attempts:import('../checkout-intent').CheckoutAttempt[]){
+ const encrypted=await Promise.all(attempts.map(async attempt=>({
+   id:'legacy:'+attempt.key,record:await seal(scope,'legacy:'+attempt.key,key,JSON.stringify(attempt))
+ })))
+ const tx=db.transaction('snapshots','readwrite',{durability:'strict'})
+ const store=tx.objectStore('snapshots')
+ for(const row of encrypted)store.put(row.record,[...partitionKey(scope),row.id])
+ const records=store.getAll(IDBKeyRange.bound([...partitionKey(scope),'legacy:'],[...partitionKey(scope),'legacy;']))
+ const ids=store.getAllKeys(IDBKeyRange.bound([...partitionKey(scope),'legacy:'],[...partitionKey(scope),'legacy;']))
+ await completed(tx)
+ return Promise.all(records.result.map(async(record,i)=>JSON.parse(await read(scope,String((ids.result[i] as IDBValidKey[]).at(-1)),key,record)) as import('../checkout-intent').CheckoutAttempt))
+}
+
+export async function openingMarker(openingId:string){
+ const bytes=new TextEncoder().encode('offline-opening:'+openingId)
+ return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))).join('.')
+}
+export async function hasPendingMoney(openingId:string){
+ if(typeof indexedDB==='undefined')return false
+ const db=await openStore()
+ try{
+   const marker=await openingMarker(openingId)
+   const tx=db.transaction('actions')
+   return await new Promise<boolean>((resolve,reject)=>{
+     const cursor=tx.objectStore('actions').openCursor()
+     cursor.onerror=()=>reject(cursor.error)
+     cursor.onsuccess=()=>{
+       const current=cursor.result
+       if(!current)return resolve(false)
+       const row=current.value
+       if(row.moneyOpening===marker&&!['confirmed','resolved'].includes(row.state))return resolve(true)
+       current.continue()
+     }
+   })
+ }finally{db.close()}
+}

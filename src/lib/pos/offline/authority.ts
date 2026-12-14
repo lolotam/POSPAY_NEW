@@ -34,3 +34,11 @@ export function assessAuthority(grant: Authority, previous: Checkpoint | null, n
   const status = remaining === 0 ? 'expired' : remaining <= hour ? 'warning' : 'active'
   return { status, remaining, checkpoint: { ...now, elapsed } }
 }
+
+const fields=new Set(['restaurantOrderId','expectedUpdatedAt','orderType','warehouseId','posOpeningEntryId','cartItems',
+ 'total','subtotal','discount','tax','tipAmount','payments','discountType','discountReason'])
+export function cashOnly(request:Record<string,unknown>){
+ const rows=request.payments
+ return Object.keys(request).every(k=>fields.has(k))&&Array.isArray(rows)&&rows.length===1&&rows[0]?.method==='cash'&&
+   typeof rows[0].amount==='string'&&Object.keys(rows[0]).every(key=>key==='method'||key==='amount')
+}

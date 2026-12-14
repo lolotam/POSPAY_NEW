@@ -19,3 +19,11 @@ it('deduplicates uncertain outcomes and avoids multiple retry requests',async()=
  expect(screen.getByText(/Waiting actions 1/)).toBeVisible()
  expect(screen.getByText(/Refresh failed/)).toBeVisible()
 })
+
+it('counts protected money once and distinguishes it from an ordinary upload',()=>{
+ const action={actionId:'a',clientOrderId:'o',state:'prepared_uncertain',capturedAt:'2026-12-15',operation:'sale.create',body:{amount:'4.750',currency:'KWD'}}
+ render(<OfflineQueue locale="en" actions={[action,action]} retry={async()=>{}}/>)
+ expect(screen.getByText(/Waiting actions 1/)).toBeVisible()
+ expect(screen.getByText(/4.750 KWD/)).toBeVisible()
+ expect(screen.getByText('Verify cash collection')).toBeVisible()
+})

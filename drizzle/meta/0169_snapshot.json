@@ -22562,6 +22562,39 @@
         }
       },
       "indexes": {
+        "offline_cash_closing": {
+          "name": "offline_cash_closing",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "branch_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "opening_entry_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "idx_pos_closing_entries_opening": {
           "name": "idx_pos_closing_entries_opening",
           "columns": [
@@ -22869,6 +22902,66 @@
       "name": "pos_offline_action_events",
       "schema": "",
       "columns": {
+        "opening_entry_id": {
+          "name": "opening_entry_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "closing_entry_id": {
+          "name": "closing_entry_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sale_id": {
+          "name": "sale_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "currency": {
+          "name": "currency",
+          "type": "varchar(3)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sale_amount": {
+          "name": "sale_amount",
+          "type": "numeric(14, 3)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cash_retained": {
+          "name": "cash_retained",
+          "type": "numeric(14, 3)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cash_already_counted": {
+          "name": "cash_already_counted",
+          "type": "numeric(14, 3)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cash_received_separately": {
+          "name": "cash_received_separately",
+          "type": "numeric(14, 3)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "auto_post_sales": {
+          "name": "auto_post_sales",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "adjustment_voucher_id": {
+          "name": "adjustment_voucher_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "id": {
           "name": "id",
           "type": "uuid",
@@ -22951,6 +23044,50 @@
         }
       },
       "indexes": {
+        "offline_late_once": {
+          "name": "offline_late_once",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "sale_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "event_type = 'late_sale_reconciled'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "offline_adjustment_once": {
+          "name": "offline_adjustment_once",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "adjustment_voucher_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "adjustment_voucher_id IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "offline_decision_once": {
           "name": "offline_decision_once",
           "columns": [
@@ -23014,6 +23151,46 @@
         }
       },
       "foreignKeys": {
+        "offline_cash_close_fk": {
+          "name": "offline_cash_close_fk",
+          "tableFrom": "pos_offline_action_events",
+          "tableTo": "pos_closing_entries",
+          "columnsFrom": [
+            "tenant_id",
+            "branch_id",
+            "opening_entry_id",
+            "closing_entry_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "branch_id",
+            "opening_entry_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "offline_cash_event_fk": {
+          "name": "offline_cash_event_fk",
+          "tableFrom": "pos_offline_action_events",
+          "tableTo": "pos_offline_actions",
+          "columnsFrom": [
+            "tenant_id",
+            "branch_id",
+            "action_id",
+            "opening_entry_id",
+            "sale_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "branch_id",
+            "id",
+            "pos_opening_entry_id",
+            "sale_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
         "pos_offline_action_events_tenant_fk": {
           "name": "pos_offline_action_events_tenant_fk",
           "tableFrom": "pos_offline_action_events",
@@ -23083,6 +23260,10 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
+        "offline_late_evidence": {
+          "name": "offline_late_evidence",
+          "value": "(event_type <> 'late_sale_reconciled' AND opening_entry_id IS NULL AND closing_entry_id IS NULL AND sale_id IS NULL AND currency IS NULL AND sale_amount IS NULL AND cash_retained IS NULL AND cash_already_counted IS NULL AND cash_received_separately IS NULL AND auto_post_sales IS NULL AND adjustment_voucher_id IS NULL) OR (event_type = 'late_sale_reconciled' AND opening_entry_id IS NOT NULL AND closing_entry_id IS NOT NULL AND sale_id IS NOT NULL AND currency IS NOT NULL AND sale_amount IS NOT NULL AND cash_retained IS NOT NULL AND cash_already_counted IS NOT NULL AND cash_received_separately IS NOT NULL AND auto_post_sales IS NOT NULL AND actor_user_id IS NOT NULL AND decision_id IS NOT NULL AND action_id IS NOT NULL AND review_id IS NOT NULL AND review_revision IS NOT NULL AND currency ~ '^[A-Z]{3}$' AND cash_already_counted>=0 AND cash_received_separately>=0 AND cash_retained=cash_already_counted+cash_received_separately AND cash_retained<=sale_amount AND (adjustment_voucher_id IS NOT NULL)=(auto_post_sales AND cash_already_counted>0))"
+        },
         "pos_offline_action_events_rule_0": {
           "name": "pos_offline_action_events_rule_0",
           "value": "review_revision IS NULL OR review_revision > 0"
@@ -23098,6 +23279,36 @@
       "name": "pos_offline_actions",
       "schema": "",
       "columns": {
+        "offline_receipt_no": {
+          "name": "offline_receipt_no",
+          "type": "varchar(64)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sale_id": {
+          "name": "sale_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "currency": {
+          "name": "currency",
+          "type": "varchar(3)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "amount": {
+          "name": "amount",
+          "type": "numeric(14, 3)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cash_retained": {
+          "name": "cash_retained",
+          "type": "numeric(14, 3)",
+          "primaryKey": false,
+          "notNull": false
+        },
         "kitchen_order_id": {
           "name": "kitchen_order_id",
           "type": "uuid",
@@ -23282,6 +23493,100 @@
         }
       },
       "indexes": {
+        "offline_cash_parent": {
+          "name": "offline_cash_parent",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "branch_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "restaurant_order_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "offline_action_receipt": {
+          "name": "offline_action_receipt",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "offline_receipt_no",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "offline_receipt_no IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "offline_cash_source": {
+          "name": "offline_cash_source",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "branch_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "pos_opening_entry_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "sale_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "offline_action_tenant": {
           "name": "offline_action_tenant",
           "columns": [
@@ -23558,6 +23863,42 @@
         }
       },
       "foreignKeys": {
+        "offline_cash_sale_fk": {
+          "name": "offline_cash_sale_fk",
+          "tableFrom": "pos_offline_actions",
+          "tableTo": "sales",
+          "columnsFrom": [
+            "tenant_id",
+            "branch_id",
+            "restaurant_order_id",
+            "sale_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "branch_id",
+            "restaurant_order_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "offline_cash_receipt_fk": {
+          "name": "offline_cash_receipt_fk",
+          "tableFrom": "pos_offline_actions",
+          "tableTo": "sales",
+          "columnsFrom": [
+            "tenant_id",
+            "sale_id",
+            "offline_receipt_no"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "id",
+            "offline_receipt_no"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
         "offline_action_batch": {
           "name": "offline_action_batch",
           "tableFrom": "pos_offline_actions",
@@ -23725,6 +24066,18 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
+        "offline_action_format": {
+          "name": "offline_action_format",
+          "value": "offline_receipt_no IS NULL OR offline_receipt_no ~ '^OFF-[A-F0-9]{8}-[0-9]{8,}$'"
+        },
+        "offline_action_money": {
+          "name": "offline_action_money",
+          "value": "(operation <> 'sale.create' AND amount IS NULL AND currency IS NULL AND cash_retained IS NULL AND offline_receipt_no IS NULL) OR (operation = 'sale.create' AND currency IS NOT NULL AND currency ~ '^[A-Z]{3}$' AND amount IS NOT NULL AND amount >= 0 AND cash_retained IS NOT NULL AND cash_retained BETWEEN 0 AND amount)"
+        },
+        "offline_action_invoice": {
+          "name": "offline_action_invoice",
+          "value": "sale_id IS NULL OR (restaurant_order_id IS NOT NULL AND operation IN ('sale.create','order.complete'))"
+        },
         "offline_batch_parent": {
           "name": "offline_batch_parent",
           "value": "kitchen_order_id IS NULL OR restaurant_order_id IS NOT NULL"
@@ -23735,7 +24088,7 @@
         },
         "pos_offline_actions_rule_1": {
           "name": "pos_offline_actions_rule_1",
-          "value": "operation IN ('order.create','order.update','line.add','line.update','line.remove','kitchen.send','kitchen.handoff')"
+          "value": "operation IN ('order.create','order.update','line.add','line.update','line.remove','kitchen.send','kitchen.handoff','sale.create','order.complete')"
         },
         "pos_offline_actions_rule_2": {
           "name": "pos_offline_actions_rule_2",
@@ -23751,7 +24104,7 @@
         },
         "pos_offline_actions_rule_5": {
           "name": "pos_offline_actions_rule_5",
-          "value": "state IN ('queued','uploading','unknown','blocked','conflict','rejected','quarantined','confirmed','resolved')"
+          "value": "state IN ('queued','uploading','unknown','blocked','conflict','rejected','quarantined','confirmed','resolved','prepared_uncertain')"
         }
       },
       "isRLSEnabled": false
@@ -24772,6 +25125,36 @@
       "name": "pos_offline_reviews",
       "schema": "",
       "columns": {
+        "original_amount": {
+          "name": "original_amount",
+          "type": "numeric(14, 3)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "unresolved_amount": {
+          "name": "unresolved_amount",
+          "type": "numeric(14, 3)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "currency": {
+          "name": "currency",
+          "type": "varchar(3)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "result_sale_id": {
+          "name": "result_sale_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reconciliation_reference": {
+          "name": "reconciliation_reference",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": false
+        },
         "id": {
           "name": "id",
           "type": "uuid",
@@ -24996,6 +25379,23 @@
         }
       },
       "foreignKeys": {
+        "offline_cash_review_fk": {
+          "name": "offline_cash_review_fk",
+          "tableFrom": "pos_offline_reviews",
+          "tableTo": "sales",
+          "columnsFrom": [
+            "tenant_id",
+            "branch_id",
+            "result_sale_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "branch_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
         "pos_offline_reviews_tenant_fk": {
           "name": "pos_offline_reviews_tenant_fk",
           "tableFrom": "pos_offline_reviews",
@@ -25046,9 +25446,13 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
+        "offline_exposure": {
+          "name": "offline_exposure",
+          "value": "(original_amount IS NULL AND unresolved_amount IS NULL AND currency IS NULL) OR (original_amount IS NOT NULL AND unresolved_amount IS NOT NULL AND currency IS NOT NULL AND currency ~ '^[A-Z]{3}$' AND unresolved_amount BETWEEN 0 AND original_amount AND (resolved_at IS NULL OR unresolved_amount=0))"
+        },
         "pos_offline_reviews_rule_0": {
           "name": "pos_offline_reviews_rule_0",
-          "value": "category IN ('conflict','quarantine','stock','delivery')"
+          "value": "category IN ('conflict','quarantine','stock','delivery','late_sale')"
         },
         "pos_offline_reviews_rule_1": {
           "name": "pos_offline_reviews_rule_1",
@@ -29956,6 +30360,12 @@
       "name": "restaurant_orders",
       "schema": "",
       "columns": {
+        "pending_offline_action_id": {
+          "name": "pending_offline_action_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "client_order_id": {
           "name": "client_order_id",
           "type": "uuid",
@@ -30399,6 +30809,25 @@
             "created_by"
           ],
           "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "offline_cash_guard_fk": {
+          "name": "offline_cash_guard_fk",
+          "tableFrom": "restaurant_orders",
+          "tableTo": "pos_offline_actions",
+          "columnsFrom": [
+            "tenant_id",
+            "branch_id",
+            "id",
+            "pending_offline_action_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "branch_id",
+            "restaurant_order_id",
             "id"
           ],
           "onDelete": "no action",
@@ -32272,6 +32701,12 @@
       "name": "sales",
       "schema": "",
       "columns": {
+        "offline_receipt_no": {
+          "name": "offline_receipt_no",
+          "type": "varchar(64)",
+          "primaryKey": false,
+          "notNull": false
+        },
         "id": {
           "name": "id",
           "type": "uuid",
@@ -32552,6 +32987,88 @@
         }
       },
       "indexes": {
+        "offline_sale_receipt": {
+          "name": "offline_sale_receipt",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "offline_receipt_no",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "offline_receipt_no IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "offline_cash_invoice": {
+          "name": "offline_cash_invoice",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "branch_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "restaurant_order_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "offline_cash_association": {
+          "name": "offline_cash_association",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "offline_receipt_no",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "idx_sales_cost_center_id": {
           "name": "idx_sales_cost_center_id",
           "columns": [
@@ -33080,6 +33597,10 @@
       },
       "policies": {},
       "checkConstraints": {
+        "offline_sale_format": {
+          "name": "offline_sale_format",
+          "value": "offline_receipt_no IS NULL OR offline_receipt_no ~ '^OFF-[A-F0-9]{8}-[0-9]{8,}$'"
+        },
         "sales_origin_branch_and_return_together_check": {
           "name": "sales_origin_branch_and_return_together_check",
           "value": "(\"sales\".\"original_branch_id\" IS NULL) = (\"sales\".\"return_against\" IS NULL)"

@@ -51,18 +51,18 @@ export async function sendBatch(ids:string[],send:()=>Promise<{actionId:string,o
  return Object.fromEntries(ids.map(id=>[id,responses.find(row=>row.actionId===id)?.outcome??'unknown']))
 }
 
-import {freezeBatch,type LocalBatch,hashRecord,restore,signRecord,type QueueContext,type Stored} from './queue'
+import {activePreparation,accept,freezeBatch,type LocalBatch,hashRecord,restore,signRecord,type QueueContext,type Stored} from './queue'
 import {partitionKey,seal,type Envelope} from './crypto'
 import {completed} from './store'
 
 type Pending=Command & {settledSnapshot?:string,manifest?:string,state:string,reason?:string}
-type Result={actionId:string,outcome:string,reason?:string}
+type Result={saleId?:string,restaurantOrderId?:string,updatedAt?:string,actionId:string,outcome:string,reason?:string}
 export function pendingBatch(actions:Pending[]){
  const blocked=new Set<string>()
  const ready:Command[]=[]
  let size=0
  for(const row of actions){
-   if(['confirmed','resolved'].includes(row.state))continue
+   if(row.state==='confirmed')continue
    if(!['queued','uploading','unknown','retry','blocked'].includes(row.state)||row.dependsOn.some(id=>blocked.has(id))){
      blocked.add(row.actionId);continue
    }
@@ -77,7 +77,19 @@ export function pendingBatch(actions:Pending[]){
  }
  return ready
 }
-async function record(db:IDBDatabase,q:QueueContext,rows:Result[],manifests?:Map<string,Envelope>,revisions?:Map<string,number>){
+export async function record(db:IDBDatabase,q:QueueContext,rows:Result[],manifests?:Map<string,Envelope>,revisions?:Map<string,number>){
+ if(rows.some(r=>['confirmed','replayed'].includes(r.outcome))){
+   const saved=await restore(db,q)
+   for(const r of rows){
+     const payment=saved.actions.find(a=>a.actionId===r.actionId&&a.operation==='sale.create'&&a.state!=='confirmed')
+     if(!payment||!['confirmed','replayed'].includes(r.outcome))continue
+     const bill=saved.bills.find(b=>(b.paymentId??b.tail)===payment.actionId)
+     if(!bill||!r.saleId||!r.restaurantOrderId||!r.updatedAt||!Number.isFinite(Date.parse(r.updatedAt))||
+        (bill.restaurantOrderId&&bill.restaurantOrderId!==r.restaurantOrderId))throw Error('Unproven settlement')
+     await accept(db,q,{...bill,restaurantOrderId:r.restaurantOrderId,confirmedVersion:r.updatedAt},'order.complete',
+       {saleId:r.saleId,status:'completed',skipSaleCreation:true,expectedUpdatedAt:r.updatedAt},payment.actionId)
+   }
+ }
  const tx=db.transaction(revisions?['actions','bills']:['actions'],'readwrite',{durability:'strict'})
  // A new handoff between signing and publication invalidates the whole freeze.
  for(const [id,revision] of revisions??[]){
@@ -91,7 +103,7 @@ async function record(db:IDBDatabase,q:QueueContext,rows:Result[],manifests?:Map
    get.onsuccess=()=>{
      const old:Stored=get.result
      if(!old||old.state==='confirmed'||old.state==='resolved')return
-     store.put({...old,settledSnapshot:['confirmed','resolved','replayed'].includes(row.outcome)?q.snapshotId:undefined,manifest:old.manifest??manifests?.get(row.actionId),state:row.outcome==='replayed'?'confirmed':row.outcome,reason:row.reason},key)
+     store.put({...old,settledSnapshot:['confirmed','resolved','replayed'].includes(row.outcome)?q.snapshotId:undefined,manifest:old.manifest??manifests?.get(row.actionId),state:row.outcome==='replayed'?'confirmed':row.outcome,reason:row.reason??undefined},key)
    }
  }
  await completed(tx)
@@ -107,7 +119,7 @@ export async function syncOnce(db:IDBDatabase,q:QueueContext,signal:AbortSignal,
    localStorage.getItem('pospay-register-partition')===JSON.stringify(partitionKey(q.scope))&&!signal.aborted
  if(!matches()||!await q.check())throw Error('Register changed')
  const saved=await restore(db,q)
- const ready=pendingBatch(saved.actions)
+ const ready=pendingBatch(saved.actions.map(a=>a.state==='prepared_uncertain'&&!a.reason&&!activePreparation(q,a.actionId)?{...a,state:'queued'}:a))
  // Fetch every page before applying any server change. Never replace local evidence.
  async function refresh(){
    const outcomes:Result[]=[]
@@ -150,8 +162,9 @@ export async function syncOnce(db:IDBDatabase,q:QueueContext,signal:AbortSignal,
    }
    const frozen:Record<string,Command['frozen']>={}
    for(const item of group){
-     if(item.operation!=='kitchen.send')continue
-     const batch=saved.bills.find(b=>b.clientOrderId===id)?.batches?.find(b=>b.batchId===(item.body as LocalBatch).batchId)
+     const source=item.operation==='kitchen.send'?item.body as LocalBatch:(item.body as {automatic?:LocalBatch}).automatic
+     if(!source)continue
+     const batch=saved.bills.find(b=>b.clientOrderId===id)?.batches?.find(b=>b.batchId===source.batchId)??source
      if(!batch)throw Error('Incomplete handoff history')
      item.frozen=await freezeBatch(batch,q.signingKey)
      frozen[item.actionId]=item.frozen
@@ -236,8 +249,9 @@ export type Presentations=Record<string,'original'|'copy'|'uploading'|'confirmed
 export function presentationState(actions:{operation:string,body:object,state:string,manifest?:string}[]){
  const result:Presentations={}
  for(const action of actions){
-   if(action.operation!=='kitchen.send')continue
-   result[(action.body as LocalBatch).batchId]=action.state==='confirmed'?'confirmed':
+   const source=action.operation==='kitchen.send'?action.body as LocalBatch:(action.body as {automatic?:LocalBatch}).automatic
+   if(!source)continue
+   result[source.batchId]=action.state==='confirmed'?'confirmed':
      action.state==='uploading'?'uploading':action.manifest||action.state!=='queued'?'copy':'original'
  }
  return result

@@ -3,6 +3,7 @@ import {useState} from 'react'
 import {RegisterChoice} from './RegisterChoice'
 import {Input} from '@ui-sdk/react/input'
 import {addMoney,mulMoney,sumMoney} from '@/lib/money'
+import {OfflinePayment} from './OfflinePayment'
 import {OfflineTicket} from './OfflineTicket'
 import re from '../../../messages/en/restaurant.json'
 import ra from '../../../messages/ar/restaurant.json'
@@ -12,11 +13,11 @@ import ar from '../../../messages/ar/pos.json'
 
 type Product={id:string,name:string,price:string}
 export interface RegisterMenu {
- kitchen?:boolean,currency:string,menu:Product[],links:(Product & {itemId:string})[],tables:{id:string,name:string,status:string}[],bills:LocalBill[]
+ taxes?:import('@/lib/pos/offline/cash').CashRules['taxes'],allowTip?:boolean,kitchen?:boolean,currency:string,menu:Product[],links:(Product & {itemId:string})[],tables:{id:string,name:string,status:string}[],bills:LocalBill[]
 }
 export type SaveBill=(bill:LocalBill,operation:string,body:object)=>Promise<LocalBill>
 const control='min-h-[44px] min-w-[44px] rounded border border-pp-border px-3 py-2'
-export function OfflineBills({data,locale,save,states}:{states?:import('@/lib/pos/offline/sync').Presentations,data:RegisterMenu,locale:string,save:SaveBill}){
+export function OfflineBills({data,locale,save,states,register,liveBills}:{liveBills?:LocalBill[],register?:import('@/lib/pos/offline/local').Unlocked,states?:import('@/lib/pos/offline/sync').Presentations,data:RegisterMenu,locale:string,save:SaveBill}){
  const t=(locale==='ar'?ar:en).offlineBills
  const [bills,setBills]=useState(data.bills)
  const [current,select]=useState<string>()
@@ -26,7 +27,11 @@ export function OfflineBills({data,locale,save,states}:{states?:import('@/lib/po
  const [selected,choose]=useState<string[]>([])
  const [busy,work]=useState(false)
  const [failed,fail]=useState(false)
- const bill=bills.find(b=>b.clientOrderId===current)
+ const selectedBill=bills.find(b=>b.clientOrderId===current)
+ // A sale confirmation persists a newer tail with its linked completion.
+ // Report subsequent kitchen handoffs against that version.
+ const latest=liveBills?.find(b=>b.clientOrderId===current)
+ const bill=latest&&selectedBill&&latest.localRevision>selectedBill.localRevision?latest:selectedBill
  const lines=bill?.items??[]
  const currency=data.currency
  const total=sumMoney(lines.map(i=>mulMoney(i.unitPrice,String(i.quantity),currency)),currency)
@@ -55,7 +60,8 @@ export function OfflineBills({data,locale,save,states}:{states?:import('@/lib/po
    return commit({...bill,items},quantity?'line.update':'line.remove',quantity?{id,quantity}:{id})
  }
  return <section data-testid="offline-bills" className="space-y-2 text-start">
-   <p>{t.stale}</p><p>{t.unavailable}</p>
+   <p>{t.stale}</p><p>{register?.q.cashEnabled?(locale==='ar'?ar:en).offlineLimits.cash:t.unavailable}</p>
+   <fieldset className="min-w-0 space-y-2" disabled={!!bill?.protectedAttempt}>
    <div className="flex flex-wrap gap-2">{(['dine_in','takeaway','delivery'] as const).map(v=>
      <RegisterChoice pending={busy} className={control} key={v} aria-pressed={(bill?.orderType??type)===v}
        onClick={()=>bill?void commit({...bill,orderType:v,tableId:undefined},'order.update',{orderType:v,tableId:null}):setType(v)}>{t[v]}</RegisterChoice>)}</div>
@@ -76,8 +82,9 @@ export function OfflineBills({data,locale,save,states}:{states?:import('@/lib/po
        <RegisterChoice pending={busy} className={control} disabled={!!i.sentQuantity} onClick={()=>change(i.id,i.quantity+1)}>+ {name}</RegisterChoice>
      </div>
    })}
+   </fieldset>
    {bill&&data.kitchen&&<>
-     <RegisterChoice className={control} disabled={busy||!lines.some(i=>i.quantity>(i.sentQuantity??0))||bill.orderType==='dine_in'&&!bill.tableId}
+     <RegisterChoice className={control} disabled={!!bill.protectedAttempt||busy||!lines.some(i=>i.quantity>(i.sentQuantity??0))||bill.orderType==='dine_in'&&!bill.tableId}
        onClick={()=>{
          const next=submitPortions(bill)
          void commit(next.bill,'kitchen.send',next.batch)
@@ -91,6 +98,9 @@ export function OfflineBills({data,locale,save,states}:{states?:import('@/lib/po
      }}/>)}
    </>}
    <p>{t.subtotal} <bdi>{total} {currency}</bdi></p>
+   {bill&&register&&<OfflinePayment key={bill.clientOrderId} bill={bill} register={register} locale={locale} onSaved={next=>{
+     setBills(rows=>rows.map(b=>b.clientOrderId===next.clientOrderId?next:b))
+   }}/>}
    {failed&&<p role="alert">{t.failed}</p>}
    <RegisterChoice pending={busy} className={control} disabled={!bill} onClick={()=>{select(undefined);setTable(undefined);setNote('');choose([])}}>{t.park}</RegisterChoice>
    {!bill&&bills.map((b,i)=><RegisterChoice pending={busy} className={control} key={b.clientOrderId} onClick={()=>select(b.clientOrderId)}>{t.bill} {i+1}</RegisterChoice>)}

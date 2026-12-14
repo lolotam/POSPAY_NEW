@@ -1,3 +1,4 @@
+import {lateSales} from '@/lib/pos/offline/late-report'
 import {restaurantVoidSummary} from '@/lib/pos/restaurant-void-summary'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
@@ -202,6 +203,7 @@ export async function GET(request: NextRequest) {
       )
 
       const body = {
+        lateSales: await lateSales(db,session.user.tenantId,closingEntries.map(entry=>entry.id)),
         ...await restaurantVoidSummary(db,session.user.tenantId,currency,{from:dayStart,until:dayEnd,branchIds:branch.branchIds}),
         date: dateStr,
         totalShifts: closingEntries.length,

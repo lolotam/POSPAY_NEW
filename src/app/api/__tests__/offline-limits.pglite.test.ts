@@ -19,3 +19,24 @@ it('limits ceremonies per trusted client IP and removes only expired challenges'
    expect(Number(blocked.headers.get('Retry-After'))).toBeGreaterThan(0)
  }finally{await f.pg.close()}
 },120000)
+
+import {commands} from '@/lib/db/test-support/offline-commands'
+import {POST as recovery} from '../pos/offline/quarantine/challenges/route'
+it('charges malformed routing only to the IP and isolates verified recovery identities',async()=>{
+ const f=await commands()
+ try{
+   const issue=(grant:string)=>call(recovery,{deviceId:f.deviceId,grant,purpose:'quarantine_upload',requestDigest:f.hash('evidence')})
+   const counters=async()=> (await f.pg.query<{key:string,category:string,attempts:number}>('select key,category,attempts from rate_limit_attempts where category like $1 order by category',['offline-recovery%'])).rows
+   expect((await issue('invalid')).status).toBe(403)
+   expect(await counters()).toEqual([expect.objectContaining({category:'offline-recovery-ip',attempts:1})])
+   await f.pg.query("insert into rate_limit_attempts(key,category,attempts,first_attempt_at,updated_at) select 'other-'||n,'offline-recovery-grant',120,now(),now() from generate_series(1,4096)n")
+   expect((await issue(f.token)).status).toBe(200)
+   const key=f.hash(f.deviceId+':'+f.grantId)
+   expect((await counters()).find(r=>r.key===key)).toMatchObject({attempts:1})
+   await f.pg.query("update rate_limit_attempts set attempts=120 where category='offline-recovery-grant' and key=$1",[key])
+   const blocked=await issue(f.token)
+   expect([blocked.status,await blocked.json()]).toEqual([429,{error:'RATE_LIMITED'}])
+   await f.pg.query("update rate_limit_attempts set attempts=1000 where category='offline-recovery-ip'")
+   expect((await issue('invalid')).status).toBe(429)
+ }finally{await f.pg.close()}
+},120000)

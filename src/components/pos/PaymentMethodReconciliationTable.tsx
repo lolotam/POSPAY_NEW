@@ -1,4 +1,5 @@
 'use client'
+import {LateSales,type LateSale} from '@/components/pos/LateSales'
 
 import { displayMoney, moneyText } from '@/lib/utils/money-values'
 import { resolveReconciledMethods } from '@/lib/utils/pos-calculations'
@@ -52,6 +53,7 @@ const PAYMENT_METHOD_ICONS: Record<string, React.ReactNode> = {
 }
 
 interface PaymentMethodReconciliationTableProps {
+  lateSales?: LateSale[]
   breakdown: PaymentMethodBreakdown
   actualAmounts: Record<string, number>
   onActualAmountChange?: (paymentMethod: string, amount: number) => void
@@ -63,6 +65,7 @@ export function PaymentMethodReconciliationTable({
   actualAmounts,
   onActualAmountChange,
   readOnly = false,
+  lateSales,
 }: PaymentMethodReconciliationTableProps) {
   const { currency } = useCurrency()
   const t = useTranslations('posCheckout')
@@ -274,6 +277,7 @@ export function PaymentMethodReconciliationTable({
           )}
         </div>
       </div>
+      <LateSales entries={lateSales}/>
     </div>
   )
 }

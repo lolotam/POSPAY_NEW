@@ -16,4 +16,6 @@ it('requires a separate handoff decision and avoids iPad printing',async()=>{
  fireEvent.click(screen.getByText('Handed to kitchen'))
  expect(report).toHaveBeenCalledWith('handed')
  print.mockRestore()
+ page.rerender(<OfflineTicket batch={{...batch,history:[...batch.history,{revision:2,disposition:'uncertain',reportedAt:batch.submittedAt}]}} locale="en" report={report} tablet frozen/>)
+ expect(screen.getByText('Not handed').closest('button')).toBeDisabled()
 })

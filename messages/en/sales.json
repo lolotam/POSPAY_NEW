@@ -1,4 +1,20 @@
 {
+  "offlineMoney": {
+    "posted": "Confirmed sales",
+    "outstanding": "Unresolved amount",
+    "receipt": "Offline receipt number",
+    "invoice": "Invoice number",
+    "original": "Original amount",
+    "remaining": "Remaining amount",
+    "evidence": "Physical evidence",
+    "reference": "Financial reference",
+    "amount": "Amount",
+    "stock": "Stock discrepancy"
+  },
+  "offlineReferences": {
+    "receipt": "Offline receipt",
+    "invoice": "Final invoice"
+  },
   "offlineReview": {
     "currentPrice": "Current price",
     "quantity": "Quantity",
@@ -10,6 +26,12 @@
     "failed": "Check access and refresh.",
     "target": "Table or opening ID",
     "options": {
+      "reconcile_late_sale": "Reconcile late sale",
+      "no_cash": "Verified no cash",
+      "still_uncertain": "Still uncertain",
+      "cash_received": "Cash received",
+      "refund": "Apply verified refund",
+      "original_settlement": "Verify original sale",
       "accept_valid_action": "Accept",
       "correct_association": "Change table",
       "keep": "Keep unpaid",
@@ -179,7 +201,7 @@
   "salesList": {
     "loading": "Loading sales...",
     "export": "Export",
-    "searchPlaceholder": "Invoice number, customer...",
+    "searchPlaceholder": "Invoice number, offline receipt, customer...",
     "allStatuses": "All Statuses",
     "pendingFilter": "Pending",
     "completedFilter": "Completed",

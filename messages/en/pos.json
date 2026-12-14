@@ -1,4 +1,17 @@
 {
+  "lateSales": {
+    "title": "Late sales",
+    "counted": "Cash already counted",
+    "separate": "Cash received separately",
+    "reference": "Evidence reference",
+    "voucher": "Adjustment voucher",
+    "posting": "Sale voucher",
+    "opening": "Opening",
+    "cash": "Cash"
+  },
+  "offlineLimits": {
+    "cash": "Cash only. Other tenders, returns, shift changes and reports require a connection."
+  },
   "openQueue": "Open register queue",
   "offlineQueue": {
     "bill": "Bill",

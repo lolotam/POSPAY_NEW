@@ -34,6 +34,7 @@ it('refuses duplicates and rolls back schema, policies and migration bookkeeping
     await pg.exec("update settings set key='ordinary'")
     await expect(migrate(true)).rejects.toThrow('interrupted')
     expect((await pg.query(history)).rows).toEqual(before)
+    expect((await pg.query("select column_name from information_schema.columns where column_name in ('offline_receipt_no','pending_offline_action_id')")).rows).toEqual([])
     expect((await pg.query("select coalesce(to_regclass('pos_offline_devices'),to_regclass('pos_offline_actions'),to_regclass('pos_offline_reviews'),to_regclass('pos_offline_action_events')) as t")).rows).toEqual([{t:null}])
     expect((await pg.query("select column_name from information_schema.columns where table_name='kitchen_orders' and column_name='offline_handoff'")).rows).toEqual([])
     await migrate(false)
@@ -98,3 +99,24 @@ it('names each offline SQL check and records it in the schema and snapshot',()=>
    expect(schema).toContain("check('"+name+"'")
  }
 })
+
+it('adds nullable cash evidence, scoped receipt uniqueness and deferred money ownership without backfill',async()=>{
+ const pg=await createMigratedPglite({until:previous})
+ try{
+   const {a1,b1,a,b}=await seedRestaurantFixture(pg)
+   const sale=(tenant:string,branch:string,invoice:string)=>pg.query('insert into sales(tenant_id,branch_id,invoice_no) values ($1,$2,$3)',[tenant,branch,invoice])
+   await sale(a.tenantId,a1.branchId,'old')
+   await pg.transaction(async tx=>{await applyJournaledMigration(tx,tag)})
+   expect((await pg.query("select offline_receipt_no from sales where invoice_no='old'")).rows).toEqual([{offline_receipt_no:null}])
+   expect((await pg.query("select id from restaurant_orders where pending_offline_action_id is not null")).rows).toEqual([])
+   await sale(b.tenantId,b1.branchId,'old')
+   await pg.exec("update sales set offline_receipt_no='OFF-1234ABCD-00000001' where invoice_no='old'")
+   await sale(a.tenantId,a1.branchId,'new')
+   await expect(pg.query("update sales set offline_receipt_no='OFF-1234ABCD-00000001' where tenant_id=$1 and invoice_no='new'",[a.tenantId])).rejects.toMatchObject({code:'23505'})
+   await expect(pg.query("update restaurant_orders set pending_offline_action_id=gen_random_uuid() where tenant_id=$1 and id=$2",[a.tenantId,a1.order.id])).rejects.toMatchObject({code:'23503'})
+   const keys=await pg.query("select conname from pg_constraint where conname like 'offline_cash_%' and contype='f' and (not condeferrable or confdeltype='c')")
+   expect(keys.rows).toEqual([])
+   const columns=await pg.query("select column_name from information_schema.columns where table_name in ('pos_offline_actions','pos_offline_reviews','pos_offline_action_events') and numeric_precision=14 and numeric_scale=3")
+   expect(columns.rows).toHaveLength(8)
+ }finally{await pg.close()}
+},120000)

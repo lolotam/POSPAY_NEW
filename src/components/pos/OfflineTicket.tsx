@@ -36,7 +36,7 @@ export function OfflineTicket({batch,locale,report,tablet,frozen=false,confirmed
    <div className="flex flex-wrap gap-2">
      {!screenOnly&&<Button disabled={busy||inFlight} className={control} onClick={print}>{labels.print}</Button>}
      {(['handed','not_handed','uncertain'] as const).map(choice=><Button className={control} key={choice}
-       disabled={busy||state===choice||state==='handed'} onClick={()=>void Promise.resolve(report(choice)).catch(()=>setError(true))}>{t[choice]}</Button>)}
+       disabled={busy||inFlight||state===choice||state==='handed'||(state==='uncertain'&&choice==='not_handed')} onClick={()=>void Promise.resolve(report(choice)).catch(()=>setError(true))}>{t[choice]}</Button>)}
    </div>
  </section>
 }

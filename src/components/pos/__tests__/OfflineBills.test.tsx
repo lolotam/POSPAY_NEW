@@ -47,3 +47,20 @@ it('uses the prepared choices without fetching or accepting changes during a pen
  finish()
  await waitFor(()=>expect(screen.getByText('Dinner')).toBeEnabled())
 })
+
+it('reports a handoff from the latest completion revision without reopening a paid bill',async()=>{
+ const batch={batchId:'B',clientOrderId:'O',submittedAt:'2026-12-14T00:00:00Z',orderType:'takeaway',items:[],
+   history:[{revision:1,reportedAt:'2026-12-14T00:00:00Z',disposition:'unspecified' as const}]}
+ const bill={clientOrderId:'O',orderType:'takeaway' as const,localRevision:2,tail:'payment',protectedAttempt:true,paymentId:'payment',
+   items:[{id:'line',itemId:'tea',quantity:1,unitPrice:'1.250',sentQuantity:1}],batches:[batch]}
+ const data={currency:'KWD',menu:[],links:[],tables:[],bills:[bill],kitchen:true}
+ const save=jest.fn(async b=>b)
+ const view=render(<OfflineBills data={data} save={save} locale="en"/>)
+ fireEvent.click(screen.getByText('Bill 1'))
+ const latest={...bill,localRevision:3,tail:'completion'}
+ view.rerender(<OfflineBills data={data} save={save} locale="en" liveBills={[latest]} states={{B:'confirmed'}}/>)
+ const label=(await import('../../../../messages/en/restaurant.json')).offlineKitchen.handed
+ fireEvent.click(screen.getByRole('button',{name:label}))
+ await waitFor(()=>expect(save).toHaveBeenCalledWith(expect.objectContaining({tail:'completion',localRevision:3,protectedAttempt:true}),
+   'kitchen.handoff',expect.objectContaining({batchId:'B',revision:2})))
+})

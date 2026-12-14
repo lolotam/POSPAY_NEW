@@ -36,3 +36,9 @@ it('protects originals during upload and keeps frozen retries as copies',()=>{
  expect(presentationState([{...send,manifest:'signed'}]).B).toBe('copy')
  expect(presentationState([{...send,state:'confirmed'}]).B).toBe('confirmed')
 })
+
+it('does not resubmit descendants of a resolved but unconfirmed parent',()=>{
+ const rows=[{actionId:'p',state:'resolved',dependsOn:[]},{actionId:'c',state:'blocked',dependsOn:['p']},
+ {actionId:'k',state:'queued',dependsOn:['c']},{actionId:'other',state:'queued',dependsOn:[]}]
+ expect(pendingBatch(rows as Parameters<typeof pendingBatch>[0]).map(row=>row.actionId)).toEqual(['other'])
+})

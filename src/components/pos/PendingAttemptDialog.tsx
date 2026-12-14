@@ -22,7 +22,7 @@ export interface PendingAttemptDialogProps {
   /** Sends the stored request again, with the key it was stored with. */
   onResend: () => void
   /** Asks for the confirmation that drops the stored attempt. */
-  onDiscard: () => void
+  onDiscard?: () => void
   processing?: boolean
   /** The text that tells the cashier what the stored request is. */
   message?: string
@@ -77,6 +77,7 @@ export function PendingAttemptDialog({
           </div>
           <DialogDescription className="m-0 min-w-0 flex-1 break-words pt-0.5 text-start text-sm text-pp-fg-soft">
             {text}
+            {!onDiscard && <strong className="mt-1 block">{t('offlineCash.protected')}</strong>}
           </DialogDescription>
         </div>
 
@@ -95,7 +96,7 @@ export function PendingAttemptDialog({
           >
             {t('pendingAttempt.close')}
           </DialogClose>
-          <Button
+          {onDiscard && (<Button
             type="button"
             data-variant="danger"
             disabled={processing}
@@ -106,7 +107,7 @@ export function PendingAttemptDialog({
             className="h-auto min-h-[44px] rounded-[var(--pp-radius-md)] border border-pp-danger bg-pp-danger px-4 py-2 text-sm font-medium text-pp-surface hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {t('pendingAttempt.discard')}
-          </Button>
+          </Button>)}
           <Button
             type="button"
             data-variant="primary"

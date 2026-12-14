@@ -35,6 +35,9 @@ export async function POST(request:Request){
      const [review]=await db.select().from(reviews).where(and(eq(reviews.tenantId,tenantId),eq(reviews.actionId,id))).for('update')
      if(row.state==='confirmed'){results.push({actionId:id,outcome:'already_confirmed'});continue}
      if(row.reasonCode!=='EXPIRED'||review?.state!=='open'){results.push({actionId:id,outcome:'manager_review_required'});continue}
+     if(row.operation==='sale.create'||row.operation==='order.complete'){
+       results.push({actionId:id,outcome:'manager_review_required'});continue
+     }
      const result=await replay(c,row.requestBody as PreparedCommand,true)
      if(result.row.state!=='confirmed')return fail(409)
      await db.update(reviews).set({state:'resolved',revision:review.revision+1,resolvedAt:new Date(),updatedAt:new Date(),

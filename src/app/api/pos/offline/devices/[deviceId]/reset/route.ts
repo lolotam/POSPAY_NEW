@@ -1,3 +1,4 @@
+import {disposable} from '@/lib/pos/offline/disposal'
 import {and,eq} from 'drizzle-orm'
 import {NextResponse} from 'next/server'
 import {z} from 'zod'
@@ -24,6 +25,7 @@ export async function POST(request:Request,ctx:{params:Promise<{deviceId:string}
    if(!d.revokedAt||d.storageGap)return fail(409)
    const rows=await c.db.select().from(actions).where(and(eq(actions.tenantId,c.tenantId),eq(actions.deviceId,deviceId),
      eq(actions.branchId,d.branchId),eq(actions.userId,userId))).for('share')
+   for(const row of rows)if(!await disposable(c.db,row))return fail(409)
    const {publicKeys}=keyRing()
    const confirmed=new Set<string>()
    for(const token of acks){

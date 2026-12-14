@@ -279,12 +279,13 @@ export async function refreshTicket(db:TenantDb,order:Projection,batch:Projectio
 
 // Called only inside the transaction recording payment. Earlier dine-in
 // work leaves the screen without manufacturing a served timestamp.
-export async function settleKitchen(db: TenantDb, order: Bill, linkedCompletion=false) {
+export async function settleKitchen(db: TenantDb, order: Bill, linkedCompletion=false, automatic?:Parameters<typeof submitHeld>[2]) {
   // A linked sale has already sent any new batch. Only legacy allocations
   // still need their baseline and departure established during recovery.
   const submitted=linkedCompletion
     ? {order:await kitchenProjection(db,order,true),batch:null}
-    : await submitHeld(db,order)
+    : await submitHeld(db,order,automatic)
+  if(automatic&&!submitted.batch)refuse('Portions changed',409)
   const {tenantId,branchId,id}=order
   for (const batch of submitted.order.kitchenOrders) {
     if (batch.leftScreenAt || batch.id===submitted.batch?.id || (linkedCompletion && batch.batchNo!==null)) continue

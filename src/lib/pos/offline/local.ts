@@ -1,3 +1,5 @@
+import {restaurantAttempts} from '../checkout-intent'
+import {preserveLegacy} from './store'
 import {mergeBills} from './queue'
 import {accept,restore,type LocalBill,type QueueContext} from './queue'
 import type {RegisterMenu,SaveBill} from '@/components/pos/OfflineBills'
@@ -94,7 +96,7 @@ export async function unlockPrepared(row:Prepared){
     if(grant.allowedActions?.includes('order.create')){
       const {tenantId,userId,deviceId,activityId,branchId,posProfileId,installationId,snapshotId,grantId}=row
       const {shift,company,bills,menu,links,tables,prices}=data.content
-      const q:QueueContext={scope:{tenantId,userId,deviceId,activityId,branchId,posProfileId},installationId,snapshotId,grantId,
+      const q:QueueContext={receiptPrefix:data.content.receiptPrefix,cashEnabled:data.content.payments?.some((p:{method:string})=>p.method==='cash'),scope:{tenantId,userId,deviceId,activityId,branchId,posProfileId},installationId,snapshotId,grantId,
         grant:data.grant,check,key,signingKey:stored,recovery:data.recovery,recoveryId:data.recoveryId,
         evidence:{prices,manifest:data.manifest},openingId:shift.openingEntryId,warehouseId:shift.warehouseId,
         allowedActions:grant.allowedActions,membershipId:grant.membershipId}
@@ -102,10 +104,17 @@ export async function unlockPrepared(row:Prepared){
       const all=new Map<string,LocalBill>()
       for(const bill of bills){
         const id=bill.clientOrderId??bill.id
-        if(bill.status==='open'&&!bill.saleId)all.set(id,{...bill,clientOrderId:id,restaurantOrderId:bill.id,confirmedVersion:bill.updatedAt,localRevision:0})
+        if(bill.status==='open'&&!bill.saleId)all.set(id,{...bill,protectedAttempt:!!bill.pendingOfflineActionId,clientOrderId:id,restaurantOrderId:bill.id,confirmedVersion:bill.updatedAt,localRevision:0})
       }
       const visible=mergeBills([...all.values()],local.bills,local.actions,snapshotId)
-      register={data:{kitchen:grant.allowedActions.includes('kitchen.send'),currency:company.currency,bills:visible,menu,links,tables},db,q,
+      if(typeof sessionStorage!=='undefined'){
+        const attempts=restaurantAttempts({tenantId,userId,kind:'sale'},sessionStorage,bills.map((b:{id:string})=>b.id))
+        const legacy=await preserveLegacy(db,q.scope,key,attempts)
+        for(const bill of visible){
+          if(legacy.some(a=>(a.body as {restaurantOrderId:string}).restaurantOrderId===bill.restaurantOrderId))bill.protectedAttempt=true
+        }
+      }
+      register={data:{taxes:data.content.taxes,kitchen:grant.allowedActions.includes('kitchen.send'),currency:company.currency,bills:visible,menu,links,tables},db,q,
         save:(bill,operation,body)=>accept(db,q,bill,operation,body)}
     }
     return {title:String(data.title),register,check,release:()=>db.close()}

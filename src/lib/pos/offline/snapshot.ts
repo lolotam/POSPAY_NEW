@@ -84,7 +84,7 @@ export async function download(c:Context,input:z.infer<typeof downloadRequest>){
   const permitted=rules.defaultCustomerId ? await db.select({id:customers.id,name:customers.name,taxExempt:customers.taxExempt})
     .from(customers).where(and(eq(customers.tenantId,tenantId),eq(customers.id,rules.defaultCustomerId))) : []
   if(rules.defaultCustomerId && !permitted.length)return fail(409,'SNAPSHOT_INCOMPLETE')
-  const content={format:1,snapshotId,tenantId,userId,branchId,activityId:d.activityId,installationId:d.installationId,
+  const content={receiptPrefix:d.receiptPrefix,format:1,snapshotId,tenantId,userId,branchId,activityId:d.activityId,installationId:d.installationId,
     deviceId:d.id,membershipId:c.membershipId,grantId:grant.id,expiresAt:grant.expiresAt,shift,company,rules,payments,groups,
     menu,links,taxes,bills,tables,customers:permitted,allowedActions:grant.permissions,prices:signed(c.origin,'pos-prices',{snapshotId,tenantId,posProfileId,grantId:grant.id,currency:company.currency,prices,taxes,links}).token}
   const manifest=signed(c.origin,'pos-snapshot',{snapshotId,deviceId:d.id,grantId:grant.id,openingId:input.openingId,

@@ -1,4 +1,15 @@
 {
+  "offlineReceipt": {
+    "title": "إيصال دون اتصال",
+    "copy": "نسخة",
+    "subtotal": "المجموع",
+    "discount": "الخصم",
+    "tax": "الضريبة",
+    "tip": "الإكرامية",
+    "total": "الإجمالي",
+    "cash": "النقد المستلم",
+    "change": "الباقي"
+  },
   "offlineKitchen": {
     "print": "طباعة التذكرة",
     "title": "تذكرة المطبخ",

@@ -6,8 +6,11 @@ import {POST as snapshot} from '@/app/api/pos/offline/snapshot/route'
 import {canonical,type Command} from '@/lib/pos/offline/queue'
 
 export async function commands(price='1.250'){
- const f=await setup()
- const key=pair(),server=pair(),rsa=generateKeyPairSync('rsa',{modulusLength:2048})
+ return commandsFor(await setup(),price)
+}
+type Seed=Omit<Awaited<ReturnType<typeof setup>>,'pg'>
+export async function commandsFor<T extends Seed & {pg:Awaited<ReturnType<typeof setup>>['pg']|import('pg').Pool}>(f:T,price='1.250',signer=pair()){
+ const key=pair(),server=signer,rsa=generateKeyPairSync('rsa',{modulusLength:2048})
  process.env.POS_OFFLINE_SIGNING_ID='current'
  process.env.POS_OFFLINE_SIGNING_KEY=server.privateKey.export({format:'pem',type:'pkcs8'}).toString()
  process.env.POS_OFFLINE_PUBLIC_KEYS=JSON.stringify({current:server.jwk})
@@ -18,10 +21,11 @@ export async function commands(price='1.250'){
  const id=()=>crypto.randomUUID(),grantId=id()
  const {deviceId,installationId}=device
  const op=f.openings[0]
- const {pg}=f
+ const db=f.pg
+ const pg={query:(text:string,values:unknown[])=>'exec' in db?db.query(text,values):db.query(text,values)}
  const scope={tenantId:f.a.tenantId,branchId:op.branchId,deviceId,posProfileId:op.posProfileId,openingId:op.id,
-   userId:f.cashier,membershipId:null,warehouseId:op.warehouseId,activityId:(await pg.query<{id:string}>('select activity_id id from branches where tenant_id=$1 and id=$2',[op.tenantId,op.branchId])).rows[0].id}
- const actions=['order.create','order.update','line.add','line.update','line.remove','kitchen.send','kitchen.handoff']
+   userId:f.cashier,membershipId:null,warehouseId:op.warehouseId,activityId:((await pg.query('select activity_id id from branches where tenant_id=$1 and id=$2',[op.tenantId,op.branchId])).rows[0] as {id:string}).id}
+ const actions=['order.create','order.update','line.add','line.update','line.remove','kitchen.send','kitchen.handoff','sale.create','order.complete']
  const now=Math.floor(Date.now()/1000)
  const token=signed(origin,'offline-pos',{...scope,jti:grantId,deviceId,installationId,grantVersion:1,deviceKeyThumbprint:key.keyThumbprint,iat:now,exp:now+86400,allowedActions:actions}).token
  const hash=(s:string)=>createHash('sha256').update(s).digest('hex')

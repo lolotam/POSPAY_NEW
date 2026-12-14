@@ -24,7 +24,7 @@ async function snapshot(tenantId:string) {
   for(const table of ['pos_profiles','pos_profile_users','pos_profile_payment_methods','pos_profile_item_groups',
     'pos_opening_entries','pos_opening_balances','pos_closing_entries','pos_closing_reconciliation',
     'restaurant_orders','restaurant_order_items','users','branches','account_tenants', ...offline]){
-    result[table]=(await pg.query('select * from '+table+' where tenant_id=$1 order by id',[tenantId])).rows
+    result[table]=(await pg.query('select * from '+table+' where tenant_id=$1 '+(table==='sales'?'and offline_receipt_no is not null ':'')+'order by id',[tenantId])).rows
   }
   return result
 }
@@ -93,6 +93,44 @@ it.each(['0168_branch_kitchen_output','0169_offline_pos_devices'])('deletes only
         insert into pos_offline_action_events(tenant_id,branch_id,action_id,event_type,actor_user_id,details)
         select tenant_id,branch_id,id,'handoff',user_id,'{"revision":1}' from pos_offline_actions where kitchen_order_id is not null;
       `)
+      offline.push('sales','payments','chart_of_accounts','gl_entries')
+      await pg.exec(`
+        insert into pos_offline_actions(id,tenant_id,branch_id,device_id,grant_id,user_id,membership_id,pos_profile_id,pos_opening_entry_id,warehouse_id,
+          client_order_id,restaurant_order_id,device_sequence,idempotency_key,operation,origin,command_digest,request_body,depends_on,snapshot_id,captured_at,state,
+          offline_receipt_no,currency,amount,cash_retained)
+        select distinct on (a.tenant_id,a.restaurant_order_id) gen_random_uuid(),a.tenant_id,a.branch_id,a.device_id,a.grant_id,a.user_id,a.membership_id,a.pos_profile_id,a.pos_opening_entry_id,a.warehouse_id,
+          a.client_order_id,a.restaurant_order_id,4,gen_random_uuid(),'sale.create','offline',repeat('d',64),'{}','[]',a.snapshot_id,now(),'conflict',
+          'OFF-'||d.receipt_prefix||'-00000001','KWD',1.250,1.250
+          from pos_offline_actions a join pos_offline_devices d on d.tenant_id=a.tenant_id and d.id=a.device_id order by a.tenant_id,a.restaurant_order_id,a.device_id;
+        update restaurant_orders r set pending_offline_action_id=a.id from pos_offline_actions a
+          where a.tenant_id=r.tenant_id and a.restaurant_order_id=r.id and a.operation='sale.create';
+        insert into sales(tenant_id,branch_id,invoice_no,total,paid_amount,restaurant_order_id,pos_opening_entry_id,offline_receipt_no)
+          select tenant_id,branch_id,'INV-'||offline_receipt_no,amount,amount,restaurant_order_id,pos_opening_entry_id,offline_receipt_no from pos_offline_actions where operation='sale.create';
+        insert into payments(tenant_id,branch_id,sale_id,pos_opening_entry_id,method,amount)
+          select tenant_id,branch_id,id,pos_opening_entry_id,'cash',total from sales where offline_receipt_no is not null;
+        insert into chart_of_accounts(tenant_id,account_number,name,root_type,account_type)
+          select distinct tenant_id,'QA-CASH','Cash','asset'::account_root_type,'cash'::account_type from sales where offline_receipt_no is not null;
+        insert into gl_entries(tenant_id,posting_date,account_id,voucher_type,voucher_id,debit,credit)
+          select s.tenant_id,current_date,c.id,'sale',s.id,1.25,0 from sales s join chart_of_accounts c on c.tenant_id=s.tenant_id and c.account_number='QA-CASH' where s.offline_receipt_no is not null;
+        update pos_offline_actions a set sale_id=s.id,state='confirmed',confirmed_at=now() from sales s where a.tenant_id=s.tenant_id and a.offline_receipt_no=s.offline_receipt_no;
+        insert into pos_offline_reviews(tenant_id,branch_id,action_id,category,reason_code,state,revision,resolved_by,resolved_at,resolution,resolution_reason,
+          original_amount,unresolved_amount,currency,result_sale_id,reconciliation_reference)
+          select tenant_id,branch_id,id,'late_sale','CLOSED','resolved',2,user_id,now(),'approve','Cash verified',amount,0,currency,sale_id,offline_receipt_no
+          from pos_offline_actions where operation='sale.create';
+      `)
+      const late=`insert into pos_offline_action_events(tenant_id,branch_id,action_id,review_id,event_type,actor_user_id,decision_id,decision_hash,decision_result,review_revision,details,
+        opening_entry_id,closing_entry_id,sale_id,currency,sale_amount,cash_retained,cash_already_counted,cash_received_separately,auto_post_sales,adjustment_voucher_id)
+        select a.tenant_id,a.branch_id,a.id,r.id,'late_sale_reconciled',a.user_id,gen_random_uuid(),repeat('b',64),'{}',r.revision,'{}',
+         a.pos_opening_entry_id,c.id,a.sale_id,a.currency,a.amount,a.cash_retained,$1,$2,$3,$4
+        from pos_offline_actions a join pos_offline_reviews r on r.tenant_id=a.tenant_id and r.action_id=a.id
+        join pos_closing_entries c on c.tenant_id=a.tenant_id and c.opening_entry_id=a.pos_opening_entry_id where a.operation='sale.create'`
+      await expect(pg.query(late,[1,1,false,null])).rejects.toMatchObject({code:'23514'})
+      await expect(pg.query(late,[1,.25,true,null])).rejects.toMatchObject({code:'23514'})
+      await expect(pg.query(late,[1,.25,false,crypto.randomUUID()])).rejects.toMatchObject({code:'23514'})
+      await pg.query(late,[0,'1.250',true,null])
+      await expect(pg.query(late,[0,'1.250',true,null])).rejects.toMatchObject({code:'23505'})
+      await expect(pg.query('update restaurant_orders set pending_offline_action_id=(select id from pos_offline_actions where tenant_id=$1 limit 1) where tenant_id=$2',[b.tenantId,a.tenantId])).rejects.toMatchObject({code:'23503'})
+      await pg.query('update restaurant_orders set pending_offline_action_id=null where tenant_id=$1',[a.tenantId])
       await expect(pg.query('update kitchen_orders set offline_handoff_by=$1 where tenant_id=$2',[foreign,a.tenantId])).rejects.toMatchObject({code:'23503'})
       await expect(pg.exec("update kitchen_orders set offline_handoff_revision=0")).rejects.toMatchObject({code:'23514'})
       await expect(pg.exec("update kitchen_orders set offline_handoff='unknown'")).rejects.toMatchObject({code:'23514'})

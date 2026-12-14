@@ -38,3 +38,23 @@ it.each([null,{tenantId:'B',id:'U'}])('cancels a scheduled transfer after sign-o
    expect(send.mock.calls.map(call=>call[0])).toEqual(['quarantine/challenges'])
  }finally{db.close()}
 })
+
+import {localRegister} from '@/lib/db/test-support/offline-local'
+import {prepareCash,confirmCash,receipts,restore} from '../offline/queue'
+it('keeps protected receipt documents distinct from transfer acknowledgements through failed transfer and sign-out',async()=>{
+ const {db,bill,q}=await localRegister()
+ const context={...q,cashEnabled:true,receiptPrefix:'ABCD1234'}
+ const pending=await prepareCash(db,context,bill,{amount:'4.750',currency:'KWD',cashTendered:'5.000',cashRetained:'4.750',
+   change:'0.250',request:{cartItems:[],payments:[{method:'cash',amount:'5.000'}],total:'4.750'}})
+ await confirmCash(db,context,pending.tail!)
+ const [cash]=(await restore(db,context)).actions
+ const tx=db.transaction('receipts','readwrite')
+ tx.objectStore('receipts').put({ack:'not-final',actionId:cash.actionId,state:'review_pending'},[...partitionKey(q.scope),cash.actionId])
+ const row={...q.scope,installationId:q.installationId,publicKeys:{}}
+ await expect(transfer(db,row,async()=>null,async()=>{throw Error('Unavailable')})).rejects.toThrow()
+ await expect(clearPartition(db,row,[],'unverified')).rejects.toThrow()
+ expect(await receipts(db,context)).toMatchObject([{amount:'4.750',receiptReference:'OFF-ABCD1234-00000001'}])
+ expect(await receipts(db,{...q,scope:{...q.scope,tenantId:'other'}})).toEqual([])
+ expect((await restore(db,q)).actions[0].state).toBe('queued')
+ db.close()
+})

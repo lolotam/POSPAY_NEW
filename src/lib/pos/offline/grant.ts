@@ -1,7 +1,7 @@
 import { and,eq,gte,isNotNull } from 'drizzle-orm'
 import { NextResponse } from 'next/server'
 import type { z } from 'zod'
-import { posOfflineCredentials as credentials, posOfflineChallenges as challenges, posOfflineGrants as grants, settings } from '@/lib/db/schema'
+import { posProfilePaymentMethods as methods, posOfflineCredentials as credentials, posOfflineChallenges as challenges, posOfflineGrants as grants, settings } from '@/lib/db/schema'
 import type { grantRequest } from '@/lib/validation/schemas/offline-pos'
 import { type Context, consume,digest,fail,locked,profile,sellingAccess } from './device'
 import { fresh,personalWhere } from './webauthn'
@@ -37,7 +37,9 @@ export async function grant(c:Context,input:z.infer<typeof grantRequest>){
   const idleMinutes=idle?Number(idle.value):5
   if(!Number.isSafeInteger(idleMinutes)||idleMinutes<=0)return fail(409)
   const iat=Math.floor(Date.now()/1000),exp=iat+86400
-  const allowedActions=input.orderEntry?['order.create','order.update','line.add','line.update','line.remove','kitchen.send','kitchen.handoff']:[]
+  const [cash]=await c.db.select({id:methods.posProfileId}).from(methods).where(and(eq(methods.tenantId,c.tenantId),
+    eq(methods.posProfileId,d.posProfileId),eq(methods.paymentMethod,'cash')))
+  const allowedActions=allowedOperations(!!input.orderEntry,!!cash)
   const common={tenantId:c.tenantId,branchId:d.branchId,deviceId:d.id,userId:c.userId,membershipId:c.membershipId,
     grantVersion:d.grantVersion,credentialId:credential.id,credentialVersion:credential.version,idleMinutes}
   const material=signed(c.origin,'offline-pos',{...common,jti,iat,exp,installationId:d.installationId,activityId:d.activityId,
@@ -46,4 +48,9 @@ export async function grant(c:Context,input:z.infer<typeof grantRequest>){
   await c.db.insert(grants).values({...common,id:jti,signingKeyId:material.kid,grantDigest:digest(material.token),permissions:allowedActions,
     issuedAt:new Date(iat*1000),expiresAt:new Date(exp*1000)})
   return NextResponse.json({grant:material.token,grantId:jti,publicKeys:material.publicKeys,recoveryKeyId:material.recoveryKeyId,recoveryKey:keyRing().recoveryKey,serverTime:new Date()},{status:201})
+}
+
+export function allowedOperations(orderEntry:boolean,cash:boolean){
+ return orderEntry?['order.create','order.update','line.add','line.update','line.remove','kitchen.send','kitchen.handoff',
+   ...(cash?['sale.create','order.complete']:[])]:[]
 }

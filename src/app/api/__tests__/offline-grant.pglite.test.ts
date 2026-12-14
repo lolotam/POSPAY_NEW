@@ -168,3 +168,9 @@ it('issues one bounded grant after actual ES256 registration and assertion, neve
    expect((await f.pg.query('select id from pos_offline_grants where tenant_id=$1',[f.a.tenantId])).rows).toHaveLength(1)
  }finally{await f.pg.close()}
 },120000)
+it('includes settlement only on prepared order grants with cash',async()=>{
+ const {allowedOperations}=await import('@/lib/pos/offline/grant')
+ expect(allowedOperations(true,true)).toEqual(expect.arrayContaining(['sale.create','order.complete']))
+ expect(allowedOperations(true,false)).not.toContain('sale.create')
+ expect(allowedOperations(false,true)).toEqual([])
+})

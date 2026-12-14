@@ -1,3 +1,4 @@
+import {bindCashGuard,lockCashIdentity} from './cash-guard'
 import {and,eq} from 'drizzle-orm'
 import {restaurantOrders,restaurantOrderItems,restaurantTables,customers} from '@/lib/db/schema'
 import {restaurantOrderInsert} from '@/lib/branches/inserts'
@@ -17,7 +18,7 @@ export interface OrderInput {
 }
 export async function writeOrder(c:Context,input:OrderInput,prices?:{id:string,itemId:string,price:string}[]){
  const {db,userId,tenantId}=c
- const {branchId,openingId,posProfileId,clientOrderId,deviceId}=input
+ const {branchId,openingId,posProfileId,deviceId}=input
  sellingAccess(c)
  const d=await locked(c,deviceId)
  const scope=scopeOf(c.session)
@@ -26,11 +27,20 @@ export async function writeOrder(c:Context,input:OrderInput,prices?:{id:string,i
  await profile(c,branchId,posProfileId,true)
  const shift=await resolveBranch(db,tenantId,{kind:'shift',actorUserId:userId,openingEntryId:openingId}).catch(()=>refuse('Shift closed',409))
  if(shift.kind!=='shift'||shift.branchId!==branchId||shift.posProfileId!==posProfileId||shift.warehouseId!==input.warehouseId)refuse('Register mismatch',409)
+ return applyOrder(c,input,userId,prices)
+}
+
+// Only after the caller has locked and authorized the original register and opening.
+export async function applyOrder(c:Context,input:OrderInput,userId:string,prices?:{id:string,itemId:string,price:string}[]){
+ const {db,tenantId}=c
+ const {branchId,openingId,clientOrderId,deviceId}=input
+ const scope=scopeOf(c.session)
  const rules=await resolveSalePosProfileRules(db,{tenantId,userId,branchId,scope,posOpeningEntryId:openingId})
  const parsed=preparedBody.safeParse({operation:input.operation,body:input.body})
  if(!parsed.success)refuse('Invalid order')
  const cmd=parsed.data
  if(cmd.operation==='kitchen.send'||cmd.operation==='kitchen.handoff')refuse('Kitchen operation requires verified evidence',409)
+ if(input.operation==='order.create')await lockCashIdentity(db,tenantId,clientOrderId)
  await lockBranchTableBills(db,tenantId,branchId)
  let order:Bill
  if(cmd.operation==='order.create'){
@@ -42,6 +52,7 @@ export async function writeOrder(c:Context,input:OrderInput,prices?:{id:string,i
    const values=[]
    for(const item of items)values.push({id:item.id,...await acceptedLine(db,order,item,rules,false,prices)})
    await db.insert(restaurantOrderItems).values(values)
+   await bindCashGuard(db,tenantId,branchId,clientOrderId)
  }else{
    if(!input.restaurantOrderId||!input.baseVersion)refuse('Missing version',409)
    order=await lockBill(db,tenantId,scope,input.restaurantOrderId,input.baseVersion)

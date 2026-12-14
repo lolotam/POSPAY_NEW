@@ -32,3 +32,22 @@ it('requires fresh original sign-in and a distinct prepared grant for an expired
    expect((await f.pg.query('select id from restaurant_orders where tenant_id=$1 and client_order_id=$2',[f.scope.tenantId,cmd.clientOrderId])).rows).toHaveLength(1)
  }finally{await f.pg.close()}
 },120000)
+
+import {cashBill,attempt} from '@/lib/db/test-support/offline-cash'
+it('protects ten expired payments without creating fresh cash or attributing them to a replacement',async()=>{
+ const f=await commands()
+ try{
+   const payments=[]
+   for(let i=1;i<=19;i+=2)payments.push((await cashBill(f,i)).pay)
+   await f.pg.query("update pos_offline_grants set issued_at=now()-interval '25 hours',expires_at=now()-interval '1 hour' where tenant_id=$1 and id=$2",[f.a.tenantId,f.grantId])
+   for(const payment of payments){
+     const res=await attempt(payment)
+     expect([res.status,(await res.json()).reason]).toEqual([409,'EXPIRED'])
+   }
+   const rows=await f.pg.query("select id from restaurant_orders where tenant_id=$1 and pending_offline_action_id is not null",[f.a.tenantId])
+   expect(rows.rows).toHaveLength(10)
+   login(f.colleague,f.a.tenantId)
+   expect((await attempt(payments[0])).status).toBe(403)
+   for(const tenant of [f.a,f.b])expect((await f.pg.query('select id from sales where tenant_id=$1',[tenant.tenantId])).rows).toHaveLength(0)
+ }finally{await f.pg.close()}
+},180000)

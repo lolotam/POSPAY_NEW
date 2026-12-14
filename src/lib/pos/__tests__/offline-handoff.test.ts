@@ -24,3 +24,9 @@ it('keeps submitted snapshots independent of later changes and never repeats an 
  expect(sent.batch.history).toHaveLength(1)
  await expect(freezeBatch({...second,history:second.history.slice(1)},key)).rejects.toThrow()
 })
+
+it('allows no automatic allocation on a bill whose portions are all sent',async()=>{
+ const {automaticBatch}=await import('../offline/queue')
+ expect(automaticBatch({orderType:'takeaway',clientOrderId:'o',localRevision:0,
+   items:[{id:'line',itemId:'i',unitPrice:'2.000',quantity:1,sentQuantity:1}]})).toBeUndefined()
+})

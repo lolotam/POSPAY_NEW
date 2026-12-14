@@ -127,7 +127,6 @@
   "app/api/payroll-runs/[id]/process/route.ts": 3,
   "app/api/payroll-runs/[id]/route.ts": 1,
   "app/api/payroll-runs/route.ts": 1,
-  "app/api/pos-closing-entries/[id]/route.ts": 2,
   "app/api/pos-opening-entries/route.ts": 1,
   "app/api/print-settings/route.ts": 1,
   "app/api/purchase-orders/[id]/attachments/route.ts": 1,
@@ -224,6 +223,5 @@
   "lib/payments/tenant-connectors/service.ts": 5,
   "lib/payroll/compute-salary-slip.ts": 2,
   "lib/sales/outstanding.ts": 1,
-  "lib/sales/sale-finalisation.ts": 2,
   "lib/setup/create-seed-data.ts": 2
 }

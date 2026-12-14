@@ -1,3 +1,6 @@
+import {disposable} from '@/lib/pos/offline/disposal'
+import {consumeRateLimitAttempt} from '@/lib/auth/rate-limit'
+import {getClientIp} from '@/lib/http/client-ip'
 import { registerOrigin } from '@/lib/http/tenant-host'
 import {randomBytes,privateDecrypt,createDecipheriv} from 'node:crypto'
 import {NextResponse} from 'next/server'
@@ -25,16 +28,10 @@ const envelope=routing.extend({keyId:z.string(),wrapped:binary,iv:binary,ciphert
 const receipt=z.object({actionId:uuid,receipt:z.string(),received:z.literal(true)}).strict()
 const upload=routing.extend({...proof.shape,items:z.array(z.union([envelope,receipt])).min(1).max(50)})
 const claims=z.object({tenantId:uuid,userId:uuid,deviceId:uuid,installationId:uuid,branchId:uuid,jti:uuid,deviceKeyThumbprint:z.string()})
-const windows=new Map<string,{until:number,count:number}>()
-function limited(key:string){
- const now=Date.now()
- let bucket=windows.get(key)
- if(!bucket||bucket.until<=now){
-   for(const [name,v] of windows)if(v.until<=now)windows.delete(name)
-   if(windows.size>=4096)return true
-   bucket={until:now+60000,count:0};windows.set(key,bucket)
- }
- return ++bucket.count>120
+async function throttle(key:string,category:string,maxAttempts:number){
+ const result=await consumeRateLimitAttempt(key,{category,maxAttempts,windowMs:60000})
+ if(result.limited||!result.attempts)return NextResponse.json({error:'RATE_LIMITED'},{status:429,
+   headers:{'Retry-After':String(Math.max(1,Math.ceil((result.retryAfterMs??60000)/1000))),'Cache-Control':'no-store'}})
 }
 function open(item:z.infer<typeof envelope>){
  const pem=process.env.POS_OFFLINE_RECOVERY_KEY
@@ -57,17 +54,20 @@ export async function intake(request:Request,mode:'issue'|'upload'|'ack',access:
  const reply=(value:object,status=200)=>NextResponse.json(value,{status,headers:{'Cache-Control':'private, no-store'}})
  try{
    if(!origin)return fail()
+   const ipLimit=await throttle(getClientIp(name=>request.headers.get(name))??'unknown','offline-recovery-ip',600)
+   if(ipLimit)return ipLimit
    if(Number(request.headers.get('content-length'))>2097152||(await request.clone().arrayBuffer()).byteLength>2097152)return fail(413)
    const parsed=await validateBody(request,z.union([issue,upload]),{keepNulls:true})
    if(!parsed.success)return parsed.response
    const input=parsed.data
    if(('purpose' in input)!==(mode==='issue'))return fail(400)
    const grantDigest=digest(input.grant)
-   if(limited(grantDigest))return fail(429)
    const {publicKeys}=keyRing()
    const verified=claims.safeParse(await signedPayload(input.grant,publicKeys,'offline-pos',origin).catch(()=>null))
    if(!verified.success||verified.data.deviceId!==input.deviceId)return fail()
    const {tenantId,branchId,userId,deviceId,jti,installationId,deviceKeyThumbprint}=verified.data
+   const grantLimit=await throttle(digest(deviceId+':'+jti),'offline-recovery-grant',120)
+   if(grantLimit)return grantLimit
    return await withTenantTransaction(systemTenant(tenantId,'Verify and retain sealed register evidence only'),async db=>{
      const [owner]=await db.select({slug:tenants.slug}).from(tenants).where(eq(tenants.id,tenantId))
      if(!owner||registerOrigin(request,owner.slug)!==origin)return fail()
@@ -101,9 +101,9 @@ export async function intake(request:Request,mode:'issue'|'upload'|'ack',access:
            eq(actions.deviceId,deviceId),eq(actions.grantId,jti),eq(actions.userId,userId)))
          const logs=await db.select().from(events).where(and(eq(events.tenantId,tenantId),eq(events.branchId,branchId),eq(events.actionId,item.actionId)))
          if(!record||!logs.some(e=>e.eventType==='intake'&&(e.details as {receipt:string}).receipt===item.receipt))return fail()
-         const state=['confirmed','resolved'].includes(record.state)?'final_disposition_confirmed':'review_pending'
+         const state=await disposable(db,record)?'final_disposition_confirmed':'review_pending'
          const ack=signed(origin,'offline-ack',{tenantId,deviceId,actionId:item.actionId,state,digest:record.commandDigest,
-           decisionId:logs.find(e=>e.decisionId)?.decisionId,at:Date.now()})
+           decisionId:logs.sort((x,y)=>(y.reviewRevision??0)-(x.reviewRevision??0)).find(e=>e.decisionId)?.decisionId??(record.result as {decisionId?:string}|null)?.decisionId,at:Date.now()})
          results.push({actionId:item.actionId,state,ack:ack.token})
        }else{
          if(mode!=='upload'||item.deviceId!==deviceId||item.grant!==input.grant)return fail()

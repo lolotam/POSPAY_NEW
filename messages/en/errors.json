@@ -1,4 +1,8 @@
 {
+  "offlineCash": {
+    "pending": "Verify cash collection",
+    "stock": "Stock discrepancy"
+  },
   "codes": {
     "OFFLINE_SHIFT_CLOSED": "Original shift closed",
     "OFFLINE_PRICE_UNPROVEN": "Saved price could not be verified",

@@ -9,7 +9,7 @@ import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import {displayMoney} from '@/lib/utils/money-values'
 
 type Row={id:string;orderNo:string;orderType:string;table?:{name:string};customer?:{name:string};serverName?:string;
-  total:string;paid:boolean;items:{sentQuantity:number}[];unsentQuantity:number}
+  total:string;paid:boolean;pendingOfflineActionId?:string|null;items:{sentQuantity:number}[];unsentQuantity:number}
 export function runningQuery(type:string,page:number,tableId?:string){
  const query=new URLSearchParams({running:'true',page:String(page),pageSize:'20'})
  if(type) query.set('orderType',type)
@@ -23,6 +23,7 @@ export function RunningBillsModal({currency,tableId,onSelect,onClose}:{
  const locale=useLocale()
  const restaurant=useTranslations('restaurant')
  const t=useTranslations('pos')
+ const cash=useTranslations('posCheckout.offlineCash')
  const [rows,setRows]=useState<Row[]>([])
  const [type,setType]=useState(tableId?'dine_in':'')
  const [page,setPage]=useState(1)
@@ -58,8 +59,8 @@ export function RunningBillsModal({currency,tableId,onSelect,onClose}:{
       <thead className="text-[11px] md:text-sm"><tr>{(['number','service','staff','sent','total'] as const).map(key=>
        <th className="px-2 text-start" key={key}>{t(('running.'+key) as 'running.number')}</th>)}</tr></thead>
       <tbody>{rows.map(row=><tr key={row.id} className="border-t">
-       <td><Button className="min-h-11 min-w-11 px-2 text-pp-primary" onClick={()=>onSelect(row.id,row.paid)}>
-        {row.orderNo} {row.paid && t('running.paid')}</Button></td>
+       <td><Button className="min-h-11 min-w-11 px-2 text-pp-primary" disabled={Boolean(row.pendingOfflineActionId)} onClick={()=>onSelect(row.id,row.paid)}>
+        {row.orderNo} {row.pendingOfflineActionId ? cash('protected') : row.paid && t('running.paid')}</Button></td>
        <td className="px-2">{t(('running.'+row.orderType) as 'running.all')} {row.table?.name} {row.customer?.name}</td>
        <td className="px-2">{row.serverName}</td>
        <td className="px-2">{row.items.reduce((n,item)=>n+item.sentQuantity,0)} / {row.unsentQuantity}</td>

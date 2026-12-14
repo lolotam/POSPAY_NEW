@@ -139,7 +139,7 @@ export async function loadShiftDrawerEntry(
   // Keep timestamp-without-timezone comparisons in SQL. Qualify the inner
   // columns here so Drizzle's relational aliases only apply to the outer rows.
   const closingTime = closingEntryId
-    ? sql`(SELECT closing.closing_time FROM ${posClosingEntries} AS closing WHERE closing.id = ${closingEntryId})`
+    ? sql`(SELECT closing.closing_time FROM ${posClosingEntries} AS closing WHERE closing.tenant_id = ${tenantId} AND closing.id = ${closingEntryId} AND closing.opening_entry_id = ${openingEntryId})`
     : undefined
   const entry = await db.query.posOpeningEntries.findFirst({
     where: and(
@@ -147,11 +147,12 @@ export async function loadShiftDrawerEntry(
       eq(posOpeningEntries.tenantId, tenantId),
     ),
     with: {
-      balances: true,
+      balances: {where:(balance)=>eq(balance.tenantId,tenantId)},
       sales: {
-        where: closingTime ? (sale) => lte(sale.createdAt, closingTime) : undefined,
+        where: (sale) => and(eq(sale.tenantId,tenantId),closingTime ? lte(sale.createdAt, closingTime) : undefined),
         with: {
           payments: {
+            where:(payment)=>eq(payment.tenantId,tenantId),
             extras: (payment) => ({
               withinShiftSnapshot: sql<boolean>`${closingTime ? lte(payment.createdAt, closingTime) : sql`true`}`.as('within_shift_snapshot'),
             }),

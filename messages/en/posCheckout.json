@@ -1,4 +1,24 @@
 {
+  "offlineClose": {
+    "blocked": "Resolve offline payments before closing the shift."
+  },
+  "offlineCash": {
+    "title": "Cash only",
+    "tender": "Cash tendered",
+    "change": "Change",
+    "total": "Total",
+    "prepare": "Prepare cash payment",
+    "collect": "Collect cash now",
+    "received": "Cash received",
+    "uncertain": "Unsure whether cash was collected",
+    "protected": "Payment under review. Do not collect again.",
+    "disabled": "Cash payment unavailable",
+    "failed": "Could not save. Check the payment status before continuing.",
+    "print": "Print receipt",
+    "copy": "Print a copy",
+    "receipt": "Offline receipt",
+    "invalid": "Check the amount and saved prices."
+  },
   "queueAccess": "Review saved actions",
   "printCopy": {
     "mark": "COPY",

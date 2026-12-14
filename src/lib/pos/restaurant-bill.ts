@@ -155,6 +155,7 @@ export async function lockBill(db: TenantDb, tenantId: string, scope: BranchScop
   )).for('update')
   if (!order) refuse('Restaurant order not found', 404)
   requireBranchAccess(scope, order.branchId)
+  if(order.pendingOfflineActionId)refuse('PAYMENT_VERIFICATION_PENDING',409)
   if(checkout && order.saleId)refuse('Restaurant order already invoiced',409)
   if(checkout && !['open','closed'].includes(order.status))refuse('Restaurant order cannot be invoiced',409)
   if (order.updatedAt.getTime() !== Date.parse(version)) refuse('Order has changed', 409)

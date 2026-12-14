@@ -1,4 +1,15 @@
 {
+  "offlineReceipt": {
+    "title": "OFFLINE RECEIPT",
+    "copy": "COPY",
+    "subtotal": "Subtotal",
+    "discount": "Discount",
+    "tax": "Tax",
+    "tip": "Tip",
+    "total": "Total",
+    "cash": "Cash received",
+    "change": "Change"
+  },
   "offlineKitchen": {
     "print": "Print ticket",
     "title": "Kitchen ticket",

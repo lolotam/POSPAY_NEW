@@ -30,3 +30,22 @@ export async function printTicket(target:Window,html:string){
 export function handoffRecord(entry:{batchId?:string,revision?:number,reportedAt?:string}){
  return [entry.batchId,entry.revision,entry.reportedAt].filter(Boolean).join(' · ')
 }
+export {receiptReference} from './queue'
+export type PrintedReceipt={receiptReference:string,clientOrderId:string,capturedAt:string,currency:string,amount:string,change:string,cashTendered:string,
+ request:{subtotal?:string,discount?:string,tax?:string,tipAmount?:string,cartItems:object[]}}
+export function receiptLines(row:PrintedReceipt,locale:string){
+ const t=(locale==='ar'?ar:en).offlineReceipt
+ const {request,currency}=row
+ return [row.receiptReference,row.capturedAt,row.clientOrderId,...request.cartItems.map(item=>{
+   const line=item as {name:string,quantity:number,unitPrice:string}
+   return line.quantity+' × '+line.name+' · '+line.unitPrice+' '+currency
+ }),...[ [t.subtotal,request.subtotal],[t.discount,request.discount],[t.tax,request.tax],[t.tip,request.tipAmount],
+    [t.total,row.amount],[t.cash,row.cashTendered],[t.change,row.change]].map(([label,value])=>label+' '+(value??'0')+' '+currency)]
+}
+export function receiptHtml(row:PrintedReceipt,locale:string,copy:boolean){
+ const t=(locale==='ar'?ar:en).offlineReceipt
+ const title=(copy?t.copy+' · ':'')+t.title
+ return '<!doctype html><html dir="'+(locale==='ar'?'rtl':'ltr')+'"><head><meta charset="utf-8"><title>'+title+
+   '</title><link rel="stylesheet" href="/pos-shell.css"></head><body><h1>'+title+'</h1>'+
+   receiptLines(row,locale).map(text=>'<p><bdi>'+escape(text)+'</bdi></p>').join('')+'</body></html>'
+}

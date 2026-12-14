@@ -1,3 +1,7 @@
+import {direct,isPrepared} from '@/lib/pos/offline/replay'
+import {settlementContext} from '@/lib/pos/offline/settlement'
+import {saleFingerprint} from '@/lib/pos/offline/sale-fingerprint'
+import {deferIfCollecting} from '@/lib/effects/scope'
 import { verifyCheckout, nextBillVersion } from '@/lib/pos/restaurant-bill'
 import { settleKitchen } from '@/lib/pos/restaurant-kitchen'
 import { NextRequest, NextResponse } from 'next/server'
@@ -27,7 +31,7 @@ import { recalculateDocumentTax, type PerItemTaxResult } from '@/lib/utils/tax-r
 import { aggregateTaxBreakdownForCurrency, calculateItemTaxForCurrency, type TaxBreakdownItem, toTaxBreakdownJson } from '@/lib/utils/tax-template'
 import { validateBody, validateSearchParams } from '@/lib/validation'
 import { salesListSchema, createSaleSchema } from '@/lib/validation/schemas/sales'
-import { AbortWrite, hashRequest, parseIdempotencyKey, resolveMembership, runIdempotentWrite, type IdempotencyReservation } from '@/lib/idempotency'
+import { AbortWrite, parseIdempotencyKey, resolveMembership, runIdempotentWrite, type IdempotencyReservation } from '@/lib/idempotency'
 import { branchIdOf, findOpenShiftOfCashier, resolveBranch } from '@/lib/branches/operations'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { branchFilter, COMPANY_SCOPE, isRowInScope, requireBranchAccess, scopeOf, withScopeElevated, type ScopeElevationClient } from '@/lib/branches/scope'
@@ -261,8 +265,7 @@ export async function GET(request: NextRequest) {
       // person, on the count as well as on the rows (B10).
       const scope = scopeOf(session)
 
-      // Build where conditions (tenantId filter handled by RLS)
-      const conditions = []
+      const conditions = [eq(sales.tenantId,session.user.tenantId)]
 
       const scopedSales = branchFilter(scope, sales.branchId)
       if (scopedSales) conditions.push(scopedSales)
@@ -282,6 +285,7 @@ export async function GET(request: NextRequest) {
         const escaped = escapeLikePattern(search)
         conditions.push(
           or(
+            ilike(sales.offlineReceiptNo, `%${escaped}%`),
             ilike(sales.invoiceNo, `%${escaped}%`),
             ilike(sales.customerName, `%${escaped}%`)
           )!
@@ -306,12 +310,14 @@ export async function GET(request: NextRequest) {
           customer: true,
           user: { columns: { id: true, fullName: true, email: true, role: true } },
           items: {
+            where:(line,{eq})=>eq(line.tenantId,session.user.tenantId),
             with: {
               item: true,
               // Station 4.3: the people who served the line. The lookup of a
               // return reads them, so a return line knows the people of the
               // line it comes from.
               performers: {
+                where:(person,{eq})=>eq(person.tenantId,session.user.tenantId),
                 with: {
                   user: { columns: { id: true, fullName: true } },
                 },
@@ -852,7 +858,9 @@ async function pageReturns(
 // POST create new sale
 export async function POST(request: NextRequest) {
   try {
-    const session = await authWithCompany()
+    const binding=settlementContext(request)
+    if(!binding && await isPrepared(request))return direct(request,'sale.create')
+    const session = binding?.session ?? await authWithCompany()
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
@@ -950,7 +958,7 @@ export async function POST(request: NextRequest) {
     // Resolve valid user ID (session.user.id may be accountId for stale JWTs).
     // K7: the user is resolved only after the request is known to be valid, so an
     // invalid request provisions no user.
-    const userId = await resolveUserIdRequired(session)
+    const userId = binding?.userId ?? await resolveUserIdRequired(session)
 
     // The scope and the fingerprint of the request: a retry of the same key must carry
     // the same body, and a return is a different write than a sale.
@@ -958,14 +966,7 @@ export async function POST(request: NextRequest) {
     // Station 4.3: the fingerprint of the request ignores the order of the
     // performers and an empty list of performers, so the same cart always has
     // the same fingerprint and a retry is never a different write.
-    const requestHash = hashRequest('POST /api/sales', {}, {
-      ...parsed.data,
-      cartItems: (parsed.data.cartItems ?? []).map((cartItem) => {
-        const { performers, ...rest } = cartItem
-        const normalized = normalizePerformers(performers)
-        return normalized.length > 0 ? { ...rest, performers: normalized } : rest
-      }),
-    })
+    const requestHash = saleFingerprint(parsed.data)
     const routeResources: Record<string, unknown> = isReturn ? { returnAgainst } : {}
 
     // The anomaly and the audit checks run after the commit, and never on a replay.
@@ -973,8 +974,7 @@ export async function POST(request: NextRequest) {
 
     // Execute with RLS tenant context. The write and its idempotency key share one
     // transaction: an error rolls both back, so the same key can be retried.
-    const { value: response, effects } = await withDeferredEffects(async () =>
-      withTenant(session, async (db) => {
+    const execute = async (db: TenantDb) => {
         // The membership of the actor (K2): a replay must come from the same membership.
         const membership = idempotencyKey
           ? await resolveMembership(db, session.user.accountId, session.user.tenantId)
@@ -985,7 +985,7 @@ export async function POST(request: NextRequest) {
               tenantId: session.user.tenantId,
               scope,
               key: idempotencyKey,
-              userId,
+              userId:binding?.reviewerId??userId,
               membershipId: membership?.id ?? null,
               membershipActive: membership?.isActive ?? true,
               routeResources,
@@ -1104,7 +1104,7 @@ export async function POST(request: NextRequest) {
                 .for('update')
             }
 
-            const shift = await resolveBranch(
+            const shift = binding?.approvedShift ?? await resolveBranch(
               db,
               session.user.tenantId,
               {
@@ -1485,7 +1485,7 @@ export async function POST(request: NextRequest) {
           const cashOfSaleText = isReturn ? '0' : usesTenderList
             ? cashOfTenders(bodyPayments, currency)
             : effectivePaymentMethod === 'cash' ? moneyText(amountPaid ?? 0, currency) : '0'
-          const shiftCheck = await checkOpenShiftForCash({
+          const shiftCheck = binding?.approvedShift?{ok:true as const,shiftId:effectiveShiftId}:await checkOpenShiftForCash({
             db,
             tenantId: session.user.tenantId,
             validatedOpenShiftId: effectiveShiftId,
@@ -2244,7 +2244,7 @@ export async function POST(request: NextRequest) {
                 return { errorResponse: NextResponse.json({ error: 'Restaurant order already invoiced' }, { status: 409 }) }
               }
 
-              if (restaurant) await settleKitchen(tx as unknown as TenantDb,restaurant.order)
+              if (restaurant) await settleKitchen(tx as unknown as TenantDb,restaurant.order,false,binding?.automatic)
               linkedRestaurantOrderId = lockedOrder.id
             }
 
@@ -4235,6 +4235,7 @@ export async function POST(request: NextRequest) {
               // and the liability of the gift cards is what the sale creates.
               if (tenderPlan) {
                 await postSaleVoucherToGL({
+                  late:binding?.late,
                   tx,
                   tenantId: session.user.tenantId,
                   currency,
@@ -4540,15 +4541,15 @@ export async function POST(request: NextRequest) {
               }
             : undefined,
         })
-      })
-    )
-
-    // The write is committed: the broadcasts and the checks of the sale can run now.
-    flushEffects(effects)
-    afterCommit.effect?.()
+    }
+    const {value:response,effects}=await withDeferredEffects(()=>binding?execute(binding.db):withTenant(session,execute))
+    const publish=()=>{flushEffects(effects);afterCommit.effect?.()}
+    if(binding) deferIfCollecting(publish)
+    else publish()
 
     return response
   } catch (error) {
+    if(settlementContext(request)?.late)throw error
     // The write was refused on purpose: the transaction is rolled back and the answer
     // of the route is the one the write produced.
     if (error instanceof AbortWrite) return error.response

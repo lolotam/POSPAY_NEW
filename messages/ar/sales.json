@@ -1,4 +1,20 @@
 {
+  "offlineMoney": {
+    "posted": "مبيعات مؤكدة",
+    "outstanding": "مبلغ قيد المراجعة",
+    "receipt": "رقم الإيصال المحلي",
+    "invoice": "رقم الفاتورة",
+    "original": "المبلغ الأصلي",
+    "remaining": "المبلغ المتبقي",
+    "evidence": "دليل التحقق الفعلي",
+    "reference": "المرجع المالي",
+    "amount": "المبلغ",
+    "stock": "فرق المخزون"
+  },
+  "offlineReferences": {
+    "receipt": "إيصال دون اتصال",
+    "invoice": "الفاتورة النهائية"
+  },
   "offlineReview": {
     "currentPrice": "السعر الحالي",
     "quantity": "الكمية",
@@ -10,6 +26,12 @@
     "failed": "راجع صلاحياتك وأعد التحديث.",
     "target": "معرّف الطاولة أو الوردية",
     "options": {
+      "reconcile_late_sale": "تسوية بيع متأخر",
+      "no_cash": "تأكد عدم استلام النقد",
+      "still_uncertain": "ما زال غير مؤكد",
+      "cash_received": "تم استلام النقد",
+      "refund": "تطبيق رد مؤكد",
+      "original_settlement": "التحقق من البيع الأصلي",
       "accept_valid_action": "قبول",
       "correct_association": "تغيير الطاولة",
       "keep": "إبقاء الفاتورة دون دفع",
@@ -179,7 +201,7 @@
   "salesList": {
     "loading": "جارٍ تحميل المبيعات...",
     "export": "تصدير",
-    "searchPlaceholder": "رقم الفاتورة، العميل...",
+    "searchPlaceholder": "رقم الفاتورة، إيصال دون اتصال، العميل...",
     "allStatuses": "كل الحالات",
     "pendingFilter": "قيد الانتظار",
     "completedFilter": "مكتملة",

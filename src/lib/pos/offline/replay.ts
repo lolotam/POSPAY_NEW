@@ -1,3 +1,12 @@
+import {chainFor} from './late-chain'
+import {posOpeningEntries} from '@/lib/db/schema'
+import {cashOnly} from './authority'
+import {compareMoneyExact} from '@/lib/money'
+import {settlement} from './settlement'
+import {cashBody} from '@/lib/validation/schemas/offline-pos'
+import {bindCashGuard,lockCashIdentity} from './cash-guard'
+import {createSaleSchema} from '@/lib/validation/schemas/sales'
+import {saleFingerprint} from './sale-fingerprint'
 import {kitchenOrders} from '@/lib/db/schema'
 import {resolveBranch} from '@/lib/branches/operations'
 import {assertUnpaid,lockBill,refuse} from '../restaurant-bill'
@@ -23,8 +32,12 @@ export function signature(d:Device,message:string,signature:string){
  if(!verify('sha256',Buffer.from(message),{key,dsaEncoding:'ieee-p1363'},Buffer.from(signature,'base64url')))fail(403,'INVALID_PROOF')
 }
 export function verifyOriginal(d:Device,command:PreparedCommand){
- const {commandDigest,deviceProof,frozen,...original}=command
- if(frozen&&command.operation!=='kitchen.send')fail(409)
+ const {commandDigest,deviceProof,frozen,collection,...original}=command
+ if(collection){
+   if(command.operation!=='sale.create')return fail(409,'COMMAND_CHANGED')
+   signature(d,digest(canonical({commandDigest,receivedAt:collection.receivedAt})),collection.signature)
+ }
+ if(frozen&&command.operation!=='kitchen.send'&&!(command.operation==='sale.create'&&command.body.automatic))fail(409)
  const scope=original.scope
  if(d.id!==original.deviceId||d.id!==scope.deviceId||d.installationId!==original.installationId||
    d.tenantId!==scope.tenantId||d.branchId!==scope.branchId||d.posProfileId!==scope.posProfileId||d.activityId!==scope.activityId||
@@ -35,24 +48,40 @@ type EvidenceContext=Pick<Context,'db'|'userId'|'tenantId'>
 type Row=typeof posOfflineActions.$inferSelect
 export function outcome(row:Row,replayed=false){
  return {actionId:row.id,deviceSequence:String(row.deviceSequence),outcome:replayed&&row.state==='confirmed'?'replayed':row.state,
-   restaurantOrderId:row.restaurantOrderId,updatedAt:(row.result as {updatedAt?:string}|null)?.updatedAt,reason:row.reasonCode}
+   restaurantOrderId:row.restaurantOrderId,saleId:row.saleId??undefined,updatedAt:(row.result as {restaurantOrderUpdatedAt?:string}|null)?.restaurantOrderUpdatedAt??(row.result as {updatedAt?:string}|null)?.updatedAt,reason:row.reasonCode}
 }
 export const actionWhere=(c:EvidenceContext,id:string)=>and(eq(posOfflineActions.tenantId,c.tenantId),eq(posOfflineActions.id,id))
 
 export async function reserve(c:EvidenceContext,d:Device,command:PreparedCommand){
  const {scope,actionId,idempotencyKey,commandDigest,operation,clientOrderId,baseVersion,capturedAt,snapshotId,origin,grantId,dependsOn}=command
+ if(operation==='order.create'||operation==='sale.create')await lockCashIdentity(c.db,c.tenantId,clientOrderId)
  const deviceSequence=Number(command.deviceSequence)
  const {tenantId,db}=c
  const [existing]=await db.select().from(posOfflineActions).where(and(eq(posOfflineActions.tenantId,tenantId),
    or(eq(posOfflineActions.id,actionId),eq(posOfflineActions.idempotencyKey,idempotencyKey),
      and(eq(posOfflineActions.deviceId,d.id),eq(posOfflineActions.deviceSequence,deviceSequence))))).for('update')
  if(existing){
+   if(canonical(command.collection??null)!==canonical((existing.requestBody as PreparedCommand).collection??null))return fail(409,'COMMAND_CHANGED')
    if(existing.id!==actionId||existing.commandDigest!==commandDigest||existing.deviceId!==d.id||existing.userId!==scope.userId)return fail(409,'COMMAND_CHANGED')
    return {row:existing,replayed:true}
  }
+ const cash=operation==='sale.create'?cashBody.parse(command.body):null
+ if(cash&&!cashOnly(cash.request))return fail(403,'CASH_ONLY')
+ if(cash&&!cash.offlineReceiptNo.startsWith('OFF-'+d.receiptPrefix+'-'))return fail(409,'INVALID_RECEIPT')
+ if(cash){
+   if(compareMoneyExact(cash.cashRetained,cash.amount)>0)return fail(409,'CASH_MISMATCH')
+   const receipt=Number(cash.offlineReceiptNo.split('-')[2])
+   if(!Number.isSafeInteger(receipt)||receipt<1)return fail(409,'INVALID_RECEIPT')
+   const [used]=await db.select({id:posOfflineActions.id}).from(posOfflineActions).where(and(
+     eq(posOfflineActions.tenantId,tenantId),eq(posOfflineActions.offlineReceiptNo,cash.offlineReceiptNo)))
+   if(used)return fail(409,'RECEIPT_CONFLICT')
+   await db.update(devices).set({lastReceiptSequence:BigInt(receipt)}).where(and(deviceWhere(c,d.id),lt(devices.lastReceiptSequence,BigInt(receipt))))
+ }
+ const parsed=cash&&createSaleSchema.safeParse(cash.request)
  const [row]=await db.insert(posOfflineActions).values({id:actionId,tenantId,branchId:d.branchId,deviceId:d.id,grantId,userId:scope.userId,
    membershipId:scope.membershipId,posProfileId:d.posProfileId,posOpeningEntryId:scope.openingId,warehouseId:scope.warehouseId,clientOrderId,
-   deviceSequence,idempotencyKey,operation,origin,commandDigest,requestHash:hashRequest(operation,{clientOrderId},command.body),
+   offlineReceiptNo:cash?.offlineReceiptNo,amount:cash?.amount,cashRetained:cash?.cashRetained,currency:cash?.currency,
+   deviceSequence,idempotencyKey,operation,origin,commandDigest,requestHash:parsed?.success?saleFingerprint(parsed.data):hashRequest(operation,{clientOrderId},command.body),
    requestBody:command,dependsOn,snapshotId,baseVersion:baseVersion?new Date(baseVersion):null,capturedAt:new Date(capturedAt),state:'queued'}).returning()
  if(deviceSequence>d.lastReceivedSequence)await db.update(devices).set({lastReceivedSequence:BigInt(deviceSequence)}).where(and(deviceWhere(c,d.id),lt(devices.lastReceivedSequence,BigInt(deviceSequence))))
  await event(c,row,'received')
@@ -64,12 +93,24 @@ export async function event(c:EvidenceContext,row:Row,eventType:string,details:o
 export async function hold(c:EvidenceContext,row:Row,reasonCode:string,state='conflict'){
  const [saved]=await c.db.update(posOfflineActions).set({state,reasonCode,updatedAt:new Date()}).where(actionWhere(c,row.id)).returning()
  if(state!=='blocked'){
+   const chainDigest=row.operation==='sale.create'?(await chainFor(c,row)).hash:row.commandDigest
    const [review]=await c.db.insert(posOfflineReviews).values({tenantId:c.tenantId,branchId:row.branchId,actionId:row.id,
-     category:state==='quarantined'?'quarantine':'conflict',reasonCode,state:'open',chainDigest:row.commandDigest}).returning()
+     originalAmount:row.amount,unresolvedAmount:row.amount,currency:row.currency,category:reasonCode==='SHIFT_CLOSED'?'late_sale':state==='quarantined'?'quarantine':/stock/i.test(reasonCode)?'stock':'conflict',reasonCode,state:'open',chainDigest}).returning()
    await event(c,row,state,{reasonCode},review.id)
+   if(row.operation==='sale.create')await bindCashGuard(c.db,c.tenantId,row.branchId,row.clientOrderId)
  }
  return saved
 }
+// Terminal unpaid decisions dispose only descendants, never unrelated bills or payments.
+export async function resolveDependent(c:EvidenceContext,row:Row,parentId:string,decisionId?:string){
+ if(row.operation==="sale.create"||row.operation==="order.complete")return hold(c,row,"PARENT_REJECTED")
+ const details={parentId,decisionId,reason:'PARENT_REJECTED'}
+ const [saved]=await c.db.update(posOfflineActions).set({state:'resolved',reasonCode:details.reason,
+   result:details,updatedAt:new Date()}).where(actionWhere(c,row.id)).returning()
+ await event(c,row,'parent_rejected',details)
+ return saved
+}
+
 export async function replay(c:Context,command:PreparedCommand,releaseExpired=false){
  const {db,tenantId,userId}=c
  const d=await locked(c,command.deviceId)
@@ -81,20 +122,33 @@ export async function replay(c:Context,command:PreparedCommand,releaseExpired=fa
  const [grant]=await db.select().from(grants).where(and(eq(grants.tenantId,tenantId),eq(grants.id,command.grantId),
    eq(grants.branchId,d.branchId),eq(grants.userId,userId),eq(grants.deviceId,d.id),eq(grants.grantVersion,d.grantVersion),isNull(grants.revokedAt)))
  if(!grant||grant.membershipId!==c.membershipId||!(grant.permissions as string[]).includes(command.operation))return fail()
- if(command.operation==='kitchen.send')verifyFreeze(d,command)
+ if(command.operation==='kitchen.send'||command.operation==='sale.create'&&command.body.automatic)verifyFreeze(d,command)
  const reserved=await reserve(c,d,command)
  if(command.frozen&&reserved.replayed&&canonical((reserved.row.requestBody as PreparedCommand).frozen??null)!==canonical(command.frozen))return fail(409,'COMMAND_CHANGED')
  const {row}=reserved
  if(releaseExpired&&(!reserved.replayed||row.state!=='quarantined'||row.reasonCode!=='EXPIRED'))return fail(409)
- if(!releaseExpired&&reserved.replayed && row.state!=='blocked')return reserved
+ if(!releaseExpired&&reserved.replayed){
+   await event(c,row,row.state==='confirmed'?'recovered':'retry',{state:row.state})
+   if(row.state!=='blocked')return reserved
+ }
  if(!releaseExpired&&grant.expiresAt.getTime()<=Date.now())return {row:await hold(c,row,'EXPIRED','quarantined'),replayed:false}
+ if(command.operation==='sale.create'&&command.body.status==='prepared_uncertain'&&!command.collection)
+   return {row:await hold(c,row,'PAYMENT_VERIFICATION_PENDING','prepared_uncertain'),replayed:false}
+ if(command.operation==='sale.create'&&!releaseExpired){
+   const [opening]=await db.select({status:posOpeningEntries.status}).from(posOpeningEntries).where(and(
+     eq(posOpeningEntries.tenantId,tenantId),eq(posOpeningEntries.branchId,row.branchId),eq(posOpeningEntries.userId,row.userId),
+     eq(posOpeningEntries.id,row.posOpeningEntryId))).for('update')
+   if(opening?.status==='closed')return {row:await hold(c,row,'SHIFT_CLOSED'),replayed:false}
+ }
  const ids=command.dependsOn
  const previous=ids.length?await db.select().from(posOfflineActions).where(and(eq(posOfflineActions.tenantId,tenantId),eq(posOfflineActions.deviceId,d.id),
    eq(posOfflineActions.userId,userId),eq(posOfflineActions.clientOrderId,command.clientOrderId),inArray(posOfflineActions.id,ids))):[]
+ const terminal=previous.find(p=>p.state==='resolved'&&p.deviceSequence<row.deviceSequence)
+ if(terminal)return {row:await resolveDependent(c,row,terminal.id,(terminal.result as {decisionId?:string})?.decisionId),replayed:false}
  if(previous.length!==ids.length||previous.some(p=>p.state!=='confirmed'||p.deviceSequence>=row.deviceSequence))
    return {row:await hold(c,row,'DEPENDENCY','blocked'),replayed:false}
  const parent=previous.find(p=>p.id===ids.at(-1))
- const version=(parent?.result as {updatedAt?:string})?.updatedAt??command.baseVersion
+ const version=(parent?.result as {restaurantOrderUpdatedAt?:string})?.restaurantOrderUpdatedAt??(parent?.result as {updatedAt?:string})?.updatedAt??command.baseVersion
  const restaurantOrderId=parent?.restaurantOrderId??command.restaurantOrderId
  const scope=scopeOf(c.session)
  await db.execute(sql`SAVEPOINT offline_write`)
@@ -103,6 +157,7 @@ export async function replay(c:Context,command:PreparedCommand,releaseExpired=fa
      const res=await runIdempotentWrite(db,{tenantId,scope:'offline.'+row.operation,key:row.idempotencyKey,userId,
        membershipId:c.membershipId,membershipActive:true,routeResources:{clientOrderId:row.clientOrderId},requestHash:row.requestHash!},
        async()=>{
+         if(command.operation==='sale.create'||command.operation==='order.complete')return settlement(c,command,restaurantOrderId,version,parent)
          const proof=await historical(c,command)
          for(const change of proof.changes)await event(c,row,'price',change)
          if(command.operation==='kitchen.send'||command.operation==='kitchen.handoff'){
@@ -120,8 +175,11 @@ export async function replay(c:Context,command:PreparedCommand,releaseExpired=fa
      if(!res.ok)throw new AbortWrite(res)
      const result=await res.json()
      const [saved]=await db.update(posOfflineActions).set({state:'confirmed',confirmedAt:new Date(),updatedAt:new Date(),
-       result,restaurantOrderId:result.id,kitchenOrderId:result.batchId??null,reasonCode:null}).where(actionWhere(c,row.id)).returning()
-     await event(c,saved,'confirmed',{restaurantOrderId:result.id})
+       result,saleId:row.operation==='sale.create'?result.id:row.operation==='order.complete'?parent?.saleId:null,
+       restaurantOrderId:row.operation==='sale.create'?restaurantOrderId:result.id,kitchenOrderId:result.batchId??command.frozen?.batchId??null,reasonCode:null}).where(actionWhere(c,row.id)).returning()
+     if(row.operation==='sale.create'&&command.frozen)for(const entry of command.frozen.history)
+       await event(c,saved,'handoff',{batchId:command.frozen.batchId,...entry})
+     await event(c,saved,'confirmed',{restaurantOrderId:saved.restaurantOrderId})
      return saved
    })
    await db.execute(sql`RELEASE SAVEPOINT offline_write`)
@@ -143,7 +201,7 @@ export async function direct(request:Request,operation:string,id?:string,lineId?
    const parsed=await validateBody(request,directBody,{keepNulls:true})
    if(!parsed.success)return parsed.response
    const action=parsed.data.prepared
-   if(action.operation!==operation||request.headers.get('Idempotency-Key')!==action.idempotencyKey||
+   if((action.operation!==operation&&!(operation==='order.update'&&action.operation==='order.complete'))||request.headers.get('Idempotency-Key')!==action.idempotencyKey||
       (id&&id!==action.restaurantOrderId)||(lineId&&lineId!==action.body.id))return fail(409)
    const {row}=await replay(c,action)
    return row.state==='confirmed'?NextResponse.json(row.result):NextResponse.json(outcome(row),{status:409})
@@ -157,8 +215,8 @@ export async function isPrepared(request:Request){
  return !!body&&typeof body==='object'&&['prepared','deviceProof','actionId','grantId','clientOrderId','deviceSequence','commandDigest','deviceId','installationId','snapshotId','formatVersion'].some(k=>Object.hasOwn(body,k))
 }
 
-function verifyFreeze(device:Device,command:PreparedCommand){
- const parsed=preparedBody.parse(command)
+export function verifyFreeze(device:Device,command:PreparedCommand){
+ const parsed=preparedBody.parse(command.operation==='sale.create'?{operation:'kitchen.send',body:command.body.automatic}:command)
  const proof=command.frozen
  if(parsed.operation!=='kitchen.send'||!proof)return fail(409,'HANDOFF_REQUIRED')
  const {history,...original}=parsed.body
@@ -171,13 +229,16 @@ function verifyFreeze(device:Device,command:PreparedCommand){
     digest(canonical({original,historyDigest:proof.historyDigest}))!==proof.evidenceDigest)return fail(409,'HANDOFF_CHANGED')
  signature(device,proof.evidenceDigest,proof.deviceSignature)
 }
-async function kitchenWrite(c:Context,command:PreparedCommand,row:Row,id?:string|null,version?:string){
- const {db,tenantId,userId}=c
+export async function kitchenWrite(c:Context,command:PreparedCommand,row:Row,id?:string|null,version?:string,reviewed?:{historicalCashier:string}){
+ const {db,tenantId}=c
+ const userId=reviewed?.historicalCashier??c.userId
  const {branchId,openingId,posProfileId,warehouseId}=command.scope
  const parsed=preparedBody.parse(command)
  if(!id||!version)return fail(409)
+ if(!reviewed){
  const shift=await resolveBranch(db,tenantId,{kind:'shift',actorUserId:userId,openingEntryId:openingId}).catch(()=>refuse('Shift closed',409))
  if(shift.kind!=='shift'||shift.branchId!==branchId||shift.posProfileId!==posProfileId||shift.warehouseId!==warehouseId)refuse('Register mismatch',409)
+ }
  const order=await lockBill(db,tenantId,scopeOf(c.session),id,version)
  if(order.branchId!==branchId||(order.clientOrderId??order.id)!==command.clientOrderId)refuse('Order conflict',409)
  if(parsed.operation==='kitchen.handoff'){
@@ -187,7 +248,7 @@ async function kitchenWrite(c:Context,command:PreparedCommand,row:Row,id?:string
    if(!batch?.offlineHandoffRevision||batch.offlineHandoffBy!==userId||change.disposition==='unspecified')refuse('Invalid disposition',409)
    if(change.revision<=batch.offlineHandoffRevision){
      const [source]=await db.select().from(posOfflineActions).where(and(eq(posOfflineActions.tenantId,tenantId),
-       eq(posOfflineActions.kitchenOrderId,change.batchId),eq(posOfflineActions.operation,'kitchen.send'),eq(posOfflineActions.deviceId,row.deviceId)))
+       eq(posOfflineActions.kitchenOrderId,change.batchId),inArray(posOfflineActions.operation,['kitchen.send','sale.create']),eq(posOfflineActions.deviceId,row.deviceId)))
      const entry=(source?.requestBody as PreparedCommand)?.frozen?.history[change.revision-1]
      if(!entry||canonical({...entry,batchId:change.batchId})!==canonical(change))refuse('Revision changed',409)
    }else{
@@ -204,6 +265,19 @@ async function kitchenWrite(c:Context,command:PreparedCommand,row:Row,id?:string
  await assertUnpaid(db,order)
  const body=parsed.body,proof=command.frozen
  if(order.status!=='open'||order.saleId||order.orderType!==body.orderType||order.orderType==='dine_in'&&!order.tableId)refuse('Order conflict',409)
+ await validatePortions(db,order,body)
+ const deliveryRequired=proof.disposition!=='handed'
+ const result=await submitHeld(db,order,{id:body.batchId,offlineSubmittedAt:new Date(body.submittedAt),offlineHandoffBy:userId,
+   offlineHandoff:proof.disposition,offlineHandoffRevision:proof.frozenRevision,offlineHandoffDigest:proof.evidenceDigest,
+   offlineHandoffAt:new Date(proof.history.at(-1)!.reportedAt),offlineDeliveryRequired:deliveryRequired})
+ if(!result.batch)refuse('Empty batch',409)
+ for(const entry of proof.history)await event(c,row,'handoff',{batchId:body.batchId,...entry})
+ return {id,batchId:body.batchId,batchNo:result.batch.batchNo,sentQuantity:result.sentQuantity,updatedAt:result.order.updatedAt,
+   frozenRevision:proof.frozenRevision,disposition:proof.disposition,deliveryRequired}
+}
+
+export async function validatePortions(db:Context['db'],order:import('../restaurant-bill').Bill,body:Pick<import('./queue').LocalBatch,'orderType'|'items'>){
+ if(order.orderType!==body.orderType)refuse('Service changed',409)
  const current=await kitchenProjection(db,order,true)
  const held=current.items.filter(i=>i.unsentQuantity>0)
  if(held.length!==body.items.length||!held.length)refuse('Portions changed',409)
@@ -213,12 +287,4 @@ async function kitchenWrite(c:Context,command:PreparedCommand,row:Row,id?:string
    if(!item||line.unsentQuantity!==item.quantity||line.itemName!==item.itemName||(line.notes??null)!==(item.notes??null)||
      canonical(mods.map(m=>m.id).sort())!==canonical(item.modifiers.map(m=>m.id).sort()))refuse('Portions changed',409)
  }
- const deliveryRequired=proof.disposition!=='handed'
- const result=await submitHeld(db,order,{id:body.batchId,offlineSubmittedAt:new Date(body.submittedAt),offlineHandoffBy:userId,
-   offlineHandoff:proof.disposition,offlineHandoffRevision:proof.frozenRevision,offlineHandoffDigest:proof.evidenceDigest,
-   offlineHandoffAt:new Date(proof.history.at(-1)!.reportedAt),offlineDeliveryRequired:deliveryRequired})
- if(!result.batch)refuse('Empty batch',409)
- for(const entry of proof.history)await event(c,row,'handoff',{batchId:body.batchId,...entry})
- return {id,batchId:body.batchId,batchNo:result.batch.batchNo,sentQuantity:result.sentQuantity,updatedAt:result.order.updatedAt,
-   frozenRevision:proof.frozenRevision,disposition:proof.disposition,deliveryRequired}
 }

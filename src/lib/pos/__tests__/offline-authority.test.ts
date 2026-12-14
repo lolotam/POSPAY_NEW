@@ -41,3 +41,15 @@ it('retains the highest elapsed value and locks uncertainty across transactions'
   expect(req.result).toMatchObject({lockState:'locked',wrappedDataKey:'intact',elapsedCheckpoints:{elapsed:60*minute}})
   db.close()
 })
+it('refuses other tenders, extra channels and credit even if a caller supplies them with cash',async()=>{
+ const {cashOnly}=await import('../offline/authority')
+ const cash={method:'cash',amount:'4.750'}
+ const request={payments:[cash],total:'4.750'}
+ expect(cashOnly(request)).toBe(true)
+ for(const method of ['knet','card','bank_transfer','gift_card','credit','advance','terminal']){
+   expect(cashOnly({...request,payments:[cash,{...cash,method}]})).toBe(false)
+   expect(cashOnly({...request,payments:[{...cash,method}]})).toBe(false)
+ }
+ for(const field of ['isReturn','giftCardId','loyaltyPointsRedeemed','amountPaid','creditAmount','paymentMethod','paymentLink','customerId'])
+   expect(cashOnly({...request,[field]:1})).toBe(false)
+})

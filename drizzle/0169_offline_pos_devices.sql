@@ -272,11 +272,11 @@ CREATE TABLE pos_offline_actions (
   CONSTRAINT pos_offline_actions_warehouse_fk FOREIGN KEY (tenant_id,branch_id,warehouse_id) REFERENCES warehouses(tenant_id,branch_id,id) DEFERRABLE INITIALLY DEFERRED,
   CONSTRAINT pos_offline_actions_order_fk FOREIGN KEY (tenant_id,branch_id,restaurant_order_id) REFERENCES restaurant_orders(tenant_id,branch_id,id) DEFERRABLE INITIALLY DEFERRED,
   CONSTRAINT pos_offline_actions_rule_0 CHECK (device_sequence > 0),
-  CONSTRAINT pos_offline_actions_rule_1 CHECK (operation IN ('order.create','order.update','line.add','line.update','line.remove','kitchen.send','kitchen.handoff')),
+  CONSTRAINT pos_offline_actions_rule_1 CHECK (operation IN ('order.create','order.update','line.add','line.update','line.remove','kitchen.send','kitchen.handoff','sale.create','order.complete')),
   CONSTRAINT pos_offline_actions_rule_2 CHECK (origin IN ('online','offline')),
   CONSTRAINT pos_offline_actions_rule_3 CHECK (command_digest ~ '^[0-9a-f]{64}$' AND (request_hash IS NULL OR request_hash ~ '^[0-9a-f]{64}$')),
   CONSTRAINT pos_offline_actions_rule_4 CHECK (jsonb_typeof(depends_on)='array' AND jsonb_typeof(request_body)='object'),
-  CONSTRAINT pos_offline_actions_rule_5 CHECK (state IN ('queued','uploading','unknown','blocked','conflict','rejected','quarantined','confirmed','resolved'))
+  CONSTRAINT pos_offline_actions_rule_5 CHECK (state IN ('queued','uploading','unknown','blocked','conflict','rejected','quarantined','confirmed','resolved','prepared_uncertain'))
 );
 --> statement-breakpoint
 ALTER TABLE pos_offline_actions ENABLE ROW LEVEL SECURITY;
@@ -333,7 +333,7 @@ CREATE TABLE pos_offline_reviews (
   CONSTRAINT pos_offline_reviews_tenant_fk FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE,
   CONSTRAINT pos_offline_reviews_action_fk FOREIGN KEY (tenant_id,branch_id,action_id) REFERENCES pos_offline_actions(tenant_id,branch_id,id) ON DELETE CASCADE,
   CONSTRAINT pos_offline_reviews_user_fk FOREIGN KEY (tenant_id,resolved_by) REFERENCES users(tenant_id,id) DEFERRABLE INITIALLY DEFERRED,
-  CONSTRAINT pos_offline_reviews_rule_0 CHECK (category IN ('conflict','quarantine','stock','delivery')),
+  CONSTRAINT pos_offline_reviews_rule_0 CHECK (category IN ('conflict','quarantine','stock','delivery','late_sale')),
   CONSTRAINT pos_offline_reviews_rule_1 CHECK (revision > 0),
   CONSTRAINT pos_offline_reviews_rule_2 CHECK (chain_digest IS NULL OR chain_digest ~ '^[0-9a-f]{64}$'),
   CONSTRAINT pos_offline_reviews_rule_3 CHECK ((resolved_at IS NULL AND resolved_by IS NULL AND resolution IS NULL AND resolution_reason IS NULL) OR (resolved_at IS NOT NULL AND resolved_by IS NOT NULL AND resolution IS NOT NULL AND nullif(btrim(resolution_reason),'') IS NOT NULL))
@@ -408,8 +408,8 @@ CREATE INDEX offline_history ON pos_offline_action_events(tenant_id,branch_id,ac
 CREATE FUNCTION offline_guard_history() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   IF TG_TABLE_NAME='pos_offline_actions' THEN
-    IF (to_jsonb(OLD) - ARRAY['kitchen_order_id','restaurant_order_id','confirmed_at','state','reason_code','result','updated_at'])
-       = (to_jsonb(NEW) - ARRAY['kitchen_order_id','restaurant_order_id','confirmed_at','state','reason_code','result','updated_at'])
+    IF (to_jsonb(OLD) - ARRAY['sale_id','kitchen_order_id','restaurant_order_id','confirmed_at','state','reason_code','result','updated_at'])
+       = (to_jsonb(NEW) - ARRAY['sale_id','kitchen_order_id','restaurant_order_id','confirmed_at','state','reason_code','result','updated_at'])
        AND OLD.state NOT IN ('confirmed','resolved') THEN RETURN NEW; END IF;
   ELSIF TG_TABLE_NAME='pos_offline_reviews' THEN
     IF NEW.revision=OLD.revision+1 AND OLD.resolved_at IS NULL THEN RETURN NEW; END IF;
@@ -441,3 +441,99 @@ $$;
 REVOKE ALL ON FUNCTION public.cleanup_offline_challenges() FROM PUBLIC;
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION public.cleanup_offline_challenges() TO app_user;
+
+--> statement-breakpoint
+ALTER TABLE sales ADD COLUMN offline_receipt_no varchar(64);
+--> statement-breakpoint
+ALTER TABLE sales ADD CONSTRAINT offline_sale_format CHECK (offline_receipt_no IS NULL OR offline_receipt_no ~ '^OFF-[A-F0-9]{8}-[0-9]{8,}$');
+--> statement-breakpoint
+CREATE UNIQUE INDEX offline_sale_receipt ON sales(tenant_id,offline_receipt_no) WHERE offline_receipt_no IS NOT NULL;
+--> statement-breakpoint
+CREATE UNIQUE INDEX offline_cash_invoice ON sales(tenant_id,branch_id,restaurant_order_id,id);
+--> statement-breakpoint
+CREATE UNIQUE INDEX offline_cash_association ON sales(tenant_id,id,offline_receipt_no);
+
+--> statement-breakpoint
+ALTER TABLE pos_offline_actions ADD COLUMN offline_receipt_no varchar(64);
+--> statement-breakpoint
+ALTER TABLE pos_offline_actions ADD COLUMN sale_id uuid;
+--> statement-breakpoint
+ALTER TABLE pos_offline_actions ADD COLUMN currency varchar(3);
+--> statement-breakpoint
+ALTER TABLE pos_offline_actions ADD COLUMN amount numeric(14,3);
+--> statement-breakpoint
+ALTER TABLE pos_offline_actions ADD COLUMN cash_retained numeric(14,3);
+--> statement-breakpoint
+ALTER TABLE pos_offline_actions ADD CONSTRAINT offline_action_format CHECK (offline_receipt_no IS NULL OR offline_receipt_no ~ '^OFF-[A-F0-9]{8}-[0-9]{8,}$');
+--> statement-breakpoint
+ALTER TABLE pos_offline_actions ADD CONSTRAINT offline_action_money CHECK ((operation <> 'sale.create' AND amount IS NULL AND currency IS NULL AND cash_retained IS NULL AND offline_receipt_no IS NULL) OR (operation = 'sale.create' AND currency IS NOT NULL AND currency ~ '^[A-Z]{3}$' AND amount IS NOT NULL AND amount >= 0 AND cash_retained IS NOT NULL AND cash_retained BETWEEN 0 AND amount));
+--> statement-breakpoint
+ALTER TABLE pos_offline_actions ADD CONSTRAINT offline_action_invoice CHECK (sale_id IS NULL OR (restaurant_order_id IS NOT NULL AND operation IN ('sale.create','order.complete')));
+--> statement-breakpoint
+CREATE UNIQUE INDEX offline_cash_parent ON pos_offline_actions(tenant_id,branch_id,restaurant_order_id,id);
+--> statement-breakpoint
+CREATE UNIQUE INDEX offline_action_receipt ON pos_offline_actions(tenant_id,offline_receipt_no) WHERE offline_receipt_no IS NOT NULL;
+--> statement-breakpoint
+CREATE UNIQUE INDEX offline_cash_source ON pos_offline_actions(tenant_id,branch_id,id,pos_opening_entry_id,sale_id);
+--> statement-breakpoint
+ALTER TABLE pos_offline_actions ADD CONSTRAINT offline_cash_sale_fk FOREIGN KEY (tenant_id,branch_id,restaurant_order_id,sale_id) REFERENCES sales(tenant_id,branch_id,restaurant_order_id,id) DEFERRABLE INITIALLY DEFERRED;
+--> statement-breakpoint
+ALTER TABLE pos_offline_actions ADD CONSTRAINT offline_cash_receipt_fk FOREIGN KEY (tenant_id,sale_id,offline_receipt_no) REFERENCES sales(tenant_id,id,offline_receipt_no) DEFERRABLE INITIALLY DEFERRED;
+
+--> statement-breakpoint
+ALTER TABLE restaurant_orders ADD COLUMN pending_offline_action_id uuid;
+--> statement-breakpoint
+ALTER TABLE restaurant_orders ADD CONSTRAINT offline_cash_guard_fk FOREIGN KEY (tenant_id,branch_id,id,pending_offline_action_id) REFERENCES pos_offline_actions(tenant_id,branch_id,restaurant_order_id,id) DEFERRABLE INITIALLY DEFERRED;
+
+--> statement-breakpoint
+ALTER TABLE pos_offline_reviews ADD COLUMN original_amount numeric(14,3);
+--> statement-breakpoint
+ALTER TABLE pos_offline_reviews ADD COLUMN unresolved_amount numeric(14,3);
+--> statement-breakpoint
+ALTER TABLE pos_offline_reviews ADD COLUMN currency varchar(3);
+--> statement-breakpoint
+ALTER TABLE pos_offline_reviews ADD COLUMN result_sale_id uuid;
+--> statement-breakpoint
+ALTER TABLE pos_offline_reviews ADD COLUMN reconciliation_reference varchar(255);
+--> statement-breakpoint
+ALTER TABLE pos_offline_reviews ADD CONSTRAINT offline_exposure CHECK ((original_amount IS NULL AND unresolved_amount IS NULL AND currency IS NULL) OR (original_amount IS NOT NULL AND unresolved_amount IS NOT NULL AND currency IS NOT NULL AND currency ~ '^[A-Z]{3}$' AND unresolved_amount BETWEEN 0 AND original_amount AND (resolved_at IS NULL OR unresolved_amount=0)));
+--> statement-breakpoint
+ALTER TABLE pos_offline_reviews ADD CONSTRAINT offline_cash_review_fk FOREIGN KEY (tenant_id,branch_id,result_sale_id) REFERENCES sales(tenant_id,branch_id,id) DEFERRABLE INITIALLY DEFERRED;
+
+--> statement-breakpoint
+CREATE UNIQUE INDEX offline_cash_closing ON pos_closing_entries(tenant_id,branch_id,opening_entry_id,id);
+
+--> statement-breakpoint
+ALTER TABLE pos_offline_action_events ADD COLUMN opening_entry_id uuid;
+--> statement-breakpoint
+ALTER TABLE pos_offline_action_events ADD COLUMN closing_entry_id uuid;
+--> statement-breakpoint
+ALTER TABLE pos_offline_action_events ADD COLUMN sale_id uuid;
+--> statement-breakpoint
+ALTER TABLE pos_offline_action_events ADD COLUMN currency varchar(3);
+--> statement-breakpoint
+ALTER TABLE pos_offline_action_events ADD COLUMN sale_amount numeric(14,3);
+--> statement-breakpoint
+ALTER TABLE pos_offline_action_events ADD COLUMN cash_retained numeric(14,3);
+--> statement-breakpoint
+ALTER TABLE pos_offline_action_events ADD COLUMN cash_already_counted numeric(14,3);
+--> statement-breakpoint
+ALTER TABLE pos_offline_action_events ADD COLUMN cash_received_separately numeric(14,3);
+--> statement-breakpoint
+ALTER TABLE pos_offline_action_events ADD COLUMN auto_post_sales boolean;
+--> statement-breakpoint
+ALTER TABLE pos_offline_action_events ADD COLUMN adjustment_voucher_id uuid;
+--> statement-breakpoint
+ALTER TABLE pos_offline_action_events ADD CONSTRAINT offline_late_evidence CHECK ((event_type <> 'late_sale_reconciled' AND opening_entry_id IS NULL AND closing_entry_id IS NULL AND sale_id IS NULL AND currency IS NULL AND sale_amount IS NULL AND cash_retained IS NULL AND cash_already_counted IS NULL AND cash_received_separately IS NULL AND auto_post_sales IS NULL AND adjustment_voucher_id IS NULL) OR (event_type = 'late_sale_reconciled' AND opening_entry_id IS NOT NULL AND closing_entry_id IS NOT NULL AND sale_id IS NOT NULL AND currency IS NOT NULL AND sale_amount IS NOT NULL AND cash_retained IS NOT NULL AND cash_already_counted IS NOT NULL AND cash_received_separately IS NOT NULL AND auto_post_sales IS NOT NULL AND actor_user_id IS NOT NULL AND decision_id IS NOT NULL AND action_id IS NOT NULL AND review_id IS NOT NULL AND review_revision IS NOT NULL AND currency ~ '^[A-Z]{3}$' AND cash_already_counted>=0 AND cash_received_separately>=0 AND cash_retained=cash_already_counted+cash_received_separately AND cash_retained<=sale_amount AND (adjustment_voucher_id IS NOT NULL)=(auto_post_sales AND cash_already_counted>0)));
+--> statement-breakpoint
+CREATE UNIQUE INDEX offline_late_once ON pos_offline_action_events(tenant_id,sale_id) WHERE event_type = 'late_sale_reconciled';
+--> statement-breakpoint
+CREATE UNIQUE INDEX offline_adjustment_once ON pos_offline_action_events(tenant_id,adjustment_voucher_id) WHERE adjustment_voucher_id IS NOT NULL;
+--> statement-breakpoint
+ALTER TABLE pos_offline_action_events ADD CONSTRAINT offline_cash_close_fk FOREIGN KEY (tenant_id,branch_id,opening_entry_id,closing_entry_id) REFERENCES pos_closing_entries(tenant_id,branch_id,opening_entry_id,id) DEFERRABLE INITIALLY DEFERRED;
+--> statement-breakpoint
+ALTER TABLE pos_offline_action_events ADD CONSTRAINT offline_cash_event_fk FOREIGN KEY (tenant_id,branch_id,action_id,opening_entry_id,sale_id) REFERENCES pos_offline_actions(tenant_id,branch_id,id,pos_opening_entry_id,sale_id) DEFERRABLE INITIALLY DEFERRED;
+--> statement-breakpoint
+GRANT UPDATE (sale_id) ON pos_offline_actions TO app_user;
+--> statement-breakpoint
+GRANT UPDATE (unresolved_amount,result_sale_id,reconciliation_reference) ON pos_offline_reviews TO app_user;

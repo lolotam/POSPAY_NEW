@@ -1,4 +1,5 @@
 'use client'
+import {type LateSale} from '@/components/pos/LateSales'
 
 import {SentItemVoids,type VoidTotals} from '@/components/pos/SentItemVoids'
 import {useRealtimeData} from '@/hooks/useRealtimeData'
@@ -10,6 +11,7 @@ import { openBillsVersion } from '@/lib/pos/open-bills-version'
 import { useCurrency } from '@/hooks/useCurrency'
 import { useFormatting } from '@/hooks/useFormatting'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
+import {hasPendingMoney} from '@/lib/pos/offline/store'
 import { useTranslations } from 'next-intl'
 import { Modal } from '@/components/ui/modal'
 import { Button } from '@ui-sdk/react/button'
@@ -29,6 +31,7 @@ interface PaymentBalance {
 }
 
 interface Shift extends VoidTotals {
+  lateSales?: LateSale[]
   id: string
   entryNumber: string
   openingTime: string
@@ -93,6 +96,7 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
   const formatting = useFormatting()
   const [loading, setLoading] = useState(false)
   const [loadingDetails, setLoadingDetails] = useState(true)
+  const [moneyPending,setMoneyPending]=useState(false)
   const [shiftDetails, setShiftDetails] = useState<Shift | null>(null)
   const [actualAmounts, setActualAmounts] = useState<Record<string, number>>({})
   const [notes, setNotes] = useState('')
@@ -161,8 +165,10 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
         if (!res.ok) throw new Error(`Failed to load shift (${res.status})`)
         return res.json()
       })
-      .then(data => {
+      .then(async data => {
+        const blocked=await hasPendingMoney(targetShiftId).catch(()=>true)
         if (cancelled) return
+        setMoneyPending(blocked)
         setShiftDetails(data)
           setOpenBills(Array.isArray(data.openTableBills) ? data.openTableBills : [])
           // The bills of another shift are another decision: the confirmation
@@ -268,6 +274,7 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
     setError('')
 
     try {
+      if(await hasPendingMoney(targetShiftId).catch(()=>true)){setMoneyPending(true);return}
       // Convert actualAmounts record to array format expected by API
       const actualAmountsArray = Object.entries(actualAmounts).map(([paymentMethod, amount]) => ({
         paymentMethod,
@@ -518,6 +525,7 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
             </p>
             {shiftDetails.paymentMethodBreakdown ? (
               <PaymentMethodReconciliationTable
+                lateSales={shiftDetails.lateSales}
                 breakdown={shiftDetails.paymentMethodBreakdown}
                 actualAmounts={actualAmounts}
                 onActualAmountChange={handleActualAmountChange}
@@ -543,6 +551,7 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
             />
           </div>
 
+          {moneyPending&&<p role="alert">{t('offlineClose.blocked')}</p>}
           <div className="flex flex-wrap justify-end gap-2 pt-4 border-t">
             <Button
               type="button"
@@ -553,7 +562,7 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
             </Button>
             <Button
               type="submit"
-              disabled={loading || !detailsMatchTarget || !hasActualAmounts || (needsExplicitConfirm && !confirmOpenBills)}
+              disabled={moneyPending || loading || !detailsMatchTarget || !hasActualAmounts || (needsExplicitConfirm && !confirmOpenBills)}
               className="bg-pp-danger text-pp-primary-fg rounded h-auto min-h-[44px] min-w-[44px] px-4 py-2 flex items-center gap-2"
             >
               {loading && <Loader2 size={16} className="animate-spin" />}

@@ -1,4 +1,8 @@
 {
+  "offlineCash": {
+    "pending": "تحقق من تحصيل النقد",
+    "stock": "فرق المخزون"
+  },
   "codes": {
     "OFFLINE_SHIFT_CLOSED": "الوردية الأصلية مغلقة",
     "OFFLINE_PRICE_UNPROVEN": "تعذر التحقق من السعر المحفوظ",
