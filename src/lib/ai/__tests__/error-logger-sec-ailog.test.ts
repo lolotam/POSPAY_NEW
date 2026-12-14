@@ -450,6 +450,6 @@ describe('I18N-AI-OTHER: the error analysis follows the language of the request'
     await flush()
     expect(lastPrompt()).toContain('Write the analysis and the suggestion in Modern Standard Arabic.')
     // No currency is forced on an error, and the base prompt no longer asks for English.
-    expect(lastPrompt()).not.toMatch(/decimals|plain-English/)
+    expect(lastPrompt()).not.toMatch(/\d decimals|plain-English/)
   })
 })

@@ -39,7 +39,8 @@ export function warehousesFromSuggestedNames(names: string[]): WarehouseInput[] 
   return names.map((name, i) => {
     const base = generateCode(name)
     let code = base
-    for (let n = 2; used.has(code.toLowerCase()); n++) code = `${base}-${n}`
+    // The code field holds 10 characters, so the suffix replaces the end.
+    for (let n = 2; used.has(code.toLowerCase()); n++) code = `${base.slice(0, 10 - String(n).length - 1)}-${n}`
     used.add(code.toLowerCase())
     return { name, code, isDefault: i === 0 }
   })

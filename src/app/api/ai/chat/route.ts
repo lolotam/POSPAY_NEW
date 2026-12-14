@@ -75,6 +75,10 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // A branch-limited person is refused before anything else is read,
+    // including the account language below.
+    await withTenant(session, async () => requireCompanyScreen(scopeOf(session)))
+
     // Read before the work transaction opens: without a cookie it asks the
     // database for the account language on a connection of its own.
     // Outside a request (no cookies) the chat falls back to Arabic.

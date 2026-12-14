@@ -89,7 +89,7 @@ export function outputLanguageInstruction(
     lines.push(`Write numbers with Latin digits (0-9); write money with ${decimals} decimals, for example ${currency} ${(12.5).toFixed(decimals)}.`)
   } else {
     // No currency is known (an error can name any company's money): digits only.
-    lines.push('Write numbers with Latin digits (0-9); keep any amount exactly as it appears.')
+    lines.push('Write numbers with Latin digits (0-9); do not change the value or the decimals of any amount.')
   }
   return lines.join('\n')
 }
