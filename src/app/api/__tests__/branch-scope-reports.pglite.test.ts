@@ -52,6 +52,12 @@ jest.mock('@/lib/ai/error-logger', () => ({
   logError: jest.fn(),
 }))
 
+// ai/insights reads the language of the screen from the request cookies.
+jest.mock('next/headers', () => ({
+  cookies: jest.fn(async () => ({ get: () => undefined })),
+  headers: jest.fn(async () => new Headers()),
+}))
+
 // The AI of the insights screen is a fake: the test needs the metrics the
 // route computes, not the answers of the model.
 jest.mock('@/lib/ai/gemini', () => ({

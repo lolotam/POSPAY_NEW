@@ -1,7 +1,7 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
-import { useTranslations } from 'next-intl'
+import { useState, useEffect, useCallback, useRef } from 'react'
+import { useLocale, useTranslations } from 'next-intl'
 import {
   Sparkles, TrendingUp, TrendingDown, Minus,
   AlertTriangle, Lightbulb, BarChart3, Info,
@@ -77,12 +77,18 @@ export function AIInsightsWidget() {
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
 
+  // Only the latest read may fill the card: an answer of an earlier language
+  // (or an earlier refresh) that arrives late is dropped.
+  const latestRead = useRef(0)
   const fetchInsights = useCallback(async (isRefresh = false) => {
+    const read = ++latestRead.current
     if (isRefresh) setRefreshing(true)
     try {
       const res = await fetch('/api/ai/insights')
+      if (read !== latestRead.current) return
       if (res.ok) {
         const result = await res.json()
+        if (read !== latestRead.current) return
         setData(result)
       }
     } catch {
@@ -93,9 +99,12 @@ export function AIInsightsWidget() {
     }
   }, [])
 
+  // A change of language refreshes the page without remounting the card, so
+  // the insights are read again in the new language.
+  const locale = useLocale()
   useEffect(() => {
     fetchInsights()
-  }, [fetchInsights])
+  }, [fetchInsights, locale])
 
   if (loading) {
     return (
@@ -174,7 +183,9 @@ export function AIInsightsWidget() {
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-1.5">
-                    <span className="min-w-0 text-sm font-medium text-pp-fg wrap-anywhere">
+                    {/* The text comes from the AI: auto keeps a sentence in the
+                        other script readable inside the page's direction. */}
+                    <span dir="auto" className="min-w-0 text-sm font-medium text-pp-fg wrap-anywhere">
                       {insight.title}
                     </span>
                     {TrendIcon && (
@@ -188,7 +199,7 @@ export function AIInsightsWidget() {
                       />
                     )}
                   </div>
-                  <p className="text-xs text-pp-fg-muted mt-0.5 leading-relaxed wrap-anywhere">
+                  <p dir="auto" className="text-xs text-pp-fg-muted mt-0.5 leading-relaxed wrap-anywhere">
                     {insight.description}
                   </p>
                 </div>
