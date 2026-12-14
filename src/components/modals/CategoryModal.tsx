@@ -5,6 +5,19 @@ import { useTranslations } from 'next-intl'
 import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
+
+const BUSINESS_TYPES = ['retail', 'restaurant', 'supermarket', 'auto_service', 'dealership', 'salon'] as const
+
+type BusinessType = (typeof BUSINESS_TYPES)[number]
+
+/** The terminology map falls back to retail, so the terms do the same. */
+function resolveBusinessType(value: string | null | undefined): BusinessType {
+  return (BUSINESS_TYPES as readonly string[]).includes(value ?? '')
+    ? (value as BusinessType)
+    : 'retail'
+}
+
 
 interface CategoryModalProps {
   isOpen: boolean
@@ -15,6 +28,8 @@ interface CategoryModalProps {
 
 export function CategoryModal({ isOpen, onClose, onCreated, initialName = '' }: CategoryModalProps) {
   const t = useTranslations('sales')
+  const company = useCompanyOptional()
+  const businessType = resolveBusinessType(company?.businessType)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [formData, setFormData] = useState({
@@ -77,7 +92,7 @@ export function CategoryModal({ isOpen, onClose, onCreated, initialName = '' }: 
             value={formData.name}
             onChange={(e) => setFormData({ ...formData, name: e.target.value })}
             className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border bg-pp-surface text-pp-fg rounded focus-visible:ring-2 focus-visible:ring-pp-ring text-[16px] sm:text-[16px] md:text-sm dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:border-pp-primary"
-            placeholder={t('categoryModal.namePlaceholder')}
+            placeholder={t(`categoryModal.namePlaceholders.${businessType}`)}
             required
             autoFocus
           />

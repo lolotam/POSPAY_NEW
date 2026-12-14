@@ -50,6 +50,7 @@
       "newCategory": "New Category",
       "parentCategory": "Parent Category",
       "categoryPlaceholder": "Select Category",
+      "namePlaceholder": "e.g., Beverages, Snacks, Personal Care",
       "stockModule": "Stock"
     },
     "restaurant": {
@@ -64,6 +65,7 @@
       "newCategory": "New Menu Section",
       "parentCategory": "Parent Menu Section",
       "categoryPlaceholder": "Select Menu Section",
+      "namePlaceholder": "e.g., Starters, Main Courses, Desserts",
       "stockModule": "Pantry"
     },
     "supermarket": {
@@ -78,6 +80,7 @@
       "newCategory": "New Department",
       "parentCategory": "Parent Department",
       "categoryPlaceholder": "Select Department",
+      "namePlaceholder": "e.g., Produce, Dairy, Frozen Foods",
       "stockModule": "Inventory"
     },
     "auto_service": {
@@ -92,6 +95,7 @@
       "newCategory": "New Part Category",
       "parentCategory": "Parent Part Category",
       "categoryPlaceholder": "Select Part Category",
+      "namePlaceholder": "e.g., Engine Parts, Brake Parts, Accessories",
       "stockModule": "Parts"
     },
     "dealership": {
@@ -106,6 +110,7 @@
       "newCategory": "New Vehicle Category",
       "parentCategory": "Parent Vehicle Category",
       "categoryPlaceholder": "Select Vehicle Category",
+      "namePlaceholder": "e.g., Sedans, SUVs, Electric Cars",
       "stockModule": "Vehicle Inventory"
     },
     "salon": {
@@ -120,6 +125,7 @@
       "newCategory": "New Service Category",
       "parentCategory": "Parent Service Category",
       "categoryPlaceholder": "Select Service Category",
+      "namePlaceholder": "e.g., Haircuts, Coloring, Manicures",
       "stockModule": "Stock"
     }
   },

@@ -213,7 +213,7 @@ describe('The cost of a recipe on its screen (review round 1, P2-6)', () => {
 
   it('uses Arabic for the cost price hint', async () => {
     await renderRecipe('ar')
-    fireEvent.click(screen.getByRole('button', { name: /Add Ingredient/i }))
+    fireEvent.click(screen.getByRole('button', { name: /إضافة مكوّن/ }))
     expect(screen.queryByText('تُحسب تكلفة السطر من سعر تكلفة الصنف.')).toBeInTheDocument()
   })
 

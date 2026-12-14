@@ -1,6 +1,8 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import { useMoneyLocale } from '@/hooks/useMoneyLocale'
+import { useFormatting } from '@/hooks/useFormatting'
 import { useState, useEffect, useCallback, use } from 'react'
 import { moneyInputStep } from '@/lib/money'
 import { displayMoney, moneyText } from '@/lib/utils/money-values'
@@ -110,6 +112,9 @@ export default function ModifierGroupDetailPage({
   params: Promise<{ slug: string; groupId: string }>
 }) {
   const moneyLocale = useMoneyLocale()
+  const formatting = useFormatting()
+  const t = useTranslations('restaurant')
+  const tNav = useTranslations('nav')
   const { groupId } = use(params)
   const router = useRouter()
   const { tenantSlug, currency } = useCompany()
@@ -166,15 +171,15 @@ export default function ModifierGroupDetailPage({
           isActive: data.isActive,
         })
       } else if (res.status === 404) {
-        toast.error('Modifier group not found')
+        toast.error(t('modifiers.messages.groupNotFound'))
         router.push(`/c/${tenantSlug}/restaurant/modifiers`)
       }
     } catch {
-      toast.error('Failed to load modifier group')
+      toast.error(t('modifiers.messages.groupLoadFailed'))
     } finally {
       setLoadingGroup(false)
     }
-  }, [groupId, tenantSlug, router])
+  }, [groupId, tenantSlug, router, t])
 
   const fetchAssociatedItems = useCallback(async () => {
     try {
@@ -231,7 +236,7 @@ export default function ModifierGroupDetailPage({
 
   async function handleSaveGroup() {
     if (!groupFormData.name.trim()) {
-      toast.error('Group name is required')
+      toast.error(t('modifiers.messages.groupNameRequired'))
       return
     }
 
@@ -251,15 +256,15 @@ export default function ModifierGroupDetailPage({
       })
 
       if (res.ok) {
-        toast.success('Modifier group updated')
+        toast.success(t('modifiers.messages.groupUpdated'))
         setEditingGroupInfo(false)
         fetchGroup()
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to update modifier group')
+        toast.error(data.error || t('modifiers.messages.groupUpdateFailed'))
       }
     } catch {
-      toast.error('Failed to update modifier group')
+      toast.error(t('modifiers.messages.groupUpdateFailed'))
     } finally {
       setSavingGroup(false)
     }
@@ -299,7 +304,7 @@ export default function ModifierGroupDetailPage({
     e.preventDefault()
 
     if (!modifierFormData.name.trim()) {
-      toast.error('Modifier name is required')
+      toast.error(t('modifiers.messages.modifierNameRequired'))
       return
     }
 
@@ -327,15 +332,15 @@ export default function ModifierGroupDetailPage({
       })
 
       if (res.ok) {
-        toast.success(editingModifier ? 'Modifier updated' : 'Modifier added')
+        toast.success(editingModifier ? t('modifiers.messages.modifierUpdated') : t('modifiers.messages.modifierAdded'))
         handleCloseModifierModal()
         fetchGroup()
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to save modifier')
+        toast.error(data.error || t('modifiers.messages.modifierSaveFailed'))
       }
     } catch {
-      toast.error('Failed to save modifier')
+      toast.error(t('modifiers.messages.modifierSaveFailed'))
     } finally {
       setSavingModifier(false)
     }
@@ -349,14 +354,14 @@ export default function ModifierGroupDetailPage({
         method: 'DELETE',
       })
       if (res.ok) {
-        toast.success('Modifier deleted')
+        toast.success(t('modifiers.messages.modifierDeleted'))
         fetchGroup()
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to delete modifier')
+        toast.error(data.error || t('modifiers.messages.modifierDeleteFailed'))
       }
     } catch {
-      toast.error('Failed to delete modifier')
+      toast.error(t('modifiers.messages.modifierDeleteFailed'))
     } finally {
       setDeleteModifierConfirm({ open: false, id: null, name: '' })
     }
@@ -395,10 +400,35 @@ export default function ModifierGroupDetailPage({
       ])
     } catch {
       fetchGroup()
-      toast.error('Failed to reorder modifiers')
+      toast.error(t('modifiers.messages.reorderFailed'))
     }
   }
 
+  /** The label of a stored allergen; the stored value itself stays English. */
+  function allergenLabel(allergen: string): string {
+    switch (allergen) {
+      case 'Dairy':
+        return t('modifiers.allergens.dairy')
+      case 'Eggs':
+        return t('modifiers.allergens.eggs')
+      case 'Fish':
+        return t('modifiers.allergens.fish')
+      case 'Shellfish':
+        return t('modifiers.allergens.shellfish')
+      case 'Tree Nuts':
+        return t('modifiers.allergens.treeNuts')
+      case 'Peanuts':
+        return t('modifiers.allergens.peanuts')
+      case 'Wheat':
+        return t('modifiers.allergens.wheat')
+      case 'Soy':
+        return t('modifiers.allergens.soy')
+      case 'Sesame':
+        return t('modifiers.allergens.sesame')
+      default:
+        return allergen
+    }
+  }
   function toggleAllergen(allergen: string) {
     setModifierFormData((prev) => {
       const current = prev.allergens
@@ -428,13 +458,13 @@ export default function ModifierGroupDetailPage({
 
   async function handleAddItem() {
     if (!selectedItemId) {
-      toast.error('Please select an item')
+      toast.error(t('modifiers.messages.itemSelect'))
       return
     }
 
     // Check if already associated
     if (associatedItems.some((a) => a.itemId === selectedItemId)) {
-      toast.error('This item is already associated with this group')
+      toast.error(t('modifiers.messages.itemAlreadyAssociated'))
       return
     }
 
@@ -450,16 +480,16 @@ export default function ModifierGroupDetailPage({
       })
 
       if (res.ok) {
-        toast.success('Item associated')
+        toast.success(t('modifiers.messages.itemAssociated'))
         setSelectedItemId('')
         fetchAssociatedItems()
         fetchGroup()
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to add item')
+        toast.error(data.error || t('modifiers.messages.itemAddFailed'))
       }
     } catch {
-      toast.error('Failed to add item')
+      toast.error(t('modifiers.messages.itemAddFailed'))
     } finally {
       setAddingItem(false)
     }
@@ -476,15 +506,15 @@ export default function ModifierGroupDetailPage({
       })
 
       if (res.ok) {
-        toast.success('Item removed')
+        toast.success(t('modifiers.messages.itemRemoved'))
         fetchAssociatedItems()
         fetchGroup()
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to remove item')
+        toast.error(data.error || t('modifiers.messages.itemRemoveFailed'))
       }
     } catch {
-      toast.error('Failed to remove item')
+      toast.error(t('modifiers.messages.itemRemoveFailed'))
     }
   }
 
@@ -493,13 +523,13 @@ export default function ModifierGroupDetailPage({
   // ============================================
 
   if (loadingGroup) {
-    return <PageLoading text="Loading modifier group..." />
+    return <PageLoading text={t('modifiers.loadingItems')} />
   }
 
   if (!group) {
     return (
       <div className="p-8 text-center text-pp-fg-muted">
-        Modifier group not found.
+        {t('modifiers.messages.groupNotFound')}.
       </div>
     )
   }
@@ -514,11 +544,11 @@ export default function ModifierGroupDetailPage({
           </Link>
           <ChevronRight size={14} className="rtl:-scale-x-100" />
           <Link href={`/c/${tenantSlug}/restaurant`} className="hover:text-pp-accent">
-            Restaurant
+            {tNav('labels.restaurant')}
           </Link>
           <ChevronRight size={14} className="rtl:-scale-x-100" />
           <Link href={`/c/${tenantSlug}/restaurant/modifiers`} className="hover:text-pp-accent">
-            Modifier Groups
+            {tNav('labels.modifiers')}
           </Link>
           <ChevronRight size={14} className="rtl:-scale-x-100" />
           <span className="text-pp-fg font-medium truncate">{group.name}</span>
@@ -540,20 +570,20 @@ export default function ModifierGroupDetailPage({
               <div className="flex items-center flex-wrap gap-2 mt-0.5">
                 {group.isRequired && (
                   <span className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-pp-danger-soft text-pp-danger">
-                    Required
+                    {t('modifiers.required')}
                   </span>
                 )}
                 {group.isActive ? (
                   <span className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-pp-success-soft text-pp-success">
-                    Active
+                    {t('modifiers.active')}
                   </span>
                 ) : (
                   <span className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-pp-surface-2 text-pp-fg-soft">
-                    Inactive
+                    {t('modifiers.inactive')}
                   </span>
                 )}
                 <span className="text-xs text-pp-fg-muted">
-                  Select: {group.minSelections ?? 0}{group.maxSelections !== null ? `\u2013${group.maxSelections}` : '+'}
+                  {t('modifiers.selectRange', { range: `${formatting.formatCount(group.minSelections ?? 0)}${group.maxSelections !== null ? `\u2013${formatting.formatCount(group.maxSelections)}` : '+'}` })}
                 </span>
               </div>
             </div>
@@ -563,7 +593,7 @@ export default function ModifierGroupDetailPage({
             className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-pp-fg-soft bg-pp-surface border border-pp-border-strong rounded hover:bg-pp-surface-2 transition-colors"
           >
             <Edit size={16} />
-            Edit Group
+            {t('modifiers.editGroupInfo')}
           </button>
         </div>
       </div>
@@ -574,29 +604,29 @@ export default function ModifierGroupDetailPage({
           {/* Group Info (editable) */}
           {editingGroupInfo && (
             <div className="bg-pp-surface rounded border border-pp-border p-4">
-              <h2 className="text-lg font-semibold text-pp-fg mb-4">Edit Group Info</h2>
+              <h2 className="text-lg font-semibold text-pp-fg mb-4">{t('modifiers.editGroupInfo')}</h2>
               <div className="space-y-4">
                 <div>
-                  <FormLabel required>Group Name</FormLabel>
+                  <FormLabel required>{t('modifiers.groupForm.name')}</FormLabel>
                   <FormInput
                     value={groupFormData.name}
                     onChange={(e) => setGroupFormData((prev) => ({ ...prev, name: e.target.value }))}
-                    placeholder="Group name"
+                    placeholder={t('modifiers.groupNamePlaceholder')}
                     autoFocus
                   />
                 </div>
                 <div>
-                  <FormLabel optional>Description</FormLabel>
+                  <FormLabel optional>{t('modifiers.groupForm.description')}</FormLabel>
                   <FormTextarea
                     value={groupFormData.description}
                     onChange={(e) => setGroupFormData((prev) => ({ ...prev, description: e.target.value }))}
-                    placeholder="Description..."
+                    placeholder={t('modifiers.groupDescriptionPlaceholder')}
                     rows={2}
                   />
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <FormLabel optional>Min Selections</FormLabel>
+                    <FormLabel optional>{t('modifiers.groupForm.min')}</FormLabel>
                     <FormInput
                       type="number"
                       min="0"
@@ -606,14 +636,14 @@ export default function ModifierGroupDetailPage({
                     />
                   </div>
                   <div>
-                    <FormLabel optional>Max Selections</FormLabel>
+                    <FormLabel optional>{t('modifiers.groupForm.max')}</FormLabel>
                     <FormInput
                       type="number"
                       min="0"
                       step="1"
                       value={groupFormData.maxSelections}
                       onChange={(e) => setGroupFormData((prev) => ({ ...prev, maxSelections: e.target.value }))}
-                      placeholder="No limit"
+                      placeholder={t('modifiers.groupForm.noLimit')}
                     />
                   </div>
                 </div>
@@ -627,7 +657,7 @@ export default function ModifierGroupDetailPage({
                       className="w-4 h-4 accent-pp-primary border-pp-border-strong rounded focus:ring-pp-ring"
                     />
                     <label htmlFor="editIsRequired" className="text-sm text-pp-fg-soft">
-                      Required
+                      {t('modifiers.required')}
                     </label>
                   </div>
                   <div className="flex items-center gap-2">
@@ -639,7 +669,7 @@ export default function ModifierGroupDetailPage({
                       className="w-4 h-4 accent-pp-primary border-pp-border-strong rounded focus:ring-pp-ring"
                     />
                     <label htmlFor="editIsActive" className="text-sm text-pp-fg-soft">
-                      Active
+                      {t('modifiers.active')}
                     </label>
                   </div>
                 </div>
@@ -650,13 +680,13 @@ export default function ModifierGroupDetailPage({
                     className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 text-sm font-medium bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                   >
                     <Save size={16} />
-                    {savingGroup ? 'Saving...' : 'Save Changes'}
+                    {savingGroup ? t('modifiers.saving') : t('modifiers.saveChanges')}
                   </button>
                   <button
                     onClick={handleCancelEditGroup}
                     className="min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium text-pp-fg-soft hover:bg-pp-surface-2 rounded transition-colors"
                   >
-                    Cancel
+                    {t('modifiers.cancel')}
                   </button>
                 </div>
               </div>
@@ -676,7 +706,7 @@ export default function ModifierGroupDetailPage({
               <div className="flex items-center gap-2">
                 <Tag size={16} className="text-pp-info" />
                 <h2 className="text-lg font-semibold text-pp-fg">
-                  Modifiers ({group.modifiers.length})
+                  {t('modifiers.sectionTitle', { count: group.modifiers.length, countText: formatting.formatCount(group.modifiers.length) })}
                 </h2>
               </div>
               <button
@@ -684,13 +714,13 @@ export default function ModifierGroupDetailPage({
                 className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover transition-colors"
               >
                 <Plus size={16} />
-                Add Modifier
+                {t('modifiers.addModifier')}
               </button>
             </div>
 
             {group.modifiers.length === 0 ? (
               <div className="px-4 py-8 text-center text-sm text-pp-fg-muted">
-                No modifiers yet. Click &quot;Add Modifier&quot; to create one.
+                {t('modifiers.noModifiersYet')}
               </div>
             ) : (
               <div className="divide-y divide-pp-border">
@@ -706,7 +736,7 @@ export default function ModifierGroupDetailPage({
                           onClick={() => handleMoveModifier(modifier.id, 'up')}
                           disabled={idx === 0}
                           className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 flex items-center justify-center p-0.5 text-pp-fg-muted hover:text-pp-fg-soft disabled:opacity-30 disabled:cursor-not-allowed"
-                          title="Move up"
+                          title={t('modifiers.moveUp')}
                         >
                           <ChevronUp size={14} />
                         </button>
@@ -714,7 +744,7 @@ export default function ModifierGroupDetailPage({
                           onClick={() => handleMoveModifier(modifier.id, 'down')}
                           disabled={idx === group.modifiers.length - 1}
                           className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 flex items-center justify-center p-0.5 text-pp-fg-muted hover:text-pp-fg-soft disabled:opacity-30 disabled:cursor-not-allowed"
-                          title="Move down"
+                          title={t('modifiers.moveDown')}
                         >
                           <ChevronDown size={14} />
                         </button>
@@ -727,18 +757,18 @@ export default function ModifierGroupDetailPage({
                           </span>
                           {modifier.isDefault && (
                             <span className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-pp-info-soft text-pp-info">
-                              Default
+                              {t('modifiers.default')}
                             </span>
                           )}
                           {!modifier.isActive && (
                             <span className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-pp-surface-2 text-pp-fg-soft">
-                              Inactive
+                              {t('modifiers.inactive')}
                             </span>
                           )}
                         </div>
                         <div className="flex items-center flex-wrap gap-x-4 gap-y-1 text-sm text-pp-fg-muted mt-0.5">
                           <span className={`font-medium tabular-nums ${parseFloat(modifier.price) > 0 ? 'text-pp-success' : ''}`}>
-                            {parseFloat(modifier.price) > 0 ? `+${displayMoney(modifier.price, currency, { symbol: true, locale: moneyLocale })}` : 'No extra charge'}
+                            {parseFloat(modifier.price) > 0 ? `+${displayMoney(modifier.price, currency, { symbol: true, locale: moneyLocale })}` : t('modifiers.noExtraCharge')}
                           </span>
                           {modifier.description && (
                             <span className="truncate max-w-xs">{modifier.description}</span>
@@ -747,14 +777,14 @@ export default function ModifierGroupDetailPage({
                         <div className="flex items-center flex-wrap gap-3 text-xs text-pp-fg-muted mt-1">
                           {modifier.allergens && modifier.allergens.length > 0 && (
                             <span className="text-pp-warning">
-                              Allergens: {modifier.allergens.join(', ')}
+                              {t('modifiers.allergensLabel', { list: modifier.allergens.map(allergenLabel).join(', ') })}
                             </span>
                           )}
                           {modifier.calories !== null && (
-                            <span>{modifier.calories} cal</span>
+                            <span>{t('modifiers.calories', { count: modifier.calories, countText: formatting.formatCount(modifier.calories) })}</span>
                           )}
                           {modifier.sku && (
-                            <span>SKU: <bdi dir="ltr">{modifier.sku}</bdi></span>
+                            <span>{t('modifiers.sku')} <bdi dir="ltr">{modifier.sku}</bdi></span>
                           )}
                         </div>
                       </div>
@@ -764,7 +794,7 @@ export default function ModifierGroupDetailPage({
                       <button
                         onClick={() => handleEditModifier(modifier)}
                         className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 flex items-center justify-center p-1.5 text-pp-fg-muted hover:text-pp-accent hover:bg-pp-accent-soft rounded transition-colors"
-                        title="Edit modifier"
+                        title={t('modifiers.editModifierTitle')}
                       >
                         <Edit size={15} />
                       </button>
@@ -773,7 +803,7 @@ export default function ModifierGroupDetailPage({
                           setDeleteModifierConfirm({ open: true, id: modifier.id, name: modifier.name })
                         }
                         className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 flex items-center justify-center p-1.5 text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
-                        title="Delete modifier"
+                        title={t('modifiers.deleteModifierTitle')}
                       >
                         <Trash2 size={15} />
                       </button>
@@ -791,12 +821,12 @@ export default function ModifierGroupDetailPage({
                 <div className="flex items-center gap-2">
                   <Package size={16} className="text-pp-info" />
                   <h2 className="text-lg font-semibold text-pp-fg">
-                    Associated Menu Items ({associatedItems.length})
+                    {t('modifiers.associatedTitle', { count: associatedItems.length, countText: formatting.formatCount(associatedItems.length) })}
                   </h2>
                 </div>
               </div>
               <p className="text-xs text-pp-fg-muted mt-1">
-                Menu items that use this modifier group. Customers can select modifiers from this group when ordering these items.
+                {t('modifiers.associatedHint')}
               </p>
             </div>
 
@@ -809,7 +839,7 @@ export default function ModifierGroupDetailPage({
                     cacheKey="modifier-group-items"
                     value={selectedItemId}
                     onChange={(value) => setSelectedItemId(value)}
-                    placeholder="Search menu items to associate..."
+                    placeholder={t('modifiers.searchAssociate')}
                   />
                 </div>
                 <button
@@ -818,18 +848,18 @@ export default function ModifierGroupDetailPage({
                   className="min-h-[44px] xl:min-h-0 flex items-center justify-center gap-1.5 px-3 py-2 text-sm font-medium bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                 >
                   <Plus size={16} />
-                  {addingItem ? 'Adding...' : 'Add'}
+                  {addingItem ? t('modifiers.adding') : t('modifiers.add')}
                 </button>
               </div>
             </div>
 
             {loadingItems ? (
               <div className="px-4 py-6 text-center text-sm text-pp-fg-muted">
-                Loading associated items...
+                {t('modifiers.loadingAssociated')}
               </div>
             ) : associatedItems.length === 0 ? (
               <div className="px-4 py-8 text-center text-sm text-pp-fg-muted">
-                No menu items associated yet. Use the search above to add items.
+                {t('modifiers.noAssociatedItems')}
               </div>
             ) : (
               <div className="divide-y divide-pp-border">
@@ -849,12 +879,12 @@ export default function ModifierGroupDetailPage({
                           </span>
                           {!item.isActive && (
                             <span className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-pp-surface-2 text-pp-fg-soft">
-                              Inactive
+                              {t('modifiers.inactive')}
                             </span>
                           )}
                         </div>
                         <div className="flex items-center gap-3 text-xs text-pp-fg-muted">
-                          {item.sku && <span>SKU: <bdi dir="ltr">{item.sku}</bdi></span>}
+                          {item.sku && <span>{t('modifiers.sku')} <bdi dir="ltr">{item.sku}</bdi></span>}
                           <span className="tabular-nums">{displayMoney(item.sellingPrice, currency, { symbol: true, locale: moneyLocale })}</span>
                         </div>
                       </div>
@@ -862,7 +892,7 @@ export default function ModifierGroupDetailPage({
                     <button
                       onClick={() => handleRemoveItem(item.itemId)}
                       className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 flex items-center justify-center p-1.5 text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
-                      title="Remove association"
+                      title={t('modifiers.removeAssociation')}
                     >
                       <X size={15} />
                     </button>
@@ -878,7 +908,7 @@ export default function ModifierGroupDetailPage({
       <Modal
         isOpen={showModifierModal}
         onClose={handleCloseModifierModal}
-        title={editingModifier ? 'Edit Modifier' : 'Add Modifier'}
+        title={editingModifier ? t('modifiers.editModifier') : t('modifiers.addModifier')}
         size="lg"
         footer={
           <ModalFooter>
@@ -888,7 +918,7 @@ export default function ModifierGroupDetailPage({
               onClick={handleCloseModifierModal}
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium text-pp-fg-soft bg-pp-surface border border-pp-border-strong rounded-md hover:bg-pp-surface-2 active:bg-pp-surface-3 shadow-none transition-colors dark:bg-pp-surface dark:text-pp-fg-soft dark:border-pp-border-strong dark:hover:bg-pp-surface-2"
             >
-              Cancel
+              {t('modifiers.cancel')}
             </Button>
             <Button
               type="button"
@@ -897,25 +927,25 @@ export default function ModifierGroupDetailPage({
               disabled={savingModifier || !modifierFormData.name.trim()}
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium bg-pp-primary text-pp-primary-fg rounded-md hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
             >
-              {savingModifier ? 'Saving...' : editingModifier ? 'Update Modifier' : 'Add Modifier'}
+              {savingModifier ? t('modifiers.saving') : editingModifier ? t('modifiers.updateModifier') : t('modifiers.addModifier')}
             </Button>
           </ModalFooter>
         }
       >
         <form id="modifier-detail-form" onSubmit={handleSaveModifier} className="space-y-4">
           <div>
-            <FormLabel required>Modifier Name</FormLabel>
+            <FormLabel required>{t('modifiers.modifierForm.name')}</FormLabel>
             <FormInput
               value={modifierFormData.name}
               onChange={(e) => setModifierFormData((prev) => ({ ...prev, name: e.target.value }))}
-              placeholder="e.g., Extra Cheese, Large Size, No Onions"
+              placeholder={t('modifiers.modifierForm.namePlaceholder')}
               autoFocus
             />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <FormLabel optional>Price</FormLabel>
+              <FormLabel optional>{t('modifiers.modifierForm.price')}</FormLabel>
               <FormInput
                 type="number"
                 min="0"
@@ -925,39 +955,39 @@ export default function ModifierGroupDetailPage({
                 placeholder={moneyText(0, currency)}
               />
               <p className="text-xs text-pp-fg-muted mt-1">
-                Additional cost for this modifier
+                {t('modifiers.modifierForm.priceHint')}
               </p>
             </div>
             <div>
-              <FormLabel optional>SKU</FormLabel>
+              <FormLabel optional>{t('modifiers.modifierForm.sku')}</FormLabel>
               <FormInput
                 value={modifierFormData.sku}
                 onChange={(e) => setModifierFormData((prev) => ({ ...prev, sku: e.target.value }))}
-                placeholder="e.g., MOD-001"
+                placeholder={t('modifiers.modifierForm.skuPlaceholder')}
               />
             </div>
           </div>
 
           <div>
-            <FormLabel optional>Description</FormLabel>
+            <FormLabel optional>{t('modifiers.modifierForm.description')}</FormLabel>
             <FormTextarea
               value={modifierFormData.description}
               onChange={(e) => setModifierFormData((prev) => ({ ...prev, description: e.target.value }))}
-              placeholder="Optional description..."
+              placeholder={t('modifiers.modifierForm.descriptionPlaceholder')}
               rows={2}
             />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <FormLabel optional>Calories</FormLabel>
+              <FormLabel optional>{t('modifiers.modifierForm.calories')}</FormLabel>
               <FormInput
                 type="number"
                 min="0"
                 step="1"
                 value={modifierFormData.calories}
                 onChange={(e) => setModifierFormData((prev) => ({ ...prev, calories: e.target.value }))}
-                placeholder="e.g., 150"
+                placeholder={t('modifiers.modifierForm.caloriesPlaceholder')}
               />
             </div>
             <div className="flex items-end pb-1">
@@ -970,14 +1000,14 @@ export default function ModifierGroupDetailPage({
                   className="w-4 h-4 accent-pp-primary border-pp-border-strong rounded focus:ring-pp-ring"
                 />
                 <label htmlFor="detailIsDefault" className="text-sm text-pp-fg-soft">
-                  Pre-selected by default
+                  {t('modifiers.modifierForm.defaultLabel')}
                 </label>
               </div>
             </div>
           </div>
 
           <div>
-            <FormLabel optional>Allergens</FormLabel>
+            <FormLabel optional>{t('modifiers.modifierForm.allergens')}</FormLabel>
             <div className="flex flex-wrap gap-2 mt-1">
               {COMMON_ALLERGENS.map((allergen) => (
                 <button
@@ -1006,10 +1036,10 @@ export default function ModifierGroupDetailPage({
         isOpen={deleteModifierConfirm.open}
         onClose={() => setDeleteModifierConfirm({ open: false, id: null, name: '' })}
         onConfirm={handleDeleteModifier}
-        title="Delete Modifier"
-        message={`Are you sure you want to delete "${deleteModifierConfirm.name}"? This action cannot be undone.`}
+        title={t('modifiers.deleteConfirm.modifierTitle')}
+        message={t('modifiers.deleteConfirm.message', { name: deleteModifierConfirm.name })}
         variant="danger"
-        confirmText="Delete"
+        confirmText={t('modifiers.deleteConfirm.confirm')}
       />
     </div>
   )

@@ -87,21 +87,8 @@ const statusColors: Record<ReservationStatus, string> = {
   no_show: 'bg-pp-warning text-pp-primary-fg',
 }
 
-const statusLabels: Record<ReservationStatus, string> = {
-  pending: 'Pending',
-  confirmed: 'Confirmed',
-  seated: 'Seated',
-  completed: 'Completed',
-  cancelled: 'Cancelled',
-  no_show: 'No Show',
-}
+const RESERVATION_STATUSES: ReservationStatus[] = ['pending', 'confirmed', 'seated', 'completed', 'cancelled', 'no_show']
 
-const sourceLabels: Record<string, string> = {
-  walk_in: 'Walk-in',
-  phone: 'Phone',
-  online: 'Online',
-  app: 'App',
-}
 
 const calendarStatusColors: Record<ReservationStatus, string> = {
   pending: 'bg-pp-warning-soft border-pp-warning text-pp-warning',
@@ -156,7 +143,45 @@ function getTodayString(): string {
 function ReservationsPageInner() {
   const t = useTranslations('restaurant.reservations')
   const tOrders = useTranslations('restaurant.orders')
+  const tRestaurant = useTranslations('restaurant')
+  const tNav = useTranslations('nav')
   const formatting = useFormatting()
+  /** The label of a stored reservation status. */
+  function statusLabel(status: ReservationStatus): string {
+    switch (status) {
+      case 'pending':
+        return t('statuses.pending')
+      case 'confirmed':
+        return t('statuses.confirmed')
+      case 'seated':
+        return t('statuses.seated')
+      case 'completed':
+        return t('statuses.completed')
+      case 'cancelled':
+        return t('statuses.cancelled')
+      case 'no_show':
+        return t('statuses.no_show')
+      default:
+        return status
+    }
+  }
+
+  /** The label of a stored reservation source; the stored value stays English. */
+  function sourceLabel(source: string): string {
+    switch (source) {
+      case 'walk_in':
+        return t('sources.walk_in')
+      case 'phone':
+        return t('sources.phone')
+      case 'online':
+        return t('sources.online')
+      case 'app':
+        return t('sources.app')
+      default:
+        return source || '-'
+    }
+  }
+
   // View state
   const [viewMode, setViewMode] = useState<'list' | 'calendar'>('list')
   const [statusFilter, setStatusFilter] = useState('')
@@ -298,7 +323,11 @@ function ReservationsPageInner() {
   function handleCancelClick(reservation: Reservation) {
     setCancellingId(reservation.id)
     setCancellingName(
-      `Reservation for ${reservation.customerName || 'Unknown'} on ${formatting.formatCivilDate(reservation.reservationDate)} at ${formatting.formatWallTime(reservation.reservationTime)}`
+      t('cancelSummary', {
+        name: reservation.customerName || t('unknown'),
+        date: formatting.formatCivilDate(reservation.reservationDate),
+        time: formatting.formatWallTime(reservation.reservationTime),
+      })
     )
     setShowCancellationModal(true)
   }
@@ -318,10 +347,10 @@ function ReservationsPageInner() {
 
       if (!res.ok) {
         const error = await res.json()
-        throw new Error(error.error || 'Failed to cancel reservation')
+        throw new Error(error.error || t('messages.cancelFailed'))
       }
 
-      toast.success('Reservation cancelled')
+      toast.success(t('messages.cancelled'))
       setShowCancellationModal(false)
       setCancellingId(null)
       setCancellingName('')
@@ -332,7 +361,7 @@ function ReservationsPageInner() {
         setDetailReservation(null)
       }
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to cancel reservation')
+      toast.error(error instanceof Error ? error.message : t('messages.cancelFailed'))
     } finally {
       setCancelProcessing(false)
     }
@@ -349,18 +378,18 @@ function ReservationsPageInner() {
 
       if (!res.ok) {
         const error = await res.json()
-        throw new Error(error.error || 'Failed to update status')
+        throw new Error(error.error || t('messages.updateStatusFailed'))
       }
 
       const updated = await res.json()
-      toast.success(`Reservation marked as ${statusLabels[newStatus]}`)
+      toast.success(t('messages.markedAs', { status: statusLabel(newStatus) }))
 
       // Update detail modal if open
       if (detailReservation?.id === reservationId) {
         setDetailReservation(updated)
       }
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to update status')
+      toast.error(error instanceof Error ? error.message : t('messages.updateStatusFailed'))
     } finally {
       setUpdatingStatus(false)
     }
@@ -369,19 +398,19 @@ function ReservationsPageInner() {
   async function handleSubmit() {
     // Validate required fields
     if (!formData.customerName.trim()) {
-      toast.error('Customer name is required')
+      toast.error(t('messages.customerNameRequired'))
       return
     }
     if (!formData.reservationDate) {
-      toast.error('Reservation date is required')
+      toast.error(t('messages.dateRequired'))
       return
     }
     if (!formData.reservationTime) {
-      toast.error('Reservation time is required')
+      toast.error(t('messages.timeRequired'))
       return
     }
     if (formData.partySize < 1) {
-      toast.error('Party size must be at least 1')
+      toast.error(t('messages.partySizeRequired'))
       return
     }
 
@@ -415,18 +444,18 @@ function ReservationsPageInner() {
       if (!res.ok) {
         const error = await res.json()
         if (res.status === 409) {
-          toast.error('This reservation was modified by another user. Please refresh and try again.')
+          toast.error(t('messages.conflict'))
           setShowCreateModal(false)
           return
         }
-        throw new Error(error.error || 'Failed to save reservation')
+        throw new Error(error.error || t('messages.saveFailed'))
       }
 
-      toast.success(editingReservation ? 'Reservation updated' : 'Reservation created')
+      toast.success(editingReservation ? t('messages.updated') : t('messages.created'))
       setShowCreateModal(false)
       setEditingReservation(null)
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to save reservation')
+      toast.error(error instanceof Error ? error.message : t('messages.saveFailed'))
     } finally {
       setSaving(false)
     }
@@ -488,15 +517,15 @@ function ReservationsPageInner() {
   // ==================== Render ====================
 
   if (loading && reservations.length === 0 && viewMode === 'list') {
-    return <PageLoading text="Loading reservations..." />
+    return <PageLoading text={t('loading')} />
   }
 
   return (
     <>
       <ListPageLayout
-        module="Restaurant"
+        module={tNav('labels.restaurant')}
         moduleHref="/restaurant"
-        title="Reservations"
+        title={tNav('labels.reservations')}
         actionContent={
           <div className="flex flex-wrap items-center gap-2">
             {/* View mode toggle */}
@@ -510,7 +539,7 @@ function ReservationsPageInner() {
                 }`}
               >
                 <List size={14} />
-                List
+                {t('list')}
               </button>
               <button
                 onClick={() => setViewMode('calendar')}
@@ -521,7 +550,7 @@ function ReservationsPageInner() {
                 }`}
               >
                 <CalendarDays size={14} />
-                Calendar
+                {t('calendar')}
               </button>
             </div>
 
@@ -530,14 +559,14 @@ function ReservationsPageInner() {
               className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
             >
               <Plus size={16} />
-              New Reservation
+              {t('new')}
             </button>
           </div>
         }
         search={viewMode === 'list' ? search : undefined}
         setSearch={viewMode === 'list' ? setSearch : undefined}
         onRefresh={viewMode === 'list' ? refresh : fetchCalendarData}
-        searchPlaceholder="Search by name, phone, email, or code..."
+        searchPlaceholder={t('searchPlaceholder')}
         filterContent={
           <>
             {viewMode === 'list' && (
@@ -554,8 +583,8 @@ function ReservationsPageInner() {
               className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm bg-pp-surface text-pp-fg border border-pp-border-strong rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
             >
               <option value="">{tOrders('allStatuses')}</option>
-              {(Object.entries(statusLabels) as [ReservationStatus, string][]).map(([value, label]) => (
-                <option key={value} value={value}>{label}</option>
+              {RESERVATION_STATUSES.map((value) => (
+                <option key={value} value={value}>{statusLabel(value)}</option>
               ))}
             </select>
             {(statusFilter || dateFilter) && (
@@ -581,7 +610,7 @@ function ReservationsPageInner() {
                   <th scope="col" className="px-4 py-3 text-center text-xs sm:text-sm font-medium text-pp-fg-soft">{t('party')}</th>
                   <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">{t('table')}</th>
                   <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">{t('source')}</th>
-                  <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">Code</th>
+                  <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">{t('code')}</th>
                   <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">{t('status')}</th>
                   <th scope="col" className="px-4 py-3 text-center text-xs sm:text-sm font-medium text-pp-fg-soft">{t('actions')}</th>
                 </tr>
@@ -591,8 +620,8 @@ function ReservationsPageInner() {
                   <tr>
                     <td colSpan={8} className="px-4 py-8 text-center text-pp-fg-muted">
                       {search || statusFilter || dateFilter
-                        ? 'No reservations match your filters'
-                        : 'No reservations yet. Create your first reservation!'}
+                        ? t('noMatch')
+                        : t('empty')}
                     </td>
                   </tr>
                 ) : (
@@ -619,7 +648,7 @@ function ReservationsPageInner() {
                       <td className="px-4 py-3">
                         <div>
                           <p className="font-medium text-pp-fg text-xs sm:text-sm">
-                            {reservation.customerName || reservation.customer?.name || 'Unknown'}
+                            {reservation.customerName || reservation.customer?.name || t('unknown')}
                           </p>
                           {(reservation.customerPhone || reservation.customer?.phone) && (
                             <p className="text-xs text-pp-fg-muted flex items-center gap-1">
@@ -632,7 +661,7 @@ function ReservationsPageInner() {
                       <td className="px-4 py-3 text-center">
                         <div className="flex items-center justify-center gap-1 text-pp-fg-soft">
                           <Users size={14} />
-                          <span className="text-xs sm:text-sm">{reservation.partySize}</span>
+                          <span className="text-xs sm:text-sm">{formatting.formatCount(reservation.partySize)}</span>
                         </div>
                       </td>
                       <td className="px-4 py-3 text-xs sm:text-sm text-pp-fg-soft">
@@ -648,7 +677,7 @@ function ReservationsPageInner() {
                         )}
                       </td>
                       <td className="px-4 py-3 text-xs sm:text-sm text-pp-fg-soft">
-                        {sourceLabels[reservation.source || ''] || reservation.source || '-'}
+                        {sourceLabel(reservation.source || '')}
                       </td>
                       <td className="px-4 py-3">
                         <span className="font-mono text-xs text-pp-accent bg-pp-accent-soft px-1.5 py-0.5 rounded">
@@ -657,7 +686,7 @@ function ReservationsPageInner() {
                       </td>
                       <td className="px-4 py-3">
                         <span className={`px-2 py-1 text-xs font-medium rounded-full ${statusColors[reservation.status]}`}>
-                          {statusLabels[reservation.status]}
+                          {statusLabel(reservation.status)}
                         </span>
                         {reservation.status === 'cancelled' && reservation.cancellationReason && (
                           <p className="text-xs text-pp-danger mt-1" title={reservation.cancellationReason}>
@@ -672,7 +701,7 @@ function ReservationsPageInner() {
                           <button
                             onClick={() => handleOpenDetail(reservation)}
                             className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-muted hover:text-pp-accent hover:bg-pp-surface-2 rounded transition-colors"
-                            title="View details"
+                            title={t('viewDetails')}
                           >
                             <Eye size={16} />
                           </button>
@@ -681,14 +710,14 @@ function ReservationsPageInner() {
                               <button
                                 onClick={() => handleOpenEdit(reservation)}
                                 className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-muted hover:text-pp-warning hover:bg-pp-surface-2 rounded transition-colors"
-                                title="Edit"
+                                title={t('editAction')}
                               >
                                 <Edit size={16} />
                               </button>
                               <button
                                 onClick={() => handleCancelClick(reservation)}
                                 className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-muted hover:text-pp-danger hover:bg-pp-surface-2 rounded transition-colors"
-                                title="Cancel"
+                                title={t('cancelAction')}
                               >
                                 <Ban size={16} />
                               </button>
@@ -734,7 +763,7 @@ function ReservationsPageInner() {
                   onClick={goToToday}
                   className="min-h-[44px] xl:min-h-0 px-2.5 py-1 text-xs font-medium border border-pp-border-strong rounded hover:bg-pp-surface-2 transition-colors"
                 >
-                  Today
+                  {t('today')}
                 </button>
               </div>
               <h3 className="font-semibold text-pp-fg">
@@ -745,7 +774,7 @@ function ReservationsPageInner() {
               </h3>
               <div className="flex items-center gap-2 text-xs text-pp-fg-muted">
                 {loadingCalendar && <Loader2 size={14} className="animate-spin" />}
-                <span>{calendarReservations.length} reservations</span>
+                <span>{t('reservationsCount', { count: calendarReservations.length, countText: formatting.formatCount(calendarReservations.length) })}</span>
               </div>
             </div>
 
@@ -755,7 +784,7 @@ function ReservationsPageInner() {
                 {/* Day Headers */}
                 <div className="grid grid-cols-[80px_repeat(7,1fr)] border-b border-pp-border">
                   <div className="px-2 py-2 text-xs font-medium text-pp-fg-muted border-e border-pp-border">
-                    Time
+                    {t('time')}
                   </div>
                   {weekDays.map((day) => {
                     const isToday = dateToString(day) === getTodayString()
@@ -806,9 +835,13 @@ function ReservationsPageInner() {
                                 className={`min-h-[44px] xl:min-h-0 w-full text-start px-1.5 py-1 mb-0.5 rounded text-xs border truncate ${
                                   calendarStatusColors[res.status]
                                 } hover:opacity-80 transition-opacity`}
-                                title={`${res.customerName || 'Unknown'} - ${res.partySize} guests - ${formatting.formatWallTime(res.reservationTime)}`}
+                                title={t('cellTitle', {
+                                  name: res.customerName || t('unknown'),
+                                  guests: t('guests', { count: res.partySize, countText: formatting.formatCount(res.partySize) }),
+                                  time: formatting.formatWallTime(res.reservationTime),
+                                })}
                               >
-                                <span className="font-medium">{res.customerName || 'Unknown'}</span>
+                                <span className="font-medium">{res.customerName || t('unknown')}</span>
                                 <span className="ms-1 opacity-75">({res.partySize})</span>
                               </button>
                             ))}
@@ -823,10 +856,10 @@ function ReservationsPageInner() {
 
             {/* Calendar Legend */}
             <div className="flex items-center gap-3 px-4 py-2 border-t border-pp-border flex-wrap">
-              {(Object.entries(statusLabels) as [ReservationStatus, string][]).map(([status, label]) => (
+              {RESERVATION_STATUSES.map((status) => (
                 <div key={status} className="flex items-center gap-1.5">
                   <div className={`w-3 h-3 rounded ${calendarStatusColors[status].split(' ')[0]}`} />
-                  <span className="text-xs text-pp-fg-muted">{label}</span>
+                  <span className="text-xs text-pp-fg-muted">{statusLabel(status)}</span>
                 </div>
               ))}
             </div>
@@ -841,7 +874,7 @@ function ReservationsPageInner() {
           setShowCreateModal(false)
           setEditingReservation(null)
         }}
-        title={editingReservation ? 'Edit Reservation' : 'New Reservation'}
+        title={editingReservation ? t('edit') : t('new')}
         size="lg"
         footer={
           <ModalFooter>
@@ -854,7 +887,7 @@ function ReservationsPageInner() {
               }}
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium bg-pp-surface text-pp-fg-soft border border-pp-border hover:bg-pp-surface-2 active:bg-pp-surface-3 shadow-none"
             >
-              Cancel
+              {t('cancel')}
             </Button>
             <Button
               type="button"
@@ -866,9 +899,9 @@ function ReservationsPageInner() {
               {saving ? (
                 <span className="flex items-center gap-2">
                   <Loader2 size={16} className="animate-spin" />
-                  Saving...
+                  {t('saving')}
                 </span>
-              ) : editingReservation ? 'Update Reservation' : 'Create Reservation'}
+              ) : editingReservation ? t('update') : t('create')}
             </Button>
           </ModalFooter>
         }
@@ -877,39 +910,39 @@ function ReservationsPageInner() {
           {/* Customer Info */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <FormLabel required>Customer Name</FormLabel>
+              <FormLabel required>{t('form.customerName')}</FormLabel>
               <FormInput
                 type="text"
                 value={formData.customerName}
                 onChange={(e) => setFormData({ ...formData, customerName: e.target.value })}
-                placeholder="Full name"
+                placeholder={t('form.namePlaceholder')}
               />
             </div>
             <div>
-              <FormLabel optional>Phone</FormLabel>
+              <FormLabel optional>{t('form.phone')}</FormLabel>
               <FormInput
                 type="tel"
                 value={formData.customerPhone}
                 onChange={(e) => setFormData({ ...formData, customerPhone: e.target.value })}
-                placeholder="Phone number"
+                placeholder={t('form.phonePlaceholder')}
               />
             </div>
           </div>
 
           <div>
-            <FormLabel optional>Email</FormLabel>
+            <FormLabel optional>{t('form.email')}</FormLabel>
             <FormInput
               type="email"
               value={formData.customerEmail}
               onChange={(e) => setFormData({ ...formData, customerEmail: e.target.value })}
-              placeholder="Email address"
+              placeholder={t('form.emailPlaceholder')}
             />
           </div>
 
           {/* Date, Time, Party Size */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
-              <FormLabel required>Date</FormLabel>
+              <FormLabel required>{t('form.date')}</FormLabel>
               <FormInput
                 type="date"
                 value={formData.reservationDate}
@@ -917,7 +950,7 @@ function ReservationsPageInner() {
               />
             </div>
             <div>
-              <FormLabel required>Time</FormLabel>
+              <FormLabel required>{t('form.time')}</FormLabel>
               <FormInput
                 type="time"
                 value={formData.reservationTime}
@@ -925,7 +958,7 @@ function ReservationsPageInner() {
               />
             </div>
             <div>
-              <FormLabel required>Party Size</FormLabel>
+              <FormLabel required>{t('form.partySize')}</FormLabel>
               <FormInput
                 type="number"
                 min={1}
@@ -939,21 +972,21 @@ function ReservationsPageInner() {
           {/* Table and Duration */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
-              <FormLabel optional>Table</FormLabel>
+              <FormLabel optional>{t('form.table')}</FormLabel>
               <FormSelect
                 value={formData.tableId}
                 onChange={(e) => setFormData({ ...formData, tableId: e.target.value })}
               >
-                <option value="">Auto-assign</option>
+                <option value="">{t('form.autoAssign')}</option>
                 {tables.map((table) => (
                   <option key={table.id} value={table.id}>
-                    {table.name}{table.area ? ` (${table.area})` : ''} - {table.capacity} seats
+                    {table.name}{table.area ? ` (${table.area})` : ''} - {tRestaurant('tables.seats', { count: table.capacity, countText: formatting.formatCount(table.capacity) })}
                   </option>
                 ))}
               </FormSelect>
             </div>
             <div>
-              <FormLabel optional>Duration (minutes)</FormLabel>
+              <FormLabel optional>{t('form.duration')}</FormLabel>
               <FormInput
                 type="number"
                 min={15}
@@ -964,37 +997,37 @@ function ReservationsPageInner() {
               />
             </div>
             <div>
-              <FormLabel optional>Source</FormLabel>
+              <FormLabel optional>{t('form.source')}</FormLabel>
               <FormSelect
                 value={formData.source}
                 onChange={(e) => setFormData({ ...formData, source: e.target.value })}
               >
-                <option value="walk_in">Walk-in</option>
-                <option value="phone">Phone</option>
-                <option value="online">Online</option>
-                <option value="app">App</option>
+                <option value="walk_in">{t('sources.walk_in')}</option>
+                <option value="phone">{t('sources.phone')}</option>
+                <option value="online">{t('sources.online')}</option>
+                <option value="app">{t('sources.app')}</option>
               </FormSelect>
             </div>
           </div>
 
           {/* Notes */}
           <div>
-            <FormLabel optional>Notes</FormLabel>
+            <FormLabel optional>{t('form.notes')}</FormLabel>
             <FormTextarea
               value={formData.notes}
               onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
-              placeholder="Internal notes..."
+              placeholder={t('form.notesPlaceholder')}
               rows={2}
             />
           </div>
 
           {/* Special Requests */}
           <div>
-            <FormLabel optional>Special Requests</FormLabel>
+            <FormLabel optional>{t('form.specialRequests')}</FormLabel>
             <FormTextarea
               value={formData.specialRequests}
               onChange={(e) => setFormData({ ...formData, specialRequests: e.target.value })}
-              placeholder="Customer special requests (e.g., high chair, dietary needs)..."
+              placeholder={t('form.specialRequestsPlaceholder')}
               rows={2}
             />
           </div>
@@ -1008,7 +1041,7 @@ function ReservationsPageInner() {
           setShowDetailModal(false)
           setDetailReservation(null)
         }}
-        title="Reservation Details"
+        title={t('details')}
         size="lg"
       >
         {detailReservation && (
@@ -1016,11 +1049,11 @@ function ReservationsPageInner() {
             {/* Status & Confirmation Code */}
             <div className="flex items-center justify-between">
               <span className={`px-3 py-1.5 text-sm font-medium rounded-full ${statusColors[detailReservation.status]}`}>
-                {statusLabels[detailReservation.status]}
+                {statusLabel(detailReservation.status)}
               </span>
               {detailReservation.confirmationCode && (
                 <div className="text-end">
-                  <p className="text-xs text-pp-fg-muted">Confirmation Code</p>
+                  <p className="text-xs text-pp-fg-muted">{t('confirmationCode')}</p>
                   <p className="font-mono text-lg font-bold text-pp-accent">
                     <bdi dir="ltr">{detailReservation.confirmationCode}</bdi>
                   </p>
@@ -1030,12 +1063,12 @@ function ReservationsPageInner() {
 
             {/* Customer Info */}
             <div className="bg-pp-surface-2 rounded p-4">
-              <h4 className="text-sm font-semibold text-pp-fg mb-3">Customer Information</h4>
+              <h4 className="text-sm font-semibold text-pp-fg mb-3">{t('customerInformation')}</h4>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="flex items-center gap-2 text-sm">
                   <Users size={16} className="text-pp-fg-muted" />
                   <span className="text-pp-fg font-medium">
-                    {detailReservation.customerName || detailReservation.customer?.name || 'Unknown'}
+                    {detailReservation.customerName || detailReservation.customer?.name || t('unknown')}
                   </span>
                 </div>
                 {(detailReservation.customerPhone || detailReservation.customer?.phone) && (
@@ -1060,30 +1093,30 @@ function ReservationsPageInner() {
             {/* Reservation Details */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
               <div>
-                <p className="text-xs text-pp-fg-muted mb-1">Date</p>
+                <p className="text-xs text-pp-fg-muted mb-1">{t('date')}</p>
                 <p className="text-sm font-medium text-pp-fg flex items-center gap-1.5">
                   <Calendar size={14} className="text-pp-fg-muted" />
                   {formatting.formatCivilDate(detailReservation.reservationDate)}
                 </p>
               </div>
               <div>
-                <p className="text-xs text-pp-fg-muted mb-1">Time</p>
+                <p className="text-xs text-pp-fg-muted mb-1">{t('time')}</p>
                 <p className="text-sm font-medium text-pp-fg flex items-center gap-1.5">
                   <Clock size={14} className="text-pp-fg-muted" />
                   {formatting.formatWallTime(detailReservation.reservationTime)}
                 </p>
               </div>
               <div>
-                <p className="text-xs text-pp-fg-muted mb-1">Party Size</p>
+                <p className="text-xs text-pp-fg-muted mb-1">{t('partySize')}</p>
                 <p className="text-sm font-medium text-pp-fg flex items-center gap-1.5">
                   <Users size={14} className="text-pp-fg-muted" />
-                  {detailReservation.partySize} guests
+                  {t('guests', { count: detailReservation.partySize, countText: formatting.formatCount(detailReservation.partySize) })}
                 </p>
               </div>
               <div>
-                <p className="text-xs text-pp-fg-muted mb-1">Duration</p>
+                <p className="text-xs text-pp-fg-muted mb-1">{t('duration')}</p>
                 <p className="text-sm font-medium text-pp-fg">
-                  {detailReservation.estimatedDuration || 60} min
+                  {t('minutes', { count: detailReservation.estimatedDuration || 60, countText: formatting.formatCount(detailReservation.estimatedDuration || 60) })}
                 </p>
               </div>
             </div>
@@ -1091,17 +1124,17 @@ function ReservationsPageInner() {
             {/* Table & Source */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <p className="text-xs text-pp-fg-muted mb-1">Table</p>
+                <p className="text-xs text-pp-fg-muted mb-1">{t('table')}</p>
                 <p className="text-sm text-pp-fg">
                   {detailReservation.table
                     ? `${detailReservation.table.name}${detailReservation.table.area ? ` (${detailReservation.table.area})` : ''}`
-                    : 'Not assigned'}
+                    : t('notAssigned')}
                 </p>
               </div>
               <div>
-                <p className="text-xs text-pp-fg-muted mb-1">Source</p>
+                <p className="text-xs text-pp-fg-muted mb-1">{t('source')}</p>
                 <p className="text-sm text-pp-fg">
-                  {sourceLabels[detailReservation.source || ''] || detailReservation.source || '-'}
+                  {sourceLabel(detailReservation.source || '')}
                 </p>
               </div>
             </div>
@@ -1109,7 +1142,7 @@ function ReservationsPageInner() {
             {/* Notes & Special Requests */}
             {detailReservation.notes && (
               <div>
-                <p className="text-xs text-pp-fg-muted mb-1">Notes</p>
+                <p className="text-xs text-pp-fg-muted mb-1">{t('notes')}</p>
                 <p className="text-sm text-pp-fg-soft bg-pp-surface-2 rounded p-2">
                   {detailReservation.notes}
                 </p>
@@ -1118,7 +1151,7 @@ function ReservationsPageInner() {
 
             {detailReservation.specialRequests && (
               <div>
-                <p className="text-xs text-pp-fg-muted mb-1">Special Requests</p>
+                <p className="text-xs text-pp-fg-muted mb-1">{t('specialRequests')}</p>
                 <p className="text-sm text-pp-fg-soft bg-pp-warning-soft rounded p-2 border border-pp-warning">
                   {detailReservation.specialRequests}
                 </p>
@@ -1128,11 +1161,11 @@ function ReservationsPageInner() {
             {/* Cancellation info */}
             {detailReservation.status === 'cancelled' && detailReservation.cancellationReason && (
               <div className="bg-pp-danger-soft rounded p-3 border border-pp-danger">
-                <p className="text-xs text-pp-danger mb-1">Cancellation Reason</p>
+                <p className="text-xs text-pp-danger mb-1">{t('cancellationReason')}</p>
                 <p className="text-sm text-pp-danger">{detailReservation.cancellationReason}</p>
                 {detailReservation.cancelledAt && (
                   <p className="text-xs text-pp-danger mt-1">
-                    Cancelled at: {formatting.formatInstant(detailReservation.cancelledAt)}
+                    {t('cancelledAt', { time: formatting.formatInstant(detailReservation.cancelledAt) })}
                   </p>
                 )}
               </div>
@@ -1141,7 +1174,7 @@ function ReservationsPageInner() {
             {/* Status Actions */}
             {!['completed', 'cancelled', 'no_show'].includes(detailReservation.status) && (
               <div className="border-t border-pp-border pt-4">
-                <p className="text-xs text-pp-fg-muted mb-2">Quick Actions</p>
+                <p className="text-xs text-pp-fg-muted mb-2">{t('quickActions')}</p>
                 <div className="flex flex-wrap gap-2">
                   {detailReservation.status === 'pending' && (
                     <button
@@ -1150,7 +1183,7 @@ function ReservationsPageInner() {
                       className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium bg-pp-info text-pp-primary-fg rounded hover:opacity-90 transition-colors disabled:opacity-50"
                     >
                       <Check size={14} />
-                      Confirm
+                      {t('confirm')}
                     </button>
                   )}
                   {(detailReservation.status === 'pending' || detailReservation.status === 'confirmed') && (
@@ -1160,7 +1193,7 @@ function ReservationsPageInner() {
                       className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium bg-pp-success text-pp-primary-fg rounded hover:opacity-90 transition-colors disabled:opacity-50"
                     >
                       <Users size={14} />
-                      Seat
+                      {t('seat')}
                     </button>
                   )}
                   {detailReservation.status === 'seated' && (
@@ -1170,7 +1203,7 @@ function ReservationsPageInner() {
                       className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover transition-colors disabled:opacity-50"
                     >
                       <Check size={14} />
-                      Complete
+                      {t('complete')}
                     </button>
                   )}
                   {(detailReservation.status === 'pending' || detailReservation.status === 'confirmed') && (
@@ -1180,7 +1213,7 @@ function ReservationsPageInner() {
                       className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium bg-pp-warning text-pp-primary-fg rounded hover:opacity-90 transition-colors disabled:opacity-50"
                     >
                       <UserX size={14} />
-                      No Show
+                      {t('noShow')}
                     </button>
                   )}
                   <button
@@ -1192,7 +1225,7 @@ function ReservationsPageInner() {
                     className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium border border-pp-border-strong rounded hover:bg-pp-surface-2 transition-colors disabled:opacity-50"
                   >
                     <Edit size={14} />
-                    Edit
+                    {t('editAction')}
                   </button>
                   <button
                     onClick={() => {
@@ -1203,7 +1236,7 @@ function ReservationsPageInner() {
                     className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-pp-danger border border-pp-danger rounded hover:bg-pp-danger-soft transition-colors disabled:opacity-50"
                   >
                     <Ban size={14} />
-                    Cancel
+                    {t('cancelAction')}
                   </button>
                 </div>
               </div>
@@ -1211,9 +1244,9 @@ function ReservationsPageInner() {
 
             {/* Created At */}
             <div className="text-xs text-pp-fg-muted border-t border-pp-border pt-3">
-              Created: {formatting.formatInstant(detailReservation.createdAt)}
+              {t('created', { time: formatting.formatInstant(detailReservation.createdAt) })}
               {detailReservation.updatedAt && (
-                <> | Last updated: {formatting.formatInstant(detailReservation.updatedAt)}</>
+                <> | {t('lastUpdated', { time: formatting.formatInstant(detailReservation.updatedAt) })}</>
               )}
             </div>
           </div>
@@ -1229,7 +1262,7 @@ function ReservationsPageInner() {
           setCancellingName('')
         }}
         onConfirm={handleCancelConfirm}
-        title="Cancel Reservation"
+        title={t('cancelTitle')}
         itemName={cancellingName}
         processing={cancelProcessing}
         documentType="reservation"

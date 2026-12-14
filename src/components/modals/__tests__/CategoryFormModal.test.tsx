@@ -100,6 +100,18 @@ describe('CategoryFormModal', () => {
     global.fetch = originalFetch
   })
 
+  it('gives a restaurant company the examples of a restaurant', async () => {
+    const restaurantCompany: CompanyContext = { ...KWD_COMPANY, businessType: 'restaurant' }
+
+    render(
+      <CompanyContextProvider value={restaurantCompany}>
+        <CategoryFormModal isOpen={true} onClose={jest.fn()} onSaved={jest.fn()} />
+      </CompanyContextProvider>,
+    )
+
+    expect(await screen.findByPlaceholderText('e.g., Starters, Main Courses, Desserts')).toBeInTheDocument()
+  })
+
   it('fills name, submits POST /api/categories with exact payload, and calls onSaved/onClose', async () => {
     const user = userEvent.setup({ delay: null })
     const onClose = jest.fn()
@@ -111,7 +123,7 @@ describe('CategoryFormModal', () => {
       </CompanyContextProvider>,
     )
 
-    const nameInput = await screen.findByPlaceholderText('e.g., Engine Parts, Brake Parts, Accessories')
+    const nameInput = await screen.findByPlaceholderText('e.g., Beverages, Snacks, Personal Care')
     await user.type(nameInput, 'Filters')
 
     await user.click(screen.getByRole('button', { name: 'Create Category' }))

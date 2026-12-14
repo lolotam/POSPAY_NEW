@@ -50,6 +50,7 @@
       "newCategory": "فئة جديدة",
       "parentCategory": "الفئة الأم",
       "categoryPlaceholder": "اختر الفئة",
+      "namePlaceholder": "مثال: مشروبات، وجبات خفيفة، عناية شخصية",
       "stockModule": "المخزون"
     },
     "restaurant": {
@@ -64,6 +65,7 @@
       "newCategory": "قسم قائمة جديد",
       "parentCategory": "قسم القائمة الأم",
       "categoryPlaceholder": "اختر قسم القائمة",
+      "namePlaceholder": "مثال: مقبلات، أطباق رئيسية، حلويات",
       "stockModule": "المؤونة"
     },
     "supermarket": {
@@ -78,6 +80,7 @@
       "newCategory": "قسم جديد",
       "parentCategory": "القسم الأم",
       "categoryPlaceholder": "اختر القسم",
+      "namePlaceholder": "مثال: خضار وفواكه، ألبان، أطعمة مجمدة",
       "stockModule": "المخزون"
     },
     "auto_service": {
@@ -92,6 +95,7 @@
       "newCategory": "فئة قطعة جديدة",
       "parentCategory": "فئة القطعة الأم",
       "categoryPlaceholder": "اختر فئة القطعة",
+      "namePlaceholder": "مثال: قطع المحرك، قطع الفرامل، إكسسوارات",
       "stockModule": "القطع"
     },
     "dealership": {
@@ -106,6 +110,7 @@
       "newCategory": "فئة مركبة جديدة",
       "parentCategory": "فئة المركبة الأم",
       "categoryPlaceholder": "اختر فئة المركبة",
+      "namePlaceholder": "مثال: سيدانات، سيارات دفع رباعي، كهربائية",
       "stockModule": "مخزون السيارات"
     },
     "salon": {
@@ -120,6 +125,7 @@
       "newCategory": "فئة خدمة جديدة",
       "parentCategory": "فئة الخدمة الأم",
       "categoryPlaceholder": "اختر فئة الخدمة",
+      "namePlaceholder": "مثال: قصصات شعر، صباغة، مانيكير",
       "stockModule": "المخزون"
     }
   },
