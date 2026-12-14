@@ -18,6 +18,7 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { isLayawayPaidInFull } from '@/lib/layaways/paid-in-full'
+import { layawayPayoutRefusal } from '@/lib/layaways/payout'
 import { logError } from '@/lib/ai/error-logger'
 
 /**
@@ -66,6 +67,31 @@ export async function POST(
     if (!parsed.success) return { error: parsed.response }
 
     const { refundPercentage, refundAmount, refundToCredit, reason } = parsed.data
+
+    // The money of a forfeited layaway goes back to the credit of the
+    // customer and to nowhere else (owner decision C of 2026-12-11). A
+    // request that asks for a payout of any kind is refused here, before
+    // anything is written, and the refusal carries a code the screen can show
+    // in the language of the cashier.
+    //
+    // The amount of the refund is allowed: the share of the money that goes
+    // back to the credit of the customer is named by the request.
+    const payoutRefusal = layawayPayoutRefusal(
+      {
+        refundToCredit,
+        refundAmount,
+        refundMethod: parsed.data.refundMethod,
+      },
+      { allowRefundAmount: true },
+    )
+    if (payoutRefusal) {
+      return {
+        error: NextResponse.json(
+          { error: payoutRefusal.error, code: payoutRefusal.code },
+          { status: 400 },
+        ),
+      }
+    }
 
     // Get layaway with lock (RLS filters by tenant)
     const [layaway] = await tx

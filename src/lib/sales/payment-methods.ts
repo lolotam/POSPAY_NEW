@@ -3,6 +3,8 @@ import { payments } from '@/lib/db/schema'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { notLegacyHeaderPinRow } from '@/lib/sales/outstanding'
 import { paymentRowsInTenderOrder } from '@/lib/sales/payment-order'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { isLayawaySummaryRow, readLayawaySummaryTenders } from '@/lib/layaways/summary-payment'
 
 /**
  * The methods an invoice was really paid with (fix round 2, R20).
@@ -43,7 +45,11 @@ export async function readSalePaymentMethods(
   if (saleIds.length === 0) return methodsBySaleId
 
   const rows = await db
-    .select({ saleId: payments.saleId, method: payments.method })
+    .select({
+      saleId: payments.saleId,
+      method: payments.method,
+      reference: payments.reference,
+    })
     .from(payments)
     .where(
       and(
@@ -68,13 +74,33 @@ export async function readSalePaymentMethods(
     // tenders of a sale in the same order.
     .orderBy(...paymentRowsInTenderOrder)
 
+  // The summary of a layaway is not a tender: the methods of the invoice are
+  // the methods of the receipts the summary stands for (R06, R08).
+  const summaryRows: Array<{ saleId: string; reference: string | null }> = []
+
   for (const row of rows) {
+    if (isLayawaySummaryRow(row)) {
+      summaryRows.push({ saleId: row.saleId, reference: row.reference })
+      continue
+    }
     const methods = methodsBySaleId.get(row.saleId)
     if (!methods) {
       methodsBySaleId.set(row.saleId, [row.method])
       continue
     }
     if (!methods.includes(row.method)) methods.push(row.method)
+  }
+
+  if (summaryRows.length > 0) {
+    const currency = await getTenantCurrency(db, tenantId)
+    const tendersBySaleId = await readLayawaySummaryTenders(db, tenantId, summaryRows, currency)
+    for (const [saleId, tenders] of tendersBySaleId) {
+      const methods: string[] = []
+      for (const tender of tenders) {
+        if (!methods.includes(tender.method)) methods.push(tender.method)
+      }
+      if (methods.length > 0) methodsBySaleId.set(saleId, methods)
+    }
   }
 
   return methodsBySaleId

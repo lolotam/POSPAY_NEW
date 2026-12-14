@@ -2,10 +2,16 @@ import { z } from 'zod'
 import { DEFAULT_CURRENCY_CODE, roundMoney } from '@/lib/money'
 import { SUPPORTED_CURRENCY_CODES } from '@/lib/money/currencies'
 import { LEGACY_HEADER_PRIOR_ROWS_REFERENCE, LEGACY_HEADER_REFERENCE } from '@/lib/utils/pos-calculations'
+import { isLayawaySummaryReference } from '@/lib/layaways/summary-reference'
 import { isRepresentableQuantity } from '@/lib/utils/quantity-values'
 
 export const salePaymentReferenceSchema = z.string().refine(
-  (reference) => reference !== LEGACY_HEADER_REFERENCE && reference !== LEGACY_HEADER_PRIOR_ROWS_REFERENCE,
+  (reference) =>
+    reference !== LEGACY_HEADER_REFERENCE &&
+    reference !== LEGACY_HEADER_PRIOR_ROWS_REFERENCE &&
+    // The summary of a completed layaway is a row of the system: no cashier
+    // may write a receipt that pretends to be one (R06, R08).
+    !isLayawaySummaryReference(reference),
   'Payment reference is reserved',
 )
 

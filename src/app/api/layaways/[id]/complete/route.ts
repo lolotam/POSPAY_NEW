@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenantTransaction } from '@/lib/db'
-import { layaways, layawayItems, sales, saleItems, payments, items as itemsTable, warehouseStock, stockMovements, warehouses, workOrderParts, workOrders, heldSales, insuranceEstimateItems, insuranceEstimates, customers } from '@/lib/db/schema'
+import { layaways, layawayItems, layawayPayments, sales, saleItems, payments, items as itemsTable, warehouseStock, stockMovements, warehouses, workOrderParts, workOrders, heldSales, insuranceEstimateItems, insuranceEstimates, customers } from '@/lib/db/schema'
 import { nextCounterNumber } from '@/lib/db/document-number'
 import { invoiceMarksFor } from '@/lib/commissions/ownership'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { eq, and, sql } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { postSaleToGL } from '@/lib/accounting/auto-post'
-import { requireAccountingConfig } from '@/lib/accounting/validate-config'
+import { requireAccountingConfig, requireCustomerAdvancesAccount } from '@/lib/accounting/validate-config'
 import type { TaxBreakdownItem } from '@/lib/utils/tax-template'
 import { toTaxBreakdownJson } from '@/lib/utils/tax-template'
 import { logError } from '@/lib/ai/error-logger'
@@ -28,6 +28,7 @@ import { requireBranchAccess, requireCompanyScreen, scopeOf } from '@/lib/branch
 import { HierarchyConflictError } from '@/lib/branches/errors'
 import { paymentInsert, salesInsert, stockMovementInsert } from '@/lib/branches/inserts'
 import { isLayawayPaidInFull, layawayBalanceDue } from '@/lib/layaways/paid-in-full'
+import { layawaySummaryReference, summariseLayawayReceipts } from '@/lib/layaways/summary-payment'
 
 // POST complete a layaway (convert to sale)
 export async function POST(
@@ -138,6 +139,31 @@ export async function POST(
         eq(layawayItems.layawayId, id),
         eq(layawayItems.tenantId, session.user.tenantId),
       ))
+
+    // The receipts of the layaway: the money the customer really paid, and
+    // the methods it was paid with.
+    //
+    // The summary row of the completion stands for these receipts, and the
+    // readers of the money of a tender read the receipts instead of the
+    // summary (R08): the money of a layaway is counted once, by the receipt
+    // that brought it in.
+    const layawayReceipts = await tx
+      .select({
+        id: layawayPayments.id,
+        paymentMethod: layawayPayments.paymentMethod,
+        amount: layawayPayments.amount,
+      })
+      .from(layawayPayments)
+      .where(and(
+        eq(layawayPayments.layawayId, id),
+        eq(layawayPayments.tenantId, session.user.tenantId),
+      ))
+      .orderBy(layawayPayments.createdAt, layawayPayments.id)
+
+    // The method of the completion is the method the money really came in
+    // with: the only method of the receipts, or the method of the largest
+    // receipt when there are several (R08).
+    const { method: summaryMethod } = summariseLayawayReceipts(layawayReceipts, currency)
 
     // Get warehouse - use provided or default
     let warehouseId = body.warehouseId
@@ -362,7 +388,10 @@ export async function POST(
       taxBreakdown: toTaxBreakdownJson(saleTaxBreakdown ?? null),
       total: toDbAmount(saleTotal, currency, { integerDigits: 11 }),
       paidAmount: toDbAmount(layaway.paidAmount, currency, { integerDigits: 11 }), // All paid
-      paymentMethod: 'cash', // Mark as completed via layaway
+      // The method the money really came in with (R08): the summary is
+      // not a tender, so the header may not say 'cash' for a layaway that
+      // was paid with a card.
+      paymentMethod: summaryMethod,
       status: 'completed',
       notes: `Converted from layaway ${layaway.layawayNo}`,
       createdBy: session.user.id,
@@ -470,20 +499,46 @@ export async function POST(
       }
     }
 
-    // Create a payment record linking all layaway payments to the sale
-    // This creates a summary payment for audit purposes
+    // The summary row of the completion: it stands for the receipts of the
+    // layaway, and it is NOT a tender.
+    //
+    // The completion takes no money at all: the money of the layaway entered
+    // the store when the instalments were collected, and the receipts of the
+    // layaway are the rows that carry it. A summary that counted as a tender
+    // would count the money of the layaway twice, once through the receipts
+    // and once through the summary.
+    //
+    // The reserved reference marks the row (R06, R08): every reader of the
+    // money of a tender leaves it out, and the reader of the money of a sale
+    // still counts it, so the invoice of the layaway is settled.
     await tx.insert(payments).values(paymentInsert({
       tenantId: session.user.tenantId,
       saleId: newSale.id,
       // Station 1.8: the payment copies the branch of the sale it pays.
       branchId: newSale.branchId,
       amount: toDbAmount(layaway.paidAmount, currency, { integerDigits: 11 }),
-      method: 'cash', // Summary payment method
-      reference: `Layaway payments from ${layaway.layawayNo}`,
-      receivedBy: session.user.id,
+      appliedAmount: toDbAmount(layaway.paidAmount, currency, { integerDigits: 11 }),
+      method: summaryMethod,
+      reference: layawaySummaryReference(layaway.layawayNo),
+      // The system wrote the row: no cashier received money at the
+      // completion, the money was received when the instalments were paid.
+      receivedBy: null,
     }))
 
+    // The sale of a layaway is settled with the advance of the customer,
+    // so the company needs the account of the advance: without it the voucher
+    // of the sale would leave the receivable of the sale open.
+    const advanceAccountError = await requireCustomerAdvancesAccount(tx, session.user.tenantId)
+    if (advanceAccountError) return { error: advanceAccountError }
+
     // Post sale to GL (revenue, tax, COGS)
+    //
+    // The completion receives ZERO new money (R06): the money of the layaway
+    // entered the store when the instalments were collected, and the receipts
+    // of the layaway already debited the cash or the bank. The voucher of the
+    // completion therefore settles the sale with the advance of the customer:
+    // it debits Customer Advances and credits the revenue and the tax of the
+    // sale, and it moves no cash, no bank and no card.
     const saleTaxBreakdownForGL = saleTaxBreakdown as TaxBreakdownItem[] | undefined
     await postSaleToGL(tx, session.user.tenantId, {
       saleId: newSale.id,
@@ -493,10 +548,12 @@ export async function POST(
       tax: moneyNumber(saleTaxAmount, currency),
       discount: 0,
       total: moneyNumber(saleTotal, currency),
-      amountPaid: moneyNumber(layaway.paidAmount, currency),
-      creditAmount: 0,
+      // No money is received at the completion.
+      amountPaid: moneyText('0', currency),
+      // The money that paid the sale is the advance the instalments built.
+      creditAmount: moneyText(layaway.paidAmount, currency),
       costOfGoodsSold: moneyNumber(totalCOGS, currency),
-      paymentMethod: 'cash',
+      paymentMethod: summaryMethod,
       customerId: layaway.customerId || null,
       taxBreakdown: saleTaxBreakdownForGL,
     })

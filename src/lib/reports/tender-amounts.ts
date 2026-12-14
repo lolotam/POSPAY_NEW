@@ -17,6 +17,11 @@ import { addMoney, compareMoney, roundMoney, subMoney } from '@/lib/money'
 import { moneyText } from '@/lib/utils/money-values'
 import { zonedDayBounds } from '@/lib/time/zoned-day-bounds'
 import { isValidTimeZone } from '@/lib/branches/timezone'
+import {
+  notLayawaySummaryRow,
+  readLayawaySummaryRows,
+  readLayawaySummaryTenders,
+} from '@/lib/layaways/summary-payment'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type DbInstance = any
@@ -97,6 +102,9 @@ export async function getChangeByDay(
     )
     .where(and(
       salesFilter,
+      // A summary of a layaway is not a tender: the receipts of the layaway
+      // are the money that came in (R06, R08).
+      notLayawaySummaryRow(),
       filters.branchId ? eq(payments.branchId, filters.branchId) : undefined,
     ))
     .groupBy(sales.id, period.day, sales.total)
@@ -182,25 +190,80 @@ export async function getTenderAmountsByMethod(
       sql`${sales.status} != 'void'`,
       sql`${payments.voidedAt} IS NULL`,
       eq(sales.isReturn, false),
+      // A summary of a layaway is not a tender: the money of the layaway came
+      // in through its receipts, and the summary stands for them (R06, R08).
+      notLayawaySummaryRow(),
       // The branch the payment was taken at, which is the stamp of the
       // payment itself (station 1.8).
       filters.branchId ? eq(payments.branchId, filters.branchId) : undefined,
     ))
     .groupBy(period.day, payments.method)
 
-  const changeByDay = await getChangeByDay(db, tenantId, filters, currency)
+  // The summaries of the layaways of the period. A summary is not a tender,
+  // so the report shows the receipts it stands for instead: the money of a
+  // layaway is counted once, by the receipt that brought it in, and the day
+  // and the branch of the sale are kept (R08).
+  const summaryRows = await readLayawaySummaryRows(
+    db,
+    tenantId,
+    {
+      branchId: filters.branchId,
+      period,
+    },
+    [sql`${sales.status} != 'void'`, eq(sales.isReturn, false)],
+  )
+  const summaryTenders = await readLayawaySummaryTenders(db, tenantId, summaryRows, currency)
+
+  interface MergedTender {
+    date: string
+    method: string
+    amount: string
+    orderCount: number
+    summarySales: Set<string>
+  }
+  const merged = new Map<string, MergedTender>()
+  const keyOf = (date: string, method: string) => `${date}|${method}`
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return (rows as any[]).map((row) => {
-    const amount = moneyText(row.amount, currency)
+  for (const row of rows as any[]) {
+    merged.set(keyOf(row.date, row.method), {
+      date: row.date,
+      method: row.method,
+      amount: moneyText(row.amount, currency),
+      orderCount: Number(row.orderCount ?? 0),
+      summarySales: new Set<string>(),
+    })
+  }
+
+  for (const summaryRow of summaryRows) {
+    const tenders = summaryTenders.get(summaryRow.saleId)
+    if (!tenders) continue
+    for (const tender of tenders) {
+      const key = keyOf(summaryRow.date, tender.method)
+      const entry = merged.get(key) ?? {
+        date: summaryRow.date,
+        method: tender.method,
+        amount: moneyText('0', currency),
+        orderCount: 0,
+        summarySales: new Set<string>(),
+      }
+      entry.amount = addMoney(entry.amount, tender.amount, currency)
+      entry.summarySales.add(summaryRow.saleId)
+      merged.set(key, entry)
+    }
+  }
+
+  const changeByDay = await getChangeByDay(db, tenantId, filters, currency)
+
+  return [...merged.values()].map((row) => {
     const change = row.method === 'cash' ? (changeByDay.get(row.date) ?? roundMoney('0', currency)) : roundMoney('0', currency)
-    const net = subMoney(amount, change, currency)
+    const net = subMoney(row.amount, change, currency)
 
     return {
       date: row.date,
       method: row.method,
       amount: compareMoney(net, '0', currency) < 0 ? roundMoney('0', currency) : net,
-      orderCount: row.orderCount,
+      orderCount: row.orderCount + row.summarySales.size,
     }
   })
 }

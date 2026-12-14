@@ -12,6 +12,11 @@ import { branchFilter, warehouseBranchFilter, type BranchScope } from '@/lib/bra
 import { addMoney, compareMoney, roundMoney, subMoney } from '@/lib/money'
 import { moneyText } from '@/lib/utils/money-values'
 import { getChangeByDay } from '@/lib/reports/tender-amounts'
+import {
+  notLayawaySummaryRow,
+  readLayawaySummaryRows,
+  readLayawaySummaryTenders,
+} from '@/lib/layaways/summary-payment'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import type { Formatting } from '@/i18n/formatting'
 
@@ -338,10 +343,39 @@ const CHARTS: Record<string, ChartFn> = {
       .where(and(
         eq(payments.tenantId, tenantId),
         sql`${payments.voidedAt} IS NULL`,
+        // A summary of a layaway is not a tender: the money of the layaway
+        // came in through its receipts, and the summary stands for them
+        // (R06, R08).
+        notLayawaySummaryRow(),
         branchFilter(scope, payments.branchId),
         branchFilter(scope, sales.branchId),
       ))
       .groupBy(payments.method)
+
+    // The summaries of the layaways: the breakdown shows the receipts they
+    // stand for, so the money of a layaway is counted once, by the receipt
+    // that brought it in (R08).
+    const summaryRows = await readLayawaySummaryRows(
+      db,
+      tenantId,
+      {},
+      [branchFilter(scope, payments.branchId), branchFilter(scope, sales.branchId)],
+    )
+    const summaryTenders = await readLayawaySummaryTenders(db, tenantId, summaryRows, currency)
+
+    const totalsByMethod = new Map<string, string>()
+    for (const row of rows) {
+      totalsByMethod.set(row.method, moneyText(row.total, currency))
+    }
+    for (const summaryRow of summaryRows) {
+      const tenders = summaryTenders.get(summaryRow.saleId)
+      if (!tenders) continue
+      for (const tender of tenders) {
+        const current = totalsByMethod.get(tender.method) ?? moneyText('0', currency)
+        totalsByMethod.set(tender.method, addMoney(current, tender.amount, currency))
+      }
+    }
+    const mergedRows = [...totalsByMethod.entries()].map(([method, total]) => ({ method, total }))
 
     // Station 3.4: the cash is counted without the change the sales gave
     // back, with the rule of the shift engine.
@@ -351,7 +385,7 @@ const CHARTS: Record<string, ChartFn> = {
       totalChange = addMoney(totalChange, change, currency)
     }
 
-    const labels = rows.map((r) => {
+    const labels = mergedRows.map((r) => {
       const m = r.method as string
       // The name of the payment method is a word of the first party: the
       // language of the screen names it when it knows the name.
@@ -361,7 +395,7 @@ const CHARTS: Record<string, ChartFn> = {
         m.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
       )
     })
-    const data = rows.map((r) => {
+    const data = mergedRows.map((r) => {
       const total = moneyText(r.total, currency)
       if (r.method !== 'cash' || compareMoney(totalChange, '0', currency) <= 0) {
         return Number(total)

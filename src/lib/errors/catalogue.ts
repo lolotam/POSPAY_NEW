@@ -229,8 +229,11 @@ export const ERROR_CATALOGUE = {
 
   // The stock transfers of station 2.6g-rest: the two ends, the items and
   // the stock of the source.
-  // The layaways: a layaway that is paid in full cannot be forfeited.
+  // The layaways: a layaway that is paid in full cannot be forfeited, and
+  // the money of a cancelled or forfeited layaway goes back to the store
+  // credit of the customer and to nowhere else.
   LAYAWAY_FULLY_PAID_CANNOT_FORFEIT: { params: {} },
+  LAYAWAY_PAYOUT_REFUSED: { params: {} },
 
   // The returns of a sale: a line cannot be returned more than what is left of it.
   RETURN_ITEM_OVER_QUANTITY: { params: {} },

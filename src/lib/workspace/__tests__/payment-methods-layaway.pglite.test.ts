@@ -73,6 +73,9 @@ jest.mock('@/lib/db/storage-quota', () => ({
 jest.mock('@/lib/accounting/validate-config', () => ({
   requireAccountingConfig: jest.fn(async () => null),
   requireOverpaymentAdvanceAccount: jest.fn(async () => null),
+  // The completion of a layaway settles the sale with the advance of the
+  // customer, so the route asks for the account before it posts (R06).
+  requireCustomerAdvancesAccount: jest.fn(async () => null),
 }))
 
 jest.mock('@/lib/accounting/auto-post', () => ({

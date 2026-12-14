@@ -31,6 +31,13 @@ export const updateLayawaySchema = z.object({
   status: z.enum(['active', 'completed', 'cancelled', 'forfeited']).optional(),
   cancellationReason: z.string().max(1000).optional(),
   expectedUpdatedAt: z.string().optional(),
+  // The money of a cancelled layaway goes back to the credit of the customer
+  // and to nowhere else (owner decision C of 2026-12-11). The fields below
+  // are read by the route only to refuse them: a request that asks for a
+  // payout is refused with a code, in both languages.
+  refundToCredit: z.boolean().optional(),
+  refundAmount: z.coerce.number().min(0).optional(),
+  refundMethod: z.string().max(50).optional(),
 })
 
 // POST /api/layaways/[id]/payments
@@ -50,5 +57,9 @@ export const layawayForfeitSchema = z.object({
   refundPercentage: z.coerce.number().min(0).max(100).default(0),
   refundAmount: z.coerce.number().min(0).optional(),
   refundToCredit: z.boolean().default(true),
+  // The method the money is paid back with. The money of a forfeited layaway
+  // goes back to the credit of the customer, so a method of a payout is
+  // refused with a code (owner decision C of 2026-12-11).
+  refundMethod: z.string().max(50).optional(),
   reason: z.string().max(1000).optional(),
 })
