@@ -17,6 +17,7 @@
   },
   "search": {
     "placeholder": "بحث... ({shortcut})",
+    "placeholderTouch": "بحث...",
     "label": "بحث",
     "clear": "مسح البحث",
     "searching": "جارٍ البحث...",
