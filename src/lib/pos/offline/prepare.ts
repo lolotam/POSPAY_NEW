@@ -154,7 +154,7 @@ export async function prepare(tenantId:string,userId:string,openingId:string,loc
     return prepare(tenantId,userId,openingId,locale)
   }
   const grantProof=await ceremony(privateKey,{deviceId,purpose:'grant_issue'})
-  const result=await post('grants',{deviceId,credentialId,...grantProof.proof,signInProof:auth.proof})
+  const result=await post('grants',{deviceId,credentialId,...grantProof.proof,signInProof:auth.proof,orderEntry:true})
   const grant=await signedPayload<Partition & {installationId:string,idleMinutes:number,iat:number,exp:number,grantVersion:number}>(result.grant,result.publicKeys,'offline-pos',location.origin)
   if(JSON.stringify(partitionKey(scope))!==JSON.stringify(partitionKey(grant)))throw Error('Register changed')
   const base={deviceId,grantId:result.grantId,grant:result.grant,openingId}
@@ -164,7 +164,7 @@ export async function prepare(tenantId:string,userId:string,openingId:string,loc
   const installationId=grant.installationId
   const old=await readRecord<Installation>('installation',[tenantId,installationId])
   const counters=old?.counters ?? {device:0,receipt:0}
-  const text=JSON.stringify({...data,grant:result.grant,title:data.content.company.name,lastCompleteSync:Date.parse(data.serverTime)})
+  const text=JSON.stringify({...data,recovery:result.recoveryKey,recoveryId:result.recoveryKeyId,grant:result.grant,title:data.content.company.name,lastCompleteSync:Date.parse(data.serverTime)})
   const db=await openStore()
   try{
     const writer=crypto.randomUUID()

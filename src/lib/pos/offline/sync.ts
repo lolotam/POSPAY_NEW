@@ -34,3 +34,168 @@ export function monitorService(report: (reachable: boolean) => void, request = f
     active = undefined
   }
 }
+
+import type {Command} from './queue'
+
+export function boundary(group:Command[]){
+ const {scope,deviceId,installationId,clientOrderId,deviceSequence}=group[0]
+ return {clientOrderId,deviceId,installationId,openingId:scope.openingId,tenantId:scope.tenantId,userId:scope.userId,branchId:scope.branchId,
+   firstSequence:deviceSequence,lastSequence:group[group.length-1].deviceSequence,
+   entries:group.map(a=>({id:a.actionId,digest:a.commandDigest,dependsOn:a.dependsOn}))}
+}
+export function retryDelay(attempt:number,retryAfter=0,jitter=Math.random()){
+ return Math.max(1000*retryAfter,Math.round(Math.min(30,2**attempt)*1000*(1+jitter*.15)))
+}
+export async function sendBatch(ids:string[],send:()=>Promise<{actionId:string,outcome:string}[]>){
+ const responses=await send().catch(()=>[])
+ return Object.fromEntries(ids.map(id=>[id,responses.find(row=>row.actionId===id)?.outcome??'unknown']))
+}
+
+import {hashRecord,restore,signRecord,type QueueContext,type Stored} from './queue'
+import {partitionKey,seal,type Envelope} from './crypto'
+import {completed} from './store'
+
+type Pending=Command & {settledSnapshot?:string,manifest?:string,state:string,reason?:string}
+type Result={actionId:string,outcome:string,reason?:string}
+export function pendingBatch(actions:Pending[]){
+ const blocked=new Set<string>()
+ const ready:Command[]=[]
+ let size=0
+ for(const row of actions){
+   if(['confirmed','resolved'].includes(row.state))continue
+   if(!['queued','uploading','unknown','retry','blocked'].includes(row.state)||row.dependsOn.some(id=>blocked.has(id))){
+     blocked.add(row.actionId);continue
+   }
+   const item:Partial<Pending>={...row}
+   delete item.settledSnapshot
+   delete item.manifest
+   delete item.state
+   delete item.reason
+   size+=new TextEncoder().encode(JSON.stringify(item)).length+1024
+   if(size>2000000||ready.length===50)break
+   ready.push(item as Command)
+ }
+ return ready
+}
+async function record(db:IDBDatabase,q:QueueContext,rows:Result[],manifests?:Map<string,Envelope>){
+ const tx=db.transaction('actions','readwrite',{durability:'strict'})
+ const store=tx.objectStore('actions')
+ for(const row of rows){
+   const key=[...partitionKey(q.scope),row.actionId]
+   const get=store.get(key)
+   get.onsuccess=()=>{
+     const old:Stored=get.result
+     if(!old||old.state==='confirmed'||old.state==='resolved')return
+     store.put({...old,settledSnapshot:['confirmed','resolved','replayed'].includes(row.outcome)?q.snapshotId:undefined,manifest:old.manifest??manifests?.get(row.actionId),state:row.outcome==='replayed'?'confirmed':row.outcome,reason:row.reason},key)
+   }
+ }
+ await completed(tx)
+}
+export async function syncOnce(db:IDBDatabase,q:QueueContext,signal:AbortSignal,changed?:()=>void|Promise<void>){
+ const interrupted=(await restore(db,q)).actions.filter(a=>a.state==='uploading')
+ if(interrupted.length){
+   await record(db,q,interrupted.map(a=>({actionId:a.actionId,outcome:'unknown'})))
+   await changed?.()
+ }
+ const session=await (await fetch('/api/auth/session',{cache:'no-store',signal})).json()
+ const matches=()=>session.user?.tenantId===q.scope.tenantId&&session.user?.id===q.scope.userId&&
+   localStorage.getItem('pospay-register-partition')===JSON.stringify(partitionKey(q.scope))&&!signal.aborted
+ if(!matches()||!await q.check())throw Error('Register changed')
+ const saved=await restore(db,q)
+ const ready=pendingBatch(saved.actions)
+ // Fetch every page before applying any server change. Never replace local evidence.
+ async function refresh(){
+   const outcomes:Result[]=[]
+   let cursor=''
+   do{
+     if(!matches())throw Error('Scope changed')
+     const query=new URLSearchParams({deviceId:q.scope.deviceId})
+     if(cursor)query.set('cursor',cursor)
+     const res=await fetch('/api/pos/offline/actions?'+query,{signal,cache:'no-store',redirect:'error'})
+     if(!res.ok)throw Error('Refresh failed')
+     const page=await res.json()
+     outcomes.push(...page.results)
+     if(cursor&&Number(page.nextCursor)<=Number(cursor)&&page.nextCursor)throw Error('Invalid cursor')
+     cursor=page.nextCursor
+   }while(cursor)
+   if(!matches()||!await q.check())throw Error('Register changed')
+   const pending=new Set(saved.actions.filter(a=>!['confirmed','resolved'].includes(a.state)).map(a=>a.actionId))
+   await record(db,q,outcomes.filter(row=>pending.has(row.actionId)))
+ }
+ if(!ready.length){
+   if(saved.actions.some(a=>!['resolved','confirmed'].includes(a.state)))await refresh()
+   return false
+ }
+ const stored=new Map(saved.actions.map(a=>[a.actionId,a.manifest]))
+ const selected=new Map<string,string|undefined>()
+ const actions=ready.filter(a=>{
+   if(a.grantId!==ready[0].grantId)return false
+   if(!selected.has(a.clientOrderId))selected.set(a.clientOrderId,stored.get(a.actionId))
+   return selected.get(a.clientOrderId)===stored.get(a.actionId)
+ })
+ const chains=[]
+ const manifests=new Map<string,Envelope>()
+ for(const [id,existing] of selected){
+   if(existing){chains.push(JSON.parse(existing));continue}
+   const group=actions.filter(a=>a.clientOrderId===id)
+   const chain=boundary(group)
+   const digest=await hashRecord(chain)
+   const signed={...chain,digest,signature:await signRecord(q.signingKey,digest)}
+   chains.push(signed)
+   const box=await seal(q.scope,'manifest:'+id,q.key,JSON.stringify(signed))
+   for(const a of group)manifests.set(a.actionId,box)
+ }
+ async function post(path:string,body:object){
+   if(!matches())throw Error('Scope changed')
+   const response=await fetch('/api/pos/offline/'+path,{method:'POST',signal,cache:'no-store',redirect:'error',
+     headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+   if(!response.ok)throw Object.assign(Error('Retry'),{retryAfter:Number(response.headers.get('Retry-After'))||0})
+   return response.json()
+ }
+ const {deviceId}=q.scope
+ const {challenge,challengeId}=await post('challenges',{deviceId,purpose:'sync'})
+ const deviceProof=await signRecord(q.signingKey,challenge)
+ await record(db,q,actions.map(a=>({actionId:a.actionId,outcome:'uploading'})),manifests)
+ let durable=false
+ try{
+   await changed?.()
+   const {results}=await post('sync',{formatVersion:1,deviceId,challenge,challengeId,deviceProof,currentGrantId:ready[0].grantId,chains,actions})
+   if(!matches())throw Error('Register changed')
+   const rows:Result[]=actions.map(a=>results.find((r:Result)=>r.actionId===a.actionId)??{actionId:a.actionId,outcome:'unknown'})
+   await refresh()
+   await record(db,q,rows)
+   durable=true
+   if(rows.some(r=>['unknown','retry','blocked'].includes(r.outcome)))throw Error('Incomplete')
+   return true
+ }catch(error){
+   if(!durable)await record(db,q,actions.map(a=>({actionId:a.actionId,outcome:'unknown'})))
+   throw error
+ }
+}
+export function uploader(db:IDBDatabase,q:QueueContext,notify:(failed?:boolean)=>void|Promise<void>){
+ let busy=false,attempt=0,until=0
+ const controller=new AbortController()
+ let timer:ReturnType<typeof setTimeout>
+ const run=async()=>{
+   if(busy||controller.signal.aborted)return
+   clearTimeout(timer)
+   if(Date.now()<until){timer=setTimeout(run,until-Date.now());return}
+   busy=true
+   try{
+     await navigator.locks.request('offline:'+q.installationId,{ifAvailable:true},async lock=>{
+       if(lock)await syncOnce(db,q,controller.signal,()=>notify(false))
+     })
+     attempt=0
+     until=0
+   }catch(error){
+     until=Date.now()+retryDelay(attempt++,(error as {retryAfter?:number}).retryAfter)
+   }finally{
+     busy=false
+     if(!controller.signal.aborted){void notify(attempt>0);timer=setTimeout(run,until?Math.max(1,until-Date.now()):5000)}
+   }
+ }
+ window.addEventListener('online',run)
+ window.addEventListener('focus',run)
+ void run()
+ return {run,stop(){controller.abort();clearTimeout(timer);window.removeEventListener('online',run);window.removeEventListener('focus',run)}}
+}

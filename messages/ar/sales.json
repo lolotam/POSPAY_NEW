@@ -1,4 +1,24 @@
 {
+  "offlineReview": {
+    "currentPrice": "السعر الحالي",
+    "quantity": "الكمية",
+    "title": "مراجعة الطلبات",
+    "audit": "سجل العمليات",
+    "local": "المسجل محليًا",
+    "confirmed": "المؤكد",
+    "reason": "السبب",
+    "failed": "راجع صلاحياتك وأعد التحديث.",
+    "target": "معرّف الطاولة أو الوردية",
+    "options": {
+      "accept_valid_action": "قبول",
+      "correct_association": "تغيير الطاولة",
+      "keep": "إبقاء الفاتورة دون دفع",
+      "transfer": "نقل",
+      "cancel": "إلغاء الفاتورة",
+      "reject": "رفض",
+      "approve": "الموافقة على الاسترداد"
+    }
+  },
   "common": {
     "cancel": "إلغاء",
     "create": "إنشاء",

@@ -83,7 +83,7 @@ export async function commitSnapshot(db: IDBDatabase, input: Preparation) {
       ))) return tx.abort()
       try {
         installations.put({
-          installationId, deviceId: scope.deviceId, signingKey: old?.signingKey ?? signingKey,
+          ...old, installationId, deviceId: scope.deviceId, signingKey: old?.signingKey ?? signingKey,
           counters, revision: revision + 1, writerLease: { owner: writer, until: now + 15000 },
         }, id)
         if (!input.stage) authority.put({
@@ -123,5 +123,17 @@ export function checkpointAuthority(db: IDBDatabase, scope: Partition, grant: Au
       }
       tx.oncomplete = () => resolve(result)
     }
+  })
+}
+export function requestValue<T>(request:IDBRequest<T>){
+  return new Promise<T>((resolve,reject)=>{
+    request.onsuccess=()=>resolve(request.result)
+    request.onerror=()=>reject(request.error)
+  })
+}
+export function completed(tx:IDBTransaction){
+  return new Promise<void>((resolve,reject)=>{
+    tx.oncomplete=()=>resolve()
+    tx.onabort=()=>reject(tx.error??Error('Transaction aborted'))
   })
 }

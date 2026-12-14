@@ -13,7 +13,7 @@ export function keyRing(){
   const publicKeys=JSON.parse(history) as Record<string,JsonWebKey>
   if(current.crv!=='P-256' || publicKeys[kid]?.x!==current.x || publicKeys[kid]?.y!==current.y ||
     Object.values(publicKeys).some(k=>k.d || k.crv!=='P-256') || createPublicKey(recovery).asymmetricKeyType!=='rsa')return fail(503,'KEYS_UNAVAILABLE')
-  return {kid,key,publicKeys,recoveryKeyId}
+  return {kid,key,publicKeys,recoveryKeyId,recoveryKey:createPublicKey(recovery).export({format:'jwk'})}
 }
 
 export function signed(origin:string,aud:string,claims:object){

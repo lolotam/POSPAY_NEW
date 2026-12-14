@@ -1,4 +1,5 @@
 {
+  "confirmedOnly": "Confirmed bills only. Check the register for local changes.",
   "autoPrint": {
     "readFailed": "Could not refresh kitchen tickets. Retrying automatically.",
     "toggle": "Auto-print on this screen",

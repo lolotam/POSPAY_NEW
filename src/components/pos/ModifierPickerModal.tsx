@@ -2,7 +2,7 @@
 
 import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { getCurrencySymbol } from '@/lib/money/currencies'
-import { Button as OptionButton } from '@ui-sdk/react/button'
+import { RegisterChoice as OptionButton } from './RegisterChoice'
 
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
@@ -227,7 +227,7 @@ export function ModifierPickerModal({ isOpen, itemId, itemName, onClose, onConfi
                   return (
                     <OptionButton
                       key={mod.id}
-                      type="button"
+                      aria-pressed={isSelected}
                       onClick={() => toggleModifier(group.id, mod.id, group.maxSelections)}
                       className={`min-h-[44px] w-full p-3 rounded-md border-2 transition-all ${
                         isSelected

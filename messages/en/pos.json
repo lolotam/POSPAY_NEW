@@ -1,5 +1,40 @@
 {
+  "openQueue": "Open register queue",
+  "offlineQueue": {
+    "bill": "Bill",
+    "time": "Captured",
+    "state": "State",
+    "reason": "Reason",
+    "failed": "Refresh failed. Keep local data.",
+    "retry": "Retry sync",
+    "states": {
+      "queued": "Saved",
+      "uploading": "Syncing",
+      "unknown": "Unknown",
+      "blocked": "Waiting for earlier work",
+      "rejected": "Rejected",
+      "conflict": "Conflict",
+      "quarantined": "Protected",
+      "retry": "Retry"
+    }
+  },
+  "offlineBills": {
+    "dine_in": "Dine in",
+    "takeaway": "Takeaway",
+    "delivery": "Delivery",
+    "bill": "Bill",
+    "park": "Park bill",
+    "note": "Note for next item",
+    "stale": "Stock and tables may have changed since the last sync.",
+    "unavailable": "Saved menu only. Kitchen and payment are unavailable.",
+    "failed": "Could not save. The previous bill is intact.",
+    "subtotal": "Subtotal"
+  },
   "offlineRegister": {
+    "reset": "Clear the resolved register partition?",
+    "protect": "Keep register data until all decisions are final.",
+    "final": "Final decisions verified",
+    "transfer": "Transfer protected work for review",
     "replace": "Replace personal credential",
     "revoked": "Retired",
     "unlock": "Unlock",

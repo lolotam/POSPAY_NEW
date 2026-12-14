@@ -206,3 +206,202 @@ CREATE UNIQUE INDEX offline_personal_binding ON pos_offline_credentials(tenant_i
 CREATE UNIQUE INDEX offline_active_credential ON pos_offline_credentials(rp_id,credential_id) WHERE revoked_at IS NULL;
 --> statement-breakpoint
 CREATE INDEX offline_challenge_expiry ON pos_offline_challenges(expires_at);
+--> statement-breakpoint
+ALTER TABLE restaurant_orders ADD COLUMN client_order_id uuid, ADD COLUMN origin_device_id uuid, ADD CONSTRAINT offline_order_origin FOREIGN KEY(tenant_id,branch_id,origin_device_id) REFERENCES pos_offline_devices(tenant_id,branch_id,id) ON DELETE SET NULL (origin_device_id);
+--> statement-breakpoint
+CREATE UNIQUE INDEX offline_warehouses_parent ON warehouses(tenant_id,branch_id,id);
+--> statement-breakpoint
+CREATE UNIQUE INDEX offline_restaurant_orders_parent ON restaurant_orders(tenant_id,branch_id,id);
+--> statement-breakpoint
+CREATE UNIQUE INDEX offline_client_order ON restaurant_orders(tenant_id,client_order_id) WHERE client_order_id IS NOT NULL;
+--> statement-breakpoint
+CREATE TABLE pos_offline_actions (
+  id uuid NOT NULL PRIMARY KEY,
+  tenant_id uuid NOT NULL,
+  branch_id uuid NOT NULL,
+  device_id uuid NOT NULL,
+  grant_id uuid NOT NULL,
+  user_id uuid NOT NULL,
+  membership_id uuid,
+  pos_profile_id uuid NOT NULL,
+  pos_opening_entry_id uuid NOT NULL,
+  warehouse_id uuid NOT NULL,
+  client_order_id uuid NOT NULL,
+  restaurant_order_id uuid,
+  device_sequence bigint NOT NULL,
+  idempotency_key uuid NOT NULL,
+  operation varchar(50) NOT NULL,
+  origin varchar(12) NOT NULL,
+  command_digest varchar(64) NOT NULL,
+  request_hash varchar(64),
+  request_body jsonb NOT NULL,
+  depends_on jsonb NOT NULL,
+  snapshot_id uuid NOT NULL,
+  base_version timestamptz,
+  captured_at timestamptz NOT NULL,
+  received_at timestamptz NOT NULL DEFAULT now(),
+  confirmed_at timestamptz,
+  state varchar(32) NOT NULL,
+  reason_code varchar(80),
+  result jsonb,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT pos_offline_actions_tenant_fk FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE,
+  CONSTRAINT pos_offline_actions_device_fk FOREIGN KEY (tenant_id,branch_id,device_id) REFERENCES pos_offline_devices(tenant_id,branch_id,id) ON DELETE CASCADE,
+  CONSTRAINT pos_offline_actions_grant_fk FOREIGN KEY (tenant_id,branch_id,grant_id) REFERENCES pos_offline_grants(tenant_id,branch_id,id) ON DELETE CASCADE,
+  CONSTRAINT pos_offline_actions_user_fk FOREIGN KEY (tenant_id,user_id) REFERENCES users(tenant_id,id) DEFERRABLE INITIALLY DEFERRED,
+  CONSTRAINT pos_offline_actions_membership_fk FOREIGN KEY (tenant_id,membership_id) REFERENCES account_tenants(tenant_id,id) DEFERRABLE INITIALLY DEFERRED,
+  CONSTRAINT pos_offline_actions_profile_fk FOREIGN KEY (tenant_id,branch_id,pos_profile_id) REFERENCES pos_profiles(tenant_id,branch_id,id) DEFERRABLE INITIALLY DEFERRED,
+  CONSTRAINT pos_offline_actions_opening_fk FOREIGN KEY (tenant_id,branch_id,pos_opening_entry_id) REFERENCES pos_opening_entries(tenant_id,branch_id,id) DEFERRABLE INITIALLY DEFERRED,
+  CONSTRAINT pos_offline_actions_warehouse_fk FOREIGN KEY (tenant_id,branch_id,warehouse_id) REFERENCES warehouses(tenant_id,branch_id,id) DEFERRABLE INITIALLY DEFERRED,
+  CONSTRAINT pos_offline_actions_order_fk FOREIGN KEY (tenant_id,branch_id,restaurant_order_id) REFERENCES restaurant_orders(tenant_id,branch_id,id) DEFERRABLE INITIALLY DEFERRED,
+  CONSTRAINT pos_offline_actions_rule_0 CHECK (device_sequence > 0),
+  CONSTRAINT pos_offline_actions_rule_1 CHECK (operation IN ('order.create','order.update','line.add','line.update','line.remove')),
+  CONSTRAINT pos_offline_actions_rule_2 CHECK (origin IN ('online','offline')),
+  CONSTRAINT pos_offline_actions_rule_3 CHECK (command_digest ~ '^[0-9a-f]{64}$' AND (request_hash IS NULL OR request_hash ~ '^[0-9a-f]{64}$')),
+  CONSTRAINT pos_offline_actions_rule_4 CHECK (jsonb_typeof(depends_on)='array' AND jsonb_typeof(request_body)='object'),
+  CONSTRAINT pos_offline_actions_rule_5 CHECK (state IN ('queued','uploading','unknown','blocked','conflict','rejected','quarantined','confirmed','resolved'))
+);
+--> statement-breakpoint
+ALTER TABLE pos_offline_actions ENABLE ROW LEVEL SECURITY;
+--> statement-breakpoint
+ALTER TABLE pos_offline_actions FORCE ROW LEVEL SECURITY;
+--> statement-breakpoint
+CREATE POLICY tenant_isolation_policy ON pos_offline_actions FOR ALL TO app_user
+  USING (tenant_id=nullif(current_setting('app.tenant_id',true),'')::uuid)
+  WITH CHECK (tenant_id=nullif(current_setting('app.tenant_id',true),'')::uuid);
+--> statement-breakpoint
+CREATE POLICY branch_scope_policy ON pos_offline_actions AS RESTRICTIVE FOR ALL TO app_user
+  USING (pospay_branch_scope_all() OR branch_id=ANY(pospay_branch_scope_ids()))
+  WITH CHECK (pospay_branch_scope_all() OR branch_id=ANY(pospay_branch_scope_ids()));
+--> statement-breakpoint
+REVOKE ALL ON pos_offline_actions FROM app_user;
+--> statement-breakpoint
+GRANT SELECT, INSERT, UPDATE (restaurant_order_id,confirmed_at,state,reason_code,result,updated_at) ON pos_offline_actions TO app_user;
+--> statement-breakpoint
+CREATE UNIQUE INDEX offline_action_tenant ON pos_offline_actions(tenant_id,id);
+--> statement-breakpoint
+CREATE UNIQUE INDEX offline_action_parent ON pos_offline_actions(tenant_id,branch_id,id);
+--> statement-breakpoint
+CREATE UNIQUE INDEX offline_command_key ON pos_offline_actions(tenant_id,idempotency_key);
+--> statement-breakpoint
+CREATE UNIQUE INDEX offline_sequence ON pos_offline_actions(tenant_id,device_id,device_sequence);
+--> statement-breakpoint
+CREATE UNIQUE INDEX offline_create_once ON pos_offline_actions(tenant_id,client_order_id) WHERE operation = 'order.create' AND state = 'confirmed';
+--> statement-breakpoint
+CREATE INDEX offline_by_state ON pos_offline_actions(tenant_id,branch_id,state,received_at,id);
+--> statement-breakpoint
+CREATE INDEX offline_by_pos_opening_entry_id ON pos_offline_actions(tenant_id,branch_id,pos_opening_entry_id,received_at,id);
+--> statement-breakpoint
+CREATE INDEX offline_by_user_id ON pos_offline_actions(tenant_id,branch_id,user_id,received_at,id);
+--> statement-breakpoint
+CREATE INDEX offline_by_client_order_id ON pos_offline_actions(tenant_id,branch_id,client_order_id,received_at,id);
+--> statement-breakpoint
+CREATE TABLE pos_offline_reviews (
+  id uuid NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
+  tenant_id uuid NOT NULL,
+  branch_id uuid NOT NULL,
+  action_id uuid NOT NULL,
+  category varchar(32) NOT NULL,
+  reason_code varchar(80) NOT NULL,
+  state varchar(40) NOT NULL,
+  revision bigint NOT NULL DEFAULT 1,
+  chain_digest varchar(64),
+  opened_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  confirmed_snapshot jsonb,
+  resolved_by uuid,
+  resolved_at timestamptz,
+  resolution varchar(40),
+  resolution_reason text,
+  CONSTRAINT pos_offline_reviews_tenant_fk FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE,
+  CONSTRAINT pos_offline_reviews_action_fk FOREIGN KEY (tenant_id,branch_id,action_id) REFERENCES pos_offline_actions(tenant_id,branch_id,id) ON DELETE CASCADE,
+  CONSTRAINT pos_offline_reviews_user_fk FOREIGN KEY (tenant_id,resolved_by) REFERENCES users(tenant_id,id) DEFERRABLE INITIALLY DEFERRED,
+  CONSTRAINT pos_offline_reviews_rule_0 CHECK (category IN ('conflict','quarantine','stock','delivery')),
+  CONSTRAINT pos_offline_reviews_rule_1 CHECK (revision > 0),
+  CONSTRAINT pos_offline_reviews_rule_2 CHECK (chain_digest IS NULL OR chain_digest ~ '^[0-9a-f]{64}$'),
+  CONSTRAINT pos_offline_reviews_rule_3 CHECK ((resolved_at IS NULL AND resolved_by IS NULL AND resolution IS NULL AND resolution_reason IS NULL) OR (resolved_at IS NOT NULL AND resolved_by IS NOT NULL AND resolution IS NOT NULL AND nullif(btrim(resolution_reason),'') IS NOT NULL))
+);
+--> statement-breakpoint
+ALTER TABLE pos_offline_reviews ENABLE ROW LEVEL SECURITY;
+--> statement-breakpoint
+ALTER TABLE pos_offline_reviews FORCE ROW LEVEL SECURITY;
+--> statement-breakpoint
+CREATE POLICY tenant_isolation_policy ON pos_offline_reviews FOR ALL TO app_user
+  USING (tenant_id=nullif(current_setting('app.tenant_id',true),'')::uuid)
+  WITH CHECK (tenant_id=nullif(current_setting('app.tenant_id',true),'')::uuid);
+--> statement-breakpoint
+CREATE POLICY branch_scope_policy ON pos_offline_reviews AS RESTRICTIVE FOR ALL TO app_user
+  USING (pospay_branch_scope_all() OR branch_id=ANY(pospay_branch_scope_ids()))
+  WITH CHECK (pospay_branch_scope_all() OR branch_id=ANY(pospay_branch_scope_ids()));
+--> statement-breakpoint
+REVOKE ALL ON pos_offline_reviews FROM app_user;
+--> statement-breakpoint
+GRANT SELECT, INSERT, UPDATE (state,revision,updated_at,confirmed_snapshot,resolved_at,resolved_by,resolution,resolution_reason,chain_digest) ON pos_offline_reviews TO app_user;
+--> statement-breakpoint
+CREATE UNIQUE INDEX offline_case_action ON pos_offline_reviews(tenant_id,action_id);
+--> statement-breakpoint
+CREATE UNIQUE INDEX offline_case_parent ON pos_offline_reviews(tenant_id,branch_id,id);
+--> statement-breakpoint
+CREATE UNIQUE INDEX offline_case_owner ON pos_offline_reviews(tenant_id,branch_id,id,action_id);
+--> statement-breakpoint
+CREATE INDEX offline_open_cases ON pos_offline_reviews(tenant_id,branch_id,state,opened_at,id);
+--> statement-breakpoint
+CREATE TABLE pos_offline_action_events (
+  id uuid NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
+  tenant_id uuid NOT NULL,
+  branch_id uuid NOT NULL,
+  action_id uuid NOT NULL,
+  review_id uuid,
+  event_type varchar(50) NOT NULL,
+  actor_user_id uuid,
+  decision_id uuid,
+  decision_hash varchar(64),
+  decision_result jsonb,
+  review_revision bigint,
+  recorded_at timestamptz NOT NULL DEFAULT now(),
+  details jsonb NOT NULL,
+  CONSTRAINT pos_offline_action_events_tenant_fk FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE,
+  CONSTRAINT pos_offline_action_events_action_fk FOREIGN KEY (tenant_id,branch_id,action_id) REFERENCES pos_offline_actions(tenant_id,branch_id,id) ON DELETE CASCADE,
+  CONSTRAINT pos_offline_action_events_review_fk FOREIGN KEY (tenant_id,branch_id,review_id,action_id) REFERENCES pos_offline_reviews(tenant_id,branch_id,id,action_id) ON DELETE CASCADE,
+  CONSTRAINT pos_offline_action_events_user_fk FOREIGN KEY (tenant_id,actor_user_id) REFERENCES users(tenant_id,id) DEFERRABLE INITIALLY DEFERRED,
+  CONSTRAINT pos_offline_action_events_rule_0 CHECK (review_revision IS NULL OR review_revision > 0),
+  CONSTRAINT pos_offline_action_events_rule_1 CHECK ((decision_id IS NULL AND decision_hash IS NULL AND decision_result IS NULL) OR (decision_id IS NOT NULL AND decision_hash IS NOT NULL AND decision_hash ~ '^[0-9a-f]{64}$' AND decision_result IS NOT NULL))
+);
+--> statement-breakpoint
+ALTER TABLE pos_offline_action_events ENABLE ROW LEVEL SECURITY;
+--> statement-breakpoint
+ALTER TABLE pos_offline_action_events FORCE ROW LEVEL SECURITY;
+--> statement-breakpoint
+CREATE POLICY tenant_isolation_policy ON pos_offline_action_events FOR ALL TO app_user
+  USING (tenant_id=nullif(current_setting('app.tenant_id',true),'')::uuid)
+  WITH CHECK (tenant_id=nullif(current_setting('app.tenant_id',true),'')::uuid);
+--> statement-breakpoint
+CREATE POLICY branch_scope_policy ON pos_offline_action_events AS RESTRICTIVE FOR ALL TO app_user
+  USING (pospay_branch_scope_all() OR branch_id=ANY(pospay_branch_scope_ids()))
+  WITH CHECK (pospay_branch_scope_all() OR branch_id=ANY(pospay_branch_scope_ids()));
+--> statement-breakpoint
+REVOKE ALL ON pos_offline_action_events FROM app_user;
+--> statement-breakpoint
+GRANT SELECT, INSERT ON pos_offline_action_events TO app_user;
+--> statement-breakpoint
+CREATE UNIQUE INDEX offline_decision_once ON pos_offline_action_events(tenant_id,decision_id) WHERE decision_id IS NOT NULL;
+--> statement-breakpoint
+CREATE INDEX offline_history ON pos_offline_action_events(tenant_id,branch_id,action_id,recorded_at,id);
+--> statement-breakpoint
+CREATE FUNCTION offline_guard_history() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_TABLE_NAME='pos_offline_actions' THEN
+    IF (to_jsonb(OLD) - ARRAY['restaurant_order_id','confirmed_at','state','reason_code','result','updated_at'])
+       = (to_jsonb(NEW) - ARRAY['restaurant_order_id','confirmed_at','state','reason_code','result','updated_at'])
+       AND OLD.state NOT IN ('confirmed','resolved') THEN RETURN NEW; END IF;
+  ELSIF TG_TABLE_NAME='pos_offline_reviews' THEN
+    IF NEW.revision=OLD.revision+1 AND OLD.resolved_at IS NULL THEN RETURN NEW; END IF;
+  END IF;
+  RAISE EXCEPTION 'Immutable offline evidence or stale revision' USING ERRCODE='23514';
+END $$;
+--> statement-breakpoint
+CREATE TRIGGER offline_history_update BEFORE UPDATE ON pos_offline_actions FOR EACH ROW EXECUTE FUNCTION offline_guard_history();
+--> statement-breakpoint
+CREATE TRIGGER offline_history_update BEFORE UPDATE ON pos_offline_reviews FOR EACH ROW EXECUTE FUNCTION offline_guard_history();
+--> statement-breakpoint
+CREATE TRIGGER offline_history_update BEFORE UPDATE ON pos_offline_action_events FOR EACH ROW EXECUTE FUNCTION offline_guard_history();

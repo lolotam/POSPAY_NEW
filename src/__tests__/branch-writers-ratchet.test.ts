@@ -28,6 +28,9 @@ const TARGET_TABLES: Record<string, { table: string; stamps: string[] }> = {
   appointments: { table: 'appointments', stamps: ['branchId'] },
   dayEndSessions: { table: 'day_end_sessions', stamps: ['branchId'] },
   warehouses: { table: 'warehouses', stamps: ['branchId'] },
+  posOfflineActions: { table: 'pos_offline_actions', stamps: ['branchId'] },
+  posOfflineReviews: { table: 'pos_offline_reviews', stamps: ['branchId'] },
+  posOfflineActionEvents: { table: 'pos_offline_action_events', stamps: ['branchId'] },
   posProfiles: { table: 'pos_profiles', stamps: ['branchId'] },
 }
 
@@ -92,6 +95,11 @@ const EXPECTED_BRANCH_WRITERS: WriterEntry[] = [
   // write them through the same module.
   // Fix round 4 (item 1): the collection of an invoice pins the money its
   // header carried as a row of its own, the way the payment route pins it.
+  { file: 'src/lib/pos/offline/orders.ts', table: 'restaurant_orders', inserts: 1 },
+  { file: 'src/lib/pos/offline/replay.ts', table: 'pos_offline_action_events', inserts: 1 },
+  { file: 'src/lib/pos/offline/replay.ts', table: 'pos_offline_actions', inserts: 1 },
+  { file: 'src/lib/pos/offline/replay.ts', table: 'pos_offline_reviews', inserts: 1 },
+  { file: 'src/lib/pos/offline/review.ts', table: 'pos_offline_action_events', inserts: 1 },
   { file: 'src/lib/pos/restaurant-kitchen.ts', table: 'restaurant_order_item_voids', inserts: 1 },
   { file: 'src/lib/sales/invoice-collection.ts', table: 'payments', inserts: 1 },
   { file: 'src/lib/sales/sale-finalisation.ts', table: 'payments', inserts: 1 },
@@ -200,6 +208,11 @@ const EXPECTED_BRANCH_MUTATIONS: MutationEntry[] = [
   { file: 'src/lib/payments/gateways/tenant-sale-payment.ts', table: 'sales', mutations: 1 },
   // Fix round 3 (HIGH-1, HIGH-3): the collection of the balance of an invoice
   // writes the invoice it collects on.
+  { file: 'src/lib/pos/offline/orders.ts', table: 'restaurantOrders', mutations: 1 },
+  { file: 'src/lib/pos/offline/replay.ts', table: 'posOfflineActions', mutations: 2 },
+  { file: 'src/lib/pos/offline/review.ts', table: 'posOfflineActions', mutations: 1 },
+  { file: 'src/lib/pos/offline/review.ts', table: 'posOfflineReviews', mutations: 1 },
+  { file: 'src/lib/pos/offline/review.ts', table: 'restaurantOrders', mutations: 1 },
   { file: 'src/lib/pos/restaurant-kitchen.ts', table: 'restaurantOrders', mutations: 1 },
   { file: 'src/lib/sales/invoice-collection.ts', table: 'sales', mutations: 1 },
   { file: 'src/lib/setup/create-seed-data.ts', table: 'posProfiles', mutations: 2 },
@@ -1137,4 +1150,10 @@ describe('branch child-table ratchet (station 1.9b, backlog 8)', () => {
 
     expect(helpers).toEqual(['src/lib/branches/scope.ts'])
   })
+})
+
+it('keeps offline command writers in the branch policy inventory',()=>{
+  for(const table of ['posOfflineActions','posOfflineReviews','posOfflineActionEvents']){
+    expect(fs.readFileSync(path.join(process.cwd(),'src/lib/branches/scope-coverage.ts'),'utf8')).toContain(table)
+  }
 })

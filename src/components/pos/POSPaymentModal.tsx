@@ -484,6 +484,7 @@ export function POSPaymentModal({
     >
       <div className="space-y-5">
         <OfflineStatus locale={registerLocale}/>
+        <a href="/pos/register" className="inline-flex items-center min-h-[44px] text-xs">{t('queueAccess')}</a>
         {/* Customer name */}
         {selectedCustomer && (
           <p className={`text-sm ${isReturnMode ? 'text-pp-danger' : 'text-pp-primary'}`}>

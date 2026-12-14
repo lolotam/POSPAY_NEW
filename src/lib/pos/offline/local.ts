@@ -1,3 +1,7 @@
+import {mergeBills} from './queue'
+import {accept,restore,type LocalBill,type QueueContext} from './queue'
+import type {RegisterMenu,SaveBill} from '@/components/pos/OfflineBills'
+export type Unlocked={data:RegisterMenu,save:SaveBill,db:IDBDatabase,q:QueueContext}
 import { decode, encode, verifyLocal, signedPayload, type Descriptor } from './credential'
 import { personalKey, unlock, partitionKey, type Envelope, type Partition } from './crypto'
 import { checkpointAuthority, loadSnapshot, openStore } from './store'
@@ -48,7 +52,7 @@ export async function unlockPrepared(row:Prepared){
   const db=await openStore()
   try{
     const data=JSON.parse(await loadSnapshot(db,row,row.snapshotId,key))
-    const grant=await signedPayload<Partition & {jti:string,installationId:string,credentialId:string,deviceKeyThumbprint:string,credentialVersion:number,grantVersion:number,iat:number,exp:number,idleMinutes:number}>(data.grant,row.publicKeys,'offline-pos',location.origin)
+    const grant=await signedPayload<Partition & {jti:string,allowedActions:string[],membershipId:string|null,installationId:string,credentialId:string,deviceKeyThumbprint:string,credentialVersion:number,grantVersion:number,iat:number,exp:number,idleMinutes:number}>(data.grant,row.publicKeys,'offline-pos',location.origin)
     const {crv,kty,x,y}=row.installationPublicKey
     const material=new TextEncoder().encode(JSON.stringify({crv,kty,x,y}))
     const fingerprint=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',material)),b=>b.toString(16).padStart(2,'0')).join('')
@@ -84,7 +88,25 @@ export async function unlockPrepared(row:Prepared){
     const authority={issuedAt:grant.iat*1000,expiresAt:grant.exp*1000,lastCompleteSync:data.lastCompleteSync}
     const check=async()=> (await checkpointAuthority(db,row,authority,clock())).remaining
     if(!await check())throw Error('Authority expired')
-    return {title:String(data.title),check,release:()=>db.close()}
+    let register:Unlocked|undefined
+    if(grant.allowedActions?.includes('order.create')){
+      const {tenantId,userId,deviceId,activityId,branchId,posProfileId,installationId,snapshotId,grantId}=row
+      const {shift,company,bills,menu,links,tables,prices}=data.content
+      const q:QueueContext={scope:{tenantId,userId,deviceId,activityId,branchId,posProfileId},installationId,snapshotId,grantId,
+        grant:data.grant,check,key,signingKey:stored,recovery:data.recovery,recoveryId:data.recoveryId,
+        evidence:{prices,manifest:data.manifest},openingId:shift.openingEntryId,warehouseId:shift.warehouseId,
+        allowedActions:grant.allowedActions,membershipId:grant.membershipId}
+      const local=await restore(db,q)
+      const all=new Map<string,LocalBill>()
+      for(const bill of bills){
+        const id=bill.clientOrderId??bill.id
+        if(bill.status==='open'&&!bill.saleId)all.set(id,{...bill,clientOrderId:id,restaurantOrderId:bill.id,confirmedVersion:bill.updatedAt,localRevision:0})
+      }
+      const visible=mergeBills([...all.values()],local.bills,local.actions,snapshotId)
+      register={data:{currency:company.currency,bills:visible,menu,links,tables},db,q,
+        save:(bill,operation,body)=>accept(db,q,bill,operation,body)}
+    }
+    return {title:String(data.title),register,check,release:()=>db.close()}
   } catch(error){db.close();throw error}
 }
 

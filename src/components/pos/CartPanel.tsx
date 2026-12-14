@@ -522,6 +522,7 @@ export function CartPanel({
             the panel. */}
         <div className="md:max-h-[45dvh] md:overflow-y-auto">
         {/* Held Sales Indicator */}
+        {!isReturnMode && onRunningBills && <a href="/pos/register" className="inline-flex items-center min-h-[44px]">{t('openQueue')}</a>}
         {!isReturnMode && onRunningBills && <KitchenButton className="min-h-[44px] w-full" disabled={restaurantPending} onClick={()=>onRunningBills()}>{t("running.title")}</KitchenButton>}
         {!isReturnMode && !onSendToKitchen && heldSales.length > 0 && (
           <KitchenButton

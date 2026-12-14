@@ -5,7 +5,12 @@ import { Button } from '@ui-sdk/react/button'
 import en from '../../../messages/en/pos.json'
 import ar from '../../../messages/ar/pos.json'
 
+import {OfflineStatus} from './OfflineStatus'
+import {RegisterQueue} from './OfflineQueue'
+import {OfflineBills} from './OfflineBills'
+import type {Unlocked} from '@/lib/pos/offline/local'
 interface View {
+  register?:Unlocked
   title:string
   release:()=>void
   check?:()=>Promise<number>
@@ -79,9 +84,12 @@ function LockedPartition({locale,idleMinutes,unlock}:Props){
     finally{if(attempt===generation.current)setBusy(false)}
   }
   return <section dir={locale==='ar'?'rtl':'ltr'} className="space-y-4 p-4 text-center">
+    {!view?.register&&<OfflineStatus locale={locale}/>}
     <h1>{view?.title ?? t.locked}</h1>
     {view && remaining!==undefined && <p>{remaining<=60 && t.warning} {t.remaining} {remaining}</p>}
     <Button className="min-h-[44px] min-w-[44px] rounded px-4" disabled={busy} onClick={view?lock:resume}>{view?t.lock:t.unlock}</Button>
+    {view?.register && <RegisterQueue register={view.register} locale={locale}/>}
+    {view?.register && <OfflineBills data={view.register.data} save={view.register.save} locale={locale}/>}
     {error && <p role="alert">{t.failed}</p>}
     {!view && <a className="block min-h-[44px]" href="/login">{t.recover}</a>}
   </section>

@@ -111,6 +111,7 @@ import { creationEvent } from '@/hooks/useKitchenAutoPrint'
 import { CashierBatches } from '@/components/restaurant/KitchenPrintActions'
 import type { Prepared } from '@/lib/pos/offline/local'
 import { PreparedRegister } from '@/components/pos/PreparedRegister'
+import { OfflineReview } from '@/components/pos/OfflineReview'
 import { OfflinePreparation } from '@/components/pos/OfflinePreparation'
 import { useLocale, useTranslations } from 'next-intl'
 import { useMoneyLocale } from '@/hooks/useMoneyLocale'
@@ -3512,6 +3513,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
       }
     >
       <RegisterFrame status={<>
+        {company.businessType==="restaurant" && activeBranchId && <OfflineReview key={tenantId+userId+activeBranchId} branchId={activeBranchId} locale={locale}/>}
         {company.businessType==="restaurant" && userId && <OfflinePreparation slug={company.tenantSlug} key={tenantId+userId+(activeShift?.id ?? "")}
           tenantId={tenantId} userId={userId} openingId={itemCount===0 ? activeShift?.id : undefined} locale={locale} onPrepared={onPrepared}/>}
         {company.businessType==="restaurant" && <div ref={setMobilePrintAlert} className="md:hidden"/>}

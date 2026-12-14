@@ -1,3 +1,4 @@
+import {direct,isPrepared} from '@/lib/pos/offline/replay'
 import {tableConflict, unavailable} from '@/lib/pos/restaurant-table-conflict'
 import { findOpenShiftOfCashier } from '@/lib/branches/operations'
 import { AbortWrite } from '@/lib/idempotency'
@@ -194,6 +195,7 @@ export async function PUT(
     const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
+    if(await isPrepared(request))return direct(request,'order.update',id)
     const parsed = await validateBody(request, updateRestaurantOrderSchema, { keepNulls: true })
     if (!parsed.success) return parsed.response
     const { status, tipAmount, cancellationReason, expectedUpdatedAt,

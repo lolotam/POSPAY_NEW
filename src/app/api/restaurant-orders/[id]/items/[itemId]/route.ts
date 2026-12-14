@@ -1,3 +1,4 @@
+import {direct,isPrepared} from '@/lib/pos/offline/replay'
 ﻿import { type NextRequest, NextResponse } from 'next/server'
 import { and, eq } from 'drizzle-orm'
 import { z } from 'zod'
@@ -28,6 +29,7 @@ async function correct(request: NextRequest, { params }: Context, remove: boolea
     const resource = validateParams(await params, z.object({id:z.string().uuid(),itemId:z.string().uuid()}))
     if (!resource.success) return resource.response
     const { id, itemId } = resource.data
+    if(await isPrepared(request))return direct(request,remove?'line.remove':'line.update',id,itemId)
     const parsed = remove ? await validateBody(request, removeRestaurantOrderItemSchema)
       : await validateBody(request, updateRestaurantOrderItemSchema, { keepNulls: true })
     if (!parsed.success) return parsed.response

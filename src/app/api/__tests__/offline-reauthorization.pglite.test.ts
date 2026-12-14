@@ -1,0 +1,31 @@
+/** @jest-environment node */
+import {commands,submit} from '@/lib/db/test-support/offline-commands'
+import {call,prove,login} from '@/lib/db/test-support/offline-fixture'
+import {POST} from '../pos/offline/reauthorize/route'
+it('requires fresh original sign-in and a distinct prepared grant for an expired command',async()=>{
+ const f=await commands()
+ try{
+   const cmd=f.make()
+   const where=[f.scope.tenantId,f.grantId]
+   await f.pg.query("update pos_offline_grants set issued_at=now()-interval '25 hours',expires_at=now()-interval '1 hour' where tenant_id=$1 and id=$2",where)
+   expect((await submit(cmd)).status).toBe(409)
+   const body={deviceId:f.deviceId,originalGrantId:f.grantId,currentGrantId:crypto.randomUUID(),actionIds:[cmd.actionId],
+     ...await prove(f.key,{deviceId:f.deviceId,purpose:'sync'})}
+   expect((await call(POST,body)).status).toBe(403)
+   login(f.cashier,f.a.tenantId,'owner',{offlineSignIn:{deviceId:f.deviceId,issuedAt:Date.now(),proof:crypto.randomUUID()}})
+   expect((await call(POST,body)).ok).toBe(false)
+   login(f.foreign,f.b.tenantId)
+   expect((await call(POST,body)).ok).toBe(false)
+   expect((await f.pg.query('select state from pos_offline_actions where tenant_id=$1 and id=$2',[f.scope.tenantId,cmd.actionId])).rows).toEqual([{state:'quarantined'}])
+   login(f.cashier,f.a.tenantId,'owner',{offlineSignIn:{deviceId:f.deviceId,issuedAt:Date.now(),proof:crypto.randomUUID()}})
+   await f.pg.query(`insert into pos_offline_grants(id,tenant_id,branch_id,device_id,user_id,credential_id,credential_version,grant_version,signing_key_id,grant_digest,permissions,idle_minutes,expires_at)
+     select $3,tenant_id,branch_id,device_id,user_id,credential_id,credential_version,grant_version,signing_key_id,$4,permissions,idle_minutes,now()+interval '24 hours'
+     from pos_offline_grants where tenant_id=$1 and id=$2`,[...where,body.currentGrantId,f.hash(body.currentGrantId)])
+   const retry=async()=>call(POST,{...body,...await prove(f.key,{deviceId:f.deviceId,purpose:'sync'})})
+   expect((await retry()).status).toBe(409)
+   await f.pg.query('update pos_offline_devices set last_sync_at=now() where tenant_id=$1 and id=$2',[f.scope.tenantId,f.deviceId])
+   expect(await (await retry()).json()).toEqual({results:[{actionId:cmd.actionId,outcome:'released'}]})
+   expect(await (await retry()).json()).toEqual({results:[{actionId:cmd.actionId,outcome:'already_confirmed'}]})
+   expect((await f.pg.query('select id from restaurant_orders where tenant_id=$1 and client_order_id=$2',[f.scope.tenantId,cmd.clientOrderId])).rows).toHaveLength(1)
+ }finally{await f.pg.close()}
+},120000)

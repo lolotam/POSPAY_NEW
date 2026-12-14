@@ -1,3 +1,4 @@
+import {direct,isPrepared} from '@/lib/pos/offline/replay'
 import { kitchenProjection } from '@/lib/pos/restaurant-kitchen'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
@@ -90,6 +91,7 @@ export async function POST(
     const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id: orderId } = paramsParsed.data
+    if(await isPrepared(request))return direct(request,'line.add',orderId)
     const parsed = await validateBody(request, addRestaurantOrderItemSchema)
     if (!parsed.success) return parsed.response
     const tenantId = session.user.tenantId

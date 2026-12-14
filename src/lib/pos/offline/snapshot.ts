@@ -85,7 +85,7 @@ export async function download(c:Context,input:z.infer<typeof downloadRequest>){
   if(rules.defaultCustomerId && !permitted.length)return fail(409,'SNAPSHOT_INCOMPLETE')
   const content={format:1,snapshotId,tenantId,userId,branchId,activityId:d.activityId,installationId:d.installationId,
     deviceId:d.id,membershipId:c.membershipId,grantId:grant.id,expiresAt:grant.expiresAt,shift,company,rules,payments,groups,
-    menu,links,taxes,bills,tables,customers:permitted,allowedActions:[],prices:signed(c.origin,'pos-prices',{prices,taxes,links}).token}
+    menu,links,taxes,bills,tables,customers:permitted,allowedActions:grant.permissions,prices:signed(c.origin,'pos-prices',{snapshotId,tenantId,posProfileId,grantId:grant.id,currency:company.currency,prices,taxes,links}).token}
   const manifest=signed(c.origin,'pos-snapshot',{snapshotId,deviceId:d.id,grantId:grant.id,openingId:input.openingId,
     revision:company.revision,currency:company.currency,contentDigest:digest(JSON.stringify(content))}).token
   return NextResponse.json({snapshotId,content,manifest,serverTime:new Date()})

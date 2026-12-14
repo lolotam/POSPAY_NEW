@@ -49,7 +49,7 @@ it.each(['0168_branch_kitchen_output','0169_offline_pos_devices'])('deletes only
     `)
     offline=[]
     if(until==='0169_offline_pos_devices'){
-      offline=['pos_offline_devices','pos_offline_credentials','pos_offline_grants','pos_offline_challenges']
+      offline=['pos_offline_devices','pos_offline_credentials','pos_offline_grants','pos_offline_challenges','pos_offline_actions','pos_offline_reviews','pos_offline_action_events']
       await pg.exec(`
         insert into pos_offline_devices(tenant_id,branch_id,pos_profile_id,activity_id,label,receipt_prefix,public_key,key_thumbprint,enrolled_by)
           select o.tenant_id,o.branch_id,o.pos_profile_id,b.activity_id,o.entry_number,upper(left(md5(o.entry_number),8)),'{}',repeat(md5(o.id::text),2),o.user_id
@@ -61,7 +61,31 @@ it.each(['0168_branch_kitchen_output','0169_offline_pos_devices'])('deletes only
           from pos_offline_credentials c join account_tenants m on c.tenant_id=m.tenant_id;
         insert into pos_offline_challenges(tenant_id,branch_id,user_id,device_id,purpose,challenge_digest,session_digest,binding,expires_at)
           select tenant_id,branch_id,enrolled_by,id,'prepare',repeat('b',64),repeat('a',64),'{}',now()+interval '1 minute' from pos_offline_devices;
+        insert into pos_offline_actions(id,tenant_id,branch_id,device_id,grant_id,user_id,membership_id,pos_profile_id,pos_opening_entry_id,warehouse_id,
+          client_order_id,restaurant_order_id,device_sequence,idempotency_key,operation,origin,command_digest,request_body,depends_on,snapshot_id,captured_at,state)
+        select gen_random_uuid(),g.tenant_id,g.branch_id,g.device_id,g.id,g.user_id,g.membership_id,o.pos_profile_id,o.id,o.warehouse_id,
+          r.id,r.id,n,gen_random_uuid(),'order.update','offline',repeat('c',64),'{"note":"sealed"}','[]',gen_random_uuid(),now(),st
+        from pos_offline_grants g join pos_offline_devices d on d.tenant_id=g.tenant_id and d.id=g.device_id
+          join pos_opening_entries o on o.tenant_id=g.tenant_id and o.pos_profile_id=d.pos_profile_id and o.user_id=g.user_id
+          join lateral (select id from restaurant_orders where tenant_id=g.tenant_id and branch_id=g.branch_id limit 1) r on true
+          cross join (values(1,'conflict'),(2,'quarantined'),(3,'resolved')) v(n,st);
+        insert into pos_offline_reviews(tenant_id,branch_id,action_id,category,reason_code,state,revision,resolved_by,resolved_at,resolution,resolution_reason)
+          select tenant_id,branch_id,id,case when state='quarantined' then 'quarantine' else 'conflict' end,'CHANGED',
+            case when state='resolved' then 'resolved' else 'open' end,case when state='resolved' then 2 else 1 end,
+            case when state='resolved' then user_id end,case when state='resolved' then now() end,
+            case when state='resolved' then 'reject' end,case when state='resolved' then 'Duplicate' end from pos_offline_actions;
+        insert into pos_offline_action_events(tenant_id,branch_id,action_id,review_id,event_type,actor_user_id,decision_id,decision_hash,decision_result,review_revision,details)
+          select tenant_id,branch_id,action_id,id,'decision',resolved_by,gen_random_uuid(),repeat('b',64),'{}',revision,'{}'
+          from pos_offline_reviews where state='resolved';
       `)
+      for(const [query,code] of [
+        ["update pos_offline_actions set command_digest=repeat('d',64)",'23514'],
+        ["update pos_offline_reviews set revision=0",'23514'],
+        ["update pos_offline_action_events set details='{}'",'23514'],
+        ["update pos_offline_action_events set review_id=gen_random_uuid()",'23514'],
+        ["delete from restaurant_orders where id in (select restaurant_order_id from pos_offline_actions)",'23503']
+      ])await expect(pg.exec(query)).rejects.toMatchObject({code})
+      await expect(pg.exec("insert into pos_offline_action_events(tenant_id,branch_id,action_id,review_id,event_type,details) select tenant_id,branch_id,action_id,gen_random_uuid(),'conflict','{}' from pos_offline_reviews")).rejects.toMatchObject({code:'23503'})
       await expect(pg.query('update pos_offline_grants set membership_id=(select id from account_tenants where tenant_id=$1) where tenant_id=$2',
         [b.tenantId,a.tenantId])).rejects.toMatchObject({code:'23503'})
     }

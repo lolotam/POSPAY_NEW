@@ -4,7 +4,8 @@ import { Button } from '@ui-sdk/react/button'
 import { Field, FieldLabel } from '@ui-sdk/react/field'
 import { Input } from '@ui-sdk/react/input'
 import { enrollment, installationProof, post } from '@/lib/pos/offline/prepare'
-import { openStore } from '@/lib/pos/offline/store'
+import {managerReset} from '@/lib/pos/offline/recovery'
+import { openStore,requestValue } from '@/lib/pos/offline/store'
 import en from '../../../messages/en/pos.json'
 import ar from '../../../messages/ar/pos.json'
 
@@ -94,7 +95,20 @@ export function OfflineDeviceSettings({tenantId,slug,locale,manageSales}:Props){
     <Field><FieldLabel>{t.reason}</FieldLabel><Input className={control+' w-full'} value={reason} onValueChange={setReason}/></Field>
     {devices.map(d=><section key={d.deviceId} className="flex flex-wrap items-center gap-2 border-t border-pp-border pt-3">
       <strong className="w-full break-words">{d.label} · {d.receiptPrefix}</strong>
-      {d.status==='retired'?<span>{t.revoked}</span>:d.storageGap?<div className="w-full space-y-2">
+      {d.status==='retired'?<><span>{t.revoked}</span>
+        {manageSales&&<Button className={control} disabled={busy} onClick={()=>run(async()=>{
+          const id=JSON.parse(localStorage.getItem('pospay-register-partition')??'null')
+          if(!id||id[0]!==tenantId||id[3]!==d.deviceId)throw Error()
+          if(!window.confirm(t.reset))return
+          const db=await openStore()
+          try{
+            const row=await requestValue(db.transaction('authority').objectStore('authority').get(id))
+            await managerReset(db,row)
+            localStorage.removeItem('pospay-register-partition')
+            setNotice(t.final)
+          }finally{db.close()}
+        })}>{t.reset}</Button>}
+      </>:d.storageGap?<div className="w-full space-y-2">
         <p role="alert">{t.gap} · {d.storageGap.server?.device} / {d.storageGap.observed?.device}</p>
         {manageSales && <>
           <Field><FieldLabel>{t.evidence}</FieldLabel><Input className={control+' w-full'} value={evidence} onValueChange={setEvidence}/></Field>

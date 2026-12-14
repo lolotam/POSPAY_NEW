@@ -3,7 +3,8 @@ import {useEffect,useState} from 'react'
 import {Dialog,DialogBackdrop,DialogContent,DialogTitle,DialogClose} from '@ui-sdk/react/dialog'
 import {Button} from '@ui-sdk/react/button'
 import {Input} from '@ui-sdk/react/input'
-import {useTranslations} from 'next-intl'
+import {OfflineStatus} from './OfflineStatus'
+import {useLocale,useTranslations} from 'next-intl'
 import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import {displayMoney} from '@/lib/utils/money-values'
 
@@ -19,6 +20,8 @@ export function RunningBillsModal({currency,tableId,onSelect,onClose}:{
  currency:string;tableId?:string;onSelect:(id:string,paid:boolean)=>void;onClose:()=>void
 }){
  const moneyLocale=useMoneyLocale()
+ const locale=useLocale()
+ const restaurant=useTranslations('restaurant')
  const t=useTranslations('pos')
  const [rows,setRows]=useState<Row[]>([])
  const [type,setType]=useState(tableId?'dine_in':'')
@@ -42,6 +45,9 @@ export function RunningBillsModal({currency,tableId,onSelect,onClose}:{
   <DialogBackdrop className="fixed inset-0 z-50 bg-[var(--pp-overlay)]"/>
   <DialogContent className="fixed inset-x-3 top-[10%] z-50 mx-auto max-h-[80dvh] max-w-3xl overflow-y-auto rounded-lg bg-pp-surface p-4 text-pp-fg">
     <DialogTitle className="font-bold">{t('running.title')}</DialogTitle>
+    <OfflineStatus locale={locale}/>
+    <p className="text-xs">{restaurant('confirmedOnly')}</p>
+    <a href="/pos/register" className="inline-flex items-center min-h-[44px]">{t('openQueue')}</a>
     <Input aria-label={t('running.number')} className="min-h-11 w-full border px-2" value={search}
       onChange={e=>{setSearch(e.target.value);setPage(1)}}/>
     {!tableId && <div className="flex flex-wrap gap-2">{(['all','dine_in','takeaway','delivery'] as const).map(key=>

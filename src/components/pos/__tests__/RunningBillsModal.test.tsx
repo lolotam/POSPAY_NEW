@@ -25,6 +25,7 @@ it.each(['ar','en'] as const)('labels running totals in %s',async locale=>{
  try {
    renderWithIntl(<RunningBillsModal currency="KWD" onSelect={jest.fn()} onClose={jest.fn()}/>,{locale})
    expect(await screen.findByText(locale==='ar'?'د.ك 5.500':'KWD 5.500')).toBeVisible()
+   expect(screen.getByRole('link',{name:locale==='ar'?'فتح سجل العمليات':'Open register queue'})).toHaveAttribute('href','/pos/register')
  } finally {
    global.CSS=css
    global.fetch=original

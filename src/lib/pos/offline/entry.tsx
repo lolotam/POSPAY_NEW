@@ -1,6 +1,5 @@
 import {createRoot} from 'react-dom/client'
 import {OfflineLock} from '@/components/pos/OfflineLock'
-import {OfflineStatus} from '@/components/pos/OfflineStatus'
 import {openStore} from './store'
 import {PreparedRegister} from '@/components/pos/PreparedRegister'
 import type {Prepared} from './local'
@@ -19,7 +18,6 @@ async function launch(){
   db.close()
   const root=createRoot(document.getElementById('register')!)
   root.render(row?<PreparedRegister row={row} locale={locale}/>:<>
-    <OfflineStatus locale={locale}/>
     <OfflineLock locale={locale} identity={JSON.stringify(selected)} idleMinutes={row?.idleMinutes ?? 5}
       unlock={async()=>{throw Error('Not prepared')}}/>
   </>)

@@ -56,3 +56,49 @@ npx.cmd playwright test --list --project=ui-workflows 12-offline-pos
 ```
 
 Migration validation counted 170 files through 0169. Targeted TypeScript compiler API diagnostics on 62 files returned zero errors. Targeted ESLint exited successfully. No load-only failures occurred during this delta. The earlier validation section records the prior run only.
+## 5.6b implementation and targeted validation, 2026-12-14
+
+This work builds on 0351d625. The owner's delta 2 keeps 006 in one PR and one unapplied migration. The earlier 5.6a validation describes the locked shell before order capture was enabled. No payment, kitchen submission, ledger, allowance or settlement operation was enabled for offline use in 5.6b.
+
+### Data change
+
+Migration 0169 adds nullable client and origin identities to restaurant orders, preserving existing rows without backfill. New order lines retain their accepted UUIDs. Permanent commands, review cases and action events are stored in pos_offline_actions, pos_offline_reviews and pos_offline_action_events. All three use tenant isolation, forced RLS and restrictive branch policies. Command and dependent evidence rows cascade with their owner. References to existing operational records that can be deleted earlier during tenant removal use deferred constraints. The origin reference clears only the nullable device identifier. No money or ledger table was added. The existing journal entry 169 and snapshot 0169 cover the complete schema.
+
+### Operational notes
+
+- The protected register uses the locally verified menu, a separate bill projection and shared selection controls. This prevents the standalone shell from mounting the online checkout or kitchen handlers. Users reopen the prepared partition to inspect detailed pending work. The locked shell exposes no private bill details.
+- The uploader freezes encrypted per-bill manifests before sending actions. A retry uses a fresh challenge and proof with unchanged action identities. It reads the authorized result pages before applying recovery outcomes. Local unresolved projections take precedence over a new snapshot. Full catalog refresh still requires successful register preparation.
+- The existing branch-scoped restaurant-order notification is a refresh hint. The command result and audit event are persisted. The notification contains the entity identifier and routing scope. No separate WebSocket or SSE topic was introduced.
+- In addition to the 5.6a environment, the server needs POS_OFFLINE_RECOVERY_KEY, the private RSA PEM corresponding to POS_OFFLINE_RECOVERY_PUBLIC and POS_OFFLINE_RECOVERY_ID. Keep private material on the server. Intake rejects missing or mismatched recovery material. Test fixtures use independent ephemeral keys. Check key retention and outstanding installations before rotation.
+- Verify recovery policy for deactivated users, closed shifts, changed tax rules and approvals with a different manager. Reauthorization tests include an expired original grant, denial without a fresh login and complete preparation, release under a distinct grant, and idempotent repeat.
+- The permanent-command test sends 100 repetitions across simulated device sync ages up to 30 days. The interruption test simulates 20 failed transport calls. The IndexedDB test also loses a response and appends work before resending. These are simulated checks. They do not establish real elapsed retention, crash recovery on physical hardware or the two-hour pilot.
+
+### Commands
+
+```powershell
+node node_modules/jest/bin/jest.js --ci --maxWorkers=1 'undefined'
+node node_modules/jest/bin/jest.js --ci --maxWorkers=1 'OfflineBills.test'
+node node_modules/jest/bin/jest.js --ci --maxWorkers=1 'OfflineReview.test|OfflineQueue.test'
+node node_modules/jest/bin/jest.js --ci --maxWorkers=1 'offline-reauthorization.pglite'
+node node_modules/jest/bin/jest.js --ci --maxWorkers=1 'offline-partition-recovery.test'
+npm.cmd run validate:migrations
+npm.cmd run build:offline
+npx.cmd playwright test --list --project=ui-workflows 12-offline-pos 13-offline-pos-recovery
+```
+
+The two Playwright workflows run with a temporary one-worker Chromium configuration against the built public assets on an isolated loopback HTTP server. The health response changes from healthy to unreachable while the browser remains online. The tests then disconnect the browser and reload under the service worker. The eight 390/820/1024/1440 RTL and LTR cases and two privacy cases cover the locked shell. No authenticated pilot, live WebAuthn device, physical iPad or POS peripheral was exercised.
+
+K2 — not run: no local Postgres. DATABASE_URL_TEST was unset. The PostgreSQL harness models competing inserts using copied indexes and a separate revision race. Validate the application transactions with two independent connections before accepting K2. Heavy reviews, physical checks, CI and the single PR belong to the lead and PM.
+
+### Results
+
+The targeted Jest run passed 332 tests in 66 suites, including all three mandatory ratchets. A final rerun of the changed UI, recovery, worker and permanent identity paths passed 49 tests in 18 suites. Counts overlap.
+
+```powershell
+node node_modules/jest/bin/jest.js --ci --maxWorkers=1 'OfflineBills.test|ProductGrid\.(toolbar|service)\.test|TableSelector.test|ModifierPickerModal.test|OfflineQueue.test|offline-queue.test|offline-sync.test|offline-local.test|offline-partition-recovery.test|OfflineLock.test|OfflineStatus.test|RunningBillsModal.test|OfflineReview.test|offline-reauthorization.pglite|offline-worker.test|offline-reachability.test|offline-permanent-command.pglite'
+npx.cmd eslint src/lib/pos/offline src/lib/pos/restaurant-bill.ts src/lib/db/schema.ts src/lib/db/test-support/offline-commands.ts src/app/api/pos/offline src/app/api/restaurant-orders src/lib/validation/schemas/offline-pos.ts src/lib/validation/schemas/restaurant.ts src/lib/branches/scope-coverage.ts src/components/pos/Offline*.tsx src/components/pos/PreparedRegister.tsx src/components/pos/offline-reason.ts src/components/pos/RegisterChoice.tsx src/components/pos/OrderTypeSelector.tsx src/components/pos/ProductGrid.tsx src/components/pos/TableSelector.tsx src/components/pos/ModifierPickerModal.tsx src/components/pos/CartPanel.tsx src/components/pos/POSPaymentModal.tsx src/components/pos/RunningBillsModal.tsx src/components/pos/__tests__/RunningBillsModal.test.tsx src/components/pos/__tests__/Offline*.tsx src/lib/pos/__tests__/offline-*.ts src/app/api/__tests__/offline-*.ts src/lib/billing/__tests__/offline-delete-tenant.pglite.test.ts src/lib/db/__tests__/offline-migration.pglite.test.ts src/__tests__/branch-*-ratchet.test.ts 'src/app/c/*/pos/page.tsx' e2e/tests/ui-workflows/*offline-pos*.ts
+```
+
+Targeted TypeScript compiler API diagnostics reported zero errors across 113 files. Targeted ESLint exited 0. Migration validation found 170 files through 0169. Shell build passed. Playwright listed 10 tests in two files and passed 10/10 on the isolated server. The first browser pass exposed two status regions. The first broad targeted Jest pass included a failing pending-save test. Both were corrected and rerun. No final load-only failures remained. No full-project TypeScript or Jest command was used in this slice.
+
+T048 uses the existing post-commit transport, with a single scoped broadcast verified for repeated submissions. Its K2 dependency remains open along with T044, T051 and T065. T067 and T068 remain with the lead and PM.

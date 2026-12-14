@@ -381,3 +381,5 @@ export const updateModifierSchema = z.object({
 export const updateModifierGroupItemsSchema = z.object({
   itemIds: z.array(uuidSchema),
 })
+
+export const preparedLine=restaurantLine.extend({id:uuidSchema}).strict()

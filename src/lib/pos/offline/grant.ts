@@ -5,7 +5,7 @@ import { posOfflineCredentials as credentials, posOfflineChallenges as challenge
 import type { grantRequest } from '@/lib/validation/schemas/offline-pos'
 import { type Context, consume,digest,fail,locked,profile,sellingAccess } from './device'
 import { fresh,personalWhere } from './webauthn'
-import { signed } from './signing'
+import { signed,keyRing } from './signing'
 
 export function grantWindow(auth:{deviceId:string,issuedAt:number,proof:string}|undefined,deviceId:string,proof:string,now:number){
   return !!auth && auth.deviceId===deviceId && auth.proof===proof && now>=auth.issuedAt && now-auth.issuedAt<300000
@@ -37,12 +37,13 @@ export async function grant(c:Context,input:z.infer<typeof grantRequest>){
   const idleMinutes=idle?Number(idle.value):5
   if(!Number.isSafeInteger(idleMinutes)||idleMinutes<=0)return fail(409)
   const iat=Math.floor(Date.now()/1000),exp=iat+86400
+  const allowedActions=input.orderEntry?['order.create','order.update','line.add','line.update','line.remove']:[]
   const common={tenantId:c.tenantId,branchId:d.branchId,deviceId:d.id,userId:c.userId,membershipId:c.membershipId,
     grantVersion:d.grantVersion,credentialId:credential.id,credentialVersion:credential.version,idleMinutes}
   const material=signed(c.origin,'offline-pos',{...common,jti,iat,exp,installationId:d.installationId,activityId:d.activityId,
-    deviceKeyThumbprint:d.keyThumbprint,posProfileId:d.posProfileId,allowedActions:[],
+    deviceKeyThumbprint:d.keyThumbprint,posProfileId:d.posProfileId,allowedActions,
     credentialDigest:digest(JSON.stringify([credential.credentialId,Buffer.from(credential.publicKey).toString('base64url'),credential.userHandle]))})
-  await c.db.insert(grants).values({...common,id:jti,signingKeyId:material.kid,grantDigest:digest(material.token),permissions:[],
+  await c.db.insert(grants).values({...common,id:jti,signingKeyId:material.kid,grantDigest:digest(material.token),permissions:allowedActions,
     issuedAt:new Date(iat*1000),expiresAt:new Date(exp*1000)})
-  return NextResponse.json({grant:material.token,grantId:jti,publicKeys:material.publicKeys,recoveryKeyId:material.recoveryKeyId,serverTime:new Date()},{status:201})
+  return NextResponse.json({grant:material.token,grantId:jti,publicKeys:material.publicKeys,recoveryKeyId:material.recoveryKeyId,recoveryKey:keyRing().recoveryKey,serverTime:new Date()},{status:201})
 }

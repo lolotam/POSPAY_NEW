@@ -45,7 +45,7 @@ export interface LineInput {
   performers?: PerformerShare[]
 }
 
-export async function acceptedLine(db: TenantDb, order: Bill, line: LineInput, profile: PosProfileRules | null, useCatalogue = false) {
+export async function acceptedLine(db: TenantDb, order: Bill, line: LineInput, profile: PosProfileRules | null, useCatalogue = false, proved?:{id:string,itemId:string,price:string}[]) {
   const { tenantId, branchId } = order
   const currency = await getTenantCurrency(db, tenantId)
   const [item] = await db.select().from(items).where(and(
@@ -65,7 +65,7 @@ export async function acceptedLine(db: TenantDb, order: Bill, line: LineInput, p
     .from(modifiers).where(and(eq(modifiers.tenantId, tenantId), inArray(modifiers.id, ids))) : []
   if (selected.length !== ids.length) refuse('Invalid modifier')
   const unitPrice = amount(useCatalogue ? resolved?.price ?? item.sellingPrice : line.unitPrice, currency)
-  if (!profile?.allowRateChange && compareMoney(unitPrice, resolved?.price ?? item.sellingPrice, currency)) {
+  if (!proved && !profile?.allowRateChange && compareMoney(unitPrice, resolved?.price ?? item.sellingPrice, currency)) {
     refuse('Price override not allowed', 403)
   }
   const validation = validatePerformerShares(line.performers)
@@ -80,7 +80,7 @@ export async function acceptedLine(db: TenantDb, order: Bill, line: LineInput, p
     unitPrice,
     modifiers: ids.map(id => {
       const modifier = selected.find(row => row.id === id)!
-      return { ...modifier, price: moneyText(modifier.price, currency) }
+      return { ...modifier, price: moneyText(proved?.find(m=>m.id===id&&m.itemId===line.itemId)?.price??modifier.price, currency) }
     }),
     notes: line.notes ?? null, performers: performers.length ? performers : null,
   }

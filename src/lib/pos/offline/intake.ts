@@ -1,0 +1,128 @@
+import {randomBytes,privateDecrypt,createDecipheriv} from 'node:crypto'
+import {NextResponse} from 'next/server'
+import {and,eq,isNull} from 'drizzle-orm'
+import {z} from 'zod'
+import {AbortWrite} from '@/lib/idempotency'
+import {withTenantTransaction} from '@/lib/db/tenant-context'
+import {systemTenant} from '@/lib/db/system-tenant'
+import {posOfflineGrants as grants,posOfflineDevices as devices,posOfflineChallenges as challenges,
+ posOfflineActionEvents as events,posOfflineActions as actions} from '@/lib/db/schema'
+import type {requireBranchAccess} from '@/lib/branches/scope'
+import {validateBody} from '@/lib/validation/helpers'
+import {commandSchema,proof} from '@/lib/validation/schemas/offline-pos'
+import {canonical} from './queue'
+import {signedPayload} from './credential'
+import {keyRing,signed} from './signing'
+import {digest,fail} from './device'
+import {event,hold,reserve,signature,verifyOriginal} from './replay'
+
+const uuid=z.string().uuid()
+const routing=z.object({grant:z.string().max(8192),deviceId:uuid}).strict()
+const issue=routing.extend({purpose:z.enum(['quarantine_upload','quarantine_ack']),requestDigest:z.string().regex(/^[a-f0-9]{64}$/)})
+const binary=z.string().regex(/^[A-Za-z0-9_-]+$/)
+const envelope=routing.extend({keyId:z.string(),wrapped:binary,iv:binary,ciphertext:binary.max(360000),signature:binary})
+const receipt=z.object({actionId:uuid,receipt:z.string(),received:z.literal(true)}).strict()
+const upload=routing.extend({...proof.shape,items:z.array(z.union([envelope,receipt])).min(1).max(50)})
+const claims=z.object({tenantId:uuid,userId:uuid,deviceId:uuid,installationId:uuid,branchId:uuid,jti:uuid,deviceKeyThumbprint:z.string()})
+const windows=new Map<string,{until:number,count:number}>()
+function limited(key:string){
+ const now=Date.now()
+ let bucket=windows.get(key)
+ if(!bucket||bucket.until<=now){
+   for(const [name,v] of windows)if(v.until<=now)windows.delete(name)
+   if(windows.size>=4096)return true
+   bucket={until:now+60000,count:0};windows.set(key,bucket)
+ }
+ return ++bucket.count>120
+}
+function open(item:z.infer<typeof envelope>){
+ const pem=process.env.POS_OFFLINE_RECOVERY_KEY
+ if(!pem||item.keyId!==process.env.POS_OFFLINE_RECOVERY_ID)return fail(503)
+ try{
+   const raw=privateDecrypt({key:pem,oaepHash:'sha256'},Buffer.from(item.wrapped,'base64url'))
+   try{
+     const encrypted=Buffer.from(item.ciphertext,'base64url')
+     const decipher=createDecipheriv('aes-256-gcm',raw,Buffer.from(item.iv,'base64url'))
+     decipher.setAAD(Buffer.from(canonical({keyId:item.keyId,grant:item.grant,deviceId:item.deviceId})))
+     decipher.setAuthTag(encrypted.subarray(-16))
+     const clear=Buffer.concat([decipher.update(encrypted.subarray(0,-16)),decipher.final()])
+     return commandSchema.parse(JSON.parse(clear.toString()))
+   }finally{raw.fill(0)}
+ }catch{return fail()}
+}
+
+export async function intake(request:Request,mode:'issue'|'upload'|'ack',access:typeof requireBranchAccess){
+ const origin=process.env.POS_OFFLINE_ORIGIN
+ const reply=(value:object,status=200)=>NextResponse.json(value,{status,headers:{'Cache-Control':'private, no-store'}})
+ try{
+   if(!origin?.startsWith('https://')||new URL(request.url).origin!==origin||request.headers.get('origin')!==origin)return fail()
+   if(Number(request.headers.get('content-length'))>2097152||(await request.clone().arrayBuffer()).byteLength>2097152)return fail(413)
+   const parsed=await validateBody(request,z.union([issue,upload]),{keepNulls:true})
+   if(!parsed.success)return parsed.response
+   const input=parsed.data
+   if(('purpose' in input)!==(mode==='issue'))return fail(400)
+   const grantDigest=digest(input.grant)
+   if(limited(grantDigest))return fail(429)
+   const {publicKeys}=keyRing()
+   const verified=claims.safeParse(await signedPayload(input.grant,publicKeys,'offline-pos',origin).catch(()=>null))
+   if(!verified.success||verified.data.deviceId!==input.deviceId)return fail()
+   const {tenantId,branchId,userId,deviceId,jti,installationId,deviceKeyThumbprint}=verified.data
+   return await withTenantTransaction(systemTenant(tenantId,'Verify and retain sealed register evidence only'),async db=>{
+     const [d]=await db.select().from(devices).where(and(eq(devices.tenantId,tenantId),eq(devices.branchId,branchId),eq(devices.id,deviceId))).for('update')
+     const [g]=await db.select().from(grants).where(and(eq(grants.tenantId,tenantId),eq(grants.branchId,branchId),eq(grants.id,jti),
+       eq(grants.deviceId,deviceId),eq(grants.userId,userId),eq(grants.grantDigest,grantDigest)))
+     if(!g||!d||d.installationId!==installationId||deviceKeyThumbprint!==d.keyThumbprint)return fail()
+     access({mode:'scoped',branchIds:[branchId]},d.branchId)
+     const ctx={db,tenantId,userId}
+     const routing={grantDigest,installationId,keyThumbprint:d.keyThumbprint}
+     if('purpose' in input){
+       const challenge=randomBytes(32).toString('base64url'),expiresAt=new Date(Date.now()+60000)
+       const [saved]=await db.insert(challenges).values({tenantId,branchId,deviceId,userId,challengeDigest:digest(challenge),expiresAt,
+         purpose:input.purpose,binding:{...routing,requestDigest:input.requestDigest}}).returning()
+       return reply({challengeId:saved.id,challenge,expiresAt})
+     }
+     const purpose=mode==='ack'?'quarantine_ack':'quarantine_upload'
+     const requestDigest=digest(canonical(input.items))
+     const where=and(eq(challenges.tenantId,tenantId),eq(challenges.branchId,branchId),eq(challenges.deviceId,deviceId),
+       eq(challenges.id,input.challengeId),eq(challenges.userId,userId),eq(challenges.purpose,purpose),isNull(challenges.consumedAt))
+     const [ticket]=await db.select().from(challenges).where(where).for('update')
+     if(!ticket||ticket.expiresAt.getTime()<=Date.now()||ticket.challengeDigest!==digest(input.challenge)||
+       canonical(ticket.binding)!==canonical({...routing,requestDigest}))return fail()
+     signature(d,canonical({purpose,requestDigest,challenge:input.challenge}),input.deviceProof)
+     await db.update(challenges).set({consumedAt:new Date()}).where(where)
+     const results=[]
+     for(const item of input.items){
+       if('receipt' in item){
+         if(mode!=='ack')return fail()
+         const [record]=await db.select().from(actions).where(and(eq(actions.tenantId,tenantId),eq(actions.id,item.actionId),
+           eq(actions.deviceId,deviceId),eq(actions.grantId,jti),eq(actions.userId,userId)))
+         const logs=await db.select().from(events).where(and(eq(events.tenantId,tenantId),eq(events.branchId,branchId),eq(events.actionId,item.actionId)))
+         if(!record||!logs.some(e=>e.eventType==='intake'&&(e.details as {receipt:string}).receipt===item.receipt))return fail()
+         const state=['confirmed','resolved'].includes(record.state)?'final_disposition_confirmed':'review_pending'
+         const ack=signed(origin,'offline-ack',{tenantId,deviceId,actionId:item.actionId,state,digest:record.commandDigest,
+           decisionId:logs.find(e=>e.decisionId)?.decisionId,at:Date.now()})
+         results.push({actionId:item.actionId,state,ack:ack.token})
+       }else{
+         if(mode!=='upload'||item.deviceId!==deviceId||item.grant!==input.grant)return fail()
+         const {signature:proof,...box}=item
+         signature(d,digest(canonical(box)),proof)
+         const cmd=open(item)
+         if(cmd.grantId!==jti||cmd.scope.userId!==userId||cmd.scope.membershipId!==g.membershipId)return fail()
+         verifyOriginal(d,cmd)
+         const {row,replayed}=await reserve(ctx,d,cmd)
+         if(!replayed)await hold(ctx,row,'PROTECTED_TRANSFER','quarantined')
+         const [previous]=await db.select().from(events).where(and(eq(events.tenantId,tenantId),eq(events.branchId,branchId),
+           eq(events.actionId,row.id),eq(events.eventType,'intake')))
+         const token=previous?(previous.details as {receipt:string}).receipt:signed(origin,'offline-receipt',
+           {ref:digest(canonical([tenantId,deviceId,row.id,row.commandDigest]))}).token
+         if(!previous)await event(ctx,row,'intake',{receipt:token})
+         results.push({receipt:token,actionId:row.id,received:true})
+       }
+     }
+     return mode==='upload'?reply({receipts:results},202):reply({results})
+   })
+ }catch(error){
+   if(error instanceof AbortWrite)return error.response
+   return reply({error:'RECOVERY_UNAVAILABLE'},503)
+ }
+}

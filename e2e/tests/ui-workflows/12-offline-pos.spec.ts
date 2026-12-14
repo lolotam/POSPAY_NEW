@@ -8,8 +8,17 @@ for(const width of [390,820,1024,1440])for(const locale of ['ar','en']){
     await expect(page.locator('html')).toHaveAttribute('dir',locale==='ar'?'rtl':'ltr')
     await expect(page.getByText(locale==='ar'?/عمليات منتظرة.*0/:/Waiting actions.*0/)).toBeVisible()
     await expect(page.locator('input')).toHaveCount(0)
+    await expect(page.getByTestId('offline-bills')).toHaveCount(0)
     await page.evaluate(async()=>{await navigator.serviceWorker.ready})
+    let hosted=true
+    await page.route('**/api/health',route=>hosted
+      ? route.fulfill({json:{status:'ok',version:'test',timestamp:new Date().toISOString()}})
+      : route.abort())
     await page.reload()
+    await expect(page.getByText(locale==='ar'?'متصل':'Online',{exact:true})).toBeVisible()
+    hosted=false
+    expect(await page.evaluate(()=>navigator.onLine)).toBe(true)
+    await expect(page.getByText(locale==='ar'?'غير متصل':'Offline',{exact:true})).toBeVisible({timeout:10000})
     await page.context().setOffline(true)
     await page.reload()
     await expect(page.getByRole('heading',{name:locale==='ar'?'نقطة البيع مقفولة':'Register locked'})).toBeVisible()

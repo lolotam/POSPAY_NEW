@@ -87,6 +87,7 @@ it('issues one bounded grant after actual ES256 registration and assertion, neve
    expect(res.status).toBe(201)
    const data=await res.json()
    const claims=await signedPayload<{iat:number,exp:number}>(data.grant,data.publicKeys,'offline-pos',origin)
+   expect(data.recoveryKey.kty).toBe('RSA')
    expect((await current(data.grantId)).status).toBe(200)
    expect((await current(crypto.randomUUID())).ok).toBe(false)
    expect(claims.exp-claims.iat).toBe(86400)

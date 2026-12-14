@@ -1,6 +1,6 @@
 'use client'
 
-import { Button } from '@ui-sdk/react/button'
+import { RegisterChoice } from './RegisterChoice'
 import { useTranslations } from 'next-intl'
 import type { RestaurantTable } from './types'
 
@@ -35,7 +35,7 @@ export function TableSelector({ tables, selectedTableId, onSelect, onOccupied, d
         const colors = STATUS_COLORS[table.status] || STATUS_COLORS.available
 
         return (
-          <Button type="button" aria-pressed={isSelected}
+          <RegisterChoice aria-pressed={isSelected}
             key={table.id}
             onClick={() => table.status==='occupied' && onOccupied ? onOccupied(table.id) : onSelect(table.id)}
             disabled={disabled || (!isAvailable && !isSelected && !(table.status==='occupied' && onOccupied))}
@@ -51,7 +51,7 @@ export function TableSelector({ tables, selectedTableId, onSelect, onOccupied, d
             {table.capacity > 0 && (
               <span className="block text-[10px] text-pp-fg-muted">{t('table.capacity', { countText: String(table.capacity) })}</span>
             )}
-          </Button>
+          </RegisterChoice>
         )
       })}
     </div>

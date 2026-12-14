@@ -889,7 +889,7 @@ it('registers restaurant withdrawal RLS and all three branch-aware kitchen comma
   }
 })
 
-it.each(['posOfflineDevices','posOfflineCredentials','posOfflineGrants','posOfflineChallenges'])('registers restrictive scope for %s', table => {
+it.each(['posOfflineDevices','posOfflineCredentials','posOfflineGrants','posOfflineChallenges','posOfflineActions','posOfflineReviews','posOfflineActionEvents'])('registers restrictive scope for %s', table => {
   expect(BRANCH_STAMPED_TABLES).toContain(table)
   expect(RLS_BRANCH_TABLES).toContain(table)
 })

@@ -48,6 +48,9 @@ export const BRANCH_STAMPED_TABLES: readonly string[] = [
   'posOfflineCredentials',
   'posOfflineGrants',
   'posOfflineChallenges',
+  'posOfflineActionEvents',
+  'posOfflineReviews',
+  'posOfflineActions',
   'sales',
   'salonCommissionEntries',
   'stockMovements',
@@ -77,6 +80,9 @@ export const RLS_BRANCH_TABLES: readonly string[] = [
   'posOfflineCredentials',
   'posOfflineGrants',
   'posOfflineChallenges',
+  'posOfflineActionEvents',
+  'posOfflineReviews',
+  'posOfflineActions',
   'sales',
   'salonCommissionEntries',
   'stockTransfers',
@@ -112,6 +118,8 @@ export const SYSTEM_PATH_ALLOWLIST: readonly string[] = [
   // The storage-key re-scan before an object removal reads every branch of the tenant;
   // tenant pinned by RLS and explicit tenant_id filters; read-only, returns a count only.
   'src/lib/files/storage-lifecycle.ts',
+  // Only historical grant routing and opaque sealed intake. Never creates business records.
+  'src/lib/pos/offline/intake.ts',
   // The webhook of a payment provider has no person of a company behind it:
   // it settles or flags the money of a tenant row it already matched by
   // orderRef (QA-058).
@@ -542,6 +550,19 @@ export const HANDLER_DISPOSITIONS: Readonly<Record<string, HandlerDisposition>> 
   'src/app/api/pos-profiles/[id]/users/route.ts#PUT': { d: 'B' },
   'src/app/api/pos-profiles/route.ts#GET': { d: 'F' },
   'src/app/api/pos-profiles/route.ts#POST': { d: 'C', reason: 'Creating a register is company settings (the handler already refuses every scoped person with requireCompanyScope, after the body is read).' },
+  'src/app/api/pos/offline/sync/route.ts#POST': { d: 'B', reason: 'The register service verifies the original branch with requireBranchAccess in the tenant transaction.' },
+  'src/app/api/pos/offline/actions/route.ts#GET': { d: 'B', reason: 'The register service verifies the original branch with requireBranchAccess in the tenant transaction.' },
+  'src/app/api/pos/offline/reviews/route.ts#GET': { d: 'B', reason: 'The register service verifies the original branch with requireBranchAccess in the tenant transaction.' },
+  'src/app/api/pos/offline/reviews/[reviewId]/route.ts#GET': { d: 'B', reason: 'The register service verifies the original branch with requireBranchAccess in the tenant transaction.' },
+  'src/app/api/pos/offline/reviews/[reviewId]/resolve/route.ts#POST': { d: 'B', reason: 'The register service verifies the original branch with requireBranchAccess in the tenant transaction.' },
+  'src/app/api/pos/offline/reviews/[reviewId]/reject/route.ts#POST': { d: 'B', reason: 'The register service verifies the original branch with requireBranchAccess in the tenant transaction.' },
+  'src/app/api/pos/offline/audit/route.ts#GET': { d: 'B', reason: 'The register service verifies the original branch with requireBranchAccess in the tenant transaction.' },
+  'src/app/api/pos/offline/quarantine/challenges/route.ts#POST': { d: 'B', reason: 'The register service verifies the original branch with requireBranchAccess in the tenant transaction.' },
+  'src/app/api/pos/offline/quarantine/route.ts#POST': { d: 'B', reason: 'The register service verifies the original branch with requireBranchAccess in the tenant transaction.' },
+  'src/app/api/pos/offline/quarantine/status/route.ts#POST': { d: 'B', reason: 'The register service verifies the original branch with requireBranchAccess in the tenant transaction.' },
+  'src/app/api/pos/offline/reauthorize/route.ts#POST': { d: 'B', reason: 'The register service verifies the original branch with requireBranchAccess in the tenant transaction.' },
+  'src/app/api/pos/offline/reviews/[reviewId]/approve/route.ts#POST': { d: 'B', reason: 'The register service verifies the original branch with requireBranchAccess in the tenant transaction.' },
+  'src/app/api/pos/offline/devices/[deviceId]/reset/route.ts#POST': { d: 'B', reason: 'The register service verifies the original branch with requireBranchAccess in the tenant transaction.' },
   'src/app/api/pos/offline/challenges/route.ts#POST': { d: 'B', reason: 'The offline register service checks the original branch with requireBranchAccess inside the tenant transaction.' },
   'src/app/api/pos/offline/devices/route.ts#GET': { d: 'B', reason: 'The offline register service checks the original branch with requireBranchAccess inside the tenant transaction.' },
   'src/app/api/pos/offline/devices/route.ts#POST': { d: 'B', reason: 'The offline register service checks the original branch with requireBranchAccess inside the tenant transaction.' },

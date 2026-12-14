@@ -24,7 +24,7 @@ it('unlocks only the active signed snapshot with the original installation and a
    return input+'.'+sign('sha256',Buffer.from(input),{key:signing.privateKey,dsaEncoding:'ieee-p1363'}).toString('base64url')
  }
  const descriptor=signed('pos-unlock',{origin,rpId,credentialId:id,bindingId:'b',signCount:0,userHandle,version:1,publicKey:person.publicKey.export({format:'jwk'})})
- const grant=signed('offline-pos',{jti:'grant',credentialId:'b',credentialVersion:1,deviceKeyThumbprint:hash,iat,exp:iat+86400})
+ const grant=signed('offline-pos',{jti:'grant',allowedActions:['order.create'],credentialId:'b',credentialVersion:1,deviceKeyThumbprint:hash,iat,exp:iat+86400})
  const secret=crypto.getRandomValues(new Uint8Array(32))
  const {key,wrappedDataKey}=await createVault(scope,await personalKey(scope,secret))
  const row={...shared,grantId:"grant",wrappedDataKey,descriptor,publicKeys:{test:signing.publicKey.export({format:'jwk'})},snapshotId:'s',
@@ -49,10 +49,11 @@ it('unlocks only the active signed snapshot with the original installation and a
  const db=await openStore()
  try{
    await commitSnapshot(db,{scope,installationId:'inst',signingKey:installation.privateKey,key,wrappedDataKey,
-     text:JSON.stringify({grant,title:'Private',snapshotId:'s',lastCompleteSync:row.lastCompleteSync}),snapshotId:'s',revision:0,writer:'a',counters:{device:0,receipt:0},free:10000000})
+     text:JSON.stringify({grant,content:{shift:{openingEntryId:'o',warehouseId:'w'},company:{currency:'KWD'},bills:[],menu:[],links:[],tables:[]},title:'Private',snapshotId:'s',lastCompleteSync:row.lastCompleteSync}),snapshotId:'s',revision:0,writer:'a',counters:{device:0,receipt:0},free:10000000})
    db.transaction('authority','readwrite').objectStore('authority').put({...row,elapsedCheckpoints:{...clock(),elapsed:1000}},partitionKey(scope))
    const view=await unlockPrepared(row)
    expect(view.title).toBe('Private')
+   expect(view.register?.data.currency).toBe('KWD')
    view.release()
    await expect(unlockPrepared({...row,userId:'other'})).rejects.toThrow()
    get.mockResolvedValueOnce(await get.mock.results[0].value)

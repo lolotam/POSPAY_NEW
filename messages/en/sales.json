@@ -1,4 +1,24 @@
 {
+  "offlineReview": {
+    "currentPrice": "Current price",
+    "quantity": "Quantity",
+    "title": "Review orders",
+    "audit": "Action history",
+    "local": "Captured",
+    "confirmed": "Confirmed",
+    "reason": "Reason",
+    "failed": "Check access and refresh.",
+    "target": "Table or opening ID",
+    "options": {
+      "accept_valid_action": "Accept",
+      "correct_association": "Change table",
+      "keep": "Keep unpaid",
+      "transfer": "Transfer",
+      "cancel": "Cancel bill",
+      "reject": "Reject",
+      "approve": "Approve recovery"
+    }
+  },
   "common": {
     "cancel": "Cancel",
     "create": "Create",

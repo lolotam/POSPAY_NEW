@@ -1,3 +1,4 @@
+import { withDeferredEffects,flushEffects } from '@/lib/effects/scope'
 import { createHash, randomBytes, createPublicKey, verify } from 'node:crypto'
 import { NextResponse } from 'next/server'
 import { and, eq, isNull } from 'drizzle-orm'
@@ -35,7 +36,7 @@ export async function authenticated(request: Request, access: typeof requireBran
     const origin = new URL(request.url).origin
     if (!origin.startsWith('https://') || origin !== process.env.POS_OFFLINE_ORIGIN ||
         (request.method !== 'GET' && request.headers.get('origin') !== origin)) fail()
-    response = await withAuthTenantTransaction(async (session, db) => {
+    const pending = await withDeferredEffects(()=>withAuthTenantTransaction(async (session, db) => {
       const { tenantId, accountId, sessionToken } = session.user
       if (!sessionToken) return fail(401)
       const [actor] = await db.select({ id: users.id, accountId: users.accountId, version: users.sessionVersion })
@@ -48,7 +49,9 @@ export async function authenticated(request: Request, access: typeof requireBran
         if (!account || !member?.isActive) return fail(403,'MEMBERSHIP_INACTIVE')
       }
       return work({db, session, tenantId, userId:actor.id, membershipId:member?.id ?? null, sessionDigest:digest(sessionToken), origin, access})
-    }) ?? NextResponse.json({error:'UNAUTHORIZED'},{status:401})
+     }))
+    flushEffects(pending.effects)
+    response=pending.value ?? NextResponse.json({error:'UNAUTHORIZED'},{status:401})
   } catch (error) {
     if (error instanceof AbortWrite) response = error.response
     else if (error instanceof BranchScopeError) response = NextResponse.json({error:'BRANCH_ACCESS_DENIED'},{status:403})
@@ -81,7 +84,7 @@ export async function profile(c:Context, branchId:string, profileId:string, assi
   return row
 }
 
-export const deviceWhere = (c:Context,id:string) => and(eq(devices.tenantId,c.tenantId),eq(devices.id,id))
+export const deviceWhere = (c:Pick<Context,'tenantId'>,id:string) => and(eq(devices.tenantId,c.tenantId),eq(devices.id,id))
 export async function locked(c:Context,id:string,allowRetired=false) {
   const [row] = await c.db.select().from(devices).where(deviceWhere(c,id)).for('update')
   if (!row) return fail(404)

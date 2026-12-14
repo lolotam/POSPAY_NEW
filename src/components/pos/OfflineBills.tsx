@@ -1,0 +1,80 @@
+'use client'
+import {useState} from 'react'
+import {RegisterChoice} from './RegisterChoice'
+import {Input} from '@ui-sdk/react/input'
+import {addMoney,mulMoney,sumMoney} from '@/lib/money'
+import type {LocalBill} from '@/lib/pos/offline/queue'
+import en from '../../../messages/en/pos.json'
+import ar from '../../../messages/ar/pos.json'
+
+type Product={id:string,name:string,price:string}
+export interface RegisterMenu {
+ currency:string,menu:Product[],links:(Product & {itemId:string})[],tables:{id:string,name:string,status:string}[],bills:LocalBill[]
+}
+export type SaveBill=(bill:LocalBill,operation:string,body:object)=>Promise<LocalBill>
+const control='min-h-[44px] min-w-[44px] rounded border border-pp-border px-3 py-2'
+export function OfflineBills({data,locale,save}:{data:RegisterMenu,locale:string,save:SaveBill}){
+ const t=(locale==='ar'?ar:en).offlineBills
+ const [bills,setBills]=useState(data.bills)
+ const [current,select]=useState<string>()
+ const [type,setType]=useState<LocalBill['orderType']>('dine_in')
+ const [table,setTable]=useState<string>()
+ const [note,setNote]=useState('')
+ const [selected,choose]=useState<string[]>([])
+ const [busy,work]=useState(false)
+ const [failed,fail]=useState(false)
+ const bill=bills.find(b=>b.clientOrderId===current)
+ const lines=bill?.items??[]
+ const currency=data.currency
+ const total=sumMoney(lines.map(i=>mulMoney(i.unitPrice,String(i.quantity),currency)),currency)
+ async function commit(next:LocalBill,op:string,body:object){
+   if(busy)return
+   work(true);fail(false)
+   try{
+     const saved=await save(next,op,body)
+     setBills(rows=>rows.some(b=>b.clientOrderId===saved.clientOrderId)?rows.map(b=>b.clientOrderId===saved.clientOrderId?saved:b):[...rows,saved])
+     window.dispatchEvent(new Event('offline-saved'))
+     select(saved.clientOrderId);setNote('');choose([])
+   }catch{fail(true)}finally{work(false)}
+ }
+ function add(product:Product){
+   const choices=data.links.filter(m=>m.itemId===product.id && selected.includes(m.id))
+   const unitPrice=addMoney(product.price,sumMoney(choices.map(m=>m.price),currency),currency)
+   const item={id:crypto.randomUUID(),itemId:product.id,quantity:1,notes:note||null,unitPrice,modifiers:choices.map(m=>({id:m.id}))}
+   if(bill)return commit({...bill,items:[...lines,item]},'line.add',item)
+   const header={orderType:type,tableId:type==='dine_in'?table:undefined,items:[item]}
+   return commit({...header,clientOrderId:crypto.randomUUID(),localRevision:0},'order.create',header)
+ }
+ function change(id:string,quantity:number){
+   if(!bill)return
+   const items=lines.map(i=>i.id===id?{...i,quantity}:i).filter(i=>i.quantity>0)
+   return commit({...bill,items},quantity?'line.update':'line.remove',quantity?{id,quantity}:{id})
+ }
+ return <section data-testid="offline-bills" className="space-y-2 text-start">
+   <p>{t.stale}</p><p>{t.unavailable}</p>
+   <div className="flex flex-wrap gap-2">{(['dine_in','takeaway','delivery'] as const).map(v=>
+     <RegisterChoice pending={busy} className={control} key={v} aria-pressed={(bill?.orderType??type)===v}
+       onClick={()=>bill?void commit({...bill,orderType:v,tableId:undefined},'order.update',{orderType:v,tableId:null}):setType(v)}>{t[v]}</RegisterChoice>)}</div>
+   {!bill && type==='dine_in' && data.tables.map(row=><RegisterChoice pending={busy} key={row.id} className={control} disabled={row.status!=='available'}
+     aria-pressed={table===row.id} onClick={()=>setTable(row.id)}>{row.name}</RegisterChoice>)}
+   <Input disabled={busy} className={control+' w-full'} aria-label={t.note} placeholder={t.note} value={note} onValueChange={setNote} maxLength={500}/>
+   <div className="flex flex-wrap gap-2">{data.menu.map(product=><div key={product.id}>
+     {data.links.filter(m=>m.itemId===product.id).map(m=><RegisterChoice pending={busy} className={control} key={m.id} aria-pressed={selected.includes(m.id)}
+       onClick={()=>choose(ids=>ids.includes(m.id)?ids.filter(id=>id!==m.id):[...ids,m.id])}>{m.name} +{m.price}</RegisterChoice>)}
+     <RegisterChoice pending={busy} className={control} onClick={()=>add(product)}>{product.name}</RegisterChoice>
+   </div>)}</div>
+   {lines.map(i=>{
+     const name=data.menu.find(m=>m.id===i.itemId)?.name??i.itemId
+     return <div key={i.id} className="flex flex-wrap items-center gap-2">
+       <RegisterChoice pending={busy} className={control} disabled={i.quantity<=(i.sentQuantity??0)||lines.length===1&&i.quantity===1}
+         onClick={()=>change(i.id,i.quantity-1)}>− {name}</RegisterChoice>
+       <span>{i.quantity} × {i.unitPrice} {i.notes}</span>
+       <RegisterChoice pending={busy} className={control} disabled={!!i.sentQuantity} onClick={()=>change(i.id,i.quantity+1)}>+ {name}</RegisterChoice>
+     </div>
+   })}
+   <p>{t.subtotal} <bdi>{total} {currency}</bdi></p>
+   {failed&&<p role="alert">{t.failed}</p>}
+   <RegisterChoice pending={busy} className={control} disabled={!bill} onClick={()=>{select(undefined);setTable(undefined);setNote('');choose([])}}>{t.park}</RegisterChoice>
+   {!bill&&bills.map((b,i)=><RegisterChoice pending={busy} className={control} key={b.clientOrderId} onClick={()=>select(b.clientOrderId)}>{t.bill} {i+1}</RegisterChoice>)}
+ </section>
+}

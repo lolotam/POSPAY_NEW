@@ -1,4 +1,5 @@
 {
+  "queueAccess": "Review saved actions",
   "printCopy": {
     "mark": "COPY",
     "action": "Print receipt copy",
