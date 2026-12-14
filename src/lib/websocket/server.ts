@@ -57,6 +57,16 @@ interface ConnectionScopeState {
    * connection is closed when that read finds it stale or inactive.
    */
   pending?: boolean
+  /**
+   * The generation of the attempt that registered the context of the connection
+   * (#6b round 3, P1 (b)). Every authentication and re-authentication of a
+   * connection takes a new generation, and only the latest one may register a
+   * context, clear `pending` or close the connection.
+   *
+   * The manager keeps the generation of the latest attempt of a connection as
+   * well, because an attempt can start before the connection is registered.
+   */
+  authGeneration?: number
 }
 
 interface AuthenticatedClient extends ConnectionScopeState {
@@ -170,6 +180,17 @@ class WebSocketManager {
   private accountSessionLoader: AccountSessionLoader | null = null
   /** True while a sweep of the versions of the sessions is running (#6b S-03). */
   private versionSweepRunning = false
+  /**
+   * The generation of the latest authentication or re-authentication attempt of
+   * every connection (#6b round 3, P1 (b)).
+   *
+   * The map is the authority: an attempt starts before the connection may be
+   * registered, so the generation it invalidates cannot live on the record
+   * alone. An entry is never removed, so a connection that is removed and
+   * authenticates again never reuses the generation of an attempt that is still
+   * in flight.
+   */
+  private authGenerations = new WeakMap<WebSocket, number>()
 
   /**
    * The function that loads the scope of a connection (B20). It is handed over by
@@ -289,9 +310,49 @@ class WebSocketManager {
   }
 
   /**
+   * Starts an authentication or re-authentication attempt of a connection and
+   * returns its generation (#6b round 3, P1 (b)).
+   *
+   * The generation of the connection moves on at once, so every attempt that
+   * started earlier is stale from this moment: its result is ignored, it
+   * registers no context and it never clears `pending`. A registered connection
+   * is pending again from here, until the read that follows the registration of
+   * the latest attempt passes.
+   */
+  private beginAuthAttempt(ws: WebSocket): number {
+    const generation = (this.authGenerations.get(ws) || 0) + 1
+    this.authGenerations.set(ws, generation)
+
+    const client = this.clients.get(ws)
+    if (client) {
+      client.pending = true
+      client.authGeneration = generation
+    }
+
+    return generation
+  }
+
+  /**
+   * True when a newer attempt started on this connection: whatever this attempt
+   * read belongs to a context that was replaced, and its result is ignored
+   * (#6b round 3, P1 (b)).
+   */
+  private isStaleAuthAttempt(ws: WebSocket, generation: number): boolean {
+    return this.authGenerations.get(ws) !== generation
+  }
+
+  /**
    * Authenticate and register a connected WebSocket client
+   *
+   * Every attempt of a connection carries a generation (#6b round 3, P1 (b)): a
+   * re-authentication can start while an earlier attempt still waits for the
+   * read that follows its registration, and both touch the same record. Only the
+   * latest attempt may register a context, clear `pending` or close the
+   * connection; the result of a stale attempt is ignored.
    */
   private async authenticateClient(ws: WebSocket, token: string, ip: string): Promise<boolean> {
+    const generation = this.beginAuthAttempt(ws)
+
     const decoded = this.verifyToken(token)
     if (!decoded) {
       this.sendError(ws, 'Invalid token', 'INVALID_TOKEN')
@@ -302,6 +363,11 @@ class WebSocketManager {
     // B20: the scope of the connection is read on the server, at every authentication
     // and re-authentication, and never taken from the token.
     const loaded = await this.loadConnectionScope(decoded)
+
+    // A newer attempt started while this one read the state of the sessions:
+    // this attempt registers no context and closes nothing.
+    if (this.isStaleAuthAttempt(ws, generation)) return false
+
     if (!loaded) {
       this.sendError(ws, 'Authentication failed', 'SCOPE_UNAVAILABLE')
       ws.close(4002, 'Scope unavailable')
@@ -324,8 +390,10 @@ class WebSocketManager {
     if (existingClient) {
       // #6b P1 (b): the connection is registered with its new context before
       // the state of the sessions is read again; it receives no event until
-      // that read passes.
+      // that read passes. This attempt is the latest one, so it owns the
+      // context of the connection from here.
       existingClient.pending = true
+      existingClient.authGeneration = generation
 
       // Re-authentication: update context without creating a new entry
       // Decrement old tenant counter
@@ -365,7 +433,13 @@ class WebSocketManager {
       // state of the sessions is read AGAIN right after the registration, so a
       // revoke whose notice landed between the check above and this registration
       // closes the connection instead of leaving it to the next sweep.
-      if (!(await this.sessionIsCurrent(decoded))) {
+      const sessionsAreCurrent = await this.sessionIsCurrent(decoded)
+
+      // The result of an attempt that is no longer the latest belongs to a
+      // context that was replaced: it never clears `pending` and never closes.
+      if (this.isStaleAuthAttempt(ws, generation)) return false
+
+      if (!sessionsAreCurrent) {
         this.removeClient(ws)
         ws.close(4002, 'Session ended')
         return false
@@ -406,6 +480,7 @@ class WebSocketManager {
       // #6b P1 (b): registered, but waiting for the read that follows the
       // registration: no event reaches it until that read passes.
       pending: true,
+      authGeneration: generation,
     }
 
     this.clients.set(ws, client)
@@ -429,7 +504,13 @@ class WebSocketManager {
     // state of the sessions is read AGAIN right after the registration, so a
     // revoke whose notice landed between the check above and this registration
     // closes the connection instead of leaving it to the next sweep.
-    if (!(await this.sessionIsCurrent(decoded))) {
+    const sessionsAreCurrent = await this.sessionIsCurrent(decoded)
+
+    // The result of an attempt that is no longer the latest belongs to a
+    // context that was replaced: it never clears `pending` and never closes.
+    if (this.isStaleAuthAttempt(ws, generation)) return false
+
+    if (!sessionsAreCurrent) {
       this.removeClient(ws)
       ws.close(4002, 'Session ended')
       return false
@@ -1318,6 +1399,11 @@ class WebSocketManager {
     // read AGAIN right after the registration, so a revoke whose notice landed
     // between the check above and this registration ends the stream at once
     // instead of leaving it to the next sweep.
+    //
+    // A stream is never re-authenticated: every call registers a stream of its
+    // own, with a record and an id of its own, so no attempt can clear the
+    // `pending` of another one. The generations the WebSocket attempts carry
+    // (#6b round 3, P1 (b)) are not needed here.
     if (!(await this.sessionIsCurrent(decoded))) {
       this.sseClients.delete(id)
       this.endSSEClient(client)

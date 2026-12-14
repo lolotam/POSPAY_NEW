@@ -70,6 +70,21 @@ function signWsToken(id: string, uid: string, sv: number): string {
   )
 }
 
+/** A token of a session of the account (account mode), bound to the version of that session. */
+function signAccountToken(id: string, accountId: string, sv: number): string {
+  return jwt.sign(
+    {
+      id,
+      accountId,
+      sv,
+      name: `Account ${id}`,
+      mode: 'account',
+    },
+    TEST_SECRET,
+    { expiresIn: '1h', audience: WS_AUDIENCE }
+  )
+}
+
 /** Opens a connection through the handler of the manager, with a token in the query. */
 function openConnection(ws: FakeWebSocket, token: string): void {
   const req = {
@@ -80,6 +95,26 @@ function openConnection(ws: FakeWebSocket, token: string): void {
 
   const wss = (wsManager as unknown as { wss: EventEmitter }).wss
   wss.emit('connection', ws, req)
+}
+
+/**
+ * Opens a connection through the handler of the manager WITHOUT a token in the
+ * query: the client authenticates with a message, the way it re-authenticates.
+ */
+function openConnectionForMessages(ws: FakeWebSocket): void {
+  const req = {
+    url: '/',
+    headers: { host: 'localhost:3000' },
+    socket: { remoteAddress: '127.0.0.1' },
+  } as unknown as IncomingMessage
+
+  const wss = (wsManager as unknown as { wss: EventEmitter }).wss
+  wss.emit('connection', ws, req)
+}
+
+/** Sends an authenticate message, the way a client authenticates and re-authenticates. */
+function sendAuthenticate(ws: FakeWebSocket, token: string): void {
+  ws.emit('message', Buffer.from(JSON.stringify({ type: 'authenticate', token })))
 }
 
 /** Let the pending promises of the manager run. */
@@ -144,6 +179,67 @@ function loaderHoldingTheSecondRead(state: LoadedState): { loader: Loader; held:
   }
 
   return { loader, held: { started, release: releaseRead, reads: () => reads } }
+}
+
+/** The state a read of the scope of a person answers with. */
+interface ScopeState {
+  active: boolean
+  scope: BranchScope
+  sessionVersion: number
+}
+
+/** The state a read of the sessions of an account answers with. */
+interface AccountState {
+  active: boolean
+  sessionVersion: number
+}
+
+/** A read of the state of the sessions that the test holds open. */
+interface ControlledRead<T> {
+  /** Resolves once that read started. */
+  started: Promise<void>
+  /** Answers that read with this state. */
+  release: (state: T) => void
+}
+
+interface ControlledLoader<T> {
+  loader: () => Promise<T>
+  reads: Array<ControlledRead<T>>
+}
+
+/**
+ * A loader whose EVERY read is held open until the test answers it, so a test
+ * can start two attempts of one connection and resolve them in any order.
+ */
+function controlledLoader<T>(): ControlledLoader<T> {
+  const reads: Array<ControlledRead<T>> = []
+
+  const loader = (): Promise<T> => {
+    let markStarted!: () => void
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve
+    })
+    let answer!: (state: T) => void
+    const opened = new Promise<T>((resolve) => {
+      answer = resolve
+    })
+    reads.push({ started, release: answer })
+    markStarted()
+    return opened
+  }
+
+  return { loader, reads }
+}
+
+/** The read of that index, once it started. */
+async function readAt<T>(reads: Array<ControlledRead<T>>, index: number): Promise<ControlledRead<T>> {
+  for (let tick = 0; tick < 200 && reads.length <= index; tick++) {
+    await new Promise<void>((resolve) => setImmediate(resolve))
+  }
+  const read = reads[index]
+  if (!read) throw new Error(`read ${index} never started`)
+  await read.started
+  return read
 }
 
 describe('#6b round 3, P1 (b): a pending connection receives no event', () => {
@@ -317,6 +413,133 @@ describe('#6b round 3, P1 (b): a pending connection receives no event', () => {
 
     notifyDataChange(TENANT_ID, 'sale', 'created', 'sale-after-check', { total: 1 }, [BRANCH_A])
     expect(eventIds(ws.sent)).toEqual(['sale-after-check'])
+
+    ws.close()
+  })
+
+  it('the result of an attempt a re-auth superseded never clears pending, and the latest attempt closes the connection', async () => {
+    const uid = 'user-ws-generation'
+    const account = controlledLoader<AccountState>()
+    const scope = controlledLoader<ScopeState>()
+    wsManager.setAccountSessionLoader(account.loader)
+    wsManager.setScopeLoader(scope.loader)
+
+    const ws = new FakeWebSocket()
+    openConnectionForMessages(ws)
+
+    // Attempt A: the connection authenticates in account mode, and the read
+    // that follows its registration is held open.
+    sendAuthenticate(ws, signAccountToken('account-ws-generation', 'account-ws-generation', 0))
+    const aTokenCheck = await readAt(account.reads, 0)
+    aTokenCheck.release({ active: true, sessionVersion: 0 })
+    const aRegistrationRead = await readAt(account.reads, 1)
+    expect(wsManager.getClientCount()).toBe(1)
+
+    // Attempt B: the client switches to company mode while A still waits. It
+    // registers its context on the same record, and its own read is held open.
+    sendAuthenticate(ws, signWsToken('account-ws-generation', uid, 0))
+    const bTokenCheck = await readAt(scope.reads, 0)
+    bTokenCheck.release({ active: true, scope: COMPANY_SCOPE, sessionVersion: 0 })
+    const bRegistrationRead = await readAt(scope.reads, 1)
+
+    // A's read passes — but A is no longer the latest attempt of the connection.
+    aRegistrationRead.release({ active: true, sessionVersion: 0 })
+    await settle()
+
+    // The connection still waits for B: the event published now is dropped.
+    notifyDataChange(TENANT_ID, 'sale', 'created', 'sale-while-superseded', { total: 1 }, [BRANCH_A])
+
+    expect(ws.closedWith).toBeNull()
+    expect(ws.sent).toEqual([])
+
+    // B's read finds the sessions of the company over: the connection is closed
+    // and received nothing at all.
+    bRegistrationRead.release({ active: true, scope: COMPANY_SCOPE, sessionVersion: 1 })
+    await settle()
+
+    expect(ws.closedWith?.code).toBe(4002)
+    expect(ws.sent).toEqual([])
+    expect(wsManager.getClientCount()).toBe(0)
+  })
+
+  it('when the latest attempt passes, the connection receives the events published after it and nothing published while it waited', async () => {
+    const uid = 'user-ws-generation-live'
+    const account = controlledLoader<AccountState>()
+    const scope = controlledLoader<ScopeState>()
+    wsManager.setAccountSessionLoader(account.loader)
+    wsManager.setScopeLoader(scope.loader)
+
+    const ws = new FakeWebSocket()
+    openConnectionForMessages(ws)
+
+    sendAuthenticate(ws, signAccountToken('account-ws-generation-live', 'account-ws-generation-live', 0))
+    const aTokenCheck = await readAt(account.reads, 0)
+    aTokenCheck.release({ active: true, sessionVersion: 0 })
+    const aRegistrationRead = await readAt(account.reads, 1)
+
+    sendAuthenticate(ws, signWsToken('account-ws-generation-live', uid, 0))
+    const bTokenCheck = await readAt(scope.reads, 0)
+    bTokenCheck.release({ active: true, scope: COMPANY_SCOPE, sessionVersion: 0 })
+    const bRegistrationRead = await readAt(scope.reads, 1)
+
+    // A's read passes; it is superseded, so it clears nothing and confirms nothing.
+    aRegistrationRead.release({ active: true, sessionVersion: 0 })
+    await settle()
+
+    notifyDataChange(TENANT_ID, 'sale', 'created', 'sale-while-superseded', { total: 1 }, [BRANCH_A])
+    expect(ws.sent).toEqual([])
+
+    // B's read passes: the connection is live, and only B confirmed it.
+    bRegistrationRead.release({ active: true, scope: COMPANY_SCOPE, sessionVersion: 0 })
+    await settle()
+
+    expect(ws.closedWith).toBeNull()
+    expect(ws.sent.map((message) => message.type)).toEqual(['authenticated'])
+    // Dropped, never queued.
+    expect(eventIds(ws.sent)).toEqual([])
+
+    notifyDataChange(TENANT_ID, 'sale', 'created', 'sale-after-reauth', { total: 2 }, [BRANCH_A])
+    expect(eventIds(ws.sent)).toEqual(['sale-after-reauth'])
+
+    ws.close()
+  })
+
+  it('an attempt a newer one superseded before its registration registers no context', async () => {
+    const uid = 'user-ws-generation-pre'
+    const scope = controlledLoader<ScopeState>()
+    wsManager.setScopeLoader(scope.loader)
+
+    const ws = new FakeWebSocket()
+    openConnectionForMessages(ws)
+
+    // Two attempts start before the connection is registered at all.
+    sendAuthenticate(ws, signWsToken('account-pre-a', uid, 0))
+    sendAuthenticate(ws, signWsToken('account-pre-b', uid, 0))
+    const aTokenCheck = await readAt(scope.reads, 0)
+    const bTokenCheck = await readAt(scope.reads, 1)
+
+    // The first attempt answers first, but a newer one started meanwhile: it
+    // registers nothing, so no read follows a registration of its own.
+    aTokenCheck.release({ active: true, scope: COMPANY_SCOPE, sessionVersion: 0 })
+    await settle()
+
+    expect(wsManager.getClientCount()).toBe(0)
+    expect(scope.reads.length).toBe(2)
+    expect(ws.sent).toEqual([])
+
+    // The latest attempt registers its own context and waits for its read.
+    bTokenCheck.release({ active: true, scope: COMPANY_SCOPE, sessionVersion: 0 })
+    const bRegistrationRead = await readAt(scope.reads, 2)
+    expect(wsManager.getTenantClients(TENANT_ID).map((client) => client.userId)).toEqual(['account-pre-b'])
+
+    bRegistrationRead.release({ active: true, scope: COMPANY_SCOPE, sessionVersion: 0 })
+    await settle()
+
+    expect(ws.closedWith).toBeNull()
+    expect(ws.sent.map((message) => message.type)).toEqual(['authenticated'])
+
+    notifyDataChange(TENANT_ID, 'sale', 'created', 'sale-after-latest-attempt', { total: 1 }, [BRANCH_A])
+    expect(eventIds(ws.sent)).toEqual(['sale-after-latest-attempt'])
 
     ws.close()
   })
