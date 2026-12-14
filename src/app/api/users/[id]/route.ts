@@ -485,7 +485,9 @@ export async function DELETE(
           ))
       }
 
-      return { kind: 'deleted' as const }
+      // The id travels out of the transaction: the notice below runs after the
+      // commit, and the id of the request is no longer in scope there.
+      return { kind: 'deleted' as const, id }
     })
 
     // A refusal of the guards is the answer of the route.
@@ -496,10 +498,10 @@ export async function DELETE(
     // write that was rolled back (S-19, round 3): a client that reopens a
     // connection at once reads the committed state, never the state of a
     // transaction that is still open.
-    logAndBroadcast(session.user.tenantId, 'user', 'deleted', id)
+    logAndBroadcast(session.user.tenantId, 'user', 'deleted', outcome.id)
 
     // B22: a deactivated person loses its live connections at once.
-    notifyUserScopeChanged(session.user.tenantId, id, 'disconnect')
+    notifyUserScopeChanged(session.user.tenantId, outcome.id, 'disconnect')
 
     return NextResponse.json({ success: true })
   } catch (error) {
