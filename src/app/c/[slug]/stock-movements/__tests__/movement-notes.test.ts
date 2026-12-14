@@ -37,7 +37,7 @@ describe('the sign of a movement', () => {
   it.each([
     ['in', '5.000', '+'],
     ['out', '5.000', '-'],
-    ['adjustment', '3.000', '+'],
+    ['adjustment', '3.000', ''],
     ['adjustment', '-3.000', ''],
     ['adjustment', '0.000', ''],
   ])('%s %s shows "%s"', (type, quantity, sign) => {

@@ -245,7 +245,7 @@ export function ServiceTypeFormModal({ isOpen, onClose, onSaved, editServiceType
                 type="number"
                 step="0.25"
                 min="0"
-                onInvalid={(e) => e.currentTarget.setCustomValidity(t('shared.serviceType.hoursInvalid'))}
+                onInvalid={(e) => { if (e.currentTarget.validity.stepMismatch) e.currentTarget.setCustomValidity(t('shared.serviceType.hoursInvalid')) }}
                 onInput={(e) => e.currentTarget.setCustomValidity('')}
                 value={formData.defaultHours}
                 onChange={(e) => setFormData({ ...formData, defaultHours: e.target.value })}

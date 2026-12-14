@@ -145,7 +145,7 @@ export default function AppointmentsPage() {
       .then(data => {
         if (data?.timezone) {
           try {
-            const abbr = new Intl.DateTimeFormat(intlLocaleOf(locale), { timeZone: data.timezone, timeZoneName: 'long' })
+            const abbr = new Intl.DateTimeFormat(intlLocaleOf(locale), { timeZone: data.timezone, timeZoneName: 'shortGeneric' })
               .formatToParts(new Date())
               .find(p => p.type === 'timeZoneName')?.value || 'IST'
             setTimezoneAbbr(abbr)

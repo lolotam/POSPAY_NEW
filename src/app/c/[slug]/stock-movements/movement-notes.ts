@@ -45,11 +45,14 @@ export function translateMovementNote(note: string | null, translate: Translate)
   return note
 }
 
-/** The sign of a quantity of a movement: in is plus, out is minus. */
+/**
+ * The sign of a quantity of a movement: in is plus, out is minus. An
+ * adjustment keeps the sign it was stored with: the stock-take and bulk
+ * writers store the size of the difference without its direction, so a plus
+ * would be wrong on a shortage.
+ */
 export function movementSign(type: string, quantity: string): '+' | '-' | '' {
   if (type === 'out') return '-'
   if (type === 'in') return '+'
-  const value = Number(quantity)
-  if (Number.isNaN(value) || value === 0) return ''
-  return value > 0 ? '+' : ''
+  return ''
 }
