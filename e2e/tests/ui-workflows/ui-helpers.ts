@@ -67,9 +67,9 @@ const TERMINOLOGY: Record<string, {
   },
   salon: {
     addCategory: 'Add Service Category', addItem: 'Add Service', createItem: 'Create Service',
-    createCategory: 'Create Service Category', newCustomer: 'New Customer', payNow: 'Pay Now',
+    createCategory: 'Create Service Category', newCustomer: 'New Client', payNow: 'Pay Now',
     searchPlaceholder: 'Search services', addSupplier: 'Add Supplier',
-    saleCompleted: 'Sale completed', currentSale: 'Current Sale', newSale: 'New Sale',
+    saleCompleted: 'Visit completed', currentSale: 'Current Visit', newSale: 'New Visit',
   },
   dealership: {
     addCategory: 'Add Vehicle Category', addItem: 'Add Vehicle', createItem: 'Create Vehicle',

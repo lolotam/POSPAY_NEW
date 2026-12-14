@@ -55,7 +55,10 @@ test.describe('UI — Register & Login (All Business Types)', () => {
         const res = await page.request.post('/api/register', {
           // Registration allows five accounts an hour from one address, and
           // the setup registers one account per business type. Each type
-          // registers from its own address in the documentation range.
+          // registers from its own address in the documentation range. This
+          // holds on a dev server reached directly (the app reads the rightmost
+          // hop); behind a proxy that appends the client address, the sixth
+          // registration would hit the limit again.
           headers: { 'X-Forwarded-For': `198.51.100.${idx + 1}` },
           data: {
             fullName: config.fullName,
