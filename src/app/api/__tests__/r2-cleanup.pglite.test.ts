@@ -245,7 +245,9 @@ async function loadRouteWithPublicUrl(
   })
 
   const route = await import('@/app/api/sys-control/r2-cleanup/route')
-  return { GET: route.GET, POST: route.POST }
+  // The module is returned whole: the test drives the real planning path, not
+  // only the answer of the route.
+  return { ...route, GET: route.GET, POST: route.POST }
 }
 
 describe('sys-control R2 cleanup route (PGlite)', () => {
@@ -353,6 +355,105 @@ describe('sys-control R2 cleanup route (PGlite)', () => {
     expect(bucketKeys.has(orphanKey)).toBe(false)
   })
 
+  it('never_plans_or_deletes_an_object_of_the_reserved_staff_document_space', async () => {
+    // Station 4.13, P1-1: the object of a live document of the staff file is
+    // not named by any column of the generic scan (the key lives in
+    // staff_documents.object_key), and the generic cleanup would take it for
+    // a leftover. The reserved key space is excluded from the plan, and the
+    // removal of those objects belongs to the dedicated path of the station.
+    const staffKey =
+      'private/staff-documents/33333333-3333-4333-8333-333333333333/' +
+      '55555555-5555-4555-8555-555555555555.pdf'
+    const orphanKey = 'orphan-tenant/ab/orphan.png'
+
+    await seedTenantLogo(
+      '11111111-1111-4111-8111-111111111109',
+      'orphan-tenant',
+      'https://cdn.example.com/orphan-tenant/ab/live.png'
+    )
+    await pglite.query(
+      `INSERT INTO tenants (id, name, slug, email) VALUES ('33333333-3333-4333-8333-333333333333', 'Salon', 'salon-reserved', 'r@salon.test')`
+    )
+    await pglite.query(
+      `INSERT INTO users (id, tenant_id, email, password_hash, full_name, role)
+       VALUES ('44444444-4444-4444-8444-444444444444', '33333333-3333-4333-8333-333333333333', 'staff@salon.test', 'h', 'Staff', 'technician')`
+    )
+    await pglite.query(
+      `INSERT INTO staff_documents (id, tenant_id, user_id, document_type, expires_on, object_key, mime_type, extension, file_size, uploaded_by)
+       VALUES ('55555555-5555-4555-8555-555555555555', '33333333-3333-4333-8333-333333333333', '44444444-4444-4444-8444-444444444444',
+               'residence_permit', '2027-01-12', '${staffKey}', 'application/pdf', 'pdf', 4096, '44444444-4444-4444-8444-444444444444')`
+    )
+    bucketKeys.add(staffKey)
+    bucketKeys.add(orphanKey)
+    // Station 4.13, P1-1: the health of the mapping is the intersection of
+    // the objects that are NOT of a reserved space with the references of
+    // the database. The bucket holds a live object here, so the mapping is
+    // healthy and the cleanup runs; the case of a bucket that holds NO live
+    // object outside the reserved space is refused, and it is covered by the
+    // test below.
+    bucketKeys.add('orphan-tenant/ab/live.png')
+
+    const { GET, POST } = await loadRouteWithPublicUrl('https://cdn.example.com')
+
+    const getRes = await GET(getRequest())
+    expect(getRes.status).toBe(200)
+    const getBody = (await getRes.json()) as {
+      plan: { keys: string[]; count: number; digest: string }
+    }
+    expect(getBody.plan.keys).toEqual([orphanKey])
+    expect(getBody.plan.keys).not.toContain(staffKey)
+
+    const postRes = await POST(
+      postRequest({
+        confirm: true,
+        digest: getBody.plan.digest,
+      })
+    )
+    expect(postRes.status).toBe(200)
+
+    expect(recordedDeleteKeys).toEqual([orphanKey])
+    expect(recordedDeleteKeys).not.toContain(staffKey)
+    expect(bucketKeys.has(staffKey)).toBe(true)
+  })
+
+  it('keeps_the_key_of_a_live_staff_document_as_a_live_reference_of_the_cleanup', async () => {
+    // Station 4.13, P1-1: the key of a document of the staff file lives in
+    // staff_documents.object_key, a column that is named neither _url nor
+    // _path, so the generic scan of the columns never reads it. The column
+    // is read EXPLICITLY: the key of a live document is a live reference of
+    // the cleanup, and not only an object of a reserved space that the plan
+    // skips.
+    const staffKey =
+      'private/staff-documents/33333333-3333-4333-8333-333333333333/' +
+      '55555555-5555-4555-8555-555555555555.pdf'
+
+    await pglite.query(
+      `INSERT INTO tenants (id, name, slug, email) VALUES ('33333333-3333-4333-8333-333333333333', 'Salon', 'salon-live-ref', 'r@salon.test')`
+    )
+    await pglite.query(
+      `INSERT INTO users (id, tenant_id, email, password_hash, full_name, role) VALUES ('44444444-4444-4444-8444-444444444444', '33333333-3333-4333-8333-333333333333', 'staff@salon.test', 'h', 'Staff', 'technician')`
+    )
+    await pglite.query(
+      `INSERT INTO staff_documents (id, tenant_id, user_id, document_type, expires_on, object_key, mime_type, extension, file_size, uploaded_by) VALUES ('55555555-5555-4555-8555-555555555555', '33333333-3333-4333-8333-333333333333', '44444444-4444-4444-8444-444444444444', 'residence_permit', '2027-01-12', '${staffKey}', 'application/pdf', 'pdf', 4096, '44444444-4444-4444-8444-444444444444')`
+    )
+    bucketKeys.add(staffKey)
+
+    const { analyzeBucket, collectReferencedKeys } = await loadRouteWithPublicUrl(
+      'https://cdn.example.com',
+    )
+
+    // The column is read: the key of the live document is a reference.
+    const { keys } = await collectReferencedKeys()
+    expect(keys.has(staffKey)).toBe(true)
+
+    // The planning path keeps it: it is in the keep-set and it is not an
+    // orphan.
+    const analysis = await analyzeBucket()
+    expect(analysis.keepKeys.has(staffKey)).toBe(true)
+    expect(analysis.orphanedKeys).not.toContain(staffKey)
+    expect(analysis.allKeys).toContain(staffKey)
+  })
+
   it('r2_public_url_unset_returns_503_and_sends_no_delete', async () => {
     const slug = 'unset-cdn'
     const liveKey = `${slug}/ab/live.png`
@@ -398,6 +499,53 @@ describe('sys-control R2 cleanup route (PGlite)', () => {
       plan: { digest: string }
     }
     expect(getBody.config.mappingHealthy).toBe(false)
+
+    const postRes = await POST(
+      postRequest({
+        confirm: true,
+        digest: getBody.plan.digest,
+      })
+    )
+    expect(postRes.status).toBe(409)
+    expect(recordedDeleteKeys).toHaveLength(0)
+    expect(bucketKeys.size).toBe(2)
+  })
+
+  it('reserved_keys_never_prove_that_the_mapping_of_the_bucket_is_healthy', async () => {
+    // Station 4.13, P1-1: the health of the mapping is the REAL intersection
+    // of the objects of the bucket and the references of the database, and
+    // the reserved key spaces are not part of that intersection: a bucket
+    // that holds a reserved key and leftovers, and no object that a row
+    // names, is a bucket whose mapping is broken. The reserved key is never
+    // a proof that the mapping works, and NOTHING is deleted.
+    const staffKey =
+      'private/staff-documents/33333333-3333-4333-8333-333333333333/' +
+      '55555555-5555-4555-8555-555555555555.pdf'
+    const orphanKey = 'reserved-only-tenant/ab/orphan.png'
+
+    // The database holds a reference that names no object of the bucket: the
+    // keep-set is not empty, and it matches no object of the bucket.
+    await seedTenantLogo(
+      '11111111-1111-4111-8111-111111111110',
+      'reserved-only-tenant',
+      'https://cdn.example.com/elsewhere/ab/referenced.png'
+    )
+    bucketKeys.add(staffKey)
+    bucketKeys.add(orphanKey)
+
+    const { GET, POST } = await loadRouteWithPublicUrl('https://cdn.example.com')
+
+    const getRes = await GET(getRequest())
+    expect(getRes.status).toBe(200)
+    const getBody = (await getRes.json()) as {
+      config: { mappingHealthy: boolean }
+      summary: { totalR2Objects: number; orphanedObjects: number }
+      plan: { keys: string[]; digest: string }
+    }
+    expect(getBody.config.mappingHealthy).toBe(false)
+    expect(getBody.summary.totalR2Objects).toBe(2)
+    // The reserved key is never an orphan of the plan.
+    expect(getBody.plan.keys).toEqual([orphanKey])
 
     const postRes = await POST(
       postRequest({

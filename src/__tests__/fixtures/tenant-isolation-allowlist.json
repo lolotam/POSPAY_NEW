@@ -67,6 +67,7 @@
     "src/app/api/cron/cleanup-idempotency-keys/route.ts": "cron",
     "src/app/api/cron/enforce-subscriptions/route.ts": "cron",
     "src/app/api/cron/refresh-exchange-rates/route.ts": "cron",
+    "src/app/api/cron/staff-document-expiry/route.ts": "cron",
     "src/app/api/exchange-rates/route.ts": "public",
     "src/app/api/export/template/route.ts": "tenant-session-no-db",
     "src/app/api/geoip/route.ts": "public",
@@ -161,6 +162,7 @@
     "src/lib/billing/settings.ts": "unreviewed",
     "src/lib/billing/usable-credit.ts": "reads account_subscription_credits by account id (account-level billing table, no tenant column)",
     "src/lib/notifications/account-locale.ts": "reads the global accounts table (no tenant column) for the saved language of a recipient address, of a linked account or of an account id; no tenant rows",
+    "src/lib/staff-documents/scheduler-runtime.ts": "the scheduler of the staff file enumerates the identifiers of the companies and reads the two reserved progress records of the platform; every company is visited in its own tenant context, so no row of a company is read in the context of another one",
     "src/lib/setup/transaction-safety.ts": "unreviewed",
     "src/lib/utils/activity-log.ts": "unreviewed",
     "src/lib/utils/file-cleanup.ts": "unreviewed"

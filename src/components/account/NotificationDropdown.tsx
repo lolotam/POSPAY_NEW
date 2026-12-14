@@ -18,6 +18,8 @@ import {
   ExternalLink,
 } from 'lucide-react'
 import { useRelativeTime } from './relative-time'
+import { isStaffReminderLink } from '@/lib/staff-documents/notification-copy'
+import { STAFF_DOCUMENT_NOTIFICATION_TYPE } from '@/lib/staff-documents/types'
 
 interface Notification {
   id: string
@@ -149,6 +151,15 @@ export function NotificationDropdown() {
       await markAsRead(notification.id)
     }
     if (notification.link && notification.link.startsWith('/')) {
+      // A reminder of the staff file carries ONE approved destination: the
+      // protected entry of the file of the company. Any other link is
+      // refused, so a record that was tampered with opens nothing.
+      if (
+        notification.type === STAFF_DOCUMENT_NOTIFICATION_TYPE &&
+        !isStaffReminderLink(notification.link)
+      ) {
+        return
+      }
       setIsOpen(false)
       router.push(notification.link)
     }

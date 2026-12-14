@@ -1,0 +1,73 @@
+/** @jest-environment node */
+
+/**
+ * Station 4.13, P2-9: the link of a reminder of the staff file opens on the
+ * domain of the account, and the redirect to the workspace of the company
+ * keeps the destination of the link.
+ *
+ * The link is '/c/{slug}/login?destination=staff-documents&company=...'. The
+ * redirect to the workspace of the company used to keep the path and drop
+ * every parameter, so the page of the login opened the dashboard instead of
+ * the file of the staff. Only the parameters on the allow-list travel with
+ * the redirect.
+ */
+
+jest.mock('@/lib/edge-db', () => ({
+  edgeDb: {
+    getTenantBySlug: jest.fn(async () => null),
+  },
+}))
+
+import { NextRequest } from 'next/server'
+
+const ORIGINAL_ENV = process.env
+
+async function loadMiddleware(): Promise<
+  (request: NextRequest) => Promise<Response>
+> {
+  process.env = {
+    ...ORIGINAL_ENV,
+    NEXT_PUBLIC_BASE_DOMAIN: 'pospay.test',
+    NEXT_PUBLIC_APP_DOMAIN: 'app.pospay.test',
+    NEXT_PUBLIC_LANDING_DOMAIN: 'www.pospay.test',
+  }
+  jest.resetModules()
+  const middlewareModule = (await import('@/middleware')) as unknown as {
+    middleware: (request: NextRequest) => Promise<Response>
+  }
+  return middlewareModule.middleware
+}
+
+describe('the redirect from the domain of the account to the workspace of a company', () => {
+  afterAll(() => {
+    process.env = ORIGINAL_ENV
+  })
+
+  it('keeps the destination of the link of the reminder', async () => {
+    const middleware = await loadMiddleware()
+    const request = new NextRequest(
+      'https://app.pospay.test/c/salon-a/login?destination=staff-documents&company=11111111-1111-4111-8111-111111111111',
+    )
+
+    const response = await middleware(request)
+
+    expect(response.status).toBe(307)
+    expect(response.headers.get('location')).toBe(
+      'https://salon-a.pospay.test/login?destination=staff-documents&company=11111111-1111-4111-8111-111111111111',
+    )
+  })
+
+  it('drops every parameter that is not on the allow-list', async () => {
+    const middleware = await loadMiddleware()
+    const request = new NextRequest(
+      'https://app.pospay.test/c/salon-a/login?destination=staff-documents&token=secret&password=hunter2',
+    )
+
+    const response = await middleware(request)
+
+    const location = response.headers.get('location') ?? ''
+    expect(location).toContain('destination=staff-documents')
+    expect(location).not.toContain('token=')
+    expect(location).not.toContain('password=')
+  })
+})

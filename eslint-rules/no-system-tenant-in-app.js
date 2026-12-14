@@ -33,6 +33,9 @@ const ALLOWED_FILES = {
   'src/app/api/account/usage/[tenantId]/breakdown/route.ts': 'the account usage breakdown has no company session',
   // The client error report may arrive without a tenant at all.
   'src/app/api/client-errors/route.ts': 'the client error report may have no tenant',
+  // The scheduler of the expiry of the staff file has no session of a person:
+  // it visits every company in the tenant context of that company.
+  'src/app/api/cron/staff-document-expiry/route.ts': 'the scheduler of the staff file has no company session; it visits every company in its own tenant context',
   // The test builds its fixture with the system tenant: it seeds rows of the
   // company without a person, so the scope of a person does not apply.
   'src/app/api/__tests__/payment-connectors.pglite.test.ts': 'the test fixture seeds the company without a person',

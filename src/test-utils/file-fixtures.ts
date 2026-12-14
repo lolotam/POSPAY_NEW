@@ -231,3 +231,40 @@ export function htmlBytes(): Uint8Array<ArrayBuffer> {
     '<!DOCTYPE html><html><head><script>alert(document.cookie)</script></head><body>evil</body></html>'
   )
 }
+
+/**
+ * A minimal PDF document: the signature and the end of the file. The content
+ * detection of B3 reads the leading bytes only, so the body may be short.
+ */
+export function pdfBytes(): Uint8Array<ArrayBuffer> {
+  return concatBytes(
+    asciiBytes('%PDF-1.7'),
+    asciiBytes('\n1 0 obj\n<< /Type /Catalog >>\nendobj\n'),
+    asciiBytes('trailer\n<< /Root 1 0 R >>\n%%EOF\n'),
+  )
+}
+
+/**
+ * A minimal JPEG image: the signature of the format and an empty frame.
+ */
+export function jpegBytes(): Uint8Array<ArrayBuffer> {
+  return concatBytes(
+    [0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01],
+    [0xff, 0xd9],
+  )
+}
+
+/**
+ * Bytes of an exact length, starting with the signature of a PDF. The suite
+ * of the station uses them for the boundaries of the largest file.
+ */
+export function pdfBytesOfSize(size: number): Uint8Array<ArrayBuffer> {
+  const head = pdfBytes()
+  if (size <= head.length) return head.slice(0, size) as Uint8Array<ArrayBuffer>
+  const out = new Uint8Array(new ArrayBuffer(size))
+  out.set(head, 0)
+  for (let index = head.length; index < size; index += 1) {
+    out[index] = 0x20
+  }
+  return out
+}

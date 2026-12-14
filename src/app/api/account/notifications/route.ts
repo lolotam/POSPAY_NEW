@@ -5,6 +5,9 @@ import { accountNotifications } from '@/lib/db/schema'
 import { eq, desc, and, inArray, sql } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 import { broadcastAccountChange } from '@/lib/websocket/broadcast'
+import { savedLocaleOfAccountId } from '@/lib/notifications/account-locale'
+import { renderStaffReminderCopy } from '@/lib/staff-documents/notification-copy'
+import { STAFF_DOCUMENT_NOTIFICATION_TYPE } from '@/lib/staff-documents/types'
 import { validateBody } from '@/lib/validation/helpers'
 import { createNotificationSchema, updateNotificationsSchema } from '@/lib/validation/schemas/account'
 
@@ -45,18 +48,48 @@ export async function GET(request: NextRequest) {
         eq(accountNotifications.isRead, false)
       ))
 
+    // The words of a reminder of the staff file are rendered at read time, in
+    // the language the recipient saved at that moment: a change of the
+    // language changes the words of the next read and never the delivery.
+    const locale = await savedLocaleOfAccountId(accountId)
+
+    const projected = await Promise.all(
+      notifications.map(async (n) => {
+        const common = {
+          id: n.id,
+          type: n.type,
+          link: n.link,
+          isRead: n.isRead,
+          readAt: n.readAt,
+          createdAt: n.createdAt,
+        }
+
+        if (n.type !== STAFF_DOCUMENT_NOTIFICATION_TYPE) {
+          return {
+            ...common,
+            title: n.title,
+            message: n.message,
+            metadata: n.metadata,
+          }
+        }
+
+        const copy = await renderStaffReminderCopy(locale, {
+          title: n.title,
+          message: n.message,
+          metadata: n.metadata,
+        })
+
+        return {
+          ...common,
+          title: copy.title,
+          message: copy.message,
+          metadata: copy.metadata,
+        }
+      }),
+    )
+
     return NextResponse.json({
-      notifications: notifications.map(n => ({
-        id: n.id,
-        type: n.type,
-        title: n.title,
-        message: n.message,
-        link: n.link,
-        isRead: n.isRead,
-        readAt: n.readAt,
-        metadata: n.metadata,
-        createdAt: n.createdAt,
-      })),
+      notifications: projected,
       unreadCount: countResult?.count ?? 0,
     })
   } catch (error) {

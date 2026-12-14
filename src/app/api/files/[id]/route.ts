@@ -19,6 +19,7 @@ import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { attachmentsPrivateEnabled } from '@/lib/files/attachment-privacy'
 import { serializeFileManagerRow } from '@/lib/files/attachment-serialize'
 import { isBranchParentedAttachmentType } from '@/lib/files/attachment-access'
+import { isReservedPathUrl } from '@/lib/files/reserved-key-spaces'
 
 // GET single file metadata
 export async function GET(
@@ -100,6 +101,26 @@ export async function PUT(
 
       if (!existing) {
         return NextResponse.json({ error: 'File not found' }, { status: 404 })
+      }
+
+      // Station 4.13, P1-2: the change of the privacy of a row COPIES the
+      // bytes of its object to another place of the bucket. A row that names
+      // the reserved space of the staff file is refused: the bytes of the
+      // staff file are served by the station alone, with its own
+      // permission, and they never leave their namespace through the general
+      // path of the platform.
+      if (
+        isReservedPathUrl(existing.fileUrl) ||
+        isReservedPathUrl(existing.privateFileUrl) ||
+        isReservedPathUrl(existing.thumbnailUrl)
+      ) {
+        return NextResponse.json(
+          {
+            error: 'The object of this file belongs to a reserved space of the platform',
+            reason: 'RESERVED_KEY_SPACE_LOCKED',
+          },
+          { status: 400 },
+        )
       }
 
       // Station 1.9c.iv (review round 1, finding 2): the privacy of an

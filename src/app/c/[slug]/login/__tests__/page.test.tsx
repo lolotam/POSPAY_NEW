@@ -183,6 +183,25 @@ describe('CompanyLoginPage', () => {
     })
   })
 
+  it('ends at the file of the staff when the link of the reminder asked for it', async () => {
+    // Station 4.13, P2-10: every way into the company decides the
+    // destination the same way. A session that is already open ends at the
+    // file of the staff when the link of the reminder asked for it, and
+    // the company it names is verified against the session.
+    currentSearchParams = new URLSearchParams('destination=staff-documents&company=tenant-acme')
+    global.fetch = createFetchMock({
+      authSession: { user: { tenantSlug: 'acme', tenantId: 'tenant-acme' } },
+    })
+
+    await renderLoginPage()
+
+    await waitFor(() => {
+      expect(mockPush).toHaveBeenCalledWith('/c/acme/hr/staff-documents')
+    })
+
+    currentSearchParams = new URLSearchParams()
+  })
+
   it('shows quick-login button when account session auto-transfer fails and retries transfer on click', async () => {
     const user = userEvent.setup({ delay: null })
     global.fetch = createFetchMock({

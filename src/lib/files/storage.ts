@@ -1,6 +1,7 @@
 import crypto from 'crypto'
 import { uploadToR2, deleteFromR2, existsInR2, keyFromUrl, listByPrefix, deleteManyFromR2 } from './r2'
 import { isReservedSlug } from '@/lib/utils/reserved-slugs'
+import { isReservedKeySpace, isStaffDocumentKey, STATION_FOLDER } from './reserved-key-spaces'
 
 export { STORAGE_TOP_LEVEL_FOLDERS } from './storage-folders'
 
@@ -140,6 +141,11 @@ export type StorageKeyOwner =
 export const PLATFORM_STORAGE_PREFIXES: ReadonlySet<string> = new Set(['avatars'])
 
 /**
+ * A uuid, in the form the database writes.
+ */
+const UUID_SEGMENT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/**
  * The owner of the object of a key, or null when the key names no company.
  *
  * @param key - The key of the object, as the bucket knows it
@@ -154,6 +160,29 @@ export function storageKeyOwner(key: string): StorageKeyOwner | null {
   if (value.startsWith('private/thumbnails/')) {
     const slug = segmentAfter('private/thumbnails/')
     return slug ? { kind: 'tenant-slug', slug } : null
+  }
+  // Station 4.13, T086: the reserved namespace of the staff file carries the
+  // identifier of the company in the key, and it is read BEFORE the generic
+  // private branch: the generic branch would read 'staff-documents' as the
+  // slug of a company, and no company owns that slug.
+  //
+  // Station 4.13, P2-10: the namespace is read by its SHAPE and not by its
+  // prefix. A key of the staff file names the company by its uuid:
+  // 'private/staff-documents/{tenantId}/{documentId}.{ext}'. A key under the
+  // same prefix that does not have that shape is a private key of the
+  // company whose business code is 'staff-documents' (a company that exists
+  // before the station), and it belongs to that company.
+  if (value.startsWith('private/staff-documents/')) {
+    const segment = segmentAfter('private/staff-documents/')
+    // The folder of the staff file carries the IDENTIFIER of the company: a
+    // key under the folder of a company belongs to that company.
+    if (UUID_SEGMENT.test(segment)) {
+      return { kind: 'tenant-id', tenantId: segment }
+    }
+    // A company whose business code is the name of the folder (a company that
+    // exists before the station) keeps its own private files under it: those
+    // keys are the private keys of that company.
+    return { kind: 'tenant-slug', slug: STATION_FOLDER }
   }
   if (value.startsWith('private/')) {
     const slug = segmentAfter('private/')
@@ -220,9 +249,15 @@ export async function deleteStoredFile(
   tenantSlug: string,
   thumbnailUrl?: string | null,
   tenantId?: string,
+  options?: { allowReservedKeySpace?: boolean },
 ): Promise<boolean> {
   const key = keyFromUrl(fileUrl)
   if (!key) return false
+  // Station 4.13, P3-6: the objects of a reserved key space belong to the
+  // station, and the station removes them alone, under the lock of the key
+  // and after the check of the references. A general path of the platform
+  // never removes them, whatever the company of the request is.
+  if (isReservedKeySpace(key) && !options?.allowReservedKeySpace) return false
   if (!storageKeyBelongsToTenant(key, tenantSlug, tenantId)) return false
   const result = await deleteFromR2(key)
 
@@ -305,6 +340,14 @@ export async function collectTenantFileKeys(tenantSlug: string, tenantId?: strin
     for (const key of await listByPrefix(`logos/${tenantId}`)) listedKeys.push(key)
     // Item images: items/{tenantId}/{itemId}.{ext} (stored by tenantId, not slug)
     for (const key of await listByPrefix(`items/${tenantId}/`)) listedKeys.push(key)
+    // Station 4.13: the objects of the staff file of the company live under
+    // the IDENTIFIER of the company, never under a business code:
+    // 'private/staff-documents/{tenantId}/'. The prefix carries the exact
+    // identifier of the company, so the objects of another company are never
+    // listed, and the ownership of every key is checked below.
+    for (const key of await listByPrefix(`private/staff-documents/${tenantId}/`)) {
+      listedKeys.push(key)
+    }
   }
 
   if (reserved) {
@@ -333,6 +376,40 @@ export async function collectTenantFileKeys(tenantSlug: string, tenantId?: strin
   const dropped = listedKeys.length - ownKeys.length
   if (dropped > 0) {
     console.warn(`[collectTenantFileKeys] dropped ${dropped} key(s) of the bucket that belong to another company`)
+  }
+
+  return ownKeys
+}
+
+/**
+ * The keys of the objects of the staff file of a company (station 4.13).
+ *
+ * The objects of the staff file live under the IDENTIFIER of the company:
+ * 'private/staff-documents/{tenantId}/'. The listing is narrow on purpose: it
+ * returns the objects of the staff file of THIS company and nothing else. A
+ * caller that removes them never touches an object of another company, and
+ * never touches an object of the same company that does not belong to the
+ * staff file (the logo of the company, its public files, its images).
+ *
+ * The ownership of every key is confirmed before it is returned: the prefix
+ * carries the identifier of the company, and a key that names another company
+ * is dropped.
+ *
+ * @param tenantId - The identifier of the company
+ */
+export async function collectStaffDocumentKeys(tenantId: string): Promise<string[]> {
+  const id = tenantId ?? ''
+  if (!id) return []
+
+  const listedKeys = await listByPrefix(`private/staff-documents/${id}/`)
+
+  // Only the objects of the staff file of THIS company are returned. Only the
+  // number of the dropped keys is logged: a key is a path in the bucket, and
+  // it is not written to the log.
+  const ownKeys = listedKeys.filter((key) => storageKeyBelongsToTenant(key, '', id))
+  const dropped = listedKeys.length - ownKeys.length
+  if (dropped > 0) {
+    console.warn(`[collectStaffDocumentKeys] dropped ${dropped} key(s) of the bucket that belong to another company`)
   }
 
   return ownKeys

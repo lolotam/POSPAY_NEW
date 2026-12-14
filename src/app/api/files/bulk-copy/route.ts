@@ -13,6 +13,7 @@ import { bulkCopySchema } from '@/lib/validation/schemas/files'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { isBranchParentedAttachmentType } from '@/lib/files/attachment-access'
+import { isReservedUrl } from '@/lib/files/reserved-key-spaces'
 
 // POST: Copy files to a target folder (duplicate DB records, reuse R2 objects via contentHash)
 export async function POST(request: NextRequest) {
@@ -74,6 +75,23 @@ export async function POST(request: NextRequest) {
           error: 'An attachment of a branch document cannot be copied from the file manager',
           reason: 'BRANCH_ATTACHMENT_COPY_NOT_ALLOWED',
         }, { status: 400 })
+      }
+      // Station 4.13, P3-6: a row that names an object of the reserved
+      // namespace of the staff file is never copied: the copy would put the
+      // object of the document of a company in the file manager of another
+      // one, and the general path would serve it.
+      const reservedSource = sourceFiles.find(
+        (src) => isReservedUrl(src.fileUrl) || isReservedUrl(src.privateFileUrl),
+      )
+      if (reservedSource) {
+        return NextResponse.json(
+          {
+            error:
+              'A document of the staff file cannot be copied from the file manager',
+            reason: 'RESERVED_KEY_SPACE_COPY_NOT_ALLOWED',
+          },
+          { status: 400 },
+        )
       }
 
       // Check for name conflicts in target folder to append " (copy)"

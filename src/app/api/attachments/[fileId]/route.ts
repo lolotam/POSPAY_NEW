@@ -11,6 +11,7 @@ import {
   isBranchParentedAttachmentType,
   resolveAttachmentBranch,
 } from '@/lib/files/attachment-access'
+import { isReservedPathUrl } from '@/lib/files/reserved-key-spaces'
 import { requireCompanyScreen, scopeOf, visibleRow } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { logError } from '@/lib/ai/error-logger'
@@ -171,9 +172,21 @@ export async function GET(
         // script keeps the original url in `file_url` for the grace period, and
         // the public original is purged afterwards, so the object that
         // survives is the private one.
+        const objectUrl = file.privateFileUrl ?? file.fileUrl
+
+        // Station 4.13, P1-2: the general path of the attachments never
+        // serves the bytes of the reserved space of the staff file. The
+        // space is refused by its PREFIX, and not by the shape of its key:
+        // a row may name a copy, a variant or a locator of the object of a
+        // document, and the bytes are the bytes of the staff file. The row
+        // answers like a row that does not exist.
+        if (isReservedPathUrl(objectUrl)) {
+          return { kind: 'missing' } as const
+        }
+
         return {
           kind: 'ok',
-          objectUrl: file.privateFileUrl ?? file.fileUrl,
+          objectUrl,
           fileName: file.fileName,
           fileType: file.fileType,
           contentHash: file.contentHash,
@@ -208,9 +221,17 @@ export async function GET(
       // records the private copy of its object in `private_photo_url`
       // (review round 2, finding 6), so the protected read keeps working after
       // the public original was purged.
+      const photoUrl = photo.privatePhotoUrl ?? photo.photoUrl
+
+      // Station 4.13, P1-2: the reserved space of the staff file is refused
+      // here as well, by its prefix.
+      if (isReservedPathUrl(photoUrl)) {
+        return { kind: 'missing' } as const
+      }
+
       return {
         kind: 'ok',
-        objectUrl: photo.privatePhotoUrl ?? photo.photoUrl,
+        objectUrl: photoUrl,
         fileName: photo.caption || 'photo',
         fileType: null,
         contentHash: null,

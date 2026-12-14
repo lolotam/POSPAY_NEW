@@ -21,8 +21,11 @@ jest.mock('../pool', () => ({
   getSharedPool: () => mockPrivileged,
 }))
 
-import { verifyDatabaseLogins } from '../login-checks'
-
+import {
+  enableStorageRecount,
+  isStorageRecountDisabled,
+  verifyDatabaseLogins,
+} from '../login-checks'
 function tenantAnswers(login: string, check: { escalates: boolean; reaches_owner: boolean }) {
   return (sql: string): Rows => {
     if (sql.includes('reaches_owner')) return [check]
@@ -83,11 +86,34 @@ describe('verifyDatabaseLogins (WSR-004)', () => {
     expect(mockPrivileged.connect).not.toHaveBeenCalled()
   })
 
-  it('refuses a privileged login that cannot run update_all_tenant_storage()', async () => {
+  it('keeps the application running and disables the recount when the privileged login cannot run update_tenant_storage(uuid)', async () => {
+    // Station 4.13, P2-1 (decision of the platform lead, 2026-12-14): the
+    // storage job calls update_tenant_storage(uuid) for every company, and
+    // 0138 revoked EXECUTE on that function from PUBLIC and app_user. The
+    // probe of the startup check asks for the function the job really calls,
+    // and a missing EXECUTE does NOT stop the application: the error is
+    // written down with the command that fixes it, the recount of the
+    // storage is disabled, and the application keeps running.
     mockTenant = fakePool(tenantAnswers('pospay_tenant', SAFE))
     mockPrivileged = fakePool(privilegedAnswers('postgres', true, false))
 
-    await expect(verifyDatabaseLogins()).rejects.toThrow(/cannot run update_all_tenant_storage/)
+    const errors: string[] = []
+    const spy = jest.spyOn(console, 'error').mockImplementation((message: unknown) => {
+      errors.push(String(message))
+    })
+
+    try {
+      await expect(verifyDatabaseLogins()).resolves.toBeUndefined()
+
+      expect(isStorageRecountDisabled()).toBe(true)
+      expect(errors.join('\n')).toMatch(/cannot run update_tenant_storage/)
+      expect(errors.join('\n')).toMatch(
+        /GRANT EXECUTE ON FUNCTION public\.update_tenant_storage\(uuid\)/,
+      )
+    } finally {
+      spy.mockRestore()
+      enableStorageRecount()
+    }
   })
 
   it('refuses two URLs that log in as the same role', async () => {

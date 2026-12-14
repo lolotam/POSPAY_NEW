@@ -31,6 +31,7 @@ import {
   inspectionPhotos,
   insuranceEstimateAttachments,
   items,
+  staffDocuments,
   vehicleDocuments,
   vehicleTypeDiagramViews,
 } from '@/lib/db/schema'
@@ -238,7 +239,68 @@ async function scanStorageKeyReferences(db: TenantDb, tenantId: string, url: str
     .where(and(eq(items.tenantId, tenantId), keyMatch(items.imageUrl, key)))
   references.push(...collectReferences('items', itemRows, ['imageUrl'], key))
 
+  // Station 4.13, T086: a document of the staff file names its object in the
+  // staff_documents table, and the scan reads EVERY column that can hold the
+  // key. The rows are read with the tenant in the predicate, so the answer is
+  // the same for a scoped person and for a company wide one.
+  const staffDocumentRows = await db
+    .select({ id: staffDocuments.id, objectKey: staffDocuments.objectKey })
+    .from(staffDocuments)
+    .where(and(eq(staffDocuments.tenantId, tenantId), keyMatch(staffDocuments.objectKey, key)))
+  references.push(...collectReferences('staff_documents', staffDocumentRows, ['objectKey'], key))
+
   return references
+}
+
+/**
+ * The reserved namespace of the staff file (station 4.13, P1 and T086).
+ *
+ * The objects of the namespace are confidential: a locator of the namespace
+ * never reaches a log line.
+ */
+const STAFF_DOCUMENT_KEY_PREFIX = 'private/staff-documents/'
+
+/**
+ * The path of an object of the reserved namespace, in every form a
+ * diagnostic may carry it.
+ */
+const STAFF_DOCUMENT_PATH_PATTERN = new RegExp(
+  '(?:/storage/)?' +
+    STAFF_DOCUMENT_KEY_PREFIX.replace(/\//g, '\\/') +
+    '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' +
+    '/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' +
+    '\\.(?:pdf|jpg|png)',
+  'gi',
+)
+
+/**
+ * Redacts every path of the reserved namespace that a text carries.
+ *
+ * The redaction works on the TEXT, not on the whole value: the reason of a
+ * failure may name the object it is about, and the mark replaces the path
+ * inside the sentence.
+ *
+ * @param value - The text of a diagnostic
+ */
+function redactStorageText(value: string): string {
+  return value.replace(STAFF_DOCUMENT_PATH_PATTERN, '[staff-document]')
+}
+
+/**
+ * Redacts every field of a diagnostic that may carry a path.
+ *
+ * The entry is spread into the line of the log, and every field of it is a
+ * string an operator reads: the path of the object is redacted in all of
+ * them, and not only in the url and in the key.
+ *
+ * @param entry - The entry of the diagnostic
+ */
+function redactDiagnosticEntry<T extends object>(entry: T): T {
+  const redacted: Record<string, unknown> = {}
+  for (const [field, value] of Object.entries(entry)) {
+    redacted[field] = typeof value === 'string' ? redactStorageText(value) : value
+  }
+  return redacted as T
 }
 
 /**
@@ -252,7 +314,7 @@ export function logStorageDeletionFailure(failure: StorageDeletionFailure): void
     JSON.stringify({
       event: 'storage.object.delete_failed',
       at: new Date().toISOString(),
-      ...failure,
+      ...redactDiagnosticEntry(failure),
     }),
   )
 }
@@ -287,7 +349,7 @@ export function logStorageDeletionSkipped(skip: StorageDeletionSkip): void {
     JSON.stringify({
       event: 'storage.object.delete_skipped',
       at: new Date().toISOString(),
-      ...skip,
+      ...redactDiagnosticEntry(skip),
     }),
   )
 }
@@ -300,6 +362,14 @@ export interface StorageDeletionOutcome {
   kept: boolean
   /** How many rows of the tenant still name the key; never which rows. */
   referenceCount: number
+  /**
+   * True when the scan of the references FAILED.
+   *
+   * Station 4.13, P2-8: a scan that failed proves nothing. The object is
+   * not unreferenced, it is not removed, and the answer says that the check
+   * has to be tried again.
+   */
+  failed: boolean
 }
 
 /**
@@ -319,6 +389,7 @@ export async function deleteObjectIfUnreferenced(
   url: string,
   tenantSlug: string,
   operation: string,
+  options?: { allowReservedKeySpace?: boolean },
 ): Promise<StorageDeletionOutcome> {
   const key = storageKeyOf(url)
 
@@ -337,7 +408,7 @@ export async function deleteObjectIfUnreferenced(
       reason: 'the key names the object of another company',
       retryable: false,
     })
-    return { deleted: false, kept: true, referenceCount: 0 }
+    return { deleted: false, kept: true, referenceCount: 0, failed: false }
   }
 
   let referenceCount = 0
@@ -357,16 +428,19 @@ export async function deleteObjectIfUnreferenced(
       reason: `the reference scan failed: ${error instanceof Error ? error.message : String(error)}`,
       retryable: true,
     })
-    return { deleted: false, kept: true, referenceCount: 0 }
+    // Station 4.13, P2-8: the scan failed, so the object is NOT unreferenced.
+    // The answer says that the check failed, and the caller keeps the object
+    // eligible for the next sweep.
+    return { deleted: false, kept: true, referenceCount: 0, failed: true }
   }
 
   if (referenceCount > 0) {
-    return { deleted: false, kept: true, referenceCount }
+    return { deleted: false, kept: true, referenceCount, failed: false }
   }
 
   let deleted = false
   try {
-    deleted = await deleteStoredFile(url, tenantSlug, null, tenantId)
+    deleted = await deleteStoredFile(url, tenantSlug, null, tenantId, options)
   } catch (error) {
     logStorageDeletionFailure({
       operation,
@@ -376,7 +450,7 @@ export async function deleteObjectIfUnreferenced(
       key: storageKeyOf(url),
       reason: error instanceof Error ? error.message : String(error),
     })
-    return { deleted: false, kept: false, referenceCount }
+    return { deleted: false, kept: false, referenceCount, failed: false }
   }
 
   if (!deleted) {
@@ -390,5 +464,5 @@ export async function deleteObjectIfUnreferenced(
     })
   }
 
-  return { deleted, kept: false, referenceCount }
+  return { deleted, kept: false, referenceCount, failed: false }
 }

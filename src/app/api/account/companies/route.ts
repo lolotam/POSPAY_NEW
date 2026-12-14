@@ -23,6 +23,7 @@ import { getCurrentPlan } from '@/lib/billing/plan'
 import { createCompanyHierarchy } from '@/lib/branches'
 import { initializeSalonActivation } from '@/lib/commissions/activation'
 import type { TenantDb } from '@/lib/db/tenant-context'
+import { setTenantContextOnClient } from '@/lib/db/tenant-context'
 import {
   UNSETTLED_ONLINE_PAYMENT_SQL,
   countUnsettledOnlinePayments,
@@ -747,6 +748,37 @@ export async function DELETE(request: NextRequest) {
       await adminClient.query('DELETE FROM account_tenants WHERE tenant_id = $1', [tenantId])
       await adminClient.query('DELETE FROM subscriptions WHERE tenant_id = $1', [tenantId])
 
+      // ── Step 2b: The staff file of the company (station 4.13, T073) ──
+      //
+      // The rows of the staff file are removed here, before the generic sweep,
+      // and the inbox records of their reminders are removed with them: the
+      // sweep of the next step switches the triggers of the database off, so
+      // the cleanup trigger of the station would never run.
+      //
+      // The context of the company is set inside the transaction that is
+      // already open, and the guard of the individual removal is never called:
+      // the erasure of a company is not the removal of a document.
+      await setTenantContextOnClient(adminClient, tenantId)
+
+      const staffRemindersRes = await adminClient.query(
+        'SELECT notification_id FROM public.staff_document_reminders WHERE tenant_id = $1',
+        [tenantId],
+      )
+
+      const staffNotificationIds = staffRemindersRes.rows
+        .map((row) => row.notification_id as string)
+        .filter((id) => typeof id === 'string')
+
+      if (staffNotificationIds.length > 0) {
+        await adminClient.query(
+          "DELETE FROM public.account_notifications WHERE id = ANY($1::uuid[]) AND type = 'staff_document_expiry'",
+          [staffNotificationIds],
+        )
+      }
+
+      await adminClient.query('DELETE FROM public.staff_document_reminders WHERE tenant_id = $1', [tenantId])
+      await adminClient.query('DELETE FROM public.staff_documents WHERE tenant_id = $1', [tenantId])
+
       // ── Step 3: Delete non-tenant child tables that FK-reference tenant parents ──
       const childFKRes = await adminClient.query(`
         SELECT DISTINCT kcu.table_name AS child_table, kcu.column_name AS child_column, ccu.table_name AS parent_table
@@ -802,6 +834,13 @@ export async function DELETE(request: NextRequest) {
     // Exactly the keys of the listing above are removed: a key written under
     // the business code after the listing (by a company that took the code in
     // the meantime) is not one of them, and stays in the bucket.
+    //
+    // Station 4.13: the objects of the staff file of the company are part of
+    // that listing: they live under the identifier of the company
+    // ('private/staff-documents/{tenantId}/'), and the listing takes only the
+    // objects of THIS company. The removal of the objects of the staff file
+    // is therefore the one of the platform, and no second path of the station
+    // removes them.
     try {
       const deletedCount = await deleteTenantFileKeys(tenantFileKeys)
       if (deletedCount > 0) {

@@ -9,6 +9,7 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { isBranchParentedAttachmentType } from '@/lib/files/attachment-access'
+import { isReservedPathUrl } from '@/lib/files/reserved-key-spaces'
 
 const SAFE_INLINE_IMAGE_TYPES = new Set([
   'image/jpeg',
@@ -70,6 +71,19 @@ export async function GET(
 
       if (file.isFolder) {
         return NextResponse.json({ error: 'Cannot view a folder' }, { status: 400 })
+      }
+      // Station 4.13, P3-6: the objects of the reserved namespace of the
+      // staff file are served by the station alone, with its own
+      // permission. The general path of the platform never streams them
+      // and never hands out a public url of the CDN for them.
+      //
+      // Station 4.13, P1-2: this path serves a VARIANT of the bytes of a
+      // file, so the whole reserved space is refused, by its prefix: a
+      // thumbnail of a document of the staff file is not a key of the staff
+      // file, and it is still the bytes of the staff file.
+      if (isReservedPathUrl(file.fileUrl) ||
+        isReservedPathUrl(file.thumbnailUrl)) {
+        return NextResponse.json({ error: 'File not found on storage' }, { status: 404 })
       }
 
       // ETag support — skip re-download if browser already has this version
