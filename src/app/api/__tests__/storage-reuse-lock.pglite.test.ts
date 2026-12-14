@@ -381,7 +381,7 @@ describe('a writer that reuses a stored object locks its source first (PGlite)',
         await tx.delete(schema.files).where(and(eq(schema.files.attachedToType, 'vehicle-type'), eq(schema.files.attachedToId, VEHICLE_TYPE_ID)))
         await tx.delete(schema.vehicleTypeDiagramViews).where(eq(schema.vehicleTypeDiagramViews.vehicleTypeId, VEHICLE_TYPE_ID))
         await tx.insert(schema.vehicleTypeDiagramViews).values({
-          tenantId: TENANT_ID, vehicleTypeId: VEHICLE_TYPE_ID, viewName: 'top', imageUrl: 'private/' + SLUG + '/view-only.png', sortOrder: 0,
+          tenantId: TENANT_ID, vehicleTypeId: VEHICLE_TYPE_ID, viewName: 'top', imageUrl: '/storage/private/' + SLUG + '/view-only.png', sortOrder: 0,
         })
       })
       mockDelete.mockClear()

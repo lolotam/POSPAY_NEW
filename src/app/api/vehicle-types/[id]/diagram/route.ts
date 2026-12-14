@@ -176,8 +176,12 @@ export async function POST(
         ))
         .orderBy(files.id)
         .for('update')
-      const [ownView] = await db.select({ imageUrl: vehicleTypeDiagramViews.imageUrl }).from(vehicleTypeDiagramViews)
+      // The view rewritten below is this locked row, by id, so the url checked
+      // and released is the url replaced (#262 round 2).
+      const [ownView] = await db.select({ id: vehicleTypeDiagramViews.id, imageUrl: vehicleTypeDiagramViews.imageUrl }).from(vehicleTypeDiagramViews)
         .where(and(eq(vehicleTypeDiagramViews.vehicleTypeId, id), eq(vehicleTypeDiagramViews.tenantId, session.user.tenantId)))
+        .orderBy(vehicleTypeDiagramViews.sortOrder, vehicleTypeDiagramViews.id)
+        .limit(1)
         .for('update')
       const replacedUrls = await diagramObjectUrls(db, session.user.tenantId, oldFiles, ownView ? [ownView.imageUrl] : [])
       // A private object cannot be removed without the private bucket: refused
@@ -234,12 +238,7 @@ export async function POST(
 
       // Update/create diagram view for backward compat.
       // Only this tenant's own view: shared (tenant_id IS NULL) views are never edited here.
-      const existingView = await db.query.vehicleTypeDiagramViews.findFirst({
-        where: and(
-          eq(vehicleTypeDiagramViews.vehicleTypeId, id),
-          eq(vehicleTypeDiagramViews.tenantId, session.user.tenantId)
-        ),
-      })
+      const existingView = ownView
 
       if (existingView) {
         await db.update(vehicleTypeDiagramViews)
@@ -344,7 +343,7 @@ export async function DELETE(
         ))
         .orderBy(files.id)
         .for('update')
-      const ownViews = await db.select({ imageUrl: vehicleTypeDiagramViews.imageUrl }).from(vehicleTypeDiagramViews)
+      const ownViews = await db.select({ id: vehicleTypeDiagramViews.id, imageUrl: vehicleTypeDiagramViews.imageUrl }).from(vehicleTypeDiagramViews)
         .where(and(eq(vehicleTypeDiagramViews.vehicleTypeId, id), eq(vehicleTypeDiagramViews.tenantId, session.user.tenantId)))
         .for('update')
       const removedUrls = await diagramObjectUrls(db, session.user.tenantId, diagramFiles, ownViews.map((view) => view.imageUrl))
@@ -359,11 +358,15 @@ export async function DELETE(
       }
 
       // Delete only this tenant's own diagram views, never shared (tenant_id IS NULL) ones
-      await db.delete(vehicleTypeDiagramViews)
-        .where(and(
-          eq(vehicleTypeDiagramViews.vehicleTypeId, id),
-          eq(vehicleTypeDiagramViews.tenantId, session.user.tenantId)
-        ))
+      // Only the views locked and checked above, by id: a view created after
+      // that read (diagram-views) is not removed with an unchecked object.
+      if (ownViews.length > 0) {
+        await db.delete(vehicleTypeDiagramViews)
+          .where(and(
+            inArray(vehicleTypeDiagramViews.id, ownViews.map((view) => view.id)),
+            eq(vehicleTypeDiagramViews.tenantId, session.user.tenantId)
+          ))
+      }
 
       logAndBroadcast(session.user.tenantId, 'vehicle-type', 'updated', id)
       invalidateStorageCache(session.user.tenantId)
