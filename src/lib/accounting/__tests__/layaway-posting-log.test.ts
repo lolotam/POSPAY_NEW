@@ -42,4 +42,16 @@ describe('logLayawayPostingRefusal', () => {
     const [, logged] = (logError as jest.Mock).mock.calls[0]
     expect((logged as Error).message).toBe('GL_POSTING_FAILED: the ledger refused the layaway payment (unknown)')
   })
+  it('logs the kind from the fixed list even when the name changes between two reads', () => {
+    ;(logError as jest.Mock).mockClear()
+    const cause = new Error('boom')
+    let reads = 0
+    Object.defineProperty(cause, 'name', { get: () => (reads++ === 0 ? 'DrizzleQueryError' : RAW_SQL) })
+
+    logLayawayPostingRefusal('api/layaways', new LayawayPostingFailedError('the ledger refused the voucher', { cause }), TENANT_ID)
+
+    const [, logged] = (logError as jest.Mock).mock.calls[0]
+    expect((logged as Error).message).toBe('GL_POSTING_FAILED: the ledger refused the layaway payment (DrizzleQueryError)')
+    expect((logged as Error).stack).not.toMatch(/gl_entries|insert into/i)
+  })
 })

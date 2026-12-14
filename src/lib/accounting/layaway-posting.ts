@@ -128,5 +128,8 @@ const KNOWN_REFUSAL_KINDS = ['DrizzleQueryError', 'AccountingPeriodClosedError',
 
 function refusalKind(cause: unknown): string {
   if (!(cause instanceof Error)) return 'unknown'
-  return (KNOWN_REFUSAL_KINDS as readonly string[]).includes(cause.name) ? cause.name : 'unknown'
+  // The name is read ONCE, and the answer is the constant of the list, never
+  // the name itself: a name read twice can change between the two reads.
+  const name: unknown = cause.name
+  return KNOWN_REFUSAL_KINDS.find((kind) => kind === name) ?? 'unknown'
 }
