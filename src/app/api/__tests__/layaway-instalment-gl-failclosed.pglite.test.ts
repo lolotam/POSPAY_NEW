@@ -15,7 +15,7 @@
 
 
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
-import { eq } from 'drizzle-orm'
+import { and, eq, inArray } from 'drizzle-orm'
 import { NextRequest } from 'next/server'
 import { createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
 
@@ -76,6 +76,7 @@ jest.mock('@/lib/notifications/auto-trigger', () => ({
 
 import { closeAllPools, db } from '@/lib/db'
 import * as schema from '@/lib/db/schema'
+import { GL_POSTING_FAILED_MESSAGE } from '@/lib/accounting/layaway-posting'
 import { POST as addLayawayPayment } from '@/app/api/layaways/[id]/payments/route'
 import { POST as createLayaway } from '@/app/api/layaways/route'
 const TENANT_ID = '11111111-1111-4111-8111-1111111111c1'
@@ -205,7 +206,7 @@ async function seedOpenLayaway(): Promise<void> {
   })
 }
 
-async function pay(amount: string, paymentMethod: 'cash' | 'card' = 'cash'): Promise<RouteAnswer> {
+async function pay(amount: string, paymentMethod: 'cash' | 'card' | 'knet' = 'cash'): Promise<RouteAnswer> {
   return readAnswer(
     await addLayawayPayment(
       postRequest(`http://localhost/api/layaways/${LAYAWAY_ID}/payments`, { amount, paymentMethod }),
@@ -248,13 +249,81 @@ async function expectNothingCreated(glBefore: number): Promise<void> {
 
 /** Nothing of the instalment was kept: no receipt, no paid amount, no ledger row. */
 async function expectNothingSaved(glBefore: number): Promise<void> {
-  const receipts = await db.select().from(schema.layawayPayments).where(eq(schema.layawayPayments.layawayId, LAYAWAY_ID))
+  const receipts = await db
+    .select()
+    .from(schema.layawayPayments)
+    .where(and(
+      eq(schema.layawayPayments.tenantId, TENANT_ID),
+      eq(schema.layawayPayments.layawayId, LAYAWAY_ID),
+    ))
   expect(receipts).toHaveLength(0)
-  const [layaway] = await db.select().from(schema.layaways).where(eq(schema.layaways.id, LAYAWAY_ID))
+  const [layaway] = await db
+    .select()
+    .from(schema.layaways)
+    .where(and(
+      eq(schema.layaways.tenantId, TENANT_ID),
+      eq(schema.layaways.id, LAYAWAY_ID),
+    ))
   expect(layaway.paidAmount).toBe('0.000')
   expect(layaway.balanceDue).toBe('20.000')
   expect(layaway.status).toBe('active')
   expect((await glRows()).length).toBe(glBefore)
+}
+
+/** The stored balance of accounts, as the ledger keeps it. */
+async function storedBalances(accountIds: string[]): Promise<Record<string, string>> {
+  const rows = await db
+    .select({ id: schema.chartOfAccounts.id, balance: schema.chartOfAccounts.balance })
+    .from(schema.chartOfAccounts)
+    .where(and(
+      eq(schema.chartOfAccounts.tenantId, TENANT_ID),
+      inArray(schema.chartOfAccounts.id, accountIds),
+    ))
+  return Object.fromEntries(rows.map((row) => [row.id, row.balance]))
+}
+
+/**
+ * A trigger of the database that refuses the second leg of a voucher: the
+ * writer of the ledger writes the first leg and moves the balance of its
+ * account, and the insert of the second leg fails.
+ *
+ * The refusal happens AFTER a row was written, so the test proves that the
+ * transaction of the route rolls the first leg back and leaves the balance of
+ * the account as it was.
+ */
+async function installFailingGlTrigger(accountId: string): Promise<void> {
+  await pglite.exec(`
+    CREATE SEQUENCE IF NOT EXISTS r34_gl_insert_seq;
+    CREATE OR REPLACE FUNCTION r34_fail_gl_insert() RETURNS trigger AS $body$
+    BEGIN
+      -- The counter of the sequence is NOT rolled back with the transaction,
+      -- so it tells how many inserts the writer of the ledger really tried.
+      PERFORM nextval('r34_gl_insert_seq');
+      IF NEW.account_id = '${accountId}'::uuid THEN
+        RAISE EXCEPTION 'simulated failure of the writer of the ledger';
+      END IF;
+      RETURN NEW;
+    END;
+    $body$ LANGUAGE plpgsql;
+    CREATE TRIGGER r34_fail_gl_insert_trigger
+      BEFORE INSERT ON gl_entries
+      FOR EACH ROW EXECUTE FUNCTION r34_fail_gl_insert();
+  `)
+}
+
+/** How many inserts of the ledger the writer really tried. */
+async function glInsertAttempts(): Promise<number> {
+  const result = await pglite.query<{ last_value: number }>('SELECT last_value FROM r34_gl_insert_seq')
+  return Number(result.rows[0]?.last_value ?? 0)
+}
+
+/** Takes the trigger of the writer of the ledger away. */
+async function removeFailingGlTrigger(): Promise<void> {
+  await pglite.exec(`
+    DROP TRIGGER IF EXISTS r34_fail_gl_insert_trigger ON gl_entries;
+    DROP FUNCTION IF EXISTS r34_fail_gl_insert();
+    DROP SEQUENCE IF EXISTS r34_gl_insert_seq;
+  `)
 }
 
 describe('R34: an instalment whose posting fails is not saved (PGlite)', () => {
@@ -401,18 +470,34 @@ describe('R34: an instalment whose posting fails is not saved (PGlite)', () => {
     jest.clearAllMocks()
     mockCompanySession = buildSession()
 
-    await db.delete(schema.glEntries)
-    await db.delete(schema.activityLogs)
-    await db.delete(schema.documentCounters)
-    await db.delete(schema.customerCreditTransactions)
-    await db.delete(schema.layawayPayments)
-    await db.delete(schema.layawayItems)
-    await db.delete(schema.layaways)
-    await db.delete(schema.payments)
-    await db.delete(schema.saleItems)
-    await db.delete(schema.sales)
-    await db.update(schema.customers).set({ balance: '0.000' }).where(eq(schema.customers.id, CUSTOMER_ID))
-    await setSettings({ autoPostSales: true, defaultAdvanceReceivedAccountId: ACC_ADVANCE, defaultCashAccountId: ACC_CASH })
+    // The cleanup of the fixtures touches the rows of THIS company only.
+    await db.delete(schema.glEntries).where(eq(schema.glEntries.tenantId, TENANT_ID))
+    await db.delete(schema.activityLogs).where(eq(schema.activityLogs.tenantId, TENANT_ID))
+    await db.delete(schema.documentCounters).where(eq(schema.documentCounters.tenantId, TENANT_ID))
+    await db.delete(schema.customerCreditTransactions).where(eq(schema.customerCreditTransactions.tenantId, TENANT_ID))
+    await db.delete(schema.layawayPayments).where(eq(schema.layawayPayments.tenantId, TENANT_ID))
+    await db.delete(schema.layawayItems).where(eq(schema.layawayItems.tenantId, TENANT_ID))
+    await db.delete(schema.layaways).where(eq(schema.layaways.tenantId, TENANT_ID))
+    await db.delete(schema.payments).where(eq(schema.payments.tenantId, TENANT_ID))
+    await db.delete(schema.saleItems).where(eq(schema.saleItems.tenantId, TENANT_ID))
+    await db.delete(schema.sales).where(eq(schema.sales.tenantId, TENANT_ID))
+    // The mode of payment of KNET is written by the first KNET tender of the
+    // company, so the cleanup takes it away before every test.
+    await db.delete(schema.modesOfPayment).where(eq(schema.modesOfPayment.tenantId, TENANT_ID))
+    await db
+      .update(schema.customers)
+      .set({ balance: '0.000' })
+      .where(and(
+        eq(schema.customers.tenantId, TENANT_ID),
+        eq(schema.customers.id, CUSTOMER_ID),
+      ))
+    await setSettings({
+      autoPostSales: true,
+      defaultAdvanceReceivedAccountId: ACC_ADVANCE,
+      defaultCashAccountId: ACC_CASH,
+      defaultBankAccountId: ACC_BANK,
+      currentFiscalYearId: FY_ID,
+    })
     await db.update(schema.chartOfAccounts).set({ isActive: true }).where(eq(schema.chartOfAccounts.tenantId, TENANT_ID))
   })
 
@@ -433,7 +518,13 @@ describe('R34: an instalment whose posting fails is not saved (PGlite)', () => {
 
   it('refuses the instalment and keeps nothing when the ledger refuses the posting (inactive cash account)', async () => {
     await seedOpenLayaway()
-    await db.update(schema.chartOfAccounts).set({ isActive: false }).where(eq(schema.chartOfAccounts.id, ACC_CASH))
+    await db
+      .update(schema.chartOfAccounts)
+      .set({ isActive: false })
+      .where(and(
+        eq(schema.chartOfAccounts.tenantId, TENANT_ID),
+        eq(schema.chartOfAccounts.id, ACC_CASH),
+      ))
     const before = (await glRows()).length
 
     const answer = await pay('4.000')
@@ -469,7 +560,13 @@ describe('R34: an instalment whose posting fails is not saved (PGlite)', () => {
   // transaction as the create: a refusal of the ledger rolls the whole create
   // back, so no layaway, no line, no receipt and no ledger row are kept.
   it('refuses the layaway with a deposit and keeps nothing when the ledger refuses the posting (inactive cash account)', async () => {
-    await db.update(schema.chartOfAccounts).set({ isActive: false }).where(eq(schema.chartOfAccounts.id, ACC_CASH))
+    await db
+      .update(schema.chartOfAccounts)
+      .set({ isActive: false })
+      .where(and(
+        eq(schema.chartOfAccounts.tenantId, TENANT_ID),
+        eq(schema.chartOfAccounts.id, ACC_CASH),
+      ))
     const before = (await glRows()).length
 
     const answer = await createLayawayWithDeposit('5.000')
@@ -502,5 +599,97 @@ describe('R34: an instalment whose posting fails is not saved (PGlite)', () => {
     const receipts = await db.select().from(schema.layawayPayments).where(eq(schema.layawayPayments.tenantId, TENANT_ID))
     expect(receipts).toHaveLength(1)
     expect(receipts[0].amount).toBe('5.000')
+  })
+
+  // The money of a KNET tender is money of the bank, never money of the
+  // drawer (station 3.4, decision D1).
+  it('posts a KNET instalment to the bank account of the company and never to its cash account', async () => {
+    await seedOpenLayaway()
+
+    const answer = await pay('4.000', 'knet')
+    expect(answer.status).toBe(200)
+
+    const voucher = await voucherRows('layaway_payment', LAYAWAY_ID)
+    expect(voucher).toHaveLength(2)
+    expect(voucher).toContainEqual(expect.objectContaining({ accountId: ACC_BANK, debit: '4.000' }))
+    expect(voucher).toContainEqual(expect.objectContaining({ accountId: ACC_ADVANCE, credit: '4.000' }))
+    expect(voucher.some((row) => row.accountId === ACC_CASH)).toBe(false)
+  })
+
+  it('refuses a KNET instalment and keeps nothing when the company has no bank account', async () => {
+    await seedOpenLayaway()
+    // The company has no mode of payment for KNET and no bank account: the
+    // money of a KNET instalment may never land in the cash account, so the
+    // voucher is refused (a missing account of the company, 400).
+    await setSettings({ defaultBankAccountId: null })
+    await db
+      .delete(schema.modesOfPayment)
+      .where(and(
+        eq(schema.modesOfPayment.tenantId, TENANT_ID),
+        eq(schema.modesOfPayment.methodKey, 'knet'),
+      ))
+    const before = (await glRows()).length
+    const balancesBefore = await storedBalances([ACC_CASH, ACC_BANK])
+
+    const answer = await pay('4.000', 'knet')
+    expect(answer.status).toBe(400)
+    expect((answer.body as { code?: string }).code).toBe('GL_ACCOUNTS_MISSING')
+    await expectNothingSaved(before)
+    expect(await storedBalances([ACC_CASH, ACC_BANK])).toEqual(balancesBefore)
+  })
+
+  it('answers a refusal of the ledger with the fixed sentence of the registry and never with the reason of the server', async () => {
+    await seedOpenLayaway()
+    await db
+      .update(schema.chartOfAccounts)
+      .set({ isActive: false })
+      .where(and(
+        eq(schema.chartOfAccounts.tenantId, TENANT_ID),
+        eq(schema.chartOfAccounts.id, ACC_CASH),
+      ))
+
+    const answer = await pay('4.000')
+    expect(answer.status).toBe(409)
+    const body = answer.body as { error?: string; code?: string }
+    expect(body.code).toBe('GL_POSTING_FAILED')
+    expect(body.error).toBe(GL_POSTING_FAILED_MESSAGE)
+    // The reason of the server (here: the name of the inactive account) never
+    // reaches the caller.
+    expect(body.error).not.toContain('Cash')
+  })
+
+  // The writer of the ledger can fail AFTER the first leg was written: the
+  // transaction of the route has to roll that leg back as well, and the
+  // balance of the account it moved has to stay as it was.
+  it('refuses the instalment and rolls the first leg back when the writer of the ledger fails after it', async () => {
+    await seedOpenLayaway()
+    const before = (await glRows()).length
+    const balancesBefore = await storedBalances([ACC_CASH, ACC_ADVANCE])
+
+    await installFailingGlTrigger(ACC_ADVANCE)
+    let attempts = 0
+    const answer = await (async () => {
+      try {
+        const result = await pay('4.000')
+        // The counter is read before the trigger is taken away.
+        attempts = await glInsertAttempts()
+        return result
+      } finally {
+        await removeFailingGlTrigger()
+      }
+    })()
+
+    expect(answer.status).toBe(409)
+    expect((answer.body as { code?: string }).code).toBe('GL_POSTING_FAILED')
+    // The writer tried TWO inserts: the first leg was written, and the second
+    // one failed. The counter of the sequence is not rolled back with the
+    // transaction, so it still says it.
+    expect(attempts).toBe(2)
+    // Nothing of the instalment was kept: no receipt, no paid amount, no row
+    // of the ledger.
+    await expectNothingSaved(before)
+    expect(await voucherRows('layaway_payment', LAYAWAY_ID)).toHaveLength(0)
+    // The balance of both accounts is as it was before the voucher.
+    expect(await storedBalances([ACC_CASH, ACC_ADVANCE])).toEqual(balancesBefore)
   })
 })

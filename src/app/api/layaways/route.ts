@@ -380,6 +380,11 @@ export async function POST(request: NextRequest) {
     // (409).
     const postingRefusal = layawayPostingRefusal(error)
     if (postingRefusal) {
+      // The reason of the refusal never leaves the server: the answer of the
+      // route carries the fixed sentence of the code, and the error that
+      // caused the refusal (the cause of the error) goes to the log.
+      const cause = error instanceof Error && error.cause ? error.cause : error
+      logError('api/layaways', cause)
       return NextResponse.json(postingRefusal.body, { status: postingRefusal.status })
     }
 

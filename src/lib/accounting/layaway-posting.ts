@@ -1,3 +1,5 @@
+import enErrors from '../../../messages/en/errors.json'
+
 /**
  * The refusals of the posting of a layaway deposit or instalment (R34).
  *
@@ -20,6 +22,21 @@ export const GL_ACCOUNTS_MISSING_CODE = 'GL_ACCOUNTS_MISSING'
 
 /** The code of a posting the ledger refused for any other reason. */
 export const GL_POSTING_FAILED_CODE = 'GL_POSTING_FAILED'
+
+/**
+ * The sentence of a refusal of the ledger, in English.
+ *
+ * The answer of a refusal of the ledger is ALWAYS this sentence: the reason of
+ * the refusal stays inside the server (in the `cause` of the error, for the
+ * log), and the caller never sees it. A sentence of the server can carry the
+ * SQL of the query that failed and the values it carried, and that has no
+ * business in the answer of a route.
+ *
+ * The sentence is the one of the registry of the messages
+ * (`messages/en/errors.json`), so the code and its sentence never drift
+ * apart.
+ */
+export const GL_POSTING_FAILED_MESSAGE: string = enErrors.codes.GL_POSTING_FAILED
 
 /** A required account of the voucher of the payment is not configured. */
 export class LayawayPostingAccountsMissingError extends Error {
@@ -63,10 +80,13 @@ export function layawayPostingRefusal(error: unknown): LayawayPostingRefusal | n
   }
 
   if (error instanceof LayawayPostingFailedError) {
+    // The answer of a refusal of the ledger is the fixed sentence of the
+    // registry: the message of the error (and the reason it carries in its
+    // `cause`) stays inside the server, for the log.
     return {
       status: 409,
       body: {
-        error: `The payment could not be posted to the ledger: ${error.message}`,
+        error: GL_POSTING_FAILED_MESSAGE,
         code: GL_POSTING_FAILED_CODE,
       },
     }
