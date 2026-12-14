@@ -1,6 +1,6 @@
 {
   "id": "de619f60-e50d-4f42-b05f-08a61f7d02f2",
-  "prevId": "febfa000-9d59-42f0-8496-174f17cb7735",
+  "prevId": "5a553920-69ba-4bf6-b023-12628af7a498",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -4779,7 +4779,7 @@
             }
           ],
           "isUnique": true,
-          "where": "\"commission_payouts\".\"origin\" = 'salon' and \"commission_payouts\".\"status\" = 'draft'",
+          "where": "\"commission_payouts\".\"origin\" = 'salon' AND \"commission_payouts\".\"status\" = 'draft'::payout_status",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -4858,7 +4858,7 @@
       "checkConstraints": {
         "salon_payout_statement_ck": {
           "name": "salon_payout_statement_ck",
-          "value": "(\"commission_payouts\".\"origin\" in ('legacy', 'salon') and (\"commission_payouts\".\"origin\" = 'legacy' or (\"commission_payouts\".\"employee_name\" is not null and length(btrim(\"commission_payouts\".\"employee_name\")) > 0 and \"commission_payouts\".\"currency\" is not null and \"commission_payouts\".\"currency\" in ('KWD', 'BHD', 'OMR', 'SAR', 'AED', 'QAR') and \"commission_payouts\".\"period_start\" is not null and \"commission_payouts\".\"period_end\" is not null and extract(day from \"commission_payouts\".\"period_start\") = 1 and \"commission_payouts\".\"period_end\" = (date_trunc('month', \"commission_payouts\".\"period_start\"::timestamp) + interval '1 month' - interval '1 day')::date and \"commission_payouts\".\"edition\" is not null and \"commission_payouts\".\"edition\" >= 1 and \"commission_payouts\".\"commissions_count\" >= 1 and \"commission_payouts\".\"created_by\" is not null and \"commission_payouts\".\"salary_slip_id\" is null and \"commission_payouts\".\"status\" in ('draft', 'approved', 'paid') and (\"commission_payouts\".\"status\" = 'draft' and \"commission_payouts\".\"approved_by\" is null and \"commission_payouts\".\"approved_at\" is null and \"commission_payouts\".\"disposition\" is null and \"commission_payouts\".\"paid_by\" is null and \"commission_payouts\".\"paid_at\" is null and \"commission_payouts\".\"payment_method\" is null and \"commission_payouts\".\"payment_reference\" is null and \"commission_payouts\".\"settled_amount\" is null and \"commission_payouts\".\"auto_posted\" is null and \"commission_payouts\".\"posting_note\" is null or (\"commission_payouts\".\"status\" = 'approved' and \"commission_payouts\".\"approved_by\" is not null and \"commission_payouts\".\"approved_at\" is not null and \"commission_payouts\".\"disposition\" is not null and \"commission_payouts\".\"disposition\" in ('payable', 'closed_zero', 'carry_forward') and \"commission_payouts\".\"paid_by\" is null and \"commission_payouts\".\"paid_at\" is null and \"commission_payouts\".\"payment_method\" is null and \"commission_payouts\".\"payment_reference\" is null and \"commission_payouts\".\"settled_amount\" is null and \"commission_payouts\".\"auto_posted\" is null and \"commission_payouts\".\"posting_note\" is null or (\"commission_payouts\".\"status\" = 'paid' and \"commission_payouts\".\"approved_by\" is not null and \"commission_payouts\".\"approved_at\" is not null and \"commission_payouts\".\"disposition\" is not null and \"commission_payouts\".\"disposition\" = 'payable' and \"commission_payouts\".\"paid_by\" is not null and \"commission_payouts\".\"paid_at\" is not null and \"commission_payouts\".\"payment_method\" is not null and \"commission_payouts\".\"payment_method\" = 'bank_transfer' and \"commission_payouts\".\"payment_reference\" is not null and \"commission_payouts\".\"payment_reference\" = btrim(\"commission_payouts\".\"payment_reference\") and length(\"commission_payouts\".\"payment_reference\") between 1 and 255 and \"commission_payouts\".\"settled_amount\" is not null and \"commission_payouts\".\"settled_amount\" > 0 and \"commission_payouts\".\"settled_amount\" = round(\"commission_payouts\".\"total_amount\", case when \"commission_payouts\".\"currency\" in ('KWD', 'BHD', 'OMR') then 3 else 2 end) and \"commission_payouts\".\"auto_posted\" is not null and ((\"commission_payouts\".\"auto_posted\" and \"commission_payouts\".\"posting_note\" is null) or (not \"commission_payouts\".\"auto_posted\" and \"commission_payouts\".\"posting_note\" is not null and \"commission_payouts\".\"posting_note\" = 'posting skipped: auto-post off'))))))))"
+          "value": "\"commission_payouts\".\"origin\" IN ('legacy', 'salon')\n      AND (\n        \"commission_payouts\".\"origin\" = 'legacy'\n        OR (\n          \"commission_payouts\".\"employee_name\" IS NOT NULL AND length(btrim(\"commission_payouts\".\"employee_name\")) > 0\n          AND \"commission_payouts\".\"currency\" IS NOT NULL\n          AND \"commission_payouts\".\"currency\" IN ('KWD', 'BHD', 'OMR', 'SAR', 'AED', 'QAR')\n          AND \"commission_payouts\".\"period_start\" IS NOT NULL AND \"commission_payouts\".\"period_end\" IS NOT NULL\n          AND extract(day FROM \"commission_payouts\".\"period_start\") = 1\n          AND \"commission_payouts\".\"period_end\" = (date_trunc('month', \"commission_payouts\".\"period_start\"::timestamp) + interval '1 month' - interval '1 day')::date\n          AND \"commission_payouts\".\"edition\" IS NOT NULL AND \"commission_payouts\".\"edition\" >= 1\n          AND \"commission_payouts\".\"commissions_count\" >= 1\n          AND \"commission_payouts\".\"created_by\" IS NOT NULL\n          AND \"commission_payouts\".\"salary_slip_id\" IS NULL\n          AND \"commission_payouts\".\"status\" IN ('draft', 'approved', 'paid')\n          AND (\n            (\n              \"commission_payouts\".\"status\" = 'draft'\n              AND \"commission_payouts\".\"approved_by\" IS NULL AND \"commission_payouts\".\"approved_at\" IS NULL\n              AND \"commission_payouts\".\"disposition\" IS NULL\n              AND \"commission_payouts\".\"paid_by\" IS NULL AND \"commission_payouts\".\"paid_at\" IS NULL\n              AND \"commission_payouts\".\"payment_method\" IS NULL AND \"commission_payouts\".\"payment_reference\" IS NULL\n              AND \"commission_payouts\".\"settled_amount\" IS NULL\n              AND \"commission_payouts\".\"auto_posted\" IS NULL AND \"commission_payouts\".\"posting_note\" IS NULL\n            )\n            OR (\n              \"commission_payouts\".\"status\" = 'approved'\n              AND \"commission_payouts\".\"approved_by\" IS NOT NULL AND \"commission_payouts\".\"approved_at\" IS NOT NULL\n              AND \"commission_payouts\".\"disposition\" IS NOT NULL\n              AND \"commission_payouts\".\"disposition\" IN ('payable', 'closed_zero', 'carry_forward')\n              AND \"commission_payouts\".\"paid_by\" IS NULL AND \"commission_payouts\".\"paid_at\" IS NULL\n              AND \"commission_payouts\".\"payment_method\" IS NULL AND \"commission_payouts\".\"payment_reference\" IS NULL\n              AND \"commission_payouts\".\"settled_amount\" IS NULL\n              AND \"commission_payouts\".\"auto_posted\" IS NULL AND \"commission_payouts\".\"posting_note\" IS NULL\n            )\n            OR (\n              -- A paid statement settles an amount: it is PAYABLE and never\n              -- carried forward.\n              \"commission_payouts\".\"status\" = 'paid'\n              AND \"commission_payouts\".\"approved_by\" IS NOT NULL AND \"commission_payouts\".\"approved_at\" IS NOT NULL\n              AND \"commission_payouts\".\"disposition\" IS NOT NULL AND \"commission_payouts\".\"disposition\" = 'payable'\n              AND \"commission_payouts\".\"paid_by\" IS NOT NULL AND \"commission_payouts\".\"paid_at\" IS NOT NULL\n              AND \"commission_payouts\".\"payment_method\" IS NOT NULL\n              AND \"commission_payouts\".\"payment_method\" = 'bank_transfer'\n              AND \"commission_payouts\".\"payment_reference\" IS NOT NULL\n              AND \"commission_payouts\".\"payment_reference\" = btrim(\"commission_payouts\".\"payment_reference\")\n              AND length(\"commission_payouts\".\"payment_reference\") BETWEEN 1 AND 255\n              AND \"commission_payouts\".\"settled_amount\" IS NOT NULL AND \"commission_payouts\".\"settled_amount\" > 0\n              -- The settled amount is the exact approved amount rounded at the\n              -- precision of the currency of the statement: the three decimals\n              -- of KWD, BHD and OMR, the two of SAR, AED and QAR. A settlement\n              -- may never settle another amount (P2-3 of the review of the\n              -- station).\n              AND \"commission_payouts\".\"settled_amount\" = round(\"commission_payouts\".\"total_amount\", CASE WHEN \"commission_payouts\".\"currency\" IN ('KWD', 'BHD', 'OMR') THEN 3 ELSE 2 END)\n              AND \"commission_payouts\".\"auto_posted\" IS NOT NULL\n              AND (\n                (\"commission_payouts\".\"auto_posted\" AND \"commission_payouts\".\"posting_note\" IS NULL)\n                OR (\n                  NOT \"commission_payouts\".\"auto_posted\" AND \"commission_payouts\".\"posting_note\" IS NOT NULL\n                  AND \"commission_payouts\".\"posting_note\" = 'posting skipped: auto-post off'\n                )\n              )\n            )\n          )\n        )\n      )"
         }
       },
       "isRLSEnabled": false
@@ -10147,6 +10147,36 @@
           "primaryKey": false,
           "notNull": false
         },
+        "branch_id": {
+          "name": "branch_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "private_file_url": {
+          "name": "private_file_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "private_copied_at": {
+          "name": "private_copied_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "linked_from_file_id": {
+          "name": "linked_from_file_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "link_source_branch_id": {
+          "name": "link_source_branch_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "thumbnail_url": {
           "name": "thumbnail_url",
           "type": "text",
@@ -10272,6 +10302,48 @@
           "method": "btree",
           "with": {}
         },
+        "idx_files_link_source_branch": {
+          "name": "idx_files_link_source_branch",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "link_source_branch_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_files_linked_from": {
+          "name": "idx_files_linked_from",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "linked_from_file_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "idx_files_original_file_id": {
           "name": "idx_files_original_file_id",
           "columns": [
@@ -10349,6 +10421,27 @@
             },
             {
               "expression": "attached_to_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_files_tenant_branch": {
+          "name": "idx_files_tenant_branch",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "branch_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -10482,6 +10575,21 @@
             "id"
           ],
           "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "files_tenant_branch_fk": {
+          "name": "files_tenant_branch_fk",
+          "tableFrom": "files",
+          "tableTo": "branches",
+          "columnsFrom": [
+            "tenant_id",
+            "branch_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "id"
+          ],
+          "onDelete": "no action",
           "onUpdate": "no action"
         }
       },
@@ -10776,6 +10884,12 @@
         },
         "provider_ref": {
           "name": "provider_ref",
+          "type": "varchar(100)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "provider_session_id": {
+          "name": "provider_session_id",
           "type": "varchar(100)",
           "primaryKey": false,
           "notNull": false
@@ -12582,6 +12696,18 @@
           "type": "varchar(500)",
           "primaryKey": false,
           "notNull": true
+        },
+        "private_photo_url": {
+          "name": "private_photo_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "private_copied_at": {
+          "name": "private_copied_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": false
         },
         "caption": {
           "name": "caption",
@@ -15877,6 +16003,18 @@
           "primaryKey": false,
           "notNull": true
         },
+        "submitted_quantity": {
+          "name": "submitted_quantity",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "legacy_baseline_quantity": {
+          "name": "legacy_baseline_quantity",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "status": {
           "name": "status",
           "type": "kitchen_order_status",
@@ -15886,7 +16024,57 @@
           "default": "'pending'"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "koi_verified_line": {
+          "name": "koi_verified_line",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "kitchen_order_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "restaurant_order_item_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"kitchen_order_items\".\"submitted_quantity\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "koi_line": {
+          "name": "koi_line",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "restaurant_order_item_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "kitchen_order_items_tenant_id_tenants_id_fk": {
           "name": "kitchen_order_items_tenant_id_tenants_id_fk",
@@ -15901,37 +16089,55 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "kitchen_order_items_kitchen_order_id_kitchen_orders_id_fk": {
-          "name": "kitchen_order_items_kitchen_order_id_kitchen_orders_id_fk",
+        "koi_batch_fk": {
+          "name": "koi_batch_fk",
           "tableFrom": "kitchen_order_items",
           "tableTo": "kitchen_orders",
           "columnsFrom": [
+            "tenant_id",
             "kitchen_order_id"
           ],
           "columnsTo": [
+            "tenant_id",
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "kitchen_order_items_restaurant_order_item_id_restaurant_order_items_id_fk": {
-          "name": "kitchen_order_items_restaurant_order_item_id_restaurant_order_items_id_fk",
+        "koi_line_fk": {
+          "name": "koi_line_fk",
           "tableFrom": "kitchen_order_items",
           "tableTo": "restaurant_order_items",
           "columnsFrom": [
+            "tenant_id",
             "restaurant_order_item_id"
           ],
           "columnsTo": [
+            "tenant_id",
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "kitchenOrderItems_tenant_id_id_key": {
+          "name": "kitchenOrderItems_tenant_id_id_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "tenant_id",
+            "id"
+          ]
+        }
+      },
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "koi_quantities": {
+          "name": "koi_quantities",
+          "value": "\"kitchen_order_items\".\"submitted_quantity\" > 0 AND \"kitchen_order_items\".\"legacy_baseline_quantity\" >= 0 AND num_nonnulls(\"kitchen_order_items\".\"submitted_quantity\", \"kitchen_order_items\".\"legacy_baseline_quantity\") <= 1"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.kitchen_orders": {
@@ -15957,6 +16163,18 @@
           "primaryKey": false,
           "notNull": true
         },
+        "batch_no": {
+          "name": "batch_no",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "left_screen_at": {
+          "name": "left_screen_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": false
+        },
         "status": {
           "name": "status",
           "type": "kitchen_order_status",
@@ -15980,7 +16198,35 @@
           "default": "now()"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "ko_reconcile": {
+          "name": "ko_reconcile",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "updated_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "kitchen_orders_tenant_id_tenants_id_fk": {
           "name": "kitchen_orders_tenant_id_tenants_id_fk",
@@ -15995,24 +16241,49 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "kitchen_orders_restaurant_order_id_restaurant_orders_id_fk": {
-          "name": "kitchen_orders_restaurant_order_id_restaurant_orders_id_fk",
+        "ko_order_fk": {
+          "name": "ko_order_fk",
           "tableFrom": "kitchen_orders",
           "tableTo": "restaurant_orders",
           "columnsFrom": [
+            "tenant_id",
             "restaurant_order_id"
           ],
           "columnsTo": [
+            "tenant_id",
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "kitchenOrders_tenant_id_id_key": {
+          "name": "kitchenOrders_tenant_id_id_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "tenant_id",
+            "id"
+          ]
+        },
+        "ko_batch": {
+          "name": "ko_batch",
+          "nullsNotDistinct": false,
+          "columns": [
+            "tenant_id",
+            "restaurant_order_id",
+            "batch_no"
+          ]
+        }
+      },
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "ko_number": {
+          "name": "ko_number",
+          "value": "\"kitchen_orders\".\"batch_no\" > 0"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.label_templates": {
@@ -26777,6 +27048,353 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.restaurant_order_item_voids": {
+      "name": "restaurant_order_item_voids",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_id": {
+          "name": "tenant_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "branch_id": {
+          "name": "branch_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "correction_id": {
+          "name": "correction_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "restaurant_order_id": {
+          "name": "restaurant_order_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "restaurant_order_item_id": {
+          "name": "restaurant_order_item_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kitchen_order_item_id": {
+          "name": "kitchen_order_item_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "quantity": {
+          "name": "quantity",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "unit_price": {
+          "name": "unit_price",
+          "type": "numeric(14, 3)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "value": {
+          "name": "value",
+          "type": "numeric(16, 3)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "voided_by": {
+          "name": "voided_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "voided_at": {
+          "name": "voided_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "pos_opening_entry_id": {
+          "name": "pos_opening_entry_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "acknowledged_by": {
+          "name": "acknowledged_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "acknowledged_at": {
+          "name": "acknowledged_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "void_allocation": {
+          "name": "void_allocation",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "kitchen_order_item_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "void_daily": {
+          "name": "void_daily",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "branch_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "voided_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "voided_by",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "void_shift": {
+          "name": "void_shift",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "pos_opening_entry_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "voided_by",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "void_outstanding": {
+          "name": "void_outstanding",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "branch_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "voided_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"restaurant_order_item_voids\".\"acknowledged_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "restaurant_order_item_voids_tenant_id_fkey": {
+          "name": "restaurant_order_item_voids_tenant_id_fkey",
+          "tableFrom": "restaurant_order_item_voids",
+          "tableTo": "tenants",
+          "columnsFrom": [
+            "tenant_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "restaurant_order_item_voids_tenant_id_branch_id_restaurant_fkey": {
+          "name": "restaurant_order_item_voids_tenant_id_branch_id_restaurant_fkey",
+          "tableFrom": "restaurant_order_item_voids",
+          "tableTo": "restaurant_orders",
+          "columnsFrom": [
+            "tenant_id",
+            "branch_id",
+            "restaurant_order_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "branch_id",
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "restaurant_order_item_voids_tenant_id_restaurant_order_ite_fkey": {
+          "name": "restaurant_order_item_voids_tenant_id_restaurant_order_ite_fkey",
+          "tableFrom": "restaurant_order_item_voids",
+          "tableTo": "restaurant_order_items",
+          "columnsFrom": [
+            "tenant_id",
+            "restaurant_order_item_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "restaurant_order_item_voids_tenant_id_kitchen_order_item_i_fkey": {
+          "name": "restaurant_order_item_voids_tenant_id_kitchen_order_item_i_fkey",
+          "tableFrom": "restaurant_order_item_voids",
+          "tableTo": "kitchen_order_items",
+          "columnsFrom": [
+            "tenant_id",
+            "kitchen_order_item_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "restaurant_order_item_voids_tenant_id_voided_by_fkey": {
+          "name": "restaurant_order_item_voids_tenant_id_voided_by_fkey",
+          "tableFrom": "restaurant_order_item_voids",
+          "tableTo": "users",
+          "columnsFrom": [
+            "tenant_id",
+            "voided_by"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "restaurant_order_item_voids_tenant_id_acknowledged_by_fkey": {
+          "name": "restaurant_order_item_voids_tenant_id_acknowledged_by_fkey",
+          "tableFrom": "restaurant_order_item_voids",
+          "tableTo": "users",
+          "columnsFrom": [
+            "tenant_id",
+            "acknowledged_by"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "restaurant_order_item_voids_tenant_id_branch_id_pos_openin_fkey": {
+          "name": "restaurant_order_item_voids_tenant_id_branch_id_pos_openin_fkey",
+          "tableFrom": "restaurant_order_item_voids",
+          "tableTo": "pos_opening_entries",
+          "columnsFrom": [
+            "tenant_id",
+            "branch_id",
+            "pos_opening_entry_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "branch_id",
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "void_correction": {
+          "name": "void_correction",
+          "nullsNotDistinct": false,
+          "columns": [
+            "tenant_id",
+            "correction_id",
+            "kitchen_order_item_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "void_amount": {
+          "name": "void_amount",
+          "value": "\"restaurant_order_item_voids\".\"quantity\" > 0 AND \"restaurant_order_item_voids\".\"unit_price\" >= 0 AND \"restaurant_order_item_voids\".\"value\" = \"restaurant_order_item_voids\".\"unit_price\" * \"restaurant_order_item_voids\".\"quantity\""
+        },
+        "void_ack": {
+          "name": "void_ack",
+          "value": "(\"restaurant_order_item_voids\".\"acknowledged_at\" IS NULL) = (\"restaurant_order_item_voids\".\"acknowledged_by\" IS NULL)"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.restaurant_order_items": {
       "name": "restaurant_order_items",
       "schema": "",
@@ -26824,6 +27442,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "performers": {
+          "name": "performers",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "modifiers": {
           "name": "modifiers",
           "type": "jsonb",
@@ -26845,7 +27469,29 @@
           "default": "'pending'"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "roi_order": {
+          "name": "roi_order",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "order_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "restaurant_order_items_tenant_id_tenants_id_fk": {
           "name": "restaurant_order_items_tenant_id_tenants_id_fk",
@@ -26853,19 +27499,6 @@
           "tableTo": "tenants",
           "columnsFrom": [
             "tenant_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "restaurant_order_items_order_id_restaurant_orders_id_fk": {
-          "name": "restaurant_order_items_order_id_restaurant_orders_id_fk",
-          "tableFrom": "restaurant_order_items",
-          "tableTo": "restaurant_orders",
-          "columnsFrom": [
-            "order_id"
           ],
           "columnsTo": [
             "id"
@@ -26885,12 +27518,41 @@
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
+        },
+        "roi_order_fk": {
+          "name": "roi_order_fk",
+          "tableFrom": "restaurant_order_items",
+          "tableTo": "restaurant_orders",
+          "columnsFrom": [
+            "tenant_id",
+            "order_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "restaurantOrderItems_tenant_id_id_key": {
+          "name": "restaurantOrderItems_tenant_id_id_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "tenant_id",
+            "id"
+          ]
+        }
+      },
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "roi_amounts": {
+          "name": "roi_amounts",
+          "value": "\"restaurant_order_items\".\"quantity\" >= 0 AND \"restaurant_order_items\".\"unit_price\" >= 0"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.restaurant_orders": {
@@ -26955,6 +27617,32 @@
           "primaryKey": false,
           "notNull": false,
           "default": 1
+        },
+        "discount_type": {
+          "name": "discount_type",
+          "type": "discount_type",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "discount_value": {
+          "name": "discount_value",
+          "type": "numeric(14, 3)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "discount_amount": {
+          "name": "discount_amount",
+          "type": "numeric(14, 3)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'0'"
+        },
+        "discount_reason": {
+          "name": "discount_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "subtotal": {
           "name": "subtotal",
@@ -27093,6 +27781,28 @@
         }
       },
       "indexes": {
+        "ro_running_table": {
+          "name": "ro_running_table",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "table_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"restaurant_orders\".\"table_id\" IS NOT NULL AND \"restaurant_orders\".\"order_type\" = 'dine_in'::order_type AND \"restaurant_orders\".\"status\"::text = ANY ((ARRAY['open'::varchar, 'closed'::varchar])::text[])",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "idx_restaurant_orders_status": {
           "name": "idx_restaurant_orders_status",
           "columns": [
@@ -27236,6 +27946,21 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
+        "ro_table_fk": {
+          "name": "ro_table_fk",
+          "tableFrom": "restaurant_orders",
+          "tableTo": "restaurant_tables",
+          "columnsFrom": [
+            "tenant_id",
+            "table_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
         "restaurant_orders_branch_id_branches_tenant_id_id_fk": {
           "name": "restaurant_orders_branch_id_branches_tenant_id_id_fk",
           "tableFrom": "restaurant_orders",
@@ -27253,9 +27978,32 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "restaurantOrders_tenant_id_id_key": {
+          "name": "restaurantOrders_tenant_id_id_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "tenant_id",
+            "id"
+          ]
+        },
+        "ro_branch_key": {
+          "name": "ro_branch_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "tenant_id",
+            "branch_id",
+            "id"
+          ]
+        }
+      },
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "ro_discount_valid": {
+          "name": "ro_discount_valid",
+          "value": "\"restaurant_orders\".\"discount_amount\" >= 0 AND \"restaurant_orders\".\"discount_value\" >= 0"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.restaurant_tables": {
@@ -27419,12 +28167,14 @@
           "tableFrom": "restaurant_tables",
           "tableTo": "restaurant_orders",
           "columnsFrom": [
+            "tenant_id",
             "current_order_id"
           ],
           "columnsTo": [
+            "tenant_id",
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "set null",
           "onUpdate": "no action"
         },
         "restaurant_tables_table_group_id_fkey": {
@@ -27442,7 +28192,16 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "restaurantTables_tenant_id_id_key": {
+          "name": "restaurantTables_tenant_id_id_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "tenant_id",
+            "id"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
@@ -28700,6 +29459,24 @@
       "name": "sale_items",
       "schema": "",
       "columns": {
+        "restaurant_order_item_id": {
+          "name": "restaurant_order_item_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "restaurant_modifiers": {
+          "name": "restaurant_modifiers",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "restaurant_notes": {
+          "name": "restaurant_notes",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "id": {
           "name": "id",
           "type": "uuid",
@@ -28979,6 +29756,21 @@
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
+        },
+        "sale_line_order_fk": {
+          "name": "sale_line_order_fk",
+          "tableFrom": "sale_items",
+          "tableTo": "restaurant_order_items",
+          "columnsFrom": [
+            "tenant_id",
+            "restaurant_order_item_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -29214,6 +30006,31 @@
           "primaryKey": false,
           "notNull": false
         },
+        "restaurant_order_no": {
+          "name": "restaurant_order_no",
+          "type": "varchar(50)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "restaurant_order_type": {
+          "name": "restaurant_order_type",
+          "type": "order_type",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "restaurant_table_name": {
+          "name": "restaurant_table_name",
+          "type": "varchar(50)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "restaurant_server_name": {
+          "name": "restaurant_server_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "sales_order_id": {
           "name": "sales_order_id",
           "type": "uuid",
@@ -29301,6 +30118,28 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "sale_live_order": {
+          "name": "sale_live_order",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "restaurant_order_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"sales\".\"restaurant_order_id\" IS NOT NULL AND \"sales\".\"status\" <> 'void'::sale_status AND \"sales\".\"is_return\" = false",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -29654,9 +30493,11 @@
           "tableFrom": "sales",
           "tableTo": "restaurant_orders",
           "columnsFrom": [
+            "tenant_id",
             "restaurant_order_id"
           ],
           "columnsTo": [
+            "tenant_id",
             "id"
           ],
           "onDelete": "no action",
@@ -31375,6 +32216,223 @@
       },
       "isRLSEnabled": false
     },
+    "public.salon_statement_lines": {
+      "name": "salon_statement_lines",
+      "schema": "",
+      "columns": {
+        "tenant_id": {
+          "name": "tenant_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "payout_id": {
+          "name": "payout_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "event_id": {
+          "name": "event_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "carry_from_id": {
+          "name": "carry_from_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "claimed": {
+          "name": "claimed",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        }
+      },
+      "indexes": {
+        "salon_line_event_identity_uq": {
+          "name": "salon_line_event_identity_uq",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "payout_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "event_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"salon_statement_lines\".\"event_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "salon_line_carry_identity_uq": {
+          "name": "salon_line_carry_identity_uq",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "payout_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "carry_from_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"salon_statement_lines\".\"carry_from_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "salon_line_event_claim_uq": {
+          "name": "salon_line_event_claim_uq",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "event_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"salon_statement_lines\".\"event_id\" IS NOT NULL AND \"salon_statement_lines\".\"claimed\"",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "salon_line_carry_claim_uq": {
+          "name": "salon_line_carry_claim_uq",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "carry_from_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"salon_statement_lines\".\"carry_from_id\" IS NOT NULL AND \"salon_statement_lines\".\"claimed\"",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "salon_line_by_payout": {
+          "name": "salon_line_by_payout",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "payout_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "salon_line_payout_fk": {
+          "name": "salon_line_payout_fk",
+          "tableFrom": "salon_statement_lines",
+          "tableTo": "commission_payouts",
+          "columnsFrom": [
+            "tenant_id",
+            "payout_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "salon_line_event_fk": {
+          "name": "salon_line_event_fk",
+          "tableFrom": "salon_statement_lines",
+          "tableTo": "salon_commission_entries",
+          "columnsFrom": [
+            "tenant_id",
+            "event_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "salon_line_carry_fk": {
+          "name": "salon_line_carry_fk",
+          "tableFrom": "salon_statement_lines",
+          "tableTo": "commission_payouts",
+          "columnsFrom": [
+            "tenant_id",
+            "carry_from_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "salon_line_one_source_ck": {
+          "name": "salon_line_one_source_ck",
+          "value": "(\"salon_statement_lines\".\"event_id\" IS NOT NULL) <> (\"salon_statement_lines\".\"carry_from_id\" IS NOT NULL)"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.saved_reports": {
       "name": "saved_reports",
       "schema": "",
@@ -32794,6 +33852,430 @@
       },
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.staff_document_reminders": {
+      "name": "staff_document_reminders",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_id": {
+          "name": "tenant_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "document_id": {
+          "name": "document_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "recipient_user_id": {
+          "name": "recipient_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "recipient_account_id": {
+          "name": "recipient_account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "threshold_days": {
+          "name": "threshold_days",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "notification_id": {
+          "name": "notification_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "message_key": {
+          "name": "message_key",
+          "type": "varchar(100)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "message_params": {
+          "name": "message_params",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "delivered_at": {
+          "name": "delivered_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "idx_staff_document_reminders_recipient": {
+          "name": "idx_staff_document_reminders_recipient",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "recipient_account_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_staff_document_reminders_user": {
+          "name": "idx_staff_document_reminders_user",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "recipient_user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "staff_document_reminders_tenant_fk": {
+          "name": "staff_document_reminders_tenant_fk",
+          "tableFrom": "staff_document_reminders",
+          "tableTo": "tenants",
+          "columnsFrom": [
+            "tenant_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "staff_document_reminders_document_fk": {
+          "name": "staff_document_reminders_document_fk",
+          "tableFrom": "staff_document_reminders",
+          "tableTo": "staff_documents",
+          "columnsFrom": [
+            "tenant_id",
+            "document_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "staff_document_reminders_user_fk": {
+          "name": "staff_document_reminders_user_fk",
+          "tableFrom": "staff_document_reminders",
+          "tableTo": "users",
+          "columnsFrom": [
+            "tenant_id",
+            "recipient_user_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "staff_document_reminders_account_fk": {
+          "name": "staff_document_reminders_account_fk",
+          "tableFrom": "staff_document_reminders",
+          "tableTo": "accounts",
+          "columnsFrom": [
+            "recipient_account_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "staff_document_reminders_delivery_key": {
+          "name": "staff_document_reminders_delivery_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "tenant_id",
+            "document_id",
+            "recipient_account_id",
+            "threshold_days"
+          ]
+        },
+        "staff_document_reminders_notification_key": {
+          "name": "staff_document_reminders_notification_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "notification_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "staff_document_reminders_threshold_check": {
+          "name": "staff_document_reminders_threshold_check",
+          "value": "\"staff_document_reminders\".\"threshold_days\" IN (30, 7)"
+        },
+        "staff_document_reminders_message_key_check": {
+          "name": "staff_document_reminders_message_key_check",
+          "value": "\"staff_document_reminders\".\"message_key\" = 'staff.documents.expiryReminder'"
+        },
+        "staff_document_reminders_message_params_check": {
+          "name": "staff_document_reminders_message_params_check",
+          "value": "jsonb_typeof(\"staff_document_reminders\".\"message_params\") = 'object'\n      AND (\"staff_document_reminders\".\"message_params\" -> 'thresholdDays') IS NOT NULL\n      AND jsonb_typeof(\"staff_document_reminders\".\"message_params\" -> 'thresholdDays') = 'string'\n      AND char_length(\"staff_document_reminders\".\"message_params\" ->> 'thresholdDays') BETWEEN 1 AND 500\n      AND \"staff_document_reminders\".\"message_params\" = jsonb_build_object('thresholdDays', \"staff_document_reminders\".\"threshold_days\"::text)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.staff_documents": {
+      "name": "staff_documents",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_id": {
+          "name": "tenant_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "document_type": {
+          "name": "document_type",
+          "type": "staff_document_type",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_on": {
+          "name": "expires_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "object_key": {
+          "name": "object_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "mime_type": {
+          "name": "mime_type",
+          "type": "varchar(32)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "extension": {
+          "name": "extension",
+          "type": "varchar(4)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "file_size": {
+          "name": "file_size",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "uploaded_by": {
+          "name": "uploaded_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "uploaded_at": {
+          "name": "uploaded_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "idx_staff_documents_expiry": {
+          "name": "idx_staff_documents_expiry",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "expires_on",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_staff_documents_uploader": {
+          "name": "idx_staff_documents_uploader",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "uploaded_by",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "staff_documents_tenant_id_fkey": {
+          "name": "staff_documents_tenant_id_fkey",
+          "tableFrom": "staff_documents",
+          "tableTo": "tenants",
+          "columnsFrom": [
+            "tenant_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "staff_documents_user_fk": {
+          "name": "staff_documents_user_fk",
+          "tableFrom": "staff_documents",
+          "tableTo": "users",
+          "columnsFrom": [
+            "tenant_id",
+            "user_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "staff_documents_uploader_fk": {
+          "name": "staff_documents_uploader_fk",
+          "tableFrom": "staff_documents",
+          "tableTo": "users",
+          "columnsFrom": [
+            "tenant_id",
+            "uploaded_by"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "staff_documents_tenant_id_id_key": {
+          "name": "staff_documents_tenant_id_id_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "tenant_id",
+            "id"
+          ]
+        },
+        "staff_documents_current_key": {
+          "name": "staff_documents_current_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "tenant_id",
+            "user_id",
+            "document_type"
+          ]
+        },
+        "staff_documents_object_key_key": {
+          "name": "staff_documents_object_key_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "object_key"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "staff_documents_size_check": {
+          "name": "staff_documents_size_check",
+          "value": "\"staff_documents\".\"file_size\" BETWEEN 1 AND 10485760"
+        },
+        "staff_documents_content_check": {
+          "name": "staff_documents_content_check",
+          "value": "(\"staff_documents\".\"mime_type\" = 'application/pdf' AND \"staff_documents\".\"extension\" = 'pdf')\n      OR (\"staff_documents\".\"mime_type\" = 'image/jpeg' AND \"staff_documents\".\"extension\" = 'jpg')\n      OR (\"staff_documents\".\"mime_type\" = 'image/png' AND \"staff_documents\".\"extension\" = 'png')"
+        },
+        "staff_documents_object_check": {
+          "name": "staff_documents_object_check",
+          "value": "\"staff_documents\".\"object_key\" = 'private/staff-documents/' || \"staff_documents\".\"tenant_id\"::text || '/' || \"staff_documents\".\"id\"::text || '.' || \"staff_documents\".\"extension\""
+        },
+        "staff_documents_date_check": {
+          "name": "staff_documents_date_check",
+          "value": "isfinite(\"staff_documents\".\"expires_on\") AND \"staff_documents\".\"expires_on\" >= DATE '0001-01-01' AND \"staff_documents\".\"expires_on\" <= DATE '9999-12-31'"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.staff_invites": {
@@ -41341,647 +42823,6 @@
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
-    },
-    "public.salon_statement_lines": {
-      "name": "salon_statement_lines",
-      "schema": "",
-      "columns": {
-        "tenant_id": {
-          "name": "tenant_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "payout_id": {
-          "name": "payout_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "event_id": {
-          "name": "event_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "carry_from_id": {
-          "name": "carry_from_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "claimed": {
-          "name": "claimed",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "false"
-        }
-      },
-      "indexes": {
-        "salon_line_event_identity_uq": {
-          "name": "salon_line_event_identity_uq",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "payout_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "event_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"salon_statement_lines\".\"event_id\" is not null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "salon_line_carry_identity_uq": {
-          "name": "salon_line_carry_identity_uq",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "payout_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "carry_from_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"salon_statement_lines\".\"carry_from_id\" is not null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "salon_line_event_claim_uq": {
-          "name": "salon_line_event_claim_uq",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "event_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"salon_statement_lines\".\"event_id\" is not null and \"salon_statement_lines\".\"claimed\"",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "salon_line_carry_claim_uq": {
-          "name": "salon_line_carry_claim_uq",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "carry_from_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"salon_statement_lines\".\"carry_from_id\" is not null and \"salon_statement_lines\".\"claimed\"",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "salon_line_by_payout": {
-          "name": "salon_line_by_payout",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "payout_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "salon_line_payout_fk": {
-          "name": "salon_line_payout_fk",
-          "tableFrom": "salon_statement_lines",
-          "tableTo": "commission_payouts",
-          "columnsFrom": [
-            "tenant_id",
-            "payout_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "salon_line_event_fk": {
-          "name": "salon_line_event_fk",
-          "tableFrom": "salon_statement_lines",
-          "tableTo": "salon_commission_entries",
-          "columnsFrom": [
-            "tenant_id",
-            "event_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "salon_line_carry_fk": {
-          "name": "salon_line_carry_fk",
-          "tableFrom": "salon_statement_lines",
-          "tableTo": "commission_payouts",
-          "columnsFrom": [
-            "tenant_id",
-            "carry_from_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "salon_line_one_source_ck": {
-          "name": "salon_line_one_source_ck",
-          "value": "(\"salon_statement_lines\".\"event_id\" is not null) <> (\"salon_statement_lines\".\"carry_from_id\" is not null)"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.staff_documents": {
-      "name": "staff_documents",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "tenant_id": {
-          "name": "tenant_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "document_type": {
-          "name": "document_type",
-          "type": "staff_document_type",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "expires_on": {
-          "name": "expires_on",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "object_key": {
-          "name": "object_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "mime_type": {
-          "name": "mime_type",
-          "type": "varchar(32)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "extension": {
-          "name": "extension",
-          "type": "varchar(4)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "file_size": {
-          "name": "file_size",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "uploaded_by": {
-          "name": "uploaded_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "uploaded_at": {
-          "name": "uploaded_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "idx_staff_documents_expiry": {
-          "name": "idx_staff_documents_expiry",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "expires_on",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_staff_documents_uploader": {
-          "name": "idx_staff_documents_uploader",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "uploaded_by",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "staff_documents_tenant_id_fkey": {
-          "name": "staff_documents_tenant_id_fkey",
-          "tableFrom": "staff_documents",
-          "tableTo": "tenants",
-          "columnsFrom": [
-            "tenant_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "staff_documents_user_fk": {
-          "name": "staff_documents_user_fk",
-          "tableFrom": "staff_documents",
-          "tableTo": "users",
-          "columnsFrom": [
-            "tenant_id",
-            "user_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "staff_documents_uploader_fk": {
-          "name": "staff_documents_uploader_fk",
-          "tableFrom": "staff_documents",
-          "tableTo": "users",
-          "columnsFrom": [
-            "tenant_id",
-            "uploaded_by"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "staff_documents_tenant_id_id_key": {
-          "name": "staff_documents_tenant_id_id_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "tenant_id",
-            "id"
-          ]
-        },
-        "staff_documents_current_key": {
-          "name": "staff_documents_current_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "tenant_id",
-            "user_id",
-            "document_type"
-          ]
-        },
-        "staff_documents_object_key_key": {
-          "name": "staff_documents_object_key_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "object_key"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "staff_documents_size_check": {
-          "name": "staff_documents_size_check",
-          "value": "\"staff_documents\".\"file_size\" BETWEEN 1 AND 10485760"
-        },
-        "staff_documents_content_check": {
-          "name": "staff_documents_content_check",
-          "value": "(\"staff_documents\".\"mime_type\" = 'application/pdf' AND \"staff_documents\".\"extension\" = 'pdf')\n      OR (\"staff_documents\".\"mime_type\" = 'image/jpeg' AND \"staff_documents\".\"extension\" = 'jpg')\n      OR (\"staff_documents\".\"mime_type\" = 'image/png' AND \"staff_documents\".\"extension\" = 'png')"
-        },
-        "staff_documents_object_check": {
-          "name": "staff_documents_object_check",
-          "value": "\"staff_documents\".\"object_key\" = 'private/staff-documents/' || \"staff_documents\".\"tenant_id\"::text || '/' || \"staff_documents\".\"id\"::text || '.' || \"staff_documents\".\"extension\""
-        },
-        "staff_documents_date_check": {
-          "name": "staff_documents_date_check",
-          "value": "isfinite(\"staff_documents\".\"expires_on\") AND \"staff_documents\".\"expires_on\" >= DATE '0001-01-01' AND \"staff_documents\".\"expires_on\" <= DATE '9999-12-31'"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.staff_document_reminders": {
-      "name": "staff_document_reminders",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "tenant_id": {
-          "name": "tenant_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "document_id": {
-          "name": "document_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "recipient_user_id": {
-          "name": "recipient_user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "recipient_account_id": {
-          "name": "recipient_account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "threshold_days": {
-          "name": "threshold_days",
-          "type": "smallint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "notification_id": {
-          "name": "notification_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "message_key": {
-          "name": "message_key",
-          "type": "varchar(100)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "message_params": {
-          "name": "message_params",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "delivered_at": {
-          "name": "delivered_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "idx_staff_document_reminders_recipient": {
-          "name": "idx_staff_document_reminders_recipient",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "recipient_account_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_staff_document_reminders_user": {
-          "name": "idx_staff_document_reminders_user",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "recipient_user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "staff_document_reminders_tenant_fk": {
-          "name": "staff_document_reminders_tenant_fk",
-          "tableFrom": "staff_document_reminders",
-          "tableTo": "tenants",
-          "columnsFrom": [
-            "tenant_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "staff_document_reminders_document_fk": {
-          "name": "staff_document_reminders_document_fk",
-          "tableFrom": "staff_document_reminders",
-          "tableTo": "staff_documents",
-          "columnsFrom": [
-            "tenant_id",
-            "document_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "staff_document_reminders_user_fk": {
-          "name": "staff_document_reminders_user_fk",
-          "tableFrom": "staff_document_reminders",
-          "tableTo": "users",
-          "columnsFrom": [
-            "tenant_id",
-            "recipient_user_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "staff_document_reminders_account_fk": {
-          "name": "staff_document_reminders_account_fk",
-          "tableFrom": "staff_document_reminders",
-          "tableTo": "accounts",
-          "columnsFrom": [
-            "recipient_account_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "staff_document_reminders_delivery_key": {
-          "name": "staff_document_reminders_delivery_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "tenant_id",
-            "document_id",
-            "recipient_account_id",
-            "threshold_days"
-          ]
-        },
-        "staff_document_reminders_notification_key": {
-          "name": "staff_document_reminders_notification_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "notification_id"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "staff_document_reminders_threshold_check": {
-          "name": "staff_document_reminders_threshold_check",
-          "value": "\"staff_document_reminders\".\"threshold_days\" IN (30, 7)"
-        },
-        "staff_document_reminders_message_key_check": {
-          "name": "staff_document_reminders_message_key_check",
-          "value": "\"staff_document_reminders\".\"message_key\" = 'staff.documents.expiryReminder'"
-        },
-        "staff_document_reminders_message_params_check": {
-          "name": "staff_document_reminders_message_params_check",
-          "value": "jsonb_typeof(\"staff_document_reminders\".\"message_params\") = 'object'\n      AND (\"staff_document_reminders\".\"message_params\" -> 'thresholdDays') IS NOT NULL\n      AND jsonb_typeof(\"staff_document_reminders\".\"message_params\" -> 'thresholdDays') = 'string'\n      AND char_length(\"staff_document_reminders\".\"message_params\" ->> 'thresholdDays') BETWEEN 1 AND 500\n      AND \"staff_document_reminders\".\"message_params\" = jsonb_build_object('thresholdDays', \"staff_document_reminders\".\"threshold_days\"::text)"
-        }
-      },
-      "isRLSEnabled": false
     }
   },
   "enums": {
@@ -42831,6 +43672,14 @@
         "defective",
         "scrapped",
         "lost"
+      ]
+    },
+    "public.staff_document_type": {
+      "name": "staff_document_type",
+      "schema": "public",
+      "values": [
+        "residence_permit",
+        "health_certificate"
       ]
     },
     "public.stock_movement_type": {
