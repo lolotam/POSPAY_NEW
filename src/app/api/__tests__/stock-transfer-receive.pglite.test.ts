@@ -207,6 +207,33 @@ describe('the receipt of a stock transfer (PGlite)', () => {
     expect(receivedOf(LINE_2)).toBe(3)
   })
 
+  it('a second receipt of the same transfer credits nothing more', async () => {
+    const before = await readState()
+
+    const res = await receive({
+      receivedItems: [
+        { transferItemId: LINE_1, receivedQuantity: 5 },
+        { transferItemId: LINE_2, receivedQuantity: 3 },
+      ],
+    })
+
+    expect(res.status).toBe(400)
+    const after = await readState()
+    expect(after.stock.map((row) => [row.itemId, row.currentStock]).sort()).toEqual(
+      before.stock.map((row) => [row.itemId, row.currentStock]).sort(),
+    )
+    expect(after.movements).toHaveLength(before.movements.length)
+  })
+
+  it('refuses a rejection with no reason at all', async () => {
+    const res = await act(PENDING_ID, 'reject', {})
+
+    expect(res.status).toBe(400)
+    const row = await readPending()
+    expect(row.status).toBe('pending_approval')
+    expect(row.rejectionReason).toBeNull()
+  })
+
   it('refuses a rejection without a reason and leaves the transfer pending', async () => {
     const res = await act(PENDING_ID, 'reject', { cancellationReason: '   ' })
 

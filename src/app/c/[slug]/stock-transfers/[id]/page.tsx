@@ -1,7 +1,7 @@
 'use client'
 
 import { useFormatting } from '@/hooks/useFormatting'
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { useTranslations } from 'next-intl'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
@@ -79,7 +79,9 @@ export default function StockTransferDetailPage() {
 
   const [transfer, setTransfer] = useState<StockTransfer | null>(null)
   const [loading, setLoading] = useState(true)
-  const [processing, _setProcessing] = useState(false)
+  const [processing, setProcessing] = useState(false)
+  // A second click before the first receipt answers must not send it again.
+  const receivingRef = useRef(false)
   const [showCancelModal, setShowCancelModal] = useState(false)
   const [showRejectModal, setShowRejectModal] = useState(false)
 
@@ -168,8 +170,16 @@ export default function StockTransferDetailPage() {
       return
     }
 
-    await performAction('receive', { receivedItems: built.receivedItems })
-    setShowReceiveModal(false)
+    if (receivingRef.current) return
+    receivingRef.current = true
+    setProcessing(true)
+    try {
+      await performAction('receive', { receivedItems: built.receivedItems })
+      setShowReceiveModal(false)
+    } finally {
+      receivingRef.current = false
+      setProcessing(false)
+    }
   }
 
   if (loading) {

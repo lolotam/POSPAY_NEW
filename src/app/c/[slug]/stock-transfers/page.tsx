@@ -31,7 +31,8 @@ interface StockTransfer {
   status: 'draft' | 'pending_approval' | 'approved' | 'in_transit' | 'completed' | 'cancelled' | 'rejected'
   fromWarehouse: { id: string; name: string; code: string }
   toWarehouse: { id: string; name: string; code: string }
-  requestedBy: { id: string; fullName: string } | null
+  // The list API names the person by relation; `requestedBy` is the id.
+  requestedByUser: { id: string; fullName: string } | null
   approvedBy: { id: string; fullName: string } | null
   notes: string | null
   createdAt: string
@@ -193,7 +194,7 @@ export default function StockTransfersPage() {
                     </span>
                   </td>
                   <td className="px-4 py-3 text-[12px] md:text-sm whitespace-nowrap text-pp-fg-soft">
-                    {transfer.requestedBy?.fullName || '-'}
+                    {transfer.requestedByUser?.fullName || '-'}
                   </td>
                   <td className="px-4 py-3 text-[12px] md:text-sm whitespace-nowrap text-pp-fg-soft">
                     {formatting.formatCivilDate(transfer.createdAt)}
