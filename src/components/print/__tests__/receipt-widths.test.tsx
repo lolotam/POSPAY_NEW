@@ -150,7 +150,7 @@ describe('the widths of the printed receipt (station 2.7h)', () => {
     // number keeps its own direction, without a mark of the direction.
     const row = totalRow(renderReceipt('thermal_80mm', locale))
     expect(row).toContain(
-      `<bdi dir="${dir}" class="whitespace-nowrap ms-auto">${symbol} <bdi dir="ltr">99,999,999,999.999</bdi></bdi>`,
+      `<bdi dir="${dir}" class="whitespace-nowrap ms-auto" data-total-amount="">${symbol} <bdi dir="ltr">99,999,999,999.999</bdi></bdi>`,
     )
     expect(row).not.toContain('\u200e')
   })
@@ -163,7 +163,7 @@ describe('the widths of the printed receipt (station 2.7h)', () => {
     // number, so the number keeps its own direction.
     const row = totalRow(renderReceipt('thermal_80mm', locale, RETURN_SALE))
     expect(row).toContain(
-      `<bdi dir="${dir}" class="whitespace-nowrap ms-auto">${symbol} <bdi dir="ltr">-1,234.500</bdi></bdi>`,
+      `<bdi dir="${dir}" class="whitespace-nowrap ms-auto" data-total-amount="">${symbol} <bdi dir="ltr">-1,234.500</bdi></bdi>`,
     )
     expect(row).not.toContain('\u200e')
   })
@@ -233,7 +233,22 @@ describeBrowser('thermal printable bounds in Chromium (T037/T080)', () => {
             amounts.push({ value: match[0], fits, signAtStart })
           }
         }
+        // The symbol of every total line stands on the start side of the
+        // document, before its number (2.7-gap P3: measured on the totals,
+        // not on a unit price).
+        const totals = Array.from(receipt.querySelectorAll('[data-total-amount]')).map((line) => {
+          const symbolNode = Array.from(line.childNodes).find((child) => child.nodeType === Node.TEXT_NODE && child.textContent?.trim())
+          const number = line.querySelector('bdi')
+          if (!symbolNode || !number) return { label: '', ok: false }
+          const range = document.createRange()
+          range.selectNodeContents(symbolNode)
+          const symbol = range.getBoundingClientRect()
+          const digits = number.getBoundingClientRect()
+          const ok = direction === 'rtl' ? symbol.left >= digits.right - 0.5 : symbol.right <= digits.left + 0.5
+          return { label: line.parentElement?.textContent ?? '', ok }
+        })
         return {
+          totals,
           width: bounds.width,
           direction,
           overflow: receipt.scrollWidth - receipt.clientWidth,
@@ -245,6 +260,9 @@ describeBrowser('thermal printable bounds in Chromium (T037/T080)', () => {
       expect(measured.direction).toBe(locale === 'ar' ? 'rtl' : 'ltr')
       expect(measured.overflow).toBeLessThanOrEqual(1)
       expect(measured.symbolAtStart).toBe(true)
+      // The grand total line itself carries the marker, not only a subtotal.
+      expect(measured.totals.some(total => total.label.startsWith(locale === 'ar' ? 'الإجمالي:' : 'Total:'))).toBe(true)
+      expect(measured.totals.every(total => total.ok)).toBe(true)
       expect(measured.amounts.map(amount => amount.value)).toEqual(expect.arrayContaining([
         '99,999,999,999.999', '9,999,999,999,999.999', '-1,234.500', '0.500',
       ]))
