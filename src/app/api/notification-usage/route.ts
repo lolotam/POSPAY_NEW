@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { auth } from '@/lib/auth'
+import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { eq, and, gte, sql } from 'drizzle-orm'
@@ -12,7 +12,7 @@ import { errorResponse } from '@/lib/errors/response'
 // GET - Get usage statistics for current tenant
 export async function GET(request: Request) {
   try {
-    const session = await auth()
+    const session = await authWithCompany()
     if (!session?.user?.tenantId) {
       return errorResponse(
         request,

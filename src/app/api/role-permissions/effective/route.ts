@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
-import { getEffectivePermissions } from '@/lib/auth/roles'
+import { arePermissionOverridesUnavailable, getEffectivePermissions } from '@/lib/auth/roles'
 import { logError } from '@/lib/ai/error-logger'
 
 // GET /api/role-permissions/effective — Get effective permissions for the current user
@@ -9,6 +9,13 @@ export async function GET() {
     const session = await authWithCompany()
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    }
+
+    // SEC-PERM-2: a map of refusals would be applied to the screen as the
+    // answer and kept after the server recovers; a 503 lets the screen retry.
+    const isOwner = session.user.role === 'owner' && !session.user.customRoleId
+    if (!isOwner && arePermissionOverridesUnavailable(session.user.tenantId)) {
+      return NextResponse.json({ error: 'Permissions are temporarily unavailable' }, { status: 503 })
     }
 
     const permissions = getEffectivePermissions(

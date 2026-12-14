@@ -13,7 +13,7 @@ let database: PGlite
 const mockPool = () => notificationPool(database)
 const mockAuth = jest.fn()
 jest.mock('@/lib/db/pool', () => ({ getSharedPool: () => mockPool(), getTenantPool: () => mockPool() }))
-jest.mock('@/lib/auth', () => ({ auth: () => mockAuth() }))
+jest.mock('@/lib/auth', () => ({ auth: () => mockAuth(), authWithCompany: () => mockAuth() }))
 jest.mock('@/lib/notifications/email', () => ({
   sendEmail: jest.fn(async () => ({ success: true })),
 }))

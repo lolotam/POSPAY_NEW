@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { auth } from '@/lib/auth'
+import { auth, authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { eq, and } from 'drizzle-orm'
@@ -63,7 +63,7 @@ export async function GET(request: Request, { params }: RouteParams) {
 // PUT - Update notification template
 export async function PUT(request: Request, { params }: RouteParams) {
   try {
-    const session = await auth()
+    const session = await authWithCompany()
     if (!session?.user?.tenantId) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
@@ -156,7 +156,7 @@ export async function PUT(request: Request, { params }: RouteParams) {
 // DELETE - Delete notification template
 export async function DELETE(request: Request, { params }: RouteParams) {
   try {
-    const session = await auth()
+    const session = await authWithCompany()
     if (!session?.user?.tenantId) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }

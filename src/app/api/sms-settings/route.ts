@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { auth } from '@/lib/auth'
+import { auth, authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { eq } from 'drizzle-orm'
@@ -67,7 +67,7 @@ export async function GET() {
 // PUT - Update SMS settings for current tenant
 export async function PUT(request: Request) {
   try {
-    const session = await auth()
+    const session = await authWithCompany()
     if (!session?.user?.tenantId) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }

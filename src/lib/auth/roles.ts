@@ -15,10 +15,21 @@ export function registerPermissionOverrides(fns: {
   getPermissionOverride: typeof _getPermissionOverride
   getCustomRolePermission: typeof _getCustomRolePermission
   getCustomRoleBaseRole: typeof _getCustomRoleBaseRole
+  arePermissionOverridesUnknown?: (tenantId: string) => boolean
 }) {
   _getPermissionOverride = fns.getPermissionOverride
   _getCustomRolePermission = fns.getCustomRolePermission
   _getCustomRoleBaseRole = fns.getCustomRoleBaseRole
+  _arePermissionOverridesUnknown = fns.arePermissionOverridesUnknown ?? null
+}
+
+// SEC-PERM-2: answers whether the overrides of a company are unknown (attempted
+// and not loaded now). Registered with the cache lookups; per company.
+let _arePermissionOverridesUnknown: ((tenantId: string) => boolean) | null = null
+
+/** True when the overrides of the company are unknown: its permissions fail closed. */
+export function arePermissionOverridesUnavailable(tenantId: string | undefined): boolean {
+  return !!tenantId && !!_arePermissionOverridesUnknown && _arePermissionOverridesUnknown(tenantId)
 }
 
 /**
@@ -32,6 +43,7 @@ export function resetPermissionOverrides(): void {
   _getPermissionOverride = null
   _getCustomRolePermission = null
   _getCustomRoleBaseRole = null
+  _arePermissionOverridesUnknown = null
 }
 
 // Role hierarchy: owner > manager > cashier/technician/chef/waiter > specialized managers
@@ -463,6 +475,14 @@ export function checkRoleGrant(
   const actorHolds = (permission: Permission) =>
     holds(actor.role, permission, tenantId, actor.customRoleId ?? null)
 
+  // SEC-PERM-2: with unknown overrides every permission of the target reads
+  // false, which would let the subset check below pass with nothing checked.
+  // Only the cache answers through hasPermission: a caller that passes its
+  // own fresh reader (fresh-role-grant.ts) does not depend on the cache.
+  if (holds === hasPermission && arePermissionOverridesUnavailable(tenantId)) {
+    return escalationDenied('Permissions are temporarily unavailable.')
+  }
+
   // Every non-owner, an existing system manager included, passes the whole
   // subset check on the role the target would end up with.
   for (const permission of ALL_PERMISSIONS) {
@@ -478,6 +498,13 @@ export function checkRoleGrant(
         `You cannot grant "${PERMISSION_LABELS[permission]}" because you do not hold it yourself.`
       )
     }
+  }
+
+  // An entry can cross the stale cap during the loop: the permissions read
+  // after that point all read false and were skipped, so the check above
+  // decided nothing for them. Look again before allowing (round 4).
+  if (holds === hasPermission && arePermissionOverridesUnavailable(tenantId)) {
+    return escalationDenied('Permissions are temporarily unavailable.')
   }
 
   return { allowed: true }
@@ -499,6 +526,10 @@ export function hasPermission(
   // Owner always has all permissions (cannot be overridden)
   if (role === 'owner' && !customRoleId) return true
 
+  // SEC-PERM-2: the overrides of the company are unknown, so no default may
+  // stand in for them.
+  if (arePermissionOverridesUnavailable(tenantId)) return false
+
   let effectiveRole = role
 
   // 1. Custom role check: explicit permissions for the custom role
@@ -517,6 +548,11 @@ export function hasPermission(
     const override = _getPermissionOverride(tenantId, effectiveRole, permission)
     if (override !== undefined) return override
   }
+
+  // SEC-PERM-2 (round 3): the entry may have crossed the stale cap between
+  // the check above and the lookups, which then answer "no override". The
+  // default may only stand in for overrides that are still known.
+  if (arePermissionOverridesUnavailable(tenantId)) return false
 
   // 3. System default
   const allowedRoles = ROLE_PERMISSIONS[permission] as readonly string[]
@@ -543,6 +579,11 @@ export function requirePermission(session: Session | CompanySession | null, perm
 
   const tenantId = (session.user as Record<string, unknown>)?.tenantId as string | undefined
   const customRoleId = (session.user as Record<string, unknown>)?.customRoleId as string | undefined
+
+  const isOwner = session.user.role === 'owner' && !customRoleId
+  if (!isOwner && arePermissionOverridesUnavailable(tenantId)) {
+    return NextResponse.json({ error: 'Permissions are temporarily unavailable' }, { status: 503 })
+  }
 
   if (!hasPermission(session.user.role, permission, tenantId, customRoleId)) {
     return NextResponse.json({ error: 'Insufficient permissions' }, { status: 403 })

@@ -1272,6 +1272,35 @@ describe('Station 1.9a: cross-branch returns (K7), idempotency replay (K8), scop
       expect(await limited.json()).toMatchObject({ reason: 'MANAGE_TENANT_ALWAYS_COMPANY' })
     })
 
+    it('PUT refuses to limit anyone with 503 while the overrides of the company are unknown (SEC-PERM-2)', async () => {
+      // A failed load of the overrides answers false for manageTenant, which
+      // here would ADMIT limiting a manager of the company. The change is
+      // refused instead, even for the owner.
+      registerPermissionOverrides({
+        getPermissionOverride: () => undefined,
+        getCustomRolePermission: () => undefined,
+        getCustomRoleBaseRole: () => undefined,
+        arePermissionOverridesUnknown: (tenantId) => tenantId === TENANT_ID,
+      })
+      actAs(USER_OWNER, 'owner')
+
+      const res = await putUserScope(
+        makeRequest(`http://localhost/api/users/${USER_COMPANY_MGR}/scope`, 'PUT', {
+          accessMode: 'scoped',
+          activityIds: [],
+          branchIds: [],
+        }),
+        idParams(USER_COMPANY_MGR)
+      )
+
+      expect(res.status).toBe(503)
+      expect(await res.json()).toMatchObject({ reason: 'PERMISSIONS_UNAVAILABLE' })
+      const [target] = await withoutTenant((tx) =>
+        tx.select({ accessMode: schema.users.accessMode }).from(schema.users).where(eq(schema.users.id, USER_COMPANY_MGR))
+      )
+      expect(target.accessMode).toBe('company')
+    })
+
     it('PUT obeys the role hierarchy (canModifyUser): lower rank cannot edit higher rank, higher rank can edit lower rank', async () => {
       // system_manager (70) cannot edit manager (80)
       actAs(USER_SYS_MGR, 'system_manager')
