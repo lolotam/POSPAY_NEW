@@ -6,6 +6,7 @@ import { db as rawDb } from '@/lib/db'
 import { generateText, isAIEnabledForTenant, getLastError } from '@/lib/ai/gemini'
 import { SYSTEM_PROMPTS, outputLanguageInstruction } from '@/lib/ai/prompts'
 import { readRequestLocale } from '@/i18n/request-locale'
+import { DEFAULT_LOCALE } from '@/i18n/config'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 import { chatTools, getAllowedTools, getToolCatalog, findRelevantToolsByKeyword, parseToolSelection } from '@/lib/ai/chat-tools'
 import { logError } from '@/lib/ai/error-logger'
@@ -76,7 +77,8 @@ export async function POST(request: NextRequest) {
 
     // Read before the work transaction opens: without a cookie it asks the
     // database for the account language on a connection of its own.
-    const locale = await readRequestLocale({ accountId: session.user.accountId ?? null })
+    // Outside a request (no cookies) the chat falls back to Arabic.
+    const locale = await readRequestLocale({ accountId: session.user.accountId ?? null }).catch(() => DEFAULT_LOCALE)
 
     return await withTenant(session, async (db) => {
       // Station 1.9b, disposition C (B7): the AI chat screen has no
