@@ -129,6 +129,9 @@ it('takes the numbers of the old branch off the screen when the branch changes u
   fireEvent.focus(fromDate)
   fireEvent.input(fromDate, { target: { value: '31/02/2026' } })
   fireEvent.blur(fromDate)
+  // The unreadable day alone leaves the numbers on the screen; the change of
+  // branch is what takes them off.
+  expect(screen.getByText(/KWD 1,234\.500/)).toBeVisible()
 
   mockBranchId = 'branch-2'
   rerender(<CompanyContextProvider value={company}><SalesSummaryPage /></CompanyContextProvider>)

@@ -239,12 +239,13 @@ describeBrowser('thermal printable bounds in Chromium (T037/T080)', () => {
         const totals = Array.from(receipt.querySelectorAll('[data-total-amount]')).map((line) => {
           const symbolNode = Array.from(line.childNodes).find((child) => child.nodeType === Node.TEXT_NODE && child.textContent?.trim())
           const number = line.querySelector('bdi')
-          if (!symbolNode || !number) return false
+          if (!symbolNode || !number) return { label: '', ok: false }
           const range = document.createRange()
           range.selectNodeContents(symbolNode)
           const symbol = range.getBoundingClientRect()
           const digits = number.getBoundingClientRect()
-          return direction === 'rtl' ? symbol.left >= digits.right - 0.5 : symbol.right <= digits.left + 0.5
+          const ok = direction === 'rtl' ? symbol.left >= digits.right - 0.5 : symbol.right <= digits.left + 0.5
+          return { label: line.parentElement?.textContent ?? '', ok }
         })
         return {
           totals,
@@ -259,8 +260,9 @@ describeBrowser('thermal printable bounds in Chromium (T037/T080)', () => {
       expect(measured.direction).toBe(locale === 'ar' ? 'rtl' : 'ltr')
       expect(measured.overflow).toBeLessThanOrEqual(1)
       expect(measured.symbolAtStart).toBe(true)
-      expect(measured.totals.length).toBeGreaterThan(0)
-      expect(measured.totals.every(Boolean)).toBe(true)
+      // The grand total line itself carries the marker, not only a subtotal.
+      expect(measured.totals.some(total => total.label.startsWith(locale === 'ar' ? 'الإجمالي:' : 'Total:'))).toBe(true)
+      expect(measured.totals.every(total => total.ok)).toBe(true)
       expect(measured.amounts.map(amount => amount.value)).toEqual(expect.arrayContaining([
         '99,999,999,999.999', '9,999,999,999,999.999', '-1,234.500', '0.500',
       ]))

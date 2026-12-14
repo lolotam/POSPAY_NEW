@@ -97,7 +97,7 @@ export function ListPageLayout({
         )}>
           <div className={cn(
             "flex items-center gap-3",
-            isMobile ? "w-full justify-between" : ""
+            isMobile ? "w-full justify-between" : "min-w-0 flex-1"
           )}>
             <h1 className="text-lg font-semibold text-gray-900 dark:text-white truncate flex-1">
               {title}
@@ -118,7 +118,7 @@ export function ListPageLayout({
           {/* Action button/Content - Full width on mobile */}
           {(actionContent || actionButton) && (
             <div className={cn(
-              isMobile ? "w-full mt-2" : "flex min-w-0 justify-end"
+              isMobile ? "w-full mt-2" : "flex shrink-0 justify-end"
             )}>
               {actionContent || (actionButton && (
                 <button
