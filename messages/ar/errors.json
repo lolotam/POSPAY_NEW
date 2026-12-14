@@ -70,6 +70,7 @@
     "VEHICLE_TYPE_NOT_FOUND": "لم يتم العثور على نوع السيارة.",
     "SYSTEM_DEFAULT_READONLY": "هذا سجل افتراضي من النظام ولا يمكن تغييره.",
     "INSPECTION_TEMPLATE_NOT_FOUND": "لم يتم العثور على قالب الفحص.",
+    "INSPECTION_REQUIRED_ITEMS_MISSING": "لا يمكن إكمال الفحص قبل الإجابة على أحد البنود الإلزامية في قائمة الفحص.",
     "CUSTOM_ROLE_NOT_FOUND": "لم يتم العثور على الدور المخصص.",
     "CUSTOM_ROLE_NAME_EXISTS": "يوجد دور مخصص بهذا الاسم بالفعل.",
     "CUSTOM_ROLE_OWNER_BASE": "لا يمكن أن يكون الدور المخصص مبنياً على دور المالك.",

@@ -3,6 +3,8 @@ import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { vehicleInspections, inspectionPhotos, workOrders, files } from '@/lib/db/schema'
+import { unansweredRequiredItemIds } from '@/lib/vehicles/inspection-requirements'
+import { errorResponse } from '@/lib/errors/response'
 import { eq, and, inArray } from 'drizzle-orm'
 import { deleteInspectionPhotoFiles } from '@/lib/utils/file-cleanup'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -197,6 +199,20 @@ export async function PUT(
 
       // Handle status change to completed
       if (status === 'completed' && existingInspection.status !== 'completed') {
+        // An inspection is completed when its checklist is complete: a required
+        // item that is still unanswered keeps the inspection open.
+        const unanswered = await unansweredRequiredItemIds(db, {
+          inspectionId,
+          templateId: existingInspection.templateId,
+          tenantId: session.user.tenantId,
+        })
+        if (unanswered.length > 0) {
+          return errorResponse(
+            request,
+            { error: 'Required checklist items are unanswered' },
+            { status: 400, issue: { code: 'INSPECTION_REQUIRED_ITEMS_MISSING' } },
+          )
+        }
         updateData.status = 'completed'
         updateData.completedAt = new Date()
       }

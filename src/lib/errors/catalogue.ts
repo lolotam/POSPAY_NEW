@@ -129,6 +129,7 @@ export const ERROR_CATALOGUE = {
   VEHICLE_TYPE_NOT_FOUND: { params: {} },
   SYSTEM_DEFAULT_READONLY: { params: {} },
   INSPECTION_TEMPLATE_NOT_FOUND: { params: {} },
+  INSPECTION_REQUIRED_ITEMS_MISSING: { params: {} },
   CUSTOM_ROLE_NOT_FOUND: { params: {} },
   CUSTOM_ROLE_NAME_EXISTS: { params: {} },
   CUSTOM_ROLE_OWNER_BASE: { params: {} },

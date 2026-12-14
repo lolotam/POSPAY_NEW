@@ -18,6 +18,7 @@ import {
   type TenantReference,
 } from '@/lib/validation/tenant-references'
 import { attachmentsPrivateEnabled } from '@/lib/files/attachment-privacy'
+import { resolveDefaultInspectionTemplate } from '@/lib/vehicles/inspection-template-resolution'
 import {
   serializeInspectionAnswer,
   serializeInspectionList,
@@ -159,31 +160,35 @@ export async function POST(
             .for('share')
             .limit(1)
         : []
+      // The type of the vehicle is read with the scope of the company: the
+      // row of the system defaults (tenantId null) and the row of the company
+      // are both types this company may use.
       const vehicleType = lockedVehicle?.vehicleTypeId
         ? await db.query.vehicleTypes.findFirst({
-            where: eq(vehicleTypes.id, lockedVehicle.vehicleTypeId),
+            where: and(
+              eq(vehicleTypes.id, lockedVehicle.vehicleTypeId),
+              or(
+                isNull(vehicleTypes.tenantId),
+                eq(vehicleTypes.tenantId, session.user.tenantId)
+              )
+            ),
           })
         : null
 
-      if (!selectedTemplateId && vehicleType) {
-        // Find default template for this vehicle type
-        // Templates can be system defaults (null tenantId) or tenant's own
-        const defaultTemplate = await db.query.inspectionTemplates.findFirst({
-          where: and(
-            eq(inspectionTemplates.vehicleTypeId, vehicleType.id),
-            eq(inspectionTemplates.inspectionType, inspectionType || 'check_in'),
-            eq(inspectionTemplates.isDefault, true),
-            eq(inspectionTemplates.isActive, true),
-            or(
-              isNull(inspectionTemplates.tenantId),
-              eq(inspectionTemplates.tenantId, session.user.tenantId)
-            )
-          ),
-        })
+      // The default template of the vehicle. A vehicle of the copy of a
+      // company takes the template of the row of the system defaults that
+      // describes the same type, so the checklist of the vehicle is never
+      // empty because of a duplicate vehicle type.
+      const defaultTemplate = vehicleType
+        ? await resolveDefaultInspectionTemplate(db, {
+            vehicleType,
+            inspectionType: (inspectionType || 'check_in') as 'check_in' | 'check_out',
+            tenantId: session.user.tenantId,
+          })
+        : null
 
-        if (defaultTemplate) {
-          selectedTemplateId = defaultTemplate.id
-        }
+      if (!selectedTemplateId && defaultTemplate) {
+        selectedTemplateId = defaultTemplate.id
       }
 
       // Spec 007, T045: the template and the checklist it copies are resolved
@@ -222,6 +227,9 @@ export async function POST(
           kind: 'inspectionTemplateForVehicle',
           id: selectedTemplateId,
           vehicleTypeId: vehicleType?.id ?? null,
+          // The copy of the company and the row of the system defaults are
+          // one type, so a template of the parent applies to the vehicle.
+          vehicleTypeIds: defaultTemplate?.equivalentVehicleTypeIds ?? [],
         })
         for (const item of templateItems) {
           supplied.push({ kind: 'checklistItem', id: item.id, templateId: selectedTemplateId })

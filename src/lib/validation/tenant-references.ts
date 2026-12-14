@@ -121,7 +121,7 @@ export type TenantReference =
   // type applies to every vehicle; a template of another vehicle type does
   // not. `vehicleTypeId` is the type of the vehicle, or null when the vehicle
   // carries none.
-  | { kind: 'inspectionTemplateForVehicle'; id: string; vehicleTypeId: string | null; lock?: ReferenceLockMode }
+  | { kind: 'inspectionTemplateForVehicle'; id: string; vehicleTypeId: string | null; vehicleTypeIds?: readonly string[]; lock?: ReferenceLockMode }
 
 /** The row of the table a reference kind reads, as the caller may reuse it. */
 export type LockedReferenceRow = {
@@ -327,7 +327,7 @@ export async function lockReferences(
   // becomes a database error.
   for (const ref of refs) {
     if (!normalizeReferenceId(ref.id)) throw new ReferenceUnavailableError()
-    if (ref.kind === 'inspectionTemplateForVehicle') vehicleTypeContextOf(ref)
+    if (ref.kind === 'inspectionTemplateForVehicle') vehicleTypeContextsOf(ref)
   }
 
   const ctx: LoadContext = { tx, tenantId, scope, refs, available: new Set<string>(), rows }
@@ -340,9 +340,11 @@ export async function lockReferences(
   for (const ref of refs) {
     const id = normalizeReferenceId(ref.id) as string
     if (ref.kind === 'inspectionTemplateForVehicle') {
-      const context = vehicleTypeContextOf(ref)
+      const contexts = vehicleTypeContextsOf(ref)
+      // A template of the type of the vehicle applies to it, and so does a
+      // template of a type that describes the same type of vehicle.
+      if (contexts.some((context) => ctx.available.has(keyOf(ref.kind, id, context)))) continue
       // A template that names no vehicle type applies to every vehicle.
-      if (ctx.available.has(keyOf(ref.kind, id, context))) continue
       if (ctx.available.has(keyOf(ref.kind, id, null))) continue
       throw new ReferenceUnavailableError()
     }
@@ -383,6 +385,28 @@ function vehicleTypeContextOf(ref: TenantReference): string | null {
   const normalized = normalizeReferenceId(raw)
   if (!normalized) throw new ReferenceUnavailableError()
   return normalized
+}
+
+/**
+ * The vehicle types an inspection template has to apply to.
+ *
+ * The type of the vehicle comes first. The other types are the types that
+ * describe the same type of vehicle: the copy of a company and the row of the
+ * system defaults are one type, so a template of the parent applies to the
+ * vehicle of the copy. A value that is not a uuid is refused.
+ */
+function vehicleTypeContextsOf(ref: TenantReference): Array<string | null> {
+  const contexts: Array<string | null> = [vehicleTypeContextOf(ref)]
+  const raw = (ref as unknown as Record<string, unknown>).vehicleTypeIds
+  if (Array.isArray(raw)) {
+    for (const value of raw) {
+      if (value === null || value === undefined) continue
+      const normalized = normalizeReferenceId(value)
+      if (!normalized) throw new ReferenceUnavailableError()
+      if (!contexts.includes(normalized)) contexts.push(normalized)
+    }
+  }
+  return contexts
 }
 
 /** The context a reference must match, or null for a simple kind. */

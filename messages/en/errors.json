@@ -70,6 +70,7 @@
     "VEHICLE_TYPE_NOT_FOUND": "The vehicle type was not found.",
     "SYSTEM_DEFAULT_READONLY": "This record is a system default and cannot be changed.",
     "INSPECTION_TEMPLATE_NOT_FOUND": "The inspection template was not found.",
+    "INSPECTION_REQUIRED_ITEMS_MISSING": "The inspection cannot be completed while a required checklist item is unanswered.",
     "CUSTOM_ROLE_NOT_FOUND": "The custom role was not found.",
     "CUSTOM_ROLE_NAME_EXISTS": "A custom role with this name already exists.",
     "CUSTOM_ROLE_OWNER_BASE": "A custom role cannot be based on the owner role.",

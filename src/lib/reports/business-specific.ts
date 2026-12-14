@@ -1,7 +1,7 @@
 // Business-type specific report logic
 
 import { eq, and, sql, gte, lte } from 'drizzle-orm'
-import { workOrders, workOrderServices, workOrderParts, restaurantOrders, restaurantOrderItems, restaurantTables, sales, saleItems, items, categories, warehouses } from '@/lib/db/schema'
+import { workOrders, workOrderServices, workOrderParts, restaurantOrders, restaurantOrderItems, restaurantTables, sales, saleItems, items, categories, warehouses, serviceTypes } from '@/lib/db/schema'
 import { branchFilter, warehouseBranchFilter, type BranchScope } from '@/lib/branches/scope'
 import { addMoney, mulDivMoney, sumMoney } from '@/lib/money'
 import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
@@ -20,13 +20,20 @@ export async function getServiceRevenue(
 ) {
   // Revenue by service (from work order services)
   const serviceData = await db.select({
-    description: workOrderServices.description,
+    // The report groups the lines by the service type they carry: a line of
+    // the type "Oil Change" is an oil change, whatever its description says.
+    // Only a line without a type keeps its own name.
+    serviceName: sql<string | null>`COALESCE(${serviceTypes.name}, ${workOrderServices.description})`,
     jobCount: sql<number>`COUNT(DISTINCT ${workOrderServices.workOrderId})::int`,
     totalHours: sql<string>`COALESCE(SUM(CAST(${workOrderServices.hours} AS numeric)), 0)`,
     totalRevenue: sql<string>`COALESCE(SUM(CAST(${workOrderServices.amount} AS numeric)), 0)`,
   })
     .from(workOrderServices)
     .innerJoin(workOrders, eq(workOrderServices.workOrderId, workOrders.id))
+    .leftJoin(
+      serviceTypes,
+      and(eq(workOrderServices.serviceTypeId, serviceTypes.id), eq(serviceTypes.tenantId, tenantId)),
+    )
     .where(and(
       eq(workOrderServices.tenantId, tenantId),
       gte(workOrders.createdAt, new Date(filters.fromDate)),
@@ -36,7 +43,7 @@ export async function getServiceRevenue(
       // person is the filter of the rows (station 1.9b, B2).
       branchFilter(scope, workOrders.branchId),
     ))
-    .groupBy(workOrderServices.description)
+    .groupBy(sql`COALESCE(${serviceTypes.name}, ${workOrderServices.description})`)
     .orderBy(sql`SUM(CAST(${workOrderServices.amount} AS numeric)) DESC`)
 
   // Parts revenue
@@ -66,7 +73,7 @@ export async function getServiceRevenue(
   return {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     services: serviceData.map((row: any) => ({
-      description: row.description || 'General Service',
+      description: row.serviceName || 'General Service',
       jobCount: row.jobCount,
       // Labour hours, not money: they keep their own scale.
       totalHours: Math.round(Number(row.totalHours) * 100) / 100,

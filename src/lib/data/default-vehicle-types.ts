@@ -24,14 +24,6 @@ export const defaultVehicleTypes: DefaultVehicleType[] = [
     wheelCount: 2,
   },
 
-  // 3-wheel vehicles
-  {
-    name: 'Three-Wheeler',
-    bodyType: 'three_wheeler',
-    description: 'Auto-rickshaw/Tuk-tuk - 3 wheels',
-    wheelCount: 3,
-  },
-
   // 4-wheel vehicles
   {
     name: 'Sedan',
@@ -89,12 +81,6 @@ export const defaultVehicleTypes: DefaultVehicleType[] = [
   },
 
   // Heavy vehicles
-  {
-    name: 'Lorry',
-    bodyType: 'lorry',
-    description: 'Heavy goods vehicle/truck - 6+ wheels',
-    wheelCount: 6,
-  },
   {
     name: 'Bus',
     bodyType: 'bus',
