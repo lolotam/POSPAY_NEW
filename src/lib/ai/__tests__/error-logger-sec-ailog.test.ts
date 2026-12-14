@@ -397,3 +397,28 @@ describe('SEC-AILOG round 4 follow-up', () => {
   })
 })
 
+  it('follow-up A counts a statement keyword that follows an opening quote or parenthesis', () => {
+    expect(sanitizeErrorMessage('Query "SELECT * FROM users WHERE email = \'a@b\'" failed')).toBe('(message withheld: it quotes SQL)')
+    expect(sanitizeErrorMessage('failed (select * from users where id = 1)')).toBe('(message withheld: it quotes SQL)')
+  })
+
+  it('follow-up A keeps a sentence whose keyword is not quoted', () => {
+    expect(sanitizeErrorMessage("Can't select 'Cash' on checkout")).toBe("Can't select 'Cash' on checkout")
+  })
+
+  it('follow-up B cuts a query or a fragment that carries parameters', () => {
+    expect(sanitizeErrorMessage('boom ?token=abc')).not.toContain('token=abc')
+    expect(sanitizeErrorMessage('boom #access_token=x')).not.toContain('access_token=x')
+    expect(sanitizeErrorMessage('boom ?a=1&b=2')).not.toContain('a=1&b=2')
+  })
+
+  it('follow-up B keeps ordinary text that carries a number sign or a question mark', () => {
+    expect(sanitizeErrorMessage('order #1234 failed')).toBe('order #1234 failed')
+    expect(sanitizeErrorMessage('item#5')).toBe('item#5')
+  })
+
+  it('follow-up B leaves sanitizeUrl cutting any query or fragment', () => {
+    expect(sanitizeUrl('https://a.test/pos?x=1#y')).toBe('https://a.test/pos')
+    expect(sanitizeUrl('https://a.test/pos#step')).toBe('https://a.test/pos')
+  })
+

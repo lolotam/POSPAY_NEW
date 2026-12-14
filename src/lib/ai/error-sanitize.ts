@@ -41,8 +41,10 @@ const TOKEN_PATH = /\/(invites|invite|reset-password|verify-email|pay)\/[^\s/]+/
 // A url inside a text: it runs to the next space or quote, so a query that
 // holds parentheses or brackets (an IPv6 host, "?note=(x)") is read whole.
 const EMBEDDED_URL = /https?:\/\/[^\s<>"'`]+/gi
-// A query or a fragment that is not part of a url is cut up to the next space.
-const QUERY_RUN = /[?#]\S*/g
+// A query or a fragment that is not part of a url is cut up to the next space,
+// but only when it carries parameters (a "=" or a "&"): an ordinary number
+// sign or question mark ("order #1234", "item#5") is text.
+const QUERY_RUN = /[?#](?=\S*[=&])\S*/g
 
 // SEC-AILOG M6: the only fields of a browser info that may be stored.
 const BROWSER_FIELDS = ['userAgent', 'language', 'platform', 'screen', 'viewport', 'timezone'] as const
@@ -230,7 +232,8 @@ const MAX_LABEL = 64
 /**
  * Whether the text reads as SQL.
  *
- * A statement keyword counts only when it opens the text, a line or a labelled
+ * A statement keyword counts only when it opens the text, a line, a quoted or
+ * parenthesised text ("\"SELECT ...\"", "(select * from t)") or a labelled
  * field ("bad: SELECT ..."), so a keyword inside a sentence stays prose:
  * "Cannot delete 'x' from cart" and "Can't select 'Cash' on checkout" are bug
  * reports, not statements. From such a keyword the text is SQL when:
@@ -271,11 +274,15 @@ function looksLikeSql(text: string): boolean {
   return false
 }
 
-/** Whether a statement keyword opens the text, a line or a labelled field. */
+/** Whether a statement keyword opens the text, a line, a quoted text or a labelled field. */
 function opensStatement(text: string, index: number): boolean {
   let before = index - 1
   while (before >= 0 && (text[before] === ' ' || text[before] === '\t')) before--
   if (before < 0 || text[before] === '\n') return true
+  // A statement quoted or parenthesised inside the text: `"SELECT ..."`,
+  // `(select * from t)`. The keyword has to stand right after the opening
+  // mark, so the apostrophe of "Can't select 'Cash'" opens nothing.
+  if (text[before] === '"' || text[before] === "'" || text[before] === '`' || text[before] === '(') return true
   if (text[before] !== ':') return false
   let label = before - 1
   while (label >= 0 && before - label <= MAX_LABEL && /[A-Za-z0-9_ .-]/.test(text[label])) label--
