@@ -106,7 +106,7 @@ export async function POST(request: NextRequest) {
           source: 'frontend',
           message: sanitizeErrorMessage(error.message).slice(0, 2000),
           // A browser stack names page urls, whose query may carry a token.
-          stack: stack ? sanitizeErrorMessage(stack).replace(/\?[^\s)]*/g, '') : null,
+          stack: stack ? sanitizeErrorMessage(stack).replace(/[?#][^\s)]*/g, '') : null,
           errorSource: 'frontend',
           reportedUrl: sanitizeUrl(error.url),
           userAgent: userAgent || null,

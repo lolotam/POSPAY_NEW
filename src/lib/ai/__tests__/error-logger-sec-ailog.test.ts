@@ -141,7 +141,7 @@ describe('SEC-AILOG', () => {
     logError('api/users', error, { tenantId: TENANT })
     await flush()
 
-    const raw = consoleError.mock.calls.filter((call) => call.includes(error))
+    const raw = consoleError.mock.calls.filter((call) => String(call[1]).includes('Failed query:'))
     expect(raw).toHaveLength(1)
   })
 
@@ -157,5 +157,38 @@ describe('SEC-AILOG', () => {
     const started = Date.now()
     sanitizeErrorMessage(hostile)
     expect(Date.now() - started).toBeLessThan(200)
+  })
+})
+
+describe('SEC-AILOG round 2', () => {
+  it('withholds a token carried in an invitation path and the query of any url', () => {
+    const { sanitizeUrl } = jest.requireActual('../error-sanitize') as typeof import('../error-sanitize')
+    expect(sanitizeUrl('https://a.test/invite/abc123?x=1#y')).toBe('https://a.test/invite/(token)')
+  })
+
+  it('withholds a Postgres key value that runs over a second line', () => {
+    expect(sanitizeErrorMessage('Key (note)=(line one\nline two) already exists.')).toBe('Key (note)=(withheld)')
+  })
+
+  it('withholds a message that quotes SQL without the Failed query prefix', () => {
+    expect(sanitizeErrorMessage('bad: SELECT name FROM users WHERE id = 7')).not.toMatch(/users/)
+  })
+
+  it('reads no frames from a stack whose header is not the message', () => {
+    const error = new Error('safe')
+    error.stack = 'Custom header\n    at secret-line (x.ts:1:1)'
+    expect(sanitizeError(error).stack).toBeUndefined()
+  })
+
+  it('keeps two text-only Failed query errors apart in the de-duplication keys', () => {
+    const a = sanitizeError(new Error('Failed query: select 1 from a\nparams: 1'))
+    const b = sanitizeError(new Error('Failed query: select 1 from b\nparams: 1'))
+    expect(a.identity).not.toBe(b.identity)
+  })
+
+  it('takes Postgres fields only from database errors in the cause chain', () => {
+    const cause = Object.assign(new Error('x'), { code: '23505', severity: 'ERROR', table: 'users' })
+    const wrapper = Object.assign(new Error('wrap', { cause }), { table: 'secret_wrapper_table' })
+    expect(sanitizeError(wrapper).message).not.toContain('secret_wrapper_table')
   })
 })

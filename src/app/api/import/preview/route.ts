@@ -230,7 +230,7 @@ export async function POST(request: NextRequest) {
           } catch (error) {
             logError('import-preview-lookup', error, {
               errorSource: 'system',
-              context: { entity: entityName, field: fieldKey, valueCount: values.length }
+              context: { entity: entityName, field: fieldKey, table: config.table, valueCount: values.length }
             })
             // Initialize empty map on error - will show warnings for all values
             resolvedLookups.set(fieldKey, new Map())

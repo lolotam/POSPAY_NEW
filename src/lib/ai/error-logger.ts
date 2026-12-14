@@ -6,7 +6,7 @@ import { SYSTEM_PROMPTS, formatErrorForPrompt } from './prompts'
 import { eq, and, gte, sql, isNull } from 'drizzle-orm'
 import crypto from 'crypto'
 import { systemTenant } from '@/lib/db/system-tenant'
-import { sanitizeError, sanitizeErrorMessage, sanitizeUrl } from './error-sanitize'
+import { boundedRawError, sanitizeError, sanitizeErrorMessage, sanitizeUrl } from './error-sanitize'
 
 export type ErrorSource = 'system' | 'user_report' | 'frontend'
 
@@ -45,7 +45,7 @@ export function logError(
   // SEC-AILOG: the raw error goes to the server console only (operators read
   // it in the server logs); the database and the AI provider get the
   // sanitized text below. One line per call: the routes print nothing more.
-  console.error(`[${source}]`, error)
+  console.error(`[${source}]`, boundedRawError(error))
   // Fire-and-forget — don't block the API route
   _logErrorAsync(source, error, context).catch(err => {
     console.error('[AI ErrorLogger] Failed to log error:', err)

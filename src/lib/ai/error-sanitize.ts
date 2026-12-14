@@ -76,6 +76,14 @@ function queryText(chain: unknown[]): string | null {
   for (const link of chain) {
     const query = (link as { query?: unknown }).query
     if (typeof query === 'string') return query
+    // A wrapped error that kept only the text: the query runs from
+    // "Failed query:" to the "params:" line.
+    const message = link instanceof Error ? cap(link.message) : ''
+    const start = message.indexOf('Failed query:')
+    if (start >= 0) {
+      const end = message.indexOf('\nparams:', start)
+      return message.slice(start + 'Failed query:'.length, end >= 0 ? end : undefined).trim()
+    }
   }
   return null
 }
@@ -88,26 +96,50 @@ export function sanitizeErrorMessage(message: string): string {
   let text = cap(message)
   const failed = text.indexOf('Failed query:')
   if (failed >= 0) text = text.slice(0, failed) + 'Failed query (SQL and parameters withheld)'
+  // "Key (email)=(a@b.c) already exists": the value may run over lines, so
+  // everything after the opening of the value is withheld.
+  const key = text.indexOf('Key (')
+  const eq = key >= 0 ? text.indexOf(')=(', key) : -1
+  if (eq >= 0) text = `${text.slice(0, eq)})=(withheld)`
   text = text
     .split('\n')
     .filter((line) => !/^\s*params:/i.test(line))
-    .map((line) => {
-      // "Key (email)=(a@b.c) already exists": the value runs to the end of the line.
-      const key = line.indexOf('Key (')
-      if (key < 0) return line
-      const eq = line.indexOf(')=(', key)
-      return eq < 0 ? line : `${line.slice(0, eq)})=(withheld)`
-    })
     .join('\n')
+  // Any other text that reads as SQL is withheld whole: one statement keyword
+  // and one clause keyword, matched word by word (linear, no backtracking).
+  if (looksLikeSql(text)) return '(message withheld: it quotes SQL)'
   return text.trim()
+}
+
+const STATEMENT_WORDS = new Set(['select', 'insert', 'update', 'delete', 'with'])
+const CLAUSE_WORDS = new Set(['from', 'into', 'set', 'values', 'where', 'returning', 'join'])
+
+function looksLikeSql(text: string): boolean {
+  let statement = false
+  let clause = false
+  for (const word of text.toLowerCase().split(/[^a-z_]+/)) {
+    if (STATEMENT_WORDS.has(word)) statement = true
+    else if (statement && CLAUSE_WORDS.has(word)) clause = true
+    if (statement && clause) return true
+  }
+  return false
 }
 
 /** The frame lines of a stack, read after the end of the original message. */
 function framesOf(error: Error): string[] {
   const stack = error.stack
   if (!stack) return []
+  // The frames start after the whole original message. A stack whose header
+  // is not the message (a custom stack) yields no frames rather than lines of
+  // the message read as frames.
   const header = `${error.name}: ${error.message}`
-  const body = stack.startsWith(header) ? stack.slice(header.length) : stack.slice(stack.indexOf('\n') + 1)
+  let body: string
+  if (stack.startsWith(header)) body = stack.slice(header.length)
+  else {
+    const at = error.message ? stack.indexOf(error.message) : -1
+    if (at < 0) return []
+    body = stack.slice(at + error.message.length)
+  }
   return cap(body)
     .split('\n')
     .filter((line) => /^ {4}at \S/.test(line))
@@ -125,7 +157,7 @@ export function sanitizeError(error: unknown): SanitizedError {
   let message: string
   let identity: string
   if (chain.some(isDatabaseError)) {
-    const fields = databaseFields(chain)
+    const fields = databaseFields(chain.filter(isDatabaseError))
     const summary = PG_FIELDS.filter((field) => fields[field]).map((field) => `${field}=${fields[field]}`).join(' ')
     message = `Database error${summary ? ` [${summary}]` : ''} (SQL, parameters and values withheld)`
     const query = queryText(chain)
@@ -146,5 +178,17 @@ export function sanitizeError(error: unknown): SanitizedError {
 export function sanitizeUrl(url: string | null | undefined): string | null {
   if (!url) return null
   const end = url.search(/[?#]/)
-  return cap(end >= 0 ? url.slice(0, end) : url)
+  const path = cap(end >= 0 ? url.slice(0, end) : url)
+  // A token carried in the path (an invitation link) is withheld as well.
+  return path.replace(/\/(invite|invites|reset-password|verify-email)\/[^/]+/g, '/$1/(token)')
+}
+
+/**
+ * The raw error, bounded, for the server console only: its message and stack
+ * capped and printed as text, so a request-sized value cannot make the
+ * console's error formatting slow.
+ */
+export function boundedRawError(error: unknown): string {
+  if (!(error instanceof Error)) return cap(String(error))
+  return cap(`${error.name}: ${error.message}`) + '\n' + cap(error.stack ?? '')
 }

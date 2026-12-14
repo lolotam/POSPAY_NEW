@@ -4,6 +4,7 @@ import { withTenant } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
 import { generateText, isAIEnabledForTenant } from '@/lib/ai/gemini'
 import { validateBody } from '@/lib/validation/helpers'
+import { sanitizeUrl } from '@/lib/ai/error-sanitize'
 import { rewriteBugReportSchema } from '@/lib/validation/schemas/ai'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
@@ -53,7 +54,7 @@ Rules:
 Title: ${title}
 Description: ${description || 'No description provided'}
 Severity: ${severity}
-Page URL: ${url || 'Unknown'}
+Page URL: ${sanitizeUrl(url) || 'Unknown'}
 Module: ${moduleHint}
 
 Return a JSON object with exactly these fields:
