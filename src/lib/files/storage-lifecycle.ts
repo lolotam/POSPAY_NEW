@@ -32,6 +32,7 @@ import {
   insuranceEstimateAttachments,
   items,
   staffDocuments,
+  tenants,
   vehicleDocuments,
   vehicleTypeDiagramViews,
 } from '@/lib/db/schema'
@@ -238,6 +239,14 @@ async function scanStorageKeyReferences(db: TenantDb, tenantId: string, url: str
     .from(items)
     .where(and(eq(items.tenantId, tenantId), keyMatch(items.imageUrl, key)))
   references.push(...collectReferences('items', itemRows, ['imageUrl'], key))
+
+  // The logo of the company (PR #250 review): an item image or another row
+  // can name the same object, and releasing it must not take the logo.
+  const tenantRows = await db
+    .select({ id: tenants.id, logoUrl: tenants.logoUrl })
+    .from(tenants)
+    .where(and(eq(tenants.id, tenantId), keyMatch(tenants.logoUrl, key)))
+  references.push(...collectReferences('tenants', tenantRows, ['logoUrl'], key))
 
   // Station 4.13, T086: a document of the staff file names its object in the
   // staff_documents table, and the scan reads EVERY column that can hold the
