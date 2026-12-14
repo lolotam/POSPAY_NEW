@@ -160,6 +160,21 @@ describe('sales summary reads the day in the zone of the tenant', () => {
     expect(byDay).toEqual({ '2026-12-13': 1, '2026-12-14': 2, '2026-12-15': 1 })
   })
 
+  it('cuts the uncollected row at the same instants as the totals', async () => {
+    // 00:30 on 20 Nov in Kuwait (21:30 UTC on the 19th): 30.000, 10.000 paid
+    // in cash, 20.000 left on the account of the customer.
+    const id = '22222222-2222-4222-8222-222222222225'
+    await db.insert(schema.sales).values({ ...sale(id, 'INV-5', '30.000', '2026-11-19T21:30:00Z'), paidAmount: '10.000' })
+    await db.insert(schema.payments).values({ tenantId: TENANT, saleId: id, branchId: BRANCH, amount: '10.000', method: 'cash' })
+
+    const result = await run('2026-11-20', '2026-11-20', 'Asia/Kuwait', 'payment_method')
+    const rows = result.data as { group: string; totalSales: string }[]
+    // The row of the money not collected sees the sale the totals see: a
+    // window in server time started at 00:00 UTC and left it out.
+    expect(Number(rows.find((row) => row.group === 'on_account')?.totalSales)).toBe(20)
+    expect(rows.reduce((sum, row) => sum + Number(row.totalSales), 0)).toBe(Number(result.summary.totalSales))
+  })
+
   it('falls back to the Kuwait day when the zone is missing or unknown', async () => {
     expect((await run('2026-12-14', '2026-12-14')).summary.orderCount).toBe(2)
     expect((await run('2026-12-14', '2026-12-14', "Not/AZone'x")).summary.orderCount).toBe(2)
