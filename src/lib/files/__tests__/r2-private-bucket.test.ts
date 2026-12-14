@@ -101,6 +101,23 @@ describe('private keys live in the private bucket', () => {
     expect(sent).toEqual([expect.objectContaining({ client: 1, input: expect.objectContaining({ Bucket: 'pospay-uploads' }) })])
   })
 
+  it('groups a large batch by bucket in linear time', async () => {
+    setPrivateEnv(PRIVATE_ENV)
+    const r2 = await loadR2()
+    const keys = Array.from({ length: 50_000 }, (_, i) => (i % 2 ? 'private/acme/' : 'acme/') + i + '.bin')
+
+    const started = Date.now()
+    await r2.deleteManyFromR2(keys)
+    const elapsed = Date.now() - started
+
+    const batches = sent.filter((s) => s.command === 'DeleteObjectsCommand')
+    const counted = batches.reduce((sum, s) => sum + ((s.input.Delete as { Objects: unknown[] }).Objects.length), 0)
+    expect(counted).toBe(50_000)
+    expect(batches.every((s) => (s.input.Delete as { Objects: unknown[] }).Objects.length <= 1000)).toBe(true)
+    // A grouping that copied the bucket array on every key grew quadratically.
+    expect(elapsed).toBeLessThan(5000)
+  })
+
   it('splits a batch delete by bucket', async () => {
     setPrivateEnv(PRIVATE_ENV)
     const r2 = await loadR2()

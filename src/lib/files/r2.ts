@@ -296,7 +296,9 @@ export async function deleteManyFromR2(keys: string[]): Promise<number> {
   const byBucket = new Map<string, string[]>()
   for (const key of keys) {
     const bucket = bucketFor(key)
-    byBucket.set(bucket, [...(byBucket.get(bucket) ?? []), key])
+    const bucketKeys = byBucket.get(bucket)
+    if (bucketKeys) bucketKeys.push(key)
+    else byBucket.set(bucket, [key])
   }
 
   let deleted = 0
