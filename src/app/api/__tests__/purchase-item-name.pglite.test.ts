@@ -37,6 +37,8 @@ const USER_ID = '22222222-2222-4222-8222-222222222222'
 const SUPPLIER_ID = '33333333-3333-4333-8333-333333333333'
 const WAREHOUSE_ID = '44444444-4444-4444-8444-444444444444'
 const ITEM_ID = '55555555-5555-4555-8555-555555555555'
+const OTHER_TENANT_ID = '66666666-6666-4666-8666-666666666666'
+const OTHER_ITEM_ID = '77777777-7777-4777-8777-777777777777'
 
 jest.mock('@/lib/db', () => {
   const { setRequestScope, COMPANY_SCOPE } = jest.requireActual<
@@ -117,6 +119,8 @@ jest.mock('@/lib/websocket/broadcast', () => ({
 import { authWithCompany } from '@/lib/auth'
 import { POST as addPurchaseItem } from '@/app/api/purchases/[id]/items/route'
 import { POST as createPurchase } from '@/app/api/purchases/route'
+import { POST as createInvoiceFromOrder } from '@/app/api/purchase-orders/[id]/create-invoice/route'
+import { POST as returnPurchase } from '@/app/api/purchases/[id]/return/route'
 
 // Station 1.8: the branch of the company that the fixtures below use.
 const BRANCH_ID = 'b0000000-0000-4000-8000-000000000001'
@@ -227,6 +231,12 @@ describe('R33: purchase draft line name (PGlite)', () => {
       costPrice: '0.33',
       trackStock: true,
     })
+    await testDb.insert(schema.tenants).values({
+      id: OTHER_TENANT_ID, name: 'Other', slug: 'other-store', email: 'other@example.com', currency: 'SAR',
+    })
+    await testDb.insert(schema.items).values({
+      id: OTHER_ITEM_ID, tenantId: OTHER_TENANT_ID, name: 'Foreign', sellingPrice: '1.00', costPrice: '1.00',
+    })
   }, 240_000)
 
   afterAll(async () => {
@@ -243,9 +253,17 @@ describe('R33: purchase draft line name (PGlite)', () => {
     })
   })
 
-  async function draft() {
+  async function clearDocuments() {
+    await testDb.delete(schema.supplierBalanceAudit)
+    await testDb.delete(schema.stockMovements)
     await testDb.delete(schema.purchaseItems)
     await testDb.delete(schema.purchases)
+    await testDb.delete(schema.purchaseOrderItems)
+    await testDb.delete(schema.purchaseOrders)
+  }
+
+  async function draft() {
+    await clearDocuments()
     const [p] = await testDb.insert(schema.purchases).values({
       tenantId: TENANT_ID, branchId: BRANCH_ID, purchaseNo: 'PI-0001',
       supplierId: SUPPLIER_ID, warehouseId: WAREHOUSE_ID,
@@ -267,6 +285,7 @@ describe('R33: purchase draft line name (PGlite)', () => {
     ['the catalogue name', 'Washer'],
     ['the item id as the name', ITEM_ID],
     ['no name', undefined],
+    ['the item id in upper case as the name', ITEM_ID.toUpperCase()],
   ])('a draft line added with %s stores the catalogue name', async (_label, sent) => {
     const p = await draft()
     const res = await post(p.id, sent)
@@ -288,8 +307,7 @@ describe('R33: purchase draft line name (PGlite)', () => {
   })
 
   it('a new invoice whose linked line carries the item id stores the catalogue name', async () => {
-    await testDb.delete(schema.purchaseItems)
-    await testDb.delete(schema.purchases)
+    await clearDocuments()
     const req = new NextRequest('http://localhost/api/purchases', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -303,5 +321,94 @@ describe('R33: purchase draft line name (PGlite)', () => {
     expect(res.status).toBe(200)
     const lines = await testDb.select().from(schema.purchaseItems)
     expect(lines.map((l) => l.itemName)).toEqual(['Washer'])
+  })
+
+  it('an item id in upper case is found in the catalogue', async () => {
+    const p = await draft()
+    const req = new NextRequest(`http://localhost/api/purchases/${p.id}/items`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ itemId: ITEM_ID.toUpperCase(), quantity: 1, unitPrice: 1 }),
+    })
+    const res = await addPurchaseItem(req, { params: Promise.resolve({ id: p.id }) })
+    expect(res.status).toBe(200)
+    const lines = await testDb.select().from(schema.purchaseItems)
+    expect(lines.map((l) => l.itemName)).toEqual(['Washer'])
+  })
+
+  it('merging into an old line that stored the item id rewrites its name and adds the quantity', async () => {
+    const p = await draft()
+    await testDb.insert(schema.purchaseItems).values({
+      tenantId: TENANT_ID, purchaseId: p.id, itemId: ITEM_ID, itemName: ITEM_ID,
+      quantity: '2.000', unitPrice: '1.00', tax: '0', total: '2.00',
+    })
+    const res = await post(p.id, 'Washer')
+    expect(res.status).toBe(200)
+    const lines = await testDb.select().from(schema.purchaseItems)
+      .where(eq(schema.purchaseItems.purchaseId, p.id))
+    expect(lines.map((l) => [l.itemName, l.quantity])).toEqual([['Washer', '3.000']])
+  })
+
+  async function order(lines: Array<{ itemId: string | null; itemName: string }>) {
+    await clearDocuments()
+    const [o] = await testDb.insert(schema.purchaseOrders).values({
+      tenantId: TENANT_ID, branchId: BRANCH_ID, orderNo: 'PO-0001',
+      supplierId: SUPPLIER_ID, warehouseId: WAREHOUSE_ID,
+      subtotal: '2', taxAmount: '0', total: '2', status: 'confirmed',
+    }).returning()
+    const rows = await testDb.insert(schema.purchaseOrderItems).values(lines.map((line) => ({
+      tenantId: TENANT_ID, purchaseOrderId: o.id, itemId: line.itemId, itemName: line.itemName,
+      quantity: '1.000', receivedQuantity: '0', unitPrice: '1.00', tax: '0', total: '1.00',
+    }))).returning()
+    return { o, rows }
+  }
+
+  function invoiceRequest(orderId: string, receivedQuantities: Record<string, string>) {
+    return createInvoiceFromOrder(new NextRequest(`http://localhost/api/purchase-orders/${orderId}/create-invoice`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ receivedQuantities }),
+    }), { params: Promise.resolve({ id: orderId }) })
+  }
+
+  it('an invoice made from an order gives the linked line the catalogue name and keeps the free-text name', async () => {
+    const { o, rows } = await order([
+      { itemId: ITEM_ID, itemName: ITEM_ID },
+      { itemId: null, itemName: 'Delivery' },
+    ])
+    const res = await invoiceRequest(o.id, Object.fromEntries(rows.map((r) => [r.id, '1'])))
+    expect(res.status).toBe(200)
+    const lines = await testDb.select().from(schema.purchaseItems)
+    expect(lines.map((l) => l.itemName).sort()).toEqual(['Delivery', 'Washer'])
+  })
+
+  it('an order line pointing at an item of another tenant is refused with no invoice written', async () => {
+    const { o, rows } = await order([{ itemId: OTHER_ITEM_ID, itemName: 'Foreign' }])
+    const res = await invoiceRequest(o.id, { [rows[0].id]: '1' })
+    expect(res.status).toBe(400)
+    expect(await testDb.select().from(schema.purchases)).toHaveLength(0)
+    expect(await testDb.select().from(schema.stockMovements)).toHaveLength(0)
+  })
+
+  it('a return of an old line that stored the item id carries the catalogue name', async () => {
+    await clearDocuments()
+    const [p] = await testDb.insert(schema.purchases).values({
+      tenantId: TENANT_ID, branchId: BRANCH_ID, purchaseNo: 'PI-0002',
+      supplierId: SUPPLIER_ID, warehouseId: WAREHOUSE_ID,
+      subtotal: '1.00', taxAmount: '0.00', total: '1.00', status: 'paid', isReturn: false,
+    }).returning()
+    const [line] = await testDb.insert(schema.purchaseItems).values({
+      tenantId: TENANT_ID, purchaseId: p.id, itemId: ITEM_ID, itemName: ITEM_ID,
+      quantity: '1.000', unitPrice: '1.00', tax: '0.00', taxRate: '0', taxAmount: '0.00', total: '1.00',
+    }).returning()
+    const res = await returnPurchase(new NextRequest(`http://localhost/api/purchases/${p.id}/return`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ items: [{ purchaseItemId: line.id, returnQuantity: 1 }] }),
+    }), { params: Promise.resolve({ id: p.id }) })
+    expect(res.status).toBe(201)
+    const returned = await testDb.select().from(schema.purchaseItems)
+      .where(eq(schema.purchaseItems.itemName, 'Washer'))
+    expect(returned).toHaveLength(1)
   })
 })

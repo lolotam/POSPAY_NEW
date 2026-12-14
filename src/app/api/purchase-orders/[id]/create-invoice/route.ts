@@ -21,7 +21,7 @@ import { purchaseInsert, stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { assertRowFoundInScope, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 import { findServiceItems, serviceItemResponse } from '@/lib/items/item-kind'
-import { catalogueItemNames } from '@/lib/purchases/line-names'
+import { catalogueItemNames, catalogueNameOf, unknownItemIds } from '@/lib/purchases/line-names'
 
 // POST create invoice from purchase order
 export async function POST(
@@ -146,7 +146,11 @@ export async function POST(
     }
 
     // R33: a linked invoice line carries the catalogue name, not the name the order line stored.
+    // An order line whose item is not an item of the tenant is refused before any write.
     const itemNames = await catalogueItemNames(tx, session.user.tenantId, linkedItemIds)
+    if (unknownItemIds(linkedItemIds, itemNames).length > 0) {
+      return { error: NextResponse.json({ error: 'Item not found' }, { status: 400 }) }
+    }
 
     // Issue #37: Validate received quantities before processing
     if (receivedQuantities) {
@@ -193,7 +197,7 @@ export async function POST(
       return {
         tenantId: session.user.tenantId,
         itemId: item.itemId,
-        itemName: (item.itemId && itemNames.get(item.itemId)) || item.itemName,
+        itemName: item.itemId ? catalogueNameOf(itemNames, item.itemId) ?? item.itemName : item.itemName,
         quantity: receivedQty.toString(), // A quantity is not money
         unitPrice: toDbAmount(unitPrice, currency, { integerDigits: 11 }),
         tax: toDbAmount(itemTax, currency, { integerDigits: 11 }),

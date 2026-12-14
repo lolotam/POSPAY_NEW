@@ -23,7 +23,7 @@ import { purchaseInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { branchFilter, COMPANY_SCOPE, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 import { findServiceItems, serviceItemResponse } from '@/lib/items/item-kind'
-import { catalogueItemNames, unknownItemIds } from '@/lib/purchases/line-names'
+import { catalogueItemNames, catalogueNameOf, unknownItemIds } from '@/lib/purchases/line-names'
 
 // GET all purchases for the tenant (with pagination support)
 export async function GET(request: NextRequest) {
@@ -358,7 +358,7 @@ export async function POST(request: NextRequest) {
             tenantId: session.user.tenantId,
             purchaseId: newPurchase.id,
             itemId: item.itemId || null,
-            itemName: item.itemId ? itemNames.get(item.itemId) ?? item.itemName : item.itemName,
+            itemName: item.itemId ? catalogueNameOf(itemNames, item.itemId) ?? item.itemName : item.itemName,
             quantity: item.quantity.toString(),
             unitPrice: toDbAmount(toAmountText(item.unitPrice), currency, { integerDigits: 11 }),
             tax: toDbAmount(itemTax, currency, { integerDigits: 11 }),

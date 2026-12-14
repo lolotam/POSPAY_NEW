@@ -223,6 +223,15 @@ export const updatePurchaseSchema = z.object({
 }).merge(optimisticLockSchema)
 
 // POST /api/purchases/[id]/items
+// POST /api/purchase-orders/[id]/items
+export const addPurchaseOrderItemSchema = z.object({
+  itemId: z.string().uuid().optional(),
+  itemName: z.string().trim().min(1, 'Item name is required').max(255),
+  quantity: z.coerce.number().positive('Quantity must be greater than zero'),
+  unitPrice: z.coerce.number().min(0, 'Unit price cannot be negative'),
+  tax: z.coerce.number().min(0).optional(),
+})
+
 // R33: a line linked to a catalogue item takes the name of that item on the
 // server, so only a free-text line has to name itself.
 export const addPurchaseItemSchema = z.object({

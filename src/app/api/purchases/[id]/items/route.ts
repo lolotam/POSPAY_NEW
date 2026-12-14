@@ -16,7 +16,7 @@ import { toTaxBreakdownJson } from '@/lib/utils/tax-template'
 import { assertRowFoundInScope, scopeOf, visibleRow } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { findServiceItems, serviceItemResponse } from '@/lib/items/item-kind'
-import { catalogueItemNames } from '@/lib/purchases/line-names'
+import { catalogueItemNames, catalogueNameOf } from '@/lib/purchases/line-names'
 
 // Recalculate and update purchase totals (dual mode: template or manual flat tax)
 async function recalculateTotals(db: TenantDb, tenantId: string, purchaseId: string) {
@@ -194,7 +194,7 @@ export async function POST(
       }
 
       // R33: a linked line carries the catalogue name, never the name the client sent.
-      const catalogueName = (await catalogueItemNames(db, session.user.tenantId, [itemId])).get(itemId)
+      const catalogueName = catalogueNameOf(await catalogueItemNames(db, session.user.tenantId, [itemId]), itemId)
       if (catalogueName === undefined) {
         return { error: NextResponse.json({ error: 'Item not found' }, { status: 400 }) }
       }
@@ -237,6 +237,8 @@ export async function POST(
 
       await db.update(purchaseItems)
         .set({
+          // R33: a merged linked line also gets the catalogue name back.
+          itemName,
           quantity: newQuantity.toString(),
           tax: toDbAmount(newTax, currency, { integerDigits: 11 }),
           total: toDbAmount(newTotal, currency, { integerDigits: 11 }),
