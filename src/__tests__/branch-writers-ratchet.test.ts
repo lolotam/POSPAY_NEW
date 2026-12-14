@@ -1008,8 +1008,14 @@ describe('branch scope ratchet (station 1.9, spec K6 and K7)', () => {
     // lift the scope of the transaction for the time of the read and restore
     // it right after, and both read only: the money of the drawer is never
     // written by a read.
-    expect(calls).toBe(2)
+    //
+    // Fix round 4, P1-c: the proof of the summary of a layaway (the
+    // resolver of the tenders) reads the money of the invoice and the
+    // contract it names, and the money may live in another branch too. That
+    // read lifts the scope as well, so the count is three.
+    expect(calls).toBe(3)
     expect(content).toContain('readSalePaymentAllocations')
+    expect(content).toContain('substituteLayawayTenders')
   })
 
 

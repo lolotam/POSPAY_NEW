@@ -93,26 +93,37 @@ export async function GET(
       // The summary is not a tender and its reference is an internal marker:
       // the list of the receipts of the invoice shows the instalments the
       // summary stands for, and never the marker itself.
-      const layawaySubstitution = await substituteLayawayTenders(
-        db,
-        session.user.tenantId,
-        {
-          id: sale.id,
-          customerId: sale.customerId,
-          total: moneyText(sale.total, currency),
-        },
-        salePayments.map((payment) => ({
-          method: payment.method,
-          amount: moneyText(payment.amount, currency),
-          appliedAmount:
-            payment.appliedAmount === null || payment.appliedAmount === undefined
-              ? null
-              : moneyText(payment.appliedAmount, currency),
-          voidedAt: payment.voidedAt,
-          reference: payment.reference,
-          receivedBy: payment.receivedBy,
-        })),
-        currency,
+      //
+      // The proof of the summary reads the contract of the company and the
+      // receipts that brought its money in, and the money of the invoice may
+      // live in another branch: the money tables hide the rows of the other
+      // branches from a scoped person. The read therefore runs with the scope
+      // of the branch lifted, the way the other readers of the money of a
+      // sale read (fix round 4, P1-c).
+      const layawaySubstitution = await withScopeElevated(
+        db as unknown as ScopeElevationClient,
+        async () =>
+          substituteLayawayTenders(
+            db,
+            session.user.tenantId,
+            {
+              id: sale.id,
+              customerId: sale.customerId,
+              total: moneyText(sale.total, currency),
+            },
+            salePayments.map((payment) => ({
+              method: payment.method,
+              amount: moneyText(payment.amount, currency),
+              appliedAmount:
+                payment.appliedAmount === null || payment.appliedAmount === undefined
+                  ? null
+                  : moneyText(payment.appliedAmount, currency),
+              voidedAt: payment.voidedAt,
+              reference: payment.reference,
+              receivedBy: payment.receivedBy,
+            })),
+            currency,
+          ),
       )
 
       const layawayReceiptRows = layawaySubstitution.receipts.map((receipt) => ({

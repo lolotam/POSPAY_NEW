@@ -167,7 +167,8 @@ async function runSaleAudit(tenantId: string): Promise<AuditFinding[]> {
     }>(sql`
       SELECT DISTINCT s.id, s.invoice_no, s.customer_name
       FROM sales s
-      JOIN payments p ON p.sale_id = s.id AND p.method = 'credit' AND p.voided_at IS NULL
+      JOIN payments p ON p.sale_id = s.id AND p.tenant_id = ${tenantId}
+        AND p.method = 'credit' AND p.voided_at IS NULL
         -- The summary of a layaway is not a tender: it is the row that
         -- stands for the instalments of the contract, and no credit of the
         -- customer was ever taken for it (R06, R08). A receipt of a

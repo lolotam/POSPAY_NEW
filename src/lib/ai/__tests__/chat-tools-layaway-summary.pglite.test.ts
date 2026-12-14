@@ -642,6 +642,18 @@ describe('the payment method tool of the chat agent and the summary of a layaway
     expect(text).not.toContain('- card: 10')
   })
 
+  it('reads nothing when the company of the tool is unknown (P2)', async () => {
+    await seedCompletedLayaway()
+
+    // The tool does not know its company: it reads nothing at all, and it
+    // never runs a query without the filter of the company (the money of
+    // every company would be in the answer otherwise).
+    const text = await breakdownOf('')
+
+    expect(text).toBe('No payment data today.')
+    expect(parseBreakdown(text)).toHaveLength(0)
+  })
+
   const ignoredRows: Array<{ name: string; seed: () => Promise<void> }> = [
     {
       name: 'a voided summary row of the company',

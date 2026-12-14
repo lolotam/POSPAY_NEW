@@ -129,6 +129,14 @@ export const chatTools: ChatTool[] = [
       today.setHours(0, 0, 0, 0)
       const tenantId = params?.tenantId ?? ''
 
+      // The company of the rows. The filter of the company is the only thing
+      // that keeps the rows of the other companies out of the report (the
+      // tool may run on a connection that is not restricted by the rows of
+      // the company), so a tool that does not know its company reads nothing
+      // at all: it never runs a query without the filter of the company
+      // (fix round 4, P2).
+      if (!tenantId) return 'No payment data today.'
+
       // The tenders of today.
       //
       // A voided receipt is not money that came in, and the summary of a
@@ -142,8 +150,9 @@ export const chatTools: ChatTool[] = [
         .innerJoin(sales, and(eq(payments.saleId, sales.id), eq(sales.tenantId, tenantId)))
         .where(and(
           // Explicit tenant filters on both tables, never RLS alone (WSR-012).
-          // A missing tenant reads nothing.
+          // The company is known here: the tool reads nothing without it.
           eq(payments.tenantId, tenantId),
+          eq(sales.tenantId, tenantId),
           gte(sales.createdAt, today),
           eq(sales.status, 'completed'),
           isNull(payments.voidedAt),
@@ -160,9 +169,7 @@ export const chatTools: ChatTool[] = [
       // The summaries are read with the very same day and the very same
       // branch rules as the tenders above, so the two never disagree on the
       // money of a day.
-      const currency = tenantId
-        ? await getTenantCurrency(db, tenantId).catch(() => DEFAULT_CURRENCY_CODE)
-        : DEFAULT_CURRENCY_CODE
+      const currency = await getTenantCurrency(db, tenantId).catch(() => DEFAULT_CURRENCY_CODE)
       const summaryRows = await db
         .select({
           saleId: payments.saleId,
@@ -173,9 +180,7 @@ export const chatTools: ChatTool[] = [
         .from(payments)
         .innerJoin(
           sales,
-          tenantId
-            ? and(eq(payments.saleId, sales.id), eq(sales.tenantId, tenantId))
-            : eq(payments.saleId, sales.id),
+          and(eq(payments.saleId, sales.id), eq(sales.tenantId, tenantId)),
         )
         .where(and(
           gte(sales.createdAt, today),
@@ -187,15 +192,13 @@ export const chatTools: ChatTool[] = [
           eq(sales.isReturn, false),
           // The company of the rows: the tool may run on a connection that is
           // not restricted by the rows of the company.
-          tenantId ? eq(payments.tenantId, tenantId) : undefined,
-          tenantId ? eq(sales.tenantId, tenantId) : undefined,
+          eq(payments.tenantId, tenantId),
+          eq(sales.tenantId, tenantId),
           layawaySummaryRow(),
           branchFilter(scope, payments.branchId),
           branchFilter(scope, sales.branchId),
         ))
-      const summaryTenders = tenantId
-        ? await readLayawaySummaryTenders(db, tenantId, summaryRows, currency)
-        : new Map<string, Array<{ method: string; amount: string }>>()
+      const summaryTenders = await readLayawaySummaryTenders(db, tenantId, summaryRows, currency)
 
       const totals = new Map<string, { total: number; count: number }>()
       for (const row of results) {

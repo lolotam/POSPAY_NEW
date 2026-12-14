@@ -10,6 +10,7 @@ import { postSaleToGL } from '@/lib/accounting/auto-post'
 import { requireAccountingConfig } from '@/lib/accounting/validate-config'
 import { readCustomerAdvancesAccount } from '@/lib/accounting/customer-advance'
 import type { TaxBreakdownItem } from '@/lib/utils/tax-template'
+import type { LayawayTaxBreakdown } from '@/lib/layaways/tax-split'
 import { toTaxBreakdownJson } from '@/lib/utils/tax-template'
 import { logError } from '@/lib/ai/error-logger'
 import { addMoney, allocate, compareMoney, mulMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
@@ -446,7 +447,7 @@ export async function POST(
     const saleSubtotal = moneyText(layaway.subtotal, currency)
     const saleTaxAmount = moneyText(layaway.taxAmount, currency)
     const saleTotal = moneyText(layaway.total, currency)
-    const saleTaxBreakdown = (layaway.taxBreakdown ?? null) as unknown as TaxBreakdownItem[] | null
+    const saleTaxBreakdown = (layaway.taxBreakdown ?? null) as unknown as LayawayTaxBreakdown[] | null
 
     // The tax of every line of the invoice (fix round 3, P1-a).
     //
@@ -467,7 +468,7 @@ export async function POST(
         total: item.total,
         taxAmount: item.taxAmount,
         taxRate: item.taxRate,
-        taxBreakdown: (item.taxBreakdown ?? null) as unknown as TaxBreakdownItem[] | null,
+        taxBreakdown: (item.taxBreakdown ?? null) as unknown as LayawayTaxBreakdown[] | null,
         taxTemplateId: item.taxTemplateId,
       })),
       subtotal: saleSubtotal,
@@ -699,7 +700,9 @@ export async function POST(
       costOfGoodsSold: moneyNumber(totalCOGS, currency),
       paymentMethod: summaryMethod,
       customerId: layaway.customerId || null,
-      taxBreakdown: saleTaxBreakdownForGL,
+      // The breakdown of the contract carries the amounts as decimal text:
+      // the poster reads them with the money module.
+      taxBreakdown: saleTaxBreakdownForGL as TaxBreakdownItem[] | undefined,
     })
 
     // Update layaway status to completed

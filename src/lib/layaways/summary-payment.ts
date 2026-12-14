@@ -28,6 +28,7 @@ import { layawayPayments, layaways, payments, sales, type PaymentMethod } from '
 import { compareMoney, roundMoney, sumMoney } from '@/lib/money'
 import { moneyText } from '@/lib/utils/money-values'
 import {
+  isLayawaySummaryReference,
   isLayawaySummaryRow,
   layawayNoOfSummaryReference,
   layawaySummaryReference,
@@ -101,6 +102,13 @@ export interface LayawayLink {
  * same words is a real receipt and never a summary. The row of the old
  * completion carried the receiver of the cashier, so it is recognised by its
  * free text alone.
+ *
+ * A row that carries the RESERVED reference of the summary but names no
+ * contract is a broken summary row, and it is a link that proves nothing
+ * (fix round 4, P1-c): it is never an ordinary receipt. The reference of
+ * the summary is reserved, so no cashier can write one, and a row that
+ * carries it without a number says that the money of a layaway cannot be
+ * found.
  */
 export function layawayLinkOfRow(row: {
   reference?: string | null
@@ -109,7 +117,16 @@ export function layawayLinkOfRow(row: {
   if (isLayawaySummaryRow(row)) {
     const layawayNo = layawayNoOfSummaryReference(row.reference ?? null)
     if (layawayNo) return { kind: 'marker', layawayNo }
-    return null
+    // The marker without a contract: the row proves nothing.
+    return { kind: 'marker', layawayNo: '' }
+  }
+  if (isLayawaySummaryReference(row.reference ?? null)) {
+    // The reserved reference without a contract: the row proves nothing, and
+    // it is never an ordinary receipt. A receipt of a cashier that names a
+    // contract is a real receipt, and the rule of the round before holds.
+    if (!layawayNoOfSummaryReference(row.reference ?? null)) {
+      return { kind: 'marker', layawayNo: '' }
+    }
   }
   const legacyNo = legacyLayawayNoOfReference(row.reference ?? null)
   if (legacyNo) return { kind: 'legacy', layawayNo: legacyNo }
@@ -815,7 +832,10 @@ export async function substituteLayawayTenders(
   // More than one link on the sale: nothing of it can be proven.
   if (linkIndexes.length > 1) {
     return {
-      rows: plainRows.filter((_row, index) => !linkIndexes.includes(index)),
+      // The tenders of the sale are unknown, so no money is paid back on it:
+      // not the money of the links, and not the money of an ordinary
+      // receipt that sits beside them (fix round 4, P1-c).
+      rows: [],
       receipts: [],
       isLayawaySale: true,
       unverified: true,
@@ -828,9 +848,12 @@ export async function substituteLayawayTenders(
 
   if (!proof || !proof.proven) {
     // The link could not be proven: it stands for no tender at all, and the
-    // header of the sale may not stand in for it either.
+    // header of the sale may not stand in for it either. The tenders of the
+    // sale are unknown as a whole, so no money is paid back on it: not the
+    // money of the link, and not the money of an ordinary receipt that sits
+    // beside it (fix round 4, P1-c).
     return {
-      rows: plainRows.filter((_row, index) => index !== linkIndex),
+      rows: [],
       receipts: [],
       isLayawaySale: true,
       unverified: true,
