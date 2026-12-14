@@ -1,6 +1,7 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useTranslations } from 'next-intl'
+import { useState, useEffect, useEffectEvent, useCallback } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
 import {
@@ -107,9 +108,29 @@ interface Inspection {
   diagramViews: DiagramView[]
 }
 
+type AutoServiceKey = Parameters<ReturnType<typeof useTranslations<'autoService'>>>[0]
+
+const damageTypeKeys = new Map<string, AutoServiceKey>([
+  ['scratch', 'inspection.damageValue.scratch'],
+  ['dent', 'inspection.damageValue.dent'],
+  ['crack', 'inspection.damageValue.crack'],
+  ['rust', 'inspection.damageValue.rust'],
+  ['paint', 'inspection.damageValue.paint'],
+  ['broken', 'inspection.damageValue.broken'],
+  ['missing', 'inspection.damageValue.missing'],
+  ['other', 'inspection.damageValue.other'],
+])
+
+const severityKeys = new Map<string, AutoServiceKey>([
+  ['minor', 'inspection.severityValue.minor'],
+  ['moderate', 'inspection.severityValue.moderate'],
+  ['severe', 'inspection.severityValue.severe'],
+])
+
 type TabType = 'checklist' | 'diagram' | 'photos' | 'summary'
 
 export default function InspectionPage() {
+  const t = useTranslations('autoService')
   const params = useParams()
   const router = useRouter()
   const { tenantSlug } = useCompany()
@@ -153,7 +174,7 @@ export default function InspectionPage() {
     return null
   }, [workOrderId])
 
-  const fetchOrCreateInspection = useCallback(async () => {
+  const fetchOrCreateInspection = useCallback(async (onLoadError: () => void) => {
     try {
       // First try to get existing inspection
       const listRes = await fetch(`/api/work-orders/${workOrderId}/inspections`)
@@ -200,7 +221,7 @@ export default function InspectionPage() {
       }
     } catch (error) {
       console.error('Error with inspection:', error)
-      toast.error('Failed to load inspection')
+      onLoadError()
     }
     return null
   }, [workOrderId, inspectionType])
@@ -241,11 +262,13 @@ export default function InspectionPage() {
     }
   }, [workOrderId])
 
+  const showLoadError = useEffectEvent(() => toast.error(t('inspection.feedback.loadInspectionFailed')))
+
   useEffect(() => {
     async function loadData() {
       setLoading(true)
       await fetchWorkOrder()
-      const insp = await fetchOrCreateInspection()
+      const insp = await fetchOrCreateInspection(() => showLoadError())
       if (insp) {
         await Promise.all([
           fetchResponses(insp.id),
@@ -279,7 +302,7 @@ export default function InspectionPage() {
       })
     } catch (error) {
       console.error('Error saving response:', error)
-      toast.error('Failed to save response')
+      toast.error(t('inspection.feedback.saveResponseFailed'))
     }
   }
 
@@ -311,7 +334,7 @@ export default function InspectionPage() {
         })
         if (res.ok) {
           await fetchDamageMarks(inspection.id)
-          toast.success('Damage mark updated')
+          toast.success(t('inspection.feedback.damageMarkUpdated'))
         }
       } else {
         // Create new
@@ -327,13 +350,13 @@ export default function InspectionPage() {
         })
         if (res.ok) {
           await fetchDamageMarks(inspection.id)
-          toast.success('Damage mark added')
+          toast.success(t('inspection.feedback.damageMarkAdded'))
         }
       }
       setShowDamageModal(false)
     } catch (error) {
       console.error('Error saving damage mark:', error)
-      toast.error('Failed to save damage mark')
+      toast.error(t('inspection.feedback.saveDamageMarkFailed'))
     } finally {
       setMarkProcessing(false)
     }
@@ -349,12 +372,12 @@ export default function InspectionPage() {
       })
       if (res.ok) {
         await fetchDamageMarks(inspection.id)
-        toast.success('Damage mark deleted')
+        toast.success(t('inspection.feedback.damageMarkDeleted'))
         setShowDamageModal(false)
       }
     } catch (error) {
       console.error('Error deleting damage mark:', error)
-      toast.error('Failed to delete damage mark')
+      toast.error(t('inspection.feedback.deleteDamageMarkFailed'))
     } finally {
       setMarkProcessing(false)
     }
@@ -375,14 +398,14 @@ export default function InspectionPage() {
       })
       if (res.ok) {
         await fetchPhotos(inspection.id)
-        toast.success('Photo uploaded')
+        toast.success(t('inspection.feedback.photoUploaded'))
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to upload photo')
+        toast.error(data.error || t('inspection.feedback.uploadPhotoFailed'))
       }
     } catch (error) {
       console.error('Error uploading photo:', error)
-      toast.error('Failed to upload photo')
+      toast.error(t('inspection.feedback.uploadPhotoFailed'))
     }
     e.target.value = ''
   }
@@ -396,11 +419,11 @@ export default function InspectionPage() {
       })
       if (res.ok) {
         await fetchPhotos(inspection.id)
-        toast.success('Photo deleted')
+        toast.success(t('inspection.feedback.photoDeleted'))
       }
     } catch (error) {
       console.error('Error deleting photo:', error)
-      toast.error('Failed to delete photo')
+      toast.error(t('inspection.feedback.deletePhotoFailed'))
     }
   }
 
@@ -417,11 +440,11 @@ export default function InspectionPage() {
       })
       if (res.ok) {
         setInspection(prev => prev ? { ...prev, customerSignature: base64Image } : null)
-        toast.success('Signature saved')
+        toast.success(t('inspection.feedback.signatureSaved'))
       }
     } catch (error) {
       console.error('Error saving signature:', error)
-      toast.error('Failed to save signature')
+      toast.error(t('inspection.feedback.saveSignatureFailed'))
     } finally {
       setSaving(false)
     }
@@ -444,15 +467,15 @@ export default function InspectionPage() {
         }),
       })
       if (res.ok) {
-        toast.success('Inspection completed!')
+        toast.success(t('inspection.feedback.inspectionCompleted'))
         router.push(`/c/${tenantSlug}/work-orders/${workOrderId}`)
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to complete inspection')
+        toast.error(data.error || t('inspection.feedback.completeInspectionFailed'))
       }
     } catch (error) {
       console.error('Error completing inspection:', error)
-      toast.error('Failed to complete inspection')
+      toast.error(t('inspection.feedback.completeInspectionFailed'))
     } finally {
       setCompleting(false)
     }
@@ -473,25 +496,25 @@ export default function InspectionPage() {
           notes: notes || null,
         }),
       })
-      toast.success('Draft saved')
+      toast.success(t('inspection.feedback.draftSaved'))
     } catch (error) {
       console.error('Error saving draft:', error)
-      toast.error('Failed to save')
+      toast.error(t('inspection.feedback.saveFailed'))
     } finally {
       setSaving(false)
     }
   }
 
   if (loading) {
-    return <PageLoading text="Loading inspection..." />
+    return <PageLoading text={t('inspection.loading')} />
   }
 
   if (!workOrder || !inspection) {
     return (
       <div className="text-center py-12">
-        <p className="text-pp-fg-muted">Failed to load inspection</p>
+        <p className="text-pp-fg-muted">{t('inspection.feedback.loadInspectionFailed')}</p>
         <Link href={`/c/${tenantSlug}/work-orders/${workOrderId}`} className="text-pp-accent hover:underline mt-2 inline-block">
-          Back to Work Order
+          {t('inspection.backToWorkOrder')}
         </Link>
       </div>
     )
@@ -511,11 +534,11 @@ export default function InspectionPage() {
   // Check if diagram has an uploaded image
   const hasDiagramImage = currentView?.imageUrl != null
 
-  const tabs: { id: TabType; label: string; icon: typeof ClipboardList }[] = [
-    { id: 'checklist', label: 'Checklist', icon: ClipboardList },
-    ...(showDiagramTab ? [{ id: 'diagram' as TabType, label: 'Damage', icon: Car }] : []),
-    { id: 'photos', label: 'Photos', icon: Camera },
-    { id: 'summary', label: 'Summary', icon: FileText },
+  const tabs: { id: TabType; labelKey: AutoServiceKey; icon: typeof ClipboardList }[] = [
+    { id: 'checklist', labelKey: 'inspection.checklist', icon: ClipboardList },
+    ...(showDiagramTab ? [{ id: 'diagram' as TabType, labelKey: 'inspection.damage' as AutoServiceKey, icon: Car }] : []),
+    { id: 'photos', labelKey: 'inspection.photos', icon: Camera },
+    { id: 'summary', labelKey: 'inspection.summary', icon: FileText },
   ]
 
   return (
@@ -525,13 +548,13 @@ export default function InspectionPage() {
         <Link
           href={`/c/${tenantSlug}/work-orders/${workOrderId}`}
           className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-2 hover:bg-pp-surface-2 rounded"
-          aria-label="Back to Work Order"
+          aria-label={t('inspection.backToWorkOrder')}
         >
           <ChevronLeft size={20} className="rtl:-scale-x-100" />
         </Link>
         <div className="flex-1 min-w-0">
           <h1 className="text-xl font-bold text-pp-fg">
-            {inspectionType === 'check_in' ? 'Check-in' : 'Check-out'} Inspection
+            {t(inspectionType === 'check_in' ? 'inspection.checkIn' : 'inspection.checkOut')}
           </h1>
           <p className="text-sm text-pp-fg-muted">
             <bdi dir="ltr">{workOrder.orderNo}</bdi> - {workOrder.vehicle?.licensePlate && <>[<bdi dir="ltr">{workOrder.vehicle.licensePlate}</bdi>] </>}
@@ -541,11 +564,11 @@ export default function InspectionPage() {
         </div>
         {isCompleted ? (
           <span className="px-3 py-1 bg-pp-success-soft text-pp-success rounded-full text-sm font-medium">
-            Completed
+            {t('inspection.completed')}
           </span>
         ) : (
           <span className="px-3 py-1 bg-pp-warning-soft text-pp-warning rounded-full text-sm font-medium">
-            In Progress
+            {t('inspection.inProgress')}
           </span>
         )}
       </div>
@@ -565,7 +588,7 @@ export default function InspectionPage() {
               }`}
             >
               <Icon size={18} />
-              <span className="hidden sm:inline">{tab.label}</span>
+              <span className="hidden sm:inline">{t(tab.labelKey)}</span>
               {tab.id === 'checklist' && totalItems > 0 && (
                 <span className={`text-xs px-1.5 py-0.5 rounded-full ${
                   answeredItems === totalItems ? 'bg-pp-success-soft text-pp-success' : 'bg-pp-surface-3 text-pp-fg-soft'
@@ -603,11 +626,11 @@ export default function InspectionPage() {
             ) : (
               <div className="text-center py-8 text-pp-fg-muted">
                 <ClipboardList size={32} className="mx-auto mb-2 text-pp-fg-muted" />
-                <p>No checklist template available</p>
+                <p>{t('inspection.noChecklistTemplate')}</p>
                 {!workOrder?.vehicle?.vehicleTypeId ? (
-                  <p className="text-sm">Please assign a Vehicle Type to this vehicle first (edit in Vehicles page)</p>
+                  <p className="text-sm">{t('inspection.assignVehicleTypeInVehicles')}</p>
                 ) : (
-                  <p className="text-sm">No inspection template found for this vehicle type (check Settings → Inspection Templates)</p>
+                  <p className="text-sm">{t('inspection.noVehicleTemplateSettings')}</p>
                 )}
               </div>
             )}
@@ -633,7 +656,7 @@ export default function InspectionPage() {
                 {/* Damage marks list */}
                 {damageMarks.length > 0 && (
                   <div className="mt-4">
-                    <h3 className="font-medium mb-2 text-pp-fg">Damage Marks ({damageMarks.length})</h3>
+                    <h3 className="font-medium mb-2 text-pp-fg">{t('inspection.damageMarkCount', { count: damageMarks.length, number: String(damageMarks.length) })}</h3>
                     <div className="space-y-2">
                       {damageMarks.map(mark => (
                         <div
@@ -646,11 +669,11 @@ export default function InspectionPage() {
                             mark.severity === 'moderate' ? 'bg-pp-warning-soft text-pp-warning border border-pp-warning' :
                             'bg-pp-danger-soft text-pp-danger'
                           }`}>
-                            {mark.severity}
+                            {t(severityKeys.get(mark.severity) ?? 'inspection.storedValue', { value: mark.severity })}
                           </span>
-                          <span className="text-sm capitalize text-pp-fg">{mark.damageType}</span>
+                          <span className="text-sm capitalize text-pp-fg">{t(damageTypeKeys.get(mark.damageType) ?? 'inspection.storedValue', { value: mark.damageType })}</span>
                           {mark.isPreExisting && (
-                            <span className="text-xs text-pp-fg-muted">(pre-existing)</span>
+                            <span className="text-xs text-pp-fg-muted">{t('inspection.preExistingBadge')}</span>
                           )}
                           {mark.description && (
                             <span className="text-sm text-pp-fg-muted truncate flex-1">{mark.description}</span>
@@ -664,19 +687,19 @@ export default function InspectionPage() {
             ) : (
               <div className="text-center py-8 text-pp-fg-muted">
                 <Car size={32} className="mx-auto mb-2 text-pp-fg-muted" />
-                <p className="font-medium">No diagram uploaded</p>
+                <p className="font-medium">{t('inspection.noDiagram')}</p>
                 {!workOrder?.vehicle?.vehicleTypeId ? (
-                  <p className="text-sm mt-2">Please assign a Vehicle Type to this vehicle first (edit in Vehicles page)</p>
+                  <p className="text-sm mt-2">{t('inspection.assignVehicleTypeInVehicles')}</p>
                 ) : (
                   <>
                     <p className="text-sm mt-2">
-                      Upload a master diagram for this vehicle type in Settings → Vehicle Types
+                      {t('inspection.uploadMasterDiagramSettings')}
                     </p>
                     <a
                       href={`/c/${tenantSlug}/settings/vehicle-types`}
                       className="inline-block mt-3 text-sm text-pp-accent hover:underline"
                     >
-                      Go to Vehicle Types Settings
+                      {t('inspection.goToVehicleTypes')}
                     </a>
                   </>
                 )}
@@ -692,7 +715,7 @@ export default function InspectionPage() {
               <div className="mb-4">
                 <label className="min-h-[44px] flex items-center justify-center gap-2 p-4 border-2 border-dashed border-pp-border-strong rounded cursor-pointer hover:bg-pp-surface-2">
                   <Camera size={20} className="text-pp-fg-muted" />
-                  <span className="text-pp-fg-soft">Upload Photo</span>
+                  <span className="text-pp-fg-soft">{t('inspection.uploadPhoto')}</span>
                   <input
                     type="file"
                     accept="image/*"
@@ -711,13 +734,13 @@ export default function InspectionPage() {
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={attachmentUrlOf(photo) ?? undefined}
-                      alt={photo.caption || 'Inspection photo'}
+                      alt={photo.caption || t('inspection.photoAlt')}
                       className="w-full h-32 object-cover rounded"
                     />
                     {!isCompleted && (
                       <button
                         onClick={() => handleDeletePhoto(photo.id)}
-                        aria-label="Delete photo"
+                        aria-label={t('inspection.deletePhoto')}
                         className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center absolute top-2 end-2 p-1 bg-pp-danger text-pp-primary-fg rounded-full opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto transition-opacity"
                       >
                         <Trash2 size={14} />
@@ -732,7 +755,7 @@ export default function InspectionPage() {
             ) : (
               <div className="text-center py-8 text-pp-fg-muted">
                 <Camera size={32} className="mx-auto mb-2 text-pp-fg-muted" />
-                <p>No photos yet</p>
+                <p>{t('inspection.noPhotos')}</p>
               </div>
             )}
           </div>
@@ -745,21 +768,21 @@ export default function InspectionPage() {
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="text-center p-3 bg-pp-surface-2 rounded">
                 <div className="text-2xl font-bold text-pp-accent tabular-nums">{answeredItems}/{totalItems}</div>
-                <div className="text-sm text-pp-fg-muted">Checklist Items</div>
+                <div className="text-sm text-pp-fg-muted">{t('inspection.checklistItems')}</div>
               </div>
               <div className="text-center p-3 bg-pp-surface-2 rounded">
                 <div className="text-2xl font-bold text-pp-warning tabular-nums">{damageMarks.length}</div>
-                <div className="text-sm text-pp-fg-muted">Damage Marks</div>
+                <div className="text-sm text-pp-fg-muted">{t('inspection.damageMarks')}</div>
               </div>
               <div className="text-center p-3 bg-pp-surface-2 rounded">
                 <div className="text-2xl font-bold text-pp-success tabular-nums">{photos.length}</div>
-                <div className="text-sm text-pp-fg-muted">Photos</div>
+                <div className="text-sm text-pp-fg-muted">{t('inspection.photos')}</div>
               </div>
             </div>
 
             {/* Fuel Level */}
             <div>
-              <label className="block text-sm font-medium mb-2 text-pp-fg-soft">Fuel Level</label>
+              <label className="block text-sm font-medium mb-2 text-pp-fg-soft">{t('inspection.fuelLevel')}</label>
               <FuelGauge
                 value={fuelLevel}
                 onChange={!isCompleted ? setFuelLevel : undefined}
@@ -769,25 +792,25 @@ export default function InspectionPage() {
 
             {/* Odometer */}
             <div>
-              <label className="block text-sm font-medium mb-1 text-pp-fg-soft">Odometer Reading (km)</label>
+              <label className="block text-sm font-medium mb-1 text-pp-fg-soft">{t('inspection.odometerReading')}</label>
               <input
                 type="number"
                 value={odometerReading}
                 onChange={(e) => setOdometerReading(e.target.value)}
                 disabled={isCompleted}
-                placeholder="Enter odometer reading"
+                placeholder={t('inspection.odometerPlaceholder')}
                 className="w-full px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-2 focus:ring-pp-ring disabled:bg-pp-surface-2"
               />
             </div>
 
             {/* Notes */}
             <div>
-              <label className="block text-sm font-medium mb-1 text-pp-fg-soft">Notes</label>
+              <label className="block text-sm font-medium mb-1 text-pp-fg-soft">{t('inspection.notes')}</label>
               <textarea
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 disabled={isCompleted}
-                placeholder="Additional notes..."
+                placeholder={t('inspection.additionalNotes')}
                 rows={3}
                 className="w-full px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-2 focus:ring-pp-ring disabled:bg-pp-surface-2"
               />
@@ -795,7 +818,7 @@ export default function InspectionPage() {
 
             {/* Customer Signature */}
             <div>
-              <label className="block text-sm font-medium mb-2 text-pp-fg-soft">Customer Signature</label>
+              <label className="block text-sm font-medium mb-2 text-pp-fg-soft">{t('inspection.customerSignature')}</label>
               <SignaturePad
                 onSave={handleSignatureSave}
                 existingSignature={inspection.customerSignature}
@@ -811,7 +834,7 @@ export default function InspectionPage() {
                   disabled={saving}
                   className="min-h-[44px] xl:min-h-0 px-4 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded hover:bg-pp-surface-2 disabled:opacity-50"
                 >
-                  {saving ? 'Saving...' : 'Save Draft'}
+                  {saving ? t('inspection.saving') : t('inspection.saveDraft')}
                 </button>
                 <button
                   onClick={handleComplete}
@@ -823,7 +846,7 @@ export default function InspectionPage() {
                   ) : (
                     <Check size={18} />
                   )}
-                  Complete Inspection
+                  {t('inspection.completeInspection')}
                 </button>
               </div>
             )}

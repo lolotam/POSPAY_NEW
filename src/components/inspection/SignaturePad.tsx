@@ -1,5 +1,6 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import { useRef, useState, useEffect } from 'react'
 import { Eraser, Check } from 'lucide-react'
 
@@ -20,6 +21,7 @@ export function SignaturePad({
   width = 400,
   height = 200,
 }: Props) {
+  const t = useTranslations('autoService')
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [isDrawing, setIsDrawing] = useState(false)
   const [hasSignature, setHasSignature] = useState(false)
@@ -140,7 +142,7 @@ export function SignaturePad({
 
         {!hasSignature && !readonly && (
           <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-            <span className="text-pp-fg-muted text-sm">Sign here</span>
+            <span className="text-pp-fg-muted text-sm">{t('inspection.signHere')}</span>
           </div>
         )}
       </div>
@@ -153,7 +155,7 @@ export function SignaturePad({
             className="min-h-[44px] xl:min-h-0 flex items-center gap-2 px-3 py-2 text-sm border border-pp-border-strong bg-pp-surface text-pp-fg-soft rounded hover:bg-pp-surface-2"
           >
             <Eraser size={16} />
-            Clear
+            {t('inspection.clearSignature')}
           </button>
           <button
             type="button"
@@ -162,7 +164,7 @@ export function SignaturePad({
             className="min-h-[44px] xl:min-h-0 flex items-center gap-2 px-3 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Check size={16} />
-            Save Signature
+            {t('inspection.saveSignature')}
           </button>
         </div>
       )}

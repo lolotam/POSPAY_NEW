@@ -1,5 +1,6 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import { useState } from 'react'
 import { Check, AlertTriangle, X, Minus, Camera, ChevronDown, ChevronRight, MessageSquare } from 'lucide-react'
 
@@ -34,11 +35,13 @@ interface Props {
   readonly?: boolean
 }
 
-const responseButtons: Array<{ value: ResponseType; label: string; icon: typeof Check; color: string }> = [
-  { value: 'ok', label: 'OK', icon: Check, color: 'bg-pp-success-soft text-pp-success hover:bg-pp-success-soft border-pp-success' },
-  { value: 'concern', label: 'Concern', icon: AlertTriangle, color: 'bg-pp-warning-soft text-pp-warning hover:bg-pp-warning-soft border-pp-warning' },
-  { value: 'fail', label: 'Fail', icon: X, color: 'bg-pp-danger-soft text-pp-danger hover:bg-pp-danger-soft border-pp-danger' },
-  { value: 'na', label: 'N/A', icon: Minus, color: 'bg-pp-surface-2 text-pp-fg-soft hover:bg-pp-surface-3 border-pp-border-strong' },
+type AutoServiceKey = Parameters<ReturnType<typeof useTranslations<'autoService'>>>[0]
+
+const responseButtons: Array<{ value: ResponseType; labelKey: AutoServiceKey; icon: typeof Check; color: string }> = [
+  { value: 'ok', labelKey: 'inspection.response.ok', icon: Check, color: 'bg-pp-success-soft text-pp-success hover:bg-pp-success-soft border-pp-success' },
+  { value: 'concern', labelKey: 'inspection.response.concern', icon: AlertTriangle, color: 'bg-pp-warning-soft text-pp-warning hover:bg-pp-warning-soft border-pp-warning' },
+  { value: 'fail', labelKey: 'inspection.response.fail', icon: X, color: 'bg-pp-danger-soft text-pp-danger hover:bg-pp-danger-soft border-pp-danger' },
+  { value: 'na', labelKey: 'inspection.response.na', icon: Minus, color: 'bg-pp-surface-2 text-pp-fg-soft hover:bg-pp-surface-3 border-pp-border-strong' },
 ]
 
 export function ChecklistForm({
@@ -48,6 +51,7 @@ export function ChecklistForm({
   onTakePhoto,
   readonly = false,
 }: Props) {
+  const t = useTranslations('autoService')
   const [expandedCategories, setExpandedCategories] = useState<Set<string>>(
     new Set(categories.map(c => c.id))
   )
@@ -142,7 +146,7 @@ export function ChecklistForm({
                                   disabled={readonly}
                                   className="w-full max-w-xs min-h-[44px] xl:min-h-0 px-2 py-1 text-sm border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-2 focus:ring-pp-ring disabled:bg-pp-surface-2"
                                 >
-                                  <option value="">Select...</option>
+                                  <option value="">{t('inspection.select')}</option>
                                   {(Array.isArray(item.options) ? item.options : (item.options || '').split(',')).map((opt: string) => (
                                     <option key={opt.trim()} value={opt.trim()}>
                                       {opt.trim()}
@@ -155,7 +159,7 @@ export function ChecklistForm({
                                   value={response?.value || ''}
                                   onChange={(e) => onResponseChange(item.id, { value: e.target.value })}
                                   disabled={readonly}
-                                  placeholder={item.itemType === 'number' ? '0' : 'Enter value...'}
+                                  placeholder={item.itemType === 'number' ? '0' : t('inspection.enterValue')}
                                   className="w-full max-w-xs min-h-[44px] xl:min-h-0 px-2 py-1 text-sm border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-2 focus:ring-pp-ring disabled:bg-pp-surface-2"
                                 />
                               )}
@@ -169,7 +173,7 @@ export function ChecklistForm({
                                 value={response?.notes || ''}
                                 onChange={(e) => onResponseChange(item.id, { notes: e.target.value })}
                                 disabled={readonly}
-                                placeholder="Add notes..."
+                                placeholder={t('inspection.addNotesPlaceholder')}
                                 rows={2}
                                 className="w-full px-2 py-1 text-sm border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-2 focus:ring-pp-ring disabled:bg-pp-surface-2"
                               />
@@ -193,7 +197,7 @@ export function ChecklistForm({
                                     ? btn.color + ' border-current'
                                     : 'border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 disabled:hover:bg-transparent'
                                 }`}
-                                title={btn.label}
+                                title={t(btn.labelKey)}
                               >
                                 <Icon size={16} />
                               </button>
@@ -208,7 +212,7 @@ export function ChecklistForm({
                                 ? 'bg-pp-info-soft text-pp-info border-pp-info'
                                 : 'border-pp-border text-pp-fg-soft hover:bg-pp-surface-2'
                             }`}
-                            title="Add notes"
+                            title={t('inspection.addNotes')}
                           >
                             <MessageSquare size={16} />
                           </button>
@@ -219,7 +223,7 @@ export function ChecklistForm({
                               onClick={() => onTakePhoto(item.id, item.itemName)}
                               disabled={readonly}
                               className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 rounded border border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 disabled:opacity-50"
-                              title="Take photo"
+                              title={t('inspection.takePhoto')}
                             >
                               <Camera size={16} />
                             </button>

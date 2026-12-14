@@ -1,5 +1,6 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import { Fuel } from 'lucide-react'
 
 interface Props {
@@ -8,15 +9,18 @@ interface Props {
   readonly?: boolean
 }
 
-const fuelLevels = [
-  { value: 0, label: 'E' },
-  { value: 25, label: '1/4' },
-  { value: 50, label: '1/2' },
-  { value: 75, label: '3/4' },
-  { value: 100, label: 'F' },
+type AutoServiceKey = Parameters<ReturnType<typeof useTranslations<'autoService'>>>[0]
+
+const fuelLevels: { value: number; labelKey: AutoServiceKey }[] = [
+  { value: 0, labelKey: 'inspection.fuelEmpty' },
+  { value: 25, labelKey: 'inspection.fuelQuarter' },
+  { value: 50, labelKey: 'inspection.fuelHalf' },
+  { value: 75, labelKey: 'inspection.fuelThreeQuarters' },
+  { value: 100, labelKey: 'inspection.fuelFull' },
 ]
 
 export function FuelGauge({ value, onChange, readonly = false }: Props) {
+  const t = useTranslations('autoService')
   const getColor = (level: number) => {
     if (level <= 25) return 'bg-pp-danger'
     if (level <= 50) return 'bg-pp-warning'
@@ -42,8 +46,8 @@ export function FuelGauge({ value, onChange, readonly = false }: Props) {
           style={{ width: `${value}%` }}
         />
         <div className="absolute inset-0 flex items-center justify-between px-3 text-xs font-medium">
-          <span className={value < 15 ? 'text-pp-primary-fg' : 'text-pp-fg-soft'}>E</span>
-          <span className={value > 85 ? 'text-pp-primary-fg' : 'text-pp-fg-soft'}>F</span>
+          <span className={value < 15 ? 'text-pp-primary-fg' : 'text-pp-fg-soft'}>{t('inspection.fuelEmpty')}</span>
+          <span className={value > 85 ? 'text-pp-primary-fg' : 'text-pp-fg-soft'}>{t('inspection.fuelFull')}</span>
         </div>
         <div className="absolute inset-0 flex items-center justify-center">
           <span className={`text-sm font-bold tabular-nums ${value > 40 && value < 60 ? 'text-pp-primary-fg' : 'text-pp-fg'}`}>
@@ -81,7 +85,7 @@ export function FuelGauge({ value, onChange, readonly = false }: Props) {
                 : 'bg-pp-surface-2 text-pp-fg-soft hover:bg-pp-surface-3 disabled:hover:bg-pp-surface-2'
             } disabled:cursor-default`}
           >
-            {level.label}
+            {t(level.labelKey)}
           </button>
         ))}
       </div>
@@ -90,7 +94,10 @@ export function FuelGauge({ value, onChange, readonly = false }: Props) {
       <div className="flex items-center justify-center gap-2 text-pp-fg-soft">
         <Fuel size={20} className={value <= 25 ? 'text-pp-danger' : 'text-pp-fg-muted'} />
         <span className="text-sm">
-          Fuel Level: <span className="font-medium tabular-nums">{value}%</span>
+          {t.rich('inspection.fuelLevelValue', {
+            value: String(value),
+            percentage: chunks => <span className="font-medium tabular-nums">{chunks}</span>,
+          })}
         </span>
       </div>
     </div>
