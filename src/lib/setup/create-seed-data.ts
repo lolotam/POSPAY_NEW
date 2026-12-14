@@ -514,10 +514,14 @@ async function seedWarehouses(
     // A code is unique in a company whatever its case (migration 0169). Given
     // codes are checked by the setup schema; a code made from the name can
     // repeat ("Warehouse A", "Warehouse B"), so it gets a number.
-    const usedCodes = new Set<string>()
+    // Given codes are reserved first, so a code made from a name never takes
+    // one a later warehouse asked for.
+    const usedCodes = new Set<string>(
+      data.warehouses.map(wh => (wh.code || '').trim().toLowerCase()).filter(Boolean),
+    )
     for (const wh of data.warehouses) {
       const name = (wh.name || '').trim() || 'Warehouse'
-      const code = uniqueCode((wh.code || '').trim() || name.substring(0, 4).toUpperCase(), usedCodes)
+      const code = (wh.code || '').trim() || uniqueCode(name.substring(0, 4).toUpperCase(), usedCodes)
       const isDefault = !defaultFound && wh.isDefault
       if (isDefault) defaultFound = true
 

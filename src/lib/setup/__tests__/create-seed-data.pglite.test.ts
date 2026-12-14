@@ -235,6 +235,25 @@ describe('create-seed-data default Basic salary component (PGlite)', () => {
     ])
   })
 
+  it('keeps a given code for its warehouse when a name before it would make the same code', async () => {
+    const tenantId = '22222222-2222-4222-8222-2222222222b4'
+    await testDb.insert(schema.tenants).values({ id: tenantId, name: 'Given code', slug: 'given-code', email: 'given-code@example.com', primaryOwnerId: ACCOUNT_ID })
+    await seedDefaultHierarchy(tenantId, 'given-code')
+
+    await testDb.transaction((tx) =>
+      createSeedData(tx, tenantId, 'retail', {
+        coaTemplate: 'numbered', selectedCategories: [], paymentMethods: ['cash'], posProfileName: 'Default POS', receiptFormat: '80mm',
+        warehouses: [{ name: 'Warehouse A', code: '', isDefault: true }, { name: 'Ware Store', code: 'ware', isDefault: false }],
+      }, DEFAULT_CURRENCY_CODE),
+    )
+
+    const rows = await testDb.select({ name: schema.warehouses.name, code: schema.warehouses.code })
+      .from(schema.warehouses).where(eq(schema.warehouses.tenantId, tenantId))
+    expect(rows.map((row) => [row.name, row.code]).sort()).toEqual([
+      ['Ware Store', 'ware'], ['Warehouse A', 'WARE-2'],
+    ])
+  })
+
   // The setup route refuses a fiscal year that is not a real period before it
   // reaches the seed. The seed refuses it as well, so a company never ends
   // its setup without the fiscal year it asked for.
