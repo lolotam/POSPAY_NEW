@@ -24,6 +24,7 @@ import { objectUrlsOfRow, storedUrlsOfKey } from '@/lib/files/attachment-refcoun
 import { serializeAttachmentRow } from '@/lib/files/attachment-serialize'
 import { isBranchParentedAttachmentType } from '@/lib/files/attachment-access'
 import { privateStorageUnavailableResponse } from '@/lib/files/private-storage-http'
+import { lockRowForReuse } from '@/lib/files/reuse-lock'
 
 /**
  * What the validator of the parent answers.
@@ -266,9 +267,10 @@ export function createAttachmentHandler(options: AttachmentHandlerOptions) {
         }
 
         // Check for existing file with same hash for reuse
-        const existingFile = await db.query.files.findFirst({
+        // The candidate is locked before its object is reused (#243 review, P1).
+        const existingFile = await lockRowForReuse(db, await db.query.files.findFirst({
           where: eq(files.contentHash, contentHash),
-        })
+        }), session.user.tenantId)
 
         // Station 1.9c.iv, R-A3: an attachment of a branch document is stored
         // under the `private/` prefix of the bucket, so the object behind the

@@ -1,0 +1,190 @@
+/** @jest-environment node */
+
+/**
+ * #243 review, P1: a writer that names an object copied from another row
+ * locks that row in its own transaction before it writes, so a removal of the
+ * last row and the release that follows cannot take the object from under it.
+ *
+ * PGlite has one connection, so two transactions never interleave here. The
+ * tests check the ORDER of the statements (the locked read of the source comes
+ * before the insert that names its object) and the outcome of the re-upload
+ * of a vehicle-type diagram, whose old object the route used to remove while
+ * the new row named it. The real two-connection race is not exercised.
+ */
+
+import type { PGlite as PGliteType } from '@electric-sql/pglite'
+import { NextRequest } from 'next/server'
+import { and, eq } from 'drizzle-orm'
+import * as schema from '@/lib/db/schema'
+import { createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
+import { pngBytes } from '@/test-utils/file-fixtures'
+
+type Recorded = { text: string; values: unknown[] }
+const recorded: Recorded[] = []
+
+let pglite: PGliteType
+let testPool: ReturnType<typeof pgliteAsPool>
+
+function getTestPool() {
+  if (!testPool) throw new Error('PGlite testPool is not initialized yet')
+  return testPool
+}
+
+jest.mock('@/lib/db/pool', () => ({
+  getSharedPool: () => getTestPool(),
+  getTenantPool: () => getTestPool(),
+  closeSharedPool: jest.fn(),
+}))
+jest.mock('@/lib/auth', () => ({ authWithCompany: jest.fn() }))
+jest.mock('@/lib/db/storage-quota', () => ({
+  requireQuota: jest.fn(async () => null),
+  invalidateStorageCache: jest.fn(),
+}))
+jest.mock('@/lib/websocket/broadcast', () => ({ logAndBroadcast: jest.fn() }))
+jest.mock('@/lib/ai/error-logger', () => ({ logError: jest.fn() }))
+jest.mock('@/lib/files/audit', () => ({
+  logFileAudit: jest.fn(),
+  getRequestMeta: jest.fn(() => ({ ip: '127.0.0.1', userAgent: 'jest' })),
+}))
+jest.mock('@/lib/files/r2', () => {
+  process.env.R2_PUBLIC_URL = 'https://cdn.example.com'
+  const actual = jest.requireActual('@/lib/files/r2')
+  return {
+    ...actual,
+    uploadToR2: jest.fn(async (key: string) => actual.cdnUrl(key)),
+    deleteFromR2: jest.fn(async () => true),
+  }
+})
+
+import { authWithCompany } from '@/lib/auth'
+import { withoutTenant } from '@/lib/db'
+import { deleteFromR2, uploadToR2 } from '@/lib/files/r2'
+import { POST as uploadDiagram } from '@/app/api/vehicle-types/[id]/diagram/route'
+import { POST as bulkCopy } from '@/app/api/files/bulk-copy/route'
+import { POST as uploadFile } from '@/app/api/files/route'
+
+const TENANT_ID = '11111111-1111-4111-8111-0000000243a1'
+const OWNER_ID = '22222222-2222-4222-8222-0000000243a1'
+const VEHICLE_TYPE_ID = '66666666-6666-4666-8666-0000000243a1'
+const FOLDER_ID = 'd2430000-0000-4000-8000-0000000000f1'
+const SOURCE_FILE = 'd2430000-0000-4000-8000-000000000001'
+const SLUG = 'reuse-lock'
+
+const mockDelete = deleteFromR2 as jest.Mock
+const mockUpload = uploadToR2 as jest.Mock
+
+function diagramRequest(): NextRequest {
+  const form = new FormData()
+  form.append('file', new File([pngBytes()], 'diagram.png', { type: 'image/png' }))
+  return new NextRequest(`http://localhost/api/vehicle-types/${VEHICLE_TYPE_ID}/diagram`, { method: 'POST', body: form })
+}
+
+function uploadRequest(): NextRequest {
+  const form = new FormData()
+  form.append('file', new File([pngBytes()], 'again.png', { type: 'image/png' }))
+  return new NextRequest('http://localhost/api/files', { method: 'POST', body: form })
+}
+
+/** The index of the first statement matching the pattern, from a start. */
+function indexOf(pattern: RegExp, from = 0): number {
+  return recorded.findIndex((statement, index) => index >= from && pattern.test(statement.text))
+}
+
+describe('a writer that reuses a stored object locks its source first (PGlite)', () => {
+  beforeAll(async () => {
+    pglite = await createMigratedPglite()
+    const base = pgliteAsPool(pglite)
+    testPool = {
+      ...base,
+      connect: async () => {
+        const client = (await base.connect()) as { query: (...args: unknown[]) => Promise<unknown> }
+        const query = client.query.bind(client)
+        client.query = async (...args: unknown[]) => {
+          const [first, second] = args as [string | { text: string; values?: unknown[] }, unknown[] | undefined]
+          recorded.push({
+            text: typeof first === 'string' ? first : first.text,
+            values: second ?? (typeof first === 'object' ? first.values : undefined) ?? [],
+          })
+          return query(...args)
+        }
+        return client as never
+      },
+    } as ReturnType<typeof pgliteAsPool>
+    ;(authWithCompany as jest.Mock).mockResolvedValue({
+      user: {
+        id: OWNER_ID, email: 'owner@reuse.test', role: 'owner', tenantId: TENANT_ID,
+        tenantSlug: SLUG, isOwner: true, mode: 'company',
+      },
+    })
+    await withoutTenant(async (tx) => {
+      await tx.insert(schema.tenants).values({ id: TENANT_ID, name: 'Reuse Co', slug: SLUG, email: 'owner@reuse.test' })
+      await tx.insert(schema.users).values({
+        id: OWNER_ID, tenantId: TENANT_ID, email: 'owner@reuse.test', passwordHash: 'h',
+        fullName: 'Owner', role: 'owner', accessMode: 'company', isActive: true,
+      })
+      await tx.insert(schema.vehicleTypes).values({ id: VEHICLE_TYPE_ID, tenantId: TENANT_ID, name: 'Sedan', bodyType: 'sedan' })
+    })
+  }, 240_000)
+
+  afterAll(async () => {
+    if (pglite) await pglite.close()
+  })
+
+  beforeEach(() => {
+    mockDelete.mockClear()
+    mockUpload.mockClear()
+    recorded.length = 0
+  })
+
+  it('keeps the object of a diagram uploaded again with the same image', async () => {
+    const first = await uploadDiagram(diagramRequest(), { params: Promise.resolve({ id: VEHICLE_TYPE_ID }) })
+    expect(first.status).toBe(200)
+    const { imageUrl } = await first.json()
+    mockDelete.mockClear()
+
+    const again = await uploadDiagram(diagramRequest(), { params: Promise.resolve({ id: VEHICLE_TYPE_ID }) })
+
+    expect(again.status).toBe(200)
+    expect((await again.json()).imageUrl).toBe(imageUrl)
+    expect(mockDelete).not.toHaveBeenCalled()
+    const rows = await withoutTenant((tx) => tx.select().from(schema.files).where(and(
+      eq(schema.files.attachedToType, 'vehicle-type'), eq(schema.files.attachedToId, VEHICLE_TYPE_ID),
+    )))
+    expect(rows.map((row) => row.fileUrl)).toEqual([imageUrl])
+  })
+
+  it('the upload de-duplication locks the candidate before the insert that reuses its object', async () => {
+    // The diagram of the test above stored these bytes: the upload reuses them.
+    const response = await uploadFile(uploadRequest())
+
+    expect(response.status).toBe(200)
+    expect(mockUpload).not.toHaveBeenCalled()
+    const lock = indexOf(/from "files".*for share skip locked/is)
+    const insert = indexOf(/insert into "files"/i)
+    expect(lock).toBeGreaterThanOrEqual(0)
+    expect(insert).toBeGreaterThan(lock)
+  })
+
+  it('the bulk copy locks its sources before the insert that shares their objects', async () => {
+    await withoutTenant((tx) => tx.insert(schema.files).values([
+      { id: FOLDER_ID, tenantId: TENANT_ID, fileName: 'Copies', fileUrl: '', isFolder: true, uploadedBy: OWNER_ID },
+      {
+      id: SOURCE_FILE, tenantId: TENANT_ID, fileName: 'source.png', fileType: 'image/png', fileSize: 10,
+      fileUrl: `https://cdn.example.com/${SLUG}/ab/source.png`, contentHash: 'source-hash', uploadedBy: OWNER_ID,
+      },
+    ]))
+    recorded.length = 0
+
+    const response = await bulkCopy(new NextRequest('http://localhost/api/files/bulk-copy', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fileIds: [SOURCE_FILE], targetFolderId: FOLDER_ID }),
+    }))
+
+    expect(response.status).toBe(200)
+    const lock = indexOf(/from "files".*for share/is)
+    const insert = indexOf(/insert into "files"/i)
+    expect(lock).toBeGreaterThanOrEqual(0)
+    expect(insert).toBeGreaterThan(lock)
+  })
+})

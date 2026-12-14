@@ -15,6 +15,8 @@ import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { canReuseStoredObject } from '@/lib/files/attachment-storage'
 import { privateStorageUnavailableResponse } from '@/lib/files/private-storage-http'
+import { lockRowForReuse } from '@/lib/files/reuse-lock'
+import { deleteObjectIfUnreferenced } from '@/lib/files/storage-lifecycle'
 
 // GET diagram for a vehicle type
 export async function GET(
@@ -83,7 +85,13 @@ export async function POST(
     const permError = requirePermission(session, 'manageVehicleTypes')
     if (permError) return permError
 
-    return await withTenant(session, async (db) => {
+    // The objects of the replaced diagram rows. They are released after the
+    // commit, through the reference scan: a re-upload of the same image names
+    // the same object in its new row, and the scan keeps it. Removing them in
+    // the transaction deleted the object the new row then pointed at.
+    const releasedUrls = new Set<string>()
+
+    const response = await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before the body is read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
@@ -147,9 +155,10 @@ export async function POST(
       }
 
       // Check dedup
-      const existingFile = await db.query.files.findFirst({
+      // The candidate is locked before its object is reused (#243 review, P1).
+      const existingFile = await lockRowForReuse(db, await db.query.files.findFirst({
         where: eq(files.contentHash, contentHash),
-      })
+      }), session.user.tenantId)
 
       let fileUrl: string
 
@@ -180,13 +189,8 @@ export async function POST(
 
       for (const old of oldFiles) {
         await db.delete(files).where(eq(files.id, old.id))
-        if (old.contentHash) {
-          const otherRef = await db.query.files.findFirst({
-            where: eq(files.contentHash, old.contentHash),
-          })
-          if (!otherRef) {
-            await deleteStoredFile(old.fileUrl, session.user.tenantSlug)
-          }
+        for (const url of [old.fileUrl, old.thumbnailUrl, old.privateFileUrl]) {
+          if (url) releasedUrls.add(url)
         }
       }
 
@@ -243,6 +247,12 @@ export async function POST(
         imageHeight,
       })
     })
+
+    for (const url of releasedUrls) {
+      await deleteObjectIfUnreferenced(session.user.tenantId, url, session.user.tenantSlug, 'vehicle_types.diagram_replace').catch(() => {})
+    }
+
+    return response
   } catch (error) {
     // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
     const refusal = hierarchyErrorResponse(error)

@@ -55,6 +55,16 @@ const mockSession = {
 }
 
 const mockDb = {
+  // The locked read of the row (#243 review, P1): select().from().where().for().limit().
+  select: () => {
+    const chain = {
+      from: () => chain,
+      where: () => chain,
+      for: () => chain,
+      limit: async () => (mockRows.file ? [mockRows.file] : []),
+    }
+    return chain
+  },
   query: {
     files: { findFirst: async () => mockRows.file },
     fileVersions: { findMany: async () => mockRows.versions },

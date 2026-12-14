@@ -53,9 +53,15 @@ export async function POST(request: NextRequest) {
       }
 
       // Get source files (skip folders - only copy files)
-      const sourceFiles = await db.query.files.findMany({
-        where: and(inArray(files.id, fileIds), eq(files.isFolder, false)),
-      })
+      // The sources are locked FOR SHARE, in the order of their ids, before
+      // their objects are shared (#243 review, P1): a removal of a source
+      // that committed first leaves no row to copy, and a removal that comes
+      // after waits for this commit, so its reference scan sees the copy and
+      // keeps the object.
+      const sourceFiles = await db.select().from(files)
+        .where(and(eq(files.tenantId, session.user.tenantId), inArray(files.id, fileIds), eq(files.isFolder, false)))
+        .orderBy(files.id)
+        .for('share')
 
       if (sourceFiles.length === 0) {
         return NextResponse.json({ success: true, affected: 0 })
