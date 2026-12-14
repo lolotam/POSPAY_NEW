@@ -16,6 +16,7 @@ import { toTaxBreakdownJson } from '@/lib/utils/tax-template'
 import { assertRowFoundInScope, scopeOf, visibleRow } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { findServiceItems, serviceItemResponse } from '@/lib/items/item-kind'
+import { catalogueItemNames } from '@/lib/purchases/line-names'
 
 // Recalculate and update purchase totals (dual mode: template or manual flat tax)
 async function recalculateTotals(db: TenantDb, tenantId: string, purchaseId: string) {
@@ -149,7 +150,9 @@ export async function POST(
 
   const parsed = await validateBody(request, addPurchaseItemSchema)
   if (!parsed.success) return parsed.response
-  const { itemId, itemName, quantity, unitPrice, tax } = parsed.data
+  const { itemId, quantity, unitPrice, tax } = parsed.data
+  // The refine of the schema guarantees a name for a free-text line.
+  let itemName = parsed.data.itemName ?? ''
 
   let result
   try {
@@ -189,6 +192,13 @@ export async function POST(
           `"${serviceItems[0].name}" is a service and cannot be bought.`
         ), { status: 400 }) }
       }
+
+      // R33: a linked line carries the catalogue name, never the name the client sent.
+      const catalogueName = (await catalogueItemNames(db, session.user.tenantId, [itemId])).get(itemId)
+      if (catalogueName === undefined) {
+        return { error: NextResponse.json({ error: 'Item not found' }, { status: 400 }) }
+      }
+      itemName = catalogueName
     }
 
     const itemTax = Math.max(0, tax || 0)

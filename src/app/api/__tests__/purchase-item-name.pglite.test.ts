@@ -116,6 +116,7 @@ jest.mock('@/lib/websocket/broadcast', () => ({
 
 import { authWithCompany } from '@/lib/auth'
 import { POST as addPurchaseItem } from '@/app/api/purchases/[id]/items/route'
+import { POST as createPurchase } from '@/app/api/purchases/route'
 
 // Station 1.8: the branch of the company that the fixtures below use.
 const BRANCH_ID = 'b0000000-0000-4000-8000-000000000001'
@@ -232,6 +233,16 @@ describe('R33: purchase draft line name (PGlite)', () => {
     if (pglite) await pglite.close()
   })
 
+  beforeEach(() => {
+    mockAuthWithCompany.mockResolvedValue({
+      user: {
+        id: USER_ID, email: 'buyer@example.com', name: 'Buyer', role: 'owner',
+        tenantId: TENANT_ID, tenantSlug: 'purchase-batch-store', tenantName: 'Purchase Batch Store',
+        businessType: 'retail', aiEnabled: false, isSuperAdmin: false, isOwner: true, mode: 'company' as const,
+      },
+    })
+  })
+
   async function draft() {
     await testDb.delete(schema.purchaseItems)
     await testDb.delete(schema.purchases)
@@ -243,7 +254,7 @@ describe('R33: purchase draft line name (PGlite)', () => {
     return p
   }
 
-  async function post(purchaseId: string, itemName: string) {
+  async function post(purchaseId: string, itemName?: string) {
     const req = new NextRequest(`http://localhost/api/purchases/${purchaseId}/items`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -255,12 +266,42 @@ describe('R33: purchase draft line name (PGlite)', () => {
   it.each([
     ['the catalogue name', 'Washer'],
     ['the item id as the name', ITEM_ID],
+    ['no name', undefined],
   ])('a draft line added with %s stores the catalogue name', async (_label, sent) => {
     const p = await draft()
     const res = await post(p.id, sent)
     expect(res.status).toBe(200)
     const lines = await testDb.select().from(schema.purchaseItems)
       .where(eq(schema.purchaseItems.purchaseId, p.id))
+    expect(lines.map((l) => l.itemName)).toEqual(['Washer'])
+  })
+
+  it('a free-text draft line without a name is refused', async () => {
+    const p = await draft()
+    const req = new NextRequest(`http://localhost/api/purchases/${p.id}/items`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ quantity: 1, unitPrice: 1 }),
+    })
+    const res = await addPurchaseItem(req, { params: Promise.resolve({ id: p.id }) })
+    expect(res.status).toBe(400)
+  })
+
+  it('a new invoice whose linked line carries the item id stores the catalogue name', async () => {
+    await testDb.delete(schema.purchaseItems)
+    await testDb.delete(schema.purchases)
+    const req = new NextRequest('http://localhost/api/purchases', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        supplierId: SUPPLIER_ID,
+        warehouseId: WAREHOUSE_ID,
+        items: [{ itemId: ITEM_ID, itemName: ITEM_ID, quantity: 1, unitPrice: 1 }],
+      }),
+    })
+    const res = await createPurchase(req)
+    expect(res.status).toBe(200)
+    const lines = await testDb.select().from(schema.purchaseItems)
     expect(lines.map((l) => l.itemName)).toEqual(['Washer'])
   })
 })

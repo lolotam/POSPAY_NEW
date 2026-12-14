@@ -21,6 +21,7 @@ import { purchaseInsert, stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { assertRowFoundInScope, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 import { findServiceItems, serviceItemResponse } from '@/lib/items/item-kind'
+import { catalogueItemNames } from '@/lib/purchases/line-names'
 
 // POST create invoice from purchase order
 export async function POST(
@@ -144,6 +145,9 @@ export async function POST(
       ), { status: 400 }) }
     }
 
+    // R33: a linked invoice line carries the catalogue name, not the name the order line stored.
+    const itemNames = await catalogueItemNames(tx, session.user.tenantId, linkedItemIds)
+
     // Issue #37: Validate received quantities before processing
     if (receivedQuantities) {
       for (const item of orderItems) {
@@ -189,7 +193,7 @@ export async function POST(
       return {
         tenantId: session.user.tenantId,
         itemId: item.itemId,
-        itemName: item.itemName,
+        itemName: (item.itemId && itemNames.get(item.itemId)) || item.itemName,
         quantity: receivedQty.toString(), // A quantity is not money
         unitPrice: toDbAmount(unitPrice, currency, { integerDigits: 11 }),
         tax: toDbAmount(itemTax, currency, { integerDigits: 11 }),
