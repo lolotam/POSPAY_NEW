@@ -3,7 +3,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { Button } from '@ui-sdk/react/button'
+import {
+  Dialog,
+  DialogBackdrop,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from '@ui-sdk/react/dialog'
 import { Input } from '@ui-sdk/react/input'
+import { Pagination } from '@/components/ui/pagination'
 import { toast } from '@/components/ui/toast'
 
 /**
@@ -66,15 +74,34 @@ export default function StaffFile() {
   const [fileLoading, setFileLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  // The pages of the selection of the staff: the server answers the page it
+  // read and the size of the page, and the screen shows them as they are.
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(25)
+  const [pagination, setPagination] = useState({
+    page: 1,
+    pageSize: 25,
+    total: 0,
+    totalPages: 0,
+  })
+
   // The state of the upload form, per type of document.
   const [expiresOn, setExpiresOn] = useState<Record<string, string>>({})
   const [uploading, setUploading] = useState<string | null>(null)
   const [downloading, setDownloading] = useState<string | null>(null)
   const [removing, setRemoving] = useState<string | null>(null)
 
-  // The confirmation that the screen asks for before a renewal or a removal.
+  /**
+   * The confirmation that the screen asks for before a renewal or a removal.
+   *
+   * The confirmation names the member of the staff and the revision it acts
+   * on: a change of member of the staff empties it, so a confirmation never
+   * reaches the document of somebody else.
+   */
   const [pending, setPending] = useState<{
-    documentType: string
+    userId: string
+    documentId: string
+    documentType: DocumentType
     action: 'replace' | 'remove'
   } | null>(null)
 
@@ -82,7 +109,12 @@ export default function StaffFile() {
     setLoading(true)
     setError(null)
     try {
-      const params = new URLSearchParams({ search, status, page: '1', pageSize: '25' })
+      const params = new URLSearchParams({
+        search,
+        status,
+        page: String(page),
+        pageSize: String(pageSize),
+      })
       const response = await fetch(`/api/hr/staff-documents?${params.toString()}`)
       const body = await response.json()
       if (!response.ok) {
@@ -91,16 +123,30 @@ export default function StaffFile() {
         return
       }
       setStaff(body.data ?? [])
+      if (body.pagination) {
+        setPagination({
+          page: body.pagination.page ?? page,
+          pageSize: body.pagination.pageSize ?? pageSize,
+          total: body.pagination.total ?? 0,
+          totalPages: body.pagination.totalPages ?? 0,
+        })
+      }
     } catch {
       setError('INTERNAL_ERROR')
     } finally {
       setLoading(false)
     }
-  }, [search, status])
+  }, [search, status, page, pageSize])
 
   useEffect(() => {
     void loadStaff()
   }, [loadStaff])
+
+  // A change of member of the staff empties the confirmation: it belongs to
+  // the document it names, never to the member that is on the screen now.
+  useEffect(() => {
+    setPending(null)
+  }, [selectedId])
 
   const loadFile = useCallback(async (userId: string) => {
     setFileLoading(true)
@@ -122,32 +168,35 @@ export default function StaffFile() {
   }, [])
 
   const upload = useCallback(
-    async (slot: DocumentSlot) => {
-      if (!file) return
-      const input = document.getElementById(`file-${slot.documentType}`) as HTMLInputElement | null
+    async (target: {
+      userId: string
+      documentType: DocumentType
+      expectedDocumentId?: string
+    }) => {
+      const input = document.getElementById(`file-${target.documentType}`) as HTMLInputElement | null
       const chosen = input?.files?.[0]
       if (!chosen) {
         setError('VALIDATION_ERROR')
         return
       }
 
-      setUploading(slot.documentType)
+      setUploading(target.documentType)
       setError(null)
       try {
         const form = new FormData()
-        form.set('documentType', slot.documentType)
-        form.set('expiresOn', expiresOn[slot.documentType] ?? '')
+        form.set('documentType', target.documentType)
+        form.set('expiresOn', expiresOn[target.documentType] ?? '')
         form.set('file', chosen)
 
         // A renewal names the revision it replaces and asks for its
         // confirmation: the server refuses a renewal without the two.
-        if (slot.document) {
-          form.set('expectedDocumentId', slot.document.id)
+        if (target.expectedDocumentId) {
+          form.set('expectedDocumentId', target.expectedDocumentId)
           form.set('confirmReplacement', 'true')
         }
 
         const response = await fetch(
-          `/api/hr/staff-documents/${file!.staff.userId}/upload`,
+          `/api/hr/staff-documents/${target.userId}/upload`,
           { method: 'POST', body: form },
         )
         const body = await response.json()
@@ -157,7 +206,7 @@ export default function StaffFile() {
           // that the server answers now, not the state it remembers. The
           // message of the conflict stays after the reload.
           if (code === 'DOCUMENT_CONFLICT') {
-            await loadFile(file!.staff.userId)
+            await loadFile(target.userId)
           }
           setError(code)
           return
@@ -165,14 +214,14 @@ export default function StaffFile() {
         toast.success(
           body.operation === 'replaced' ? t('messages.replaced') : t('messages.filed'),
         )
-        await loadFile(file!.staff.userId)
+        await loadFile(target.userId)
       } catch {
         setError('INTERNAL_ERROR')
       } finally {
         setUploading(null)
       }
     },
-    [expiresOn, file, loadFile, t],
+    [expiresOn, loadFile, t],
   )
 
   /**
@@ -183,14 +232,16 @@ export default function StaffFile() {
    * without it.
    */
   const remove = useCallback(
-    async (slot: DocumentSlot) => {
-      if (!file || !slot.document) return
-
-      setRemoving(slot.documentType)
+    async (target: {
+      userId: string
+      documentType: DocumentType
+      documentId: string
+    }) => {
+      setRemoving(target.documentType)
       setError(null)
       try {
         const response = await fetch(
-          `/api/hr/staff-documents/${file.staff.userId}/${slot.document.id}`,
+          `/api/hr/staff-documents/${target.userId}/${target.documentId}`,
           {
             method: 'DELETE',
             headers: { 'content-type': 'application/json' },
@@ -202,22 +253,48 @@ export default function StaffFile() {
           const body = await response.json().catch(() => ({}))
           const code = body.code ?? body.reason ?? 'INTERNAL_ERROR'
           if (code === 'DOCUMENT_CONFLICT') {
-            await loadFile(file.staff.userId)
+            await loadFile(target.userId)
           }
           setError(code)
           return
         }
 
         toast.success(t('messages.removed'))
-        await loadFile(file.staff.userId)
+        await loadFile(target.userId)
       } catch {
         setError('INTERNAL_ERROR')
       } finally {
         setRemoving(null)
       }
     },
-    [file, loadFile, t],
+    [loadFile, t],
   )
+
+  /**
+   * The confirmation acts on the document it names: the member of the staff
+   * and the revision come from the confirmation, never from the screen that
+   * is on the display now.
+   */
+  const confirmPending = useCallback(async () => {
+    const current = pending
+    if (!current) return
+    setPending(null)
+
+    if (current.action === 'remove') {
+      await remove({
+        userId: current.userId,
+        documentType: current.documentType,
+        documentId: current.documentId,
+      })
+      return
+    }
+
+    await upload({
+      userId: current.userId,
+      documentType: current.documentType,
+      expectedDocumentId: current.documentId,
+    })
+  }, [pending, remove, upload])
 
   /**
    * Downloads a document through the protected endpoint of the station.
@@ -301,7 +378,12 @@ export default function StaffFile() {
           {t('staffMember')}
           <Input
             value={search}
-            onValueChange={(value) => setSearch(String(value ?? ''))}
+            onValueChange={(value) => {
+              setSearch(String(value ?? ''))
+              // A new search starts at the first page: the pages of the
+              // former search are pages of another list.
+              setPage(1)
+            }}
             placeholder={t('searchPlaceholder')}
             aria-label={t('searchPlaceholder')}
           />
@@ -315,9 +397,10 @@ export default function StaffFile() {
           {t('staffMember')}
           <select
             value={status}
-            onChange={(event) =>
+            onChange={(event) => {
               setStatus(event.target.value as 'active' | 'inactive' | 'all')
-            }
+              setPage(1)
+            }}
             aria-label={t('staffMember')}
             className="h-10 rounded border border-pp-border bg-pp-surface px-2 text-pp-fg"
           >
@@ -357,6 +440,23 @@ export default function StaffFile() {
             </li>
           ))}
         </ul>
+
+        {/*
+          The pager of the selection: the pages after the first one are
+          part of the screen, and the server answers the page it read.
+        */}
+        <Pagination
+          page={pagination.page}
+          pageSize={pagination.pageSize}
+          total={pagination.total}
+          totalPages={pagination.totalPages}
+          onPageChange={(nextPage) => setPage(nextPage)}
+          onPageSizeChange={(nextSize) => {
+            setPageSize(nextSize)
+            setPage(1)
+          }}
+          showPageSize={false}
+        />
       </div>
 
       {fileLoading ? <p className="text-sm text-pp-fg-soft">{t('loading')}</p> : null}
@@ -404,9 +504,19 @@ export default function StaffFile() {
                   */}
                   <button
                     type="button"
-                    onClick={() =>
-                      setPending({ documentType: slot.documentType, action: 'remove' })
-                    }
+                    onClick={() => {
+                      // The revision is read here, in the press of the
+                      // button: the confirmation names the revision that
+                      // is on the screen.
+                      const documentId = slot.document?.id
+                      if (!documentId) return
+                      setPending({
+                        userId: file.staff.userId,
+                        documentId,
+                        documentType: slot.documentType,
+                        action: 'remove',
+                      })
+                    }}
                     disabled={removing !== null}
                     className="inline-flex min-h-[44px] items-center text-sm text-pp-danger underline disabled:opacity-60"
                   >
@@ -465,10 +575,18 @@ export default function StaffFile() {
                     // A renewal asks for its confirmation first: the screen
                     // never replaces a revision without asking the person.
                     if (slot.document) {
-                      setPending({ documentType: slot.documentType, action: 'replace' })
+                      setPending({
+                        userId: file.staff.userId,
+                        documentId: slot.document.id,
+                        documentType: slot.documentType,
+                        action: 'replace',
+                      })
                       return
                     }
-                    await upload(slot)
+                    await upload({
+                      userId: file.staff.userId,
+                      documentType: slot.documentType,
+                    })
                   }}
                   disabled={uploading !== null}
                 >
@@ -477,55 +595,53 @@ export default function StaffFile() {
               </div>
               ) : null}
 
-              {/*
-                The confirmation is shown inside the slot, as a dialog that
-                the person can read and cancel: the screen never depends on a
-                popup host that the shell of the product may not mount.
-              */}
-              {pending && pending.documentType === slot.documentType ? (
-                <div
-                  role="dialog"
-                  aria-label={
-                    pending.action === 'remove'
-                      ? t('messages.removeTitle')
-                      : t('messages.replaceTitle')
-                  }
-                  className="flex flex-col gap-2 rounded border border-pp-border bg-pp-surface-2 p-3"
-                >
-                  <p className="text-sm text-pp-fg">
-                    {pending.action === 'remove'
-                      ? t('messages.removeQuestion')
-                      : t('messages.replaceQuestion')}
-                  </p>
-                  <div className="flex flex-wrap items-center gap-3">
-                    <Button
-                      onClick={async () => {
-                        const action = pending.action
-                        setPending(null)
-                        if (action === 'remove') {
-                          await remove(slot)
-                        } else {
-                          await upload(slot)
-                        }
-                      }}
-                      disabled={removing !== null || uploading !== null}
-                    >
-                      {t('messages.confirm')}
-                    </Button>
-                    <button
-                      type="button"
-                      onClick={() => setPending(null)}
-                      className="inline-flex min-h-[44px] items-center text-sm text-pp-fg-soft underline"
-                    >
-                      {t('messages.cancel')}
-                    </button>
-                  </div>
-                </div>
-              ) : null}
             </article>
           ))}
         </section>
       ) : null}
+
+      {/*
+        The confirmation is a dialog of ui-sdk: it keeps the focus inside it,
+        closes with Escape, and gives the focus back to the button that
+        opened it.
+      */}
+      <Dialog
+        open={pending !== null && file !== null && pending.userId === file.staff.userId}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setPending(null)
+        }}
+      >
+        <DialogBackdrop className="fixed inset-0 z-50 bg-pp-fg/50" />
+        <DialogContent className="fixed inset-0 z-50 m-auto h-fit w-[calc(100%-2rem)] max-w-md rounded border border-pp-border bg-pp-surface p-4 text-pp-fg shadow-pp-lg">
+          <DialogTitle className="text-base font-semibold">
+            {pending?.action === 'remove'
+              ? t('messages.removeTitle')
+              : t('messages.replaceTitle')}
+          </DialogTitle>
+          <DialogDescription className="mt-2 text-sm text-pp-fg-soft">
+            {pending?.action === 'remove'
+              ? t('messages.removeQuestion')
+              : t('messages.replaceQuestion')}
+          </DialogDescription>
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <Button
+              onClick={() => {
+                void confirmPending()
+              }}
+              disabled={removing !== null || uploading !== null}
+            >
+              {t('messages.confirm')}
+            </Button>
+            <button
+              type="button"
+              onClick={() => setPending(null)}
+              className="inline-flex min-h-[44px] items-center text-sm text-pp-fg-soft underline"
+            >
+              {t('messages.cancel')}
+            </button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

@@ -192,24 +192,30 @@ export async function POST(
       return refusal(400, 'VALIDATION_ERROR', 'The identifier of the member of the staff is not valid.')
     }
 
-    const contentType = request.headers.get('content-type') ?? ''
-    if (!contentType.toLowerCase().includes('multipart/form-data')) {
-      return refusal(415, 'UNSUPPORTED_MEDIA_TYPE', 'The request is not a multipart form.')
-    }
-
-    const declaredLength = Number(request.headers.get('content-length') ?? '0')
-    if (Number.isFinite(declaredLength) && declaredLength > STAFF_DOCUMENT_MAX_BYTES + 1_048_576) {
-      return refusal(413, 'FILE_TOO_LARGE', 'The file is larger than the largest file of the station.')
-    }
-
     // The authorization comes before the multipart content is read: an
     // unauthorized person never makes the server read a body.
+    //
+    // Station 1.9b (the guard of the company screen): the refusal of the
+    // scope of the company comes FIRST, before the shape of the request is
+    // looked at. The answer of a person that is limited to some branches is
+    // the same whatever the request carries, and the guard never reads a row
+    // of the company.
     const authorized = await withAuthTenant(async (session, db) => {
       try {
         requireCompanyScreen(scopeOf(session))
       } catch (error) {
         if (error instanceof BranchScopeError) return staffDocumentScopeResponse()
         throw error
+      }
+
+      const contentType = request.headers.get('content-type') ?? ''
+      if (!contentType.toLowerCase().includes('multipart/form-data')) {
+        return refusal(415, 'UNSUPPORTED_MEDIA_TYPE', 'The request is not a multipart form.')
+      }
+
+      const declaredLength = Number(request.headers.get('content-length') ?? '0')
+      if (Number.isFinite(declaredLength) && declaredLength > STAFF_DOCUMENT_MAX_BYTES + 1_048_576) {
+        return refusal(413, 'FILE_TOO_LARGE', 'The file is larger than the largest file of the station.')
       }
 
       const guard = await guardStaffDocumentsRequest(db, session)

@@ -4,6 +4,7 @@ import { getSharedPool } from '@/lib/db/pool'
 import { systemSettings, tenants } from '@/lib/db/schema'
 import { systemTenant } from '@/lib/db/system-tenant'
 import { withTenant } from '@/lib/db/tenant-context'
+import { isPlanPastGrace } from '@/lib/billing/plan-expiry'
 import { broadcastAccountChange } from '@/lib/websocket/broadcast'
 import { reconcileStaffDocumentObjects, staffObjectOwner } from './cleanup'
 import { EXPIRY_CURSOR_UPSERT_SQL } from './scheduler'
@@ -17,6 +18,37 @@ const COORDINATION_LOCK_KEY = 4_130_001
 
 /** The connection that holds the ownership of the run. */
 let coordinationClient: { release: () => void; query: (text: string, values?: unknown[]) => Promise<unknown> } | null = null
+
+/**
+ * True when the periodic cleanup of the namespace may touch the objects of
+ * this company.
+ *
+ * Station 4.13, P1 (Codex, round 4): the periodic cleanup removes the
+ * objects that no row names any more, and it may ONLY touch the objects of
+ * a company that EXISTS and is ACTIVE:
+ *
+ *   - the erasure of a company with the keep-files path leaves its files in
+ *     the bucket ON PURPOSE, and the cleanup may not take them back;
+ *   - a company that is suspended, cancelled or locked, and a company whose
+ *     plan ran out, KEEP their files: that is the decision of the owner.
+ *
+ * The absence of the row of the company is never a proof that its files are
+ * garbage: a company that does not exist any more is RETAINED as well.
+ *
+ * @param tenantId - The company that owns the object
+ */
+async function mayCleanupCompany(tenantId: string): Promise<boolean> {
+  const [company] = await db
+    .select({ status: tenants.status, planExpiresAt: tenants.planExpiresAt })
+    .from(tenants)
+    .where(eq(tenants.id, tenantId))
+    .limit(1)
+
+  if (!company) return false
+  if (company.status !== 'active') return false
+  if (isPlanPastGrace(company.planExpiresAt, new Date())) return false
+  return true
+}
 
 /**
  * Builds the ports of the run for the application.
@@ -100,6 +132,13 @@ export function createSchedulerPorts(): SchedulerPorts {
           removeIfUnreferenced: async (key: string) => {
             const owner = staffObjectOwner(key)
             if (!owner) return 'failed'
+
+            // Station 4.13, P1: the objects of a company that does not exist,
+            // or that is not active any more, are KEPT. The cleanup of the
+            // namespace never takes back what the erasure of a company left
+            // on purpose, and it never touches the files of a company that
+            // the owner decided to keep.
+            if (!(await mayCleanupCompany(owner.tenantId))) return 'retained'
 
             const outcome = await deleteObjectIfUnreferenced(
               owner.tenantId,

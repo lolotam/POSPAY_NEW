@@ -59,7 +59,13 @@ export interface StaffObjectPage {
  * The dependencies are injected so the rules of the reconciliation can be
  * proven without a storage provider and without a network.
  */
-export type CleanupRemoval = 'removed' | 'referenced' | 'failed'
+/**
+ * What the removal of one object did.
+ *
+ * `retained` is the answer of the RETENTION guard: the object belongs to a
+ * company that the periodic cleanup may not touch, so it is preserved.
+ */
+export type CleanupRemoval = 'removed' | 'referenced' | 'failed' | 'retained'
 
 export interface CleanupDependencies {
   /** Reads one bounded page of the objects of the reserved namespace. */
@@ -213,7 +219,9 @@ export async function reconcileStaffDocumentObjects(
 
     if (outcome === 'removed') {
       removed += 1
-    } else if (outcome === 'referenced') {
+    } else if (outcome === 'referenced' || outcome === 'retained') {
+      // A preserved object is not a failure: it is work that is not for this
+      // sweep, and the object stays in the bucket.
       skipped += 1
     } else {
       failed += 1

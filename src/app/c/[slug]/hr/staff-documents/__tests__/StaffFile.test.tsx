@@ -23,6 +23,42 @@ jest.mock('@/components/ui/toast', () => ({
   toast: { success: (...args: unknown[]) => toastSuccess(...args) },
 }))
 
+// The pager of the screen counts the rows with the formatting layer of the
+// company: the screen of the test counts them as plain numbers.
+jest.mock('@/hooks/useFormatting', () => ({
+  useFormatting: () => ({ formatCount: (value: number) => String(value) }),
+}))
+
+// jsdom has no Web Animations API and no performance entries; ui-sdk checks
+// them when it opens a dialog and when it draws a pager.
+beforeAll(() => {
+  Element.prototype.getAnimations = () => []
+  Element.prototype.scrollIntoView = jest.fn()
+  HTMLElement.prototype.checkVisibility = function checkVisibility() {
+    if (this.closest('[hidden]')) return false
+    const style = getComputedStyle(this)
+    return style.display !== 'none' && style.visibility !== 'hidden'
+  }
+  global.CSS = {
+    ...(global.CSS || {}),
+    supports: () => false,
+  } as typeof CSS
+  if (typeof global.ResizeObserver === 'undefined') {
+    global.ResizeObserver = class ResizeObserver {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+  }
+  if (typeof performance.getEntriesByType !== 'function') {
+    Object.defineProperty(performance, 'getEntriesByType', {
+      configurable: true,
+      writable: true,
+      value: () => [],
+    })
+  }
+})
+
 const STAFF = {
   data: [
     { userId: 'user-1', fullName: 'Staff One', isActive: true },
@@ -394,6 +430,75 @@ describe('the screen of the staff file (station 4.13)', () => {
     fireEvent.click(await screen.findByText('messages.confirm'))
 
     expect(await screen.findByText('messages.foreignDependencies')).toBeInTheDocument()
+  })
+
+  it('shows the confirmation as a modal dialog of the product', async () => {
+    render(<StaffFile />)
+
+    await screen.findByText('Staff One')
+    fireEvent.click(screen.getByText('Staff One'))
+    await screen.findByText('types.residence_permit')
+
+    fireEvent.click(screen.getByText('messages.remove'))
+
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveAttribute('aria-modal', 'true')
+    expect(dialog).toHaveAttribute('data-slot', 'dialog-content')
+  })
+
+  it('empties the confirmation when the member of the staff changes', async () => {
+    render(<StaffFile />)
+
+    await screen.findByText('Staff One')
+    fireEvent.click(screen.getByText('Staff One'))
+    await screen.findByText('types.residence_permit')
+
+    fireEvent.click(screen.getByText('messages.remove'))
+    expect(await screen.findByText('messages.removeQuestion')).toBeInTheDocument()
+
+    // The person selects another member of the staff: the confirmation of
+    // the document of the former member is gone, and nothing is removed.
+    fireEvent.click(screen.getByText('Staff Two'))
+
+    await waitFor(() => {
+      expect(screen.queryByText('messages.removeQuestion')).not.toBeInTheDocument()
+    })
+    expect(
+      fetchMock.mock.calls.find((call) => (call[1] as { method?: string })?.method === 'DELETE'),
+    ).toBeUndefined()
+  })
+
+  it('asks for the pages after the first one of the selection', async () => {
+    const requested: string[] = []
+    fetchMock = jest.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.startsWith('/api/hr/staff-documents?')) {
+        requested.push(url)
+        const page = new URL(url, 'http://localhost').searchParams.get('page')
+        return jsonResponse({
+          data: STAFF.data,
+          pagination: {
+            page: Number(page ?? 1),
+            pageSize: 25,
+            total: 30,
+            totalPages: 2,
+          },
+        })
+      }
+      return jsonResponse(FILE)
+    })
+    global.fetch = fetchMock as unknown as typeof fetch
+
+    render(<StaffFile />)
+
+    await screen.findByText('Staff One')
+    expect(requested[0]).toContain('page=1')
+
+    fireEvent.click(screen.getByRole('button', { name: '2' }))
+
+    await waitFor(() => {
+      expect(requested.some((url) => url.includes('page=2'))).toBe(true)
+    })
   })
 
   it('shows the file of a member of the staff who is not active without offering to file', async () => {
