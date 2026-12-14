@@ -4,7 +4,7 @@
 **Created**: 2026-12-13  
 **Status**: Clarified, manager correction approved, awaiting implementation  
 **Station**: 4.7 — Salon QR attendance  
-**Migration**: M-47 (number assigned by PM)  
+**Migration**: `0170`  
 **Review tier**: HEAVY  
 **Constitution**: POSPAY_NEW 1.1.1
 
@@ -92,6 +92,12 @@ Apply the resolved timezone consistently to:
 - Calendar-bound acceptance tests.
 
 Previously persisted endpoint evidence remains immutable when timezone settings subsequently change.
+
+### Session 2026-12-14 — PM migration assignment and punch policy
+
+- The PM assigned `0170` to station 4.7. Migration `0169` is reserved for another station. Never renumber `0170` after merge.
+- QR Clock In, QR Clock Out and manager correction POST must use the same `validatePunch(ctx)` policy. Routes must not repeat its checks.
+- Station 4.8 adds its geofence rule to `validatePunch` without changing routes. FR-054 remains in force throughout 4.7.
 
 ### Implementation choices
 
@@ -491,7 +497,7 @@ Apply POSPAY_NEW 1.1.1 Principles I–VII.
 
 - Require two-tenant PGlite persistence coverage.
 - Permit disposable local PostgreSQL only for genuine concurrency races.
-- Apply M-47 with PM-assigned numbering, contiguous journal, increasing `when`, applicable snapshot and clean schema generation.
+- Apply `0170` with PM-assigned numbering, contiguous journal, increasing `when`, applicable snapshot and clean schema generation.
 - Follow ui-sdk and installed Next.js documentation before implementation.
 - Require targeted Jest execution and the complete constitutional gates.
 - Follow HEAVY independent review requirements.

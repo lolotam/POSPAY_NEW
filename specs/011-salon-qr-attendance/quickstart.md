@@ -1,7 +1,7 @@
 # Quickstart and Verification: Salon 4.7 — QR Attendance
 
 **Station**: 4.7  
-**Migration**: M-47 (number assigned by PM)  
+**Migration**: `0170`  
 **Review tier**: HEAVY  
 **Constitution**: POSPAY_NEW 1.1.1
 
@@ -12,7 +12,7 @@ This document defines implementation verification. No completed execution is cla
 - Existing POSPAY_NEW development environment.
 - Installed project dependencies.
 - Local isolated test environment.
-- Journaled M-47 and schema metadata.
+- Journaled migration `0170` and schema metadata.
 - Ephemeral test signing material generated in memory.
 - Secure browser context and camera-equipped devices.
 - Two independent synthetic tenants.
@@ -86,7 +86,8 @@ Apply the complete journal from an empty PGlite database.
 Verify:
 
 - Four attendance tables.
-- Schema, migration and snapshot agreement.
+- Contiguous journal entries for `0169` (reserved for another station) and `0170`.
+- Agreement between the schema, `drizzle/0170_salon_qr_attendance.sql` and `drizzle/meta/0170_snapshot.json`.
 - Non-null tenant ownership.
 - Composite subject, recorder, branch, attendance and configuration-actor references.
 - ENABLE and FORCE RLS.
@@ -546,7 +547,7 @@ Exercise both sources.
 Run the exact affected paths defined in `tasks.md`.
 
 ```bash
-npx jest --maxWorkers=2 --runTestsByPath src/lib/db/__tests__/attendance-migration.pglite.test.ts src/lib/db/__tests__/attendance-rls.pglite.test.ts
+npx jest --maxWorkers=1 --runTestsByPath src/lib/db/__tests__/attendance-migration.pglite.test.ts src/lib/db/__tests__/attendance-rls.pglite.test.ts
 ```
 
 Repeat for every applicable feature and regression suite before the full run.

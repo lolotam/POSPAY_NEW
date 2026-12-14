@@ -4,7 +4,7 @@
 **Date**: 2026-12-13  
 **Spec**: [spec.md](./spec.md)  
 **Station**: 4.7  
-**Migration**: M-47 (number assigned by PM)  
+**Migration**: `0170`  
 **Constitution**: POSPAY_NEW 1.1.1  
 **Review tier**: HEAVY
 
@@ -203,6 +203,20 @@ Both sources consume the same personal uniqueness resource.
 
 Window alignment, expiry and consumption use absolute instants. Business-day boundaries do not reset submission windows.
 
+### Shared punch policy
+
+QR Clock In, QR Clock Out and manager correction POST must each call `validatePunch(ctx)` in `src/lib/attendance/punch-policy.ts` before writing attendance. The function returns `{ ok: true }` or `{ ok: false, code, status }`. Routes pass through a refusal's code and HTTP status without repeating policy checks.
+
+Compose only the existing 4.7 rules in the order required by [clock.md](./contracts/clock.md) and [manager-correction.md](./contracts/manager-correction.md).
+
+- Resolve the local actor and commit the applicable rate limit independently. Revalidate identity, eligibility and scope inside the protected transaction, including both recorder and subject for corrections.
+- For new QR writes, validate the token against the established branch window. For corrections, coordinate the shared window without a token and enforce the current-business-day bound using post-lock database time and the existing timezone resolver.
+- Reauthorize committed replays without rechecking token expiry or the correction date. Preserve the original result.
+
+A refusal leaves intervals, consumptions and correction audits unchanged. The independently committed allowance stands. The transition service retains chronology, uniqueness and conditional closure.
+
+Station 4.8 adds its geofence rule inside `validatePunch` without changing routes. Station 4.7 adds no location columns, fields or request parameters. FR-054 remains in force.
+
 ### Shared attendance transitions
 
 Implement common transitions in `src/lib/attendance/clock.ts`.
@@ -211,7 +225,7 @@ Serialize each employee's attendance through the existing subject `users` row.
 
 Lock multiple participating user rows in deterministic identifier order, followed by applicable tenant settings, branch coordination and attendance rows.
 
-Revalidate identity, membership, profile, branch scope and applicable permissions inside the attendance transaction.
+Use `validatePunch(ctx)` for identity, membership, profile, branch scope and applicable permissions inside the attendance transaction.
 
 Use `runIdempotentWrite` with distinct scopes.
 
@@ -260,8 +274,8 @@ After relevant blocking locks:
 2. Capture `recordedAt` using PostgreSQL `clock_timestamp()`.
 3. Resolve the effective timezone through `resolveEffectiveTimeZone({ branchTimeZone, tenantTimeZone })`.
 4. Use supplied `occurredAt` or `recordedAt`.
-5. Reject a future effective instant.
-6. Compare both Gregorian local calendar dates in that same timezone.
+5. In `validatePunch(ctx)`, reject a future effective instant.
+6. In the same policy, compare both Gregorian local calendar dates in that timezone.
 7. Enforce append-only chronological order and interval validity.
 8. Coordinate the submission window containing `recordedAt`.
 9. Persist endpoint evidence and transactional audit.
@@ -412,11 +426,11 @@ Record actual results in the implementation PR.
 |---|---|
 | I. Tenant Isolation | Tenant wrappers, explicit predicates, composite references, standard RLS and two-tenant PGlite tests |
 | II. Money Correctness | No financial calculations or writes. Verify unchanged financial and HR state. |
-| III. Test-Backed Delivery | Failing tests precede implementation. PGlite for persistence. Disposable local PostgreSQL only for genuine races. |
-| IV. Migration Discipline | PM-assigned M-47, contiguous numbering, newer journal timestamp, applicable snapshot and clean generation |
+| III. Test-Backed Delivery | Failing tests precede implementation. Use PGlite for persistence. Verify all three paths call `validatePunch(ctx)` and block writes on refusal with two-tenant route tests. Disposable local PostgreSQL only for genuine races. |
+| IV. Migration Discipline | PM-assigned `0170`, contiguous numbering, newer journal timestamp, applicable snapshot and clean generation |
 | V. Arabic-First, Responsive UI | Existing translations, ui-sdk, Gregorian dates, Latin digits, existing timezone resolution, company preferences and all viewport combinations |
 | VI. Production and Secret Safety | Dedicated server-only signing material and sanitized diagnostics. No production configuration or deployment authorization. |
-| VII. Spec-Driven Delivery | One station, dated decisions, test-first tasks and independent HEAVY review |
+| VII. Spec-Driven Delivery | One station and one shared `validatePunch` for three current write paths. FR-054 excludes location data in 4.7. Station 4.8 extends the policy without route changes. Preserve dated decisions, test-first tasks and independent HEAVY review. |
 
 ## Project Structure
 
@@ -442,9 +456,9 @@ Implementation paths:
 package.json
 package-lock.json
 next.config.ts
-drizzle/<PM-number>_salon_qr_attendance.sql
+drizzle/0170_salon_qr_attendance.sql
 drizzle/meta/_journal.json
-drizzle/meta/<PM-number>_snapshot.json
+drizzle/meta/0170_snapshot.json
 scripts/check-attendance-bundle.mjs
 e2e/tests/attendance/salon-qr-attendance.spec.ts
 messages/{ar,en}/{staff,settings,nav}.json
@@ -464,6 +478,7 @@ src/components/attendance/AttendanceRotationSettings.tsx
 src/components/attendance/AttendanceManagerCorrection.tsx
 src/components/attendance/__tests__/
 src/lib/attendance/access.ts
+src/lib/attendance/punch-policy.ts
 src/lib/attendance/token.ts
 src/lib/attendance/windows.ts
 src/lib/attendance/clock.ts
@@ -502,13 +517,13 @@ src/lib/utils/activity-log.ts
 src/lib/idempotency/server.ts
 ```
 
-The PM supplies the migration prefix in merge order.
+The PM reserved `0169` for another station and assigned `0170` to station 4.7. Never renumber `0170` after merge.
 
 ## Delivery Sequence
 
 1. Validate conventions, installed documentation, existing timezone resolution and dependency evidence.
-2. Write foundational failing tests, including attribution and shared-window constraints.
-3. Implement schema, isolation, authorization, signing, coordination, counters and lifecycle.
+2. Write foundational failing tests, including attribution, shared-window constraints and punch policy refusals on all three write paths.
+3. Implement schema, isolation, authorization, signing, coordination, counters, lifecycle and `validatePunch(ctx)` before the write routes.
 4. Implement US1 Clock In with personal-read prerequisites and camera assistance.
 5. Implement US2 Clock Out.
 6. Implement US3 presentation and configuration.

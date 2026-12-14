@@ -1,6 +1,6 @@
 # Data Model: Salon 4.7 — QR Attendance
 
-**Migration**: M-47 (number assigned by PM)  
+**Migration**: `0170`  
 **Schema**: `src/lib/db/schema.ts`  
 **Constitution**: POSPAY_NEW 1.1.1
 
@@ -26,6 +26,8 @@ An active employee profile determines current subject eligibility.
 The authenticated manager is a separate company user and does not require an employee profile to record a correction.
 
 Existing identity, authorization, timezone and audit tables retain their existing schema.
+
+Station 4.7 adds no location columns, fields or request parameters (FR-054). The shared punch policy requires no additional storage.
 
 ### Existing timezone columns
 
@@ -641,10 +643,10 @@ Exercise the complete flow with normal triggers enabled and mixed-source attenda
 
 ## 11. Migration Verification
 
-- PM assigns the M-47 number.
-- Add a contiguous SQL migration in `drizzle/`.
-- Add its journal entry with increasing `when`.
-- Generate the applicable snapshot.
+- Use PM-assigned `0170`. Migration `0169` is reserved for another station. Never renumber `0170` after merge.
+- Add `drizzle/0170_salon_qr_attendance.sql`.
+- Verify contiguous numbering after `0169` and increasing `when` in `drizzle/meta/_journal.json`.
+- Generate `drizzle/meta/0170_snapshot.json`.
 - Apply from an empty PGlite database.
 - Verify transaction compatibility without migration-local BEGIN or COMMIT.
 - Verify four tables, constraints, indexes, grants and RLS.
