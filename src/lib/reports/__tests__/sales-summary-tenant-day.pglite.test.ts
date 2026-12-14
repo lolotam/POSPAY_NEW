@@ -99,6 +99,43 @@ describe('sales summary reads the day in the zone of the tenant', () => {
     expect(Number(result.summary.totalSales)).toBe(60)
   })
 
+  // Production shape (ops, 2026-12-14): sales.created_at is timestamp WITHOUT
+  // time zone holding naive UTC, the session TimeZone is UTC, the tenant is in
+  // Asia/Riyadh (UTC+3). The bounds are JS instants sent as ISO text; the
+  // server drops the offset, so a naive-UTC column compares correctly.
+  describe('production shape: naive UTC column, UTC session, Asia/Riyadh tenant', () => {
+    it('has the column and the session the production database has', async () => {
+      const column = await pglite.query<{ data_type: string }>(
+        "select data_type from information_schema.columns where table_name = 'sales' and column_name = 'created_at'",
+      )
+      expect(column.rows[0].data_type).toBe('timestamp without time zone')
+      const zone = await pglite.query<{ TimeZone: string }>('show timezone')
+      expect(['UTC', 'Etc/UTC']).toContain(zone.rows[0].TimeZone)
+    })
+
+    it('puts 23:30 and 00:30 Riyadh time on different days', async () => {
+      // Riyadh is UTC+3 like Kuwait: 23:30 on the 13th is 20:30Z, 00:30 on the 14th is 21:30Z.
+      expect((await run('2026-12-13', '2026-12-13', 'Asia/Riyadh')).summary.orderCount).toBe(1)
+      expect((await run('2026-12-14', '2026-12-14', 'Asia/Riyadh')).summary.orderCount).toBe(2)
+      const byDay = (await run('2026-12-13', '2026-12-15', 'Asia/Riyadh')).data as { group: string; orderCount: number }[]
+      expect(Object.fromEntries(byDay.map((row) => [row.group, row.orderCount]))).toEqual({
+        '2026-12-13': 1,
+        '2026-12-14': 2,
+        '2026-12-15': 1,
+      })
+    })
+
+    it('gives the same answer when the session zone is not UTC', async () => {
+      await pglite.exec("set timezone = 'America/Los_Angeles'")
+      try {
+        expect((await run('2026-12-14', '2026-12-14', 'Asia/Riyadh')).summary.orderCount).toBe(2)
+        expect((await run('2026-12-13', '2026-12-13', 'Asia/Riyadh')).summary.orderCount).toBe(1)
+      } finally {
+        await pglite.exec("set timezone = 'UTC'")
+      }
+    })
+  })
+
   afterAll(async () => {
     if (pglite) await pglite.close()
   })
