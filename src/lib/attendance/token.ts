@@ -4,7 +4,7 @@ import type { AttendanceWindow } from './windows'
 
 type Scope = { tenantId: string; branchId: string }
 type Challenge = Scope & AttendanceWindow
-type Claims = Challenge & { v: 1; purpose: 'salon-attendance'; kid: string }
+type Claims = Challenge & { v: 1; purpose: 'attendance'; kid: string }
 type Configuration = {
   [name: string]: string | undefined
   ATTENDANCE_QR_HMAC_KEYS?: string
@@ -42,7 +42,7 @@ function canonical(input: Challenge, kid: string): Claims {
     || ![30,45,60].includes(windowSeconds) || windowEnd - windowStart !== windowSeconds) {
     throw new Error('INVALID_QR')
   }
-  return { v: 1, purpose: 'salon-attendance', kid, tenantId, branchId, windowStart, windowEnd, windowSeconds }
+  return { v: 1, purpose: 'attendance', kid, tenantId, branchId, windowStart, windowEnd, windowSeconds }
 }
 
 function mac(prefix: string, key: Buffer) {

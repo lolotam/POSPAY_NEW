@@ -41,8 +41,31 @@ test('active salon hierarchy, profile, mixed business, direct and expanded activ
   for (const id of [a.manager,a.suspended,a.inactive,a.empty,a.otherBranch,a.revoked.id,b.employee]) {
     expect((await access(id,a.branchId)).ok).toBe(false)
   }
-  for (const branch of [a.shop,a.inactiveBranch,a.inactiveParent,b.branchId]) expect((await access(a.companyUser,branch)).ok).toBe(false)
+  expect((await access(a.companyUser,a.shop)).ok).toBe(true)
+  for (const branch of [a.inactiveBranch,a.inactiveParent,b.branchId]) expect((await access(a.companyUser,branch)).ok).toBe(false)
   expect((await access(a.employee,a.second)).ok).toBe(false)
+})
+
+test('every active business type supports attendance', async () => {
+  const { a, pg } = f
+  for (const type of ['restaurant','supermarket','auto_service','dealership','retail']) {
+    await pg.query('update activities set business_type=$1 where tenant_id=$2 and name=$3',[type,a.tenantId,'Shop'])
+    expect((await access(a.companyUser,a.shop)).ok).toBe(true)
+  }
+})
+
+test('retail QR, presentation and manual access stay tenant-local in both directions', async () => {
+  for (const [c,foreign] of [[f.a,f.b],[f.b,f.a]]) {
+    for (const source of ['qr','display','manual'] as const) {
+      const actorId = source === 'qr' ? c.companyUser : c.owner
+      const session = c.session(actorId)
+      const check = (branchId:string,subjectId = c.companyUser) => withTenantTransaction(session,
+        tx => authorizeAttendance(tx,{session,actorId,subjectId,branchId,source}))
+      expect((await check(c.shop)).ok).toBe(true)
+      expect((await check(foreign.shop)).ok).toBe(false)
+      if (source !== 'display') expect((await check(c.shop,foreign.companyUser)).ok).toBe(false)
+    }
+  }
 })
 
 test('manager needs fresh permission and both scopes, never a personal profile or POS assignment', async () => {

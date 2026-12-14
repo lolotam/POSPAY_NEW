@@ -104,3 +104,23 @@ test('real policy uses the tenant fallback across DST, sharing a manual window w
   await setTime(new Date(window.windowEnd * 1000).toISOString())
   expect(await verify()).toEqual({ ok: false, status: 409, code: 'QR_EXPIRED' })
 })
+
+test.each([30,45,60])('20 consecutive %i second windows across operators and manual establishment',async seconds=>{
+  const {pg,a,setTime} = f
+  const {tenantId,branchId} = a
+  await pg.query(`update attendance_qr_settings set rotation_seconds=$1,current_window_start=null,current_window_seconds=null
+    where tenant_id=$2 and branch_id=$3`,[seconds,tenantId,branchId])
+  let start = Date.parse('2026-12-15T00:00:00Z')/1000
+  for (let i=0;i<20;i++) {
+    await setTime(new Date(start*1000).toISOString())
+    const issued = await windowFor(branchId,i===0?'manual':'display')
+    expect(issued).toMatchObject({windowStart:start,windowEnd:start+seconds,windowSeconds:seconds})
+    const second = await withTenantTransaction(a.session(a.owner),tx=>coordinateWindow(tx,tenantId,branchId,'display'))
+    expect(second).toEqual(issued)
+    const verify = () => withTenantTransaction(a.session(),tx=>validateWindow(tx,tenantId,branchId,issued))
+    await expect(verify()).resolves.toMatchObject({windowStart:start})
+    start += seconds
+    await setTime(new Date(start*1000).toISOString())
+    await expect(verify()).rejects.toThrow('QR_EXPIRED')
+  }
+},60000)

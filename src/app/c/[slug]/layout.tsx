@@ -23,6 +23,7 @@ import { POSPAY_PHASE2_ENABLED } from '@/lib/navigation/product-theme'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 import { isPublicTenantPath } from '@/lib/navigation/tenant-public-paths'
 import { AppIntlProvider } from '@/components/i18n/AppIntlProvider'
+import { AttendanceShell } from '@/components/attendance/AttendanceShell'
 import { getLocale } from 'next-intl/server'
 import { toAppLocale } from '@/i18n/config'
 import { getSalonTerms } from '@/lib/terminology-salon'
@@ -241,6 +242,7 @@ async function CompanyLayoutContent({
           <ActivityTracker scope="company" tenantSlug={slug} />
           <ClientProviders>
             <SubdomainUrlCleaner />
+            <AttendanceShell display={children}>
             {POSPAY_PHASE2_ENABLED ? (
               // The phase 2 shell replaces the navbar and the module sidebar.
               <>
@@ -281,6 +283,7 @@ async function CompanyLayoutContent({
                 <ChatHub />
               </div>
             )}
+            </AttendanceShell>
           </ClientProviders>
         </SessionValidator>
       </CompanyContextProvider>

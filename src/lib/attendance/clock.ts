@@ -1,0 +1,117 @@
+import { NextResponse } from 'next/server'
+import { and, eq, gt, isNull, lte } from 'drizzle-orm'
+import { loadBranchScope, type BranchScope } from '@/lib/branches/scope'
+import { attendanceRecords as records, attendanceWindowConsumptions as endpoints, branches } from '@/lib/db/schema'
+import { withTenantTransaction, type TenantDb, type TenantSessionContext } from '@/lib/db/tenant-context'
+import { hashRequest, runIdempotentWrite } from '@/lib/idempotency/server'
+import type { ClockInput } from '@/lib/validation/schemas/attendance'
+import { refuse, resolveActor, type Identity } from './access'
+import { branchFields, eligibleBranches, openInterval } from './history'
+import { failure } from './http'
+import { validatePunch, type Evidence } from './punch-policy'
+
+const operation = 'attendance.clock.v1'
+
+function calendar({ occurredAt, timeZone }: Evidence) {
+  const format = new Intl.DateTimeFormat('en-GB', {
+    timeZone, calendar: 'gregory', numberingSystem: 'latn', hourCycle: 'h23',
+    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+    fractionalSecondDigits: 3,
+  })
+  const parts = Object.fromEntries(format.formatToParts(occurredAt).map(part => [part.type, part.value]))
+  const localDate = [parts.year, parts.month, parts.day].join('-')
+  const localTime = [parts.hour, parts.minute, parts.second].join(':') + '.' + parts.fractionalSecond
+  const offsetMinutes = (Date.parse(localDate + 'T' + localTime + 'Z') - occurredAt.getTime()) / 60000
+  return { localDate, localTime, timeZone, offsetMinutes }
+}
+
+async function transition(tx: TenantDb, tenantId: string, userId: string, input: ClockInput, evidence: Evidence) {
+  const { branchId, action } = input
+  const { occurredAt, recordedAt, signingKeyId, tokenVersion, windowSeconds } = evidence
+  const windowStart = new Date(evidence.windowStart * 1000)
+  const windowEnd = new Date(evidence.windowEnd * 1000)
+  const person = and(eq(endpoints.tenantId, tenantId), eq(endpoints.userId, userId))
+  const [used] = await tx.select({ id: endpoints.id }).from(endpoints).where(and(person,
+    eq(endpoints.branchId, branchId), eq(endpoints.windowStart, windowStart))).limit(1)
+  if (used) return failure(refuse('WINDOW_ALREADY_USED', 409))
+
+  const open = await openInterval(tx, tenantId, userId)
+  if (open && open.branchId !== branchId) {
+    const options = await eligibleBranches(tx, tenantId, await loadBranchScope(tx, tenantId, userId))
+    if (!options.some(option => option.id === open.branchId)) return failure(refuse('ASSISTANCE_REQUIRED', 409))
+  }
+  if (input.action === 'clock_out') {
+    if (!open) return failure(refuse('NO_OPEN_ATTENDANCE', 409))
+    if (open.branchId !== branchId) return failure(refuse('BRANCH_MISMATCH', 409))
+    if (open.id !== input.expectedAttendanceId) return failure(refuse('ATTENDANCE_CHANGED', 409))
+    if (open.clockInAt > occurredAt) return failure(refuse('INVALID_CHRONOLOGY', 409))
+  } else if (open) return failure(refuse('ALREADY_CLOCKED_IN', 409))
+  const [later] = await tx.select({ id: endpoints.id }).from(endpoints).where(and(person, gt(endpoints.occurredAt, occurredAt))).limit(1)
+  if (later) return failure(refuse('INVALID_CHRONOLOGY', 409))
+
+  const local = calendar(evidence)
+  const [record] = input.action === 'clock_in'
+    ? await tx.insert(records).values({
+      tenantId, userId, branchId, clockInAt: occurredAt, clockInTimezone: local.timeZone,
+      clockInLocalDate: local.localDate, clockInLocalTime: local.localTime, clockInOffsetMinutes: local.offsetMinutes,
+    }).onConflictDoNothing().returning({ id: records.id })
+    : await tx.update(records).set({
+      clockOutAt: occurredAt, clockOutTimezone: local.timeZone, clockOutLocalDate: local.localDate,
+      clockOutLocalTime: local.localTime, clockOutOffsetMinutes: local.offsetMinutes,
+    }).where(and(eq(records.tenantId, tenantId), eq(records.userId, userId), eq(records.branchId, branchId),
+      eq(records.id, input.expectedAttendanceId), isNull(records.clockOutAt), lte(records.clockInAt, occurredAt)))
+      .returning({ id: records.id })
+  if (!record) return failure(refuse(action === 'clock_in' ? 'ALREADY_CLOCKED_IN' : 'ATTENDANCE_CHANGED', 409))
+  const [consumed] = await tx.insert(endpoints).values({
+    tenantId, userId, branchId, attendanceId: record.id, action, occurredAt, recordedAt, source: 'qr', recordedBy: userId,
+    reason: null, windowStart, windowEnd, windowSeconds, signingKeyId, tokenVersion,
+  }).onConflictDoNothing().returning({ id: endpoints.id })
+  if (!consumed) return failure(refuse('WINDOW_ALREADY_USED', 409))
+  const [branch] = await tx.select(branchFields).from(branches).where(and(eq(branches.tenantId, tenantId), eq(branches.id, branchId)))
+  if (!branch) return failure(refuse('BRANCH_UNAVAILABLE', 404))
+  return NextResponse.json({ id: record.id, action, status: action === 'clock_in' ? 'clocked_in' : 'clocked_out', branch, recordedAt, ...local })
+}
+
+export async function clock(session: TenantSessionContext, actor: Identity,
+  scope: BranchScope, input: ClockInput, key: string | null) {
+  const { tenantId } = session.user
+  const { action, branchId, token } = input
+  const intent = { session, actorId: actor.id, subjectId: actor.id, branchId, token, action, source: 'qr' as const }
+  const admitted = await validatePunch({ ...intent, stage: 'admit' })
+  if (!admitted.ok) return failure(admitted)
+  return withTenantTransaction(session, async tx => {
+    const access = await validatePunch({ ...intent, tx, stage: 'authorize' })
+    if (!access.ok) return failure(access)
+    const current = await resolveActor(tx, session)
+    if (!current || actor.id !== current.id || actor.membershipId !== current.membershipId) {
+      return failure(refuse('ATTENDANCE_INELIGIBLE', 403))
+    }
+    const routeResources = input.action === 'clock_in' ? { branchId } : { branchId, expectedAttendanceId: input.expectedAttendanceId }
+    const reservation = key ? {
+      tenantId, key, userId: actor.id, membershipId: actor.membershipId, membershipActive: true, scope: operation,
+      routeResources, requestHash: hashRequest(operation, routeResources, input),
+    } : null
+    const response = await runIdempotentWrite(tx, reservation, async () => {
+      let evidence: Evidence | undefined
+      const check = await validatePunch({ ...intent, tx, stage: 'write', onVerified: value => { evidence = value } })
+      if (!check.ok) return failure(check)
+      if (!evidence) return failure(refuse('CLOCK_UNAVAILABLE', 503))
+      return transition(tx, tenantId, actor.id, input, evidence)
+    }, {
+      scope, operationBranch: () => branchId,
+      authorizeReplay: async stored => {
+        if (!stored.resourceId || !stored.branchId ||
+          (scope.mode !== 'company' && !scope.branchIds.includes(stored.branchId))) return failure(refuse('REPLAY_FORBIDDEN', 403))
+        const replay = await validatePunch({
+          ...intent, tx, stage: 'replay', stored: {
+            tenantId, actorId: actor.id, subjectId: actor.id, action, branchId: stored.branchId, attendanceId: stored.resourceId,
+          }
+        })
+        return replay.ok ? null : failure(replay)
+      },
+    })
+    if (response.ok) return response
+    const code = response.status === 422 ? 'IDEMPOTENCY_CONFLICT' : response.status === 503 ? 'REQUEST_IN_PROGRESS' : 'REPLAY_FORBIDDEN'
+    return failure(refuse(code, response.status))
+  })
+}

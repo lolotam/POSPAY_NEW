@@ -6,7 +6,7 @@ jest.mock('server-only', () => ({}), { virtual: true })
 
 const env = signingFixture()
 const input = { tenantId: randomUUID(), branchId: randomUUID(), windowStart: 900, windowEnd: 930, windowSeconds: 30 as const }
-const claims = { v:1, purpose:'salon-attendance', kid:'first', ...input }
+const claims = { v:1, purpose:'attendance', kid:'first', ...input }
 function signed(raw: string) {
   const prefix = 'AQ1.' + Buffer.from(raw).toString('base64url')
   const key = Buffer.from(JSON.parse(env.ATTENDANCE_QR_HMAC_KEYS).first,'base64')
@@ -25,7 +25,7 @@ test('only canonical authenticated claims, exact start inclusive and end exclusi
 })
 
 test('malformed claims fail even with a valid MAC', () => {
-  for (const change of [{ v:2 },{ purpose:'other' },{ kid:'' },{ kid:'unknown' },{ employee:true },{ tenantId:'x' },
+  for (const change of [{ v:2 },{ purpose:'salon-attendance' },{ purpose:'other' },{ kid:'' },{ kid:'unknown' },{ employee:true },{ tenantId:'x' },
     { windowStart:900.5 },{ windowEnd:945 },{ windowSeconds:'30' },{ windowSeconds:31,windowEnd:931 }]) {
     expect(() => verifyToken(signed(JSON.stringify({ ...claims,...change })),input,new Date(910000),env)).toThrow('INVALID_QR')
   }

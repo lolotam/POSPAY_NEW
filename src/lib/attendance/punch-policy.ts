@@ -15,7 +15,7 @@ type Stored = Pick<Intent, 'actorId' | 'subjectId' | 'branchId' | 'action'> & {
   attendanceId: string
 }
 
-type Evidence = AttendanceWindow & {
+export type Evidence = AttendanceWindow & {
   timeZone: string
   occurredAt: Date
   recordedAt: Date

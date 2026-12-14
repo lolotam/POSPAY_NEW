@@ -1,6 +1,7 @@
 import { and, eq, inArray } from 'drizzle-orm'
+import { isAttendanceEnabledFor } from './enablement'
 import { requireFreshPermission } from '@/lib/auth/require-fresh-permission'
-import { loadBranchScope, type BranchScope } from '@/lib/branches/scope'
+import { loadBranchScope, requireBranchAccess, type BranchScope } from '@/lib/branches/scope'
 import { accountTenants, activities, attendanceWindowConsumptions as endpoints,
   branches, employeeProfiles, tenants, users } from '@/lib/db/schema'
 import type { TenantDb, TenantSessionContext } from '@/lib/db/tenant-context'
@@ -16,7 +17,7 @@ export function refuse(code: string, status: number): Refusal {
   return { ok: false, code, status }
 }
 
-type Identity = { id: string; accountId: string | null; membershipId: string | null }
+export type Identity = { id: string; accountId: string | null; membershipId: string | null }
 const identity = { id: users.id, accountId: users.accountId, active: users.isActive }
 
 // Count inactive duplicates too. Neither an arbitrary first match nor a newly
@@ -81,14 +82,15 @@ export async function authorizeAttendance(tx: TenantDb, input: AttendanceAccess)
     })
     if (permission.kind !== 'granted') return refuse(denied, 403)
   }
-  const [branch] = await tx.select({ branchTimeZone: branches.timezone, tenantTimeZone: tenants.timezone })
+  const [branch] = await tx.select({ activityId: activities.id, branchTimeZone: branches.timezone, tenantTimeZone: tenants.timezone })
     .from(branches)
     .innerJoin(activities, and(eq(activities.tenantId, tenantId), eq(activities.id, branches.activityId)))
     .innerJoin(tenants, eq(tenants.id, branches.tenantId))
     .where(and(eq(branches.tenantId, tenantId), eq(branches.id, branchId), eq(branches.isActive, true),
-      eq(activities.isActive, true), eq(activities.businessType, 'salon')))
-  if (!branch) return refuse('BRANCH_UNAVAILABLE', 404)
-  if (!covers(await loadBranchScope(tx, tenantId, actor.id), branchId)) return refuse('BRANCH_FORBIDDEN', 403)
+      eq(activities.isActive, true)))
+  if (!branch || !isAttendanceEnabledFor({ tenantId, activityId: branch.activityId })) return refuse('BRANCH_UNAVAILABLE', 404)
+  const scope = await loadBranchScope(tx, tenantId, actor.id)
+  try { requireBranchAccess(scope, branchId) } catch { return refuse('BRANCH_FORBIDDEN', 403) }
   if (!display) {
     const unavailable = manual ? refuse('EMPLOYEE_UNAVAILABLE', 404) : refuse(denied, 403)
     if (manual && (!await localUser(tx, tenantId, subjectId) ||
