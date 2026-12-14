@@ -2,7 +2,7 @@
 import type { PGlite } from '@electric-sql/pglite'
 import { createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
 import { seedRestaurantFixture } from '@/lib/db/test-support/restaurant-fixture'
-import { cascadeDeleteTenant } from '../delete-tenant'
+import { cascadeDeleteTenant, CrossTenantFileLinkError } from '../delete-tenant'
 
 let pg: PGlite
 const statements: string[] = []
@@ -42,96 +42,117 @@ jest.mock('@/lib/db/pool', () => {
  * The generic erasure (and the immutable ledgers) belong to the platform
  * ticket; the live erasure path is the DELETE of src/app/api/account/companies.
  * Guarded tables (sale_item_performers) are listed on purpose and never deleted here.
- * The subscription edges are excluded: the helper detaches them by UPDATE.
+ * Each entry is child.constraint->parent. The four subscription references the
+ * helper detaches by UPDATE are excluded by table.
  */
 const UNCOVERED_BASELINE = [
-  'accounting_settings->tenants',
-  'ai_alerts->tenants',
-  'bank_accounts->tenants',
-  'bank_transactions->tenants',
-  'budget_items->tenants',
-  'budgets->tenants',
-  'cancellation_reasons->tenants',
-  'chart_of_accounts->tenants',
-  'cost_centers->tenants',
-  'custom_roles->tenants',
-  'dealers->tenants',
-  'dealers->warehouses',
-  'dunning_types->tenants',
-  'financing_options->tenants',
-  'fiscal_years->tenants',
-  'gl_entries->tenants',
-  'journal_entries->tenants',
-  'journal_entry_items->tenants',
-  'letter_heads->tenants',
-  'loyalty_programs->tenants',
-  'modes_of_payment->tenants',
-  'modifier_group_items->tenants',
-  'module_access->tenants',
-  'payment_allocations->tenants',
-  'payment_entries->tenants',
-  'payment_entry_deductions->tenants',
-  'payment_entry_references->tenants',
-  'payment_ledger->tenants',
-  'payment_requests->tenants',
-  'payment_schedules->tenants',
-  'payment_terms->tenants',
-  'payment_terms_template_items->tenants',
-  'payment_terms_templates->tenants',
-  'payroll_runs->tenants',
-  'period_closing_vouchers->tenants',
-  'print_templates->tenants',
-  'purchase_requisition_items->items',
-  'purchase_requisition_items->suppliers',
-  'purchase_requisition_items->tenants',
-  'purchase_requisition_items->warehouses',
-  'recipe_ingredients->items',
-  'recipe_ingredients->tenants',
-  'recipes->items',
-  'recipes->tenants',
-  'role_permission_overrides->tenants',
-  'salary_components->tenants',
-  'salary_slip_components->tenants',
-  'salary_structure_components->tenants',
-  'salary_structures->tenants',
-  'sale_item_performers->tenants',
-  'sale_item_performers->users',
-  'supplier_quotation_items->items',
-  'supplier_quotation_items->tenants',
-  'tax_template_items->tenants',
-  'tax_templates->tenants',
+  'accounting_settings.accounting_settings_tenant_id_fkey->tenants',
+  'ai_alerts.ai_alerts_tenant_id_fkey->tenants',
+  'bank_accounts.bank_accounts_tenant_id_fkey->tenants',
+  'bank_transactions.bank_transactions_tenant_id_fkey->tenants',
+  'budget_items.budget_items_tenant_id_fk->tenants',
+  'budgets.budgets_tenant_id_fkey->tenants',
+  'cancellation_reasons.cancellation_reasons_tenant_id_fkey->tenants',
+  'chart_of_accounts.chart_of_accounts_tenant_id_fkey->tenants',
+  'cost_centers.cost_centers_tenant_id_fkey->tenants',
+  'custom_roles.custom_roles_tenant_id_fkey->tenants',
+  'dunning_types.dunning_types_tenant_id_fkey->tenants',
+  'financing_options.financing_options_tenant_id_fkey->tenants',
+  'fiscal_years.fiscal_years_tenant_id_fkey->tenants',
+  'gl_entries.gl_entries_tenant_id_fkey->tenants',
+  'journal_entries.journal_entries_tenant_id_fkey->tenants',
+  'journal_entry_items.journal_entry_items_tenant_id_fk->tenants',
+  'letter_heads.letter_heads_tenant_id_fkey->tenants',
+  'loyalty_programs.loyalty_programs_tenant_id_fkey->tenants',
+  'modes_of_payment.modes_of_payment_tenant_id_fkey->tenants',
+  'module_access.module_access_tenant_id_fkey->tenants',
+  'payment_allocations.payment_allocations_tenant_id_fkey->tenants',
+  'payment_entries.payment_entries_tenant_id_fkey->tenants',
+  'payment_entry_deductions.payment_entry_deductions_tenant_id_fk->tenants',
+  'payment_entry_references.payment_entry_references_tenant_id_fk->tenants',
+  'payment_ledger.payment_ledger_tenant_id_fkey->tenants',
+  'payment_requests.payment_requests_tenant_id_fkey->tenants',
+  'payment_schedules.payment_schedules_tenant_id_fkey->tenants',
+  'payment_terms.payment_terms_tenant_id_fkey->tenants',
+  'payment_terms_template_items.payment_terms_template_items_tenant_id_fk->tenants',
+  'payment_terms_templates.payment_terms_templates_tenant_id_fkey->tenants',
+  'payroll_runs.payroll_runs_tenant_id_fkey->tenants',
+  'period_closing_vouchers.period_closing_vouchers_tenant_id_fkey->tenants',
+  'print_templates.print_templates_tenant_id_fkey->tenants',
+  'recipe_ingredients.recipe_ingredients_ingredient_item_id_fkey->items',
+  'recipe_ingredients.recipe_ingredients_tenant_id_fkey->tenants',
+  'recipes.recipes_item_id_fkey->items',
+  'recipes.recipes_tenant_id_fkey->tenants',
+  'role_permission_overrides.role_permission_overrides_tenant_id_fkey->tenants',
+  'salary_components.salary_components_tenant_id_fkey->tenants',
+  'salary_structure_components.salary_structure_components_tenant_id_fkey->tenants',
+  'salary_structures.salary_structures_tenant_id_fkey->tenants',
+  'tax_template_items.tax_template_items_tenant_id_fk->tenants',
+  'tax_templates.tax_templates_tenant_id_fkey->tenants',
 ]
+
+const DETACHED_SUBSCRIPTION_FKS = new Set(['payment_deposits', 'credit_transactions', 'payhere_transactions', 'gateway_transactions'])
 
 async function deleteOrder(tenantId: string) {
   statements.length = 0
   await cascadeDeleteTenant(tenantId)
   const order: string[] = []
-  for (const text of statements) {
-    const match = /^\s*delete\s+from\s+"?(\w+)"?/i.exec(text)
-    if (match && !order.includes(match[1])) order.push(match[1])
+  let contextAt = -1
+  let firstDeleteAt = -1
+  for (const [index, text] of statements.entries()) {
+    if (contextAt < 0 && /set_config\('app\.tenant_id'/.test(text)) contextAt = index
+    const match = /^\s*delete\s+from\s+((?:"[^"]+"|[\w$]+)(?:\.(?:"[^"]+"|[\w$]+))?)/i.exec(text)
+    if (!match) continue
+    if (firstDeleteAt < 0) firstDeleteAt = index
+    // The target is resolved by the catalogue, so a quoted, upper-case or
+    // schema-qualified name maps to the real table; an unknown target fails.
+    const table = (await pg.query<{ name: string | null }>('select to_regclass($1)::text as name', [match[1]])).rows[0].name
+    if (!table) throw new Error('Unresolved delete target: ' + match[1])
+    if (!order.includes(table)) order.push(table)
   }
-  return order
+  return { order, contextAt, firstDeleteAt }
 }
 
 beforeAll(async () => { pg = await createMigratedPglite() }, 120000)
 afterAll(async () => { await pg.close() })
 
 it('freezes the uncovered foreign keys of the erasure helper', async () => {
-  {
-    const tenant = (await pg.query<{ id: string }>(
-      "insert into tenants(name,slug,email) values ('Guard','guard-erasure','guard@example.test') returning id")).rows[0].id
-    const order = await deleteOrder(tenant)
-    expect(order.at(-1)).toBe('tenants')
-    const at = new Map(order.map((table, index) => [table, index]))
-    const edges = (await pg.query<{ child: string, parent: string }>(`
-      select c.conrelid::regclass::text child, c.confrelid::regclass::text parent from pg_constraint c
-      where c.contype='f' and not c.condeferrable and c.confdeltype in ('a','r') and c.conrelid<>c.confrelid`)).rows
-    const uncovered = [...new Set(edges
-      .filter(({ parent }) => at.has(parent) && parent !== 'subscriptions')
-      .filter(({ child, parent }) => !(at.has(child) && at.get(child)! < at.get(parent)!))
-      .map(({ child, parent }) => child + '->' + parent))].sort()
-    expect(uncovered).toEqual(UNCOVERED_BASELINE)
+  const tenant = (await pg.query<{ id: string }>(
+    "insert into tenants(name,slug,email) values ('Guard','guard-erasure','guard@example.test') returning id")).rows[0].id
+  const { order, contextAt, firstDeleteAt } = await deleteOrder(tenant)
+  expect(order.at(-1)).toBe('tenants')
+  // The context of the company is set inside the transaction before the first delete.
+  expect(contextAt).toBeGreaterThanOrEqual(0)
+  expect(contextAt).toBeLessThan(firstDeleteAt)
+  const edges = (await pg.query<{ child: string, parent: string, name: string, rule: string }>(`
+    select c.conrelid::regclass::text child, c.confrelid::regclass::text parent, c.conname name, c.confdeltype rule
+    from pg_constraint c where c.contype='f' and c.conrelid<>c.confrelid and not c.condeferrable`)).rows
+  // A table is removed when the helper deletes it, or when ON DELETE CASCADE
+  // removes it together with a removed parent (at the position of that parent).
+  const at = new Map(order.map((table, index) => [table, index]))
+  const cascaded = new Set<string>()
+  for (let grew = true; grew;) {
+    grew = false
+    for (const { child, parent, rule } of edges) {
+      if (rule === 'c' && at.has(parent) && !(at.has(child) && at.get(child)! <= at.get(parent)!)) {
+        at.set(child, at.get(parent)!)
+        cascaded.add(child)
+        grew = true
+      }
+    }
   }
+  // Rows removed by the same statement (a cascade) are checked at the end of
+  // that statement, so a cascaded child at the position of its parent is fine.
+  const removedBefore = (child: string, parent: string) =>
+    at.has(child) && (at.get(child)! < at.get(parent)! || (cascaded.has(child) && at.get(child) === at.get(parent)))
+  const uncovered = edges
+    .filter(({ rule }) => rule === 'a' || rule === 'r')
+    .filter(({ child, parent }) => at.has(parent) && !(parent === 'subscriptions' && DETACHED_SUBSCRIPTION_FKS.has(child)))
+    .filter(({ child, parent }) => !removedBefore(child, parent))
+    .map(({ child, parent, name }) => child + '.' + name + '->' + parent).sort()
+  // Both directions fail: a new gap, and a gap that was closed without
+  // removing it here, so the list only shrinks and every change is recorded.
+  expect(uncovered).toEqual(UNCOVERED_BASELINE)
 }, 120000)
 
 const covered = ['pos_profiles', 'pos_profile_users', 'pos_profile_payment_methods', 'pos_profile_item_groups',
@@ -149,7 +170,7 @@ async function snapshot(tenantId: string) {
 
 it('erases a tenant with register shifts, profiles and staff-owned rows, and only that tenant', async () => {
   {
-    const { a, b, a1, a2, cashier, foreign } = await seedRestaurantFixture(pg)
+    const { a, b, a1, a2, b1, cashier, foreign } = await seedRestaurantFixture(pg)
     await pg.exec(`
       insert into accounts(email,full_name,password_hash) select email,name,'fixture' from tenants where slug in ('kitchen-a','kitchen-b');
       insert into account_tenants(account_id,tenant_id) select a.id,t.id from accounts a join tenants t on t.email=a.email;
@@ -171,15 +192,34 @@ it('erases a tenant with register shifts, profiles and staff-owned rows, and onl
     }
     await pg.query(`insert into stock_transfers(tenant_id,transfer_no,from_warehouse_id,to_warehouse_id,from_branch_id,to_branch_id,requested_by)
       values ($1,'TR-1',$2,$3,$4,$5,$6)`, [a.tenantId, a1.warehouseId, a2.warehouseId, a1.branchId, a2.branchId, cashier])
+    await pg.query(`insert into stock_transfers(tenant_id,transfer_no,from_warehouse_id,to_warehouse_id,from_branch_id,to_branch_id,requested_by)
+      values ($1,'TR-1',$2,$3,$4,$5,$6)`, [b.tenantId, b1.warehouseId, b1.warehouseId, b1.branchId, b1.branchId, foreign])
     const control = await snapshot(b.tenantId)
     const initial = await snapshot(a.tenantId)
     for (const table of covered) {
       expect(initial[table].length).toBeGreaterThan(0)
-      if (table !== 'stock_transfers') expect(control[table].length).toBeGreaterThan(0)
+      expect(control[table].length).toBeGreaterThan(0)
     }
     await cascadeDeleteTenant(a.tenantId)
     for (const rows of Object.values(await snapshot(a.tenantId))) expect(rows).toHaveLength(0)
     expect((await pg.query('select 1 from tenants where id=$1', [a.tenantId])).rows).toHaveLength(0)
     expect(await snapshot(b.tenantId)).toEqual(control)
   }
+}, 120000)
+
+it('refuses to erase a company whose file is linked from another company', async () => {
+  const [x, y] = (await pg.query<{ id: string }>(`insert into tenants(name,slug,email) values
+    ('Files X','files-x','x@example.test'),('Files Y','files-y','y@example.test') returning id`)).rows.map(row => row.id)
+  const file = (await pg.query<{ id: string }>(`insert into files(tenant_id,file_name,file_url,file_size,file_type)
+    values ($1,'logo.png','private/x',10,'image/png') returning id`, [x])).rows[0].id
+  const copy = (await pg.query<{ id: string }>(`insert into files(tenant_id,file_name,file_url,file_size,file_type,original_file_id)
+    values ($1,'logo-copy.png','private/y',10,'image/png',$2) returning id`, [y, file])).rows[0].id
+  await expect(cascadeDeleteTenant(x)).rejects.toBeInstanceOf(CrossTenantFileLinkError)
+  expect((await pg.query('select original_file_id from files where id=$1', [copy])).rows).toEqual([{ original_file_id: file }])
+  expect((await pg.query('select 1 from tenants where id=$1', [x])).rows).toHaveLength(1)
+  await pg.query('update files set original_file_id=null where id=$1', [copy])
+  const collection = (await pg.query<{ id: string }>("insert into collections(tenant_id,name) values ($1,'Shared') returning id", [y])).rows[0].id
+  await pg.query('insert into collection_files(collection_id,file_id) values ($1,$2)', [collection, file])
+  await expect(cascadeDeleteTenant(x)).rejects.toBeInstanceOf(CrossTenantFileLinkError)
+  expect((await pg.query('select 1 from collection_files where collection_id=$1', [collection])).rows).toHaveLength(1)
 }, 120000)

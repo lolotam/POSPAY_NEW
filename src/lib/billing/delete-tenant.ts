@@ -147,6 +147,14 @@ export const SHIFT_AND_PROFILE_TABLES = [
   'table_groups',
 ] as const
 
+/** A file of the company is linked from another company: erasing it would cascade into that company. */
+export class CrossTenantFileLinkError extends Error {
+  constructor(tenantId: string) {
+    super('Files of company ' + tenantId + ' are linked from another company')
+    this.name = 'CrossTenantFileLinkError'
+  }
+}
+
 async function deleteTenantRows(tx: { execute: (query: ReturnType<typeof sql>) => Promise<unknown> }, tables: readonly string[], tenantId: string) {
   for (const table of tables) {
     await tx.execute(sql`DELETE FROM ${sql.identifier(table)} WHERE tenant_id = ${tenantId}`)
@@ -211,6 +219,23 @@ export async function cascadeDeleteTenant(
     // disappear with the company. The rows that wait for a person block the
     // deletion until a person settled them.
     await assertNoUnsettledOnlinePayments(tx, tenantId)
+
+    // A file of the company that another company links (a member of its
+    // collection, or a copy that names it as the original) would be removed or
+    // unlinked in that company by the ON DELETE rules of the files. The check
+    // runs before the context of the company is set, so it sees the other
+    // companies too, and the erasure is refused instead.
+    const crossTenantFiles = await tx.execute(sql`
+      SELECT 1 FROM collection_files cf
+        JOIN files f ON f.id = cf.file_id
+        JOIN collections c ON c.id = cf.collection_id
+       WHERE f.tenant_id = ${tenantId} AND c.tenant_id <> ${tenantId}
+      UNION ALL
+      SELECT 1 FROM files copy
+        JOIN files f ON f.id = copy.original_file_id
+       WHERE f.tenant_id = ${tenantId} AND copy.tenant_id <> ${tenantId}
+      LIMIT 1`)
+    if ((crossTenantFiles as unknown as { rows: unknown[] }).rows.length > 0) throw new CrossTenantFileLinkError(tenantId)
 
     // The context of the company is set before the first delete: several of
     // the tables below carry a FORCED policy, and a statement without the
@@ -360,9 +385,6 @@ export async function cascadeDeleteTenant(
     await tx.delete(stockMovements).where(eq(stockMovements.tenantId, tenantId))
     await tx.delete(items).where(eq(items.tenantId, tenantId))
     await tx.delete(categories).where(eq(categories.tenantId, tenantId))
-    // The warehouses are named by the stock, the movements, the sales and the
-    // register profiles, all removed above.
-    await tx.execute(sql`DELETE FROM warehouses WHERE tenant_id = ${tenantId}`)
 
     // 18. Customers
     await tx.delete(customerCreditTransactions).where(eq(customerCreditTransactions.tenantId, tenantId))
@@ -393,6 +415,12 @@ export async function cascadeDeleteTenant(
 
     // 22. Users
     await tx.delete(users).where(eq(users.tenantId, tenantId))
+
+    // The dealers (named by the users, removed above) name a warehouse; the
+    // warehouses are named by the stock, the movements, the sales and the
+    // register profiles, all removed above.
+    await tx.execute(sql`DELETE FROM dealers WHERE tenant_id = ${tenantId}`)
+    await tx.execute(sql`DELETE FROM warehouses WHERE tenant_id = ${tenantId}`)
 
     // 23. Tenant usage
     await tx.delete(tenantUsage).where(eq(tenantUsage.tenantId, tenantId))
