@@ -54,6 +54,7 @@ interface StockTransfer {
   cancelledAt: string | null
   updatedAt: string
   items: TransferItem[]
+  transitLosses?: { itemId: string; quantity: string; reason: string | null }[]
 }
 
 const statusColors: Record<string, string> = {
@@ -88,6 +89,7 @@ export default function StockTransferDetailPage() {
   // Receiving state
   const [showReceiveModal, setShowReceiveModal] = useState(false)
   const [receivedQuantities, setReceivedQuantities] = useState<Record<string, string>>({})
+  const [shortfallReason, setShortfallReason] = useState('')
 
   const statusLabels: Record<string, string> = {
     draft: tUi('status.draft'),
@@ -145,7 +147,7 @@ export default function StockTransferDetailPage() {
     fetchTransfer()
   }, [fetchTransfer])
 
-  async function performAction(action: string, data?: Record<string, unknown>) {
+  async function performAction(action: string, data?: Record<string, unknown>): Promise<boolean> {
     const res = await fetch(`/api/stock-transfers/${id}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -155,11 +157,18 @@ export default function StockTransferDetailPage() {
     if (res.ok) {
       toast.success(actionMessages[action] || t('stockTransfers.detail.actionCompleted'))
       fetchTransfer()
-    } else {
-      const error = await res.json()
-      toast.error(error.error || t('stockTransfers.detail.actionFailed'))
+      return true
     }
+    const error = await res.json()
+    toast.error(error.error || t('stockTransfers.detail.actionFailed'))
+    return false
   }
+
+  const receiptIsShort = (transfer?.items ?? []).some((item) => {
+    const typed = Number((receivedQuantities[item.id] ?? '').trim())
+    // Compared in thousandths, as the server does (numeric(12,3)).
+    return Number.isFinite(typed) && Math.round(typed * 1000) < Math.round(parseFloat(item.quantity) * 1000)
+  })
 
   async function handleReceive() {
     const built = buildReceivedItems(receivedQuantities)
@@ -170,12 +179,22 @@ export default function StockTransferDetailPage() {
       return
     }
 
+    // QA #226: a line received short is a transit loss and needs a reason.
+    if (receiptIsShort && !shortfallReason.trim()) {
+      toast.error(t('stockTransfers.detail.shortfallReasonRequired'))
+      return
+    }
+
     if (receivingRef.current) return
     receivingRef.current = true
     setProcessing(true)
     try {
-      await performAction('receive', { receivedItems: built.receivedItems })
-      setShowReceiveModal(false)
+      const received = await performAction('receive', {
+        receivedItems: built.receivedItems,
+        ...(receiptIsShort ? { shortfallReason: shortfallReason.trim() } : {}),
+      })
+      // A refused receipt keeps the dialog open so the quantities can be fixed.
+      if (received) setShowReceiveModal(false)
     } finally {
       receivingRef.current = false
       setProcessing(false)
@@ -295,6 +314,32 @@ export default function StockTransferDetailPage() {
           </div>
         )}
 
+        {/* QA #226: transit losses of the receipt */}
+        {(transfer.transitLosses?.length ?? 0) > 0 && (
+          <div className="mt-4 p-3 bg-pp-warning-soft rounded border border-pp-warning">
+            <div className="text-xs text-pp-warning mb-1">{t('stockTransfers.detail.transitLossTitle')}</div>
+            <ul className="text-sm space-y-1">
+              {transfer.transitLosses!.map((loss, index) => {
+                const line = transfer.items?.find((item) => item.itemId === loss.itemId)
+                const name = line?.item ? formatItemLabel(line.item, businessType) : t('stockTransfers.detail.unknownItem')
+                return (
+                  <li key={`${loss.itemId}-${index}`}>
+                    {/* bdi keeps a name or reason in the other script in its own direction */}
+                    <div className="font-medium">
+                      {t.rich('stockTransfers.detail.transitLossLine', {
+                        item: name,
+                        quantity: formatting.formatQuantity(String(Math.abs(parseFloat(loss.quantity)))),
+                        bdi: (chunks) => <bdi>{chunks}</bdi>,
+                      })}
+                    </div>
+                    {loss.reason && <div className="text-pp-fg-muted break-words"><bdi>{loss.reason}</bdi></div>}
+                  </li>
+                )
+              })}
+            </ul>
+          </div>
+        )}
+
         {/* Cancellation Reason */}
         {transfer.cancellationReason && (
           <div className="mt-4 p-3 bg-pp-danger-soft rounded border border-pp-danger">
@@ -361,7 +406,7 @@ export default function StockTransferDetailPage() {
             key: 'submit',
             label: t('stockTransfers.detail.submitForApproval'),
             variant: 'primary',
-            onClick: () => performAction('submit_for_approval'),
+            onClick: async () => { await performAction('submit_for_approval') },
             confirmation: {
               title: t('stockTransfers.detail.submitForApproval'),
               message: t('stockTransfers.detail.submitConfirmMessage'),
@@ -384,7 +429,7 @@ export default function StockTransferDetailPage() {
             label: t('stockTransfers.detail.approve'),
             icon: <Check className="w-4 h-4" />,
             variant: 'success',
-            onClick: () => performAction('approve'),
+            onClick: async () => { await performAction('approve') },
             confirmation: {
               title: t('stockTransfers.detail.approveTitle'),
               message: t('stockTransfers.detail.approveMessage'),
@@ -399,7 +444,7 @@ export default function StockTransferDetailPage() {
             label: t('stockTransfers.detail.ship'),
             icon: <Truck className="w-4 h-4" />,
             variant: 'primary',
-            onClick: () => performAction('ship'),
+            onClick: async () => { await performAction('ship') },
             confirmation: {
               title: t('stockTransfers.detail.shipTitle'),
               message: t('stockTransfers.detail.shipMessage'),
@@ -526,6 +571,22 @@ export default function StockTransferDetailPage() {
             </tbody>
           </table>
         </div>
+        {receiptIsShort && (
+          <div className="mt-4">
+            <label htmlFor="transfer-shortfall-reason" className="block text-sm font-medium text-pp-fg-soft mb-1">
+              {t('stockTransfers.detail.shortfallReasonLabel')}
+            </label>
+            <Input
+              id="transfer-shortfall-reason"
+              value={shortfallReason}
+              onChange={(e) => setShortfallReason(e.target.value)}
+              maxLength={500}
+              required
+              className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border bg-pp-surface text-pp-fg rounded text-[16px] md:text-sm"
+            />
+            <p className="text-xs text-pp-fg-muted mt-1">{t('stockTransfers.detail.shortfallReasonHint')}</p>
+          </div>
+        )}
       </Modal>
     </div>
   )

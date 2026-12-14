@@ -138,7 +138,10 @@ const transferActionValues = ['submit_for_approval', 'approve', 'reject', 'ship'
 const receivedItemSchema = z.object({
   transferItemId: z.string().uuid().optional(),
   itemId: z.string().uuid().optional(),
-  receivedQuantity: z.coerce.number().min(0, 'Received quantity cannot be negative'),
+  receivedQuantity: z.coerce.number().min(0, 'Received quantity cannot be negative')
+    // Quantities are numeric(12,3): a finer value would be rounded differently
+    // by the receipt and by the column.
+    .refine((value) => /^\d+(\.\d{1,3})?$/.test(String(value)), 'Use at most 3 decimals'),
 })
 const updatedTransferItemSchema = z.object({
   itemId: uuidSchema,
@@ -151,6 +154,8 @@ export const updateStockTransferSchema = z.object({
   cancellationReason: z.string().max(1000).optional(),
   items: z.array(updatedTransferItemSchema).optional(),
   receivedItems: z.array(receivedItemSchema).optional(),
+  // Required when a line of a receipt arrives short: why the goods were lost.
+  shortfallReason: z.string().trim().max(500).optional(),
 }).merge(optimisticLockSchema)
 
 // PUT /api/warehouses/[id]

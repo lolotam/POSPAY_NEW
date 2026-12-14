@@ -75,7 +75,7 @@ const EXPECTED_BRANCH_WRITERS: WriterEntry[] = [
   { file: 'src/app/api/sales/route.ts', table: 'sales', inserts: 1 },
   { file: 'src/app/api/stock-adjustments/bulk/route.ts', table: 'stock_movements', inserts: 1 },
   { file: 'src/app/api/stock-takes/[id]/complete/route.ts', table: 'stock_movements', inserts: 1 },
-  { file: 'src/app/api/stock-transfers/[id]/route.ts', table: 'stock_movements', inserts: 4 },
+  { file: 'src/app/api/stock-transfers/[id]/route.ts', table: 'stock_movements', inserts: 5 }, // QA #226: + the transit-loss adjustment of a short receipt
   { file: 'src/app/api/stock-transfers/route.ts', table: 'stock_transfers', inserts: 1 },
   { file: 'src/app/api/supplier-quotations/[id]/convert-to-po/route.ts', table: 'purchase_orders', inserts: 1 },
   { file: 'src/app/api/vehicle-sales/route.ts', table: 'sales', inserts: 1 },

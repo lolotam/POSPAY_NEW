@@ -976,7 +976,12 @@
       "loading": "Loading transfer...",
       "rejectReasonLabel": "Reason for rejection *",
       "rejectionReason": "Rejection reason",
-      "receiveQuantityInvalid": "Enter a received quantity of zero or more for {item}"
+      "receiveQuantityInvalid": "Enter a received quantity of zero or more for {item}",
+      "shortfallReasonLabel": "Reason for the shortfall",
+      "shortfallReasonHint": "The missing quantity is written off as a transit loss.",
+      "shortfallReasonRequired": "Give the reason some goods arrived short",
+      "transitLossTitle": "Transit loss",
+      "transitLossLine": "<bdi>{item}</bdi>: {quantity} lost"
     }
   },
   "warehouseStock": {
