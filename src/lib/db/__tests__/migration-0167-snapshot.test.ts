@@ -2,7 +2,7 @@
 
 /**
  * POSPAY #6b: the migration that adds the version of the sessions is 0167 (its
- * number follows merge order), it is the last entry of the journal, and its
+ * number follows merge order), it follows 0166 in the journal, and its
  * snapshot builds on the snapshot before it, which carries the tip of 0164.
  */
 
@@ -25,15 +25,16 @@ const schemaSource = read('src/lib/db/schema.ts')
 const OLD_TAGS = ['0164_users_session_version', '0165_users_session_version']
 
 describe('the migration that adds the version of the sessions (0167)', () => {
-  it('is the last entry of the journal', () => {
+  it('immediately follows the restaurant kitchen integrity migration', () => {
     const entries = journal.entries
-    const last = entries[entries.length - 1]
-    const before = entries[entries.length - 2]
-
-    expect(last.idx).toBe(167)
-    expect(last.tag).toBe('0167_users_session_version')
-    expect(before.idx).toBeLessThan(last.idx)
-    expect(last.when).toBeGreaterThan(before.when)
+    const position = entries.findIndex(entry => entry.tag === '0167_users_session_version')
+    expect(position).toBeGreaterThan(0)
+    const entry = entries[position]
+    const before = entries[position - 1]
+    expect(before.tag).toBe('0166_restaurant_kitchen_integrity')
+    expect(entry.idx).toBe(167)
+    expect(entry.idx).toBe(before.idx + 1)
+    expect(entry.when).toBeGreaterThan(before.when)
 
     for (const old of OLD_TAGS) {
       expect(entries.filter((entry) => entry.tag === old)).toEqual([])

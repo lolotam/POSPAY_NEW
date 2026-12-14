@@ -418,4 +418,4 @@ Test a clean journal replay and an upgrade from the preceding migration with exi
 
 **PR Data change statement**
 
-> Data change — Adds `branches.kitchen_output` with default `kds` for existing and new branches. No branch enables paper tickets automatically. Browser auto-print defaults off. Each profile stores its opt-in and up to 1,024 claimed batch IDs per tenant and branch locally. Adds nullable `kitchen_orders.printed_at` and `printed_by` for the first manual or automatic ticket request. No existing history is backfilled. Sales, payments, preparation state and profile preferences remain unchanged.
+> Data change — Adds `branches.kitchen_output` with default `kds` and nullable `kitchen_orders.printed_at` and `kitchen_orders.printed_by` for the first manual or automatic print request. Browser auto-print defaults off. Each browser profile stores its opt-in and up to 1,024 claimed batch IDs locally per tenant and branch (owner decision 2026-12-14). No bridge, print agent, print queue or drawer kick. No history backfill or changes to payments, preparation state or receipt preferences.

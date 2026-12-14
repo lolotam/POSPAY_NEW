@@ -3,8 +3,10 @@ import { createMigratedPglite, applyJournaledMigration } from '@/lib/db/test-sup
 import { seedRestaurantFixture } from '@/lib/db/test-support/restaurant-fixture'
 
 test('upgrades existing and new branches with restricted mode values and tenant visibility', async () => {
-  const pg = await createMigratedPglite({ until: '0166_restaurant_kitchen_integrity' })
+  const pg = await createMigratedPglite({ until: '0167_users_session_version' })
   try {
+    expect((await pg.query("select column_name from information_schema.columns where table_name='users' and column_name='session_version'")).rows)
+      .toEqual([{column_name:'session_version'}])
     await pg.exec(`insert into tenants(name,slug,email,business_type) values ('Old','old','old@example.org','restaurant');
       insert into activities(tenant_id,name,business_type) select id,'Old','restaurant' from tenants where slug='old';
       insert into branches(tenant_id,activity_id,name,code) select tenant_id,id,'Old','OLD' from activities where name='Old'`)

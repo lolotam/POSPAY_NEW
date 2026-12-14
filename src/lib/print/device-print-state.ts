@@ -113,7 +113,19 @@ export async function runBatch(request: Request) {
       }
     }
     if (!current()) return
-    const repeated = await mark()
+    let repeated: boolean
+    try {
+      repeated = await mark()
+    } catch (error) {
+      // Only a definite HTTP refusal can release a new claim. A lost response
+      // may already have committed the server stamp. Never remove prior evidence.
+      const status = error instanceof Error && 'status' in error ? error.status : undefined
+      if (state && !state.printedBatchIds.includes(id) && typeof status === 'number' && status >= 400 && status < 600) {
+        try { save(key,state) }
+        catch { throw new DeviceStorageError() }
+      }
+      throw error
+    }
     if (!current() || (automatic && repeated)) return
     if (!await document.invoke(copy || repeated)) throw Error('Print invocation failed')
   }

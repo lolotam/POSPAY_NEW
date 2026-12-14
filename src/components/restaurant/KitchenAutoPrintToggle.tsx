@@ -10,13 +10,13 @@ import { DeviceStorageError, deviceKey, enableDevice, readDevice, resetDevice, t
 import { canPrint, kitchenOutputs, type KitchenOutput, type OutputBranch } from '@/lib/print/output-mode'
 
 type Site={tenantId:string,branchId:string,cashierPaper?:string}
-type Props=Site & {screen:PrintScreen,mode:KitchenOutput}
-const button='min-h-11 min-w-11 rounded border px-3 whitespace-normal aria-pressed:font-bold'
+type Props=Site & {screen:PrintScreen,mode:KitchenOutput,showControls?:boolean}
+const button='h-auto min-h-[44px] min-w-[44px] max-w-full rounded border px-3 whitespace-normal aria-pressed:font-bold'
 
-function Active({tenantId,branchId,screen,cashierPaper,identity,fail}:Props & {identity:string,fail:(error?:unknown)=>void}) {
+function Active({tenantId,branchId,screen,cashierPaper,identity,fail,refreshed}:Props & {identity:string,fail:(error?:unknown)=>void,refreshed:()=>void}) {
   const ticket=useKitchenTicket()
   useKitchenAutoPrint(identity,branchId,true,(id,baseline,scope,current)=>
-    ticket({tenantId,branchId,screen,id,baseline,scope,current,cashierPaper,automatic:true}),fail)
+    ticket({tenantId,branchId,screen,id,baseline,scope,current,cashierPaper,automatic:true}),fail,refreshed)
   return null
 }
 
@@ -25,7 +25,7 @@ function Controls(props:Props) {
   const t=useTranslations('restaurant.autoPrint')
   const [enabled,setEnabled]=useState(false)
   const [blocked,setBlocked]=useState(false)
-  const [failed,setFailed]=useState(false)
+  const [failure,setFailure]=useState<'readFailed'|'failed'|null>(null)
   const [confirm,setConfirm]=useState(false)
   const [busy,setBusy]=useState(false)
   const generation=useRef({value:0})
@@ -51,7 +51,7 @@ function Controls(props:Props) {
     const version=++generation.current.value
     setBusy(true)
     setEnabled(false)
-    setFailed(false)
+    setFailure(null)
     setConfirm(false)
     try {
       if (reset) await resetDevice(key)
@@ -64,7 +64,8 @@ function Controls(props:Props) {
     finally { setBusy(false) }
   }
 
-  return <section data-print-branch={branchId} data-print-tenant={tenantId}
+  return <>
+    {props.showControls!==false && <section data-print-branch={branchId} data-print-tenant={tenantId}
     className="w-full min-w-0 break-words p-2 text-start text-sm">
     <p>{t('warning')}</p>
     <div className="flex flex-wrap items-center gap-2">
@@ -75,14 +76,15 @@ function Controls(props:Props) {
       {confirm && <Button type="button" className={button} onClick={()=>setConfirm(false)}>{t('cancel')}</Button>}
     </div>
     {confirm && <p role="status">{t('clear')}</p>}
-    {(blocked||failed) && <p role="alert">{t(blocked?'unavailable':'failed')}</p>}
-    {enabled && !blocked && <Active {...props} identity={key+screen} fail={error=>{
+    {(blocked||failure) && <p role="alert">{t(blocked?'unavailable':failure ?? 'failed')}</p>}
+    </section>}
+    {enabled && !blocked && <Active {...props} identity={key+screen} refreshed={()=>setFailure(null)} fail={error=>{
       if (error instanceof DeviceStorageError) {
         setBlocked(true)
         setEnabled(false)
-      } else setFailed(true)
+      } else setFailure(error===undefined?'readFailed':'failed')
     }}/>}
-  </section>
+  </>
 }
 
 export function KitchenAutoPrintToggle(props:Props) {

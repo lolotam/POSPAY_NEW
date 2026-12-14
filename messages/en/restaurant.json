@@ -1,5 +1,6 @@
 {
   "autoPrint": {
+    "readFailed": "Could not refresh kitchen tickets. Retrying automatically.",
     "toggle": "Auto-print on this screen",
     "pos": "Cashier POS",
     "kds": "Kitchen PC",

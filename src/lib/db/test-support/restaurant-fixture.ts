@@ -30,7 +30,7 @@ export async function seedRestaurantFixture(pg: PGlite | Pool) {
       return user.id
     }
     async function branch(code: string, isDefault = true) {
-      // Replay fixtures also run before 0167, when kitchen_output does not exist.
+      // Replay fixtures also run before 0168, when kitchen_output does not exist.
       const branchId: string = crypto.randomUUID()
       await execute(`insert into branches (id,tenant_id,activity_id,code,name,is_default)
         values ($1,$2,$3,$4,$5,$6)`, [branchId, tenantId, activity.id, code, code, isDefault])

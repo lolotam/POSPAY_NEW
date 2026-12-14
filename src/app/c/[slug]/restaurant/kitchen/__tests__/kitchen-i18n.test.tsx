@@ -387,3 +387,35 @@ it('keeps visible tickets and withdrawals through failed polls and hides only kn
   }
   expect(outputs).toHaveBeenCalledTimes(3)
 })
+
+import { CompanyContextProvider } from '@/components/providers/CompanyContextProvider'
+import { deviceKey } from '@/lib/print/device-print-state'
+import { printPrepared } from '@/lib/print/browser-document'
+jest.mock('@/lib/print/browser-document',()=>({printPrepared:jest.fn(async()=>true)}))
+
+test('branch filters hide controls without stopping another kitchen PC observer',async()=>{
+  const tenantId=crypto.randomUUID(),branchId=crypto.randomUUID(),id=crypto.randomUUID()
+  const key=deviceKey(tenantId,branchId)
+  Object.defineProperty(navigator,'locks',{configurable:true,value:{request:async (_:string,fn:()=>unknown)=>fn()}})
+  localStorage.setItem(key,JSON.stringify({enabledFor:'kds',printedBatchIds:[]}))
+  const branches=[{id:branchId,name:'Kitchen PC',outputMode:{kitchen:'kitchen_pc'}},
+    {id:'main',name:'Main',outputMode:{kitchen:'kds'}}]
+  const ticket={...KITCHEN_ORDER,id,branchId,active:true,batchNo:1,orderType:'delivery',
+    createdAt:'2026-12-05T10:06:00Z',updatedAt:'2026-12-05T10:06:00Z',outputMode:{kitchen:'kitchen_pc'},
+    printItems:[{itemName:'Tea',remainingQuantity:1,voidedQuantity:0}]}
+  global.fetch=jest.fn().mockImplementation(async (url:string)=>({ok:true,headers:new Headers({
+    'X-Server-Time':FIXED_NOW.toISOString(),'X-Kitchen-Scope':'test'}),
+    json:async()=>url.includes('view=outputs')?{branches}:url.includes('retractions')?[]:
+      url.endsWith('/print')?{copy:false}:url.endsWith(id)?ticket:[KITCHEN_ORDER]}))
+  try{
+    renderWithIntl(<CompanyContextProvider value={{tenantId,tenantName:'Test',tenantSlug:'test',role:'owner',
+      businessType:'restaurant',isOwner:true,currency:'KWD',dateFormat:'',timeFormat:''}}>
+      <KitchenDisplayPage/>
+    </CompanyContextProvider>,{locale:'en'})
+    await screen.findByRole('button',{name:/Auto-print/})
+    await userEvent.setup({delay:null}).click(screen.getByRole('button',{name:'Main'}))
+    expect(screen.queryByRole('button',{name:/Auto-print/})).toBeNull()
+    await act(async()=>{window.dispatchEvent(new CustomEvent('pospay:kitchen-created',{detail:id}))})
+    expect(printPrepared).toHaveBeenCalledTimes(1)
+  }finally{localStorage.removeItem(key)}
+})

@@ -75,7 +75,8 @@ export function useKitchenTicket() {
         method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({branchId,screen,...(automatic?{automatic,expectedUpdatedAt}:{})}),
       })
-      const result=response.ok ? await response.json() : null
+      if (!response.ok) throw Object.assign(Error('Print request refused'),{status:response.status})
+      const result=await response.json()
       if (typeof result?.copy!=='boolean') throw Error('Print request failed')
       return result.copy as boolean
     }

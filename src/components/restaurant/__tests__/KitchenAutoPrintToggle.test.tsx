@@ -1,4 +1,5 @@
-import { screen,fireEvent,waitFor } from '@testing-library/react'
+import { useRealtimeData } from '@/hooks/useRealtimeData'
+import { act,screen,fireEvent,waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWithIntl } from '@/test-utils/intl'
 import { KitchenAutoPrintToggle } from '../KitchenAutoPrintToggle'
@@ -80,4 +81,34 @@ test('cashier ignores unknown output, keeps last valid location on failure, hide
   expect(screen.getByText(/Auto-print/)).toBeVisible()
   fireEvent.focus(window)
   await waitFor(()=>expect(screen.queryByText(/Auto-print/)).toBeNull())
+})
+
+test('a successful poll clears read and print failures and retries a refused claim',async()=>{
+  Object.defineProperty(navigator,'locks',{configurable:true,value:{request:async (_:string,fn:()=>unknown)=>fn()}})
+  jest.mocked(printPrepared).mockClear()
+  const time='2026-12-12T09:00:00Z',id=crypto.randomUUID()
+  const ticket={branchId,id,batchNo:1,active:true,createdAt:'2026-12-12T09:01:00Z',updatedAt:time,orderNo:'B',orderType:'delivery',
+    outputMode:{kitchen:'cashier'},status:'ready',printItems:[{itemName:'Tea',remainingQuantity:1,voidedQuantity:0}]}
+  let polls=0,claims=0
+  global.fetch=jest.fn().mockImplementation(async (url:string)=>{
+    if(url.includes('activeOnly') && ++polls===1)throw Error('offline')
+    if(url.endsWith('/print') && ++claims===1)return {ok:false,status:409}
+    return {ok:true,headers:new Headers({'X-Server-Time':time,'X-Kitchen-Scope':'A'}),
+      json:async()=>url.endsWith('/print')?{copy:false}:url.endsWith(id)?ticket:polls>2?[ticket]:[]}
+  })
+  const poll=async()=>act(async()=>{
+    const call=jest.mocked(useRealtimeData).mock.calls.at(-1)!
+    await call[0]({source:'poll',fresh:false})
+  })
+  renderWithIntl(<KitchenAutoPrintToggle {...props}/>)
+  fireEvent.click(await screen.findByRole('button',{name:/Auto-print/}))
+  expect(await screen.findByRole('alert')).toHaveTextContent(/refresh kitchen/i)
+  await poll()
+  expect(screen.queryByRole('alert')).toBeNull()
+  await poll()
+  expect(screen.getByRole('alert')).toHaveTextContent(/check the printer/i)
+  expect(readDevice(key).printedBatchIds).toEqual([])
+  await poll()
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(printPrepared).toHaveBeenCalledTimes(1)
 })

@@ -12,7 +12,7 @@ import { PrintBoundary } from './KitchenPrintBaseline'
 type Batch = { id:string, batchNo?:number|null, withdrawals?:{id:string,itemName:string,quantity:number}[] }
 type Order = {branchId?:string, outputMode?:BranchOutputMode, kitchenOrders?:(Batch & {items:unknown[]})[]}
 type Props = { screen:'cashier'|'kds', branchId:string, mode:KitchenOutput, batch:Batch, cashierPaper?:string, onlyVoid?:boolean }
-const style='min-h-11 min-w-11 rounded border px-3 whitespace-normal break-all'
+const style='h-auto min-h-[44px] min-w-[44px] max-w-full rounded border px-3 whitespace-normal break-all'
 
 async function load(path:string) {
   const res=await fetch(path,{cache:'no-store'})
@@ -105,7 +105,7 @@ export function KitchenHistory({branchId,records}:{branchId:string,records:{id:s
         {t('history')} · <bdi>{row.orderNo}</bdi> · <bdi>{row.batchNo ?? t('legacy')}</bdi>
       </Button>)}
     </div>}
-    <Input className="min-h-11 min-w-0 border" aria-label={t('reference')} placeholder={t('reference')} value={reference}
+    <Input className="h-auto min-h-[44px] min-w-[44px] max-w-full border" aria-label={t('reference')} placeholder={t('reference')} value={reference}
       onChange={e=>{seq.current++;setReference(e.target.value);setBatch(undefined)}}/>
     <Button className={style} disabled={!reference.trim()} onClick={()=>void lookup()}>{t('history')}</Button>
     {failed && <p role="alert">{t('failed')}</p>}

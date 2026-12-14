@@ -79,3 +79,22 @@ test('failed local write blocks the server claim with a distinct storage failure
   await expect(runBatch(input)).rejects.toMatchObject({name:'DeviceStorageError'})
   expect(mark).not.toHaveBeenCalled()
 })
+
+test.each([400,409,500])('HTTP %i releases only the new reservation and permits a fresh retry',async status=>{
+  const prior=crypto.randomUUID()
+  localStorage.setItem(key,JSON.stringify({enabledFor:'pos',printedBatchIds:[prior]}))
+  const mark=jest.fn().mockRejectedValueOnce(Object.assign(Error('refused'),{status})).mockResolvedValue(false)
+  await expect(runBatch({...input,mark})).rejects.toThrow('refused')
+  expect(readDevice(key)).toEqual({enabledFor:'pos',printedBatchIds:[prior]})
+  await runBatch({...input,mark})
+  expect(mark).toHaveBeenCalledTimes(2)
+  expect(prepare).toHaveBeenCalledTimes(4)
+})
+test('lost response leaves an automatic reservation even after another observation',async()=>{
+  await enableDevice(key,'pos')
+  const mark=jest.fn().mockRejectedValue(Error('network'))
+  await expect(runBatch({...input,mark})).rejects.toThrow('network')
+  await runBatch({...input,mark})
+  expect(mark).toHaveBeenCalledTimes(1)
+  expect(readDevice(key).printedBatchIds).toEqual([id])
+})

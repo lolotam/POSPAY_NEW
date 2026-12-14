@@ -380,12 +380,16 @@ function KitchenBoard() {
       {!accessLost && <Retractions key={scopeKey} visible={visible} printable={id=>outputs.some(row=>row.id===id && row.outputMode.kitchen==='kitchen_pc')} />}
       {outputs.length>1 && <div className="flex flex-wrap gap-2 p-2">
         {[{id:'',name:t('output.all')},...outputs].map(row=><Action key={row.id} aria-pressed={selected===row.id}
-          className="min-h-11 min-w-11 break-all px-3 aria-pressed:font-bold" onClick={()=>setSelected(row.id)}>{row.name}</Action>)}
+          className="h-auto min-h-[44px] min-w-[44px] max-w-full break-all px-3 aria-pressed:font-bold" onClick={()=>setSelected(row.id)}>{row.name}</Action>)}
       </div>}
-      {!accessLost && outputs.filter(row=>row.outputMode.kitchen==='kitchen_pc' && visible(row.id)).map(row=>
-        <div key={row.id}>{row.name}
-            {company && <KitchenAutoPrintToggle tenantId={company.tenantId} branchId={row.id} screen="kds" mode={row.outputMode.kitchen}/>}
-            <KitchenHistory key={scopeKey} branchId={row.id} records={displayed.filter(order=>order.branchId===row.id)}/></div>)}
+      {!accessLost && outputs.filter(row=>row.outputMode.kitchen==='kitchen_pc').map(row=>
+        <div key={row.id}>
+          {visible(row.id) && row.name}
+          {company && <KitchenAutoPrintToggle tenantId={company.tenantId} branchId={row.id}
+            screen="kds" mode={row.outputMode.kitchen} showControls={visible(row.id)}/>}
+          {visible(row.id) && <KitchenHistory key={scopeKey} branchId={row.id}
+            records={displayed.filter(order=>order.branchId===row.id)}/>}
+        </div>)}
       {/* Header */}
       <div className="px-4 py-3 bg-pp-surface text-pp-fg border-b border-pp-border flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-3">
@@ -427,7 +431,7 @@ function KitchenBoard() {
               >
                 {outputs.some(row=>row.id===order.branchId && row.outputMode.kitchen==='kitchen_pc') &&
                   <KitchenPrintActions batch={order} screen="kds" branchId={order.branchId} mode="kitchen_pc"/>}
-                {order.paid && <Action className="min-h-11 px-3" onClick={()=>bump(order)}>{t('paidBump')}</Action>}
+                {order.paid && <Action className="h-auto min-h-[44px] min-w-[44px] max-w-full px-3" onClick={()=>bump(order)}>{t('paidBump')}</Action>}
                 <div className="flex flex-wrap justify-between gap-2 px-3 pt-2 text-sm">
                   {order.batchNo!=null && <span>{t('ticketBatch',{number:String(order.batchNo)})}</span>}
                   {order.serverName && <bdi className="break-words">{order.serverName}</bdi>}
@@ -468,14 +472,14 @@ function KitchenBoard() {
                       key={item.id}
                       onClick={() => handleUpdateItemStatus(order.id, item.id, item.status, item.quantity)}
                       disabled={updatingItem === item.id || item.status === 'served' || item.status === 'cancelled'}
-                      className={`min-h-[44px] w-full text-start p-2 rounded transition-all ${itemStatusColors[item.status]} ${
+                      className={`h-auto min-h-[44px] w-full whitespace-normal text-start p-2 rounded transition-all ${itemStatusColors[item.status]} ${
                         item.status !== 'served' && item.status !== 'cancelled'
                           ? 'hover:opacity-80 cursor-pointer'
                           : 'cursor-default'
                       } disabled:opacity-60`}
                     >
-                      <div className="flex items-start justify-between">
-                        <div className="flex-1">
+                      <div className="flex w-full items-start justify-between">
+                        <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2">
                             <span className="font-medium text-pp-fg">
                               {item.quantity}x {item.itemName}
@@ -502,7 +506,7 @@ function KitchenBoard() {
                 </div>
 
                 <p className="px-3 text-sm">{t('portions',{served:order.servedItems,total:order.totalItems})}</p>
-                {retry[order.id] && <Action className="min-h-11 px-3" disabled={updatingOrder===order.id}
+                {retry[order.id] && <Action className="h-auto min-h-[44px] min-w-[44px] max-w-full px-3" disabled={updatingOrder===order.id}
                   onClick={()=>bulk(order,retry[order.id]!)}>{t('retryKitchen')}</Action>}
                 {/* Card Footer - Actions */}
                 <div className="p-3 bg-pp-surface/70 border-t border-pp-border flex gap-2">

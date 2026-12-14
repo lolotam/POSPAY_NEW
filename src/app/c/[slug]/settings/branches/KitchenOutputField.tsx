@@ -11,7 +11,7 @@ export function KitchenOutputField({restaurant,value,onChange}:{
     <legend>{t('title')}</legend>
     <div className="grid gap-2 sm:grid-cols-2">
       {kitchenOutputs.map(mode => <Button type="button" key={mode}
-        className="min-h-11 whitespace-normal rounded border px-2 aria-pressed:border-pp-accent aria-pressed:font-bold"
+        className="h-auto min-h-[44px] min-w-[44px] max-w-full whitespace-normal rounded border px-2 aria-pressed:border-pp-accent aria-pressed:font-bold"
         aria-pressed={mode===value} onClick={()=>onChange(mode)}>{t(mode)}</Button>)}
     </div>
     <p className="text-sm">{t('receipt')}</p>

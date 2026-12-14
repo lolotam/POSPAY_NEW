@@ -10,7 +10,7 @@ type Row = {id:string,branchId:string,createdAt:string,active:boolean}
 
 // Full 5.0 active reconciliation catches missed creations, including settlement
 // batches and late commits. Its cursor can reset without moving this boundary.
-export function startObservation(branchId:string, print:Candidate, failed:(error?:unknown)=>void) {
+export function startObservation(branchId:string, print:Candidate, failed:(error?:unknown)=>void, refreshed:()=>void=()=>{}) {
   let stopped=false
   let scope=''
   let boundary=0
@@ -32,7 +32,7 @@ export function startObservation(branchId:string, print:Candidate, failed:(error
     try {
       await print(id,boundary,scope,()=>!stopped && version===generation)
     } catch (error) {
-      if (!stopped && version===generation) failed(error)
+      if (!stopped && version===generation) failed(error ?? Error())
     } finally { pending.delete(id) }
   }
 
@@ -60,6 +60,7 @@ export function startObservation(branchId:string, print:Candidate, failed:(error
       }
       if (!nextScope || !Array.isArray(rows) || !Number.isFinite(stamp)) throw Error()
       const active=rows.filter(row=>row.active && row.branchId===branchId)
+      refreshed()
       if (!boundary || scope!==nextScope) {
         if (scope && scope!==nextScope) buffered.clear()
         generation++
@@ -82,10 +83,10 @@ export function startObservation(branchId:string, print:Candidate, failed:(error
   return {poll,created,stop(){stopped=true;buffered.clear()}}
 }
 
-export function useKitchenAutoPrint(identity:string,branchId:string,enabled:boolean,print:Candidate,failed:(error?:unknown)=>void) {
+export function useKitchenAutoPrint(identity:string,branchId:string,enabled:boolean,print:Candidate,failed:(error?:unknown)=>void,refreshed:()=>void) {
   const observer=useRef<ReturnType<typeof startObservation>|null>(null)
-  const handlers=useRef({print,failed})
-  useEffect(()=>{handlers.current={print,failed}})
+  const handlers=useRef({print,failed,refreshed})
+  useEffect(()=>{handlers.current={print,failed,refreshed}})
   useRealtimeData(async()=>{await observer.current?.poll()},{
     entityType:'kitchen-order',reconcile:true,requiresCompanyScope:false,enabled,
     refreshOnMount:false,coalesceKey:'kitchen-print-'+identity,
@@ -93,7 +94,7 @@ export function useKitchenAutoPrint(identity:string,branchId:string,enabled:bool
   })
   useEffect(()=>{
     if (!enabled) return
-    const active=startObservation(branchId,(...args)=>handlers.current.print(...args),error=>handlers.current.failed(error))
+    const active=startObservation(branchId,(...args)=>handlers.current.print(...args),error=>handlers.current.failed(error),()=>handlers.current.refreshed())
     observer.current=active
     const onSend=(event:Event)=>{void active.created((event as CustomEvent<string>).detail)}
     window.addEventListener(creationEvent,onSend)

@@ -73,7 +73,7 @@ export function Retractions({fetcher = fetch,visible,printable}:{printable?:(id:
     }
   }
 
-  return <section aria-label={t('withdraw')} className="max-h-48 overflow-y-auto">
+  return <section aria-label={t('withdraw')} className="max-h-64 shrink-0 overflow-y-auto">
     {failed && <p role="alert">{t('noticeError')}</p>}
     {notices.filter(row=>!visible || visible(row.branchId)).map(row => {
       const reason = restaurantReasonKey(row.reason)
@@ -83,7 +83,7 @@ export function Retractions({fetcher = fetch,visible,printable}:{printable?:(id:
         <span>{reason ? sales(reason) : row.reason}</span>
         {printable?.(row.branchId) && <KitchenPrintActions onlyVoid branchId={row.branchId} mode="kitchen_pc" screen="kds"
           batch={{id:row.kitchenOrderId,withdrawals:[row]}}/>}
-        <Button className="min-h-11 px-3 bg-pp-surface rounded" disabled={!!busy}
+        <Button className="h-auto min-h-[44px] min-w-[44px] max-w-full px-3 bg-pp-surface rounded" disabled={!!busy}
           onClick={()=>void acknowledge(row.id)}>{t('acknowledge')}</Button>
       </div>
     })}
