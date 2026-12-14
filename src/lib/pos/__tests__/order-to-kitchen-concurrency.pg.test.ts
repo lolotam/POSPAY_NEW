@@ -51,7 +51,9 @@ jest.mock('@/lib/db/pool', () => ({
 }))
 
 jest.mock('@/lib/auth', () => ({
-  ...jest.requireActual('@/lib/auth/resolve-user'),
+  // Defer the DB import until the session mock is available to withAuthTenant.
+  get resolveUserIdRequired() { return jest.requireActual('@/lib/auth/resolve-user').resolveUserIdRequired },
+  get resolveUserId() { return jest.requireActual('@/lib/auth/resolve-user').resolveUserId },
   authWithCompany: jest.fn(),
 }))
 jest.mock('@/lib/db/storage-quota', () => ({ requireQuota: jest.fn(async () => null) }))
@@ -219,6 +221,19 @@ async function pay(body:object){return POST(request('sales','POST',body))}
      expect(rows.rows).toHaveLength(1)
    }
    expect((await mockPool.query('select id from sales where restaurant_order_id=$1',[body.restaurantOrderId])).rows).toHaveLength(1)
+ },60000)
+ it.each([false,true])('issues exactly one original for concurrent requests (automatic %s)',async automatic=>{
+   const {POST:print}=await import('@/app/api/kitchen-orders/[id]/print/route')
+   const body=await open(),id=body.restaurantOrderId
+   const {batch}=await (await send(request('restaurant-orders/'+id+'/send','POST',{expectedUpdatedAt:body.expectedUpdatedAt}),ctx(id))).json()
+   const branchId=f.a1.branchId
+   await mockPool.query("update branches set kitchen_output='cashier' where id=$1",[branchId])
+   const stamp=await mockPool.query("select to_char(updated_at,'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') as version from kitchen_orders where id=$1",[batch.id])
+   const extra=automatic ? {automatic,expectedUpdatedAt:stamp.rows[0].version} : {}
+   const claim=()=>print(request('kitchen-orders/'+batch.id+'/print','POST',{branchId,screen:'cashier',...extra}),ctx(batch.id))
+   const responses=await runWithContendedLock(/update "kitchen_orders" set "printed_at"/i,claim,claim)
+   expect(responses.map(r=>r.status)).toEqual([200,200])
+   expect((await Promise.all(responses.map(r=>r.json()))).map(r=>r.copy).sort()).toEqual([false,true])
  },60000)
  it('serializes duplicate sends and stale corrections against payment',async()=>{
    const body=await open(),id=body.restaurantOrderId

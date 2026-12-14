@@ -3,7 +3,8 @@
 import { useState, useCallback } from 'react'
 import { useLocale } from 'next-intl'
 import { DocumentType, PaperSize, PrintSettings, DocumentPrintSettings, DEFAULT_PRINT_SETTINGS, PAPER_SIZES } from '@/lib/print/types'
-import { executePrint, buildPrintStyles, resolvePrintLocale } from '@/lib/print/print-executor'
+import { printPrepared } from '@/lib/print/browser-document'
+import { resolvePrintLocale } from '@/lib/print/print-executor'
 import { capturePrintContext, type PrintContext } from '@/lib/print/print-context'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
 import { useFormattingClock } from '@/components/i18n/FormattingClockProvider'
@@ -128,13 +129,7 @@ export function usePrint(options: UsePrintOptions): UsePrintReturn {
     }
 
     const printSettings = await loadLatestSettings() ?? settings
-    const paperSize = PAPER_SIZES[printSettings.paperSize]
-    const isLandscape = printSettings.orientation === 'landscape'
-    const width = isLandscape ? paperSize.height : paperSize.width
-    const height = isLandscape ? paperSize.width : paperSize.height
-    const printStyles = buildPrintStyles(printSettings, width, height)
-
-    const success = await executePrint(documentTitle, printStyles, content, locale)
+    const success = await printPrepared(documentTitle, content, locale, printSettings)
     if (!success) {
       console.error('Print failed - popup may be blocked')
     }
@@ -157,7 +152,8 @@ export async function quickPrint(
   documentType: DocumentType,
   title: string,
   content: string,
-  options?: { paperSize?: PaperSize; locale?: AppLocale }
+  options?: { paperSize?: PaperSize; locale?: AppLocale },
+  current?: () => boolean
 ): Promise<boolean> {
   // The language of the document is captured at the call, before the first
   // wait: the receipt is printed in the language of the screen that asked for
@@ -183,11 +179,6 @@ export async function quickPrint(
     settings = { ...settings, paperSize: options.paperSize }
   }
 
-  const paperSize = PAPER_SIZES[settings.paperSize]
-  const isLandscape = settings.orientation === 'landscape'
-  const width = isLandscape ? paperSize.height : paperSize.width
-  const height = isLandscape ? paperSize.width : paperSize.height
-  const printStyles = buildPrintStyles(settings, width, height)
-
-  return executePrint(title, printStyles, content, locale)
+  if(current && !current())return false
+  return printPrepared(title, content, locale, settings)
 }

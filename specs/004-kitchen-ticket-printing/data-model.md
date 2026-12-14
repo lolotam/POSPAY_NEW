@@ -173,6 +173,8 @@ Never reuse a previous scope's prepared document.
 
 ## 6. Device-local browser state
 
+> Owner decision 2026-12-14: opt-in browser auto-print
+
 This state belongs to the browser profile. It is never written to PostgreSQL or sent to another device.
 
 Use `src/lib/print/device-print-state.ts`.
@@ -271,6 +273,8 @@ A manual print before automatic observation must also prevent a later automatic 
 
 ## 7. Initial printing baseline
 
+> Owner decision 2026-12-14: opt-in browser auto-print
+
 Keep baseline data in memory for the current authorized printing session.
 
 | Value | Purpose |
@@ -313,6 +317,8 @@ Do not append every observed batch to an unbounded in-memory list.
 Discard initial identities once their confirmed terminal state makes them permanently ineligible. The activation timestamp remains in force for the session.
 
 ## 8. Retention and clearing
+
+> Owner decision 2026-12-14: opt-in browser auto-print
 
 ### Automatic pruning
 
@@ -370,7 +376,7 @@ Station 5.0 owns the kitchen and service snapshot records below. Verify their fi
 | `pos_profiles` | Existing receipt format, header and footer |
 | `restaurant_orders` | Order identity, branch and service details |
 | `restaurant_order_items` | Original accepted item names, modifiers and notes |
-| `kitchen_orders` | Batch ID, sequence, submission time and departure |
+| `kitchen_orders` | Batch ID, sequence, submission time, departure and first ticket print request |
 | `kitchen_order_items` | Original allocation, submitted quantity and remaining quantity |
 | `restaurant_order_item_voids` | Withdrawal ID, original allocation, quantity, reason and confirmation time |
 | `sales` | Accepted invoice, amounts, change, return state and restaurant snapshots |
@@ -380,7 +386,7 @@ Station 5.0 owns the kitchen and service snapshot records below. Verify their fi
 | Existing serial records | Authorized serial display text |
 | `tenants` | Business information, currency and presentation settings |
 
-No other server persistence changes are required.
+The first authorized manual or automatic ticket request sets nullable `kitchen_orders.printed_at` (timestamptz) and `printed_by` (tenant user UUID). Both remain unchanged on repeats. Like the withdrawal actor columns, this user reference has no separate foreign key. It follows the existing kitchen order RLS and deletion lifecycle. It records a request, never physical delivery.
 
 ## 10. Tenant deletion and RLS
 
@@ -398,25 +404,7 @@ Browser-local IDs are not server records. They grant no authority. A deleted or 
 
 ## 11. Migration
 
-Create `drizzle/NNNN_branch_kitchen_output.sql`.
-
-The PM assigns `NNNN` in merge order after station 5.0.
-
-```sql
-ALTER TABLE "branches"
-  ADD COLUMN "kitchen_output" text NOT NULL DEFAULT 'kds';
---> statement-breakpoint
-ALTER TABLE "branches"
-  ADD CONSTRAINT "branches_kitchen_output_check"
-  CHECK (
-    "kitchen_output" IN (
-      'kds',
-      'cashier',
-      'cashier_kds',
-      'kitchen_pc'
-    )
-  );
-```
+Use [0168_branch_kitchen_output.sql](../../drizzle/0168_branch_kitchen_output.sql). The column and named constraint checks permit replay without resetting existing values.
 
 Add the matching contiguous entry to `drizzle/meta/_journal.json`.
 
@@ -430,4 +418,4 @@ Test a clean journal replay and an upgrade from the preceding migration with exi
 
 **PR Data change statement**
 
-> Data change — Adds `branches.kitchen_output` with default `kds` for existing and new branches. No branch enables paper tickets automatically. Automatic kitchen printing is an opt-in browser-local preference. No order, sale, payment, kitchen history or profile preference is rewritten.
+> Data change — Adds `branches.kitchen_output` with default `kds` and nullable `kitchen_orders.printed_at` and `kitchen_orders.printed_by` for the first manual or automatic print request. Browser auto-print defaults off. Each browser profile stores its opt-in and up to 1,024 claimed batch IDs locally per tenant and branch (owner decision 2026-12-14). No bridge, print agent, print queue or drawer kick. No history backfill or changes to payments, preparation state or receipt preferences.

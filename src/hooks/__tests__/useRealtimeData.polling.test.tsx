@@ -140,3 +140,17 @@ it('captures unique creations before debounce and reconciles on visibility and r
   expect(refresh).toHaveBeenCalledTimes(1)
  }finally{hook.unmount();jest.useRealTimers()}
 })
+
+it('bounds creation coalescing while allowing redelivery for the durable print check',()=>{
+ jest.useFakeTimers()
+ mockIsConnected=true
+ const capture=jest.fn()
+ const hook=renderHook(()=>useRealtimeData(jest.fn(),{entityType:'kitchen-order',onKitchenCreation:capture,reconcile:true,refreshOnMount:false}))
+ try {
+  act(()=>{
+    for (let i=0;i<=1024;i++) mockListener?.({id:String(i),tenantId:'a',action:'created',type:'kitchen-order'})
+    mockListener?.({id:'0',tenantId:'a',action:'created',type:'kitchen-order'})
+  })
+  expect(capture).toHaveBeenCalledTimes(1026)
+ } finally {hook.unmount();jest.useRealTimers()}
+})

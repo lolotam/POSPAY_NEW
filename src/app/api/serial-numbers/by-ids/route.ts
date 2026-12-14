@@ -29,7 +29,7 @@ export async function GET(request: NextRequest) {
     return await withTenant(session, async (db) => {
       // Station 1.9b: a scoped person sees only the serial numbers of the
       // stock locations of their own branches.
-      const conditions = [inArray(itemSerialNumbers.id, ids)]
+      const conditions = [eq(itemSerialNumbers.tenantId,session.user.tenantId),inArray(itemSerialNumbers.id, ids)]
       const scoped = warehouseBranchFilter(scopeOf(session), warehouses.branchId)
       if (scoped) conditions.push(scoped)
 
@@ -38,7 +38,7 @@ export async function GET(request: NextRequest) {
         serialNumber: itemSerialNumbers.serialNumber,
       })
         .from(itemSerialNumbers)
-        .leftJoin(warehouses, eq(itemSerialNumbers.warehouseId, warehouses.id))
+        .leftJoin(warehouses, and(eq(warehouses.tenantId,session.user.tenantId),eq(itemSerialNumbers.warehouseId, warehouses.id)))
         .where(and(...conditions))
 
       return NextResponse.json(serials)

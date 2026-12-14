@@ -4,6 +4,10 @@ import {useSession} from 'next-auth/react'
 import { kitchenOutcome, restaurantCommandSucceeded } from '@/lib/pos/checkout-intent'
 import { Button as Action } from '@ui-sdk/react/button'
 import { useRef, useState, useCallback, useEffect } from 'react'
+import { KitchenAutoPrintToggle } from '@/components/restaurant/KitchenAutoPrintToggle'
+import { KitchenPrintBaseline } from '@/components/restaurant/KitchenPrintBaseline'
+import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
+import { KitchenHistory, KitchenPrintActions } from '@/components/restaurant/KitchenPrintActions'
 import { Retractions } from '@/components/restaurant/Retractions'
 import { useTranslations } from 'next-intl'
 import { ChefHat, Clock, CheckCircle, Users, RefreshCw, Loader2 } from 'lucide-react'
@@ -21,7 +25,11 @@ interface KitchenItem {
   notes: string | null
 }
 
+import { publicNumber } from '@/lib/print/documents'
+import { boardMode, kitchenOutputs, visibleOnBoard, type OutputBranch } from '@/lib/print/output-mode'
+
 interface KitchenOrder {
+  branchId: string
   active?:boolean
   serverName?:string|null
   batchNo?:number|null
@@ -78,10 +86,11 @@ function getNextStatus(currentStatus: string): string | null {
 export default function KitchenDisplayPage() {
   const {data}=useSession()
   const user=data?.user
-  return <KitchenBoard key={JSON.stringify([user?.tenantId,user?.id,user?.role])}/>
+  return <KitchenPrintBaseline><KitchenBoard key={JSON.stringify([user?.tenantId,user?.id,user?.role])}/></KitchenPrintBaseline>
 }
 
 function KitchenBoard() {
+  const company=useCompanyOptional()
   const t = useTranslations('restaurant')
   const tNav = useTranslations('nav')
   const tPos = useTranslations('pos')
@@ -99,6 +108,36 @@ function KitchenBoard() {
     delivery: tPos('orderType.delivery'),
   }
 
+  const [outputRead,setOutputRead] = useState<{
+    status: 'unknown' | 'loaded' | 'failed'
+    branches: OutputBranch[] | null
+  }>({status:'unknown',branches:null})
+  const outputs = outputRead.branches ?? []
+  const readOnly = outputRead.branches === null
+  const printable = (id:string) => boardMode(outputRead.branches,id)==='kitchen_pc'
+  const [selected,setSelected] = useState('')
+  useEffect(()=>{
+    let disposed = false
+    let sequence = 0
+    async function refresh() {
+      const current = ++sequence
+      try {
+        const res = await fetch('/api/kitchen-orders?view=outputs')
+        const rows = res.ok ? (await res.json()).branches : null
+        if (!Array.isArray(rows) || rows.some(row=>!row?.id || !kitchenOutputs.includes(row.outputMode?.kitchen))) throw new Error()
+        if (!disposed && current===sequence) {
+          setOutputRead({status:'loaded',branches:rows})
+          setSelected(id=>rows.length>1 && rows.some(row=>row.id===id) ? id : '')
+        }
+      } catch {
+        if (!disposed && current===sequence) setOutputRead(old=>({...old,status:'failed'}))
+      }
+    }
+    void refresh()
+    const timer = setInterval(refresh,15000)
+    window.addEventListener('focus', refresh)
+    return ()=>{ disposed=true; clearInterval(timer); window.removeEventListener('focus',refresh) }
+  },[])
   const [orders, setOrders] = useState<KitchenOrder[]>([])
   const [loading, setLoading] = useState(true)
   const [updatingItem, setUpdatingItem] = useState<string | null>(null)
@@ -332,13 +371,15 @@ function KitchenBoard() {
     })
   }
 
+  const visible = (id:string) => visibleOnBoard(outputRead.branches,selected,id)
+  const displayed = orders.filter(order=>visible(order.branchId))
+  const disabled = displayed.length === 0 && outputs.length > 0 && !outputs.some(row=>visible(row.id))
   if (loading) {
     return <PageLoading text={t('kitchen.loading')} />
   }
 
   return (
     <div className="h-full flex flex-col -m-5">
-      {!accessLost && <Retractions key={scopeKey} />}
       {/* Header */}
       <div className="px-4 py-3 bg-pp-surface text-pp-fg border-b border-pp-border flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-3">
@@ -360,10 +401,31 @@ function KitchenBoard() {
         </Action>
       </div>
 
+      {!accessLost && readOnly && (
+        <p role="status" className="shrink-0 bg-pp-warning-soft px-4 py-2 text-pp-fg">{t('kitchen.outputsUnknown')}</p>
+      )}
+      {!accessLost && <Retractions key={scopeKey} visible={visible} printable={printable} readOnly={readOnly} />}
+      <section className="min-w-0 max-h-[40dvh] shrink-0 overflow-y-auto bg-pp-surface-2">
+        {outputs.length>1 && <div className="flex flex-wrap gap-2 p-2">
+          {[{id:'',name:t('output.all')},...outputs].map(row=><Action key={row.id} aria-pressed={selected===row.id}
+            className="h-auto min-h-[44px] min-w-[44px] max-w-full break-all px-3 aria-pressed:font-bold" onClick={()=>setSelected(row.id)}>{row.name}</Action>)}
+        </div>}
+        {!accessLost && outputs.filter(row=>row.outputMode.kitchen==='kitchen_pc').map(row=>
+          <div key={row.id}>
+            {visible(row.id) && <div className="px-2 pt-2 font-medium [overflow-wrap:anywhere]">{row.name}</div>}
+            {company && <KitchenAutoPrintToggle tenantId={company.tenantId} branchId={row.id}
+              screen="kds" mode={row.outputMode.kitchen} showControls={visible(row.id)}/>}
+            {visible(row.id) && <KitchenHistory key={scopeKey} branchId={row.id}
+              records={displayed.filter(order=>order.branchId===row.id)}/>}
+          </div>)}
+      </section>
+
       {/* Orders Grid */}
       <div className="flex-1 overflow-auto p-4 bg-pp-bg">
         {refreshing && !accessLost && <p role="status">{t("refreshingKitchen")}</p>}
-        {orders.length === 0 ? (
+        {disabled ? <p className="p-4">{t('output.disabled')}</p> : !displayed.length && outputRead.status !== 'loaded' ? (
+          <p role="status">{t(outputRead.status==='failed'?'kitchen.fetchFailed':'kitchen.loading')}</p>
+        ) : displayed.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full text-pp-fg-muted">
             <ChefHat size={64} className="mb-4 opacity-50" />
             <p className="text-xl font-medium">{t('kitchen.empty')}</p>
@@ -371,12 +433,14 @@ function KitchenBoard() {
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-            {orders.map((order) => (
+            {displayed.map((order) => (
               <div
                 key={order.id} data-batch-id={order.id}
                 className={`min-w-0 break-words rounded border-2 overflow-hidden shadow-pp-xs ${statusColors[order.status]}`}
               >
-                {order.paid && <Action className="min-h-11 px-3" onClick={()=>bump(order)}>{t('paidBump')}</Action>}
+                {printable(order.branchId) &&
+                  <KitchenPrintActions batch={order} screen="kds" branchId={order.branchId} mode="kitchen_pc"/>}
+                {!readOnly && order.paid && <Action className="h-auto min-h-[44px] min-w-[44px] max-w-full px-3" onClick={()=>bump(order)}>{t('paidBump')}</Action>}
                 <div className="flex flex-wrap justify-between gap-2 px-3 pt-2 text-sm">
                   {order.batchNo!=null && <span>{t('ticketBatch',{number:String(order.batchNo)})}</span>}
                   {order.serverName && <bdi className="break-words">{order.serverName}</bdi>}
@@ -385,7 +449,7 @@ function KitchenBoard() {
                 <div className="p-3 bg-pp-surface/70 border-b border-pp-border">
                   <div className="flex items-center justify-between mb-2">
                     <span className="font-bold text-lg text-pp-fg">
-                      <bdi dir="ltr">{order.orderNo}</bdi>
+                      <bdi dir="ltr">{publicNumber(order.orderNo)}</bdi>
                     </span>
                     <span className={`px-2 py-0.5 text-xs font-medium rounded-full ${orderTypeBadgeColors[order.orderType]}`}>
                       {orderTypeLabels[order.orderType]}
@@ -412,19 +476,10 @@ function KitchenBoard() {
 
                 {/* Card Body - Items */}
                 <div className="p-3 space-y-2">
-                  {order.items.map((item) => (
-                    <Action
-                      key={item.id}
-                      onClick={() => handleUpdateItemStatus(order.id, item.id, item.status, item.quantity)}
-                      disabled={updatingItem === item.id || item.status === 'served' || item.status === 'cancelled'}
-                      className={`min-h-[44px] w-full text-start p-2 rounded transition-all ${itemStatusColors[item.status]} ${
-                        item.status !== 'served' && item.status !== 'cancelled'
-                          ? 'hover:opacity-80 cursor-pointer'
-                          : 'cursor-default'
-                      } disabled:opacity-60`}
-                    >
-                      <div className="flex items-start justify-between">
-                        <div className="flex-1">
+                  {order.items.map(item => {
+                    const content = (
+                      <div className="flex w-full items-start justify-between">
+                        <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2">
                             <span className="font-medium text-pp-fg">
                               {item.quantity}x {item.itemName}
@@ -446,15 +501,28 @@ function KitchenBoard() {
                           {statusLabels[item.status]}
                         </span>
                       </div>
-                    </Action>
-                  ))}
+                    )
+                    const className = `min-h-[44px] w-full whitespace-normal text-start p-2 rounded ${itemStatusColors[item.status]}`
+                    if (readOnly) return <div key={item.id} className={className}>{content}</div>
+                    const finished = item.status === 'served' || item.status === 'cancelled'
+                    return (
+                      <Action
+                        key={item.id}
+                        onClick={() => handleUpdateItemStatus(order.id, item.id, item.status, item.quantity)}
+                        disabled={updatingItem === item.id || finished}
+                        className={`${className} h-auto transition-all disabled:opacity-60 ${finished ? 'cursor-default' : 'hover:opacity-80 cursor-pointer'}`}
+                      >
+                        {content}
+                      </Action>
+                    )
+                  })}
                 </div>
 
                 <p className="px-3 text-sm">{t('portions',{served:order.servedItems,total:order.totalItems})}</p>
-                {retry[order.id] && <Action className="min-h-11 px-3" disabled={updatingOrder===order.id}
+                {!readOnly && retry[order.id] && <Action className="h-auto min-h-[44px] min-w-[44px] max-w-full px-3" disabled={updatingOrder===order.id}
                   onClick={()=>bulk(order,retry[order.id]!)}>{t('retryKitchen')}</Action>}
                 {/* Card Footer - Actions */}
-                <div className="p-3 bg-pp-surface/70 border-t border-pp-border flex gap-2">
+                {!readOnly && <div className="p-3 bg-pp-surface/70 border-t border-pp-border flex gap-2">
                   {(order.pendingItems > 0 || order.preparingItems > 0) && (
                     <Action
                       onClick={() => bulk(order,'all_ready')}
@@ -483,7 +551,7 @@ function KitchenBoard() {
                       {t('kitchen.markServed')}
                     </Action>
                   )}
-                </div>
+                </div>}
 
                 {/* Progress Bar */}
                 <div className="h-1 flex bg-pp-surface-3">

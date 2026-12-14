@@ -495,6 +495,8 @@ export const HANDLER_DISPOSITIONS: Readonly<Record<string, HandlerDisposition>> 
   'src/app/api/kitchen-orders/retractions/[id]/acknowledge/route.ts#POST': { d: 'B' },
   'src/app/api/restaurant-orders/[id]/send/route.ts#POST': { d: 'B' },
   'src/app/api/kitchen-orders/[id]/items/[itemId]/route.ts#PUT': { d: 'P' },
+  // The printed batch inherits its restaurant order's branch.
+  'src/app/api/kitchen-orders/[id]/print/route.ts#POST': { d: 'P' },
   'src/app/api/kitchen-orders/[id]/route.ts#GET': { d: 'P' },
   'src/app/api/kitchen-orders/[id]/route.ts#PUT': { d: 'P' },
   'src/app/api/kitchen-orders/route.ts#GET': { d: 'P' },

@@ -67,7 +67,11 @@ interface ActivityOption {
   isActive: boolean
 }
 
+import { KitchenOutputField } from './KitchenOutputField'
+import type { KitchenOutput } from '@/lib/print/output-mode'
+
 interface BranchRow {
+  kitchenOutput: KitchenOutput
   id: string
   tenantId: string
   activityId: string
@@ -154,6 +158,8 @@ export default function BranchesSettingsPage() {
   const [codeInput, setCodeInput] = useState('')
   const [addressInput, setAddressInput] = useState('')
   const [phoneInput, setPhoneInput] = useState('')
+  const [kitchenOutput,setKitchenOutput] = useState<KitchenOutput>('kds')
+  const restaurant = !!editingBranch?.isActive && activeActivities.some(a=>a.id===activityIdInput && a.businessType==='restaurant')
   const [timezoneInput, setTimezoneInput] = useState('')
   const [formError, setFormError] = useState<string | null>(null)
   const [activityInvalid, setActivityInvalid] = useState(false)
@@ -300,6 +306,7 @@ export default function BranchesSettingsPage() {
   }
 
   function openEditDialog(branch: BranchRow) {
+    setKitchenOutput(branch.kitchenOutput ?? 'kds')
     setEditingBranch(branch)
     setActivityIdInput(branch.activityId)
     setNameInput(branch.name)
@@ -375,6 +382,7 @@ export default function BranchesSettingsPage() {
         code: normalizedCode,
         address: trimmedAddress || null,
         phone: trimmedPhone || null,
+        ...(restaurant && kitchenOutput !== editingBranch?.kitchenOutput ? { kitchenOutput } : {}),
         timezone: trimmedTimezone || null,
       }
 
@@ -911,6 +919,7 @@ export default function BranchesSettingsPage() {
               )}
             </Field>
 
+            <KitchenOutputField restaurant={restaurant} value={kitchenOutput} onChange={setKitchenOutput}/>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Field name="name" invalid={nameInvalid || undefined} className={hierarchyStyles.field}>
                 <FieldLabel className={hierarchyStyles.fieldLabel}>

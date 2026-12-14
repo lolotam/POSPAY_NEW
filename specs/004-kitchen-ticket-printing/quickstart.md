@@ -361,7 +361,7 @@ Verify that receipt and VOID requests remain manual.
 3. Deliver the same batch identity concurrently.
 4. Verify one automatic invocation across both tabs.
 5. Repeat with different browser profiles.
-6. Verify each independently enabled profile can print once.
+6. Verify the server permits one original across profiles. The other profile skips automatic invocation and can request a manual COPY.
 7. Disable one profile and verify the other remains enabled.
 8. Confirm switching tenant or branch does not reuse the previous scope's preference or work.
 

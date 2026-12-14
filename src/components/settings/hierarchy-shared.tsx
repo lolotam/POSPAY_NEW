@@ -246,15 +246,17 @@ export function HierarchyPageHeader({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
-          <label className="inline-flex min-h-[44px] cursor-pointer select-none items-center gap-2 rounded-[var(--pp-radius-md)] border border-pp-border bg-pp-surface px-3 py-2 text-pp-sm text-pp-fg-soft">
+          <label className="inline-flex min-h-[44px] cursor-pointer select-none items-center rounded-[var(--pp-radius-md)] border border-pp-border bg-pp-surface pe-3 text-pp-sm text-pp-fg-soft">
             <Checkbox
               checked={showInactive}
               onCheckedChange={(checked) => onShowInactiveChange(checked === true)}
-              className={hierarchyStyles.checkbox}
+              className="inline-flex size-[44px] shrink-0 items-center justify-center border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-pp-ring"
             >
-              <CheckboxIndicator>
-                <Check className="size-3.5" aria-hidden="true" />
-              </CheckboxIndicator>
+              <span className={cn(hierarchyStyles.checkbox, showInactive && 'border-pp-primary bg-pp-primary')}>
+                <CheckboxIndicator>
+                  <Check className="size-3.5" aria-hidden="true" />
+                </CheckboxIndicator>
+              </span>
             </Checkbox>
             <span>{t('common.showInactive')}</span>
           </label>

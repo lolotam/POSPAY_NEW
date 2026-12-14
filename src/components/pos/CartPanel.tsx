@@ -88,6 +88,7 @@ interface CartPanelProps {
   onTableSelect?: (tableId: string) => void
   tipAmount?: number
   onTipChange?: (amount: number) => void
+  kitchenDocuments?: React.ReactNode
   onSendToKitchen?: () => void
   restaurantOrderId?: string | null
   deliveryBill?: ConfirmedBill | null
@@ -152,6 +153,7 @@ export function CartPanel({
   onRunningBills, onTableSelect,
   tipAmount,
   onTipChange,
+  kitchenDocuments,
   onSendToKitchen,
   restaurantOrderId,
   deliveryBill, onDeliveryChange,
@@ -399,7 +401,7 @@ export function CartPanel({
                       </p>
                     )}
                     {item.restaurantOrderItemId && onEditInstructions && (
-                      <KitchenButton type="button" disabled={restaurantPending} className="min-h-11 text-sm text-pp-primary"
+                      <KitchenButton type="button" disabled={restaurantPending} className="min-h-[44px] min-w-[44px] text-sm text-pp-primary"
                         onClick={() => onEditInstructions(item)}>{t('cart.editInstructions')}</KitchenButton>
                     )}
                     {item.unsentQuantity !== undefined && (
@@ -520,7 +522,7 @@ export function CartPanel({
             the panel. */}
         <div className="md:max-h-[45dvh] md:overflow-y-auto">
         {/* Held Sales Indicator */}
-        {!isReturnMode && onRunningBills && <KitchenButton className="min-h-11 w-full" disabled={restaurantPending} onClick={()=>onRunningBills()}>{t("running.title")}</KitchenButton>}
+        {!isReturnMode && onRunningBills && <KitchenButton className="min-h-[44px] w-full" disabled={restaurantPending} onClick={()=>onRunningBills()}>{t("running.title")}</KitchenButton>}
         {!isReturnMode && !onSendToKitchen && heldSales.length > 0 && (
           <KitchenButton
             onClick={onShowHeldSales}
@@ -639,6 +641,7 @@ export function CartPanel({
         </div>
 
         {/* Send to Kitchen (Restaurant) */}
+        {!isReturnMode && kitchenDocuments}
         {config.enableKitchenSend && !isReturnMode && onSendToKitchen && (
           <div className="px-5 pb-2">
             {restaurantReview && (
@@ -660,7 +663,7 @@ export function CartPanel({
         {paymentNotice}
 
         {/* Action Buttons */}
-        <div className="px-5 pb-5 grid grid-cols-3 gap-3">
+        <div className="px-5 pb-5 grid grid-cols-3 gap-3 [&>button]:min-h-[44px]">
           <KitchenButton
             onClick={onClearCart}
             disabled={restaurantPending || cart.length === 0}

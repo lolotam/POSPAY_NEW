@@ -1,4 +1,49 @@
 {
+  "autoPrint": {
+    "readFailed": "Could not refresh kitchen tickets. Retrying automatically.",
+    "toggle": "Auto-print on this screen",
+    "pos": "Cashier POS",
+    "kds": "Kitchen PC",
+    "on": "On",
+    "off": "Off",
+    "warning": "Use a dedicated PC with the OS printer installed. Verify the default printer and launch Chrome or Edge with --kiosk-printing. The app cannot detect this flag. A normal print dialog may appear. Only the first device prints automatically.",
+    "reset": "Reset this branch",
+    "confirm": "Confirm reset",
+    "cancel": "Cancel",
+    "clear": "Turn off automatic printing and clear this branch’s local print history on this browser?",
+    "unavailable": "Local storage or tab coordination is unavailable. Use manual printing or reset this branch.",
+    "failed": "Check the printer and use manual printing for a missed ticket. Reset this branch if local history is full."
+  },
+  "printing": {
+    "copy": "COPY",
+    "legacy": "Legacy batch",
+    "orderNumber": "Order number",
+    "ticket": "Kitchen ticket",
+    "void": "VOID",
+    "stop": "Stop preparing the withdrawn quantity",
+    "batch": "Batch",
+    "nothing": "NOTHING LEFT TO PREPARE",
+    "historical": "Historical ticket",
+    "submitted": "Submitted",
+    "withdrawn": "Withdrawn",
+    "remaining": "Remaining",
+    "print": "Print",
+    "failed": "Could not print. Check the printer before retrying.",
+    "history": "Look up batch",
+    "reference": "Order number",
+    "dine_in": "Dine-in",
+    "delivery": "Delivery",
+    "takeaway": "Takeaway",
+    "pending": "Pending",
+    "preparing": "Preparing",
+    "ready": "Ready",
+    "served": "Served",
+    "cancelled": "Cancelled"
+  },
+  "output": {
+    "all": "All branches",
+    "disabled": "Kitchen display is disabled for this branch."
+  },
   "deliveries": {
     "dispatch": "Dispatch",
     "markInTransit": "Mark In Transit",
@@ -206,6 +251,7 @@
     }
   },
   "kitchen": {
+    "outputsUnknown": "Branch print settings are loading or unavailable. Kitchen actions are paused.",
     "live": "Live",
     "refresh": "Refresh",
     "loading": "Loading kitchen display...",

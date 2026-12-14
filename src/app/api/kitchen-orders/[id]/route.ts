@@ -4,7 +4,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { kitchenOrders, restaurantOrders } from '@/lib/db/schema'
+import { branches, kitchenOrders, restaurantOrders } from '@/lib/db/schema'
 import { and, eq } from 'drizzle-orm'
 import { scopeOf } from '@/lib/branches/scope'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -13,7 +13,8 @@ import { updateKitchenOrderSchema } from '@/lib/validation/schemas/restaurant'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 
 import { billCommand, refuse } from '@/lib/pos/restaurant-bill'
-import { kitchenReadScope, kitchenTickets, lockTicket, prepareTicket } from '@/lib/pos/restaurant-kitchen'
+import { branchOutputs } from '@/lib/print/branch-outputs'
+import { recordedWithdrawals, kitchenReadScope, kitchenTickets, lockTicket, prepareTicket } from '@/lib/pos/restaurant-kitchen'
 
 type Context = {params:Promise<{id:string}>}
 
@@ -26,12 +27,19 @@ export async function GET(_request:NextRequest,{params}:Context) {
   if (!resource.success) return resource.response
   return withTenant(session,async db=>{
     const [ticket]=await kitchenTickets(db,session.user.tenantId,scopeOf(session),resource.data.id)
-    if(ticket){
-      const [parent]=await db.select({branchId:restaurantOrders.branchId}).from(restaurantOrders)
+    let documents = {}
+    if(ticket && ticket.branchId){
+      const [parent]=await db.select({branchId:restaurantOrders.branchId,branchTimeZone:branches.timezone}).from(restaurantOrders)
+        .innerJoin(branches,and(eq(branches.tenantId,session.user.tenantId),eq(branches.id,restaurantOrders.branchId)))
         .where(and(eq(restaurantOrders.tenantId,session.user.tenantId),eq(restaurantOrders.id,ticket.restaurantOrderId)))
       if(!visibleRow(scopeOf(session),parent))return NextResponse.json({error:'Ticket not found'},{status:404})
+      const [branch] = await branchOutputs(db,session.user.tenantId,scopeOf(session),ticket.branchId)
+      if (branch) {
+        const rows = await recordedWithdrawals(db,session.user.tenantId,ticket.restaurantOrderId,branch.id)
+        documents = {branchTimeZone:parent.branchTimeZone,outputMode:branch.outputMode, withdrawals:rows.filter(row=>row.kitchenOrderId===ticket.id)}
+      }
     }
-    return ticket ? NextResponse.json(ticket,{headers:{'X-Kitchen-Scope':kitchenReadScope(session.user.tenantId,session.user.id,scopeOf(session))}}) : NextResponse.json({error:'Ticket not found'},{status:404})
+    return ticket ? NextResponse.json({...ticket,...documents},{headers:{'X-Kitchen-Scope':kitchenReadScope(session.user.tenantId,session.user.id,scopeOf(session))}}) : NextResponse.json({error:'Ticket not found'},{status:404})
   })
 }
 

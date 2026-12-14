@@ -3,7 +3,7 @@ import {lockDiningTables, nextBillVersion} from '@/lib/pos/restaurant-bill'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { sales, saleItems, stockMovements, payments, customers, customerCreditTransactions, warehouseStock, loyaltyTransactions, salesOrders, salesOrderItems, refunds, giftCards, giftCardTransactions, restaurantTables, restaurantOrders } from '@/lib/db/schema'
+import { posOpeningEntries, posProfiles, tenants, sales, saleItems, stockMovements, payments, customers, customerCreditTransactions, warehouseStock, loyaltyTransactions, salesOrders, salesOrderItems, refunds, giftCards, giftCardTransactions, restaurantTables, restaurantOrders } from '@/lib/db/schema'
 import { eq, and, asc, inArray, isNull, ne, or, sql, type SQL } from 'drizzle-orm'
 import { hasPermission, requirePermission } from '@/lib/auth/roles'
 import { allocateSerials } from '@/lib/inventory/serial-numbers'
@@ -29,7 +29,7 @@ import { currentBranchOfWarehouse } from '@/lib/branches/writers'
 import { computeReturnRefundPlan, computeTenderChannels, saleRefundRows, type ReturnRefundBasis } from '@/lib/sales/tenders'
 import { paymentRowsInTenderOrder } from '@/lib/sales/payment-order'
 import { computeRefundedByMethod } from '@/lib/sales/refund-consumption'
-import { requireBranchAccess, COMPANY_SCOPE, scopeOf, visibleRow, withScopeElevated, type ScopeElevationClient } from '@/lib/branches/scope'
+import { branchFilter, requireBranchAccess, COMPANY_SCOPE, scopeOf, visibleRow, withScopeElevated, type ScopeElevationClient } from '@/lib/branches/scope'
 import { publicPerformers } from '@/lib/sales/performers'
 import { isLegacyHeaderPinRow } from '@/lib/utils/pos-calculations'
 import {
@@ -120,9 +120,29 @@ export async function GET(
 
       // The currency of the tenant decides the decimals of every amount of the
       // answer, the receipts of the sale included (QA-049).
-      const currency = await getTenantCurrency(db, session.user.tenantId).catch(
-        () => DEFAULT_CURRENCY_CODE,
-      )
+      const tenantId = session.user.tenantId
+      const business = await db.query.tenants.findFirst({
+        where: eq(tenants.id,tenantId),
+        columns: {currency:true,name:true,address:true,phone:true},
+      })
+      // Same rule as getTenantCurrency: the stored currency decides the decimals (QA-049).
+      const currency = business?.currency || DEFAULT_CURRENCY_CODE
+      const [profile] = sale.posOpeningEntryId && sale.branchId ? await db.select({
+        receiptPrintFormat:posProfiles.receiptPrintFormat,receiptHeader:posProfiles.receiptHeader,receiptFooter:posProfiles.receiptFooter,
+      }).from(posOpeningEntries).innerJoin(posProfiles,and(eq(posProfiles.tenantId,tenantId),
+        eq(posProfiles.id,posOpeningEntries.posProfileId),eq(posProfiles.branchId,sale.branchId)))
+        .where(and(eq(posOpeningEntries.tenantId,tenantId),eq(posOpeningEntries.id,sale.posOpeningEntryId),
+          eq(posOpeningEntries.branchId,sale.branchId))) : []
+      // Read exact decimal strings outside the relational JSON aggregate and before any elevation.
+      const receiptPayments = await db.select({id:payments.id,method:payments.method,amount:payments.amount,
+        reference:payments.reference,receivedBy:payments.receivedBy})
+        .from(payments).where(and(eq(payments.tenantId,tenantId),eq(payments.saleId,id),
+          branchFilter(scope,payments.branchId),isNull(payments.voidedAt))).orderBy(...paymentRowsInTenderOrder)
+      const receipt = {
+        business, profile, currency:business?.currency ?? null,
+        payments:receiptPayments.filter(row=>!isLegacyHeaderPinRow(row))
+          .map(({id,amount,method})=>({id,amount,method})),
+      }
 
       // Filter payment data to only include safe fields. The amount of a
       // receipt is written at the decimals of the currency, so the answer
@@ -216,12 +236,13 @@ export async function GET(
           // needs these returns to know what is left of the sale.
           earlierReturns: await db.query.sales.findMany({
             where: and(
+              eq(sales.tenantId, tenantId),
               eq(sales.returnAgainst, id),
               eq(sales.isReturn, true),
               // A return that was voided took nothing back.
               ne(sales.status, 'void'),
             ),
-            with: { items: true },
+            with: { items: {where:eq(saleItems.tenantId,tenantId)} },
           }),
         }),
       )
@@ -382,6 +403,7 @@ export async function GET(
       if (scope.mode === 'company') {
         return NextResponse.json({
           ...sale,
+          receipt,
           items: publicItems,
           payments: filteredPayments,
           // Station 3.4 (decision D3): what can still be refunded on every
@@ -451,6 +473,7 @@ export async function GET(
 
       return NextResponse.json({
         ...saleWithoutHeader,
+        receipt,
         items: publicItems,
         payments: scopedPayments,
         ...(mayPostReturn

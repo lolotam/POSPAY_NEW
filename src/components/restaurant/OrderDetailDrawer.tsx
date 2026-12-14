@@ -47,7 +47,12 @@ interface OrderItem {
   status: string | null
 }
 
-interface Order {
+import { OrderReceipt } from './OrderReceipt'
+import { publicNumber } from '@/lib/print/documents'
+import { OrderPrintActions } from './KitchenPrintActions'
+
+type OrderDocuments = React.ComponentProps<typeof OrderPrintActions>['order']
+interface Order extends OrderDocuments {
   id: string
   orderNo: string
   tableId: string | null
@@ -127,6 +132,8 @@ export function OrderDetailDrawer({
   }
 
   const [withdrawLine,setWithdrawLine] = useState<{name:string;run:(reason:string)=>void} | null>(null)
+  const [freshSale,setFreshSale]=useState<string>()
+  useEffect(()=>{if(!isOpen)setFreshSale(undefined)},[isOpen])
   const [order, setOrder] = useState<Order | null>(null)
   const [loading, setLoading] = useState(false)
   const [menuItems, setMenuItems] = useState<MenuItem[]>([])
@@ -414,6 +421,7 @@ export function OrderDetailDrawer({
 
       const confirmed=await res.json()
       if(confirmed.id!==order.id || !restaurantCommandSucceeded('complete',confirmed)) throw new Error(t('commandFailed'))
+      setFreshSale(confirmed.saleId)
       toast.success(t('drawer.completed'))
       setShowSettleDialog(false)
       fetchOrder()
@@ -495,7 +503,7 @@ export function OrderDetailDrawer({
         onClose={onClose}
         title={
           <div className="flex items-center gap-3">
-            <span>{order?.orderNo ? <bdi dir="ltr">{order.orderNo}</bdi> : t('drawer.title')}</span>
+            <span>{publicNumber(order?.orderNo) ? <bdi dir="ltr">{publicNumber(order?.orderNo)}</bdi> : t('drawer.title')}</span>
             {order && (
               <span className={`px-2 py-0.5 text-xs font-medium rounded-full ${statusColors[order.status]}`}>
                 {orderStatusLabel(order.status)}
@@ -592,6 +600,8 @@ export function OrderDetailDrawer({
               </div>
             </div>
 
+            {isOpen && order.id===orderId && order.paid && order.saleId && <OrderReceipt key={order.saleId} saleId={order.saleId} fresh={freshSale===order.saleId}/>}
+            {isOpen && order.id===orderId && <OrderPrintActions order={order}/>}
             {/* Order Items */}
             <div>
               <h3 className="text-sm font-semibold text-pp-fg mb-3 flex items-center gap-2">
@@ -864,7 +874,7 @@ export function OrderDetailDrawer({
         onClose={() => setShowCancellationModal(false)}
         onConfirm={handleCancelOrder}
         title={t('drawer.cancelOrder')}
-        itemName={order?.orderNo || ''}
+        itemName={publicNumber(order?.orderNo)}
         processing={processingAction}
         documentType="sales_order"
         restaurantCaptions

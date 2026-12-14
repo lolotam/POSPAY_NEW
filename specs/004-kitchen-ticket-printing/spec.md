@@ -1,5 +1,7 @@
 # Feature Specification: Kitchen output and browser printing (station 5.3)
 
+> Owner decision 2026-12-14: opt-in browser auto-print
+
 **Feature Branch**: `spec/5-3-kitchen-printing`
 
 **Created**: 2026-12-12
@@ -26,7 +28,7 @@ These decisions supersede the earlier mandatory-KDS and manual-only assumptions.
 
 - **Q6 — Which printing setups must a branch support?** A cashier PC or laptop can print the customer receipt and optional kitchen ticket on its OS-installed printer, one tap each. Alternatively, a kitchen PC can open the KDS in a browser and print kitchen tickets on its own OS-installed printer. The KDS is optional per branch. iPads remain supported for screens only. (Owner, via PM, 2026-12-12)
 - **Q7 — Can browser printing run without a dialog?** Support an opt-in "Auto-print on this screen" setting stored locally in the browser. Use Chrome or Edge launched with `--kiosk-printing` on a verified pilot PC. The intended destination is the default printer. The page cannot detect the flag. Without it, the normal browser print dialog may appear. Verify current Chrome and Edge builds before relying on silent printing. (Owner, via PM, 2026-12-12)
-- **Q8 — How are duplicate automatic tickets prevented?** Each device remembers handled station 5.0 batch IDs in a bounded local set that survives reload. Existing batches are excluded when the screen first opens. Reconnects and repeated notifications must not repeat automatic printing. (Owner, via PM, 2026-12-12)
+- **Q8 — How are duplicate automatic tickets prevented?** The first manual or automatic claim sets the server print stamp. Automatic requests that receive COPY skip invocation. Each device remembers handled station 5.0 batch IDs in a bounded local set that survives reload. Existing batches are excluded when the screen first opens. Reconnects and repeated notifications must not repeat automatic printing. (Owner, via PM, 2026-12-12)
 
 ### Deferred to station Native apps + print agent
 
@@ -142,7 +144,7 @@ As a cashier, I want to print a saved sale in Arabic or English and provide a cl
 - **FR-009**: The eligible cashier POS or kitchen PC KDS MUST offer a local "Auto-print on this screen" toggle. It MUST default to off and survive reload when explicitly enabled. It MUST NOT change another browser's preference.
 - **FR-010**: Before enabling automatic printing, the screen MUST explain the kiosk launch requirement, default printer and normal-dialog fallback. It MUST NOT claim to detect the browser flag.
 - **FR-011**: The screen MUST establish a confirmed initial baseline before automatic printing starts. Batches already present on first open, reload, scope change or fresh enablement MUST NOT be automatically printed.
-- **FR-012**: Each new eligible batch MUST trigger exactly one automatic browser invocation per enabled browser profile and branch under normal operation, unless staff already printed that batch manually in the same browser profile (then zero automatic invocations). A new eligible batch is one sent from any authorized screen in the branch, absent when the printing screen's baseline was taken, and submitted after that baseline's server time; a late-committing batch with an earlier submission time is not printed automatically and stays available for manual printing. The system MUST use the persisted 5.0 batch ID. Duplicate delivery, reconnects, repeated reconciliation and multiple tabs MUST NOT repeat the invocation.
+- **FR-012**: Each new eligible batch MUST trigger exactly one automatic browser invocation across enabled devices under normal operation, unless staff already claimed that batch manually (then zero automatic invocations). A new eligible batch is one sent from any authorized screen in the branch, absent when the printing screen's baseline was taken, and submitted after that baseline's server time; a late-committing batch with an earlier submission time is not printed automatically and stays available for manual printing. The system MUST use the persisted 5.0 batch ID. Duplicate delivery, reconnects, repeated reconciliation and multiple tabs MUST NOT repeat the invocation.
 - **FR-013**: Automatic printing MUST handle confirmed, active batches only. It MUST exclude receipts, VOID tickets, empty sends, departed batches, fully withdrawn work and changes to an already handled batch.
 - **FR-014**: The local printed set MUST survive reload, remain bounded, separate tenants and branches, and support safe clearing. Unavailable storage, unsafe coordination or a full set that cannot be safely reduced MUST disable automatic printing visibly.
 - **FR-015**: An uncertain automatic print MUST NOT be repeated automatically. Staff MUST retain an explicit manual action. A deliberate repeat MUST carry COPY when the batch is in the local printed set or was submitted before the screen's printing baseline. Every printing screen (cashier POS, Orders, KDS) takes this baseline from the server time of its initial snapshot at page load, whether automatic printing is on or off. If the baseline or the local set is unavailable, a manual print of a batch is marked COPY (marking an original as COPY is harmless; missing COPY is not). Because the local set can be pruned, reset or unavailable, this second condition marks historical repeats as COPY even without local evidence.
@@ -179,7 +181,7 @@ As a cashier, I want to print a saved sale in Arabic or English and provide a cl
 - **SC-001**: Two tenants with two branches each retain independent settings. All four supported setups behave as configured. Unauthorized setting changes and document reads are refused.
 - **SC-002**: Across 12 batches covering all three service types and both settlement paths, every requested ticket matches its batch. Zero unsent quantities appear.
 - **SC-003**: Across 10 withdrawals covering reductions, replacements, removals and cancellation, every requested VOID identifies the correct original work. All affected batch tickets show the correct remaining quantities.
-- **SC-004**: Across 100 new eligible batches on each supported automatic printing screen, each batch produces one automatic browser invocation per enabled device under normal operation (batches printed manually first, and late commits older than the baseline, are excluded as FR-012 defines). Repeated events, reconnects, reloads and competing tabs produce zero duplicate automatic invocations.
+- **SC-004**: Across 100 new eligible batches on each supported automatic printing screen, each batch produces one automatic browser invocation across enabled devices under normal operation (batches printed manually first, and late commits older than the baseline, are excluded as FR-012 defines). Repeated events, reconnects, reloads and competing tabs produce zero duplicate automatic invocations.
 - **SC-005**: Across 20 batches present before opening or enabling the screen, zero are automatically printed. Disabled automation, failed storage, scope changes and safe clearing produce zero backlog prints.
 - **SC-006**: Across 12 saved sales covering all six GCC currencies, every printed amount matches its saved value. Every explicit receipt copy carries COPY.
 - **SC-007**: All 12 combinations of three document types, two languages and two thermal widths pass visual inspection without clipped or missing information.
@@ -193,7 +195,7 @@ As a cashier, I want to print a saved sale in Arabic or English and provide a cl
 - iPads support application screens. Printing on iPad is outside the pilot commitment.
 - A device means one browser profile and origin on a computer. Separate profiles and browsers have independent local storage.
 - One tap means one application action. Browser and operating-system confirmation steps may still apply.
-- Exactly once applies to automatic browser invocation per device under normal operation. Physical output cannot be confirmed by the browser.
+- Exactly once applies to the first server-authorized automatic browser invocation across devices under normal operation. Physical output cannot be confirmed by the browser.
 - A crash between recording a local batch ID and invoking printing may require a manual copy.
 - The cashier's applicable profile supplies receipt formatting. The default thermal width is 80 mm.
 - Existing unrelated non-restaurant receipt behaviour remains compatible.
@@ -208,3 +210,7 @@ Station 5.0 owns submission, withdrawals, reconciliation, settlement, departure 
 Stations 5.6 and 5.7 depend on this browser path for cashier printing during an outage. Offline storage, synchronization and outage recovery remain outside 5.3.
 
 Bill splitting, new charges, kitchen routing, printer discovery, new A4 layouts and changes to financial calculations remain outside this station.
+
+## Known limitation (accepted 2026-12-14)
+
+The first-print mark (`kitchen_orders.printed_at`) is claimed before the browser print dialog opens. A browser cannot tell a confirmed print from a cancelled one (`window.print` and `afterprint` behave the same either way), so if the first print is cancelled, the next print of that batch shows COPY. This is the safe direction: it cannot produce two originals.

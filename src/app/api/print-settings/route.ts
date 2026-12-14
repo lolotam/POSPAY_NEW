@@ -3,7 +3,7 @@ import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { settings } from '@/lib/db/schema'
-import { and, eq, sql } from 'drizzle-orm'
+import { and, eq, sql, or, isNull } from 'drizzle-orm'
 import { DEFAULT_PRINT_SETTINGS, DocumentPrintSettings, PrintSettings, MAX_MARGIN, MAX_COPIES } from '@/lib/print/types'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
@@ -84,7 +84,8 @@ export async function GET() {
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
       const result = await db.query.settings.findFirst({
-        where: eq(settings.key, PRINT_SETTINGS_KEY),
+        where: and(eq(settings.key, PRINT_SETTINGS_KEY),
+          or(eq(settings.tenantId, session.user.tenantId), isNull(settings.tenantId))),
         orderBy: sql`${settings.tenantId} IS NULL`,
       })
 

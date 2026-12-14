@@ -55,7 +55,12 @@ export async function projectOrders<T extends Bill>(db: TenantDb, tenantId: stri
   const includeTicket = activeParents ? or(
     matchesIds(kitchenOrders.restaurantOrderId,orders.filter(o=>o.status!=='completed').map(o=>o.id)),
     sql`exists (${activeParents})`) : undefined
-  const headers = await db.select().from(kitchenOrders).where(and(eq(kitchenOrders.tenantId, tenantId),
+  // Keep manual print attribution out of shared order and board projections.
+  const headers = await db.select({
+    id: kitchenOrders.id, tenantId: kitchenOrders.tenantId, restaurantOrderId: kitchenOrders.restaurantOrderId,
+    batchNo: kitchenOrders.batchNo, leftScreenAt: kitchenOrders.leftScreenAt, status: kitchenOrders.status,
+    createdAt: kitchenOrders.createdAt, updatedAt: kitchenOrders.updatedAt,
+  }).from(kitchenOrders).where(and(eq(kitchenOrders.tenantId, tenantId),
     matchesIds(kitchenOrders.restaurantOrderId, ids), includeTicket)).orderBy(asc(kitchenOrders.createdAt), asc(kitchenOrders.id))
   const work = await db.select({ line: kitchenOrderItems, orderId: kitchenOrders.restaurantOrderId }).from(kitchenOrderItems)
     .innerJoin(kitchenOrders, and(eq(kitchenOrders.tenantId, tenantId), eq(kitchenOrders.id, kitchenOrderItems.kitchenOrderId)))
@@ -129,6 +134,20 @@ export async function projectOrders<T extends Bill>(db: TenantDb, tenantId: stri
 
 export async function kitchenProjection(db: TenantDb, order: Bill, freeze = false, strict = freeze) {
   return (await projectOrders(db, order.tenantId, [order], freeze, strict))[0]
+}
+
+export async function recordedWithdrawals(db: TenantDb, tenantId: string, orderId: string, branchId: string) {
+  const v = restaurantOrderItemVoids
+  return db.select({id:v.id, kitchenOrderItemId:v.kitchenOrderItemId, kitchenOrderId:kitchenOrders.id,
+    itemName:lines.itemName, quantity:v.quantity, reason:v.reason, voidedAt:v.voidedAt})
+    .from(v)
+    .innerJoin(lines,and(eq(lines.tenantId,tenantId),eq(lines.id,v.restaurantOrderItemId),eq(lines.orderId,orderId)))
+    .innerJoin(kitchenOrderItems,and(eq(kitchenOrderItems.tenantId,tenantId),eq(kitchenOrderItems.id,v.kitchenOrderItemId),
+      eq(kitchenOrderItems.restaurantOrderItemId,lines.id)))
+    .innerJoin(kitchenOrders,and(eq(kitchenOrders.tenantId,tenantId),eq(kitchenOrders.id,kitchenOrderItems.kitchenOrderId),
+      eq(kitchenOrders.restaurantOrderId,orderId)))
+    .where(and(eq(v.tenantId,tenantId),eq(v.branchId,branchId),eq(v.restaurantOrderId,orderId)))
+    .orderBy(asc(v.voidedAt),asc(v.id))
 }
 
 export async function submitHeld(db: TenantDb, order: Bill) {
@@ -222,7 +241,7 @@ export function ticketState(order: Projection, batch: Projection['kitchenOrders'
   const status = aggregatePreparation(items)
   const count = (state?:Preparation) => items.reduce((n,item)=>n+(
     item.status !== 'cancelled' && (!state || item.status===state) ? item.quantity : 0),0)
-  return { ...batch, status, items, orderNo:order.orderNo, orderType:order.orderType,
+  return { ...batch, branchId:order.branchId, status, items, orderNo:order.orderNo, orderType:order.orderType,
     totalItems: count(), pendingItems:count('pending'), preparingItems:count('preparing'),
     readyItems:count('ready'), servedItems:count('served'),
     active: !batch.historical && !batch.leftScreenAt && order.status !== 'cancelled' && status !== 'served' && status !== 'cancelled' }
@@ -311,6 +330,7 @@ export async function kitchenTickets(db:TenantDb, tenantId:string, scope:BranchS
     return order.kitchenOrders.filter(batch=>requested?requested.has(batch.id):!id||batch.id===id).map(batch=>{
       const ticket=ticketState(order,batch)
       return {...ticket,paid,tableName,tableArea,serverName,
+        ...(typeof id==='string' ? { printItems: ticket.items } : {}),
         active:ticket.active && (order.status!=='completed'||paid),
         items:ticket.items.filter(item=>item.quantity>0 && item.status!=='cancelled')}
     })

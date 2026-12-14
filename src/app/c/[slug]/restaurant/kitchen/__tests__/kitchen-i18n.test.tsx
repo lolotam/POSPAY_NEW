@@ -53,6 +53,7 @@ jest.mock('@/hooks/useRealtimeData', () => ({
 const FIXED_NOW = new Date('2026-12-05T10:05:00.000Z')
 
 const KITCHEN_ORDER = {
+  branchId: 'main',
   id: 'kitchen-order-1',
   status: 'pending',
   createdAt: '2026-12-05T10:00:00.000Z',
@@ -101,7 +102,9 @@ beforeEach(() => {
     }
     return { ok: true, json: async () => ({}) }
   })
-  global.fetch = mockFetch as unknown as typeof fetch
+  global.fetch = (async (url: string, init?: RequestInit) => url === '/api/kitchen-orders?view=outputs'
+    ? {ok:true,json:async()=>({branches:[{id:'main',name:'Main',outputMode:{kitchen:'kds',receipt:'browser'}}]})}
+    : mockFetch(url,init)) as typeof fetch
 })
 
 afterEach(() => {
@@ -362,3 +365,105 @@ it.each(['ar','en'] as const)('translates server refusals without displaying raw
   } finally {report.mockRestore()}
 })
 
+
+it('keeps visible tickets and withdrawals through failed polls and hides only known cashier branches',async()=>{
+  const outputs=jest.fn().mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce({ok:true,json:async()=>({branches:[{id:'main',name:'Main',outputMode:{kitchen:'cashier'}}]})})
+    .mockResolvedValue({ok:false,status:503})
+  const tickets=[KITCHEN_ORDER,{...KITCHEN_ORDER,id:'other',branchId:'absent',orderNo:'ORD-OTHER'}]
+  const notices=tickets.map(row=>({id:row.id,branchId:row.branchId,itemName:'Withdrawal-'+row.branchId,
+    orderNo:'Before',reason:'Wrong order',quantity:1}))
+  global.fetch=jest.fn(async(url)=>String(url).includes('view=outputs') ? outputs() :
+    {ok:true,json:async()=>String(url).includes('retractions')?notices:tickets})
+  renderKitchen('en')
+  await screen.findByText(/Withdrawal-main/)
+  expect(screen.getAllByText('ORD-1001')[0]).toBeVisible()
+  expect(screen.queryAllByRole('button',{name:'Acknowledge'})).toHaveLength(0)
+  expect(screen.getByText(/actions are paused/i)).toBeVisible()
+  for(let i=0;i<2;i++){
+    await act(async()=>{await jest.advanceTimersByTimeAsync(15000)})
+    expect(screen.queryByText(/Withdrawal-main/)).toBeNull()
+    expect(screen.queryAllByText('ORD-1001')).toHaveLength(0)
+    expect(screen.getAllByText('ORD-OTHER')[0]).toBeVisible()
+    expect(screen.getByText(/Withdrawal-absent/)).toBeVisible()
+    expect(screen.getByRole('button',{name:'Acknowledge'})).toBeVisible()
+    expect(screen.getByRole('button',{name:'All Ready'})).toBeVisible()
+    expect(screen.queryByText(/actions are paused/i)).toBeNull()
+  }
+  expect(outputs).toHaveBeenCalledTimes(3)
+})
+
+import { CompanyContextProvider } from '@/components/providers/CompanyContextProvider'
+import { deviceKey } from '@/lib/print/device-print-state'
+import { printPrepared } from '@/lib/print/browser-document'
+jest.mock('@/lib/print/browser-document',()=>({printPrepared:jest.fn(async()=>true)}))
+
+test('branch filters hide controls without stopping another kitchen PC observer',async()=>{
+  const tenantId=crypto.randomUUID(),branchId=crypto.randomUUID(),id=crypto.randomUUID()
+  const key=deviceKey(tenantId,branchId)
+  Object.defineProperty(navigator,'locks',{configurable:true,value:{request:async (_:string,fn:()=>unknown)=>fn()}})
+  localStorage.setItem(key,JSON.stringify({enabledFor:'kds',printedBatchIds:[]}))
+  const branches=[{id:branchId,name:'Kitchen PC',outputMode:{kitchen:'kitchen_pc'}},
+    {id:'main',name:'Main',outputMode:{kitchen:'kds'}}]
+  const ticket={...KITCHEN_ORDER,id,branchId,active:true,batchNo:1,orderType:'delivery',
+    createdAt:'2026-12-05T10:06:00Z',updatedAt:'2026-12-05T10:06:00Z',outputMode:{kitchen:'kitchen_pc'},
+    printItems:[{itemName:'Tea',remainingQuantity:1,voidedQuantity:0}]}
+  global.fetch=jest.fn().mockImplementation(async (url:string)=>({ok:true,headers:new Headers({
+    'X-Server-Time':FIXED_NOW.toISOString(),'X-Kitchen-Scope':'test'}),
+    json:async()=>url.includes('view=outputs')?{branches}:url.includes('retractions')?[]:
+      url.endsWith('/print')?{copy:false}:url.endsWith(id)?ticket:[KITCHEN_ORDER]}))
+  try{
+    renderWithIntl(<CompanyContextProvider value={{tenantId,tenantName:'Test',tenantSlug:'test',role:'owner',
+      businessType:'restaurant',isOwner:true,currency:'KWD',dateFormat:'',timeFormat:''}}>
+      <KitchenDisplayPage/>
+    </CompanyContextProvider>,{locale:'en'})
+    await screen.findByRole('button',{name:/Auto-print/})
+    await userEvent.setup({delay:null}).click(screen.getByRole('button',{name:'Main'}))
+    expect(screen.queryByRole('button',{name:/Auto-print/})).toBeNull()
+    await act(async()=>{window.dispatchEvent(new CustomEvent('pospay:kitchen-created',{detail:id}))})
+    expect(printPrepared).toHaveBeenCalledTimes(1)
+  }finally{localStorage.removeItem(key)}
+})
+
+it.each(['kds','cashier','absent'])('keeps pending and failed reads read-only until %s is confirmed',async mode=>{
+  let finish!:()=>void
+  const pending=new Promise<void>(resolve=>{finish=resolve})
+  const branches=mode==='absent'?[]:[{id:'main',name:'Main',outputMode:{kitchen:mode}}]
+  const outputs=jest.fn().mockImplementationOnce(async()=>{await pending;return {ok:false,status:503}})
+    .mockResolvedValueOnce({ok:true,json:async()=>({branches:[{id:'main',outputMode:{kitchen:'invalid'}}]})})
+    .mockResolvedValueOnce({ok:true,json:async()=>({branches})})
+    .mockRejectedValue(new Error('offline'))
+  const notice={id:'notice',branchId:'main',itemName:'Rice',orderNo:'ORD-OLD',reason:'Wrong order',quantity:1}
+  global.fetch=jest.fn(async url=>String(url).includes('view=outputs')?outputs():
+    {ok:true,json:async()=>String(url).includes('retractions')?[notice]:[{...KITCHEN_ORDER,paid:true}]})
+  renderKitchen('en')
+  await screen.findByText(/Rice/)
+  const paused=()=>{
+    expect(screen.getByText('ORD-1001')).toBeVisible()
+    expect(screen.getByText(/Grilled Salmon/)).toBeVisible()
+    expect(screen.getByText('Extra Cheese')).toBeVisible()
+    expect(screen.getByText(/Mint Lemonade/)).toBeVisible()
+    expect(screen.getByText(/Rice/)).toBeVisible()
+    expect(document.querySelector('[data-batch-id] button')).toBeNull()
+    expect(screen.queryByRole('button',{name:'Acknowledge'})).toBeNull()
+    expect(screen.getByText(/actions are paused/i)).toBeVisible()
+  }
+  paused()
+  await act(async()=>{finish()})
+  paused()
+  await act(async()=>{window.dispatchEvent(new Event('focus'))})
+  paused()
+  for(let i=0;i<2;i++){
+    await act(async()=>{window.dispatchEvent(new Event('focus'))})
+    expect(screen.queryByText(/actions are paused/i)).toBeNull()
+    if(mode==='cashier'){
+      expect(screen.queryByText('ORD-1001')).toBeNull()
+      expect(screen.queryByText(/Rice/)).toBeNull()
+    }else{
+      for(const name of [/Grilled Salmon/,/Mint Lemonade/,/Remove from screen/,/All Ready/,/Mark Served/,/Acknowledge/]){
+        expect(screen.getByRole('button',{name})).toBeEnabled()
+      }
+    }
+  }
+  expect(outputs).toHaveBeenCalledTimes(4)
+})

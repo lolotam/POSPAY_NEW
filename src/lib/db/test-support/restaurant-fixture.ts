@@ -30,10 +30,10 @@ export async function seedRestaurantFixture(pg: PGlite | Pool) {
       return user.id
     }
     async function branch(code: string, isDefault = true) {
-      const [site] = await db.insert(schema.branches).values({
-        tenantId, activityId: activity.id, code, name: code, isDefault,
-      }).returning()
-      const branchId = site.id
+      // Replay fixtures also run before 0168, when kitchen_output does not exist.
+      const branchId: string = crypto.randomUUID()
+      await execute(`insert into branches (id,tenant_id,activity_id,code,name,is_default)
+        values ($1,$2,$3,$4,$5,$6)`, [branchId, tenantId, activity.id, code, code, isDefault])
       const warehouseId = crypto.randomUUID()
       async function open(userId: string, number: string) {
         await db.insert(schema.warehouses).values({

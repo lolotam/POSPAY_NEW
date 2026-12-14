@@ -16,8 +16,13 @@ jest.mock('@/lib/db/pool', () => {
   }
   return { getSharedPool: pool, getTenantPool: pool, closeSharedPool: jest.fn() }
 })
-jest.mock('@/lib/auth', () => ({ ...jest.requireActual('@/lib/auth/resolve-user'), authWithCompany: jest.fn() }))
-jest.mock('@/lib/db/storage-quota', () => ({ requireQuota: jest.fn(async () => null) }))
+jest.mock('@/lib/auth', () => ({
+  // Defer the DB import until the session mock is available to withAuthTenant.
+  get resolveUserIdRequired() { return jest.requireActual('@/lib/auth/resolve-user').resolveUserIdRequired },
+  get resolveUserId() { return jest.requireActual('@/lib/auth/resolve-user').resolveUserId },
+  authWithCompany: jest.fn(),
+}))
+jest.mock('@/lib/db/storage-quota', () => ({ requireQuota: jest.fn(async () => null), invalidateStorageCache: jest.fn() }))
 export const mockPublication = jest.fn()
 jest.mock('@/lib/websocket/broadcast', () => {
   const { deferIfCollecting } = jest.requireActual<typeof import('@/lib/effects/scope')>('@/lib/effects/scope')

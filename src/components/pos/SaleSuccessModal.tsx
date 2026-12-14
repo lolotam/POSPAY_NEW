@@ -1,20 +1,20 @@
 'use client'
 
 import { useMoneyLocale } from '@/hooks/useMoneyLocale'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { CheckCircle, Printer } from 'lucide-react'
 import { displayMoney } from '@/lib/utils/money-values'
 import { useCurrency } from '@/hooks/useCurrency'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
 import { useTranslations } from 'next-intl'
 import { Modal } from '@/components/ui/modal'
-import { Button } from '@/components/ui/button'
+import { Button } from '@ui-sdk/react/button'
 
 interface SaleSuccessModalProps {
   lastSale: { invoiceNo: string; total: number; isReturn: boolean } | null
   lastSaleId: string | null
   onDismiss: () => void
-  onPrintReceipt: (saleId: string) => void
+  onPrintReceipt: (saleId: string, copy?: boolean) => unknown
   printingReceipt?: boolean
 }
 
@@ -26,7 +26,7 @@ const SUCCESS_BUSINESS_TYPES = [
   'dealership',
 ] as const
 
-export function SaleSuccessModal({ lastSale, lastSaleId, onDismiss, onPrintReceipt }: SaleSuccessModalProps) {
+export function SaleSuccessModal({ lastSale, lastSaleId, onDismiss, onPrintReceipt, printingReceipt }: SaleSuccessModalProps) {
   const { currency: currencyCode } = useCurrency()
   const moneyLocale = useMoneyLocale()
   const company = useCompanyOptional()
@@ -45,6 +45,21 @@ export function SaleSuccessModal({ lastSale, lastSaleId, onDismiss, onPrintRecei
     setLastSaleState(lastSale)
   }
   const shownSale = lastSale ?? lastSaleState
+
+  const description = useId()
+  const [pending,setPending]=useState(false)
+  const [failed,setFailed]=useState(false)
+  const [printed,setPrinted]=useState<string>()
+  async function requestReceipt(id:string){
+    if(pending || printingReceipt)return
+    setPending(true)
+    setFailed(false)
+    try {
+      if(await onPrintReceipt(id,printed===id)===false)setFailed(true)
+      else setPrinted(id)
+    } catch {setFailed(true)}
+    finally {setPending(false)}
+  }
 
   if (!shownSale) return null
 
@@ -83,15 +98,18 @@ export function SaleSuccessModal({ lastSale, lastSaleId, onDismiss, onPrintRecei
           {lastSaleId && (
             <Button
               type="button"
-              variant="outline"
-              onClick={() => onPrintReceipt(lastSaleId)}
+              aria-label={t('success.printReceipt')}
+              aria-describedby={printed===lastSaleId ? description : undefined}
+              disabled={pending || printingReceipt}
+              onClick={() => void requestReceipt(lastSaleId)}
               className="h-auto min-h-[44px] xl:min-h-0 w-full py-3.5 border-2 border-pp-border text-pp-fg-soft rounded-2xl font-medium hover:bg-pp-surface-2 transition-colors flex items-center justify-center gap-2 bg-transparent text-pp-fg-soft shadow-none active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2"
             >
               <Printer size={18} aria-hidden="true" />
-              {t('success.printReceipt')}
+              <span id={description}>{printed===lastSaleId ? t('printCopy.action') : t('success.printReceipt')}</span>
             </Button>
           )}
-          <button
+          {failed && <p role="alert">{t('posPage.failedToPrintReceipt')}</p>}
+          <Button
             type="button"
             onClick={onDismiss}
             className={`min-h-[44px] w-full py-4 text-pp-primary-fg rounded-2xl font-bold text-lg shadow-pp-lg transition-all ${
@@ -103,7 +121,7 @@ export function SaleSuccessModal({ lastSale, lastSaleId, onDismiss, onPrintRecei
             {shownSale.isReturn
               ? t('success.continue')
               : t(`success.business.${businessType}.newSale` as Parameters<typeof t>[0])}
-          </button>
+          </Button>
         </div>
       </div>
     </Modal>

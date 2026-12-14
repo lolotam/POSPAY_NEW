@@ -1,4 +1,13 @@
 {
+  "restaurantReceipt": "Restaurant receipts are printed manually. These preferences apply to other business types.",
+  "kitchenOutput": {
+    "title": "Kitchen output",
+    "kds": "Kitchen display only",
+    "cashier": "Cashier printer only",
+    "cashier_kds": "Cashier printer and display",
+    "kitchen_pc": "Kitchen PC printer and display",
+    "receipt": "Print receipts manually at the cashier."
+  },
   "nav": {
     "settings": "Settings",
     "activities": "Activities",

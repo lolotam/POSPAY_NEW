@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useEffect, useMemo } from 'react'
+import { ReceiptPreferenceNote } from './ReceiptPreferenceNote'
+import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
 import { useTranslations } from 'next-intl'
 import { Button } from '@ui-sdk/react/button'
 import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
@@ -156,6 +158,7 @@ const initialFormData = {
 }
 
 export function POSProfileFormModal({ isOpen, onClose, onSaved, editProfile }: POSProfileFormModalProps) {
+  const company = useCompanyOptional()
   const t = useTranslations('settings')
   const { describe, describeStatus, describeNetwork } = useErrorDisplay()
   const [saving, setSaving] = useState(false)
@@ -920,6 +923,7 @@ export function POSProfileFormModal({ isOpen, onClose, onSaved, editProfile }: P
                 </Field>
 
                 <div className="space-y-2">
+                  <ReceiptPreferenceNote restaurant={company?.businessType==='restaurant'}/>
                   <label className="flex min-h-[44px] xl:min-h-0 cursor-pointer select-none items-center gap-2">
                     <Checkbox
                       checked={formData.printReceiptOnComplete}

@@ -11,6 +11,7 @@ import {
 // ==================== KITCHEN ORDERS ====================
 
 // GET /api/kitchen-orders
+export const kitchenOutputQuery = z.object({ view: z.literal('outputs') }).strict()
 export const kitchenOrdersListSchema = z.object({
   status: kitchenOrderStatusSchema.optional(),
   sortBy: z.enum(['createdAt', 'updatedAt']).default('createdAt'),

@@ -873,6 +873,18 @@ describe('POS receipt i18n', () => {
     expect(lastPrintCall().html).toContain('شكراً لتسوقك!')
   })
 
+  it('keeps restaurant completion manual with both profile preferences enabled',async()=>{
+    const config = await import('@/hooks/usePOSBusinessConfig')
+    const original = config.usePOSBusinessConfig
+    const retail = jest.spyOn(config,'usePOSBusinessConfig').mockImplementation(()=>({...original(),enableModifiers:false,enableKitchenSend:false,showTableSelector:false}))
+    const previous=KWD_COMPANY.businessType
+    try {
+      KWD_COMPANY.businessType='restaurant'
+      await completeSale('en',makeShift({printOnComplete:true}))
+      expect(quickPrint).not.toHaveBeenCalled()
+    } finally { KWD_COMPANY.businessType=previous; retail.mockRestore() }
+  })
+
   it('prints through the automatic path when the POS profile prints on completion', async () => {
     await completeSale('en', makeShift({ printOnComplete: true }))
 

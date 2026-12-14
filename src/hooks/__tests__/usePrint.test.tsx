@@ -48,6 +48,12 @@ describe('the language of a printed document', () => {
     expect(mockExecutePrint.mock.calls[0][3]).toBe('ar')
   })
 
+  it('keeps an explicit roll width and direction', async () => {
+    global.fetch = jest.fn().mockResolvedValue({ ok: false })
+    await quickPrint('receipt', 'Ticket', 'text', { paperSize: 'thermal_58mm', locale: 'en' })
+    expect(mockExecutePrint).toHaveBeenCalledWith('Ticket', expect.stringContaining('size: 58mm'), 'text', 'en')
+  })
+
   it('takes the language the caller names', async () => {
     global.fetch = jest.fn(async () => ({
       ok: true,
