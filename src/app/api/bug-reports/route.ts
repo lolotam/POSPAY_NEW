@@ -1,3 +1,4 @@
+import { sanitizeErrorMessage, sanitizeUrl } from '@/lib/ai/error-sanitize'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
@@ -29,11 +30,14 @@ export async function POST(request: NextRequest) {
         tenantId: session.user.tenantId,
         level: level as 'error' | 'warning' | 'info',
         source: 'user-report',
-        message: title.trim(),
+        // SEC-AILOG (M5): a report is stored with its text passed through the
+        // sanitizer: no query string of a url, no token in a path, no SQL, no
+        // Postgres value.
+        message: sanitizeErrorMessage(title),
         errorSource: 'user_report',
         reportedByUserId: session.user.id,
-        userDescription: description?.trim() || null,
-        reportedUrl: url || null,
+        userDescription: description ? sanitizeErrorMessage(description) : null,
+        reportedUrl: sanitizeUrl(url),
         userAgent: userAgent || null,
         resolutionStatus: 'open',
         occurrenceCount: 1,

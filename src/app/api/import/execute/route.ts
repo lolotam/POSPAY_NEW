@@ -242,7 +242,6 @@ export async function POST(request: NextRequest) {
       )
     }
     logError('api/import/execute', error)
-    console.error('POST /api/import/execute error:', error)
     return errorResponse(
       request,
       { error: 'Import failed to start' },

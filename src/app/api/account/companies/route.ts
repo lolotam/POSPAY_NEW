@@ -871,10 +871,6 @@ export async function DELETE(request: NextRequest) {
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : String(error)
     logError('api/account/companies DELETE', error)
-    console.error('[DELETE /api/account/companies] Error:', errorMessage)
-    if (error instanceof Error && error.stack) {
-      console.error('[DELETE /api/account/companies] Stack:', error.stack)
-    }
 
     // Handle FK violations with a user-friendly message (no raw DB details)
     if (errorMessage.includes('foreign_key_violation') || errorMessage.includes('violates foreign key')) {

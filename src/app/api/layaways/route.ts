@@ -165,7 +165,6 @@ export async function GET(request: NextRequest) {
     if (refusal) return refusal
 
     logError('api/layaways', error)
-    console.error('GET /api/layaways error:', error)
     return NextResponse.json(
       { error: 'Failed to fetch layaways' },
       { status: 500 }
@@ -397,7 +396,6 @@ export async function POST(request: NextRequest) {
     if (refusal) return refusal
 
     logError('api/layaways', error)
-    console.error('POST /api/layaways error:', error)
     return NextResponse.json(
       { error: 'Failed to create layaway' },
       { status: 500 }

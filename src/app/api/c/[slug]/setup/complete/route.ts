@@ -311,9 +311,6 @@ export async function POST(
     const hierarchyConflict = hierarchyErrorResponse(error)
     if (hierarchyConflict) return hierarchyConflict
 
-    // Log detailed error for debugging
-    console.error('Setup transaction failed:', error)
-
     logError('api/c/[slug]/setup/complete', error)
     return NextResponse.json(
       { error: 'Setup failed. Please try again. Details have been logged.' },

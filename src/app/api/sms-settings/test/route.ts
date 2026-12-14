@@ -116,7 +116,6 @@ export async function POST(request: Request) {
     const refusal = hierarchyErrorResponse(error)
     if (refusal) return refusal
     logError('api/sms-settings/test', error)
-    console.error('POST /api/sms-settings/test error:', error)
     return errorResponse(
       request,
       {

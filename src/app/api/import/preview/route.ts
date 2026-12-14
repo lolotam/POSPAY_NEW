@@ -130,7 +130,6 @@ export async function POST(request: NextRequest) {
           { status: 400, issue: { code: 'IMPORT_FILE_PARSE_FAILED' } }
         )
       }
-      console.error('File parsing error:', error)
       logError('import-preview-file-parse', error, {
         errorSource: 'system',
         context: { fileName, entity: entityName, fileSize: file.size }
@@ -229,10 +228,9 @@ export async function POST(request: NextRequest) {
               console.log(`LookupCache: Resolved ${resolved.size}/${values.length} values for ${config.table}`)
             }
           } catch (error) {
-            console.error(`LookupCache batch resolution failed for ${config.table}:`, error)
             logError('import-preview-lookup', error, {
               errorSource: 'system',
-              context: { entity: entityName, field: fieldKey, valueCount: values.length }
+              context: { entity: entityName, field: fieldKey, table: config.table, valueCount: values.length }
             })
             // Initialize empty map on error - will show warnings for all values
             resolvedLookups.set(fieldKey, new Map())

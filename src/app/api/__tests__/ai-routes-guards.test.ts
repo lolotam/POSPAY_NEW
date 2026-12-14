@@ -27,10 +27,20 @@ jest.mock('@/lib/auth', () => ({
 
 // Station 1.9b: the rewrite route opens a tenant transaction to load the
 // branch scope of the request. This test has no database, and a company user
-// is the answer the route needs.
+// is the answer the route needs. SEC-AILOG (M7): the rewrite route also
+// re-reads the AI opt-in of the company inside that transaction, so the
+// handle answers a select with a company that has AI on.
+const mockDb = {
+  select: () => ({
+    from: () => ({
+      where: () => ({ limit: async () => [{ aiEnabled: true }] }),
+    }),
+  }),
+}
+
 jest.mock('@/lib/db', () => ({
   ...jest.requireActual('@/lib/db'),
-  withTenant: jest.fn(async (_session: unknown, cb: (db: unknown) => Promise<unknown>) => cb({})),
+  withTenant: jest.fn(async (_session: unknown, cb: (db: unknown) => Promise<unknown>) => cb(mockDb)),
 }))
 
 jest.mock('@/lib/branches/scope', () => ({
