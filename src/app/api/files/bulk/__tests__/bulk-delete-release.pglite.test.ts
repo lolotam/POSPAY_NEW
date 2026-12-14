@@ -68,6 +68,8 @@ const SHARED_URL = `https://cdn.example.com/${SLUG}/cd/shared.png`
 const SAME_CONTENT_A = 'c2300000-0000-4000-8000-000000000005'
 const SAME_CONTENT_B = 'c2300000-0000-4000-8000-000000000006'
 const FAIL_FIRST = 'c2300000-0000-4000-8000-000000000007'
+const PRIVATE_ROW = 'c2300000-0000-4000-8000-000000000008'
+const PUBLIC_TWIN = 'c2300000-0000-4000-8000-000000000009'
 const ROW_REFUSED = 'c2300000-0000-4000-8000-000000000004'
 const ROW_WITH_COPY = 'c2300000-0000-4000-8000-000000000001'
 const SHARED_A = 'c2300000-0000-4000-8000-000000000002'
@@ -193,10 +195,10 @@ describe('the bulk delete releases the objects of the deleted rows (PGlite)', ()
     expect(deletedKeys()).toEqual([])
   })
 
-  it('keeps the object of a row left with the same content under another url form', async () => {
+  it('keeps an object a row left still names under its legacy upload path', async () => {
     await withoutTenant((tx) => tx.insert(schema.files).values([
       fileRow(SAME_CONTENT_A, `https://cdn.example.com/${SLUG}/gh/same.png`, { contentHash: 'same-content' }),
-      fileRow(SAME_CONTENT_B, `/uploads/${SLUG}/gh//same.png`, { contentHash: 'same-content' }),
+      fileRow(SAME_CONTENT_B, `/uploads/${SLUG}/gh/same.png`, { contentHash: 'same-content' }),
     ]))
 
     const response = await bulk(bulkDelete([SAME_CONTENT_A]))
@@ -219,5 +221,30 @@ describe('the bulk delete releases the objects of the deleted rows (PGlite)', ()
     expect(response.status).toBe(200)
     expect(await rowsLeft([FAIL_FIRST])).toBe(0)
     expect(mockDelete).toHaveBeenCalledTimes(3)
+  })
+
+  it('releases the objects of a private row whose public twin with the same bytes stays', async () => {
+    // As the upload and the privacy change write them: a private row names
+    // its private object in fileUrl and privateFileUrl, and a public upload of
+    // the same bytes never reuses a private object, so it has its own.
+    const privateUrl = `/storage/private/${SLUG}/kl/twin.png`
+    await withoutTenant((tx) => tx.insert(schema.files).values([
+      fileRow(PRIVATE_ROW, privateUrl, {
+        isPrivate: true,
+        privateFileUrl: privateUrl,
+        thumbnailUrl: `/storage/private/thumbnails/${SLUG}/kl/twin-thumb.png`,
+        contentHash: 'twin-bytes',
+      }),
+      fileRow(PUBLIC_TWIN, `https://cdn.example.com/${SLUG}/kl/twin.png`, { contentHash: 'twin-bytes' }),
+    ]))
+
+    const response = await bulk(bulkDelete([PRIVATE_ROW]))
+
+    expect(response.status).toBe(200)
+    expect(await rowsLeft([PRIVATE_ROW, PUBLIC_TWIN])).toBe(1)
+    expect(deletedKeys().sort()).toEqual([
+      `private/${SLUG}/kl/twin.png`,
+      `private/thumbnails/${SLUG}/kl/twin-thumb.png`,
+    ].sort())
   })
 })

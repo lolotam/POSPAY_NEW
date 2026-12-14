@@ -3,7 +3,7 @@ import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { files } from '@/lib/db/schema'
-import { and, eq, inArray, sql } from 'drizzle-orm'
+import { eq, inArray, sql } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { deleteObjectIfUnreferenced } from '@/lib/files/storage-lifecycle'
 import { assertPrivateStorageForUrls } from '@/lib/files/r2'
@@ -78,26 +78,14 @@ export async function POST(request: NextRequest) {
           // in between changed the urls the row carried.
           const deleted = await db.delete(files).where(inArray(files.id, fileIds)).returning({
             isFolder: files.isFolder,
-            contentHash: files.contentHash,
             fileUrl: files.fileUrl,
             thumbnailUrl: files.thumbnailUrl,
             privateFileUrl: files.privateFileUrl,
           })
 
-          // A row that is left with the same content still uses the object
-          // and its thumbnail, whatever url form it carries (the check the
-          // bulk delete always made): only the private copy is released then.
-          const hashes = [...new Set(deleted.flatMap((row) => (row.contentHash ? [row.contentHash] : [])))]
-          const hashesInUse = new Set(
-            hashes.length === 0
-              ? []
-              : (await db.select({ contentHash: files.contentHash }).from(files).where(and(eq(files.tenantId, session.user.tenantId), inArray(files.contentHash, hashes))))
-                .map((row) => row.contentHash)
-          )
           for (const row of deleted) {
             if (row.isFolder) continue
-            const shared = row.contentHash !== null && hashesInUse.has(row.contentHash)
-            for (const url of shared ? [row.privateFileUrl] : [row.fileUrl, row.thumbnailUrl, row.privateFileUrl]) {
+            for (const url of [row.fileUrl, row.thumbnailUrl, row.privateFileUrl]) {
               if (url) releasedUrls.add(url)
             }
           }
