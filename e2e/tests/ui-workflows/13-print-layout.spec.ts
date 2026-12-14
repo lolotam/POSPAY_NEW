@@ -40,7 +40,7 @@ test.beforeAll(async()=>{
         export const useRealtimeData=()=>({isRealtime:true})
         export const NextResponse={}
         export const CancellationReasonModal=()=>null
-        export const toast={success:()=>{},error:console.error}
+        export const toast={success:message=>document.body.dataset.toast=message,error:console.error}
         export default function Link(props){return <a {...props}/>}
       `}))
     }}],
@@ -108,13 +108,19 @@ for(const width of [390,820,1024,1440]) for(const locale of ['ar','en'] as const
     const errors:string[]=[]
     page.on('pageerror',error=>errors.push(error.stack??error.message))
     await page.setViewportSize({width,height:1100})
-    let claims=0
+    let claims=0, kdsOnly=false, failBatchLoad=false, billReads=0
+    let holdClaim:Promise<void>|undefined
     await page.addInitScript(()=>{
       const append=Node.prototype.appendChild
       Node.prototype.appendChild=function<T extends Node>(node:T):T{
         const result=append.call(this,node) as T
         if(node instanceof HTMLIFrameElement && node.title==='Print Frame' && node.contentWindow){
           node.contentWindow.print=()=>{
+            if(location.pathname==='/c/test/pos'){
+              sessionStorage.setItem('frameFocused',String(document.activeElement===node))
+              sessionStorage.setItem('menuOpen',String(document.querySelector('[data-cart-print]')?.getAttribute('aria-expanded')))
+              if(sessionStorage.getItem('failInvoke'))throw Error('Printer unavailable')
+            }
             const doc=node.contentDocument!
             sessionStorage.setItem('preview',doc.documentElement.outerHTML)
             node.contentWindow?.dispatchEvent(new Event('afterprint'))
@@ -132,7 +138,7 @@ for(const width of [390,820,1024,1440]) for(const locale of ['ar','en'] as const
       if(['/kds','/branches','/orders','/pos','/c/test/pos'].includes(p))return route.fulfill({contentType:'text/html',body:
         `<!doctype html><html data-theme="pospay" dir="${dir}" lang="${locale}"><head><meta charset="utf-8"><link rel="stylesheet" href="/app.css"></head>
         <body><main id="app" class="${p==='/c/test/pos'?'flex flex-col h-dvh':'p-5'}" ></main><script>window.messages=${JSON.stringify(messages)}</script><script src="/app.js"></script></body></html>`})
-      const {ticket,notice,branch,activity,order,sale}=fixtures(locale==='ar',page.url().endsWith('/kds')?'kitchen_pc':'cashier_kds')
+      const {ticket,notice,branch,activity,order,sale}=fixtures(locale==='ar',page.url().endsWith('/kds')?'kitchen_pc':kdsOnly?'kds':'cashier_kds')
       const data:Record<string,unknown>={
         '/api/pos-opening-entries':{shift:{id:'shift',branchId,entryNumber:'POS-315',openingTime:baseline,
           warehouse:{id:'warehouse',name:branch.name},status:'open',openingBalance:'0.000'}},
@@ -140,13 +146,15 @@ for(const width of [390,820,1024,1440]) for(const locale of ['ar','en'] as const
           {id:'drink',name:locale==='ar'?'عصير ليمون':'Lemon juice',sellingPrice:'1.000',trackStock:false}],
         '/api/tenant':{name:'Palm Kitchen',businessType:'restaurant',currency:'KWD'},
         '/api/branches/options':[branch],
-        '/api/restaurant-orders/bill':{...order,id:'bill',status:'open',paid:false,canOpenPos:true,hasSent:true,saleId:null,
+        '/api/restaurant-orders/bill':{...order,kitchenOrders:[ticket,...[3,4].map(batchNo=>({...ticket,id:'batch'+batchNo,batchNo,withdrawals:[]}))],id:'bill',status:'open',paid:false,canOpenPos:true,hasSent:true,saleId:null,
           items:[{...ticket.items[0],itemId:'product',unsentQuantity:0,modifiers:[]}]},
         '/api/restaurant-orders':{data:[order]},
-        '/api/kitchen-orders':[ticket],'/api/kitchen-orders/retractions':[notice],
+        '/api/kitchen-orders':[{...ticket,orderType:'takeaway',tableName:null}],'/api/kitchen-orders/retractions':[notice],
         ['/api/kitchen-orders/'+id]:ticket,'/api/restaurant-orders/order':order,
         '/api/branches':[branch],'/api/activities':[activity],'/api/sales/sale':sale,'/api/print-settings':{},
       }
+      if(p==='/api/restaurant-orders/bill' && failBatchLoad && ++billReads>1)return route.fulfill({status:503})
+      if(p.endsWith('/print') && holdClaim)await holdClaim
       const json=url.searchParams.has('view')?{branches:[branch,{...branch,id:'36c15481-2176-46c6-be57-da6c1ca48094',name:'Mall',nameAr:'المجمع',outputMode:{kitchen:'kds'}}]}:p.endsWith('/print')?{copy:claims++>0}:data[p]??[]
       return route.fulfill({headers:{'X-Server-Time':baseline,'X-Kitchen-Scope':'test'},json})
     })
@@ -191,6 +199,11 @@ for(const width of [390,820,1024,1440]) for(const locale of ['ar','en'] as const
         await paper.setContent('<!doctype html>'+html)
         await expect(paper.locator('body')).toContainText(required)
         if(screen==='ticket')await expect(paper.locator('body')).not.toContainText(messages.restaurant.printing.copy)
+        if(screen==='ticket'){
+          const label=paper.getByText(messages.restaurant.printing.batch,{exact:false}).last()
+          expect.soft(await label.locator('bdi[dir=ltr]').allTextContents(),'batch number on label line').toEqual(['2'])
+          expect.soft(await label.evaluate(el=>getComputedStyle(el).whiteSpace)).toBe('nowrap')
+        }
         await check(screen,paper)
       }finally{await paper.close()}
     }
@@ -200,6 +213,9 @@ for(const width of [390,820,1024,1440]) for(const locale of ['ar','en'] as const
       await expect(page.locator('[data-print-branch]')).toBeVisible()
       await expect(page.getByText(messages.restaurant.drawer.acknowledge,{exact:true})).toBeVisible()
       await check('kds')
+      const card=page.locator('[data-batch-id]')
+      expect.soft(await card.getByText(locale==='ar'?'مدفوع':'Paid',{exact:true}).count(),'paid badge').toBe(1)
+      expect.soft(await card.getByRole('button',{name:/Remove from screen|إزالة من الشاشة/}).count()).toBe(0)
       const header=page.getByRole('heading',{level:1})
       const controls=page.locator('[data-print-branch]')
       expect.soft((await header.boundingBox())!.y,'kitchen title first').toBeLessThan((await controls.boundingBox())!.y)
@@ -252,23 +268,108 @@ for(const width of [390,820,1024,1440]) for(const locale of ['ar','en'] as const
       await page.keyboard.press('Enter')
       await expect(page.getByText(messages.settings.kitchenOutput.title,{exact:true})).toBeVisible()
       await check('branch-edit')
-      await page.keyboard.press('Escape')
+      await page.getByRole('button',{name:messages.settings.kitchenOutput.kds,exact:true}).click()
+      await page.getByRole('button',{name:messages.settings.common.save,exact:true}).click()
+      await expect(page.locator('body')).toHaveAttribute('data-toast',/.+/)
+      expect.soft(await page.locator('body').getAttribute('data-toast')).toBe(locale==='ar'?'تم حفظ إعداد إخراج المطبخ':'Kitchen output saved')
       await expect(page.getByText(messages.settings.kitchenOutput.title,{exact:true})).toBeHidden()
+      for(const changeOutput of [false,true]){
+        await edit.click()
+        await page.getByPlaceholder(messages.settings.branches.fields.namePlaceholder,{exact:true}).fill('New branch')
+        if(changeOutput)await page.getByRole('button',{name:messages.settings.kitchenOutput.kds,exact:true}).click()
+        await page.evaluate(()=>delete document.body.dataset.toast)
+        await page.getByRole('button',{name:messages.settings.common.save,exact:true}).click()
+        await expect(page.locator('body')).toHaveAttribute('data-toast',/.+/)
+        const saved=await page.locator('body').getAttribute('data-toast')
+        expect.soft(saved).toContain(messages.settings.branches.toasts.updated)
+        if(changeOutput)expect.soft(saved).toContain(messages.settings.kitchenOutput.saved)
+        else expect.soft(saved).toBe(messages.settings.branches.toasts.updated)
+        await expect(page.getByText(messages.settings.kitchenOutput.title,{exact:true})).toBeHidden()
+      }
       await page.goto(origin+'/pos')
-      const batch=page.getByRole('button').filter({hasText:messages.restaurant.printing.batch}).first()
+      const batch=page.locator('[data-print-batch] button').filter({hasText:messages.restaurant.printing.batch}).first()
       await expect(batch).toBeVisible()
       await expect(page.locator('[data-print-branch]')).toBeVisible()
       await check('pos')
       await preview('ticket',batch,messages.restaurant.printing.ticket)
       await preview('void',page.getByRole('button').filter({hasText:messages.restaurant.printing.void}).first(),messages.restaurant.printing.stop)
-      await page.goto(origin+'/c/test/pos?restaurantOrderId=bill')
-      if(width===390)await page.getByRole('tab').nth(1).click()
+      await page.setViewportSize({width,height:900})
+      const lines=page.locator('[data-cart-region="lines"]')
+      const openBill=async()=>{
+        await page.goto(origin+'/c/test/pos?restaurantOrderId=bill')
+        if(width===390)await page.getByRole('tab').nth(1).click()
+        await expect(lines.getByText(locale==='ar'?'دجاج مشوي بالليمون':'Lemon grilled chicken',{exact:true}).first()).toBeVisible()
+        await page.evaluate(()=>document.fonts.ready)
+      }
+      kdsOnly=true
+      await openBill()
+      const baselineHeight=(await lines.boundingBox())!.height
+      kdsOnly=false
+      await openBill()
       if(width>=820)await expect(page.getByText(locale==='ar'?'عصير ليمون':'Lemon juice',{exact:true})).toBeVisible()
+      const trigger=page.locator('[data-cart-print]')
+      await expect(trigger).toBeVisible()
+      const height=(await lines.boundingBox())!.height
+      report.push(`| Cart height, cashier / KDS | ${width} | ${dir} | ${height} / ${baselineHeight} px | | |`)
+      expect.soft(height,'cart list vs KDS only').toBeGreaterThanOrEqual(baselineHeight)
+      const panel=(await page.locator('[data-cart-region="root"]').boundingBox())!
+      const control=(await trigger.boundingBox())!
+      expect.soft(Math.min(control.x-panel.x,panel.x+panel.width-control.x-control.width),'cart padding').toBeGreaterThanOrEqual(8)
+      await check('cart')
+      await trigger.press('Enter')
       await expect(batch).toBeInViewport()
-      await expect(page.locator('[data-print-branch]')).toBeVisible()
+      await expect(page.locator('[data-print-batch]')).toHaveCount(3)
+      if(width>=820)await expect(page.locator('[data-print-branch]')).toBeVisible()
       await expect(page.locator('[data-cart-region="root"]')).toBeVisible()
       await expect(batch).toContainText('ORD-315')
       await check('pos-full')
+      const resetPrint=()=>page.evaluate(()=>sessionStorage.removeItem('preview'))
+      await resetPrint()
+      const before=claims
+      await batch.click()
+      await page.waitForFunction(()=>sessionStorage.getItem('preview'),undefined,{timeout:8000})
+      expect(claims).toBe(before+1)
+      expect(await page.evaluate(()=>sessionStorage.getItem('frameFocused'))).toBe('true')
+      expect.soft(await page.evaluate(()=>sessionStorage.getItem('menuOpen'))).toBe('true')
+      await expect(batch).toBeFocused()
+      await expect(trigger).toHaveAttribute('aria-expanded','true')
+      await page.evaluate(()=>sessionStorage.setItem('failInvoke','1'))
+      await batch.click()
+      const alert=page.getByRole('alert').filter({hasText:messages.restaurant.printing.failed})
+      await expect(alert).toBeVisible()
+      await page.evaluate(()=>sessionStorage.removeItem('failInvoke'))
+      await page.keyboard.press('Escape')
+      await expect(trigger).toBeFocused()
+      await expect(alert).toBeVisible()
+      await check('cart-failed')
+      await trigger.click()
+      await resetPrint()
+      let release!:()=>void
+      holdClaim=new Promise(resolve=>{release=resolve})
+      const marking=page.waitForRequest(req=>req.url().endsWith('/print'))
+      await batch.click()
+      await marking
+      await page.keyboard.press('Escape')
+      await expect(trigger).toHaveAttribute('aria-expanded','false')
+      expect.soft(await page.locator('[data-print-batch]').count()).toBe(3)
+      release()
+      await expect.poll(()=>page.evaluate(()=>!!sessionStorage.getItem('preview')),{timeout:3000}).toBe(true)
+      await expect(trigger).toBeFocused()
+      expect(claims).toBe(before+3)
+      await expect(alert).toHaveCount(0)
+      if(width===390){
+        failBatchLoad=true
+        await page.addInitScript(()=>Object.defineProperty(navigator,'locks',{value:undefined}))
+        await openBill()
+        await expect(alert).toBeVisible()
+        const send=page.getByRole('button',{name:messages.pos.cart.sendToKitchen})
+        const sendBox=(await send.boundingBox())!
+        expect.soft((await alert.boundingBox())!.y).toBeGreaterThanOrEqual(sendBox.y+sendBox.height)
+        await expect.soft(page.getByRole('alert').filter({hasText:messages.restaurant.autoPrint.unavailable})).toBeInViewport()
+        await check('cart-load-failed')
+        failBatchLoad=false
+      }
+      await page.setViewportSize({width,height:1100})
       await page.goto(origin+'/orders')
       await expect(batch).toBeVisible()
       await check('orders')

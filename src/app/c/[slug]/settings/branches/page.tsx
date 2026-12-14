@@ -393,7 +393,17 @@ export default function BranchesSettingsPage() {
       })
 
       if (res.ok) {
-        toast.success(editingBranch ? t('branches.toasts.updated') : t('branches.toasts.created'))
+        if (editingBranch && 'kitchenOutput' in body) {
+          const otherChanges = body.activityId !== editingBranch.activityId || body.name !== editingBranch.name ||
+            body.code !== editingBranch.code || body.nameAr !== (editingBranch.nameAr || null) ||
+            body.address !== (editingBranch.address || null) || body.phone !== (editingBranch.phone || null) ||
+            body.timezone !== (editingBranch.timezone || null)
+          toast.success(otherChanges
+            ? [t('branches.toasts.updated'), t('kitchenOutput.saved')].join(' ')
+            : t('kitchenOutput.saved'))
+        } else {
+          toast.success(editingBranch ? t('branches.toasts.updated') : t('branches.toasts.created'))
+        }
         setFormOpen(false)
         await refreshAll()
       } else {

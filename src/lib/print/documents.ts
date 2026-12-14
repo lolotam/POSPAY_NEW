@@ -54,7 +54,7 @@ export function kitchenDocument(batch:KitchenSource, context:PrintContext, t:(ke
     section(t(batch.orderType))+
     section(batch.tableName)+section(batch.tableArea)+section(batch.serverName)+
     (batch.batchNo == null ? section(t('legacy')) :
-      section(t('batch'))+identifier(batch.batchNo))+
+      '<div style="white-space:nowrap">'+text(t('batch'))+' '+identifier(batch.batchNo)+'</div>')+
     '<div>'+dateText(batch.createdAt,context)+'</div>'+
     section(t(batch.status))+(batch.historical || batch.leftScreenAt ? section(t('historical')) : '')+
     (!correction && lines.every(item=>item.remainingQuantity===0) ? '<strong>'+text(t('nothing'))+'</strong>' : '')+

@@ -296,11 +296,11 @@ function KitchenBoard() {
     }
   }
 
-  // Mark all items as ready
   async function bump(order:KitchenOrder) {
     const key=order.id+'bump'
     const token=attempts.current.get(key)??crypto.randomUUID()
     attempts.current.set(key,token)
+    setUpdatingOrder(order.id)
     try {
       const response=await fetch('/api/kitchen-orders/'+order.id,{method:'PUT',
         headers:{'Content-Type':'application/json','Idempotency-Key':token},body:JSON.stringify({action:'bump'})})
@@ -308,6 +308,7 @@ function KitchenBoard() {
       if(!response.ok || result.id!==order.id || !restaurantCommandSucceeded('bump',result)) throw new Error()
       attempts.current.delete(key)
     } catch {toast.error(t('commandFailed'))}
+    finally {setUpdatingOrder(null)}
     await fetchOrders()
   }
 
@@ -440,20 +441,30 @@ function KitchenBoard() {
               >
                 {printable(order.branchId) &&
                   <KitchenPrintActions batch={order} screen="kds" branchId={order.branchId} mode="kitchen_pc"/>}
-                {!readOnly && order.paid && <Action className="h-auto min-h-[44px] min-w-[44px] max-w-full px-3" onClick={()=>bump(order)}>{t('paidBump')}</Action>}
+                {!readOnly && order.paid && order.orderType==='dine_in' && (
+                  <Action className="h-auto min-h-[44px] min-w-[44px] max-w-full px-3" disabled={updatingOrder===order.id}
+                    onClick={()=>bump(order)}>{t('paidBump')}</Action>
+                )}
                 <div className="flex flex-wrap justify-between gap-2 px-3 pt-2 text-sm">
                   {order.batchNo!=null && <span>{t('ticketBatch',{number:String(order.batchNo)})}</span>}
                   {order.serverName && <bdi className="break-words">{order.serverName}</bdi>}
                 </div>
                 {/* Card Header */}
                 <div className="p-3 bg-pp-surface/70 border-b border-pp-border">
-                  <div className="flex items-center justify-between mb-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                     <span className="font-bold text-lg text-pp-fg">
                       <bdi dir="ltr">{publicNumber(order.orderNo)}</bdi>
                     </span>
-                    <span className={`px-2 py-0.5 text-xs font-medium rounded-full ${orderTypeBadgeColors[order.orderType]}`}>
-                      {orderTypeLabels[order.orderType]}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1">
+                      <span className={`px-2 py-0.5 text-xs font-medium rounded-full ${orderTypeBadgeColors[order.orderType]}`}>
+                        {orderTypeLabels[order.orderType]}
+                      </span>
+                      {order.paid && order.orderType !== 'dine_in' && (
+                        <span className="rounded-full bg-pp-success-soft px-2 py-0.5 text-xs font-medium text-pp-success">
+                          {t('paid')}
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   <div className="flex items-center justify-between text-sm">

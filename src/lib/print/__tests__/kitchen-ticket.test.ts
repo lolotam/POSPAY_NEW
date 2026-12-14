@@ -59,3 +59,9 @@ test('suppresses legacy order placeholders that contain an internal identifier',
   expect(html).not.toMatch(internal)
   expect(html).toContain('legacy')
 })
+
+test('Arabic batch label stays with the isolated number and escapes markup',()=>{
+  const html=kitchenDocument({...source,orderType:'takeaway',batchNo:17},capturePrintContext({locale:'ar'}),
+    key=>key==='batch'?restaurant.printing.batch+' <&>':key)
+  expect(html).toContain('<div style="white-space:nowrap">دفعة &lt;&amp;&gt; <bdi dir="ltr">17</bdi></div>')
+})
