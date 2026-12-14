@@ -50,6 +50,13 @@ interface ConnectionScopeState {
   tokenIat?: number
   /** The instant of the last password change of the account the token was minted with, in seconds. */
   pw?: number
+  /**
+   * True from the registration of a connection until the state of its sessions
+   * is read again (#6b, P1 (b)). A pending connection receives no event at all:
+   * an event published while it waits is dropped, never queued, and the
+   * connection is closed when that read finds it stale or inactive.
+   */
+  pending?: boolean
 }
 
 interface AuthenticatedClient extends ConnectionScopeState {
@@ -315,6 +322,11 @@ class WebSocketManager {
     // Check if this is a re-authentication (client already exists)
     const existingClient = this.clients.get(ws)
     if (existingClient) {
+      // #6b P1 (b): the connection is registered with its new context before
+      // the state of the sessions is read again; it receives no event until
+      // that read passes.
+      existingClient.pending = true
+
       // Re-authentication: update context without creating a new entry
       // Decrement old tenant counter
       if (existingClient.tenantId) {
@@ -359,6 +371,10 @@ class WebSocketManager {
         return false
       }
 
+      // The read that follows the registration passed: the connection is no
+      // longer pending and receives the events published from now on.
+      existingClient.pending = false
+
       this.send(ws, {
         type: 'authenticated',
         tenantId: decoded.tenantId,
@@ -387,6 +403,9 @@ class WebSocketManager {
       accountId: decoded.accountId,
       tokenIat: decoded.iat,
       pw: decoded.pw,
+      // #6b P1 (b): registered, but waiting for the read that follows the
+      // registration: no event reaches it until that read passes.
+      pending: true,
     }
 
     this.clients.set(ws, client)
@@ -415,6 +434,10 @@ class WebSocketManager {
       ws.close(4002, 'Session ended')
       return false
     }
+
+    // The read that follows the registration passed: the connection is no
+    // longer pending and receives the events published from now on.
+    client.pending = false
 
     // Send authenticated confirmation
     this.send(ws, {
@@ -1101,6 +1124,9 @@ class WebSocketManager {
    */
   broadcast(channel: string, message: ServerMessage) {
     this.clients.forEach((client) => {
+      // #6b P1 (b): a connection waiting for the read that follows its
+      // registration receives no event.
+      if (client.pending) return
       if (client.subscriptions.has(channel)) {
         this.send(client.ws, message)
       }
@@ -1120,6 +1146,9 @@ class WebSocketManager {
     // WebSocket clients
     this.clients.forEach((client) => {
       if (client.tenantId !== tenantId) return
+      // #6b P1 (b): a connection waiting for the read that follows its
+      // registration receives no event.
+      if (client.pending) return
       if (!this.shouldDeliver(client, entityType, branchIds)) return
       this.send(client.ws, this.eventForClient(client, message))
     })
@@ -1237,6 +1266,9 @@ class WebSocketManager {
     // WebSocket clients
     this.clients.forEach((client) => {
       if (client.userId === userId) {
+        // #6b P1 (b): a connection waiting for the read that follows its
+        // registration receives no event.
+        if (client.pending) return
         this.send(client.ws, message)
       }
     })
@@ -1276,6 +1308,9 @@ class WebSocketManager {
       accountId: decoded.accountId,
       tokenIat: decoded.iat,
       pw: decoded.pw,
+      // #6b P1 (b): registered, but waiting for the read that follows the
+      // registration: no event reaches the stream until that read passes.
+      pending: true,
     }
     this.sseClients.set(id, client)
 
@@ -1288,6 +1323,10 @@ class WebSocketManager {
       this.endSSEClient(client)
       return null
     }
+
+    // The read that follows the registration passed: the stream is no longer
+    // pending and receives the events published from now on.
+    client.pending = false
 
     console.log(`[SSE] Client connected: ${decoded.id} (mode: ${decoded.mode}${decoded.tenantId ? `, tenant: ${decoded.tenantId}` : ''})`)
     return id
@@ -1309,6 +1348,9 @@ class WebSocketManager {
   ): void {
     this.sseClients.forEach((client, id) => {
       if (client.tenantId !== tenantId) return
+      // #6b P1 (b): a stream waiting for the read that follows its registration
+      // receives no event.
+      if (client.pending) return
       if (!this.shouldDeliver(client, entityType, branchIds)) return
 
       const json = JSON.stringify(this.eventForClient(client, message))
@@ -1323,6 +1365,9 @@ class WebSocketManager {
     const json = JSON.stringify(message)
     this.sseClients.forEach((client, id) => {
       if (client.userId === userId) {
+        // #6b P1 (b): a stream waiting for the read that follows its
+        // registration receives no event.
+        if (client.pending) return
         if (!client.write(`data: ${json}\n\n`)) {
           this.sseClients.delete(id)
         }
