@@ -116,7 +116,7 @@ export const createInsuranceEstimateSchema = z.object({
     }
     return true
   },
-  { message: 'Insurance Company is required for insurance estimates', path: ['insuranceCompanyId'] }
+  { message: 'Insurance Company is required for insurance estimates', path: ['insuranceCompanyId'], params: { code: 'REQUIRED' } }
 ).refine(
   (data) => {
     if (data.estimateType === 'insurance') {
@@ -124,7 +124,7 @@ export const createInsuranceEstimateSchema = z.object({
     }
     return true
   },
-  { message: 'Claim Number is required for insurance estimates', path: ['claimNumber'] }
+  { message: 'Claim Number is required for insurance estimates', path: ['claimNumber'], params: { code: 'REQUIRED' } }
 ).refine(
   (data) => {
     if (data.estimateType === 'insurance') {
@@ -132,7 +132,7 @@ export const createInsuranceEstimateSchema = z.object({
     }
     return true
   },
-  { message: 'Incident Date is required for insurance estimates', path: ['incidentDate'] }
+  { message: 'Incident Date is required for insurance estimates', path: ['incidentDate'], params: { code: 'REQUIRED' } }
 ).refine(
   (data) => {
     if (data.incidentDate) {
@@ -143,7 +143,7 @@ export const createInsuranceEstimateSchema = z.object({
     }
     return true
   },
-  { message: 'Incident date cannot be in the future', path: ['incidentDate'] }
+  { message: 'Incident date cannot be in the future', path: ['incidentDate'], params: { code: 'DATE_IN_FUTURE' } }
 )
 
 // PUT /api/insurance-estimates/[id]
@@ -178,7 +178,7 @@ export const updateInsuranceEstimateSchema = optimisticLockSchema.extend({
     }
     return true
   },
-  { message: 'Incident date cannot be in the future', path: ['incidentDate'] }
+  { message: 'Incident date cannot be in the future', path: ['incidentDate'], params: { code: 'DATE_IN_FUTURE' } }
 )
 
 // POST /api/insurance-estimates/[id]/apply-template

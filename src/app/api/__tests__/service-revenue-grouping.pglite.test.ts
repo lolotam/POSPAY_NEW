@@ -1,9 +1,14 @@
 /** @jest-environment node */
 
 /**
- * The Service Revenue report groups the lines of the work orders by the
- * service type they carry: a line of the type "Oil Change" is an oil change
- * and never a general service. Only a line without a type keeps its own name.
+ * The Service Revenue report groups the lines of the work orders (review
+ * round 1, P2-2).
+ *
+ * The lines that carry a service type are one row, named after the type, and
+ * the lines that carry no type are a row of their own, named after their own
+ * description. A free-text line never joins the row of a type that carries
+ * the same words: "Oil Change" written by hand and the type "Oil Change" are
+ * two rows, each with its own count of work orders.
  */
 
 import { eq } from 'drizzle-orm'
@@ -53,6 +58,11 @@ const LINE_OIL = '0a000000-0000-4000-8000-000000000702'
 const LINE_OIL_EXTRA = '0a000000-0000-4000-8000-000000000703'
 /** A line without a service type, which keeps its own name. */
 const LINE_PLAIN = '0a000000-0000-4000-8000-000000000704'
+/** Two free-text lines of the first work order, both named "Oil Change". */
+const LINE_FREE_TEXT_A = '0a000000-0000-4000-8000-000000000705'
+const LINE_FREE_TEXT_B = '0a000000-0000-4000-8000-000000000706'
+/** A free-text line of the second work order, also named "Oil Change". */
+const LINE_FREE_TEXT_C = '0a000000-0000-4000-8000-000000000707'
 
 interface ServiceRevenueResult {
   services: Array<{
@@ -63,13 +73,17 @@ interface ServiceRevenueResult {
   }>
 }
 
-/** The lines of a work order of tenant A. */
+/** The lines of the work orders of tenant A. */
 async function seedServiceLines(): Promise<void> {
   await withoutTenant(async (tx) => {
     await tx
       .update(schema.workOrders)
       .set({ status: 'completed' })
       .where(eq(schema.workOrders.id, IDS.workOrderA1))
+    await tx
+      .update(schema.workOrders)
+      .set({ status: 'completed' })
+      .where(eq(schema.workOrders.id, IDS.workOrderA2))
     await tx.insert(schema.serviceTypes).values({
       id: OIL_CHANGE_TYPE,
       tenantId: IDS.tenantA,
@@ -95,6 +109,36 @@ async function seedServiceLines(): Promise<void> {
         hours: '1.00',
         rate: '5.000',
         amount: '5.000',
+      },
+      {
+        id: LINE_FREE_TEXT_A,
+        tenantId: IDS.tenantA,
+        workOrderId: IDS.workOrderA1,
+        serviceTypeId: null,
+        description: 'Oil Change',
+        hours: '0.50',
+        rate: '14.000',
+        amount: '7.000',
+      },
+      {
+        id: LINE_FREE_TEXT_B,
+        tenantId: IDS.tenantA,
+        workOrderId: IDS.workOrderA1,
+        serviceTypeId: null,
+        description: 'Oil Change',
+        hours: '0.50',
+        rate: '6.000',
+        amount: '3.000',
+      },
+      {
+        id: LINE_FREE_TEXT_C,
+        tenantId: IDS.tenantA,
+        workOrderId: IDS.workOrderA2,
+        serviceTypeId: null,
+        description: 'Oil Change',
+        hours: '0.50',
+        rate: '6.000',
+        amount: '3.000',
       },
       {
         id: LINE_PLAIN,
@@ -149,7 +193,7 @@ describe('the Service Revenue report', () => {
     await seedServiceLines()
 
     const result = await report()
-    const oil = result.services.find((row) => row.description === 'Oil Change')
+    const oil = result.services.find((row) => row.description === 'Oil Change' && row.jobCount === 1)
 
     expect(oil).toBeDefined()
     expect(oil?.jobCount).toBe(1)
@@ -173,5 +217,39 @@ describe('the Service Revenue report', () => {
 
     expect(plain).toBeDefined()
     expect(plain?.totalRevenue).toBe(40)
+  })
+
+  it('keeps a free-text line apart from the type that carries the same words', async () => {
+    await seedServiceLines()
+
+    const result = await report()
+    const oilRows = result.services.filter((row) => row.description === 'Oil Change')
+
+    // The type "Oil Change" and the free-text line "Oil Change" are two rows.
+    expect(oilRows).toHaveLength(2)
+    // The row of the type carries the two lines of the first work order.
+    expect(
+      oilRows.map((row) => ({
+        jobCount: row.jobCount,
+        totalHours: row.totalHours,
+        totalRevenue: row.totalRevenue,
+      })),
+    ).toEqual(
+      expect.arrayContaining([
+        { jobCount: 1, totalHours: 2, totalRevenue: 15 },
+        { jobCount: 2, totalHours: 1.5, totalRevenue: 13 },
+      ]),
+    )
+  })
+
+  it('counts the work orders of each group once', async () => {
+    await seedServiceLines()
+
+    const result = await report()
+    // Three free-text lines of "Oil Change" spread over two work orders.
+    const freeText = result.services.find((row) => row.description === 'Oil Change' && row.jobCount === 2)
+
+    expect(freeText).toBeDefined()
+    expect(freeText?.totalRevenue).toBe(13)
   })
 })

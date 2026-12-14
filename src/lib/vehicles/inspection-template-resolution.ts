@@ -11,7 +11,7 @@ export interface ResolvedInspectionTemplate {
   id: string
   /** The vehicle type the template names, or null when it names none. */
   vehicleTypeId: string | null
-  /** The types that describe the same type as the type of the vehicle. */
+  /** The parents of the type of the vehicle. */
   equivalentVehicleTypeIds: string[]
 }
 
@@ -33,22 +33,20 @@ async function visibleVehicleTypes(
  * The default inspection template of a vehicle.
  *
  * The template of the type of the vehicle comes first. A vehicle of the copy
- * of a company takes the template of the row of the system defaults that
- * describes the same type, and a template that names no vehicle type applies
- * to every vehicle.
+ * of a company takes the template of the parent of that type (the row of the
+ * system defaults that carries the same name), and a template that names no
+ * vehicle type applies to every vehicle, including a vehicle that carries no
+ * type at all.
  */
 export async function resolveDefaultInspectionTemplate(
   db: TenantDb,
   options: {
-    vehicleType: VehicleTypeIdentity
+    vehicleType: VehicleTypeIdentity | null
     inspectionType: InspectionTemplateType
     tenantId: string
   },
 ): Promise<ResolvedInspectionTemplate | null> {
   const { vehicleType, inspectionType, tenantId } = options
-
-  const visible = await visibleVehicleTypes(db, tenantId)
-  const equivalents = equivalentVehicleTypeIds(vehicleType, visible)
 
   const usable = and(
     eq(inspectionTemplates.inspectionType, inspectionType),
@@ -57,41 +55,57 @@ export async function resolveDefaultInspectionTemplate(
     or(isNull(inspectionTemplates.tenantId), eq(inspectionTemplates.tenantId, tenantId)),
   )
 
-  // The template of the type of the vehicle itself.
-  const exact = await db.query.inspectionTemplates.findFirst({
-    where: and(usable, eq(inspectionTemplates.vehicleTypeId, vehicleType.id)),
-  })
-  if (exact) {
-    return { id: exact.id, vehicleTypeId: exact.vehicleTypeId, equivalentVehicleTypeIds: equivalents }
-  }
-
-  // The template of the row of the system defaults that describes the same type.
-  if (equivalents.length > 0) {
-    const inherited = await db.query.inspectionTemplates.findFirst({
-      where: and(usable, inArray(inspectionTemplates.vehicleTypeId, equivalents)),
-      orderBy: (templates, { asc }) => [asc(templates.name)],
+  if (vehicleType) {
+    // The template of the type of the vehicle itself.
+    const exact = await db.query.inspectionTemplates.findFirst({
+      where: and(usable, eq(inspectionTemplates.vehicleTypeId, vehicleType.id)),
     })
-    if (inherited) {
-      return { id: inherited.id, vehicleTypeId: inherited.vehicleTypeId, equivalentVehicleTypeIds: equivalents }
+    if (exact) {
+      return { id: exact.id, vehicleTypeId: exact.vehicleTypeId, equivalentVehicleTypeIds: [] }
+    }
+
+    // The template of the parent of the type of the vehicle.
+    const visible = await visibleVehicleTypes(db, tenantId)
+    const equivalents = equivalentVehicleTypeIds(vehicleType, visible)
+    if (equivalents.length > 0) {
+      const inherited = await db.query.inspectionTemplates.findFirst({
+        where: and(usable, inArray(inspectionTemplates.vehicleTypeId, equivalents)),
+        orderBy: (templates, { asc }) => [asc(templates.name)],
+      })
+      if (inherited) {
+        return {
+          id: inherited.id,
+          vehicleTypeId: inherited.vehicleTypeId,
+          equivalentVehicleTypeIds: equivalents,
+        }
+      }
     }
   }
 
   // A template that names no vehicle type applies to every vehicle. The
   // template of the company comes before the shared one.
   const own = await db.query.inspectionTemplates.findFirst({
-    where: and(usable, isNull(inspectionTemplates.vehicleTypeId), eq(inspectionTemplates.tenantId, tenantId)),
+    where: and(
+      usable,
+      isNull(inspectionTemplates.vehicleTypeId),
+      eq(inspectionTemplates.tenantId, tenantId),
+    ),
     orderBy: (templates, { asc }) => [asc(templates.name)],
   })
   if (own) {
-    return { id: own.id, vehicleTypeId: null, equivalentVehicleTypeIds: equivalents }
+    return { id: own.id, vehicleTypeId: null, equivalentVehicleTypeIds: [] }
   }
 
   const sharedTemplate = await db.query.inspectionTemplates.findFirst({
-    where: and(usable, isNull(inspectionTemplates.vehicleTypeId), isNull(inspectionTemplates.tenantId)),
+    where: and(
+      usable,
+      isNull(inspectionTemplates.vehicleTypeId),
+      isNull(inspectionTemplates.tenantId),
+    ),
     orderBy: (templates, { asc }) => [asc(templates.name)],
   })
   if (sharedTemplate) {
-    return { id: sharedTemplate.id, vehicleTypeId: null, equivalentVehicleTypeIds: equivalents }
+    return { id: sharedTemplate.id, vehicleTypeId: null, equivalentVehicleTypeIds: [] }
   }
 
   return null

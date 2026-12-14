@@ -19,11 +19,17 @@ export async function getServiceRevenue(
   scope: BranchScope
 ) {
   // Revenue by service (from work order services)
+  //
+  // The report groups the lines by the service type they carry: the lines
+  // of the type "Oil Change" are one row, named after the type. A line
+  // without a type is a row of its own, named after its own description:
+  // a free-text line never joins the row of a type that carries the same
+  // words.
+  const serviceGroupKey = sql<string | null>`COALESCE('t:' || ${workOrderServices.serviceTypeId}::text, 'd:' || ${workOrderServices.description})`
+  const serviceGroupName = sql<string | null>`CASE WHEN ${workOrderServices.serviceTypeId} IS NOT NULL THEN COALESCE(${serviceTypes.name}, ${workOrderServices.description}) ELSE ${workOrderServices.description} END`
+
   const serviceData = await db.select({
-    // The report groups the lines by the service type they carry: a line of
-    // the type "Oil Change" is an oil change, whatever its description says.
-    // Only a line without a type keeps its own name.
-    serviceName: sql<string | null>`COALESCE(${serviceTypes.name}, ${workOrderServices.description})`,
+    serviceName: serviceGroupName,
     jobCount: sql<number>`COUNT(DISTINCT ${workOrderServices.workOrderId})::int`,
     totalHours: sql<string>`COALESCE(SUM(CAST(${workOrderServices.hours} AS numeric)), 0)`,
     totalRevenue: sql<string>`COALESCE(SUM(CAST(${workOrderServices.amount} AS numeric)), 0)`,
@@ -43,7 +49,7 @@ export async function getServiceRevenue(
       // person is the filter of the rows (station 1.9b, B2).
       branchFilter(scope, workOrders.branchId),
     ))
-    .groupBy(sql`COALESCE(${serviceTypes.name}, ${workOrderServices.description})`)
+    .groupBy(serviceGroupKey, serviceGroupName)
     .orderBy(sql`SUM(CAST(${workOrderServices.amount} AS numeric)) DESC`)
 
   // Parts revenue

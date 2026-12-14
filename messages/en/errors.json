@@ -21,6 +21,7 @@
     "INVALID_UUID": "This identifier is not valid.",
     "INVALID_NUMBER": "Enter a valid number.",
     "INVALID_DATE": "Enter a valid date.",
+    "DATE_IN_FUTURE": "This date cannot be in the future.",
     "INVALID_ENUM": "Choose one of the available options.",
     "INVALID_VALUE": "The value entered is not allowed.",
     "INVALID_TYPE": "The value entered is of the wrong type.",

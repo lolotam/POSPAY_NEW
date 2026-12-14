@@ -594,6 +594,20 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
     }
   }
 
+  /**
+   * The sentence of the refusal of the server for the date of the incident.
+   *
+   * The server refuses a date of the future in its own words: the display
+   * side shows the sentence of that refusal in the language of the screen,
+   * and not the sentence of a field that is missing.
+   */
+  function incidentDateServerMessage(code: string): string {
+    if (code === 'DATE_IN_FUTURE') {
+      return t('insurance.detail.validation.incidentDateInFuture')
+    }
+    return t('insurance.detail.validation.incidentDateRequired')
+  }
+
   async function handleCreateEstimate(confirmMismatch = false) {
     // Validate required fields
     const missingField = missingEstimateCreateField(createFormData, createWarehouseId)
@@ -668,8 +682,9 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
         const data = await res.json().catch(() => null)
         // The refusal of a field of the request is shown on the field itself,
         // in the language of the screen.
-        if (fieldIssueOf(data, 'incidentDate')) {
-          setCreateError(t('insurance.detail.validation.incidentDateRequired'))
+        const incidentDateIssue = fieldIssueOf(data, 'incidentDate')
+        if (incidentDateIssue) {
+          setCreateError(incidentDateServerMessage(incidentDateIssue.code))
         } else {
           setCreateError(data?.error || t('insurance.detail.feedback.createFailed'))
         }

@@ -427,6 +427,7 @@
         "warehouseRequired": "Warehouse is required",
         "insurerRequired": "Insurance company is required for insurance estimates",
         "incidentDateRequired": "Incident date is required for insurance estimates",
+        "incidentDateInFuture": "Incident date cannot be in the future",
         "assessorRequired": "Assessor name is required",
         "hours": "Hours must be greater than zero",
         "rate": "Please enter a valid rate",

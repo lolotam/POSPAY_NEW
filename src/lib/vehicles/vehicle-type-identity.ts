@@ -6,6 +6,9 @@
  * company (its own tenantId). The two rows describe one type, so the list a
  * user sees carries one entry for them, and the inspection template of the
  * system row still applies to a vehicle of the row of the company.
+ *
+ * Two rows of the same company are never one type: a company may own a
+ * "Compact SUV" and a "Full-size SUV", and both stay on the screen.
  */
 
 /** The fields that tell one vehicle type from another. */
@@ -23,82 +26,99 @@ export function normaliseVehicleTypeName(name: string): string {
 }
 
 /**
- * The key of the type a vehicle type belongs to.
+ * The names that mean one type, written the way the market writes them.
  *
- * The body type is the type: a "Pickup Truck" and a "Pickup" are one type.
- * A row without a body type of its own ("other") is only the same type as
- * the row that carries the same name.
+ * The name is the identity of a type. The pairs below are the only names the
+ * product merges: a name that is not in this table is only the same name.
  */
-export function vehicleTypeIdentityKey(type: VehicleTypeIdentity): string {
-  const bodyType = type.bodyType
-  if (bodyType && bodyType !== 'other') return 'body:' + bodyType
-  return 'name:' + normaliseVehicleTypeName(type.name)
+const VEHICLE_TYPE_NAME_ALIASES: Record<string, string> = {
+  pickuptruck: 'pickup',
+  stationwagon: 'wagon',
 }
 
-/** True when the two rows describe one vehicle type. */
+/** The name of a type in the one spelling the product knows. */
+export function canonicalVehicleTypeName(name: string): string {
+  const normalised = normaliseVehicleTypeName(name)
+  return VEHICLE_TYPE_NAME_ALIASES[normalised] ?? normalised
+}
+
+/** The key of the name of a type: the one spelling the product knows. */
+export function vehicleTypeIdentityKey(type: VehicleTypeIdentity): string {
+  return canonicalVehicleTypeName(type.name)
+}
+
+/** True when the row is a row of the system defaults. */
+export function isSystemVehicleType(type: VehicleTypeIdentity): boolean {
+  return type.tenantId === null
+}
+
+/**
+ * True when the two rows describe one vehicle type.
+ *
+ * Only a row of the company and a row of the system defaults can be one type:
+ * two rows of the same company are two types, whatever their body type says.
+ */
 export function isSameVehicleType(a: VehicleTypeIdentity, b: VehicleTypeIdentity): boolean {
-  return vehicleTypeIdentityKey(a) === vehicleTypeIdentityKey(b)
+  if (isSystemVehicleType(a) === isSystemVehicleType(b)) return false
+  return canonicalVehicleTypeName(a.name) === canonicalVehicleTypeName(b.name)
+}
+
+/** The rows in the order the list shows them. */
+function byName(a: VehicleTypeIdentity, b: VehicleTypeIdentity): number {
+  const name = a.name.localeCompare(b.name)
+  if (name !== 0) return name
+  return a.id.localeCompare(b.id)
 }
 
 /**
  * The vehicle types a user sees: one entry per type.
  *
- * The row of the company wins over the row of the system defaults, so the
- * name the company chose is the name on the screen. The row of the system
- * defaults stays reachable as the parent of the row of the company.
+ * The row of the company replaces the row of the system defaults it copies,
+ * so the name the company chose is the name on the screen. A row of the
+ * system defaults that no row of the company copies stays on the screen, and
+ * two rows of the company never hide each other.
  */
 export function dedupeVehicleTypes<T extends VehicleTypeIdentity>(
   types: readonly T[],
   tenantId: string,
 ): T[] {
-  const groups = new Map<string, T[]>()
-  for (const type of types) {
-    const key = vehicleTypeIdentityKey(type)
-    const group = groups.get(key)
-    if (group) group.push(type)
-    else groups.set(key, [type])
+  const company = types.filter((type) => type.tenantId === tenantId)
+  const system = types.filter((type) => isSystemVehicleType(type))
+  const others = types.filter(
+    (type) => type.tenantId !== tenantId && !isSystemVehicleType(type),
+  )
+
+  const shadowed = new Set<string>()
+  for (const companyType of company) {
+    for (const systemType of system) {
+      if (isSameVehicleType(companyType, systemType)) shadowed.add(systemType.id)
+    }
   }
 
-  const result: T[] = []
-  for (const group of groups.values()) {
-    const sorted = [...group].sort((a, b) => {
-      const own = Number(a.tenantId !== tenantId) - Number(b.tenantId !== tenantId)
-      if (own !== 0) return own
-      const active = Number(a.isActive === false) - Number(b.isActive === false)
-      if (active !== 0) return active
-      const name = a.name.localeCompare(b.name)
-      if (name !== 0) return name
-      return a.id.localeCompare(b.id)
-    })
-    result.push(sorted[0])
-  }
-
-  return result.sort((a, b) => {
-    const name = a.name.localeCompare(b.name)
-    if (name !== 0) return name
-    return a.id.localeCompare(b.id)
-  })
+  return [
+    ...company,
+    ...system.filter((type) => !shadowed.has(type.id)),
+    ...others,
+  ].sort(byName)
 }
 
 /**
  * The vehicle types that describe the same type as the given one.
  *
- * The row of the system defaults is the parent of the row of a company: a
- * vehicle of the row of the company takes the inspection template of the
- * parent. The parent comes first.
+ * The parent of a row of the company is the row of the system defaults that
+ * carries the same name: a vehicle of the row of the company takes the
+ * inspection template of that parent.
  */
 export function equivalentVehicleTypeIds(
   type: VehicleTypeIdentity,
   candidates: readonly VehicleTypeIdentity[],
 ): string[] {
   return candidates
-    .filter((candidate) => candidate.id !== type.id && isSameVehicleType(candidate, type))
-    .sort((a, b) => {
-      const system = Number(a.tenantId !== null) - Number(b.tenantId !== null)
-      if (system !== 0) return system
-      const name = a.name.localeCompare(b.name)
-      if (name !== 0) return name
-      return a.id.localeCompare(b.id)
-    })
+    .filter(
+      (candidate) =>
+        candidate.id !== type.id &&
+        isSystemVehicleType(candidate) &&
+        isSameVehicleType(candidate, type),
+    )
     .map((candidate) => candidate.id)
 }

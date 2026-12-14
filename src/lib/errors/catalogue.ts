@@ -76,6 +76,7 @@ export const ERROR_CATALOGUE = {
   INVALID_UUID: { params: {} },
   INVALID_NUMBER: { params: {} },
   INVALID_DATE: { params: {} },
+  DATE_IN_FUTURE: { params: {} },
   INVALID_ENUM: { params: { value: { kind: 'string', maxLength: 64 } } },
   INVALID_VALUE: { params: { value: { kind: 'string', maxLength: 64 } } },
   INVALID_TYPE: { params: { expected: { kind: 'string', maxLength: 64 } } },

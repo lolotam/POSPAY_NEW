@@ -164,7 +164,7 @@ export async function POST(
       // row of the system defaults (tenantId null) and the row of the company
       // are both types this company may use.
       const vehicleType = lockedVehicle?.vehicleTypeId
-        ? await db.query.vehicleTypes.findFirst({
+        ? ((await db.query.vehicleTypes.findFirst({
             where: and(
               eq(vehicleTypes.id, lockedVehicle.vehicleTypeId),
               or(
@@ -172,20 +172,18 @@ export async function POST(
                 eq(vehicleTypes.tenantId, session.user.tenantId)
               )
             ),
-          })
+          })) ?? null)
         : null
 
       // The default template of the vehicle. A vehicle of the copy of a
-      // company takes the template of the row of the system defaults that
-      // describes the same type, so the checklist of the vehicle is never
-      // empty because of a duplicate vehicle type.
-      const defaultTemplate = vehicleType
-        ? await resolveDefaultInspectionTemplate(db, {
-            vehicleType,
-            inspectionType: (inspectionType || 'check_in') as 'check_in' | 'check_out',
-            tenantId: session.user.tenantId,
-          })
-        : null
+      // company takes the template of the parent of its type, and a vehicle
+      // that carries no type at all takes the template that names no type: the
+      // checklist of the vehicle is never empty because of a duplicate type.
+      const defaultTemplate = await resolveDefaultInspectionTemplate(db, {
+        vehicleType,
+        inspectionType: (inspectionType || 'check_in') as 'check_in' | 'check_out',
+        tenantId: session.user.tenantId,
+      })
 
       if (!selectedTemplateId && defaultTemplate) {
         selectedTemplateId = defaultTemplate.id
