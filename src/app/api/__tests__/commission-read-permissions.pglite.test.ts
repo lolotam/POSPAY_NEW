@@ -40,8 +40,15 @@ jest.mock('@/lib/ai/error-logger', () => ({
   logError: jest.fn(),
 }))
 
+// The refusal must come before any read: every read of these routes opens the
+// tenant context, so a refused request never calls withTenant.
+jest.mock('@/lib/db', () => {
+  const actual = jest.requireActual('@/lib/db')
+  return { ...actual, withTenant: jest.fn(actual.withTenant) }
+})
+
 import { authWithCompany } from '@/lib/auth'
-import { withoutTenant } from '@/lib/db'
+import { withTenant, withoutTenant } from '@/lib/db'
 import { __resetAppRoleCheckForTests } from '@/lib/db/tenant-context'
 import { GET as listPayouts } from '@/app/api/commission-payouts/route'
 import { GET as getPayout } from '@/app/api/commission-payouts/[id]/route'
@@ -72,15 +79,18 @@ function sessionOf(userId: string, tenantId: string, role: string) {
 const get = (url: string) => new NextRequest(`http://localhost${url}`)
 const byId = (id: string) => ({ params: Promise.resolve({ id }) })
 
-/** Every read of the family, as the person currently signed in. */
-function readAll() {
-  return Promise.all([
-    listPayouts(get('/api/commission-payouts')),
-    getPayout(get(`/api/commission-payouts/${PAYOUT_ID}`), byId(PAYOUT_ID)),
-    listRates(get('/api/commission-rates')),
-    getRate(get(`/api/commission-rates/${RATE_ID}`), byId(RATE_ID)),
-    getCommission(get(`/api/commissions/${COMMISSION_ID}`), byId(COMMISSION_ID)),
-  ])
+/**
+ * Every read of the family, as the person currently signed in. One at a time:
+ * PGlite has one connection, so each request gets a tenant context of its own.
+ */
+async function readAll() {
+  return [
+    await listPayouts(get('/api/commission-payouts')),
+    await getPayout(get(`/api/commission-payouts/${PAYOUT_ID}`), byId(PAYOUT_ID)),
+    await listRates(get('/api/commission-rates')),
+    await getRate(get(`/api/commission-rates/${RATE_ID}`), byId(RATE_ID)),
+    await getCommission(get(`/api/commissions/${COMMISSION_ID}`), byId(COMMISSION_ID)),
+  ]
 }
 
 describe('legacy commission reads need manageCommissions (PGlite)', () => {
@@ -142,8 +152,11 @@ describe('legacy commission reads need manageCommissions (PGlite)', () => {
 
   it('refuses a cashier with 403 and returns none of the amounts', async () => {
     ;(authWithCompany as jest.Mock).mockResolvedValue(sessionOf(CASHIER_ID, TENANT_A, 'cashier'))
+    ;(withTenant as jest.Mock).mockClear()
 
     const responses = await readAll()
+
+    expect(withTenant).not.toHaveBeenCalled()
 
     expect(responses.map((res) => res.status)).toEqual([403, 403, 403, 403, 403])
     for (const res of responses) {
@@ -158,8 +171,9 @@ describe('legacy commission reads need manageCommissions (PGlite)', () => {
 
     const [payouts, payout, rates, rate, commission] = await readAll()
 
-    expect([payout.status, rate.status, commission.status]).toEqual([404, 404, 404])
-    expect(JSON.stringify(await payouts.json())).not.toContain('CP-0001')
-    expect(JSON.stringify(await rates.json())).not.toContain(RATE_ID)
+    expect([payouts.status, payout.status, rates.status, rate.status, commission.status]).toEqual([200, 404, 200, 404, 404])
+    const [payoutList, rateList] = [await payouts.json(), await rates.json()]
+    expect(payoutList.data ?? payoutList).toEqual([])
+    expect(rateList.data ?? rateList).toEqual([])
   })
 })
