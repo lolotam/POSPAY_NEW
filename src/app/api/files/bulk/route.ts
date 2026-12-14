@@ -73,9 +73,11 @@ export async function POST(request: NextRequest) {
           // while its object stays behind.
           assertPrivateStorageForUrls(filesToDelete.flatMap((file) => [file.fileUrl, file.thumbnailUrl, file.privateFileUrl]))
 
-          // Delete DB records. The objects to release are read from the rows
-          // the DELETE removed, never from the earlier read: a version written
-          // in between changed the urls the row carried.
+          // Delete DB records. The objects to release are the urls of the
+          // earlier read AND of the rows the DELETE removed: a version written
+          // in between changed the urls the row carried, and both the old and
+          // the new objects lost this row. The reference scan keeps any object
+          // a row still names.
           const deleted = await db.delete(files).where(inArray(files.id, fileIds)).returning({
             isFolder: files.isFolder,
             fileUrl: files.fileUrl,
@@ -83,7 +85,7 @@ export async function POST(request: NextRequest) {
             privateFileUrl: files.privateFileUrl,
           })
 
-          for (const row of deleted) {
+          for (const row of [...filesToDelete, ...deleted]) {
             if (row.isFolder) continue
             for (const url of [row.fileUrl, row.thumbnailUrl, row.privateFileUrl]) {
               if (url) releasedUrls.add(url)
