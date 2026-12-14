@@ -491,13 +491,15 @@ describe('the ledger integrity of the cancellations (PGlite)', () => {
       id: layawayId,
       tenantId: TENANT_ID,
       layawayNo: 'LW-000901',
+      // A forfeit is for a layaway the customer has not paid in full: a
+      // layaway that is paid in full is cancelled to store credit instead.
       customerId: CUSTOMER_ID,
-      subtotal: '10.000',
+      subtotal: '12.000',
       taxAmount: '0.000',
-      total: '10.000',
+      total: '12.000',
       depositAmount: '10.000',
       paidAmount: '10.000',
-      balanceDue: '0.000',
+      balanceDue: '2.000',
       status: 'active',
       createdBy: USER_ID,
     })
@@ -764,13 +766,15 @@ describe('the ledger integrity of the cancellations (PGlite)', () => {
       id: layawayId,
       tenantId: TENANT_ID,
       layawayNo: 'LW-000902',
+      // A forfeit is for a layaway the customer has not paid in full: a
+      // layaway that is paid in full is cancelled to store credit instead.
       customerId: CUSTOMER_ID,
-      subtotal: '10.000',
+      subtotal: '12.000',
       taxAmount: '0.000',
-      total: '10.000',
+      total: '12.000',
       depositAmount: '10.000',
       paidAmount: '10.000',
-      balanceDue: '0.000',
+      balanceDue: '2.000',
       status: 'active',
       createdBy: USER_ID,
     })

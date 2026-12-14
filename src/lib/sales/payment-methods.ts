@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm'
+import { and, eq, isNull, or, sql } from 'drizzle-orm'
 import { payments } from '@/lib/db/schema'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { notLegacyHeaderPinRow } from '@/lib/sales/outstanding'
@@ -50,7 +50,8 @@ export async function readSalePaymentMethods(
         // The tenant of the read is the tenant of the session: a payment row
         // of another company is never read, whatever the database answers.
         eq(payments.tenantId, tenantId),
-        inArray(payments.saleId, [...saleIds]),
+        // ONE uuid[] parameter, never one per id (station 1.9c.ii).
+        sql`${payments.saleId} = ANY(${sql.param([...saleIds])}::uuid[])`,
         // A voided receipt is not money that came in.
         isNull(payments.voidedAt),
         // A receipt that settled nothing of the invoice is not a method the

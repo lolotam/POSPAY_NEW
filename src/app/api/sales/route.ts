@@ -2432,17 +2432,19 @@ export async function POST(request: NextRequest) {
               // of the original sale, so two returns that race for the same
               // serial cannot both pass it.
               const returnedSerialIds = new Set<string>()
-              const returnedSerialRows = await withScopeElevated(tx, () => tx
-                .select({ serialNumberIds: saleItems.serialNumberIds })
-                .from(saleItems)
-                .innerJoin(sales, eq(saleItems.saleId, sales.id))
-                .where(and(
-                  eq(saleItems.tenantId, session.user.tenantId),
-                  eq(sales.returnAgainst, originalSale.id),
-                  eq(sales.isReturn, true),
-                  // A return that was voided took nothing back.
-                  ne(sales.status, 'void'),
-                )))
+              // The returns of the original sale were read above under the
+              // lifted scope; their lines are read by their ids, the way the
+              // amount of the return reads them, so no second lift is needed.
+              const priorReturnIds = existingReturns.map((r) => r.id)
+              const returnedSerialRows = priorReturnIds.length > 0
+                ? await tx
+                  .select({ serialNumberIds: saleItems.serialNumberIds })
+                  .from(saleItems)
+                  .where(and(
+                    eq(saleItems.tenantId, session.user.tenantId),
+                    inArray(saleItems.saleId, priorReturnIds),
+                  ))
+                : []
               for (const row of returnedSerialRows) {
                 for (const serialId of (row.serialNumberIds as string[] | null) ?? []) {
                   returnedSerialIds.add(serialId)
@@ -3936,7 +3938,7 @@ export async function POST(request: NextRequest) {
                 const [updatedSale] = await tx
                   .update(sales)
                   .set({ paymentMethod: method })
-                  .where(eq(sales.id, saleRow.id))
+                  .where(and(eq(sales.tenantId, session.user.tenantId), eq(sales.id, saleRow.id)))
                   .returning()
                 if (updatedSale) saleRow = updatedSale
               }
