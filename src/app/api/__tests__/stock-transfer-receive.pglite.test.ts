@@ -51,8 +51,6 @@ jest.mock('@/lib/ai/error-logger', () => ({
   logError: jest.fn(),
 }))
 
-import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
-
 jest.mock('@/lib/accounting/validate-config', () => ({
   requireAccountingConfig: jest.fn(async () => null),
 }))
