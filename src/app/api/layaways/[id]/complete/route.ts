@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenantTransaction } from '@/lib/db'
-import { layaways, layawayItems, layawayPayments, sales, saleItems, payments, glEntries, items as itemsTable, warehouseStock, stockMovements, warehouses, workOrderParts, workOrders, heldSales, insuranceEstimateItems, insuranceEstimates, customers } from '@/lib/db/schema'
+import { layaways, layawayItems, layawayPayments, sales, saleItems, payments, items as itemsTable, warehouseStock, stockMovements, warehouses, workOrderParts, workOrders, heldSales, insuranceEstimateItems, insuranceEstimates, customers } from '@/lib/db/schema'
 import { nextCounterNumber } from '@/lib/db/document-number'
 import { invoiceMarksFor } from '@/lib/commissions/ownership'
 import type { TenantDb } from '@/lib/db/tenant-context'
@@ -28,6 +28,7 @@ import { requireBranchAccess, requireCompanyScreen, scopeOf } from '@/lib/branch
 import { HierarchyConflictError } from '@/lib/branches/errors'
 import { paymentInsert, salesInsert, stockMovementInsert } from '@/lib/branches/inserts'
 import { isLayawayPaidInFull, layawayBalanceDue } from '@/lib/layaways/paid-in-full'
+import { readLayawayReceiptCredits } from '@/lib/layaways/receipt-accounts'
 import { layawaySummaryReference, summariseLayawayReceipts } from '@/lib/layaways/summary-payment'
 import { planLayawayLineTax } from '@/lib/layaways/tax-split'
 
@@ -160,28 +161,22 @@ export async function POST(
     // The read runs UNDER the lock of the layaway and BEFORE the first write
     // of this route (the counter of the invoice, the sale, its lines, the
     // stock and the summary).
-    const instalmentCredits = await tx
-      .select({
-        accountId: glEntries.accountId,
-        credit: glEntries.credit,
-      })
-      .from(glEntries)
-      .where(and(
-        eq(glEntries.tenantId, session.user.tenantId),
-        eq(glEntries.voucherType, 'layaway_payment'),
-        eq(glEntries.voucherId, id),
-      ))
+    //
+    // The accounts and what each of them carries are read by the shared
+    // helper of the receipts (station layaway cash, R07): the forfeiture of
+    // the layaway reads them the same way, so the two routes cannot drift
+    // apart.
+    const receiptCredits = await readLayawayReceiptCredits(
+      tx,
+      session.user.tenantId,
+      id,
+      currency,
+    )
 
     // The accounts the instalments credited, and what each of them carries.
-    const creditedByAccount = new Map<string, string>()
-    for (const entry of instalmentCredits) {
-      const credit = moneyText(entry.credit, currency)
-      if (compareMoney(credit, '0', currency) <= 0) continue
-      creditedByAccount.set(
-        entry.accountId,
-        addMoney(creditedByAccount.get(entry.accountId) ?? '0', credit, currency),
-      )
-    }
+    const creditedByAccount = new Map<string, string>(
+      receiptCredits.map((receipt) => [receipt.accountId, receipt.amount]),
+    )
 
     const advances = await readCustomerAdvancesAccount(tx, session.user.tenantId)
 

@@ -3,11 +3,12 @@ import { withAuthTenantTransaction } from '@/lib/db'
 import { layaways, customers, customerCreditTransactions } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { addMoney, compareMoney, parseMoneyInput, percentOf, subMoney, toDbAmount } from '@/lib/money'
-import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
+import { addMoney, allocate, compareMoney, parseMoneyInput, percentOf, subMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { moneyText, toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { planLayawayForfeitPosting, postLayawayForfeitToGL } from '@/lib/accounting/auto-post'
-import { planGLReversals, reverseGLEntries } from '@/lib/accounting/gl'
+import { readCustomerAdvancesAccount } from '@/lib/accounting/customer-advance'
+import { readLayawayReceiptCredits } from '@/lib/layaways/receipt-accounts'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
@@ -194,6 +195,87 @@ export async function POST(
     }
 
     const forfeitedAmount = subMoney(paidAmount, calculatedRefund, currency)
+    const forfeitedText = moneyText(forfeitedAmount, currency)
+
+    // The ledger of the forfeiture.
+    //
+    // The money of a layaway entered the store through its instalments, and
+    // every instalment credited the account of the advance that was configured
+    // when it was collected. The setting may have changed between the
+    // instalment and the forfeiture, so the accounts that carry the money are
+    // the ones the ledger recorded and never the default of today (station
+    // layaway cash, R07).
+    //
+    // The receipts of the layaway are NOT reversed: the money never left the
+    // drawer, and the ledger of the receipts stays as it is. The forfeiture
+    // posts the money the store keeps (F = paid - refunded) on top of them:
+    // it debits the accounts the receipts credited and credits the income
+    // account with it. The part that goes back to the customer stays in those
+    // accounts, behind the store credit.
+    //
+    // The read runs UNDER the lock of the layaway and BEFORE the first write
+    // of this route (the credit of the customer, the voucher, the status).
+    const advances = await readCustomerAdvancesAccount(tx, session.user.tenantId)
+    const postsToLedger = advances.autoPostSales && compareMoney(forfeitedText, '0', currency) > 0
+
+    // The debit lines of the voucher: the accounts the receipts credited, and
+    // the share of the forfeited money each of them carries.
+    let debitLines: { accountId: string; amount: string }[] = []
+
+    if (postsToLedger) {
+      // The income account is where the forfeited money lands. A company that
+      // posts its sales and has no income account is refused BEFORE the first
+      // write: the voucher of the forfeiture cannot be written without it.
+      if (!advances.incomeAccountId) {
+        return {
+          error: NextResponse.json({
+            error: 'Accounting not configured: missing Sales Revenue account. Go to Settings → Accounting to configure default accounts.',
+            code: 'GL_ACCOUNTS_MISSING',
+          }, { status: 400 }),
+        }
+      }
+
+      // The money the receipts credited has to carry the forfeiture: an
+      // advance that was never posted cannot fund a debit of the ledger.
+      const receiptCredits = await readLayawayReceiptCredits(
+        tx,
+        session.user.tenantId,
+        id,
+        currency,
+      )
+      const creditedTotal = sumMoney(
+        receiptCredits.map((receipt) => receipt.amount),
+        currency,
+      )
+      if (compareMoney(creditedTotal, paidAmount, currency) < 0) {
+        return {
+          error: NextResponse.json({
+            error: `The receipts of this layaway credited ${moneyText(creditedTotal, currency)}, which is less than the ${moneyText(paidAmount, currency)} the customer paid. The forfeited money cannot be posted to the ledger.`,
+            code: 'LAYAWAY_ADVANCE_MISMATCH',
+          }, { status: 409 }),
+        }
+      }
+
+      // The forfeited money leaves the accounts the receipts credited, in the
+      // share of what each of them carries. The share that is a tie goes to the
+      // account of the earlier receipt.
+      const shares = allocate(
+        forfeitedText,
+        receiptCredits.map((receipt) => receipt.amount),
+        currency,
+      )
+      debitLines = receiptCredits
+        .map((receipt, index) => ({ accountId: receipt.accountId, amount: shares[index] }))
+        .filter((line) => compareMoney(line.amount, '0', currency) > 0)
+
+      // The accounts of the voucher are declared before the first write, so
+      // the locks of the ledger are taken in one order.
+      await planLayawayForfeitPosting(
+        tx,
+        session.user.tenantId,
+        debitLines.map((line) => line.accountId),
+      )
+    }
 
     // Handle refund if customer exists and refund is requested
     let refundProcessed = false
@@ -233,35 +315,17 @@ export async function POST(
       }
     }
 
-    // The ledger writes of this transaction span TWO fiscal years: the year
-    // of the deposit that is reversed, and the year of the forfeit that is
-    // posted (the current year of the company).
+    // The voucher of the forfeiture: the money the store keeps leaves the
+    // accounts the receipts credited and lands on the income account.
     //
-    // The plan of the transaction collects them BEFORE the first write, so the
-    // locks are taken in ONE order (the years by identifier, then the accounts
-    // by identifier). A transaction that took an account and then the row of a
-    // year would wait for the closing of that year while the closing waits
-    // for the account (P1 of the review of PR 168).
-    await planGLReversals(tx, session.user.tenantId, [
-      { voucherType: 'layaway_payment', voucherId: id },
-    ])
-    await planLayawayForfeitPosting(tx, session.user.tenantId)
-
-    // Reverse original layaway payment GL entries (Dr Cash, Cr Advance).
-    //
-    // A reversal that cannot be written is NOT swallowed: the transaction of
-    // the forfeiture rolls back and the route answers an error, so the ledger
-    // never keeps the movement of a deposit that was forfeited. Nothing to
-    // reverse is not a failure: the writer answers an empty list when the
-    // deposit never posted a voucher.
-    await reverseGLEntries(tx, session.user.tenantId, 'layaway_payment', id)
-
-    // Post GL for the forfeited portion (Dr Advance Received, Cr Revenue)
-    if (compareMoney(forfeitedAmount, '0', currency) > 0) {
+    // A failure of the ledger is NOT swallowed: the transaction of the
+    // forfeiture rolls back and the route answers an error, so the ledger
+    // never keeps a forfeiture that was not written.
+    if (debitLines.length > 0) {
       await postLayawayForfeitToGL(tx, session.user.tenantId, {
         layawayId: id,
         layawayNo: layaway.layawayNo,
-        forfeitedAmount: moneyNumber(forfeitedAmount, currency),
+        debitLines,
         customerId: layaway.customerId || '',
       })
     }

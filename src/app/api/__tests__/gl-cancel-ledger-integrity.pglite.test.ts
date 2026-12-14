@@ -485,7 +485,7 @@ describe('the ledger integrity of the cancellations (PGlite)', () => {
     expect(workOrder.status).toBe('cancelled')
   })
 
-  it('forfeits a layaway whose deposit sits in one year and whose forfeit posts in another, and writes both vouchers', async () => {
+  it('forfeits a layaway whose deposit sits in one year and whose forfeit posts in another, and keeps the receipts', async () => {
     const layawayId = randomUUID()
     await db.insert(schema.layaways).values({
       id: layawayId,
@@ -515,11 +515,13 @@ describe('the ledger integrity of the cancellations (PGlite)', () => {
     )
 
     expect(response?.status).toBe(200)
-    // The deposit of 2025 is reversed, and the forfeit of 2026 is posted.
-    expect(await reversalLegs('layaway_payment')).toBe(2)
+    // The deposit of 2025 is NOT reversed: the money never left the drawer,
+    // and the ledger of the receipts stays as it is (station layaway cash,
+    // R07). The forfeit of 2026 is posted on top of it.
+    expect(await reversalLegs('layaway_payment')).toBe(0)
     expect(await voucherLegs('layaway_forfeit', layawayId)).toBe(2)
-    // The year of the deposit and the year of the forfeit are locked before
-    // the first account of the transaction.
+    // The year of the forfeit is locked before the first account of the
+    // transaction.
     expectYearsLockedBeforeAccounts()
 
     const [layaway] = await db
@@ -760,7 +762,7 @@ describe('the ledger integrity of the cancellations (PGlite)', () => {
     expect(await reversalLegs('payroll_run', runId)).toBe(0)
   })
 
-  it('rolls the forfeit of a layaway back when the ledger refuses the reversal', async () => {
+  it('rolls the forfeit of a layaway back when the ledger refuses the voucher', async () => {
     const layawayId = randomUUID()
     await db.insert(schema.layaways).values({
       id: layawayId,
@@ -778,8 +780,16 @@ describe('the ledger integrity of the cancellations (PGlite)', () => {
       status: 'active',
       createdBy: USER_ID,
     })
-    // The year of the deposit is closed: the reversal cannot be written.
+    // The receipts of the layaway sit in a closed year: they are never
+    // reversed, so the closed year does not stop the forfeiture.
     await seedVoucher('layaway_payment', layawayId, '2027-01-15', FY2027_CLOSED)
+
+    // The year of the forfeiture is closed: the voucher of the forfeiture
+    // cannot be written.
+    await db
+      .update(schema.accountingSettings)
+      .set({ currentFiscalYearId: FY2027_CLOSED })
+      .where(eq(schema.accountingSettings.tenantId, TENANT_ID))
 
     const response = await forfeitLayaway(
       postRequest(`http://localhost/api/layaways/${layawayId}/forfeit`, {
@@ -800,5 +810,11 @@ describe('the ledger integrity of the cancellations (PGlite)', () => {
     expect(await reversalLegs('layaway_payment', layawayId)).toBe(0)
     // The forfeit itself was not posted either.
     expect(await voucherLegs('layaway_forfeit', layawayId)).toBe(0)
+
+    // The company posts in 2026 again.
+    await db
+      .update(schema.accountingSettings)
+      .set({ currentFiscalYearId: FY2026 })
+      .where(eq(schema.accountingSettings.tenantId, TENANT_ID))
   })
 })

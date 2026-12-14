@@ -2143,14 +2143,25 @@ export async function postLayawayPaymentToGL(
 }
 
 // ─── Layaway Forfeit GL ─────────────────────────────────────────
-// When a layaway is forfeited, the advance received liability must be reclassified:
-//   Forfeited portion: Dr Advance Received (liability ↓), Cr Revenue/Other Income (income ↑)
+// When a layaway is forfeited, the money the customer does not get back is
+// reclassified:
+//   Forfeited portion: Dr the accounts the receipts of the layaway credited
+//                      (liability ↓), Cr Revenue/Other Income (income ↑)
 //   Refund portion:    Handled by customer credit GL (postCustomerCreditToGL)
 
 interface LayawayForfeitPostingData {
   layawayId: string
   layawayNo: string
-  forfeitedAmount: number
+  /**
+   * The debit lines of the voucher: the accounts the receipts of the layaway
+   * credited, and the share of the forfeited money each of them carries.
+   *
+   * The lines are the accounts of the ledger, never the default advance
+   * account of today: the money of a layaway entered the store through its
+   * instalments, and every instalment credited the account of the advance
+   * that was configured when it was collected (station layaway cash, R07).
+   */
+  debitLines: { accountId: string; amount: string }[]
   customerId: string
   costCenterId?: string | null
 }
@@ -2159,23 +2170,29 @@ interface LayawayForfeitPostingData {
  * Declares the fiscal year and the accounts of the forfeit of a layaway in the
  * plan of the locks of the transaction.
  *
- * The forfeit is posted in the CURRENT fiscal year of the company, and the
- * deposit it reverses sits in the year of the deposit. A transaction that
- * writes both must know the two years BEFORE its first write, or it takes an
- * account and then the row of a year, and it waits for the closing of that
- * year while the closing waits for the account (P1 of the review of PR 168).
+ * The forfeit is posted in the CURRENT fiscal year of the company, and it
+ * touches the accounts the receipts of the layaway credited and the account
+ * of the income. The transaction must know them BEFORE its first write, or it
+ * takes an account and then the row of a year, and it waits for the closing
+ * of that year while the closing waits for the account (P1 of the review of
+ * PR 168).
  *
  * @param tx - The transaction of the caller
  * @param tenantId - The company of the layaway
+ * @param accountIds - The accounts the receipts of the layaway credited
  */
-export async function planLayawayForfeitPosting(tx: DbOrTx, tenantId: string): Promise<void> {
+export async function planLayawayForfeitPosting(
+  tx: DbOrTx,
+  tenantId: string,
+  accountIds: readonly string[],
+): Promise<void> {
   const config = await getAccountingConfig(tx, tenantId)
   if (!config || !config.autoPostSales) return
   if (!config.currentFiscalYearId) return
 
   planGLPosting(tx, {
     fiscalYearIds: [config.currentFiscalYearId],
-    accountIds: [config.defaultAdvanceReceivedAccountId, config.defaultIncomeAccountId],
+    accountIds: [...accountIds, config.defaultIncomeAccountId],
   })
 }
 
@@ -2191,34 +2208,51 @@ export async function postLayawayForfeitToGL(
     throw new Error('No active fiscal year configured. Please set a current fiscal year in Accounting Settings.')
   }
 
-  if (!config.defaultAdvanceReceivedAccountId || !config.defaultIncomeAccountId) {
-    return null // Required accounts not configured, skip
+  // The income account is where the forfeited money lands. A company that
+  // posts its sales and has no income account is NOT skipped: the posting is
+  // refused, because a skipped voucher leaves the money of the layaway in
+  // the advance of a customer who never got it back (R07).
+  if (!config.defaultIncomeAccountId) {
+    throw new Error('GL_ACCOUNTS_MISSING: Cannot post the forfeiture of a layaway — missing Sales Revenue account. Configure in Settings → Accounting.')
   }
 
   // The currency of the tenant decides the decimals of every amount posted here.
   const currency = await getTenantCurrency(tx, tenantId)
 
-  const amount = moneyNumber(data.forfeitedAmount, currency)
-  if (amount <= 0) return null
+  // The money the store keeps: the sum of the debit lines, read exactly.
+  const amount = sumMoney(
+    data.debitLines.map((line) => moneyText(line.amount, currency)),
+    currency,
+  )
+  if (compareMoney(amount, '0', currency) <= 0) return null
 
   const costCenterId = data.costCenterId || config.defaultCostCenterId || null
 
-  const entries: GLEntryInput[] = [
-    {
-      accountId: config.defaultAdvanceReceivedAccountId,
-      debit: amount,
+  // The debit lines: every account the receipts of the layaway credited, with
+  // the share of the forfeited money it carries. A share of zero is not
+  // written: a line of zero is not a movement.
+  const entries: GLEntryInput[] = []
+  for (const line of data.debitLines) {
+    const share = moneyText(line.amount, currency)
+    if (compareMoney(share, '0', currency) <= 0) continue
+    entries.push({
+      accountId: line.accountId,
+      debit: share,
       partyType: 'customer',
       partyId: data.customerId,
       costCenterId,
       remarks: `Layaway forfeit - advance reclassified as revenue`,
-    },
-    {
-      accountId: config.defaultIncomeAccountId,
-      credit: amount,
-      costCenterId,
-      remarks: `Layaway forfeit income (${data.layawayNo})`,
-    },
-  ]
+    })
+  }
+
+  if (entries.length === 0) return null
+
+  entries.push({
+    accountId: config.defaultIncomeAccountId,
+    credit: amount,
+    costCenterId,
+    remarks: `Layaway forfeit income (${data.layawayNo})`,
+  })
 
   return createGLEntries(tx, {
     tenantId,
