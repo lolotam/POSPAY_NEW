@@ -178,11 +178,13 @@ export default function WaitstaffPage() {
   function orderStatusLabel(status: string): string {
     switch (status) {
       case 'open':
-        return t('waitstaff.orderStatus.open')
+        return t('orderStatus.open')
       case 'closed':
-        return t('waitstaff.orderStatus.closed')
+        return t('orderStatus.closed')
       case 'completed':
-        return t('waitstaff.orderStatus.completed')
+        return t('orderStatus.completed')
+      case 'cancelled':
+        return t('orderStatus.cancelled')
       default:
         return status
     }
@@ -278,8 +280,11 @@ export default function WaitstaffPage() {
   function serverErrorMessage(data: { error?: string; code?: string } | null, status: number): string {
     const code = data?.code ?? LEGACY_REFUSAL_CODES[data?.error ?? '']
     if (code) {
-      const key = `drawer.settleErrors.${code}` as 'drawer.settleErrors.SHIFT_NOT_OPEN'
-      if (t.has(key)) return t(key)
+      // The refusals of the restaurant come first, then the ones of the drawer.
+      const own = `errors.${code}` as 'errors.TABLE_UNAVAILABLE'
+      if (t.has(own)) return t(own)
+      const drawer = `drawer.settleErrors.${code}` as 'drawer.settleErrors.SHIFT_NOT_OPEN'
+      if (t.has(drawer)) return t(drawer)
     }
     const descriptor = resolveErrorDescriptor(data)
     if (descriptor) return describe(descriptor)
@@ -301,10 +306,13 @@ export default function WaitstaffPage() {
         headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
         body: JSON.stringify({ expectedUpdatedAt:order.updatedAt, cancellationReason, quantity:newQty }),
       })
-      if (!res.ok) throw new Error('Failed')
+      if (!res.ok) {
+        const data = await res.json().catch(() => null)
+        throw new Error(serverErrorMessage(data, res.status))
+      }
       fetchData()
-    } catch {
-      toast.error(t('waitstaff.messages.quantityFailed'))
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : t('waitstaff.messages.quantityFailed'))
     }
   }
 
@@ -323,11 +331,14 @@ export default function WaitstaffPage() {
         headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
         body: JSON.stringify({ expectedUpdatedAt:order.updatedAt, cancellationReason }),
       })
-      if (!res.ok) throw new Error('Failed')
+      if (!res.ok) {
+        const data = await res.json().catch(() => null)
+        throw new Error(serverErrorMessage(data, res.status))
+      }
       toast.success(t('waitstaff.messages.itemRemoved'))
       fetchData()
-    } catch {
-      toast.error(t('waitstaff.messages.itemRemoveFailed'))
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : t('waitstaff.messages.itemRemoveFailed'))
     }
   }
 
@@ -668,7 +679,7 @@ export default function WaitstaffPage() {
                             <Plus className="h-3 w-3" />
                           </StationButton>
                           <span className="text-xs text-pp-fg-muted w-14 text-end tabular-nums">
-                            <bdi>{displayMoney((Number(item.unitPrice) * item.quantity), currency)}</bdi>
+                            <bdi>{displayMoney((Number(item.unitPrice) * item.quantity), currency, { symbol: true, locale: moneyLocale })}</bdi>
                           </span>
                         </div>
                       </div>

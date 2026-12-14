@@ -1,6 +1,7 @@
 import { Suspense, type ReactElement } from 'react'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { renderWithIntl } from '@/test-utils/intl'
+import { toast } from '@/components/ui/toast'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
 import WasteLogPage from '@/app/c/[slug]/restaurant/waste-log/page'
 import FloorPlanPage from '@/app/c/[slug]/restaurant/floor-plan/page'
@@ -52,6 +53,17 @@ jest.mock('next/server', () => ({
   NextResponse: { json: jest.fn() },
 }))
 
+// The toast of the screen is a spy: a test reads the sentence it shows.
+jest.mock('@/components/ui/toast', () => {
+  const actual = jest.requireActual('@/components/ui/toast')
+  return {
+    ...actual,
+    toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn(), info: jest.fn() },
+  }
+})
+
+const toastError = toast.error as jest.Mock
+
 jest.mock('next-auth/react', () => ({
   useSession: () => ({ data: { user: { id: 'user-1', name: 'Noor' } }, status: 'authenticated' }),
   signOut: jest.fn(),
@@ -93,6 +105,12 @@ const BASE_COMPANY: CompanyContext = {
   timeFormat: '12h',
   timezone: 'Asia/Kuwait',
   userId: 'user-1',
+}
+
+/** A company of another zone: Dubai is one hour ahead of the fallback. */
+const DUBAI_COMPANY: CompanyContext = {
+  ...BASE_COMPANY,
+  timezone: 'Asia/Dubai',
 }
 
 const RECIPE = {
@@ -159,6 +177,17 @@ const TABLE = {
   tableGroupId: null,
 }
 
+/** A table without an order: the screen can open a new order on it. */
+const FREE_TABLE = {
+  id: 'table-2',
+  name: 'Table 9',
+  area: null,
+  capacity: 2,
+  status: 'available',
+  serverId: 'user-1',
+  tableGroupId: null,
+}
+
 /** An open order of the tenant, with the items it holds. */
 const ORDER = {
   id: 'order-1',
@@ -181,9 +210,24 @@ const ORDER = {
 
 const mockFetch = jest.fn()
 
+/** What the screen sent, so a test can read what it saved. */
+const sentBodies: { url: string; body: Record<string, unknown> }[] = []
+
+/** The refusal a route answers with, in the test that needs it. */
+let refusal: { method: string; url: string; status: number; body: Record<string, unknown> } | null = null
+
 beforeEach(() => {
   mockFetch.mockReset()
-  mockFetch.mockImplementation(async (url: string) => {
+  sentBodies.length = 0
+  refusal = null
+  toastError.mockClear()
+  mockFetch.mockImplementation(async (url: string, init?: RequestInit) => {
+    if (typeof init?.body === 'string') {
+      sentBodies.push({ url, body: JSON.parse(init.body) as Record<string, unknown> })
+    }
+    if (refusal && init?.method === refusal.method && url.includes(refusal.url)) {
+      return { ok: false, status: refusal.status, json: async () => refusal!.body }
+    }
     if (url.includes('/api/waste-log/summary')) {
       return { ok: true, json: async () => ({ todayCount: 0, todayCost: '0', weekCount: 0, weekCost: '0', totalCost: '0' }) }
     }
@@ -212,7 +256,7 @@ beforeEach(() => {
       return { ok: true, json: async () => [] }
     }
     if (url.includes('/api/restaurant-tables')) {
-      return { ok: true, json: async () => [TABLE] }
+      return { ok: true, json: async () => [TABLE, FREE_TABLE] }
     }
     if (url.includes('/api/reservations')) {
       return { ok: true, json: async () => [] }
@@ -221,12 +265,23 @@ beforeEach(() => {
       return { ok: true, json: async () => [] }
     }
     if (url.includes('/api/items')) {
-      return { ok: true, json: async () => ({ data: [] }) }
+      return { ok: true, json: async () => ({ data: [{ id: 'item-9', name: 'Mint Tea', sellingPrice: '1.500' }] }) }
     }
     return { ok: true, json: async () => ({}) }
   })
   global.fetch = mockFetch as unknown as typeof fetch
 })
+
+/** The buttons of the quantity of an item, in the order of the items. */
+function quantityButtons(kind: 'plus' | 'minus'): HTMLButtonElement[] {
+  // The buttons of the items live in the panel of the open order; the header
+  // of the screen carries a button of its own.
+  const panel = document.querySelector('div.border-t.bg-pp-surface-2')
+  const scope = panel ?? document
+  return Array.from(scope.querySelectorAll(`svg.lucide-${kind}`))
+    .map((icon) => icon.closest('button'))
+    .filter((button): button is HTMLButtonElement => button !== null)
+}
 
 /** A promise the React `use` hook reads without suspending. */
 function resolvedParams<T>(value: T): Promise<T> {
@@ -236,9 +291,9 @@ function resolvedParams<T>(value: T): Promise<T> {
   return promise
 }
 
-function renderPage(ui: ReactElement, locale: 'en' | 'ar') {
+function renderPage(ui: ReactElement, locale: 'en' | 'ar', company: CompanyContext = BASE_COMPANY) {
   return renderWithIntl(
-    <CompanyContextProvider value={BASE_COMPANY}>
+    <CompanyContextProvider value={company}>
       <Suspense fallback={null}>{ui}</Suspense>
     </CompanyContextProvider>,
     { locale },
@@ -417,20 +472,143 @@ describe('restaurant namespace — the management pages', () => {
 
   it('books the day of the company, not the day of the browser', async () => {
     const previousTz = process.env.TZ
-    // The machine of the waiter reads UTC, the company reads Asia/Kuwait.
+    // The machine of the waiter reads UTC, the company reads Asia/Dubai.
     process.env.TZ = 'UTC'
     jest.useFakeTimers({ doNotFake: ['performance', 'nextTick', 'queueMicrotask'] })
-    jest.setSystemTime(new Date('2026-12-14T21:30:00Z'))
+    jest.setSystemTime(new Date('2026-12-14T20:30:00Z'))
     try {
-      renderPage(<ReservationsPage />, 'en')
+      renderPage(<ReservationsPage />, 'en', DUBAI_COMPANY)
 
       fireEvent.click(await screen.findByRole('button', { name: /New Reservation/ }))
-      // 21:30 UTC is already the next day in Kuwait.
+      // 20:30 UTC is 00:30 of the next day in Dubai, and still the same day
+      // in the fallback zone of the product and in the zone of the machine.
       expect(await screen.findByDisplayValue('2026-12-15')).toBeInTheDocument()
     } finally {
       jest.useRealTimers()
       process.env.TZ = previousTz
     }
+  })
+
+  it('reads the day of the company again when its night passes', async () => {
+    const previousTz = process.env.TZ
+    process.env.TZ = 'UTC'
+    jest.useFakeTimers({ doNotFake: ['performance', 'nextTick', 'queueMicrotask'] })
+    // 23:30 in Dubai: the day of the company is still the 14th.
+    jest.setSystemTime(new Date('2026-12-14T19:30:00Z'))
+    try {
+      renderPage(<ReservationsPage />, 'en', DUBAI_COMPANY)
+      await screen.findByRole('heading', { name: 'Reservations' })
+
+      // The night of the company passes while the screen is open.
+      jest.setSystemTime(new Date('2026-12-14T20:30:00Z'))
+
+      // The form of a new reservation reads the new day when it opens.
+      fireEvent.click(screen.getByRole('button', { name: /New Reservation/ }))
+      expect(await screen.findByDisplayValue('2026-12-15')).toBeInTheDocument()
+    } finally {
+      jest.useRealTimers()
+      process.env.TZ = previousTz
+    }
+  })
+
+  it('saves the new day of the company when the form was opened before its night', async () => {
+    const previousTz = process.env.TZ
+    process.env.TZ = 'UTC'
+    jest.useFakeTimers({ doNotFake: ['performance', 'nextTick', 'queueMicrotask'] })
+    jest.setSystemTime(new Date('2026-12-14T19:30:00Z'))
+    try {
+      renderPage(<ReservationsPage />, 'en', DUBAI_COMPANY)
+      await screen.findByRole('heading', { name: 'Reservations' })
+
+      // The form opens before the night of the company: the day is the 14th.
+      fireEvent.click(screen.getByRole('button', { name: /New Reservation/ }))
+      expect(await screen.findByDisplayValue('2026-12-14')).toBeInTheDocument()
+
+      // The night of the company passes while the form is open.
+      jest.setSystemTime(new Date('2026-12-14T20:30:00Z'))
+
+      fireEvent.change(screen.getByPlaceholderText('Full name'), { target: { value: 'Noor' } })
+      fireEvent.change(document.querySelector('input[type="time"]') as HTMLInputElement, {
+        target: { value: '19:00' },
+      })
+      fireEvent.click(screen.getByRole('button', { name: /Create Reservation/ }))
+
+      await waitFor(() => {
+        const saved = sentBodies.find((call) => call.url.includes('/api/reservations'))
+        expect(saved?.body.reservationDate).toBe('2026-12-15')
+      })
+    } finally {
+      jest.useRealTimers()
+      process.env.TZ = previousTz
+    }
+  })
+
+  it('translates the refusal of a closed shift when the quantity changes', async () => {
+    refusal = {
+      method: 'PUT',
+      url: '/api/restaurant-orders/order-1/items/',
+      status: 409,
+      body: { error: 'Shift closed', code: 'SHIFT_NOT_OPEN', reason: 'SHIFT_NOT_OPEN' },
+    }
+    renderPage(<WaitstaffPage />, 'ar')
+    await screen.findByRole('heading', { name: 'طاقم الخدمة' })
+
+    // The order of the table is opened.
+    fireEvent.click(screen.getAllByText('Table 5')[0])
+    await screen.findByText(/3 أصناف/)
+
+    // The plus of the first item asks the server for another quantity.
+    fireEvent.click(quantityButtons('plus')[0])
+
+    await waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith(
+        'الوردية التي ينتمي إليها هذا الطلب مغلقة. افتح وردية ثم أعد المحاولة.',
+      ),
+    )
+  })
+
+  it('translates the refusal of a closed shift when an item is removed', async () => {
+    refusal = {
+      method: 'DELETE',
+      url: '/api/restaurant-orders/order-1/items/',
+      status: 409,
+      body: { error: 'Shift closed', code: 'SHIFT_NOT_OPEN', reason: 'SHIFT_NOT_OPEN' },
+    }
+    renderPage(<WaitstaffPage />, 'ar')
+    await screen.findByRole('heading', { name: 'طاقم الخدمة' })
+
+    fireEvent.click(screen.getAllByText('Table 5')[0])
+    await screen.findByText(/3 أصناف/)
+
+    // The minus of the first item asks the server to remove it.
+    fireEvent.click(quantityButtons('minus')[0])
+
+    await waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith(
+        'الوردية التي ينتمي إليها هذا الطلب مغلقة. افتح وردية ثم أعد المحاولة.',
+      ),
+    )
+  })
+
+  it('translates the refusal of a table that was taken meanwhile', async () => {
+    refusal = {
+      method: 'POST',
+      url: '/api/restaurant-orders',
+      status: 409,
+      body: { code: 'TABLE_UNAVAILABLE', error: 'Table is not available' },
+    }
+    renderPage(<WaitstaffPage />, 'ar')
+    await screen.findByRole('heading', { name: 'طاقم الخدمة' })
+
+    // The new order opens on the table that has no order yet.
+    fireEvent.click(screen.getAllByText('Table 9')[0])
+    // The first item of the menu is the first line of the order.
+    fireEvent.click(await screen.findByRole('button', { name: 'Mint Tea' }))
+    fireEvent.click(screen.getByRole('button', { name: /إنشاء الطلب/ }))
+
+    await waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith('الطاولة لم تعد متاحة. اختر طاولة أخرى.'),
+    )
   })
 
   it('keeps the stored names of the tenant untouched in Arabic', async () => {

@@ -218,6 +218,9 @@
     "removeConfirmation": "هل أنت متأكد من إزالة «{name}» من هذه الوصفة؟",
     "costHint": "تُحسب تكلفة السطر من سعر تكلفة الصنف."
   },
+  "errors": {
+    "TABLE_UNAVAILABLE": "الطاولة لم تعد متاحة. اختر طاولة أخرى."
+  },
   "orderStatus": {
     "open": "مفتوح",
     "closed": "مغلق",
@@ -591,11 +594,6 @@
     "itemsInOrder": "{count, plural, zero {لا أصناف في الطلب} one {صنف واحد في الطلب} two {صنفان في الطلب} few {{countText} أصناف في الطلب} many {{countText} صنفاً في الطلب} other {{countText} صنف في الطلب}}",
     "itemsCount": "{count, plural, zero {لا أصناف} one {صنف واحد} two {صنفان} few {{countText} أصناف} many {{countText} صنفاً} other {{countText} صنف}}",
     "addItem": "إضافة صنف",
-    "orderStatus": {
-      "open": "مفتوح",
-      "closed": "مغلق",
-      "completed": "مكتمل"
-    },
     "total": "الإجمالي: {amount}",
     "instructionsPlaceholder": "تعليمات خاصة (اختياري)...",
     "searchMenuItems": "ابحث عن أصناف القائمة",

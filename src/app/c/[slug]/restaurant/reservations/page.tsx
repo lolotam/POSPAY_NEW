@@ -175,7 +175,14 @@ function ReservationsPageInner() {
       }),
     [timeZone],
   )
-  const today = civilDayOf(dayFormatter, new Date())
+  /**
+   * The day of the company, read at this moment.
+   *
+   * The day is not a value of the render: a screen that stays open across
+   * the night of the company must read the new day when it needs it.
+   */
+  const tenantToday = useCallback(() => civilDayOf(dayFormatter, new Date()), [dayFormatter])
+  const today = tenantToday()
   /** The label of a stored reservation status. */
   function statusLabel(status: ReservationStatus): string {
     switch (status) {
@@ -220,6 +227,8 @@ function ReservationsPageInner() {
   // Create/Edit modal state
   const [showCreateModal, setShowCreateModal] = useState(false)
   const [editingReservation, setEditingReservation] = useState<Reservation | null>(null)
+  /** The day the form was opened on; a new reservation follows the new day. */
+  const [openedDay, setOpenedDay] = useState('')
   const [formData, setFormData] = useState<CreateReservationForm>(defaultFormState)
   const [saving, setSaving] = useState(false)
 
@@ -320,15 +329,18 @@ function ReservationsPageInner() {
 
   function handleOpenCreate() {
     setEditingReservation(null)
+    const day = tenantToday()
+    setOpenedDay(day)
     setFormData({
       ...defaultFormState,
-      reservationDate: today,
+      reservationDate: day,
     })
     setShowCreateModal(true)
   }
 
   function handleOpenEdit(reservation: Reservation) {
     setEditingReservation(reservation)
+    setOpenedDay(reservation.reservationDate)
     setFormData({
       customerName: reservation.customerName || '',
       customerPhone: reservation.customerPhone || '',
@@ -426,12 +438,19 @@ function ReservationsPageInner() {
   }
 
   async function handleSubmit() {
+    // The day of the company is read again at the moment of the save: a
+    // reservation that was opened before the night of the company belongs to
+    // the new day, unless the person chose another day.
+    const today = tenantToday()
+    const reservationDate =
+      !editingReservation && formData.reservationDate === openedDay ? today : formData.reservationDate
+
     // Validate required fields
     if (!formData.customerName.trim()) {
       toast.error(t('messages.customerNameRequired'))
       return
     }
-    if (!formData.reservationDate) {
+    if (!reservationDate) {
       toast.error(t('messages.dateRequired'))
       return
     }
@@ -454,7 +473,7 @@ function ReservationsPageInner() {
         customerName: formData.customerName.trim(),
         customerPhone: formData.customerPhone.trim() || null,
         customerEmail: formData.customerEmail.trim() || null,
-        reservationDate: formData.reservationDate,
+        reservationDate,
         reservationTime: formData.reservationTime,
         partySize: formData.partySize,
         tableId: formData.tableId || null,
@@ -505,7 +524,8 @@ function ReservationsPageInner() {
   }
 
   function goToToday() {
-    setCalendarWeekStart(new Date(`${today}T00:00:00Z`))
+    const day = tenantToday()
+    setCalendarWeekStart(new Date(`${day}T00:00:00Z`))
   }
 
   // Calendar time slots (10:00 - 22:00)
@@ -798,7 +818,7 @@ function ReservationsPageInner() {
               </div>
               <h3 className="font-semibold text-pp-fg">
                 {formatting.formatMonth(dateToString(weekDays[0]), { style: 'long', includeYear: true })}
-                {weekDays[0].getMonth() !== weekDays[6].getMonth() && (
+                {weekDays[0].getUTCMonth() !== weekDays[6].getUTCMonth() && (
                   <> - {formatting.formatMonth(dateToString(weekDays[6]), { style: 'long', includeYear: true })}</>
                 )}
               </h3>

@@ -218,6 +218,9 @@
     "removeConfirmation": "Are you sure you want to remove \"{name}\" from this recipe?",
     "costHint": "The line cost is calculated from the item's cost price."
   },
+  "errors": {
+    "TABLE_UNAVAILABLE": "The table is no longer available. Choose another table."
+  },
   "orderStatus": {
     "open": "Open",
     "closed": "Closed",
@@ -591,11 +594,6 @@
     "itemsInOrder": "{count, plural, one {{countText} item in order} other {{countText} items in order}}",
     "itemsCount": "{count, plural, one {{countText} item} other {{countText} items}}",
     "addItem": "Add Item",
-    "orderStatus": {
-      "open": "Open",
-      "closed": "Closed",
-      "completed": "Completed"
-    },
     "total": "Total: {amount}",
     "instructionsPlaceholder": "Special instructions (optional)...",
     "searchMenuItems": "Search for menu items",

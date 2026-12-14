@@ -114,7 +114,9 @@ const PLANNED_KEYS: PlannedKey[] = [
   { namespace: 'restaurant', path: 'waitstaff.itemsInOrder' },
   { namespace: 'restaurant', path: 'waitstaff.itemsCount' },
   { namespace: 'restaurant', path: 'waitstaff.addItem' },
-  { namespace: 'restaurant', path: 'waitstaff.orderStatus.open' },
+  { namespace: 'restaurant', path: 'orderStatus.open' },
+  // The refusals of the restaurant, in the namespace of the restaurant.
+  { namespace: 'restaurant', path: 'errors.TABLE_UNAVAILABLE' },
   { namespace: 'restaurant', path: 'waitstaff.total' },
   { namespace: 'restaurant', path: 'waitstaff.messages.createFailed' },
   { namespace: 'restaurant', path: 'waitstaff.messages.orderCreated' },
