@@ -380,9 +380,32 @@ function okResponse(payload: unknown) {
   return { ok: true, status: 200, json: async () => payload } as Response
 }
 
-describe('DailySummaryPage reads the day it shows', () => {
+// The page opens on today in the zone of the tenant (Asia/Kuwait by default).
+// The clock is pinned, once in the morning and once at 21:30Z, when the UTC
+// date is still yesterday in Kuwait (+3): the late-UTC window that failed CI.
+const CLOCKS = [
+  { now: '2026-06-15T09:00:00Z', today: '2026-06-15' },
+  { now: '2026-06-15T21:30:00Z', today: '2026-06-16' },
+]
+
+describe.each(CLOCKS)('DailySummaryPage reads the day it shows (clock $now)', ({ now, today }) => {
   const fetchMock = jest.fn()
-  const today = new Date().toISOString().split('T')[0]
+
+  beforeEach(() => {
+    // Only Date is faked: the page and Testing Library keep real timers.
+    jest.useFakeTimers({
+      now: new Date(now),
+      doNotFake: [
+        'hrtime', 'nextTick', 'performance', 'queueMicrotask', 'requestAnimationFrame',
+        'cancelAnimationFrame', 'requestIdleCallback', 'cancelIdleCallback', 'setImmediate',
+        'clearImmediate', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout',
+      ],
+    })
+  })
+
+  afterEach(() => {
+    jest.useRealTimers()
+  })
 
   beforeAll(() => {
     Element.prototype.getAnimations = () => []
