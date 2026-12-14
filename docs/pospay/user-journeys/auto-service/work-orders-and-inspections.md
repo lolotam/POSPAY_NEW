@@ -15,6 +15,9 @@
 ## الرحلات
 
 ### 1. أمر عمل جديد بخدمة وقطعة
+
+**تنفع على الموقع الحي:** نعم بحذر (بيعمل أوامر عمل وفواتير ومخزون ما بيتمسحوش)
+
 1. «خدمة السيارات» ← «الحركات» ← «أوامر العمل» ← «أمر عمل جديد».
    - **النتيجة:** صفحة «New Work Order»: «VEHICLE & CUSTOMER» (حقلا «Vehicle*» و«Customer*»)، «Odometer In (km)*»، «Priority» (Low / Normal / High / Urgent)، «Warehouse*» (بيتحدد «Main WH(MAIN)»)، «Cost Center*»، «NOTES» («Customer Complaint» و«Diagnosis»)، «SERVICES» و«PARTS» و«ORDER SUMMARY».
 2. اختار «Vehicle*» (بحث، الاختيارات بصيغة `[اللوحة] السنة الماركة الطراز`).
@@ -30,6 +33,9 @@
 7. صفحة أمر العمل (مسودة) هي نموذج قابل للتعديل: نفس الحقول، «Select Technician» + «Assign to All» (يعيّن فني واحد لكل الخدمات)، «DETAILS»، «INSPECTIONS»، «SERVICE HISTORY»، وأزرار «Cancel» و«طباعة» و«Submit».
 
 ### 2. فحص الاستلام (Check-in)
+
+**تنفع على الموقع الحي:** نعم بحذر (بيعمل أوامر عمل وفواتير ومخزون ما بيتمسحوش)
+
 1. من أمر العمل (مسودة) ← «INSPECTIONS» ← «Start Check-in».
    - **النتيجة:** بيتسجّل فحص «Check-in Inspection» حالته «In Progress» بعدّاد «0 Items / 0 Damage / 0 Photos» والعداد «Odometer»، وزر «Continue Inspection». (أول مرة بيفتح بعد ~10 ثواني في بيئة التطوير.)
 2. «Continue Inspection» ← صفحة «Check-in Inspection WO-<رقم>» بتبويبات «Checklist» و«Damage» و«Photos» و«Summary».
@@ -44,6 +50,9 @@
 4. التواريخ والأرقام في بطاقة الفحص أرقام هندية (`١٤‏/١٢‏/٢٠٢٦`، `١٤٬٠٠٠ km`) عكس باقي الصفحة.
 
 ### 3. تقديم الأمر وإصدار الفاتورة
+
+**تنفع على الموقع الحي:** نعم بحذر (بيعمل أوامر عمل وفواتير ومخزون ما بيتمسحوش)
+
 1. «Submit» ← نافذة «Submit Work Order / This will create an invoice for this work order. Are you sure you want to proceed?» ← «Submit & Create Invoice».
    - **النتيجة:** (قد ياخد 10 ثواني في أول مرة) الرسالة «Work order submitted and invoice created»، الحالة «Invoiced»، وبيظهر «Invoice» و«View Invoice» (رابط للفاتورة في المبيعات)، والزر «Get Payment».
 2. «Get Payment».
@@ -51,12 +60,18 @@
 3. «طباعة» ← «معاينة الطباعة - أمر عمل WO-<رقم>»: الحالة والأولوية والعميل والمركبة (اللوحة والسنة) والخدمات والمجموع قبل الضريبة والضريبة والإجمالي وتوقيعي العميل والمسؤول.
 
 ### 4. إلغاء أمر عمل
+
+**تنفع على الموقع الحي:** نعم بحذر (الإلغاء ما بيتراجعش عنه)
+
 1. من أمر عمل مسودة: «Cancel» ← نافذة «Cancel Work Order / تأكيد الإلغاء / لا يمكن التراجع عن هذا الإجراء…».
 2. «نعم، ألغِ المستند» **من غير سبب** ← ما يحصلش حاجة (لازم «سبب الإلغاء *»).
 3. اختار سبب («Customer request»، «Duplicate entry»، «Error in creation»، «Customer no-show»، «Parts not available»، «Scheduling conflict»، «Vehicle not repairable»، «Insurance denied»، «Customer towed vehicle»، «أخرى») ثم «نعم، ألغِ المستند».
    - **النتيجة:** الحالة «Cancelled». (لو محتاج تبقي: «لا، أبقِ المستند نشطاً».)
 
 ### 5. قايمة أوامر العمل
+
+**تنفع على الموقع الحي:** نعم
+
 - «خدمة السيارات» ← «الحركات» ← «أوامر العمل»: فلتر الحالات «جميع الحالات / مسودة / صدرت فاتورته / ملغى»، والأعمدة «رقم الأمر» و«الحالة» و«العميل» و«المركبة» (`[اللوحة] السنة الماركة الطراز`) و«الإجمالي» و«الدفع» («مدفوع» / «غير مدفوع») و«تاريخ الإنشاء».
 
 ## شروط القبول

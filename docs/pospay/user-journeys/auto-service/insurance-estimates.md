@@ -14,6 +14,9 @@
 ## الرحلات
 
 ### 1. شركة تأمين
+
+**تنفع على الموقع الحي:** نعم بحذر (بيعمل تقديرات وأوامر عمل ما بتتمسحش)
+
 1. «خدمة السيارات» ← «البيانات الأساسية» ← «شركات التأمين».
    - **النتيجة:** صفحة «Insurance Company» بأزرار «Add Sri Lankan Insurers» و«Add Company» و«تحديث»، وجدول «List of insurance companies»: «COMPANY» و«CONTACT» و«CLAIM HOTLINE» و«PARTNER» و«THRESHOLD» و«STATUS» و«ACTIONS» (الحالة «نشط»). في الشركة التجريبية 10 شركات سريلانكية جاهزة (AIA Lanka، Ceylinco، SLIC...).
 2. «Add Company» ← نافذة «شركة تأمين جديدة» بثلاث تبويبات:
@@ -25,6 +28,9 @@
 4. أيقونات الصف: «Edit <الاسم>» و«Delete <الاسم>».
 
 ### 2. تقدير تأمين جديد
+
+**تنفع على الموقع الحي:** نعم بحذر (بيعمل تقديرات وأوامر عمل ما بتتمسحش)
+
 1. «الحركات» ← «تقديرات التأمين» ← «تقدير جديد».
    - **النتيجة:** صفحة «New Estimate»: «Estimate Type» («Insurance Claim» أو «Direct Estimate»)، «Vehicle & Customer» («Vehicle *» و«Customer *» و«Odometer In (km) *» و«Warehouse *»)، «Insurance Details» («Insurance Company *» و«Incident Date» و«Policy Number» و«Claim Number»)، «Assessor Details (Optional)» و«Incident Description».
 2. اختار «Insurance Claim»، المركبة (العميل بيتملّى)، «Odometer In (km) *»، المستودع، «Insurance Company *»، «Policy Number»، «Claim Number»، وصف الحادث، **وتاريخ «Incident Date»**، واضغط «Create Estimate».
@@ -32,12 +38,18 @@
    - **النتيجة:** بيفتح `EST-<رقم>` بحالة «Draft» (و«Draft Saved»).
 
 ### 3. بنود التقدير
+
+**تنفع على الموقع الحي:** نعم بحذر (بيعمل تقديرات وأوامر عمل ما بتتمسحش)
+
 1. صفحة التقدير (شاشة كاملة): «Customer» و«Vehicle» و«Insurance Details» و«Estimate Summary» و«Photos & Attachments» و«Assessor».
 2. «Add Service» ← «Search service types...» اختار «Oil Change» (الساعات `1.00` والتعرفة `15.000`) ← «Add».
 3. «Add Part» ← «Search parts...» اختار القطعة (مثال «Brake Pad»، `12.000`) ← «Add». خيار «Reserve Stock» اختياري.
    - **النتيجة:** «Estimate Summary»: «Services (1) 15.000» و«Parts (1) 12.000» و«Original Total 27.000 د.ك»، وحالة كل بند «Pending». كل بند له «Remove <الاسم>».
 
 ### 4. إرسال واعتماد وتحويل
+
+**تنفع على الموقع الحي:** نعم بحذر (بيعمل تقديرات وأوامر عمل ما بتتمسحش)
+
 1. «Submit to Insurance» ← نافذة «Submit Estimate / Are you sure you want to submit EST-… to <الشركة>? This will create a revision snapshot.» ← «Submit».
    - **النتيجة:** الحالة «Submitted»، و«Revision History» `1`، وزر «Assessor Visit». (التنفيذ ممكن ياخد ~10 ثواني في أول مرة.)
 2. «Assessor Visit» من غير مقيّم ← «Please enter assessor information first». اضغط «Add» جنب «Assessor»، اكتب «Name *» و«Phone» و«Email» واضغط «Save & Create» ← «Assessor details saved».

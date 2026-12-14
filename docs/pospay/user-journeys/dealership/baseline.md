@@ -22,6 +22,9 @@
 ## الرحلات
 
 ### 1. خيارات التمويل (مقرض)
+
+**تنفع على الموقع الحي:** نعم بحذر (بيعمل سجلات ما بتتمسحش بسهولة)
+
 1. «المعرض» ← «خيارات التمويل».
    - **النتيجة:** صفحة «Financing Options» وزر «Add Lender»، وجدول (Lender، Loan Type، Rate Range، Term Range، Amount Range، Status، Actions). لو فاضي: «No financing options yet. Add your first lender!».
 2. اضغط «Add Lender».
@@ -30,6 +33,9 @@
    - **النتيجة:** رسالة «Financing option added» وصف جديد بحالة «Active»، ومدة القرض (`12 - 84 mo`) والمبالغ ظاهرة. عمود «Rate Range» ظهر `-` رغم إدخال نسب (راجع الثغرات).
 
 ### 2. شاشات القوائم (استعراض)
+
+**تنفع على الموقع الحي:** نعم
+
 كل شاشة من دي بتفتح بعنوانها وفلتر حالات وجدول وزر الإنشاء، ومعاها رسالة الحالة الفاضية:
 - «كل السيارات»: «Vehicle Inventory»، عدّادات (Total، Available، Reserved، Sold) وفلاتر (All، Available، Reserved، In Preparation، Sold)، زر «Add Vehicle».
 - «مبيعات السيارات»: «Vehicle Sales»، فلتر (Draft، Pending، Completed، Delivered، Cancelled)، زر «New Sale»، أعمدة منها «Sale Price» و«Trade-In» و«Finance Amt».
@@ -39,12 +45,18 @@
 - «تقارير المعرض»: «Dealership Reports» وكل تقرير (Vehicle Aging Report، Profit/Loss per Vehicle ...) عليه «Coming Soon».
 
 ### 3. إضافة مركبة لمخزون المعرض
+
+**تنفع على الموقع الحي:** نعم بحذر (بيعمل سجلات ما بتتمسحش بسهولة)
+
 1. «المعرض» ← «كل السيارات» ← «Add Vehicle».
    - **النتيجة:** نافذة «Add Vehicle» بتبويبات «Basic» و«Details» و«Pricing»: «Stock No» (Auto-generated if empty)، «Status»، «Make *»، «Model *»، «Year *»، «Trim»، «Condition» (New / Used / Certified Pre-Owned)، «Exterior Color»، «Interior Color»، «VIN»، «Mileage»؛ وفي «Pricing»: «Purchase Price» و«Asking Price» و«Minimum Price» مع حساب «COST» و«PROFIT» و«MARGIN» تلقائي (مثال `7,000.000` و`1,500.000` و`21.4%`).
 2. اختار الماركة (مثلًا Toyota) فيتحمّل «Model *»، واختار الموديل واملأ «Year *» والسعر واضغط «Add Vehicle».
    - **النتيجة:** رسالة «Vehicle added to inventory»، والإحصائيات فوق الجدول بتتحدث، وصف جديد فيه «Stock #» تلقائي (مثال `STK-000001`)، والمركبة بالماركة والموديل والسنة (مثال «Honda Accord 2024»)، وآخر أرقام الـVIN، وحالة «Available». أزرار الصف «Edit Honda Accord» و«Delete Honda Accord».
 
 ### 4. تجربة قيادة وتقييم استبدال
+
+**تنفع على الموقع الحي:** نعم بحذر (بيعمل سجلات ما بتتمسحش بسهولة)
+
 1. «المعرض» ← «تجارب القيادة» ← «Schedule Test Drive»: اختار المركبة، اكتب «Customer Name *» و«Phone»، و«Schedule Date *» و«Time» و«Salesperson»، واضغط «Schedule Test Drive».
    - **ملاحظة:** قايمة «Vehicle» بتعرض «STK-000001 - 2024 Honda Accord». «Salesperson» لازم يطابق اسم موظف في الشركة بالظبط (مثال اسم المالك)، وإلا بيرجع رسالة «Salesperson must match one staff member».
    - **النتيجة:** رسالة «Test drive scheduled»، وصف في الجدول بتاريخ ووقت وعميل ورقم تليفونه والمركبة بالماركة والموديل («2024 Honda Accord») واسم «Salesperson» و«30 min» و«Scheduled» وزر «Cancel».
@@ -52,12 +64,18 @@
    - **النتيجة:** رسالة «Trade-in valuation created»، وصف بالماركة والموديل والسنة (مثال «Nissan Altima 2018») و«Good» و«Appraisal Value» `3,500.000` و«Trade-In Allowance» `3,300.000` و«Pending».
 
 ### 5. إضافة وكيل (Dealer)
+
+**تنفع على الموقع الحي:** نعم بحذر (بيعمل سجلات ما بتتمسحش بسهولة)
+
 1. «المعرض» ← «الوكلاء» ← «Add Dealer».
    - **النتيجة:** صفحة «Add Dealer» بنموذج: «Name *»، «Code *»، «Type» (Authorized Dealer)، «Status» (Active)، «Contact Person»، «Territory»، «Email»، «Phone»، «Commission Rate (%)»، «Credit Limit»، «Payment Terms (days)»، وأزرار «Cancel» و«Create Dealer».
 2. اكتب الاسم (مثال «Gulf Motors») والكود (مثال `D-100`) وباقي الحقول، واضغط «Create Dealer».
    - **النتيجة:** رسالة «Dealer created» وبتفتح صفحة الوكيل: تبويبات «Overview» و«Inventory» و«Payments» و«Statement» و«Documents»، و«Dealer Information» (الاسم، الكود، النوع، المنطقة، شروط الدفع 30 days، «ACTIVE Yes») و«Contact Details» و«Contract» و«Financial Summary» وزر «Edit».
 
 ### 6. استيراد مركبة (New Import)
+
+**تنفع على الموقع الحي:** نعم بحذر (بيعمل سجلات ما بتتمسحش بسهولة)
+
 1. «المعرض» ← «مسار الاستيراد» ← «New Import».
    - **النتيجة:** صفحة «New Vehicle Import» (وصف: حساب CIF وجمارك الخليج) بأزرار «Save Import» و«Calculate Taxes» (معطّلين لحد ما الحقول المطلوبة تتملي)، وأقسام: «Vehicle Information» (MAKE، MODEL، YEAR، VIN، ENGINE CC، ENGINE POWER (KW))، «Supplier & References»، «CIF & Customs Components» (FREIGHT COST، FOB VALUE*، CIF CURRENCY، INSURANCE COST، CUSTOMS DUTY RATE (%)، EXCHANGE RATE (TO KWD)*، ADDITIONAL COSTS (KWD))، و«Customs Calculation».
 2. اختار «MAKE» (مثال Toyota) و«MODEL» واكتب «YEAR» و«ENGINE CC» (مثال `2000`) و«FOB VALUE» (مثال `4000`) و«EXCHANGE RATE (TO KWD)» (مثال `0.307`).
