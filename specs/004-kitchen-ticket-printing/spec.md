@@ -210,3 +210,7 @@ Station 5.0 owns submission, withdrawals, reconciliation, settlement, departure 
 Stations 5.6 and 5.7 depend on this browser path for cashier printing during an outage. Offline storage, synchronization and outage recovery remain outside 5.3.
 
 Bill splitting, new charges, kitchen routing, printer discovery, new A4 layouts and changes to financial calculations remain outside this station.
+
+## Known limitation (accepted 2026-12-14)
+
+The first-print mark (`kitchen_orders.printed_at`) is claimed before the browser print dialog opens. A browser cannot tell a confirmed print from a cancelled one (`window.print` and `afterprint` behave the same either way), so if the first print is cancelled, the next print of that batch shows COPY. This is the safe direction: it cannot produce two originals.
