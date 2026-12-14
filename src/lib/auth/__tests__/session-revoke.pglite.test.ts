@@ -335,6 +335,15 @@ describe('the company session ends with the version of the sessions (PGlite)', (
     expect((await refresh(freshToken)).invalid).toBeFalsy()
   })
 
+  it('a linked row whose copy of the password was dropped signs in with the account password (S-14, AC6)', async () => {
+    // The link (the multi-company migration, resolve-user) clears the copy
+    // the row carried: the account holds the one password.
+    await withoutTenant((tx) => tx.update(schema.users).set({ passwordHash: '' }).where(eq(schema.users.id, LINKED_B)))
+
+    expect(await authorizeOnly('linked-b@revoke.test', OLD_PASSWORD)).not.toBeNull()
+    expect(await authorizeOnly('linked-b@revoke.test', 'wrong-password')).toBeNull()
+  })
+
   it('the Google link ends the sessions opened with the dropped password', async () => {
     const token = await signIn('linked-c@revoke.test', OLD_PASSWORD)
 

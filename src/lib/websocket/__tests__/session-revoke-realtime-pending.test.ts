@@ -543,4 +543,41 @@ describe('#6b round 3, P1 (b): a pending connection receives no event', () => {
 
     ws.close()
   })
+
+  it('the session sweep never closes a connection that re-authenticated while its read was in flight (PR #227 bot P2)', async () => {
+    const uid = 'user-ws-sweep-reauth'
+    const scope = controlledLoader<ScopeState>()
+    wsManager.setScopeLoader(scope.loader)
+
+    const ws = new FakeWebSocket()
+    openConnectionForMessages(ws)
+    sendAuthenticate(ws, signWsToken('account-sweep', uid, 0))
+    ;(await readAt(scope.reads, 0)).release({ active: true, scope: COMPANY_SCOPE, sessionVersion: 0 })
+    ;(await readAt(scope.reads, 1)).release({ active: true, scope: COMPANY_SCOPE, sessionVersion: 0 })
+    await settle()
+    expect(ws.closedWith).toBeNull()
+
+    // The sweep reads the sessions of the connection as it was (version 0)...
+    const sweep = (wsManager as unknown as { sweepSessionVersions: () => Promise<void> }).sweepSessionVersions()
+    const sweepRead = await readAt(scope.reads, 2)
+
+    // ...and a re-authentication with the new version completes meanwhile, on
+    // the same connection object.
+    sendAuthenticate(ws, signWsToken('account-sweep', uid, 1))
+    ;(await readAt(scope.reads, 3)).release({ active: true, scope: COMPANY_SCOPE, sessionVersion: 1 })
+    ;(await readAt(scope.reads, 4)).release({ active: true, scope: COMPANY_SCOPE, sessionVersion: 1 })
+    await settle()
+
+    // The read the sweep started answers with the new version: it ends the
+    // context it read, never the new one.
+    sweepRead.release({ active: true, scope: COMPANY_SCOPE, sessionVersion: 1 })
+    await sweep
+    await settle()
+
+    expect(ws.closedWith).toBeNull()
+    notifyDataChange(TENANT_ID, 'sale', 'created', 'sale-after-sweep', { total: 1 }, [BRANCH_A])
+    expect(eventIds(ws.sent)).toContain('sale-after-sweep')
+
+    ws.close()
+  })
 })

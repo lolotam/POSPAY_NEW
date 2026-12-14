@@ -166,6 +166,13 @@ export type ResourceBranchLoader = (
   id: string
 ) => Promise<string | null>
 
+/** A connection the session sweep read, with the generation of its authentication. */
+interface SweptConnection {
+  ws?: AuthenticatedClient
+  sse?: SSEClient
+  generation?: number
+}
+
 class WebSocketManager {
   private wss: WebSocketServer | null = null
   private clients: Map<WebSocket, AuthenticatedClient> = new Map()
@@ -823,7 +830,7 @@ class WebSocketManager {
         tenantId: string
         uid: string
         version: number
-        connections: Array<{ ws?: AuthenticatedClient; sse?: SSEClient }>
+        connections: SweptConnection[]
       }
     >()
     const accountGroups = new Map<
@@ -831,14 +838,14 @@ class WebSocketManager {
       {
         accountId: string
         state: ConnectionScopeState
-        connections: Array<{ ws?: AuthenticatedClient; sse?: SSEClient }>
+        connections: SweptConnection[]
       }
     >()
 
     const collect = (
       tenantId: string | undefined,
       state: ConnectionScopeState,
-      connection: { ws?: AuthenticatedClient; sse?: SSEClient }
+      connection: SweptConnection
     ) => {
       // S-03 (round 3): an account-mode connection has no row of a company
       // behind it; it is swept against the account and the rows linked to it.
@@ -864,16 +871,24 @@ class WebSocketManager {
       }
     }
 
-    this.clients.forEach((client) => collect(client.tenantId, client, { ws: client }))
+    // The generation of the authentication the sweep read is kept with the
+    // connection: a re-authentication that completes while the read is in
+    // flight reuses the same object, so only the generation tells them apart.
+    this.clients.forEach((client) =>
+      collect(client.tenantId, client, { ws: client, generation: this.authGenerations.get(client.ws) })
+    )
     this.sseClients.forEach((client) => collect(client.tenantId, client, { sse: client }))
     if (groups.size === 0 && accountGroups.size === 0) return
 
     this.versionSweepRunning = true
     try {
-      const closeAll = (connections: Array<{ ws?: AuthenticatedClient; sse?: SSEClient }>) => {
-        for (const { ws, sse } of connections) {
+      const closeAll = (connections: SweptConnection[]) => {
+        for (const { ws, sse, generation } of connections) {
           // A connection that is no longer registered was closed meanwhile.
           if (ws && this.clients.get(ws.ws) !== ws) continue
+          // A connection that re-authenticated meanwhile is a new context the
+          // sweep did not read: it is left to the next sweep.
+          if (ws && this.isStaleAuthAttempt(ws.ws, generation ?? 0)) continue
           if (sse && this.sseClients.get(sse.id) !== sse) continue
           this.closeConnection(ws, sse, 'Session ended')
         }

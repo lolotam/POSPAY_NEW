@@ -128,13 +128,23 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
             throw new Error('Invalid credentials')
           }
 
-          // 3. Validate password against users.passwordHash. An empty hash (cleared by a Google
-          // link of an unverified account) must never reach bcrypt: reject like a wrong password.
-          if (!user.passwordHash) {
+          // 3. Validate the password. A row linked to an account signs in with
+          // the account password (AC6): the account holds the one hash, and a
+          // link clears the copy the row carried (S-14). An unlinked row uses
+          // its own hash. An empty hash (cleared by a Google link of an
+          // unverified account, on the account and its rows alike) must never
+          // reach bcrypt: reject like a wrong password.
+          const passwordHash = user.accountId
+            ? (await db.query.accounts.findFirst({
+                where: eq(accounts.id, user.accountId),
+                columns: { passwordHash: true },
+              }))?.passwordHash
+            : user.passwordHash
+          if (!passwordHash) {
             await recordFailedAttempt(email)
             throw new Error('Invalid credentials')
           }
-          const isValidPassword = await bcrypt.compare(password, user.passwordHash)
+          const isValidPassword = await bcrypt.compare(password, passwordHash)
           if (!isValidPassword) {
             await recordFailedAttempt(email)
             throw new Error('Invalid credentials')
