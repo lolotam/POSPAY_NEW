@@ -85,17 +85,23 @@ interface GlobalSearchProps {
 }
 
 /**
- * The device can use the keyboard shortcut: it has a fine pointer that can
- * hover (a mouse or a trackpad). A phone or a tablet without one shows no
- * hint, since it has no keyboard to type the shortcut on.
+ * The hint of the shortcut shows on a device with a fine pointer that can
+ * hover (a mouse or a trackpad), the usual sign of a desktop with a keyboard.
+ * A phone or a tablet without one shows no hint. A tablet with a keyboard but
+ * no pointer still has the shortcut itself; only the hint is left out.
  */
 const KEYBOARD_DEVICE = '(hover: hover) and (pointer: fine)'
 
 const subscribeToPlatform = (onChange: () => void) => {
   if (typeof window.matchMedia !== 'function') return () => {}
   const query = window.matchMedia(KEYBOARD_DEVICE)
-  query.addEventListener('change', onChange)
-  return () => query.removeEventListener('change', onChange)
+  // Safari before 14 has only the old listener methods of MediaQueryList.
+  if (typeof query.addEventListener === 'function') {
+    query.addEventListener('change', onChange)
+    return () => query.removeEventListener('change', onChange)
+  }
+  query.addListener(onChange)
+  return () => query.removeListener(onChange)
 }
 
 /** The platform of the browser, without the deprecated navigator.platform. */
@@ -106,7 +112,7 @@ function browserPlatform(): string {
 
 /** The hint of the shortcut, or '' on a device that cannot type it. */
 const getSearchShortcut = () => {
-  if (typeof window.matchMedia === 'function' && !window.matchMedia(KEYBOARD_DEVICE).matches) return ''
+  if (typeof window.matchMedia !== 'function' || !window.matchMedia(KEYBOARD_DEVICE).matches) return ''
   return /Mac/i.test(browserPlatform()) ? '⌘K' : 'Ctrl+K'
 }
 

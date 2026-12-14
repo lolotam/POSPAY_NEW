@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react'
+import { act, screen } from '@testing-library/react'
 import { renderWithIntl } from '@/test-utils/intl'
 import { GlobalSearch } from '@/components/layout/GlobalSearch'
 
@@ -56,5 +56,46 @@ describe('the shortcut hint of the search (touch devices)', () => {
     expect(add).toHaveBeenCalledWith('change', expect.any(Function))
     unmount()
     expect(remove).toHaveBeenCalledWith('change', add.mock.calls[0][1])
+  })
+
+  it('follows the device when its pointer changes', () => {
+    let matches = false
+    let listener: (() => void) | undefined
+    window.matchMedia = jest.fn().mockImplementation((query: string) => ({
+      get matches() { return matches },
+      media: query,
+      addEventListener: (_: string, next: () => void) => { listener = next },
+      removeEventListener: jest.fn(),
+    })) as unknown as typeof window.matchMedia
+    Object.defineProperty(navigator, 'userAgent', { value: WINDOWS, configurable: true })
+    renderWithIntl(<GlobalSearch />, { locale: 'en' })
+    expect(screen.getByPlaceholderText('Search...')).toBeInTheDocument()
+    matches = true
+    act(() => listener?.())
+    expect(screen.getByPlaceholderText('Search... (Ctrl+K)')).toBeInTheDocument()
+  })
+
+  it('uses the old listener methods where MediaQueryList has no addEventListener', () => {
+    const addListener = jest.fn()
+    const removeListener = jest.fn()
+    window.matchMedia = jest.fn().mockImplementation((query: string) => ({
+      matches: true, media: query, addListener, removeListener,
+    })) as unknown as typeof window.matchMedia
+    const { unmount } = renderWithIntl(<GlobalSearch />, { locale: 'en' })
+    expect(addListener).toHaveBeenCalled()
+    unmount()
+    expect(removeListener).toHaveBeenCalledWith(addListener.mock.calls[0][0])
+  })
+
+  it('shows no hint where the browser has no matchMedia', () => {
+    const original = window.matchMedia
+    // The browser of the case has no matchMedia.
+    window.matchMedia = undefined as unknown as typeof window.matchMedia
+    try {
+      renderWithIntl(<GlobalSearch />, { locale: 'en' })
+      expect(screen.getByPlaceholderText('Search...')).toBeInTheDocument()
+    } finally {
+      window.matchMedia = original
+    }
   })
 })
