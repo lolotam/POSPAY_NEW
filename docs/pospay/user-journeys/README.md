@@ -14,7 +14,8 @@ docs/pospay/user-journeys/
 │   ├── pos-core.md               الوردية ونقطة البيع (فتح، بيع، إبطال، إغلاق)
 │   ├── settings.md               الإعدادات والفروع والمستودعات
 │   ├── users-and-roles.md        الموظفين والأدوار
-│   └── subscription.md           الاشتراك والفوترة
+│   ├── subscription.md           الاشتراك والفوترة
+│   └── payment-links.md          بوابات الدفع ورابط الدفع أونلاين
 ├── retail/                (التجزئة)
 │   └── baseline.md · stock-transfers-and-stocktakes.md
 ├── supermarket/           (السوبرماركت)
