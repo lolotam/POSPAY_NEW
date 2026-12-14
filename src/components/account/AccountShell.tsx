@@ -75,6 +75,7 @@ export function AccountShell({ children, announcement }: AccountShellProps) {
   const [lastMove, setLastMove] = useState({ pathname, isMdUp, isTablet })
 
   const tabletToggleRef = useRef<HTMLButtonElement>(null)
+  const desktopToggleRef = useRef<HTMLButtonElement>(null)
   const overlayRef = useRef<HTMLDivElement>(null)
   /** The control that opened the overlay, so the focus can go back to it. */
   const overlayOpenerRef = useRef<HTMLElement | null>(null)
@@ -162,10 +163,12 @@ export function AccountShell({ children, announcement }: AccountShellProps) {
   useEffect(() => {
     if (tabletOverlayOpen) return
     const opener = overlayOpenerRef.current
+    // Nothing opened the overlay, so there is no focus to return (first render).
+    if (!opener) return
     overlayOpenerRef.current = null
     // A hidden opener (the tablet toggle after a resize to xl) cannot take the
     // focus, so the focus goes to the page instead of getting lost.
-    if (opener?.isConnected && opener.offsetParent !== null) opener.focus()
+    if (opener.isConnected && opener.offsetParent !== null) opener.focus()
     else document.getElementById('account-main')?.focus()
   }, [tabletOverlayOpen])
 
@@ -245,6 +248,7 @@ export function AccountShell({ children, announcement }: AccountShellProps) {
 
       {hasSidebar ? (
         <Button
+          ref={desktopToggleRef}
           data-variant="ghost"
           aria-label={tNav('toggleSidebar')}
           title={tNav('toggleSidebar')}
@@ -357,7 +361,11 @@ export function AccountShell({ children, announcement }: AccountShellProps) {
               sections={activeSections}
               isActive={isSidebarHrefActive}
               collapsed={sidebarCollapsed}
-              onCollapsedChange={setCollapsed}
+              onCollapsedChange={(next) => {
+                setCollapsed(next)
+                // The collapsed sidebar is inert, so the focus moves to the top bar toggle.
+                if (next) desktopToggleRef.current?.focus()
+              }}
               collapseLabel={tNav('collapseSidebar')}
             />
           </div>
