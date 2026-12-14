@@ -1,9 +1,11 @@
 'use client'
+
+import { useTranslations } from 'next-intl'
+import { labelKey } from '../_components/dealership-labels'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 import { useFormatting } from '@/hooks/useFormatting'
 
 import { useState, useCallback, useEffect } from 'react'
-import { displayMoney } from '@/lib/utils/money-values'
 import Link from 'next/link'
 import { Plus, Car, Filter } from 'lucide-react'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
@@ -42,13 +44,14 @@ const statusColors: Record<string, string> = {
   sold: 'bg-pp-success-soft text-pp-success',
 }
 
-const statusLabels: Record<string, string> = {
-  allocated: 'Allocated',
-  returned: 'Returned',
-  sold: 'Sold',
-}
+const statusLabels = {
+  allocated: 'allocations.allocated',
+  returned: 'allocations.returned',
+  sold: 'shared.sold',
+} as const
 
 function DealerAllocationsPageInner() {
+  const t = useTranslations('dealership')
   const formatting = useFormatting()
   const { tenantSlug, currency } = useCompany()
   const [statusFilter, setStatusFilter] = useState<string>('all')
@@ -94,15 +97,15 @@ function DealerAllocationsPageInner() {
   }, [fetchDealers])
 
   const statusTabs = [
-    { key: 'all', label: 'All' },
-    { key: 'allocated', label: 'Allocated' },
-    { key: 'returned', label: 'Returned' },
-    { key: 'sold', label: 'Sold' },
+    { key: 'all', label: t('shared.all') },
+    { key: 'allocated', label: t('allocations.allocated') },
+    { key: 'returned', label: t('allocations.returned') },
+    { key: 'sold', label: t('shared.sold') },
   ]
 
   function formatAmount(value: string | null, currency: string): string {
     if (!value) return '-'
-    return displayMoney(value, currency)
+    return formatting.formatMoney(value, { currency, symbol: false })
   }
 
   function formatDate(value: string | null): string {
@@ -112,9 +115,9 @@ function DealerAllocationsPageInner() {
 
   return (
     <ListPageLayout
-      module="Dealership"
+      module={t('shared.module')}
       moduleHref="/dealership/inventory"
-      title="Dealer Allocations"
+      title={t('allocations.title')}
       actionContent={
         <div className="flex items-center gap-2">
           <Link
@@ -122,14 +125,14 @@ function DealerAllocationsPageInner() {
             className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
           >
             <Plus size={16} />
-            New Allocation
+            {t('allocations.newAllocation')}
           </Link>
         </div>
       }
       search={search}
       setSearch={setSearch}
       onRefresh={refresh}
-      searchPlaceholder="Search by stock #, dealer..."
+      searchPlaceholder={t('allocations.searchByStockDealer')}
     >
       {/* Filter Tabs + Dealer Filter */}
       <div className="px-4 pb-2 space-y-2">
@@ -162,7 +165,7 @@ function DealerAllocationsPageInner() {
               }}
               className="min-h-[44px] xl:min-h-0 text-sm border border-pp-border-strong rounded px-2 py-1.5 bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring"
             >
-              <option value="">All Dealers</option>
+              <option value="">{t('allocations.allDealers')}</option>
               {dealerOptions.map((d) => (
                 <option key={d.id} value={d.id}>
                   {d.code} - {d.name}
@@ -176,21 +179,21 @@ function DealerAllocationsPageInner() {
       {/* Table */}
       <div className="bg-pp-surface rounded border border-pp-border list-container-xl overflow-x-auto mx-4">
         <table className="w-full text-xs sm:text-sm">
-          <caption className="sr-only">Dealer allocations list</caption>
+          <caption className="sr-only">{t('allocations.dealerAllocationsList')}</caption>
           <thead className="bg-pp-surface-2 table-sticky-header">
             <tr>
-              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Vehicle</th>
-              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Dealer</th>
-              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Allocated Date</th>
-              <th scope="col" className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-muted">Asking Price</th>
-              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Status</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('shared.vehicle')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('shared.dealer')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('allocations.allocatedDate')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('shared.askingPrice')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('shared.status')}</th>
             </tr>
           </thead>
           <tbody>
             {allocations.length === 0 ? (
               <tr>
                 <td colSpan={5} className="px-4 py-8 text-center text-pp-fg-muted">
-                  {loading ? 'Loading...' : search ? 'No allocations match your search' : 'No dealer allocations yet. Create your first allocation!'}
+                  {loading ? t('shared.loading') : search ? t('allocations.noAllocationsMatchYourSearch') : t('allocations.noDealerAllocationsYetCreateYourFirst')}
                 </td>
               </tr>
             ) : (
@@ -207,7 +210,7 @@ function DealerAllocationsPageInner() {
                           href={`/c/${tenantSlug}/dealership/inventory/${alloc.vehicleInventoryId}`}
                           className="font-medium text-pp-accent hover:underline"
                         >
-                          {alloc.stockNo ? <bdi dir="ltr">{alloc.stockNo}</bdi> : 'N/A'}
+                          {alloc.stockNo ? <bdi dir="ltr">{alloc.stockNo}</bdi> : t('allocations.nA')}
                         </Link>
                         {alloc.vehicleDescription && (
                           <div className="text-xs text-pp-fg-muted">{alloc.vehicleDescription}</div>
@@ -229,11 +232,11 @@ function DealerAllocationsPageInner() {
                   </td>
                   <td className="px-4 py-3">
                     <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${statusColors[alloc.status] || 'bg-pp-surface-2 text-pp-fg-soft'}`}>
-                      {statusLabels[alloc.status] || alloc.status}
+                      {t(labelKey(statusLabels, alloc.status))}
                     </span>
                     {alloc.status === 'returned' && alloc.returnedAt && (
                       <div className="text-xs text-pp-fg-muted mt-0.5">
-                        Returned {formatDate(alloc.returnedAt)}
+                        {t('allocations.returnedOn', { date: formatDate(alloc.returnedAt) })}
                       </div>
                     )}
                   </td>

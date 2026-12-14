@@ -1,5 +1,8 @@
 'use client'
 
+import { useLocale, useTranslations } from 'next-intl'
+import { documentStatusKeys, documentTypeKeys, labelKey, localizeApiError } from '../../_components/dealership-labels'
+
 import { useState, useCallback, use } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
@@ -15,7 +18,7 @@ import { PageLoading } from '@/components/ui/loading-spinner'
 import { toast } from '@/components/ui/toast'
 import { DocumentCommentsAndActivity } from '@/components/ui/document-comments'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
-import { compareMoneyExact, formatMoney, sumMoney } from '@/lib/money'
+import { compareMoneyExact, sumMoney } from '@/lib/money'
 import { formatImportMoney } from '@/lib/dealership/import-currencies'
 import { useFormatting } from '@/hooks/useFormatting'
 import {
@@ -86,16 +89,18 @@ const statusColors: Record<string, string> = {
   registered: 'bg-pp-surface text-pp-success border border-pp-success',
 }
 
-const statusLabels: Record<string, string> = {
-  pending: 'Pending',
-  in_transit: 'In Transit',
-  at_port: 'At Port',
-  customs_clearing: 'Customs Clearing',
-  cleared: 'Cleared',
-  registered: 'Registered',
-}
+const statusLabels = {
+  pending: 'shared.pending',
+  in_transit: 'shared.inTransit',
+  at_port: 'importsDetail.atPort',
+  customs_clearing: 'importsDetail.customsClearing',
+  cleared: 'importsDetail.cleared',
+  registered: 'importsDetail.registered',
+} as const
 
 function ImportDetailPageInner({ params }: { params: Promise<{ slug: string; id: string }> }) {
+  const t = useTranslations('dealership')
+  const locale = useLocale()
   const { id } = use(params)
   const router = useRouter()
   const { tenantSlug } = useCompany()
@@ -107,9 +112,9 @@ function ImportDetailPageInner({ params }: { params: Promise<{ slug: string; id:
   const [activeTab, setActiveTab] = useState('overview')
 
   const tabs = [
-    { id: 'overview', label: 'Overview' },
-    { id: 'documents', label: 'Documents' },
-    { id: 'timeline', label: 'Timeline' },
+    { id: 'overview', label: t('importsDetail.overview') },
+    { id: 'documents', label: t('importsDetail.documents') },
+    { id: 'timeline', label: t('importsDetail.timeline') },
   ]
 
   const fetchData = useCallback(async () => {
@@ -119,16 +124,16 @@ function ImportDetailPageInner({ params }: { params: Promise<{ slug: string; id:
         const d = await res.json()
         setData(d)
       } else {
-        toast.error('Import record not found')
+        toast.error(t('importsDetail.importRecordNotFound'))
         router.push(`/c/${tenantSlug}/dealership/imports`)
       }
     } catch (error) {
       console.error('Failed to fetch import:', error)
-      toast.error('Error loading import record')
+      toast.error(t('importsDetail.errorLoadingImportRecord'))
     } finally {
       setLoading(false)
     }
-  }, [id, router, tenantSlug])
+  }, [id, router, t, tenantSlug])
 
   const fetchDocuments = useCallback(async () => {
     try {
@@ -148,22 +153,22 @@ function ImportDetailPageInner({ params }: { params: Promise<{ slug: string; id:
   async function handleDelete() {
     const res = await fetch(`/api/vehicle-imports/${id}`, { method: 'DELETE' })
     if (res.ok) {
-      toast.success('Import record deleted')
+      toast.success(t('importsDetail.importRecordDeleted'))
       router.push(`/c/${tenantSlug}/dealership/imports`)
     } else {
       const err = await res.json()
-      toast.error(err.error || 'Failed to delete import')
+      toast.error(localizeApiError(locale, err.error, t) || t('importsDetail.failedToDeleteImport'))
     }
   }
 
   if (loading) {
-    return <PageLoading text="Loading import details..." />
+    return <PageLoading text={t('importsDetail.loadingImportDetails')} />
   }
 
   if (!data) {
     return (
       <div className="flex items-center justify-center h-64">
-        <p className="text-pp-fg-muted">Import record not found</p>
+        <p className="text-pp-fg-muted">{t('importsDetail.importRecordNotFound')}</p>
       </div>
     )
   }
@@ -174,12 +179,12 @@ function ImportDetailPageInner({ params }: { params: Promise<{ slug: string; id:
     <div className="space-y-6">
       {/* Breadcrumb */}
       <div className="flex items-center gap-2 text-sm text-pp-fg-muted flex-wrap">
-        <Link href={`/c/${tenantSlug}/dashboard`} className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 hover:text-pp-accent" aria-label="Dashboard">
+        <Link href={`/c/${tenantSlug}/dashboard`} className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 hover:text-pp-accent" aria-label={t('shared.dashboard')}>
           <Home size={14} />
         </Link>
         <ChevronRight size={14} className="rtl:-scale-x-100" />
         <Link href={`/c/${tenantSlug}/dealership/imports`} className="hover:text-pp-accent">
-          Vehicle Imports
+          {t('importsDetail.title')}
         </Link>
         <ChevronRight size={14} className="rtl:-scale-x-100" />
         <span className="text-pp-fg font-medium"><bdi dir="ltr">{data.importNo}</bdi></span>
@@ -198,12 +203,16 @@ function ImportDetailPageInner({ params }: { params: Promise<{ slug: string; id:
             <div className="flex items-center gap-3 flex-wrap">
               <h1 className="text-2xl font-bold text-pp-fg"><bdi dir="ltr">{data.importNo}</bdi></h1>
               <span className={`px-2.5 py-1 rounded-full text-xs font-medium ${statusColors[data.status] || 'bg-pp-surface-2 text-pp-fg-soft'}`}>
-                {statusLabels[data.status] || data.status}
+                {t(labelKey(statusLabels, data.status))}
               </span>
             </div>
             <p className="text-sm text-pp-fg-muted mt-1">
-              {data.importCountry ? `From ${data.importCountry}` : 'Vehicle Import Record'}
-              {data.portOfEntry ? ` via ${data.portOfEntry}` : ''}
+              {t('importsDetail.origin', {
+                origin: data.importCountry ? 'country' : 'other',
+                country: data.importCountry ?? '',
+                hasPort: data.portOfEntry ? 'yes' : 'no',
+                port: data.portOfEntry ?? '',
+              })}
             </p>
           </div>
         </div>
@@ -244,16 +253,16 @@ function ImportDetailPageInner({ params }: { params: Promise<{ slug: string; id:
         if (canDelete) {
           a.push({
             key: 'delete',
-            label: 'Delete',
+            label: t('shared.delete'),
             icon: <Trash2 size={14} />,
             variant: 'danger',
             position: 'left',
             onClick: handleDelete,
             confirmation: {
-              title: 'Delete Import Record',
-              message: `Are you sure you want to delete import ${data.importNo}? This action cannot be undone.`,
+              title: t('importsDetail.deleteImportRecord'),
+              message: t('importsDetail.areYouSureYouWantToDelete', { importNo: data.importNo }),
               variant: 'danger',
-              confirmText: 'Delete',
+              confirmText: t('shared.delete'),
             },
           })
         }
@@ -271,6 +280,7 @@ function OverviewTab({
   data: VehicleImport
   companyCurrency: string
 }) {
+  const t = useTranslations('dealership')
   // The formatting of the screen: the instant of the import is read in the
   // effective zone of the tenant. The amounts of the import keep the
   // currency path of PM3: they are the money of the import, not the money of
@@ -301,9 +311,9 @@ function OverviewTab({
         <div className="lg:col-span-2 p-4 bg-pp-warning-soft border border-pp-warning/40 rounded flex items-start gap-3">
           <AlertCircle size={18} className="text-pp-warning shrink-0 mt-0.5" />
           <div className="text-sm text-pp-fg">
-            <p className="font-semibold">Legacy Sri Lankan calculation (LKR)</p>
+            <p className="font-semibold">{t('importsDetail.legacySriLankanCalculationLkr')}</p>
             <p className="text-pp-fg-soft mt-0.5">
-              These stored local figures are historical LKR amounts from before the GCC customs update. Recalculate with a new exchange rate to convert them into {companyCurrency}.
+              {t('importsDetail.legacyExplanation', { currency: companyCurrency })}
             </p>
           </div>
         </div>
@@ -314,17 +324,17 @@ function OverviewTab({
         <div className="bg-pp-surface rounded border border-pp-border">
           <div className="px-4 py-3 border-b border-pp-border flex items-center gap-2">
             <DollarSign size={18} className="text-pp-success" />
-            <h2 className="text-base font-semibold text-pp-fg">CIF Breakdown</h2>
+            <h2 className="text-base font-semibold text-pp-fg">{t('importsDetail.cifBreakdown')}</h2>
           </div>
           <div className="p-4 space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <ValueCard label="FOB Value" value={data.fobValue} currency={cifCurrency} />
-              <ValueCard label="Freight" value={data.freightCost} currency={cifCurrency} />
-              <ValueCard label="Insurance" value={data.insuranceCost} currency={cifCurrency} />
+              <ValueCard label={t('importsDetail.fobValue')} value={data.fobValue} currency={cifCurrency} />
+              <ValueCard label={t('importsDetail.freight')} value={data.freightCost} currency={cifCurrency} />
+              <ValueCard label={t('importsDetail.insurance')} value={data.insuranceCost} currency={cifCurrency} />
             </div>
             <hr className="border-pp-border" />
             <div className="flex justify-between items-center">
-              <span className="text-sm text-pp-fg-muted">CIF Value ({cifCurrency})</span>
+              <span className="text-sm text-pp-fg-muted">{t('shared.cifValueCurrency', { currency: cifCurrency })}</span>
               <span className="font-semibold text-pp-fg tabular-nums">
                 {data.cifValue != null
                   ? <bdi dir="ltr">{formatImportMoney(data.cifValue, cifCurrency)}</bdi>
@@ -333,20 +343,20 @@ function OverviewTab({
             </div>
             <div className="flex justify-between items-center">
               <span className="text-sm text-pp-fg-muted">
-                Exchange rate (to {localCurrency})
+                {t('shared.exchangeRateTo', { currency: localCurrency })}
               </span>
               <span className="text-sm text-pp-fg-soft tabular-nums">
                 {data.exchangeRate != null
-                  ? <>1 {cifCurrency} = {localCurrency} <bdi dir="ltr">{data.exchangeRate}</bdi></>
+                  ? t.rich('shared.exchangeEquation', { source: cifCurrency, target: localCurrency, rate: formatting.context.locale === 'en' ? data.exchangeRate : formatting.formatQuantity(data.exchangeRate), amount: (value) => <bdi dir="ltr">{value}</bdi> })
                   : '-'}
               </span>
             </div>
             <div className="p-3 bg-pp-info-soft rounded border border-pp-info/30">
               <div className="flex justify-between items-center">
-                <span className="text-sm font-medium text-pp-fg-soft">CIF Value ({localCurrency})</span>
+                <span className="text-sm font-medium text-pp-fg-soft">{t('shared.cifValueCurrency', { currency: localCurrency })}</span>
                 <span className="text-lg font-bold text-pp-info tabular-nums">
                   {data.cifValueLocal != null
-                    ? <bdi dir="ltr">{formatMoney(data.cifValueLocal, localCurrency)}</bdi>
+                    ? <bdi dir="ltr">{formatting.formatMoney(data.cifValueLocal, { currency: localCurrency })}</bdi>
                     : '-'}
                 </span>
               </div>
@@ -358,18 +368,18 @@ function OverviewTab({
         <div className="bg-pp-surface rounded border border-pp-border">
           <div className="px-4 py-3 border-b border-pp-border flex items-center gap-2">
             <Ship size={18} className="text-pp-info" />
-            <h2 className="text-base font-semibold text-pp-fg">Tracking Information</h2>
+            <h2 className="text-base font-semibold text-pp-fg">{t('importsDetail.trackingInformation')}</h2>
           </div>
           <div className="p-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <InfoField label="Bill of Lading No" value={data.billOfLadingNo} icon={<Hash size={14} />} mono />
-              <InfoField label="LC No" value={data.lcNo} icon={<FileCheck size={14} />} mono />
-              <InfoField label="Customs Declaration No" value={data.customsDeclarationNo} icon={<FileText size={14} />} mono />
-              <InfoField label="Port of Entry" value={data.portOfEntry} icon={<MapPin size={14} />} />
-              <InfoField label="Import Country" value={data.importCountry} />
-              <InfoField label="Registration No" value={data.registrationNo} mono />
-              <InfoField label="Arrival Date" value={data.arrivalDate} icon={<Calendar size={14} />} />
-              <InfoField label="Clearance Date" value={data.clearanceDate} icon={<Calendar size={14} />} />
+              <InfoField label={t('importsDetail.billOfLadingNo')} value={data.billOfLadingNo} icon={<Hash size={14} />} mono />
+              <InfoField label={t('importsDetail.lcNo')} value={data.lcNo} icon={<FileCheck size={14} />} mono />
+              <InfoField label={t('importsDetail.customsDeclarationNo')} value={data.customsDeclarationNo} icon={<FileText size={14} />} mono />
+              <InfoField label={t('importsDetail.portOfEntry')} value={data.portOfEntry} icon={<MapPin size={14} />} />
+              <InfoField label={t('importsDetail.importCountry')} value={data.importCountry} />
+              <InfoField label={t('importsDetail.registrationNo')} value={data.registrationNo} mono />
+              <InfoField label={t('importsDetail.arrivalDate')} value={data.arrivalDate ? (formatting.context.locale === 'en' ? data.arrivalDate : formatting.formatCivilDate(data.arrivalDate)) : null} icon={<Calendar size={14} />} />
+              <InfoField label={t('importsDetail.clearanceDate')} value={data.clearanceDate ? (formatting.context.locale === 'en' ? data.clearanceDate : formatting.formatCivilDate(data.clearanceDate)) : null} icon={<Calendar size={14} />} />
             </div>
           </div>
         </div>
@@ -378,14 +388,14 @@ function OverviewTab({
         <div className="bg-pp-surface rounded border border-pp-border">
           <div className="px-4 py-3 border-b border-pp-border flex items-center gap-2">
             <FileText size={18} className="text-pp-fg-muted" />
-            <h2 className="text-base font-semibold text-pp-fg">Vehicle Specifications</h2>
+            <h2 className="text-base font-semibold text-pp-fg">{t('importsDetail.vehicleSpecifications')}</h2>
           </div>
           <div className="p-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <InfoField label="Year of Manufacture" value={data.yearOfManufacture?.toString()} />
-              <InfoField label="Engine Capacity" value={data.engineCapacityCc ? `${data.engineCapacityCc} cc` : null} />
-              <InfoField label="Engine Power" value={data.enginePowerKw ? `${data.enginePowerKw} kW` : null} />
-              <InfoField label="HS Code" value={data.hsCode} mono />
+              <InfoField label={t('importsDetail.yearOfManufacture')} value={data.yearOfManufacture?.toString()} />
+              <InfoField label={t('importsDetail.engineCapacity')} value={data.engineCapacityCc ? t('importsDetail.capacityCc', { value: formatting.context.locale === 'en' ? data.engineCapacityCc : formatting.formatCount(data.engineCapacityCc) }) : null} />
+              <InfoField label={t('importsDetail.enginePower')} value={data.enginePowerKw ? t('importsDetail.powerKw', { value: formatting.context.locale === 'en' ? data.enginePowerKw : formatting.formatQuantity(data.enginePowerKw) }) : null} />
+              <InfoField label={t('importsDetail.hsCode')} value={data.hsCode} mono />
             </div>
           </div>
         </div>
@@ -397,57 +407,57 @@ function OverviewTab({
         <div className="bg-pp-surface rounded border border-pp-border">
           <div className="px-4 py-3 border-b border-pp-border flex items-center gap-2">
             <FileText size={18} className="text-pp-warning" />
-            <h2 className="text-base font-semibold text-pp-fg">Customs Breakdown</h2>
+            <h2 className="text-base font-semibold text-pp-fg">{t('importsDetail.customsBreakdown')}</h2>
           </div>
           <div className="p-4">
             {hasCalculation ? (
               <div className="space-y-3">
                 <div className="flex justify-between items-center text-sm">
-                  <span className="text-pp-fg-soft">CIF ({localCurrency})</span>
+                  <span className="text-pp-fg-soft">{t('shared.cifCurrency', { currency: localCurrency })}</span>
                   <span className="text-pp-fg font-medium tabular-nums">
                     {data.cifValueLocal != null
-                      ? <bdi dir="ltr">{formatMoney(data.cifValueLocal, localCurrency)}</bdi>
+                      ? <bdi dir="ltr">{formatting.formatMoney(data.cifValueLocal, { currency: localCurrency })}</bdi>
                       : '-'}
                   </span>
                 </div>
                 <div className="flex justify-between items-center text-sm">
                   <span className="text-pp-fg-soft">
-                    Customs Duty
+                    {t('importsDetail.customsDuty')}
                     {data.customsImportDutyRate != null && (
                       <span className="ms-1 text-xs text-pp-fg-muted">
-                        ({data.customsImportDutyRate}%)
+                        {t('shared.rateInParentheses', { rate: formatting.context.locale === 'en' ? `${data.customsImportDutyRate}%` : formatting.formatPercent(data.customsImportDutyRate) })}
                       </span>
                     )}
                   </span>
                   <span className="text-pp-fg font-medium tabular-nums">
                     {data.customsImportDuty != null
-                      ? <bdi dir="ltr">{formatMoney(data.customsImportDuty, localCurrency)}</bdi>
+                      ? <bdi dir="ltr">{formatting.formatMoney(data.customsImportDuty, { currency: localCurrency })}</bdi>
                       : '-'}
                   </span>
                 </div>
                 {isLegacy && otherLegacyTaxes != null && (
                   <div className="flex justify-between items-center text-sm">
-                    <span className="text-pp-fg-soft">Other legacy taxes</span>
+                    <span className="text-pp-fg-soft">{t('importsDetail.otherLegacyTaxes')}</span>
                     <span className="text-pp-fg font-medium tabular-nums">
-                      <bdi dir="ltr">{formatMoney(otherLegacyTaxes, localCurrency)}</bdi>
+                      <bdi dir="ltr">{formatting.formatMoney(otherLegacyTaxes, { currency: localCurrency })}</bdi>
                     </span>
                   </div>
                 )}
                 <div className="flex justify-between items-center text-sm">
-                  <span className="text-pp-fg-soft">Additional Costs</span>
+                  <span className="text-pp-fg-soft">{t('importsDetail.additionalCosts')}</span>
                   <span className="text-pp-fg font-medium tabular-nums">
                     {data.additionalCosts != null
-                      ? <bdi dir="ltr">{formatMoney(data.additionalCosts, localCurrency)}</bdi>
+                      ? <bdi dir="ltr">{formatting.formatMoney(data.additionalCosts, { currency: localCurrency })}</bdi>
                       : '-'}
                   </span>
                 </div>
 
                 <hr className="border-pp-border" />
                 <div className="flex justify-between items-center font-semibold text-sm">
-                  <span className="text-pp-fg-soft">Total Taxes</span>
+                  <span className="text-pp-fg-soft">{t('importsDetail.totalTaxes')}</span>
                   <span className="text-pp-danger tabular-nums">
                     {data.totalTaxes != null
-                      ? <bdi dir="ltr">{formatMoney(data.totalTaxes, localCurrency)}</bdi>
+                      ? <bdi dir="ltr">{formatting.formatMoney(data.totalTaxes, { currency: localCurrency })}</bdi>
                       : '-'}
                   </span>
                 </div>
@@ -456,7 +466,7 @@ function OverviewTab({
               <div className="text-center py-6">
                 <AlertCircle size={32} className="mx-auto text-pp-fg-muted mb-2" />
                 <p className="text-sm text-pp-fg-muted">
-                  Taxes have not been calculated yet
+                  {t('importsDetail.taxesHaveNotBeenCalculatedYet')}
                 </p>
               </div>
             )}
@@ -466,24 +476,24 @@ function OverviewTab({
         {/* Total Landed Cost */}
         <div className="bg-pp-success-soft rounded border border-pp-success/30 p-6">
           <div className="text-center">
-            <p className="text-sm font-medium text-pp-fg-muted uppercase tracking-wider">Total Landed Cost</p>
+            <p className="text-sm font-medium text-pp-fg-muted uppercase tracking-wider">{t('importsDetail.totalLandedCost')}</p>
             <p className="text-3xl font-bold text-pp-success mt-2 tabular-nums">
               {data.totalLandedCost != null
-                ? <bdi dir="ltr">{formatMoney(data.totalLandedCost, localCurrency)}</bdi>
+                ? <bdi dir="ltr">{formatting.formatMoney(data.totalLandedCost, { currency: localCurrency })}</bdi>
                 : '-'}
             </p>
             {data.cifValueLocal != null && hasCalculation && (
-              <p className="text-xs text-pp-fg-muted mt-2" dir="ltr">
-                CIF <bdi dir="ltr">{formatMoney(data.cifValueLocal, localCurrency)}</bdi>
-                {data.customsImportDuty != null && (
-                  <> + Customs Duty <bdi dir="ltr">{formatMoney(data.customsImportDuty, localCurrency)}</bdi></>
-                )}
-                {isLegacy && otherLegacyTaxes != null && (
-                  <> + Other legacy taxes <bdi dir="ltr">{formatMoney(otherLegacyTaxes, localCurrency)}</bdi></>
-                )}
-                {data.additionalCosts != null && (
-                  <> + Additional Costs <bdi dir="ltr">{formatMoney(data.additionalCosts, localCurrency)}</bdi></>
-                )}
+              <p className="text-xs text-pp-fg-muted mt-2">
+                {t.rich('importsDetail.landedCostFormula', {
+                  cif: formatting.formatMoney(data.cifValueLocal, { currency: localCurrency }),
+                  hasDuty: data.customsImportDuty != null ? 'yes' : 'no',
+                  duty: formatting.formatMoney(data.customsImportDuty, { currency: localCurrency }),
+                  hasLegacy: isLegacy && otherLegacyTaxes != null ? 'yes' : 'no',
+                  legacy: formatting.formatMoney(otherLegacyTaxes, { currency: localCurrency }),
+                  hasAdditional: data.additionalCosts != null ? 'yes' : 'no',
+                  additional: formatting.formatMoney(data.additionalCosts, { currency: localCurrency }),
+                  amount: (value) => <bdi dir="ltr">{value}</bdi>,
+                })}
               </p>
             )}
           </div>
@@ -493,7 +503,7 @@ function OverviewTab({
         {data.notes && (
           <div className="bg-pp-surface rounded border border-pp-border">
             <div className="px-4 py-3 border-b border-pp-border">
-              <h2 className="text-base font-semibold text-pp-fg">Notes</h2>
+              <h2 className="text-base font-semibold text-pp-fg">{t('shared.notes')}</h2>
             </div>
             <div className="p-4">
               <p className="text-sm text-pp-fg-soft whitespace-pre-wrap">{data.notes}</p>
@@ -505,16 +515,16 @@ function OverviewTab({
         <div className="bg-pp-surface rounded border border-pp-border">
           <div className="px-4 py-3 border-b border-pp-border flex items-center gap-2">
             <Clock size={18} className="text-pp-fg-muted" />
-            <h2 className="text-base font-semibold text-pp-fg">Record Info</h2>
+            <h2 className="text-base font-semibold text-pp-fg">{t('importsDetail.recordInfo')}</h2>
           </div>
           <div className="p-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <InfoField
-                label="Created"
+                label={t('shared.created')}
                 value={data.createdAt ? formatting.formatDateTime(data.createdAt) : null}
               />
               <InfoField
-                label="Last Updated"
+                label={t('shared.lastUpdated')}
                 value={data.updatedAt ? formatting.formatDateTime(data.updatedAt) : null}
               />
             </div>
@@ -527,6 +537,8 @@ function OverviewTab({
 
 // --- Documents Tab ---
 function DocumentsTab({ documents, importId, tenantSlug: _tenantSlug }: { documents: VehicleDocument[]; importId: string; tenantSlug: string }) {
+  const t = useTranslations('dealership')
+  const locale = useLocale()
   // The formatting of the screen: the day of a document is the civil day it
   // names.
   const formatting = useFormatting()
@@ -548,13 +560,13 @@ function DocumentsTab({ documents, importId, tenantSlug: _tenantSlug }: { docume
         })
         if (!res.ok) {
           const data = await res.json()
-          toast.error(data.error || `Failed to upload ${file.name}`)
+          toast.error(localizeApiError(locale, data.error, t) || t('importsDetail.failedToUpload', { name: file.name }))
         }
       }
-      toast.success('Document uploaded successfully')
+      toast.success(t('importsDetail.documentUploadedSuccessfully'))
     } catch (error) {
       console.error('Error uploading document:', error)
-      toast.error('Failed to upload document')
+      toast.error(t('importsDetail.failedToUploadDocument'))
     } finally {
       setUploading(false)
       e.target.value = ''
@@ -565,23 +577,26 @@ function DocumentsTab({ documents, importId, tenantSlug: _tenantSlug }: { docume
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <h3 className="text-sm font-medium text-pp-fg-soft">
-          {documents.length} document{documents.length !== 1 ? 's' : ''} attached
+          {t('shared.documentsAttached', {
+            count: documents.length,
+            number: locale === 'en' ? String(documents.length) : formatting.formatCount(documents.length),
+          })}
         </h3>
         <label
           className={`min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-accent bg-pp-accent-soft border border-pp-accent/30 rounded hover:bg-pp-accent-soft/80 cursor-pointer ${uploading ? 'opacity-50 cursor-not-allowed' : ''}`}
         >
           <input type="file" multiple className="hidden" onChange={handleDocumentUpload} disabled={uploading} />
           <Upload size={16} />
-          {uploading ? 'Uploading...' : 'Upload Document'}
+          {uploading ? t('shared.uploading') : t('shared.uploadDocument')}
         </label>
       </div>
 
       {documents.length === 0 ? (
         <div className="bg-pp-surface rounded border border-pp-border p-8 text-center">
           <FileText size={36} className="mx-auto text-pp-fg-muted mb-3" />
-          <p className="text-sm text-pp-fg-muted">No documents attached to this import record</p>
+          <p className="text-sm text-pp-fg-muted">{t('importsDetail.noDocumentsAttachedToThisImportRecord')}</p>
           <p className="text-xs text-pp-fg-muted mt-1">
-            Upload bills of lading, customs declarations, invoices, and other related documents
+            {t('importsDetail.uploadBillsOfLadingCustomsDeclarationsInvoices')}
           </p>
         </div>
       ) : (
@@ -589,11 +604,11 @@ function DocumentsTab({ documents, importId, tenantSlug: _tenantSlug }: { docume
           <table className="w-full text-xs sm:text-sm">
             <thead className="bg-pp-surface-2 table-sticky-header">
               <tr className="border-b border-pp-border">
-                <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Document</th>
-                <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Type</th>
-                <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Doc No</th>
-                <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Status</th>
-                <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Date</th>
+                <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">{t('shared.document')}</th>
+                <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">{t('shared.type')}</th>
+                <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">{t('shared.docNo')}</th>
+                <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">{t('shared.status')}</th>
+                <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">{t('shared.date')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-pp-border">
@@ -612,7 +627,7 @@ function DocumentsTab({ documents, importId, tenantSlug: _tenantSlug }: { docume
                   </td>
                   <td className="px-4 py-3">
                     <span className="text-sm text-pp-fg-soft capitalize">
-                      {doc.documentType.replace(/_/g, ' ')}
+                      {t(labelKey(documentTypeKeys, doc.documentType))}
                     </span>
                   </td>
                   <td className="px-4 py-3">
@@ -628,11 +643,11 @@ function DocumentsTab({ documents, importId, tenantSlug: _tenantSlug }: { docume
                           ? 'bg-pp-success-soft text-pp-success'
                           : 'bg-pp-surface-2 text-pp-fg-soft'
                     }`}>
-                      {doc.isExpired ? 'Expired' : doc.status}
+                      {doc.isExpired ? t('importsDetail.expired') : doc.status ? t(labelKey(documentStatusKeys, doc.status)) : doc.status}
                     </span>
                   </td>
                   <td className="px-4 py-3 text-sm text-pp-fg-muted">
-                    {doc.issueDate || formatting.formatCivilDate(doc.createdAt)}
+                    {(doc.issueDate ? (formatting.context.locale === 'en' ? doc.issueDate : formatting.formatCivilDate(doc.issueDate)) : null) || formatting.formatCivilDate(doc.createdAt)}
                   </td>
                 </tr>
               ))}
@@ -646,13 +661,14 @@ function DocumentsTab({ documents, importId, tenantSlug: _tenantSlug }: { docume
 
 // --- Timeline Tab ---
 function TimelineTab({ data }: { data: VehicleImport }) {
+  const t = useTranslations('dealership')
   const steps = [
-    { status: 'pending', label: 'Pending', description: 'Import record created' },
-    { status: 'in_transit', label: 'In Transit', description: 'Vehicle is being shipped' },
-    { status: 'at_port', label: 'At Port', description: 'Vehicle arrived at port' },
-    { status: 'customs_clearing', label: 'Customs Clearing', description: 'Undergoing customs clearance' },
-    { status: 'cleared', label: 'Cleared', description: 'Customs clearance completed' },
-    { status: 'registered', label: 'Registered', description: 'Vehicle registration completed' },
+    { status: 'pending', label: t('shared.pending'), description: t('importsDetail.importRecordCreated') },
+    { status: 'in_transit', label: t('shared.inTransit'), description: t('importsDetail.vehicleIsBeingShipped') },
+    { status: 'at_port', label: t('importsDetail.atPort'), description: t('importsDetail.vehicleArrivedAtPort') },
+    { status: 'customs_clearing', label: t('importsDetail.customsClearing'), description: t('importsDetail.undergoingCustomsClearance') },
+    { status: 'cleared', label: t('importsDetail.cleared'), description: t('importsDetail.customsClearanceCompleted') },
+    { status: 'registered', label: t('importsDetail.registered'), description: t('importsDetail.vehicleRegistrationCompleted') },
   ]
 
   const currentIndex = steps.findIndex(s => s.status === data.status)
@@ -706,7 +722,7 @@ function TimelineTab({ data }: { data: VehicleImport }) {
                 </p>
                 {isCurrent && (
                   <span className="inline-flex mt-1.5 px-2 py-0.5 rounded-full text-xs font-medium bg-pp-info-soft text-pp-info">
-                    Current Status
+                    {t('importsDetail.currentStatus')}
                   </span>
                 )}
               </div>

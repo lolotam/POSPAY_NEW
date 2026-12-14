@@ -1,8 +1,10 @@
 'use client'
+
+import { useTranslations } from 'next-intl'
+import { dealershipVehicleLabel, bodyTypeKeys, drivetrainKeys, fuelTypeKeys, transmissionKeys, vehicleConditionKeys, labelKey } from '../../_components/dealership-labels'
 import { useFormatting } from '@/hooks/useFormatting'
 
 import { useState, useCallback, use } from 'react'
-import { displayMoney } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import {
@@ -16,7 +18,7 @@ import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { useRealtimeData } from '@/hooks'
 import { toast } from '@/components/ui/toast'
 import { DocumentCommentsAndActivity } from '@/components/ui/document-comments'
-import { vehicleLabel, vehicleTitle } from '@/lib/dealership/vehicle-names'
+import { vehicleTitle } from '@/lib/dealership/vehicle-names'
 
 interface VehicleDetail {
   id: string
@@ -57,15 +59,16 @@ const statusColors: Record<string, string> = {
   in_preparation: 'bg-pp-surface text-pp-warning border border-pp-warning',
 }
 
-const statusLabels: Record<string, string> = {
-  available: 'Available',
-  reserved: 'Reserved',
-  sold: 'Sold',
-  in_transit: 'In Transit',
-  in_preparation: 'In Preparation',
-}
+const statusLabels = {
+  available: 'shared.available',
+  reserved: 'inventoryDetail.reserved',
+  sold: 'shared.sold',
+  in_transit: 'shared.inTransit',
+  in_preparation: 'shared.inPreparation',
+} as const
 
 export default function VehicleDetailPage({ params }: { params: Promise<{ slug: string; id: string }> }) {
+  const t = useTranslations('dealership')
   const formatting = useFormatting()
   const { id } = use(params)
   const router = useRouter()
@@ -82,37 +85,37 @@ export default function VehicleDetailPage({ params }: { params: Promise<{ slug: 
         const data = await res.json()
         setVehicle(data)
       } else {
-        toast.error('Vehicle not found')
+        toast.error(t('inventoryDetail.vehicleNotFound'))
         router.push(`/c/${tenantSlug}/dealership/inventory`)
       }
     } catch (error) {
       console.error('Error fetching vehicle:', error)
-      toast.error('Error loading vehicle')
+      toast.error(t('inventoryDetail.errorLoadingVehicle'))
     } finally {
       setLoading(false)
     }
-  }, [id, router, tenantSlug])
+  }, [id, router, t, tenantSlug])
 
   useRealtimeData(fetchVehicle, { entityType: 'vehicle-inventory' })
 
   async function handleDelete() {
     const res = await fetch(`/api/vehicle-inventory/${id}`, { method: 'DELETE' })
     if (res.ok) {
-      toast.success('Vehicle deleted successfully')
+      toast.success(t('inventoryDetail.vehicleDeletedSuccessfully'))
       router.push(`/c/${tenantSlug}/dealership/inventory`)
     } else {
-      toast.error('Failed to delete vehicle')
+      toast.error(t('inventoryDetail.failedToDeleteVehicle'))
     }
   }
 
   if (loading) {
-    return <PageLoading text="Loading vehicle details..." />
+    return <PageLoading text={t('inventoryDetail.loadingVehicleDetails')} />
   }
 
   if (!vehicle) {
     return (
       <div className="flex items-center justify-center h-64">
-        <p className="text-pp-fg-muted">Vehicle not found</p>
+        <p className="text-pp-fg-muted">{t('inventoryDetail.vehicleNotFound')}</p>
       </div>
     )
   }
@@ -126,12 +129,12 @@ export default function VehicleDetailPage({ params }: { params: Promise<{ slug: 
     <div className="space-y-6">
       {/* Breadcrumb */}
       <div className="flex items-center gap-2 text-sm text-pp-fg-muted">
-        <Link href={`/c/${tenantSlug}/dashboard`} className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 hover:text-pp-accent" aria-label="Dashboard">
+        <Link href={`/c/${tenantSlug}/dashboard`} className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 hover:text-pp-accent" aria-label={t('shared.dashboard')}>
           <Home size={14} />
         </Link>
         <ChevronRight size={14} className="rtl:-scale-x-100" />
         <Link href={`/c/${tenantSlug}/dealership/inventory`} className="hover:text-pp-accent">
-          Vehicle Inventory
+          {t('inventoryDetail.title')}
         </Link>
         <ChevronRight size={14} className="rtl:-scale-x-100" />
         <span className="text-pp-fg font-medium"><bdi dir="ltr">{vehicle.stockNo}</bdi></span>
@@ -153,11 +156,11 @@ export default function VehicleDetailPage({ params }: { params: Promise<{ slug: 
                 {vehicleTitle(vehicle) || vehicle.stockNo}
               </h1>
               <span className={`px-2.5 py-1 rounded-full text-xs font-medium ${statusColors[vehicle.status] || 'bg-pp-surface-2 text-pp-fg-soft'}`}>
-                {statusLabels[vehicle.status] || vehicle.status}
+                {t(labelKey(statusLabels, vehicle.status))}
               </span>
             </div>
             <p className="text-sm text-pp-fg-muted mt-1">
-              Stock # <bdi dir="ltr">{vehicle.stockNo}</bdi>
+              {t.rich('inventoryDetail.stockNumber', { stockNo: vehicle.stockNo, code: (value) => <bdi dir="ltr">{value}</bdi> })}
               {vehicle.trim ? ` | ${vehicle.trim}` : ''}
             </p>
           </div>
@@ -170,39 +173,39 @@ export default function VehicleDetailPage({ params }: { params: Promise<{ slug: 
         <div className="bg-pp-surface rounded border border-pp-border">
           <div className="px-4 py-3 border-b border-pp-border flex items-center gap-2">
             <Car size={18} className="text-pp-info" />
-            <h2 className="text-base font-semibold text-pp-fg">Vehicle Information</h2>
+            <h2 className="text-base font-semibold text-pp-fg">{t('inventoryDetail.vehicleInformation')}</h2>
           </div>
           <div className="p-4 space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <InfoField label="Make" value={vehicle.make ?? vehicle.makeName ?? null} />
-              <InfoField label="Model" value={vehicle.model ?? vehicle.modelName ?? null} />
-              <InfoField label="Year" value={vehicle.year?.toString()} />
-              <InfoField label="Trim" value={vehicle.trim} />
-              <InfoField label="VIN" value={vehicle.vin} mono />
-              <InfoField label="Condition" value={vehicle.condition} capitalize />
-              <InfoField label="Exterior Color" value={vehicle.exteriorColor} />
-              <InfoField label="Interior Color" value={vehicle.interiorColor} />
-              <InfoField label="Body Type" value={vehicle.bodyType} capitalize />
-              <InfoField label="Mileage" value={vehicle.mileage != null ? `${formatting.formatCount(vehicle.mileage)} mi` : null} />
+              <InfoField label={t('shared.make')} value={vehicle.make ?? vehicle.makeName ?? null} />
+              <InfoField label={t('shared.model')} value={vehicle.model ?? vehicle.modelName ?? null} />
+              <InfoField label={t('shared.year')} value={vehicle.year?.toString()} />
+              <InfoField label={t('inventoryDetail.trim')} value={vehicle.trim} />
+              <InfoField label={t('shared.vin')} value={vehicle.vin} mono />
+              <InfoField label={t('shared.condition')} value={vehicle.condition ? t(labelKey(vehicleConditionKeys, vehicle.condition)) : null} capitalize />
+              <InfoField label={t('inventoryDetail.exteriorColor')} value={vehicle.exteriorColor} />
+              <InfoField label={t('inventoryDetail.interiorColor')} value={vehicle.interiorColor} />
+              <InfoField label={t('inventoryDetail.bodyType')} value={vehicle.bodyType ? t(labelKey(bodyTypeKeys, vehicle.bodyType)) : null} capitalize />
+              <InfoField label={t('shared.mileage')} value={vehicle.mileage != null ? t('inventoryDetail.mileageMiles', { value: formatting.formatCount(vehicle.mileage) }) : null} />
             </div>
             <hr className="border-pp-border" />
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <InfoField label="Engine" value={vehicle.engine} icon={<Settings2 size={14} />} />
-              <InfoField label="Transmission" value={vehicle.transmission} />
-              <InfoField label="Fuel Type" value={vehicle.fuelType} icon={<Fuel size={14} />} capitalize />
-              <InfoField label="Drivetrain" value={vehicle.drivetrain} capitalize />
+              <InfoField label={t('inventoryDetail.engine')} value={vehicle.engine} icon={<Settings2 size={14} />} />
+              <InfoField label={t('inventoryDetail.transmission')} value={vehicle.transmission ? t(labelKey(transmissionKeys, vehicle.transmission)) : null} />
+              <InfoField label={t('inventoryDetail.fuelType')} value={vehicle.fuelType ? t(labelKey(fuelTypeKeys, vehicle.fuelType)) : null} icon={<Fuel size={14} />} capitalize />
+              <InfoField label={t('inventoryDetail.drivetrain')} value={vehicle.drivetrain ? t(labelKey(drivetrainKeys, vehicle.drivetrain)) : null} capitalize />
             </div>
             {vehicle.location && (
               <>
                 <hr className="border-pp-border" />
-                <InfoField label="Location" value={vehicle.location} />
+                <InfoField label={t('inventoryDetail.location')} value={vehicle.location} />
               </>
             )}
             {vehicle.description && (
               <>
                 <hr className="border-pp-border" />
                 <div>
-                  <span className="text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Description</span>
+                  <span className="text-xs font-medium text-pp-fg-muted uppercase tracking-wider">{t('shared.description')}</span>
                   <p className="mt-1 text-sm text-pp-fg-soft whitespace-pre-wrap">{vehicle.description}</p>
                 </div>
               </>
@@ -215,30 +218,30 @@ export default function VehicleDetailPage({ params }: { params: Promise<{ slug: 
           <div className="bg-pp-surface rounded border border-pp-border">
             <div className="px-4 py-3 border-b border-pp-border flex items-center gap-2">
               <DollarSign size={18} className="text-pp-success" />
-              <h2 className="text-base font-semibold text-pp-fg">Pricing</h2>
+              <h2 className="text-base font-semibold text-pp-fg">{t('inventoryDetail.pricing')}</h2>
             </div>
             <div className="p-4 space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="bg-pp-surface-2 rounded p-3">
-                  <div className="text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Purchase Price</div>
+                  <div className="text-xs font-medium text-pp-fg-muted uppercase tracking-wider">{t('inventoryDetail.purchasePrice')}</div>
                   <div className="text-lg font-bold text-pp-fg mt-1 tabular-nums">
-                    {purchasePrice > 0 ? <bdi dir="ltr">{displayMoney(purchasePrice, currency)}</bdi> : '-'}
+                    {purchasePrice > 0 ? <bdi dir="ltr">{formatting.formatMoney(vehicle.purchasePrice, { currency, symbol: false })}</bdi> : '-'}
                   </div>
                 </div>
                 <div className="bg-pp-success-soft rounded p-3">
-                  <div className="text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Asking Price</div>
+                  <div className="text-xs font-medium text-pp-fg-muted uppercase tracking-wider">{t('shared.askingPrice')}</div>
                   <div className="text-lg font-bold text-pp-success mt-1 tabular-nums">
-                    {askingPrice > 0 ? <bdi dir="ltr">{displayMoney(askingPrice, currency)}</bdi> : '-'}
+                    {askingPrice > 0 ? <bdi dir="ltr">{formatting.formatMoney(vehicle.askingPrice, { currency, symbol: false })}</bdi> : '-'}
                   </div>
                 </div>
                 <div className="bg-pp-warning-soft rounded p-3">
-                  <div className="text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Minimum Price</div>
+                  <div className="text-xs font-medium text-pp-fg-muted uppercase tracking-wider">{t('inventoryDetail.minimumPrice')}</div>
                   <div className="text-lg font-bold text-pp-warning mt-1 tabular-nums">
-                    {minimumPrice > 0 ? <bdi dir="ltr">{displayMoney(minimumPrice, currency)}</bdi> : '-'}
+                    {minimumPrice > 0 ? <bdi dir="ltr">{formatting.formatMoney(vehicle.minimumPrice, { currency, symbol: false })}</bdi> : '-'}
                   </div>
                 </div>
                 <div className="bg-pp-info-soft rounded p-3">
-                  <div className="text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Margin</div>
+                  <div className="text-xs font-medium text-pp-fg-muted uppercase tracking-wider">{t('inventoryDetail.margin')}</div>
                   <div className={`text-lg font-bold mt-1 tabular-nums ${
                     margin !== null && margin > 0 ? 'text-pp-info' : 'text-pp-danger'
                   }`}>
@@ -253,7 +256,7 @@ export default function VehicleDetailPage({ params }: { params: Promise<{ slug: 
           {vehicle.features && vehicle.features.length > 0 && (
             <div className="bg-pp-surface rounded border border-pp-border">
               <div className="px-4 py-3 border-b border-pp-border">
-                <h2 className="text-base font-semibold text-pp-fg">Features</h2>
+                <h2 className="text-base font-semibold text-pp-fg">{t('inventoryDetail.features')}</h2>
               </div>
               <div className="p-4">
                 <div className="flex flex-wrap gap-2">
@@ -284,7 +287,7 @@ export default function VehicleDetailPage({ params }: { params: Promise<{ slug: 
         <div className="bg-pp-surface rounded border border-pp-border">
           <div className="px-4 py-3 border-b border-pp-border flex items-center gap-2">
             <ImageIcon size={18} className="text-pp-info" />
-            <h2 className="text-base font-semibold text-pp-fg">Photos</h2>
+            <h2 className="text-base font-semibold text-pp-fg">{t('inventoryDetail.photos')}</h2>
           </div>
           <div className="p-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
@@ -293,7 +296,7 @@ export default function VehicleDetailPage({ params }: { params: Promise<{ slug: 
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={photo}
-                    alt={`${vehicleTitle(vehicle) || vehicle.stockNo} photo ${idx + 1}`}
+                    alt={t('inventoryDetail.photoAlt', { name: vehicleTitle(vehicle) || vehicle.stockNo, number: idx + 1 })}
                     className="w-full h-full object-cover"
                   />
                 </div>
@@ -318,23 +321,23 @@ export default function VehicleDetailPage({ params }: { params: Promise<{ slug: 
         const a: ActionConfig[] = []
         a.push({
           key: 'edit',
-          label: 'Edit',
+          label: t('shared.edit'),
           icon: <Pencil size={14} />,
           variant: 'outline',
           onClick: () => setShowEditModal(true),
         })
         a.push({
           key: 'delete',
-          label: 'Delete',
+          label: t('shared.delete'),
           icon: <Trash2 size={14} />,
           variant: 'danger',
           position: 'left',
           onClick: handleDelete,
           confirmation: {
-            title: 'Delete Vehicle',
-            message: `Are you sure you want to delete ${[vehicle.year, vehicleLabel(vehicle)].filter(Boolean).join(' ')} (Stock # ${vehicle.stockNo})? This action cannot be undone.`,
+            title: t('inventoryDetail.deleteVehicle'),
+            message: t('inventoryDetail.areYouSureYouWantToDelete', { name: [vehicle.year, dealershipVehicleLabel(vehicle, t('shared.vehicle'))].filter(Boolean).join(' '), stockNo: vehicle.stockNo }),
             variant: 'danger',
-            confirmText: 'Delete',
+            confirmText: t('shared.delete'),
           },
         })
         return a

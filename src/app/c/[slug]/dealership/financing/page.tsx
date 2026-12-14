@@ -1,4 +1,7 @@
 'use client'
+
+import { useTranslations } from 'next-intl'
+import { labelKey } from '../_components/dealership-labels'
 import { useFormatting } from '@/hooks/useFormatting'
 
 import { useState } from 'react'
@@ -27,15 +30,18 @@ interface FinancingOption {
   createdAt: string
 }
 
-const loanTypeLabels: Record<string, string> = {
-  new_vehicle: 'New Vehicle',
-  used_vehicle: 'Used Vehicle',
-  refinance: 'Refinance',
-  lease: 'Lease',
-  balloon: 'Balloon',
-}
+const loanTypeLabels = {
+  new: 'financing.legacyNewVehicle',
+  used: 'financing.legacyUsedVehicle',
+  new_vehicle: 'financing.newVehicle',
+  used_vehicle: 'financing.usedVehicle',
+  refinance: 'financing.refinance',
+  lease: 'financing.lease',
+  balloon: 'financing.balloon',
+} as const
 
 export default function FinancingOptionsPage() {
+  const t = useTranslations('dealership')
   const formatting = useFormatting()
   // Modal states
   const [showFormModal, setShowFormModal] = useState(false)
@@ -65,13 +71,13 @@ export default function FinancingOptionsPage() {
       const res = await fetch(`/api/financing-options/${deleteId}`, { method: 'DELETE' })
       if (res.ok) {
         refresh()
-        toast.success('Financing option deleted')
+        toast.success(t('financing.financingOptionDeleted'))
       } else {
-        toast.error('Failed to delete financing option')
+        toast.error(t('financing.failedToDeleteFinancingOption'))
       }
     } catch (error) {
       console.error('Error deleting financing option:', error)
-      toast.error('Error deleting financing option')
+      toast.error(t('financing.errorDeletingFinancingOption'))
     } finally {
       setDeleting(false)
       setDeleteId(null)
@@ -89,48 +95,48 @@ export default function FinancingOptionsPage() {
   }
 
   if (loading && options.length === 0) {
-    return <PageLoading text="Loading financing options..." />
+    return <PageLoading text={t('financing.loadingFinancingOptions')} />
   }
 
   return (
     <ListPageLayout
-      module="Dealership"
+      module={t('shared.module')}
       moduleHref="/dealership/inventory"
-      title="Financing Options"
+      title={t('financing.title')}
       actionContent={
         <button
           onClick={handleAdd}
           className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
         >
           <Plus size={16} />
-          Add Lender
+          {t('financing.addLender')}
         </button>
       }
       search={search}
       setSearch={setSearch}
       onRefresh={refresh}
-      searchPlaceholder="Lender name..."
+      searchPlaceholder={t('financing.lenderName')}
     >
       {/* Table */}
       <div className="bg-pp-surface rounded border border-pp-border list-container-xl overflow-x-auto mx-4">
         <table className="w-full text-xs sm:text-sm">
-          <caption className="sr-only">Financing options list</caption>
+          <caption className="sr-only">{t('financing.financingOptionsList')}</caption>
           <thead className="bg-pp-surface-2 table-sticky-header">
             <tr>
-              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Lender</th>
-              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Loan Type</th>
-              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Rate Range</th>
-              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Term Range</th>
-              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Amount Range</th>
-              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Status</th>
-              <th scope="col" className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-muted">Actions</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('financing.lender')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('financing.loanType')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('financing.rateRange')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('financing.termRange')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('financing.amountRange')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('shared.status')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('shared.actions')}</th>
             </tr>
           </thead>
           <tbody>
             {options.length === 0 ? (
               <tr>
                 <td colSpan={7} className="px-4 py-8 text-center text-pp-fg-muted">
-                  {search ? 'No financing options match your search' : 'No financing options yet. Add your first lender!'}
+                  {search ? t('financing.noFinancingOptionsMatchYourSearch') : t('financing.noFinancingOptionsYetAddYourFirst')}
                 </td>
               </tr>
             ) : (
@@ -148,29 +154,29 @@ export default function FinancingOptionsPage() {
                     </div>
                   </td>
                   <td className="px-4 py-3 text-pp-fg-soft">
-                    {loanTypeLabels[opt.loanType] || opt.loanType}
+                    {opt.loanType && t(labelKey(loanTypeLabels, opt.loanType))}
                   </td>
                   <td className="px-4 py-3 text-pp-fg-muted tabular-nums">
                     {opt.interestRateMin && opt.interestRateMax
-                      ? `${formatting.formatPercent(opt.interestRateMin, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} - ${formatting.formatPercent(opt.interestRateMax, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}`
+                      ? t('financing.range', { min: formatting.formatPercent(opt.interestRateMin, { minimumFractionDigits: 1, maximumFractionDigits: 1 }), max: formatting.formatPercent(opt.interestRateMax, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) })
                       : opt.interestRateMin
-                        ? `From ${formatting.formatPercent(opt.interestRateMin, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}`
+                        ? t('financing.from', { min: formatting.formatPercent(opt.interestRateMin, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) })
                         : opt.interestRateMax
-                          ? `Up to ${formatting.formatPercent(opt.interestRateMax, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}`
+                          ? t('financing.upTo', { max: formatting.formatPercent(opt.interestRateMax, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) })
                           : '-'}
                   </td>
                   <td className="px-4 py-3 text-pp-fg-muted tabular-nums">
                     {opt.minTermMonths && opt.maxTermMonths
-                      ? `${formatting.formatCount(opt.minTermMonths)} - ${formatting.formatCount(opt.maxTermMonths)} mo`
+                      ? t('financing.termRangeMonths', { min: formatting.formatCount(opt.minTermMonths), max: formatting.formatCount(opt.maxTermMonths) })
                       : opt.maxTermMonths
-                        ? `Up to ${formatting.formatCount(opt.maxTermMonths)} mo`
+                        ? t('financing.upToMonths', { count: opt.maxTermMonths, max: formatting.formatCount(opt.maxTermMonths) })
                         : '-'}
                   </td>
                   <td className="px-4 py-3 text-pp-fg-muted tabular-nums">
                     {opt.minAmount && opt.maxAmount
-                      ? `${formatting.formatMoney(opt.minAmount, { symbol: false })} - ${formatting.formatMoney(opt.maxAmount, { symbol: false })}`
+                      ? t('financing.range', { min: formatting.formatMoney(opt.minAmount, { symbol: false }), max: formatting.formatMoney(opt.maxAmount, { symbol: false }) })
                       : opt.maxAmount
-                        ? `Up to ${formatting.formatMoney(opt.maxAmount, { symbol: false })}`
+                        ? t('financing.upTo', { max: formatting.formatMoney(opt.maxAmount, { symbol: false }) })
                         : '-'}
                   </td>
                   <td className="px-4 py-3">
@@ -179,20 +185,20 @@ export default function FinancingOptionsPage() {
                         ? 'bg-pp-success-soft text-pp-success'
                         : 'bg-pp-surface-2 text-pp-fg-muted'
                     }`}>
-                      {opt.isActive ? 'Active' : 'Inactive'}
+                      {opt.isActive ? t('shared.active') : t('shared.inactive')}
                     </span>
                   </td>
                   <td className="px-4 py-3 text-end">
                     <button
                       onClick={() => handleEdit(opt)}
-                      aria-label={`Edit ${opt.lenderName}`}
+                      aria-label={t('shared.editNamed', { name: opt.lenderName })}
                       className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-accent hover:bg-pp-accent-soft rounded"
                     >
                       <Pencil size={18} />
                     </button>
                     <button
                       onClick={() => setDeleteId(opt.id)}
-                      aria-label={`Delete ${opt.lenderName}`}
+                      aria-label={t('shared.deleteNamed', { name: opt.lenderName })}
                       className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-danger hover:bg-pp-danger-soft rounded ms-2"
                     >
                       <Trash2 size={18} />
@@ -231,9 +237,9 @@ export default function FinancingOptionsPage() {
         isOpen={!!deleteId}
         onClose={() => setDeleteId(null)}
         onConfirm={handleDelete}
-        title="Delete Financing Option"
-        message="Are you sure you want to delete this financing option? This action cannot be undone."
-        confirmText="Delete"
+        title={t('financing.deleteFinancingOption')}
+        message={t('financing.areYouSureYouWantToDelete')}
+        confirmText={t('shared.delete')}
         variant="danger"
         processing={deleting}
       />

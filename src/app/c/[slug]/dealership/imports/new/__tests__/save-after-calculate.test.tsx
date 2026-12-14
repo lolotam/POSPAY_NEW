@@ -1,6 +1,7 @@
 import * as React from 'react'
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { renderWithIntl } from '@/test-utils/intl'
 import { updateVehicleImportSchema } from '@/lib/validation/schemas/vehicles'
 
 jest.setTimeout(20000)
@@ -43,8 +44,8 @@ jest.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
 }))
 
-jest.mock('@/components/providers/CompanyContextProvider', () => ({
-  useCompany: () => ({
+jest.mock('@/components/providers/CompanyContextProvider', () => {
+  const useCompany = () => ({
     tenantId: 'tenant-1',
     tenantSlug: 'acme',
     tenantName: 'Acme Motors',
@@ -54,8 +55,9 @@ jest.mock('@/components/providers/CompanyContextProvider', () => ({
     currency: 'KWD',
     dateFormat: 'DD/MM/YYYY',
     timeFormat: '12h',
-  }),
-}))
+  })
+  return { useCompany, useCompanyOptional: useCompany }
+})
 
 const mockToast = {
   success: jest.fn(),
@@ -204,7 +206,7 @@ afterEach(() => {
 describe('NewImportPage save after calculate', () => {
   it('prefills customs duty rate at 5.00 and sets source-currency step on CIF inputs vs company-currency step on additional costs', async () => {
     const user = userEvent.setup({ delay: null })
-    render(<NewImportPage />)
+    renderWithIntl(<NewImportPage />)
 
     const fobInput = within(screen.getByText('FOB Value *').parentElement as HTMLElement).getByRole('spinbutton')
     const dutyRateInput = within(screen.getByText('Customs Duty Rate (%)').parentElement as HTMLElement).getByRole('spinbutton')
@@ -225,7 +227,7 @@ describe('NewImportPage save after calculate', () => {
 
   it('updates the existing import via PUT instead of creating a second record when Save Import follows Calculate Taxes (B-t1)', async () => {
     const user = userEvent.setup({ delay: null })
-    render(<NewImportPage />)
+    renderWithIntl(<NewImportPage />)
 
     await waitFor(() => {
       expect(recordedRequests.some((r) => r.url === '/api/vehicle-makes')).toBe(true)
@@ -278,7 +280,7 @@ describe('NewImportPage save after calculate', () => {
         json: async () => ({ id: NEW_IMPORT_ID, importNo: 'IMP-NEW' }),
       }) as Response
 
-    render(<NewImportPage />)
+    renderWithIntl(<NewImportPage />)
 
     await fillRequiredCifFields(user, '18000', '0.31')
 
@@ -302,7 +304,7 @@ describe('NewImportPage save after calculate', () => {
     const deferredCreate = createDeferred<Response>()
     nextCreateHandler = () => deferredCreate.promise
 
-    render(<NewImportPage />)
+    renderWithIntl(<NewImportPage />)
 
     await fillRequiredCifFields(user, '25000', '0.3')
 
@@ -344,7 +346,7 @@ describe('NewImportPage save after calculate', () => {
     const deferredCreate = createDeferred<Response>()
     nextCreateHandler = () => deferredCreate.promise
 
-    render(<NewImportPage />)
+    renderWithIntl(<NewImportPage />)
 
     await fillRequiredCifFields(user, '25000', '0.3')
 
@@ -380,7 +382,7 @@ describe('NewImportPage save after calculate', () => {
         json: async () => ({ error: 'x' }),
       }) as Response
 
-    render(<NewImportPage />)
+    renderWithIntl(<NewImportPage />)
 
     await fillRequiredCifFields(user, '25000', '0.3')
 
@@ -418,7 +420,7 @@ describe('NewImportPage save after calculate', () => {
         json: async () => ({}),
       }) as Response
 
-    render(<NewImportPage />)
+    renderWithIntl(<NewImportPage />)
 
     await fillRequiredCifFields(user, '25000', '0.3')
 
@@ -456,7 +458,7 @@ describe('NewImportPage save after calculate', () => {
   // Pins unchanged recalculation behaviour while verifying inFlightRef resets in finally.
   it('calls only /api/vehicle-imports/<id>/calculate-tax on a second Calculate Taxes click after the first finishes (B-t4)', async () => {
     const user = userEvent.setup({ delay: null })
-    render(<NewImportPage />)
+    renderWithIntl(<NewImportPage />)
 
     await fillRequiredCifFields(user, '25000', '0.3')
 
@@ -491,7 +493,7 @@ describe('NewImportPage save after calculate', () => {
 
   it('sends a PUT body accepted by updateVehicleImportSchema with null optional empty fields after calculating taxes (B-t5 / T6)', async () => {
     const user = userEvent.setup({ delay: null })
-    render(<NewImportPage />)
+    renderWithIntl(<NewImportPage />)
 
     await fillRequiredCifFields(user, '25000', '0.3')
 
@@ -524,7 +526,7 @@ describe('NewImportPage save after calculate', () => {
 
   it('invalidates preview and sends updated FOB, duty rate, and additional costs without stale breakdown when edited after Calculate', async () => {
     const user = userEvent.setup({ delay: null })
-    render(<NewImportPage />)
+    renderWithIntl(<NewImportPage />)
 
     await fillRequiredCifFields(user, '25000', '0.3')
 
@@ -566,7 +568,7 @@ describe('NewImportPage save after calculate', () => {
 
   it('rejects 3-decimal USD FOB in a KWD company and previews 2-decimal USD consistently', async () => {
     const user = userEvent.setup({ delay: null })
-    render(<NewImportPage />)
+    renderWithIntl(<NewImportPage />)
 
     await fillRequiredCifFields(user, '100.125', '0.3')
 
@@ -587,7 +589,7 @@ describe('NewImportPage save after calculate', () => {
 
   it('enforces 0 decimals for JPY and 3 decimals for JOD with matching step and formatting', async () => {
     const user = userEvent.setup({ delay: null })
-    render(<NewImportPage />)
+    renderWithIntl(<NewImportPage />)
 
     const fobInput = within(screen.getByText('FOB Value *').parentElement as HTMLElement).getByRole('spinbutton')
     const rateInput = within(screen.getByText('Exchange rate (to KWD) *').parentElement as HTMLElement).getByRole('spinbutton')
@@ -620,7 +622,7 @@ describe('NewImportPage save after calculate', () => {
 
   it('does not leave exchange rate stuck at 1 after selecting company currency and switching back', async () => {
     const user = userEvent.setup({ delay: null })
-    render(<NewImportPage />)
+    renderWithIntl(<NewImportPage />)
 
     const fobInput = within(screen.getByText('FOB Value *').parentElement as HTMLElement).getByRole('spinbutton')
     const rateInput = within(screen.getByText('Exchange rate (to KWD) *').parentElement as HTMLElement).getByRole('spinbutton')
@@ -641,7 +643,7 @@ describe('NewImportPage save after calculate', () => {
 
   it('rejects -0 and trailing decimal dot using shared server validation rules', async () => {
     const user = userEvent.setup({ delay: null })
-    render(<NewImportPage />)
+    renderWithIntl(<NewImportPage />)
 
     const fobInput = within(screen.getByText('FOB Value *').parentElement as HTMLElement).getByRole('spinbutton')
     const rateInput = within(screen.getByText('Exchange rate (to KWD) *').parentElement as HTMLElement).getByRole('spinbutton')

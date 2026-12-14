@@ -1,8 +1,12 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
+import { useFormatting } from '@/hooks/useFormatting'
+import { labelKey, localizeApiError } from '@/app/c/[slug]/dealership/_components/dealership-labels'
+
 import { useState, useEffect, useCallback } from 'react'
 import { moneyInputStep } from '@/lib/money'
-import { displayMoney, moneyText } from '@/lib/utils/money-values'
+import { moneyText } from '@/lib/utils/money-values'
 import { useCurrency } from '@/hooks/useCurrency'
 import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
@@ -14,6 +18,18 @@ import {
   validateVehicleForm,
   vehicleFieldErrors,
 } from './vehicle-inventory-payload'
+
+const validationMessageKeys = {
+  'Select a make.': 'vehicleValidation.selectMake',
+  'Select a model.': 'vehicleValidation.selectModel',
+  'Enter a year between 1900 and 2100.': 'vehicleValidation.year',
+  'Enter the mileage as a whole number, zero or more.': 'vehicleValidation.mileage',
+  'Enter the purchase price as a number, zero or more.': 'vehicleValidation.purchasePrice',
+  'Enter the asking price as a number, zero or more.': 'vehicleValidation.askingPrice',
+  'Enter the minimum price as a number, zero or more.': 'vehicleValidation.minimumPrice',
+  'The VIN is too long.': 'vehicleValidation.vin',
+  'The stock number is too long.': 'vehicleValidation.stockNumber',
+} as const
 
 type TabType = 'basic' | 'details' | 'pricing'
 
@@ -91,6 +107,15 @@ const initialFormData = {
 }
 
 export function VehicleInventoryFormModal({ isOpen, onClose, onSuccess, editItem }: VehicleInventoryFormModalProps) {
+  const t = useTranslations('dealership')
+  const formatting = useFormatting()
+
+  function validationMessage(message: string) {
+    if (formatting.context.locale === 'en') return message
+    const key = labelKey(validationMessageKeys, message)
+    return t(key === 'shared.unknown' ? 'vehicleValidation.invalidField' : key)
+  }
+
   const { currency } = useCurrency()
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -231,7 +256,7 @@ export function VehicleInventoryFormModal({ isOpen, onClose, onSuccess, editItem
       })
 
       if (res.ok) {
-        toast.success(isEdit ? 'Vehicle updated successfully' : 'Vehicle added to inventory')
+        toast.success(isEdit ? t('vehicleInventoryForm.vehicleUpdatedSuccessfully') : t('vehicleInventoryForm.vehicleAddedToInventory'))
         onSuccess()
         handleClose()
       } else {
@@ -242,30 +267,30 @@ export function VehicleInventoryFormModal({ isOpen, onClose, onSuccess, editItem
         const hidden = Object.entries(refusedFields).filter(([field]) => !['makeId', 'modelId', 'year', 'mileage'].includes(field)).map(([, message]) => message)
         setError(
           hidden.length > 0
-            ? hidden.join(' ')
+            ? hidden.map(validationMessage).join(' ')
             : Object.keys(refusedFields).length > 0
-              ? 'Check the highlighted fields.'
-              : (data.error || 'Failed to save vehicle'),
+              ? t('vehicleInventoryForm.checkTheHighlightedFields')
+              : (localizeApiError(formatting.context.locale, data.error, t) || t('vehicleInventoryForm.failedToSaveVehicle')),
         )
       }
     } catch {
-      setError('Failed to save vehicle')
+      setError(t('vehicleInventoryForm.failedToSaveVehicle'))
     } finally {
       setSaving(false)
     }
   }
 
   const tabs: { key: TabType; label: string; icon: React.ReactNode }[] = [
-    { key: 'basic', label: 'Basic', icon: <Car size={16} /> },
-    { key: 'details', label: 'Details', icon: <Settings2 size={16} /> },
-    { key: 'pricing', label: 'Pricing', icon: <DollarSign size={16} /> },
+    { key: 'basic', label: t('vehicleInventoryForm.basic'), icon: <Car size={16} /> },
+    { key: 'details', label: t('vehicleInventoryForm.details'), icon: <Settings2 size={16} /> },
+    { key: 'pricing', label: t('vehicleInventoryForm.pricing'), icon: <DollarSign size={16} /> },
   ]
 
   return (
     <Modal
       isOpen={isOpen}
       onClose={handleClose}
-      title={editItem ? 'Edit Vehicle' : 'Add Vehicle'}
+      title={editItem ? t('vehicleInventoryForm.editVehicle') : t('vehicleInventoryForm.addVehicle')}
       size="2xl"
       footer={
         <div className="flex items-center justify-end gap-3">
@@ -275,7 +300,7 @@ export function VehicleInventoryFormModal({ isOpen, onClose, onSuccess, editItem
             onClick={handleClose}
             className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-normal text-pp-fg-soft bg-pp-surface border border-pp-border-strong rounded shadow-none hover:bg-pp-surface-2 active:bg-pp-surface-3"
           >
-            Cancel
+            {t('shared.cancel')}
           </Button>
           <Button
             type="submit"
@@ -283,7 +308,7 @@ export function VehicleInventoryFormModal({ isOpen, onClose, onSuccess, editItem
             disabled={saving}
             className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50"
           >
-            {saving ? 'Saving...' : editItem ? 'Update Vehicle' : 'Add Vehicle'}
+            {saving ? t('shared.saving') : editItem ? t('vehicleInventoryForm.updateVehicle') : t('vehicleInventoryForm.addVehicle')}
           </Button>
         </div>
       }
@@ -320,148 +345,148 @@ export function VehicleInventoryFormModal({ isOpen, onClose, onSuccess, editItem
             <>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <FormLabel htmlFor="stockNo">Stock No</FormLabel>
+                  <FormLabel htmlFor="stockNo">{t('shared.stockNo')}</FormLabel>
                   <FormInput
                     id="stockNo"
                     value={formData.stockNo}
                     onChange={(e) => setFormData(prev => ({ ...prev, stockNo: e.target.value }))}
-                    placeholder="Auto-generated if empty"
+                    placeholder={t('vehicleInventoryForm.autoGeneratedIfEmpty')}
                   />
                 </div>
                 <div>
-                  <FormLabel htmlFor="status">Status</FormLabel>
+                  <FormLabel htmlFor="status">{t('shared.status')}</FormLabel>
                   <FormSelect
                     id="status"
                     value={formData.status}
                     onChange={(e) => setFormData(prev => ({ ...prev, status: e.target.value }))}
                   >
-                    <option value="available">Available</option>
-                    <option value="reserved">Reserved</option>
-                    <option value="in_preparation">In Preparation</option>
-                    <option value="in_transit">In Transit</option>
-                    <option value="sold">Sold</option>
+                    <option value="available">{t('shared.available')}</option>
+                    <option value="reserved">{t('vehicleInventoryForm.reserved')}</option>
+                    <option value="in_preparation">{t('shared.inPreparation')}</option>
+                    <option value="in_transit">{t('shared.inTransit')}</option>
+                    <option value="sold">{t('shared.sold')}</option>
                   </FormSelect>
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <FormLabel htmlFor="makeId">Make *</FormLabel>
+                  <FormLabel htmlFor="makeId">{t('vehicleInventoryForm.makeRequiredLabel')}</FormLabel>
                   <FormSelect
                     id="makeId"
                     value={formData.makeId}
                     onChange={(e) => handleMakeChange(e.target.value)}
                     required
                   >
-                    <option value="">Select make</option>
+                    <option value="">{t('vehicleInventoryForm.selectMake')}</option>
                     {makes.map((m) => (
                       <option key={m.id} value={m.id}>{m.name}</option>
                     ))}
                   </FormSelect>
-                  {fieldErrors.makeId && <p id="makeId-error" role="alert" className="mt-1 text-xs text-pp-danger">{fieldErrors.makeId}</p>}
+                  {fieldErrors.makeId && <p id="makeId-error" role="alert" className="mt-1 text-xs text-pp-danger">{validationMessage(fieldErrors.makeId)}</p>}
                 </div>
                 <div>
-                  <FormLabel htmlFor="modelId">Model *</FormLabel>
+                  <FormLabel htmlFor="modelId">{t('vehicleInventoryForm.modelRequiredLabel')}</FormLabel>
                   <FormSelect
                     id="modelId"
                     value={formData.modelId}
                     onChange={(e) => handleModelChange(e.target.value)}
                     required
                   >
-                    <option value="">Select model</option>
+                    <option value="">{t('vehicleInventoryForm.selectModel')}</option>
                     {models.map((m) => (
                       <option key={m.id} value={m.id}>{m.name}</option>
                     ))}
                   </FormSelect>
-                  {fieldErrors.modelId && <p id="modelId-error" role="alert" className="mt-1 text-xs text-pp-danger">{fieldErrors.modelId}</p>}
+                  {fieldErrors.modelId && <p id="modelId-error" role="alert" className="mt-1 text-xs text-pp-danger">{validationMessage(fieldErrors.modelId)}</p>}
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
-                  <FormLabel htmlFor="year">Year *</FormLabel>
+                  <FormLabel htmlFor="year">{t('vehicleInventoryForm.yearRequiredLabel')}</FormLabel>
                   <FormInput
                     id="year"
                     type="number"
                     value={formData.year}
                     onChange={(e) => setFormData(prev => ({ ...prev, year: e.target.value }))}
-                    placeholder="e.g., 2024"
+                    placeholder={t('vehicleInventoryForm.yearExample')}
                     min="1900"
                     max="2100"
                     required
                     aria-invalid={fieldErrors.year ? true : undefined}
                     aria-describedby={fieldErrors.year ? 'year-error' : undefined}
                   />
-                  {fieldErrors.year && <p id="year-error" role="alert" className="mt-1 text-xs text-pp-danger">{fieldErrors.year}</p>}
+                  {fieldErrors.year && <p id="year-error" role="alert" className="mt-1 text-xs text-pp-danger">{validationMessage(fieldErrors.year)}</p>}
                 </div>
                 <div>
-                  <FormLabel htmlFor="trim">Trim</FormLabel>
+                  <FormLabel htmlFor="trim">{t('vehicleInventoryForm.trim')}</FormLabel>
                   <FormInput
                     id="trim"
                     value={formData.trim}
                     onChange={(e) => setFormData(prev => ({ ...prev, trim: e.target.value }))}
-                    placeholder="e.g., Sport, Limited"
+                    placeholder={t('vehicleInventoryForm.eGSportLimited')}
                   />
                 </div>
                 <div>
-                  <FormLabel htmlFor="condition">Condition</FormLabel>
+                  <FormLabel htmlFor="condition">{t('shared.condition')}</FormLabel>
                   <FormSelect
                     id="condition"
                     value={formData.condition}
                     onChange={(e) => setFormData(prev => ({ ...prev, condition: e.target.value }))}
                   >
-                    <option value="new">New</option>
-                    <option value="used">Used</option>
-                    <option value="certified_preowned">Certified Pre-Owned</option>
+                    <option value="new">{t('shared.new')}</option>
+                    <option value="used">{t('shared.used')}</option>
+                    <option value="certified_preowned">{t('shared.certifiedPreOwned')}</option>
                   </FormSelect>
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <FormLabel htmlFor="exteriorColor">Exterior Color</FormLabel>
+                  <FormLabel htmlFor="exteriorColor">{t('vehicleInventoryForm.exteriorColor')}</FormLabel>
                   <FormInput
                     id="exteriorColor"
                     value={formData.exteriorColor}
                     onChange={(e) => setFormData(prev => ({ ...prev, exteriorColor: e.target.value }))}
-                    placeholder="e.g., White Pearl"
+                    placeholder={t('vehicleInventoryForm.eGWhitePearl')}
                   />
                 </div>
                 <div>
-                  <FormLabel htmlFor="interiorColor">Interior Color</FormLabel>
+                  <FormLabel htmlFor="interiorColor">{t('vehicleInventoryForm.interiorColor')}</FormLabel>
                   <FormInput
                     id="interiorColor"
                     value={formData.interiorColor}
                     onChange={(e) => setFormData(prev => ({ ...prev, interiorColor: e.target.value }))}
-                    placeholder="e.g., Black Leather"
+                    placeholder={t('vehicleInventoryForm.eGBlackLeather')}
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <FormLabel htmlFor="vin">VIN</FormLabel>
+                  <FormLabel htmlFor="vin">{t('shared.vin')}</FormLabel>
                   <FormInput
                     id="vin"
                     value={formData.vin}
                     onChange={(e) => setFormData(prev => ({ ...prev, vin: e.target.value.toUpperCase() }))}
-                    placeholder="17-character VIN"
+                    placeholder={t('vehicleInventoryForm.17CharacterVin')}
                     maxLength={17}
                   />
                 </div>
                 <div>
-                  <FormLabel htmlFor="mileage">Mileage</FormLabel>
+                  <FormLabel htmlFor="mileage">{t('shared.mileage')}</FormLabel>
                   <FormInput
                     id="mileage"
                     type="number"
                     value={formData.mileage}
                     onChange={(e) => setFormData(prev => ({ ...prev, mileage: e.target.value }))}
-                    placeholder="e.g., 35000"
+                    placeholder={t('vehicleInventoryForm.mileageExample')}
                     min="0"
                     step="1"
                     aria-invalid={fieldErrors.mileage ? true : undefined}
                   />
-                  {fieldErrors.mileage && <p id="mileage-error" role="alert" className="mt-1 text-xs text-pp-danger">{fieldErrors.mileage}</p>}
+                  {fieldErrors.mileage && <p id="mileage-error" role="alert" className="mt-1 text-xs text-pp-danger">{validationMessage(fieldErrors.mileage)}</p>}
                 </div>
               </div>
             </>
@@ -471,103 +496,103 @@ export function VehicleInventoryFormModal({ isOpen, onClose, onSuccess, editItem
             <>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <FormLabel htmlFor="bodyType">Body Type</FormLabel>
+                  <FormLabel htmlFor="bodyType">{t('vehicleInventoryForm.bodyType')}</FormLabel>
                   <FormSelect
                     id="bodyType"
                     value={formData.bodyType}
                     onChange={(e) => setFormData(prev => ({ ...prev, bodyType: e.target.value }))}
                   >
-                    <option value="">Select body type</option>
-                    <option value="sedan">Sedan</option>
-                    <option value="suv">SUV</option>
-                    <option value="truck">Truck</option>
-                    <option value="coupe">Coupe</option>
-                    <option value="convertible">Convertible</option>
-                    <option value="hatchback">Hatchback</option>
-                    <option value="wagon">Wagon</option>
-                    <option value="van">Van</option>
-                    <option value="minivan">Minivan</option>
-                    <option value="crossover">Crossover</option>
+                    <option value="">{t('vehicleInventoryForm.selectBodyType')}</option>
+                    <option value="sedan">{t('vehicleInventoryForm.sedan')}</option>
+                    <option value="suv">{t('vehicleInventoryForm.suv')}</option>
+                    <option value="truck">{t('vehicleInventoryForm.truck')}</option>
+                    <option value="coupe">{t('vehicleInventoryForm.coupe')}</option>
+                    <option value="convertible">{t('vehicleInventoryForm.convertible')}</option>
+                    <option value="hatchback">{t('vehicleInventoryForm.hatchback')}</option>
+                    <option value="wagon">{t('vehicleInventoryForm.wagon')}</option>
+                    <option value="van">{t('vehicleInventoryForm.van')}</option>
+                    <option value="minivan">{t('vehicleInventoryForm.minivan')}</option>
+                    <option value="crossover">{t('vehicleInventoryForm.crossover')}</option>
                   </FormSelect>
                 </div>
                 <div>
-                  <FormLabel htmlFor="engine">Engine</FormLabel>
+                  <FormLabel htmlFor="engine">{t('vehicleInventoryForm.engine')}</FormLabel>
                   <FormInput
                     id="engine"
                     value={formData.engine}
                     onChange={(e) => setFormData(prev => ({ ...prev, engine: e.target.value }))}
-                    placeholder="e.g., 2.0L Turbo I4"
+                    placeholder={t('vehicleInventoryForm.eG20lTurboI4')}
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <FormLabel htmlFor="transmission">Transmission</FormLabel>
+                  <FormLabel htmlFor="transmission">{t('vehicleInventoryForm.transmission')}</FormLabel>
                   <FormSelect
                     id="transmission"
                     value={formData.transmission}
                     onChange={(e) => setFormData(prev => ({ ...prev, transmission: e.target.value }))}
                   >
-                    <option value="">Select transmission</option>
-                    <option value="automatic">Automatic</option>
-                    <option value="manual">Manual</option>
-                    <option value="cvt">CVT</option>
-                    <option value="dct">DCT (Dual Clutch)</option>
-                    <option value="other">Other</option>
+                    <option value="">{t('vehicleInventoryForm.selectTransmission')}</option>
+                    <option value="automatic">{t('vehicleInventoryForm.automatic')}</option>
+                    <option value="manual">{t('vehicleInventoryForm.manual')}</option>
+                    <option value="cvt">{t('vehicleInventoryForm.cvt')}</option>
+                    <option value="dct">{t('vehicleInventoryForm.dctDualClutch')}</option>
+                    <option value="other">{t('vehicleInventoryForm.other')}</option>
                   </FormSelect>
                 </div>
                 <div>
-                  <FormLabel htmlFor="fuelType">Fuel Type</FormLabel>
+                  <FormLabel htmlFor="fuelType">{t('vehicleInventoryForm.fuelType')}</FormLabel>
                   <FormSelect
                     id="fuelType"
                     value={formData.fuelType}
                     onChange={(e) => setFormData(prev => ({ ...prev, fuelType: e.target.value }))}
                   >
-                    <option value="">Select fuel type</option>
-                    <option value="gasoline">Gasoline</option>
-                    <option value="diesel">Diesel</option>
-                    <option value="hybrid">Hybrid</option>
-                    <option value="electric">Electric</option>
-                    <option value="plug_in_hybrid">Plug-in Hybrid</option>
-                    <option value="flex_fuel">Flex Fuel</option>
+                    <option value="">{t('vehicleInventoryForm.selectFuelType')}</option>
+                    <option value="gasoline">{t('vehicleInventoryForm.gasoline')}</option>
+                    <option value="diesel">{t('vehicleInventoryForm.diesel')}</option>
+                    <option value="hybrid">{t('vehicleInventoryForm.hybrid')}</option>
+                    <option value="electric">{t('vehicleInventoryForm.electric')}</option>
+                    <option value="plug_in_hybrid">{t('vehicleInventoryForm.plugInHybrid')}</option>
+                    <option value="flex_fuel">{t('vehicleInventoryForm.flexFuel')}</option>
                   </FormSelect>
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <FormLabel htmlFor="drivetrain">Drivetrain</FormLabel>
+                  <FormLabel htmlFor="drivetrain">{t('vehicleInventoryForm.drivetrain')}</FormLabel>
                   <FormSelect
                     id="drivetrain"
                     value={formData.drivetrain}
                     onChange={(e) => setFormData(prev => ({ ...prev, drivetrain: e.target.value }))}
                   >
-                    <option value="">Select drivetrain</option>
-                    <option value="fwd">FWD (Front-Wheel Drive)</option>
-                    <option value="rwd">RWD (Rear-Wheel Drive)</option>
-                    <option value="awd">AWD (All-Wheel Drive)</option>
-                    <option value="4wd">4WD (Four-Wheel Drive)</option>
+                    <option value="">{t('vehicleInventoryForm.selectDrivetrain')}</option>
+                    <option value="fwd">{t('vehicleInventoryForm.fwdFrontWheelDrive')}</option>
+                    <option value="rwd">{t('vehicleInventoryForm.rwdRearWheelDrive')}</option>
+                    <option value="awd">{t('vehicleInventoryForm.awdAllWheelDrive')}</option>
+                    <option value="4wd">{t('vehicleInventoryForm.4wdFourWheelDrive')}</option>
                   </FormSelect>
                 </div>
                 <div>
-                  <FormLabel htmlFor="location">Location</FormLabel>
+                  <FormLabel htmlFor="location">{t('vehicleInventoryForm.location')}</FormLabel>
                   <FormInput
                     id="location"
                     value={formData.location}
                     onChange={(e) => setFormData(prev => ({ ...prev, location: e.target.value }))}
-                    placeholder="e.g., Lot A, Bay 5"
+                    placeholder={t('vehicleInventoryForm.eGLotABay5')}
                   />
                 </div>
               </div>
 
               <div>
-                <FormLabel htmlFor="description">Description</FormLabel>
+                <FormLabel htmlFor="description">{t('shared.description')}</FormLabel>
                 <textarea
                   id="description"
                   value={formData.description}
                   onChange={(e) => setFormData(prev => ({ ...prev, description: e.target.value }))}
-                  placeholder="Vehicle description and notes..."
+                  placeholder={t('vehicleInventoryForm.vehicleDescriptionAndNotes')}
                   rows={4}
                   className="w-full rounded-md border border-pp-border-strong bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
                 />
@@ -580,13 +605,13 @@ export function VehicleInventoryFormModal({ isOpen, onClose, onSuccess, editItem
               <div className="bg-pp-info-soft border border-pp-info/30 rounded p-3 flex items-start gap-2 mb-4">
                 <Info size={16} className="text-pp-info flex-shrink-0 mt-0.5" />
                 <p className="text-sm text-pp-info">
-                  Set competitive pricing for this vehicle. The margin is calculated automatically based on purchase and asking prices.
+                  {t('vehicleInventoryForm.setCompetitivePricingForThisVehicleThe')}
                 </p>
               </div>
 
               <div className="grid grid-cols-1 gap-4">
                 <div>
-                  <FormLabel htmlFor="purchasePrice">Purchase Price</FormLabel>
+                  <FormLabel htmlFor="purchasePrice">{t('vehicleInventoryForm.purchasePrice')}</FormLabel>
                   <FormInput
                     id="purchasePrice"
                     type="number"
@@ -598,7 +623,7 @@ export function VehicleInventoryFormModal({ isOpen, onClose, onSuccess, editItem
                   />
                 </div>
                 <div>
-                  <FormLabel htmlFor="askingPrice">Asking Price</FormLabel>
+                  <FormLabel htmlFor="askingPrice">{t('shared.askingPrice')}</FormLabel>
                   <FormInput
                     id="askingPrice"
                     type="number"
@@ -610,7 +635,7 @@ export function VehicleInventoryFormModal({ isOpen, onClose, onSuccess, editItem
                   />
                 </div>
                 <div>
-                  <FormLabel htmlFor="minimumPrice">Minimum Price</FormLabel>
+                  <FormLabel htmlFor="minimumPrice">{t('vehicleInventoryForm.minimumPrice')}</FormLabel>
                   <FormInput
                     id="minimumPrice"
                     type="number"
@@ -628,29 +653,29 @@ export function VehicleInventoryFormModal({ isOpen, onClose, onSuccess, editItem
                 <div className="mt-4 p-4 bg-pp-surface-2 rounded">
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-center">
                     <div>
-                      <div className="text-xs font-medium text-pp-fg-muted uppercase">Cost</div>
+                      <div className="text-xs font-medium text-pp-fg-muted uppercase">{t('vehicleInventoryForm.cost')}</div>
                       <div className="text-lg font-bold text-pp-fg tabular-nums">
-                        <bdi dir="ltr">{displayMoney(parseFloat(formData.purchasePrice), currency)}</bdi>
+                        <bdi dir="ltr">{formatting.formatMoney(formData.purchasePrice, { currency, symbol: false })}</bdi>
                       </div>
                     </div>
                     <div>
-                      <div className="text-xs font-medium text-pp-fg-muted uppercase">Profit</div>
+                      <div className="text-xs font-medium text-pp-fg-muted uppercase">{t('vehicleInventoryForm.profit')}</div>
                       <div className={`text-lg font-bold tabular-nums ${
                         parseFloat(formData.askingPrice) - parseFloat(formData.purchasePrice) >= 0
                           ? 'text-pp-success'
                           : 'text-pp-danger'
                       }`}>
-                        <bdi dir="ltr">{displayMoney((parseFloat(formData.askingPrice) - parseFloat(formData.purchasePrice)), currency)}</bdi>
+                        <bdi dir="ltr">{formatting.formatMoney(parseFloat(formData.askingPrice) - parseFloat(formData.purchasePrice), { currency, symbol: false })}</bdi>
                       </div>
                     </div>
                     <div>
-                      <div className="text-xs font-medium text-pp-fg-muted uppercase">Margin</div>
+                      <div className="text-xs font-medium text-pp-fg-muted uppercase">{t('vehicleInventoryForm.margin')}</div>
                       <div className={`text-lg font-bold tabular-nums ${
                         parseFloat(formData.askingPrice) >= parseFloat(formData.purchasePrice)
                           ? 'text-pp-info'
                           : 'text-pp-danger'
                       }`}>
-                        <bdi dir="ltr">{((parseFloat(formData.askingPrice) - parseFloat(formData.purchasePrice)) / parseFloat(formData.purchasePrice) * 100).toFixed(1)}%</bdi>
+                        <bdi dir="ltr">{formatting.formatPercent((parseFloat(formData.askingPrice) - parseFloat(formData.purchasePrice)) / parseFloat(formData.purchasePrice) * 100, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}</bdi>
                       </div>
                     </div>
                   </div>

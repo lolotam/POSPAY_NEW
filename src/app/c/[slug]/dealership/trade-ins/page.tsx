@@ -1,8 +1,10 @@
 'use client'
+
+import { useTranslations } from 'next-intl'
+import { tradeInConditionKeys, labelKey } from '../_components/dealership-labels'
 import { useFormatting } from '@/hooks/useFormatting'
 
 import { useState } from 'react'
-import { displayMoney } from '@/lib/utils/money-values'
 import { useCurrency } from '@/hooks/useCurrency'
 import { Plus, Pencil, Trash2 } from 'lucide-react'
 import { TradeInFormModal } from '@/components/modals/TradeInFormModal'
@@ -37,15 +39,17 @@ const statusColors: Record<string, string> = {
   completed: 'bg-pp-surface-2 text-pp-fg-soft',
 }
 
-const statusLabels: Record<string, string> = {
-  pending: 'Pending',
-  appraised: 'Appraised',
-  accepted: 'Accepted',
-  rejected: 'Rejected',
-  completed: 'Completed',
-}
+const statusLabels = {
+  added_to_inventory: 'tradeIns.addedToInventory',
+  pending: 'shared.pending',
+  appraised: 'tradeIns.appraised',
+  accepted: 'tradeIns.accepted',
+  rejected: 'tradeIns.rejected',
+  completed: 'shared.completed',
+} as const
 
 export default function TradeInsPage() {
+  const t = useTranslations('dealership')
   const formatting = useFormatting()
   const { currency } = useCurrency()
   const [statusFilter, setStatusFilter] = useState<string>('all')
@@ -81,13 +85,13 @@ export default function TradeInsPage() {
       const res = await fetch(`/api/trade-ins/${deleteId}`, { method: 'DELETE' })
       if (res.ok) {
         refresh()
-        toast.success('Trade-in valuation deleted')
+        toast.success(t('tradeIns.tradeInValuationDeleted'))
       } else {
-        toast.error('Failed to delete trade-in valuation')
+        toast.error(t('tradeIns.failedToDeleteTradeInValuation'))
       }
     } catch (error) {
       console.error('Error deleting trade-in:', error)
-      toast.error('Error deleting trade-in valuation')
+      toast.error(t('tradeIns.errorDeletingTradeInValuation'))
     } finally {
       setDeleting(false)
       setDeleteId(null)
@@ -105,35 +109,35 @@ export default function TradeInsPage() {
   }
 
   if (loading && tradeIns.length === 0) {
-    return <PageLoading text="Loading trade-in valuations..." />
+    return <PageLoading text={t('tradeIns.loadingTradeInValuations')} />
   }
 
   const statusTabs = [
-    { key: 'all', label: 'All' },
-    { key: 'pending', label: 'Pending' },
-    { key: 'appraised', label: 'Appraised' },
-    { key: 'accepted', label: 'Accepted' },
-    { key: 'rejected', label: 'Rejected' },
+    { key: 'all', label: t('shared.all') },
+    { key: 'pending', label: t('shared.pending') },
+    { key: 'appraised', label: t('tradeIns.appraised') },
+    { key: 'accepted', label: t('tradeIns.accepted') },
+    { key: 'rejected', label: t('tradeIns.rejected') },
   ]
 
   return (
     <ListPageLayout
-      module="Dealership"
+      module={t('shared.module')}
       moduleHref="/dealership/inventory"
-      title="Trade-In Valuations"
+      title={t('tradeIns.title')}
       actionContent={
         <button
           onClick={handleAdd}
           className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
         >
           <Plus size={16} />
-          New Valuation
+          {t('tradeIns.newValuation')}
         </button>
       }
       search={search}
       setSearch={setSearch}
       onRefresh={refresh}
-      searchPlaceholder="Make, model, VIN..."
+      searchPlaceholder={t('tradeIns.makeModelVin')}
     >
       {/* Filter Tabs */}
       <div className="px-4 pb-2">
@@ -160,24 +164,24 @@ export default function TradeInsPage() {
       {/* Table */}
       <div className="bg-pp-surface rounded border border-pp-border list-container-xl overflow-x-auto mx-4">
         <table className="w-full text-xs sm:text-sm">
-          <caption className="sr-only">Trade-in valuations list</caption>
+          <caption className="sr-only">{t('tradeIns.tradeInValuationsList')}</caption>
           <thead className="bg-pp-surface-2 table-sticky-header">
             <tr>
-              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Vehicle</th>
-              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">VIN</th>
-              <th scope="col" className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-muted">Mileage</th>
-              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Condition</th>
-              <th scope="col" className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-muted">Appraisal Value</th>
-              <th scope="col" className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-muted">Trade-In Allowance</th>
-              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Status</th>
-              <th scope="col" className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-muted">Actions</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('shared.vehicle')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('shared.vin')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('shared.mileage')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('shared.condition')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('tradeIns.appraisalValue')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('tradeIns.tradeInAllowance')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('shared.status')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('shared.actions')}</th>
             </tr>
           </thead>
           <tbody>
             {tradeIns.length === 0 ? (
               <tr>
                 <td colSpan={8} className="px-4 py-8 text-center text-pp-fg-muted">
-                  {search ? 'No trade-ins match your search' : 'No trade-in valuations yet.'}
+                  {search ? t('tradeIns.noTradeInsMatchYourSearch') : t('tradeIns.noTradeInValuationsYet')}
                 </td>
               </tr>
             ) : (
@@ -198,30 +202,30 @@ export default function TradeInsPage() {
                     {ti.mileage != null ? formatting.formatCount(ti.mileage) : '-'}
                   </td>
                   <td className="px-4 py-3">
-                    <span className="capitalize text-pp-fg-soft">{ti.condition}</span>
+                    <span className="capitalize text-pp-fg-soft">{ti.condition ? t(labelKey(tradeInConditionKeys, ti.condition)) : ti.condition}</span>
                   </td>
                   <td className="px-4 py-3 text-end font-medium text-pp-fg tabular-nums">
-                    {ti.appraisalValue ? <bdi dir="ltr">{displayMoney(parseFloat(ti.appraisalValue), currency)}</bdi> : '-'}
+                    {ti.appraisalValue ? <bdi dir="ltr">{formatting.formatMoney(ti.appraisalValue, { currency, symbol: false })}</bdi> : '-'}
                   </td>
                   <td className="px-4 py-3 text-end font-medium text-pp-success tabular-nums">
-                    {ti.tradeInAllowance ? <bdi dir="ltr">{displayMoney(parseFloat(ti.tradeInAllowance), currency)}</bdi> : '-'}
+                    {ti.tradeInAllowance ? <bdi dir="ltr">{formatting.formatMoney(ti.tradeInAllowance, { currency, symbol: false })}</bdi> : '-'}
                   </td>
                   <td className="px-4 py-3">
                     <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${statusColors[ti.status] || 'bg-pp-surface-2 text-pp-fg-soft'}`}>
-                      {statusLabels[ti.status] || ti.status}
+                      {t(labelKey(statusLabels, ti.status))}
                     </span>
                   </td>
                   <td className="px-4 py-3 text-end">
                     <button
                       onClick={() => handleEdit(ti)}
-                      aria-label={`Edit trade-in for ${ti.make} ${ti.model}`}
+                      aria-label={t('tradeIns.editTradeInFor', { name: ti.make, model: ti.model })}
                       className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-accent hover:bg-pp-accent-soft rounded"
                     >
                       <Pencil size={18} />
                     </button>
                     <button
                       onClick={() => setDeleteId(ti.id)}
-                      aria-label={`Delete trade-in for ${ti.make} ${ti.model}`}
+                      aria-label={t('tradeIns.deleteTradeInFor', { name: ti.make, model: ti.model })}
                       className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-danger hover:bg-pp-danger-soft rounded ms-2"
                     >
                       <Trash2 size={18} />
@@ -260,9 +264,9 @@ export default function TradeInsPage() {
         isOpen={!!deleteId}
         onClose={() => setDeleteId(null)}
         onConfirm={handleDelete}
-        title="Delete Trade-In Valuation"
-        message="Are you sure you want to delete this trade-in valuation? This action cannot be undone."
-        confirmText="Delete"
+        title={t('tradeIns.deleteTradeInValuation')}
+        message={t('tradeIns.areYouSureYouWantToDelete')}
+        confirmText={t('shared.delete')}
         variant="danger"
         processing={deleting}
       />

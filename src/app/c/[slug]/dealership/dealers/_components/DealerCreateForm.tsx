@@ -1,5 +1,8 @@
 'use client'
 
+import { useLocale, useTranslations } from 'next-intl'
+import { localizeApiError } from '@/app/c/[slug]/dealership/_components/dealership-labels'
+
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
@@ -14,17 +17,17 @@ const inputClass = 'min-h-[44px] w-full min-w-0 text-base sm:text-sm'
 const selectItemClass = 'min-h-[44px] text-start'
 
 const dealerTypes = [
-  { value: 'authorized', label: 'Authorized Dealer' },
-  { value: 'sub_dealer', label: 'Sub Dealer' },
-  { value: 'agent', label: 'Agent' },
-  { value: 'franchise', label: 'Franchise' },
-]
+  { value: 'authorized', label: 'dealerForm.authorizedDealer' },
+  { value: 'sub_dealer', label: 'dealerForm.subDealer' },
+  { value: 'agent', label: 'dealerForm.agent' },
+  { value: 'franchise', label: 'dealerForm.franchise' },
+] as const
 
 const dealerStatuses = [
-  { value: 'active', label: 'Active' },
-  { value: 'suspended', label: 'Suspended' },
-  { value: 'inactive', label: 'Inactive' },
-]
+  { value: 'active', label: 'shared.active' },
+  { value: 'suspended', label: 'dealerForm.suspended' },
+  { value: 'inactive', label: 'shared.inactive' },
+] as const
 
 const initialForm = {
   name: '',
@@ -47,6 +50,8 @@ const initialForm = {
  * dealer to read, so it never waits for one.
  */
 export function DealerCreateForm({ tenantSlug }: { tenantSlug: string }) {
+  const t = useTranslations('dealership')
+  const locale = useLocale()
   const router = useRouter()
   const [form, setForm] = useState(initialForm)
   const [saving, setSaving] = useState(false)
@@ -95,14 +100,14 @@ export function DealerCreateForm({ tenantSlug }: { tenantSlug: string }) {
 
       if (res.ok) {
         const dealer = await res.json()
-        toast.success('Dealer created')
+        toast.success(t('dealerForm.dealerCreated'))
         router.push(`/c/${tenantSlug}/dealership/dealers/${dealer.id}`)
       } else {
         const data = await res.json()
-        setError(data.error || 'Failed to create dealer')
+        setError(localizeApiError(locale, data.error, t) || t('dealerForm.failedToCreateDealer'))
       }
     } catch {
-      setError('Failed to create dealer')
+      setError(t('dealerForm.failedToCreateDealer'))
     } finally {
       setSaving(false)
     }
@@ -115,20 +120,20 @@ export function DealerCreateForm({ tenantSlug }: { tenantSlug: string }) {
         <Link
           href={`/c/${tenantSlug}/dashboard`}
           className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] hover:text-pp-accent"
-          aria-label="Dashboard"
+          aria-label={t('shared.dashboard')}
         >
           <Home size={14} />
         </Link>
         <ChevronRight size={14} className="rtl:-scale-x-100" />
         <Link href={`/c/${tenantSlug}/dealership/dealers`} className="inline-flex min-h-[44px] items-center hover:text-pp-accent">
-          Dealers
+          {t('dealerForm.dealers')}
         </Link>
         <ChevronRight size={14} className="rtl:-scale-x-100" />
-        <span className="text-pp-fg font-medium">Add Dealer</span>
+        <span className="text-pp-fg font-medium">{t('dealerForm.addDealer')}</span>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="text-2xl font-bold text-pp-fg">Add Dealer</h1>
+        <h1 className="text-2xl font-bold text-pp-fg">{t('dealerForm.addDealer')}</h1>
       </div>
 
       <form
@@ -143,22 +148,22 @@ export function DealerCreateForm({ tenantSlug }: { tenantSlug: string }) {
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <Field name="name" className="min-w-0" invalid={invalidField === 'name' || undefined}>
-            <FieldLabel>Name *</FieldLabel>
+            <FieldLabel>{t('dealerForm.nameRequiredLabel')}</FieldLabel>
             <Input
               className={inputClass}
               value={form.name}
               onValueChange={(value) => setField('name', value)}
-              placeholder="Dealer name"
+              placeholder={t('dealerForm.dealerName')}
               required
             />
             {invalidField === 'name' && (
               <FieldError match role="alert" className="text-sm text-pp-danger">
-                Name is required
+                {t('dealerForm.nameIsRequired')}
               </FieldError>
             )}
           </Field>
           <Field name="code" className="min-w-0" invalid={invalidField === 'code' || undefined}>
-            <FieldLabel>Code *</FieldLabel>
+            <FieldLabel>{t('dealerForm.codeRequiredLabel')}</FieldLabel>
             <Input
               className={inputClass}
               value={form.code}
@@ -168,14 +173,14 @@ export function DealerCreateForm({ tenantSlug }: { tenantSlug: string }) {
             />
             {invalidField === 'code' && (
               <FieldError match role="alert" className="text-sm text-pp-danger">
-                Code is required
+                {t('dealerForm.codeIsRequired')}
               </FieldError>
             )}
           </Field>
           <Field name="type" className="min-w-0">
-            <FieldLabel>Type</FieldLabel>
+            <FieldLabel>{t('shared.type')}</FieldLabel>
             <Select
-              items={dealerTypes}
+              items={dealerTypes.map(({ value, label }) => ({ value, label: t(label) }))}
               value={form.type}
               onValueChange={(value) => setField('type', value ?? initialForm.type)}
             >
@@ -185,16 +190,16 @@ export function DealerCreateForm({ tenantSlug }: { tenantSlug: string }) {
               <SelectContent className="z-50">
                 {dealerTypes.map(({ value, label }) => (
                   <SelectItem key={value} value={value} className={selectItemClass}>
-                    {label}
+                    {t(label)}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
           </Field>
           <Field name="status" className="min-w-0">
-            <FieldLabel>Status</FieldLabel>
+            <FieldLabel>{t('shared.status')}</FieldLabel>
             <Select
-              items={dealerStatuses}
+              items={dealerStatuses.map(({ value, label }) => ({ value, label: t(label) }))}
               value={form.status}
               onValueChange={(value) => setField('status', value ?? initialForm.status)}
             >
@@ -204,52 +209,52 @@ export function DealerCreateForm({ tenantSlug }: { tenantSlug: string }) {
               <SelectContent className="z-50">
                 {dealerStatuses.map(({ value, label }) => (
                   <SelectItem key={value} value={value} className={selectItemClass}>
-                    {label}
+                    {t(label)}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
           </Field>
           <Field name="contactPerson" className="min-w-0">
-            <FieldLabel>Contact Person</FieldLabel>
+            <FieldLabel>{t('dealerForm.contactPerson')}</FieldLabel>
             <Input
               className={inputClass}
               value={form.contactPerson}
               onValueChange={(value) => setField('contactPerson', value)}
-              placeholder="Contact person"
+              placeholder={t('dealerForm.contactPersonText')}
             />
           </Field>
           <Field name="territory" className="min-w-0">
-            <FieldLabel>Territory</FieldLabel>
+            <FieldLabel>{t('shared.territory')}</FieldLabel>
             <Input
               className={inputClass}
               value={form.territory}
               onValueChange={(value) => setField('territory', value)}
-              placeholder="Territory"
+              placeholder={t('shared.territory')}
             />
           </Field>
           <Field name="email" className="min-w-0">
-            <FieldLabel>Email</FieldLabel>
+            <FieldLabel>{t('shared.email')}</FieldLabel>
             <Input
               className={inputClass}
               type="email"
               value={form.email}
               onValueChange={(value) => setField('email', value)}
-              placeholder="Email address"
+              placeholder={t('dealerForm.emailAddress')}
             />
           </Field>
           <Field name="phone" className="min-w-0">
-            <FieldLabel>Phone</FieldLabel>
+            <FieldLabel>{t('shared.phone')}</FieldLabel>
             <Input
               className={inputClass}
               type="tel"
               value={form.phone}
               onValueChange={(value) => setField('phone', value)}
-              placeholder="Phone number"
+              placeholder={t('dealerForm.phoneNumber')}
             />
           </Field>
           <Field name="commissionRate" className="min-w-0">
-            <FieldLabel>Commission Rate (%)</FieldLabel>
+            <FieldLabel>{t('dealerForm.commissionRatePercent')}</FieldLabel>
             <Input
               className={inputClass}
               type="number"
@@ -262,7 +267,7 @@ export function DealerCreateForm({ tenantSlug }: { tenantSlug: string }) {
             />
           </Field>
           <Field name="creditLimit" className="min-w-0">
-            <FieldLabel>Credit Limit</FieldLabel>
+            <FieldLabel>{t('shared.creditLimit')}</FieldLabel>
             <Input
               className={inputClass}
               type="number"
@@ -274,7 +279,7 @@ export function DealerCreateForm({ tenantSlug }: { tenantSlug: string }) {
             />
           </Field>
           <Field name="paymentTermDays" className="min-w-0">
-            <FieldLabel>Payment Terms (days)</FieldLabel>
+            <FieldLabel>{t('dealerForm.paymentTermsDays')}</FieldLabel>
             <Input
               className={inputClass}
               type="number"
@@ -293,7 +298,7 @@ export function DealerCreateForm({ tenantSlug }: { tenantSlug: string }) {
             onClick={() => router.push(`/c/${tenantSlug}/dealership/dealers`)}
             className="min-h-[44px] px-4 py-2 text-sm font-normal"
           >
-            Cancel
+            {t('shared.cancel')}
           </Button>
           <Button
             type="submit"
@@ -302,7 +307,7 @@ export function DealerCreateForm({ tenantSlug }: { tenantSlug: string }) {
             className="min-h-[44px] px-4 py-2 text-sm font-medium"
           >
             <Save size={16} aria-hidden="true" />
-            {saving ? 'Saving...' : 'Create Dealer'}
+            {saving ? t('shared.saving') : t('dealerForm.createDealer')}
           </Button>
         </div>
       </form>

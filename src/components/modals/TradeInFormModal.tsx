@@ -1,5 +1,8 @@
 'use client'
 
+import { useLocale, useTranslations } from 'next-intl'
+import { localizeApiError } from '@/app/c/[slug]/dealership/_components/dealership-labels'
+
 import { useState, useEffect } from 'react'
 import { moneyInputStep } from '@/lib/money'
 import { moneyText } from '@/lib/utils/money-values'
@@ -46,6 +49,8 @@ const initialFormData = {
 }
 
 export function TradeInFormModal({ isOpen, onClose, onSuccess, editItem }: TradeInFormModalProps) {
+  const t = useTranslations('dealership')
+  const locale = useLocale()
   const { currency } = useCurrency()
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -87,11 +92,11 @@ export function TradeInFormModal({ isOpen, onClose, onSuccess, editItem }: Trade
     e.preventDefault()
 
     if (!formData.make.trim()) {
-      setError('Make is required')
+      setError(t('tradeInForm.makeIsRequired'))
       return
     }
     if (!formData.model.trim()) {
-      setError('Model is required')
+      setError(t('tradeInForm.modelIsRequired'))
       return
     }
 
@@ -122,15 +127,15 @@ export function TradeInFormModal({ isOpen, onClose, onSuccess, editItem }: Trade
       })
 
       if (res.ok) {
-        toast.success(isEdit ? 'Valuation updated' : 'Trade-in valuation created')
+        toast.success(isEdit ? t('tradeInForm.valuationUpdated') : t('tradeInForm.tradeInValuationCreated'))
         onSuccess()
         handleClose()
       } else {
         const data = await res.json()
-        setError(data.error || 'Failed to save trade-in valuation')
+        setError(localizeApiError(locale, data.error, t) || t('tradeInForm.failedToSaveTradeInValuation'))
       }
     } catch {
-      setError('Failed to save trade-in valuation')
+      setError(t('tradeInForm.failedToSaveTradeInValuation'))
     } finally {
       setSaving(false)
     }
@@ -140,7 +145,7 @@ export function TradeInFormModal({ isOpen, onClose, onSuccess, editItem }: Trade
     <Modal
       isOpen={isOpen}
       onClose={handleClose}
-      title={editItem ? 'Edit Trade-In Valuation' : 'New Trade-In Valuation'}
+      title={editItem ? t('tradeInForm.editTradeInValuation') : t('tradeInForm.newTradeInValuation')}
       size="lg"
       footer={
         <div className="flex items-center justify-end gap-3">
@@ -150,7 +155,7 @@ export function TradeInFormModal({ isOpen, onClose, onSuccess, editItem }: Trade
             onClick={handleClose}
             className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-fg-soft bg-pp-surface border border-pp-border-strong rounded hover:bg-pp-surface-2 active:bg-pp-surface-3 shadow-none"
           >
-            Cancel
+            {t('shared.cancel')}
           </Button>
           <Button
             type="submit"
@@ -159,7 +164,7 @@ export function TradeInFormModal({ isOpen, onClose, onSuccess, editItem }: Trade
             disabled={saving}
             className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover"
           >
-            {saving ? 'Saving...' : editItem ? 'Update Valuation' : 'Create Valuation'}
+            {saving ? t('shared.saving') : editItem ? t('tradeInForm.updateValuation') : t('tradeInForm.createValuation')}
           </Button>
         </div>
       }
@@ -174,33 +179,33 @@ export function TradeInFormModal({ isOpen, onClose, onSuccess, editItem }: Trade
         {/* Vehicle Info */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div>
-            <FormLabel htmlFor="tradeInMake">Make *</FormLabel>
+            <FormLabel htmlFor="tradeInMake">{t('tradeInForm.makeRequiredLabel')}</FormLabel>
             <FormInput
               id="tradeInMake"
               value={formData.make}
               onChange={(e) => setFormData(prev => ({ ...prev, make: e.target.value }))}
-              placeholder="e.g., Toyota"
+              placeholder={t('tradeInForm.eGToyota')}
               required
             />
           </div>
           <div>
-            <FormLabel htmlFor="tradeInModel">Model *</FormLabel>
+            <FormLabel htmlFor="tradeInModel">{t('tradeInForm.modelRequiredLabel')}</FormLabel>
             <FormInput
               id="tradeInModel"
               value={formData.model}
               onChange={(e) => setFormData(prev => ({ ...prev, model: e.target.value }))}
-              placeholder="e.g., Camry"
+              placeholder={t('tradeInForm.eGCamry')}
               required
             />
           </div>
           <div>
-            <FormLabel htmlFor="tradeInYear">Year</FormLabel>
+            <FormLabel htmlFor="tradeInYear">{t('shared.year')}</FormLabel>
             <FormInput
               id="tradeInYear"
               type="number"
               value={formData.year}
               onChange={(e) => setFormData(prev => ({ ...prev, year: e.target.value }))}
-              placeholder="e.g., 2020"
+              placeholder={t('tradeInForm.yearExample')}
               min="1900"
               max="2100"
             />
@@ -209,59 +214,59 @@ export function TradeInFormModal({ isOpen, onClose, onSuccess, editItem }: Trade
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <FormLabel htmlFor="tradeInVin">VIN</FormLabel>
+            <FormLabel htmlFor="tradeInVin">{t('shared.vin')}</FormLabel>
             <FormInput
               id="tradeInVin"
               value={formData.vin}
               onChange={(e) => setFormData(prev => ({ ...prev, vin: e.target.value.toUpperCase() }))}
-              placeholder="17-character VIN"
+              placeholder={t('tradeInForm.17CharacterVin')}
               maxLength={17}
             />
           </div>
           <div>
-            <FormLabel htmlFor="tradeInColor">Color</FormLabel>
+            <FormLabel htmlFor="tradeInColor">{t('tradeInForm.color')}</FormLabel>
             <FormInput
               id="tradeInColor"
               value={formData.color}
               onChange={(e) => setFormData(prev => ({ ...prev, color: e.target.value }))}
-              placeholder="e.g., Silver"
+              placeholder={t('tradeInForm.eGSilver')}
             />
           </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <FormLabel htmlFor="tradeInMileage">Mileage</FormLabel>
+            <FormLabel htmlFor="tradeInMileage">{t('shared.mileage')}</FormLabel>
             <FormInput
               id="tradeInMileage"
               type="number"
               value={formData.mileage}
               onChange={(e) => setFormData(prev => ({ ...prev, mileage: e.target.value }))}
-              placeholder="e.g., 50000"
+              placeholder={t('tradeInForm.mileageExample')}
               min="0"
             />
           </div>
           <div>
-            <FormLabel htmlFor="tradeInCondition">Condition</FormLabel>
+            <FormLabel htmlFor="tradeInCondition">{t('shared.condition')}</FormLabel>
             <FormSelect
               id="tradeInCondition"
               value={formData.condition}
               onChange={(e) => setFormData(prev => ({ ...prev, condition: e.target.value }))}
             >
-              <option value="excellent">Excellent</option>
-              <option value="good">Good</option>
-              <option value="fair">Fair</option>
-              <option value="poor">Poor</option>
+              <option value="excellent">{t('tradeInForm.excellent')}</option>
+              <option value="good">{t('tradeInForm.good')}</option>
+              <option value="fair">{t('tradeInForm.fair')}</option>
+              <option value="poor">{t('tradeInForm.poor')}</option>
             </FormSelect>
           </div>
         </div>
 
         {/* Valuation */}
         <div className="border-t border-pp-border pt-4">
-          <h3 className="text-sm font-semibold text-pp-fg mb-3">Valuation</h3>
+          <h3 className="text-sm font-semibold text-pp-fg mb-3">{t('tradeInForm.valuation')}</h3>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
-              <FormLabel htmlFor="appraisalValue">Appraisal Value</FormLabel>
+              <FormLabel htmlFor="appraisalValue">{t('tradeInForm.appraisalValue')}</FormLabel>
               <FormInput
                 id="appraisalValue"
                 type="number"
@@ -273,7 +278,7 @@ export function TradeInFormModal({ isOpen, onClose, onSuccess, editItem }: Trade
               />
             </div>
             <div>
-              <FormLabel htmlFor="tradeInAllowance">Trade-In Allowance</FormLabel>
+              <FormLabel htmlFor="tradeInAllowance">{t('tradeInForm.tradeInAllowance')}</FormLabel>
               <FormInput
                 id="tradeInAllowance"
                 type="number"
@@ -285,17 +290,17 @@ export function TradeInFormModal({ isOpen, onClose, onSuccess, editItem }: Trade
               />
             </div>
             <div>
-              <FormLabel htmlFor="tradeInStatus">Status</FormLabel>
+              <FormLabel htmlFor="tradeInStatus">{t('shared.status')}</FormLabel>
               <FormSelect
                 id="tradeInStatus"
                 value={formData.status}
                 onChange={(e) => setFormData(prev => ({ ...prev, status: e.target.value }))}
               >
-                <option value="pending">Pending</option>
-                <option value="appraised">Appraised</option>
-                <option value="accepted">Accepted</option>
-                <option value="rejected">Rejected</option>
-                <option value="completed">Completed</option>
+                <option value="pending">{t('shared.pending')}</option>
+                <option value="appraised">{t('tradeInForm.appraised')}</option>
+                <option value="accepted">{t('tradeInForm.accepted')}</option>
+                <option value="rejected">{t('tradeInForm.rejected')}</option>
+                <option value="completed">{t('shared.completed')}</option>
               </FormSelect>
             </div>
           </div>
@@ -303,12 +308,12 @@ export function TradeInFormModal({ isOpen, onClose, onSuccess, editItem }: Trade
 
         {/* Condition Notes */}
         <div>
-          <FormLabel htmlFor="conditionNotes">Condition Notes</FormLabel>
+          <FormLabel htmlFor="conditionNotes">{t('tradeInForm.conditionNotes')}</FormLabel>
           <textarea
             id="conditionNotes"
             value={formData.conditionNotes}
             onChange={(e) => setFormData(prev => ({ ...prev, conditionNotes: e.target.value }))}
-            placeholder="Describe the vehicle's condition, damage, wear, etc."
+            placeholder={t('tradeInForm.describeTheVehicleSConditionDamageWear')}
             rows={4}
             className="w-full rounded-md border border-pp-border-strong bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-ring"
           />

@@ -1,4 +1,7 @@
 'use client'
+
+import { useTranslations } from 'next-intl'
+import { dealershipVehicleLabel, labelKey } from '../_components/dealership-labels'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState } from 'react'
@@ -8,9 +11,8 @@ import { ListPageLayout } from '@/components/layout/ListPageLayout'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { useCurrency, usePaginatedData } from '@/hooks'
 import { Pagination } from '@/components/ui/pagination'
-import { formatMoney } from '@/lib/money'
 import { useFormatting } from '@/hooks/useFormatting'
-import { vehicleLabel, type VehicleLabelSource } from '@/lib/dealership/vehicle-names'
+import { type VehicleLabelSource } from '@/lib/dealership/vehicle-names'
 import {
   isLegacySriLankanImport,
   type LegacySriLankanTaxColumns,
@@ -44,16 +46,17 @@ const statusColors: Record<string, string> = {
   registered: 'bg-pp-surface text-pp-success border border-pp-success',
 }
 
-const statusLabels: Record<string, string> = {
-  pending: 'Pending',
-  in_transit: 'In Transit',
-  at_port: 'At Port',
-  customs_clearing: 'Customs Clearing',
-  cleared: 'Cleared',
-  registered: 'Registered',
-}
+const statusLabels = {
+  pending: 'shared.pending',
+  in_transit: 'shared.inTransit',
+  at_port: 'imports.atPort',
+  customs_clearing: 'imports.customsClearing',
+  cleared: 'imports.cleared',
+  registered: 'imports.registered',
+} as const
 
 function VehicleImportsPageInner() {
+  const t = useTranslations('dealership')
   // The formatting of the screen: the day of an import is the civil day it
   // names. The amounts of the import keep the currency path of PM3: they
   // are the money of the import, not the money of the tenant.
@@ -81,18 +84,18 @@ function VehicleImportsPageInner() {
   })
 
   const statusTabs = [
-    { key: 'all', label: 'All' },
-    { key: 'pending', label: 'Pending' },
-    { key: 'in_transit', label: 'In Transit' },
-    { key: 'at_port', label: 'At Port' },
-    { key: 'customs_clearing', label: 'Customs Clearing' },
-    { key: 'cleared', label: 'Cleared' },
-    { key: 'registered', label: 'Registered' },
+    { key: 'all', label: t('shared.all') },
+    { key: 'pending', label: t('shared.pending') },
+    { key: 'in_transit', label: t('shared.inTransit') },
+    { key: 'at_port', label: t('imports.atPort') },
+    { key: 'customs_clearing', label: t('imports.customsClearing') },
+    { key: 'cleared', label: t('imports.cleared') },
+    { key: 'registered', label: t('imports.registered') },
   ]
 
   function formatAmount(value: string | null, itemCurrency: string): string {
     if (!value) return '-'
-    return formatMoney(value, itemCurrency)
+    return formatting.formatMoney(value, { currency: itemCurrency })
   }
 
   function formatDate(value: string | null): string {
@@ -102,9 +105,9 @@ function VehicleImportsPageInner() {
 
   return (
     <ListPageLayout
-      module="Dealership"
+      module={t('shared.module')}
       moduleHref="/dealership/inventory"
-      title="Vehicle Imports"
+      title={t('imports.title')}
       actionContent={
         <div className="flex items-center gap-2">
           <Link
@@ -112,14 +115,14 @@ function VehicleImportsPageInner() {
             className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
           >
             <Ship size={16} />
-            New Import
+            {t('imports.newImport')}
           </Link>
         </div>
       }
       search={search}
       setSearch={setSearch}
       onRefresh={refresh}
-      searchPlaceholder="Import #, BOL, Customs Declaration..."
+      searchPlaceholder={t('imports.importBolCustomsDeclaration')}
     >
       {/* Filter Tabs */}
       <div className="px-4 pb-2">
@@ -146,24 +149,24 @@ function VehicleImportsPageInner() {
       {/* Table */}
       <div className="bg-pp-surface rounded border border-pp-border list-container-xl overflow-x-auto mx-4">
         <table className="w-full text-xs sm:text-sm">
-          <caption className="sr-only">Vehicle imports list</caption>
+          <caption className="sr-only">{t('imports.vehicleImportsList')}</caption>
           <thead className="bg-pp-surface-2 table-sticky-header">
             <tr>
-              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Import No</th>
-              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Vehicle</th>
-              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Supplier</th>
-              <th scope="col" className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-muted">CIF Value</th>
-              <th scope="col" className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-muted">Total Taxes</th>
-              <th scope="col" className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-muted">Landed Cost</th>
-              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Status</th>
-              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Date</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('imports.importNo')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('shared.vehicle')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('shared.supplier')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('imports.cifValue')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('imports.totalTaxes')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('imports.landedCost')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('shared.status')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('shared.date')}</th>
             </tr>
           </thead>
           <tbody>
             {imports.length === 0 ? (
               <tr>
                 <td colSpan={8} className="px-4 py-8 text-center text-pp-fg-muted">
-                  {loading ? 'Loading...' : search ? 'No imports match your search' : 'No vehicle imports yet. Create your first import!'}
+                  {loading ? t('shared.loading') : search ? t('imports.noImportsMatchYourSearch') : t('imports.noVehicleImportsYetCreateYourFirst')}
                 </td>
               </tr>
             ) : (
@@ -182,7 +185,7 @@ function VehicleImportsPageInner() {
                       </Link>
                       {isLegacy && (
                         <span className="px-1.5 py-0.5 rounded text-[11px] font-medium bg-pp-warning-soft text-pp-warning">
-                          Legacy LKR
+                          {t('imports.legacyLkr')}
                         </span>
                       )}
                     </div>
@@ -193,11 +196,11 @@ function VehicleImportsPageInner() {
                         href={`/c/${tenantSlug}/dealership/inventory/${item.vehicleInventoryId}`}
                         className="text-pp-accent hover:underline inline-flex items-center gap-1"
                       >
-                        {vehicleLabel(item)}
+                        {dealershipVehicleLabel(item, t('shared.vehicle'))}
                         <ExternalLink size={12} className="rtl:-scale-x-100" />
                       </Link>
                     ) : (
-                      <span className="text-pp-fg-muted">Not linked</span>
+                      <span className="text-pp-fg-muted">{t('imports.notLinked')}</span>
                     )}
                   </td>
                   <td className="px-4 py-3 text-pp-fg-soft">
@@ -214,7 +217,7 @@ function VehicleImportsPageInner() {
                   </td>
                   <td className="px-4 py-3">
                     <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${statusColors[item.status] || 'bg-pp-surface-2 text-pp-fg-soft'}`}>
-                      {statusLabels[item.status] || item.status}
+                      {t(labelKey(statusLabels, item.status))}
                     </span>
                   </td>
                   <td className="px-4 py-3 text-sm text-pp-fg-muted">

@@ -1,7 +1,9 @@
 'use client'
 
+import { useLocale, useTranslations } from 'next-intl'
+import { dealershipVehicleLabel, vehicleConditionKeys, labelKey } from '../_components/dealership-labels'
+
 import { useState, useCallback } from 'react'
-import { displayMoney } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
 import { Plus, Pencil, Trash2, Car } from 'lucide-react'
 import { VehicleInventoryFormModal } from '@/components/modals/VehicleInventoryFormModal'
@@ -13,7 +15,7 @@ import { toast } from '@/components/ui/toast'
 import { usePaginatedData } from '@/hooks'
 import { useFormatting } from '@/hooks/useFormatting'
 import { Pagination } from '@/components/ui/pagination'
-import { vehicleLabel, vehicleTitle } from '@/lib/dealership/vehicle-names'
+import { vehicleTitle } from '@/lib/dealership/vehicle-names'
 
 interface VehicleInventoryItem {
   id: string
@@ -51,15 +53,17 @@ const statusColors: Record<string, string> = {
   in_preparation: 'bg-pp-surface text-pp-warning border border-pp-warning',
 }
 
-const statusLabels: Record<string, string> = {
-  available: 'Available',
-  reserved: 'Reserved',
-  sold: 'Sold',
-  in_transit: 'In Transit',
-  in_preparation: 'In Preparation',
-}
+const statusLabels = {
+  available: 'shared.available',
+  reserved: 'inventory.reserved',
+  sold: 'shared.sold',
+  in_transit: 'shared.inTransit',
+  in_preparation: 'shared.inPreparation',
+} as const
 
 export default function VehicleInventoryPage() {
+  const t = useTranslations('dealership')
+  const locale = useLocale()
   // The formatting of the screen: the reading of a vehicle is a count, and
   // it is grouped by the language of the screen.
   const formatting = useFormatting()
@@ -117,13 +121,13 @@ export default function VehicleInventoryPage() {
       if (res.ok) {
         refresh()
         fetchStats()
-        toast.success('Vehicle deleted successfully')
+        toast.success(t('inventory.vehicleDeletedSuccessfully'))
       } else {
-        toast.error('Failed to delete vehicle')
+        toast.error(t('inventory.failedToDeleteVehicle'))
       }
     } catch (error) {
       console.error('Error deleting vehicle:', error)
-      toast.error('Error deleting vehicle')
+      toast.error(t('inventory.errorDeletingVehicle'))
     } finally {
       setDeleting(false)
       setDeleteId(null)
@@ -150,22 +154,22 @@ export default function VehicleInventoryPage() {
   }
 
   if (loading && vehicles.length === 0) {
-    return <PageLoading text="Loading vehicle inventory..." />
+    return <PageLoading text={t('inventory.loadingVehicleInventory')} />
   }
 
   const statusTabs = [
-    { key: 'all', label: 'All' },
-    { key: 'available', label: 'Available' },
-    { key: 'reserved', label: 'Reserved' },
-    { key: 'in_preparation', label: 'In Preparation' },
-    { key: 'sold', label: 'Sold' },
+    { key: 'all', label: t('shared.all') },
+    { key: 'available', label: t('shared.available') },
+    { key: 'reserved', label: t('inventory.reserved') },
+    { key: 'in_preparation', label: t('shared.inPreparation') },
+    { key: 'sold', label: t('shared.sold') },
   ]
 
   return (
     <ListPageLayout
-      module="Dealership"
+      module={t('shared.module')}
       moduleHref="/dealership/inventory"
-      title="Vehicle Inventory"
+      title={t('inventory.title')}
       actionContent={
         <div className="flex items-center gap-2">
           <button
@@ -173,32 +177,32 @@ export default function VehicleInventoryPage() {
             className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
           >
             <Plus size={16} />
-            Add Vehicle
+            {t('inventory.addVehicle')}
           </button>
         </div>
       }
       search={search}
       setSearch={setSearch}
       onRefresh={refresh}
-      searchPlaceholder="Stock #, VIN, Make, Model..."
+      searchPlaceholder={t('inventory.stockVinMakeModel')}
     >
       {/* Stats Row */}
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 px-4 py-3">
         <div className="bg-pp-surface rounded border border-pp-border p-3 text-center">
-          <div className="text-2xl font-bold text-pp-fg tabular-nums">{stats.total}</div>
-          <div className="text-xs text-pp-fg-muted">Total</div>
+          <div className="text-2xl font-bold text-pp-fg tabular-nums">{locale === 'en' ? stats.total : formatting.formatCount(stats.total)}</div>
+          <div className="text-xs text-pp-fg-muted">{t('inventory.total')}</div>
         </div>
         <div className="bg-pp-surface rounded border border-pp-border p-3 text-center">
-          <div className="text-2xl font-bold text-pp-success tabular-nums">{stats.available}</div>
-          <div className="text-xs text-pp-fg-muted">Available</div>
+          <div className="text-2xl font-bold text-pp-success tabular-nums">{locale === 'en' ? stats.available : formatting.formatCount(stats.available)}</div>
+          <div className="text-xs text-pp-fg-muted">{t('shared.available')}</div>
         </div>
         <div className="bg-pp-surface rounded border border-pp-border p-3 text-center">
-          <div className="text-2xl font-bold text-pp-warning tabular-nums">{stats.reserved}</div>
-          <div className="text-xs text-pp-fg-muted">Reserved</div>
+          <div className="text-2xl font-bold text-pp-warning tabular-nums">{locale === 'en' ? stats.reserved : formatting.formatCount(stats.reserved)}</div>
+          <div className="text-xs text-pp-fg-muted">{t('inventory.reserved')}</div>
         </div>
         <div className="bg-pp-surface rounded border border-pp-border p-3 text-center">
-          <div className="text-2xl font-bold text-pp-info tabular-nums">{stats.sold}</div>
-          <div className="text-xs text-pp-fg-muted">Sold</div>
+          <div className="text-2xl font-bold text-pp-info tabular-nums">{locale === 'en' ? stats.sold : formatting.formatCount(stats.sold)}</div>
+          <div className="text-xs text-pp-fg-muted">{t('shared.sold')}</div>
         </div>
       </div>
 
@@ -227,24 +231,24 @@ export default function VehicleInventoryPage() {
       {/* Table */}
       <div className="bg-pp-surface rounded border border-pp-border list-container-xl overflow-x-auto mx-4">
         <table className="w-full text-xs sm:text-sm">
-          <caption className="sr-only">Vehicle inventory list</caption>
+          <caption className="sr-only">{t('inventory.vehicleInventoryList')}</caption>
           <thead className="bg-pp-surface-2 table-sticky-header">
             <tr>
-              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Stock #</th>
-              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Vehicle</th>
-              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">VIN</th>
-              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Condition</th>
-              <th scope="col" className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-muted">Mileage</th>
-              <th scope="col" className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-muted">Asking Price</th>
-              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Status</th>
-              <th scope="col" className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-muted">Actions</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('shared.stockNumber')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('shared.vehicle')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('shared.vin')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('shared.condition')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('shared.mileage')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('shared.askingPrice')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('shared.status')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">{t('shared.actions')}</th>
             </tr>
           </thead>
           <tbody>
             {vehicles.length === 0 ? (
               <tr>
                 <td colSpan={8} className="px-4 py-8 text-center text-pp-fg-muted">
-                  {search ? 'No vehicles match your search' : 'No vehicles yet. Add your first vehicle!'}
+                  {search ? t('inventory.noVehiclesMatchYourSearch') : t('inventory.noVehiclesYetAddYourFirstVehicle')}
                 </td>
               </tr>
             ) : (
@@ -273,30 +277,30 @@ export default function VehicleInventoryPage() {
                     {vehicle.vin ? <bdi dir="ltr">{`...${vehicle.vin.slice(-6)}`}</bdi> : '-'}
                   </td>
                   <td className="px-4 py-3">
-                    <span className="capitalize text-pp-fg-soft">{vehicle.condition}</span>
+                    <span className="capitalize text-pp-fg-soft">{vehicle.condition ? t(labelKey(vehicleConditionKeys, vehicle.condition)) : vehicle.condition}</span>
                   </td>
                   <td className="px-4 py-3 text-end text-pp-fg-muted tabular-nums">
                     {vehicle.mileage != null ? formatting.formatCount(vehicle.mileage) : '-'}
                   </td>
                   <td className="px-4 py-3 text-end font-medium text-pp-fg tabular-nums">
-                    {vehicle.askingPrice ? <bdi dir="ltr">{displayMoney(parseFloat(vehicle.askingPrice), currency)}</bdi> : '-'}
+                    {vehicle.askingPrice ? <bdi dir="ltr">{formatting.formatMoney(vehicle.askingPrice, { currency, symbol: false })}</bdi> : '-'}
                   </td>
                   <td className="px-4 py-3">
                     <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${statusColors[vehicle.status] || 'bg-pp-surface-2 text-pp-fg-soft'}`}>
-                      {statusLabels[vehicle.status] || vehicle.status}
+                      {t(labelKey(statusLabels, vehicle.status))}
                     </span>
                   </td>
                   <td className="px-4 py-3 text-end" onClick={(e) => e.stopPropagation()}>
                     <button
                       onClick={() => handleEdit(vehicle)}
-                      aria-label={`Edit ${vehicleLabel(vehicle)}`}
+                      aria-label={t('shared.editNamed', { name: dealershipVehicleLabel(vehicle, t('shared.vehicle')) })}
                       className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-accent hover:bg-pp-accent-soft rounded"
                     >
                       <Pencil size={18} />
                     </button>
                     <button
                       onClick={() => setDeleteId(vehicle.id)}
-                      aria-label={`Delete ${vehicleLabel(vehicle)}`}
+                      aria-label={t('shared.deleteNamed', { name: dealershipVehicleLabel(vehicle, t('shared.vehicle')) })}
                       className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-danger hover:bg-pp-danger-soft rounded ms-2"
                     >
                       <Trash2 size={18} />
@@ -334,9 +338,9 @@ export default function VehicleInventoryPage() {
         isOpen={!!deleteId}
         onClose={() => setDeleteId(null)}
         onConfirm={handleDelete}
-        title="Delete Vehicle"
-        message="Are you sure you want to delete this vehicle from inventory? This action cannot be undone."
-        confirmText="Delete"
+        title={t('inventory.deleteVehicle')}
+        message={t('inventory.areYouSureYouWantToDelete')}
+        confirmText={t('shared.delete')}
         variant="danger"
         processing={deleting}
       />
