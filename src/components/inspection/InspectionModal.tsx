@@ -1,5 +1,6 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import { useState, useEffect, useCallback, useRef } from 'react'
 import {
   X, ClipboardList, Car, Camera, FileText,
@@ -104,6 +105,37 @@ interface Inspection {
   diagramViews: DiagramView[]
 }
 
+type AutoServiceKey = Parameters<ReturnType<typeof useTranslations<'autoService'>>>[0]
+
+const damageTypeKeys = new Map<string, AutoServiceKey>([
+  ['scratch', 'inspection.damageValue.scratch'],
+  ['dent', 'inspection.damageValue.dent'],
+  ['crack', 'inspection.damageValue.crack'],
+  ['rust', 'inspection.damageValue.rust'],
+  ['paint', 'inspection.damageValue.paint'],
+  ['broken', 'inspection.damageValue.broken'],
+  ['missing', 'inspection.damageValue.missing'],
+  ['other', 'inspection.damageValue.other'],
+])
+
+const severityKeys = new Map<string, AutoServiceKey>([
+  ['minor', 'inspection.severityValue.minor'],
+  ['moderate', 'inspection.severityValue.moderate'],
+  ['severe', 'inspection.severityValue.severe'],
+])
+
+// Keep the original messages for logging and localize known errors in the UI.
+const inspectionErrorKeys = new Map<string, AutoServiceKey>([
+  ['Failed to load inspection', 'inspection.feedback.loadInspectionFailed'],
+  ['Failed to load inspections', 'inspection.feedback.loadInspectionsFailed'],
+  ['Failed to load inspection details', 'inspection.feedback.loadInspectionDetailsFailed'],
+  ['Failed to create inspection', 'inspection.feedback.createInspectionFailed'],
+  ['Failed to load new inspection', 'inspection.feedback.loadNewInspectionFailed'],
+  ['Cannot create inspection for invoiced or cancelled work orders', 'inspection.feedback.cannotCreateInspection'],
+  ['This work order does not have a vehicle assigned. Please assign a vehicle first.', 'inspection.feedback.noVehicleAssignFirst'],
+  ['This work order does not have a vehicle assigned.', 'inspection.feedback.noVehicle'],
+])
+
 type TabType = 'checklist' | 'diagram' | 'photos' | 'summary'
 
 interface Props {
@@ -123,6 +155,7 @@ export function InspectionModal({
   existingInspectionId,
   onInspectionChange
 }: Props) {
+  const t = useTranslations('autoService')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -495,11 +528,11 @@ export function InspectionModal({
       })
       if (!res.ok) {
         const errorData = await res.json().catch(() => ({}))
-        toast.error(errorData.error || 'Failed to save response')
+        toast.error(errorData.error || t('inspection.feedback.saveResponseFailed'))
       }
     } catch (err) {
       console.error('Error saving response:', err)
-      toast.error('Failed to save response')
+      toast.error(t('inspection.feedback.saveResponseFailed'))
     }
   }
 
@@ -532,10 +565,10 @@ export function InspectionModal({
         if (res.ok) {
           const marksRes = await fetch(`/api/work-orders/${workOrder.id}/inspections/${inspection.id}/damage-marks`)
           if (marksRes.ok) setDamageMarks(await marksRes.json())
-          toast.success('Damage mark updated')
+          toast.success(t('inspection.feedback.damageMarkUpdated'))
         } else {
           const errorData = await res.json().catch(() => ({}))
-          toast.error(errorData.error || 'Failed to update damage mark')
+          toast.error(errorData.error || t('inspection.feedback.updateDamageMarkFailed'))
         }
       } else {
         const res = await fetch(`/api/work-orders/${workOrder.id}/inspections/${inspection.id}/damage-marks`, {
@@ -551,16 +584,16 @@ export function InspectionModal({
         if (res.ok) {
           const marksRes = await fetch(`/api/work-orders/${workOrder.id}/inspections/${inspection.id}/damage-marks`)
           if (marksRes.ok) setDamageMarks(await marksRes.json())
-          toast.success('Damage mark added')
+          toast.success(t('inspection.feedback.damageMarkAdded'))
         } else {
           const errorData = await res.json().catch(() => ({}))
-          toast.error(errorData.error || 'Failed to add damage mark')
+          toast.error(errorData.error || t('inspection.feedback.addDamageMarkFailed'))
         }
       }
       setShowDamageModal(false)
     } catch (err) {
       console.error('Error saving damage mark:', err)
-      toast.error('Failed to save damage mark')
+      toast.error(t('inspection.feedback.saveDamageMarkFailed'))
     } finally {
       setMarkProcessing(false)
     }
@@ -577,15 +610,15 @@ export function InspectionModal({
       if (res.ok) {
         const marksRes = await fetch(`/api/work-orders/${workOrder.id}/inspections/${inspection.id}/damage-marks`)
         if (marksRes.ok) setDamageMarks(await marksRes.json())
-        toast.success('Damage mark deleted')
+        toast.success(t('inspection.feedback.damageMarkDeleted'))
         setShowDamageModal(false)
       } else {
         const errorData = await res.json().catch(() => ({}))
-        toast.error(errorData.error || 'Failed to delete damage mark')
+        toast.error(errorData.error || t('inspection.feedback.deleteDamageMarkFailed'))
       }
     } catch (err) {
       console.error('Error deleting damage mark:', err)
-      toast.error('Failed to delete damage mark')
+      toast.error(t('inspection.feedback.deleteDamageMarkFailed'))
     } finally {
       setMarkProcessing(false)
     }
@@ -600,12 +633,12 @@ export function InspectionModal({
     // Client-side validation before uploading
     const allowedTypes = ['image/jpeg', 'image/png', 'image/webp']
     if (!allowedTypes.includes(file.type)) {
-      toast.error('Only JPEG, PNG, and WebP images are allowed')
+      toast.error(t('inspection.feedback.invalidImageType'))
       e.target.value = ''
       return
     }
     if (file.size > 5 * 1024 * 1024) {
-      toast.error('Image must be under 5MB')
+      toast.error(t('inspection.feedback.imageTooLarge'))
       e.target.value = ''
       return
     }
@@ -621,14 +654,14 @@ export function InspectionModal({
       if (res.ok) {
         const photosRes = await fetch(`/api/work-orders/${workOrder.id}/inspections/${inspection.id}/photos`)
         if (photosRes.ok) setPhotos(await photosRes.json())
-        toast.success('Photo uploaded')
+        toast.success(t('inspection.feedback.photoUploaded'))
       } else {
         const errorData = await res.json().catch(() => ({}))
-        toast.error(errorData.error || 'Failed to upload photo')
+        toast.error(errorData.error || t('inspection.feedback.uploadPhotoFailed'))
       }
     } catch (err) {
       console.error('Error uploading photo:', err)
-      toast.error('Failed to upload photo')
+      toast.error(t('inspection.feedback.uploadPhotoFailed'))
     }
     e.target.value = ''
   }
@@ -643,14 +676,14 @@ export function InspectionModal({
       if (res.ok) {
         const photosRes = await fetch(`/api/work-orders/${workOrder.id}/inspections/${inspection.id}/photos`)
         if (photosRes.ok) setPhotos(await photosRes.json())
-        toast.success('Photo deleted')
+        toast.success(t('inspection.feedback.photoDeleted'))
       } else {
         const errorData = await res.json().catch(() => ({}))
-        toast.error(errorData.error || 'Failed to delete photo')
+        toast.error(errorData.error || t('inspection.feedback.deletePhotoFailed'))
       }
     } catch (err) {
       console.error('Error deleting photo:', err)
-      toast.error('Failed to delete photo')
+      toast.error(t('inspection.feedback.deletePhotoFailed'))
     }
   }
 
@@ -667,14 +700,14 @@ export function InspectionModal({
       })
       if (res.ok) {
         setInspection(prev => prev ? { ...prev, customerSignature: base64Image } : null)
-        toast.success('Signature saved')
+        toast.success(t('inspection.feedback.signatureSaved'))
       } else {
         const errorData = await res.json().catch(() => ({}))
-        toast.error(errorData.error || 'Failed to save signature')
+        toast.error(errorData.error || t('inspection.feedback.saveSignatureFailed'))
       }
     } catch (err) {
       console.error('Error saving signature:', err)
-      toast.error('Failed to save signature')
+      toast.error(t('inspection.feedback.saveSignatureFailed'))
     } finally {
       setSaving(false)
     }
@@ -697,16 +730,16 @@ export function InspectionModal({
         }),
       })
       if (res.ok) {
-        toast.success('Inspection completed!')
+        toast.success(t('inspection.feedback.inspectionCompleted'))
         onInspectionChangeRef.current?.()
         onClose()
       } else {
         const errorData = await res.json().catch(() => ({}))
-        toast.error(errorData.error || 'Failed to complete inspection')
+        toast.error(errorData.error || t('inspection.feedback.completeInspectionFailed'))
       }
     } catch (err) {
       console.error('Error completing inspection:', err)
-      toast.error('Failed to complete inspection')
+      toast.error(t('inspection.feedback.completeInspectionFailed'))
     } finally {
       setCompleting(false)
     }
@@ -728,15 +761,15 @@ export function InspectionModal({
         }),
       })
       if (res.ok) {
-        toast.success('Draft saved')
+        toast.success(t('inspection.feedback.draftSaved'))
         onInspectionChangeRef.current?.()
       } else {
         const errorData = await res.json().catch(() => ({}))
-        toast.error(errorData.error || 'Failed to save draft')
+        toast.error(errorData.error || t('inspection.feedback.saveDraftFailed'))
       }
     } catch (err) {
       console.error('Error saving draft:', err)
-      toast.error('Failed to save')
+      toast.error(t('inspection.feedback.saveFailed'))
     } finally {
       setSaving(false)
     }
@@ -759,11 +792,11 @@ export function InspectionModal({
   // Check if diagram has an uploaded image
   const hasDiagramImage = currentView?.imageUrl != null
 
-  const tabs: { id: TabType; label: string; icon: typeof ClipboardList }[] = [
-    { id: 'checklist', label: 'Checklist', icon: ClipboardList },
-    ...(showDiagramTab ? [{ id: 'diagram' as TabType, label: 'Damage', icon: Car }] : []),
-    { id: 'photos', label: 'Photos', icon: Camera },
-    { id: 'summary', label: 'Summary', icon: FileText },
+  const tabs: { id: TabType; labelKey: AutoServiceKey; icon: typeof ClipboardList }[] = [
+    { id: 'checklist', labelKey: 'inspection.checklist', icon: ClipboardList },
+    ...(showDiagramTab ? [{ id: 'diagram' as TabType, labelKey: 'inspection.damage' as AutoServiceKey, icon: Car }] : []),
+    { id: 'photos', labelKey: 'inspection.photos', icon: Camera },
+    { id: 'summary', labelKey: 'inspection.summary', icon: FileText },
   ]
 
   return (
@@ -773,7 +806,7 @@ export function InspectionModal({
         <div className="flex items-center justify-between gap-2 p-4 border-b border-pp-border shrink-0">
           <div className="min-w-0">
             <h2 className="text-lg font-semibold text-pp-fg">
-              {inspectionType === 'check_in' ? 'Check-in' : 'Check-out'} Inspection
+              {t(inspectionType === 'check_in' ? 'inspection.checkIn' : 'inspection.checkOut')}
             </h2>
             <p className="text-sm text-pp-fg-muted">
               <bdi dir="ltr">{workOrder.orderNo}</bdi> - {workOrder.vehicle?.licensePlate && <>[<bdi dir="ltr">{workOrder.vehicle.licensePlate}</bdi>] </>}
@@ -785,17 +818,17 @@ export function InspectionModal({
             {inspection && (
               isCompleted ? (
                 <span className="px-3 py-1 bg-pp-success-soft text-pp-success rounded-full text-sm font-medium">
-                  Completed
+                  {t('inspection.completed')}
                 </span>
               ) : (
                 <span className="px-3 py-1 bg-pp-warning-soft text-pp-warning rounded-full text-sm font-medium">
-                  In Progress
+                  {t('inspection.inProgress')}
                 </span>
               )
             )}
             <button
               onClick={onClose}
-              aria-label="Close"
+              aria-label={t('inspection.close')}
               className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-2 text-pp-fg-muted hover:text-pp-fg hover:bg-pp-surface-2 rounded"
             >
               <X size={20} />
@@ -806,25 +839,25 @@ export function InspectionModal({
         {loading ? (
           <div className="flex-1 flex items-center justify-center p-8">
             <Loader2 className="w-8 h-8 animate-spin text-pp-accent" />
-            <span className="ms-2 text-pp-fg-muted">Loading inspection...</span>
+            <span className="ms-2 text-pp-fg-muted">{t('inspection.loading')}</span>
           </div>
         ) : error ? (
           // Issue #8: Error state with retry button
           <div className="flex-1 flex flex-col items-center justify-center p-8">
             <AlertCircle className="w-12 h-12 text-pp-danger mb-4" />
-            <p className="text-pp-fg-soft font-medium mb-2">Failed to load inspection</p>
-            <p className="text-pp-fg-muted text-sm mb-4 text-center max-w-md">{error}</p>
+            <p className="text-pp-fg-soft font-medium mb-2">{t('inspection.feedback.loadInspectionFailed')}</p>
+            <p className="text-pp-fg-muted text-sm mb-4 text-center max-w-md">{t(inspectionErrorKeys.get(error) ?? 'inspection.storedValue', { value: error })}</p>
             <button
               onClick={handleRetry}
               className="min-h-[44px] xl:min-h-0 flex items-center gap-2 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover"
             >
               <RefreshCw size={16} />
-              Retry
+              {t('inspection.retry')}
             </button>
           </div>
         ) : !inspection ? (
           <div className="flex-1 flex items-center justify-center p-8">
-            <p className="text-pp-fg-muted">No inspection data available</p>
+            <p className="text-pp-fg-muted">{t('inspection.noData')}</p>
           </div>
         ) : (
           <>
@@ -843,7 +876,7 @@ export function InspectionModal({
                     }`}
                   >
                     <Icon size={18} />
-                    <span className="hidden sm:inline">{tab.label}</span>
+                    <span className="hidden sm:inline">{t(tab.labelKey)}</span>
                     {tab.id === 'checklist' && totalItems > 0 && (
                       <span className={`text-xs px-1.5 py-0.5 rounded-full ${
                         answeredItems === totalItems ? 'bg-pp-success-soft text-pp-success' : 'bg-pp-surface-3 text-pp-fg-soft'
@@ -881,11 +914,11 @@ export function InspectionModal({
                   ) : (
                     <div className="text-center py-8 text-pp-fg-muted">
                       <ClipboardList size={32} className="mx-auto mb-2 text-pp-fg-muted" />
-                      <p>No checklist template available</p>
+                      <p>{t('inspection.noChecklistTemplate')}</p>
                       {!workOrder?.vehicle?.vehicleTypeId ? (
-                        <p className="text-sm">Please assign a Vehicle Type to this vehicle first</p>
+                        <p className="text-sm">{t('inspection.assignVehicleType')}</p>
                       ) : (
-                        <p className="text-sm">No inspection template found for this vehicle type</p>
+                        <p className="text-sm">{t('inspection.noVehicleTemplate')}</p>
                       )}
                     </div>
                   )}
@@ -909,7 +942,7 @@ export function InspectionModal({
 
                       {damageMarks.length > 0 && (
                         <div className="mt-4">
-                          <h3 className="font-medium text-pp-fg mb-2">Damage Marks ({damageMarks.length})</h3>
+                          <h3 className="font-medium text-pp-fg mb-2">{t('inspection.damageMarkCount', { count: damageMarks.length, number: String(damageMarks.length) })}</h3>
                           <div className="space-y-2">
                             {damageMarks.map(mark => (
                               <div
@@ -922,11 +955,11 @@ export function InspectionModal({
                                   mark.severity === 'moderate' ? 'bg-pp-warning-soft text-pp-warning border border-pp-warning' :
                                   'bg-pp-danger-soft text-pp-danger'
                                 }`}>
-                                  {mark.severity}
+                                  {t(severityKeys.get(mark.severity) ?? 'inspection.storedValue', { value: mark.severity })}
                                 </span>
-                                <span className="text-sm capitalize">{mark.damageType}</span>
+                                <span className="text-sm capitalize">{t(damageTypeKeys.get(mark.damageType) ?? 'inspection.storedValue', { value: mark.damageType })}</span>
                                 {mark.isPreExisting && (
-                                  <span className="text-xs text-pp-fg-muted">(pre-existing)</span>
+                                  <span className="text-xs text-pp-fg-muted">{t('inspection.preExistingBadge')}</span>
                                 )}
                                 {mark.description && (
                                   <span className="text-sm text-pp-fg-muted truncate flex-1">{mark.description}</span>
@@ -940,12 +973,12 @@ export function InspectionModal({
                   ) : (
                     <div className="text-center py-8 text-pp-fg-muted">
                       <Car size={32} className="mx-auto mb-2 text-pp-fg-muted" />
-                      <p className="font-medium">No diagram uploaded</p>
+                      <p className="font-medium">{t('inspection.noDiagram')}</p>
                       {!workOrder?.vehicle?.vehicleTypeId ? (
-                        <p className="text-sm mt-2">Please assign a Vehicle Type to this vehicle first</p>
+                        <p className="text-sm mt-2">{t('inspection.assignVehicleType')}</p>
                       ) : (
                         <p className="text-sm mt-2">
-                          Upload a master diagram for this vehicle type in Settings
+                          {t('inspection.uploadMasterDiagram')}
                         </p>
                       )}
                     </div>
@@ -960,7 +993,7 @@ export function InspectionModal({
                     <div className="mb-4">
                       <label className="min-h-[44px] flex items-center justify-center gap-2 p-4 border-2 border-dashed border-pp-border-strong rounded cursor-pointer hover:bg-pp-surface-2">
                         <Camera size={20} className="text-pp-fg-muted" />
-                        <span className="text-pp-fg-soft">Upload Photo</span>
+                        <span className="text-pp-fg-soft">{t('inspection.uploadPhoto')}</span>
                         <input
                           type="file"
                           accept="image/*"
@@ -979,13 +1012,13 @@ export function InspectionModal({
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img
                             src={attachmentUrlOf(photo) ?? undefined}
-                            alt={photo.caption || 'Inspection photo'}
+                            alt={photo.caption || t('inspection.photoAlt')}
                             className="w-full h-32 object-cover rounded"
                           />
                           {!isReadOnly && (
                             <button
                               onClick={() => handleDeletePhoto(photo.id)}
-                              aria-label="Delete photo"
+                              aria-label={t('inspection.deletePhoto')}
                               className="absolute top-2 end-2 min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 bg-pp-danger text-pp-primary-fg rounded-full opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto transition-opacity"
                             >
                               <Trash2 size={14} />
@@ -1000,7 +1033,7 @@ export function InspectionModal({
                   ) : (
                     <div className="text-center py-8 text-pp-fg-muted">
                       <Camera size={32} className="mx-auto mb-2 text-pp-fg-muted" />
-                      <p>No photos yet</p>
+                      <p>{t('inspection.noPhotos')}</p>
                     </div>
                   )}
                 </div>
@@ -1013,21 +1046,21 @@ export function InspectionModal({
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                     <div className="text-center p-3 bg-pp-surface-2 rounded">
                       <div className="text-2xl font-bold text-pp-info tabular-nums">{answeredItems}/{totalItems}</div>
-                      <div className="text-sm text-pp-fg-muted">Checklist Items</div>
+                      <div className="text-sm text-pp-fg-muted">{t('inspection.checklistItems')}</div>
                     </div>
                     <div className="text-center p-3 bg-pp-surface-2 rounded">
                       <div className="text-2xl font-bold text-pp-warning tabular-nums">{damageMarks.length}</div>
-                      <div className="text-sm text-pp-fg-muted">Damage Marks</div>
+                      <div className="text-sm text-pp-fg-muted">{t('inspection.damageMarks')}</div>
                     </div>
                     <div className="text-center p-3 bg-pp-surface-2 rounded">
                       <div className="text-2xl font-bold text-pp-success tabular-nums">{photos.length}</div>
-                      <div className="text-sm text-pp-fg-muted">Photos</div>
+                      <div className="text-sm text-pp-fg-muted">{t('inspection.photos')}</div>
                     </div>
                   </div>
 
                   {/* Fuel Level */}
                   <div>
-                    <label className="block text-sm font-medium text-pp-fg-soft mb-2">Fuel Level</label>
+                    <label className="block text-sm font-medium text-pp-fg-soft mb-2">{t('inspection.fuelLevel')}</label>
                     <FuelGauge
                       value={fuelLevel}
                       onChange={!isReadOnly ? setFuelLevel : undefined}
@@ -1037,25 +1070,25 @@ export function InspectionModal({
 
                   {/* Odometer */}
                   <div>
-                    <label className="block text-sm font-medium text-pp-fg-soft mb-1">Odometer Reading (km)</label>
+                    <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('inspection.odometerReading')}</label>
                     <input
                       type="number"
                       value={odometerReading}
                       onChange={(e) => setOdometerReading(e.target.value)}
                       disabled={isReadOnly}
-                      placeholder="Enter odometer reading"
+                      placeholder={t('inspection.odometerPlaceholder')}
                       className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-2 focus:ring-pp-ring disabled:bg-pp-surface-2"
                     />
                   </div>
 
                   {/* Notes */}
                   <div>
-                    <label className="block text-sm font-medium text-pp-fg-soft mb-1">Notes</label>
+                    <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('inspection.notes')}</label>
                     <textarea
                       value={notes}
                       onChange={(e) => setNotes(e.target.value)}
                       disabled={isReadOnly}
-                      placeholder="Additional notes..."
+                      placeholder={t('inspection.additionalNotes')}
                       rows={3}
                       className="w-full px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-2 focus:ring-pp-ring disabled:bg-pp-surface-2"
                     />
@@ -1063,7 +1096,7 @@ export function InspectionModal({
 
                   {/* Customer Signature */}
                   <div>
-                    <label className="block text-sm font-medium text-pp-fg-soft mb-2">Customer Signature</label>
+                    <label className="block text-sm font-medium text-pp-fg-soft mb-2">{t('inspection.customerSignature')}</label>
                     <SignaturePad
                       onSave={handleSignatureSave}
                       existingSignature={inspection.customerSignature}
@@ -1082,7 +1115,7 @@ export function InspectionModal({
                   disabled={saving}
                   className="min-h-[44px] xl:min-h-0 px-4 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg-soft rounded hover:bg-pp-surface-2 disabled:opacity-50"
                 >
-                  {saving ? 'Saving...' : 'Save Draft'}
+                  {saving ? t('inspection.saving') : t('inspection.saveDraft')}
                 </button>
                 <button
                   onClick={handleComplete}
@@ -1094,7 +1127,7 @@ export function InspectionModal({
                   ) : (
                     <Check size={18} />
                   )}
-                  Complete Inspection
+                  {t('inspection.completeInspection')}
                 </button>
               </div>
             )}

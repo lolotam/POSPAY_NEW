@@ -1,5 +1,6 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import { useState, useRef, useEffect } from 'react'
 import { ZoomIn, ZoomOut, RotateCcw, Move } from 'lucide-react'
 
@@ -24,6 +25,19 @@ interface Props {
   selectedMarkId?: string
   readonly?: boolean
 }
+
+type AutoServiceKey = Parameters<ReturnType<typeof useTranslations<'autoService'>>>[0]
+
+const damageTypeKeys = new Map<string, AutoServiceKey>([
+  ['scratch', 'inspection.damageValue.scratch'],
+  ['dent', 'inspection.damageValue.dent'],
+  ['crack', 'inspection.damageValue.crack'],
+  ['rust', 'inspection.damageValue.rust'],
+  ['paint', 'inspection.damageValue.paint'],
+  ['broken', 'inspection.damageValue.broken'],
+  ['missing', 'inspection.damageValue.missing'],
+  ['other', 'inspection.damageValue.other'],
+])
 
 const damageTypeIcons: Record<string, { icon: string; color: string }> = {
   scratch: { icon: '/', color: '#f97316' },
@@ -51,6 +65,7 @@ export function ImageDiagramViewer({
   selectedMarkId,
   readonly = false,
 }: Props) {
+  const t = useTranslations('autoService')
   const [scale, setScale] = useState(1)
   const [position, setPosition] = useState({ x: 0, y: 0 })
   const [isDragging, setIsDragging] = useState(false)
@@ -203,7 +218,7 @@ export function ImageDiagramViewer({
             togglePanMode()
           }}
           className={`min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-2 rounded ${isPanMode ? 'bg-pp-accent-soft text-pp-accent-soft-fg' : 'text-pp-fg-soft hover:bg-pp-surface-2'}`}
-          title={isPanMode ? 'Exit pan mode to add marks' : 'Pan mode (or hold Ctrl to pan)'}
+          title={isPanMode ? t('inspection.exitPanMode') : t('inspection.panMode')}
         >
           <Move size={18} />
         </button>
@@ -213,7 +228,7 @@ export function ImageDiagramViewer({
             handleZoom(0.2)
           }}
           className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-2 text-pp-fg-soft hover:bg-pp-surface-2 rounded"
-          title="Zoom in"
+          title={t('inspection.zoomIn')}
         >
           <ZoomIn size={18} />
         </button>
@@ -223,7 +238,7 @@ export function ImageDiagramViewer({
             handleZoom(-0.2)
           }}
           className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-2 text-pp-fg-soft hover:bg-pp-surface-2 rounded"
-          title="Zoom out"
+          title={t('inspection.zoomOut')}
         >
           <ZoomOut size={18} />
         </button>
@@ -233,7 +248,7 @@ export function ImageDiagramViewer({
             handleReset()
           }}
           className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-2 text-pp-fg-soft hover:bg-pp-surface-2 rounded"
-          title="Reset view"
+          title={t('inspection.resetView')}
         >
           <RotateCcw size={18} />
         </button>
@@ -267,7 +282,7 @@ export function ImageDiagramViewer({
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={imageUrl}
-              alt="Vehicle diagram"
+              alt={t('inspection.diagramAlt')}
               className="max-w-full max-h-[380px] object-contain select-none"
               draggable={false}
               style={{
@@ -281,6 +296,7 @@ export function ImageDiagramViewer({
                 const typeInfo = damageTypeIcons[mark.damageType] || damageTypeIcons.other
                 const ringWidth = severityRings[mark.severity] || '2'
                 const isSelected = selectedMarkId === mark.id
+                const damageLabel = t(damageTypeKeys.get(mark.damageType) ?? 'inspection.storedValue', { value: mark.damageType })
 
                 return (
                   <div
@@ -308,7 +324,9 @@ export function ImageDiagramViewer({
                         border: mark.isPreExisting ? '2px dashed white' : 'none',
                         boxShadow: `0 0 0 ${ringWidth}px ${typeInfo.color}40`,
                       }}
-                      title={`${mark.damageType}${mark.description ? `: ${mark.description}` : ''}`}
+                      title={mark.description
+                        ? t('inspection.damageWithDescription', { damageType: damageLabel, description: mark.description })
+                        : damageLabel}
                     >
                       {typeInfo.icon}
                     </div>
@@ -331,15 +349,15 @@ export function ImageDiagramViewer({
               >
                 {icon}
               </span>
-              <span className="capitalize text-pp-fg-soft">{type}</span>
+              <span className="capitalize text-pp-fg-soft">{t(damageTypeKeys.get(type) ?? 'inspection.storedValue', { value: type })}</span>
             </div>
           ))}
         </div>
         <div className="flex flex-wrap gap-4 mt-2 text-xs text-pp-fg-muted">
-          <span>{readonly ? 'View only' : 'Click on image to add damage mark'}</span>
+          <span>{readonly ? t('inspection.viewOnly') : t('inspection.clickToAddMark')}</span>
           <span className="flex items-center gap-1">
             <span className="w-4 h-4 rounded-full border-2 border-dashed border-pp-border-strong"></span>
-            Pre-existing damage
+            {t('inspection.preExisting')}
           </span>
         </div>
       </div>
