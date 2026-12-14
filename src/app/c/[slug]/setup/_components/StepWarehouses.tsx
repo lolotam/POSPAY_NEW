@@ -29,6 +29,22 @@ function generateCode(name: string): string {
   return name.toUpperCase().replace(/\s+/g, '_').slice(0, 10)
 }
 
+/**
+ * The warehouses of the suggested names. Two names can share their first
+ * letters (المستودع الرئيسي, المستودع الفرعي) and setup refuses a repeated
+ * code, so a later one gets -2, -3.
+ */
+export function warehousesFromSuggestedNames(names: string[]): WarehouseInput[] {
+  const used = new Set<string>()
+  return names.map((name, i) => {
+    const base = generateCode(name)
+    let code = base
+    for (let n = 2; used.has(code.toLowerCase()); n++) code = `${base}-${n}`
+    used.add(code.toLowerCase())
+    return { name, code, isDefault: i === 0 }
+  })
+}
+
 export function StepWarehouses({ data, companySlug, businessType, country, countryName, currency, companyName, aiEnabled, onChange }: StepWarehousesProps) {
   const t = useTranslations('onboarding')
   const [expandedIdx, setExpandedIdx] = useState<number | null>(null)
@@ -116,11 +132,7 @@ export function StepWarehouses({ data, companySlug, businessType, country, count
 
   const applyWarehouseSuggestions = () => {
     if (!suggestions?.suggestedNames?.length) return
-    const newWarehouses: WarehouseInput[] = suggestions.suggestedNames.map((name, i) => ({
-      name,
-      code: generateCode(name),
-      isDefault: i === 0,
-    }))
+    const newWarehouses: WarehouseInput[] = warehousesFromSuggestedNames(suggestions.suggestedNames)
     onChange({ warehouses: newWarehouses })
   }
 

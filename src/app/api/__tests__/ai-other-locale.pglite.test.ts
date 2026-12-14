@@ -54,7 +54,7 @@ const mockAccountEn = '77777777-7777-4777-8777-7777777777e2'
 import { NextRequest } from 'next/server'
 import { cookies } from 'next/headers'
 import { auth, authWithCompany } from '@/lib/auth'
-import { generateText } from '@/lib/ai/gemini'
+import { generateJSON, generateText } from '@/lib/ai/gemini'
 import { withoutTenant } from '@/lib/db'
 import { __resetAppRoleCheckForTests } from '@/lib/db/tenant-context'
 import { SYSTEM_PROMPTS } from '@/lib/ai/prompts'
@@ -91,6 +91,16 @@ function chat(message: string) {
   return postChat(new NextRequest('http://localhost/api/ai/chat', {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ message }),
   }))
+}
+
+function setupStep(step: string, locale: string) {
+  return postSetupSuggest(
+    new NextRequest('http://localhost/api/c/insights-locale/setup/ai-suggest', {
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-pospay-locale': locale },
+      body: JSON.stringify({ step, context: { currency: 'KWD', businessType: 'retail' } }),
+    }),
+    { params: Promise.resolve({ slug: 'insights-locale' }) },
+  )
 }
 
 function setupQuestion(locale: string | null, currency: string) {
@@ -167,10 +177,19 @@ describe('AI chat and setup replies in the language of the screen (PGlite)', () 
   it('writes the setup wizard reply in the language of the wizard', async () => {
     expect((await setupQuestion('en', 'KWD')).status).toBe(200)
     const english = promptStartingWith(SYSTEM_PROMPTS.setupAssistant)
-    expect(english).toContain('Write every reply and every suggested name in English.')
+    expect(english).toContain('Write every reply and every suggested name or note in English.')
     expect(english).toContain('3 decimals, for example KWD 12.500')
 
     expect((await setupQuestion(null, 'KWD')).status).toBe(200)
     expect(promptStartingWith(SYSTEM_PROMPTS.setupAssistant)).toContain('in Modern Standard Arabic.')
+  })
+
+  it('writes the suggestion steps in the language of the wizard and keeps fixed JSON values', async () => {
+    ;(generateJSON as jest.Mock).mockClear()
+    expect((await setupStep('pos', 'ar')).status).toBe(200)
+    const calls = (generateJSON as jest.Mock).mock.calls
+    const prompt: string = calls[calls.length - 1][1].systemPrompt
+    expect(prompt).toContain('Write every reply and every suggested name or note in Modern Standard Arabic.')
+    expect(prompt).toContain('"cash"')
   })
 })

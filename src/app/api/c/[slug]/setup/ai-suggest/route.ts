@@ -98,8 +98,8 @@ export async function POST(
     const setupPrompt = SYSTEM_PROMPTS.setupAssistant + '\n' + outputLanguageInstruction(
       locale,
       context?.currency || DEFAULT_CURRENCY_CODE,
-      'every reply and every suggested name',
-    )
+      'every reply and every suggested name or note',
+    ) + '\nKeep JSON keys and fixed values (such as "80mm", "cash", "card", "bank_transfer") exactly as given.'
 
     // Free-form question mode (limit question length)
     if (question) {

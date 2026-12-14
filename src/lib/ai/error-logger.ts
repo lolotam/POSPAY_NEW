@@ -3,7 +3,6 @@ import { withoutTenant, withTenant, type TenantDb } from '@/lib/db/tenant-contex
 import { aiErrorLogs, tenants } from '@/lib/db/schema'
 import { generateText, isAIEnabled } from './gemini'
 import { SYSTEM_PROMPTS, formatErrorForPrompt, outputLanguageInstruction } from './prompts'
-import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 import { DEFAULT_LOCALE, type AppLocale } from '@/i18n/config'
 import { eq, and, gte, sql, isNull } from 'drizzle-orm'
 import crypto from 'crypto'
@@ -215,7 +214,7 @@ async function analyzeErrorAsync(
   const result = await generateText(prompt, {
     systemPrompt: SYSTEM_PROMPTS.errorAnalysis + '\n' + outputLanguageInstruction(
       await analysisLocale(),
-      DEFAULT_CURRENCY_CODE,
+      null,
       'the analysis and the suggestion',
     ),
     maxTokens: 300,

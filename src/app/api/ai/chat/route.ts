@@ -74,6 +74,10 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // Read before the work transaction opens: without a cookie it asks the
+    // database for the account language on a connection of its own.
+    const locale = await readRequestLocale({ accountId: session.user.accountId ?? null })
+
     return await withTenant(session, async (db) => {
       // Station 1.9b, disposition C (B7): the AI chat screen has no
       // branch dimension, so a scoped person is refused before any read.
@@ -183,7 +187,7 @@ export async function POST(request: NextRequest) {
         // The answer follows the language of the screen. Stored history keeps
         // whatever was generated at the time.
         systemPrompt: SYSTEM_PROMPTS.chatAssistant + '\n' + outputLanguageInstruction(
-          await readRequestLocale({ accountId: session.user.accountId ?? null }),
+          locale,
           companyInfo.currency || DEFAULT_CURRENCY_CODE,
           'your whole answer',
         ),
