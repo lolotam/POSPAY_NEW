@@ -11,6 +11,7 @@ import { Modal } from '@/components/ui/modal'
 import { CancellationReasonModal } from '@/components/modals'
 import { useRealtimeDocument } from '@/hooks'
 import { PageLoading } from '@/components/ui/loading-spinner'
+import { buildReceivedItems } from '@/lib/stock/received-items'
 import { formatItemLabel } from '@/lib/utils/item-display'
 
 interface TransferItem {
@@ -161,12 +162,15 @@ export default function StockTransferDetailPage() {
   }
 
   async function handleReceive() {
-    const items = Object.entries(receivedQuantities).map(([itemId, qty]) => ({
-      itemId,
-      receivedQuantity: parseFloat(qty),
-    }))
+    const built = buildReceivedItems(receivedQuantities)
+    if (!built.ok) {
+      const line = transfer?.items?.find((item) => item.id === built.transferItemId)
+      const name = line?.item ? formatItemLabel(line.item, session?.user?.businessType) : 'an item'
+      toast.error(`Enter a received quantity of zero or more for ${name}`)
+      return
+    }
 
-    await performAction('receive', { items })
+    await performAction('receive', { receivedItems: built.receivedItems })
     setShowReceiveModal(false)
   }
 
