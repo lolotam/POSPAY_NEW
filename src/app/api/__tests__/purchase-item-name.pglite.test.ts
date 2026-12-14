@@ -263,6 +263,12 @@ describe('R33: purchase draft line name (PGlite)', () => {
     await testDb.delete(schema.purchaseOrders)
   }
 
+  // Some routes are typed to return `Response | undefined`.
+  function responseOf(res: Response | undefined): Response {
+    if (!res) throw new Error('The route returned no response')
+    return res
+  }
+
   async function draft() {
     await clearDocuments()
     const [p] = await testDb.insert(schema.purchases).values({
@@ -290,7 +296,7 @@ describe('R33: purchase draft line name (PGlite)', () => {
   ])('a draft line added with %s stores the catalogue name', async (_label, sent) => {
     const p = await draft()
     const res = await post(p.id, sent)
-    expect(res.status).toBe(200)
+    expect(responseOf(res).status).toBe(200)
     const lines = await testDb.select().from(schema.purchaseItems)
       .where(eq(schema.purchaseItems.purchaseId, p.id))
     expect(lines.map((l) => l.itemName)).toEqual(['Washer'])
@@ -304,7 +310,7 @@ describe('R33: purchase draft line name (PGlite)', () => {
       body: JSON.stringify({ quantity: 1, unitPrice: 1 }),
     })
     const res = await addPurchaseItem(req, { params: Promise.resolve({ id: p.id }) })
-    expect(res.status).toBe(400)
+    expect(responseOf(res).status).toBe(400)
   })
 
   it('a new invoice whose linked line carries the item id stores the catalogue name', async () => {
@@ -319,7 +325,7 @@ describe('R33: purchase draft line name (PGlite)', () => {
       }),
     })
     const res = await createPurchase(req)
-    expect(res.status).toBe(200)
+    expect(responseOf(res).status).toBe(200)
     const lines = await testDb.select().from(schema.purchaseItems)
     expect(lines.map((l) => l.itemName)).toEqual(['Washer'])
   })
@@ -332,7 +338,7 @@ describe('R33: purchase draft line name (PGlite)', () => {
       body: JSON.stringify({ itemId: ITEM_ID.toUpperCase(), quantity: 1, unitPrice: 1 }),
     })
     const res = await addPurchaseItem(req, { params: Promise.resolve({ id: p.id }) })
-    expect(res.status).toBe(200)
+    expect(responseOf(res).status).toBe(200)
     const lines = await testDb.select().from(schema.purchaseItems)
     expect(lines.map((l) => l.itemName)).toEqual(['Washer'])
   })
@@ -344,7 +350,7 @@ describe('R33: purchase draft line name (PGlite)', () => {
       quantity: '2.000', unitPrice: '1.00', tax: '0', total: '2.00',
     })
     const res = await post(p.id, 'Washer')
-    expect(res.status).toBe(200)
+    expect(responseOf(res).status).toBe(200)
     const lines = await testDb.select().from(schema.purchaseItems)
       .where(eq(schema.purchaseItems.purchaseId, p.id))
     expect(lines.map((l) => [l.itemName, l.quantity])).toEqual([['Washer', '3.000']])
@@ -378,7 +384,7 @@ describe('R33: purchase draft line name (PGlite)', () => {
       { itemId: null, itemName: 'Delivery' },
     ])
     const res = await invoiceRequest(o.id, Object.fromEntries(rows.map((r) => [r.id, '1'])))
-    expect(res.status).toBe(200)
+    expect(responseOf(res).status).toBe(200)
     const lines = await testDb.select().from(schema.purchaseItems)
     expect(lines.map((l) => l.itemName).sort()).toEqual(['Delivery', 'Washer'])
   })
@@ -386,7 +392,7 @@ describe('R33: purchase draft line name (PGlite)', () => {
   it('an order line pointing at an item of another tenant is refused with no invoice written', async () => {
     const { o, rows } = await order([{ itemId: OTHER_ITEM_ID, itemName: 'Foreign' }])
     const res = await invoiceRequest(o.id, { [rows[0].id]: '1' })
-    expect(res.status).toBe(400)
+    expect(responseOf(res).status).toBe(400)
     expect(await testDb.select().from(schema.purchases)).toHaveLength(0)
     expect(await testDb.select().from(schema.stockMovements)).toHaveLength(0)
   })
@@ -407,7 +413,7 @@ describe('R33: purchase draft line name (PGlite)', () => {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ items: [{ purchaseItemId: line.id, returnQuantity: 1 }] }),
     }), { params: Promise.resolve({ id: p.id }) })
-    expect(res.status).toBe(201)
+    expect(responseOf(res).status).toBe(201)
     const returned = await testDb.select().from(schema.purchaseItems)
       .where(eq(schema.purchaseItems.itemName, 'Washer'))
     expect(returned).toHaveLength(1)
@@ -419,7 +425,7 @@ describe('R33: purchase draft line name (PGlite)', () => {
       { itemId: OTHER_ITEM_ID, itemName: 'Foreign' },
     ])
     const res = await invoiceRequest(o.id, { [rows[0].id]: '1', [rows[1].id]: '0' })
-    expect(res.status).toBe(200)
+    expect(responseOf(res).status).toBe(200)
     const lines = await testDb.select().from(schema.purchaseItems)
     expect(lines.map((l) => l.itemName)).toEqual(['Washer'])
   })
@@ -435,6 +441,6 @@ describe('R33: purchase draft line name (PGlite)', () => {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ itemId: ITEM_ID, quantity: 1, unitPrice: 1, ...extra }),
     }), { params: Promise.resolve({ id: o.id }) })
-    expect(res.status).toBe(status)
+    expect(responseOf(res).status).toBe(status)
   })
 })
