@@ -127,9 +127,10 @@ for (const location of ['pos','kds']) test('isolated automatic printing '+locati
   const tenantId=crypto.randomUUID(),branchId=crypto.randomUUID()
   const key='pospay:kitchen-print:v1:'+tenantId+':'+branchId
   const start=Date.now()
+  let orderNumber=1000
   const make=(delta:number)=>({id:crypto.randomUUID(),branchId,batchNo:1,active:true,
     createdAt:new Date(start+delta).toISOString(),updatedAt:new Date(start+delta).toISOString(),
-    orderNo:crypto.randomUUID(),orderType:'delivery',status:'ready',withdrawals:[],
+    orderNo:'ORD-'+(++orderNumber),orderType:'delivery',status:'ready',withdrawals:[],
     outputMode:{kitchen:location==='pos'?'cashier':'kitchen_pc'},
     printItems:[{id:'line',itemName:'Tea',remainingQuantity:1,voidedQuantity:0}]})
   const rows=Array.from({length:20},()=>make(-1))

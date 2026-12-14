@@ -30,7 +30,7 @@
     "print": "Print",
     "failed": "Could not print. Check the printer before retrying.",
     "history": "Look up batch",
-    "reference": "Batch ID",
+    "reference": "Order number",
     "dine_in": "Dine-in",
     "delivery": "Delivery",
     "takeaway": "Takeaway",

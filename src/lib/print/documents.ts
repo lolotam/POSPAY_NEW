@@ -2,6 +2,11 @@ import { restaurantReasonKey } from '@/components/modals/cancellation-reasons'
 import { compareMoneyExact, formatMoneyPlain, isSupportedCurrency } from '@/lib/money'
 import { createPrintFormatting, type PrintContext } from './print-context'
 
+// Old imports may have put a database key in a public number field.
+export function publicNumber(value?:string|null) {
+  return value && !/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/i.test(value) ? value : ''
+}
+
 export function text(value: unknown) {
   return String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
 }
@@ -45,15 +50,16 @@ export function kitchenDocument(batch:KitchenSource, context:PrintContext, t:(ke
     ? '<strong class="void-heading">'+text(t('void'))+'</strong>'+section(t('stop'))
     : '<strong>'+text(t('ticket'))+'</strong>'+(options.copy ? '<div><strong>'+text(t('copy'))+'</strong></div>' : '')
   return '<article class="browser-document">'+title+
-    '<div>'+text(t('orderNumber'))+' '+identifier(batch.orderNo)+'</div>'+section(t(batch.orderType))+
+    (publicNumber(batch.orderNo) ? '<div>'+text(t('orderNumber'))+' '+identifier(batch.orderNo)+'</div>' : '')+
+    section(t(batch.orderType))+
     section(batch.tableName)+section(batch.tableArea)+section(batch.serverName)+
     (batch.batchNo == null ? section(t('legacy')) :
-      section(t('batch'))+identifier(batch.batchNo)+'<div>'+identifier(batch.id)+'</div>')+
+      section(t('batch'))+identifier(batch.batchNo))+
     '<div>'+dateText(batch.createdAt,context)+'</div>'+
     section(t(batch.status))+(batch.historical || batch.leftScreenAt ? section(t('historical')) : '')+
     (!correction && lines.every(item=>item.remainingQuantity===0) ? '<strong>'+text(t('nothing'))+'</strong>' : '')+
     lines.map(item=>'<section>'+section(item.itemName)+(item.modifiers??[]).map(m=>section(m.name)).join('')+section(item.notes)+
-      (correction ? amount('withdrawn',correction.quantity)+identifier(correction.id)+'<div>'+dateText(correction.voidedAt,context)+'</div>'+section(reason)
+      (correction ? amount('withdrawn',correction.quantity)+'<div>'+dateText(correction.voidedAt,context)+'</div>'+section(reason)
         : amount('submitted',item.remainingQuantity+item.voidedQuantity)+amount('withdrawn',item.voidedQuantity)+amount('remaining',item.remainingQuantity))+
       '</section>').join('')+'</article>'
 }

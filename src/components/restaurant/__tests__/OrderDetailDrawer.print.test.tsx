@@ -50,3 +50,18 @@ test.each(['accepted','failed','linked'])('Orders %s completion keeps printing m
     expect(jest.mocked(fetch).mock.calls.some(([url])=>String(url).includes('/api/sales/'))).toBe(false)
   } finally{global.fetch=old}
 })
+
+const batchId='a31a6dd9-1348-40ec-9ff4-71aba0bd8001'
+const noticeId='b1a7f2b4-45ad-45d9-9513-897fc83256a4'
+const internal=/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|a31a6dd9|b1a7f2b4/i
+
+test('Orders print and VOID buttons inherit the public order number',()=>{
+  const order={orderNo:'ORD-42',branchId:'a',outputMode:{kitchen:'cashier_kds' as const,receipt:'browser' as const},
+    kitchenOrders:[{id:batchId,batchNo:17,items:[{}],withdrawals:[{id:noticeId,quantity:1,itemName:'Soup'}]}]}
+  renderWithIntl(<OrderPrintActions order={order}/>)
+  for(const button of screen.getAllByRole('button')){
+    expect(button.textContent).not.toMatch(internal)
+    expect(button).toHaveTextContent('ORD-42')
+    expect(button).toHaveTextContent('17')
+  }
+})

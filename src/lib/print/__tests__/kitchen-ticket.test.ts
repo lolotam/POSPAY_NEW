@@ -17,9 +17,11 @@ test.each(['dine_in','delivery','takeaway'])('isolates %s instructions, quantiti
   expect(kitchenDocument({...ticket,printItems:[{...line,remainingQuantity:0}]},capturePrintContext(),key=>key)).toContain('nothing')
 })
 
-test('a numbered document retains its durable reference and separates time from identity',()=>{
+test('a numbered document retains its order and batch numbers and separates time from identity',()=>{
   const html=kitchenDocument({...source,orderType:'delivery',batchNo:2},capturePrintContext(),key=>key)
-  expect(html).toContain('<bdi dir="ltr">abc</bdi>')
+  expect(html).toContain('<bdi dir="ltr">ORD</bdi>')
+  expect(html).toContain('<bdi dir="ltr">2</bdi>')
+  expect(html).not.toContain('abc')
   expect(html).not.toContain('</bdi><bdi dir="ltr">')
 })
 
@@ -36,4 +38,24 @@ test('labelled order, explicit COPY and translated VOID reason',()=>{
 test('uses the same Arabic service label as checkout',()=>{
   expect(restaurant.printing.dine_in)
     .toBe(checkout.service.dineIn)
+})
+
+const batchId='a31a6dd9-1348-40ec-9ff4-71aba0bd8001'
+const noticeId='b1a7f2b4-45ad-45d9-9513-897fc83256a4'
+const internal=/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|a31a6dd9|b1a7f2b4/i
+
+test.each(['ticket','VOID','COPY','legacy'])('%s has only public references',kind=>{
+  const batch={...source,id:batchId,orderType:'delivery',batchNo:kind==='legacy'?null:17,
+    withdrawals:[{...source.withdrawals[0],id:noticeId}]}
+  const html=kitchenDocument(batch,capturePrintContext(),key=>key==='legacy'?restaurant.printing.legacy:key,
+    kind==='VOID'?noticeId:undefined,{copy:kind==='COPY'})
+  expect(html).not.toMatch(internal)
+  expect(html).toContain('ORD')
+  expect(html).toContain(kind==='legacy'?restaurant.printing.legacy:'>17<')
+})
+
+test('suppresses legacy order placeholders that contain an internal identifier',()=>{
+  const html=kitchenDocument({...source,orderType:'delivery',orderNo:noticeId},capturePrintContext(),key=>key)
+  expect(html).not.toMatch(internal)
+  expect(html).toContain('legacy')
 })

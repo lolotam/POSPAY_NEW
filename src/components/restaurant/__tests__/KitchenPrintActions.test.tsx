@@ -118,3 +118,50 @@ test('missing company context cannot certify an original',async()=>{
     expect(jest.mocked(printPrepared).mock.calls[0][1]).toContain('COPY')
   }finally{global.fetch=old}
 })
+
+const batchId='a31a6dd9-1348-40ec-9ff4-71aba0bd8001'
+const noticeId='b1a7f2b4-45ad-45d9-9513-897fc83256a4'
+const internal=/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|a31a6dd9|b1a7f2b4/i
+
+test.each([17,null])('history and action labels expose only public numbers for batch %s',async batchNo=>{
+  const {KitchenHistory}=await import('../KitchenPrintActions')
+  const old=global.fetch
+  const record={id:batchId,orderNo:'ORD-42',batchNo}
+  global.fetch=jest.fn().mockResolvedValue({ok:true,json:async()=>({...record,branchId:'a',outputMode:{kitchen:'kitchen_pc'},
+    printItems:[{}],withdrawals:[{id:noticeId,quantity:1,itemName:'Soup'}]})})
+  try{
+    renderWithIntl(<KitchenHistory branchId="a" records={[record]}/>)
+    fireEvent.click(screen.getByRole('button',{name:/ORD-42/}))
+    await screen.findByRole('button',{name:/VOID/})
+    expect(screen.getByRole('textbox')).not.toHaveValue(batchId)
+    const buttons=screen.getAllByRole('button').filter(b=>!b.hasAttribute('disabled'))
+    expect(buttons).toHaveLength(3)
+    for(const button of buttons){
+      expect(button.textContent).not.toMatch(internal)
+      expect(button).toHaveTextContent('ORD-42')
+      expect(button).toHaveTextContent(batchNo?'17':'Legacy batch')
+    }
+  }finally{global.fetch=old}
+})
+
+test('search by public order number finds departed batches in this branch only',async()=>{
+  const {KitchenHistory}=await import('../KitchenPrintActions')
+  const old=global.fetch
+  const order={orderNo:'ORD-42',branchId:'a',kitchenOrders:[{id:batchId,batchNo:17}]}
+  global.fetch=jest.fn().mockResolvedValue({ok:true,json:async()=>({data:[order,
+    {...order,branchId:'b',kitchenOrders:[{id:noticeId,batchNo:99}]}]})})
+  try{
+    renderWithIntl(<KitchenHistory branchId="a" records={[]}/>)
+    fireEvent.change(screen.getByRole('textbox'),{target:{value:'ORD-42'}})
+    fireEvent.click(screen.getByRole('button'))
+    expect(await screen.findByRole('button',{name:/ORD-42.*17/})).toBeVisible()
+    expect(screen.queryByRole('button',{name:/99/})).toBeNull()
+    expect(document.body.textContent).not.toMatch(internal)
+  }finally{global.fetch=old}
+})
+test('legacy documents cannot expose an internal order reference',()=>{
+  const batch={id:batchId,batchNo:null,orderNo:noticeId}
+  renderWithIntl(<KitchenPrintActions {...props} batch={batch}/>)
+  expect(screen.getByRole('button')).toHaveTextContent('Legacy batch')
+  expect(document.body.textContent).not.toMatch(internal)
+})

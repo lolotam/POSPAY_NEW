@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Locator } from '@playwright/test'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { readdir, mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { build } from 'esbuild'
 import postcss from 'postcss'
@@ -26,9 +26,16 @@ test.beforeAll(async()=>{
   const result=await build({bundle:true,write:false,platform:'browser',jsx:'automatic',
     define:{'process.env.NODE_ENV':'"production"','process.env':'{}'},
     plugins:[{name:'isolated-surface',setup(builder){
-      builder.onResolve({filter:/^(next-auth\/react|next\/server|next\/link|@\/hooks|@\/hooks\/useRealtimeData|@\/components\/modals|@\/components\/ui\/toast)$/},
+      builder.onResolve({filter:/^(next\/navigation|next-auth\/react|next\/server|next\/link|@\/hooks|@\/hooks\/useRealtimeData|@\/components\/modals|@\/components\/ui\/toast)$/},
         args=>({path:args.path,namespace:'fixture'}))
       builder.onLoad({filter:/.*/,namespace:'fixture'},()=>({loader:'jsx',resolveDir:process.cwd(),contents:`
+        const router={push(){},replace(){},prefetch(){}}
+        export const useRouter=()=>router
+        export const useParams=()=>({slug:'test'})
+        export const usePathname=()=>location.pathname
+        export const useSearchParams=()=>new URLSearchParams(location.search)
+        export const CustomerFormModal=()=>null
+        export const VehicleModal=()=>null
         export const useSession=()=>({status:'authenticated',data:{user:{id:'actor',role:'owner',tenantId:'${tenantId}'}}})
         export const useRealtimeData=()=>({isRealtime:true})
         export const NextResponse={}
@@ -41,6 +48,7 @@ test.beforeAll(async()=>{
       import {createRoot} from 'react-dom/client'
       import {NextIntlClientProvider} from 'next-intl'
       import {CompanyContextProvider} from '@/components/providers/CompanyContextProvider'
+      import POS from '@/app/c/[slug]/pos/page'
       import Kds from '@/app/c/[slug]/restaurant/kitchen/page'
       import Branches from '@/app/c/[slug]/settings/branches/page'
       import {KitchenPrintBaseline} from '@/components/restaurant/KitchenPrintBaseline'
@@ -52,6 +60,7 @@ test.beforeAll(async()=>{
         userId:'actor',role:'owner',isOwner:true,currency:'KWD',businessType:'restaurant',locale,
         dateFormat:'DD/MM/YYYY',timeFormat:'12h',timezone:'Asia/Kuwait'}
       const screens={
+        '/c/test/pos':<POS/>,
         '/kds':<Kds/>,
         '/branches':<Branches/>,
         '/pos':<KitchenPrintBaseline register>
@@ -94,7 +103,7 @@ function fixtures(ar:boolean,kitchen:string){
 for(const width of [390,820,1024,1440]) for(const locale of ['ar','en'] as const){
   const dir=locale==='ar'?'rtl':'ltr'
   test('T093 '+width+' '+dir,async({page})=>{
-    const messages=Object.fromEntries(await Promise.all(['common','nav','restaurant','pos','posCheckout','sales','settings','ui'].map(async section=>
+    const messages=Object.fromEntries(await Promise.all((await readdir('messages/'+locale)).filter(name=>name.endsWith('.json')).map(name=>name.slice(0,-5)).map(async section=>
       [section,JSON.parse(await readFile('messages/'+locale+'/'+section+'.json','utf8'))])))
     const errors:string[]=[]
     page.on('pageerror',error=>errors.push(error.stack??error.message))
@@ -120,11 +129,20 @@ for(const width of [390,820,1024,1440]) for(const locale of ['ar','en'] as const
       if(p==='/app.js')return route.fulfill({contentType:'text/javascript',body:bundle})
       if(p==='/app.css')return route.fulfill({contentType:'text/css',body:css})
       if(/^\/fonts\/[\w-]+\/[\w.-]+\.woff2$/.test(p))return route.fulfill({path:path.resolve('public'+p)})
-      if(['/kds','/branches','/orders','/pos'].includes(p))return route.fulfill({contentType:'text/html',body:
+      if(['/kds','/branches','/orders','/pos','/c/test/pos'].includes(p))return route.fulfill({contentType:'text/html',body:
         `<!doctype html><html data-theme="pospay" dir="${dir}" lang="${locale}"><head><meta charset="utf-8"><link rel="stylesheet" href="/app.css"></head>
-        <body><main id="app" class="p-5"></main><script>window.messages=${JSON.stringify(messages)}</script><script src="/app.js"></script></body></html>`})
+        <body><main id="app" class="${p==='/c/test/pos'?'flex flex-col h-dvh':'p-5'}" ></main><script>window.messages=${JSON.stringify(messages)}</script><script src="/app.js"></script></body></html>`})
       const {ticket,notice,branch,activity,order,sale}=fixtures(locale==='ar',page.url().endsWith('/kds')?'kitchen_pc':'cashier_kds')
       const data:Record<string,unknown>={
+        '/api/pos-opening-entries':{shift:{id:'shift',branchId,entryNumber:'POS-315',openingTime:baseline,
+          warehouse:{id:'warehouse',name:branch.name},status:'open',openingBalance:'0.000'}},
+        '/api/items':[{id:'product',name:ticket.items[0].itemName,sellingPrice:'2.500',trackStock:false},
+          {id:'drink',name:locale==='ar'?'عصير ليمون':'Lemon juice',sellingPrice:'1.000',trackStock:false}],
+        '/api/tenant':{name:'Palm Kitchen',businessType:'restaurant',currency:'KWD'},
+        '/api/branches/options':[branch],
+        '/api/restaurant-orders/bill':{...order,id:'bill',status:'open',paid:false,canOpenPos:true,hasSent:true,saleId:null,
+          items:[{...ticket.items[0],itemId:'product',unsentQuantity:0,modifiers:[]}]},
+        '/api/restaurant-orders':{data:[order]},
         '/api/kitchen-orders':[ticket],'/api/kitchen-orders/retractions':[notice],
         ['/api/kitchen-orders/'+id]:ticket,'/api/restaurant-orders/order':order,
         '/api/branches':[branch],'/api/activities':[activity],'/api/sales/sale':sale,'/api/print-settings':{},
@@ -153,6 +171,8 @@ for(const width of [390,820,1024,1440]) for(const locale of ['ar','en'] as const
       const scroll=result.scroll<=result.client?'OK':result.scroll+' > '+result.client
       report.push(`| ${screen} | ${width} | ${dir} | ${scroll} | ${width>1024?'Desktop':offenders.length?'FAIL':'OK'} (${result.targets}) | ${offenders.join(', ')||'—'} |`)
       await writeFile(path.join(output,'summary.md'),report.join('\n')+'\n')
+      const visibleText=await surface.locator('body').innerText()
+      expect.soft(visibleText,screen+' internal references').not.toMatch(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|a31a6dd9|b1a7f2b4|662e8b4f|98cef005/i)
       await surface.screenshot({path:path.join(output,screen+'-'+width+'-'+dir+'.png'),fullPage:true,animations:'disabled'})
       expect(result.dir).toBe(dir)
       expect.soft(result.scroll,screen).toBeLessThanOrEqual(result.client)
@@ -180,10 +200,37 @@ for(const width of [390,820,1024,1440]) for(const locale of ['ar','en'] as const
       await expect(page.locator('[data-print-branch]')).toBeVisible()
       await expect(page.getByText(messages.restaurant.drawer.acknowledge,{exact:true})).toBeVisible()
       await check('kds')
+      const header=page.getByRole('heading',{level:1})
+      const controls=page.locator('[data-print-branch]')
+      expect.soft((await header.boundingBox())!.y,'kitchen title first').toBeLessThan((await controls.boundingBox())!.y)
+      const reason=page.getByText(messages.sales.cancellation.builtin.wrongOrder,{exact:true})
+      await expect(reason).toBeVisible()
+      expect.soft(await reason.evaluate(el=>getComputedStyle(el).overflowWrap),'wrap long reasons').toMatch(/break-word|anywhere/)
+      const overflow=await reason.evaluate(el=>{
+        const range=document.createRange()
+        range.selectNodeContents(el)
+        const panel=el.closest('section')!
+        const bounds=panel.getBoundingClientRect()
+        const left=bounds.left+panel.clientLeft
+        return Math.max(panel.scrollWidth-panel.clientWidth,...Array.from(range.getClientRects(),r=>
+          Math.max(left-r.left,r.right-left-panel.clientWidth,r.bottom-bounds.bottom)))
+      })
+      expect.soft(overflow,'withdrawal reason inside notice').toBeLessThanOrEqual(1)
       const line=page.locator('[data-batch-id] button').filter({hasText:locale==='ar'?'بدون بصل':'No onion'})
       expect.soft(await line.evaluate(el=>el.scrollHeight-el.clientHeight),'KDS item notes fit').toBeLessThanOrEqual(1)
       const notice=page.locator('section').filter({hasText:messages.restaurant.drawer.acknowledge}).first()
       expect.soft(await notice.evaluate(el=>el.scrollHeight-el.clientHeight),'single withdrawal fits').toBeLessThanOrEqual(1)
+      const history=page.getByRole('textbox',{name:messages.restaurant.printing.reference})
+      await history.fill('ORD-315')
+      await page.getByRole('button',{name:messages.restaurant.printing.history,exact:true}).click()
+      await page.locator('[data-batch-reference]').click()
+      await expect(history).toHaveValue('ORD-315')
+      const result=page.locator('[data-print-batch]').filter({hasText:'ORD-315'})
+      await expect(result).toHaveCount(3)
+      for(const label of await result.locator('button').allTextContents()){
+        expect(label).toContain('ORD-315')
+        expect(label).not.toMatch(/a31a6dd9|b1a7f2b4/i)
+      }
       await page.goto(origin+'/branches')
       const edit=page.getByRole('button',{name:messages.settings.branches.actions.edit,exact:true})
       await expect(edit).toBeVisible()
@@ -214,6 +261,14 @@ for(const width of [390,820,1024,1440]) for(const locale of ['ar','en'] as const
       await check('pos')
       await preview('ticket',batch,messages.restaurant.printing.ticket)
       await preview('void',page.getByRole('button').filter({hasText:messages.restaurant.printing.void}).first(),messages.restaurant.printing.stop)
+      await page.goto(origin+'/c/test/pos?restaurantOrderId=bill')
+      if(width===390)await page.getByRole('tab').nth(1).click()
+      if(width>=820)await expect(page.getByText(locale==='ar'?'عصير ليمون':'Lemon juice',{exact:true})).toBeVisible()
+      await expect(batch).toBeInViewport()
+      await expect(page.locator('[data-print-branch]')).toBeVisible()
+      await expect(page.locator('[data-cart-region="root"]')).toBeVisible()
+      await expect(batch).toContainText('ORD-315')
+      await check('pos-full')
       await page.goto(origin+'/orders')
       await expect(batch).toBeVisible()
       await check('orders')

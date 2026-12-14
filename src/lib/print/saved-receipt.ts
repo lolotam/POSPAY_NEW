@@ -10,7 +10,7 @@ import { sortPerformersForDisplay } from '@/lib/sales/performers'
 import { toast } from '@/components/ui/toast'
 import type { useTranslations } from 'next-intl'
 import type { Formatting } from '@/i18n/formatting'
-import { exactAmount, inclusiveTax } from './documents'
+import { exactAmount, inclusiveTax, publicNumber } from './documents'
 
 const RECEIPT_PAYMENT_METHODS = [
   'cash',
@@ -107,7 +107,7 @@ export function receiptDocument(saleData:ReceiptSale,options:ReceiptOptions,seri
     takeaway:t('service.takeaway'),delivery:t('service.delivery'),dine_in:t('service.dineIn'),
   }
   const serviceLines=[
-    [t('service.order'),saleData.restaurantOrderNo],
+    [t('service.order'),publicNumber(saleData.restaurantOrderNo)],
     [t('service.type'),serviceLabels[saleData.restaurantOrderType ?? '']],
     [t('service.table'),saleData.restaurantTableName],
     [t('service.server'),saleData.restaurantServerName],
@@ -194,7 +194,7 @@ export function receiptDocument(saleData:ReceiptSale,options:ReceiptOptions,seri
     ${posProfile?.receiptHeader ? `<div style="text-align:center;font-size:10px;margin-bottom:8px">${escapeHtml(posProfile.receiptHeader)}</div>` : ''}
     <div style="border-top:1px dashed #999;margin:8px 0"></div>
     <div style="font-size:10px">
-      <div style="display:flex;justify-content:space-between"><span>${t('receipt.receiptLabel')}</span><span style="font-weight:500"><bdi dir="ltr">${escapeHtml(saleData.invoiceNo)}</bdi></span></div>
+      <div style="display:flex;justify-content:space-between"><span>${t('receipt.receiptLabel')}</span><span style="font-weight:500"><bdi dir="ltr">${escapeHtml(publicNumber(saleData.invoiceNo))}</bdi></span></div>
       <div style="display:flex;justify-content:space-between"><span>${t('receipt.dateLabel')}</span><span>${escapeHtml(receiptFormatting.formatDateTime(saleData.createdAt))}</span></div>
       ${serviceLines}
       ${saleData.customerName ? `<div style="display:flex;justify-content:space-between"><span>${t('receipt.customerLabel')}</span><span>${escapeHtml(saleData.customerName)}</span></div>` : ''}
@@ -225,7 +225,7 @@ export function receiptDocument(saleData:ReceiptSale,options:ReceiptOptions,seri
     ? formatMap[posProfile.receiptPrintFormat]
     : undefined
 
-  return {html,paperSize,locale:printLocale,title:t('receipt.title',{invoiceNo:saleData.invoiceNo})}
+  return {html,paperSize,locale:printLocale,title:t('receipt.title',{invoiceNo:publicNumber(saleData.invoiceNo)})}
 }
 
 export async function printSavedReceipt(options:ReceiptOptions & {

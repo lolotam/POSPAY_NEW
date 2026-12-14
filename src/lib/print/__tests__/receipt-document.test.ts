@@ -33,3 +33,25 @@ test.each([['0',false,false],['1',false,true],['0',true,true]] as const)('paymen
     {locale:'en',copy:true,fallbackCurrency:'KWD',t:key=>key,formatting:createPrintFormatting(capturePrintContext())},new Map())
   expect(html.includes('printCopy.limited')).toBe(warn)
 })
+
+const batchId='a31a6dd9-1348-40ec-9ff4-71aba0bd8001'
+const noticeId='b1a7f2b4-45ad-45d9-9513-897fc83256a4'
+const internal=/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|a31a6dd9|b1a7f2b4/i
+
+test('a restaurant receipt prints public numbers and never internal references',()=>{
+  const result=receiptDocument({branchId:batchId,restaurantOrderNo:'ORD-32',invoiceNo:'INV-8',
+    createdAt:'2026-12-11T10:00:00Z',total:'1',subtotal:'1',taxAmount:'0',discountAmount:'0',
+    items:[{id:noticeId,itemName:'Tea',quantity:'1',unitPrice:'1',discount:'0',total:'1',serialNumberIds:[batchId]}]},
+    {locale:'en',copy:true,fallbackCurrency:'KWD',t:key=>key,formatting:createPrintFormatting(capturePrintContext())},new Map())
+  expect(result.html).toContain('ORD-32')
+  expect(result.html).toContain('INV-8')
+  expect(result.html+result.title).not.toMatch(internal)
+})
+
+test('receipt title and lines omit internal placeholders for public numbers',()=>{
+  const result=receiptDocument({invoiceNo:batchId,restaurantOrderNo:noticeId,
+    createdAt:'2026-12-11T10:00:00Z',total:'0',subtotal:'0',taxAmount:'0',discountAmount:'0',items:[]},
+    {locale:'en',copy:true,fallbackCurrency:'KWD',t:(key,values)=>key+JSON.stringify(values),
+      formatting:createPrintFormatting(capturePrintContext())},new Map())
+  expect(result.html+result.title).not.toMatch(internal)
+})

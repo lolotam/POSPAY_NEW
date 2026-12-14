@@ -25,6 +25,7 @@ interface KitchenItem {
   notes: string | null
 }
 
+import { publicNumber } from '@/lib/print/documents'
 import { visibleOnBoard, type OutputBranch } from '@/lib/print/output-mode'
 
 interface KitchenOrder {
@@ -377,19 +378,6 @@ function KitchenBoard() {
 
   return (
     <div className="h-full flex flex-col -m-5">
-      {!accessLost && <Retractions key={scopeKey} visible={visible} printable={id=>outputs.some(row=>row.id===id && row.outputMode.kitchen==='kitchen_pc')} />}
-      {outputs.length>1 && <div className="flex flex-wrap gap-2 p-2">
-        {[{id:'',name:t('output.all')},...outputs].map(row=><Action key={row.id} aria-pressed={selected===row.id}
-          className="h-auto min-h-[44px] min-w-[44px] max-w-full break-all px-3 aria-pressed:font-bold" onClick={()=>setSelected(row.id)}>{row.name}</Action>)}
-      </div>}
-      {!accessLost && outputs.filter(row=>row.outputMode.kitchen==='kitchen_pc').map(row=>
-        <div key={row.id}>
-          {visible(row.id) && row.name}
-          {company && <KitchenAutoPrintToggle tenantId={company.tenantId} branchId={row.id}
-            screen="kds" mode={row.outputMode.kitchen} showControls={visible(row.id)}/>}
-          {visible(row.id) && <KitchenHistory key={scopeKey} branchId={row.id}
-            records={displayed.filter(order=>order.branchId===row.id)}/>}
-        </div>)}
       {/* Header */}
       <div className="px-4 py-3 bg-pp-surface text-pp-fg border-b border-pp-border flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-3">
@@ -410,6 +398,22 @@ function KitchenBoard() {
           {t('kitchen.refresh')}
         </Action>
       </div>
+
+      {!accessLost && <Retractions key={scopeKey} visible={visible} printable={id=>outputs.some(row=>row.id===id && row.outputMode.kitchen==='kitchen_pc')} />}
+      <section className="min-w-0 max-h-[40dvh] shrink-0 overflow-y-auto bg-pp-surface-2">
+        {outputs.length>1 && <div className="flex flex-wrap gap-2 p-2">
+          {[{id:'',name:t('output.all')},...outputs].map(row=><Action key={row.id} aria-pressed={selected===row.id}
+            className="h-auto min-h-[44px] min-w-[44px] max-w-full break-all px-3 aria-pressed:font-bold" onClick={()=>setSelected(row.id)}>{row.name}</Action>)}
+        </div>}
+        {!accessLost && outputs.filter(row=>row.outputMode.kitchen==='kitchen_pc').map(row=>
+          <div key={row.id}>
+            {visible(row.id) && <div className="px-2 pt-2 font-medium [overflow-wrap:anywhere]">{row.name}</div>}
+            {company && <KitchenAutoPrintToggle tenantId={company.tenantId} branchId={row.id}
+              screen="kds" mode={row.outputMode.kitchen} showControls={visible(row.id)}/>}
+            {visible(row.id) && <KitchenHistory key={scopeKey} branchId={row.id}
+              records={displayed.filter(order=>order.branchId===row.id)}/>}
+          </div>)}
+      </section>
 
       {/* Orders Grid */}
       <div className="flex-1 overflow-auto p-4 bg-pp-bg">
@@ -440,7 +444,7 @@ function KitchenBoard() {
                 <div className="p-3 bg-pp-surface/70 border-b border-pp-border">
                   <div className="flex items-center justify-between mb-2">
                     <span className="font-bold text-lg text-pp-fg">
-                      <bdi dir="ltr">{order.orderNo}</bdi>
+                      <bdi dir="ltr">{publicNumber(order.orderNo)}</bdi>
                     </span>
                     <span className={`px-2 py-0.5 text-xs font-medium rounded-full ${orderTypeBadgeColors[order.orderType]}`}>
                       {orderTypeLabels[order.orderType]}

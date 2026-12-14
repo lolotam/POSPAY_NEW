@@ -48,6 +48,7 @@ interface OrderItem {
 }
 
 import { OrderReceipt } from './OrderReceipt'
+import { publicNumber } from '@/lib/print/documents'
 import { OrderPrintActions } from './KitchenPrintActions'
 
 type OrderDocuments = React.ComponentProps<typeof OrderPrintActions>['order']
@@ -502,7 +503,7 @@ export function OrderDetailDrawer({
         onClose={onClose}
         title={
           <div className="flex items-center gap-3">
-            <span>{order?.orderNo ? <bdi dir="ltr">{order.orderNo}</bdi> : t('drawer.title')}</span>
+            <span>{publicNumber(order?.orderNo) ? <bdi dir="ltr">{publicNumber(order?.orderNo)}</bdi> : t('drawer.title')}</span>
             {order && (
               <span className={`px-2 py-0.5 text-xs font-medium rounded-full ${statusColors[order.status]}`}>
                 {orderStatusLabel(order.status)}
@@ -873,7 +874,7 @@ export function OrderDetailDrawer({
         onClose={() => setShowCancellationModal(false)}
         onConfirm={handleCancelOrder}
         title={t('drawer.cancelOrder')}
-        itemName={order?.orderNo || ''}
+        itemName={publicNumber(order?.orderNo)}
         processing={processingAction}
         documentType="sales_order"
         restaurantCaptions

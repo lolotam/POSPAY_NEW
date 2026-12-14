@@ -28,8 +28,8 @@ Reviewed UI SDK controls and adapters in the kitchen board, cashier batches, rec
 
 Run `e2e/tests/ui-workflows/13-print-layout.spec.ts` in isolated Chrome with one worker, mocked API responses and the application CSS. Initial measurements found 38.5 px controls, a 17.5 px inactive-branch checkbox and clipped kitchen content. Explicit CSS pixel minimums and space for notes and withdrawals fixed these failures.
 
-Final browser run passed 8/8 combinations of Arabic RTL and English LTR at 390, 820, 1024 and 1440 px. All 72 measurements passed page width checks. All 54 checks through 1024 px had no undersized targets. The phone branch table scrolls locally with 11 px headers and 12 px cells. Views include the KDS with a withdrawal, branch list and editor, POS batches, Orders drawer, ticket, VOID, COPY and receipt. These measurements do not verify physical devices.
+The [polish run](t093-summary.md) passed 8/8 combinations of Arabic RTL and English LTR at 390, 820, 1024 and 1440 px. The 80 PNGs in `test-results/t093` include the full POS page and the isolated cashier controls. All 80 page width checks passed. All 60 measurements through 1024 px had no undersized controls. The phone branch table scrolls locally with 11 px headers and 12 px cells. These checks do not verify physical devices.
 
-[Summary and adjacent full-page PNGs](../../specs/004-kitchen-ticket-printing/t093-summary.md) are local run artifacts. The sandbox rejected delivery to the sibling `restaurant-run/runs/5-3/t093` directory (`approval request failed`). A second copy is in ` All 72 files were checked against the local copy and their expected widths.
+The polish run initially exposed 11 Jest failures, incorrect KDS header order, missing text wrapping and short POS targets. After fixes, 109/109 tests passed in 14 targeted Jest suites with one worker. ESLint passed on 14 touched TypeScript and TSX files.
 
 Final round 2 checks passed 102/102 tests in 15 targeted Jest suites with one worker. ESLint passed on the 17 touched TypeScript and TSX files. Full TypeScript verification remains with the lead.

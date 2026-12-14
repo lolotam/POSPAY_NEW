@@ -5,12 +5,13 @@ import { Input } from '@ui-sdk/react/input'
 import { useContext, useEffect, useRef, useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
+import { publicNumber } from '@/lib/print/documents'
 import { canPrint, type BranchOutputMode, type KitchenOutput } from '@/lib/print/output-mode'
 import { useKitchenTicket } from '@/hooks/useKitchenTicket'
 import { PrintBoundary } from './KitchenPrintBaseline'
 
-type Batch = { id:string, batchNo?:number|null, withdrawals?:{id:string,itemName:string,quantity:number}[] }
-type Order = {branchId?:string, outputMode?:BranchOutputMode, kitchenOrders?:(Batch & {items:unknown[]})[]}
+type Batch = { id:string, orderNo?:string, batchNo?:number|null, withdrawals?:{id:string,itemName:string,quantity:number}[] }
+type Order = {orderNo?:string, branchId?:string, outputMode?:BranchOutputMode, kitchenOrders?:(Batch & {items:unknown[]})[]}
 type Props = { screen:'cashier'|'kds', branchId:string, mode:KitchenOutput, batch:Batch, cashierPaper?:string, onlyVoid?:boolean }
 const style='h-auto min-h-[44px] min-w-[44px] max-w-full rounded border px-3 whitespace-normal break-all'
 
@@ -48,12 +49,17 @@ export function KitchenPrintActions({screen,branchId,mode,batch,cashierPaper,onl
       setBusy(false)
     }
   }
-  return <div className="flex flex-wrap gap-2">
+  const orderNo=publicNumber(batch.orderNo)
+  const reference=<>
+    {orderNo && <><bdi dir="ltr">{orderNo}</bdi> · </>}
+    {batch.batchNo==null ? t('legacy') : <>{t('batch')} <bdi>{batch.batchNo}</bdi></>}
+  </>
+  return <div className="flex min-w-0 max-w-full flex-wrap gap-2" data-print-batch={batch.id}>
     {!onlyVoid && <Button type="button" className={style} disabled={busy} onClick={()=>void print()}>
-      {t('print')} · {t('batch')} <bdi>{batch.batchNo??t('legacy')}</bdi>
+      {t('print')} · {reference}
     </Button>}
-    {batch.withdrawals?.map(row=><Button type="button" key={row.id} className={style} disabled={busy} onClick={()=>void print(row.id)}>
-      {t('print')} · {t('void')} · {row.quantity} × {row.itemName} <bdi>{row.id.slice(0,8)}</bdi>
+    {batch.withdrawals?.map(row=><Button type="button" key={row.id} data-withdrawal-id={row.id} className={style} disabled={busy} onClick={()=>void print(row.id)}>
+      {t('print')} · {t('void')} · {reference}
     </Button>)}
     {failed && <p role="alert">{t('failed')}</p>}
   </div>
@@ -63,7 +69,7 @@ export function OrderPrintActions({order,cashierPaper}:{order:Order,cashierPaper
   const {branchId,outputMode}=order
   if(!branchId || !outputMode)return null
   return <>{order.kitchenOrders?.filter(batch=>batch.items.length).map(batch=>
-    <KitchenPrintActions key={batch.id} cashierPaper={cashierPaper} batch={batch} screen="cashier" branchId={branchId} mode={outputMode.kitchen}/>)}</>
+    <KitchenPrintActions key={batch.id} cashierPaper={cashierPaper} batch={{...batch,orderNo:order.orderNo??batch.orderNo}} screen="cashier" branchId={branchId} mode={outputMode.kitchen}/>)}</>
 }
 
 export function CashierBatches({id,cashierPaper}:{id:string,cashierPaper?:string}) {
@@ -87,8 +93,24 @@ export function KitchenHistory({branchId,records}:{branchId:string,records:{id:s
   const [batch,setBatch]=useState<Batch>()
   const [failed,setFailed]=useState(false)
   const seq=useRef(0)
-  async function lookup(id=reference.trim()){
-    setReference(id)
+  const [matches,setMatches]=useState<typeof records>()
+  async function search(){
+    const number=publicNumber(reference.trim())
+    const current=++seq.current
+    setFailed(false)
+    setBatch(undefined)
+    setMatches([])
+    try{
+      if(!number)throw new Error()
+      const result:{data:Order[]}=await load('/api/restaurant-orders?search='+encodeURIComponent(number)+'&pageSize=100')
+      if(current!==seq.current)return
+      const rows=result.data.filter(order=>order.branchId===branchId && order.orderNo?.toLowerCase()===number.toLowerCase())
+        .flatMap(order=>(order.kitchenOrders??[]).map(({id,batchNo})=>({id,batchNo,orderNo:number})))
+      if(!rows.length)throw new Error()
+      setMatches(rows)
+    }catch{if(current===seq.current)setFailed(true)}
+  }
+  async function lookup(id:string){
     const current=++seq.current
     setFailed(false)
     setBatch(undefined)
@@ -99,15 +121,16 @@ export function KitchenHistory({branchId,records}:{branchId:string,records:{id:s
       setBatch(row)
     }catch{if(current===seq.current)setFailed(true)}
   }
+  const results=matches??records
   return <div className="flex flex-wrap gap-2 p-2">
-    {records.length>0 && <div className="flex max-h-24 w-full flex-wrap gap-2 overflow-y-auto">
-      {records.map(row=><Button key={row.id} className={style} onClick={()=>void lookup(row.id)}>
-        {t('history')} · <bdi>{row.orderNo}</bdi> · <bdi>{row.batchNo ?? t('legacy')}</bdi>
+    {results.length>0 && <div className="flex max-h-24 w-full flex-wrap gap-2 overflow-y-auto">
+      {results.map(row=><Button key={row.id} data-batch-reference={row.id} className={style} onClick={()=>void lookup(row.id)}>
+        {t('history')} · {publicNumber(row.orderNo) && <><bdi>{row.orderNo}</bdi> · </>}<bdi>{row.batchNo ?? t('legacy')}</bdi>
       </Button>)}
     </div>}
     <Input className="h-auto min-h-[44px] min-w-[44px] max-w-full border" aria-label={t('reference')} placeholder={t('reference')} value={reference}
-      onChange={e=>{seq.current++;setReference(e.target.value);setBatch(undefined)}}/>
-    <Button className={style} disabled={!reference.trim()} onClick={()=>void lookup()}>{t('history')}</Button>
+      onChange={e=>{seq.current++;setReference(e.target.value);setMatches(undefined);setBatch(undefined);setFailed(false)}}/>
+    <Button className={style} disabled={!reference.trim()} onClick={()=>void search()}>{t('history')}</Button>
     {failed && <p role="alert">{t('failed')}</p>}
     {batch && <KitchenPrintActions mode="kitchen_pc" screen="kds" branchId={branchId} batch={batch}/>}
   </div>
