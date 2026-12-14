@@ -444,6 +444,7 @@
   "modifiers": {
     "loading": "جارٍ تحميل مجموعات الإضافات...",
     "loadingItems": "جارٍ تحميل الإضافات...",
+    "pageTitle": "مجموعات الإضافات",
     "newGroup": "مجموعة إضافات جديدة",
     "editGroup": "تعديل مجموعة الإضافات",
     "createGroup": "إنشاء مجموعة",
@@ -471,7 +472,7 @@
     "fullDetails": "التفاصيل الكاملة",
     "noModifiersYet": "لا توجد إضافات بعد. اضغط «إضافة إضافة» لإنشاء واحدة.",
     "noExtraCharge": "بدون رسوم إضافية",
-    "calories": "{count, plural, zero {لا سعرات} one {سعرات واحدة} two {سعرتان} few {{countText} سعرات} many {{countText} سعراً} other {{countText} سعر}}",
+    "calories": "{count, plural, zero {لا سعرات حرارية} one {سعرة حرارية واحدة} two {سعرتان حراريتان} few {{countText} سعرات حرارية} many {{countText} سعراً حرارياً} other {{countText} سعر حراري}}",
     "sku": "SKU:",
     "editGroupTitle": "تعديل المجموعة",
     "activate": "تفعيل",
@@ -588,6 +589,13 @@
     "guests": "الضيوف",
     "orderNumber": "الطلب {orderNo}",
     "itemsInOrder": "{count, plural, zero {لا أصناف في الطلب} one {صنف واحد في الطلب} two {صنفان في الطلب} few {{countText} أصناف في الطلب} many {{countText} صنفاً في الطلب} other {{countText} صنف في الطلب}}",
+    "itemsCount": "{count, plural, zero {لا أصناف} one {صنف واحد} two {صنفان} few {{countText} أصناف} many {{countText} صنفاً} other {{countText} صنف}}",
+    "addItem": "إضافة صنف",
+    "orderStatus": {
+      "open": "مفتوح",
+      "closed": "مغلق",
+      "completed": "مكتمل"
+    },
     "total": "الإجمالي: {amount}",
     "instructionsPlaceholder": "تعليمات خاصة (اختياري)...",
     "searchMenuItems": "ابحث عن أصناف القائمة",
@@ -611,7 +619,7 @@
     "today": "هدر اليوم",
     "week": "هدر هذا الأسبوع",
     "totalCost": "إجمالي التكلفة (كل الفترات)",
-    "entries": "{count, plural, zero {لا مدخلات} one {مدخل واحد} two {مدخلان} few {مدخلات} many {مدخلاً} other {مدخل}}",
+    "entriesCount": "{count, plural, zero {لا مدخلات} one {مدخل واحد} two {مدخلان} few {{countText} مدخلات} many {{countText} مدخلاً} other {{countText} مدخل}}",
     "lost": "خسارة {amount}",
     "dateRange": "الفترة من:",
     "to": "إلى",
@@ -792,7 +800,8 @@
       "ZERO_BILL_TENDER": "فاتورة صفر لا تقبل أي دفعة.",
       "INSUFFICIENT_PERMISSIONS": "ليست لديك صلاحية تحصيل مبلغ على فاتورة.",
       "INVOICE_STILL_OWES": "على هذه الفاتورة مبلغ متبقٍ. سدّدها قبل إغلاق الطاولة.",
-      "INVOICE_NOT_OWING": "هذه الفاتورة لا تدين بأي مبلغ، فلا يُحصّل منها شيء."
+      "INVOICE_NOT_OWING": "هذه الفاتورة لا تدين بأي مبلغ، فلا يُحصّل منها شيء.",
+      "SHIFT_NOT_OPEN": "الوردية التي ينتمي إليها هذا الطلب مغلقة. افتح وردية ثم أعد المحاولة."
     }
   }
 }

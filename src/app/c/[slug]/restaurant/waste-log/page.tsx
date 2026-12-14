@@ -5,6 +5,8 @@ import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useFormatting } from '@/hooks/useFormatting'
 import { useState, useCallback, useEffect } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
+import { resolveErrorDescriptor } from '@/lib/errors/resolve'
+import { useErrorDisplay } from '@/lib/errors/adapter'
 import { Plus, Trash2, Calendar, TrendingDown, DollarSign, AlertTriangle, Download } from 'lucide-react'
 import { usePaginatedData, useRealtimeData, useCurrency } from '@/hooks'
 import { useExport } from '@/hooks/useExport'
@@ -92,6 +94,7 @@ export default function WasteLogPage() {
   const formatting = useFormatting()
   const t = useTranslations('restaurant')
   const tNav = useTranslations('nav')
+  const { describe, describeStatus } = useErrorDisplay()
   const { currency } = useCurrency()
   const { showExportDialog, openExport, closeExport } = useExport()
   const [showLogModal, setShowLogModal] = useState(false)
@@ -286,8 +289,12 @@ export default function WasteLogPage() {
         refresh()
         fetchSummary()
       } else {
-        const data = await res.json()
-        toast.error(data.error || t('waste.form.failed'))
+        // The refusal of the server is read by its code, so the screen shows
+        // the sentence of its own language and never the English prose of the
+        // body.
+        const data = await res.json().catch(() => null)
+        const descriptor = resolveErrorDescriptor(data)
+        toast.error(descriptor ? describe(descriptor) : describeStatus(res.status))
       }
     } catch (error) {
       console.error('Error logging waste:', error)
@@ -401,7 +408,7 @@ export default function WasteLogPage() {
               {t('waste.today')}
             </div>
             <div className="text-2xl font-bold text-pp-fg tabular-nums">
-              {formatting.formatCount(summary.todayCount)} <span className="text-sm font-normal text-pp-fg-muted">{t('waste.entries', { count: summary.todayCount })}</span>
+              {t('waste.entriesCount', { count: summary.todayCount, countText: formatting.formatCount(summary.todayCount) })}
             </div>
             <div className="text-sm font-medium text-pp-danger mt-1 tabular-nums">
               {t('waste.lost', { amount: displayMoney(summary.todayCost, currency, { symbol: true, locale: moneyLocale }) })}
@@ -414,7 +421,7 @@ export default function WasteLogPage() {
               {t('waste.week')}
             </div>
             <div className="text-2xl font-bold text-pp-fg tabular-nums">
-              {formatting.formatCount(summary.weekCount)} <span className="text-sm font-normal text-pp-fg-muted">{t('waste.entries', { count: summary.weekCount })}</span>
+              {t('waste.entriesCount', { count: summary.weekCount, countText: formatting.formatCount(summary.weekCount) })}
             </div>
             <div className="text-sm font-medium text-pp-danger mt-1 tabular-nums">
               {t('waste.lost', { amount: displayMoney(summary.weekCost, currency, { symbol: true, locale: moneyLocale }) })}
@@ -673,7 +680,7 @@ export default function WasteLogPage() {
               onChange={(e) => setFormData(prev => ({ ...prev, reason: e.target.value }))}
             >
               {WASTE_REASONS.map(reason => (
-                <option key={reason} value={reason}>{reason}</option>
+                <option key={reason} value={reason}>{reasonLabel(reason)}</option>
               ))}
             </FormSelect>
           </div>

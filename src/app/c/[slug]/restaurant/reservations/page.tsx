@@ -2,6 +2,8 @@
 import { useTranslations } from 'next-intl'
 import { useFormatting } from '@/hooks/useFormatting'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
+import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
+import { resolveEffectiveTimeZone } from '@/lib/utils/date-format'
 
 import { useState, useCallback, useEffect, useMemo } from 'react'
 import {
@@ -118,13 +120,15 @@ const defaultFormState: CreateReservationForm = {
 function getWeekDays(startDate: Date): Date[] {
   const days: Date[] = []
   const start = new Date(startDate)
-  // Set to Monday of the week
-  const dayOfWeek = start.getDay()
+  // Set to Monday of the week. The days of the calendar are civil days of
+  // the company, so the arithmetic reads them in UTC and never in the zone of
+  // the browser of the waiter.
+  const dayOfWeek = start.getUTCDay()
   const diff = dayOfWeek === 0 ? -6 : 1 - dayOfWeek
-  start.setDate(start.getDate() + diff)
+  start.setUTCDate(start.getUTCDate() + diff)
   for (let i = 0; i < 7; i++) {
     const day = new Date(start)
-    day.setDate(start.getDate() + i)
+    day.setUTCDate(start.getUTCDate() + i)
     days.push(day)
   }
   return days
@@ -134,8 +138,17 @@ function dateToString(date: Date): string {
   return date.toISOString().split('T')[0]
 }
 
-function getTodayString(): string {
-  return dateToString(new Date())
+/**
+ * The civil day of an instant, read in a zone.
+ *
+ * The day of a company starts where the company is, not where the browser of
+ * the waiter runs: a waiter whose machine reads the night of the previous
+ * day still books the day of the company.
+ */
+function civilDayOf(formatter: Intl.DateTimeFormat, instant: Date): string {
+  const parts = formatter.formatToParts(instant)
+  const part = (type: string) => parts.find((p) => p.type === type)?.value ?? '01'
+  return `${part('year')}-${part('month')}-${part('day')}`
 }
 
 // ==================== Component ====================
@@ -146,6 +159,23 @@ function ReservationsPageInner() {
   const tRestaurant = useTranslations('restaurant')
   const tNav = useTranslations('nav')
   const formatting = useFormatting()
+  const company = useCompanyOptional()
+  // The zone of the company decides the day of the screen (station 2.7).
+  const timeZone = useMemo(
+    () => resolveEffectiveTimeZone({ tenantTimeZone: company?.timezone ?? null }),
+    [company?.timezone],
+  )
+  const dayFormatter = useMemo(
+    () =>
+      new Intl.DateTimeFormat('en-CA', {
+        timeZone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }),
+    [timeZone],
+  )
+  const today = civilDayOf(dayFormatter, new Date())
   /** The label of a stored reservation status. */
   function statusLabel(status: ReservationStatus): string {
     switch (status) {
@@ -208,7 +238,7 @@ function ReservationsPageInner() {
   const [tables, setTables] = useState<Table[]>([])
 
   // Calendar state
-  const [calendarWeekStart, setCalendarWeekStart] = useState(() => new Date())
+  const [calendarWeekStart, setCalendarWeekStart] = useState(() => new Date(`${today}T00:00:00Z`))
   const [calendarReservations, setCalendarReservations] = useState<Reservation[]>([])
   const [loadingCalendar, setLoadingCalendar] = useState(false)
 
@@ -292,7 +322,7 @@ function ReservationsPageInner() {
     setEditingReservation(null)
     setFormData({
       ...defaultFormState,
-      reservationDate: getTodayString(),
+      reservationDate: today,
     })
     setShowCreateModal(true)
   }
@@ -464,18 +494,18 @@ function ReservationsPageInner() {
   // Calendar navigation
   function goToPreviousWeek() {
     const prev = new Date(calendarWeekStart)
-    prev.setDate(prev.getDate() - 7)
+    prev.setUTCDate(prev.getUTCDate() - 7)
     setCalendarWeekStart(prev)
   }
 
   function goToNextWeek() {
     const next = new Date(calendarWeekStart)
-    next.setDate(next.getDate() + 7)
+    next.setUTCDate(next.getUTCDate() + 7)
     setCalendarWeekStart(next)
   }
 
   function goToToday() {
-    setCalendarWeekStart(new Date())
+    setCalendarWeekStart(new Date(`${today}T00:00:00Z`))
   }
 
   // Calendar time slots (10:00 - 22:00)
@@ -787,7 +817,7 @@ function ReservationsPageInner() {
                     {t('time')}
                   </div>
                   {weekDays.map((day) => {
-                    const isToday = dateToString(day) === getTodayString()
+                    const isToday = dateToString(day) === today
                     return (
                       <div
                         key={dateToString(day)}
@@ -801,7 +831,7 @@ function ReservationsPageInner() {
                         <p className={`text-sm font-semibold ${
                           isToday ? 'text-pp-accent' : 'text-pp-fg'
                         }`}>
-                          {formatting.formatCount(day.getDate())}
+                          {formatting.formatCount(day.getUTCDate())}
                         </p>
                       </div>
                     )
@@ -817,7 +847,7 @@ function ReservationsPageInner() {
                       </div>
                       {weekDays.map((day) => {
                         const dayStr = dateToString(day)
-                        const isToday = dayStr === getTodayString()
+                        const isToday = dayStr === today
                         const cellKey = `${dayStr}-${slot}`
                         const cellReservations = calendarGrid[cellKey] || []
 

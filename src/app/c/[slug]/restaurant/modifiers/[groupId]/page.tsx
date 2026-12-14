@@ -656,7 +656,7 @@ export default function ModifierGroupDetailPage({
                       onChange={(e) => setGroupFormData((prev) => ({ ...prev, isRequired: e.target.checked }))}
                       className="w-4 h-4 accent-pp-primary border-pp-border-strong rounded focus:ring-pp-ring"
                     />
-                    <label htmlFor="editIsRequired" className="text-sm text-pp-fg-soft">
+                    <label htmlFor="editIsRequired" className="min-h-[44px] xl:min-h-0 flex items-center text-sm text-pp-fg-soft">
                       {t('modifiers.required')}
                     </label>
                   </div>
@@ -668,7 +668,7 @@ export default function ModifierGroupDetailPage({
                       onChange={(e) => setGroupFormData((prev) => ({ ...prev, isActive: e.target.checked }))}
                       className="w-4 h-4 accent-pp-primary border-pp-border-strong rounded focus:ring-pp-ring"
                     />
-                    <label htmlFor="editIsActive" className="text-sm text-pp-fg-soft">
+                    <label htmlFor="editIsActive" className="min-h-[44px] xl:min-h-0 flex items-center text-sm text-pp-fg-soft">
                       {t('modifiers.active')}
                     </label>
                   </div>
@@ -999,7 +999,7 @@ export default function ModifierGroupDetailPage({
                   onChange={(e) => setModifierFormData((prev) => ({ ...prev, isDefault: e.target.checked }))}
                   className="w-4 h-4 accent-pp-primary border-pp-border-strong rounded focus:ring-pp-ring"
                 />
-                <label htmlFor="detailIsDefault" className="text-sm text-pp-fg-soft">
+                <label htmlFor="detailIsDefault" className="min-h-[44px] xl:min-h-0 flex items-center text-sm text-pp-fg-soft">
                   {t('modifiers.modifierForm.defaultLabel')}
                 </label>
               </div>
@@ -1023,7 +1023,7 @@ export default function ModifierGroupDetailPage({
                   {modifierFormData.allergens.includes(allergen) && (
                     <Check size={12} className="inline me-1" />
                   )}
-                  {allergen}
+                  {allergenLabel(allergen)}
                 </button>
               ))}
             </div>

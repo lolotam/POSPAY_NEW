@@ -444,6 +444,7 @@
   "modifiers": {
     "loading": "Loading modifier groups...",
     "loadingItems": "Loading modifiers...",
+    "pageTitle": "Modifier Groups",
     "newGroup": "New Modifier Group",
     "editGroup": "Edit Modifier Group",
     "createGroup": "Create Group",
@@ -588,6 +589,13 @@
     "guests": "Guests",
     "orderNumber": "Order {orderNo}",
     "itemsInOrder": "{count, plural, one {{countText} item in order} other {{countText} items in order}}",
+    "itemsCount": "{count, plural, one {{countText} item} other {{countText} items}}",
+    "addItem": "Add Item",
+    "orderStatus": {
+      "open": "Open",
+      "closed": "Closed",
+      "completed": "Completed"
+    },
     "total": "Total: {amount}",
     "instructionsPlaceholder": "Special instructions (optional)...",
     "searchMenuItems": "Search for menu items",
@@ -611,7 +619,7 @@
     "today": "Waste Today",
     "week": "Waste This Week",
     "totalCost": "Total Cost (All Time)",
-    "entries": "{count, plural, one {entry} other {entries}}",
+    "entriesCount": "{count, plural, one {{countText} entry} other {{countText} entries}}",
     "lost": "{amount} lost",
     "dateRange": "Date Range:",
     "to": "to",
@@ -792,7 +800,8 @@
       "ZERO_BILL_TENDER": "A bill of zero takes no payment.",
       "INSUFFICIENT_PERMISSIONS": "You do not have the permission to collect money on an invoice.",
       "INVOICE_STILL_OWES": "This invoice still owes money. Settle it before the table is closed.",
-      "INVOICE_NOT_OWING": "This invoice owes nothing, so no payment is taken from it."
+      "INVOICE_NOT_OWING": "This invoice owes nothing, so no payment is taken from it.",
+      "SHIFT_NOT_OPEN": "The shift of this order is closed. Open a shift and try again."
     }
   }
 }

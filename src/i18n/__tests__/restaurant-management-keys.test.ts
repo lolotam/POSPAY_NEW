@@ -49,7 +49,7 @@ const PLANNED_KEYS: PlannedKey[] = [
   // The waste log of the restaurant.
   { namespace: 'restaurant', path: 'waste.loading' },
   { namespace: 'restaurant', path: 'waste.logWaste' },
-  { namespace: 'restaurant', path: 'waste.entries' },
+  { namespace: 'restaurant', path: 'waste.entriesCount' },
   { namespace: 'restaurant', path: 'waste.lost' },
   { namespace: 'restaurant', path: 'waste.columns.recordedBy' },
   { namespace: 'restaurant', path: 'waste.empty.title' },
@@ -81,6 +81,7 @@ const PLANNED_KEYS: PlannedKey[] = [
   { namespace: 'restaurant', path: 'recipes.ingredient.withWaste' },
   // The modifiers of the restaurant.
   { namespace: 'restaurant', path: 'modifiers.loading' },
+  { namespace: 'restaurant', path: 'modifiers.pageTitle' },
   { namespace: 'restaurant', path: 'modifiers.newGroup' },
   { namespace: 'restaurant', path: 'modifiers.modifierCount' },
   { namespace: 'restaurant', path: 'modifiers.itemCount' },
@@ -111,6 +112,9 @@ const PLANNED_KEYS: PlannedKey[] = [
   { namespace: 'restaurant', path: 'waitstaff.noActiveOrders' },
   { namespace: 'restaurant', path: 'waitstaff.tableCaption' },
   { namespace: 'restaurant', path: 'waitstaff.itemsInOrder' },
+  { namespace: 'restaurant', path: 'waitstaff.itemsCount' },
+  { namespace: 'restaurant', path: 'waitstaff.addItem' },
+  { namespace: 'restaurant', path: 'waitstaff.orderStatus.open' },
   { namespace: 'restaurant', path: 'waitstaff.total' },
   { namespace: 'restaurant', path: 'waitstaff.messages.createFailed' },
   { namespace: 'restaurant', path: 'waitstaff.messages.orderCreated' },
@@ -128,6 +132,8 @@ const PLANNED_KEYS: PlannedKey[] = [
   { namespace: 'restaurant', path: 'reservations.form.autoAssign' },
   { namespace: 'restaurant', path: 'reservations.messages.conflict' },
   { namespace: 'restaurant', path: 'reservations.messages.markedAs' },
+  // The refusal of a closed shift, in the namespace of the restaurant.
+  { namespace: 'restaurant', path: 'drawer.settleErrors.SHIFT_NOT_OPEN' },
   // The category placeholder of every business type.
   { namespace: 'inventory', path: 'business.restaurant.namePlaceholder' },
   { namespace: 'inventory', path: 'business.retail.namePlaceholder' },

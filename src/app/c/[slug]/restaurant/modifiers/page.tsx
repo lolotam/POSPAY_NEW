@@ -509,7 +509,7 @@ export default function ModifierGroupsPage() {
     <ListPageLayout
       module={tNav('labels.restaurant')}
       moduleHref="/restaurant"
-      title={tNav('labels.modifiers')}
+      title={t('modifiers.pageTitle')}
       actionButton={{ label: t('modifiers.newGroup'), onClick: handleOpenCreateGroup }}
       search={search}
       setSearch={setSearch}
@@ -873,7 +873,7 @@ export default function ModifierGroupsPage() {
               onChange={(e) => setGroupFormData((prev) => ({ ...prev, isRequired: e.target.checked }))}
               className="w-4 h-4 text-pp-accent border-pp-border-strong rounded focus:ring-pp-ring"
             />
-            <label htmlFor="isRequired" className="text-sm text-pp-fg-soft">
+            <label htmlFor="isRequired" className="min-h-[44px] xl:min-h-0 flex items-center text-sm text-pp-fg-soft">
               {t('modifiers.groupForm.requiredHint')}
             </label>
           </div>
@@ -975,7 +975,7 @@ export default function ModifierGroupsPage() {
                   onChange={(e) => setModifierFormData((prev) => ({ ...prev, isDefault: e.target.checked }))}
                   className="w-4 h-4 text-pp-accent border-pp-border-strong rounded focus:ring-pp-ring"
                 />
-                <label htmlFor="isDefault" className="text-sm text-pp-fg-soft">
+                <label htmlFor="isDefault" className="min-h-[44px] xl:min-h-0 flex items-center text-sm text-pp-fg-soft">
                   {t('modifiers.modifierForm.defaultLabel')}
                 </label>
               </div>
@@ -999,7 +999,7 @@ export default function ModifierGroupsPage() {
                   {modifierFormData.allergens.includes(allergen) && (
                     <Check size={12} className="inline me-1" />
                   )}
-                  {allergen}
+                  {allergenLabel(allergen)}
                 </button>
               ))}
             </div>

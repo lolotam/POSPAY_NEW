@@ -1,5 +1,5 @@
 import { Suspense, type ReactElement } from 'react'
-import { screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { renderWithIntl } from '@/test-utils/intl'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
 import WasteLogPage from '@/app/c/[slug]/restaurant/waste-log/page'
@@ -57,8 +57,16 @@ jest.mock('next-auth/react', () => ({
   signOut: jest.fn(),
 }))
 
+/** The router of the screen: one object, so the renders never change it. */
+const mockRouter = {
+  push: jest.fn(),
+  replace: jest.fn(),
+  refresh: jest.fn(),
+  prefetch: jest.fn(),
+}
+
 jest.mock('next/navigation', () => ({
-  useRouter: () => ({ push: jest.fn(), replace: jest.fn(), refresh: jest.fn(), prefetch: jest.fn() }),
+  useRouter: () => mockRouter,
   useParams: () => ({ slug: 'test-shop', groupId: 'group-1', id: 'recipe-1' }),
   usePathname: () => '/c/test-shop/restaurant',
   redirect: jest.fn(),
@@ -151,6 +159,26 @@ const TABLE = {
   tableGroupId: null,
 }
 
+/** An open order of the tenant, with the items it holds. */
+const ORDER = {
+  id: 'order-1',
+  orderNo: 'ORD-001',
+  tableId: 'table-1',
+  orderType: 'dine_in',
+  status: 'open',
+  customerCount: 2,
+  subtotal: '12.500',
+  total: '12.500',
+  createdAt: '2026-12-14T10:00:00.000Z',
+  updatedAt: '2026-12-14T10:00:00.000Z',
+  items: [
+    { id: 'line-1', itemName: 'Margherita Pizza', quantity: 1, unitPrice: '8.500', modifiers: null, notes: null, status: 'sent' },
+    { id: 'line-2', itemName: 'Lemonade', quantity: 1, unitPrice: '2.000', modifiers: null, notes: null, status: 'sent' },
+    { id: 'line-3', itemName: 'Green Salad', quantity: 1, unitPrice: '2.000', modifiers: null, notes: null, status: 'sent' },
+  ],
+  table: { name: 'Table 5' },
+}
+
 const mockFetch = jest.fn()
 
 beforeEach(() => {
@@ -163,7 +191,7 @@ beforeEach(() => {
       return { ok: true, json: async () => [] }
     }
     if (url.includes('/api/restaurant-orders')) {
-      return { ok: true, json: async () => [] }
+      return { ok: true, json: async () => [ORDER] }
     }
     if (url.includes('/api/modifier-groups/group-1/modifiers')) {
       return { ok: true, json: async () => [] }
@@ -281,13 +309,13 @@ describe('restaurant namespace — the management pages', () => {
   it('translates the list of modifier groups in Arabic and keeps it in English', async () => {
     const { unmount } = renderPage(<ModifierGroupsPage />, 'ar')
 
-    expect(await screen.findByRole('heading', { name: 'الإضافات' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'مجموعات الإضافات' })).toBeInTheDocument()
     expect(screen.getAllByRole('button', { name: /مجموعة إضافات جديدة/ }).length).toBeGreaterThan(0)
     expect(await screen.findByText('لا توجد مجموعات إضافات بعد')).toBeInTheDocument()
     unmount()
 
     renderPage(<ModifierGroupsPage />, 'en')
-    expect(await screen.findByRole('heading', { name: 'Modifiers' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Modifier Groups' })).toBeInTheDocument()
     expect(screen.getAllByRole('button', { name: /New Modifier Group/ }).length).toBeGreaterThan(0)
     expect(await screen.findByText('No modifier groups yet')).toBeInTheDocument()
   })
@@ -336,6 +364,18 @@ describe('restaurant namespace — the management pages', () => {
     expect(screen.getByText('الطاولات')).toBeInTheDocument()
     // The name of the table is the tenant's own.
     expect(screen.getByText('Table 5')).toBeInTheDocument()
+
+    // The order of the tenant is open: its card counts its items and shows
+    // the total in the language of the screen.
+    fireEvent.click(screen.getAllByText('Table 5')[0])
+    expect(await screen.findByText(/3 أصناف/)).toBeInTheDocument()
+    expect(screen.getByText(/الإجمالي/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /إضافة صنف/ })).toBeInTheDocument()
+
+    // The tab of the orders shows the status of the order in the language of
+    // the screen: the order was opened above, so its panel is already open.
+    fireEvent.click(screen.getByRole('button', { name: /الطلب/ }))
+    expect(await screen.findByText('مفتوح')).toBeInTheDocument()
     unmount()
 
     renderPage(<WaitstaffPage />, 'en')
@@ -343,6 +383,54 @@ describe('restaurant namespace — the management pages', () => {
     expect(screen.getByRole('button', { name: /New Order/ })).toBeInTheDocument()
     expect(screen.getByText('Tables')).toBeInTheDocument()
     expect(screen.getByText('Table 5')).toBeInTheDocument()
+
+    fireEvent.click(screen.getAllByText('Table 5')[0])
+    expect(await screen.findByText(/3 items/)).toBeInTheDocument()
+    expect(screen.getByText(/Total:/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Add Item/ })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /Orders/ }))
+    expect(await screen.findByText('Open')).toBeInTheDocument()
+  })
+
+  it('translates the options of the modals in Arabic', async () => {
+    const params = resolvedParams({ slug: 'test-shop', groupId: 'group-1' })
+    const { unmount } = renderPage(<ModifierGroupDetailPage params={params} />, 'ar')
+
+    // The group is loaded first: the modal of the modifier is opened from it.
+    expect(await screen.findByRole('heading', { name: 'Pizza Toppings' })).toBeInTheDocument()
+
+    // The label of an allergen is translated; the value the tenant stored
+    // stays the English one.
+    fireEvent.click(screen.getAllByRole('button', { name: /إضافة إضافة/ })[0])
+    expect(await screen.findByRole('button', { name: 'الألبان' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'المحار' })).toBeInTheDocument()
+    unmount()
+
+    // The label of a reason of the waste is translated as well.
+    renderPage(<WasteLogPage />, 'ar')
+    expect(await screen.findByRole('heading', { name: 'سجل الهدر' })).toBeInTheDocument()
+    fireEvent.click(screen.getAllByRole('button', { name: /تسجيل هدر/ })[0])
+    expect(await screen.findByRole('option', { name: 'منتهي الصلاحية' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'تالف' })).toBeInTheDocument()
+  })
+
+  it('books the day of the company, not the day of the browser', async () => {
+    const previousTz = process.env.TZ
+    // The machine of the waiter reads UTC, the company reads Asia/Kuwait.
+    process.env.TZ = 'UTC'
+    jest.useFakeTimers({ doNotFake: ['performance', 'nextTick', 'queueMicrotask'] })
+    jest.setSystemTime(new Date('2026-12-14T21:30:00Z'))
+    try {
+      renderPage(<ReservationsPage />, 'en')
+
+      fireEvent.click(await screen.findByRole('button', { name: /New Reservation/ }))
+      // 21:30 UTC is already the next day in Kuwait.
+      expect(await screen.findByDisplayValue('2026-12-15')).toBeInTheDocument()
+    } finally {
+      jest.useRealTimers()
+      process.env.TZ = previousTz
+    }
   })
 
   it('keeps the stored names of the tenant untouched in Arabic', async () => {
