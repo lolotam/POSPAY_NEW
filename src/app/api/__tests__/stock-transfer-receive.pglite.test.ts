@@ -74,16 +74,26 @@ const ITEM_2 = 'b0000000-0000-4000-8000-0000000000a2'
 const TRANSFER_ID = 'a0000000-0000-4000-8000-0000000000a1'
 const LINE_1 = 'c0000000-0000-4000-8000-0000000000a1'
 const LINE_2 = 'c0000000-0000-4000-8000-0000000000a2'
+const PENDING_ID = 'a0000000-0000-4000-8000-0000000000a2'
 
-function receive(body: Record<string, unknown>) {
+function act(id: string, action: string, body: Record<string, unknown>) {
   return updateTransfer(
-    new NextRequest(`http://localhost/api/stock-transfers/${TRANSFER_ID}`, {
+    new NextRequest(`http://localhost/api/stock-transfers/${id}`, {
       method: 'PUT',
-      body: JSON.stringify({ action: 'receive', ...body }),
+      body: JSON.stringify({ action, ...body }),
       headers: { 'content-type': 'application/json' },
     }),
-    { params: Promise.resolve({ id: TRANSFER_ID }) },
+    { params: Promise.resolve({ id }) },
   )
+}
+
+const receive = (body: Record<string, unknown>) => act(TRANSFER_ID, 'receive', body)
+
+async function readPending() {
+  return withoutTenant(async (tx) => {
+    const [row] = await tx.select().from(schema.stockTransfers).where(eq(schema.stockTransfers.id, PENDING_ID))
+    return row
+  })
 }
 
 async function readState() {
@@ -147,6 +157,10 @@ describe('the receipt of a stock transfer (PGlite)', () => {
         id: TRANSFER_ID, tenantId: TENANT_ID, transferNo: 'ST202600101', fromWarehouseId: WH_FROM, toWarehouseId: WH_TO,
         fromBranchId: BRANCH_ID, toBranchId: BRANCH_ID, status: 'in_transit',
       })
+      await tx.insert(schema.stockTransfers).values({
+        id: PENDING_ID, tenantId: TENANT_ID, transferNo: 'ST202600102', fromWarehouseId: WH_FROM, toWarehouseId: WH_TO,
+        fromBranchId: BRANCH_ID, toBranchId: BRANCH_ID, status: 'pending_approval',
+      })
       await tx.insert(schema.stockTransferItems).values([
         { id: LINE_1, tenantId: TENANT_ID, transferId: TRANSFER_ID, itemId: ITEM_1, quantity: '5.000' },
         { id: LINE_2, tenantId: TENANT_ID, transferId: TRANSFER_ID, itemId: ITEM_2, quantity: '4.000' },
@@ -193,5 +207,22 @@ describe('the receipt of a stock transfer (PGlite)', () => {
     const receivedOf = (lineId: string) => Number(state.lines.find((row) => row.id === lineId)?.receivedQuantity)
     expect(receivedOf(LINE_1)).toBe(5)
     expect(receivedOf(LINE_2)).toBe(3)
+  })
+
+  it('refuses a rejection without a reason and leaves the transfer pending', async () => {
+    const res = await act(PENDING_ID, 'reject', { cancellationReason: '   ' })
+
+    expect(res.status).toBe(400)
+    expect((await readPending()).status).toBe('pending_approval')
+  })
+
+  it('rejects with the reason the person gave', async () => {
+    const res = await act(PENDING_ID, 'reject', { cancellationReason: 'Wrong warehouse' })
+
+    expect(res.status).toBe(200)
+    const row = await readPending()
+    expect(row.status).toBe('rejected')
+    expect(row.rejectionReason).toBe('Wrong warehouse')
+    expect(row.rejectedBy).toBe(OWNER_ID)
   })
 })

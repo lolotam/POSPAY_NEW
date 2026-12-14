@@ -36,7 +36,45 @@ export const BUILTIN_REASONS = {
     value: 'Error in creation',
     key: 'cancellation.builtin.errorInCreation',
   },
+  countEnteredInError: {
+    value: 'Count entered in error',
+    key: 'cancellation.builtin.countEnteredInError',
+  },
+  recountNeeded: {
+    value: 'Recount needed',
+    key: 'cancellation.builtin.recountNeeded',
+  },
+  stockMovedDuringCount: {
+    value: 'Stock moved during the count',
+    key: 'cancellation.builtin.stockMovedDuringCount',
+  },
+  insufficientStockAtSource: {
+    value: 'Not enough stock at the source',
+    key: 'cancellation.builtin.insufficientStockAtSource',
+  },
+  wrongWarehouse: {
+    value: 'Wrong warehouse',
+    key: 'cancellation.builtin.wrongWarehouse',
+  },
+  transferNotNeeded: {
+    value: 'Transfer no longer needed',
+    key: 'cancellation.builtin.transferNotNeeded',
+  },
 } as const
+
+/**
+ * The built-in reasons each kind of document offers when the tenant has set
+ * none of its own. The service list (appointments, work orders, orders) is
+ * the default; a stock count and a stock transfer have their own lists, so
+ * they never offer "Customer no-show" (QA, stocktake cancel).
+ */
+export type BuiltinReasonSet = 'service' | 'stock_take' | 'stock_transfer'
+
+export const BUILTIN_REASON_SETS: Record<BuiltinReasonSet, ReadonlyArray<keyof typeof BUILTIN_REASONS>> = {
+  service: ['customerRequest', 'customerNoShow', 'schedulingConflict', 'partsNotAvailable', 'serviceNoLongerNeeded', 'duplicateEntry', 'errorInCreation'],
+  stock_take: ['countEnteredInError', 'recountNeeded', 'stockMovedDuringCount', 'duplicateEntry', 'errorInCreation'],
+  stock_transfer: ['insufficientStockAtSource', 'wrongWarehouse', 'transferNotNeeded', 'duplicateEntry', 'errorInCreation'],
+}
 
 /** The caption key of a built-in reason. */
 export type BuiltinReasonKey =

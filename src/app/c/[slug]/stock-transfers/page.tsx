@@ -28,7 +28,7 @@ function resolveBusinessType(value: string | null | undefined): BusinessType {
 interface StockTransfer {
   id: string
   transferNo: string
-  status: 'draft' | 'pending_approval' | 'approved' | 'in_transit' | 'completed' | 'cancelled'
+  status: 'draft' | 'pending_approval' | 'approved' | 'in_transit' | 'completed' | 'cancelled' | 'rejected'
   fromWarehouse: { id: string; name: string; code: string }
   toWarehouse: { id: string; name: string; code: string }
   requestedBy: { id: string; fullName: string } | null
@@ -48,6 +48,7 @@ const statusColors: Record<string, string> = {
   in_transit: 'bg-pp-accent-soft text-pp-accent',
   completed: 'bg-pp-success-soft text-pp-success',
   cancelled: 'bg-pp-danger-soft text-pp-danger',
+  rejected: 'bg-pp-danger-soft text-pp-danger',
 }
 
 
@@ -65,6 +66,7 @@ export default function StockTransfersPage() {
     in_transit: t('common.statuses.inTransit'),
     completed: tUi('status.completed'),
     cancelled: tUi('status.cancelled'),
+    rejected: t('common.statuses.rejected'),
   }
 
   const statusOptions: [string, string][] = [
@@ -74,6 +76,7 @@ export default function StockTransfersPage() {
     ['in_transit', t('common.statuses.inTransit')],
     ['completed', tUi('status.completed')],
     ['cancelled', tUi('status.cancelled')],
+    ['rejected', t('common.statuses.rejected')],
   ]
   const router = useRouter()
   const [statusFilter, setStatusFilter] = useState<string>('')

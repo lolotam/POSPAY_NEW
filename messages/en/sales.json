@@ -606,7 +606,13 @@
       "kitchenIssue": "Kitchen issue",
       "ingredientUnavailable": "Ingredient unavailable",
       "longWaitTime": "Long wait time",
-      "wrongOrder": "Wrong order"
+      "wrongOrder": "Wrong order",
+      "countEnteredInError": "Count entered in error",
+      "recountNeeded": "Recount needed",
+      "stockMovedDuringCount": "Stock moved during the count",
+      "insufficientStockAtSource": "Not enough stock at the source",
+      "wrongWarehouse": "Wrong warehouse",
+      "transferNotNeeded": "Transfer no longer needed"
     }
   },
   "invoiceModal": {

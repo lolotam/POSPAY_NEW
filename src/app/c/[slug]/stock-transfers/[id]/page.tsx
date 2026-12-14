@@ -17,6 +17,7 @@ import { PageLoading } from '@/components/ui/loading-spinner'
 import { DocumentCommentsAndActivity } from '@/components/ui/document-comments'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { formatItemLabel } from '@/lib/utils/item-display'
+import { buildReceivedItems } from '@/lib/stock/received-items'
 
 interface TransferItem {
   id: string
@@ -37,9 +38,10 @@ interface TransferItem {
 interface StockTransfer {
   id: string
   transferNo: string
-  status: 'draft' | 'pending_approval' | 'approved' | 'in_transit' | 'completed' | 'cancelled'
+  status: 'draft' | 'pending_approval' | 'approved' | 'in_transit' | 'completed' | 'cancelled' | 'rejected'
   notes: string | null
   cancellationReason: string | null
+  rejectionReason: string | null
   fromWarehouse: { id: string; name: string; code: string }
   toWarehouse: { id: string; name: string; code: string }
   requestedBy: { id: string; fullName: string } | null
@@ -61,6 +63,7 @@ const statusColors: Record<string, string> = {
   in_transit: 'bg-pp-accent-soft text-pp-accent',
   completed: 'bg-pp-success-soft text-pp-success',
   cancelled: 'bg-pp-danger-soft text-pp-danger',
+  rejected: 'bg-pp-danger-soft text-pp-danger',
 }
 
 
@@ -78,6 +81,7 @@ export default function StockTransferDetailPage() {
   const [loading, setLoading] = useState(true)
   const [processing, _setProcessing] = useState(false)
   const [showCancelModal, setShowCancelModal] = useState(false)
+  const [showRejectModal, setShowRejectModal] = useState(false)
 
   // Receiving state
   const [showReceiveModal, setShowReceiveModal] = useState(false)
@@ -90,6 +94,7 @@ export default function StockTransferDetailPage() {
     in_transit: t('common.statuses.inTransit'),
     completed: tUi('status.completed'),
     cancelled: tUi('status.cancelled'),
+    rejected: t('common.statuses.rejected'),
   }
 
   const actionMessages: Record<string, string> = {
@@ -106,7 +111,14 @@ export default function StockTransferDetailPage() {
       const res = await fetch(`/api/stock-transfers/${id}`)
       if (res.ok) {
         const data = await res.json()
-        setTransfer(data)
+        // The API names the people by relation (`requestedByUser`...): the
+        // page reads them as `requestedBy`..., so they were always empty.
+        setTransfer({
+          ...data,
+          requestedBy: data.requestedByUser ?? null,
+          approvedBy: data.approvedByUser ?? null,
+          receivedBy: data.receivedByUser ?? null,
+        })
         // Initialize received quantities
         const quantities: Record<string, string> = {}
         data.items?.forEach((item: TransferItem) => {
@@ -148,12 +160,15 @@ export default function StockTransferDetailPage() {
   }
 
   async function handleReceive() {
-    const items = Object.entries(receivedQuantities).map(([itemId, qty]) => ({
-      itemId,
-      receivedQuantity: parseFloat(qty),
-    }))
+    const built = buildReceivedItems(receivedQuantities)
+    if (!built.ok) {
+      const line = transfer?.items?.find((item) => item.id === built.transferItemId)
+      const name = line?.item ? formatItemLabel(line.item, businessType) : t('stockTransfers.detail.unknownItem')
+      toast.error(t('stockTransfers.detail.receiveQuantityInvalid', { item: name }))
+      return
+    }
 
-    await performAction('receive', { items })
+    await performAction('receive', { receivedItems: built.receivedItems })
     setShowReceiveModal(false)
   }
 
@@ -262,6 +277,14 @@ export default function StockTransferDetailPage() {
           </div>
         )}
 
+        {/* Rejection Reason */}
+        {transfer.status === 'rejected' && transfer.rejectionReason && (
+          <div className="mt-4 p-3 bg-pp-danger-soft rounded border border-pp-danger">
+            <div className="text-xs text-pp-danger mb-1">{t('stockTransfers.detail.rejectionReason')}</div>
+            <div className="text-sm text-pp-danger">{transfer.rejectionReason}</div>
+          </div>
+        )}
+
         {/* Cancellation Reason */}
         {transfer.cancellationReason && (
           <div className="mt-4 p-3 bg-pp-danger-soft rounded border border-pp-danger">
@@ -344,13 +367,7 @@ export default function StockTransferDetailPage() {
             icon: <X className="w-4 h-4" />,
             variant: 'danger',
             position: 'left',
-            onClick: () => performAction('reject'),
-            confirmation: {
-              title: t('stockTransfers.detail.rejectTitle'),
-              message: t('stockTransfers.detail.rejectMessage'),
-              variant: 'danger',
-              confirmText: t('stockTransfers.detail.reject'),
-            },
+            onClick: () => setShowRejectModal(true),
           })
           a.push({
             key: 'approve',
@@ -410,6 +427,26 @@ export default function StockTransferDetailPage() {
         itemName={t('stockTransfers.detail.cancelItemName', { transferNo: transfer.transferNo })}
         processing={processing}
         documentType="purchase_order"
+        builtinSet="stock_transfer"
+      />
+
+      <CancellationReasonModal
+        isOpen={showRejectModal}
+        onClose={() => setShowRejectModal(false)}
+        onConfirm={(reason) => {
+          performAction('reject', { cancellationReason: reason })
+          setShowRejectModal(false)
+        }}
+        title={t('stockTransfers.detail.rejectTitle')}
+        itemName={t('stockTransfers.detail.cancelItemName', { transferNo: transfer.transferNo })}
+        processing={processing}
+        builtinSet="stock_transfer"
+        captions={{
+          confirmTitle: t('stockTransfers.detail.rejectTitle'),
+          body: t('stockTransfers.detail.rejectMessage'),
+          reasonLabel: t('stockTransfers.detail.rejectReasonLabel'),
+          confirm: t('stockTransfers.detail.reject'),
+        }}
       />
 
       {/* Receive Modal */}

@@ -539,13 +539,19 @@ async function handleReject(db: any, session: any, transfer: any, reason: string
     }, { status: 400 })
   }
 
+  // QA P3: the person who rejects says why; the reason is stored as given.
+  const rejectionReason = (reason ?? '').trim()
+  if (!rejectionReason) {
+    return NextResponse.json({ error: 'A reason is required to reject a transfer' }, { status: 400 })
+  }
+
   // STW-8: Use distinct 'rejected' status instead of 'cancelled'
   const [updated] = await db.update(stockTransfers)
     .set({
       status: 'rejected',
       rejectedBy: userId,
       rejectedAt: new Date(),
-      rejectionReason: reason || 'Rejected by manager',
+      rejectionReason,
       updatedAt: new Date(),
     })
     .where(eq(stockTransfers.id, transfer.id))

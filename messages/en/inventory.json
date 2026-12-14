@@ -32,7 +32,8 @@
     "statuses": {
       "pendingApproval": "Pending Approval",
       "pendingReview": "Pending Review",
-      "inTransit": "In Transit"
+      "inTransit": "In Transit",
+      "rejected": "Rejected"
     },
     "saving": "Saving..."
   },
@@ -950,7 +951,10 @@
       "receiveHint": "Confirm the quantities received",
       "confirmReceipt": "Confirm Receipt",
       "cancelItemName": "Transfer {transferNo}",
-      "loading": "Loading transfer..."
+      "loading": "Loading transfer...",
+      "rejectReasonLabel": "Reason for rejection *",
+      "rejectionReason": "Rejection reason",
+      "receiveQuantityInvalid": "Enter a received quantity of zero or more for {item}"
     }
   },
   "warehouseStock": {
