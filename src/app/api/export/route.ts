@@ -12,6 +12,7 @@ import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { branchFilter, requireCompanyScreen, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { errorResponse } from '@/lib/errors/response'
+import { requireServiceCenterBusinessType } from '@/lib/appointments/guard'
 
 const MAX_EXPORT_ROWS = 5000
 
@@ -269,6 +270,15 @@ export async function GET(request: NextRequest) {
     // Check permission
     const permError = requirePermission(session, entityConfig.permission as Parameters<typeof requirePermission>[1])
     if (permError) return permError
+
+    // The export of the appointments belongs to the module of the service
+    // center: a company of another business type gets 404, so the export
+    // does not disclose that the dataset exists. The refusal comes after the
+    // refusal of the permission (403) and before the read of the dataset.
+    if (entityName === 'appointments') {
+      const businessRefusal = requireServiceCenterBusinessType(session.user.businessType)
+      if (businessRefusal) return businessRefusal
+    }
 
     const queryConfig = getEntityQuery(entityName)
     if (!queryConfig) {

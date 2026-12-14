@@ -3,13 +3,14 @@
 import { getTerms } from '@/lib/terminology'
 import { hasPermission, type Permission } from '@/lib/auth/roles'
 import { COMPANY_ONLY_SCREENS } from '@/lib/navigation/company-only'
+import { isServiceCapableBusinessType } from '@/lib/business-type'
 
 /**
  * Returns true if the business type supports service center operations
  * (work orders, appointments, service types, vehicles, insurance estimates).
  */
 export function isServiceCapable(businessType?: string): boolean {
-  return businessType === 'auto_service' || businessType === 'dealership'
+  return isServiceCapableBusinessType(businessType)
 }
 
 export interface SidebarItem {
@@ -20,8 +21,15 @@ export interface SidebarItem {
   supermarketOnly?: boolean
   restaurantOnly?: boolean
   dealershipOnly?: boolean
-  /** Station 4.13: the staff file is a screen of the salon only. */
+  /** The entry belongs to a salon company only (station 4.13 staff file, salon commissions). */
   salonOnly?: boolean
+  /**
+   * The entry belongs to the companies that do NOT run the commission engine
+   * of the salon: the old rates of the workshop (the screen of the
+   * commissions, of the matrix and of the payouts). A salon runs one
+   * commission system, the one of the plans, so it does not see this entry.
+   */
+  hiddenForSalon?: boolean
   permission?: Permission
 }
 
@@ -445,7 +453,10 @@ const MODULE_SIDEBARS: Record<string, SidebarSection[]> = {
       items: [
         { href: '/work-orders', label: 'Work Orders', icon: 'Wrench', permission: 'manageWorkOrders' },
         { href: '/insurance-estimates', label: 'Insurance Estimates', icon: 'FileText', permission: 'manageInsuranceEstimates' },
-        { href: '/appointments', label: 'Appointments', icon: 'Calendar', permission: 'manageAppointments' },
+        // The module of the service center belongs to the auto service and to
+        // the dealership: the entry carries the condition of its business
+        // type, so a company of another type never sees it.
+        { href: '/appointments', label: 'Appointments', icon: 'Calendar', autoServiceOnly: true, permission: 'manageAppointments' },
       ],
     },
   ],
@@ -495,7 +506,10 @@ const MODULE_SIDEBARS: Record<string, SidebarSection[]> = {
       title: 'Service Center',
       items: [
         { href: '/work-orders', label: 'Work Orders', icon: 'Wrench', permission: 'manageWorkOrders' },
-        { href: '/appointments', label: 'Appointments', icon: 'Calendar', permission: 'manageAppointments' },
+        // The module of the service center belongs to the auto service and to
+        // the dealership: the entry carries the condition of its business
+        // type, so a company of another type never sees it.
+        { href: '/appointments', label: 'Appointments', icon: 'Calendar', dealershipOnly: true, permission: 'manageAppointments' },
         { href: '/service-types', label: 'Service Types', icon: 'Settings2', permission: 'manageServiceTypes' },
         { href: '/vehicles', label: 'Customer Vehicles', icon: 'Car', permission: 'manageVehicles' },
         { href: '/insurance-estimates', label: 'Insurance Estimates', icon: 'FileText', permission: 'manageInsuranceEstimates' },
@@ -564,7 +578,7 @@ const MODULE_SIDEBARS: Record<string, SidebarSection[]> = {
         // Station 4.6: the settlement queue of the salon commission statements.
         // The entry is governed by Manage Accounting, so an accounting payer sees
         // the queue and no commission management screen.
-        { href: '/accounting/commission-settlements', label: 'Commission Settlements', icon: 'Banknote', permission: 'manageAccounting' },
+        { href: '/accounting/commission-settlements', label: 'Commission Settlements', icon: 'Banknote', salonOnly: true, permission: 'manageAccounting' },
       ],
     },
     {
@@ -704,7 +718,10 @@ const MODULE_SIDEBARS: Record<string, SidebarSection[]> = {
       items: [
         { href: '/my', label: 'Overview', icon: 'LayoutDashboard', permission: 'viewOwnPaySlips' },
         { href: '/my/salary-slips', label: 'My Salary Slips', icon: 'FileText', permission: 'viewOwnPaySlips' },
-        { href: '/my/commissions', label: 'My Commissions', icon: 'DollarSign', permission: 'viewOwnCommissions' },
+        // The self-service shows the commissions and the payouts of the legacy
+        // engine of the commissions: a salon runs the engine of the plans and
+        // the statements, so it does not see this entry.
+        { href: '/my/commissions', label: 'My Commissions', icon: 'DollarSign', hiddenForSalon: true, permission: 'viewOwnCommissions' },
         { href: '/my/advances', label: 'My Advances', icon: 'Banknote', permission: 'requestAdvance' },
       ],
     },
@@ -799,13 +816,16 @@ const MODULE_SIDEBARS: Record<string, SidebarSection[]> = {
       title: 'General',
       items: [
         { href: '/settings/staff', label: 'Staff', icon: 'Users', permission: 'manageUsers' },
-        { href: '/settings/commissions', label: 'Commissions', icon: 'DollarSign', permission: 'manageCommissions' },
-        { href: '/settings/commission-plans', label: 'Commission Plans', icon: 'Layers', permission: 'manageCommissions' },
-        { href: '/settings/commission-service-overrides', label: 'Service Overrides', icon: 'SlidersHorizontal', permission: 'manageCommissions' },
+        // The old rates of the workshop belong to the auto service and to the
+        // other companies that do not run the engine of the salon.
+        { href: '/settings/commissions', label: 'Commissions', icon: 'DollarSign', hiddenForSalon: true, permission: 'manageCommissions' },
+        // The plans are the commission engine of the salon (station 4.4).
+        { href: '/settings/commission-plans', label: 'Commission Plans', icon: 'Layers', salonOnly: true, permission: 'manageCommissions' },
+        { href: '/settings/commission-service-overrides', label: 'Service Overrides', icon: 'SlidersHorizontal', salonOnly: true, permission: 'manageCommissions' },
         // Station 4.6: the salon commission statements of the company. The entry
         // is governed by Manage Commissions, so a commission manager who holds
         // no settings permission sees it in the restricted view of the module.
-        { href: '/settings/salon-statements', label: 'Salon Statements', icon: 'Receipt', permission: 'manageCommissions' },
+        { href: '/settings/salon-statements', label: 'Salon Statements', icon: 'Receipt', salonOnly: true, permission: 'manageCommissions' },
         { href: '/settings/notifications', label: 'Notifications', icon: 'Bell' },
         { href: '/files', label: 'File Manager', icon: 'FolderTree', permission: 'manageFiles' },
         { href: '/settings/ai-logs', label: 'AI Intelligence', icon: 'Sparkles', permission: 'manageUsers' },
@@ -1046,6 +1066,7 @@ export function getModuleSidebar(
           if (item.restaurantOnly && !isRestaurant) return false
           if (item.dealershipOnly && !isDealership) return false
           if (item.salonOnly && !isSalon) return false
+          if (item.hiddenForSalon && isSalon) return false
           if (item.permission && role) {
             const holds = effective
               ? effective(item.permission)

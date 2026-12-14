@@ -36,6 +36,36 @@ function resolveBusinessType(value: string | null | undefined): BusinessType {
     : 'retail'
 }
 
+/**
+ * The kind of a NEW item of the company (salon station 4.2).
+ *
+ * A salon sells services, so a new item of a salon opens as a service and not
+ * as a product. Every other company opens as a product.
+ */
+function defaultItemKind(businessType?: string | null): 'product' | 'service' {
+  return businessType === 'salon' ? 'service' : 'product'
+}
+
+/**
+ * The flags of the stock of an item, by its kind (salon station 4.2).
+ *
+ * A service is something the company performs and not a good it keeps, so it
+ * never tracks stock, batches or serial numbers. The API refuses a service
+ * that carries one of those flags, so the form never sends one: the flags
+ * follow the kind of the item, on the opening of the form and on every reset
+ * of it.
+ */
+function stockFlagsOfKind(kind: 'product' | 'service'): {
+  trackStock: boolean
+  trackBatches: boolean
+  trackSerialNumbers: boolean
+} {
+  if (kind === 'service') {
+    return { trackStock: false, trackBatches: false, trackSerialNumbers: false }
+  }
+  return { trackStock: true, trackBatches: false, trackSerialNumbers: false }
+}
+
 type TabType = 'basic' | 'pricing' | 'inventory' | 'supplier' | 'physical' | 'dietary' | 'freshness' | 'fits' | 'cost_tracking'
 
 interface VehicleMake {
@@ -207,6 +237,11 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
   const [imageUploading, setImageUploading] = useState(false)
   const imageInputRef = useRef<HTMLInputElement>(null)
 
+  // Salon station 4.2: a salon sells services, so a new item of a salon
+  // opens as a service, and a service never tracks a stock.
+  const initialKind = defaultItemKind(businessType)
+  const initialStockFlags = stockFlagsOfKind(initialKind)
+
   const [formData, setFormData] = useState({
     name: '',
     sku: '',
@@ -215,11 +250,10 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
     costPrice: '',
     sellingPrice: '',
     unit: 'pcs',
-    trackStock: true,
-    trackBatches: false,
-    trackSerialNumbers: false,
-    // Salon station 4.2
-    kind: 'product' as 'product' | 'service',
+    trackStock: initialStockFlags.trackStock,
+    trackBatches: initialStockFlags.trackBatches,
+    trackSerialNumbers: initialStockFlags.trackSerialNumbers,
+    kind: initialKind,
     durationMinutes: '',
     // Auto parts fields
     oemPartNumber: '',
@@ -459,6 +493,12 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
     if (imagePreview && imagePreview.startsWith('blob:')) {
       URL.revokeObjectURL(imagePreview)
     }
+    // Salon station 4.2: the kind of a new item follows the business type of
+    // the company, and the flags of the stock follow the kind of the item: a
+    // service never tracks a stock, so the payload the API accepts is the one
+    // the form sends.
+    const kind = defaultItemKind(businessType)
+    const stockFlags = stockFlagsOfKind(kind)
     setFormData({
       name: '',
       sku: '',
@@ -467,11 +507,10 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
       costPrice: '',
       sellingPrice: '',
       unit: 'pcs',
-      trackStock: true,
-      trackBatches: false,
-      trackSerialNumbers: false,
-      // Salon station 4.2
-      kind: 'product',
+      trackStock: stockFlags.trackStock,
+      trackBatches: stockFlags.trackBatches,
+      trackSerialNumbers: stockFlags.trackSerialNumbers,
+      kind,
       durationMinutes: '',
       oemPartNumber: '',
       alternatePartNumbers: '',

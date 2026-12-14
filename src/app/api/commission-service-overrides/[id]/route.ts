@@ -3,6 +3,7 @@ import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { deleteFutureServiceOverride } from '@/lib/commissions/posting-rules'
+import { requireSalonBusinessType } from '@/lib/commissions/salon-guard'
 import { logError } from '@/lib/ai/error-logger'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
@@ -28,15 +29,26 @@ export async function DELETE(
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const permError = requirePermission(session, 'manageCommissions')
-    if (permError) return permError
-
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a company screen is refused before any read of the
+      // company, and before the refusal of the business type.
       requireCompanyScreen(scopeOf(session))
+
+      // The permission of the station comes before the business type of the
+      // company: the refusal of the person comes before the refusal of the
+      // company, the way the staff file of station 4.13 orders its refusals.
+      const permError = requirePermission(session, 'manageCommissions')
+      if (permError) return permError
+
+      // The routes of the station are the routes of a salon company: a company
+      // of another business type gets 404, so the route does not disclose that
+      // it exists.
+      const businessRefusal = requireSalonBusinessType(session.user.businessType)
+      if (businessRefusal) return businessRefusal
+
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
 
       // The guard is the post-lock one of station 4.5: the exclusive rule lock,
       // the row lock, one sample of the clock, then the decision of the database

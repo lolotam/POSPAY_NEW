@@ -44,6 +44,10 @@ jest.mock('@/hooks', () => ({
   useRealtimeData: jest.fn(() => ({ refresh: jest.fn(), isRealtime: false, isConnected: false })),
 }))
 
+jest.mock('@/hooks/usePermission', () => ({
+  usePermission: jest.fn(() => true),
+}))
+
 jest.mock('@/components/import-export/ExportDialog', () => ({
   ExportDialog: () => null,
 }))

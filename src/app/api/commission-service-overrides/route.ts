@@ -4,6 +4,7 @@ import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { commissionServiceOverrides, items, users } from '@/lib/db/schema'
 import { and, desc, eq, sql } from 'drizzle-orm'
+import { requireSalonBusinessType } from '@/lib/commissions/salon-guard'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
 import {
@@ -37,15 +38,26 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const permError = requirePermission(session, 'manageCommissions')
-    if (permError) return permError
-
-    const parsed = validateSearchParams(request, commissionOverridesListSchema)
-    if (!parsed.success) return parsed.response
-    const { page, pageSize, all, userId, serviceId } = parsed.data
-
     return await withTenant(session, async (db) => {
+      // Station 1.9b: a company screen is refused before any read of the
+      // company, and before the refusal of the business type.
       requireCompanyScreen(scopeOf(session))
+
+      // The permission of the station comes before the business type of the
+      // company: the refusal of the person comes before the refusal of the
+      // company, the way the staff file of station 4.13 orders its refusals.
+      const permError = requirePermission(session, 'manageCommissions')
+      if (permError) return permError
+
+      // The routes of the station are the routes of a salon company: a company
+      // of another business type gets 404, so the route does not disclose that
+      // it exists.
+      const businessRefusal = requireSalonBusinessType(session.user.businessType)
+      if (businessRefusal) return businessRefusal
+
+      const parsed = validateSearchParams(request, commissionOverridesListSchema)
+      if (!parsed.success) return parsed.response
+      const { page, pageSize, all, userId, serviceId } = parsed.data
 
       const conditions = [
         eq(commissionServiceOverrides.tenantId, session.user.tenantId),
@@ -110,12 +122,22 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const permError = requirePermission(session, 'manageCommissions')
-    if (permError) return permError
-
     return await withTenant(session, async (db) => {
-      // Station 1.9b: a company screen is refused before the body is read.
+      // Station 1.9b: a company screen is refused before the body is read and
+      // before the refusal of the business type.
       requireCompanyScreen(scopeOf(session))
+
+      // The permission of the station comes before the business type of the
+      // company: the refusal of the person comes before the refusal of the
+      // company, the way the staff file of station 4.13 orders its refusals.
+      const permError = requirePermission(session, 'manageCommissions')
+      if (permError) return permError
+
+      // The routes of the station are the routes of a salon company: a company
+      // of another business type gets 404, so the route does not disclose that
+      // it exists.
+      const businessRefusal = requireSalonBusinessType(session.user.businessType)
+      if (businessRefusal) return businessRefusal
 
       const parsed = await validateBody(request, createCommissionServiceOverrideSchema)
       if (!parsed.success) return parsed.response

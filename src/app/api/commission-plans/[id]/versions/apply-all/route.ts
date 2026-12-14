@@ -9,6 +9,7 @@ import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { applyCommissionPlanVersionSchema } from '@/lib/validation/schemas/commissions'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { requireSalonBusinessType } from '@/lib/commissions/salon-guard'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { commissionErrorResponse, freezePlanScope, planInvalidResponse } from '@/lib/commissions/rules'
 import { isActiveTenantStaff } from '@/lib/commissions/staff'
@@ -46,13 +47,22 @@ export async function POST(
     const permError = requirePermission(session, 'manageCommissions')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-
     return await withTenant(session, async (db) => {
       // Station 1.9b: a company screen is refused before the body is read.
       requireCompanyScreen(scopeOf(session))
+
+      // The plans are the commission engine of the salon: a company of
+      // another business type gets 404, so the route does not disclose that
+      // it exists. The refusal comes after the refusals of the person (403)
+      // and before the body of the request (400).
+      const businessRefusal = requireSalonBusinessType(session.user.businessType)
+      if (businessRefusal) return businessRefusal
+
+      // The id of the request is read after the refusals of the person and
+      // of the business type.
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
 
       const parsed = await validateBody(request, applyCommissionPlanVersionSchema)
       if (!parsed.success) return parsed.response

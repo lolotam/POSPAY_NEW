@@ -13,6 +13,7 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { validateSearchParams, validateBody } from '@/lib/validation/helpers'
 import { commissionRatesListSchema, createCommissionRateSchema } from '@/lib/validation/schemas/commissions'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { requireNonSalonBusinessType } from '@/lib/commissions/salon-guard'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET all commission rates for the tenant (with pagination and filters)
@@ -26,6 +27,12 @@ export async function GET(request: NextRequest) {
     // who manage commissions; staff read their own through /api/my/commissions.
     const permError = requirePermission(session, 'manageCommissions')
     if (permError) return permError
+
+    // The legacy engine of the commissions belongs to the companies that do
+    // not run the engine of the salon: a salon gets 404 and never learns that
+    // the route exists.
+    const businessRefusal = requireNonSalonBusinessType(session.user.businessType)
+    if (businessRefusal) return businessRefusal
 
     const parsed = validateSearchParams(request, commissionRatesListSchema)
     if (!parsed.success) return parsed.response
@@ -130,14 +137,17 @@ export async function POST(request: NextRequest) {
     const permError = requirePermission(session, 'manageCommissions')
     if (permError) return permError
 
-    const quotaError = await requireQuota(session!.user.tenantId, 'standard')
-    if (quotaError) return quotaError
-
     // Execute with RLS tenant context
     return await withTenant(session!, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session!))
+
+      // The legacy engine of the commissions does not belong to a salon: the
+      // refusal of the business type comes after the refusals of the person
+      // (403) and before the body of the request (400).
+      const businessRefusal = requireNonSalonBusinessType(session!.user.businessType)
+      if (businessRefusal) return businessRefusal
 
       const parsed = await validateBody(request, createCommissionRateSchema)
       if (!parsed.success) return parsed.response
@@ -199,6 +209,14 @@ export async function POST(request: NextRequest) {
           return NextResponse.json({ error: 'Category not found' }, { status: 400 })
         }
       }
+
+      // The quota of the company is asked after the refusals of the person
+      // (403), of the business type (404) and of the body of the request
+      // (400), and after every refusal that can be decided without a write:
+      // a request that is refused for a reason of its own never reaches the
+      // quota of the plan.
+      const quotaError = await requireQuota(session!.user.tenantId, 'standard')
+      if (quotaError) return quotaError
 
       const [newRate] = await db.insert(commissionRates).values({
         tenantId: session!.user.tenantId,

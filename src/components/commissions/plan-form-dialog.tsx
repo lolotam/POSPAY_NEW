@@ -86,11 +86,16 @@ export function PlanFormDialog({
   const [draft, setDraft] = useState<PlanBodyDraft>(initialDraft)
   const [nameInvalid, setNameInvalid] = useState(false)
   const [localError, setLocalError] = useState<string | null>(null)
+  // The errors of the rules are shown once the reader has tried to save: a
+  // form that greets its reader with an error is a form that says the reader
+  // did something wrong before he did anything.
+  const [submitted, setSubmitted] = useState(false)
 
   const draftErrors = useMemo(() => validatePlanDraft(draft), [draft])
 
   function handleSubmit(event: React.FormEvent) {
     event.preventDefault()
+    setSubmitted(true)
     const trimmedName = name.trim()
     if (!trimmedName) {
       setNameInvalid(true)
@@ -225,7 +230,11 @@ export function PlanFormDialog({
             </span>
           </label>
 
-          <PlanRuleEditor draft={draft} errors={draftErrors} onChange={setDraft} />
+          <PlanRuleEditor
+            draft={draft}
+            errors={submitted ? draftErrors : {}}
+            onChange={setDraft}
+          />
 
           <div className="flex flex-wrap items-center justify-end gap-2 border-t border-pp-border pt-4">
             <Button

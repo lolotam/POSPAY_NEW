@@ -3,6 +3,8 @@ import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
 import { getMetricKeys, fetchMetrics } from '@/lib/workspace/metrics'
 import { logError } from '@/lib/ai/error-logger'
+import { hasPermission } from '@/lib/auth/roles'
+import { isServiceCapableBusinessType } from '@/lib/business-type'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
@@ -26,11 +28,24 @@ export async function GET(request: NextRequest) {
 
       const requestedKeys = keysParam.split(',').map((k) => k.trim()).filter(Boolean)
       const allowedKeys = getMetricKeys()
-      const validKeys = requestedKeys.filter((k) => allowedKeys.includes(k))
+      const knownKeys = requestedKeys.filter((k) => allowedKeys.includes(k))
 
-      if (validKeys.length === 0) {
+      if (knownKeys.length === 0) {
         return NextResponse.json({ error: 'No valid metric keys provided' }, { status: 400 })
       }
+
+      // The appointments belong to the module of the service center: only the
+      // companies of that module own them, and only a person that manages the
+      // appointments of the company may read their number. The card of the
+      // appointments is hidden from the others, so its metric is not read for
+      // them: the answer of the metric is simply left out.
+      const customRoleId = (session.user as Record<string, unknown>)?.customRoleId as string | undefined
+      const mayReadAppointments =
+        isServiceCapableBusinessType(session.user.businessType) &&
+        hasPermission(session.user.role, 'manageAppointments', session.user.tenantId, customRoleId)
+      const validKeys = mayReadAppointments
+        ? knownKeys
+        : knownKeys.filter((k) => k !== 'today_appointments')
 
       const results = await fetchMetrics(scopeOf(session), db, validKeys, session.user.tenantId)
       return NextResponse.json(results)

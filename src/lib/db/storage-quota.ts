@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { tenantUsage } from '@/lib/db/schema'
 import { eq, sql } from 'drizzle-orm'
-import { getFileStorageCapBytes } from '@/lib/billing/plan'
+import { getFileStorageCapBytes, type DbReader } from '@/lib/billing/plan'
 
 export interface StorageQuota {
   dbUsedBytes: number
@@ -29,7 +29,10 @@ function getWarningLevel(dbPercent: number, filePercent: number): StorageQuota['
   return 'none'
 }
 
-export async function getStorageQuota(tenantId: string): Promise<StorageQuota> {
+export async function getStorageQuota(
+  tenantId: string,
+  reader: DbReader = db,
+): Promise<StorageQuota> {
   // Check cache first
   const cached = quotaCache.get(tenantId)
   if (cached && cached.expires > Date.now()) {
@@ -37,11 +40,21 @@ export async function getStorageQuota(tenantId: string): Promise<StorageQuota> {
   }
 
   // Fetch usage and effective file storage cap
+  //
+  // The reader is the handle of the caller: a writer that runs inside a
+  // transaction asks the quota ON that transaction, so the quota never opens
+  // a second connection while a lock is held.
   const [usage, fileLimitBytes] = await Promise.all([
-    db.query.tenantUsage.findFirst({
-      where: eq(tenantUsage.tenantId, tenantId),
-    }),
-    getFileStorageCapBytes(tenantId),
+    reader
+      .select({
+        storageBytes: tenantUsage.storageBytes,
+        fileStorageBytes: tenantUsage.fileStorageBytes,
+      })
+      .from(tenantUsage)
+      .where(eq(tenantUsage.tenantId, tenantId))
+      .limit(1)
+      .then(rows => rows[0]),
+    getFileStorageCapBytes(tenantId, reader),
   ])
 
   const dbUsedBytes = usage?.storageBytes ?? 0
@@ -73,9 +86,10 @@ export async function getStorageQuota(tenantId: string): Promise<StorageQuota> {
 
 export async function checkCanWrite(
   tenantId: string,
-  type: 'standard' | 'essential' | 'file'
+  type: 'standard' | 'essential' | 'file',
+  reader: DbReader = db,
 ): Promise<{ allowed: boolean; reason?: string }> {
-  const quota = await getStorageQuota(tenantId)
+  const quota = await getStorageQuota(tenantId, reader)
 
   if (type === 'file') {
     if (!quota.canUploadFiles) {
@@ -135,9 +149,10 @@ export async function checkCanWrite(
 export async function requireQuota(
   tenantId: string,
   type: 'standard' | 'essential' | 'file',
-  fileSizeBytes?: number
+  fileSizeBytes?: number,
+  reader: DbReader = db,
 ): Promise<NextResponse | null> {
-  const check = await checkCanWrite(tenantId, type)
+  const check = await checkCanWrite(tenantId, type, reader)
   if (!check.allowed) {
     return NextResponse.json(
       { error: check.reason, code: 'STORAGE_LIMIT', quotaType: type },
@@ -147,7 +162,7 @@ export async function requireQuota(
 
   // For file uploads, also check if this specific file would exceed the limit
   if (type === 'file' && fileSizeBytes && fileSizeBytes > 0) {
-    const quota = await getStorageQuota(tenantId)
+    const quota = await getStorageQuota(tenantId, reader)
     if (quota.fileLimitBytes !== null) {
       const remaining = Math.max(0, quota.fileLimitBytes - quota.fileUsedBytes)
       if (fileSizeBytes > remaining) {

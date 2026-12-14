@@ -23,6 +23,7 @@ import {
   parseIdempotencyKey,
   runIdempotentWrite,
 } from '@/lib/idempotency/server'
+import { requireSalonBusinessType } from '@/lib/commissions/salon-guard'
 import { logError } from '@/lib/ai/error-logger'
 
 // Station 4.6 (specs/003-salon-commission-statement/contracts/api.md sections 4
@@ -56,6 +57,14 @@ export async function GET(request: NextRequest) {
       )
       if (access.refusal) return access.refusal
 
+      // The routes of the station are the routes of a salon company: a company
+      // of another business type gets 404, so the route does not disclose that
+      // it exists. The refusal of the business type comes after the refusal
+      // of the person (the scope of the screen and the permission of the
+      // station), the way the staff file of station 4.13 orders its refusals.
+      const businessRefusal = requireSalonBusinessType(session.user.businessType)
+      if (businessRefusal) return businessRefusal
+
       const parsed = validateSearchParams(request, salonStatementsListSchema)
       if (!parsed.success) return await invalidRequest(parsed.response)
 
@@ -86,12 +95,6 @@ export async function POST(request: NextRequest) {
     const session = await authWithCompany()
     if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-    // The key is read before the body: a malformed key is refused before any
-    // write, and a request without one keeps the accepted unkeyed behaviour.
-    const parsedKey = parseIdempotencyKey(request)
-    if ('error' in parsedKey) return parsedKey.error
-    const idempotencyKey = parsedKey.key
-
     const actorId = await resolveUserIdRequired(session)
 
     return await withTenant(session, async (db) => {
@@ -99,6 +102,20 @@ export async function POST(request: NextRequest) {
 
       const access = await authorizeSalonStatementOperation(session, db, 'management', actorId)
       if (access.refusal) return access.refusal
+
+      // The routes of the station are the routes of a salon company: a company
+      // of another business type gets 404, so the route does not disclose that
+      // it exists. The refusal of the business type comes after the refusal
+      // of the person (the scope of the screen and the permission of the
+      // station), the way the staff file of station 4.13 orders its refusals.
+      const businessRefusal = requireSalonBusinessType(session.user.businessType)
+      if (businessRefusal) return businessRefusal
+
+      // The key is read before the body: a malformed key is refused before any
+      // write, and a request without one keeps the accepted unkeyed behaviour.
+      const parsedKey = parseIdempotencyKey(request)
+      if ('error' in parsedKey) return parsedKey.error
+      const idempotencyKey = parsedKey.key
 
       const parsed = await validateBody(request, prepareSalonStatementSchema)
       if (!parsed.success) return await invalidRequest(parsed.response)

@@ -60,7 +60,10 @@ const COMPANY_SECTIONS: Record<string, Record<string, string[]>> = {
   },
   'auto-service': {
     Masters: ['/vehicles', '/service-types', '/settings/labor-guides', '/insurance-companies'],
-    Transactions: ['/work-orders', '/insurance-estimates', '/appointments'],
+    // The appointments belong to the module of the service center: the auto
+    // service and the dealership own it, a retail company does not, so the
+    // entry is not offered to it (QA-021).
+    Transactions: ['/work-orders', '/insurance-estimates'],
   },
   dealership: {
     'Vehicle Inventory': ['/dealership/inventory', '/dealership/imports'],
@@ -69,7 +72,9 @@ const COMPANY_SECTIONS: Record<string, Record<string, string[]>> = {
     'Leads & Test Drives': ['/dealership/test-drives'],
     'Financing & Trade-Ins': ['/dealership/financing', '/dealership/trade-ins'],
     'After-Sale': ['/dealership/warranties'],
-    'Service Center': ['/work-orders', '/appointments', '/service-types', '/vehicles', '/insurance-estimates'],
+    // The appointments belong to the module of the service center: a retail
+    // company does not own it, so the entry is not offered to it (QA-021).
+    'Service Center': ['/work-orders', '/service-types', '/vehicles', '/insurance-estimates'],
     'Parts & Accessories': ['/pos', '/sales'],
     Reports: ['/dealership/reports'],
   },
@@ -85,7 +90,10 @@ const COMPANY_SECTIONS: Record<string, Record<string, string[]>> = {
   },
   accounting: {
     Masters: ['/accounting/chart-of-accounts', '/accounting/fiscal-years', '/accounting/cost-centers', '/accounting/tax-templates'],
-    Payments: ['/accounting/payment-entries', '/accounting/payment-reconciliation', '/accounting/payment-requests', '/accounting/dunning', '/accounting/commission-settlements'],
+    // The settlement queue of the salon commission statements belongs to a
+    // salon company only (station 4.6): a retail company does not own it, so
+    // the entry is not offered to it.
+    Payments: ['/accounting/payment-entries', '/accounting/payment-reconciliation', '/accounting/payment-requests', '/accounting/dunning'],
     Transactions: ['/accounting/journal-entries', '/accounting/recurring-entries', '/accounting/general-ledger'],
     Banking: ['/accounting/bank-accounts'],
     Budgets: ['/accounting/budgets'],
@@ -109,9 +117,9 @@ const COMPANY_SECTIONS: Record<string, Record<string, string[]>> = {
     General: [
       '/settings/staff',
       '/settings/commissions',
-      '/settings/commission-plans',
-      '/settings/commission-service-overrides',
-      '/settings/salon-statements',
+      // The entries of a salon are not offered to this company: it is a
+      // retail company (QA-020). The plans are the engine of the salon, so
+      // the retail company does not see them either.
       '/settings/notifications',
       '/files',
       '/settings/ai-logs',
@@ -182,6 +190,46 @@ describe('Station 1.9c part C: a company person keeps the navigation of today', 
         getModuleTabHref(candidate, 'retail', 'owner', undefined, COMPANY),
       ),
     ).toEqual(MODULE_TABS.map((candidate) => candidate.href))
+  })
+})
+
+describe('the entries that belong to a business type', () => {
+  it('offers the appointments to the companies that own the module of the service center', () => {
+    // The auto service owns the module, and the dealership owns it as well, so
+    // both of them see the entry of the module of the auto service.
+    for (const businessType of ['auto_service', 'dealership']) {
+      expect(
+        hrefsOf(getModuleSidebar('auto-service', businessType, 'owner', undefined, COMPANY)),
+      ).toContain('/appointments')
+    }
+
+    // The module of the dealership carries the entry of its own type only.
+    expect(
+      hrefsOf(getModuleSidebar('dealership', 'dealership', 'owner', undefined, COMPANY)),
+    ).toContain('/appointments')
+  })
+
+  it('does not offer the appointments to a company of another business type', () => {
+    for (const businessType of ['retail', 'restaurant', 'supermarket', 'salon']) {
+      expect(
+        hrefsOf(getModuleSidebar('auto-service', businessType, 'owner', undefined, COMPANY)),
+      ).not.toContain('/appointments')
+      expect(
+        hrefsOf(getModuleSidebar('dealership', businessType, 'owner', undefined, COMPANY)),
+      ).not.toContain('/appointments')
+    }
+  })
+
+  it('offers the settlement queue of the salon to a salon company only', () => {
+    expect(
+      hrefsOf(getModuleSidebar('accounting', 'salon', 'owner', undefined, COMPANY)),
+    ).toContain('/accounting/commission-settlements')
+
+    for (const businessType of ['retail', 'auto_service', 'dealership', 'restaurant', 'supermarket']) {
+      expect(
+        hrefsOf(getModuleSidebar('accounting', businessType, 'owner', undefined, COMPANY)),
+      ).not.toContain('/accounting/commission-settlements')
+    }
   })
 })
 

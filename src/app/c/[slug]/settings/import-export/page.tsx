@@ -16,6 +16,8 @@ import { ImportWizard } from '@/components/import-export/ImportWizard'
 import { useExport } from '@/hooks/useExport'
 import { useImport } from '@/hooks/useImport'
 import { getImportableEntities, getExportableEntities } from '@/lib/import-export/entity-config'
+import { isServiceCapableBusinessType } from '@/lib/business-type'
+import { usePermission } from '@/hooks/usePermission'
 import { useRealtimeData } from '@/hooks'
 
 interface ActivityLog {
@@ -53,7 +55,7 @@ export default function ImportExportSettingsPage() {
   const t = useTranslations('settings')
   const tNav = useTranslations('nav')
   const tEntities = useTranslations('importExport')
-  const { tenantSlug } = useCompany()
+  const { tenantSlug, businessType } = useCompany()
   const { showExportDialog, openExport, closeExport } = useExport()
   const { showImportWizard, openImport, closeImport } = useImport()
   const [exportEntity, setExportEntity] = useState('')
@@ -61,7 +63,16 @@ export default function ImportExportSettingsPage() {
   const [loadingActivity, setLoadingActivity] = useState(true)
 
   const importableEntities = getImportableEntities()
-  const exportableEntities = getExportableEntities()
+
+  // The appointments belong to the module of the service center: the option
+  // of their export is hidden from the companies that do not own the module
+  // (a salon among them) and from the persons that do not manage the
+  // appointments of the company.
+  const canManageAppointments = usePermission('manageAppointments')
+  const exportableEntities = getExportableEntities().filter((entity) => {
+    if (entity.name !== 'appointments') return true
+    return isServiceCapableBusinessType(businessType) && canManageAppointments
+  })
 
   /**
    * The name of an entity in the language of the screen. The registry of the

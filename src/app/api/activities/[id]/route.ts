@@ -19,6 +19,14 @@ import {
   type HierarchyReason,
 } from '@/lib/branches'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { isSalonBusinessType } from '@/lib/business-type'
+import {
+  countOpenLegacyCommissions,
+  hasOpenLegacyCommissions,
+  legacyCommissionsOpenResponse,
+  lockLegacyCommissionCutover,
+  type OpenLegacyCommissions,
+} from '@/lib/commissions/legacy-cutover'
 
 // PATCH an activity: edit its fields or run one explicit action
 export async function PATCH(
@@ -39,6 +47,7 @@ export async function PATCH(
     let outcome:
       | { kind: 'notFound' }
       | { kind: 'conflict'; reason: HierarchyReason; message: string }
+      | { kind: 'legacyCommissionsOpen'; open: OpenLegacyCommissions }
       | { kind: 'updated'; data: typeof activities.$inferSelect; changed: boolean }
       | { kind: 'invalid'; response: NextResponse }
 
@@ -70,6 +79,42 @@ export async function PATCH(
               kind: 'conflict' as const,
               reason: 'ACTIVITY_INACTIVE',
               message: 'An inactive activity cannot become the default.',
+            }
+          }
+
+          // Station 4.6: EVERY write of `tenants.business_type` takes the
+          // advisory lock of the cutover FIRST, in this transaction: the
+          // switch TO the salon and the switch AWAY from it. The lock is the
+          // SAME lock the writers of the legacy engine take, so a writer of
+          // the legacy engine is never separated from the switch of the
+          // business type of the company: a writer that waits for the lock
+          // reads the company after the switch, and a switch that waits for
+          // the lock sees the rows the writer wrote.
+          await lockLegacyCommissionCutover(db, tenantId)
+
+          // Station 4.6: a company that still owes the legacy engine
+          // cannot become a salon. The engine of the salon never pays the
+          // rows of the legacy engine, so an open payout or an open
+          // commission of the legacy engine would be stranded by the switch:
+          // the staff would wait for a payout that no screen of the salon
+          // can produce any more.
+          //
+          // The check runs in this transaction, next to the switch, so the
+          // rows it counts are the rows the switch finds. The company
+          // settles them (or voids them) first, and the cutover then goes
+          // through.
+          //
+          // The advisory lock of the cutover is taken BEFORE the count and is
+          // held until the transaction ends, so it also covers the switch
+          // that follows. The writers of the legacy engine (the creation of a
+          // legacy payout, the approval of a commission) take the SAME lock,
+          // so a payout that is written while the cutover runs waits for it
+          // and the cutover never counts a set of rows that a write of the
+          // legacy engine has already changed.
+          if (isSalonBusinessType(existing.businessType)) {
+            const open = await countOpenLegacyCommissions(db, tenantId)
+            if (hasOpenLegacyCommissions(open)) {
+              return { kind: 'legacyCommissionsOpen' as const, open }
             }
           }
 
@@ -157,6 +202,9 @@ export async function PATCH(
     }
     if (outcome.kind === 'conflict') {
       return hierarchyConflictResponse(outcome.reason, outcome.message)
+    }
+    if (outcome.kind === 'legacyCommissionsOpen') {
+      return legacyCommissionsOpenResponse(outcome.open)
     }
 
     if (outcome.changed) {

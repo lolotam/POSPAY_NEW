@@ -12,6 +12,7 @@ import {
   createCommissionPlanSchema,
 } from '@/lib/validation/schemas/commissions'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { requireSalonBusinessType } from '@/lib/commissions/salon-guard'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { isUniqueViolation } from '@/lib/branches/errors'
 import {
@@ -45,13 +46,22 @@ export async function GET(request: NextRequest) {
     const permError = requirePermission(session, 'manageCommissions')
     if (permError) return permError
 
-    const parsed = validateSearchParams(request, commissionPlansListSchema)
-    if (!parsed.success) return parsed.response
-    const { page, pageSize, all, search, isActive } = parsed.data
-
     return await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen.
       requireCompanyScreen(scopeOf(session))
+
+      // The plans are the commission engine of the salon: a company of
+      // another business type gets 404, so the route does not disclose that
+      // it exists. The refusal comes after the refusals of the person (403)
+      // and before the body of the request (400).
+      const businessRefusal = requireSalonBusinessType(session.user.businessType)
+      if (businessRefusal) return businessRefusal
+
+      // The body of the request is read after the refusals of the person and
+      // of the business type.
+      const parsed = validateSearchParams(request, commissionPlansListSchema)
+      if (!parsed.success) return parsed.response
+      const { page, pageSize, all, search, isActive } = parsed.data
 
       // The company of the rows is named in every read, and not only in the
       // RLS: a reader of another company must never see a plan.
@@ -138,6 +148,13 @@ export async function POST(request: NextRequest) {
     return await withTenant(session, async (db) => {
       // Station 1.9b: a company screen is refused before the body is read.
       requireCompanyScreen(scopeOf(session))
+
+      // The plans are the commission engine of the salon: a company of
+      // another business type gets 404, so the route does not disclose that
+      // it exists. The refusal comes after the refusals of the person (403)
+      // and before the body of the request (400).
+      const businessRefusal = requireSalonBusinessType(session.user.businessType)
+      if (businessRefusal) return businessRefusal
 
       // The body is read with keepNulls: an explicit null scope of the plan
       // (station 4.5, decision A) has to reach the schema and be refused, and

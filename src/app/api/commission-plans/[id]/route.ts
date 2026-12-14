@@ -10,6 +10,7 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { updateCommissionPlanSchema } from '@/lib/validation/schemas/commissions'
 import type { CommissionPlanWire } from '@/lib/commissions/engine'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { requireSalonBusinessType } from '@/lib/commissions/salon-guard'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { isUniqueViolation } from '@/lib/branches/errors'
 import { acquireSalonRuleLock } from '@/lib/commissions/posting-rules'
@@ -44,12 +45,21 @@ export async function GET(
     const permError = requirePermission(session, 'manageCommissions')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-
     return await withTenant(session, async (db) => {
       requireCompanyScreen(scopeOf(session))
+
+      // The plans are the commission engine of the salon: a company of
+      // another business type gets 404, so the route does not disclose that
+      // it exists. The refusal comes after the refusals of the person (403)
+      // and before the body of the request (400).
+      const businessRefusal = requireSalonBusinessType(session.user.businessType)
+      if (businessRefusal) return businessRefusal
+
+      // The id of the request is read after the refusals of the person and
+      // of the business type.
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
 
       // The company of the plan is named in the read, and not only in the
       // RLS: a plan of another company must never be read.
@@ -102,13 +112,22 @@ export async function PUT(
     const permError = requirePermission(session, 'manageCommissions')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-
     return await withTenant(session, async (db) => {
       // Station 1.9b: a company screen is refused before the body is read.
       requireCompanyScreen(scopeOf(session))
+
+      // The plans are the commission engine of the salon: a company of
+      // another business type gets 404, so the route does not disclose that
+      // it exists. The refusal comes after the refusals of the person (403)
+      // and before the body of the request (400).
+      const businessRefusal = requireSalonBusinessType(session.user.businessType)
+      if (businessRefusal) return businessRefusal
+
+      // The id of the request is read after the refusals of the person and
+      // of the business type.
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
 
       const parsed = await validateBody(request, updateCommissionPlanSchema, {
         keepNulls: true,
@@ -212,12 +231,21 @@ export async function DELETE(
     const permError = requirePermission(session, 'manageCommissions')
     if (permError) return permError
 
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-
     return await withTenant(session, async (db) => {
       requireCompanyScreen(scopeOf(session))
+
+      // The plans are the commission engine of the salon: a company of
+      // another business type gets 404, so the route does not disclose that
+      // it exists. The refusal comes after the refusals of the person (403)
+      // and before the body of the request (400).
+      const businessRefusal = requireSalonBusinessType(session.user.businessType)
+      if (businessRefusal) return businessRefusal
+
+      // The id of the request is read after the refusals of the person and
+      // of the business type.
+      const paramsParsed = validateParams(await params, idParamSchema)
+      if (!paramsParsed.success) return paramsParsed.response
+      const { id } = paramsParsed.data
 
       // Station 4.5 (section 1.2, item 1): the deletion of the head takes the
       // exclusive side of the tenant rule lock before it locks the row.

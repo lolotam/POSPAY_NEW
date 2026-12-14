@@ -22,6 +22,27 @@ const TOUCH_TARGET = 'min-h-[44px] min-w-[44px]'
 const PAGE_SIZE = 25
 
 /**
+ * The state of a statement, in the language of the reader.
+ *
+ * The server sends the state of the statement (DRAFT, APPROVED, PAID), and
+ * the screen names it in the language of the reader, the way the list of the
+ * statements names it.
+ */
+const STATUS_KEYS = {
+  DRAFT: 'salonStatements.states.DRAFT',
+  APPROVED: 'salonStatements.states.APPROVED',
+  PAID: 'salonStatements.states.PAID',
+} as const
+
+/** The key of the state of a statement, when the state is known. */
+type StatusMessageKey = (typeof STATUS_KEYS)[keyof typeof STATUS_KEYS]
+
+/** The key of the state of a statement, or nothing when the state is new. */
+function statusKeyOf(status: string): StatusMessageKey | null {
+  return STATUS_KEYS[status as keyof typeof STATUS_KEYS] ?? null
+}
+
+/**
  * The scale of the amounts of a statement: every amount of the station is a
  * decimal at scale three, and the difference of the rounding is one of them.
  * The settled amount is read at the decimals of the currency of the
@@ -269,6 +290,9 @@ export function SalonStatementDetailScreen() {
   const settled = detail?.totals.settled ?? payment?.settledAmount ?? null
   const difference = detail?.totals.difference ?? null
 
+  // The name of the state of the statement, in the language of the reader.
+  const statusKey = detail ? statusKeyOf(detail.status) : null
+
   return (
     <main className="mx-auto w-full max-w-6xl px-4 py-6 md:px-6">
       <Button className={TOUCH_TARGET} render={<a href={`/c/${slug}/settings/salon-statements`} />}>
@@ -327,7 +351,7 @@ export function SalonStatementDetailScreen() {
               </div>
               <div className="flex gap-2">
                 <dt className="text-muted-foreground">{t('salonStatements.detail.status')}</dt>
-                <dd>{detail.status}</dd>
+                <dd>{statusKey ? t(statusKey) : detail.status}</dd>
               </div>
               <div className="flex gap-2">
                 <dt className="text-muted-foreground">{t('salonStatements.detail.events')}</dt>

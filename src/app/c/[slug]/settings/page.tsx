@@ -285,6 +285,11 @@ export default function SettingsPage() {
   const isAutoService = session?.user?.businessType === 'auto_service'
   const isDealership = session?.user?.businessType === 'dealership'
   const isVehicleBusiness = isAutoService || isDealership
+  // The old rates of the workshop belong to the auto service and to the other
+  // companies that do not run the engine of the salon: a salon runs the
+  // engine of the plans, so it does not see the card of the legacy engine.
+  // The condition is the one of the sidebar.
+  const isSalon = session?.user?.businessType === 'salon'
 
   // The paper sizes of the print settings. The label of every size is read
   // here, so the paper sizes of the print module stay the source of the
@@ -304,7 +309,7 @@ export default function SettingsPage() {
     const cards: (NavCardProps & { visible: boolean })[] = [
       { href: `/c/${tenantSlug}/settings/staff`, icon: <Users size={20} className="text-pp-info" />, iconBg: 'bg-pp-info-soft', title: t('index.nav.staff.title'), description: t('index.nav.staff.description'), visible: hasPermission(role, 'manageUsers') },
       { href: `/c/${tenantSlug}/settings/role-permissions`, icon: <ShieldCheck size={20} className="text-pp-danger" />, iconBg: 'bg-pp-danger-soft', title: t('index.nav.rolePermissions.title'), description: t('index.nav.rolePermissions.description'), visible: role === 'owner' },
-      { href: `/c/${tenantSlug}/settings/commissions`, icon: <DollarSign size={20} className="text-pp-success" />, iconBg: 'bg-pp-success-soft', title: t('index.nav.commissions.title'), description: t('index.nav.commissions.description'), visible: hasPermission(role, 'manageCommissions') },
+      { href: `/c/${tenantSlug}/settings/commissions`, icon: <DollarSign size={20} className="text-pp-success" />, iconBg: 'bg-pp-success-soft', title: t('index.nav.commissions.title'), description: t('index.nav.commissions.description'), visible: hasPermission(role, 'manageCommissions') && !isSalon },
       { href: `/c/${tenantSlug}/settings/notifications`, icon: <Bell size={20} className="text-pp-info" />, iconBg: 'bg-pp-info-soft', title: t('index.nav.notifications.title'), description: t('index.nav.notifications.description'), visible: true },
       { href: `/c/${tenantSlug}/settings/files`, icon: <FolderTree size={20} className="text-pp-warning" />, iconBg: 'bg-pp-warning-soft', title: t('index.nav.files.title'), description: t('index.nav.files.description'), visible: true },
       { href: `/c/${tenantSlug}/settings/import-export`, icon: <ArrowLeftRight size={20} className="text-pp-info" />, iconBg: 'bg-pp-info-soft', title: t('index.nav.importExport.title'), description: t('index.nav.importExport.description'), visible: true },
@@ -327,7 +332,7 @@ export default function SettingsPage() {
       const screen = card.href.slice(`/c/${tenantSlug}`.length)
       return isCompanyScope || !COMPANY_ONLY_PATHS.has(screen)
     })
-  }, [tenantSlug, session?.user?.role, session?.user?.tenantId, session?.user?.customRoleId, isVehicleBusiness, t, isCompanyScope])
+  }, [tenantSlug, session?.user?.role, session?.user?.tenantId, session?.user?.customRoleId, isVehicleBusiness, isSalon, t, isCompanyScope])
 
   const filteredNavCards = useMemo(() => {
     if (!settingsSearch.trim()) return allNavCards

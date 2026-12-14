@@ -577,7 +577,7 @@ export default function ItemsPage() {
           <thead className="bg-pp-surface-2 table-sticky-header">
             <tr>
               <th scope="col" className="px-2 py-3 w-10" onClick={(e) => e.stopPropagation()}>
-                <label className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] xl:min-w-0 xl:min-h-0">
+                <label className="relative inline-flex items-center justify-center min-w-[44px] min-h-[44px] xl:min-w-0 xl:min-h-0">
                   <input
                     type="checkbox"
                     checked={filteredItems.length > 0 && filteredItems.every(i => selectedItemIds.has(i.id))}
@@ -588,8 +588,12 @@ export default function ItemsPage() {
                         setSelectedItemIds(new Set())
                       }
                     }}
-                    className="rounded"
+                    className="peer absolute inset-0 m-0 h-[44px] w-[44px] cursor-pointer opacity-0"
                     aria-label={t('items.selectAllItems')}
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none h-3.5 w-3.5 rounded border border-pp-border-strong bg-pp-surface peer-checked:border-pp-primary peer-checked:bg-pp-primary peer-focus-visible:ring-2 peer-focus-visible:ring-pp-ring peer-focus-visible:ring-offset-2"
                   />
                 </label>
               </th>
@@ -621,7 +625,7 @@ export default function ItemsPage() {
               filteredItems.map((item) => (
                 <tr key={item.id} className={`border-t hover:bg-pp-surface-2 cursor-pointer ${selectedItemIds.has(item.id) ? 'bg-pp-info-soft' : ''}`} onClick={() => handleEdit(item)}>
                   <td className="px-2 py-3" onClick={(e) => e.stopPropagation()}>
-                    <label className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] xl:min-w-0 xl:min-h-0">
+                    <label className="relative inline-flex items-center justify-center min-w-[44px] min-h-[44px] xl:min-w-0 xl:min-h-0">
                       <input
                         type="checkbox"
                         checked={selectedItemIds.has(item.id)}
@@ -631,8 +635,12 @@ export default function ItemsPage() {
                           else next.delete(item.id)
                           setSelectedItemIds(next)
                         }}
-                        className="rounded"
+                        className="peer absolute inset-0 m-0 h-[44px] w-[44px] cursor-pointer opacity-0"
                         aria-label={t('items.selectItem', { name: item.name })}
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none h-3.5 w-3.5 rounded border border-pp-border-strong bg-pp-surface peer-checked:border-pp-primary peer-checked:bg-pp-primary peer-focus-visible:ring-2 peer-focus-visible:ring-pp-ring peer-focus-visible:ring-offset-2"
                       />
                     </label>
                   </td>
@@ -678,7 +686,7 @@ export default function ItemsPage() {
                         type="button"
                         onClick={(e) => { e.stopPropagation(); viewWarehouseStock(item.id) }}
                         aria-label={t('items.viewWarehouseStock', { name: item.name })}
-                        className="min-h-[44px] xl:min-h-0 text-pp-primary font-medium hover:underline flex items-center gap-1 ms-auto"
+                        className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-pp-primary font-medium hover:underline flex items-center gap-1 ms-auto"
                       >
                         {formatting.formatQuantity(item.currentStock)}
                         <Warehouse size={14} />
@@ -695,7 +703,7 @@ export default function ItemsPage() {
                         type="button"
                         onClick={(e) => { e.stopPropagation(); viewReservations(item.id) }}
                         aria-label={t('items.viewReservations', { name: item.name })}
-                        className="min-h-[44px] xl:min-h-0 text-pp-warning font-medium hover:underline flex items-center gap-1 ms-auto"
+                        className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-pp-warning font-medium hover:underline flex items-center gap-1 ms-auto"
                       >
                         {formatting.formatQuantity(item.reservedStock)}
                         <Eye size={14} />

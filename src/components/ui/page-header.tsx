@@ -164,6 +164,9 @@ export function PageTabs({ tabs, activeTab, onTabChange, className }: PageTabsPr
             onClick={() => onTabChange(tab.id)}
             className={cn(
               'relative py-2 px-1 text-sm font-medium transition-colors',
+              // Below the desktop every control a finger has to find is a
+              // target of at least 44 px (the rule of the owner, 2026-12-03).
+              'max-xl:min-h-[44px] max-xl:inline-flex max-xl:items-center',
               'focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500',
               activeTab === tab.id
                 ? 'text-blue-600 dark:text-blue-400'

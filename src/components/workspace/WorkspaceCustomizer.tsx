@@ -2,10 +2,12 @@
 
 import { useState, useCallback, useRef, useEffect } from 'react'
 import { useTranslations } from 'next-intl'
+import { useSession } from 'next-auth/react'
 import { X, Plus, Check, RotateCcw, GripVertical, Maximize2, ArrowLeft } from 'lucide-react'
 import type { WorkspaceConfig, WorkspaceBlock, WorkspaceBlockType, MetricValues } from '@/lib/workspace/types'
 import { getIcon } from './icon-map'
 import { getMetricKeys, getChartKeys, getQuickListKeys } from './add-block-options'
+import { usePermission } from '@/hooks/usePermission'
 
 // Block renderer - imported lazily to avoid circular deps
 import { HeadingBlock } from './blocks/HeadingBlock'
@@ -545,7 +547,15 @@ function AddBlockPanel({ onAdd, onClose }: AddBlockPanelProps) {
     if (block) onAdd(block)
   }
 
-  const metricOptions = getMetricKeys()
+  // The appointments belong to the module of the service center: the option
+  // of their card is hidden from the companies that do not own the module and
+  // from the persons that do not manage the appointments.
+  const { data: session } = useSession()
+  const canManageAppointments = usePermission('manageAppointments')
+  const metricOptions = getMetricKeys({
+    businessType: session?.user?.businessType,
+    canManageAppointments,
+  })
   const chartOptions = getChartKeys()
   const listOptions = getQuickListKeys()
 

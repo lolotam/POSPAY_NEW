@@ -13,6 +13,7 @@ import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateCommissionRateSchema } from '@/lib/validation/schemas/commissions'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { requireNonSalonBusinessType } from '@/lib/commissions/salon-guard'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 // GET single commission rate
@@ -29,6 +30,12 @@ export async function GET(
     // who manage commissions; staff read their own through /api/my/commissions.
     const permError = requirePermission(session, 'manageCommissions')
     if (permError) return permError
+
+    // The legacy engine of the commissions belongs to the companies that do
+    // not run the engine of the salon: a salon gets 404 and never learns that
+    // the route exists.
+    const businessRefusal = requireNonSalonBusinessType(session.user.businessType)
+    if (businessRefusal) return businessRefusal
 
     const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
@@ -83,6 +90,12 @@ export async function PUT(
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session!))
+
+      // The legacy engine of the commissions does not belong to a salon: the
+      // refusal of the business type comes after the refusals of the person
+      // (403) and before the body of the request (400).
+      const businessRefusal = requireNonSalonBusinessType(session!.user.businessType)
+      if (businessRefusal) return businessRefusal
 
       const paramsParsed = validateParams(await params, idParamSchema)
       if (!paramsParsed.success) return paramsParsed.response
@@ -232,6 +245,12 @@ export async function DELETE(
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session!))
+
+      // The legacy engine of the commissions does not belong to a salon: the
+      // refusal of the business type comes after the refusals of the person
+      // (403) and before the body of the request (400).
+      const businessRefusal = requireNonSalonBusinessType(session!.user.businessType)
+      if (businessRefusal) return businessRefusal
 
       const paramsParsed = validateParams(await params, idParamSchema)
       if (!paramsParsed.success) return paramsParsed.response

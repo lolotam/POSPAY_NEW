@@ -127,9 +127,30 @@ async function actAs(userId: string, tenantId: string): Promise<Salon46Session> 
   return session
 }
 
+/**
+ * The business type of the company of the test.
+ *
+ * The legacy engine of the commissions (the rates, the matrix, the payouts)
+ * belongs to the companies that do NOT run the engine of the salon (the plans
+ * and the statements). The legacy success tests of this file therefore run on
+ * a retail company, and a test that needs the engine of the salon switches
+ * the company back to a salon.
+ *
+ * The session of the request carries the business type of the company, so the
+ * switch is followed by another actAs.
+ */
+async function setBusinessType(businessType: 'salon' | 'retail'): Promise<void> {
+  await fixture.query(
+    'UPDATE public.tenants SET business_type = $2 WHERE id = $1',
+    [ids.tenantA, businessType],
+  )
+}
+
 const PAYOUTS_ROUTE = '@/app/api/commission-payouts/route'
 const PAYOUT_ROUTE = '@/app/api/commission-payouts/[id]/route'
 const OPTIONS_ROUTE = '@/app/api/commission-payouts/options/route'
+const RATES_ROUTE = '@/app/api/commission-rates/route'
+const COMMISSION_ROUTE = '@/app/api/commissions/[id]/route'
 const MY_ROUTE = '@/app/api/my/commissions/route'
 const SALON_LIST_ROUTE = '@/app/api/salon-statements/route'
 const SALON_STAFF_ROUTE = '@/app/api/salon-statements/staff/route'
@@ -230,6 +251,14 @@ async function listOptions(): Promise<Response> {
   return callRoute(OPTIONS_ROUTE, 'GET', getRequest('/api/commission-payouts/options'))
 }
 
+async function listRates(search = ''): Promise<Response> {
+  return callRoute(RATES_ROUTE, 'GET', getRequest('/api/commission-rates' + search))
+}
+
+async function getCommission(id: string): Promise<Response> {
+  return callRoute(COMMISSION_ROUTE, 'GET', getRequest('/api/commissions/' + id), { id })
+}
+
 async function listMyCommissions(search: string): Promise<Response> {
   return callRoute(MY_ROUTE, 'GET', getRequest('/api/my/commissions' + search))
 }
@@ -299,6 +328,10 @@ describe('station 4.6 US5: the auto-service payouts keep their outcomes and neve
   beforeEach(async () => {
     jest.clearAllMocks()
     fixture = await createSalon46Fixture({ migrations: 'all' })
+    // The legacy engine of the commissions does not belong to a salon: the
+    // company of this suite is a retail one, and the tests that need the
+    // engine of the salon switch it back.
+    await setBusinessType('retail')
     const basePool = pgliteAsPool(fixture.pglite)
     testPool = {
       connect: () => basePool.connect(),
@@ -539,6 +572,11 @@ describe('station 4.6 US5: the auto-service payouts keep their outcomes and neve
       amount: '100.000',
     })
 
+    // The engine of the salon belongs to a salon company: the company of the
+    // test switches back before the statement is prepared.
+    await setBusinessType('salon')
+    await actAs(ids.managerA, ids.tenantA)
+
     const prepared = await callRoute(
       SALON_LIST_ROUTE,
       'POST',
@@ -579,6 +617,9 @@ describe('station 4.6 US5: the auto-service payouts keep their outcomes and neve
     )
     expect(before).toHaveLength(2)
 
+    // The engine of the salon belongs to a salon company.
+    await setBusinessType('salon')
+
     fixture.setOperationInstant('2026-11-10T09:00:00.000Z')
     await fixture.postEarn({
       tenantId: ids.tenantA,
@@ -608,7 +649,12 @@ describe('station 4.6 US5: the auto-service payouts keep their outcomes and neve
     )
     expect(claimed).toEqual([{ rows: 0 }])
 
-    // The legacy history still sees nothing to pay.
+    // The legacy history still sees nothing to pay. It belongs to the
+    // companies that do not run the engine of the salon, so the company of
+    // the test switches back to a retail one.
+    await setBusinessType('retail')
+    await actAs(ids.dualA, ids.tenantA)
+
     const list = await listPayouts()
     const listBody = (await list.json()) as { pagination: { total: number } }
     expect(listBody.pagination.total).toBe(0)
@@ -651,6 +697,9 @@ describe('station 4.6 US5: the auto-service payouts keep their outcomes and neve
         ' FROM public.salary_slips ORDER BY id',
     )
     expect(slipsBefore).toHaveLength(1)
+
+    // The engine of the salon belongs to a salon company.
+    await setBusinessType('salon')
 
     fixture.setOperationInstant('2026-11-10T09:00:00.000Z')
     await fixture.postEarn({
@@ -703,6 +752,10 @@ describe('station 4.6 US5: the auto-service payouts keep their outcomes and neve
       amount: '100.000',
     })
 
+    // The engine of the salon belongs to a salon company.
+    await setBusinessType('salon')
+    await actAs(ids.managerA, ids.tenantA)
+
     const staff = await callRoute(SALON_STAFF_ROUTE, 'GET', getRequest('/api/salon-statements/staff'))
     expect(staff.status).toBe(200)
     const staffBody = (await staff.json()) as {
@@ -732,5 +785,73 @@ describe('station 4.6 US5: the auto-service payouts keep their outcomes and neve
       [ids.formerA],
     )
     expect(commissions).toEqual([{ payout_id: null, status: 'approved' }])
+  })
+
+  it('answers 404 to a salon on every route of the legacy engine', async () => {
+    const payoutId = await fixture.seedLegacyPayout({
+      id: '0000d003-1111-4111-8111-111111114604',
+      tenantId: ids.tenantA,
+      payoutNo: 'PAY-000930',
+      userId: ids.stylistA,
+      totalAmount: '25.000',
+      commissionsCount: 3,
+      status: 'approved',
+      createdBy: ids.managerA,
+      createdAt: '2026-11-01T07:00:00.000Z',
+    })
+
+    // The legacy engine of the commissions belongs to the companies that do
+    // NOT run the engine of the salon: a salon gets 404 on every route of the
+    // legacy family, and it never learns that the route exists.
+    await setBusinessType('salon')
+    await actAs(ids.managerA, ids.tenantA)
+
+    expect((await listPayouts()).status).toBe(404)
+    expect((await listOptions()).status).toBe(404)
+    expect((await createPayout(ids.stylistA)).status).toBe(404)
+    expect((await getPayout(payoutId)).status).toBe(404)
+    expect((await updatePayout(payoutId, { status: 'approved' })).status).toBe(404)
+  })
+
+  it('answers 403 to a cashier of a salon on the routes of the legacy engine, and never 404', async () => {
+    // The refusal of the PERSON comes before the refusal of the BUSINESS
+    // TYPE: a cashier of a salon does not hold manageCommissions, so the
+    // route refuses him with 403 and never answers 404. A 404 would tell him
+    // that the route of the legacy engine does not exist, and the order of
+    // the two refusals says the opposite: the route exists, he may not read
+    // it.
+    const commissionId = await seedCommission({
+      userId: ids.stylistA,
+      amount: '100.000',
+      commissionAmount: '10.000',
+    })
+
+    await setBusinessType('salon')
+    await actAs(ids.nobodyA, ids.tenantA)
+
+    for (const response of [
+      await listPayouts(),
+      await listRates(),
+      await getCommission(commissionId),
+    ]) {
+      expect(response.status).toBe(403)
+      const body = (await response.json()) as { error: string }
+      expect(body.error).toBe('Insufficient permissions')
+      expect(body.error).not.toBe('Not found')
+    }
+  })
+
+  it('answers the legacy engine of a retail company and never of a salon', async () => {
+    await seedCommission({ userId: ids.stylistA, amount: '100.000', commissionAmount: '10.000' })
+
+    // A retail company runs the legacy engine: the routes of the family
+    // answer as they always did.
+    await setBusinessType('retail')
+    await actAs(ids.managerA, ids.tenantA)
+
+    const list = await listPayouts()
+    expect(list.status).toBe(200)
+    const options = await listOptions()
+    expect(options.status).toBe(200)
   })
 })

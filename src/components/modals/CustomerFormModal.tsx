@@ -104,18 +104,23 @@ export function CustomerFormModal({ isOpen, onClose, onSaved, editCustomer, init
   const isAutoService = businessType === 'auto_service' || businessType === 'dealership'
   // The business-type customer terms keep the English contract of
   // `src/lib/terminology.ts` and are translated at this render site.
+  // The terms of the salon travel with the company context
+  // (settings.salonTerms), so they win over the terms of the other business
+  // types: the sidebar says "the clients" and the dialog says the same word.
   const customerTerm =
-    businessType === 'restaurant' ? t('business.restaurant.customer')
+    company?.terms?.customer ??
+    (businessType === 'restaurant' ? t('business.restaurant.customer')
       : businessType === 'supermarket' ? t('business.supermarket.customer')
         : businessType === 'auto_service' ? t('business.auto_service.customer')
           : businessType === 'dealership' ? t('business.dealership.customer')
-            : t('business.retail.customer')
+            : t('business.retail.customer'))
   const newCustomerTerm =
-    businessType === 'restaurant' ? t('business.restaurant.newCustomer')
+    company?.terms?.newCustomer ??
+    (businessType === 'restaurant' ? t('business.restaurant.newCustomer')
       : businessType === 'supermarket' ? t('business.supermarket.newCustomer')
         : businessType === 'auto_service' ? t('business.auto_service.newCustomer')
           : businessType === 'dealership' ? t('business.dealership.newCustomer')
-            : t('business.retail.newCustomer')
+            : t('business.retail.newCustomer'))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [activeTab, setActiveTab] = useState<TabType>('basic')
