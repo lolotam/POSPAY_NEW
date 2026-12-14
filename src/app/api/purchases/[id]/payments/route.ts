@@ -231,6 +231,17 @@ export async function POST(
       return { error: NextResponse.json({ error: 'Purchase is already fully paid' }, { status: 400 }) }
     }
 
+    // The supplier of the invoice must belong to the company: a reference to
+    // a supplier of another company would skip the balance and still record
+    // the payment (T105 batch A review). Checked before any write.
+    if (purchase.supplierId) {
+      const [ownSupplier] = await tx.select({ id: suppliers.id }).from(suppliers)
+        .where(and(eq(suppliers.id, purchase.supplierId), eq(suppliers.tenantId, session.user.tenantId)))
+      if (!ownSupplier) {
+        return { error: NextResponse.json({ error: 'The supplier of this purchase was not found' }, { status: 409 }) }
+      }
+    }
+
     const totalAmountStr = subMoney(purchase.total, '0', currency)
     const currentPaidStr = subMoney(purchase.paidAmount, '0', currency)
     const remainingStr = subMoney(totalAmountStr, currentPaidStr, currency)

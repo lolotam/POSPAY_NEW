@@ -55,6 +55,7 @@ const JE_B = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaa105b1'
 const JE_ITEM_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbb105b1'
 const SHARED_ACCOUNT = 'cccccccc-cccc-4ccc-8ccc-ccccccc105c1'
 const USER_B = '22222222-2222-4222-8222-2222222105b1'
+const PURCHASE_A_FOREIGN_SUPPLIER = '77777777-7777-4777-8777-7777777105a2'
 
 const params = (id: string) => ({ params: Promise.resolve({ id }) })
 
@@ -93,6 +94,10 @@ describe('T105 batch A: the id of another company finds nothing (PGlite, RLS off
         id: PURCHASE_A, tenantId: TENANT_A, purchaseNo: 'PI-A-1', branchId: BRANCH.A, supplierId: SUPPLIER_A,
         warehouseId: WH_A, status: 'pending', total: '20.000', paidAmount: '0',
       })
+      await tx.insert(schema.purchases).values({
+        id: PURCHASE_A_FOREIGN_SUPPLIER, tenantId: TENANT_A, purchaseNo: 'PI-A-2', branchId: BRANCH.A, supplierId: SUPPLIER_B,
+        warehouseId: WH_A, status: 'pending', total: '20.000', paidAmount: '0',
+      })
       await tx.insert(schema.items).values({ id: ITEM_B, tenantId: TENANT_B, name: 'Secret item of B', costPrice: '7.000', sellingPrice: '9.000' })
       await tx.insert(schema.warehouseStock).values({ tenantId: TENANT_A, warehouseId: WH_A, itemId: ITEM_B, currentStock: '3' })
       await tx.insert(schema.chartOfAccounts).values({ id: ACCOUNT_B, tenantId: TENANT_B, name: 'Bank B', accountNumber: '1100', rootType: 'asset', accountType: 'bank' })
@@ -114,7 +119,7 @@ describe('T105 batch A: the id of another company finds nothing (PGlite, RLS off
 
   it("does not list the payments of another company's purchase", async () => {
     const response = await getPurchasePayments(new NextRequest(`http://localhost/api/purchases/${PURCHASE_B}/payments`), params(PURCHASE_B))
-    expect(response.status).toBe(404)
+    expect(response!.status).toBe(404)
   })
 
   it("does not record a payment on another company's purchase", async () => {
@@ -122,21 +127,33 @@ describe('T105 batch A: the id of another company finds nothing (PGlite, RLS off
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ amount: '10.000', paymentMethod: 'cash' }),
     }), params(PURCHASE_B))
-    expect(response.status).toBe(404)
+    expect(response!.status).toBe(404)
     const [row] = await withoutTenant((tx) => tx.select({ paidAmount: schema.purchases.paidAmount }).from(schema.purchases).where(eq(schema.purchases.id, PURCHASE_B)))
     expect(Number(row.paidAmount)).toBe(0)
   })
 
   it('lists the payments of its own purchase without the journal entry of another company', async () => {
     const response = await getPurchasePayments(new NextRequest(`http://localhost/api/purchases/${PURCHASE_A}/payments`), params(PURCHASE_A))
-    expect(response.status).toBe(200)
-    expect(JSON.stringify(await response.json())).not.toContain('JE-B-SECRET')
+    expect(response!.status).toBe(200)
+    expect(JSON.stringify(await response!.json())).not.toContain('JE-B-SECRET')
   })
 
   it("lists its own warehouse stock without the item details of another company", async () => {
     const response = await getWarehouseStock(new NextRequest(`http://localhost/api/warehouses/${WH_A}/stock`), params(WH_A))
-    expect(response.status).toBe(200)
-    expect(JSON.stringify(await response.json())).not.toContain('Secret item of B')
+    expect(response!.status).toBe(200)
+    const body = await response!.json()
+    expect(JSON.stringify(body)).not.toContain('Secret item of B')
+    expect(body.pagination.total).toBe(0)
+  })
+
+  it('refuses a payment on its own purchase whose supplier belongs to another company', async () => {
+    const response = await recordPurchasePayment(new NextRequest(`http://localhost/api/purchases/${PURCHASE_A_FOREIGN_SUPPLIER}/payments`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ amount: '10.000', paymentMethod: 'cash' }),
+    }), params(PURCHASE_A_FOREIGN_SUPPLIER))
+    expect(response!.status).toBe(409)
+    const [row] = await withoutTenant((tx) => tx.select({ paidAmount: schema.purchases.paidAmount }).from(schema.purchases).where(eq(schema.purchases.id, PURCHASE_A_FOREIGN_SUPPLIER)))
+    expect(Number(row.paidAmount)).toBe(0)
   })
 
   it('does not resolve the session user to the member row of another company', async () => {
@@ -146,6 +163,6 @@ describe('T105 batch A: the id of another company finds nothing (PGlite, RLS off
 
   it("does not read the stock of another company's warehouse", async () => {
     const response = await getWarehouseStock(new NextRequest(`http://localhost/api/warehouses/${WH_B}/stock`), params(WH_B))
-    expect(response.status).toBe(404)
+    expect(response!.status).toBe(404)
   })
 })

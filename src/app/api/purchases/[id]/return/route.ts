@@ -108,6 +108,16 @@ export async function POST(
         return { error: NextResponse.json({ error: 'Cannot return items from a draft or cancelled purchase' }, { status: 400 }) }
       }
 
+      // The supplier of the invoice must belong to the company, checked
+      // before any write (T105 batch A review).
+      if (originalPurchase.supplierId) {
+        const [ownSupplier] = await tx.select({ id: suppliers.id }).from(suppliers)
+          .where(and(eq(suppliers.id, originalPurchase.supplierId), eq(suppliers.tenantId, session.user.tenantId)))
+        if (!ownSupplier) {
+          return { error: NextResponse.json({ error: 'The supplier of this purchase was not found' }, { status: 409 }) }
+        }
+      }
+
       // The currency of the tenant decides the number of decimals of every amount.
       const currency = await getTenantCurrency(tx, session.user.tenantId)
 
