@@ -10,6 +10,10 @@
  * screen can show the sentence in the language of the cashier instead of the
  * prose of the server (the code is in the catalogue of the errors, in both
  * languages).
+ *
+ * The refusal is an ALLOW list, not a list of the methods that pay out: only
+ * the store credit may be named, and every other method is a payout. A method
+ * the list of the payouts does not know is a payout too (fix round 1, item 5).
  */
 
 /** The code of the refusal of a payout. */
@@ -20,12 +24,10 @@ export const LAYAWAY_PAYOUT_REFUSED_MESSAGE =
   'The money of a cancelled or forfeited layaway goes back to the store credit of the customer. No cash, card or bank payout is possible.'
 
 /**
- * The methods that pay money out of the store.
- *
- * The store credit is not one of them: it is a liability of the company, not
- * money that leaves a drawer.
+ * The only method the money of a layaway may be paid back with: the store
+ * credit of the customer.
  */
-const PAYOUT_METHODS = ['cash', 'card', 'bank_transfer', 'knet', 'online', 'gift_card']
+export const LAYAWAY_STORE_CREDIT_METHOD = 'credit'
 
 /** A request that asks for a payout of the money of a layaway. */
 export interface LayawayPayoutRequest {
@@ -60,15 +62,86 @@ export function layawayPayoutRefusal(
 ): { error: string; code: string } | null {
   const refusal = { error: LAYAWAY_PAYOUT_REFUSED_MESSAGE, code: LAYAWAY_PAYOUT_REFUSED }
 
+  // The money that does not go back to the credit of the customer is money
+  // that leaves the store.
   if (request.refundToCredit === false) return refusal
 
-  const method = request.refundMethod?.trim().toLowerCase()
-  if (method && PAYOUT_METHODS.includes(method)) return refusal
+  // The method the money is paid back with: only the store credit is allowed.
+  // Every other method is a payout, and a method that is not even a known
+  // one is a payout too.
+  const method =
+    typeof request.refundMethod === 'string'
+      ? request.refundMethod.trim().toLowerCase()
+      : ''
+  if (method !== '' && method !== LAYAWAY_STORE_CREDIT_METHOD) return refusal
 
-  if (!options.allowRefundAmount) {
-    const amount = request.refundAmount
-    if (amount !== undefined && amount !== null && Number(amount) > 0) return refusal
+  // The amount of the money that is paid back: the cancellation pays the
+  // whole amount to the credit of the customer, so an amount in the request
+  // is a request for a payout.
+  if (
+    !options.allowRefundAmount &&
+    request.refundAmount !== undefined &&
+    request.refundAmount !== null
+  ) {
+    return refusal
   }
 
   return null
+}
+
+/**
+ * The refusal of a request that asks for a payout, read from the RAW body of
+ * the request.
+ *
+ * The validation of a request strips the fields it does not know and drops
+ * the empty values, so a field that asks for a payout can be gone by the time
+ * the parsed body is read. The raw body IS the request: the refusal looks at
+ * it, and a request that names a payout never reaches the validation.
+ *
+ * The raw body is a plain object: a body that is not one carries no field
+ * that could ask for a payout.
+ */
+export function layawayPayoutRefusalFromRaw(
+  raw: unknown,
+  options: LayawayPayoutOptions = {},
+): { error: string; code: string } | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const body = raw as Record<string, unknown>
+
+  const refusal = { error: LAYAWAY_PAYOUT_REFUSED_MESSAGE, code: LAYAWAY_PAYOUT_REFUSED }
+
+  if (body.refundToCredit === false) return refusal
+
+  const method =
+    typeof body.refundMethod === 'string' ? body.refundMethod.trim().toLowerCase() : ''
+  if (method !== '' && method !== LAYAWAY_STORE_CREDIT_METHOD) return refusal
+
+  if (
+    !options.allowRefundAmount &&
+    'refundAmount' in body &&
+    body.refundAmount !== undefined
+  ) {
+    return refusal
+  }
+
+  return null
+}
+
+/**
+ * The refusal of a request that asks for a payout, read from the RAW body of
+ * a request that carries a given status.
+ *
+ * A route that answers more than one thing (the cancellation of a layaway
+ * and the edit of its notes, for instance) refuses a payout only for the
+ * request that pays out: the raw body says which of them it is.
+ */
+export function layawayPayoutRefusalForStatus(
+  raw: unknown,
+  status: string,
+  options: LayawayPayoutOptions = {},
+): { error: string; code: string } | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const body = raw as Record<string, unknown>
+  if (body.status !== status) return null
+  return layawayPayoutRefusalFromRaw(raw, options)
 }

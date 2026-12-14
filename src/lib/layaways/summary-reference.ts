@@ -14,6 +14,17 @@
  */
 export const LAYAWAY_SUMMARY_REFERENCE_PREFIX = 'LAYAWAY_SUMMARY:'
 
+/**
+ * The length of the prefix.
+ *
+ * The readers that match the marker in SQL do it with
+ * `left(reference, LAYAWAY_SUMMARY_REFERENCE_PREFIX_LENGTH)`, so the prefix
+ * is matched LITERALLY: the underscore and the percent sign of the prefix
+ * are not wildcards of a LIKE, and a row whose reference is
+ * `LAYAWAYXSUMMARY:LAY-000001` is never a summary.
+ */
+export const LAYAWAY_SUMMARY_REFERENCE_PREFIX_LENGTH = LAYAWAY_SUMMARY_REFERENCE_PREFIX.length
+
 /** The reference of the summary payment row of a layaway. */
 export function layawaySummaryReference(layawayNo: string): string {
   return `${LAYAWAY_SUMMARY_REFERENCE_PREFIX}${layawayNo}`
@@ -28,6 +39,25 @@ export function layawaySummaryReference(layawayNo: string): string {
  */
 export function isLayawaySummaryReference(reference: string | null | undefined): boolean {
   return typeof reference === 'string' && reference.startsWith(LAYAWAY_SUMMARY_REFERENCE_PREFIX)
+}
+
+/**
+ * Whether a payment row is the summary of a completed layaway.
+ *
+ * The reference alone is not enough: it is free text, and a cashier may type
+ * the very same words on a receipt of their own. The row of the system is
+ * recognised by its reference AND by the receiver it does not have
+ * (`receivedBy IS NULL`), exactly the way the row that pins the money of the
+ * header of a sale is recognised (`isLegacyHeaderPinRow` in
+ * `src/lib/utils/pos-calculations.ts`): no receipt of a person ever carries
+ * no receiver.
+ */
+export function isLayawaySummaryRow(row: {
+  reference?: string | null
+  receivedBy?: string | null
+}): boolean {
+  if (!isLayawaySummaryReference(row.reference)) return false
+  return row.receivedBy === null || row.receivedBy === undefined
 }
 
 /**

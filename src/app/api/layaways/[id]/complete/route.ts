@@ -11,12 +11,10 @@ import { requireAccountingConfig, requireCustomerAdvancesAccount } from '@/lib/a
 import type { TaxBreakdownItem } from '@/lib/utils/tax-template'
 import { toTaxBreakdownJson } from '@/lib/utils/tax-template'
 import { logError } from '@/lib/ai/error-logger'
-import { addMoney, mulMoney, subMoney, toDbAmount } from '@/lib/money'
+import { addMoney, compareMoney, mulMoney, toDbAmount } from '@/lib/money'
 import { moneyNumber, moneyText } from '@/lib/utils/money-values'
-import { roundDecimalValue } from '@/lib/utils/round'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { requireQuota } from '@/lib/db/storage-quota'
-import { recalculateDocumentTax } from '@/lib/utils/tax-recalculate'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { layawayCompleteSchema } from '@/lib/validation/schemas/layaways'
@@ -29,6 +27,12 @@ import { HierarchyConflictError } from '@/lib/branches/errors'
 import { paymentInsert, salesInsert, stockMovementInsert } from '@/lib/branches/inserts'
 import { isLayawayPaidInFull, layawayBalanceDue } from '@/lib/layaways/paid-in-full'
 import { layawaySummaryReference, summariseLayawayReceipts } from '@/lib/layaways/summary-payment'
+
+/**
+ * The breakdown of the tax as it is stored in a JSONB column: the amounts are
+ * decimal text, and the helper of the tax writes it back exactly as it is.
+ */
+type StoredTaxBreakdown = Parameters<typeof toTaxBreakdownJson>[0]
 
 // POST complete a layaway (convert to sale)
 export async function POST(
@@ -124,6 +128,32 @@ export async function POST(
       }
     }
 
+    // The sale of a layaway is settled with the advance of the customer,
+    // so the company needs the account of the advance: without it the voucher
+    // of the sale would leave the receivable of the sale open.
+    //
+    // The check runs UNDER the lock of the layaway and BEFORE the first
+    // write of this route (the counter of the invoice, the sale, its lines,
+    // the stock and the summary): a company without the account is refused
+    // with nothing written at all (fix round 1, item 1).
+    const advanceAccountError = await requireCustomerAdvancesAccount(tx, session.user.tenantId)
+    if (advanceAccountError) return { error: advanceAccountError }
+
+    // The money that paid the contract is the money of the contract.
+    //
+    // The completion settles the sale with the advance of the customer, and
+    // the advance is the total of the contract: the invoice and the advance
+    // have to be the same amount, or the receivable of the sale would stay
+    // open. A contract whose payments do not add up to its total is refused
+    // before any write (fix round 1, item 2).
+    if (compareMoney(paidText, totalText, currency) !== 0) {
+      return {
+        error: NextResponse.json({
+          error: `The payments of this layaway (${paidText}) do not add up to its total (${totalText}).`
+        }, { status: 400 })
+      }
+    }
+
     // Get layaway items
     const layawayItemsData = await tx
       .select({
@@ -132,6 +162,12 @@ export async function POST(
         itemName: layawayItems.itemName,
         quantity: layawayItems.quantity,
         unitPrice: layawayItems.unitPrice,
+        // The tax of the line is stored with the line of the contract
+        // (P6/R06): the completion writes the invoice of the contract at the
+        // prices and the taxes the contract carries.
+        taxRate: layawayItems.taxRate,
+        taxAmount: layawayItems.taxAmount,
+        taxBreakdown: layawayItems.taxBreakdown,
         total: layawayItems.total,
       })
       .from(layawayItems)
@@ -329,21 +365,17 @@ export async function POST(
       }
     }
 
-    // Calculate per-item tax using template system for the sale
-    const lineItems = layawayItemsData.map(item => ({
-      itemId: item.itemId,
-      lineTotal: mulMoney(item.quantity, item.unitPrice, currency),
-    }))
-    const taxCalcResult = await recalculateDocumentTax(tx, session.user.tenantId, lineItems, { type: 'sales' })
-
-    // Use template values if available, otherwise use stored layaway values
-    const saleTaxBreakdown = taxCalcResult.taxBreakdown
-    const hasTemplateTax = !!(taxCalcResult.taxBreakdown && taxCalcResult.taxBreakdown.length > 0)
-    const saleSubtotal = hasTemplateTax ? moneyText(taxCalcResult.subtotal, currency) : moneyText(layaway.subtotal, currency)
-    const saleTaxAmount = hasTemplateTax ? moneyText(taxCalcResult.totalTax, currency) : moneyText(layaway.taxAmount, currency)
-    const saleTotal = hasTemplateTax
-      ? addMoney(taxCalcResult.subtotal, taxCalcResult.totalTax, currency)
-      : moneyText(layaway.total, currency)
+    // The price of the sale is the price of the contract (P6, R06).
+    //
+    // The amounts of the contract were fixed when it was created: the
+    // subtotal, the tax, the total and the breakdown of the tax are the ones
+    // the contract carries. A template that changed in the meantime never
+    // reprices a contract, and the tax that is already inside the prices is
+    // never added a second time.
+    const saleSubtotal = moneyText(layaway.subtotal, currency)
+    const saleTaxAmount = moneyText(layaway.taxAmount, currency)
+    const saleTotal = moneyText(layaway.total, currency)
+    const saleTaxBreakdown = (layaway.taxBreakdown ?? null) as unknown as TaxBreakdownItem[] | null
 
     // Lock order (station 1.10, F4/F6/F7): document -> customer ->
     // nextCounterNumber -> the insert of the sale -> the usage row. The row of
@@ -410,13 +442,9 @@ export async function POST(
       const item = layawayItemsData[idx]
       // A quantity is not money.
       const quantity = parseFloat(item.quantity)
-      const perItem = taxCalcResult.perItemTax[idx]
-      const itemTaxAmount = perItem ? perItem.taxAmount : 0
-      const itemLineTotal = mulMoney(item.quantity, item.unitPrice, currency)
-      // The tax rate is a percentage, not money.
-      const itemTaxRate = Number(itemLineTotal) > 0
-        ? roundDecimalValue((itemTaxAmount / Number(itemLineTotal)) * 100, 2)
-        : 0
+      // The tax of the line is the tax the contract stored for it (P6/R06).
+      const itemTaxAmount = moneyText(item.taxAmount, currency)
+      const itemTaxRate = item.taxRate
 
       // Create sale item with per-item tax
       await tx.insert(saleItems).values({
@@ -426,9 +454,9 @@ export async function POST(
         itemName: item.itemName,
         quantity: item.quantity, // A quantity is not money
         unitPrice: toDbAmount(item.unitPrice, currency, { integerDigits: 11 }),
-        taxRate: String(itemTaxRate),
+        taxRate: itemTaxRate,
         taxAmount: toDbAmount(itemTaxAmount, currency, { integerDigits: 13 }),
-        taxBreakdown: toTaxBreakdownJson(perItem?.taxBreakdown ?? null),
+        taxBreakdown: toTaxBreakdownJson(item.taxBreakdown as StoredTaxBreakdown),
         total: toDbAmount(item.total, currency, { integerDigits: 11 }),
       })
 
@@ -525,12 +553,6 @@ export async function POST(
       receivedBy: null,
     }))
 
-    // The sale of a layaway is settled with the advance of the customer,
-    // so the company needs the account of the advance: without it the voucher
-    // of the sale would leave the receivable of the sale open.
-    const advanceAccountError = await requireCustomerAdvancesAccount(tx, session.user.tenantId)
-    if (advanceAccountError) return { error: advanceAccountError }
-
     // Post sale to GL (revenue, tax, COGS)
     //
     // The completion receives ZERO new money (R06): the money of the layaway
@@ -539,19 +561,21 @@ export async function POST(
     // completion therefore settles the sale with the advance of the customer:
     // it debits Customer Advances and credits the revenue and the tax of the
     // sale, and it moves no cash, no bank and no card.
-    const saleTaxBreakdownForGL = saleTaxBreakdown as TaxBreakdownItem[] | undefined
+    const saleTaxBreakdownForGL = saleTaxBreakdown ?? undefined
     await postSaleToGL(tx, session.user.tenantId, {
       saleId: newSale.id,
       invoiceNumber: invoiceNo,
       saleDate: new Date().toISOString().split('T')[0],
-      subtotal: moneyNumber(saleSubtotal, currency),
-      tax: moneyNumber(saleTaxAmount, currency),
+      subtotal: saleSubtotal,
+      tax: saleTaxAmount,
       discount: 0,
-      total: moneyNumber(saleTotal, currency),
+      total: saleTotal,
       // No money is received at the completion.
       amountPaid: moneyText('0', currency),
-      // The money that paid the sale is the advance the instalments built.
-      creditAmount: moneyText(layaway.paidAmount, currency),
+      // The money that paid the sale is the advance the instalments
+      // built, and it is the total of the contract: the receivable of the
+      // sale nets to zero.
+      creditAmount: saleTotal,
       costOfGoodsSold: moneyNumber(totalCOGS, currency),
       paymentMethod: summaryMethod,
       customerId: layaway.customerId || null,

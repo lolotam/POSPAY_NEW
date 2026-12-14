@@ -108,6 +108,9 @@ export async function POST(request: NextRequest) {
       // Prepare params for navigation/system tools
       const toolParams: Record<string, string> = {
         query: message,
+        // The tenant of the caller: a tool that reads the money of the
+        // company reads it within the tenant of the caller.
+        tenantId,
         businessType,
         userRole,
         companyName: companyInfo.name,

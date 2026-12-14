@@ -1,5 +1,5 @@
 import { and, eq, isNull, or, sql } from 'drizzle-orm'
-import { payments } from '@/lib/db/schema'
+import { payments, sales } from '@/lib/db/schema'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { notLegacyHeaderPinRow } from '@/lib/sales/outstanding'
 import { paymentRowsInTenderOrder } from '@/lib/sales/payment-order'
@@ -49,6 +49,16 @@ export async function readSalePaymentMethods(
       saleId: payments.saleId,
       method: payments.method,
       reference: payments.reference,
+      // The marker of a summary is the reference AND the receiver the row of
+      // the system does not have: a receipt of a cashier that carries the very
+      // same words is a real receipt (fix round 1, item 6).
+      receivedBy: payments.receivedBy,
+      // The customer and the total of the sale of the receipt: the proof
+      // that the summary really stands for the contract it names (fix round
+      // 1, item 6). The sale is read as a part of the row, so the reading of
+      // the page stays ONE query of the payments of the page.
+      customerId: sql<string | null>`(SELECT ${sales.customerId} FROM ${sales} WHERE ${sales.id} = ${payments.saleId} AND ${sales.tenantId} = ${tenantId})`,
+      saleTotal: sql<string | null>`(SELECT ${sales.total} FROM ${sales} WHERE ${sales.id} = ${payments.saleId} AND ${sales.tenantId} = ${tenantId})`,
     })
     .from(payments)
     .where(
@@ -76,11 +86,21 @@ export async function readSalePaymentMethods(
 
   // The summary of a layaway is not a tender: the methods of the invoice are
   // the methods of the receipts the summary stands for (R06, R08).
-  const summaryRows: Array<{ saleId: string; reference: string | null }> = []
+  const summaryRows: Array<{
+    saleId: string
+    reference: string | null
+    customerId: string | null
+    saleTotal: string | null
+  }> = []
 
   for (const row of rows) {
     if (isLayawaySummaryRow(row)) {
-      summaryRows.push({ saleId: row.saleId, reference: row.reference })
+      summaryRows.push({
+        saleId: row.saleId,
+        reference: row.reference,
+        customerId: row.customerId,
+        saleTotal: row.saleTotal,
+      })
       continue
     }
     const methods = methodsBySaleId.get(row.saleId)

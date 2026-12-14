@@ -306,15 +306,27 @@ export async function POST(request: NextRequest) {
       }).returning()
 
       // Add items
-      const layawayItemsData = items.map((item, index) => ({
-        tenantId: session.user.tenantId,
-        layawayId: newLayaway.id,
-        itemId: item.itemId || null,
-        itemName: item.itemName,
-        quantity: item.quantity.toString(), // A quantity is not money
-        unitPrice: toDbAmount(item.unitPrice, currency, { integerDigits: 11 }),
-        total: toDbAmount(itemTotals[index], currency, { integerDigits: 11 }),
-      }))
+      //
+      // The tax of every line is stored with the line (P6/R06): the
+      // completion writes the invoice of the contract at the prices and the
+      // taxes the contract carries, and a template that changed in the
+      // meantime never reprices a contract.
+      const layawayItemsData = items.map((item, index) => {
+        const lineTax = taxResult.perItemTax[index]
+        return {
+          tenantId: session.user.tenantId,
+          layawayId: newLayaway.id,
+          itemId: item.itemId || null,
+          itemName: item.itemName,
+          quantity: item.quantity.toString(), // A quantity is not money
+          unitPrice: toDbAmount(item.unitPrice, currency, { integerDigits: 11 }),
+          taxRate: String(lineTax?.taxRate ?? 0),
+          taxAmount: toDbAmount(moneyText(lineTax?.taxAmount ?? 0, currency), currency, { integerDigits: 13 }),
+          taxTemplateId: lineTax?.taxTemplateId ?? null,
+          taxBreakdown: toTaxBreakdownJson(lineTax?.taxBreakdown ?? null),
+          total: toDbAmount(itemTotals[index], currency, { integerDigits: 11 }),
+        }
+      })
 
       await tx.insert(layawayItems).values(layawayItemsData)
 

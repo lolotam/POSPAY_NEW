@@ -12,7 +12,7 @@ import { updateLayawaySchema } from '@/lib/validation/schemas/layaways'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { layawayPayoutRefusal } from '@/lib/layaways/payout'
+import { layawayPayoutRefusal, layawayPayoutRefusalForStatus } from '@/lib/layaways/payout'
 
 // GET single layaway with items and payments
 export async function GET(
@@ -128,6 +128,24 @@ export async function PUT(
     const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return { error: paramsParsed.response }
     const { id } = paramsParsed.data
+
+    // The RAW body of the request, read before the validation: the
+    // validation strips the fields it does not know and drops the empty
+    // values, so a field that asks for a payout can be gone by the time the
+    // parsed body is read (fix round 1, item 5).
+    const rawBody = await request.clone().json().catch(() => null)
+
+    // A request that cancels a layaway and asks for a payout of the money is
+    // refused before the validation touches it.
+    const rawPayoutRefusal = layawayPayoutRefusalForStatus(rawBody, 'cancelled')
+    if (rawPayoutRefusal) {
+      return {
+        error: NextResponse.json(
+          { error: rawPayoutRefusal.error, code: rawPayoutRefusal.code },
+          { status: 400 },
+        ),
+      }
+    }
 
     const parsed = await validateBody(request, updateLayawaySchema)
     if (!parsed.success) return { error: parsed.response }

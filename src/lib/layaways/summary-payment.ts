@@ -28,9 +28,10 @@ import { layawayPayments, layaways, payments, sales, type PaymentMethod } from '
 import { compareMoney, sumMoney } from '@/lib/money'
 import { moneyText } from '@/lib/utils/money-values'
 import {
-  isLayawaySummaryReference,
+  isLayawaySummaryRow,
   layawayNoOfSummaryReference,
   LAYAWAY_SUMMARY_REFERENCE_PREFIX,
+  LAYAWAY_SUMMARY_REFERENCE_PREFIX_LENGTH,
 } from '@/lib/layaways/summary-reference'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -42,15 +43,26 @@ type DbLike = any
  */
 export {
   LAYAWAY_SUMMARY_REFERENCE_PREFIX,
+  LAYAWAY_SUMMARY_REFERENCE_PREFIX_LENGTH,
   isLayawaySummaryReference,
+  isLayawaySummaryRow,
   layawayNoOfSummaryReference,
   layawaySummaryReference,
 } from '@/lib/layaways/summary-reference'
 
-/** Whether a payment row is the summary of a completed layaway. */
-export function isLayawaySummaryRow(row: { reference?: string | null }): boolean {
-  return isLayawaySummaryReference(row.reference)
-}
+/**
+ * The SQL condition that matches the marker of the summary LITERALLY.
+ *
+ * The prefix of the marker carries an underscore and a colon: a LIKE would
+ * read the underscore as a wildcard and the row of a receipt that carries
+ * `LAYAWAYXSUMMARY:...` would be read as a summary. The prefix is compared
+ * with `left(reference, n)`, so it is the prefix itself and nothing else.
+ *
+ * The row of the system carries no receiver (`receivedBy IS NULL`), so a
+ * receipt of a cashier that carries the very same words is never a summary
+ * (the rule of `isLegacyHeaderPinRow`).
+ */
+const prefixLength = sql.raw(String(LAYAWAY_SUMMARY_REFERENCE_PREFIX_LENGTH))
 
 /**
  * The SQL condition that leaves the summary rows out of a read of the payment
@@ -62,7 +74,7 @@ export function isLayawaySummaryRow(row: { reference?: string | null }): boolean
  * zero because the layaway was paid in full.
  */
 export function notLayawaySummaryRow(): SQL {
-  return sql`(${payments.reference} IS NULL OR ${payments.reference} NOT LIKE ${LAYAWAY_SUMMARY_REFERENCE_PREFIX + '%'})`
+  return sql`(${payments.reference} IS NULL OR left(${payments.reference}, ${prefixLength}) <> ${LAYAWAY_SUMMARY_REFERENCE_PREFIX} OR ${payments.receivedBy} IS NOT NULL)`
 }
 
 /**
@@ -70,7 +82,7 @@ export function notLayawaySummaryRow(): SQL {
  * rows.
  */
 export function layawaySummaryRow(): SQL {
-  return sql`${payments.reference} LIKE ${LAYAWAY_SUMMARY_REFERENCE_PREFIX + '%'}`
+  return sql`left(${payments.reference}, ${prefixLength}) = ${LAYAWAY_SUMMARY_REFERENCE_PREFIX} AND ${payments.receivedBy} IS NULL`
 }
 
 /** One tender of a layaway: the method of a receipt and the amount it carried. */
@@ -170,7 +182,9 @@ export interface LayawaySummaryContextRow extends LayawaySummaryRowInput {
   branchId: string | null
 }
 
-/** The filters of a reader that meets the summaries of a period. */
+/**
+ * The filters of a reader that meets the summaries of a period.
+ */
 export interface LayawaySummaryFilters {
   /** The first day of the period. */
   fromDate?: string
@@ -241,30 +255,90 @@ export async function readLayawaySummaryRows(
   return rows as LayawaySummaryContextRow[]
 }
 
+/** One receipt of a layaway, with the identity it carries. */
+export interface LayawayReceiptDetail {
+  /** The id of the receipt. */
+  id: string
+  /** The method the money of the receipt came in with. */
+  paymentMethod: PaymentMethod
+  /** The amount the receipt carried. */
+  amount: string
+  /** The moment the receipt was taken. */
+  createdAt: Date | null
+}
+
+/** The receipts a summary stands for, and the contract they belong to. */
+export interface LayawaySummaryReceipts {
+  /** The contract the summary stands for. */
+  layawayId: string
+  layawayNo: string
+  /** The receipts of the contract, in the order they were taken. */
+  receipts: LayawayReceiptDetail[]
+}
+
 /**
- * The tenders the summaries of the rows stand for, keyed by the sale.
+ * The sales that carry a summary of a layaway, grouped by the contract the
+ * summary names.
+ *
+ * A summary stands for ONE contract and ONE invoice: when two invoices of the
+ * same company carry the summary of the same layaway, the summary proves
+ * nothing (the reader cannot tell which invoice the instalments belong to),
+ * so no reader may substitute the receipts for it.
+ */
+async function readSummarySalesByLayawayNo(
+  db: DbLike,
+  tenantId: string,
+): Promise<Map<string, Set<string>>> {
+  const rows = await db
+    .select({ saleId: payments.saleId, reference: payments.reference })
+    .from(payments)
+    .innerJoin(sales, and(eq(payments.saleId, sales.id), eq(sales.tenantId, tenantId)))
+    .where(
+      and(
+        eq(payments.tenantId, tenantId),
+        layawaySummaryRow(),
+        // A voided invoice is not an invoice any more: the summary of a voided
+        // invoice proves nothing.
+        sql`${sales.status} != 'void'`,
+      ),
+    )
+
+  const salesByLayawayNo = new Map<string, Set<string>>()
+  for (const row of rows) {
+    const layawayNo = layawayNoOfSummaryReference(row.reference)
+    if (!layawayNo) continue
+    const set = salesByLayawayNo.get(layawayNo) ?? new Set<string>()
+    set.add(row.saleId)
+    salesByLayawayNo.set(layawayNo, set)
+  }
+  return salesByLayawayNo
+}
+
+/**
+ * The receipts the summaries of the rows stand for, keyed by the sale.
  *
  * A summary is only trusted when the contract it names proves it: the layaway
  * exists in the tenant, it is completed, it belongs to the same customer as
- * the sale, its total is the total of the sale and its receipts add up to the
- * amount that was paid. A row that cannot be proven is not a summary of
+ * the sale, its total is the total of the sale, its receipts add up to the
+ * amount that was paid, and exactly ONE invoice of the company carries the
+ * summary of that contract. A row that cannot be proven is not a summary of
  * anything: it stands for no tender at all.
  */
-export async function readLayawaySummaryTenders(
+export async function readLayawaySummaryReceipts(
   db: DbLike,
   tenantId: string,
   rows: readonly LayawaySummaryRowInput[],
   currency: string,
-): Promise<Map<string, LayawayReceiptTender[]>> {
-  const tendersBySaleId = new Map<string, LayawayReceiptTender[]>()
-  if (rows.length === 0) return tendersBySaleId
+): Promise<Map<string, LayawaySummaryReceipts>> {
+  const receiptsBySaleId = new Map<string, LayawaySummaryReceipts>()
+  if (rows.length === 0) return receiptsBySaleId
 
   const layawayNos: string[] = []
   for (const row of rows) {
     const layawayNo = layawayNoOfSummaryReference(row.reference)
     if (layawayNo && !layawayNos.includes(layawayNo)) layawayNos.push(layawayNo)
   }
-  if (layawayNos.length === 0) return tendersBySaleId
+  if (layawayNos.length === 0) return receiptsBySaleId
 
   const contracts = await db
     .select()
@@ -278,9 +352,11 @@ export async function readLayawaySummaryTenders(
 
   const receipts = await db
     .select({
+      id: layawayPayments.id,
       layawayId: layawayPayments.layawayId,
       paymentMethod: layawayPayments.paymentMethod,
       amount: layawayPayments.amount,
+      createdAt: layawayPayments.createdAt,
     })
     .from(layawayPayments)
     .where(
@@ -294,12 +370,21 @@ export async function readLayawaySummaryTenders(
     )
     .orderBy(layawayPayments.createdAt, layawayPayments.id)
 
-  const receiptsByLayawayId = new Map<string, LayawayReceiptRow[]>()
+  const receiptsByLayawayId = new Map<string, LayawayReceiptDetail[]>()
   for (const receipt of receipts) {
     const list = receiptsByLayawayId.get(receipt.layawayId) ?? []
-    list.push({ paymentMethod: receipt.paymentMethod, amount: receipt.amount })
+    list.push({
+      id: receipt.id,
+      paymentMethod: receipt.paymentMethod,
+      amount: receipt.amount,
+      createdAt: receipt.createdAt,
+    })
     receiptsByLayawayId.set(receipt.layawayId, list)
   }
+
+  // The invoices that carry a summary of a contract: exactly one, or the
+  // summary proves nothing.
+  const salesByLayawayNo = await readSummarySalesByLayawayNo(db, tenantId)
 
   for (const row of rows) {
     const layawayNo = layawayNoOfSummaryReference(row.reference)
@@ -311,6 +396,9 @@ export async function readLayawaySummaryTenders(
     if (row.customerId && contract.customerId !== row.customerId) continue
     if (row.saleTotal && compareMoney(contract.total, row.saleTotal, currency) !== 0) continue
 
+    const carryingSales = salesByLayawayNo.get(layawayNo)
+    if (!carryingSales || carryingSales.size !== 1) continue
+
     const contractReceipts = receiptsByLayawayId.get(contract.id) ?? []
     const receiptsTotal = sumMoney(
       contractReceipts.map((receipt) => moneyText(receipt.amount, currency)),
@@ -320,10 +408,38 @@ export async function readLayawaySummaryTenders(
       continue
     }
 
-    const { tenders } = summariseLayawayReceipts(contractReceipts, currency)
-    if (tenders.length === 0) continue
+    receiptsBySaleId.set(row.saleId, {
+      layawayId: contract.id,
+      layawayNo: contract.layawayNo,
+      receipts: contractReceipts,
+    })
+  }
 
-    tendersBySaleId.set(row.saleId, tenders)
+  return receiptsBySaleId
+}
+
+/**
+ * The tenders the summaries of the rows stand for, keyed by the sale.
+ */
+export async function readLayawaySummaryTenders(
+  db: DbLike,
+  tenantId: string,
+  rows: readonly LayawaySummaryRowInput[],
+  currency: string,
+): Promise<Map<string, LayawayReceiptTender[]>> {
+  const tendersBySaleId = new Map<string, LayawayReceiptTender[]>()
+  const receiptsBySaleId = await readLayawaySummaryReceipts(db, tenantId, rows, currency)
+
+  for (const [saleId, receipts] of receiptsBySaleId) {
+    const { tenders } = summariseLayawayReceipts(
+      receipts.receipts.map((receipt) => ({
+        paymentMethod: receipt.paymentMethod,
+        amount: receipt.amount,
+      })),
+      currency,
+    )
+    if (tenders.length === 0) continue
+    tendersBySaleId.set(saleId, tenders)
   }
 
   return tendersBySaleId
@@ -355,4 +471,138 @@ export async function readLayawaySummaryOrigin(
   if (!contract) return null
 
   return { layawayId: contract.id, layawayNo: contract.layawayNo, tenders: found }
+}
+
+/** One payment row of a sale, as the money of a tender reads it. */
+export interface SaleTenderRow {
+  method: string
+  amount: string
+  /** The part of the receipt that settled the invoice. */
+  appliedAmount?: string | null
+  /** The moment the receipt was voided, when it was. */
+  voidedAt?: Date | string | null
+  /** The reference of the receipt, when the reader knows it. */
+  reference?: string | null
+  /** The person who received the money, when the reader knows it. */
+  receivedBy?: string | null
+}
+
+/** The result of the substitution of a summary by the receipts it stands for. */
+export interface LayawayTenderSubstitution {
+  /** The rows the money of the sale is read from. */
+  rows: Array<{
+    method: string
+    amount: string
+    appliedAmount?: string | null
+    voidedAt?: Date | string | null
+  }>
+  /** The receipts the summary stands for. */
+  receipts: LayawayReceiptDetail[]
+  /** Whether the sale carries a summary of a layaway at all. */
+  isLayawaySale: boolean
+  /**
+   * Whether the summary could not be proven.
+   *
+   * A summary that cannot be proven is not a tender: the sale carries no
+   * money tender at all, so no money is paid back on it (a return of such a
+   * sale goes to the store credit of the customer, and never to a drawer).
+   */
+  unverified: boolean
+}
+
+/**
+ * The tenders of a sale, with the summary of a layaway replaced by the
+ * instalments it stands for.
+ *
+ * The summary of a layaway is NOT a tender: the money of the layaway came in
+ * through its instalments, and the completion took no money at all. A reader
+ * of the money of a tender therefore reads the instalments instead of the
+ * summary, so the money of a layaway is capped by the tenders that really
+ * brought it in.
+ *
+ * When the summary cannot be proven (the contract is gone, the customer or
+ * the total do not match, or a second invoice carries the same summary), the
+ * summary is left out of the tenders AND the sale is marked unverified: no
+ * money may be paid back on a sale whose tenders are unknown, and the header
+ * of the sale may not be used as a tender either.
+ */
+export async function substituteLayawayTenders(
+  db: DbLike,
+  tenantId: string,
+  sale: { id: string; customerId?: string | null; total?: string | null },
+  rows: readonly SaleTenderRow[],
+  currency: string,
+): Promise<LayawayTenderSubstitution> {
+  const plainRows = rows.map((row) => ({
+    method: row.method,
+    amount: row.amount,
+    appliedAmount: row.appliedAmount ?? null,
+    voidedAt: row.voidedAt ?? null,
+  }))
+
+  const summaryIndexes: number[] = []
+  for (const [index, row] of rows.entries()) {
+    if (isLayawaySummaryRow(row)) summaryIndexes.push(index)
+  }
+
+  if (summaryIndexes.length === 0) {
+    return { rows: plainRows, receipts: [], isLayawaySale: false, unverified: false }
+  }
+
+  // More than one summary on the sale: nothing of it can be proven.
+  if (summaryIndexes.length > 1) {
+    return {
+      rows: plainRows.filter((_row, index) => !summaryIndexes.includes(index)),
+      receipts: [],
+      isLayawaySale: true,
+      unverified: true,
+    }
+  }
+
+  const summaryIndex = summaryIndexes[0]
+  const summaryRow = rows[summaryIndex]
+
+  const receiptsBySaleId = await readLayawaySummaryReceipts(
+    db,
+    tenantId,
+    [
+      {
+        saleId: sale.id,
+        reference: summaryRow.reference ?? null,
+        customerId: sale.customerId ?? null,
+        saleTotal: sale.total ?? null,
+      },
+    ],
+    currency,
+  )
+  const found = receiptsBySaleId.get(sale.id)
+
+  if (!found) {
+    return {
+      rows: plainRows.filter((_row, index) => index !== summaryIndex),
+      receipts: [],
+      isLayawaySale: true,
+      unverified: true,
+    }
+  }
+
+  const instalments = found.receipts.map((receipt) => ({
+    method: receipt.paymentMethod as string,
+    amount: moneyText(receipt.amount, currency),
+    appliedAmount: moneyText(receipt.amount, currency),
+    voidedAt: null,
+  }))
+
+  const substituted = [
+    ...plainRows.slice(0, summaryIndex),
+    ...instalments,
+    ...plainRows.slice(summaryIndex + 1),
+  ]
+
+  return {
+    rows: substituted,
+    receipts: found.receipts,
+    isLayawaySale: true,
+    unverified: false,
+  }
 }

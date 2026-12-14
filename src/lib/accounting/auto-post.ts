@@ -601,7 +601,17 @@ export async function postSaleToGL(
     }
 
     // If customer credit (store credit/advance) used, settle that portion of receivable
-    if (compareMoney(data.creditAmount, '0', currency) > 0 && advanceAccountId) {
+    //
+    // The money that settles the sale with the advance of the customer needs
+    // the account of the advance: without it the receivable of the sale would
+    // stay open and the voucher would not balance. A company without the
+    // account is refused with GL_ACCOUNTS_MISSING, exactly the way a return
+    // to the store credit is refused above: the line is never skipped
+    // silently (fix round 1, item 1).
+    if (compareMoney(data.creditAmount, '0', currency) > 0) {
+      if (!advanceAccountId) {
+        throw new Error('GL_ACCOUNTS_MISSING: Cannot post a sale settled with customer credit — missing Customer Advances account. Configure in Settings → Accounting.')
+      }
       // Dr Customer Advance/Deposit (liability reduction)
       entries.push({
         accountId: advanceAccountId,

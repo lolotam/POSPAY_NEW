@@ -18,7 +18,7 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { isLayawayPaidInFull } from '@/lib/layaways/paid-in-full'
-import { layawayPayoutRefusal } from '@/lib/layaways/payout'
+import { layawayPayoutRefusal, layawayPayoutRefusalFromRaw } from '@/lib/layaways/payout'
 import { logError } from '@/lib/ai/error-logger'
 
 /**
@@ -62,6 +62,26 @@ export async function POST(
     const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return { error: paramsParsed.response }
     const { id } = paramsParsed.data
+
+    // The RAW body of the request, read before the validation: the
+    // validation strips the fields it does not know and drops the empty
+    // values, so a field that asks for a payout can be gone by the time the
+    // parsed body is read (fix round 1, item 5).
+    const rawBody = await request.clone().json().catch(() => null)
+
+    // A request that asks for a payout of the money of a forfeited layaway is
+    // refused before the validation touches it. The amount of the refund is
+    // allowed here: it names the share of the money that goes back to the
+    // credit of the customer.
+    const rawPayoutRefusal = layawayPayoutRefusalFromRaw(rawBody, { allowRefundAmount: true })
+    if (rawPayoutRefusal) {
+      return {
+        error: NextResponse.json(
+          { error: rawPayoutRefusal.error, code: rawPayoutRefusal.code },
+          { status: 400 },
+        ),
+      }
+    }
 
     const parsed = await validateBody(request, layawayForfeitSchema)
     if (!parsed.success) return { error: parsed.response }
