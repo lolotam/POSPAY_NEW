@@ -1270,10 +1270,12 @@ class WebSocketManager {
         // A narrowed scope drops the resource subscriptions it no longer allows.
         if (ws) await this.pruneResourceSubscriptions(ws, loaded.scope)
         // Notify the client UI so any cached company-level scope is dropped immediately.
-        if (ws && this.isScopeNarrowed(prevWsScope, loaded.scope)) {
+        // A pending connection receives nothing, not even this control message,
+        // until the read that follows its registration passes (#6b, (b)).
+        if (ws && !ws.pending && this.isScopeNarrowed(prevWsScope, loaded.scope)) {
           this.send(ws.ws, { type: 'scope-changed' })
         }
-        if (sse && this.isScopeNarrowed(prevSseScope, loaded.scope)) {
+        if (sse && !sse.pending && this.isScopeNarrowed(prevSseScope, loaded.scope)) {
           const json = JSON.stringify({ type: 'scope-changed' })
           if (!sse.write(`data: ${json}\n\n`)) {
             this.sseClients.delete(sse.id)

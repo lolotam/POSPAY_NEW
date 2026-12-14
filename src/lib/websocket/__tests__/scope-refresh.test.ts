@@ -136,6 +136,37 @@ describe('Station 1.9b.ii (B20-B23): live scope refresh, disconnect, and token e
     expect(await wsManager.addSSEClient(validToken, () => true)).toBeNull()
   })
 
+  it('refreshUserScope sends no scope-changed to a connection that is still pending (#6b, (b))', async () => {
+    const uid = 'user-pending-refresh'
+    let activeScope: BranchScope = COMPANY_SCOPE
+    currentLoader = async () => ({ active: true, scope: activeScope })
+
+    const token = signWsToken('account-id-pending', { uid })
+    const ws = await connectFakeWs(token)
+    const sseRaw: Array<Record<string, unknown>> = []
+    const sseId = await wsManager.addSSEClient(token, (chunk) => {
+      if (chunk.startsWith('data: ')) sseRaw.push(JSON.parse(chunk.slice(6)) as Record<string, unknown>)
+      return true
+    })
+    expect(sseId).toBeTruthy()
+
+    // The post-registration read of both connections has not passed yet.
+    const internals = wsManager as unknown as {
+      clients: Map<unknown, { userId?: string; pending?: boolean }>
+      sseClients: Map<string, { pending?: boolean }>
+    }
+    for (const client of internals.clients.values()) client.pending = true
+    internals.sseClients.get(sseId as string)!.pending = true
+
+    ws.sent = []
+    sseRaw.length = 0
+    activeScope = { mode: 'scoped', branchIds: [BRANCH_A] }
+    await wsManager.refreshUserScope(TENANT_ID, uid)
+
+    expect(ws.sent).not.toContainEqual({ type: 'scope-changed' })
+    expect(sseRaw).not.toContainEqual({ type: 'scope-changed' })
+  })
+
   it('refreshUserScope narrows and widens a live WS + SSE connection in place (B21)', async () => {
     const uid = 'user-live-refresh'
     let activeScope: BranchScope = COMPANY_SCOPE
