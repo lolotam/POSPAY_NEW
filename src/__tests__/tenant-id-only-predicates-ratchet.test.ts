@@ -41,10 +41,31 @@ function sourceFiles(dir: string): string[] {
   })
 }
 
-const ID_ONLY = /(?:\.where\(\s*|\bwhere:\s*)eq\(\s*([A-Za-z_]\w*)\.id\s*,/g
+const ID_ONLY = /(?:\.where\s*\(\s*|\bwhere\s*:\s*)eq\(\s*([A-Za-z_]\w*)\.id\s*,/g
 
-function countIdOnly(text: string): number {
-  return [...text.matchAll(ID_ONLY)].filter((m) => TENANT_TABLES.has(m[1])).length
+/** The source without its comments: a predicate in a comment is not a query. */
+function withoutComments(text: string): string {
+  return text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
+}
+
+/** Local names of the schema imports of a file: `items as itemsTable` maps itemsTable to items. */
+function schemaAliases(text: string): Map<string, string> {
+  const aliases = new Map<string, string>()
+  for (const m of text.matchAll(/import\s*\{([^}]*)\}\s*from\s*['"]@\/lib\/db\/schema['"]/g)) {
+    for (const part of m[1].split(',')) {
+      const [exported, local] = part.trim().replace(/^type\s+/, '').split(/\s+as\s+/)
+      if (exported && local) aliases.set(local.trim(), exported.trim())
+    }
+  }
+  return aliases
+}
+
+function countIdOnly(source: string): number {
+  const text = withoutComments(source)
+  const aliases = schemaAliases(text)
+  return [...text.matchAll(ID_ONLY)]
+    .filter((m) => TENANT_TABLES.has(aliases.get(m[1]) ?? m[1]))
+    .length
 }
 
 function currentCounts(): Record<string, number> {
@@ -58,12 +79,17 @@ function currentCounts(): Record<string, number> {
 
 describe('T105: id-only predicates on tenant tables only go down', () => {
   const current = currentCounts()
+  const stored = JSON.parse(fs.readFileSync(BASELINE_PATH, 'utf8')) as Record<string, number>
+  const grownFrom = (base: Record<string, number>) => Object.entries(current)
+    .filter(([file, n]) => n > (base[file] ?? 0))
+    .map(([file, n]) => `${file}: ${base[file] ?? 0} -> ${n} (add eq(<table>.tenantId, tenantId) to the new predicate)`)
 
-  if (process.env.UPDATE_T105_BASELINE === '1') {
-    fs.mkdirSync(path.dirname(BASELINE_PATH), { recursive: true })
-    fs.writeFileSync(BASELINE_PATH, JSON.stringify(current, null, 2) + '\n')
-  }
-  const baseline = JSON.parse(fs.readFileSync(BASELINE_PATH, 'utf8')) as Record<string, number>
+  // The update only lowers: growth against the stored baseline is never
+  // written, so a batch cannot hide a new predicate in one file behind the
+  // ones it removed in another (PR #253 review, P2).
+  const updating = process.env.UPDATE_T105_BASELINE === '1' && grownFrom(stored).length === 0
+  if (updating) fs.writeFileSync(BASELINE_PATH, JSON.stringify(current, null, 2) + '\n')
+  const baseline = updating ? current : stored
 
   it('sees the tenant tables of the schema', () => {
     expect(TENANT_TABLES.has('items')).toBe(true)
@@ -71,10 +97,7 @@ describe('T105: id-only predicates on tenant tables only go down', () => {
   })
 
   it('no file gains an id-only predicate on a tenant table', () => {
-    const grown = Object.entries(current)
-      .filter(([file, n]) => n > (baseline[file] ?? 0))
-      .map(([file, n]) => `${file}: ${baseline[file] ?? 0} -> ${n} (add eq(<table>.tenantId, tenantId) to the new predicate)`)
-    expect(grown).toEqual([])
+    expect(grownFrom(stored)).toEqual([])
   })
 
   it('the baseline follows every file that lost some (lower it)', () => {
@@ -90,5 +113,8 @@ describe('T105: id-only predicates on tenant tables only go down', () => {
     expect(countIdOnly('.where(\n  eq(items.id, id),\n)')).toBe(1)
     expect(countIdOnly('.where(and(eq(items.id, id), eq(items.tenantId, t)))')).toBe(0)
     expect(countIdOnly('.where(eq(tenants.id, id))')).toBe(0)
+    expect(countIdOnly(".where (eq(items.id, id))")).toBe(1)
+    expect(countIdOnly("import { items as itemsTable } from '@/lib/db/schema'\n.where(eq(itemsTable.id, id))")).toBe(1)
+    expect(countIdOnly('// .where(eq(items.id, id))')).toBe(0)
   })
 })
