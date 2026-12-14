@@ -331,6 +331,76 @@ describe('WarehouseSelector on ui-sdk Select', () => {
     })
   })
 
+  it('reads the list once when a screen mounts the selector twice at the same moment (QA #226)', async () => {
+    const fetchMock = jest.fn(async () => ({ ok: true, status: 200, json: async () => twoWarehouses }) as Response)
+    global.fetch = fetchMock
+
+    renderWithIntl(
+      <>
+        <WarehouseSelector value={null} onChange={jest.fn()} userOnly />
+        <WarehouseSelector value={null} onChange={jest.fn()} userOnly />
+      </>,
+    )
+
+    await waitFor(() => {
+      for (const trigger of screen.getAllByRole('combobox')) expect(trigger).not.toBeDisabled()
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('reads the list again for a selector that mounts after the first read was answered', async () => {
+    const fetchMock = jest.fn(async () => ({ ok: true, status: 200, json: async () => twoWarehouses }) as Response)
+    global.fetch = fetchMock
+
+    const first = renderWithIntl(<WarehouseSelector value={null} onChange={jest.fn()} userOnly />)
+    await waitFor(() => expect(screen.getByRole('combobox')).not.toBeDisabled())
+    first.unmount()
+    renderWithIntl(<WarehouseSelector value={null} onChange={jest.fn()} userOnly />)
+    await waitFor(() => expect(screen.getByRole('combobox')).not.toBeDisabled())
+
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('gives a selector that joined a failed read a read of its own', async () => {
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce({ ok: false, status: 503, json: async () => ({}) } as Response)
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => twoWarehouses } as Response)
+    global.fetch = fetchMock
+    jest.spyOn(console, 'error').mockImplementation(() => {})
+
+    renderWithIntl(
+      <>
+        <WarehouseSelector value={null} onChange={jest.fn()} userOnly />
+        <WarehouseSelector value={null} onChange={jest.fn()} userOnly />
+      </>,
+    )
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+    const [first, second] = screen.getAllByRole('combobox')
+    await waitFor(() => expect(second).not.toBeDisabled())
+    expect(first).not.toBeDisabled()
+  })
+
+  it('drops the list of an earlier read when the read of new options fails', async () => {
+    const user = userEvent.setup()
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => twoWarehouses } as Response)
+      .mockResolvedValueOnce({ ok: false, status: 503, json: async () => ({}) } as Response)
+    global.fetch = fetchMock
+    jest.spyOn(console, 'error').mockImplementation(() => {})
+
+    const { rerender } = renderWithIntl(<WarehouseSelector value={null} onChange={jest.fn()} />)
+    await waitFor(() => expect(screen.getByRole('combobox')).not.toBeDisabled())
+    rerender(<WarehouseSelector value={null} onChange={jest.fn()} userOnly />)
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(screen.getByRole('combobox')).not.toBeDisabled())
+
+    await user.click(screen.getByRole('combobox'))
+    expect(screen.queryByText('Branch Store')).not.toBeInTheDocument()
+  })
+
   it('preserves useUserWarehouse hook behavior', async () => {
     global.fetch = jest
       .fn()

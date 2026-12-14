@@ -41,6 +41,40 @@ interface WarehouseSelectorProps {
 
 const NONE_VALUE = '__pp_warehouse_none__'
 
+/**
+ * QA #226: the reads of the warehouse list that are in flight right now, by
+ * URL. A screen that mounts the selector more than once at the same moment
+ * (New Estimate asked four times on load) waits for the one read in flight
+ * instead of asking again. Nothing is kept once the read is answered, so a
+ * later mount always reads the list of now, with the cookie of now.
+ */
+const readsInFlight = new Map<string, Promise<{ ok: boolean; status: number; data: unknown }>>()
+
+type WarehouseRead = { ok: boolean; status: number; data: unknown }
+
+async function fetchWarehouseList(url: string): Promise<WarehouseRead> {
+  const res = await fetch(url)
+  return { ok: res.ok, status: res.status, data: res.ok ? await res.json() : null }
+}
+
+async function readWarehouses(url: string): Promise<WarehouseRead> {
+  const inFlight = readsInFlight.get(url)
+  if (inFlight) {
+    // A caller that joined a read which then failed reads on its own once:
+    // the failure of another caller is not handed to it (review of #242).
+    try {
+      const shared = await inFlight
+      if (shared.ok) return shared
+    } catch {
+      // the read of the other caller failed: read on its own below
+    }
+    return fetchWarehouseList(url)
+  }
+  const read = fetchWarehouseList(url).finally(() => readsInFlight.delete(url))
+  readsInFlight.set(url, read)
+  return read
+}
+
 export function WarehouseSelector({
   value,
   onChange,
@@ -80,19 +114,20 @@ export function WarehouseSelector({
         if (userOnly) params.set('userOnly', 'true')
       }
 
-      const res = await fetch(`/api/warehouses?${params}`)
+      const res = await readWarehouses(`/api/warehouses?${params}`)
       if (requestId !== fetchIdRef.current) return
 
       if (res.ok) {
-        const data = await res.json()
-        if (requestId !== fetchIdRef.current) return
-
-        setWarehouses(data)
+        setWarehouses(res.data as WarehouseOption[])
       } else {
+        // The list of another read (another purpose, userOnly) may not stay
+        // selectable when this read fails.
+        setWarehouses([])
         console.error(`Error fetching warehouses (${res.status})`)
       }
     } catch (err) {
       if (requestId === fetchIdRef.current) {
+        setWarehouses([])
         console.error('Error fetching warehouses:', err)
       }
     } finally {
