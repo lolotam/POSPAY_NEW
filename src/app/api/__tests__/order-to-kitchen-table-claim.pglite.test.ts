@@ -99,8 +99,11 @@ it.each(['pending','confirmed','cancelled','tomorrow','foreign'])('restores %s r
 // The route reads the day in the zone of the tenant. Pick a zone whose date
 // differs from the UTC date at the current clock (the late-UTC window that
 // failed CI): today and tomorrow must follow the tenant day, not UTC.
+// PGlite's now() does not follow Jest's fake Date, so the zone is picked from
+// the database clock itself: +14 after 12:00 UTC, -12 before it.
 it.each(['today','tomorrow'])('reads %s in the tenant zone when it differs from UTC',async when=>{
-  const zone=new Date().getUTCHours()>=12?'Pacific/Kiritimati':'Etc/GMT+12'
+  const [{hour}]=(await pg.query<{hour:number}>("select extract(hour from now() at time zone 'UTC')::int as hour")).rows
+  const zone=hour>=12?'Pacific/Kiritimati':'Etc/GMT+12'
   const [{timezone:old}]=(await pg.query<{timezone:string}>('select timezone from tenants where id=$1',[f.a.tenantId])).rows
   await pg.query('update tenants set timezone=$2 where id=$1',[f.a.tenantId,zone])
   try {
