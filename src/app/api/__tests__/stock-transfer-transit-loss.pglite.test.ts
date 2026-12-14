@@ -232,7 +232,7 @@ describe('a short receipt of a stock transfer is a transit loss (PGlite)', () =>
     const res = await receive(id, { receivedItems: [{ transferItemId: line, receivedQuantity: 3 }], shortfallReason: 'Broken' })
 
     expect(res.status).toBe(400)
-    expect(requireAccountingConfig).toHaveBeenCalledWith(expect.anything(), TENANT_ID, 'stock_adjustment')
+    expect(requireAccountingConfig).toHaveBeenCalledWith(expect.anything(), TENANT_ID, 'stock_adjustment', { readThroughHandle: true })
     expect((await readTransfer(id)).transfer.status).toBe('in_transit')
   })
 
