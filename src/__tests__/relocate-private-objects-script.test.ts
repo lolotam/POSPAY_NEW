@@ -153,4 +153,18 @@ describe('scripts/migrate-private-attachments.mjs createRoutedStorage', () => {
     expect(answer.error).toBe('NonCanonicalPrivateKeyError')
     expect(answer.priv).toEqual([])
   })
+
+  it('reads a non-canonical private key as the canonical object (rollback reads), and plans a non-canonical target as a conflict', () => {
+    const answer = run<{ head: number; plan: string }>(`
+      const { HeadObjectCommand } = await import('@aws-sdk/client-s3');
+      const storage = migrate.createRoutedStorage({ publicClient: publicSide.client, publicBucket: 'pub', privateClient: privateSide.client, privateBucket: 'priv' });
+      objects.priv.set('private/acme/item.pdf', { Body: Buffer.from('abc'), meta: {} });
+      const head = await storage.send(new HeadObjectCommand({ Bucket: 'pub', Key: 'private/acme//item.pdf' }));
+      objects.pub.set('acme//item.pdf', { Body: Buffer.from('b'), meta: {} });
+      const plan = await migrate.planCopyRow(storage, { kind: 'file', id: 'f1', file_url: '/uploads/acme//item.pdf', private_file_url: null }, { isDryRun: true });
+      return { head: head.ContentLength, plan: plan.state };
+    `)
+    expect(answer.head).toBe(3)
+    expect(answer.plan).toBe('conflict')
+  })
 })

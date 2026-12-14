@@ -50,8 +50,8 @@ const base = {
   attachedToType: null,
 }
 
-function call() {
-  return GET(new NextRequest(`http://localhost/api/files/${FILE_ID}/thumbnail`), {
+function call(headers: Record<string, string> = {}) {
+  return GET(new NextRequest(`http://localhost/api/files/${FILE_ID}/thumbnail`, { headers }), {
     params: Promise.resolve({ id: FILE_ID }),
   })
 }
@@ -65,5 +65,11 @@ it('serves a public thumbnail of a private original without the private bucket',
 it('answers 503 for a private thumbnail without the private bucket', async () => {
   row = { ...base, isPrivate: true, fileUrl: '/storage/private/acme/ab/x.png', thumbnailUrl: '/storage/private/acme/thumbnails/x.jpg' }
   const response = await call()
+  expect(response.status).toBe(503)
+})
+
+it('answers 503, not 304, when the cached copy may be the private original', async () => {
+  row = { ...base, fileUrl: '/storage/private/acme/ab/x.png', thumbnailUrl: '/uploads/acme/thumbnails/x.jpg' }
+  const response = await call({ 'if-none-match': '"thumb-abc"' })
   expect(response.status).toBe(503)
 })

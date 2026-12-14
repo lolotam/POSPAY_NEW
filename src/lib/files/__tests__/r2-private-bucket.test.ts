@@ -162,6 +162,16 @@ describe('urlNamesPrivateObject', () => {
   })
 })
 
+it('reads a public url of a CDN base that ends in /private by its key, not its full path', async () => {
+  process.env.R2_PUBLIC_URL = 'https://cdn.example/private'
+  try {
+    const r2 = await loadR2()
+    expect(r2.urlNamesPrivateObject('https://cdn.example/private/acme/logo.png')).toBe(false)
+  } finally {
+    delete process.env.R2_PUBLIC_URL
+  }
+})
+
 describe('fails closed without the private bucket', () => {
   it.each([
     ['no private variables', {}],

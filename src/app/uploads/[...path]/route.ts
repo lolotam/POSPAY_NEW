@@ -61,7 +61,9 @@ export async function GET(
     target = new URL(cdnUrl(filePath), request.url)
     if (!target.href.startsWith(base)) throw new Error('outside the CDN base')
     const relative = target.href.slice(base.length).split(/[?#]/)[0]
-    servedKeys = [relative, decodedOrSame(relative)]
+    // Each segment is decoded on its own, so a literal % in one segment never
+    // keeps another segment encoded.
+    servedKeys = [relative, relative.split('/').map(decodedOrSame).join('/')]
   } catch {
     return NextResponse.json({ error: 'Not found' }, { status: 404 })
   }

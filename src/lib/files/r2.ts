@@ -127,14 +127,15 @@ function decodedOrSame(value: string): string {
  * True when a stored url or key names a private object, in every form a row
  * may carry: the current CDN form, a legacy `/uploads/` or
  * `/storage/private/` path (encoded or not), an older CDN host (its path is
- * read as the key), or a bare key. A false positive only asks for the
+ * read as the key, only when the url is not on the current CDN base), or a
+ * bare key. A false positive only asks for the
  * configuration; a false negative would let a row go while its object stays.
  */
 export function urlNamesPrivateObject(url: string): boolean {
   const candidates: string[] = []
   const key = keyFromUrl(url)
   if (key !== null) candidates.push(key, decodedOrSame(key))
-  if (/^https?:\/\//i.test(url)) {
+  if (key === null && /^https?:\/\//i.test(url)) {
     try {
       const path = new URL(url).pathname
       candidates.push(path, decodedOrSame(path))

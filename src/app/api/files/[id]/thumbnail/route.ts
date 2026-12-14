@@ -100,6 +100,10 @@ export async function GET(
       if (etag) {
         const ifNoneMatch = request.headers.get('if-none-match')
         if (ifNoneMatch === etag) {
+          // The cached copy may be the private original (the thumbnail
+          // fallback): a conditional answer needs every object it could stand
+          // for to be reachable.
+          assertPrivateStorageForUrls([file.thumbnailUrl, file.fileUrl])
           return new NextResponse(null, { status: 304, headers: { ETag: etag } })
         }
       }

@@ -31,6 +31,7 @@ describe('/uploads/[...path]', () => {
     ['a control character', ['\u0009private', 'acme', 'id.pdf']],
     ['an encoded control character', ['%09private', 'acme', 'id.pdf']],
     ['a control character that appears only in the served key', ['acme', 'a%2509.png']],
+    ['an encoded control character next to a literal percent sign', ['100%', 'a%2509.png']],
     ['an empty leading segment', ['', 'private', 'acme', 'id.pdf']],
   ])('refuses a private key reached through %s', async (_label, segments) => {
     const response = await call(segments)

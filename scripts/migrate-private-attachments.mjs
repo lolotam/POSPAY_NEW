@@ -353,11 +353,17 @@ export function createRoutedStorage({ publicClient, publicBucket, privateClient,
   // private key that is not already canonical is refused, never rewritten:
   // two different sources (`acme/x.pdf`, `acme//x.pdf`) would otherwise land
   // on one object and the second copy would replace the first.
-  const route = (key) => {
+  //
+  // A read (Head, Get, the source of a copy) of a non-canonical private key
+  // reads the canonical object, the one the app reads; a write or a removal
+  // under a non-canonical private key is refused.
+  const route = (key, { write = false } = {}) => {
     if (!isPrivateKey(key)) return { client: publicClient, bucket: publicBucket, key }
-    if (canonicalKey(key) !== key) throw new NonCanonicalPrivateKeyError(key)
-    return { client: privateClient, bucket: privateBucket, key }
+    const canonical = canonicalKey(key)
+    if (write && canonical !== key) throw new NonCanonicalPrivateKeyError(key)
+    return { client: privateClient, bucket: privateBucket, key: canonical }
   }
+  const READS = new Set(['HeadObjectCommand', 'GetObjectCommand'])
 
   return {
     async send(command) {
@@ -365,7 +371,7 @@ export function createRoutedStorage({ publicClient, publicBucket, privateClient,
       if (command instanceof CopyObjectCommand) {
         const sourceKey = String(input.CopySource).slice(`${publicBucket}/`.length)
         const source = route(sourceKey)
-        const target = route(input.Key)
+        const target = route(input.Key, { write: true })
         if (source.bucket === target.bucket) {
           return target.client.send(
             new CopyObjectCommand({ ...input, Bucket: target.bucket, Key: target.key, CopySource: `${source.bucket}/${source.key}` })
@@ -376,7 +382,7 @@ export function createRoutedStorage({ publicClient, publicBucket, privateClient,
         await copyAcrossBuckets({ source, target, sourceKey: source.key, targetKey: target.key })
         return {}
       }
-      const target = route(input.Key)
+      const target = route(input.Key, { write: !READS.has(command.constructor.name) })
       const Rebuilt = command.constructor
       return target.client.send(new Rebuilt({ ...input, Bucket: target.bucket, Key: target.key }))
     },
@@ -455,6 +461,12 @@ export async function planCopyRow(s3, row, { reverse = false, isDryRun = false }
   }
 
   if (targetKey === sourceKey) return { state: 'alreadyPrivate', privateKey: sourceKey }
+
+  // The apply run refuses a non-canonical private target key: the dry run
+  // reports the same conflict instead of counting it as a copy.
+  if (isPrivateKey(targetKey) && canonicalKey(targetKey) !== targetKey) {
+    return { state: 'conflict', targetKey }
+  }
 
   if (isDryRun) {
     const exists = await objectExists(s3, sourceKey)
@@ -996,6 +1008,11 @@ async function main() {
 
               if (plan.state === 'unknownUrl') {
                 counts.unknownUrl += 1
+                continue
+              }
+              if (plan.state === 'conflict') {
+                counts.conflicts += 1
+                console.log(`  ! ${row.id}: the private key ${plan.targetKey} is not canonical: skipped as a conflict`)
                 continue
               }
               if (plan.state === 'alreadyPrivate') {
