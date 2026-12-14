@@ -1,6 +1,6 @@
 {
   "id": "47efa30d-15a7-4ce4-aabe-fc4a0b4fa14e",
-  "prevId": "3fe5c81a-a964-40a5-9256-8c458aa3e2e4",
+  "prevId": "193fbca6-6f4f-4855-a9ae-9f847fe4d4f6",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -2995,929 +2995,6 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.attendance_qr_settings": {
-      "name": "attendance_qr_settings",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "tenant_id": {
-          "name": "tenant_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "branch_id": {
-          "name": "branch_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "rotation_seconds": {
-          "name": "rotation_seconds",
-          "type": "smallint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "current_window_start": {
-          "name": "current_window_start",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "current_window_seconds": {
-          "name": "current_window_seconds",
-          "type": "smallint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "updated_by": {
-          "name": "updated_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "attendance_qr_settings_tenant": {
-          "name": "attendance_qr_settings_tenant",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "branch_id IS NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "attendance_qr_settings_branch": {
-          "name": "attendance_qr_settings_branch",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "branch_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "branch_id IS NOT NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "attendance_qr_settings_actor": {
-          "name": "attendance_qr_settings_actor",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "updated_by",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "attendance_qr_settings_tenant_id_tenants_id_fk": {
-          "name": "attendance_qr_settings_tenant_id_tenants_id_fk",
-          "tableFrom": "attendance_qr_settings",
-          "tableTo": "tenants",
-          "columnsFrom": [
-            "tenant_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "attendance_settings_branch_id_fk": {
-          "name": "attendance_settings_branch_id_fk",
-          "tableFrom": "attendance_qr_settings",
-          "tableTo": "branches",
-          "columnsFrom": [
-            "tenant_id",
-            "branch_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "attendance_settings_updated_by_fk": {
-          "name": "attendance_settings_updated_by_fk",
-          "tableFrom": "attendance_qr_settings",
-          "tableTo": "users",
-          "columnsFrom": [
-            "tenant_id",
-            "updated_by"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "attendance_settings_rotation": {
-          "name": "attendance_settings_rotation",
-          "value": "rotation_seconds IS NULL OR rotation_seconds IN (30, 45, 60)"
-        },
-        "attendance_settings_default": {
-          "name": "attendance_settings_default",
-          "value": "branch_id IS NOT NULL OR rotation_seconds IS NOT NULL"
-        },
-        "attendance_settings_duration": {
-          "name": "attendance_settings_duration",
-          "value": "current_window_seconds IS NULL OR current_window_seconds IN (30, 45, 60)"
-        },
-        "attendance_settings_pair": {
-          "name": "attendance_settings_pair",
-          "value": "(current_window_start IS NULL) = (current_window_seconds IS NULL)"
-        },
-        "attendance_settings_branch_window": {
-          "name": "attendance_settings_branch_window",
-          "value": "branch_id IS NOT NULL OR current_window_start IS NULL"
-        },
-        "attendance_settings_whole_second": {
-          "name": "attendance_settings_whole_second",
-          "value": "current_window_start IS NULL OR current_window_start = date_trunc('second', current_window_start)"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.attendance_rate_limits": {
-      "name": "attendance_rate_limits",
-      "schema": "",
-      "columns": {
-        "tenant_id": {
-          "name": "tenant_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "category": {
-          "name": "category",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "window_started_at": {
-          "name": "window_started_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "attempts": {
-          "name": "attempts",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 1
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "attendance_rate_limits_tenant_id_tenants_id_fk": {
-          "name": "attendance_rate_limits_tenant_id_tenants_id_fk",
-          "tableFrom": "attendance_rate_limits",
-          "tableTo": "tenants",
-          "columnsFrom": [
-            "tenant_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "attendance_limits_user_id_fk": {
-          "name": "attendance_limits_user_id_fk",
-          "tableFrom": "attendance_rate_limits",
-          "tableTo": "users",
-          "columnsFrom": [
-            "tenant_id",
-            "user_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "attendance_rate_limits_pkey": {
-          "name": "attendance_rate_limits_pkey",
-          "columns": [
-            "tenant_id",
-            "user_id",
-            "category"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "attendance_limits_attempts": {
-          "name": "attendance_limits_attempts",
-          "value": "attempts >= 1"
-        },
-        "attendance_limits_category": {
-          "name": "attendance_limits_category",
-          "value": "category IN ('attendance-issue', 'attendance-scan', 'attendance-settings', 'attendance-correction')"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.attendance_records": {
-      "name": "attendance_records",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "tenant_id": {
-          "name": "tenant_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "branch_id": {
-          "name": "branch_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "clock_in_at": {
-          "name": "clock_in_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "clock_in_timezone": {
-          "name": "clock_in_timezone",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "clock_in_local_date": {
-          "name": "clock_in_local_date",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "clock_in_local_time": {
-          "name": "clock_in_local_time",
-          "type": "time",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "clock_in_offset_minutes": {
-          "name": "clock_in_offset_minutes",
-          "type": "smallint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "clock_out_at": {
-          "name": "clock_out_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "clock_out_timezone": {
-          "name": "clock_out_timezone",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "clock_out_local_date": {
-          "name": "clock_out_local_date",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "clock_out_local_time": {
-          "name": "clock_out_local_time",
-          "type": "time",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "clock_out_offset_minutes": {
-          "name": "clock_out_offset_minutes",
-          "type": "smallint",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "attendance_records_one_open": {
-          "name": "attendance_records_one_open",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "clock_out_at IS NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "attendance_records_person_history": {
-          "name": "attendance_records_person_history",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "clock_in_at",
-              "isExpression": false,
-              "asc": false,
-              "nulls": "last"
-            },
-            {
-              "expression": "id",
-              "isExpression": false,
-              "asc": false,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "attendance_records_branch": {
-          "name": "attendance_records_branch",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "branch_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "clock_in_at",
-              "isExpression": false,
-              "asc": false,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "attendance_records_tenant_id_tenants_id_fk": {
-          "name": "attendance_records_tenant_id_tenants_id_fk",
-          "tableFrom": "attendance_records",
-          "tableTo": "tenants",
-          "columnsFrom": [
-            "tenant_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "attendance_records_user_id_fk": {
-          "name": "attendance_records_user_id_fk",
-          "tableFrom": "attendance_records",
-          "tableTo": "users",
-          "columnsFrom": [
-            "tenant_id",
-            "user_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "attendance_records_branch_id_fk": {
-          "name": "attendance_records_branch_id_fk",
-          "tableFrom": "attendance_records",
-          "tableTo": "branches",
-          "columnsFrom": [
-            "tenant_id",
-            "branch_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "attendance_records_tenant_id_key": {
-          "name": "attendance_records_tenant_id_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "tenant_id",
-            "id"
-          ]
-        },
-        "attendance_records_identity": {
-          "name": "attendance_records_identity",
-          "nullsNotDistinct": false,
-          "columns": [
-            "tenant_id",
-            "id",
-            "user_id",
-            "branch_id"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "attendance_records_chronology": {
-          "name": "attendance_records_chronology",
-          "value": "clock_out_at IS NULL OR clock_out_at >= clock_in_at"
-        },
-        "attendance_records_closure": {
-          "name": "attendance_records_closure",
-          "value": "num_nonnulls(clock_out_at, clock_out_timezone,\n    clock_out_local_date, clock_out_local_time, clock_out_offset_minutes) IN (0, 5)"
-        },
-        "attendance_records_zones": {
-          "name": "attendance_records_zones",
-          "value": "clock_in_timezone ~ '[^[:space:]]'\n    AND (clock_out_timezone IS NULL OR clock_out_timezone ~ '[^[:space:]]')"
-        },
-        "attendance_records_offsets": {
-          "name": "attendance_records_offsets",
-          "value": "clock_in_offset_minutes BETWEEN -720 AND 840\n    AND (clock_out_offset_minutes IS NULL OR clock_out_offset_minutes BETWEEN -720 AND 840)"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.attendance_window_consumptions": {
-      "name": "attendance_window_consumptions",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "tenant_id": {
-          "name": "tenant_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "branch_id": {
-          "name": "branch_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "attendance_id": {
-          "name": "attendance_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "action": {
-          "name": "action",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "occurred_at": {
-          "name": "occurred_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "recorded_at": {
-          "name": "recorded_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source": {
-          "name": "source",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "recorded_by": {
-          "name": "recorded_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "reason": {
-          "name": "reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "window_start": {
-          "name": "window_start",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "window_end": {
-          "name": "window_end",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "window_seconds": {
-          "name": "window_seconds",
-          "type": "smallint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "signing_key_id": {
-          "name": "signing_key_id",
-          "type": "varchar(64)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "token_version": {
-          "name": "token_version",
-          "type": "smallint",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "attendance_consumptions_once": {
-          "name": "attendance_consumptions_once",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "branch_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "window_start",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "attendance_consumptions_endpoint": {
-          "name": "attendance_consumptions_endpoint",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "attendance_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "action",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "attendance_consumptions_latest": {
-          "name": "attendance_consumptions_latest",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "occurred_at",
-              "isExpression": false,
-              "asc": false,
-              "nulls": "last"
-            },
-            {
-              "expression": "recorded_at",
-              "isExpression": false,
-              "asc": false,
-              "nulls": "last"
-            },
-            {
-              "expression": "id",
-              "isExpression": false,
-              "asc": false,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "attendance_consumptions_branch": {
-          "name": "attendance_consumptions_branch",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "branch_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "window_start",
-              "isExpression": false,
-              "asc": false,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "attendance_consumptions_recorder": {
-          "name": "attendance_consumptions_recorder",
-          "columns": [
-            {
-              "expression": "tenant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "recorded_by",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "recorded_at",
-              "isExpression": false,
-              "asc": false,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "attendance_window_consumptions_tenant_id_tenants_id_fk": {
-          "name": "attendance_window_consumptions_tenant_id_tenants_id_fk",
-          "tableFrom": "attendance_window_consumptions",
-          "tableTo": "tenants",
-          "columnsFrom": [
-            "tenant_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "attendance_consumptions_user_id_fk": {
-          "name": "attendance_consumptions_user_id_fk",
-          "tableFrom": "attendance_window_consumptions",
-          "tableTo": "users",
-          "columnsFrom": [
-            "tenant_id",
-            "user_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "attendance_consumptions_branch_id_fk": {
-          "name": "attendance_consumptions_branch_id_fk",
-          "tableFrom": "attendance_window_consumptions",
-          "tableTo": "branches",
-          "columnsFrom": [
-            "tenant_id",
-            "branch_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "attendance_consumptions_recorded_by_fk": {
-          "name": "attendance_consumptions_recorded_by_fk",
-          "tableFrom": "attendance_window_consumptions",
-          "tableTo": "users",
-          "columnsFrom": [
-            "tenant_id",
-            "recorded_by"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "attendance_consumptions_interval_fk": {
-          "name": "attendance_consumptions_interval_fk",
-          "tableFrom": "attendance_window_consumptions",
-          "tableTo": "attendance_records",
-          "columnsFrom": [
-            "tenant_id",
-            "attendance_id",
-            "user_id",
-            "branch_id"
-          ],
-          "columnsTo": [
-            "tenant_id",
-            "id",
-            "user_id",
-            "branch_id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "attendance_consumptions_action": {
-          "name": "attendance_consumptions_action",
-          "value": "action IN ('clock_in', 'clock_out')"
-        },
-        "attendance_consumptions_source": {
-          "name": "attendance_consumptions_source",
-          "value": "source IN ('qr', 'manual')"
-        },
-        "attendance_consumptions_duration": {
-          "name": "attendance_consumptions_duration",
-          "value": "window_seconds IN (30, 45, 60)"
-        },
-        "attendance_consumptions_end": {
-          "name": "attendance_consumptions_end",
-          "value": "window_end = window_start + window_seconds * interval '1 second'"
-        },
-        "attendance_consumptions_recording": {
-          "name": "attendance_consumptions_recording",
-          "value": "window_start <= recorded_at AND recorded_at < window_end"
-        },
-        "attendance_consumptions_start_second": {
-          "name": "attendance_consumptions_start_second",
-          "value": "window_start = date_trunc('second', window_start)"
-        },
-        "attendance_consumptions_end_second": {
-          "name": "attendance_consumptions_end_second",
-          "value": "window_end = date_trunc('second', window_end)"
-        },
-        "attendance_consumptions_effective": {
-          "name": "attendance_consumptions_effective",
-          "value": "occurred_at <= recorded_at"
-        },
-        "attendance_consumptions_evidence": {
-          "name": "attendance_consumptions_evidence",
-          "value": "(\n    source = 'qr' AND recorded_by = user_id AND reason IS NULL AND occurred_at = recorded_at\n    AND signing_key_id IS NOT NULL AND char_length(signing_key_id) BETWEEN 1 AND 64\n    AND char_length(btrim(signing_key_id)) > 0 AND token_version IS NOT NULL AND token_version = 1\n  ) OR (\n    source = 'manual' AND recorded_by <> user_id AND reason IS NOT NULL\n    AND char_length(reason) BETWEEN 1 AND 500\n    AND reason = btrim(reason, U&'\\0009\\000A\\000B\\000C\\000D\\0020\\00A0\\1680\\2000\\2001\\2002\\2003\\2004\\2005\\2006\\2007\\2008\\2009\\200A\\2028\\2029\\202F\\205F\\3000\\FEFF')\n    AND signing_key_id IS NULL AND token_version IS NULL\n  )"
-        }
-      },
       "isRLSEnabled": false
     },
     "public.bank_accounts": {
@@ -42660,6 +41737,43 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "uq_warehouses_tenant_default": {
+          "name": "uq_warehouses_tenant_default",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"warehouses\".\"is_default\"",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "uq_warehouses_tenant_code_lower": {
+          "name": "uq_warehouses_tenant_code_lower",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "lower(\"code\")",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -43769,6 +42883,929 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.attendance_qr_settings": {
+      "name": "attendance_qr_settings",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_id": {
+          "name": "tenant_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "branch_id": {
+          "name": "branch_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "rotation_seconds": {
+          "name": "rotation_seconds",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "current_window_start": {
+          "name": "current_window_start",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "current_window_seconds": {
+          "name": "current_window_seconds",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_by": {
+          "name": "updated_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "attendance_qr_settings_tenant": {
+          "name": "attendance_qr_settings_tenant",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "branch_id IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "attendance_qr_settings_branch": {
+          "name": "attendance_qr_settings_branch",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "branch_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "branch_id IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "attendance_qr_settings_actor": {
+          "name": "attendance_qr_settings_actor",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "updated_by",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "attendance_qr_settings_tenant_id_tenants_id_fk": {
+          "name": "attendance_qr_settings_tenant_id_tenants_id_fk",
+          "tableFrom": "attendance_qr_settings",
+          "tableTo": "tenants",
+          "columnsFrom": [
+            "tenant_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "attendance_settings_branch_id_fk": {
+          "name": "attendance_settings_branch_id_fk",
+          "tableFrom": "attendance_qr_settings",
+          "tableTo": "branches",
+          "columnsFrom": [
+            "tenant_id",
+            "branch_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "attendance_settings_updated_by_fk": {
+          "name": "attendance_settings_updated_by_fk",
+          "tableFrom": "attendance_qr_settings",
+          "tableTo": "users",
+          "columnsFrom": [
+            "tenant_id",
+            "updated_by"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "attendance_settings_rotation": {
+          "name": "attendance_settings_rotation",
+          "value": "rotation_seconds IS NULL OR rotation_seconds IN (30, 45, 60)"
+        },
+        "attendance_settings_default": {
+          "name": "attendance_settings_default",
+          "value": "branch_id IS NOT NULL OR rotation_seconds IS NOT NULL"
+        },
+        "attendance_settings_duration": {
+          "name": "attendance_settings_duration",
+          "value": "current_window_seconds IS NULL OR current_window_seconds IN (30, 45, 60)"
+        },
+        "attendance_settings_pair": {
+          "name": "attendance_settings_pair",
+          "value": "(current_window_start IS NULL) = (current_window_seconds IS NULL)"
+        },
+        "attendance_settings_branch_window": {
+          "name": "attendance_settings_branch_window",
+          "value": "branch_id IS NOT NULL OR current_window_start IS NULL"
+        },
+        "attendance_settings_whole_second": {
+          "name": "attendance_settings_whole_second",
+          "value": "current_window_start IS NULL OR current_window_start = date_trunc('second', current_window_start)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.attendance_rate_limits": {
+      "name": "attendance_rate_limits",
+      "schema": "",
+      "columns": {
+        "tenant_id": {
+          "name": "tenant_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "category": {
+          "name": "category",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "window_started_at": {
+          "name": "window_started_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "attempts": {
+          "name": "attempts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "attendance_rate_limits_tenant_id_tenants_id_fk": {
+          "name": "attendance_rate_limits_tenant_id_tenants_id_fk",
+          "tableFrom": "attendance_rate_limits",
+          "tableTo": "tenants",
+          "columnsFrom": [
+            "tenant_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "attendance_limits_user_id_fk": {
+          "name": "attendance_limits_user_id_fk",
+          "tableFrom": "attendance_rate_limits",
+          "tableTo": "users",
+          "columnsFrom": [
+            "tenant_id",
+            "user_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "attendance_rate_limits_pkey": {
+          "name": "attendance_rate_limits_pkey",
+          "columns": [
+            "tenant_id",
+            "user_id",
+            "category"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "attendance_limits_attempts": {
+          "name": "attendance_limits_attempts",
+          "value": "attempts >= 1"
+        },
+        "attendance_limits_category": {
+          "name": "attendance_limits_category",
+          "value": "category IN ('attendance-issue', 'attendance-scan', 'attendance-settings', 'attendance-correction')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.attendance_records": {
+      "name": "attendance_records",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_id": {
+          "name": "tenant_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "branch_id": {
+          "name": "branch_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "clock_in_at": {
+          "name": "clock_in_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "clock_in_timezone": {
+          "name": "clock_in_timezone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "clock_in_local_date": {
+          "name": "clock_in_local_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "clock_in_local_time": {
+          "name": "clock_in_local_time",
+          "type": "time",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "clock_in_offset_minutes": {
+          "name": "clock_in_offset_minutes",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "clock_out_at": {
+          "name": "clock_out_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "clock_out_timezone": {
+          "name": "clock_out_timezone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "clock_out_local_date": {
+          "name": "clock_out_local_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "clock_out_local_time": {
+          "name": "clock_out_local_time",
+          "type": "time",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "clock_out_offset_minutes": {
+          "name": "clock_out_offset_minutes",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "attendance_records_one_open": {
+          "name": "attendance_records_one_open",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "clock_out_at IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "attendance_records_person_history": {
+          "name": "attendance_records_person_history",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "clock_in_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "attendance_records_branch": {
+          "name": "attendance_records_branch",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "branch_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "clock_in_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "attendance_records_tenant_id_tenants_id_fk": {
+          "name": "attendance_records_tenant_id_tenants_id_fk",
+          "tableFrom": "attendance_records",
+          "tableTo": "tenants",
+          "columnsFrom": [
+            "tenant_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "attendance_records_user_id_fk": {
+          "name": "attendance_records_user_id_fk",
+          "tableFrom": "attendance_records",
+          "tableTo": "users",
+          "columnsFrom": [
+            "tenant_id",
+            "user_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "attendance_records_branch_id_fk": {
+          "name": "attendance_records_branch_id_fk",
+          "tableFrom": "attendance_records",
+          "tableTo": "branches",
+          "columnsFrom": [
+            "tenant_id",
+            "branch_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "attendance_records_tenant_id_key": {
+          "name": "attendance_records_tenant_id_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "tenant_id",
+            "id"
+          ]
+        },
+        "attendance_records_identity": {
+          "name": "attendance_records_identity",
+          "nullsNotDistinct": false,
+          "columns": [
+            "tenant_id",
+            "id",
+            "user_id",
+            "branch_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "attendance_records_chronology": {
+          "name": "attendance_records_chronology",
+          "value": "clock_out_at IS NULL OR clock_out_at >= clock_in_at"
+        },
+        "attendance_records_closure": {
+          "name": "attendance_records_closure",
+          "value": "num_nonnulls(clock_out_at, clock_out_timezone,\n    clock_out_local_date, clock_out_local_time, clock_out_offset_minutes) IN (0, 5)"
+        },
+        "attendance_records_zones": {
+          "name": "attendance_records_zones",
+          "value": "clock_in_timezone ~ '[^[:space:]]'\n    AND (clock_out_timezone IS NULL OR clock_out_timezone ~ '[^[:space:]]')"
+        },
+        "attendance_records_offsets": {
+          "name": "attendance_records_offsets",
+          "value": "clock_in_offset_minutes BETWEEN -720 AND 840\n    AND (clock_out_offset_minutes IS NULL OR clock_out_offset_minutes BETWEEN -720 AND 840)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.attendance_window_consumptions": {
+      "name": "attendance_window_consumptions",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tenant_id": {
+          "name": "tenant_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "branch_id": {
+          "name": "branch_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "attendance_id": {
+          "name": "attendance_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "action": {
+          "name": "action",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "occurred_at": {
+          "name": "occurred_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "recorded_at": {
+          "name": "recorded_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "recorded_by": {
+          "name": "recorded_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "window_start": {
+          "name": "window_start",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "window_end": {
+          "name": "window_end",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "window_seconds": {
+          "name": "window_seconds",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "signing_key_id": {
+          "name": "signing_key_id",
+          "type": "varchar(64)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "token_version": {
+          "name": "token_version",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "attendance_consumptions_once": {
+          "name": "attendance_consumptions_once",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "branch_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "window_start",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "attendance_consumptions_endpoint": {
+          "name": "attendance_consumptions_endpoint",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "attendance_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "action",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "attendance_consumptions_latest": {
+          "name": "attendance_consumptions_latest",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "occurred_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            },
+            {
+              "expression": "recorded_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "attendance_consumptions_branch": {
+          "name": "attendance_consumptions_branch",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "branch_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "window_start",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "attendance_consumptions_recorder": {
+          "name": "attendance_consumptions_recorder",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "recorded_by",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "recorded_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "attendance_window_consumptions_tenant_id_tenants_id_fk": {
+          "name": "attendance_window_consumptions_tenant_id_tenants_id_fk",
+          "tableFrom": "attendance_window_consumptions",
+          "tableTo": "tenants",
+          "columnsFrom": [
+            "tenant_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "attendance_consumptions_user_id_fk": {
+          "name": "attendance_consumptions_user_id_fk",
+          "tableFrom": "attendance_window_consumptions",
+          "tableTo": "users",
+          "columnsFrom": [
+            "tenant_id",
+            "user_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "attendance_consumptions_branch_id_fk": {
+          "name": "attendance_consumptions_branch_id_fk",
+          "tableFrom": "attendance_window_consumptions",
+          "tableTo": "branches",
+          "columnsFrom": [
+            "tenant_id",
+            "branch_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "attendance_consumptions_recorded_by_fk": {
+          "name": "attendance_consumptions_recorded_by_fk",
+          "tableFrom": "attendance_window_consumptions",
+          "tableTo": "users",
+          "columnsFrom": [
+            "tenant_id",
+            "recorded_by"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "attendance_consumptions_interval_fk": {
+          "name": "attendance_consumptions_interval_fk",
+          "tableFrom": "attendance_window_consumptions",
+          "tableTo": "attendance_records",
+          "columnsFrom": [
+            "tenant_id",
+            "attendance_id",
+            "user_id",
+            "branch_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "id",
+            "user_id",
+            "branch_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "attendance_consumptions_action": {
+          "name": "attendance_consumptions_action",
+          "value": "action IN ('clock_in', 'clock_out')"
+        },
+        "attendance_consumptions_source": {
+          "name": "attendance_consumptions_source",
+          "value": "source IN ('qr', 'manual')"
+        },
+        "attendance_consumptions_duration": {
+          "name": "attendance_consumptions_duration",
+          "value": "window_seconds IN (30, 45, 60)"
+        },
+        "attendance_consumptions_end": {
+          "name": "attendance_consumptions_end",
+          "value": "window_end = window_start + window_seconds * interval '1 second'"
+        },
+        "attendance_consumptions_recording": {
+          "name": "attendance_consumptions_recording",
+          "value": "window_start <= recorded_at AND recorded_at < window_end"
+        },
+        "attendance_consumptions_start_second": {
+          "name": "attendance_consumptions_start_second",
+          "value": "window_start = date_trunc('second', window_start)"
+        },
+        "attendance_consumptions_end_second": {
+          "name": "attendance_consumptions_end_second",
+          "value": "window_end = date_trunc('second', window_end)"
+        },
+        "attendance_consumptions_effective": {
+          "name": "attendance_consumptions_effective",
+          "value": "occurred_at <= recorded_at"
+        },
+        "attendance_consumptions_evidence": {
+          "name": "attendance_consumptions_evidence",
+          "value": "(\n    source = 'qr' AND recorded_by = user_id AND reason IS NULL AND occurred_at = recorded_at\n    AND signing_key_id IS NOT NULL AND char_length(signing_key_id) BETWEEN 1 AND 64\n    AND char_length(btrim(signing_key_id)) > 0 AND token_version IS NOT NULL AND token_version = 1\n  ) OR (\n    source = 'manual' AND recorded_by <> user_id AND reason IS NOT NULL\n    AND char_length(reason) BETWEEN 1 AND 500\n    AND reason = btrim(reason, U&'\\0009\\000A\\000B\\000C\\000D\\0020\\00A0\\1680\\2000\\2001\\2002\\2003\\2004\\2005\\2006\\2007\\2008\\2009\\200A\\2028\\2029\\202F\\205F\\3000\\FEFF')\n    AND signing_key_id IS NULL AND token_version IS NULL\n  )"
+        }
+      },
       "isRLSEnabled": false
     }
   },
