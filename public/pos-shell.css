@@ -1,0 +1,6 @@
+@font-face{font-family:Pos;src:url('/fonts/ibm-plex-sans-arabic/ibm-plex-sans-arabic-arabic-400.woff2') format('woff2')}
+body{font:1rem Pos,system-ui,sans-serif;background:#f3f6fa;color:#182536;margin:0;min-height:100dvh;display:grid;place-items:center}
+main{box-sizing:border-box;width:min(92vw,28rem);background:white;padding:1.5rem;border-radius:1rem;text-align:center;box-shadow:0 8px 36px #12233912}
+main>div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:.75rem;color:#405367}
+h1{font-size:1.55rem}button,a{font:inherit;display:flex;align-items:center;justify-content:center;min-height:48px;min-width:48px;margin:1rem auto;border-radius:.6rem}
+button{width:100%;background:#075a51;color:white;border:0}a{color:#075a51}button:disabled{opacity:.65}

@@ -57,6 +57,9 @@ const NON_STORAGE_COLUMNS: Record<string, string> = {
   'print_templates.document_type': 'the kind of the document the template prints',
   'cancellation_reasons.document_type': 'the kind of a document a cancellation is about',
   // The keys of the product, and of the providers: never a key of the bucket.
+  'pos_offline_devices.public_key': 'the inline P-256 public verification key of the installation',
+  'pos_offline_devices.key_thumbprint': 'the SHA-256 digest of the installation public key',
+  'pos_offline_grants.signing_key_id': 'the identifier of the historical grant signing key',
   'module_access.module_key': 'the key of the module of the screen',
   'role_permission_overrides.permission_key': 'the key of the permission',
   'settings.key': 'the key of a setting of the company',

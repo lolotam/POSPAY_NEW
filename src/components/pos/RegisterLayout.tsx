@@ -5,6 +5,16 @@ import type { ReactNode, Ref } from 'react'
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@ui-sdk/react/tabs'
 import { useTranslations } from 'next-intl'
 
+// Keep connectivity visible when switching mobile tabs or resizing the register.
+export function RegisterFrame({ status, children }: { status: ReactNode, children: ReactNode }) {
+  return (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      {status}
+      <div className="flex min-h-0 min-w-0 flex-1">{children}</div>
+    </div>
+  )
+}
+
 export interface RegisterLayoutProps {
   itemCount: number
   products: ReactNode

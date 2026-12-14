@@ -59,3 +59,6 @@ graphify-out/
 # station 1.9c.iv: the log of the verified copies of the private attachments
 # (the purge reads it; it is written on the machine that runs the migration)
 scripts/.private-attachment-copy-log.json
+
+/public/pos-shell.js
+/public/pos-shell-manifest.js

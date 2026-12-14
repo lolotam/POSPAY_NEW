@@ -1,0 +1,90 @@
+/** @jest-environment node */
+import type { PGlite } from '@electric-sql/pglite'
+import { createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
+import { seedRestaurantFixture } from '@/lib/db/test-support/restaurant-fixture'
+import { cascadeDeleteTenant } from '../delete-tenant'
+import { UnsettledOnlinePaymentsError } from '@/lib/payments/gateways/tenant-online-payments'
+
+let pg: PGlite
+jest.mock('@/lib/auth', () => ({ authWithCompany: jest.fn() }))
+jest.mock('@/lib/db/pool', () => ({
+  getSharedPool: () => {
+
+    return {
+      connect: () => pgliteAsPool(pg).connect(),
+      query: async (q: string, values?: unknown[]) => (await pgliteAsPool(pg).connect()).query(q, values),
+    }
+  },
+  getTenantPool: () => ({connect: () => pgliteAsPool(pg).connect()}),
+  closeSharedPool: jest.fn(),
+}))
+
+async function snapshot(tenantId:string) {
+  const result: Record<string, unknown[]> = {}
+  for(const table of ['pos_profiles','pos_profile_users','pos_profile_payment_methods','pos_profile_item_groups',
+    'pos_opening_entries','pos_opening_balances','pos_closing_entries','pos_closing_reconciliation',
+    'restaurant_orders','restaurant_order_items','users','branches','account_tenants', ...offline]){
+    result[table]=(await pg.query('select * from '+table+' where tenant_id=$1 order by id',[tenantId])).rows
+  }
+  return result
+}
+
+let offline: string[]=[]
+it.each(['0168_branch_kitchen_output','0169_offline_pos_devices'])('deletes only A with populated POS parents at %s',async until=>{
+  pg=await createMigratedPglite({until})
+  try{
+    const {a,b,foreign,cashier}=await seedRestaurantFixture(pg)
+    await (await b.branch('B2',false)).open(foreign,'B2')
+    await pg.exec(`
+      insert into accounts(email,full_name,password_hash) select email,name,'fixture' from tenants where slug in ('kitchen-a','kitchen-b');
+      insert into account_tenants(account_id,tenant_id) select a.id,t.id from accounts a join tenants t on t.email=a.email;
+      insert into categories(tenant_id,name) select distinct tenant_id,'Meals' from pos_profiles;
+      insert into pos_profile_item_groups(tenant_id,pos_profile_id,category_id)
+        select p.tenant_id,p.id,c.id from pos_profiles p join categories c on c.tenant_id=p.tenant_id;
+      update pos_opening_entries set status='closed';
+      insert into pos_closing_entries(tenant_id,branch_id,entry_number,opening_entry_id,pos_profile_id,user_id,opening_time,status)
+        select tenant_id,branch_id,entry_number,id,pos_profile_id,user_id,opening_time,'submitted' from pos_opening_entries;
+      insert into pos_closing_reconciliation(tenant_id,closing_entry_id,payment_method)
+        select tenant_id,id,'cash' from pos_closing_entries;
+    `)
+    offline=[]
+    if(until==='0169_offline_pos_devices'){
+      offline=['pos_offline_devices','pos_offline_credentials','pos_offline_grants','pos_offline_challenges']
+      await pg.exec(`
+        insert into pos_offline_devices(tenant_id,branch_id,pos_profile_id,activity_id,label,receipt_prefix,public_key,key_thumbprint,enrolled_by)
+          select o.tenant_id,o.branch_id,o.pos_profile_id,b.activity_id,o.entry_number,upper(left(md5(o.entry_number),8)),'{}',repeat(md5(o.id::text),2),o.user_id
+          from pos_opening_entries o join branches b on b.id=o.branch_id and b.tenant_id=o.tenant_id;
+        insert into pos_offline_credentials(tenant_id,branch_id,device_id,user_id,credential_id,public_key,algorithm,user_handle,rp_id,origin)
+          select tenant_id,branch_id,id,enrolled_by,id::text,'x',-7,'h','test','https://test' from pos_offline_devices;
+        insert into pos_offline_grants(tenant_id,branch_id,device_id,user_id,membership_id,credential_id,credential_version,grant_version,signing_key_id,grant_digest,permissions,idle_minutes,expires_at)
+          select c.tenant_id,c.branch_id,c.device_id,c.user_id,m.id,c.id,1,1,'key',repeat('a',64),'[]',5,now()+interval '24 hours'
+          from pos_offline_credentials c join account_tenants m on c.tenant_id=m.tenant_id;
+        insert into pos_offline_challenges(tenant_id,branch_id,user_id,device_id,purpose,challenge_digest,session_digest,binding,expires_at)
+          select tenant_id,branch_id,enrolled_by,id,'prepare',repeat('b',64),repeat('a',64),'{}',now()+interval '1 minute' from pos_offline_devices;
+      `)
+      await expect(pg.query('update pos_offline_grants set membership_id=(select id from account_tenants where tenant_id=$1) where tenant_id=$2',
+        [b.tenantId,a.tenantId])).rejects.toMatchObject({code:'23503'})
+    }
+    const accounts=async()=> (await pg.query('select * from accounts order by id')).rows
+    const globalBefore=await accounts()
+    const control=await snapshot(b.tenantId)
+    const initial=await snapshot(a.tenantId)
+    for(const rows of [...Object.values(initial),...Object.values(control)]) expect(rows.length).toBeGreaterThan(0)
+    await pg.query(`with invoice as (insert into sales(tenant_id,branch_id,invoice_no,total) select $1,id,'S-offline',1.250 from branches where tenant_id=$1 limit 1 returning id) insert into gateway_transactions(provider,owner_scope,tenant_id,connection_id,sale_id,created_by,order_ref,amount,currency,status)
+      select 'myfatoorah','tenant',$1,'tenant:fixture:sandbox',id,$2,'S-offline',1.250,'KWD','needs_review' from invoice`,[a.tenantId,cashier])
+    await expect(cascadeDeleteTenant(a.tenantId)).rejects.toBeInstanceOf(UnsettledOnlinePaymentsError)
+    expect(await snapshot(a.tenantId)).toEqual(initial)
+    await pg.query("update gateway_transactions set status='failed' where tenant_id=$1",[a.tenantId])
+    try{
+      await cascadeDeleteTenant(a.tenantId)
+    }catch(error){
+      expect(await snapshot(a.tenantId)).toEqual(initial)
+      expect(await snapshot(b.tenantId)).toEqual(control)
+      expect(await accounts()).toEqual(globalBefore)
+      throw error
+    }
+    for(const rows of Object.values(await snapshot(a.tenantId)))expect(rows).toHaveLength(0)
+    expect(await snapshot(b.tenantId)).toEqual(control)
+    expect(await accounts()).toEqual(globalBefore)
+  }finally{await pg.close()}
+},120000)

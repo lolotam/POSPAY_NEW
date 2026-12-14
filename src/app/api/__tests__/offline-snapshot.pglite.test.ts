@@ -1,0 +1,28 @@
+/** @jest-environment node */
+import {call,setup,enroll,pair,login,prove} from '@/lib/db/test-support/offline-fixture'
+import {POST as snapshot} from '../pos/offline/snapshot/route'
+import {POST as ready} from '../pos/offline/ready/route'
+import {POST as resolve} from '../pos/offline/devices/[deviceId]/resolve-gap/route'
+import {GET} from '../pos/offline/devices/route'
+
+it('conceals foreign openings and protects the original storage gap against unauthorized decisions',async()=>{
+ const f=await setup()
+ try{
+  const key=pair(),{deviceId}=await enroll(f,key)
+  const input={deviceId,openingId:f.openings[3].id,grantId:crypto.randomUUID(),...await prove(key,{deviceId,purpose:'prepare'})}
+  expect((await call(snapshot,input)).ok).toBe(false)
+  expect((await call(ready,input)).ok).toBe(false)
+  const gapId=crypto.randomUUID()
+  await f.pg.query('update pos_offline_devices set storage_gap=$1 where tenant_id=$2 and id=$3',[{gapId,server:{device:1,receipt:0}},f.a.tenantId,deviceId])
+  const list=async()=> (await GET(new Request('https://register.test/api/pos/offline/devices?branchId='+f.a1.branchId))).json()
+  expect((await list()).devices[0].storageGap.gapId).toBe(gapId)
+  const body={gapId,decisionId:crypto.randomUUID(),decision:'retire',reason:'Confirmed loss',evidence:'Manager checklist'}
+  login(f.foreign,f.b.tenantId)
+  expect((await list()).devices).toEqual([])
+  expect((await call(resolve,body,{deviceId})).ok).toBe(false)
+  login(f.cashier,f.a.tenantId)
+  expect((await call(resolve,body,{deviceId})).status).toBe(200)
+  expect((await call(resolve,body,{deviceId})).status).toBe(200)
+  expect((await list()).devices[0].status).toBe('retired')
+ }finally{await f.pg.close()}
+},120000)

@@ -44,7 +44,7 @@ import { isShiftRefusalCode, readRefusalCode } from '@/lib/pos/refusal'
 import { WeightInputModal } from '@/components/pos/WeightInputModal'
 import { SerialPickerModal } from '@/components/pos/SerialPickerModal'
 import { ModifierPickerModal } from '@/components/pos/ModifierPickerModal'
-import { RegisterLayout } from '@/components/pos/RegisterLayout'
+import { RegisterFrame, RegisterLayout } from '@/components/pos/RegisterLayout'
 import type {
   Item,
   Category,
@@ -109,6 +109,9 @@ import { CashierAutoPrint } from '@/components/restaurant/KitchenAutoPrintToggle
 import { KitchenPrintBaseline } from '@/components/restaurant/KitchenPrintBaseline'
 import { creationEvent } from '@/hooks/useKitchenAutoPrint'
 import { CashierBatches } from '@/components/restaurant/KitchenPrintActions'
+import type { Prepared } from '@/lib/pos/offline/local'
+import { PreparedRegister } from '@/components/pos/PreparedRegister'
+import { OfflinePreparation } from '@/components/pos/OfflinePreparation'
 import { useLocale, useTranslations } from 'next-intl'
 import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useFormatting } from '@/hooks/useFormatting'
@@ -324,10 +327,13 @@ async function readPosTaxContext(isCompanyScope: boolean) {
 }
 
 export default function POSPage() {
-  return <KitchenPrintBaseline register><RegisterPage/></KitchenPrintBaseline>
+  const [prepared,setPrepared] = useState<Prepared>()
+  const locale = useLocale()
+  if (prepared) return <PreparedRegister row={prepared} locale={locale === 'ar' ? 'ar' : 'en'}/>
+  return <KitchenPrintBaseline register><RegisterPage onPrepared={setPrepared}/></KitchenPrintBaseline>
 }
 
-function RegisterPage() {
+function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
   const { currency: currencyCode } = useCurrency()
   const moneyLocale = useMoneyLocale()
   const t = useTranslations('posCheckout')
@@ -3505,9 +3511,11 @@ function RegisterPage() {
           : 'flex h-[calc(100dvh-48px)] md:h-[calc(100dvh-48px)] bg-pp-surface-2 -m-5 overflow-hidden'
       }
     >
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      {company.businessType==='restaurant' && <div ref={setMobilePrintAlert} className="md:hidden"/>}
-      <div className="flex min-h-0 min-w-0 flex-1">
+      <RegisterFrame status={<>
+        {company.businessType==="restaurant" && userId && <OfflinePreparation slug={company.tenantSlug} key={tenantId+userId+(activeShift?.id ?? "")}
+          tenantId={tenantId} userId={userId} openingId={itemCount===0 ? activeShift?.id : undefined} locale={locale} onPrepared={onPrepared}/>}
+        {company.businessType==="restaurant" && <div ref={setMobilePrintAlert} className="md:hidden"/>}
+      </>}>
       <RegisterLayout
         itemCount={itemCount}
         products={
@@ -3616,8 +3624,7 @@ function RegisterPage() {
           />
         }
       />
-      </div>
-      </div>
+      </RegisterFrame>
 
       {picker && <RunningBillsModal currency={currencyCode} tableId={picker.tableId} onClose={()=>setPicker(null)}
         onSelect={(id,paid)=>{

@@ -67,6 +67,8 @@ function addSubdomainCors(response: NextResponse, origin: string): NextResponse 
 
 export async function middleware(request: NextRequest) {
   const { pathname, searchParams, hostname } = request.nextUrl
+  if (pathname === '/pos/register') return NextResponse.rewrite(new URL('/pos-register.html', request.url))
+  if (['/pos/manifest.webmanifest','/pos-register.html','/pos-shell.js','/pos-shell.css','/pos-shell-manifest.js'].includes(pathname)) return NextResponse.next()
   
   // Get the actual host from headers (respecting x-forwarded-host and Host header)
   // Try multiple headers in order of preference:

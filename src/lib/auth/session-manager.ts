@@ -225,3 +225,9 @@ export function parseDeviceName(userAgent: string): string {
 
   return `${browser} on ${os}`
 }
+
+// Only the company password provider calls this after successful authentication.
+export function offlineCompanyLogin(deviceId: unknown) {
+  if (typeof deviceId !== 'string' || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(deviceId)) return undefined
+  return { deviceId, issuedAt: Date.now(), proof: crypto.randomUUID() }
+}

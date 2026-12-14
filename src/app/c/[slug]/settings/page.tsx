@@ -2,7 +2,8 @@
 
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { useSession, signOut } from 'next-auth/react'
-import { useTranslations } from 'next-intl'
+import { OfflineDeviceSettings } from '@/components/pos/OfflineDeviceSettings'
+import { useLocale, useTranslations } from 'next-intl'
 import { toast } from '@/components/ui/toast'
 import {
   Printer, Search,
@@ -12,6 +13,7 @@ import {
   FileText, Bookmark, ShieldCheck, Image, Bot, Layers, Building2, Wallet, Check,
 } from 'lucide-react'
 import Link from 'next/link'
+import { OfflineIdleSettings } from '@/components/pos/OfflineIdleSettings'
 import { Button } from '@ui-sdk/react/button'
 import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
 import { Field, FieldLabel } from '@ui-sdk/react/field'
@@ -84,6 +86,8 @@ function SettingsNavCard({ href, icon, iconBg, title, description }: NavCardProp
 export default function SettingsPage() {
   const { data: session, update } = useSession()
   const { tenantSlug } = useCompany()
+  const offlineLocale = useLocale()
+  const registerText = useTranslations('pos.offlineRegister')
   const t = useTranslations('settings')
   const { describe, describeStatus, describeNetwork } = useErrorDisplay()
   // The branch scope of the person: a card that leads to a company-only
@@ -412,6 +416,18 @@ export default function SettingsPage() {
 
         {/* Right column: AI Features + Subscription */}
         <div className="space-y-6">
+          {isCompanyScope && session?.user && hasPermission(session.user.role, 'manageSettings', session.user.tenantId, session.user.customRoleId) && (
+            <SectionCard title={t('offlineIdle.title')} icon={<ShieldCheck size={16} />}>
+              <OfflineIdleSettings key={tenantSlug} />
+            </SectionCard>
+          )}
+          {session?.user.businessType === 'restaurant' && ['owner','manager'].includes(session.user.role) &&
+            hasPermission(session.user.role, 'managePOS', session.user.tenantId, session.user.customRoleId) && (
+            <SectionCard title={registerText('devices')} icon={<Monitor size={16} />}>
+              <OfflineDeviceSettings key={tenantSlug} tenantId={session.user.tenantId} slug={tenantSlug} locale={offlineLocale}
+                manageSales={hasPermission(session.user.role, 'manageSales', session.user.tenantId, session.user.customRoleId)} />
+            </SectionCard>
+          )}
           {/* AI Features Toggle */}
           {hasPermission(session?.user?.role || '', 'manageSettings') && (
             <SectionCard title={t('index.ai.title')} icon={<Bot size={16} />}>

@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { sql as historicalSql } from 'drizzle-orm'
 
 /**
  * Station 4.5, heavy review round 1, finding P0-2: the cutover of section
@@ -231,30 +232,12 @@ describe('station 4.5 round 1: the cutover of migration 0158 (PGlite)', () => {
     }
 
     await withoutTenant(async (tx) => {
-      await tx.insert(schema.tenants).values([
-        {
-          id: TENANT_ID,
-          name: 'Salon 4.5 cutover',
-          slug: 'salon-45-cutover',
-          email: 'owner@cutover.test',
-          businessType: 'salon',
-          currency: 'KWD',
-          taxRate: '0',
-          taxInclusive: false,
-          timezone: 'Asia/Kuwait',
-        },
-        {
-          id: OTHER_TENANT_ID,
-          name: 'Retail 4.5 cutover',
-          slug: 'retail-45-cutover',
-          email: 'owner@retail.test',
-          businessType: 'retail',
-          currency: 'KWD',
-          taxRate: '0',
-          taxInclusive: false,
-          timezone: 'Asia/Dubai',
-        },
-      ])
+      // Insert only columns present at the 0157 boundary.
+      await tx.execute(historicalSql`
+        INSERT INTO tenants (id, name, slug, email, business_type, currency, tax_rate, tax_inclusive, timezone)
+        VALUES (${TENANT_ID}, 'Salon 4.5 cutover', 'salon-45-cutover', 'owner@cutover.test', 'salon', 'KWD', 0, false, 'Asia/Kuwait'),
+               (${OTHER_TENANT_ID}, 'Retail 4.5 cutover', 'retail-45-cutover', 'owner@retail.test', 'retail', 'KWD', 0, false, 'Asia/Dubai')
+      `)
       await tx.insert(schema.activities).values({
         id: ACT_SALON,
         tenantId: TENANT_ID,

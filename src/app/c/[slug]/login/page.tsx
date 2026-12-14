@@ -153,7 +153,7 @@ function CompanyLoginForm({ slug }: { slug: string }) {
     }
 
     // Check if already logged into this company
-    const isExplicitLogout = searchParams.get('logout') === 'true'
+    const isExplicitLogout = searchParams.get('logout') === 'true' || searchParams.get('offline') === '1'
     // A session the server ended (a revoke, a deactivation, a password change) is
     // not a logout the person asked for: the page must not open a new company
     // session from the account session by itself. The person signs in again.
@@ -197,7 +197,7 @@ function CompanyLoginForm({ slug }: { slug: string }) {
                       // Station 4.13, P2-10: the transfer from the account
                       // ends at the same destination as the login with the
                       // password.
-                      window.location.href = await destinationAfterLogin()
+                      window.location.href = searchParams.get('offline') === '1' ? `/c/${slug}/pos` : await destinationAfterLogin()
                       return
                     }
                   }
@@ -239,7 +239,7 @@ function CompanyLoginForm({ slug }: { slug: string }) {
 
     // Service worker
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {})
+      navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' }).catch(() => {})
     }
 
     return () => {
@@ -259,6 +259,7 @@ function CompanyLoginForm({ slug }: { slug: string }) {
 
     try {
       const result = await signIn('credentials', {
+        offlineDeviceId: searchParams.get('offline') === '1' ? localStorage.getItem('pospay-register:' + slug) ?? '' : '',
         email,
         password,
         tenantSlug: slug,
@@ -274,7 +275,7 @@ function CompanyLoginForm({ slug }: { slug: string }) {
       } else {
         broadcastAuthEvent('login', 'company')
         // Full page navigation ensures server layout runs with fresh session
-        window.location.href = await destinationAfterLogin()
+        window.location.href = searchParams.get('offline') === '1' ? `/c/${slug}/pos` : await destinationAfterLogin()
       }
     } catch {
       setError(t('common.genericError'))

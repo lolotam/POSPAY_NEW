@@ -221,6 +221,7 @@ export const {
         token.accountId = user.accountId || user.id
         token.isSuperAdmin = user.isSuperAdmin
         token.mode = 'account'
+          delete token.offlineSignIn
         token.invalid = false
 
         // Store session token and create DB session record

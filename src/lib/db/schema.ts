@@ -1,4 +1,4 @@
-import { pgTable, uuid, varchar, text, timestamp, decimal, integer, boolean, jsonb, date, time, pgEnum, index, uniqueIndex, unique, foreignKey, bigint, real, smallint, check, primaryKey, type AnyPgColumn } from 'drizzle-orm/pg-core'
+import { customType, pgTable, uuid, varchar, text, timestamp, decimal, integer, boolean, jsonb, date, time, pgEnum, index, uniqueIndex, unique, foreignKey, bigint, real, smallint, check, primaryKey, type AnyPgColumn } from 'drizzle-orm/pg-core'
 import { relations, sql, type SQL } from 'drizzle-orm'
 // The body of a commission plan is the shape the engine validates
 // (src/lib/commissions/engine/plan-wire.ts). The import is type only: the
@@ -308,6 +308,7 @@ export const accountSessions = pgTable('account_sessions', {
 
 // Tenants (Your customers - the businesses)
 export const tenants = pgTable('tenants', {
+  posOfflineSettingsRevision: bigint('pos_offline_settings_revision', { mode: 'number' }).notNull().default(0),
   id: uuid('id').primaryKey().defaultRandom(),
   name: varchar('name', { length: 255 }).notNull(),
   slug: varchar('slug', { length: 100 }).notNull().unique(), // subdomain
@@ -393,6 +394,7 @@ export const accountTenants = pgTable('account_tenants', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (table) => [
+  uniqueIndex('offline_membership_parent').on(table.tenantId, table.id),
   foreignKey({
     name: 'account_tenants_custom_role_id_fkey',
     columns: [table.customRoleId],
@@ -905,6 +907,7 @@ export const branches = pgTable('branches', {
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
+  uniqueIndex('offline_activity_parent').on(table.tenantId, table.activityId, table.id),
   check('branches_kitchen_output_check', sql`${table.kitchenOutput} IN ('kds', 'cashier', 'cashier_kds', 'kitchen_pc')`),
   index('idx_branches_tenant_id').on(table.tenantId),
   index('idx_branches_activity_id').on(table.activityId),
@@ -1128,6 +1131,7 @@ export const posProfiles = pgTable('pos_profiles', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (table) => [
+  uniqueIndex('offline_profile_parent').on(table.tenantId, table.branchId, table.id),
   index('idx_pos_profiles_status').on(table.tenantId, table.status),
   index('idx_pos_profiles_tenant').on(table.tenantId),
   index('idx_pos_profiles_branch_id').on(table.branchId),
@@ -5252,7 +5256,10 @@ export const settings = pgTable('settings', {
   type: varchar('type', { length: 20 }).default('string'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  uniqueIndex('offline_setting').on(table.tenantId, table.key)
+    .where(sql`${table.key}::text = ANY ((ARRAY['pos_offline_idle_minutes'::varchar, 'pos_offline_customer_cap'::varchar, 'pos_offline_device_cap'::varchar])::text[])`),
+])
 
 // ==================== UNIFIED FILE SYSTEM ====================
 
@@ -8533,4 +8540,191 @@ export const staffDocumentReminders = pgTable('staff_document_reminders', {
       AND char_length(${table.messageParams} ->> 'thresholdDays') BETWEEN 1 AND 500
       AND ${table.messageParams} = jsonb_build_object('thresholdDays', ${table.thresholdDays}::text)`,
   ),
+])
+
+// Offline register history. Composite, deferred ownership constraints live in 0169.
+const credentialBytes = customType<{data: Buffer}>({dataType: () => 'bytea'})
+
+export const posOfflineDevices = pgTable('pos_offline_devices', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull(),
+  branchId: uuid('branch_id').notNull(),
+  installationId: uuid('installation_id').notNull().defaultRandom(),
+  activityId: uuid('activity_id').notNull(),
+  posProfileId: uuid('pos_profile_id').notNull(),
+  label: varchar('label', { length: 100 }).notNull(),
+  receiptPrefix: varchar('receipt_prefix', { length: 8 }).notNull(),
+  publicKey: jsonb('public_key').notNull(),
+  keyThumbprint: varchar('key_thumbprint', { length: 64 }).notNull(),
+  grantVersion: integer('grant_version').notNull().default(1),
+  lastReceivedSequence: bigint('last_received_sequence', { mode: 'bigint' }).notNull().default(BigInt(0)),
+  lastReceiptSequence: bigint('last_receipt_sequence', { mode: 'bigint' }).notNull().default(BigInt(0)),
+  lastSyncAt: timestamp('last_sync_at', { withTimezone: true }),
+  storageGap: jsonb('storage_gap'),
+  enrolledBy: uuid('enrolled_by').notNull(),
+  enrolledAt: timestamp('enrolled_at', { withTimezone: true }).notNull().defaultNow(),
+  revokedBy: uuid('revoked_by'),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  revocationReason: text('revocation_reason'),
+}, table => [
+  uniqueIndex('offline_active_installation').on(table.tenantId, table.installationId).where(sql`${table.revokedAt} IS NULL`),
+  uniqueIndex('offline_active_key').on(table.tenantId, table.keyThumbprint).where(sql`${table.revokedAt} IS NULL`),
+  foreignKey({
+    name: 'pos_offline_devices_tenant_id_fkey',
+    columns: [table.tenantId],
+    foreignColumns: [tenants.id],
+  }).onDelete('cascade'),
+  foreignKey({
+    name: 'pos_offline_devices_tenant_id_activity_id_fkey',
+    columns: [table.tenantId, table.activityId],
+    foreignColumns: [activities.tenantId, activities.id],
+  }),
+  foreignKey({
+    name: 'pos_offline_devices_tenant_id_activity_id_branch_id_fkey',
+    columns: [table.tenantId, table.activityId, table.branchId],
+    foreignColumns: [branches.tenantId, branches.activityId, branches.id],
+  }),
+  foreignKey({
+    name: 'pos_offline_devices_tenant_id_branch_id_pos_profile_id_fkey',
+    columns: [table.tenantId, table.branchId, table.posProfileId],
+    foreignColumns: [posProfiles.tenantId, posProfiles.branchId, posProfiles.id],
+  }),
+  foreignKey({
+    name: 'pos_offline_devices_tenant_id_enrolled_by_fkey',
+    columns: [table.tenantId, table.enrolledBy],
+    foreignColumns: [users.tenantId, users.id],
+  }),
+  foreignKey({
+    name: 'pos_offline_devices_tenant_id_revoked_by_fkey',
+    columns: [table.tenantId, table.revokedBy],
+    foreignColumns: [users.tenantId, users.id],
+  }),
+  unique('pos_offline_devices_tenant_id_id_key').on(table.tenantId, table.id),
+  unique('pos_offline_devices_tenant_id_branch_id_id_key').on(table.tenantId, table.branchId, table.id),
+  unique('pos_offline_devices_tenant_id_receipt_prefix_key').on(table.tenantId, table.receiptPrefix),
+])
+
+export const posOfflineCredentials = pgTable('pos_offline_credentials', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull(),
+  branchId: uuid('branch_id').notNull(),
+  deviceId: uuid('device_id').notNull(),
+  userId: uuid('user_id').notNull(),
+  credentialId: text('credential_id').notNull(),
+  publicKey: credentialBytes('public_key').notNull(),
+  algorithm: integer('algorithm').notNull(),
+  userHandle: text('user_handle').notNull(),
+  rpId: text('rp_id').notNull(),
+  origin: text('origin').notNull(),
+  signCount: bigint('sign_count', { mode: 'bigint' }).notNull().default(BigInt(0)),
+  version: integer('version').notNull().default(1),
+  registeredAt: timestamp('registered_at', { withTimezone: true }).notNull().defaultNow(),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
+}, table => [
+  uniqueIndex('offline_personal_binding').on(table.tenantId, table.deviceId, table.userId).where(sql`${table.revokedAt} IS NULL`),
+  uniqueIndex('offline_active_credential').on(table.rpId, table.credentialId).where(sql`${table.revokedAt} IS NULL`),
+  foreignKey({
+    name: 'pos_offline_credentials_tenant_id_fkey',
+    columns: [table.tenantId],
+    foreignColumns: [tenants.id],
+  }).onDelete('cascade'),
+  foreignKey({
+    name: 'pos_offline_credentials_tenant_id_branch_id_device_id_fkey',
+    columns: [table.tenantId, table.branchId, table.deviceId],
+    foreignColumns: [posOfflineDevices.tenantId, posOfflineDevices.branchId, posOfflineDevices.id],
+  }).onDelete('cascade'),
+  foreignKey({
+    name: 'pos_offline_credentials_tenant_id_user_id_fkey',
+    columns: [table.tenantId, table.userId],
+    foreignColumns: [users.tenantId, users.id],
+  }),
+  unique('pos_offline_credentials_tenant_id_id_key').on(table.tenantId, table.id),
+  unique('pos_offline_credentials_tenant_id_branch_id_id_key').on(table.tenantId, table.branchId, table.id),
+  unique('pos_offline_credentials_tenant_id_branch_id_device_id_user__key').on(table.tenantId, table.branchId, table.deviceId, table.userId, table.id),
+])
+
+export const posOfflineGrants = pgTable('pos_offline_grants', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull(),
+  branchId: uuid('branch_id').notNull(),
+  deviceId: uuid('device_id').notNull(),
+  userId: uuid('user_id').notNull(),
+  membershipId: uuid('membership_id'),
+  credentialId: uuid('credential_id').notNull(),
+  credentialVersion: integer('credential_version').notNull(),
+  grantVersion: integer('grant_version').notNull(),
+  signingKeyId: varchar('signing_key_id', { length: 64 }).notNull(),
+  grantDigest: varchar('grant_digest', { length: 64 }).notNull(),
+  permissions: jsonb('permissions').notNull(),
+  idleMinutes: integer('idle_minutes').notNull(),
+  issuedAt: timestamp('issued_at', { withTimezone: true }).notNull().defaultNow(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  revocationReason: text('revocation_reason'),
+}, table => [
+  foreignKey({
+    name: 'pos_offline_grants_tenant_id_fkey',
+    columns: [table.tenantId],
+    foreignColumns: [tenants.id],
+  }).onDelete('cascade'),
+  foreignKey({
+    name: 'pos_offline_grants_tenant_id_branch_id_device_id_fkey',
+    columns: [table.tenantId, table.branchId, table.deviceId],
+    foreignColumns: [posOfflineDevices.tenantId, posOfflineDevices.branchId, posOfflineDevices.id],
+  }).onDelete('cascade'),
+  foreignKey({
+    name: 'pos_offline_grants_tenant_id_user_id_fkey',
+    columns: [table.tenantId, table.userId],
+    foreignColumns: [users.tenantId, users.id],
+  }),
+  foreignKey({
+    name: 'pos_offline_grants_tenant_id_membership_id_fkey',
+    columns: [table.tenantId, table.membershipId],
+    foreignColumns: [accountTenants.tenantId, accountTenants.id],
+  }),
+  foreignKey({
+    name: 'pos_offline_grants_tenant_id_branch_id_device_id_user_id_c_fkey',
+    columns: [table.tenantId, table.branchId, table.deviceId, table.userId, table.credentialId],
+    foreignColumns: [posOfflineCredentials.tenantId, posOfflineCredentials.branchId, posOfflineCredentials.deviceId, posOfflineCredentials.userId, posOfflineCredentials.id],
+  }).onDelete('cascade'),
+  unique('pos_offline_grants_tenant_id_id_key').on(table.tenantId, table.id),
+  unique('pos_offline_grants_tenant_id_branch_id_id_key').on(table.tenantId, table.branchId, table.id),
+])
+
+export const posOfflineChallenges = pgTable('pos_offline_challenges', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull(),
+  branchId: uuid('branch_id').notNull(),
+  userId: uuid('user_id').notNull(),
+  deviceId: uuid('device_id'),
+  purpose: varchar('purpose', { length: 32 }).notNull(),
+  challengeDigest: varchar('challenge_digest', { length: 64 }).notNull(),
+  sessionDigest: varchar('session_digest', { length: 64 }),
+  binding: jsonb('binding').notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  consumedAt: timestamp('consumed_at', { withTimezone: true }),
+}, table => [
+  index('offline_challenge_expiry').on(table.expiresAt),
+  foreignKey({
+    name: 'pos_offline_challenges_tenant_id_fkey',
+    columns: [table.tenantId],
+    foreignColumns: [tenants.id],
+  }).onDelete('cascade'),
+  foreignKey({
+    name: 'pos_offline_challenges_tenant_id_branch_id_device_id_fkey',
+    columns: [table.tenantId, table.branchId, table.deviceId],
+    foreignColumns: [posOfflineDevices.tenantId, posOfflineDevices.branchId, posOfflineDevices.id],
+  }).onDelete('cascade'),
+  foreignKey({
+    name: 'pos_offline_challenges_tenant_id_user_id_fkey',
+    columns: [table.tenantId, table.userId],
+    foreignColumns: [users.tenantId, users.id],
+  }).onDelete('cascade'),
+  foreignKey({
+    name: 'pos_offline_challenges_tenant_id_branch_id_fkey',
+    columns: [table.tenantId, table.branchId],
+    foreignColumns: [branches.tenantId, branches.id],
+  }).onDelete('cascade'),
+  unique('pos_offline_challenges_tenant_id_id_key').on(table.tenantId, table.id),
+  unique('pos_offline_challenges_tenant_id_branch_id_id_key').on(table.tenantId, table.branchId, table.id),
 ])

@@ -1,5 +1,8 @@
 {
   "codes": {
+    "FRESH_SIGN_IN_REQUIRED": "Sign in again on this register before preparing it.",
+    "OFFLINE_STORAGE": "Persistent storage is unavailable on this register.",
+    "OFFLINE_GAP": "Ask a manager to reconcile the storage gap before preparing.",
     "VALIDATION_FAILED": "Please correct the highlighted fields and try again.",
     "INVALID_JSON": "The request body is not valid JSON.",
     "UNSUPPORTED_MEDIA_TYPE": "This request must be sent as JSON.",

@@ -1,0 +1,124 @@
+import { decode, encode, verifyLocal, signedPayload, type Descriptor } from './credential'
+import { personalKey, unlock, partitionKey, type Envelope, type Partition } from './crypto'
+import { checkpointAuthority, loadSnapshot, openStore } from './store'
+
+export interface Prepared extends Partition {
+  grantId:string
+  descriptor:string
+  publicKeys:Record<string,JsonWebKey>
+  wrappedDataKey:Envelope
+  snapshotId:string
+  installationId:string
+  installationPublicKey:JsonWebKey
+  idleMinutes:number
+  lastCompleteSync:number
+  issuedAt:number
+  grantVersion:number
+}
+
+export function clock(){
+  return {wall:Date.now(),epoch:String(performance.timeOrigin),mono:performance.now()}
+}
+
+export async function assertion(d:Descriptor,challenge:string){
+  const start=performance.now()
+  const salt=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(d.userHandle))
+  const request=await navigator.credentials.get({publicKey:{challenge:decode(challenge),rpId:d.rpId,
+    allowCredentials:[{type:'public-key',id:decode(d.credentialId)}],userVerification:'required',timeout:60000,
+    extensions:{prf:{eval:{first:salt}}} as AuthenticationExtensionsClientInputs}})
+  if(!(request instanceof PublicKeyCredential) || performance.now()-start>=60000)throw Error('Assertion expired')
+  const r=request.response as AuthenticatorAssertionResponse
+  const raw=(request.getClientExtensionResults() as {prf?:{results?:{first:ArrayBuffer}}}).prf?.results?.first
+  if(!raw || raw.byteLength!==32)throw Error('PRF unavailable')
+  const response={id:request.id,rawId:encode(new Uint8Array(request.rawId)),type:'public-key',clientExtensionResults:{},
+    response:{userHandle:r.userHandle?encode(new Uint8Array(r.userHandle)):null,authenticatorData:encode(new Uint8Array(r.authenticatorData)),
+      signature:encode(new Uint8Array(r.signature)),clientDataJSON:encode(new Uint8Array(r.clientDataJSON))}}
+  const counter=await verifyLocal(d,response,challenge)
+  return {response,counter,prf:new Uint8Array(raw)}
+}
+
+export async function unlockPrepared(row:Prepared){
+  const d=await signedPayload<Descriptor & Partition & {installationId:string,bindingId:string,version:number}>(row.descriptor,row.publicKeys,'pos-unlock',location.origin)
+  if(d.installationId!==row.installationId || JSON.stringify(partitionKey(d))!==JSON.stringify(partitionKey(row)))throw Error('Partition changed')
+  const challenge=encode(crypto.getRandomValues(new Uint8Array(32)))
+  const {prf,counter}=await assertion(d,challenge)
+  const wrapping=await personalKey(row,prf)
+  prf.fill(0)
+  const key=await unlock(row,wrapping,row.wrappedDataKey)
+  const db=await openStore()
+  try{
+    const data=JSON.parse(await loadSnapshot(db,row,row.snapshotId,key))
+    const grant=await signedPayload<Partition & {jti:string,installationId:string,credentialId:string,deviceKeyThumbprint:string,credentialVersion:number,grantVersion:number,iat:number,exp:number,idleMinutes:number}>(data.grant,row.publicKeys,'offline-pos',location.origin)
+    const {crv,kty,x,y}=row.installationPublicKey
+    const material=new TextEncoder().encode(JSON.stringify({crv,kty,x,y}))
+    const fingerprint=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',material)),b=>b.toString(16).padStart(2,'0')).join('')
+    if(grant.jti!==row.grantId || fingerprint!==grant.deviceKeyThumbprint || grant.credentialVersion!==d.version || grant.grantVersion!==row.grantVersion ||
+      grant.iat*1000!==row.issuedAt || grant.installationId!==row.installationId || grant.credentialId!==d.bindingId || grant.idleMinutes!==row.idleMinutes ||
+      JSON.stringify(partitionKey(grant))!==JSON.stringify(partitionKey(row)) || data.snapshotId!==row.snapshotId)throw Error('Invalid grant')
+    const stored=await new Promise<CryptoKey>((resolve,reject)=>{
+      const request=db.transaction('installation').objectStore('installation').get([row.tenantId,row.installationId])
+      request.onsuccess=()=>resolve(request.result?.signingKey)
+      request.onerror=()=>reject(request.error)
+    })
+    if(!stored || stored.extractable)throw Error('Installation unavailable')
+    const publicKey=await crypto.subtle.importKey('jwk',{crv,kty,x,y},{name:'ECDSA',namedCurve:'P-256'},false,['verify'])
+    const nonce=crypto.getRandomValues(new Uint8Array(32))
+    const algorithm={name:'ECDSA',hash:'SHA-256'}
+    const proof=await crypto.subtle.sign(algorithm,stored,nonce)
+    if(!await crypto.subtle.verify(algorithm,publicKey,proof,nonce))throw Error('Installation changed')
+    await new Promise<void>((resolve,reject)=>{
+      const tx=db.transaction(['authority','installation'],'readwrite')
+      const store=tx.objectStore('authority')
+      const id=partitionKey(row)
+      const installation=tx.objectStore('installation').get([row.tenantId,row.installationId])
+      const get=store.get(id)
+      get.onsuccess=()=>{
+        const prior=get.result
+        if(!prior || prior.suspended || prior.snapshotId!==row.snapshotId || installation.result?.deviceId!==row.deviceId ||
+          !installation.result.signingKey || (prior.counter && counter<=prior.counter))return tx.abort()
+        store.put({...prior,counter},id)
+      }
+      tx.onabort=()=>reject(Error('Invalid installation'))
+      tx.oncomplete=()=>resolve()
+    })
+    const authority={issuedAt:grant.iat*1000,expiresAt:grant.exp*1000,lastCompleteSync:data.lastCompleteSync}
+    const check=async()=> (await checkpointAuthority(db,row,authority,clock())).remaining
+    if(!await check())throw Error('Authority expired')
+    return {title:String(data.title),check,release:()=>db.close()}
+  } catch(error){db.close();throw error}
+}
+
+// Online verification may restore clock continuity. It never changes the signed deadline.
+export async function verifyContinuity(row:Prepared) {
+  const response=await fetch('/api/pos/offline/devices/'+encodeURIComponent(row.deviceId)+'/access',
+    {headers:{'X-Offline-Grant':row.grantId},cache:'no-store',redirect:'error',signal:AbortSignal.timeout(4000)})
+  if(response.status>=500)return
+  const current=response.ok?await response.json():null
+  const authorized=current && current.userId===row.userId && current.tenantId===row.tenantId &&
+    current.deviceId===row.deviceId && current.installationId===row.installationId && current.grantVersion===row.grantVersion
+  const db=await openStore()
+  try{
+    await new Promise<void>((resolve,reject)=>{
+      const tx=db.transaction('authority','readwrite',{durability:'strict'})
+      const store=tx.objectStore('authority')
+      const id=partitionKey(row)
+      const read=store.get(id)
+      read.onsuccess=()=>{
+        const prior=read.result
+        if(!prior || prior.snapshotId!==row.snapshotId)return tx.abort()
+        const now=clock()
+        const checkpoint=prior.elapsedCheckpoints
+        if(!authorized){
+          store.put({...prior,lockState:'locked',suspended:true},id)
+        }else if(!prior.suspended && Number.isSafeInteger(current.serverTime) &&
+          (!checkpoint || checkpoint.epoch!==now.epoch || checkpoint.uncertain)){
+          const elapsed=Math.max(checkpoint?.elapsed ?? 0,current.serverTime-prior.issuedAt)
+          store.put({...prior,elapsedCheckpoints:{...now,elapsed}},id)
+        }
+      }
+      tx.oncomplete=()=>resolve()
+      tx.onabort=()=>reject(Error('Register changed'))
+    })
+  }finally{db.close()}
+  if(!authorized)throw Error('Authority withdrawn')
+}
