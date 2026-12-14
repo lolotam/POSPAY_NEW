@@ -113,7 +113,20 @@ export function layawayPostingRefusal(error: unknown): LayawayPostingRefusal | n
 export function logLayawayPostingRefusal(source: string, error: unknown, tenantId: string | undefined): void {
   const refusal = layawayPostingRefusal(error)
   const cause = error instanceof Error && error.cause !== undefined ? error.cause : error
-  const kind = cause instanceof Error ? cause.name : typeof cause
+  const kind = refusalKind(cause)
   console.error(`[${source}] layaway posting refused`, cause)
   logError(source, new Error(`${refusal?.body.code ?? GL_POSTING_FAILED_CODE}: the ledger refused the layaway payment (${kind})`), { tenantId })
+}
+
+/**
+ * The kind of the error behind a refusal, from a fixed list.
+ *
+ * The name of an error is a field anyone can write, so the log never takes it
+ * as it is: an error of an unknown kind is logged as "unknown".
+ */
+const KNOWN_REFUSAL_KINDS = ['DrizzleQueryError', 'AccountingPeriodClosedError', 'LayawayPostingAccountsMissingError', 'LayawayPostingFailedError', 'Error'] as const
+
+function refusalKind(cause: unknown): string {
+  if (!(cause instanceof Error)) return 'unknown'
+  return (KNOWN_REFUSAL_KINDS as readonly string[]).includes(cause.name) ? cause.name : 'unknown'
 }
