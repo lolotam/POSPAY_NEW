@@ -184,6 +184,38 @@ describe('create-seed-data default Basic salary component (PGlite)', () => {
     expect(rows[0].isActive).toBe(true)
   })
 
+  it('both setup paths assign the owner to the default warehouse', async () => {
+    const cases = [
+      { tenantId: '22222222-2222-4222-8222-2222222222b1', slug: 'owner-wh-minimal', ownerId: '33333333-3333-4333-8333-3333333333b1', minimal: true },
+      { tenantId: '22222222-2222-4222-8222-2222222222b2', slug: 'owner-wh-seed', ownerId: '33333333-3333-4333-8333-3333333333b2', minimal: false },
+    ]
+    for (const c of cases) {
+      await testDb.insert(schema.tenants).values({ id: c.tenantId, name: c.slug, slug: c.slug, email: `${c.slug}@example.com`, primaryOwnerId: ACCOUNT_ID })
+      await seedDefaultHierarchy(c.tenantId, c.slug)
+      await testDb.insert(schema.users).values({ id: c.ownerId, tenantId: c.tenantId, email: `${c.slug}-owner@example.com`, passwordHash: 'h', fullName: 'Owner', role: 'owner' })
+
+      await testDb.transaction((tx) =>
+        c.minimal
+          ? createMinimalDefaults(tx, c.tenantId, 'retail', DEFAULT_CURRENCY_CODE, c.ownerId)
+          : createSeedData(
+              tx, c.tenantId, 'retail',
+              { coaTemplate: 'numbered', selectedCategories: [], paymentMethods: ['cash'], posProfileName: 'Default POS', receiptFormat: '80mm' },
+              DEFAULT_CURRENCY_CODE, c.ownerId,
+            ),
+      )
+
+      const [defaultWarehouse] = await testDb.select().from(schema.warehouses)
+        .where(eq(schema.warehouses.tenantId, c.tenantId))
+      const assignments = await testDb.select().from(schema.userWarehouses)
+        .where(eq(schema.userWarehouses.tenantId, c.tenantId))
+
+      expect(defaultWarehouse.isDefault).toBe(true)
+      expect(assignments.map((row) => [row.userId, row.warehouseId, row.isActive])).toEqual([
+        [c.ownerId, defaultWarehouse.id, true],
+      ])
+    }
+  })
+
   // The setup route refuses a fiscal year that is not a real period before it
   // reaches the seed. The seed refuses it as well, so a company never ends
   // its setup without the fiscal year it asked for.
