@@ -108,7 +108,6 @@ import { labelWithValue } from '@/lib/utils/label'
 import { recalledHoldAddBack } from '@/lib/pos/hold-stock'
 import { useLocale, useTranslations } from 'next-intl'
 import { useFormatting } from '@/hooks/useFormatting'
-import { checkoutStockMessage } from '@/lib/sales/checkout-stock-message'
 
 /** The answer of a sale: the fields the POS needs after the write. */
 type SaleResponse = {
@@ -1135,7 +1134,7 @@ export default function POSPage() {
         setPendingAttempt(null)
         setRecoveryOpen(false)
         const error = result.json as { error?: string } | null
-        toast.error(localizedCheckoutError(error?.error) || t('posPage.earlierAttemptRejected'))
+        toast.error(error?.error || t('posPage.earlierAttemptRejected'))
       }
     } finally {
       setProcessing(false)
@@ -3272,7 +3271,7 @@ export default function POSPage() {
                 // P2-11).
                 : refusalCode
                   ? t('errors.refusalGeneric')
-                  : localizedCheckoutError(error?.error) || t('posPage.failedToCompleteSale')
+                  : error?.error || t('posPage.failedToCompleteSale')
           )
         }
       }
@@ -3282,19 +3281,6 @@ export default function POSPage() {
     } finally {
       setProcessing(false)
     }
-  }
-
-  function localizedCheckoutError(error: string | undefined) {
-    return checkoutStockMessage(
-      error,
-      ({ name, requested, available }) => t('posPage.insufficientStockLine', {
-        name,
-        requested: formatting.formatQuantity(requested),
-        available: formatting.formatQuantity(available),
-      }),
-      () => t('posPage.insufficientStock'),
-      (lines) => new Intl.ListFormat(formatting.context.locale).format(lines),
-    )
   }
 
   // ─── Receipt Printing ─────────────────────────────────────────

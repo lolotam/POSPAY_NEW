@@ -258,8 +258,6 @@
     "creditExceedsBalance": "Credit amount exceeds available balance",
     "creditExceedsTotal": "Credit amount cannot exceed total",
     "failedToCompleteSale": "Failed to complete sale",
-    "insufficientStock": "Insufficient stock for this sale.",
-    "insufficientStockLine": "Insufficient stock for {name}. Requested {requested}, available {available}.",
     "errorCompletingSale": "Error completing sale",
     "giftCardCreated": "Gift Card Created: {cardNumber} — Balance: {currency} {amount}",
     "failedToLoadSaleForPrint": "Failed to load sale for printing",
