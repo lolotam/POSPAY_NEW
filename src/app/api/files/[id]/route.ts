@@ -20,6 +20,7 @@ import { attachmentsPrivateEnabled } from '@/lib/files/attachment-privacy'
 import { serializeFileManagerRow } from '@/lib/files/attachment-serialize'
 import { isBranchParentedAttachmentType } from '@/lib/files/attachment-access'
 import { isReservedPathUrl } from '@/lib/files/reserved-key-spaces'
+import { privateStorageUnavailableResponse } from '@/lib/files/private-storage-http'
 
 // GET single file metadata
 export async function GET(
@@ -65,6 +66,8 @@ export async function GET(
     const refusal = hierarchyErrorResponse(error)
     if (refusal) return refusal
 
+    const storageUnavailable = privateStorageUnavailableResponse(error)
+    if (storageUnavailable) return storageUnavailable
     logError('api/files/[id]', error)
     return NextResponse.json({ error: 'Failed to fetch file' }, { status: 500 })
   }
@@ -258,6 +261,8 @@ export async function PUT(
     const refusal = hierarchyErrorResponse(error)
     if (refusal) return refusal
 
+    const storageUnavailable = privateStorageUnavailableResponse(error)
+    if (storageUnavailable) return storageUnavailable
     logError('api/files/[id]', error)
     return NextResponse.json({ error: 'Failed to update file' }, { status: 500 })
   }
@@ -330,6 +335,8 @@ export async function DELETE(
     const refusal = hierarchyErrorResponse(error)
     if (refusal) return refusal
 
+    const storageUnavailable = privateStorageUnavailableResponse(error)
+    if (storageUnavailable) return storageUnavailable
     logError('api/files/[id]', error)
     return NextResponse.json({ error: 'Failed to delete file' }, { status: 500 })
   }

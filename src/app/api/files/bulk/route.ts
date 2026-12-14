@@ -13,6 +13,7 @@ import { validateBody } from '@/lib/validation/helpers'
 import { bulkFileOperationSchema } from '@/lib/validation/schemas/files'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { privateStorageUnavailableResponse } from '@/lib/files/private-storage-http'
 
 // POST bulk operations on files
 export async function POST(request: NextRequest) {
@@ -202,6 +203,8 @@ export async function POST(request: NextRequest) {
     const refusal = hierarchyErrorResponse(error)
     if (refusal) return refusal
 
+    const storageUnavailable = privateStorageUnavailableResponse(error)
+    if (storageUnavailable) return storageUnavailable
     logError('api/files/bulk', error)
     return NextResponse.json({ error: 'Failed to perform bulk operation' }, { status: 500 })
   }

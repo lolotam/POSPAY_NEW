@@ -26,6 +26,7 @@ import {
 } from '@/lib/files/storage-lifecycle'
 import { serializeAttachmentRow } from '@/lib/files/attachment-serialize'
 import { assertReferencesAvailable, referenceErrorResponse, type TenantReference } from '@/lib/validation/tenant-references'
+import { privateStorageUnavailableResponse } from '@/lib/files/private-storage-http'
 
 // E23: Photo attachments API for estimates (backed by unified files table)
 
@@ -109,6 +110,8 @@ export async function GET(
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)
     if (scopeRefusal) return scopeRefusal
+    const storageUnavailable = privateStorageUnavailableResponse(error)
+    if (storageUnavailable) return storageUnavailable
     logError('api/insurance-estimates/[id]/attachments', error)
     return NextResponse.json({ error: 'Failed to fetch attachments' }, { status: 500 })
   }
@@ -431,6 +434,8 @@ export async function POST(
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)
     if (scopeRefusal) return scopeRefusal
+    const storageUnavailable = privateStorageUnavailableResponse(error)
+    if (storageUnavailable) return storageUnavailable
     logError('api/insurance-estimates/[id]/attachments', error)
     return NextResponse.json({ error: 'Failed to upload attachment' }, { status: 500 })
   }
@@ -561,6 +566,8 @@ export async function DELETE(
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)
     if (scopeRefusal) return scopeRefusal
+    const storageUnavailable = privateStorageUnavailableResponse(error)
+    if (storageUnavailable) return storageUnavailable
     logError('api/insurance-estimates/[id]/attachments', error)
     return NextResponse.json({ error: 'Failed to delete attachment' }, { status: 500 })
   }

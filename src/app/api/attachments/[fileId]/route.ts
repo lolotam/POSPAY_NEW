@@ -15,6 +15,7 @@ import { isReservedPathUrl } from '@/lib/files/reserved-key-spaces'
 import { requireCompanyScreen, scopeOf, visibleRow } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { logError } from '@/lib/ai/error-logger'
+import { privateStorageUnavailableResponse } from '@/lib/files/private-storage-http'
 
 /** The types the browser may render inline; every other type is downloaded. */
 const SAFE_INLINE_TYPES = new Set([
@@ -293,6 +294,8 @@ export async function GET(
     const refusal = hierarchyErrorResponse(error)
     if (refusal) return withNoStore(refusal)
 
+    const storageUnavailable = privateStorageUnavailableResponse(error)
+    if (storageUnavailable) return withNoStore(storageUnavailable)
     logError('api/attachments/[fileId]', error)
     return withNoStore(
       NextResponse.json({ error: 'Failed to read attachment' }, { status: 500 })

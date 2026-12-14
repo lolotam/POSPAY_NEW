@@ -70,7 +70,9 @@ import { Client } from 'pg'
 import {
   CopyObjectCommand,
   DeleteObjectCommand,
+  GetObjectCommand,
   HeadObjectCommand,
+  PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3'
 
@@ -330,6 +332,44 @@ async function unresolvedByType(client, tenantId) {
 }
 
 // ------------------------------------------------------------------- the run
+
+/**
+ * The two buckets behind one `send`: a key under `private/` lives in the
+ * private bucket (its own scoped token), every other key in the public one.
+ * The commands of this script name the public bucket; the router rewrites the
+ * bucket of a private key, and a copy between the two buckets becomes a read
+ * from one and a write to the other (one token cannot reach both).
+ */
+export function createRoutedStorage({ publicClient, publicBucket, privateClient, privateBucket }) {
+  const route = (key) =>
+    key.startsWith('private/')
+      ? { client: privateClient, bucket: privateBucket }
+      : { client: publicClient, bucket: publicBucket }
+
+  return {
+    async send(command) {
+      const input = command.input
+      if (command instanceof CopyObjectCommand) {
+        const sourceKey = String(input.CopySource).slice(`${publicBucket}/`.length)
+        const source = route(sourceKey)
+        const target = route(input.Key)
+        if (source.bucket === target.bucket) {
+          return target.client.send(
+            new CopyObjectCommand({ ...input, Bucket: target.bucket, CopySource: `${source.bucket}/${sourceKey}` })
+          )
+        }
+        const read = await source.client.send(new GetObjectCommand({ Bucket: source.bucket, Key: sourceKey }))
+        const body = Buffer.from(await read.Body.transformToByteArray())
+        return target.client.send(
+          new PutObjectCommand({ Bucket: target.bucket, Key: input.Key, Body: body, ContentType: read.ContentType })
+        )
+      }
+      const target = route(input.Key)
+      const Rebuilt = command.constructor
+      return target.client.send(new Rebuilt({ ...input, Bucket: target.bucket }))
+    },
+  }
+}
 
 /** True when the object exists in the bucket. */
 async function objectExists(s3, key) {
@@ -817,13 +857,33 @@ async function main() {
     console.warn('R2_PUBLIC_URL is not set: the legacy /uploads/ paths are read as public keys.')
   }
 
-  const s3 = new S3Client({
-    region: 'auto',
-    endpoint: process.env.R2_ENDPOINT,
-    credentials: {
-      accessKeyId: process.env.R2_ACCESS_KEY_ID || '',
-      secretAccessKey: process.env.R2_SECRET_ACCESS_KEY || '',
-    },
+  // The private objects live in their own bucket with their own token: the
+  // script refuses to run without them rather than write a private object
+  // into the public bucket.
+  const privateBucket = (process.env.R2_PRIVATE_BUCKET_NAME || '').trim()
+  const privateAccessKeyId = (process.env.R2_PRIVATE_ACCESS_KEY_ID || '').trim()
+  const privateSecret = (process.env.R2_PRIVATE_SECRET_ACCESS_KEY || '').trim()
+  if (!privateBucket || !privateAccessKeyId || !privateSecret || privateBucket === BUCKET) {
+    throw new Error(
+      'Set R2_PRIVATE_BUCKET_NAME, R2_PRIVATE_ACCESS_KEY_ID and R2_PRIVATE_SECRET_ACCESS_KEY (a bucket other than R2_BUCKET_NAME) before running this script.'
+    )
+  }
+  const s3 = createRoutedStorage({
+    publicClient: new S3Client({
+      region: 'auto',
+      endpoint: process.env.R2_ENDPOINT,
+      credentials: {
+        accessKeyId: process.env.R2_ACCESS_KEY_ID || '',
+        secretAccessKey: process.env.R2_SECRET_ACCESS_KEY || '',
+      },
+    }),
+    publicBucket: BUCKET,
+    privateClient: new S3Client({
+      region: 'auto',
+      endpoint: process.env.R2_ENDPOINT,
+      credentials: { accessKeyId: privateAccessKeyId, secretAccessKey: privateSecret },
+    }),
+    privateBucket,
   })
 
   const client = new Client({ connectionString: databaseUrl })

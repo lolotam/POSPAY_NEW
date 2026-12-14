@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { cdnUrl } from '@/lib/files'
+import { isPrivateKey } from '@/lib/files/r2'
 
 /**
  * Backward compatibility for old /uploads/... URLs.
@@ -15,6 +16,13 @@ export async function GET(
   // Reject path traversal
   if (filePath.includes('..')) {
     return NextResponse.json({ error: 'Access denied' }, { status: 403 })
+  }
+
+  // A private object is never addressed by a public URL: it lives in the
+  // private bucket and is read only through the routes that check the session.
+  // The answer does not tell whether such an object exists.
+  if (isPrivateKey(filePath.replace(/^\/+/, ''))) {
+    return NextResponse.json({ error: 'Not found' }, { status: 404 })
   }
 
   // Redirect to CDN URL (R2 public domain)

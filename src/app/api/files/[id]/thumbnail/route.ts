@@ -10,6 +10,7 @@ import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { isBranchParentedAttachmentType } from '@/lib/files/attachment-access'
 import { isReservedPathUrl } from '@/lib/files/reserved-key-spaces'
+import { privateStorageUnavailableResponse } from '@/lib/files/private-storage-http'
 
 const SAFE_INLINE_IMAGE_TYPES = new Set([
   'image/jpeg',
@@ -175,6 +176,8 @@ export async function GET(
     const refusal = hierarchyErrorResponse(error)
     if (refusal) return refusal
 
+    const storageUnavailable = privateStorageUnavailableResponse(error)
+    if (storageUnavailable) return storageUnavailable
     return NextResponse.json({ error: 'Failed to load thumbnail' }, { status: 500 })
   }
 }
