@@ -2634,8 +2634,8 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                   <div>
                     <input
                       type="number"
-                      step="1"
-                      min="1"
+                      step="0.001"
+                      min="0.001"
                       placeholder={t('insurance.detail.parts.quantity')}
                       value={partFormData.quantity}
                       onChange={(e) => setPartFormData({ ...partFormData, quantity: e.target.value })}

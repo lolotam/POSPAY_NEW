@@ -47,6 +47,17 @@ import { useErrorDisplay } from '@/lib/errors/adapter'
 import { resolveErrorDescriptor, type ErrorDescriptor } from '@/lib/errors/resolve'
 import { cn } from '@/lib/utils'
 
+const BUSINESS_TYPES = ['retail', 'restaurant', 'supermarket', 'auto_service', 'dealership', 'salon'] as const
+
+type BusinessType = (typeof BUSINESS_TYPES)[number]
+
+/** The terminology map falls back to retail, so the terms do the same. */
+function resolveBusinessType(value: string | null | undefined): BusinessType {
+  return (BUSINESS_TYPES as readonly string[]).includes(value ?? '')
+    ? (value as BusinessType)
+    : 'retail'
+}
+
 interface WarehouseData {
   id: string
   name: string
@@ -65,10 +76,14 @@ interface WarehouseData {
 }
 
 export default function WarehousesPage() {
-  const tNavLabels = useTranslations('nav.labels')
-  const { tenantSlug } = useCompany()
+  const { tenantSlug, businessType } = useCompany()
   const formatting = useFormatting()
   const t = useTranslations('settings')
+  const tInventory = useTranslations('inventory')
+  // The module of the screen keeps the word of the business type: the stock of
+  // a restaurant is its pantry, the stock of a shop is its stock (2.7-gap
+  // item 2).
+  const stockModuleTerm = tInventory(`business.${resolveBusinessType(businessType)}.stockModule`)
   const { describe, describeStatus, describeNetwork } = useErrorDisplay()
 
   const [warehouses, setWarehouses] = useState<WarehouseData[]>([])
@@ -260,7 +275,7 @@ export default function WarehousesPage() {
 
   return (
     <ListPageLayout
-      module={tNavLabels('stock')}
+      module={stockModuleTerm}
       moduleHref="/stock"
       title={t('warehouses.title')}
       actionContent={
@@ -282,7 +297,7 @@ export default function WarehousesPage() {
             data-variant="primary"
             pendingAnnouncement=""
             onClick={openCreateModal}
-            className={hierarchyStyles.primaryButton}
+            className={cn(hierarchyStyles.primaryButton, 'xl:min-h-0')}
           >
             <Plus size={16} aria-hidden="true" />
             {t('warehouses.actions.add')}
@@ -319,7 +334,7 @@ export default function WarehousesPage() {
               data-variant="primary"
               pendingAnnouncement=""
               onClick={openCreateModal}
-              className={cn(hierarchyStyles.primaryButton, 'mt-4')}
+              className={cn(hierarchyStyles.primaryButton, 'mt-4 xl:min-h-0')}
             >
               {t('warehouses.empty.createAction')}
             </Button>
@@ -596,7 +611,7 @@ export default function WarehousesPage() {
                       data-variant="secondary"
                       pendingAnnouncement=""
                       disabled={submitting}
-                      className={hierarchyStyles.secondaryButton}
+                      className={cn(hierarchyStyles.secondaryButton, 'xl:min-h-0')}
                     />
                   }
                 >
@@ -608,7 +623,7 @@ export default function WarehousesPage() {
                   pendingAnnouncement=""
                   disabled={submitting}
                   aria-busy={submitting || undefined}
-                  className={hierarchyStyles.primaryButton}
+                  className={cn(hierarchyStyles.primaryButton, 'xl:min-h-0')}
                 >
                   {submitting && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
                   <span>
@@ -656,7 +671,7 @@ export default function WarehousesPage() {
                     type="button"
                     data-variant="secondary"
                     pendingAnnouncement=""
-                    className={hierarchyStyles.secondaryButton}
+                    className={cn(hierarchyStyles.secondaryButton, 'xl:min-h-0')}
                   />
                 }
               >
@@ -669,7 +684,7 @@ export default function WarehousesPage() {
                 onClick={() => {
                   void handleDelete()
                 }}
-                className={hierarchyStyles.dangerButton}
+                className={cn(hierarchyStyles.dangerButton, 'xl:min-h-0')}
               >
                 {t('warehouses.actions.delete')}
               </Button>

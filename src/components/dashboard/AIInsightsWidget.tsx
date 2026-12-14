@@ -10,8 +10,6 @@ import {
 import { Button } from '@/components/ui/button'
 import { useFormatting } from '@/hooks/useFormatting'
 
-const disabledMessage = 'AI features are not enabled for this company. An admin can enable AI in Settings.'
-
 interface Insight {
   title: string
   description: string
@@ -31,7 +29,14 @@ interface InsightsData {
     pendingOrders: number
   }
   generatedAt?: string
+  /**
+   * The sentence of the server. It stays in the answer for the callers that
+   * read it, but the screen never shows it: the state of the answer is read
+   * from `code` (2.7-gap item 3).
+   */
   message?: string
+  /** The state of the answer, as a code the screen can act on. */
+  code?: string
 }
 
 const typeIcons = {
@@ -104,7 +109,8 @@ export function AIInsightsWidget() {
           <h3 className="font-semibold text-pp-fg">{t('title')}</h3>
         </div>
         <p className="text-sm text-pp-fg-muted">
-          {data?.message === disabledMessage ? t('disabled') : data?.message || t('unconfigured')}
+          {/* The state comes from the code of the answer, never from its sentence. */}
+          {data?.code === 'AI_DISABLED' ? t('disabled') : t('unconfigured')}
         </p>
       </div>
     )

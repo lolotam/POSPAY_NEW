@@ -1,4 +1,3 @@
-import { intlLocaleOf, toAppLocale, DEFAULT_LOCALE } from '@/i18n/config'
 /**
  * AI Smart Warnings — Pre-action rule-based warning engine.
  * Pure functions, no DB queries, no AI API calls.
@@ -7,6 +6,7 @@ import { intlLocaleOf, toAppLocale, DEFAULT_LOCALE } from '@/i18n/config'
  * The amounts are tenant money, so the caller passes the tenant's currency.
  */
 
+import { intlLocaleOf, toAppLocale, DEFAULT_LOCALE } from '@/i18n/config'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 import { displayMoney } from '@/lib/utils/money-values'
 

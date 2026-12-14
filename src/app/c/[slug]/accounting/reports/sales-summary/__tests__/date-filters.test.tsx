@@ -21,8 +21,10 @@ jest.mock('@/components/reports/ReportPageLayout', () => ({
 const originalFetch = globalThis.fetch
 afterEach(() => { globalThis.fetch = originalFetch })
 
+// The tenant writes its dates with the pattern of its own settings
+// (DD/MM/YYYY here), in every language of the screen (2.7-gap item 1).
 it.each([
-  ['en', 'From Date', 'To Date', 'Generate', /^12\/14\/2026$/, '12/15/2026', /KWD 1,234\.500/],
+  ['en', 'From Date', 'To Date', 'Generate', /^14\/12\/2026$/, '15/12/2026', /KWD 1,234\.500/],
   ['ar', 'من تاريخ', 'إلى تاريخ', 'توليد', /^14\/12\/2026$/, '15/12/2026', /د\.ك 1,234\.500/],
 ] as const)('formats dates and money for the tenant in %s', async (locale, from, to, generate, date, next, total) => {
   globalThis.fetch = jest.fn(async () => ({
@@ -53,7 +55,8 @@ it.each([
   ))
   expect(await screen.findByText(total)).toBeVisible()
   fireEvent.focus(toDate)
-  fireEvent.change(toDate, { target: { value: next } })
+  // The field reads the event of the input itself.
+  fireEvent.input(toDate, { target: { value: next } })
   fireEvent.blur(toDate)
   fireEvent.click(screen.getByRole('button', { name: generate }))
   await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith(

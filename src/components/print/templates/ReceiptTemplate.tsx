@@ -2,7 +2,7 @@
 
 import { PrintSettings } from '@/lib/print/types'
 import { compareMoney } from '@/lib/money'
-import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
+import { DEFAULT_CURRENCY_CODE, getCurrencySymbol } from '@/lib/money/currencies'
 import { isPositiveAmount, quantityText, usePrintDocument } from './document-labels'
 
 interface SaleItem {
@@ -98,6 +98,25 @@ export function ReceiptTemplate({
   const formatThermalAmount = (value: string) =>
     formatAmount(value).replace(/ (?=-?\d)/, ' \u200e')
 
+  /** The amount of the document without its symbol. */
+  const formatAmountWithoutSymbol = (value: string | null) =>
+    formatting.formatMoney(value, { currency, symbol: false })
+
+  /**
+   * The amount of a total line.
+   *
+   * The symbol and the number are isolated from each other, the way the POS
+   * receipt prints them: the symbol stands on the side of the language of the
+   * document and the number keeps its own direction, so the sign of a refund
+   * stays next to the number and no mark of the direction is needed (2.7-gap
+   * item 4).
+   */
+  const formatTotalAmount = (value: string) => (
+    <bdi dir={dir} className="whitespace-nowrap ms-auto">
+      {getCurrencySymbol(currency, locale)} <bdi dir="ltr">{formatAmountWithoutSymbol(value)}</bdi>
+    </bdi>
+  )
+
   /** The instant of the receipt, in the zone and in the clock of the document. */
   const formatDateTime = (date: string) => formatting.formatDateTime(date)
 
@@ -172,21 +191,21 @@ export function ReceiptTemplate({
         <div className="text-xs">
           <div className="flex flex-wrap justify-between gap-x-2">
             <span>{t('labels.subtotal')}:</span>
-            <bdi dir={dir} className="whitespace-nowrap ms-auto">{formatThermalAmount(sale.subtotal)}</bdi>
+            {formatTotalAmount(sale.subtotal)}
           </div>
           {discountSign !== 0 && (
             <div className="flex flex-wrap justify-between gap-x-2">
               <span>{t('labels.discount')}:</span>
-              <bdi dir={dir} className="whitespace-nowrap ms-auto">{formatThermalAmount(discountSign > 0 ? `-${sale.discountAmount}` : sale.discountAmount)}</bdi>
+              {formatTotalAmount(discountSign > 0 ? `-${sale.discountAmount}` : sale.discountAmount)}
             </div>
           )}
           <div className="flex flex-wrap justify-between gap-x-2">
             <span>{t('labels.tax')}:</span>
-            <bdi dir={dir} className="whitespace-nowrap ms-auto">{formatThermalAmount(sale.taxAmount)}</bdi>
+            {formatTotalAmount(sale.taxAmount)}
           </div>
           <div className="flex flex-wrap justify-between gap-x-2 font-bold text-sm mt-1 pt-1 border-t">
             <span>{t('labels.total')}:</span>
-            <bdi dir={dir} className="whitespace-nowrap ms-auto">{formatThermalAmount(sale.total)}</bdi>
+            {formatTotalAmount(sale.total)}
           </div>
         </div>
 

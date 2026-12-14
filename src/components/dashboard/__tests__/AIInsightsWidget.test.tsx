@@ -97,7 +97,7 @@ describe('AIInsightsWidget', () => {
     expect(screen.getByText('مدعوم بالذكاء الاصطناعي')).toBeInTheDocument()
   })
 
-  it('renders unconfigured state with server message or default fallback when AI is disabled', async () => {
+  it('renders the unconfigured state of a disabled answer, never the sentence of the server', async () => {
     ;(global.fetch as jest.Mock).mockResolvedValueOnce({
       ok: true,
       status: 200,
@@ -110,9 +110,10 @@ describe('AIInsightsWidget', () => {
 
     const { unmount } = render(<AIInsightsWidget />)
 
+    expect(await screen.findByText('AI features are not configured.')).toBeInTheDocument()
     expect(
-      await screen.findByText('Configure AI provider in settings to unlock insights.'),
-    ).toBeInTheDocument()
+      screen.queryByText('Configure AI provider in settings to unlock insights.'),
+    ).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { level: 3, name: 'AI Insights' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Refresh insights' })).not.toBeInTheDocument()
     unmount()
@@ -238,5 +239,33 @@ describe('AIInsightsWidget', () => {
       expect(refreshBtn).toBeEnabled()
     })
     expect(screen.getByText('Refreshed Insight')).toBeInTheDocument()
+  })
+
+  it('reads the disabled state from the code of the answer, not from its English sentence (2.7-gap item 3)', async () => {
+    ;(global.fetch as jest.Mock).mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ enabled: false, code: 'AI_DISABLED', message: 'Any server wording' }),
+    } as Response)
+
+    render(<AIInsightsWidget />, { locale: 'ar' })
+
+    expect(
+      await screen.findByText('ميزات الذكاء الاصطناعي غير مفعّلة لهذه الشركة. يمكن للمسؤول تفعيلها من الإعدادات.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('Any server wording')).not.toBeInTheDocument()
+  })
+
+  it('never shows an English server sentence on the Arabic screen (2.7-gap item 3)', async () => {
+    ;(global.fetch as jest.Mock).mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ enabled: false, message: 'AI provider key is missing' }),
+    } as Response)
+
+    render(<AIInsightsWidget />, { locale: 'ar' })
+
+    expect(await screen.findByText('لم تُضبط ميزات الذكاء الاصطناعي.')).toBeInTheDocument()
+    expect(screen.queryByText('AI provider key is missing')).not.toBeInTheDocument()
   })
 })

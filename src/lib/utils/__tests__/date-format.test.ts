@@ -274,4 +274,28 @@ describe('the shared temporal helpers', () => {
       expect(dateFormat.formatRelativeTime(null)).toBe('-')
     })
   })
+
+  describe('the day a person writes (2.7-gap item 1)', () => {
+    it('reads the day in the pattern of the tenant', () => {
+      expect(dateFormat.parseTenantDate('02/01/2026', 'DD/MM/YYYY')).toBe('2026-01-02')
+      expect(dateFormat.parseTenantDate('01/02/2026', 'MM/DD/YYYY')).toBe('2026-01-02')
+      expect(dateFormat.parseTenantDate('2026-01-02', 'YYYY-MM-DD')).toBe('2026-01-02')
+      expect(dateFormat.parseTenantDate('02.01.2026', 'DD.MM.YYYY')).toBe('2026-01-02')
+      expect(dateFormat.parseTenantDate('2026/01/02', 'YYYY/MM/DD')).toBe('2026-01-02')
+    })
+
+    it('reads the digits of the person in the digits of the product', () => {
+      expect(dateFormat.parseTenantDate('٠٢/٠١/٢٠٢٦', 'DD/MM/YYYY')).toBe('2026-01-02')
+    })
+
+    it('refuses a text that is not a day of the calendar', () => {
+      expect(dateFormat.parseTenantDate('', 'DD/MM/YYYY')).toBeNull()
+      expect(dateFormat.parseTenantDate('02/01', 'DD/MM/YYYY')).toBeNull()
+      expect(dateFormat.parseTenantDate('32/01/2026', 'DD/MM/YYYY')).toBeNull()
+      expect(dateFormat.parseTenantDate('02/13/2026', 'DD/MM/YYYY')).toBeNull()
+      expect(dateFormat.parseTenantDate('30/02/2026', 'DD/MM/YYYY')).toBeNull()
+      expect(dateFormat.parseTenantDate('29/02/2024', 'DD/MM/YYYY')).toBe('2024-02-29')
+      expect(dateFormat.parseTenantDate('02/01/2026', 'MM/DD/YYYY')).toBe('2026-02-01')
+    })
+  })
 })

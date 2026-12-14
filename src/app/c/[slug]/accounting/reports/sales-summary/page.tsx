@@ -10,11 +10,13 @@ import { CalendarDays, ChevronLeft, ChevronRight, TrendingUp, Loader2 } from 'lu
 import {
   CalendarDay, CalendarGrid, CalendarHeading, CalendarNext, CalendarPrevious,
   CalendarWeekday, CalendarWeekdays, CalendarWeeks,
-  DatePicker, DatePickerContent, DatePickerInput, DatePickerTrigger,
+  DatePicker, DatePickerContent, DatePickerTrigger,
 } from '@ui-sdk/react/date-picker'
+import { Input } from '@ui-sdk/react/input'
 import { ReportPageLayout, SummaryCard } from '@/components/reports/ReportPageLayout'
 import { toast } from '@/components/ui/toast'
 import type { ExportColumn } from '@/lib/reports/export'
+import { parseTenantDate } from '@/lib/utils/date-format'
 import BarChart from '@/components/workspace/charts/BarChart'
 
 interface SalesSummaryData {
@@ -40,8 +42,47 @@ interface ReportDateFieldProps {
   timeZone: string
 }
 
-function ReportDateField({ id, label, value, onChange, today, locale, timeZone }: ReportDateFieldProps) {
+/**
+ * The date field of the report.
+ *
+ * The day is written and read in the pattern of the tenant (station 2.7), not
+ * in the pattern of the language of the screen: the field shows the day the
+ * way the company writes it, and it reads what the company writes. The
+ * calendar of the field stays in the language of the screen, so the names of
+ * the months and of the days are the ones the reader knows.
+ */
+export function ReportDateField({ id, label, value, onChange, today, locale, timeZone }: ReportDateFieldProps) {
   const t = useTranslations('reports.salesSummary.filters')
+  const formatting = useFormatting()
+  const pattern = formatting.context.dateFormat ?? 'DD/MM/YYYY'
+  // The text the person typed, until it is read as a day or thrown away.
+  const [typed, setTyped] = useState<string | null>(null)
+  const [invalid, setInvalid] = useState(false)
+
+  /** The text of the field: what the person typed, or the day of the value. */
+  const text = typed ?? (value ? formatting.formatCivilDate(value) : '')
+
+  /** The day the person wrote, read in the pattern of the tenant. */
+  function commit() {
+    const written = (typed ?? '').trim()
+    if (written === '') {
+      setTyped(null)
+      setInvalid(false)
+      onChange(null)
+      return
+    }
+    const day = parseTenantDate(written, pattern)
+    if (!day) {
+      // The text is not a day of the pattern of the tenant: it stays in the
+      // field, and the value of the report does not move.
+      setInvalid(true)
+      return
+    }
+    setTyped(null)
+    setInvalid(false)
+    onChange(day)
+  }
+
   return (
     <div className="flex-1 min-w-[150px]">
       <label htmlFor={id} className="block text-sm font-medium text-pp-fg-soft mb-1">{label}</label>
@@ -50,11 +91,33 @@ function ReportDateField({ id, label, value, onChange, today, locale, timeZone }
         today={today}
         timeZone={timeZone}
         value={value}
-        onValueChange={(next) => onChange(typeof next === 'string' ? next : null)}
+        onValueChange={(next) => {
+          setTyped(null)
+          setInvalid(false)
+          onChange(typeof next === 'string' ? next : null)
+        }}
         required
       >
         <div data-slot="row" className="flex gap-1">
-          <DatePickerInput id={id} dir="ltr" className="min-w-0 flex-1 min-h-[44px] xl:min-h-0" />
+          <Input
+            id={id}
+            dir="ltr"
+            value={text}
+            required
+            aria-invalid={invalid || undefined}
+            onValueChange={(next) => {
+              setTyped(next)
+              setInvalid(false)
+            }}
+            onBlur={commit}
+            onKeyDown={(event) => {
+              if (event.key !== 'Enter') return
+              // The day is read before the form would send the old value.
+              event.preventDefault()
+              commit()
+            }}
+            className="min-w-0 flex-1 min-h-[44px] xl:min-h-0"
+          />
           <DatePickerTrigger aria-label={t('openCalendar', { field: label })} className="inline-flex items-center justify-center size-[44px] xl:size-8">
             <CalendarDays size={16} aria-hidden="true" />
           </DatePickerTrigger>
