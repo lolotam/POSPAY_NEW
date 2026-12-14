@@ -542,6 +542,11 @@ export function hasPermission(
     if (override !== undefined) return override
   }
 
+  // SEC-PERM-2 (round 3): the entry may have crossed the stale cap between
+  // the check above and the lookups, which then answer "no override". The
+  // default may only stand in for overrides that are still known.
+  if (arePermissionOverridesUnavailable(tenantId)) return false
+
   // 3. System default
   const allowedRoles = ROLE_PERMISSIONS[permission] as readonly string[]
   return allowedRoles.includes(effectiveRole)

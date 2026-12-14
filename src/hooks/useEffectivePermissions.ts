@@ -15,6 +15,12 @@ import type { Permission } from '@/lib/auth/roles'
  * retry only: a server that keeps refusing does not get more requests.
  */
 export const PERMISSION_REFRESH_RETRY_MS = 1500
+/**
+ * SEC-PERM-2: while the server answers 503 (the overrides of the company are
+ * unknown), the read is retried at this pace until a map arrives, so the
+ * screen picks the permissions up again as soon as the server recovers.
+ */
+export const PERMISSION_UNAVAILABLE_RETRY_MS = 5000
 
 /**
  * Fetches and caches the current user's effective permissions from the server.
@@ -151,15 +157,21 @@ export function useEffectivePermissions() {
     // the map on the screen may not carry the change, so it is marked stale
     // and the gate that opens an extra read fails closed.
     const failedOnChange = context?.source === 'event'
+    const unavailable = result.status === 503
     setRead((previous) =>
       previous.identity === identity
         ? { ...previous, loading: false, stale: previous.stale || failedOnChange }
         : { identity, permissions: null, loading: false, stale: failedOnChange },
     )
-    if (!failedOnChange) return
-    // The retry of the failed read: one only, and not the retry itself.
-    if (inRetryRef.current || retryUsedRef.current) return
-    retryUsedRef.current = true
+    if (!failedOnChange && !unavailable) return
+    // The retry of the failed read: one only, and not the retry itself. A 503
+    // is retried until the server answers (one timer at a time).
+    if (unavailable) {
+      if (retryTimerRef.current) return
+    } else {
+      if (inRetryRef.current || retryUsedRef.current) return
+      retryUsedRef.current = true
+    }
     const since = context?.since ?? Date.now()
     retryTimerRef.current = setTimeout(() => {
       retryTimerRef.current = null
@@ -169,7 +181,7 @@ export function useEffectivePermissions() {
       void read({ source: 'event', fresh: true, since }).finally(() => {
         inRetryRef.current = false
       })
-    }, PERMISSION_REFRESH_RETRY_MS)
+    }, unavailable ? PERMISSION_UNAVAILABLE_RETRY_MS : PERMISSION_REFRESH_RETRY_MS)
   }, [tenantId, userId, identity])
 
   useEffect(() => { fetchPermissionsRef.current = fetchPermissions })

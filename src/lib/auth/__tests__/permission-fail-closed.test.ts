@@ -31,7 +31,13 @@ import {
   loadPermissionsForRequest,
   resetPermissionCacheForTests,
 } from '@/lib/auth/permission-cache'
-import { checkRoleGrant, hasPermission, requirePermission, resetPermissionOverrides } from '@/lib/auth/roles'
+import {
+  checkRoleGrant,
+  hasPermission,
+  registerPermissionOverrides,
+  requirePermission,
+  resetPermissionOverrides,
+} from '@/lib/auth/roles'
 
 const TENANT_A = '11111111-1111-4111-8111-00000000aaaa'
 const TENANT_B = '11111111-1111-4111-8111-00000000bbbb'
@@ -135,6 +141,18 @@ describe('permission overrides fail closed (SEC-PERM-2)', () => {
     mockRows.gate = null
     await loadPermissionsForRequest(TENANT_A)
     expect(requirePermission(sessionOf('manager', TENANT_A), 'manageCommissions')?.status).toBe(403)
+  })
+
+  it('does not fall back to the default when the entry expires between the check and the lookup', () => {
+    let checks = 0
+    registerPermissionOverrides({
+      getPermissionOverride: () => undefined, // the entry expired: no override is answered
+      getCustomRolePermission: () => undefined,
+      getCustomRoleBaseRole: () => undefined,
+      arePermissionOverridesUnknown: () => checks++ > 0, // known at the first check only
+    })
+
+    expect(hasPermission('manager', 'manageCommissions', TENANT_A)).toBe(false)
   })
 
   it('loads again on the next request and clears the refusal once the database answers', async () => {
