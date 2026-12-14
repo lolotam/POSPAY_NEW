@@ -4,7 +4,9 @@ import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 import { useState, useCallback, useEffect } from 'react'
 import { useTranslations } from 'next-intl'
 import { moneyInputStep } from '@/lib/money'
+import { absMoney, balanceDifference, compareMoney, isBalancedAmounts, isPositiveAmount, isZeroMoney, sumAmounts } from '@/lib/money'
 import { displayMoney, moneyText } from '@/lib/utils/money-values'
+import { useFormatting } from '@/hooks/useFormatting'
 import { useParams } from 'next/navigation'
 import { Upload, FileText, Plus, Trash2, Loader2, AlertTriangle } from 'lucide-react'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
@@ -51,6 +53,9 @@ function OpeningBalancesPageInner() {
   const params = useParams()
   const _slug = params.slug as string
   const { currency } = useCurrency()
+  // Station 2.7f: the totals and the balance of the entries are money, and
+  // the formatting layer of the screen writes them.
+  const formatting = useFormatting()
 
   const [summary, setSummary] = useState<DataSummary | null>(null)
   const [loadingSummary, setLoadingSummary] = useState(true)
@@ -104,10 +109,29 @@ function OpeningBalancesPageInner() {
 
   useRealtimeData(fetchSummary, { entityType: 'gl-entry' })
 
-  // Calculate totals for manual rows
-  const totalDebit = rows.reduce((sum, row) => sum + (parseFloat(row.debit) || 0), 0)
-  const totalCredit = rows.reduce((sum, row) => sum + (parseFloat(row.credit) || 0), 0)
-  const isBalanced = Math.abs(totalDebit - totalCredit) < 0.01
+  // The totals are money: they are summed by the money module, at the
+  // decimals of the currency, and the balance is the rule of the route that
+  // posts these entries: a difference the currency cannot hold is no
+  // difference at all.
+  // The lines that are totalled are the lines that are posted: a row with no
+  // account, or with no amount, is not a line of the entry.
+  const postableRows = rows.filter(
+    (row) => row.accountId && (isPositiveAmount(row.debit, currency) || isPositiveAmount(row.credit, currency)),
+  )
+  const totalDebit = sumAmounts(postableRows.map((row) => row.debit), currency)
+  const totalCredit = sumAmounts(postableRows.map((row) => row.credit), currency)
+  const difference = balanceDifference(
+    postableRows.map((row) => row.debit),
+    postableRows.map((row) => row.credit),
+    currency,
+  )
+  const isBalanced = isBalancedAmounts(
+    postableRows.map((row) => row.debit),
+    postableRows.map((row) => row.credit),
+    currency,
+  )
+  const hasAmounts =
+    compareMoney(totalDebit, '0', currency) > 0 || compareMoney(totalCredit, '0', currency) > 0
 
   function addRow() {
     setRows([...rows, { accountId: '', debit: '', credit: '' }])
@@ -163,7 +187,7 @@ function OpeningBalancesPageInner() {
       return
     }
 
-    const validRows = rows.filter((r) => r.accountId && (parseFloat(r.debit) > 0 || parseFloat(r.credit) > 0))
+    const validRows = postableRows
     if (validRows.length === 0) {
       toast.error(t('openingBalances.entryRequired'))
       return
@@ -413,10 +437,10 @@ function OpeningBalancesPageInner() {
                       {t('openingBalances.totalsLabel')}
                     </td>
                     <td className="px-3 py-2.5 text-[12px] sm:text-sm font-semibold text-end font-mono tabular-nums text-pp-fg whitespace-nowrap">
-                      <bdi dir="ltr">{displayMoney(totalDebit, currency, { symbol: true })}</bdi>
+                      <bdi dir="ltr">{formatting.formatMoney(totalDebit, { symbol: true })}</bdi>
                     </td>
                     <td className="px-3 py-2.5 text-[12px] sm:text-sm font-semibold text-end font-mono tabular-nums text-pp-fg whitespace-nowrap">
-                      <bdi dir="ltr">{displayMoney(totalCredit, currency, { symbol: true })}</bdi>
+                      <bdi dir="ltr">{formatting.formatMoney(totalCredit, { symbol: true })}</bdi>
                     </td>
                     <td className="px-3 py-2.5">&nbsp;</td>
                   </tr>
@@ -425,18 +449,18 @@ function OpeningBalancesPageInner() {
             </div>
 
             {/* Balance warning */}
-            {(totalDebit > 0 || totalCredit > 0) && !isBalanced && (
+            {hasAmounts && !isBalanced && (
               <div className="flex items-center gap-2 px-3 py-2 bg-pp-warning-soft border border-pp-warning rounded text-sm text-pp-warning">
                 <AlertTriangle size={14} className="shrink-0" />
                 <span>
                   {t('openingBalances.differenceWarning', {
-                    amount: displayMoney(Math.abs(totalDebit - totalCredit), currency, { symbol: true }),
+                    amount: formatting.formatMoney(absMoney(difference, currency), { symbol: true }),
                   })}
                 </span>
               </div>
             )}
 
-            {(totalDebit > 0 || totalCredit > 0) && isBalanced && (
+            {hasAmounts && isBalanced && (
               <div className="flex items-center gap-2 px-3 py-2 bg-pp-success-soft border border-pp-success rounded text-sm text-pp-success">
                 <span>{t('openingBalances.balancedMessage')}</span>
               </div>
@@ -456,7 +480,7 @@ function OpeningBalancesPageInner() {
                 type="button"
                 variant="success"
                 onClick={handlePost}
-                disabled={posting || !isBalanced || totalDebit === 0 || !postingDate}
+                disabled={posting || !isBalanced || isZeroMoney(totalDebit, currency) || !postingDate}
                 className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 bg-pp-success text-pp-primary-fg text-sm font-medium rounded hover:brightness-95 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
               >
                 {posting ? <Loader2 size={14} className="animate-spin" /> : <FileText size={14} />}

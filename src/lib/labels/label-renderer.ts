@@ -2,6 +2,7 @@
 
 import type { LabelElement, LabelItemData, DynamicField, LabelTemplate, LabelShape, TextElement } from './types'
 import { renderBarcodeDataUrl, getBarcodeFallbackData, validateBarcodeData } from './barcode-renderer'
+import { formatMoney, type MoneyInput } from '@/lib/money'
 import { moneyText } from '@/lib/utils/money-values'
 
 /**
@@ -26,6 +27,26 @@ export function encodePriceCode(value: number, codeWord: string, currency: strin
     .split('')
     .map(ch => digitMap[ch] ?? ch) // digits→letters, '.' stays as '.'
     .join('')
+}
+
+/**
+ * The price a person reads on a label.
+ *
+ * The visible price is text, and it is the text of the shared money
+ * formatter: grouped for the language, at the decimals of the currency, and
+ * read from the amount as it is stored, so no float stands between the
+ * amount and the label. The prefix is left to the caller: a label carries
+ * the symbol of the currency in front of the amount, or nothing at all.
+ *
+ * The encoded price is another value entirely ({@link encodePriceCode}), and
+ * the two never mix: a price of a thousand is read as `1,000.500` and
+ * scanned as a code word over `1000.500`.
+ */
+export function formatVisiblePrice(
+  value: MoneyInput | null | undefined,
+  currency: string,
+): string {
+  return formatMoney(value, currency, { symbol: false })
 }
 
 /**
@@ -119,9 +140,9 @@ function resolveField(
     case 'item.sku': return item.sku || ''
     case 'item.barcode': return item.barcode || ''
     case 'item.sellingPrice':
-      return (currencySymbol || '') + moneyText(item.sellingPrice, currency)
+      return (currencySymbol || '') + formatVisiblePrice(item.sellingPrice, currency)
     case 'item.costPrice':
-      return (currencySymbol || '') + moneyText(item.costPrice, currency)
+      return (currencySymbol || '') + formatVisiblePrice(item.costPrice, currency)
     case 'item.priceCode': {
       const cost = parseFloat(item.costPrice)
       return codeWord?.length === 10 ? encodePriceCode(cost, codeWord, currency) : moneyText(cost, currency)
@@ -156,7 +177,11 @@ async function renderElement(
 
   switch (el.type) {
     case 'barcode': {
-      const rawData = resolveField(el.dataField, item, el.customValue, currencySymbol, tenantName, undefined, currency)
+      // A barcode encodes the amount as it is stored, never the grouped text a
+      // person reads: the scanner and the printer read one value.
+      const rawData = el.dataField === 'item.sellingPrice' || el.dataField === 'item.costPrice'
+        ? moneyText(item?.[el.dataField === 'item.sellingPrice' ? 'sellingPrice' : 'costPrice'] ?? '0', currency)
+        : resolveField(el.dataField, item, el.customValue, currencySymbol, tenantName, undefined, currency)
       const barcodeData = (rawData && !validateBarcodeData(el.format, rawData))
         ? rawData
         : getBarcodeFallbackData(el.format)

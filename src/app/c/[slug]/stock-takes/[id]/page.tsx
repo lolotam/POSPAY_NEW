@@ -2,16 +2,17 @@
 
 import { useState, useCallback, useEffect } from 'react'
 import { useTranslations } from 'next-intl'
-import { displayMoney } from '@/lib/utils/money-values'
+import { compareMoney, mulMoney, roundDecimal } from '@/lib/money'
+import { moneyText } from '@/lib/utils/money-values'
 import Link from 'next/link'
 import { useRouter, useParams } from 'next/navigation'
 import { Home, ChevronRight, ClipboardCheck, Save, Play, Send, CheckCircle, ArrowLeft, Ban } from 'lucide-react'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { useRealtimeData } from '@/hooks'
+import { useFormatting } from '@/hooks/useFormatting'
 import { toast } from '@/components/ui/toast'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { formatDate } from '@/lib/utils/date-format'
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { DetailPageActions, type ActionConfig } from '@/components/ui/detail-page-actions'
 import { CancellationReasonModal } from '@/components/modals'
@@ -67,6 +68,10 @@ export default function StockTakeDetailPage() {
   const id = params.id as string
   const router = useRouter()
   const { tenantSlug, currency } = useCompany()
+  // The days and the money of the screen are the text of the shared
+  // formatting layer: the language of the screen, the pattern of the company
+  // and the currency of the company decide what a person reads.
+  const formatting = useFormatting()
 
   const [stockTake, setStockTake] = useState<StockTakeDetail | null>(null)
   const [loading, setLoading] = useState(true)
@@ -258,7 +263,7 @@ export default function StockTakeDetailPage() {
       <div className="bg-pp-surface rounded border border-pp-border p-4">
         <div className="flex items-center justify-between mb-2">
           <span className="text-sm font-medium text-pp-fg-soft">{t('stockTakes.detail.countingProgress')}</span>
-          <span className="text-sm text-pp-fg-muted">{t('stockTakes.detail.progressItems', { counted: stockTake.itemsCounted, total: stockTake.totalItems, progress })}</span>
+          <span className="text-sm text-pp-fg-muted">{t('stockTakes.detail.progressItems', { counted: formatting.formatCount(stockTake.itemsCounted), total: formatting.formatCount(stockTake.totalItems), progress })}</span>
         </div>
         <div className="w-full bg-pp-surface-3 rounded-full h-2">
           <div className="bg-pp-info h-2 rounded-full transition-all" style={{ width: `${progress}%` }} />
@@ -266,11 +271,11 @@ export default function StockTakeDetailPage() {
         <div className="flex flex-wrap items-center gap-x-6 gap-y-1 mt-3 text-xs text-pp-fg-muted">
           {stockTake.varianceCount > 0 && (
             <span className="text-pp-warning">
-              {t('stockTakes.detail.varianceSummary', { count: stockTake.varianceCount, countText: String(stockTake.varianceCount) })} &bull; <bdi>{displayMoney(parseFloat(stockTake.totalVarianceValue), currency, { symbol: true })}</bdi> {t('stockTakes.detail.varianceValue')}
+              {t('stockTakes.detail.varianceSummary', { count: stockTake.varianceCount, countText: String(stockTake.varianceCount) })} &bull; <bdi>{formatting.formatMoney(stockTake.totalVarianceValue, { symbol: true, currency })}</bdi> {t('stockTakes.detail.varianceValue')}
             </span>
           )}
-          {stockTake.startedAt && <span>{t('stockTakes.detail.started')} {formatDate(stockTake.startedAt)}</span>}
-          {stockTake.completedAt && <span>{t('stockTakes.detail.completed')} {formatDate(stockTake.completedAt)}</span>}
+          {stockTake.startedAt && <span>{t('stockTakes.detail.started')} {formatting.formatCivilDate(stockTake.startedAt)}</span>}
+          {stockTake.completedAt && <span>{t('stockTakes.detail.completed')} {formatting.formatCivilDate(stockTake.completedAt)}</span>}
         </div>
       </div>
 
@@ -295,16 +300,37 @@ export default function StockTakeDetailPage() {
                 const countVal = counts[item.id] ?? (item.countedQuantity || '')
                 const expectedQty = parseFloat(item.expectedQuantity)
                 const countedQty = countVal !== '' ? parseFloat(countVal) : null
-                const variance = countedQty !== null ? countedQty - expectedQty : null
+                // The difference of two floats is written at the three decimals of the
+                // column, so no float noise reaches the money module.
+                const variance = countedQty !== null ? Number((countedQty - expectedQty).toFixed(3)) : null
                 const costPrice = parseFloat(item.costPrice || '0')
-                const varianceValue = variance !== null ? variance * costPrice : null
+                // The value of a variance is money. The server multiplies the
+                // difference of the quantity by the cost of the item, and it
+                // writes the cost at the decimals of the currency before it
+                // multiplies it. The screen multiplies it the same way, so
+                // the screen and the server read one number.
+                // A count that has not been edited shows the value the record
+                // carries: it is what was posted, whatever the rule was when
+                // it was written.
+                const varianceValue =
+                  variance !== null && item.varianceValue !== null && countVal === item.countedQuantity
+                    ? moneyText(item.varianceValue, currency)
+                    : variance !== null
+                    ? mulMoney(variance, moneyText(item.costPrice || '0', currency), currency)
+                    : null
+                // The quantity of the row is written at the scale of the
+                // column of the quantity, which is the scale the server
+                // stores it at.
+                const varianceText = variance !== null ? roundDecimal(variance, 3) : null
+                const varianceIsPositive = variance !== null && variance > 0
+                const varianceIsNegative = variance !== null && variance < 0
 
                 return (
-                  <tr key={item.id} className={`${variance !== null && variance !== 0 ? 'bg-pp-warning-soft/50' : ''}`}>
+                  <tr key={item.id} className={`${varianceIsPositive || varianceIsNegative ? 'bg-pp-warning-soft/50' : ''}`}>
                     <td className="px-4 py-2 text-[12px] md:text-sm whitespace-nowrap font-medium text-pp-fg">{item.itemName}</td>
                     <td className="px-4 py-2 text-[12px] md:text-sm whitespace-nowrap text-pp-fg-muted">{item.itemSku ? <bdi dir="ltr">{item.itemSku}</bdi> : '-'}</td>
                     <td className="px-4 py-2 text-[12px] md:text-sm whitespace-nowrap text-pp-fg-muted">{item.binLocation ? <bdi dir="ltr">{item.binLocation}</bdi> : '-'}</td>
-                    <td className="px-4 py-2 text-end text-[12px] md:text-sm whitespace-nowrap text-pp-fg-soft">{expectedQty}</td>
+                    <td className="px-4 py-2 text-end text-[12px] md:text-sm whitespace-nowrap text-pp-fg-soft">{formatting.formatQuantity(item.expectedQuantity)}</td>
                     <td className="px-4 py-2 text-end text-[12px] md:text-sm whitespace-nowrap">
                       {isEditable ? (
                         <Input
@@ -318,25 +344,25 @@ export default function StockTakeDetailPage() {
                           placeholder="--"
                         />
                       ) : (
-                        <span className="text-pp-fg">{item.countedQuantity !== null ? parseFloat(item.countedQuantity) : '--'}</span>
+                        <span className="text-pp-fg">{item.countedQuantity !== null ? formatting.formatQuantity(item.countedQuantity) : '--'}</span>
                       )}
                     </td>
                     <td className="px-4 py-2 text-end text-[12px] md:text-sm whitespace-nowrap">
-                      {variance !== null ? (
-                        <span className={variance > 0 ? 'text-pp-success' : variance < 0 ? 'text-pp-danger' : 'text-pp-fg-muted'}>
-                          {variance > 0 ? '+' : ''}{variance}
+                      {varianceText !== null ? (
+                        <span className={varianceIsNegative ? 'text-pp-danger' : varianceIsPositive ? 'text-pp-success' : 'text-pp-fg-muted'}>
+                          {varianceIsPositive ? '+' : ''}{formatting.formatQuantity(varianceText)}
                         </span>
                       ) : (
                         <span className="text-pp-fg-muted">--</span>
                       )}
                     </td>
                     <td className="px-4 py-2 text-end text-[12px] md:text-sm whitespace-nowrap text-pp-fg-soft">
-                      {costPrice > 0 ? displayMoney(costPrice, currency, { symbol: true }) : <span className="text-pp-fg-muted">--</span>}
+                      {costPrice > 0 ? formatting.formatMoney(item.costPrice, { symbol: true, currency }) : <span className="text-pp-fg-muted">--</span>}
                     </td>
                     <td className="px-4 py-2 text-end text-[12px] md:text-sm whitespace-nowrap">
                       {varianceValue !== null ? (
-                        <span className={varianceValue > 0 ? 'text-pp-success' : varianceValue < 0 ? 'text-pp-danger' : 'text-pp-fg-muted'}>
-                          {displayMoney(varianceValue, currency, { symbol: true })}
+                        <span className={compareMoney(varianceValue, '0', currency) > 0 ? 'text-pp-success' : compareMoney(varianceValue, '0', currency) < 0 ? 'text-pp-danger' : 'text-pp-fg-muted'}>
+                          {formatting.formatMoney(varianceValue, { symbol: true, currency })}
                         </span>
                       ) : (
                         <span className="text-pp-fg-muted">--</span>

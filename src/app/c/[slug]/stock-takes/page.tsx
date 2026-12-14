@@ -7,11 +7,11 @@ import { useRouter } from 'next/navigation'
 import { Home, ChevronRight, Plus, ClipboardCheck, Loader2 } from 'lucide-react'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { usePaginatedData } from '@/hooks'
+import { useFormatting } from '@/hooks/useFormatting'
 import { Pagination } from '@/components/ui/pagination'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { toast } from '@/components/ui/toast'
-import { formatDate } from '@/lib/utils/date-format'
 
 interface StockTake {
   id: string
@@ -42,6 +42,10 @@ export default function StockTakesPage() {
   const tLayout = useTranslations('layout')
   const router = useRouter()
   const { tenantSlug } = useCompany()
+  // The day of the count is the day of the company: the pattern of the
+  // company and the zone of the company decide what a person reads, never
+  // the pattern of the host.
+  const formatting = useFormatting()
   const [statusFilter, setStatusFilter] = useState('')
   const [warehouses, setWarehouses] = useState<WarehouseOption[]>([])
   const [warehouseFilter, _setWarehouseFilter] = useState('')
@@ -240,7 +244,7 @@ export default function StockTakesPage() {
                           <div className="w-20 bg-pp-surface-3 rounded-full h-1.5">
                             <div className="bg-pp-info h-1.5 rounded-full" style={{ width: `${progress}%` }} />
                           </div>
-                          <span className="text-xs text-pp-fg-muted">{st.itemsCounted}/{st.totalItems}</span>
+                          <span className="text-xs text-pp-fg-muted">{formatting.formatCount(st.itemsCounted)}/{formatting.formatCount(st.totalItems)}</span>
                         </div>
                       </td>
                       <td className="px-4 py-3 text-end text-[12px] md:text-sm whitespace-nowrap">
@@ -252,7 +256,7 @@ export default function StockTakesPage() {
                       </td>
                       <td className="px-4 py-3 text-[12px] md:text-sm whitespace-nowrap text-pp-fg-muted">
 
-                        {formatDate(st.createdAt)}
+                        {formatting.formatCivilDate(st.createdAt)}
                         {st.createdByName && <span className="block text-pp-fg-muted">{st.createdByName}</span>}
                       </td>
                     </tr>

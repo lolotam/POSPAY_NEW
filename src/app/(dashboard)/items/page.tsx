@@ -1,7 +1,6 @@
 'use client'
 
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
-import { displayMoney } from '@/lib/utils/money-values'
 import Link from 'next/link'
 import { useSearchParams, useRouter } from 'next/navigation'
 import { Plus, Pencil, Trash2, Search, Eye, RefreshCw, Warehouse, Download, Upload } from 'lucide-react'
@@ -15,6 +14,7 @@ import { ConfirmModal } from '@/components/ui/confirm-modal'
 import { Modal } from '@/components/ui/modal'
 import { toast } from '@/components/ui/toast'
 import { useRealtimeData, usePaginatedData, useTerminology } from '@/hooks'
+import { useFormatting } from '@/hooks/useFormatting'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { Pagination } from '@/components/ui/pagination'
 import { WarehouseSelector } from '@/components/ui/warehouse-selector'
@@ -127,6 +127,10 @@ export default function ItemsPage() {
   const searchParams = useSearchParams()
   const router = useRouter()
   const { tenantSlug, currency } = useCompany()
+  // The prices and the quantities of the screen are the text of the shared
+  // formatting layer: the language of the screen and the currency of the
+  // company decide what a person reads.
+  const formatting = useFormatting()
   const { showExportDialog, openExport, closeExport } = useExport()
   const { showImportWizard, openImport, closeImport } = useImport()
   const urlFilter = searchParams.get('filter')
@@ -450,8 +454,8 @@ export default function ItemsPage() {
                   </td>
                   <td className="px-4 py-3 text-gray-600 hidden sm:table-cell">{item.sku || '-'}</td>
                   <td className="px-4 py-3 text-gray-600 hidden lg:table-cell">{item.category?.name || '-'}</td>
-                  <td className="px-4 py-3 text-right hidden xl:table-cell">{displayMoney(parseFloat(item.costPrice), currency)}</td>
-                  <td className="px-4 py-3 text-right font-medium">{displayMoney(parseFloat(item.sellingPrice), currency)}</td>
+                  <td className="px-4 py-3 text-right hidden xl:table-cell">{formatting.formatMoney(item.costPrice, { symbol: false, currency })}</td>
+                  <td className="px-4 py-3 text-right font-medium">{formatting.formatMoney(item.sellingPrice, { symbol: false, currency })}</td>
                   <td className="px-4 py-3 text-right hidden md:table-cell">
                     {item.trackStock ? (
                       <button
@@ -459,7 +463,7 @@ export default function ItemsPage() {
                         aria-label={`View warehouse stock for ${item.name}`}
                         className="text-blue-600 font-medium hover:underline flex items-center gap-1 ml-auto"
                       >
-                        {parseFloat(item.currentStock).toFixed(0)}
+                        {formatting.formatQuantity(item.currentStock)}
                         <Warehouse size={14} />
                       </button>
                     ) : (
@@ -473,7 +477,7 @@ export default function ItemsPage() {
                         aria-label={`View reservations for ${item.name}`}
                         className="text-orange-600 font-medium hover:underline flex items-center gap-1 ml-auto"
                       >
-                        {parseFloat(item.reservedStock).toFixed(0)}
+                        {formatting.formatQuantity(item.reservedStock)}
                         <Eye size={14} />
                       </button>
                     ) : (
@@ -482,7 +486,7 @@ export default function ItemsPage() {
                   </td>
                   <td className="px-4 py-3 text-right">
                     <span className={parseFloat(item.availableStock) <= parseFloat(item.minStock) ? 'text-red-600 font-medium' : 'text-green-600 font-medium'}>
-                      {parseFloat(item.availableStock).toFixed(0)}
+                      {formatting.formatQuantity(item.availableStock)}
                     </span>
                   </td>
                   <td className="px-4 py-3 text-right">
@@ -563,16 +567,16 @@ export default function ItemsPage() {
             <>
               <div className="grid grid-cols-3 gap-4 mb-6">
                 <div className="bg-gray-50 dark:bg-gray-800 p-3 rounded text-center">
-                  <div className="text-2xl font-bold dark:text-white">{parseFloat(reservationDetails.item.currentStock).toFixed(0)}</div>
+                  <div className="text-2xl font-bold dark:text-white">{formatting.formatQuantity(reservationDetails.item.currentStock)}</div>
                   <div className="text-sm text-gray-500 dark:text-gray-400">Current Stock</div>
                 </div>
                 <div className="bg-orange-50 dark:bg-orange-900/20 p-3 rounded text-center">
-                  <div className="text-2xl font-bold text-orange-600 dark:text-orange-400">{reservationDetails.totalReserved.toFixed(0)}</div>
+                  <div className="text-2xl font-bold text-orange-600 dark:text-orange-400">{formatting.formatQuantity(reservationDetails.totalReserved)}</div>
                   <div className="text-sm text-gray-500 dark:text-gray-400">Reserved</div>
                 </div>
                 <div className="bg-green-50 dark:bg-green-900/20 p-3 rounded text-center">
                   <div className={`text-2xl font-bold ${reservationDetails.availableStock < 0 ? 'text-red-600 dark:text-red-400' : 'text-green-600 dark:text-green-400'}`}>
-                    {reservationDetails.availableStock.toFixed(0)}
+                    {formatting.formatQuantity(reservationDetails.availableStock)}
                   </div>
                   <div className="text-sm text-gray-500 dark:text-gray-400">Available</div>
                 </div>
@@ -628,7 +632,7 @@ export default function ItemsPage() {
                         <td className="px-3 py-2 text-gray-600 dark:text-gray-400">{r.customer}</td>
                         <td className="px-3 py-2 text-gray-600 dark:text-gray-400">{r.vehicle || '-'}</td>
                         <td className="px-3 py-2 text-right font-medium text-orange-600 dark:text-orange-400">
-                          {r.quantity.toFixed(0)}
+                          {formatting.formatQuantity(r.quantity)}
                         </td>
                       </tr>
                     ))}
@@ -694,7 +698,7 @@ export default function ItemsPage() {
               <div className="grid grid-cols-2 gap-4 mb-6">
                 <div className="bg-blue-50 dark:bg-blue-900/20 p-3 rounded">
                   <div className="text-2xl font-bold text-blue-600 dark:text-blue-400">
-                    {parseFloat(warehouseStockDetails.totalStock).toFixed(0)}
+                    {formatting.formatQuantity(warehouseStockDetails.totalStock)}
                   </div>
                   <div className="text-sm text-gray-500 dark:text-gray-400">Total Stock</div>
                 </div>
@@ -750,11 +754,11 @@ export default function ItemsPage() {
                               ? 'text-green-600 dark:text-green-400 font-medium'
                               : 'text-gray-400 dark:text-gray-500'
                           }>
-                            {parseFloat(ws.currentStock).toFixed(0)}
+                            {formatting.formatQuantity(ws.currentStock)}
                           </span>
                         </td>
                         <td className="px-3 py-2 text-right text-gray-500 dark:text-gray-400">
-                          {parseFloat(ws.minStock) > 0 ? parseFloat(ws.minStock).toFixed(0) : '-'}
+                          {parseFloat(ws.minStock) > 0 ? formatting.formatQuantity(ws.minStock) : '-'}
                         </td>
                       </tr>
                     ))}
@@ -763,7 +767,7 @@ export default function ItemsPage() {
                     <tr>
                       <td colSpan={2} className="px-3 py-2 text-right dark:text-gray-300">Total:</td>
                       <td className="px-3 py-2 text-right text-blue-600 dark:text-blue-400">
-                        {parseFloat(warehouseStockDetails.totalStock).toFixed(0)}
+                        {formatting.formatQuantity(warehouseStockDetails.totalStock)}
                       </td>
                       <td></td>
                     </tr>

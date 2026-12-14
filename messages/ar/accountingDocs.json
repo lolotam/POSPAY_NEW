@@ -269,6 +269,7 @@
     "selectPartyFirst": "اختر طرفاً أولاً",
     "fetchInvoicesFailed": "تعذّر جلب الفواتير",
     "enterAmountFirst": "أدخل المبلغ المدفوع أولاً",
+    "amountPrecision": "المبالغ تقبل فقط خانات العملة العشرية",
     "requiredFields": "نوع الدفع وتاريخ الترحيل والمبلغ مطلوبة",
     "partyRequired": "اختر طرفاً",
     "modeRequired": "يرجى اختيار طريقة الدفع",

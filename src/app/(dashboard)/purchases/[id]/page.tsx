@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
-import { displayMoney } from '@/lib/utils/money-values'
+import { moneyNumber, moneyText } from '@/lib/utils/money-values'
 import Link from 'next/link'
 import { useRouter, useParams } from 'next/navigation'
 import {
@@ -12,6 +12,8 @@ import {
   CreditCard, CheckCircle, FileIcon
 } from 'lucide-react'
 import { useRealtimeData, useSmartWarnings } from '@/hooks'
+import { useFormatting } from '@/hooks/useFormatting'
+import { addMoney, compareMoney, subMoney, sumMoney } from '@/lib/money'
 import { attachmentUrlOf } from '@/lib/files/attachment-url'
 import { CancellationReasonModal, ItemModal, SupplierModal } from '@/components/modals'
 import { ConfirmModal } from '@/components/ui/confirm-modal'
@@ -20,7 +22,6 @@ import { toast } from '@/components/ui/toast'
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { formatDate, formatDateTime } from '@/lib/utils/date-format'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { LinkField, LinkFieldOption } from '@/components/ui/link-field'
 import { formatItemLabel, buildItemSearchOption } from '@/lib/utils/item-display'
@@ -139,6 +140,11 @@ export default function PurchaseDetailPage() {
   const id = params.id as string
   const router = useRouter()
   const { tenantSlug, businessType, tenantName, currency } = useCompany()
+  // Station 2.7e (T047, T052): the money and the dates of the screen are read
+  // through the shared formatting layer, and every amount the screen computes
+  // is computed by the money module of the server, at the decimals of the
+  // currency of the tenant.
+  const formatting = useFormatting()
   const isCreateMode = id === 'new'
 
   const statusConfig: Record<string, { label: string; color: string; bgColor: string; dotColor: string }> = {
@@ -710,7 +716,7 @@ export default function PurchaseDetailPage() {
   // Build payment entry URL for navigation
   function getPaymentEntryUrl() {
     if (!purchase) return ''
-    const remaining = parseFloat(purchase.total) - computedTotalPaid
+    const remaining = subMoney(purchase.total, computedTotalPaid, currency)
     const params = new URLSearchParams({
       paymentType: 'pay',
       partyType: 'supplier',
@@ -718,7 +724,7 @@ export default function PurchaseDetailPage() {
       partyName: purchase.supplierName || '',
       referenceType: 'purchase',
       referenceId: purchase.id,
-      amount: String(Math.max(0, remaining)),
+      amount: String(Math.max(0, moneyNumber(remaining, currency))),
       returnUrl: `/c/${tenantSlug}/purchases/${purchase.id}`,
     })
     return `/c/${tenantSlug}/accounting/payment-entries/new?${params}`
@@ -871,7 +877,11 @@ export default function PurchaseDetailPage() {
 
   // Computed
   const totalQty = editingItems.reduce((sum, item) => sum + item.quantity, 0)
-  const totalAmount = editingItems.reduce((sum, item) => sum + item.total, 0)
+  // The money of a line is the total the line carries (the saved total keeps
+  // the tax of the line, and an edit updates it), at the decimals of the
+  // currency; the document is the sum of the lines.
+  const lineTotalOf = (item: { total: number }): string => moneyText(item.total, currency)
+  const totalAmount = sumMoney(editingItems.map(lineTotalOf), currency)
 
   if (loading) {
     return <PageLoading text={t('purchases.detail.loading')} />
@@ -1030,17 +1040,27 @@ export default function PurchaseDetailPage() {
   // Compute totalPaid from actual payment records (source of truth) instead of
   // trusting denormalized paidAmount, which can drift from double-submits or
   // cancelled payment entries that don't reverse properly.
-  const directPaymentsTotal = (purchase.payments || []).reduce(
-    (sum, p) => sum + parseFloat(p.amount), 0
+  // The amount that was paid is the sum of the payments and of the
+  // allocations, at the decimals of the currency: the same sum the server
+  // keeps in the column of the paid amount of the invoice.
+  const directPaymentsTotal = sumMoney(
+    (purchase.payments || []).map((payment) => payment.amount),
+    currency,
   )
-  const peAllocatedTotal = paymentEntriesData.reduce(
-    (sum, pe) => sum + parseFloat(pe.allocatedAmount), 0
+  const peAllocatedTotal = sumMoney(
+    paymentEntriesData.map((entry) => entry.allocatedAmount),
+    currency,
   )
-  const jeAllocatedTotal = jeAllocationsData.reduce(
-    (sum, je) => sum + parseFloat(je.allocatedAmount), 0
+  const jeAllocatedTotal = sumMoney(
+    jeAllocationsData.map((allocation) => allocation.allocatedAmount),
+    currency,
   )
-  const computedTotalPaid = Math.round((directPaymentsTotal + peAllocatedTotal + jeAllocatedTotal) * 100) / 100
-  const balance = parseFloat(purchase.total) - computedTotalPaid
+  const computedTotalPaid = addMoney(
+    addMoney(directPaymentsTotal, peAllocatedTotal, currency),
+    jeAllocatedTotal,
+    currency,
+  )
+  const balance = subMoney(purchase.total, computedTotalPaid, currency)
   const status = statusConfig[purchase.status] || statusConfig.draft
 
   return (
@@ -1225,7 +1245,7 @@ export default function PurchaseDetailPage() {
                 type="button"
                 variant="success"
                 onClick={() => router.push(getPaymentEntryUrl())}
-                disabled={saving || balance <= 0}
+                disabled={saving || compareMoney(balance, '0', currency) <= 0}
                 className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-4 py-1.5 bg-pp-success text-pp-primary-fg hover:bg-pp-success active:bg-pp-success"
               >
                 <CreditCard size={14} />
@@ -1252,7 +1272,7 @@ export default function PurchaseDetailPage() {
                 type="button"
                 variant="success"
                 onClick={() => router.push(getPaymentEntryUrl())}
-                disabled={saving || balance <= 0}
+                disabled={saving || compareMoney(balance, '0', currency) <= 0}
                 className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-4 py-1.5 bg-pp-success text-pp-primary-fg hover:bg-pp-success active:bg-pp-success"
               >
                 <CreditCard size={14} />
@@ -1331,16 +1351,16 @@ export default function PurchaseDetailPage() {
               </div>
               <div>
                 <div className="text-xs text-pp-fg-muted">{t('common.created')}</div>
-                <div className="text-sm text-pp-fg">{formatDate(purchase.createdAt)}</div>
+                <div className="text-sm text-pp-fg">{formatting.formatCivilDate(purchase.createdAt)}</div>
               </div>
               <div>
                 <div className="text-xs text-pp-fg-muted">{t('common.modified')}</div>
-                <div className="text-sm text-pp-fg">{formatDate(purchase.updatedAt)}</div>
+                <div className="text-sm text-pp-fg">{formatting.formatCivilDate(purchase.updatedAt)}</div>
               </div>
               <div>
                 <div className="text-xs text-pp-fg-muted">{t('common.outstanding')}</div>
-                <div className={`text-sm font-bold ${balance > 0 ? 'text-pp-danger' : 'text-pp-success'}`}>
-                  <bdi>{displayMoney(balance, currency)}</bdi>
+                <div className={`text-sm font-bold ${compareMoney(balance, '0', currency) > 0 ? 'text-pp-danger' : 'text-pp-success'}`}>
+                  <bdi>{formatting.formatMoney(balance, { symbol: false })}</bdi>
                 </div>
               </div>
             </div>
@@ -1582,7 +1602,7 @@ export default function PurchaseDetailPage() {
                   ) : (
                     <div className="flex items-center gap-2 px-3 py-2 bg-pp-surface-2 rounded">
                       <Calendar size={14} className="text-pp-fg-muted" />
-                      <span className="text-sm">{purchase.supplierBillDate ? formatDate(purchase.supplierBillDate) : t('purchases.detail.notSet')}</span>
+                      <span className="text-sm">{purchase.supplierBillDate ? formatting.formatCivilDate(purchase.supplierBillDate) : t('purchases.detail.notSet')}</span>
                     </div>
                   )}
                 </div>
@@ -1666,11 +1686,11 @@ export default function PurchaseDetailPage() {
                                   className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 w-24 px-2 py-1 text-end text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
                                 />
                               ) : (
-                                <span className="text-xs md:text-sm"><bdi>{displayMoney(item.unitPrice, currency)}</bdi></span>
+                                <span className="text-xs md:text-sm"><bdi>{formatting.formatMoney(item.unitPrice, { symbol: false })}</bdi></span>
                               )}
                             </td>
                             <td className="px-3 py-2 text-end text-[12px] md:text-sm whitespace-nowrap">
-                              <span className="text-xs md:text-sm font-medium"><bdi>{displayMoney(item.total, currency)}</bdi></span>
+                              <span className="text-xs md:text-sm font-medium"><bdi>{formatting.formatMoney(lineTotalOf(item), { symbol: false })}</bdi></span>
                             </td>
                             {canEdit && (
                               <td className="px-3 py-2 text-[12px] md:text-sm whitespace-nowrap">
@@ -1727,22 +1747,22 @@ export default function PurchaseDetailPage() {
                   </div>
                   <div className="flex justify-between text-sm">
                     <span className="text-pp-fg-muted">{t('common.subtotal')}</span>
-                    <span className="font-medium"><bdi>{displayMoney(totalAmount, currency)}</bdi></span>
+                    <span className="font-medium"><bdi>{formatting.formatMoney(totalAmount, { symbol: false })}</bdi></span>
                   </div>
                   <hr className="border-pp-border" />
                   <div className="flex justify-between">
                     <span className="font-semibold">{t('common.grandTotal')}</span>
-                    <span className="font-bold text-lg"><bdi>{displayMoney(parseFloat(purchase.total), currency)}</bdi></span>
+                    <span className="font-bold text-lg"><bdi>{formatting.formatMoney(purchase.total, { symbol: false })}</bdi></span>
                   </div>
                   <hr className="border-pp-border" />
                   <div className="flex justify-between text-sm">
                     <span className="text-pp-fg-muted">{scopePartial ? t('common.totalPaidInYourBranches') : t('common.totalPaid')}</span>
-                    <span className="font-medium text-pp-success"><bdi>{displayMoney(computedTotalPaid, currency)}</bdi></span>
+                    <span className="font-medium text-pp-success"><bdi>{formatting.formatMoney(computedTotalPaid, { symbol: false })}</bdi></span>
                   </div>
                   <div className="flex justify-between">
                     <span className="font-semibold">{t('common.outstanding')}</span>
-                    <span className={`font-bold text-lg ${balance > 0 ? 'text-pp-danger' : 'text-pp-success'}`}>
-                      <bdi>{displayMoney(balance, currency)}</bdi>
+                    <span className={`font-bold text-lg ${compareMoney(balance, '0', currency) > 0 ? 'text-pp-danger' : 'text-pp-success'}`}>
+                      <bdi>{formatting.formatMoney(balance, { symbol: false })}</bdi>
                     </span>
                   </div>
                 </div>
@@ -1777,18 +1797,18 @@ export default function PurchaseDetailPage() {
                       <tbody className="divide-y divide-pp-border">
                         {purchase.payments?.map((payment) => (
                           <tr key={payment.id} className="hover:bg-pp-surface-2">
-                            <td className="px-3 py-2 text-[12px] md:text-sm whitespace-nowrap">{formatDateTime(payment.paidAt)}</td>
+                            <td className="px-3 py-2 text-[12px] md:text-sm whitespace-nowrap">{formatting.formatDateTime(payment.paidAt)}</td>
                             <td className="px-3 py-2 text-[12px] md:text-sm whitespace-nowrap">{paymentMethodLabels[payment.paymentMethod] || payment.paymentMethod}</td>
                             <td className="px-3 py-2 text-pp-fg-muted text-[12px] md:text-sm whitespace-nowrap">
                               {payment.paymentReference ? <bdi dir="ltr">{payment.paymentReference}</bdi> : '-'}
                             </td>
-                            <td className="px-3 py-2 text-end font-medium text-pp-success text-[12px] md:text-sm whitespace-nowrap"><bdi>{displayMoney(parseFloat(payment.amount), currency)}</bdi></td>
+                            <td className="px-3 py-2 text-end font-medium text-pp-success text-[12px] md:text-sm whitespace-nowrap"><bdi>{formatting.formatMoney(payment.amount, { symbol: false })}</bdi></td>
                             <td className="px-3 py-2 text-pp-fg-muted text-[12px] md:text-sm whitespace-nowrap">{payment.createdByName || '-'}</td>
                           </tr>
                         ))}
                         {paymentEntriesData.map((pe) => (
                           <tr key={pe.id} className="hover:bg-pp-surface-2">
-                            <td className="px-3 py-2 text-[12px] md:text-sm whitespace-nowrap">{formatDate(pe.postingDate)}</td>
+                            <td className="px-3 py-2 text-[12px] md:text-sm whitespace-nowrap">{formatting.formatCivilDate(pe.postingDate)}</td>
                             <td className="px-3 py-2 text-[12px] md:text-sm whitespace-nowrap">
                               <span className="px-2 py-0.5 rounded text-xs font-medium bg-pp-info-soft text-pp-primary">
                                 {t('common.paymentEntry')}
@@ -1803,10 +1823,10 @@ export default function PurchaseDetailPage() {
                               </Link>
                             </td>
                             <td className="px-3 py-2 text-end font-medium text-pp-success text-[12px] md:text-sm whitespace-nowrap">
-                              <bdi>{displayMoney(parseFloat(pe.allocatedAmount), currency)}</bdi>
+                              <bdi>{formatting.formatMoney(pe.allocatedAmount, { symbol: false })}</bdi>
                               {!scopePartial && pe.paidAmount != null && (
                                 <div className="text-xs font-normal text-pp-fg-muted">
-                                  {tSales('salesInvoice.voucherTotal')}: <bdi>{displayMoney(parseFloat(pe.paidAmount), currency)}</bdi>
+                                  {tSales('salesInvoice.voucherTotal')}: <bdi>{formatting.formatMoney(pe.paidAmount, { symbol: false })}</bdi>
                                 </div>
                               )}
                             </td>
@@ -1815,7 +1835,7 @@ export default function PurchaseDetailPage() {
                         ))}
                         {jeAllocationsData.map((je) => (
                           <tr key={je.id} className="hover:bg-pp-surface-2">
-                            <td className="px-3 py-2 text-[12px] md:text-sm whitespace-nowrap">{formatDate(je.postingDate)}</td>
+                            <td className="px-3 py-2 text-[12px] md:text-sm whitespace-nowrap">{formatting.formatCivilDate(je.postingDate)}</td>
                             <td className="px-3 py-2 text-[12px] md:text-sm whitespace-nowrap">
                               <span className="px-2 py-0.5 rounded text-xs font-medium bg-pp-accent-soft text-pp-accent-soft-fg">
                                 {t('common.journalEntry')}
@@ -1824,7 +1844,7 @@ export default function PurchaseDetailPage() {
                             <td className="px-3 py-2 text-pp-accent text-[12px] md:text-sm whitespace-nowrap">
                               <bdi dir="ltr">{je.entryNumber}</bdi>
                             </td>
-                            <td className="px-3 py-2 text-end font-medium text-pp-success text-[12px] md:text-sm whitespace-nowrap"><bdi>{displayMoney(parseFloat(je.allocatedAmount), currency)}</bdi></td>
+                            <td className="px-3 py-2 text-end font-medium text-pp-success text-[12px] md:text-sm whitespace-nowrap"><bdi>{formatting.formatMoney(je.allocatedAmount, { symbol: false })}</bdi></td>
                             <td className="px-3 py-2 text-pp-fg-muted text-[12px] md:text-sm whitespace-nowrap">-</td>
                           </tr>
                         ))}

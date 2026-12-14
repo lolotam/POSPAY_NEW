@@ -4,7 +4,9 @@ import { useState, useCallback, useEffect } from 'react'
 import { useTranslations } from 'next-intl'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 import { moneyInputStep } from '@/lib/money'
-import { displayMoney, moneyText } from '@/lib/utils/money-values'
+import { absMoney, balanceDifference, compareMoney, isBalancedAmounts, isZeroMoney, sumAmounts } from '@/lib/money'
+import { moneyText } from '@/lib/utils/money-values'
+import { useFormatting } from '@/hooks/useFormatting'
 import { useRouter, useParams } from 'next/navigation'
 import Link from 'next/link'
 import {
@@ -99,6 +101,9 @@ function RecurringEntryDetailPageInner() {
   const { tenantSlug } = useCompany()
   const { fDate, fDateTime } = useDateFormat()
   const { currency } = useCurrency()
+  // Station 2.7f: the totals and the balance of the lines are money, and the
+  // formatting layer of the screen writes them.
+  const formatting = useFormatting()
   const router = useRouter()
   const params = useParams()
   const id = params.id as string
@@ -357,9 +362,13 @@ function RecurringEntryDetailPageInner() {
       return
     }
 
-    const totalDebit = validLines.reduce((sum, l) => sum + (parseFloat(l.debit) || 0), 0)
-    const totalCredit = validLines.reduce((sum, l) => sum + (parseFloat(l.credit) || 0), 0)
-    if (Math.round((totalDebit - totalCredit) * 100) / 100 !== 0) {
+    // The balance is the rule of the route that posts these lines: a
+    // difference the currency cannot hold is no difference at all.
+    if (!isBalancedAmounts(
+      validLines.map((line) => line.debit),
+      validLines.map((line) => line.credit),
+      currency,
+    )) {
       toast.error(t('recurringEntryDetail.unbalanced'))
       return
     }
@@ -539,8 +548,10 @@ function RecurringEntryDetailPageInner() {
   }
 
   const items = template.items || []
-  const totalDebit = items.reduce((sum, item) => sum + Number(item.debit || 0), 0)
-  const totalCredit = items.reduce((sum, item) => sum + Number(item.credit || 0), 0)
+  // The totals are money: they are summed by the money module, at the
+  // decimals of the currency.
+  const totalDebit = sumAmounts(items.map((item) => item.debit), currency)
+  const totalCredit = sumAmounts(items.map((item) => item.credit), currency)
   const templateStatus = template.isActive ? 'active' : 'inactive'
 
   const inputClass =
@@ -715,13 +726,13 @@ function RecurringEntryDetailPageInner() {
                   <div>
                     <span className="text-pp-fg-muted">{t('common.totalDebit')}</span>
                     <p className="font-medium text-pp-fg font-mono">
-                      {displayMoney(totalDebit, currency, { symbol: true })}
+                      {formatting.formatMoney(totalDebit, { symbol: true })}
                     </p>
                   </div>
                   <div>
                     <span className="text-pp-fg-muted">{t('common.totalCredit')}</span>
                     <p className="font-medium text-pp-fg font-mono">
-                      {displayMoney(totalCredit, currency, { symbol: true })}
+                      {formatting.formatMoney(totalCredit, { symbol: true })}
                     </p>
                   </div>
                 </div>
@@ -919,24 +930,27 @@ function RecurringEntryDetailPageInner() {
                     {t('common.totals')}
                   </td>
                   <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm font-semibold text-end font-mono tabular-nums text-pp-fg">
-                    {displayMoney(editLines.reduce((sum, l) => sum + (parseFloat(l.debit) || 0), 0), currency, { symbol: true })}
+                    {formatting.formatMoney(sumAmounts(editLines.map((line) => line.debit), currency), { symbol: true })}
                   </td>
                   <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm font-semibold text-end font-mono tabular-nums text-pp-fg">
-                    {displayMoney(editLines.reduce((sum, l) => sum + (parseFloat(l.credit) || 0), 0), currency, { symbol: true })}
+                    {formatting.formatMoney(sumAmounts(editLines.map((line) => line.credit), currency), { symbol: true })}
                   </td>
                   <td colSpan={5} className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm">
                     {(() => {
-                      const editDebit = editLines.reduce((sum, l) => sum + (parseFloat(l.debit) || 0), 0)
-                      const editCredit = editLines.reduce((sum, l) => sum + (parseFloat(l.credit) || 0), 0)
-                      const diff = editDebit - editCredit
-                      if (Math.abs(diff) > 0.01) {
+                      const editDebit = sumAmounts(editLines.map((line) => line.debit), currency)
+                      const diff = balanceDifference(
+                                              editLines.map((line) => line.debit),
+                                              editLines.map((line) => line.credit),
+                                              currency,
+                                            )
+                      if (!isZeroMoney(diff, currency)) {
                         return (
                           <span className="text-sm font-semibold text-pp-danger">
-                            {t('common.difference', { amount: displayMoney(Math.abs(diff), currency, { symbol: true }) })}
+                            {t('common.difference', { amount: formatting.formatMoney(absMoney(diff, currency), { symbol: true }) })}
                           </span>
                         )
                       }
-                      if (editDebit > 0) {
+                      if (compareMoney(editDebit, '0', currency) > 0) {
                         return (
                           <span className="text-sm font-semibold text-pp-success">
                             {t('common.balanced')}
@@ -990,14 +1004,14 @@ function RecurringEntryDetailPageInner() {
                       </td>
                       <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end font-mono tabular-nums">
                         {debit > 0 ? (
-                          <span className="text-pp-fg">{displayMoney(debit, currency, { symbol: true })}</span>
+                          <span className="text-pp-fg">{formatting.formatMoney(item.debit, { symbol: true })}</span>
                         ) : (
                           <span className="text-pp-fg-muted">-</span>
                         )}
                       </td>
                       <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end font-mono tabular-nums">
                         {credit > 0 ? (
-                          <span className="text-pp-fg">{displayMoney(credit, currency, { symbol: true })}</span>
+                          <span className="text-pp-fg">{formatting.formatMoney(item.credit, { symbol: true })}</span>
                         ) : (
                           <span className="text-pp-fg-muted">-</span>
                         )}
@@ -1021,10 +1035,10 @@ function RecurringEntryDetailPageInner() {
                     {t('common.totals')}
                   </td>
                   <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm font-semibold text-end font-mono tabular-nums text-pp-fg">
-                    {displayMoney(totalDebit, currency, { symbol: true })}
+                    {formatting.formatMoney(totalDebit, { symbol: true })}
                   </td>
                   <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm font-semibold text-end font-mono tabular-nums text-pp-fg">
-                    {displayMoney(totalCredit, currency, { symbol: true })}
+                    {formatting.formatMoney(totalCredit, { symbol: true })}
                   </td>
                   <td colSpan={3}></td>
                 </tr>

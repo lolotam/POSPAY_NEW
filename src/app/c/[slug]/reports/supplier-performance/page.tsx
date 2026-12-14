@@ -1,7 +1,9 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { displayMoney } from '@/lib/utils/money-values'
+import { sumAmounts } from '@/lib/money/balance'
+import { compareMoneyExact } from '@/lib/money/money'
+import { useFormatting } from '@/hooks/useFormatting'
 import Link from 'next/link'
 import { Home, ChevronRight, Loader2, TrendingUp } from 'lucide-react'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
@@ -21,6 +23,7 @@ interface SupplierPerformance {
 
 export default function SupplierPerformancePage() {
   const t = useTranslations('reports.supplierPerformance')
+  const formatting = useFormatting()
   const tc = useTranslations('reports.common')
   const ts = useTranslations('reports.shell')
   const { tenantSlug, currency } = useCompany()
@@ -52,9 +55,9 @@ export default function SupplierPerformancePage() {
     }
   }
 
-  const totalOrderValue = data.reduce((sum, s) => sum + (parseFloat(s.totalOrderValue) || 0), 0)
-  const totalPurchased = data.reduce((sum, s) => sum + (parseFloat(s.totalPurchased) || 0), 0)
-  const totalOutstanding = data.reduce((sum, s) => sum + (parseFloat(s.outstandingBalance) || 0), 0)
+  const totalOrderValue = sumAmounts(data.map((supplier) => supplier.totalOrderValue), currency)
+  const totalPurchased = sumAmounts(data.map((supplier) => supplier.totalPurchased), currency)
+  const totalOutstanding = sumAmounts(data.map((supplier) => supplier.outstandingBalance), currency)
 
   return (
     <div className="space-y-4">
@@ -120,21 +123,21 @@ export default function SupplierPerformancePage() {
         </div>
         <div className="bg-pp-surface rounded border border-pp-border p-4">
           <p className="text-xs text-pp-fg-muted">{t('summary.totalOrderValue')}</p>
-          <p className="text-2xl font-bold text-pp-fg mt-1">{displayMoney(totalOrderValue, currency, { symbol: true })}</p>
+          <p className="text-2xl font-bold text-pp-fg mt-1">{formatting.formatMoney(totalOrderValue, { symbol: true })}</p>
         </div>
         <div className="bg-pp-surface rounded border border-pp-border p-4">
           <p className="text-xs text-pp-fg-muted">{t('summary.totalPurchased')}</p>
-          <p className="text-2xl font-bold text-pp-fg mt-1">{displayMoney(totalPurchased, currency, { symbol: true })}</p>
+          <p className="text-2xl font-bold text-pp-fg mt-1">{formatting.formatMoney(totalPurchased, { symbol: true })}</p>
         </div>
         <div className="bg-pp-surface rounded border border-pp-border p-4">
           <p className="text-xs text-pp-fg-muted">{t('summary.outstandingBalance')}</p>
-          <p className="text-2xl font-bold text-pp-danger mt-1">{displayMoney(totalOutstanding, currency, { symbol: true })}</p>
+          <p className="text-2xl font-bold text-pp-danger mt-1">{formatting.formatMoney(totalOutstanding, { symbol: true })}</p>
         </div>
       </div>
 
       {/* Table */}
       <div className="bg-pp-surface rounded border border-pp-border">
-        <div className="overflow-auto max-h-[70dvh]">
+        <div className="min-w-0 max-w-full overflow-auto max-h-[70dvh]">
           <table className="w-full text-xs md:text-sm">
             <thead className="sticky top-0 z-10 bg-pp-surface-2">
               <tr className="border-b border-pp-border bg-pp-surface-2">
@@ -165,13 +168,13 @@ export default function SupplierPerformancePage() {
                 data.map(s => (
                   <tr key={s.id} className="border-b border-pp-border hover:bg-pp-surface-2">
                     <td className="px-4 py-3 font-medium text-pp-fg">{s.name}</td>
-                    <td className="px-4 py-3 text-end">{s.totalOrders}</td>
-                    <td className="px-4 py-3 text-end">{displayMoney(parseFloat(s.totalOrderValue) || 0, currency, { symbol: true })}</td>
-                    <td className="px-4 py-3 text-end">{s.totalInvoices}</td>
-                    <td className="px-4 py-3 text-end">{displayMoney(parseFloat(s.totalPurchased) || 0, currency, { symbol: true })}</td>
+                    <td className="px-4 py-3 text-end">{formatting.formatCount(s.totalOrders)}</td>
+                    <td className="px-4 py-3 text-end">{formatting.formatMoney(s.totalOrderValue, { symbol: true })}</td>
+                    <td className="px-4 py-3 text-end">{formatting.formatCount(s.totalInvoices)}</td>
+                    <td className="px-4 py-3 text-end">{formatting.formatMoney(s.totalPurchased, { symbol: true })}</td>
                     <td className="px-4 py-3 text-end">
-                      <span className={(parseFloat(s.outstandingBalance) || 0) > 0 ? 'text-pp-danger' : 'text-pp-success'}>
-                        {displayMoney(parseFloat(s.outstandingBalance) || 0, currency, { symbol: true })}
+                      <span className={compareMoneyExact(s.outstandingBalance, 0) > 0 ? 'text-pp-danger' : 'text-pp-success'}>
+                        {formatting.formatMoney(s.outstandingBalance, { symbol: true })}
                       </span>
                     </td>
                   </tr>
