@@ -1,4 +1,5 @@
 'use client'
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useCallback, useEffect } from 'react'
@@ -48,6 +49,7 @@ interface BalanceRow {
 }
 
 function OpeningBalancesPageInner() {
+  const moneyLocale = useMoneyLocale()
   const t = useTranslations('accounting')
   const { describe, describeNetwork } = useErrorDisplay()
   const params = useParams()
@@ -263,19 +265,19 @@ function OpeningBalancesPageInner() {
                 <div className="bg-pp-surface-2 rounded p-3">
                   <p className="text-xs text-pp-fg-muted mb-1">{t('openingBalances.customerReceivables')}</p>
                   <p className="text-lg font-semibold text-pp-fg font-mono tabular-nums">
-                    <bdi dir="ltr">{displayMoney(summary.totalReceivables, currency, { symbol: true })}</bdi>
+                    <bdi dir="ltr">{displayMoney(summary.totalReceivables, currency, { symbol: true, locale: moneyLocale })}</bdi>
                   </p>
                 </div>
                 <div className="bg-pp-surface-2 rounded p-3">
                   <p className="text-xs text-pp-fg-muted mb-1">{t('openingBalances.supplierPayables')}</p>
                   <p className="text-lg font-semibold text-pp-fg font-mono tabular-nums">
-                    <bdi dir="ltr">{displayMoney(summary.totalPayables, currency, { symbol: true })}</bdi>
+                    <bdi dir="ltr">{displayMoney(summary.totalPayables, currency, { symbol: true, locale: moneyLocale })}</bdi>
                   </p>
                 </div>
                 <div className="bg-pp-surface-2 rounded p-3">
                   <p className="text-xs text-pp-fg-muted mb-1">{t('openingBalances.inventoryValue')}</p>
                   <p className="text-lg font-semibold text-pp-fg font-mono tabular-nums">
-                    <bdi dir="ltr">{displayMoney(summary.totalInventoryValue, currency, { symbol: true })}</bdi>
+                    <bdi dir="ltr">{displayMoney(summary.totalInventoryValue, currency, { symbol: true, locale: moneyLocale })}</bdi>
                   </p>
                 </div>
               </div>

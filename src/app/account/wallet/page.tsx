@@ -1,5 +1,6 @@
 'use client'
 
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useState, useCallback } from 'react'
 import { useRealtimeData } from '@/hooks'
 import { useTranslations } from 'next-intl'
@@ -25,6 +26,7 @@ interface Transaction {
 }
 
 export default function WalletPage() {
+  const moneyLocale = useMoneyLocale()
   const t = useTranslations('account')
   const [balance, setBalance] = useState(0)
   const [currency, setCurrency] = useState(PLATFORM_BILLING_CURRENCY)
@@ -94,7 +96,7 @@ export default function WalletPage() {
               {t('wallet.availableBalance')}
             </div>
             <p className="text-5xl font-bold tracking-tight">
-              {formatCurrencyWithSymbol(balance, currency)}
+              {formatCurrencyWithSymbol(balance, currency, moneyLocale)}
             </p>
             <p className="text-gray-400 text-sm mt-3">
               {t('wallet.balanceHint')}
@@ -110,7 +112,7 @@ export default function WalletPage() {
           <div>
             <div className="text-gray-400 text-sm">{t('wallet.thisMonth')}</div>
             <div className="text-xl font-semibold flex items-center gap-2 mt-1">
-              {formatCurrencyWithSymbol(0, currency)}
+              {formatCurrencyWithSymbol(0, currency, moneyLocale)}
               <TrendingUp className="w-4 h-4 text-green-400" />
             </div>
           </div>
@@ -179,11 +181,11 @@ export default function WalletPage() {
                     }`}
                   >
                     {tx.type === 'credit' ? '+' : '-'}
-                    {formatCurrencyWithSymbol(Math.abs(tx.amount), currency)}
+                    {formatCurrencyWithSymbol(Math.abs(tx.amount), currency, moneyLocale)}
                   </p>
                   <p className="text-sm text-gray-500 dark:text-gray-400">
                     {t('wallet.balanceLabel', {
-                      amount: formatCurrencyWithSymbol(tx.balanceAfter, currency),
+                      amount: formatCurrencyWithSymbol(tx.balanceAfter, currency, moneyLocale),
                     })}
                   </p>
                 </div>

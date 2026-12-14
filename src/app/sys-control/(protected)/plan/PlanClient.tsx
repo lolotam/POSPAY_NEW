@@ -1,5 +1,6 @@
 'use client'
 
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useState, useEffect, useCallback } from 'react'
 import { Loader2, Save, HardDrive, Tag, History } from 'lucide-react'
 import { Button } from '@ui-sdk/react/button'
@@ -40,10 +41,10 @@ function formatBytesAsGb(bytes: number): string {
   return `${bytesToGbString(bytes)} GB`
 }
 
-function formatHistoryValue(field: string, value: string | null, currency: string): string {
+function formatHistoryValue(field: string, value: string | null, currency: string, locale: string): string {
   if (value === null) return '—'
   if (field === 'price_yearly') {
-    return formatCurrencyWithSymbol(value, currency)
+    return formatCurrencyWithSymbol(value, currency, locale)
   }
   if (field === 'file_storage_cap_bytes') {
     const parsed = Number(value)
@@ -63,6 +64,7 @@ const tableHeadClass =
 const tableCellClass = 'px-4 py-3 text-start text-pp-fg-soft'
 
 export default function PlanClient() {
+  const moneyLocale = useMoneyLocale()
   const [plan, setPlan] = useState<SubscriptionPlan | null>(null)
   const [history, setHistory] = useState<PlanHistoryRow[]>([])
   const [loading, setLoading] = useState(true)
@@ -196,7 +198,7 @@ export default function PlanClient() {
               <div>
                 <p className="text-pp-sm text-pp-fg-muted">Current Yearly Price</p>
                 <p className="mt-1 text-pp-2xl font-semibold tabular-nums text-pp-fg">
-                  {formatCurrencyWithSymbol(plan.priceYearly, currency)}
+                  {formatCurrencyWithSymbol(plan.priceYearly, currency, moneyLocale)}
                 </p>
               </div>
               <Tag className="size-[20px] text-pp-fg-muted" aria-hidden="true" />
@@ -321,10 +323,10 @@ export default function PlanClient() {
                       </Badge>
                     </td>
                     <td className={cn(tableCellClass, 'text-end tabular-nums')}>
-                      {formatHistoryValue(row.field, row.oldValue, currency)}
+                      {formatHistoryValue(row.field, row.oldValue, currency, moneyLocale)}
                     </td>
                     <td className={cn(tableCellClass, 'text-end font-medium text-pp-fg tabular-nums')}>
-                      {formatHistoryValue(row.field, row.newValue, currency)}
+                      {formatHistoryValue(row.field, row.newValue, currency, moneyLocale)}
                     </td>
                     <td className={cn(tableCellClass, 'text-pp-xs text-pp-fg-muted')}>
                       {row.changedBy || 'System'}

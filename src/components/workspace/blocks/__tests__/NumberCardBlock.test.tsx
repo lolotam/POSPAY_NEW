@@ -2,7 +2,6 @@ import { screen } from '@testing-library/react'
 import { renderWithIntl } from '@/test-utils/intl'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
 import { NumberCardBlock } from '@/components/workspace/blocks/NumberCardBlock'
-import { getCurrencySymbol } from '@/lib/money'
 import type { NumberCardBlock as NumberCardBlockType } from '@/lib/workspace/types'
 
 const KWD_COMPANY: CompanyContext = {
@@ -70,11 +69,10 @@ describe('NumberCardBlock', () => {
         icon: 'DollarSign',
       },
     },
-  ])('formats money cards with KWD symbol and 3 decimals for $name', ({ data }) => {
+  ])('formats money cards with the KWD code and 3 decimals for $name', ({ data }) => {
     const { container } = renderCard(data, 1234.5)
-    const kwdSymbol = getCurrencySymbol('KWD')
 
-    expect(container.textContent).toContain(kwdSymbol)
+    expect(container.textContent).toContain('KWD')
     expect(container.textContent).toContain('1,234.500')
     expect(container.textContent).not.toContain('Rs')
   })
@@ -86,7 +84,7 @@ describe('NumberCardBlock', () => {
       { ...KWD_COMPANY, currency: 'SAR' },
     )
 
-    expect(container.textContent).toContain(getCurrencySymbol('SAR'))
+    expect(container.textContent).toContain('SAR')
     expect(container.textContent).toContain('1,234.50')
     expect(container.textContent).not.toContain('1,234.500')
   })
@@ -133,7 +131,7 @@ describe('NumberCardBlock through the shared formatting layer', () => {
     }
   })
 
-  it('shows the amount of a money card with the symbol and the decimals of the currency of the company', () => {
+  it('shows the amount of a money card with the code and decimals of the company currency', () => {
     const { container } = renderCard(
       {
         label: "Today's Revenue",
@@ -146,7 +144,7 @@ describe('NumberCardBlock through the shared formatting layer', () => {
       1234.5,
     )
 
-    expect(container.textContent).toContain(getCurrencySymbol('KWD'))
+    expect(container.textContent).toContain('KWD')
     expect(container.textContent).toContain('1,234.500')
   })
 })

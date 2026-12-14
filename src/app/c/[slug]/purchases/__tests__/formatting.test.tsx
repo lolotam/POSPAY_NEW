@@ -324,7 +324,7 @@ describe('The prices and the balances of the suppliers (T047)', () => {
     renderSuppliers()
 
     // 1,234.500 KWD: the third decimal of the dinar is never rounded away.
-    expect(await screen.findAllByText('د.ك 1,234.500')).not.toHaveLength(0)
+    expect(await screen.findAllByText('KWD 1,234.500')).not.toHaveLength(0)
   })
 
   it('reads the price of an item at the minor unit of the currency', async () => {
@@ -335,7 +335,7 @@ describe('The prices and the balances of the suppliers (T047)', () => {
     // The prices of the items live in a section that starts closed.
     fireEvent.click(await screen.findByRole('button', { name: /Item Pricing/i }))
 
-    expect(await screen.findByText('د.ك 5.250')).toBeInTheDocument()
+    expect(await screen.findByText('KWD 5.250')).toBeInTheDocument()
   })
 
   it('reads the history of the balance with its amount and its balances', async () => {
@@ -348,15 +348,15 @@ describe('The prices and the balances of the suppliers (T047)', () => {
     // The sign of the change stays in front of the amount.
     const amountCell = screen
       .getAllByRole('cell')
-      .find((cell) => cell.textContent?.trim() === '+د.ك 234.500')
+      .find((cell) => cell.textContent?.trim() === '+KWD 234.500')
     expect(amountCell).toBeDefined()
 
     // The cell of the change holds the balance before and the balance after.
     const changeCell = screen
       .getAllByRole('cell')
-      .find((cell) => cell.textContent?.includes('د.ك 1,000.000'))
-    expect(changeCell?.textContent).toContain('د.ك 1,000.000')
-    expect(changeCell?.textContent).toContain('د.ك 1,234.500')
+      .find((cell) => cell.textContent?.includes('KWD 1,000.000'))
+    expect(changeCell?.textContent).toContain('KWD 1,000.000')
+    expect(changeCell?.textContent).toContain('KWD 1,234.500')
   })
 
   it('reads the quantity of the items without its noise', async () => {
@@ -366,7 +366,7 @@ describe('The prices and the balances of the suppliers (T047)', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: /Item Pricing/i }))
 
-    await screen.findByText('د.ك 5.250')
+    await screen.findByText('KWD 5.250')
     expect(screen.getByText('12')).toBeInTheDocument()
   })
 })
@@ -434,9 +434,9 @@ describe('The money of the purchases (T047)', () => {
   it('reads the total and the amount that is still due of a purchase', async () => {
     renderPurchaseList()
 
-    expect(await screen.findByText('د.ك 1,000.000')).toBeInTheDocument()
+    expect(await screen.findByText('KWD 1,000.000')).toBeInTheDocument()
     // 1,000.000 - 234.500 = 765.500, the difference of the server.
-    expect(screen.getByText('د.ك 765.500')).toBeInTheDocument()
+    expect(screen.getByText('KWD 765.500')).toBeInTheDocument()
   })
 
   it('reads the balance of the purchase of the detail', async () => {
@@ -451,23 +451,23 @@ describe('The money of the purchases (T047)', () => {
   it('reads the same difference of the screen and of the server', async () => {
     renderPurchaseList()
 
-    await screen.findByText('د.ك 1,000.000')
+    await screen.findByText('KWD 1,000.000')
 
     // The server computes the amount that is still due with its own
     // arithmetic, at the decimals of the currency.
     expect(subMoney(PURCHASE.total, PURCHASE.paidAmount, 'KWD')).toBe('765.500')
-    expect(screen.getByText('د.ك 765.500')).toBeInTheDocument()
+    expect(screen.getByText('KWD 765.500')).toBeInTheDocument()
   })
 })
 
 describe('The six currencies of the buying screens (T047)', () => {
   const cases = [
-    { code: 'KWD', symbol: 'د.ك', total: '1234.500', text: 'د.ك 1,234.500' },
-    { code: 'BHD', symbol: '.د.ب', total: '1234.500', text: '.د.ب 1,234.500' },
-    { code: 'OMR', symbol: 'ر.ع.', total: '1234.500', text: 'ر.ع. 1,234.500' },
-    { code: 'SAR', symbol: '\uFDFC', total: '1234.500', text: '\uFDFC 1,234.50' },
-    { code: 'AED', symbol: 'د.إ', total: '1234.500', text: 'د.إ 1,234.50' },
-    { code: 'QAR', symbol: 'ر.ق', total: '1234.500', text: 'ر.ق 1,234.50' },
+    { code: 'KWD', total: '1234.500', text: 'KWD 1,234.500' },
+    { code: 'BHD', total: '1234.500', text: 'BHD 1,234.500' },
+    { code: 'OMR', total: '1234.500', text: 'OMR 1,234.500' },
+    { code: 'SAR', total: '1234.500', text: 'SAR 1,234.50' },
+    { code: 'AED', total: '1234.500', text: 'AED 1,234.50' },
+    { code: 'QAR', total: '1234.500', text: 'QAR 1,234.50' },
   ]
 
   it.each(cases)('reads the total of a purchase in $code', async ({ code, total, text }) => {

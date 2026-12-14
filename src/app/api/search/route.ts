@@ -9,6 +9,7 @@ import { formatCurrencyWithSymbol } from '@/lib/utils/currency'
 import { logError } from '@/lib/ai/error-logger'
 import { branchFilter, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { DEFAULT_LOCALE, intlLocaleOf, toAppLocale } from '@/i18n/config'
 
 // X1: Unified global search across multiple modules
 export async function GET(request: NextRequest) {
@@ -21,6 +22,7 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url)
     const query = searchParams.get('q')?.trim()
     const limit = Math.min(parseInt(searchParams.get('limit') || '5'), 20)
+    const moneyLocale = intlLocaleOf(toAppLocale(searchParams.get('locale')) ?? DEFAULT_LOCALE)
 
     if (!query || query.length < 2) {
       return NextResponse.json({ error: 'Search query must be at least 2 characters' }, { status: 400 })
@@ -280,14 +282,14 @@ export async function GET(request: NextRequest) {
           id: s.id,
           type: 'sale' as const,
           title: s.invoiceNo,
-          subtitle: s.customerName || formatCurrencyWithSymbol(parseFloat(s.total), tenantCurrency),
+          subtitle: s.customerName || formatCurrencyWithSymbol(parseFloat(s.total), tenantCurrency, moneyLocale),
           url: `${base}/sales?id=${s.id}`,
         })),
         items: itemResults.map(i => ({
           id: i.id,
           type: 'item' as const,
           title: i.name,
-          subtitle: i.sku || formatCurrencyWithSymbol(parseFloat(i.sellingPrice), tenantCurrency),
+          subtitle: i.sku || formatCurrencyWithSymbol(parseFloat(i.sellingPrice), tenantCurrency, moneyLocale),
           url: `${base}/items?id=${i.id}`,
         })),
         suppliers: supplierResults.map(s => ({

@@ -1,5 +1,6 @@
 'use client'
 
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useState, useEffect, useCallback, Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { useTranslations } from 'next-intl'
@@ -78,6 +79,7 @@ interface PendingCompany {
 
 
 function PaymentsContent() {
+  const moneyLocale = useMoneyLocale()
   const t = useTranslations('account')
   const tCommon = useTranslations('common')
   const searchParams = useSearchParams()
@@ -289,7 +291,7 @@ function PaymentsContent() {
         if (data.code === 'DEPOSIT_AMOUNT_MISMATCH' && data.expectedAmount) {
           const expectedCurrency = data.currency || PLATFORM_BILLING_CURRENCY
           const message = t('payments.amountMismatch', {
-            amount: formatCurrencyWithSymbol(data.expectedAmount, expectedCurrency),
+            amount: formatCurrencyWithSymbol(data.expectedAmount, expectedCurrency, moneyLocale),
           })
           setSubmitError(message)
           toast.error(message)
@@ -575,7 +577,7 @@ function PaymentsContent() {
                   {(depositType === 'subscription' || depositType === 'pending_company') && plan && (
                     <p className="text-sm text-gray-500 dark:text-gray-400 mt-2">
                       {t('payments.expectedAmount', {
-                        amount: formatCurrencyWithSymbol(plan.priceYearly, plan.currency),
+                        amount: formatCurrencyWithSymbol(plan.priceYearly, plan.currency, moneyLocale),
                       })}
                     </p>
                   )}
@@ -726,7 +728,7 @@ function PaymentsContent() {
                 </div>
                 <div className="text-end">
                   <p className="text-lg font-semibold text-gray-900 dark:text-white">
-                    {formatCurrencyWithSymbol(Number(payment.amount), payment.currency)}
+                    {formatCurrencyWithSymbol(Number(payment.amount), payment.currency, moneyLocale)}
                   </p>
                   <div className="mt-2">
                     {getStatusBadge(payment.status)}

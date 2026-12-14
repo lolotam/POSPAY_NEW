@@ -1,5 +1,6 @@
 'use client'
 
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useState, useEffect, useCallback } from 'react'
 import {
   Loader2, Building2, CheckCircle, Clock, AlertCircle, XCircle,
@@ -118,6 +119,7 @@ function StorageMiniBar({ used, limit, className = '' }: { used: number; limit: 
 const isCompanyLocked = (status: string) => status === 'locked' || status === 'cancelled'
 
 export default function SubscriptionsPage() {
+  const moneyLocale = useMoneyLocale()
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([])
   const [loading, setLoading] = useState(true)
   const [filter, setFilter] = useState<'all' | 'trial' | 'active' | 'past_due' | 'cancelled' | 'locked'>('all')
@@ -411,12 +413,12 @@ export default function SubscriptionsPage() {
                         {sub.status === 'trial'
                           ? 'Free trial'
                           : currentPriceYearly
-                            ? `${formatCurrencyWithSymbol(currentPriceYearly, currency)}/yr`
+                            ? `${formatCurrencyWithSymbol(currentPriceYearly, currency, moneyLocale)}/yr`
                             : ''}
                       </p>
                       {paidSnapshot && (
                         <p className="text-pp-xs text-pp-fg-muted tabular-nums">
-                          Paid: {formatCurrencyWithSymbol(paidSnapshot, currency)}
+                          Paid: {formatCurrencyWithSymbol(paidSnapshot, currency, moneyLocale)}
                         </p>
                       )}
                     </td>

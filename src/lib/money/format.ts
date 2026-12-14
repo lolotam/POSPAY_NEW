@@ -122,11 +122,11 @@ export function moneyLocaleOf(locale?: string): MoneyLocale {
 /** How a money value is presented. */
 export interface FormatMoneyOptions {
   /**
-   * The prefix in front of the amount: the currency symbol (`true`), the currency code
+   * The prefix in front of the amount: the localized symbol (`true`), the currency code
    * (the default) or nothing at all (`false`).
    */
   symbol?: boolean
-  /** The locale of the grouping; the default is `en-US`. */
+  /** The locale for the amount and symbol. Omission keeps `en-US` numbers and Arabic symbols. */
   locale?: string
   /**
    * The decimals of the presentation; the decimals of the currency when it is not
@@ -200,10 +200,23 @@ function groupDecimal(text: string, resources: MoneyLocale): string {
 }
 
 /** The prefix in front of a formatted amount. */
-function prefixFor(currency: string, symbol?: boolean): string {
+function prefixFor(currency: string, symbol?: boolean, locale?: string): string {
   if (symbol === false) return ''
-  if (symbol === true) return getCurrencySymbol(currency)
+  if (symbol === true) return getCurrencySymbol(currency, locale)
   return currency
+}
+
+function formatAmountWithPrefix(
+  value: MoneyInput | null | undefined,
+  currency: string,
+  resources: MoneyLocale,
+  prefix: string,
+  decimals?: number,
+): string {
+  const text = exactText(value, currency, decimals)
+  const grouped = groupDecimal(text, resources)
+
+  return prefix ? `${prefix} ${grouped}` : grouped
 }
 
 /**
@@ -219,11 +232,8 @@ export function formatMoneyWith(
   resources: MoneyLocale,
   options?: { symbol?: boolean; decimals?: number },
 ): string {
-  const text = exactText(value, currency, options?.decimals)
-  const grouped = groupDecimal(text, resources)
-  const prefix = prefixFor(currency, options?.symbol)
-
-  return prefix ? `${prefix} ${grouped}` : grouped
+  const prefix = prefixFor(currency, options?.symbol, resources.locale)
+  return formatAmountWithPrefix(value, currency, resources, prefix, options?.decimals)
 }
 
 /**
@@ -236,10 +246,9 @@ export function formatMoney(
   currency: string,
   opts?: FormatMoneyOptions,
 ): string {
-  return formatMoneyWith(value, currency, moneyLocaleOf(opts?.locale), {
-    symbol: opts?.symbol,
-    decimals: opts?.decimals,
-  })
+  const locale = opts?.locale?.trim() || undefined
+  const prefix = prefixFor(currency, opts?.symbol, locale)
+  return formatAmountWithPrefix(value, currency, moneyLocaleOf(locale), prefix, opts?.decimals)
 }
 
 /**

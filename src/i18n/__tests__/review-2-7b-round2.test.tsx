@@ -112,7 +112,7 @@ describe('2.7b review round 2: a number reaches the presentation as its exact de
   })
 
   it('fCurrency shows the whole of Number.MAX_SAFE_INTEGER', () => {
-    expect(fCurrencyOf()(Number.MAX_SAFE_INTEGER)).toBe('د.ك 9,007,199,254,740,991.000')
+    expect(fCurrencyOf()(Number.MAX_SAFE_INTEGER)).toBe('KWD 9,007,199,254,740,991.000')
   })
 
   it('reads the exponent form of a number as the decimal it stands for', () => {
@@ -132,9 +132,9 @@ describe('2.7b review round 2: a value that cannot be read keeps its behaviour',
 
   it('fCurrency reads NaN and the infinities as zero', () => {
     const fCurrency = fCurrencyOf()
-    expect(fCurrency(Number.NaN)).toBe('د.ك 0.000')
-    expect(fCurrency(Number.POSITIVE_INFINITY)).toBe('د.ك 0.000')
-    expect(fCurrency(Number.NEGATIVE_INFINITY)).toBe('د.ك 0.000')
+    expect(fCurrency(Number.NaN)).toBe('KWD 0.000')
+    expect(fCurrency(Number.POSITIVE_INFINITY)).toBe('KWD 0.000')
+    expect(fCurrency(Number.NEGATIVE_INFINITY)).toBe('KWD 0.000')
   })
 
   it('the factory shows the placeholder for NaN and the infinities', () => {

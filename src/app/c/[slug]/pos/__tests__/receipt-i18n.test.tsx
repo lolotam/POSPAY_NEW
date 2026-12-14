@@ -583,12 +583,12 @@ describe('POS receipt i18n', () => {
     expect(print.html).toContain('<bdi dir="ltr">INV-001</bdi>')
     expect(print.html).toContain('<bdi dir="ltr">SN-001</bdi>')
 
-    // The money strings are the same in both languages.
+    // The amount keeps its decimals and the total uses the receipt's prefix.
     expect(print.html).toContain('10.000')
     expect(print.html).toContain('9.500')
     expect(print.html).toContain('1.000')
     expect(print.html).toContain('0.500')
-    expect(print.html).toContain('KWD 9.500')
+    expect(print.html).toContain('د.ك 9.500')
   })
 
   it('prints the sale date in the pattern, the clock and the zone of the tenant', async () => {
@@ -844,6 +844,7 @@ describe('POS receipt i18n', () => {
 
     const print = lastPrintCall()
     expect(print.options).toEqual({ paperSize: 'thermal_80mm', locale: 'en' })
+    expect(print.html).toContain('KWD 9.500')
     expect(print.html).toContain('lang="en"')
     expect(print.html).toContain('dir="ltr"')
     expect(print.title).toBe('Receipt-INV-001')
@@ -1117,7 +1118,7 @@ describe('POS receipt i18n', () => {
     await waitFor(() => expect(quickPrint).toHaveBeenCalledTimes(1))
 
     const html = lastPrintCall().html
-    expect(html).toContain('<span>المسترد:</span><span><bdi dir="ltr">KWD -9.450</bdi></span>')
+    expect(html).toContain('<span>المسترد:</span><span><bdi dir="ltr">د.ك -9.450</bdi></span>')
     expect(html).not.toContain('<span>الإجمالي:</span>')
   })
 

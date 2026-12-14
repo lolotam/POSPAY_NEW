@@ -1,4 +1,5 @@
 'use client'
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useFormatting } from '@/hooks/useFormatting'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
@@ -48,6 +49,7 @@ const emptyForm = {
 }
 
 function PeriodClosingPageInner() {
+  const moneyLocale = useMoneyLocale()
   const t = useTranslations('accounting')
   const formatting = useFormatting()
   const params = useParams()
@@ -273,7 +275,7 @@ function PeriodClosingPageInner() {
                   </td>
                   <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end font-mono tabular-nums whitespace-nowrap">
                     <span className={v.netProfitLoss >= 0 ? 'text-pp-success' : 'text-pp-danger'}>
-                      <bdi dir="ltr">{displayMoney(Math.abs(v.netProfitLoss), currency, { symbol: true })}</bdi>
+                      <bdi dir="ltr">{displayMoney(Math.abs(v.netProfitLoss), currency, { symbol: true, locale: moneyLocale })}</bdi>
                       {v.netProfitLoss < 0 && ` ${t('periodClosing.loss')}`}
                     </span>
                   </td>

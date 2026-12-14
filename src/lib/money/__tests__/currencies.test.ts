@@ -103,6 +103,8 @@ describe('getCurrencySymbol', () => {
     { code: 'QAR', symbol: 'ر.ق' },
   ])('$code is shown as $symbol', ({ code, symbol }) => {
     expect(getCurrencySymbol(code)).toBe(symbol)
+    expect(getCurrencySymbol(code, 'ar')).toBe(symbol)
+    expect(getCurrencySymbol(code, 'en')).toBe(code)
   })
 
   it('falls back to the code itself for an unsupported currency', () => {

@@ -1,5 +1,6 @@
 'use client'
 
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useFormatting } from '@/hooks/useFormatting'
 import { useState } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
@@ -72,6 +73,7 @@ const YIELD_UNITS = [
 // ============================================
 
 export default function RecipesPage() {
+  const moneyLocale = useMoneyLocale()
   const formatting = useFormatting()
   const router = useRouter()
   const { tenantSlug, currency } = useCompany()
@@ -252,7 +254,7 @@ export default function RecipesPage() {
                     </td>
                     <td className="px-4 py-3 text-end">
                       <span className="text-sm font-medium text-pp-fg tabular-nums">
-                        {displayMoney(recipe.totalCost, currency, { symbol: true })}
+                        {displayMoney(recipe.totalCost, currency, { symbol: true, locale: moneyLocale })}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-center">

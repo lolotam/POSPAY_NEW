@@ -138,13 +138,13 @@ describe('The money of a supplier quotation (T052)', () => {
   it('reads the total at the minor unit of the currency', async () => {
     renderPage()
 
-    expect(await screen.findByText('د.ك 1,234.500')).toBeInTheDocument()
+    expect(await screen.findByText('KWD 1,234.500')).toBeInTheDocument()
   })
 
   it('reads the total of a riyal at two decimals', async () => {
     renderPage({ company: { currency: 'SAR' } })
 
-    expect(await screen.findByText('\uFDFC 1,234.50')).toBeInTheDocument()
+    expect(await screen.findByText('SAR 1,234.50')).toBeInTheDocument()
   })
 })
 

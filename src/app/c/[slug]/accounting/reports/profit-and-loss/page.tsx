@@ -1,4 +1,5 @@
 'use client'
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useEffect } from 'react'
@@ -46,6 +47,7 @@ function getComparisonAmount(rows: AccountRow[], accountName: string, accountNum
 }
 
 function ProfitAndLossPageInner() {
+  const moneyLocale = useMoneyLocale()
   const t = useTranslations('reports.profitAndLoss')
   const tc = useTranslations('reports.common')
   const ts = useTranslations('reports.shell')
@@ -314,12 +316,12 @@ function ProfitAndLossPageInner() {
                             </span>
                           </td>
                           <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">
-                            {displayMoney(row.amount, currency, { symbol: true })}
+                            {displayMoney(row.amount, currency, { symbol: true, locale: moneyLocale })}
                           </td>
                           {hasComparison && (
                             <>
                               <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg-muted">
-                                {displayMoney(compAmount, currency, { symbol: true })}
+                                {displayMoney(compAmount, currency, { symbol: true, locale: moneyLocale })}
                               </td>
                               {renderVariance(row.amount, compAmount, true)}
                             </>
@@ -340,10 +342,10 @@ function ProfitAndLossPageInner() {
                           </span>
                         </td>
                         <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">
-                          {displayMoney(0, currency, { symbol: true })}
+                          {displayMoney(0, currency, { symbol: true, locale: moneyLocale })}
                         </td>
                         <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg-muted">
-                          {displayMoney(cr.amount, currency, { symbol: true })}
+                          {displayMoney(cr.amount, currency, { symbol: true, locale: moneyLocale })}
                         </td>
                         {renderVariance(0, cr.amount, true)}
                       </tr>
@@ -356,12 +358,12 @@ function ProfitAndLossPageInner() {
                       {t('summary.totalIncome')}
                     </td>
                     <td className="px-4 py-3 text-sm font-semibold text-end font-mono tabular-nums text-pp-success">
-                      {displayMoney(data.totalIncome, currency, { symbol: true })}
+                      {displayMoney(data.totalIncome, currency, { symbol: true, locale: moneyLocale })}
                     </td>
                     {hasComparison && (
                       <>
                         <td className="px-4 py-3 text-sm font-semibold text-end font-mono tabular-nums text-pp-fg-muted">
-                          {displayMoney(data.comparison!.totalIncome, currency, { symbol: true })}
+                          {displayMoney(data.comparison!.totalIncome, currency, { symbol: true, locale: moneyLocale })}
                         </td>
                         {renderVariance(data.totalIncome, data.comparison!.totalIncome, true)}
                       </>
@@ -428,12 +430,12 @@ function ProfitAndLossPageInner() {
                             </span>
                           </td>
                           <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">
-                            {displayMoney(row.amount, currency, { symbol: true })}
+                            {displayMoney(row.amount, currency, { symbol: true, locale: moneyLocale })}
                           </td>
                           {hasComparison && (
                             <>
                               <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg-muted">
-                                {displayMoney(compAmount, currency, { symbol: true })}
+                                {displayMoney(compAmount, currency, { symbol: true, locale: moneyLocale })}
                               </td>
                               {/* Expenses: decrease is favorable, so favorableWhenPositive = false */}
                               {renderVariance(row.amount, compAmount, false)}
@@ -455,10 +457,10 @@ function ProfitAndLossPageInner() {
                           </span>
                         </td>
                         <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">
-                          {displayMoney(0, currency, { symbol: true })}
+                          {displayMoney(0, currency, { symbol: true, locale: moneyLocale })}
                         </td>
                         <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg-muted">
-                          {displayMoney(cr.amount, currency, { symbol: true })}
+                          {displayMoney(cr.amount, currency, { symbol: true, locale: moneyLocale })}
                         </td>
                         {renderVariance(0, cr.amount, false)}
                       </tr>
@@ -471,12 +473,12 @@ function ProfitAndLossPageInner() {
                       {t('summary.totalExpenses')}
                     </td>
                     <td className="px-4 py-3 text-sm font-semibold text-end font-mono tabular-nums text-pp-danger">
-                      {displayMoney(data.totalExpenses, currency, { symbol: true })}
+                      {displayMoney(data.totalExpenses, currency, { symbol: true, locale: moneyLocale })}
                     </td>
                     {hasComparison && (
                       <>
                         <td className="px-4 py-3 text-sm font-semibold text-end font-mono tabular-nums text-pp-fg-muted">
-                          {displayMoney(data.comparison!.totalExpenses, currency, { symbol: true })}
+                          {displayMoney(data.comparison!.totalExpenses, currency, { symbol: true, locale: moneyLocale })}
                         </td>
                         {renderVariance(data.totalExpenses, data.comparison!.totalExpenses, false)}
                       </>
@@ -507,12 +509,12 @@ function ProfitAndLossPageInner() {
                     ? 'text-pp-success'
                     : 'text-pp-danger'
                 }`}>
-                  {displayMoney(Math.abs(data.netProfitLoss), currency, { symbol: true })}
+                  {displayMoney(Math.abs(data.netProfitLoss), currency, { symbol: true, locale: moneyLocale })}
                 </span>
                 {hasComparison && (
                   <>
                     <span className="text-sm text-pp-fg-muted font-mono tabular-nums">
-                      {t('summary.vs', { amount: displayMoney(Math.abs(data.comparison!.netProfitLoss), currency, { symbol: true }) })}
+                      {t('summary.vs', { amount: displayMoney(Math.abs(data.comparison!.netProfitLoss), currency, { symbol: true, locale: moneyLocale }) })}
                     </span>
                     {(() => {
                       const variance = reportVariance(data.netProfitLoss, data.comparison!.netProfitLoss, currency, formatting)

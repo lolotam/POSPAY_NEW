@@ -1,4 +1,5 @@
 'use client'
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useCallback, useMemo } from 'react'
@@ -356,6 +357,7 @@ const STATUS_STYLES = {
 }
 
 function AccountingAuditPageInner() {
+  const moneyLocale = useMoneyLocale()
   const t = useTranslations('accounting')
   const tAudit = useTranslations('auditChecks')
   const formatting = useFormatting()
@@ -406,8 +408,8 @@ function AccountingAuditPageInner() {
 
   /** The amount a screen shows. */
   const money = useCallback(
-    (value: string | number) => displayMoney(value, currency, { symbol: true }),
-    [currency],
+    (value: string | number) => displayMoney(value, currency, { symbol: true, locale: moneyLocale }),
+    [currency, moneyLocale],
   )
 
   /**

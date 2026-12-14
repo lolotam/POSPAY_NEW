@@ -1,4 +1,5 @@
 'use client'
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useCallback } from 'react'
@@ -51,6 +52,7 @@ interface JournalEntry {
 }
 
 function JournalEntryDetailPageInner() {
+  const moneyLocale = useMoneyLocale()
   const t = useTranslations('accountingDocs')
   const { tenantSlug } = useCompany()
   const { fDate, fDateTime } = useDateFormat()
@@ -241,13 +243,13 @@ function JournalEntryDetailPageInner() {
               <div>
                 <span className="text-pp-fg-muted">{t('common.totalDebit')}</span>
                 <p className="font-medium text-pp-fg font-mono">
-                  {displayMoney(totalDebit, currency, { symbol: true })}
+                  {displayMoney(totalDebit, currency, { symbol: true, locale: moneyLocale })}
                 </p>
               </div>
               <div>
                 <span className="text-pp-fg-muted">{t('common.totalCredit')}</span>
                 <p className="font-medium text-pp-fg font-mono">
-                  {displayMoney(totalCredit, currency, { symbol: true })}
+                  {displayMoney(totalCredit, currency, { symbol: true, locale: moneyLocale })}
                 </p>
               </div>
             </div>
@@ -325,14 +327,14 @@ function JournalEntryDetailPageInner() {
                   </td>
                   <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end font-mono tabular-nums">
                     {debit > 0 ? (
-                      <span className="text-pp-fg">{displayMoney(debit, currency, { symbol: true })}</span>
+                      <span className="text-pp-fg">{displayMoney(debit, currency, { symbol: true, locale: moneyLocale })}</span>
                     ) : (
                       <span className="text-pp-fg-muted">-</span>
                     )}
                   </td>
                   <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end font-mono tabular-nums">
                     {credit > 0 ? (
-                      <span className="text-pp-fg">{displayMoney(credit, currency, { symbol: true })}</span>
+                      <span className="text-pp-fg">{displayMoney(credit, currency, { symbol: true, locale: moneyLocale })}</span>
                     ) : (
                       <span className="text-pp-fg-muted">-</span>
                     )}
@@ -353,10 +355,10 @@ function JournalEntryDetailPageInner() {
                 {t('common.totals')}
               </td>
               <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm font-semibold text-end font-mono tabular-nums text-pp-fg">
-                {displayMoney(totalDebit, currency, { symbol: true })}
+                {displayMoney(totalDebit, currency, { symbol: true, locale: moneyLocale })}
               </td>
               <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm font-semibold text-end font-mono tabular-nums text-pp-fg">
-                {displayMoney(totalCredit, currency, { symbol: true })}
+                {displayMoney(totalCredit, currency, { symbol: true, locale: moneyLocale })}
               </td>
               <td colSpan={2}></td>
             </tr>

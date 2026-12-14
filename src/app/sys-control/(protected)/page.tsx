@@ -1,3 +1,5 @@
+import { getLocale } from 'next-intl/server'
+import { DEFAULT_LOCALE, intlLocaleOf, toAppLocale } from '@/i18n/config'
 import { db } from '@/lib/db'
 import { accounts, tenants, subscriptions, paymentDeposits, tenantUsage, payhereTransactions, systemSettings } from '@/lib/db/schema'
 import { count, eq, sql, and, gte, gt } from 'drizzle-orm'
@@ -77,6 +79,7 @@ export default async function AdminDashboard() {
   // Before any query: a visitor with no valid session gets no dashboard data.
   await requireAdminPage()
 
+  const moneyLocale = intlLocaleOf(toAppLocale(await getLocale()) ?? DEFAULT_LOCALE)
   const now = new Date()
   const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1)
 
@@ -286,18 +289,18 @@ export default async function AdminDashboard() {
       <div className="grid grid-cols-1 gap-[12px] md:grid-cols-2 xl:grid-cols-4">
         <MetricTile
           label="Monthly Recurring Revenue"
-          value={formatCurrencyWithSymbol(mrr, PLATFORM_BILLING_CURRENCY)}
+          value={formatCurrencyWithSymbol(mrr, PLATFORM_BILLING_CURRENCY, moneyLocale)}
           icon={<TrendingUp aria-hidden="true" className="size-[20px]" />}
           footer={
             <p className="text-pp-sm text-pp-fg-muted">
-              ARR: {formatCurrencyWithSymbol(arr, PLATFORM_BILLING_CURRENCY)}
+              ARR: {formatCurrencyWithSymbol(arr, PLATFORM_BILLING_CURRENCY, moneyLocale)}
             </p>
           }
         />
 
         <MetricTile
           label="Revenue This Month"
-          value={formatCurrencyWithSymbol(revenueThisMonth, PLATFORM_BILLING_CURRENCY)}
+          value={formatCurrencyWithSymbol(revenueThisMonth, PLATFORM_BILLING_CURRENCY, moneyLocale)}
           icon={<CreditCard aria-hidden="true" className="size-[20px]" />}
           footer={
             <p className="text-pp-sm text-pp-fg-muted">
@@ -308,7 +311,7 @@ export default async function AdminDashboard() {
 
         <MetricTile
           label="Pending Payments"
-          value={formatCurrencyWithSymbol(pendingTotal, PLATFORM_BILLING_CURRENCY)}
+          value={formatCurrencyWithSymbol(pendingTotal, PLATFORM_BILLING_CURRENCY, moneyLocale)}
           icon={<Clock aria-hidden="true" className="size-[20px]" />}
           footer={
             <Link href="/sys-control/payments" className={linkClass}>
@@ -497,7 +500,7 @@ export default async function AdminDashboard() {
                     </div>
                     <div className="text-end">
                       <p className="text-pp-sm font-semibold tabular-nums text-pp-fg">
-                        {formatCurrencyWithSymbol(Number(payment.amount), PLATFORM_BILLING_CURRENCY)}
+                        {formatCurrencyWithSymbol(Number(payment.amount), PLATFORM_BILLING_CURRENCY, moneyLocale)}
                       </p>
                       <p className="text-pp-xs text-pp-fg-muted">
                         {new Date(payment.createdAt).toLocaleDateString()}

@@ -1,5 +1,6 @@
 'use client'
 
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useState, useEffect, useCallback, use } from 'react'
 import { moneyInputStep } from '@/lib/money'
 import { displayMoney, moneyText } from '@/lib/utils/money-values'
@@ -108,6 +109,7 @@ export default function ModifierGroupDetailPage({
 }: {
   params: Promise<{ slug: string; groupId: string }>
 }) {
+  const moneyLocale = useMoneyLocale()
   const { groupId } = use(params)
   const router = useRouter()
   const { tenantSlug, currency } = useCompany()
@@ -736,7 +738,7 @@ export default function ModifierGroupDetailPage({
                         </div>
                         <div className="flex items-center flex-wrap gap-x-4 gap-y-1 text-sm text-pp-fg-muted mt-0.5">
                           <span className={`font-medium tabular-nums ${parseFloat(modifier.price) > 0 ? 'text-pp-success' : ''}`}>
-                            {parseFloat(modifier.price) > 0 ? `+${displayMoney(modifier.price, currency, { symbol: true })}` : 'No extra charge'}
+                            {parseFloat(modifier.price) > 0 ? `+${displayMoney(modifier.price, currency, { symbol: true, locale: moneyLocale })}` : 'No extra charge'}
                           </span>
                           {modifier.description && (
                             <span className="truncate max-w-xs">{modifier.description}</span>
@@ -853,7 +855,7 @@ export default function ModifierGroupDetailPage({
                         </div>
                         <div className="flex items-center gap-3 text-xs text-pp-fg-muted">
                           {item.sku && <span>SKU: <bdi dir="ltr">{item.sku}</bdi></span>}
-                          <span className="tabular-nums">{displayMoney(item.sellingPrice, currency, { symbol: true })}</span>
+                          <span className="tabular-nums">{displayMoney(item.sellingPrice, currency, { symbol: true, locale: moneyLocale })}</span>
                         </div>
                       </div>
                     </div>

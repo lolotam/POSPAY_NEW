@@ -1,5 +1,6 @@
 'use client'
 
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
@@ -117,6 +118,7 @@ export function AccountSidebar({
   onMobileClose,
   collapsed = false,
 }: AccountSidebarProps) {
+  const moneyLocale = useMoneyLocale()
   const pathname = usePathname()
   const t = useTranslations('account')
   const [walletBalance, setWalletBalance] = useState(0)
@@ -279,7 +281,7 @@ export function AccountSidebar({
               </Link>
             </div>
             <p className="mt-1 text-lg font-semibold text-gray-900 dark:text-white">
-              {formatCurrencyWithSymbol(walletBalance, currency)}
+              {formatCurrencyWithSymbol(walletBalance, currency, moneyLocale)}
             </p>
           </div>
         )}

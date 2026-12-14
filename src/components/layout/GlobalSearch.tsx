@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
-import { useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from 'next-intl'
 import { Search, X, User, Car, Wrench, FileText, ShoppingCart, Package, Loader2, Truck, FolderOpen, ClipboardList, Navigation } from 'lucide-react'
 import {
   Autocomplete,
@@ -97,6 +97,7 @@ export function GlobalSearch({
   labels,
 }: GlobalSearchProps = {}) {
   const t = useTranslations('layout')
+  const locale = useLocale()
   const router = useRouter()
   const [query, setQuery] = useState('')
   const [internalPanelOpen, setInternalPanelOpen] = useState(false)
@@ -144,7 +145,8 @@ export function GlobalSearch({
     const timer = setTimeout(async () => {
       setLoading(true)
       try {
-        const res = await fetch(`/api/search?q=${encodeURIComponent(query)}`)
+        const params = new URLSearchParams({ q: query, locale })
+        const res = await fetch(`/api/search?${params}`)
         if (res.ok) {
           const data = await res.json()
           setResults(data)
@@ -159,7 +161,7 @@ export function GlobalSearch({
     }, 300)
 
     return () => clearTimeout(timer)
-  }, [query])
+  }, [query, locale])
 
   // Flatten results for display - pages first for quick navigation
   const allResults: SearchResult[] = useMemo(() => results ? [

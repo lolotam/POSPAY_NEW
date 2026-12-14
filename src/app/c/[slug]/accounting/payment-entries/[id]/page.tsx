@@ -1,4 +1,5 @@
 'use client'
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useCallback, use } from 'react'
@@ -86,6 +87,7 @@ const typeColors = {
 }
 
 function PaymentEntryDetailPageInner({ params }: { params: Promise<{ id: string }> }) {
+  const moneyLocale = useMoneyLocale()
   const t = useTranslations('accountingDocs')
   const { id } = use(params)
   const router = useRouter()
@@ -294,20 +296,20 @@ function PaymentEntryDetailPageInner({ params }: { params: Promise<{ id: string 
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
               <div className="text-center p-3 bg-pp-surface-2 rounded">
                 <div className="text-xs text-pp-fg-muted mb-1">{t('paymentEntryDetail.paidAmount')}</div>
-                <div className="text-lg font-semibold text-pp-fg">{displayMoney(Number(entry.paidAmount), currency, { symbol: true })}</div>
+                <div className="text-lg font-semibold text-pp-fg">{displayMoney(Number(entry.paidAmount), currency, { symbol: true, locale: moneyLocale })}</div>
               </div>
               <div className="text-center p-3 bg-pp-success-soft rounded">
                 <div className="text-xs text-pp-success mb-1">{t('paymentEntryDetail.allocated')}</div>
-                <div className="text-lg font-semibold text-pp-success">{displayMoney(Number(entry.totalAllocatedAmount), currency, { symbol: true })}</div>
+                <div className="text-lg font-semibold text-pp-success">{displayMoney(Number(entry.totalAllocatedAmount), currency, { symbol: true, locale: moneyLocale })}</div>
               </div>
               <div className="text-center p-3 bg-pp-warning-soft rounded">
                 <div className="text-xs text-pp-warning mb-1">{t('paymentEntryDetail.unallocated')}</div>
-                <div className="text-lg font-semibold text-pp-warning">{displayMoney(Number(entry.unallocatedAmount), currency, { symbol: true })}</div>
+                <div className="text-lg font-semibold text-pp-warning">{displayMoney(Number(entry.unallocatedAmount), currency, { symbol: true, locale: moneyLocale })}</div>
               </div>
               {Number(entry.writeOffAmount) > 0 && (
                 <div className="text-center p-3 bg-pp-danger-soft rounded">
                   <div className="text-xs text-pp-danger mb-1">{t('paymentEntryDetail.writeOff')}</div>
-                  <div className="text-lg font-semibold text-pp-danger">{displayMoney(Number(entry.writeOffAmount), currency, { symbol: true })}</div>
+                  <div className="text-lg font-semibold text-pp-danger">{displayMoney(Number(entry.writeOffAmount), currency, { symbol: true, locale: moneyLocale })}</div>
                 </div>
               )}
             </div>
@@ -338,9 +340,9 @@ function PaymentEntryDetailPageInner({ params }: { params: Promise<{ id: string 
                       <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm font-medium text-pp-fg whitespace-nowrap">
                         <bdi dir="ltr">{ref.referenceNumber}</bdi>
                       </td>
-                      <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end text-pp-fg-soft whitespace-nowrap">{displayMoney(Number(ref.totalAmount), currency, { symbol: true })}</td>
-                      <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end text-pp-fg-soft whitespace-nowrap">{displayMoney(Number(ref.outstandingAmount), currency, { symbol: true })}</td>
-                      <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end font-medium text-pp-fg whitespace-nowrap">{displayMoney(Number(ref.allocatedAmount), currency, { symbol: true })}</td>
+                      <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end text-pp-fg-soft whitespace-nowrap">{displayMoney(Number(ref.totalAmount), currency, { symbol: true, locale: moneyLocale })}</td>
+                      <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end text-pp-fg-soft whitespace-nowrap">{displayMoney(Number(ref.outstandingAmount), currency, { symbol: true, locale: moneyLocale })}</td>
+                      <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end font-medium text-pp-fg whitespace-nowrap">{displayMoney(Number(ref.allocatedAmount), currency, { symbol: true, locale: moneyLocale })}</td>
                     </tr>
                   ))}
                 </tbody>

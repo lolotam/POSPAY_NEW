@@ -1,4 +1,5 @@
 'use client'
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useFormatting } from '@/hooks/useFormatting'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
@@ -79,6 +80,7 @@ interface ReconciliationSummary {
 }
 
 function BankAccountDetailPageInner() {
+  const moneyLocale = useMoneyLocale()
   const t = useTranslations('accountingDocs')
   const formatting = useFormatting()
 
@@ -546,7 +548,7 @@ function BankAccountDetailPageInner() {
               <div>
                 <span className="text-pp-fg-muted">{t('bankAccountDetail.balanceLabel')}</span>
                 <p className={`font-semibold font-mono text-lg ${balance < 0 ? 'text-pp-danger' : 'text-pp-fg'}`}>
-                  {displayMoney(balance, currency, { symbol: true })}
+                  {displayMoney(balance, currency, { symbol: true, locale: moneyLocale })}
                 </p>
               </div>
               <div>
@@ -752,14 +754,14 @@ function BankAccountDetailPageInner() {
                         </td>
                         <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end font-mono tabular-nums">
                           {debit > 0 ? (
-                            <span className="text-pp-danger">{displayMoney(debit, currency, { symbol: true })}</span>
+                            <span className="text-pp-danger">{displayMoney(debit, currency, { symbol: true, locale: moneyLocale })}</span>
                           ) : (
                             <span className="text-pp-fg-muted">-</span>
                           )}
                         </td>
                         <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end font-mono tabular-nums">
                           {credit > 0 ? (
-                            <span className="text-pp-success">{displayMoney(credit, currency, { symbol: true })}</span>
+                            <span className="text-pp-success">{displayMoney(credit, currency, { symbol: true, locale: moneyLocale })}</span>
                           ) : (
                             <span className="text-pp-fg-muted">-</span>
                           )}
@@ -828,13 +830,13 @@ function BankAccountDetailPageInner() {
                 <div className="bg-pp-surface rounded border border-pp-border p-4">
                   <div className="text-sm text-pp-fg-muted mb-1">{t('bankAccountDetail.bookBalance')}</div>
                   <div className={`text-xl font-bold font-mono ${parseFloat(reconciliation.bookBalance) < 0 ? 'text-pp-danger' : 'text-pp-fg'}`}>
-                    {displayMoney(parseFloat(reconciliation.bookBalance), currency, { symbol: true })}
+                    {displayMoney(parseFloat(reconciliation.bookBalance), currency, { symbol: true, locale: moneyLocale })}
                   </div>
                 </div>
                 <div className="bg-pp-surface rounded border border-pp-border p-4">
                   <div className="text-sm text-pp-fg-muted mb-1">{t('bankAccountDetail.statementBalance')}</div>
                   <div className={`text-xl font-bold font-mono ${parseFloat(reconciliation.statementBalance) < 0 ? 'text-pp-danger' : 'text-pp-fg'}`}>
-                    {displayMoney(parseFloat(reconciliation.statementBalance), currency, { symbol: true })}
+                    {displayMoney(parseFloat(reconciliation.statementBalance), currency, { symbol: true, locale: moneyLocale })}
                   </div>
                 </div>
                 <div className="bg-pp-warning-soft rounded border border-pp-warning p-4">
@@ -864,13 +866,13 @@ function BankAccountDetailPageInner() {
                   <div className="bg-pp-danger-soft rounded p-3">
                     <div className="text-xs text-pp-danger mb-1">{t('bankAccountDetail.totalUnmatchedDebits')}</div>
                     <div className="text-lg font-bold font-mono text-pp-danger">
-                      {displayMoney(parseFloat(reconciliation.unmatchedDebitTotal || '0'), currency, { symbol: true })}
+                      {displayMoney(parseFloat(reconciliation.unmatchedDebitTotal || '0'), currency, { symbol: true, locale: moneyLocale })}
                     </div>
                   </div>
                   <div className="bg-pp-success-soft rounded p-3">
                     <div className="text-xs text-pp-success mb-1">{t('bankAccountDetail.totalUnmatchedCredits')}</div>
                     <div className="text-lg font-bold font-mono text-pp-success">
-                      {displayMoney(parseFloat(reconciliation.unmatchedCreditTotal || '0'), currency, { symbol: true })}
+                      {displayMoney(parseFloat(reconciliation.unmatchedCreditTotal || '0'), currency, { symbol: true, locale: moneyLocale })}
                     </div>
                   </div>
                 </div>

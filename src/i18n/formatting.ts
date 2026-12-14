@@ -178,7 +178,7 @@ export interface MoneyFormatOptions {
   /** The currency of the amount; the currency of the context when it is not given. */
   currency?: string | null
   /**
-   * The prefix in front of the amount: the currency symbol (`true`), the currency
+   * The prefix in front of the amount: the localized symbol (`true`), the currency
    * code (the default) or nothing at all (`false`).
    */
   symbol?: boolean

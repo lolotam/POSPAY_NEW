@@ -1,5 +1,6 @@
 'use client'
 
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useTranslations } from 'next-intl'
 import { useRealtimeData } from '@/hooks'
@@ -458,6 +459,7 @@ function CompanyCard({
 
 // Plan Card Component — there is one yearly plan only
 function PlanCard({ plan }: { plan: Plan }) {
+  const moneyLocale = useMoneyLocale()
   const t = useTranslations('account')
 
   return (
@@ -477,7 +479,7 @@ function PlanCard({ plan }: { plan: Plan }) {
       <div className="text-center mb-6">
         <div className="flex items-baseline justify-center gap-1">
           <span className="text-3xl font-bold text-gray-900 dark:text-white">
-            {formatCurrencyWithSymbol(Number(plan.priceYearly), plan.currency)}
+            {formatCurrencyWithSymbol(Number(plan.priceYearly), plan.currency, moneyLocale)}
           </span>
           <span className="text-gray-500 dark:text-gray-400">{t('common.perYear')}</span>
         </div>
@@ -550,6 +552,7 @@ function FAQItem({ faq, isOpen, onToggle, id }: { faq: FAQ; isOpen: boolean; onT
 }
 
 export default function AccountDashboard() {
+  const moneyLocale = useMoneyLocale()
   const t = useTranslations('account')
   const tUi = useTranslations('ui')
   const tCommon = useTranslations('common')
@@ -892,7 +895,7 @@ export default function AccountDashboard() {
         <StatCard
           icon={CreditCard}
           label={t('overview.walletBalance')}
-          value={formatCurrencyWithSymbol(stats.credits, stats.currency)}
+          value={formatCurrencyWithSymbol(stats.credits, stats.currency, moneyLocale)}
           color="orange"
         />
       </div>

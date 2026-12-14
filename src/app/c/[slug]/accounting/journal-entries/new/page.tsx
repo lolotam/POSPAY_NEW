@@ -1,5 +1,6 @@
 'use client'
 
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useTranslations } from 'next-intl'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
@@ -41,6 +42,7 @@ interface LineItem {
 }
 
 function NewJournalEntryPageInner() {
+  const moneyLocale = useMoneyLocale()
   const t = useTranslations('accountingDocs')
   const { tenantSlug } = useCompany()
   const { currency } = useCurrency()
@@ -571,15 +573,15 @@ function NewJournalEntryPageInner() {
                 {t('common.totals')}
               </td>
               <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm font-semibold text-end font-mono tabular-nums text-pp-fg">
-                {displayMoney(totalDebit, currency, { symbol: true })}
+                {displayMoney(totalDebit, currency, { symbol: true, locale: moneyLocale })}
               </td>
               <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm font-semibold text-end font-mono tabular-nums text-pp-fg">
-                {displayMoney(totalCredit, currency, { symbol: true })}
+                {displayMoney(totalCredit, currency, { symbol: true, locale: moneyLocale })}
               </td>
               <td colSpan={5} className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm">
                 {Math.abs(difference) > 0.01 && (
                   <span className="font-semibold text-pp-danger">
-                    {t('common.difference', { amount: displayMoney(Math.abs(difference), currency, { symbol: true }) })}
+                    {t('common.difference', { amount: displayMoney(Math.abs(difference), currency, { symbol: true, locale: moneyLocale }) })}
                   </span>
                 )}
                 {Math.abs(difference) <= 0.01 && totalDebit > 0 && (

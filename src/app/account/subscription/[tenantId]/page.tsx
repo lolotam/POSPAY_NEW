@@ -1,5 +1,6 @@
 'use client'
 
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useState, useCallback, use } from 'react'
 import { useRealtimeDataMultiple } from '@/hooks'
 import { useTranslations } from 'next-intl'
@@ -73,6 +74,7 @@ export default function SubscriptionPage({
 }: {
   params: Promise<{ tenantId: string }>
 }) {
+  const moneyLocale = useMoneyLocale()
   const { tenantId } = use(params)
   const t = useTranslations('account')
 
@@ -281,7 +283,7 @@ export default function SubscriptionPage({
               </div>
               <div>
                 <p className="text-sm text-emerald-700 dark:text-emerald-400">{t('overview.walletBalance')}</p>
-                <p className="text-xl font-bold text-emerald-900 dark:text-emerald-100">{formatCurrencyWithSymbol(walletBalance, walletCurrency)}</p>
+                <p className="text-xl font-bold text-emerald-900 dark:text-emerald-100">{formatCurrencyWithSymbol(walletBalance, walletCurrency, moneyLocale)}</p>
               </div>
             </div>
             <Link
@@ -334,7 +336,7 @@ export default function SubscriptionPage({
 
           {plan && (
             <div className="flex items-baseline gap-2 mb-4">
-              <span className="text-4xl font-bold">{formatCurrencyWithSymbol(Number(plan.priceYearly), plan.currency || PLATFORM_BILLING_CURRENCY)}</span>
+              <span className="text-4xl font-bold">{formatCurrencyWithSymbol(Number(plan.priceYearly), plan.currency || PLATFORM_BILLING_CURRENCY, moneyLocale)}</span>
               <span className="text-gray-400">{t('common.perYearCompact')}</span>
             </div>
           )}

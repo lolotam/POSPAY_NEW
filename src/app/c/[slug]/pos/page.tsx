@@ -3313,9 +3313,12 @@ export default function POSPage() {
         typeof saleData.branchId === 'string' && saleData.branchId ? saleData.branchId : null
       const branchZone = res.headers?.get('X-PosPay-Branch-Timezone')
         ?? (saleBranchId ? branchZonesRef.current[saleBranchId] ?? null : null)
-      const receiptFormatting = branchZone
-        ? createFormatting({ ...formatting.context, timeZone: branchZone })
-        : formatting
+      const receiptFormatting = createFormatting({
+        ...formatting.context,
+        locale: printLocale,
+        currency: currencyCode,
+        timeZone: branchZone ?? formatting.context.timeZone,
+      })
 
       const businessName = escapeHtml(tenantInfo?.name || t('receipt.businessName'))
       const headerLines = [
@@ -3409,7 +3412,7 @@ export default function POSPage() {
 
       // The wrapper carries the language and the direction, so the print
       // document and the fallback window both read in the right direction.
-      const html = `<div lang="${locale}" dir="${locale === 'ar' ? 'rtl' : 'ltr'}">
+      const html = `<div lang="${printLocale}" dir="${printLocale === 'ar' ? 'rtl' : 'ltr'}">
         <div style="text-align:center;margin-bottom:8px">${headerLines}</div>
         ${posProfile?.receiptHeader ? `<div style="text-align:center;font-size:10px;margin-bottom:8px">${escapeHtml(posProfile.receiptHeader)}</div>` : ''}
         <div style="border-top:1px dashed #999;margin:8px 0"></div>
@@ -3425,7 +3428,7 @@ export default function POSPage() {
           <div style="display:flex;justify-content:space-between"><span>${t('receipt.subtotalLabel')}</span><span>${receiptFormatting.formatMoney(summary.subtotal, { symbol: false })}</span></div>
           ${discountSign === summarySign ? `<div style="display:flex;justify-content:space-between"><span>${t('receipt.discountLabel')}</span><span><bdi dir="ltr">${isReturnReceipt ? '' : '-'}${receiptFormatting.formatMoney(summary.discountAmount, { symbol: false })}</bdi></span></div>` : ''}
           ${taxSign === summarySign ? `<div style="display:flex;justify-content:space-between"><span>${taxInclusive ? t('receipt.taxInclusiveLabel') : t('receipt.taxLabel')}</span><span>${receiptFormatting.formatMoney(summary.taxAmount, { symbol: false })}</span></div>` : ''}
-          <div style="display:flex;justify-content:space-between;font-weight:bold;font-size:12px;margin-top:4px;padding-top:4px;border-top:1px solid #ccc"><span>${receiptTotalLabel}</span><span><bdi dir="ltr">${currencyCode} ${receiptFormatting.formatMoney(summary.total, { symbol: false })}</bdi></span></div>
+          <div style="display:flex;justify-content:space-between;font-weight:bold;font-size:12px;margin-top:4px;padding-top:4px;border-top:1px solid #ccc"><span>${receiptTotalLabel}</span><span><bdi dir="ltr">${receiptFormatting.formatMoney(summary.total, { symbol: true })}</bdi></span></div>
         </div>
         <div style="border-top:1px dashed #999;margin:8px 0"></div>
         <div style="font-size:10px">${payments}${changeLine}</div>

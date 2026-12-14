@@ -93,7 +93,9 @@ describe('Station 2.7: the money of the formatting layer', () => {
     const formatting = createFormatting(context())
 
     expect(formatMoney(formatting, '1234.500')).toBe('KWD 1,234.500')
-    expect(formatMoney(formatting, '1234.500', { symbol: true })).toBe('د.ك 1,234.500')
+    expect(formatMoney(formatting, '1234.500', { symbol: true })).toBe('KWD 1,234.500')
+    const arabic = createFormatting(context({ locale: 'ar' }))
+    expect(formatMoney(arabic, '1234.500', { symbol: true })).toBe('د.ك 1,234.500')
     expect(formatMoney(formatting, '1234.500', { symbol: false })).toBe('1,234.500')
   })
 

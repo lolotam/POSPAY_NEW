@@ -1,5 +1,6 @@
 'use client'
 
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useState, useEffect, useRef, Suspense } from 'react'
 import { useTranslations } from 'next-intl'
 import { useRouter, useSearchParams } from 'next/navigation'
@@ -163,6 +164,7 @@ function AIEnabledOverlay({ onComplete }: { onComplete: () => void }) {
 }
 
 function NewCompanyForm() {
+  const moneyLocale = useMoneyLocale()
   const t = useTranslations('account')
   const tUi = useTranslations('ui')
   const tSettings = useTranslations('settings')
@@ -542,7 +544,7 @@ function NewCompanyForm() {
                 <div className="text-lg font-semibold text-pp-fg">{t('common.standardPlan')}</div>
                 <div className="mt-2 text-3xl font-bold text-pp-fg">
                   {plan
-                    ? formatCurrencyWithSymbol(Number(plan.priceYearly), plan.currency || PLATFORM_BILLING_CURRENCY)
+                    ? formatCurrencyWithSymbol(Number(plan.priceYearly), plan.currency || PLATFORM_BILLING_CURRENCY, moneyLocale)
                     : ''}
                 </div>
                 <div className="text-sm text-pp-fg-muted">{t('common.perYear')}</div>
@@ -576,7 +578,8 @@ function NewCompanyForm() {
                     {t('newCompany.standardPlanWithPrice', {
                       price: formatCurrencyWithSymbol(
                         Number(plan.priceYearly),
-                        plan.currency || PLATFORM_BILLING_CURRENCY
+                        plan.currency || PLATFORM_BILLING_CURRENCY,
+                        moneyLocale,
                       ),
                     })}
                   </span>

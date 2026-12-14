@@ -1,4 +1,5 @@
 'use client'
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useRef } from 'react'
@@ -32,6 +33,7 @@ interface PreviewRow {
 }
 
 function BulkPriceUpdatePageInner() {
+  const moneyLocale = useMoneyLocale()
   const t = useTranslations('inventory')
   const tNav = useTranslations('nav')
   const { tenantSlug, currency } = useCompany()
@@ -258,13 +260,13 @@ function BulkPriceUpdatePageInner() {
                         </div>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-end text-muted-foreground">{row.currentCostPrice ? displayMoney(parseFloat(row.currentCostPrice), currency, { symbol: true }) : '-'}</td>
+                    <td className="px-4 py-3 text-end text-muted-foreground">{row.currentCostPrice ? displayMoney(parseFloat(row.currentCostPrice), currency, { symbol: true, locale: moneyLocale }) : '-'}</td>
                     <td className={`px-4 py-3 text-end font-medium ${row.costPriceChanged ? 'text-pp-primary' : 'text-muted-foreground'}`}>
-                      {row.newCostPrice ? displayMoney(parseFloat(row.newCostPrice), currency, { symbol: true }) : '-'}
+                      {row.newCostPrice ? displayMoney(parseFloat(row.newCostPrice), currency, { symbol: true, locale: moneyLocale }) : '-'}
                     </td>
-                    <td className="px-4 py-3 text-end text-muted-foreground">{row.currentSellingPrice ? displayMoney(parseFloat(row.currentSellingPrice), currency, { symbol: true }) : '-'}</td>
+                    <td className="px-4 py-3 text-end text-muted-foreground">{row.currentSellingPrice ? displayMoney(parseFloat(row.currentSellingPrice), currency, { symbol: true, locale: moneyLocale }) : '-'}</td>
                     <td className={`px-4 py-3 text-end font-medium ${row.sellingPriceChanged ? 'text-pp-primary' : 'text-muted-foreground'}`}>
-                      {row.newSellingPrice ? displayMoney(parseFloat(row.newSellingPrice), currency, { symbol: true }) : '-'}
+                      {row.newSellingPrice ? displayMoney(parseFloat(row.newSellingPrice), currency, { symbol: true, locale: moneyLocale }) : '-'}
                     </td>
                   </tr>
                 ))}

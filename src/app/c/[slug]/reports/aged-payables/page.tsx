@@ -1,5 +1,6 @@
 'use client'
 
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useState, useEffect } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
 import Link from 'next/link'
@@ -34,6 +35,7 @@ interface AgedPayablesData {
 }
 
 export default function AgedPayablesPage() {
+  const moneyLocale = useMoneyLocale()
   const t = useTranslations('reports.agedPayables')
   const tc = useTranslations('reports.common')
   const ts = useTranslations('reports.shell')
@@ -135,23 +137,23 @@ export default function AgedPayablesPage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3">
           <div className="bg-pp-surface rounded border border-pp-border p-3">
             <div className="text-xs text-pp-fg-muted uppercase">{t('summary.current')}</div>
-            <div className="text-lg font-bold text-pp-success mt-1">{displayMoney(data.summary.current, currency, { symbol: true })}</div>
+            <div className="text-lg font-bold text-pp-success mt-1">{displayMoney(data.summary.current, currency, { symbol: true, locale: moneyLocale })}</div>
           </div>
           <div className="bg-pp-surface rounded border border-pp-border p-3">
             <div className="text-xs text-pp-fg-muted uppercase">{t('summary.days31to60')}</div>
-            <div className="text-lg font-bold text-pp-info mt-1">{displayMoney(data.summary.days30, currency, { symbol: true })}</div>
+            <div className="text-lg font-bold text-pp-info mt-1">{displayMoney(data.summary.days30, currency, { symbol: true, locale: moneyLocale })}</div>
           </div>
           <div className="bg-pp-surface rounded border border-pp-border p-3">
             <div className="text-xs text-pp-fg-muted uppercase">{t('summary.days61to90')}</div>
-            <div className="text-lg font-bold text-pp-warning mt-1">{displayMoney(data.summary.days60, currency, { symbol: true })}</div>
+            <div className="text-lg font-bold text-pp-warning mt-1">{displayMoney(data.summary.days60, currency, { symbol: true, locale: moneyLocale })}</div>
           </div>
           <div className="bg-pp-surface rounded border border-pp-border p-3">
             <div className="text-xs text-pp-fg-muted uppercase">{t('summary.over90')}</div>
-            <div className="text-lg font-bold text-pp-danger mt-1">{displayMoney(data.summary.days90Plus, currency, { symbol: true })}</div>
+            <div className="text-lg font-bold text-pp-danger mt-1">{displayMoney(data.summary.days90Plus, currency, { symbol: true, locale: moneyLocale })}</div>
           </div>
           <div className="bg-pp-surface rounded border border-pp-border p-3">
             <div className="text-xs text-pp-fg-muted uppercase">{t('summary.totalPayables')}</div>
-            <div className="text-lg font-bold text-pp-fg mt-1">{displayMoney(data.summary.total, currency, { symbol: true })}</div>
+            <div className="text-lg font-bold text-pp-fg mt-1">{displayMoney(data.summary.total, currency, { symbol: true, locale: moneyLocale })}</div>
             <div className="text-xs text-pp-fg-muted mt-0.5">{t('summary.suppliers', { count: data.summary.supplierCount })}</div>
           </div>
         </div>
@@ -191,21 +193,21 @@ export default function AgedPayablesPage() {
                             {row.supplierName}
                           </Link>
                         </td>
-                        <td className="px-4 py-3 text-end text-pp-success">{row.current > 0 ? displayMoney(row.current, currency, { symbol: true }) : '-'}</td>
-                        <td className="px-4 py-3 text-end text-pp-info">{row.days30 > 0 ? displayMoney(row.days30, currency, { symbol: true }) : '-'}</td>
-                        <td className="px-4 py-3 text-end text-pp-warning">{row.days60 > 0 ? displayMoney(row.days60, currency, { symbol: true }) : '-'}</td>
-                        <td className="px-4 py-3 text-end text-pp-danger">{row.days90Plus > 0 ? displayMoney(row.days90Plus, currency, { symbol: true }) : '-'}</td>
-                        <td className="px-4 py-3 text-end font-bold text-pp-fg">{displayMoney(row.total, currency, { symbol: true })}</td>
+                        <td className="px-4 py-3 text-end text-pp-success">{row.current > 0 ? displayMoney(row.current, currency, { symbol: true, locale: moneyLocale }) : '-'}</td>
+                        <td className="px-4 py-3 text-end text-pp-info">{row.days30 > 0 ? displayMoney(row.days30, currency, { symbol: true, locale: moneyLocale }) : '-'}</td>
+                        <td className="px-4 py-3 text-end text-pp-warning">{row.days60 > 0 ? displayMoney(row.days60, currency, { symbol: true, locale: moneyLocale }) : '-'}</td>
+                        <td className="px-4 py-3 text-end text-pp-danger">{row.days90Plus > 0 ? displayMoney(row.days90Plus, currency, { symbol: true, locale: moneyLocale }) : '-'}</td>
+                        <td className="px-4 py-3 text-end font-bold text-pp-fg">{displayMoney(row.total, currency, { symbol: true, locale: moneyLocale })}</td>
                       </tr>
                     ))}
                     {/* Totals row */}
                     <tr className="bg-pp-surface-2 font-bold border-t-2 border-pp-border">
                       <td className="px-4 py-3 text-pp-fg">{t('columns.total')}</td>
-                      <td className="px-4 py-3 text-end text-pp-success">{displayMoney(data.summary.current, currency, { symbol: true })}</td>
-                      <td className="px-4 py-3 text-end text-pp-info">{displayMoney(data.summary.days30, currency, { symbol: true })}</td>
-                      <td className="px-4 py-3 text-end text-pp-warning">{displayMoney(data.summary.days60, currency, { symbol: true })}</td>
-                      <td className="px-4 py-3 text-end text-pp-danger">{displayMoney(data.summary.days90Plus, currency, { symbol: true })}</td>
-                      <td className="px-4 py-3 text-end text-pp-fg">{displayMoney(data.summary.total, currency, { symbol: true })}</td>
+                      <td className="px-4 py-3 text-end text-pp-success">{displayMoney(data.summary.current, currency, { symbol: true, locale: moneyLocale })}</td>
+                      <td className="px-4 py-3 text-end text-pp-info">{displayMoney(data.summary.days30, currency, { symbol: true, locale: moneyLocale })}</td>
+                      <td className="px-4 py-3 text-end text-pp-warning">{displayMoney(data.summary.days60, currency, { symbol: true, locale: moneyLocale })}</td>
+                      <td className="px-4 py-3 text-end text-pp-danger">{displayMoney(data.summary.days90Plus, currency, { symbol: true, locale: moneyLocale })}</td>
+                      <td className="px-4 py-3 text-end text-pp-fg">{displayMoney(data.summary.total, currency, { symbol: true, locale: moneyLocale })}</td>
                     </tr>
                   </>
                 )}

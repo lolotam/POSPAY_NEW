@@ -1,4 +1,5 @@
 'use client'
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useCallback } from 'react'
@@ -87,6 +88,7 @@ function AccountTreeNode({
   tenantSlug: string
   accountTypeLabels: Record<string, string>
 }) {
+  const moneyLocale = useMoneyLocale()
   const t = useTranslations('accounting')
   const isExpanded = expandedIds.has(account.id)
   const hasChildren = account.children && account.children.length > 0
@@ -164,7 +166,7 @@ function AccountTreeNode({
         </td>
         <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end font-mono tabular-nums whitespace-nowrap">
           <span className={balance < 0 ? 'text-pp-danger' : 'text-pp-fg'}>
-            <bdi dir="ltr">{displayMoney(balance, currency, { symbol: true })}</bdi>
+            <bdi dir="ltr">{displayMoney(balance, currency, { symbol: true, locale: moneyLocale })}</bdi>
           </span>
         </td>
         <td className="px-3 py-2.5 text-end">
