@@ -204,10 +204,12 @@ export async function POST(request: NextRequest) {
       // location, not even in a branch of their own scope.
       requireCompanyScope(scopeOf(session!))
 
-      // Check for duplicate warehouse code within tenant
+      // Check for duplicate warehouse code within tenant. The comparison is the
+      // one of uq_warehouses_tenant_code_lower: equal ignoring case, with no
+      // wildcard (ILIKE would read % and _ in a code as patterns).
       const existingWarehouse = await db.query.warehouses.findFirst({
         where: and(
-          ilike(warehouses.code, code),
+          sql`lower(${warehouses.code}) = lower(${code})`,
           eq(warehouses.tenantId, session!.user.tenantId),
         ),
       })

@@ -3,7 +3,7 @@ import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { warehouses, warehouseStock, userWarehouses, posProfiles, stockTransfers, workOrders, posOpeningEntries } from '@/lib/db/schema'
-import { eq, and, ne, ilike, or, sql } from 'drizzle-orm'
+import { eq, and, ne, or, sql } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
@@ -131,10 +131,12 @@ export async function PUT(
         }
       }
 
-      // Check for duplicate warehouse code (excluding current) - RLS scopes
+      // Check for duplicate warehouse code (excluding current): equal ignoring
+      // case, as uq_warehouses_tenant_code_lower compares, with no wildcard.
       const existingCode = await db.query.warehouses.findFirst({
         where: and(
-          ilike(warehouses.code, code.trim()),
+          sql`lower(${warehouses.code}) = lower(${code.trim()})`,
+          eq(warehouses.tenantId, session!.user.tenantId),
           ne(warehouses.id, id)
         ),
       })

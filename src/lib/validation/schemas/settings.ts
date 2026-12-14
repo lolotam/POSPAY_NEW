@@ -327,6 +327,18 @@ const setupWarehouseSchema = z.object({
 const setupWarehousesSchema = z
   .array(setupWarehouseSchema)
   .max(20, 'A company can start with at most 20 warehouses')
+  // A code is unique in a company whatever its case (migration 0171).
+  .superRefine((list, ctx) => {
+    const seen = new Set<string>()
+    list.forEach((warehouse, index) => {
+      const code = warehouse.code?.toLowerCase()
+      if (!code) return
+      if (seen.has(code)) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: [index, 'code'], message: 'Two warehouses cannot share the same code' })
+      }
+      seen.add(code)
+    })
+  })
   .optional()
 
 /**

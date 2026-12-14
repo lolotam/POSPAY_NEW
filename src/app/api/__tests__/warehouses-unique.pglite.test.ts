@@ -180,6 +180,15 @@ describe('unique default and code of a stock location (migration 0171, PGlite)',
     expect(res.status).toBe(400)
     expect(await res.json()).toEqual({ error: 'A warehouse with this code already exists' })
   })
+
+  it('accepts A_1 next to AX1 in the code check, as the code index does (no wildcard)', async () => {
+    actAsOwner()
+    await withoutTenant(tx => tx.insert(schema.warehouses).values({ tenantId: TENANT_ID, branchId: BRANCH_ID, name: 'AX', code: 'AX1' }))
+    const res = await createWarehouse(new NextRequest('http://localhost/api/warehouses', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'A under', code: 'A_1' }),
+    }))
+    expect([res.status, await res.json()]).toEqual([200, expect.objectContaining({ code: 'A_1' })])
+  })
 })
 
 describe('warehouseConflictResponse', () => {

@@ -674,3 +674,19 @@ describe('Invite and setup validation schemas', () => {
     })
   })
 })
+
+describe('setupCompleteSchema warehouses', () => {
+  it('refuses two warehouses whose codes differ only in case', () => {
+    const result = setupCompleteSchema.safeParse({ warehouses: [{ name: 'One', code: 'MAIN' }, { name: 'Two', code: 'main' }] })
+    expect(result.success).toBe(false)
+    if (!result.success) {
+      expect(result.error.issues.map((issue) => [issue.path.join('.'), issue.message])).toEqual([
+        ['warehouses.1.code', 'Two warehouses cannot share the same code'],
+      ])
+    }
+  })
+
+  it('accepts distinct codes and warehouses without a code', () => {
+    expect(setupCompleteSchema.safeParse({ warehouses: [{ name: 'One', code: 'MAIN' }, { name: 'Two', code: 'WH2' }, { name: 'Three' }, { name: 'Four' }] }).success).toBe(true)
+  })
+})
