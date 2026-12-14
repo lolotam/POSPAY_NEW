@@ -48,7 +48,8 @@
     "serviceType": {
       "new": "نوع خدمة جديد",
       "hours": "الساعات الافتراضية",
-      "hoursExample": "مثال: 1.5"
+      "hoursExample": "مثال: 1.5",
+      "hoursInvalid": "أدخل الساعات بمضاعفات 0.25 (مثل 1 أو 1.25 أو 1.5)"
     },
     "creating": "جارٍ الإنشاء...",
     "companyStatus": {
@@ -761,7 +762,7 @@
       "selectGroup": "اختر المجموعة (اختياري)",
       "createGroupLabel": "إنشاء مجموعة",
       "hourlyRate": "التعرفة الافتراضية (لكل ساعة)",
-      "rateExample": "مثال: 75.00"
+      "rateExample": "مثال: 75.000"
     },
     "quickServiceType": {
       "createFailed": "تعذّر إنشاء نوع الخدمة",

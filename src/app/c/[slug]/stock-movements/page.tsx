@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { useTranslations } from 'next-intl'
+import { movementSign, translateMovementNote } from './movement-notes'
 import { ExternalLink, Download, X } from 'lucide-react'
 import { usePaginatedData } from '@/hooks'
 import { ExportDialog } from '@/components/import-export/ExportDialog'
@@ -268,12 +269,7 @@ export default function StockMovementsPage() {
             ) : (
               movements.map((movement) => {
                 const refLink = getReferenceLink(movement.referenceType, movement.referenceId)
-                const purchaseSubmission = movement.referenceType === 'purchase' && movement.type === 'in'
-                  ? /^Purchase Invoice (.+) submitted$/.exec(movement.notes ?? '')
-                  : null
-                const notes = purchaseSubmission
-                  ? t('stockMovements.purchaseSubmitted', { invoiceNo: purchaseSubmission[1] })
-                  : movement.notes
+                const notes = translateMovementNote(movement.notes, t as never)
                 return (
                   <tr key={movement.id} className="hover:bg-pp-surface-2">
                     <td className="px-4 py-3 text-[12px] md:text-sm whitespace-nowrap text-pp-fg-soft">
@@ -300,7 +296,7 @@ export default function StockMovementsPage() {
                       </span>
                     </td>
                     <td className="px-4 py-3 text-[12px] md:text-sm whitespace-nowrap text-end font-mono">
-                      <bdi dir="ltr">{movement.type === 'out' ? '-' : ''}{formatting.formatQuantity(movement.quantity)}</bdi>
+                      <bdi dir="ltr">{movementSign(movement.type, movement.quantity)}{formatting.formatQuantity(movement.type === 'out' ? movement.quantity.replace(/^-/, '') : movement.quantity)}</bdi>
                     </td>
                     <td className="px-4 py-3 text-[12px] md:text-sm whitespace-nowrap">
                       {refLink ? (

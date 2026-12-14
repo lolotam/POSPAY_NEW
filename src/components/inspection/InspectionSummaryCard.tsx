@@ -1,6 +1,7 @@
 'use client'
 
 import { useTranslations } from 'next-intl'
+import { useFormatting } from '@/hooks/useFormatting'
 import { ClipboardCheck, AlertTriangle, Camera, Fuel, Clock, CheckCircle2, Pencil, Trash2 } from 'lucide-react'
 
 interface Inspection {
@@ -37,6 +38,7 @@ export function InspectionSummaryCard({
   onDelete
 }: Props) {
   const t = useTranslations('autoService')
+  const formatting = useFormatting()
   const responseCount = inspection._count?.responses || 0
   const damageCount = inspection._count?.damageMarks || 0
   const photoCount = inspection._count?.photos || 0
@@ -67,10 +69,10 @@ export function InspectionSummaryCard({
             <p className="text-xs text-pp-fg-muted">
               {inspection.status === 'completed' ? (
                 t('inspection.completedOn', {
-                  date: inspection.completedAt ? new Date(inspection.completedAt).toLocaleDateString() : '',
+                  date: inspection.completedAt ? formatting.formatDateTime(inspection.completedAt) : '',
                 })
               ) : (
-                t('inspection.startedOn', { date: new Date(inspection.startedAt).toLocaleDateString() })
+                t('inspection.startedOn', { date: formatting.formatDateTime(inspection.startedAt) })
               )}
             </p>
           </div>
@@ -129,7 +131,7 @@ export function InspectionSummaryCard({
         <div className="text-sm text-pp-fg-soft mb-3">
           <Clock size={14} className="inline me-1" />
           {t.rich('inspection.odometerValue', {
-            reading: parseFloat(inspection.odometerReading).toLocaleString(),
+            reading: formatting.formatQuantity(parseFloat(inspection.odometerReading)),
             value: chunks => <bdi>{chunks}</bdi>,
           })}
         </div>

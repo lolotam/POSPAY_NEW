@@ -48,7 +48,8 @@
     "serviceType": {
       "new": "New Service Type",
       "hours": "Default Hours",
-      "hoursExample": "e.g., 1.5"
+      "hoursExample": "e.g., 1.5",
+      "hoursInvalid": "Enter hours in steps of 0.25 (for example 1, 1.25, 1.5)"
     },
     "creating": "Creating...",
     "companyStatus": {
@@ -761,7 +762,7 @@
       "selectGroup": "Select Group (Optional)",
       "createGroupLabel": "Create group",
       "hourlyRate": "Default Rate (per hour)",
-      "rateExample": "e.g., 75.00"
+      "rateExample": "e.g., 75.000"
     },
     "quickServiceType": {
       "createFailed": "Failed to create service type",
