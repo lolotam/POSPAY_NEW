@@ -8,6 +8,7 @@ import { useCompanyOptional } from '@/components/providers/CompanyContextProvide
 import { useSidebar } from './Sidebar'
 import { getModuleFromPathname, getModuleSidebar, isDetailPage } from '@/lib/navigation/module-sidebar'
 import { useModuleAccess } from '@/hooks/useModuleAccess'
+import { useEffectivePermissions } from '@/hooks/useEffectivePermissions'
 import { useMyScope } from '@/hooks/useMyScope'
 import { ICON_MAP } from '@/components/workspace/icon-map'
 import { translateNavLabel } from '@/i18n/nav-label'
@@ -23,6 +24,12 @@ export function ModuleSidebar({ companySlug }: ModuleSidebarProps) {
   const company = useCompanyOptional()
   const { mobileOpen, setMobileOpen } = useSidebar()
   const { isModuleEnabled } = useModuleAccess()
+  // The permissions of the company, when they are read: the map of the
+  // company decides alone, so a role that the company granted a permission
+  // opens its screen, and a role that the company took a permission away from
+  // loses it. While the map is not read yet, the defaults of the role decide,
+  // exactly as before.
+  const { permissions, hasPermission: hasEffectivePermission } = useEffectivePermissions()
   const { scope } = useMyScope({
     userId: session?.user?.id,
     tenantId: session?.user?.tenantId,
@@ -47,7 +54,14 @@ export function ModuleSidebar({ companySlug }: ModuleSidebarProps) {
   }
 
   // Get sidebar sections for this module, filtered by role and module access
-  const sections = getModuleSidebar(currentModule, businessType, userRole, isModuleEnabled, scope)
+  const sections = getModuleSidebar(
+    currentModule,
+    businessType,
+    userRole,
+    isModuleEnabled,
+    scope,
+    permissions ? (permission) => hasEffectivePermission(permission) : undefined,
+  )
 
   if (sections.length === 0) {
     return null

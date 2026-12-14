@@ -28,7 +28,7 @@ jest.mock('@/lib/files/r2', () => ({
   deleteManyFromR2: jest.fn(async (keys: string[]) => keys.length),
 }))
 
-import { collectTenantFileKeys, deleteTenantFileKeys } from '@/lib/files/storage'
+import { collectStaffDocumentKeys, collectTenantFileKeys, deleteTenantFileKeys } from '@/lib/files/storage'
 import { deleteManyFromR2, listByPrefix } from '@/lib/files/r2'
 import { RESERVED_SLUGS } from '@/lib/utils/reserved-slugs'
 
@@ -160,6 +160,54 @@ describe('the files of a company', () => {
     } finally {
       warn.mockRestore()
     }
+  })
+})
+
+describe('the objects of the staff file of a company', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    listByPrefixMock.mockResolvedValue([])
+    deleteManyFromR2Mock.mockImplementation(async (keys: string[]) => keys.length)
+  })
+
+  it('reads only the folder of the staff file of the company, under its identifier', async () => {
+    listByPrefixMock.mockImplementation(async (prefix: string) => {
+      if (prefix === `private/staff-documents/${TENANT_ID}/`) {
+        return [`private/staff-documents/${TENANT_ID}/doc-1.pdf`]
+      }
+      return []
+    })
+
+    const keys = await collectStaffDocumentKeys(TENANT_ID)
+
+    expect(keys).toEqual([`private/staff-documents/${TENANT_ID}/doc-1.pdf`])
+    // The folders of the business code are never read, and neither are the
+    // folders of the other objects of the company.
+    const prefixes = listByPrefixMock.mock.calls.map((call) => call[0])
+    expect(prefixes).toEqual([`private/staff-documents/${TENANT_ID}/`])
+  })
+
+  it('never returns a key that belongs to another company', async () => {
+    listByPrefixMock.mockImplementation(async (prefix: string) => {
+      if (prefix === `private/staff-documents/${TENANT_ID}/`) {
+        return [
+          `private/staff-documents/${TENANT_ID}/own.pdf`,
+          `private/staff-documents/${OTHER_TENANT_ID}/foreign.pdf`,
+        ]
+      }
+      return []
+    })
+
+    const keys = await collectStaffDocumentKeys(TENANT_ID)
+
+    expect(keys).toEqual([`private/staff-documents/${TENANT_ID}/own.pdf`])
+  })
+
+  it('reads nothing when the company has no identifier', async () => {
+    const keys = await collectStaffDocumentKeys('')
+
+    expect(keys).toEqual([])
+    expect(listByPrefixMock).not.toHaveBeenCalled()
   })
 })
 

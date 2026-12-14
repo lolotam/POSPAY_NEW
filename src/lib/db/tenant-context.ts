@@ -2,7 +2,7 @@ import { PoolClient } from 'pg'
 import { drizzle, NodePgDatabase } from 'drizzle-orm/node-postgres'
 import * as schema from './schema'
 import { accountTenants, users } from './schema'
-import { and, eq } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import { getSharedPool, getTenantPool } from './pool'
 import { assertUnprivilegedLogin } from './login-checks'
 import { branchScopeSetting, COMPANY_SCOPE, getRequestScope, loadBranchScope, setRequestScope, type BranchScope } from '@/lib/branches/scope'
@@ -305,6 +305,73 @@ export async function withTenantTransaction<T>(
   } finally {
     client.release()
   }
+}
+
+/**
+ * Sets the tenant context inside a transaction that ALREADY EXISTS
+ * (station 4.13, T072).
+ *
+ * The permanent erasure of a company runs in a transaction of its own, and it
+ * has to read and to write the rows of the company that is going away: the
+ * rows of the staff file are protected by a FORCED policy, so a statement
+ * without the context of the company removes nothing and says nothing about
+ * it.
+ *
+ * The form is deliberately narrow:
+ *
+ *   - it opens NO transaction and takes NO connection: the work runs in the
+ *     transaction that the caller already owns;
+ *   - it sets the context of the company as a LOCAL value, so the context
+ *     dies with the transaction;
+ *   - the branch scope is the system one, because the erasure of a company is
+ *     not the work of a person limited to some branches.
+ *
+ * @param tx - The transaction that the caller already owns
+ * @param tenantId - The company whose context is set
+ */
+export async function setTenantContextInTransaction(
+  tx: TenantDb,
+  tenantId: string,
+): Promise<void> {
+  await tx.execute(sql`SELECT set_config('app.tenant_id', ${tenantId}, true)`)
+  await tx.execute(sql`SELECT set_config('app.branch_ids', '*', true)`)
+}
+
+/**
+ * Runs work with the tenant context inside a transaction that ALREADY EXISTS
+ * (station 4.13, T072).
+ *
+ * @param tx - The transaction that the caller already owns
+ * @param tenantId - The company whose context is set
+ * @param callback - The work, on the same transaction
+ */
+export async function withTenantContextInTransaction<T>(
+  tx: TenantDb,
+  tenantId: string,
+  callback: (tx: TenantDb) => Promise<T>,
+): Promise<T> {
+  await setTenantContextInTransaction(tx, tenantId)
+  return callback(tx)
+}
+
+/**
+ * Sets the tenant context on a raw client whose transaction ALREADY EXISTS
+ * (station 4.13, T073).
+ *
+ * The erasure of a company from the account area runs on the privileged
+ * client, and it removes the rows of the staff file before the generic sweep:
+ * the context of the company is set first, so the rows of the company are the
+ * rows the statements see.
+ *
+ * @param client - The client whose transaction the caller already owns
+ * @param tenantId - The company whose context is set
+ */
+export async function setTenantContextOnClient(
+  client: PoolClient,
+  tenantId: string,
+): Promise<void> {
+  await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenantId])
+  await client.query(`SELECT set_config('app.branch_ids', $1, true)`, ['*'])
 }
 
 /**

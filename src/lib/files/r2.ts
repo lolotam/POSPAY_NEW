@@ -164,6 +164,80 @@ export async function deleteManyFromR2(keys: string[]): Promise<number> {
   return deleted
 }
 
+
+/**
+ * Write an object without building a delivery URL.
+ *
+ * The staff file of a salon is confidential: its objects are written and read
+ * through the application, and the transport never answers a public URL. The
+ * function returns nothing on purpose: the caller keeps the key it built.
+ *
+ * @param key - The key of the object
+ * @param buffer - The bytes of the object
+ * @param contentType - The detected content type of the bytes
+ */
+export async function putPrivateObjectToR2(
+  key: string,
+  buffer: Buffer,
+  contentType: string
+): Promise<void> {
+  await r2.send(
+    new PutObjectCommand({
+      Bucket: BUCKET,
+      Key: key,
+      Body: buffer,
+      ContentType: contentType,
+    })
+  )
+}
+
+/**
+ * One page of the objects under a prefix, with the continuation of the listing.
+ *
+ * The reconciliation of the station reads the objects of the reserved
+ * namespace in bounded pages: it never loads the whole inventory of the
+ * bucket in memory, and it knows how old every object is.
+ *
+ * @param prefix - The prefix of the namespace
+ * @param maxKeys - The largest number of objects of the page
+ * @param continuationToken - The token of the page to read, if any
+ */
+export interface ObjectPage {
+  objects: Array<{
+    key: string
+    lastModified: Date
+  }>
+  nextContinuationToken: string | null
+}
+
+export async function listObjectPage(
+  prefix: string,
+  maxKeys: number = 500,
+  continuationToken?: string
+): Promise<ObjectPage> {
+  const response = await r2.send(
+    new ListObjectsV2Command({
+      Bucket: BUCKET,
+      Prefix: prefix,
+      ContinuationToken: continuationToken,
+      MaxKeys: maxKeys,
+    })
+  )
+
+  const objects: ObjectPage['objects'] = []
+  for (const object of response.Contents ?? []) {
+    if (!object.Key) continue
+    objects.push({
+      key: object.Key,
+      lastModified: object.LastModified ? new Date(object.LastModified) : new Date(0),
+    })
+  }
+
+  return {
+    objects,
+    nextContinuationToken: response.IsTruncated ? response.NextContinuationToken ?? null : null,
+  }
+}
 /**
  * Build the public CDN URL for an R2 key.
  */

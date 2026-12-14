@@ -5,9 +5,11 @@ import { useTranslations } from 'next-intl'
 import { LanguageSwitch } from '@/components/i18n/LanguageSwitch'
 import { signIn } from 'next-auth/react'
 import { useRouter, useSearchParams } from 'next/navigation'
+import { useCallback } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
 import { Mail, Lock, Loader2, CheckCircle, Eye, EyeOff, LogIn } from 'lucide-react'
+import { STAFF_REMINDER_DESTINATION } from '@/lib/staff-documents/notification-copy'
 import { Logo } from '@/components/ui/logo'
 import { Button } from '@ui-sdk/react/button'
 import { Input } from '@ui-sdk/react/input'
@@ -80,6 +82,37 @@ function CompanyLoginForm({ slug }: { slug: string }) {
   const [transferring, setTransferring] = useState(false)
   const transferHandled = useRef(false)
 
+  // A reminder of the staff file sends the person to the protected entry of
+  // the file of the company. The destination is accepted only when it is the
+  // fixed one, and the company it names is verified against the session
+  // before the screen of the file opens.
+  const staffDestination =
+    searchParams.get('destination') === STAFF_REMINDER_DESTINATION
+      ? searchParams.get('company')
+      : null
+
+  // Station 4.13, P2-10: EVERY way into the company decides the destination
+  // the same way: a session that is already open, a transfer from the
+  // account and the login with the password all end at the file of the
+  // staff when the link of the reminder asked for it.
+  const destinationAfterLogin = useCallback(async (): Promise<string> => {
+    const dashboard = `/c/${slug}/dashboard`
+    if (!staffDestination) return dashboard
+
+    try {
+      const response = await fetch('/api/auth/session')
+      const session = response.ok ? await response.json() : null
+      const tenantId = session?.user?.tenantId
+      if (typeof tenantId === 'string' && tenantId === staffDestination) {
+        return `/c/${slug}/hr/staff-documents`
+      }
+    } catch {
+      // The screen of the company is the answer when the session cannot be read.
+    }
+
+    return dashboard
+  }, [slug, staffDestination])
+
   useEffect(() => {
     // Fetch company info (public endpoint)
     fetch(`/api/c/${slug}/public-info`)
@@ -126,7 +159,9 @@ function CompanyLoginForm({ slug }: { slug: string }) {
       .then(res => res.ok ? res.json() : null)
       .then(data => {
         if (data?.user?.tenantSlug === slug && !isExplicitLogout) {
-          router.push(`/c/${slug}/dashboard`)
+          // Station 4.13, P2-10: the session that is already open ends at
+          // the same destination as the login with the password.
+          destinationAfterLogin().then((destination) => router.push(destination))
         } else {
           // Skip auto-transfer if user explicitly logged out
           if (isExplicitLogout) {
@@ -151,7 +186,10 @@ function CompanyLoginForm({ slug }: { slug: string }) {
                     const result = await signIn('transfer', { transferToken, redirect: false })
                     if (!result?.error) {
                       broadcastAuthEvent('login', 'company')
-                      window.location.href = `/c/${slug}/dashboard`
+                      // Station 4.13, P2-10: the transfer from the account
+                      // ends at the same destination as the login with the
+                      // password.
+                      window.location.href = await destinationAfterLogin()
                       return
                     }
                   }
@@ -169,7 +207,7 @@ function CompanyLoginForm({ slug }: { slug: string }) {
         }
       })
       .catch(() => setCheckingSession(false))
-  }, [router, slug, searchParams, t])
+  }, [router, slug, searchParams, t, destinationAfterLogin])
 
   // Inject PWA manifest + theme-color + service worker
   useEffect(() => {
@@ -205,6 +243,7 @@ function CompanyLoginForm({ slug }: { slug: string }) {
   const registered = searchParams.get('registered') === 'true'
   const invited = searchParams.get('invited') === 'true'
 
+
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     setLoading(true)
@@ -227,7 +266,7 @@ function CompanyLoginForm({ slug }: { slug: string }) {
       } else {
         broadcastAuthEvent('login', 'company')
         // Full page navigation ensures server layout runs with fresh session
-        window.location.href = `/c/${slug}/dashboard`
+        window.location.href = await destinationAfterLogin()
       }
     } catch {
       setError(t('common.genericError'))

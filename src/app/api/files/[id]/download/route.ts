@@ -12,6 +12,7 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { isBranchParentedAttachmentType } from '@/lib/files/attachment-access'
+import { isReservedUrl } from '@/lib/files/reserved-key-spaces'
 
 // GET download/stream a file (handles private files with auth)
 export async function GET(
@@ -46,6 +47,15 @@ export async function GET(
 
       if (file.isFolder) {
         return NextResponse.json({ error: 'Cannot download a folder' }, { status: 400 })
+      }
+      // Station 4.13, P3-6: the objects of the reserved namespace of the
+      // staff file are served by the station alone, with its own
+      // permission. The general path of the platform never streams them
+      // and never hands out a public url of the CDN for them.
+      if (isReservedUrl(file.fileUrl) ||
+        isReservedUrl(file.privateFileUrl) ||
+        isReservedUrl(file.thumbnailUrl)) {
+        return NextResponse.json({ error: 'File not found on storage' }, { status: 404 })
       }
 
       // ETag support — skip re-download if browser already has this version

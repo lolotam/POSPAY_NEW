@@ -20,6 +20,8 @@ export interface SidebarItem {
   supermarketOnly?: boolean
   restaurantOnly?: boolean
   dealershipOnly?: boolean
+  /** Station 4.13: the staff file is a screen of the salon only. */
+  salonOnly?: boolean
   permission?: Permission
 }
 
@@ -55,7 +57,16 @@ export const MODULE_TABS: ModuleTab[] = [
   { key: 'auto-service', label: 'Auto Service', href: '/auto-service', icon: 'Wrench', autoServiceOnly: true },
   { key: 'dealership', label: 'Dealership', href: '/dealership', icon: 'Car', dealershipOnly: true },
   { key: 'restaurant', label: 'Restaurant', href: '/restaurant', icon: 'UtensilsCrossed', restaurantOnly: true },
-  { key: 'hr', label: 'HR', href: '/hr', icon: 'Users', permission: 'manageEmployees' },
+  {
+    key: 'hr',
+    label: 'HR',
+    href: '/hr',
+    icon: 'Users',
+    permission: 'manageEmployees',
+    // Station 4.13: the staff file opens the module on its own, and a person
+    // who holds nothing else sees it in a restricted view.
+    alternativePermissions: ['manageStaffDocuments'],
+  },
   { key: 'accounting', label: 'Accounting', href: '/accounting', icon: 'BookOpen', permission: 'manageAccounting' },
   { key: 'reports', label: 'Reports', href: '/reports', icon: 'BarChart3', permission: 'viewReports' },
   { key: 'my', label: 'My Portal', href: '/my', icon: 'User', permission: 'viewOwnPaySlips' },
@@ -155,6 +166,8 @@ const ROUTE_MODULE_MAP: [string, string][] = [
 
   // HR
   ['/hr/employees', 'hr'],
+  // Station 4.13: the staff file of the salon.
+  ['/hr/staff-documents', 'hr'],
   ['/hr/salary-components', 'hr'],
   ['/hr/salary-structures', 'hr'],
   ['/hr/salary-slips', 'hr'],
@@ -657,6 +670,12 @@ const MODULE_SIDEBARS: Record<string, SidebarSection[]> = {
 
   hr: [
     {
+      title: 'Staff File',
+      items: [
+        { href: '/hr/staff-documents', label: 'Staff File', icon: 'FolderLock', salonOnly: true, permission: 'manageStaffDocuments' },
+      ],
+    },
+    {
       title: 'Masters',
       items: [
         { href: '/hr/employees', label: 'Employees', icon: 'Users', permission: 'manageEmployees' },
@@ -847,6 +866,17 @@ const LABEL_OVERRIDES: Record<string, string> = {
  */
 export type NavScope = { mode: 'company' | 'scoped' } | null | undefined
 
+/**
+ * The effective permission of the company, read by the shell.
+ *
+ * When the caller knows the permissions of the company (the overrides of the
+ * roles and of the custom roles), it passes them here: the map of the company
+ * decides ALONE, so a role that the company granted a permission opens the
+ * screen of that permission, and a role that the company took a permission
+ * away from loses it even when the default of the system still grants it.
+ */
+export type EffectivePermissionResolver = (permission: Permission) => boolean
+
 const COMPANY_ONLY_PATHS = new Set(COMPANY_ONLY_SCREENS)
 
 /** True when a sidebar item points at a screen a branch-limited person may not open. */
@@ -880,19 +910,27 @@ export function isModuleTabVisible(
   businessType?: string,
   role?: string,
   isModuleEnabled?: (moduleKey: string, role?: string) => boolean,
-  scope?: NavScope
+  scope?: NavScope,
+  effective?: EffectivePermissionResolver
 ): boolean {
   if (tab.autoServiceOnly && businessType !== 'auto_service') return false
   if (tab.dealershipOnly && businessType !== 'dealership') return false
   if (tab.restaurantOnly && businessType !== 'restaurant') return false
-  if (tab.permission && role && !hasModulePermission(role, tab)) return false
+  if (tab.permission && role && !hasModulePermission(role, tab, effective)) return false
   if (isModuleEnabled && role && !isModuleEnabled(tab.key, role)) return false
 
   if (!isCompanyScope(scope)) {
-    const kept = getModuleSidebar(tab.key, businessType, role, isModuleEnabled, scope)
+    const kept = getModuleSidebar(tab.key, businessType, role, isModuleEnabled, scope, effective)
     if (isCompanyOnlyItem(tab.href)) return kept.length > 0
 
-    const today = getModuleSidebar(tab.key, businessType, role, isModuleEnabled, COMPANY_SCOPE)
+    const today = getModuleSidebar(
+      tab.key,
+      businessType,
+      role,
+      isModuleEnabled,
+      COMPANY_SCOPE,
+      effective,
+    )
     if (today.length > 0 && kept.length === 0) return false
   }
 
@@ -903,9 +941,16 @@ export function isModuleTabVisible(
  * Whether the role opens the module: it holds the module's own permission, or
  * one of the alternatives that open it in a restricted view.
  */
-function hasModulePermission(role: string, tab: ModuleTab): boolean {
-  if (tab.permission && hasPermission(role, tab.permission)) return true
-  return (tab.alternativePermissions ?? []).some((permission) => hasPermission(role, permission))
+function hasModulePermission(
+  role: string,
+  tab: ModuleTab,
+  effective?: EffectivePermissionResolver,
+): boolean {
+  const holds = (permission: Permission) =>
+    effective ? effective(permission) : hasPermission(role, permission)
+
+  if (tab.permission && holds(tab.permission)) return true
+  return (tab.alternativePermissions ?? []).some((permission) => holds(permission))
 }
 
 /**
@@ -915,12 +960,18 @@ function hasModulePermission(role: string, tab: ModuleTab): boolean {
  * Such a role sees a restricted view of the module: the entries the opening
  * permission governs, and nothing else (owner decision, 2026-12-11).
  */
-function restrictedEntryPermissions(moduleKey: string, role?: string): Permission[] | null {
+function restrictedEntryPermissions(
+  moduleKey: string,
+  role?: string,
+  effective?: EffectivePermissionResolver,
+): Permission[] | null {
   if (!role) return null
   const tab = MODULE_TABS.find((candidate) => candidate.key === moduleKey)
   if (!tab?.permission || !tab.alternativePermissions?.length) return null
-  if (hasPermission(role, tab.permission)) return null
-  const held = tab.alternativePermissions.filter((permission) => hasPermission(role, permission))
+  const holds = (permission: Permission) =>
+    effective ? effective(permission) : hasPermission(role, permission)
+  if (holds(tab.permission)) return null
+  const held = tab.alternativePermissions.filter((permission) => holds(permission))
   return held.length > 0 ? held : null
 }
 
@@ -934,11 +985,21 @@ export function getModuleTabHref(
   businessType?: string,
   role?: string,
   isModuleEnabled?: (moduleKey: string, role?: string) => boolean,
-  scope?: NavScope
+  scope?: NavScope,
+  // Station 4.13, P3-4: the destination of the tab is decided with the
+  // SAME effective permissions as the visibility of the tab.
+  effective?: EffectivePermissionResolver
 ): string | null {
   if (isCompanyScope(scope) || !isCompanyOnlyItem(tab.href)) return tab.href
 
-  const first = getModuleSidebar(tab.key, businessType, role, isModuleEnabled, scope).flatMap(
+  const first = getModuleSidebar(
+    tab.key,
+    businessType,
+    role,
+    isModuleEnabled,
+    scope,
+    effective
+  ).flatMap(
     (section) => section.items
   )[0]
   return first ? first.href : null
@@ -954,7 +1015,8 @@ export function getModuleSidebar(
   businessType?: string,
   role?: string,
   isModuleEnabled?: (moduleKey: string, role?: string) => boolean,
-  scope?: NavScope
+  scope?: NavScope,
+  effective?: EffectivePermissionResolver
 ): SidebarSection[] {
   // If module access check is provided and module is disabled, return empty
   if (isModuleEnabled && role && !isModuleEnabled(moduleKey, role)) {
@@ -965,12 +1027,13 @@ export function getModuleSidebar(
 
   // A role that opens the module without its own permission sees a restricted
   // view of it: the entries the opening permission governs, and nothing else.
-  const restrictedPermissions = restrictedEntryPermissions(moduleKey, role)
+  const restrictedPermissions = restrictedEntryPermissions(moduleKey, role, effective)
 
   const isAutoServiceCapable = isServiceCapable(businessType)
   const isSupermarket = businessType === 'supermarket'
   const isRestaurant = businessType === 'restaurant'
   const isDealership = businessType === 'dealership'
+  const isSalon = businessType === 'salon'
   const t = getTerms(businessType)
 
   return sections
@@ -982,7 +1045,13 @@ export function getModuleSidebar(
           if (item.supermarketOnly && !isSupermarket) return false
           if (item.restaurantOnly && !isRestaurant) return false
           if (item.dealershipOnly && !isDealership) return false
-          if (item.permission && role && !hasPermission(role, item.permission)) return false
+          if (item.salonOnly && !isSalon) return false
+          if (item.permission && role) {
+            const holds = effective
+              ? effective(item.permission)
+              : hasPermission(role, item.permission)
+            if (!holds) return false
+          }
           // The restricted view keeps only the entries the opening permission
           // governs.
           if (restrictedPermissions && (!item.permission || !restrictedPermissions.includes(item.permission))) return false

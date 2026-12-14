@@ -13,6 +13,7 @@ import {
   EXTRA_STORAGE_REFERENCE_COLUMNS,
   isStorageReferenceColumn,
 } from '@/lib/files/r2-reference-columns'
+import { isReservedKeySpace } from '@/lib/files/reserved-key-spaces'
 import { validateBody } from '@/lib/validation/helpers'
 import { sysR2CleanupSchema } from '@/lib/validation/schemas/sys-control'
 
@@ -33,6 +34,22 @@ function rowsOf<T>(result: unknown): T[] {
   return (result as { rows?: T[] } | null)?.rows ?? []
 }
 
+/**
+ * True when the error is a TypeError, whatever the realm it was created in.
+ *
+ * The parser of the platform throws its errors in the realm of the platform,
+ * and the realm of the test is another one: `instanceof` alone would let a
+ * plain string abort the scan of the references.
+ */
+function isTypeError(error: unknown): boolean {
+  if (error instanceof TypeError) return true
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    (error as { name?: unknown }).name === 'TypeError'
+  )
+}
+
 function decodeOrNull(value: string): string | null {
   try {
     return decodeURIComponent(value)
@@ -43,11 +60,17 @@ function decodeOrNull(value: string): string | null {
 }
 
 function httpUrlPathname(value: string): string | null {
+  // Only an absolute url is parsed. A plain path is not a url, and the
+  // parser of the platform throws an error that belongs to another realm:
+  // the check of the type of the error cannot be trusted here, and the scan
+  // of the references must never abort on a plain string.
+  if (!/^https?:\/\//i.test(value)) return null
+
   let url: URL
   try {
     url = new URL(value)
   } catch (error) {
-    if (error instanceof TypeError) return null
+    if (isTypeError(error)) return null
     throw error
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return null
@@ -96,7 +119,7 @@ function addKeepCandidates(keys: Set<string>, value: unknown): void {
  * an identifier that does not match the allowlist, or any query error, aborts the run so a partial
  * keep-set is never used.
  */
-async function collectReferencedKeys(): Promise<{ keys: Set<string>; columnsScanned: number }> {
+export async function collectReferencedKeys(): Promise<{ keys: Set<string>; columnsScanned: number }> {
   // The columns whose name says nothing about the bucket are asked for by name: the
   // rule of the scan does not find them.
   const extraColumnConditions =
@@ -108,6 +131,7 @@ async function collectReferencedKeys(): Promise<{ keys: Set<string>; columnsScan
           ),
           sql` OR `,
         )}`
+
 
   const columnsResult = await db.execute(sql`
     SELECT c.table_name AS "table", c.column_name AS "column", c.data_type AS "dataType"
@@ -170,6 +194,14 @@ interface R2Analysis {
   keepKeys: Set<string>
   columnsScanned: number
   orphanedKeys: string[]
+  /**
+   * The objects of the bucket that a row of the database names.
+   *
+   * Station 4.13, P1-1: this is the REAL intersection of the bucket and the
+   * references of the database, and it is the only number of the summary
+   * that answers how many objects of the bucket are alive.
+   */
+  matchedKeys: string[]
   mappingHealthy: boolean
 }
 
@@ -178,13 +210,32 @@ function digestOf(keys: string[]): string {
 }
 
 // List R2 first, then read DB references, so objects uploaded mid-scan are not reported as orphans
-async function analyzeBucket(): Promise<R2Analysis> {
+export async function analyzeBucket(): Promise<R2Analysis> {
   const allKeys = await listByPrefix('')
   const { keys: keepKeys, columnsScanned } = await collectReferencedKeys()
-  const orphanedKeys = allKeys.filter(key => !keepKeys.has(key))
+  // Station 4.13, P1-1: the reserved key spaces are not a company, and the
+  // key of a document of the staff file lives in a column the generic scan
+  // does not read. The generic cleanup never plans an object of a reserved
+  // space: the removal of those objects belongs to the dedicated path of the
+  // station, which checks the references of the company under the lock of the
+  // key.
+  const orphanedKeys = allKeys.filter(key => !keepKeys.has(key) && !isReservedKeySpace(key))
+  // Station 4.13, P1-1: the health of the mapping is the REAL intersection
+  // between the objects of the bucket and the references of the database,
+  // and the intersection is taken over the objects that are NOT of a
+  // reserved key space.
+  //
+  // A reserved key is not a proof that the mapping works: the key of a
+  // document of the staff file lives in a column the generic scan does not
+  // read, and a bucket that holds that key and leftovers, and no object that
+  // a row names, is a bucket whose mapping is broken. The cleanup of such a
+  // bucket is refused.
+  const regularKeys = allKeys.filter(key => !isReservedKeySpace(key))
+  const matchedKeys = allKeys.filter(key => keepKeys.has(key))
+  const regularMatchedKeys = regularKeys.filter(key => keepKeys.has(key))
   // A bucket with objects where none map to a DB reference means URL->key mapping is broken, not that everything is garbage
-  const mappingHealthy = allKeys.length === 0 || orphanedKeys.length < allKeys.length
-  return { allKeys, keepKeys, columnsScanned, orphanedKeys, mappingHealthy }
+  const mappingHealthy = regularKeys.length === 0 || regularMatchedKeys.length > 0
+  return { allKeys, keepKeys, columnsScanned, orphanedKeys, matchedKeys, mappingHealthy }
 }
 
 function buildPlan(orphanedKeys: string[], prefix: string): CleanupPlan {
@@ -282,7 +333,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       summary: {
         totalR2Objects: analysis.allKeys.length,
-        activeDbReferences: analysis.allKeys.length - analysis.orphanedKeys.length,
+        activeDbReferences: analysis.matchedKeys.length,
         orphanedObjects: analysis.orphanedKeys.length,
         knownTenants: allTenants.length,
         dbFileRecords: fileRecordCount,

@@ -19,6 +19,32 @@ const AUTH_ROUTES = ['/login', '/register', '/reset-password', '/forgot-password
 // product scope, which decides the same thing for `data-theme`.
 const RESERVED_SUBDOMAIN_SET = new Set(RESERVED_SUBDOMAINS)
 
+/**
+ * The parameters that travel with the redirect from the domain of the account
+ * to the workspace of a company.
+ *
+ * The link of a reminder of the staff file carries the destination of the file
+ * and the identity of the company (station 4.13, P2-9). Every other parameter
+ * is dropped: the redirect answers a link of a person, and it never carries a
+ * token or a secret of the account to another host.
+ */
+const ALLOWED_DOMAIN_REDIRECT_PARAMS = ['destination', 'company'] as const
+
+/**
+ * The parameters of the request that travel with the redirect to the
+ * workspace of a company.
+ *
+ * @param searchParams - The parameters of the request
+ */
+function allowedRedirectParams(searchParams: URLSearchParams): URLSearchParams {
+  const kept = new URLSearchParams()
+  for (const name of ALLOWED_DOMAIN_REDIRECT_PARAMS) {
+    const value = searchParams.get(name)
+    if (value) kept.set(name, value)
+  }
+  return kept
+}
+
 /** Check if an origin URL belongs to one of our subdomains */
 function isOurOrigin(origin: string): boolean {
   try {
@@ -218,7 +244,21 @@ export async function middleware(request: NextRequest) {
           const slugRegex = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
           if (slugRegex.test(slug)) {
             // Redirect to tenant subdomain
-            return NextResponse.redirect(`${protocol}://${slug}.${BASE_DOMAIN}${pathname.replace(`/c/${slug}`, '') || '/'}`)
+            //
+            // Station 4.13, P2-9: the link of a reminder of the staff file opens
+            // '/c/{slug}/login?destination=staff-documents&company=...' on the
+            // domain of the account. The redirect to the workspace of the
+            // company kept the path and dropped every parameter, so the page
+            // of the login opened the dashboard instead of the file of the
+            // staff. The parameters that travel with the redirect are the ones
+            // on the allow-list, and only them: the redirect never carries a
+            // token or a secret of the account to another host.
+            const target = pathname.replace(`/c/${slug}`, '') || '/'
+            const kept = allowedRedirectParams(searchParams)
+            const query = kept.toString()
+            return NextResponse.redirect(
+              `${protocol}://${slug}.${BASE_DOMAIN}${target}${query ? `?${query}` : ''}`,
+            )
           }
         }
       }

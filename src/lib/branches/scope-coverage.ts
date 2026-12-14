@@ -126,6 +126,10 @@ export const SYSTEM_PATH_ALLOWLIST: readonly string[] = [
   'src/app/api/account/usage/[tenantId]/breakdown/route.ts',
   // The client error report may arrive without a tenant at all.
   'src/app/api/client-errors/route.ts',
+  // The scheduler of the expiry of the staff file has no session of a person:
+  // it visits every company in its own tenant context.
+  'src/app/api/cron/staff-document-expiry/route.ts',
+  'src/lib/staff-documents/scheduler-runtime.ts',
   // The test builds its fixture with the system tenant: it seeds rows of the
   // company without a person, so the scope of a person does not apply.
   'src/app/api/__tests__/payment-connectors.pglite.test.ts',
@@ -458,6 +462,11 @@ export const HANDLER_DISPOSITIONS: Readonly<Record<string, HandlerDisposition>> 
   'src/app/api/insurance-estimates/attachments/browse/route.ts#GET': { d: 'W' },
   'src/app/api/insurance-estimates/route.ts#GET': { d: 'W' },
   'src/app/api/insurance-estimates/route.ts#POST': { d: 'W' },
+  'src/app/api/hr/staff-documents/[userId]/[documentId]/download/route.ts#GET': { d: 'C', reason: 'The staff file is a company screen (station 4.13): it reads the whole company and it has no branch dimension.' },
+  'src/app/api/hr/staff-documents/[userId]/[documentId]/route.ts#DELETE': { d: 'C', reason: 'The staff file is a company screen (station 4.13): it reads the whole company and it has no branch dimension.' },
+  'src/app/api/hr/staff-documents/[userId]/route.ts#GET': { d: 'C', reason: 'The staff file is a company screen (station 4.13): it reads the whole company and it has no branch dimension.' },
+  'src/app/api/hr/staff-documents/[userId]/upload/route.ts#POST': { d: 'C', reason: 'The staff file is a company screen (station 4.13): it reads the whole company and it has no branch dimension.' },
+  'src/app/api/hr/staff-documents/route.ts#GET': { d: 'C', reason: 'The staff file is a company screen (station 4.13): it reads the whole company and it has no branch dimension.' },
   'src/app/api/item-batches/[id]/route.ts#GET': { d: 'W' },
   'src/app/api/item-batches/[id]/route.ts#PUT': { d: 'W' },
   'src/app/api/item-batches/route.ts#GET': { d: 'W' },

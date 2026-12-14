@@ -249,6 +249,34 @@ const COLUMN_VALUE_OVERRIDES: Record<string, Record<string, unknown>> = {
   commission_service_overrides: { rule_kind: 'ZERO' },
 }
 
+/**
+ * The values of a table that depend on the row itself.
+ *
+ * The key of the object of a revision of the staff file is derived from its
+ * id, its company and its type, and the CHECK constraints of the table say
+ * so: the seeder cannot read that from the catalog, so the value is built
+ * here. The two rows of the oracle are two revisions, and the unique key of
+ * the current revision of one member of the staff needs two types.
+ */
+const COMPUTED_VALUE_OVERRIDES: Record<
+  string,
+  (values: Record<string, unknown>, rowIndex: number) => Record<string, unknown>
+> = {
+  staff_documents: (values, rowIndex) => {
+    const id = typeof values.id === 'string' ? values.id : crypto.randomUUID()
+    const tenantId = String(values.tenant_id ?? '')
+    const extension = 'pdf'
+    return {
+      id,
+      document_type: rowIndex === 0 ? 'residence_permit' : 'health_certificate',
+      mime_type: 'application/pdf',
+      extension,
+      file_size: 1024,
+      object_key: `private/staff-documents/${tenantId}/${id}.${extension}`,
+    }
+  },
+}
+
 /** The rows the seeder could not write, and the tables it did write. */
 const seedFailures: string[] = []
 const seededTables = new Map<string, string[]>()
@@ -640,6 +668,11 @@ async function buildRow(
         if (required) throw new Error(`no value for ${table}.${name} (${column.data_type})`)
     }
   }
+
+  // The values that depend on the row itself are applied last: they use the
+  // id and the company of the row that the loop above has read.
+  const computed = COMPUTED_VALUE_OVERRIDES[table]
+  if (computed) Object.assign(values, computed(values, rowIndex))
 
   return values
 }

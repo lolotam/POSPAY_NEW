@@ -207,6 +207,24 @@ curl -fsS -H "Authorization: Bearer $CRON_SECRET" http://localhost:3000/api/cron
 curl -fsS -X POST -H "Authorization: Bearer $CRON_SECRET" http://localhost:3000/api/cron/cleanup-idempotency-keys
 ```
 
+`staff-document-expiry` (محطة 4.13) ينشر تنبيهات انتهاء صلاحية مستندات ملف الموظفين. **يُستدعى كل ساعة**
+(`0 * * * *`) بطلب `POST`، حتى يُقيَّم كل شركة مرة واحدة على الأقل في يومها المحلي:
+
+```sh
+curl -fsS -X POST -H "Authorization: Bearer $CRON_SECRET" http://localhost:3000/api/cron/staff-document-expiry
+```
+
+- **التفويض منفصل**: لا يقبل المسار جلسة شركة ولا حساب؛ يقبل ترويسة `Authorization: Bearer $CRON_SECRET` فقط،
+  ويتحقق منها **قبل** أي قراءة أو كتابة.
+- **الاستمرار**: يحفظ المسار موضعه في السجلين المحجوزين `staff_documents.expiry.cursor` و
+  `staff_documents.cleanup.cursor` داخل `system_settings`؛ فإذا لم يُنهِ الجولة، يواصل من موضعه في الاستدعاء
+  التالي (صفوف 500 لكل دفعة).
+- **إعادة المحاولة**: الشركة التي تفشل تحتفظ بموضعها الخاص وتُزار لاحقاً، ولا توقف الشركات التي تليها؛
+  والصفحة التي تفشل قبل الالتزام لا تقدّم موضعها.
+- **المراقبة**: الرمز `EVALUATION_INCOMPLETE` (503) يعني أن العمل لم ينتهِ، و`hasMore: true` يعني أن
+  الاستدعاء التالي سيكمل؛ ومجموع المستندات المنقوطة (`documentsEvaluated`) و`notificationsCreated` هما
+  عدّادا التشغيل. لا يرد المسار أي اسم شركة أو موظف أو مفتاح.
+
 ## ١٠. فحص ما بعد النشر
 
 - `https://www.pospay.systems` تفتح صفحة الهبوط.

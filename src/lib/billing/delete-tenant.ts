@@ -2,6 +2,10 @@
 // Shared between company DELETE route and enforce-subscriptions cron
 
 import { db } from '@/lib/db'
+import { setTenantContextInTransaction, type TenantDb } from '@/lib/db/tenant-context'
+import { invalidateStorageCache } from '@/lib/db/storage-quota'
+import { logError } from '@/lib/ai/error-logger'
+import { collectStaffDocumentKeys, deleteTenantFileKeys } from '@/lib/files/storage'
 import {
   gatewayTransactions,
   tenants, accountTenants, subscriptions, users, tenantUsage,
@@ -31,11 +35,60 @@ import {
   customerCreditTransactions, customers,
   settings,
   lockoutEvents, storageAlerts,
+  staffDocuments, staffDocumentReminders,
 } from '@/lib/db/schema'
 import { eq, sql } from 'drizzle-orm'
 import { assertNoUnsettledOnlinePayments } from '@/lib/payments/gateways/tenant-online-payments'
 
-export async function cascadeDeleteTenant(tenantId: string): Promise<void> {
+/**
+ * What the erasure of a company does with the objects of its staff file.
+ */
+export interface CascadeDeleteTenantOptions {
+  /**
+   * True when the objects of the staff file of the company are removed from
+   * the bucket as well.
+   *
+   * Owner decision of 2026-12-14: the rows of the staff file are always
+   * deleted, but the OBJECTS of the bucket are kept by default. The erasure
+   * of a company is a change of the database, and the retention of the
+   * objects of a company is a decision of the owner of the product. A caller
+   * that asks for the removal gets it, and only the objects of the staff file
+   * of THIS company are removed: the other objects of the company are never
+   * touched by this path.
+   */
+  deleteStaffDocuments?: boolean
+}
+
+export async function cascadeDeleteTenant(
+  tenantId: string,
+  options: CascadeDeleteTenantOptions = {},
+): Promise<void> {
+  const deleteStaffDocuments = options.deleteStaffDocuments === true
+
+  // The objects of the staff file of the company are listed BEFORE the
+  // transaction: the objects of the staff file live under the identifier of
+  // the company ('private/staff-documents/{tenantId}/'), never under a
+  // business code, and the listing takes the objects of THIS company only.
+  //
+  // Station 4.13, T072 (decision of the platform lead, 2026-12-13): the
+  // erasure of a company through this path removes the objects of its staff
+  // file ONLY, and only when the caller asks for it. The other objects of the
+  // company (its logo, its public and private files, its images) are NOT
+  // removed here: the retention of the objects of a company is reserved to the
+  // owner of the product. The removal of the whole set stays with the path
+  // that the owner of the company triggers (the DELETE of the company in the
+  // account page, which keeps the full listing of the platform).
+  let staffDocumentKeys: string[] = []
+  if (deleteStaffDocuments) {
+    try {
+      staffDocumentKeys = await collectStaffDocumentKeys(tenantId)
+    } catch (listError) {
+      logError('billing/delete-tenant', listError, { tenantId })
+      // The listing failed: the company is deleted anyway, and its objects
+      // stay in the bucket until the cleanup of the bucket removes them.
+    }
+  }
+
   await db.transaction(async (tx) => {
     // The lock order of the billing paths is
     //   accounts -> subscriptions -> tenants -> pending_companies ->
@@ -44,7 +97,11 @@ export async function cascadeDeleteTenant(tenantId: string): Promise<void> {
     // detach of the card payments and the deposits below cannot cross the
     // confirmation of a payment or the approval of a deposit.
     await tx.execute(sql`SELECT id FROM subscriptions WHERE tenant_id = ${tenantId} FOR UPDATE`)
-    await tx.execute(sql`SELECT id FROM tenants WHERE id = ${tenantId} FOR UPDATE`)
+    await tx
+      .select({ slug: tenants.slug })
+      .from(tenants)
+      .where(eq(tenants.id, tenantId))
+      .for('update')
 
     // The rows of the gateway of the company are locked before they are
     // counted: a payment that is applied while the company is being deleted
@@ -212,10 +269,28 @@ export async function cascadeDeleteTenant(tenantId: string): Promise<void> {
     await tx.delete(storageAlerts).where(eq(storageAlerts.tenantId, tenantId))
     await tx.delete(lockoutEvents).where(eq(lockoutEvents.tenantId, tenantId))
 
-    // 21. Users
+    // 21. The staff file of the company (station 4.13, T072).
+    //
+    // The rows of the staff file name the members of the staff of the
+    // company, so they go before the members themselves. The context of the
+    // company is set first, inside the transaction that is already open: the
+    // rows of the staff file carry a FORCED policy, and a statement without
+    // the context of the company would remove nothing.
+    //
+    // The claims of the reminders and the inbox records they published go
+    // with them: the cleanup trigger of the station removes the inbox record
+    // of a claim, and the guard of the individual removal is never called
+    // here (the erasure of a company is not the removal of a document).
+    const scopedTx = tx as unknown as TenantDb
+    await setTenantContextInTransaction(scopedTx, tenantId)
+
+    await tx.delete(staffDocumentReminders).where(eq(staffDocumentReminders.tenantId, tenantId))
+    await tx.delete(staffDocuments).where(eq(staffDocuments.tenantId, tenantId))
+
+    // 22. Users
     await tx.delete(users).where(eq(users.tenantId, tenantId))
 
-    // 22. Tenant usage
+    // 23. Tenant usage
     await tx.delete(tenantUsage).where(eq(tenantUsage.tenantId, tenantId))
 
     // 23. Account-level money records (wallet ledger, deposits, card payments) outlive the
@@ -236,4 +311,19 @@ export async function cascadeDeleteTenant(tenantId: string): Promise<void> {
     // 26. Finally delete the tenant
     await tx.delete(tenants).where(eq(tenants.id, tenantId))
   })
+
+  // Everything below happens AFTER the commit: the counter of the company is
+  // forgotten by the cache, and the objects of the staff file that the listing
+  // returned are removed (only when the caller asked for it). A failure of the
+  // removal never brings the company back: the cleanup of the bucket finds the
+  // objects that are left.
+  invalidateStorageCache(tenantId)
+
+  if (staffDocumentKeys.length > 0) {
+    try {
+      await deleteTenantFileKeys(staffDocumentKeys)
+    } catch (r2Error) {
+      logError('billing/delete-tenant', r2Error, { tenantId })
+    }
+  }
 }

@@ -60,6 +60,9 @@ const NON_STORAGE_COLUMNS: Record<string, string> = {
   'module_access.module_key': 'the key of the module of the screen',
   'role_permission_overrides.permission_key': 'the key of the permission',
   'settings.key': 'the key of a setting of the company',
+  // The key of the translated message of a reminder: it names the wording of
+  // the message, never an object of the bucket.
+  'staff_document_reminders.message_key': 'the key of the translated message, not the key of an object',
   'system_settings.key': 'the key of a setting of the platform',
   'rate_limit_attempts.key': 'the key of the attempt of the rate limit',
   'admin_rate_limits.bucket_key': 'the bucket of the rate limit',
@@ -165,10 +168,13 @@ describe('the columns the cleanup of the bucket reads', () => {
   })
 
   it('reads a new column that holds a key of the bucket only when the scan reads it', () => {
-    // A column that holds the key of an object (a private copy of an object of
-    // a staff document, for instance) is not read by the scan: the object it
-    // names would be removed by the next cleanup.
-    expect(isStorageReferenceColumn('staff_documents', 'object_key', 'text')).toBe(false)
+    // A column that holds the key of an object is read by the scan only when
+    // it is named in the list of the scan: the object it names is removed by
+    // the next cleanup when no row points at it any more.
+    //
+    // Station 4.13: the key of a document of the staff file lives in
+    // 'staff_documents.object_key', and the column is named in the list.
+    expect(isStorageReferenceColumn('staff_documents', 'object_key', 'text')).toBe(true)
     expect(isStorageReferenceColumn('staff_documents', 'object_url', 'text')).toBe(true)
   })
 

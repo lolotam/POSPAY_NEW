@@ -791,5 +791,69 @@
       "accessDenied": "Access denied. Only managers and owners can view activity logs.",
       "loadFailed": "Failed to load activity logs"
     }
+  },
+  "documents": {
+    "title": "Staff File",
+    "subtitle": "Residence permits and health certificates of the staff",
+    "searchPlaceholder": "Search by name...",
+    "allStatuses": "All staff",
+    "active": "Active",
+    "inactive": "Inactive",
+    "loading": "Loading the staff file...",
+    "emptyStaff": "No member of the staff matches the current filters.",
+    "selectStaff": "Select a member of the staff",
+    "staffMember": "Staff member",
+    "asOf": "As of {date}",
+    "types": {
+      "residence_permit": "Residence permit",
+      "health_certificate": "Health certificate"
+    },
+    "statuses": {
+      "missing": "Not filed",
+      "valid": "Valid",
+      "expiring_soon": "Expiring soon",
+      "expires_today": "Expires today",
+      "expired": "Expired"
+    },
+    "expiresOn": "Expiry date",
+    "uploadedAt": "Filed on",
+    "fileSize": "Size",
+    "upload": "File a document",
+    "download": "Download the document",
+    "replace": "Replace the document",
+    "documentType": "Type of document",
+    "chooseFile": "Choose a file",
+    "submit": "File the document",
+    "cancel": "Cancel",
+    "messages": {
+      "filed": "The document was filed.",
+      "replaced": "The document was replaced.",
+      "loadFailed": "The staff file could not be loaded.",
+      "uploadFailed": "The document could not be filed.",
+      "validationFailed": "The document could not be filed: check the values.",
+      "unauthorized": "You do not have the permission to open the staff file.",
+      "unavailable": "The staff file is not available for this company.",
+      "scopeRequired": "This screen is only available to company-wide users.",
+      "documentUnavailable": "The document is not available.",
+      "remove": "Remove the document",
+      "removeTitle": "Remove the document",
+      "removeQuestion": "The document and the file of the company are removed. Continue?",
+      "replaceTitle": "Replace the document",
+      "replaceQuestion": "The previous revision and the file of the company are replaced. Continue?",
+      "confirm": "Confirm",
+      "cancel": "Cancel",
+      "removed": "The document was removed.",
+      "conflict": "The document was changed by somebody else. The file was reloaded.",
+      "foreignDependencies": "The document is still used somewhere else.",
+      "inactiveStaff": "This member of the staff is not active: the file can be reviewed but not filed."
+    },
+    "expiryReminder": {
+      "title": "A document of the staff file is about to expire",
+      "message": "A document of the staff file expires inside a window of {thresholdDays} days. Renew it before the deadline.",
+      "fallback": {
+        "title": "A document of the staff file is about to expire",
+        "message": "A document of the staff file needs to be renewed."
+      }
+    }
   }
 }

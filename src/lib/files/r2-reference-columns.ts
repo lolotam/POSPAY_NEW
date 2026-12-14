@@ -40,6 +40,11 @@ const JSON_TYPES = new Set(['json', 'jsonb'])
 export const EXTRA_STORAGE_REFERENCE_COLUMNS: ReadonlyArray<{ table: string; column: string }> = [
   { table: 'letter_heads', column: 'header_image' },
   { table: 'letter_heads', column: 'footer_image' },
+  // Station 4.13: the key of a document of the staff file lives in
+  // 'staff_documents.object_key'. The column is named neither '_url' nor
+  // '_path', so the rule of the scan does not find it: the object of a live
+  // document would be taken for a leftover by the next cleanup.
+  { table: 'staff_documents', column: 'object_key' },
 ]
 
 /**

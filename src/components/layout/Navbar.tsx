@@ -29,6 +29,7 @@ import {
   type ModuleTab,
 } from '@/lib/navigation/module-sidebar'
 import { useModuleAccess } from '@/hooks/useModuleAccess'
+import { useEffectivePermissions } from '@/hooks/useEffectivePermissions'
 import { useMyScope } from '@/hooks/useMyScope'
 import { getTerms } from '@/lib/terminology'
 import { ICON_MAP } from '@/components/workspace/icon-map'
@@ -160,9 +161,27 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
   // Filter tabs based on business type, permissions, module access and the
   // scope; a tab whose landing screen is company-only leads to its first
   // allowed item, and is dropped when it has none (station 1.9c, part C, R-C3).
+  // Station 4.13, P3-4: the tab is opened and its destination are decided
+  // with the SAME effective permissions as the sidebar: a person that was
+  // given the permission of the staff file through an override sees the
+  // entry of the HR module, and a person that lost it does not.
+  const { permissions, hasPermission: hasEffectivePermission } = useEffectivePermissions()
+  const effectivePermission = permissions
+    ? (permission: Parameters<typeof hasEffectivePermission>[0]) => hasEffectivePermission(permission)
+    : undefined
+
   const visibleTabs = MODULE_TABS.map((tab): (ModuleTab & { label: string }) | null => {
-    if (!isModuleTabVisible(tab, businessType, userRole, isModuleEnabled, scope)) return null
-    const href = getModuleTabHref(tab, businessType, userRole, isModuleEnabled, scope)
+    if (!isModuleTabVisible(tab, businessType, userRole, isModuleEnabled, scope, effectivePermission)) {
+      return null
+    }
+    const href = getModuleTabHref(
+      tab,
+      businessType,
+      userRole,
+      isModuleEnabled,
+      scope,
+      effectivePermission,
+    )
     if (href === null) return null
     return { ...tab, href, label: moduleTabLabelOverrides[tab.key] || tab.label }
   }).filter((tab): tab is ModuleTab & { label: string } => tab !== null)

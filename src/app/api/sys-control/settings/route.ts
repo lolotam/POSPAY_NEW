@@ -20,6 +20,18 @@ import { CONNECTOR_VISIBILITY_SETTING_KEY } from '@/lib/payments/gateways/visibi
 // primary one, the live environment needs the keys of the live environment)
 // and write the trail of the admin. The general route may not write around
 // them.
+/**
+ * The reserved records of the progress of the scheduler of the staff file.
+ *
+ * The scheduler of the staff file is the only writer of these records, and
+ * the administrative screen never reads them and never writes them: a
+ * reserved record is not a setting of the platform that a person may change.
+ */
+const RESERVED_SCHEDULER_SETTING_KEYS = [
+  'staff_documents.expiry.cursor',
+  'staff_documents.cleanup.cursor',
+] as const
+
 const PAYMENT_CONNECTOR_SETTING_KEYS = [
   CONNECTOR_VISIBILITY_SETTING_KEY,
   PRIMARY_CONNECTOR_SETTING_KEY,
@@ -42,6 +54,13 @@ export async function GET(request: NextRequest) {
     const key = searchParams.get('key')
 
     if (key) {
+      if ((RESERVED_SCHEDULER_SETTING_KEYS as readonly string[]).includes(key)) {
+        return NextResponse.json(
+          { error: 'This record is reserved for the scheduler of the platform.' },
+          { status: 404 },
+        )
+      }
+
       // The payment gateways are derived from the environment, not stored in the DB.
       // The answer never carries a secret: it says whether a provider is set up
       // and which environment it would be used in.
@@ -63,7 +82,12 @@ export async function GET(request: NextRequest) {
     }
 
     const settings = await db.query.systemSettings.findMany()
-    return NextResponse.json(settings)
+    return NextResponse.json(
+      settings.filter(
+        (setting) =>
+          !(RESERVED_SCHEDULER_SETTING_KEYS as readonly string[]).includes(setting.key),
+      ),
+    )
   } catch (error) {
     logError('api/sys-control/settings', error)
     return NextResponse.json({ error: 'Failed to fetch settings' }, { status: 500 })
@@ -84,6 +108,16 @@ export async function PUT(request: NextRequest) {
     const parsed = await validateBody(request, sysUpdateSettingSchema)
     if (!parsed.success) return parsed.response
     const { key, value, description } = parsed.data
+
+    if ((RESERVED_SCHEDULER_SETTING_KEYS as readonly string[]).includes(key)) {
+      return NextResponse.json(
+        {
+          error: 'This record is reserved for the scheduler of the platform.',
+          code: 'RESERVED_SETTING',
+        },
+        { status: 400 },
+      )
+    }
 
     if ((PAYMENT_CONNECTOR_SETTING_KEYS as readonly string[]).includes(key)) {
       return NextResponse.json(

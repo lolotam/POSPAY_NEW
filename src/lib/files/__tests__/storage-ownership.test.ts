@@ -66,6 +66,29 @@ describe('the ownership of a key of the bucket (CX-R2-01)', () => {
     })
   })
 
+  it('names the company of a document of the staff file by its identifier', () => {
+    // Station 4.13, T086: the reserved namespace of the staff file carries the
+    // identifier of the company in the key, and the generic private branch
+    // would read 'staff-documents' as the slug of a company.
+    const tenantId = '2f0b1f7e-0000-4000-8000-000000000002'
+    const key = `private/staff-documents/${tenantId}/11111111-1111-4111-8111-111111111111.pdf`
+    expect(storageKeyOwner(key)).toEqual({ kind: 'tenant-id', tenantId })
+    expect(storageKeyBelongsToTenant(key, 'alpha-garage', tenantId)).toBe(true)
+    expect(storageKeyBelongsToTenant(key, 'alpha-garage', 'other-tenant')).toBe(false)
+  })
+
+  it('names the company of a legacy private file of a company whose code is the folder of the staff file', () => {
+    // Station 4.13, P2-10: the namespace of the staff file is recognised by
+    // its SHAPE and not by its prefix. A company whose business code is
+    // 'staff-documents' (a company that exists before the station) keeps its
+    // own private files under 'private/staff-documents/{subpath}/', and those
+    // files belong to that company.
+    const key = 'private/staff-documents/ab/report.pdf'
+    expect(storageKeyOwner(key)).toEqual({ kind: 'tenant-slug', slug: 'staff-documents' })
+    expect(storageKeyBelongsToTenant(key, 'staff-documents', '2f0b1f7e-0000-4000-8000-000000000002')).toBe(true)
+    expect(storageKeyBelongsToTenant(key, 'alpha-garage', '2f0b1f7e-0000-4000-8000-000000000002')).toBe(false)
+  })
+
   it('names the company of a logo and of an item image by its identifier', () => {
     const tenantId = '2f0b1f7e-0000-4000-8000-000000000002'
     expect(storageKeyOwner('logos/2f0b1f7e-0000-4000-8000-000000000002.png')).toEqual({
