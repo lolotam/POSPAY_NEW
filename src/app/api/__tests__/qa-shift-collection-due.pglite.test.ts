@@ -1123,7 +1123,9 @@ describe('The collection of an invoice uses the money that is really due (PGlite
       const allocationQueries = queries.mock.calls.filter(([statement]) => (
         / from "payments" where | from "payment_entry_references" inner join | from "refunds" where /i.test(statement)
       ))
-      expect(allocationQueries).toHaveLength(4)
+      // Four balance reads, plus the read of the methods of the page (R20:
+      // the list shows a split tender), restricted to the page the same way.
+      expect(allocationQueries).toHaveLength(5)
       for (const [statement, params] of allocationQueries) {
         // The ids of the sales of the page travel as ONE uuid[] parameter
         // (station 1.9c.ii, review round 3, P1), so the parameters of a

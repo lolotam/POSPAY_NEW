@@ -13,6 +13,8 @@ import { useDebouncedValue } from '@/hooks'
 import { useCurrency } from '@/hooks/useCurrency'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
 import { formatItemLabel } from '@/lib/utils/item-display'
+import { Button } from '@ui-sdk/react/button'
+import { CustomerFormModal } from './CustomerFormModal'
 
 /**
  * The smallest deposit of a layaway, as a share of its total.
@@ -95,6 +97,10 @@ export function CreateLayawayModal({
 
   // Cart
   const [cart, setCart] = useState<CartItem[]>([])
+
+  // The customer that does not exist yet: the wizard opens the modal of the
+  // customers of the app, and takes the customer it creates.
+  const [showCustomerModal, setShowCustomerModal] = useState(false)
 
   // Payment details
   const [depositAmount, setDepositAmount] = useState('')
@@ -422,6 +428,14 @@ export function CreateLayawayModal({
                   />
                 </div>
 
+                <Button
+                  type="button"
+                  onClick={() => setShowCustomerModal(true)}
+                  className="w-full min-h-[44px] px-4 py-2 border border-pp-border rounded-pp-sm text-pp-primary hover:bg-pp-surface-2"
+                >
+                  {t('layawayModal.newCustomer')}
+                </Button>
+
                 {loadingCustomers && (
                   <div className="text-center py-4 text-pp-fg-muted">{t('layawayModal.searching')}</div>
                 )}
@@ -691,6 +705,23 @@ export function CreateLayawayModal({
           </div>
         )}
       </Modal>
+
+      {/* The customer that does not exist yet: the modal of the customers
+          of the app, with the same props it has everywhere else. The customer
+          it creates is the customer of the layaway. */}
+      <CustomerFormModal
+        isOpen={showCustomerModal}
+        onClose={() => setShowCustomerModal(false)}
+        onSaved={(customer) => {
+          setShowCustomerModal(false)
+          selectCustomer({
+            id: customer.id,
+            name: customer.name,
+            phone: customer.phone,
+            email: customer.email,
+          })
+        }}
+      />
 
       <AlertModal
         isOpen={alertModal.open}

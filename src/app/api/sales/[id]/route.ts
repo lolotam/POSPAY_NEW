@@ -323,12 +323,29 @@ export async function GET(
         currency,
       })
 
+      // Station QA (fix round 1, item 2): the serial numbers that the returns
+      // that were already posted took back. A serial that one of them took
+      // cannot be returned again, so the screen of the return never offers it.
+      const returnedSerialIds = new Set<string>()
+      for (const returned of earlierReturns) {
+        for (const returnedItem of returned.items ?? []) {
+          for (const serialId of (returnedItem.serialNumberIds as string[] | null) ?? []) {
+            returnedSerialIds.add(serialId)
+          }
+        }
+      }
+
       // Station 4.3: the performers of a line are answered as the person
       // and their share. The rows of the table (the tenant, the line and the
       // moment) stay in the database.
       const publicItems = (sale.items ?? []).map((item) => ({
         ...item,
         performers: publicPerformers(item.performers),
+        // The serial numbers of this line that are still sold, and so can
+        // still be returned: the ones that are not on an earlier return.
+        returnableSerialNumberIds: ((item.serialNumberIds as string[] | null) ?? []).filter(
+          (serialId) => !returnedSerialIds.has(serialId),
+        ),
       }))
 
       // Station 3.4 (decision D4): the returns that were already posted

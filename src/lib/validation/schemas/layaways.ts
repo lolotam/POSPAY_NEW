@@ -3,7 +3,7 @@ import { uuidSchema, optionalUuid, paginatedSearchSchema, recordablePaymentMetho
 
 // GET /api/layaways
 export const layawaysListSchema = paginatedSearchSchema.extend({
-  status: z.enum(['active', 'completed', 'cancelled', 'forfeited', 'all']).optional(),
+  status: z.enum(['active', 'fully_paid', 'completed', 'cancelled', 'forfeited', 'all']).optional(),
   customerId: z.string().uuid().optional(),
 })
 

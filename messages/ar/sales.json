@@ -111,7 +111,8 @@
     "giftCard": "بطاقة هدايا",
     "storeCredit": "رصيد المتجر",
     "online": "دفع إلكتروني",
-    "knet": "كي نت"
+    "knet": "كي نت",
+    "split": "مقسّم"
   },
   "reportPaymentMethods": {
     "cash": "نقداً",
@@ -135,6 +136,7 @@
     "paid": "مدفوع",
     "void": "باطل",
     "active": "نشط",
+    "fullyPaid": "مدفوع بالكامل",
     "completed": "مكتمل",
     "forfeited": "مصادرة",
     "returned": "مسترجع",
@@ -706,6 +708,7 @@
     "searchCustomersPlaceholder": "ابحث عن العملاء بالاسم أو الهاتف...",
     "searching": "جارٍ البحث...",
     "noCustomers": "لم يتم العثور على عملاء. جرّب بحثاً مختلفاً.",
+    "newCustomer": "عميل جديد",
     "nextAddItems": "التالي: إضافة الأصناف",
     "searchItemsPlaceholder": "ابحث عن الأصناف بالاسم أو SKU أو الباركود...",
     "stock": "المخزون: {count}",

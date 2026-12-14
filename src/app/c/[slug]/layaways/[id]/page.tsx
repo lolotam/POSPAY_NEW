@@ -21,6 +21,9 @@ import { DetailPageActions, type ActionConfig } from '@/components/ui/detail-pag
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { useCurrency } from '@/hooks/useCurrency'
 import { DocumentCommentsAndActivity } from '@/components/ui/document-comments'
+import { useErrorDisplay } from '@/lib/errors/adapter'
+import { resolveErrorDescriptor } from '@/lib/errors/resolve'
+import { isLayawayPaidInFull, layawayBalanceDue } from '@/lib/layaways/paid-in-full'
 
 interface LayawayItem {
   id: string
@@ -54,7 +57,7 @@ interface LayawayDetail {
   depositAmount: string
   paidAmount: string
   balanceDue: string
-  status: 'active' | 'completed' | 'cancelled' | 'forfeited'
+  status: 'active' | 'fully_paid' | 'completed' | 'cancelled' | 'forfeited'
   dueDate: string | null
   notes: string | null
   cancellationReason: string | null
@@ -69,6 +72,7 @@ interface LayawayDetail {
 
 const statusColors: Record<string, string> = {
   active: 'bg-pp-info-soft text-pp-info',
+  fully_paid: 'bg-pp-accent-soft text-pp-accent',
   completed: 'bg-pp-success-soft text-pp-success',
   cancelled: 'bg-pp-danger-soft text-pp-danger',
   forfeited: 'bg-pp-warning-soft text-pp-warning',
@@ -76,6 +80,10 @@ const statusColors: Record<string, string> = {
 
 function LayawayDetailPageInner({ params }: { params: Promise<{ id: string }> }) {
   const t = useTranslations('sales')
+  // The refusal of the server is shown in the language of the cashier: the
+  // code of the outcome is read through the shared error mapping, and the
+  // sentence of the server is only the fallback.
+  const errorDisplay = useErrorDisplay()
   const { id } = use(params)
   const router = useRouter()
   const { currency: currencyCode } = useCurrency()
@@ -94,6 +102,7 @@ function LayawayDetailPageInner({ params }: { params: Promise<{ id: string }> })
   }
   const statusLabels: Record<string, string> = {
     active: t('statuses.active'),
+    fully_paid: t('statuses.fullyPaid'),
     completed: t('statuses.completed'),
     cancelled: t('statuses.cancelled'),
     forfeited: t('statuses.forfeited'),
@@ -112,6 +121,14 @@ function LayawayDetailPageInner({ params }: { params: Promise<{ id: string }> })
     message: string
     variant: 'error' | 'success' | 'warning' | 'info'
   }>({ open: false, title: '', message: '', variant: 'info' })
+
+  /** The sentence of a refusal, in the language of the cashier. */
+  function errorMessage(body: unknown, fallback: string): string {
+    const descriptor = resolveErrorDescriptor(body)
+    if (descriptor) return errorDisplay.describe(descriptor)
+    const legacy = (body as { error?: string } | null)?.error
+    return legacy || fallback
+  }
 
   const [paymentData, setPaymentData] = useState({
     amount: '',
@@ -156,7 +173,7 @@ function LayawayDetailPageInner({ params }: { params: Promise<{ id: string }> })
       return
     }
 
-    const balanceDue = parseFloat(layaway.balanceDue)
+    const balanceDue = parseFloat(layawayBalanceDue(layaway.total, layaway.paidAmount, currencyCode))
     if (amount > balanceDue + 0.01) {
       setAlertModal({ open: true, title: t('layawayDetail.amountExceedsBalance'), message: t('layawayDetail.exceedsBalanceMessage', { currency: currencyCode, amount: displayMoney(balanceDue, currencyCode) }), variant: 'warning' })
       return
@@ -184,7 +201,7 @@ function LayawayDetailPageInner({ params }: { params: Promise<{ id: string }> })
         fetchLayaway()
       } else {
         const error = await res.json()
-        setAlertModal({ open: true, title: t('layawayDetail.paymentFailed'), message: error.error || t('layawayDetail.failedToAddPayment'), variant: 'error' })
+        setAlertModal({ open: true, title: t('layawayDetail.paymentFailed'), message: errorMessage(error, t('layawayDetail.failedToAddPayment')), variant: 'error' })
       }
     } catch (error) {
       console.error('Error adding payment:', error)
@@ -203,7 +220,7 @@ function LayawayDetailPageInner({ params }: { params: Promise<{ id: string }> })
       fetchLayaway()
     } else {
       const error = await res.json()
-      setAlertModal({ open: true, title: t('layawayDetail.completionFailed'), message: error.error || t('layawayDetail.failedToComplete'), variant: 'error' })
+      setAlertModal({ open: true, title: t('layawayDetail.completionFailed'), message: errorMessage(error, t('layawayDetail.failedToComplete')), variant: 'error' })
     }
   }
 
@@ -233,7 +250,7 @@ function LayawayDetailPageInner({ params }: { params: Promise<{ id: string }> })
         fetchLayaway()
       } else {
         const error = await res.json()
-        setAlertModal({ open: true, title: t('layawayDetail.forfeitFailed'), message: error.error || t('layawayDetail.failedToForfeit'), variant: 'error' })
+        setAlertModal({ open: true, title: t('layawayDetail.forfeitFailed'), message: errorMessage(error, t('layawayDetail.failedToForfeit')), variant: 'error' })
       }
     } catch (error) {
       console.error('Error forfeiting layaway:', error)
@@ -258,7 +275,7 @@ function LayawayDetailPageInner({ params }: { params: Promise<{ id: string }> })
         fetchLayaway()
       } else {
         const error = await res.json()
-        setAlertModal({ open: true, title: t('layawayDetail.cancellationFailed'), message: error.error || t('layawayDetail.failedToCancel'), variant: 'error' })
+        setAlertModal({ open: true, title: t('layawayDetail.cancellationFailed'), message: errorMessage(error, t('layawayDetail.failedToCancel')), variant: 'error' })
       }
     } catch (error) {
       console.error('Error cancelling layaway:', error)
@@ -286,8 +303,11 @@ function LayawayDetailPageInner({ params }: { params: Promise<{ id: string }> })
     )
   }
 
-  const balanceDue = parseFloat(layaway.balanceDue)
-  const isFullyPaid = balanceDue <= 0.01
+  const balanceDue = parseFloat(layawayBalanceDue(layaway.total, layaway.paidAmount, currencyCode))
+  // Station QA (fix round 1, item 1): the layaway is paid in full when the
+  // amount paid covers the whole total. The rule is the one rule of the
+  // layaways, and it is exact: no tolerance of a cent.
+  const isFullyPaid = isLayawayPaidInFull(layaway.total, layaway.paidAmount, currencyCode)
   const paidAmount = parseFloat(layaway.paidAmount)
   const paymentProgress = compareMoneyExact(layaway.total, '0') === 0
     ? (isFullyPaid ? '100' : '0')
@@ -510,7 +530,11 @@ function LayawayDetailPageInner({ params }: { params: Promise<{ id: string }> })
 
       <DetailPageActions actions={(() => {
         const a: ActionConfig[] = []
-        if (layaway.status === 'active') {
+        // A layaway that is paid in full is not finished yet: the customer can
+        // still take the goods (Complete) or walk away (Cancel). Cancelling a
+        // paid layaway pays the money back to the credit of the customer, never
+        // to the drawer of the shift.
+        if (layaway.status === 'active' || layaway.status === 'fully_paid') {
           a.push({
             key: 'cancel',
             label: t('layawayDetail.cancel'),
@@ -519,6 +543,13 @@ function LayawayDetailPageInner({ params }: { params: Promise<{ id: string }> })
             position: 'left',
             onClick: () => setShowCancelModal(true),
           })
+        }
+        // Only an open layaway that is not paid in full can be forfeited:
+        // the customer of a fully paid layaway has paid everything, so there
+        // is nothing for the store to keep. The rule reads the amounts of the
+        // row, so an old row that still says `active` is treated like a paid
+        // layaway.
+        if (layaway.status === 'active' && !isFullyPaid) {
           a.push({
             key: 'forfeit',
             label: t('layawayDetail.forfeit'),
@@ -527,6 +558,12 @@ function LayawayDetailPageInner({ params }: { params: Promise<{ id: string }> })
             position: 'left',
             onClick: () => setShowForfeitModal(true),
           })
+        }
+        // Station QA (fix round 3, P1-1): a layaway that is still open takes a
+        // payment, and so does a layaway whose row says `fully_paid` while
+        // the customer still owes money: the row can be stale, the amounts
+        // are the truth. A layaway that is paid in full owes nothing.
+        if (layaway.status === 'active' || (layaway.status === 'fully_paid' && balanceDue > 0)) {
           a.push({
             key: 'payment',
             label: t('layawayDetail.addPayment'),
@@ -534,21 +571,25 @@ function LayawayDetailPageInner({ params }: { params: Promise<{ id: string }> })
             variant: 'primary',
             onClick: () => { setPaymentData(prev => ({ ...prev, amount: moneyText(balanceDue, currencyCode) })); setShowPaymentModal(true) },
           })
-          if (isFullyPaid) {
-            a.push({
-              key: 'complete',
-              label: t('layawayDetail.complete'),
-              icon: <CheckCircle className="w-4 h-4" />,
+        }
+        // Station QA (fix round 3, P1-1): the layaway is completed when the
+        // customer has paid the whole total. The rule is the one rule of the
+        // layaways, and it is exact: a row that says `fully_paid` while the
+        // customer still owes money is not completed, the server refuses it.
+        if (isFullyPaid) {
+          a.push({
+            key: 'complete',
+            label: t('layawayDetail.complete'),
+            icon: <CheckCircle className="w-4 h-4" />,
+            variant: 'success',
+            onClick: handleComplete,
+            confirmation: {
+              title: t('layawayDetail.completeTitle'),
+              message: t('layawayDetail.completeMessage', { layawayNo: layaway.layawayNo }),
               variant: 'success',
-              onClick: handleComplete,
-              confirmation: {
-                title: t('layawayDetail.completeTitle'),
-                message: t('layawayDetail.completeMessage', { layawayNo: layaway.layawayNo }),
-                variant: 'success',
-                confirmText: t('layawayDetail.completeConfirmText'),
-              },
-            })
-          }
+              confirmText: t('layawayDetail.completeConfirmText'),
+            },
+          })
         }
         return a
       })()} />

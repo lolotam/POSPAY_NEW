@@ -18,6 +18,7 @@ import { CancellationReasonModal } from '@/components/modals'
 import { useCurrency } from '@/hooks/useCurrency'
 import { useFormatting } from '@/hooks/useFormatting'
 import { PageLoading } from '@/components/ui/loading-spinner'
+import { PaymentMethodCell } from '@/components/sales/PaymentMethodCell'
 
 const paymentMethodLabels: Record<string, string> = {
   cash: 'Cash', card: 'Card', bank_transfer: 'Bank Transfer', credit: 'Credit', gift_card: 'Gift Card', online: 'Online', knet: 'KNET',
@@ -65,6 +66,10 @@ interface Sale {
   // debt. It travels as exact decimal text at the decimals of the currency.
   balanceDue?: string
   paymentMethod: string
+  // Fix round 2 (R20): the methods the invoice really received, when the
+  // server answered them. The header carries one method only, so a sale that
+  // was paid with several tenders says only the first one.
+  paymentMethods?: string[]
   status: string
   createdAt: string
   customer: {
@@ -482,17 +487,16 @@ export default function SalesPage() {
                         {sale.isReturn && (
                           <div className="text-xs text-red-500">Refund</div>
                         )}
-                        <div className="text-sm mt-1">
-                          <span className={`px-2 py-0.5 rounded-full text-xs ${
-                            sale.paymentMethod === 'cash'
-                              ? 'bg-green-100 text-green-700'
-                              : sale.paymentMethod === 'credit'
-                                ? 'bg-purple-100 text-purple-700'
-                                : 'bg-blue-100 text-blue-700'
-                          }`}>
-                            {paymentMethodLabels[sale.paymentMethod] || sale.paymentMethod}
-                          </span>
-                        </div>
+                        {/* Fix round 2 (R20): the cell shows the methods the
+                            invoice really received. A sale that was paid with
+                            several tenders says "split", and the methods are
+                            written under it. */}
+                        <PaymentMethodCell
+                          headerMethod={sale.paymentMethod}
+                          methods={sale.paymentMethods}
+                          labels={paymentMethodLabels}
+                          splitLabel="Split"
+                        />
                       </div>
                       <div className="flex items-center gap-2">
                         {!sale.isReturn && sale.status !== 'void' && hasBalanceDue(sale, currencyCode) && (

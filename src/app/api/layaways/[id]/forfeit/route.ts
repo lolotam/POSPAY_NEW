@@ -17,6 +17,7 @@ import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { isLayawayPaidInFull } from '@/lib/layaways/paid-in-full'
 import { logError } from '@/lib/ai/error-logger'
 
 /**
@@ -77,18 +78,35 @@ export async function POST(
       return { error: NextResponse.json({ error: 'Layaway not found' }, { status: 404 }) }
     }
 
-    if (layaway.status !== 'active') {
-      return {
-        error: NextResponse.json({
-          error: `Layaway cannot be forfeited. Current status: ${layaway.status}`
-        }, { status: 400 })
-      }
-    }
-
     // The currency of the tenant decides the decimals of every amount below.
     const currency = await getTenantCurrency(tx, session.user.tenantId)
 
     const paidAmount = moneyText(layaway.paidAmount, currency)
+
+    // Station QA (fix round 1, item 1): a layaway that is paid in full cannot
+    // be forfeited: the customer has paid everything, so there is nothing left
+    // for the store to keep. The rule is the one rule of the layaways and it
+    // reads the amounts, not the status of the row: a row that was written
+    // before the rule existed can still say `active` while the customer has
+    // paid the whole total, and that layaway is refused too. The refusal
+    // carries a code, so the screen can show it in the language of the cashier
+    // instead of the sentence of the server.
+    if (layaway.status === 'fully_paid' || isLayawayPaidInFull(layaway.total, paidAmount, currency)) {
+      return {
+        error: NextResponse.json({
+          error: 'A fully paid layaway cannot be forfeited. Cancel it instead: the amount paid goes back to the credit of the customer.',
+          code: 'LAYAWAY_FULLY_PAID_CANNOT_FORFEIT',
+        }, { status: 400 })
+      }
+    }
+
+    if (layaway.status !== 'active') {
+      return {
+        error: NextResponse.json({
+          error: `Layaway cannot be forfeited. Current status: ${layaway.status}`,
+        }, { status: 400 })
+      }
+    }
 
     // Calculate refund amount. The refund percentage is a percentage, not money.
     let calculatedRefund = '0'

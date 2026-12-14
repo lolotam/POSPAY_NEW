@@ -200,6 +200,12 @@ export interface ReturnLineData {
    * the column existed.
    */
   originalSaleItemId?: string | null
+  /**
+   * Station QA (fix round 1, item 2): the serial numbers of the line that
+   * are still sold, and so can still be returned. A serial that an earlier
+   * return of the invoice took back is not on the list.
+   */
+  returnableSerialNumberIds?: string[]
 }
 
 /**

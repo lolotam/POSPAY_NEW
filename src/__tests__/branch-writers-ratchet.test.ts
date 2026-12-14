@@ -173,6 +173,11 @@ const EXPECTED_BRANCH_MUTATIONS: MutationEntry[] = [
   { file: 'src/app/api/sales/[id]/route.ts', table: 'sales', mutations: 1 },
   { file: 'src/app/api/sales/route.ts', table: 'heldSales', mutations: 1 },
   { file: 'src/app/api/sales/route.ts', table: 'restaurantOrders', mutations: 1 },
+  // Station QA (layaway + returns, P3a): the return row that this same
+  // transaction just inserted (in the branch the request was authorized for)
+  // gets the method of its refund once the refund shares are known. The
+  // update is filtered by the id of that new row and changes no branch.
+  { file: 'src/app/api/sales/route.ts', table: 'sales', mutations: 1 },
   { file: 'src/app/api/sales/route.ts', table: 'workOrders', mutations: 1 },
   { file: 'src/app/api/stock-transfers/[id]/route.ts', table: 'stockTransfers', mutations: 8 },
   { file: 'src/app/api/warehouses/[id]/route.ts', table: 'posProfiles', mutations: 1 },
