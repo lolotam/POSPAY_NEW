@@ -76,18 +76,44 @@ const WIDE_SALE = {
   cashier: { name: 'Nadia' },
 }
 
+/**
+ * A receipt of a return: the total of the document is negative, so the sign of
+ * the refund has to stay next to the number.
+ */
+const RETURN_SALE = {
+  ...WIDE_SALE,
+  subtotal: '-1234.500',
+  taxAmount: '0.000',
+  discountAmount: '0.000',
+  total: '-1234.500',
+  paidAmount: '-1234.500',
+}
+
 /** A receipt on one of the three widths, inside a captured context. */
-function renderReceipt(paperSize: PaperSize, locale: 'en' | 'ar' = 'en') {
+function renderReceipt(paperSize: PaperSize, locale: 'en' | 'ar' = 'en', sale = WIDE_SALE) {
   return renderToStaticMarkup(
     <IntlTestProvider locale={locale}>
       <PrintFormattingProvider value={locale === 'ar' ? ARABIC_CONTEXT : CONTEXT}>
-        <ReceiptTemplate sale={WIDE_SALE} settings={{ ...DEFAULT_PRINT_SETTINGS.receipt, paperSize }} businessName="Smart POS" />
+        <ReceiptTemplate sale={sale} settings={{ ...DEFAULT_PRINT_SETTINGS.receipt, paperSize }} businessName="Smart POS" />
       </PrintFormattingProvider>
     </IntlTestProvider>
   )
 }
 
 const WIDTHS: PaperSize[] = ['thermal_58mm', 'thermal_80mm', 'a4']
+
+/**
+ * The row of the total of a receipt, with its markup.
+ *
+ * The row is found by the class of the total line, so the assertion reads the
+ * markup of the total and not the markup of another amount of the document.
+ */
+function totalRow(html: string): string {
+  const start = html.indexOf('font-bold text-sm mt-1 pt-1 border-t')
+  expect(start).toBeGreaterThan(-1)
+  const end = html.indexOf('</div>', start)
+  return html.slice(start, end)
+}
 
 describe('the widths of the printed receipt (station 2.7h)', () => {
   it.each(WIDTHS)('groups the amounts of the %s receipt', (paperSize) => {
@@ -114,6 +140,32 @@ describe('the widths of the printed receipt (station 2.7h)', () => {
 
   it.each(['thermal_58mm', 'thermal_80mm'] as const)('uses the shared currency text in an Arabic %s receipt', (paperSize) => {
     expect(renderReceipt(paperSize, 'ar').replaceAll('\u200e', '')).toContain('د.ك 99,999,999,999.999')
+  })
+
+  it.each([
+    ['en', 'ltr', 'KWD'],
+    ['ar', 'rtl', 'د.ك'],
+  ] as const)('keeps the symbol of the total of a sale in an %s receipt', (locale, dir, symbol) => {
+    // The symbol stands on the side of the language of the document and the
+    // number keeps its own direction, without a mark of the direction.
+    const row = totalRow(renderReceipt('thermal_80mm', locale))
+    expect(row).toContain(
+      `<bdi dir="${dir}" class="whitespace-nowrap ms-auto">${symbol} <bdi dir="ltr">99,999,999,999.999</bdi></bdi>`,
+    )
+    expect(row).not.toContain('\u200e')
+  })
+
+  it.each([
+    ['en', 'ltr', 'KWD'],
+    ['ar', 'rtl', 'د.ك'],
+  ] as const)('keeps the sign of the total of a return in an %s receipt', (locale, dir, symbol) => {
+    // The sign of the refund stays next to the digits, inside the run of the
+    // number, so the number keeps its own direction.
+    const row = totalRow(renderReceipt('thermal_80mm', locale, RETURN_SALE))
+    expect(row).toContain(
+      `<bdi dir="${dir}" class="whitespace-nowrap ms-auto">${symbol} <bdi dir="ltr">-1,234.500</bdi></bdi>`,
+    )
+    expect(row).not.toContain('\u200e')
   })
 })
 

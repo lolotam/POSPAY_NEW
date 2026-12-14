@@ -47,6 +47,9 @@ export async function GET() {
       return NextResponse.json({
         enabled: false,
         insights: [],
+        // The code is the state of the answer; the message stays for the
+        // callers that read it (2.7-gap item 3).
+        code: 'AI_DISABLED',
         message: 'AI features are not enabled for this company. An admin can enable AI in Settings.',
       })
     }

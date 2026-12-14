@@ -1951,6 +1951,12 @@ This working-tree pass is on `feat/i18n-2-7j` at `d2eda3bf`.
 | vehicles | `vehicles` |
 | work-orders | `work-orders`, `work-orders/detail` |
 
+#### Dispositions (2.7-gap PR3)
+
+- T098 census rows — deferred to T103 live evidence run; not covered by unit tests.
+- T104 ui-sdk inventory — deferred to T103 live evidence run; not covered by unit tests.
+- The 99 uncovered T101 screens — deferred to T103 live evidence run; not covered by unit tests.
+
 #### Must-ship implementation
 
 - The stock-movement report keeps its date-only column and uses the authorized zone to resolve the calendar day. The Jest fetch fixture includes the Response headers API. The original Arabic and English date and quantity assertions are unchanged.

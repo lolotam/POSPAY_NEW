@@ -85,6 +85,112 @@ export function formatTenantDate(
 }
 
 /**
+ * The order of the three parts of a date, for every pattern of the tenant.
+ *
+ * The pattern of the tenant decides which part of the text is the day, which
+ * is the month and which is the year. The separator between them is not part
+ * of the order: the three patterns of a day, a month and a year differ in
+ * their order, not in their separator alone.
+ */
+const PARTS_OF_PATTERN: Record<string, Array<'day' | 'month' | 'year'>> = {
+  'DD/MM/YYYY': ['day', 'month', 'year'],
+  'MM/DD/YYYY': ['month', 'day', 'year'],
+  'YYYY-MM-DD': ['year', 'month', 'day'],
+  'DD.MM.YYYY': ['day', 'month', 'year'],
+  'YYYY/MM/DD': ['year', 'month', 'day'],
+}
+
+/**
+ * The text of a day in the order of the tenant.
+ *
+ * The whole text has to be the day: a day and a month of one or two digits,
+ * a year of four, and nothing else around them. A word in the text, or a
+ * part of a day in it, is not a day.
+ */
+function patternOf(order: Array<'day' | 'month' | 'year'>, separator: string): RegExp {
+  const source = order
+    .map((part) => (part === 'year' ? '(\\d{4})' : '(\\d{1,2})'))
+    .join(separator.replace(/[.*+?^${}()|[\]\\/-]/g, '\\$&'))
+  return new RegExp(`^${source}$`)
+}
+
+/** The digits of the Arabic-Indic and of the Eastern Arabic-Indic numerals. */
+const ARABIC_DIGITS = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩']
+const EASTERN_ARABIC_DIGITS = ['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹']
+
+/**
+ * The digits of a text, written the way the product writes them.
+ *
+ * The product shows Latin digits (decision D1), so a person who types the
+ * digits of their own keyboard is read the same way as a person who types the
+ * Latin ones.
+ */
+function latinDigits(text: string): string {
+  let normalized = ''
+  for (const character of text) {
+    const arabic = ARABIC_DIGITS.indexOf(character)
+    if (arabic >= 0) {
+      normalized += String(arabic)
+      continue
+    }
+    const eastern = EASTERN_ARABIC_DIGITS.indexOf(character)
+    normalized += eastern >= 0 ? String(eastern) : character
+  }
+  return normalized
+}
+
+/**
+ * The calendar day a person wrote, read in the pattern of the tenant.
+ *
+ * The pattern of the tenant decides the order of the three parts of the text,
+ * the way the company writes its dates. The whole text has to be the day: a
+ * word in it, or a day the calendar does not know, is not a date. The helper
+ * answers null, and the screen keeps the text of the person for another try
+ * (station 2.7).
+ *
+ * @param text - The text of the field.
+ * @param dateFormatStr - The pattern of the tenant, as it is stored.
+ * @returns The day as 'YYYY-MM-DD', or null when the text is not a date.
+ */
+export function parseTenantDate(
+  text: string,
+  dateFormatStr: string = 'DD/MM/YYYY',
+): string | null {
+  const known = dateFormatStr in PARTS_OF_PATTERN ? dateFormatStr : 'DD/MM/YYYY'
+  const order = PARTS_OF_PATTERN[known]
+  // The separator of the pattern of the tenant, and only that one.
+  const separator = known.match(/[/.-]/)?.[0] ?? '/'
+  const match = patternOf(order, separator).exec(latinDigits(text).trim())
+  if (!match) return null
+
+  const numbers: Record<string, number> = {}
+  order.forEach((part, index) => {
+    numbers[part] = Number(match[index + 1])
+  })
+
+  const year = numbers.year
+  const month = numbers.month
+  const day = numbers.day
+  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) return null
+  if (year < 1000 || year > 9999) return null
+  if (month < 1 || month > 12) return null
+  if (day < 1 || day > 31) return null
+
+  // The calendar knows the day of the month: the 31st of February is the
+  // 1st of March for the runtime, and it is not a date a person wrote.
+  const written = new Date(Date.UTC(year, month - 1, day))
+  if (
+    written.getUTCFullYear() !== year ||
+    written.getUTCMonth() !== month - 1 ||
+    written.getUTCDate() !== day
+  ) {
+    return null
+  }
+
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+}
+
+/**
  * Format a date and time using tenant settings
  * @param date - Date string, Date object, or null/undefined
  * @param dateFormatStr - Format string from tenant settings

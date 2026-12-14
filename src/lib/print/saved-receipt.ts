@@ -163,14 +163,14 @@ export function receiptDocument(saleData:ReceiptSale,options:ReceiptOptions,seri
     ? returnReceiptSummary(saleData, currencyCode)
     : { ...saleData, total: salePresentationTotal(saleData.total, false, currencyCode) }
   const summarySign = isReturnReceipt ? -1 : 1
-  const formattedReceiptTotal = receiptFormatting.formatMoney(summary.total, { symbol: true })
   // In Arabic the symbol and the signed amount are isolated separately, so a
   // sale and a return print the symbol on the same side and the minus stays
-  // next to the number.
+  // next to the number. The other languages print the symbol and the amount
+  // together, in one left-to-right run.
   const receiptAmount = receiptFormatting.formatMoney(summary.total, { symbol: false })
   const receiptTotal = printLocale === 'ar'
     ? `<bdi dir="rtl">${getCurrencySymbol(currencyCode, printLocale)} <bdi dir="ltr">${receiptAmount}</bdi></bdi>`
-    : `<bdi dir="ltr">${formattedReceiptTotal}</bdi>`
+    : `<bdi dir="ltr">${receiptFormatting.formatMoney(summary.total, { symbol: true })}</bdi>`
   const receiptTotalLabel = isReturnReceipt
     ? t('receipt.refundTotalLabel')
     : t('receipt.totalLabel')

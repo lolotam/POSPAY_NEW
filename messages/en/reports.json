@@ -618,6 +618,7 @@
     },
     "filters": {
       "openCalendar": "Open calendar for {field}",
+      "invalidDate": "Enter a valid date in the format of the company ({format}).",
       "previousMonth": "Previous month",
       "nextMonth": "Next month",
       "groupByOptions": {

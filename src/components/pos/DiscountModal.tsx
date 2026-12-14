@@ -212,7 +212,7 @@ export function DiscountModal({
             </p>
             {type === 'percentage' && (
               <p className="text-xs text-pp-primary mt-1">
-                {t('discount.percentPreview', { value: String(numericValue), currency: getCurrencySymbol(currencyCode, moneyLocale), amount: displayMoney(subtotal, currencyCode) })}
+                {t('discount.percentPreview', { value: String(numericValue), currency: getCurrencySymbol(currencyCode, moneyLocale), amount: displayMoney(subtotal, currencyCode, { locale: moneyLocale }) })}
               </p>
             )}
           </div>

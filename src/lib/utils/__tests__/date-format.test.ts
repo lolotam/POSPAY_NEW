@@ -274,4 +274,55 @@ describe('the shared temporal helpers', () => {
       expect(dateFormat.formatRelativeTime(null)).toBe('-')
     })
   })
+
+  describe('the day a person writes (2.7-gap item 1)', () => {
+    it('reads the day in the pattern of the tenant', () => {
+      expect(dateFormat.parseTenantDate('02/01/2026', 'DD/MM/YYYY')).toBe('2026-01-02')
+      expect(dateFormat.parseTenantDate('01/02/2026', 'MM/DD/YYYY')).toBe('2026-01-02')
+      expect(dateFormat.parseTenantDate('2026-01-02', 'YYYY-MM-DD')).toBe('2026-01-02')
+      expect(dateFormat.parseTenantDate('02.01.2026', 'DD.MM.YYYY')).toBe('2026-01-02')
+      expect(dateFormat.parseTenantDate('2026/01/02', 'YYYY/MM/DD')).toBe('2026-01-02')
+    })
+
+    it('reads the digits of the person in the digits of the product', () => {
+      expect(dateFormat.parseTenantDate('٠٢/٠١/٢٠٢٦', 'DD/MM/YYYY')).toBe('2026-01-02')
+    })
+
+    it('refuses a text that is not a day of the calendar', () => {
+      expect(dateFormat.parseTenantDate('', 'DD/MM/YYYY')).toBeNull()
+      expect(dateFormat.parseTenantDate('02/01', 'DD/MM/YYYY')).toBeNull()
+      expect(dateFormat.parseTenantDate('32/01/2026', 'DD/MM/YYYY')).toBeNull()
+      expect(dateFormat.parseTenantDate('02/13/2026', 'DD/MM/YYYY')).toBeNull()
+      expect(dateFormat.parseTenantDate('30/02/2026', 'DD/MM/YYYY')).toBeNull()
+      expect(dateFormat.parseTenantDate('31/02/2026', 'DD/MM/YYYY')).toBeNull()
+      expect(dateFormat.parseTenantDate('29/02/2024', 'DD/MM/YYYY')).toBe('2024-02-29')
+      expect(dateFormat.parseTenantDate('02/01/2026', 'MM/DD/YYYY')).toBe('2026-02-01')
+    })
+
+    it('reads the whole text of the field, and nothing else', () => {
+      // A word in the text, or a part of a day in it, is not a day.
+      expect(dateFormat.parseTenantDate('abc02x01x2026', 'DD/MM/YYYY')).toBeNull()
+      expect(dateFormat.parseTenantDate('02/01/2026 extra', 'DD/MM/YYYY')).toBeNull()
+      expect(dateFormat.parseTenantDate('02/01/26', 'DD/MM/YYYY')).toBeNull()
+      expect(dateFormat.parseTenantDate('2026-13-01', 'YYYY-MM-DD')).toBeNull()
+      expect(dateFormat.parseTenantDate('2026-01-32', 'YYYY-MM-DD')).toBeNull()
+      expect(dateFormat.parseTenantDate('2026/02/30', 'YYYY/MM/DD')).toBeNull()
+      // A day and a month of one digit are a day of the tenant.
+      expect(dateFormat.parseTenantDate('2/1/2026', 'DD/MM/YYYY')).toBe('2026-01-02')
+      expect(dateFormat.parseTenantDate('2026-1-2', 'YYYY-MM-DD')).toBe('2026-01-02')
+      // The order of the tenant decides what the parts are.
+      expect(dateFormat.parseTenantDate('02/01/2026', 'MM/DD/YYYY')).toBe('2026-02-01')
+      expect(dateFormat.parseTenantDate('2026/01/02', 'YYYY/MM/DD')).toBe('2026-01-02')
+    })
+  })
+})
+
+describe('parseTenantDate separators (2.7-gap round 2)', () => {
+  it('reads only the separator of the tenant pattern', () => {
+    expect(dateFormat.parseTenantDate('02/01/2026', 'DD/MM/YYYY')).toBe('2026-01-02')
+    expect(dateFormat.parseTenantDate('02.01-2026', 'DD/MM/YYYY')).toBeNull()
+    expect(dateFormat.parseTenantDate('02.01.2026', 'DD.MM.YYYY')).toBe('2026-01-02')
+    expect(dateFormat.parseTenantDate('02/01/2026', 'DD.MM.YYYY')).toBeNull()
+    expect(dateFormat.parseTenantDate('2026-01-02', 'YYYY-MM-DD')).toBe('2026-01-02')
+  })
 })
