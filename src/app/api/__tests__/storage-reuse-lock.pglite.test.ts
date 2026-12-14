@@ -54,6 +54,7 @@ jest.mock('@/lib/files/r2', () => {
     ...actual,
     uploadToR2: jest.fn(async (key: string) => actual.cdnUrl(key)),
     deleteFromR2: jest.fn(async () => true),
+    getFromR2: jest.fn(async () => ({ buffer: Buffer.from('%PDF-1.4 privacy'), contentType: 'application/pdf' })),
   }
 })
 
@@ -63,6 +64,7 @@ import { deleteFromR2, uploadToR2 } from '@/lib/files/r2'
 import { POST as uploadDiagram } from '@/app/api/vehicle-types/[id]/diagram/route'
 import { POST as bulkCopy } from '@/app/api/files/bulk-copy/route'
 import { POST as uploadFile } from '@/app/api/files/route'
+import { PUT as updateFile } from '@/app/api/files/[id]/route'
 
 const TENANT_ID = '11111111-1111-4111-8111-0000000243a1'
 const OWNER_ID = '22222222-2222-4222-8222-0000000243a1'
@@ -193,5 +195,35 @@ describe('a writer that reuses a stored object locks its source first (PGlite)',
     const insert = indexOf(/insert into "files"/i)
     expect(lock).toBeGreaterThanOrEqual(0)
     expect(insert).toBeGreaterThan(lock)
+  })
+
+  it('removes the old object of a privacy change only after its commit (#245 review round 2, P1)', async () => {
+    process.env.R2_PRIVATE_BUCKET_NAME = 'private'
+    process.env.R2_PRIVATE_ACCESS_KEY_ID = 'id'
+    process.env.R2_PRIVATE_SECRET_ACCESS_KEY = 'secret'
+    const fileId = 'd2430000-0000-4000-8000-0000000000b1'
+    const oldUrl = `https://cdn.example.com/${SLUG}/b1/privacy.pdf`
+    await withoutTenant((tx) => tx.insert(schema.files).values({
+      id: fileId, tenantId: TENANT_ID, fileName: 'privacy.pdf', fileType: 'application/pdf', fileSize: 16,
+      isPrivate: false, fileUrl: oldUrl, uploadedBy: OWNER_ID,
+    }))
+    recorded.length = 0
+    mockDelete.mockImplementation(async () => {
+      recorded.push({ text: 'R2 DELETE', values: [] })
+      return true
+    })
+
+    const response = await updateFile(
+      new NextRequest(`http://localhost/api/files/${fileId}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ isPrivate: true }) }),
+      { params: Promise.resolve({ id: fileId }) },
+    )
+
+    expect(response.status).toBe(200)
+    const removal = indexOf(/^R2 DELETE$/)
+    const commit = indexOf(/^commit/i, indexOf(/update "files"/i))
+    expect(removal).toBeGreaterThan(-1)
+    expect(commit).toBeGreaterThan(-1)
+    expect(removal).toBeGreaterThan(commit)
+    mockDelete.mockImplementation(async () => true)
   })
 })

@@ -3,7 +3,7 @@ import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { files } from '@/lib/db/schema'
-import { eq, and, ne } from 'drizzle-orm'
+import { eq, and } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { deleteStoredFile, storeFile, generateThumbnail } from '@/lib/files'
 import { getFromR2, keyFromUrl } from '@/lib/files'
@@ -21,6 +21,7 @@ import { serializeFileManagerRow } from '@/lib/files/attachment-serialize'
 import { isBranchParentedAttachmentType } from '@/lib/files/attachment-access'
 import { isReservedPathUrl } from '@/lib/files/reserved-key-spaces'
 import { privateStorageUnavailableResponse } from '@/lib/files/private-storage-http'
+import { deleteObjectIfUnreferenced } from '@/lib/files/storage-lifecycle'
 
 // GET single file metadata
 export async function GET(
@@ -87,7 +88,11 @@ export async function PUT(
     const permError = requirePermission(session, 'manageFiles')
     if (permError) return permError
 
-    return await withTenant(session, async (db) => {
+    // The old objects of a privacy change are released after the commit,
+    // through the reference scan (#245 review round 2, P1): a removal inside the
+    // transaction lost the object of a row that a later abort left in place.
+    const releasedUrls: string[] = []
+    const response = await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
@@ -179,16 +184,8 @@ export async function PUT(
             isPrivate,
           })
 
-          // Only delete old file if no other records reference the same URL
-          const otherRef = await db.query.files.findFirst({
-            where: and(
-              eq(files.fileUrl, existing.fileUrl),
-              ne(files.id, id)
-            ),
-          })
-
-          if (!otherRef) {
-            await deleteStoredFile(existing.fileUrl, session.user.tenantSlug, existing.thumbnailUrl)
+          for (const url of [existing.fileUrl, existing.thumbnailUrl, existing.privateFileUrl]) {
+            if (url) releasedUrls.push(url)
           }
 
           updateData.fileUrl = stored.fileUrl
@@ -267,6 +264,10 @@ export async function PUT(
         serializeFileManagerRow({ ...updated }, attachmentsPrivateEnabled(session.user.tenantSlug))
       )
     })
+    for (const url of new Set(releasedUrls)) {
+      await deleteObjectIfUnreferenced(session.user.tenantId, url, session.user.tenantSlug, 'files.privacy_change').catch(() => {})
+    }
+    return response
   } catch (error) {
     // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
     const refusal = hierarchyErrorResponse(error)

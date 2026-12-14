@@ -158,7 +158,7 @@ export async function POST(
       // Two uploads of the diagram of one vehicle type run one after the
       // other: both would lock the old row FOR SHARE and then wait on each
       // other to delete it (#245 review, P2).
-      await db.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${'vehicle-type-diagram:' + id}, 0))`)
+      await db.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${'vehicle-type-diagram:' + id.toLowerCase()}, 0))`)
 
       // The candidate is locked before its object is reused (#243 review, P1).
       const existingFile = await lockRowForReuse(db, await db.query.files.findFirst({
