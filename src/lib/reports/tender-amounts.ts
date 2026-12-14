@@ -15,6 +15,8 @@ import { and, eq, gte, inArray, lte, sql } from 'drizzle-orm'
 import { customerCreditTransactions, payments, sales } from '@/lib/db/schema'
 import { addMoney, compareMoney, roundMoney, subMoney } from '@/lib/money'
 import { moneyText } from '@/lib/utils/money-values'
+import { zonedDayBounds } from '@/lib/time/zoned-day-bounds'
+import { isValidTimeZone } from '@/lib/branches/timezone'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type DbInstance = any
@@ -27,6 +29,26 @@ export interface TenderAmountFilters {
   toDate?: string
   /** The branch the tenders are filtered on, or null for every branch. */
   branchId?: string | null
+  /**
+   * The zone the days are read in. Absent: the days of the server, as before.
+   * The sales summary passes the zone of the tenant so its tenders and its
+   * totals are cut at the same instants.
+   */
+  timeZone?: string
+}
+
+/** The instants a period covers, and the SQL that names the day of a sale in it. */
+function periodOf(filters: TenderAmountFilters) {
+  const zone = filters.timeZone && isValidTimeZone(filters.timeZone) ? filters.timeZone : null
+  const zoned = zone && filters.fromDate && filters.toDate ? zonedDayBounds(filters.fromDate, filters.toDate, zone) : null
+  const from = zoned ? zoned.start : filters.fromDate ? new Date(filters.fromDate) : null
+  const to = zoned ? zoned.end : filters.toDate ? new Date(filters.toDate + 'T23:59:59') : null
+  // The zone is a checked IANA name written into the statement, so the select
+  // list and GROUP BY carry the same text.
+  const day = zone
+    ? sql`TO_CHAR((${sales.createdAt} AT TIME ZONE 'UTC') AT TIME ZONE ${sql.raw(`'${zone.replace(/'/g, "''")}'`)}, 'YYYY-MM-DD')`
+    : sql`TO_CHAR(${sales.createdAt}, 'YYYY-MM-DD')`
+  return { from, to, day }
 }
 
 /** The money of the tenders of a day, per method. */
@@ -51,10 +73,11 @@ export async function getChangeByDay(
   filters: TenderAmountFilters,
   currency: string,
 ): Promise<Map<string, string>> {
+  const period = periodOf(filters)
   const salesFilter = and(
     eq(sales.tenantId, tenantId),
-    filters.fromDate ? gte(sales.createdAt, new Date(filters.fromDate)) : undefined,
-    filters.toDate ? lte(sales.createdAt, new Date(filters.toDate + 'T23:59:59')) : undefined,
+    period.from ? gte(sales.createdAt, period.from) : undefined,
+    period.to ? lte(sales.createdAt, period.to) : undefined,
     sql`${sales.status} != 'void'`,
     eq(sales.isReturn, false),
   )
@@ -63,7 +86,7 @@ export async function getChangeByDay(
   // have given change.
   const candidates = await db.select({
     saleId: sales.id,
-    date: sql<string>`TO_CHAR(${sales.createdAt}, 'YYYY-MM-DD')`,
+    date: period.day.mapWith(String),
     total: sql<string>`CAST(${sales.total} AS numeric)`,
     paid: sql<string>`COALESCE(SUM(CAST(${payments.amount} AS numeric)), 0)`,
   })
@@ -76,7 +99,7 @@ export async function getChangeByDay(
       salesFilter,
       filters.branchId ? eq(payments.branchId, filters.branchId) : undefined,
     ))
-    .groupBy(sales.id, sql`TO_CHAR(${sales.createdAt}, 'YYYY-MM-DD')`, sales.total)
+    .groupBy(sales.id, period.day, sales.total)
     .having(sql`COALESCE(SUM(CAST(${payments.amount} AS numeric)), 0) > CAST(${sales.total} AS numeric)`)
 
   const changeByDay = new Map<string, string>()
@@ -143,8 +166,9 @@ export async function getTenderAmountsByMethod(
   filters: TenderAmountFilters,
   currency: string,
 ): Promise<TenderAmountsByMethod[]> {
+  const period = periodOf(filters)
   const rows = await db.select({
-    date: sql<string>`TO_CHAR(${sales.createdAt}, 'YYYY-MM-DD')`,
+    date: period.day.mapWith(String),
     method: payments.method,
     amount: sql<string>`COALESCE(SUM(CAST(${payments.amount} AS numeric)), 0)`,
     orderCount: sql<number>`COUNT(DISTINCT ${payments.saleId})::int`,
@@ -153,8 +177,8 @@ export async function getTenderAmountsByMethod(
     .innerJoin(sales, and(eq(payments.saleId, sales.id), eq(sales.tenantId, tenantId)))
     .where(and(
       eq(payments.tenantId, tenantId),
-      filters.fromDate ? gte(sales.createdAt, new Date(filters.fromDate)) : undefined,
-      filters.toDate ? lte(sales.createdAt, new Date(filters.toDate + 'T23:59:59')) : undefined,
+      period.from ? gte(sales.createdAt, period.from) : undefined,
+      period.to ? lte(sales.createdAt, period.to) : undefined,
       sql`${sales.status} != 'void'`,
       sql`${payments.voidedAt} IS NULL`,
       eq(sales.isReturn, false),
@@ -162,7 +186,7 @@ export async function getTenderAmountsByMethod(
       // payment itself (station 1.8).
       filters.branchId ? eq(payments.branchId, filters.branchId) : undefined,
     ))
-    .groupBy(sql`TO_CHAR(${sales.createdAt}, 'YYYY-MM-DD')`, payments.method)
+    .groupBy(period.day, payments.method)
 
   const changeByDay = await getChangeByDay(db, tenantId, filters, currency)
 
