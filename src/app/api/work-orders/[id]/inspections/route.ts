@@ -18,7 +18,10 @@ import {
   type TenantReference,
 } from '@/lib/validation/tenant-references'
 import { attachmentsPrivateEnabled } from '@/lib/files/attachment-privacy'
-import { resolveDefaultInspectionTemplate } from '@/lib/vehicles/inspection-template-resolution'
+import {
+  equivalentVehicleTypeIdsFor,
+  resolveDefaultInspectionTemplate,
+} from '@/lib/vehicles/inspection-template-resolution'
 import {
   serializeInspectionAnswer,
   serializeInspectionList,
@@ -175,12 +178,22 @@ export async function POST(
           })) ?? null)
         : null
 
+      // The parents of the type of the vehicle: the rows of the system
+      // defaults that carry the same name. A template of a parent applies to
+      // the vehicle, so it may be picked by hand as well.
+      const equivalentTypeIds = await equivalentVehicleTypeIdsFor(
+        db,
+        vehicleType,
+        session.user.tenantId,
+      )
+
       // The default template of the vehicle. A vehicle of the copy of a
       // company takes the template of the parent of its type, and a vehicle
       // that carries no type at all takes the template that names no type: the
       // checklist of the vehicle is never empty because of a duplicate type.
       const defaultTemplate = await resolveDefaultInspectionTemplate(db, {
         vehicleType,
+        equivalentVehicleTypeIds: equivalentTypeIds,
         inspectionType: (inspectionType || 'check_in') as 'check_in' | 'check_out',
         tenantId: session.user.tenantId,
       })
@@ -227,7 +240,7 @@ export async function POST(
           vehicleTypeId: vehicleType?.id ?? null,
           // The copy of the company and the row of the system defaults are
           // one type, so a template of the parent applies to the vehicle.
-          vehicleTypeIds: defaultTemplate?.equivalentVehicleTypeIds ?? [],
+          vehicleTypeIds: equivalentTypeIds,
         })
         for (const item of templateItems) {
           supplied.push({ kind: 'checklistItem', id: item.id, templateId: selectedTemplateId })

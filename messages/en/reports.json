@@ -754,7 +754,8 @@
     "messages": {
       "empty": "Select a date range to view service revenue.",
       "generalService": "General Service",
-      "unknown": "Unknown"
+      "unknown": "Unknown",
+      "customLabel": "(custom)"
     }
   },
   "technicianPerformance": {

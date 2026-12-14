@@ -135,8 +135,17 @@ export const createInsuranceEstimateSchema = z.object({
   { message: 'Incident Date is required for insurance estimates', path: ['incidentDate'], params: { code: 'REQUIRED' } }
 ).refine(
   (data) => {
+    // A date the server cannot read is a date that is not valid, never a date
+    // of the future.
+    if (!data.incidentDate) return true
+    return !Number.isNaN(new Date(data.incidentDate).getTime())
+  },
+  { message: 'Incident date is not a valid date', path: ['incidentDate'], params: { code: 'INVALID_DATE' } }
+).refine(
+  (data) => {
     if (data.incidentDate) {
       const incidentDateObj = new Date(data.incidentDate)
+      if (Number.isNaN(incidentDateObj.getTime())) return true
       const today = new Date()
       today.setHours(23, 59, 59, 999)
       return incidentDateObj <= today
@@ -170,8 +179,17 @@ export const updateInsuranceEstimateSchema = optimisticLockSchema.extend({
   holdStock: z.boolean().nullish(),
 }).refine(
   (data) => {
+    // A date the server cannot read is a date that is not valid, never a date
+    // of the future.
+    if (!data.incidentDate) return true
+    return !Number.isNaN(new Date(data.incidentDate).getTime())
+  },
+  { message: 'Incident date is not a valid date', path: ['incidentDate'], params: { code: 'INVALID_DATE' } }
+).refine(
+  (data) => {
     if (data.incidentDate) {
       const incidentDateObj = new Date(data.incidentDate)
+      if (Number.isNaN(incidentDateObj.getTime())) return true
       const today = new Date()
       today.setHours(23, 59, 59, 999)
       return incidentDateObj <= today

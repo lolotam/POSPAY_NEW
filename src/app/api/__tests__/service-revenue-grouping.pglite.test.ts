@@ -67,6 +67,8 @@ const LINE_FREE_TEXT_C = '0a000000-0000-4000-8000-000000000707'
 interface ServiceRevenueResult {
   services: Array<{
     description: string
+    /** The row is a free-text line, not a service type. */
+    isCustom: boolean
     jobCount: number
     totalHours: number
     totalRevenue: number
@@ -240,6 +242,17 @@ describe('the Service Revenue report', () => {
         { jobCount: 2, totalHours: 1.5, totalRevenue: 13 },
       ]),
     )
+  })
+
+  it('tells a free-text row from the row of a service type', async () => {
+    await seedServiceLines()
+
+    const result = await report()
+    const oilRows = result.services.filter((row) => row.description === 'Oil Change')
+
+    // The row of the type carries a type, the row of the free-text line
+    // carries none: the screen tells the two apart.
+    expect(oilRows.map((row) => row.isCustom).sort()).toEqual([false, true])
   })
 
   it('counts the work orders of each group once', async () => {

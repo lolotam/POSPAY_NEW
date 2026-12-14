@@ -64,6 +64,15 @@ describe('the date of the incident of an insurance estimate', () => {
     expect(result.success).toBe(true)
   })
 
+  it('refuses a date the server cannot read with the code of an invalid date', async () => {
+    // A date that cannot be read is not a date of the future.
+    const refusal = await refusalOf({ ...DRAFT, incidentDate: 'not-a-date' })
+
+    expect(refusal.fieldIssues).toEqual([
+      { field: 'incidentDate', code: 'INVALID_DATE' },
+    ])
+  })
+
   it('refuses a missing date with the code of a field that is required', async () => {
     const refusal = await refusalOf({ ...DRAFT, incidentDate: null })
 

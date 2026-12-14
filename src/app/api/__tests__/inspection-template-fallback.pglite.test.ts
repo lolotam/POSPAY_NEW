@@ -457,6 +457,26 @@ describe('the duplicate vehicle types of a company', () => {
     expect(await storedResponseCount()).toBe(1)
   })
 
+  it('accepts the template of the system type when it is picked by hand', async () => {
+    // Review round 2, P2: the copy of the company and the row of the system
+    // defaults are one type, so the template of the system type applies to the
+    // vehicle of the copy and may be picked by hand.
+    await seedDuplicateVehicleType()
+    await seedCompanyTemplate()
+
+    const response = await createInspection(
+      jsonRequest(
+        'http://localhost/api/work-orders/' + COMPANY_SEDAN_ORDER + '/inspections',
+        'POST',
+        { inspectionType: 'check_in', templateId: SYSTEM_SEDAN_TEMPLATE },
+      ),
+      orderParams(COMPANY_SEDAN_ORDER),
+    )
+
+    expect(response.status).toBe(200)
+    expect(await storedTemplateOf(COMPANY_SEDAN_ORDER)).toBe(SYSTEM_SEDAN_TEMPLATE)
+  })
+
   it('keeps the template of the type of the vehicle when the company has one', async () => {
     await seedDuplicateVehicleType()
     // The company binds its own default template to its own copy of the type.

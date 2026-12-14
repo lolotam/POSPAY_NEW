@@ -25,11 +25,14 @@ export async function getServiceRevenue(
   // without a type is a row of its own, named after its own description:
   // a free-text line never joins the row of a type that carries the same
   // words.
-  const serviceGroupKey = sql<string | null>`COALESCE('t:' || ${workOrderServices.serviceTypeId}::text, 'd:' || ${workOrderServices.description})`
+  const serviceGroupKey = sql<string>`COALESCE('t:' || ${workOrderServices.serviceTypeId}::text, 'd:' || COALESCE(${workOrderServices.description}, ''))`
   const serviceGroupName = sql<string | null>`CASE WHEN ${workOrderServices.serviceTypeId} IS NOT NULL THEN COALESCE(${serviceTypes.name}, ${workOrderServices.description}) ELSE ${workOrderServices.description} END`
 
   const serviceData = await db.select({
     serviceName: serviceGroupName,
+    // The key of the group tells a row of a service type from a row of a
+    // free-text line: the first carries a type, the second a description.
+    serviceKey: serviceGroupKey,
     jobCount: sql<number>`COUNT(DISTINCT ${workOrderServices.workOrderId})::int`,
     totalHours: sql<string>`COALESCE(SUM(CAST(${workOrderServices.hours} AS numeric)), 0)`,
     totalRevenue: sql<string>`COALESCE(SUM(CAST(${workOrderServices.amount} AS numeric)), 0)`,
@@ -80,6 +83,9 @@ export async function getServiceRevenue(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     services: serviceData.map((row: any) => ({
       description: row.serviceName || 'General Service',
+      // A line without a service type is a free-text line, even when it
+      // carries the name of a service type: the screen tells the two apart.
+      isCustom: String(row.serviceKey ?? '').startsWith('d:'),
       jobCount: row.jobCount,
       // Labour hours, not money: they keep their own scale.
       totalHours: Math.round(Number(row.totalHours) * 100) / 100,

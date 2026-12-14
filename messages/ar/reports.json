@@ -754,7 +754,8 @@
     "messages": {
       "empty": "حدد نطاقاً زمنياً لعرض إيرادات الخدمات.",
       "generalService": "خدمة عامة",
-      "unknown": "غير معروف"
+      "unknown": "غير معروف",
+      "customLabel": "(مخصص)"
     }
   },
   "technicianPerformance": {
