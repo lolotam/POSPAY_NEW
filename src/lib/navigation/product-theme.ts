@@ -234,6 +234,36 @@ export function isPospayThemeRoute(input: {
 }
 
 /**
+ * The request header the middleware forwards with the path the browser asked
+ * for, so the root layout can render the product scope on the server.
+ */
+export const PATHNAME_REQUEST_HEADER = 'x-pp-pathname'
+
+/**
+ * The `data-theme` value the server renders on `<html>`.
+ *
+ * `'pospay'` when the request belongs to the product scope, `undefined` when
+ * it does not or when the request carries no path (the boot script and
+ * ProductThemeScope then decide in the browser, as before).
+ */
+export function resolveServerThemeAttribute(input: {
+  host: string
+  pathname: string
+}): 'pospay' | undefined {
+  if (!input.pathname) return undefined
+  const host = input.host.split(',')[0].trim().split(':')[0]
+  return isPospayThemeRoute({
+    host,
+    pathname: input.pathname,
+    enabled: POSPAY_PHASE2_ENABLED,
+    baseDomain: resolveBaseDomain(),
+    reservedSubdomains: RESERVED_SUBDOMAINS,
+  })
+    ? 'pospay'
+    : undefined
+}
+
+/**
  * The inline script that runs in `<head>` before the first paint.
  *
  * It applies the stored colour scheme and, when the route belongs to the

@@ -55,7 +55,9 @@ export function AccountShell({ children }: { children: React.ReactNode }) {
             collapsed ? 'lg:ms-16' : 'lg:ms-64'
           }`}
         >
-          <div className="max-w-6xl mx-auto">
+          {/* Full width, like the tenant app: a page that wants a narrow
+              column (a form, an empty state) sets its own max width. */}
+          <div className="w-full min-w-0">
             {children}
           </div>
         </main>

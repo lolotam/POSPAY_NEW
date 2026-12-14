@@ -9,7 +9,10 @@ import {
   RESERVED_SUBDOMAINS,
   buildThemeBootScript,
   resolveBaseDomain,
+  resolveServerThemeAttribute,
+  PATHNAME_REQUEST_HEADER,
 } from "@/lib/navigation/product-theme"
+import { headers } from "next/headers"
 import "./globals.css"
 
 const inter = Inter({
@@ -88,13 +91,23 @@ const themeScript = buildThemeBootScript({
   reservedSubdomains: RESERVED_SUBDOMAINS,
 })
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: {
   children: React.ReactNode
 }) {
+  // The product scope is rendered by the server, so the first paint never
+  // depends on client JavaScript: the font and the link reset both hang on
+  // `html[data-theme="pospay"]`. The boot script and ProductThemeScope stay
+  // as reconcilers.
+  const requestHeaders = await headers()
+  const dataTheme = resolveServerThemeAttribute({
+    host: requestHeaders.get('x-forwarded-host') || requestHeaders.get('host') || '',
+    pathname: requestHeaders.get(PATHNAME_REQUEST_HEADER) || '',
+  })
+
   return (
-    <html lang="en" className={inter.variable} suppressHydrationWarning>
+    <html lang="en" className={inter.variable} data-theme={dataTheme} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
