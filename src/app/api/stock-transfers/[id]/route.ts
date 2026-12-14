@@ -831,6 +831,15 @@ function missingSerialsRefusal(
       code: missing.length === 0 ? 'SERIAL_SHORTFALL_NAMES_REQUIRED' : 'SERIAL_SHORTFALL_MISMATCH',
     }
   }
+  // The ship moves ceil(quantity) serials, so a fractional line can carry
+  // one more serial than whole units: the serials left can never exceed the
+  // units that arrived.
+  if (shipped.length - missing.length > Math.ceil(line.receivedMilli / 1000)) {
+    return {
+      error: `Name at least ${shipped.length - Math.ceil(line.receivedMilli / 1000)} serial number(s) that did not arrive`,
+      code: missing.length === 0 ? 'SERIAL_SHORTFALL_NAMES_REQUIRED' : 'SERIAL_SHORTFALL_MISMATCH',
+    }
+  }
   return null
 }
 

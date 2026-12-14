@@ -453,6 +453,25 @@ describe('a short receipt of a stock transfer is a transit loss (PGlite)', () =>
     expect([...(await serialState(serials)).values()]).toEqual(['available', 'available'])
   })
 
+  it('refuses a fractional line that would keep more serials than the units received', async () => {
+    // 2.500 shipped moves 3 serials; 1.500 arrives: at most 2 serials can remain.
+    const { id, line } = await newTransfer('2.500', { itemId: SERIAL_ITEM })
+    const serials = await shipSerials(line, 3)
+
+    const res = await receive(id, {
+      receivedItems: [{ transferItemId: line, receivedQuantity: 1.5, missingSerialNumberIds: [] }],
+      shortfallReason: 'Lost',
+    })
+    expect(res.status).toBe(400)
+    expect((await readTransfer(id)).transfer.status).toBe('in_transit')
+
+    const ok = await receive(id, {
+      receivedItems: [{ transferItemId: line, receivedQuantity: 1.5, missingSerialNumberIds: [serials[2]] }],
+      shortfallReason: 'Lost',
+    })
+    expect(ok.status).toBe(200)
+  })
+
   it('refuses a received entry that names no line', async () => {
     const { id, line } = await newTransfer('3.000', { itemId: SERIAL_ITEM })
     const serials = await shipSerials(line, 3)
