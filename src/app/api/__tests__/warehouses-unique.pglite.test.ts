@@ -1,7 +1,7 @@
 /** @jest-environment node */
 
 /**
- * Migration 0171: one default stock location per company, and a code unique in
+ * Migration 0169: one default stock location per company, and a code unique in
  * a company whatever its case, kept by the database itself. Another company
  * keeps its own default and may reuse the same code.
  */
@@ -102,7 +102,7 @@ async function defaultsOf(tenantId: string): Promise<string[]> {
   return rows.map(row => row.id)
 }
 
-describe('unique default and code of a stock location (migration 0171, PGlite)', () => {
+describe('unique default and code of a stock location (migration 0169, PGlite)', () => {
   const originalAppRole = process.env.DATABASE_APP_ROLE
 
   beforeAll(async () => {

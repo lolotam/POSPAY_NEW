@@ -327,7 +327,7 @@ const setupWarehouseSchema = z.object({
 const setupWarehousesSchema = z
   .array(setupWarehouseSchema)
   .max(20, 'A company can start with at most 20 warehouses')
-  // A code is unique in a company whatever its case (migration 0171).
+  // A code is unique in a company whatever its case (migration 0169).
   .superRefine((list, ctx) => {
     const seen = new Set<string>()
     list.forEach((warehouse, index) => {

@@ -977,7 +977,7 @@ export const warehouses = pgTable('warehouses', {
 }, (table) => [
   index('idx_warehouses_tenant_id').on(table.tenantId),
   index('idx_warehouses_branch_id').on(table.branchId),
-  // Migration 0171: one default stock location per company, and a code is
+  // Migration 0169: one default stock location per company, and a code is
   // unique in a company whatever its case (the screens compare codes that way).
   uniqueIndex('uq_warehouses_tenant_default').on(table.tenantId).where(sql`${table.isDefault}`),
   uniqueIndex('uq_warehouses_tenant_code_lower').on(table.tenantId, sql`lower(${table.code})`),

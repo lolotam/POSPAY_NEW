@@ -11,7 +11,7 @@ function violatedConstraint(error: unknown): string | undefined {
 }
 
 /**
- * The answer to a write a unique index of migration 0171 refused, or undefined
+ * The answer to a write a unique index of migration 0169 refused, or undefined
  * for any other error. A repeated code is the same 400 the code check gives;
  * a second default means another request changed the default meanwhile.
  */

@@ -511,7 +511,7 @@ async function seedWarehouses(
     let firstCreatedId: string | null = null
     // Ensure only one default
     let defaultFound = false
-    // A code is unique in a company whatever its case (migration 0171). Given
+    // A code is unique in a company whatever its case (migration 0169). Given
     // codes are checked by the setup schema; a code made from the name can
     // repeat ("Warehouse A", "Warehouse B"), so it gets a number.
     const usedCodes = new Set<string>()
