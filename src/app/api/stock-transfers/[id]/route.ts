@@ -3,8 +3,8 @@ import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { stockTransfers, stockTransferItems, warehouseStock, stockMovements, warehouses, items as itemsTable, itemSerialNumbers } from '@/lib/db/schema'
-import { eq, and, sql } from 'drizzle-orm'
-import { transferSerials } from '@/lib/inventory/serial-numbers'
+import { eq, and, inArray, sql } from 'drizzle-orm'
+import { allocateSerials, transferSerials } from '@/lib/inventory/serial-numbers'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logStatusChange } from '@/lib/utils/activity-log'
 import { logError } from '@/lib/ai/error-logger'
@@ -744,7 +744,7 @@ async function handleShip(db: any, session: any, transfer: any, userId: string) 
 // shortfall is exact and matches what the columns store.
 const toMilli = (value: string | number) => Math.round(Number(value) * 1000)
 
-type ReceiptLine = { shippedMilli: number; receivedMilli: number }
+type ReceiptLine = { shippedMilli: number; receivedMilli: number; missingSerialIds: string[] }
 
 /**
  * STW-5: the received quantity of each line, keyed by the id of the line. A
@@ -755,7 +755,7 @@ type ReceiptLine = { shippedMilli: number; receivedMilli: number }
 function resolveReceipt(lines: any[], receivedItems: any[] | undefined): Map<string, ReceiptLine> | string {
   const receipt = new Map<string, ReceiptLine>()
   for (const line of lines) {
-    receipt.set(line.id, { shippedMilli: toMilli(line.quantity), receivedMilli: toMilli(line.quantity) })
+    receipt.set(line.id, { shippedMilli: toMilli(line.quantity), receivedMilli: toMilli(line.quantity), missingSerialIds: [] })
   }
   const named = new Set<string>()
   const entries = receivedItems ?? []
@@ -764,6 +764,7 @@ function resolveReceipt(lines: any[], receivedItems: any[] | undefined): Map<str
     if (!line) return 'A received line does not belong to this transfer'
     if (named.has(entry.transferItemId)) return 'A line is received more than once'
     line.receivedMilli = toMilli(entry.receivedQuantity)
+    line.missingSerialIds = entry.missingSerialNumberIds ?? []
     named.add(entry.transferItemId)
   }
   for (const entry of entries.filter((r) => !r.transferItemId && r.itemId)) {
@@ -771,9 +772,58 @@ function resolveReceipt(lines: any[], receivedItems: any[] | undefined): Map<str
     if (matches.length !== 1) return 'A received item matches more than one line: name the line'
     if (named.has(matches[0].id)) return 'A line is received more than once'
     receipt.get(matches[0].id)!.receivedMilli = toMilli(entry.receivedQuantity)
+    receipt.get(matches[0].id)!.missingSerialIds = entry.missingSerialNumberIds ?? []
     named.add(matches[0].id)
   }
   return receipt
+}
+
+/**
+ * The serial numbers a line names as missing, checked against what the line
+ * shipped. Returns the refusal, or null when the names fit the shortfall.
+ *
+ * The line shipped some units with a serial number (serialNumberIds) and, when
+ * the source held fewer serials than the quantity, some units without one. The
+ * missing serials are a subset of the shipped ones, and their count covers the
+ * shortfall: at least the part the unserialized units cannot explain, at most
+ * the shortfall itself.
+ */
+function missingSerialsRefusal(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  transferItem: any,
+  line: ReceiptLine,
+): { error: string; code: string } | null {
+  const shipped: string[] = transferItem.serialNumberIds ?? []
+  const missing = line.missingSerialIds
+  const shortMilli = line.shippedMilli - line.receivedMilli
+  if (missing.length === 0 && shortMilli <= 0) return null
+  if (shortMilli <= 0) {
+    return { error: 'Missing serial numbers are named on a line that arrived in full', code: 'SERIAL_SHORTFALL_MISMATCH' }
+  }
+  const tracked = transferItem.item?.trackSerialNumbers || shipped.length > 0
+  if (!tracked) {
+    if (missing.length === 0) return null
+    return { error: 'Missing serial numbers are named on an item without serial numbers', code: 'SERIAL_SHORTFALL_MISMATCH' }
+  }
+  if (shortMilli % 1000 !== 0) {
+    return { error: 'A serial-tracked item arrives short by whole units', code: 'SERIAL_SHORTFALL_MISMATCH' }
+  }
+  const shortfall = shortMilli / 1000
+  const unserialized = Math.max(0, line.shippedMilli / 1000 - shipped.length)
+  const atLeast = Math.max(0, shortfall - unserialized)
+  const atMost = Math.min(shortfall, shipped.length)
+  if (new Set(missing).size !== missing.length || missing.some((id) => !shipped.includes(id))) {
+    return { error: 'A missing serial number was not shipped on this line', code: 'SERIAL_SHORTFALL_MISMATCH' }
+  }
+  if (missing.length < atLeast || missing.length > atMost) {
+    return {
+      error: atLeast === atMost
+        ? `Name the ${atLeast} serial number(s) that did not arrive`
+        : `Name between ${atLeast} and ${atMost} serial number(s) that did not arrive`,
+      code: missing.length === 0 ? 'SERIAL_SHORTFALL_NAMES_REQUIRED' : 'SERIAL_SHORTFALL_MISMATCH',
+    }
+  }
+  return null
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -796,22 +846,16 @@ async function handleReceive(db: any, session: any, transfer: any, receivedItems
   if (typeof receipt === 'string') {
     return NextResponse.json({ error: receipt }, { status: 400 })
   }
+  for (const transferItem of transfer.items) {
+    const refusal = missingSerialsRefusal(transferItem, receipt.get(transferItem.id)!)
+    if (refusal) return NextResponse.json(refusal, { status: 400 })
+  }
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const shortLines = transfer.items.filter((transferItem: any) => {
     const line = receipt.get(transferItem.id)!
     return line.receivedMilli < line.shippedMilli
   })
   if (shortLines.length > 0) {
-    // A lost serial number would stay available at the destination: a short
-    // receipt of a serial-tracked item is refused until it can name them.
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    if (shortLines.some((transferItem: any) =>
-      transferItem.item?.trackSerialNumbers || (transferItem.serialNumberIds?.length ?? 0) > 0)) {
-      return NextResponse.json({
-        error: 'A serial-tracked item cannot be received short yet',
-        code: 'SERIAL_SHORTFALL_UNSUPPORTED',
-      }, { status: 400 })
-    }
     if (!shortfallReason) {
       return NextResponse.json({
         error: 'A reason is required when goods arrive short',
@@ -964,6 +1008,33 @@ async function handleReceive(db: any, session: any, transfer: any, receivedItems
         })).returning()
 
         losses.push({ movementId: loss.id, transferItem, shortfall })
+
+        // The serial numbers that did not arrive were moved to the
+        // destination when the transfer shipped: they leave its stock as
+        // lost, in the transaction of the loss, so none stays available.
+        if (line.missingSerialIds.length > 0) {
+          const atDestination = await tx.select({ id: itemSerialNumbers.id })
+            .from(itemSerialNumbers)
+            .where(and(
+              eq(itemSerialNumbers.tenantId, session.user.tenantId),
+              inArray(itemSerialNumbers.id, line.missingSerialIds),
+              eq(itemSerialNumbers.warehouseId, transfer.toWarehouseId),
+              eq(itemSerialNumbers.status, 'available'),
+            ))
+            .for('update')
+          if (atDestination.length !== line.missingSerialIds.length) {
+            throw new Error('VALIDATION:A missing serial number is no longer available at the destination')
+          }
+          await allocateSerials(scopeOf(session), tx, {
+            tenantId: session.user.tenantId,
+            serialNumberIds: line.missingSerialIds,
+            newStatus: 'lost',
+            referenceType: TRANSIT_LOSS_REFERENCE,
+            referenceId: transfer.id,
+            changedBy: userId,
+            notes: shortfallReason,
+          })
+        }
       }
     }
 
