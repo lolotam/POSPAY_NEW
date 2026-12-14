@@ -5,7 +5,7 @@ import { withTenant } from '@/lib/db'
 import { files } from '@/lib/db/schema'
 import { eq, inArray, sql } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { deleteStoredFile } from '@/lib/files'
+import { deleteObjectIfUnreferenced } from '@/lib/files/storage-lifecycle'
 import { assertPrivateStorageForUrls } from '@/lib/files/r2'
 import { logFileAudit, getRequestMeta } from '@/lib/files'
 import { logError } from '@/lib/ai/error-logger'
@@ -24,7 +24,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    return await withTenant(session, async (db) => {
+    // The objects the deleted rows named. They are released only AFTER the
+    // transaction committed, and only when no row of the company still names
+    // them: the private copy included, which the bulk delete used to leave
+    // behind in the private bucket (#230 follow-up).
+    const releasedUrls = new Set<string>()
+
+    const response = await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
@@ -67,19 +73,26 @@ export async function POST(request: NextRequest) {
           // while its object stays behind.
           assertPrivateStorageForUrls(filesToDelete.flatMap((file) => [file.fileUrl, file.thumbnailUrl, file.privateFileUrl]))
 
-          // Delete DB records
-          await db.delete(files).where(inArray(files.id, fileIds))
+          // Delete DB records. The objects to release are the urls of the
+          // earlier read AND of the rows the DELETE removed: a version written
+          // in between changed the urls the row carried, and both the old and
+          // the new objects lost this row. The reference scan keeps any object
+          // a row still names.
+          const deleted = await db.delete(files).where(inArray(files.id, fileIds)).returning({
+            isFolder: files.isFolder,
+            fileUrl: files.fileUrl,
+            thumbnailUrl: files.thumbnailUrl,
+            privateFileUrl: files.privateFileUrl,
+          })
 
-          // Clean up R2 storage for files with unique hashes
-          for (const file of filesToDelete) {
-            if (!file.isFolder && file.contentHash) {
-              const otherRef = await db.query.files.findFirst({
-                where: eq(files.contentHash, file.contentHash),
-              })
-              if (!otherRef) {
-                await deleteStoredFile(file.fileUrl, session.user.tenantSlug, file.thumbnailUrl).catch(() => {})
-              }
+          for (const row of [...filesToDelete, ...deleted]) {
+            if (row.isFolder) continue
+            for (const url of [row.fileUrl, row.thumbnailUrl, row.privateFileUrl]) {
+              if (url) releasedUrls.add(url)
             }
+          }
+
+          for (const file of filesToDelete) {
 
             // Log each deletion
             logFileAudit({
@@ -204,6 +217,16 @@ export async function POST(request: NextRequest) {
 
       return NextResponse.json({ success: true, affected })
     })
+
+    // The rows are gone (the transaction committed): each object goes only
+    // when the reference scan of the company finds no row that still names
+    // it. A failed scan or removal is logged as retryable by the helper and
+    // never changes the answer of the delete that committed.
+    for (const url of releasedUrls) {
+      await deleteObjectIfUnreferenced(session.user.tenantId, url, session.user.tenantSlug, 'files.bulk_delete').catch(() => {})
+    }
+
+    return response
   } catch (error) {
     // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
     const refusal = hierarchyErrorResponse(error)
