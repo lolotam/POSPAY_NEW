@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
 import { FormInput, FormSelect, FormLabel } from '@/components/ui/form-elements'
+import { LinkField, type LinkFieldOption } from '@/components/ui/link-field'
 import { toast } from '@/components/ui/toast'
 import { vehicleListLabel } from '@/lib/dealership/vehicle-names'
 
@@ -51,6 +52,7 @@ const initialFormData = {
   scheduledDate: '',
   scheduledTime: '',
   durationMinutes: '30',
+  salespersonId: '',
   salesperson: '',
   notes: '',
   status: 'scheduled',
@@ -94,6 +96,13 @@ export function TestDriveFormModal({ isOpen, onClose, onSuccess, editItem }: Tes
     }
   }, [])
 
+  const searchStaff = useCallback(async (search: string): Promise<LinkFieldOption[]> => {
+    const needle = search.trim().toLowerCase()
+    return staff
+      .filter((member) => member.name && member.name.toLowerCase().includes(needle))
+      .map((member) => ({ value: member.id, label: member.name }))
+  }, [staff])
+
   useEffect(() => {
     if (isOpen) {
       fetchVehicles()
@@ -107,6 +116,7 @@ export function TestDriveFormModal({ isOpen, onClose, onSuccess, editItem }: Tes
           scheduledDate: editItem.scheduledDate ? editItem.scheduledDate.split('T')[0] : '',
           scheduledTime: editItem.scheduledTime || '',
           durationMinutes: editItem.durationMinutes ? String(editItem.durationMinutes) : '30',
+          salespersonId: '',
           salesperson: editItem.salesperson || '',
           notes: editItem.notes || '',
           status: editItem.status || 'scheduled',
@@ -158,7 +168,12 @@ export function TestDriveFormModal({ isOpen, onClose, onSuccess, editItem }: Tes
           scheduledDate: formData.scheduledDate,
           scheduledTime: formData.scheduledTime || null,
           durationMinutes: formData.durationMinutes ? parseInt(formData.durationMinutes) : 30,
-          salesperson: formData.salesperson || null,
+          // The salesperson is a staff member of the company: the picker sends
+          // the id. A record that was saved with a name the staff list cannot
+          // match keeps that name until someone picks another member.
+          ...(formData.salespersonId
+            ? { salespersonId: formData.salespersonId }
+            : { salesperson: formData.salesperson || null }),
           notes: formData.notes || null,
           status: formData.status,
         }),
@@ -314,19 +329,18 @@ export function TestDriveFormModal({ isOpen, onClose, onSuccess, editItem }: Tes
         {/* Salesperson & Notes */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <FormLabel htmlFor="salesperson">Salesperson</FormLabel>
-            <FormInput
-              id="salesperson"
-              list="test-drive-salesperson"
-              value={formData.salesperson}
-              onChange={(e) => setFormData(prev => ({ ...prev, salesperson: e.target.value }))}
-              placeholder="Sales rep name"
+            <FormLabel>Salesperson</FormLabel>
+            <LinkField
+              value={formData.salespersonId}
+              displayValue={formData.salesperson}
+              placeholder="Select a sales rep"
+              fetchOptions={searchStaff}
+              onChange={(value, option) => setFormData(prev => ({
+                ...prev,
+                salespersonId: value,
+                salesperson: option?.label ?? '',
+              }))}
             />
-            <datalist id="test-drive-salesperson">
-              {staff.map((member) => (
-                <option key={member.id} value={member.name} />
-              ))}
-            </datalist>
           </div>
           <div>
             <FormLabel htmlFor="testDriveStatus">Status</FormLabel>
