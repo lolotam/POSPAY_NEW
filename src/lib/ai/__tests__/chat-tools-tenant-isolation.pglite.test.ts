@@ -63,10 +63,23 @@ function tablesOf(text: string): string[] {
   return [...text.matchAll(/\b(?:from|join)\s+"?([a-z_][a-z0-9_]*)"?/gi)].map((m) => m[1])
 }
 
-/** True when the statement filters the table by tenant_id bound to the company. */
+/**
+ * True when the statement filters the table by tenant_id bound to the company.
+ * The table a query reads FROM must be filtered in a WHERE that follows it:
+ * the same condition in the ON of a LEFT JOIN would keep every row of the base
+ * table (round 1 review, P2). A joined table may be filtered in its ON.
+ */
 function filtersTenant(statement: Recorded, table: string, tenantId: string): boolean {
   const pattern = new RegExp(`"${table}"\\."tenant_id"\\s*=\\s*\\$(\\d+)`, 'g')
-  return [...statement.text.matchAll(pattern)].some((m) => statement.values[Number(m[1]) - 1] === tenantId)
+  const from = new RegExp(`\\bfrom\\s+"?${table}"?(?![a-z0-9_])`, 'gi')
+  const fromAt = [...statement.text.matchAll(from)].map((m) => m.index ?? 0)
+  return [...statement.text.matchAll(pattern)].some((m) => {
+    if (statement.values[Number(m[1]) - 1] !== tenantId) return false
+    if (fromAt.length === 0) return true
+    // Read FROM: a WHERE must stand between the nearest FROM before it and the condition.
+    const start = Math.max(...fromAt.filter((at) => at < (m.index ?? 0)), -1)
+    return start >= 0 && /\bwhere\b/i.test(statement.text.slice(start, m.index))
+  })
 }
 
 function paramsFor(tenantId: string): Record<string, string> {
