@@ -398,7 +398,10 @@ export async function deleteObjectIfUnreferenced(
   url: string,
   tenantSlug: string,
   operation: string,
-  options?: { allowReservedKeySpace?: boolean },
+  // db: a transaction of the caller to run the reference scan in, so a caller
+  // that holds a lock does not wait for a second connection of the pool
+  // (PR #250 review). It must read every branch of the tenant.
+  options?: { allowReservedKeySpace?: boolean; db?: TenantDb },
 ): Promise<StorageDeletionOutcome> {
   const key = storageKeyOf(url)
 
@@ -422,7 +425,9 @@ export async function deleteObjectIfUnreferenced(
 
   let referenceCount = 0
   try {
-    referenceCount = (await storageKeyReferences(tenantId, url)).length
+    referenceCount = (options?.db
+      ? await scanStorageKeyReferences(options.db, tenantId, url)
+      : await storageKeyReferences(tenantId, url)).length
   } catch (error) {
     // Spec 007, review round 2 (CX-R2-06): the scan failed after the commit
     // of the transaction that released the object. The object stays, the

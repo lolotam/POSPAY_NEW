@@ -121,10 +121,12 @@ export async function DELETE(
       if (!paramsParsed.success) return paramsParsed.response
       const { id: itemId } = paramsParsed.data
 
-      const item = await db.query.items.findFirst({
-        where: eq(items.id, itemId),
-        columns: { id: true, imageUrl: true, imageSize: true },
-      })
+      // Locked like the upload and the release of an update, so two removals
+      // never take the same size off the counter (PR #250 verify, P2).
+      const [item] = await db.select({ id: items.id, imageUrl: items.imageUrl, imageSize: items.imageSize })
+        .from(items)
+        .where(and(eq(items.id, itemId), eq(items.tenantId, session!.user.tenantId)))
+        .for('update')
 
       if (!item) {
         return NextResponse.json({ error: 'Item not found' }, { status: 404 })

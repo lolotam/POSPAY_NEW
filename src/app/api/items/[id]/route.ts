@@ -425,12 +425,17 @@ export async function PUT(
         // upload can name the very object released here. Both lock the row of
         // the item: the release looks again under the lock and keeps an object
         // the row names by then (PR #250 review, P1).
+        // The scan runs in this transaction: holding the lock while waiting
+        // for a second connection could drain the pool (PR #250 verify, P2).
+        const tenantId = session!.user.tenantId
+        // The screen is company-only (requireCompanyScreen above), so the
+        // session reads every branch of the tenant, as the scan needs.
         await withTenant(session!, async (db) => {
           const [row] = await db.select({ imageUrl: items.imageUrl }).from(items)
-            .where(and(eq(items.id, id), eq(items.tenantId, session!.user.tenantId)))
+            .where(and(eq(items.id, id), eq(items.tenantId, tenantId)))
             .for('update')
           if (row?.imageUrl === released.url) return
-          await deleteObjectIfUnreferenced(session!.user.tenantId, released.url, session!.user.tenantSlug, 'items.image_update')
+          await deleteObjectIfUnreferenced(tenantId, released.url, session!.user.tenantSlug, 'items.image_update', { db })
         }).catch((err) => logError('api/items/[id] image release', err))
       }
     }
