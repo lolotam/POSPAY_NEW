@@ -52,18 +52,26 @@ interface WorkOrder {
   invoiceNo: string | null
 }
 
-// Simplified workflow statuses
+type AutoServiceKey = Parameters<ReturnType<typeof useTranslations<'autoService'>>>[0]
+
+// Workflow status display
 const statusColors: Record<string, string> = {
   draft: 'bg-pp-warning-soft text-pp-warning',
+  confirmed: 'bg-pp-info-soft text-pp-info',
+  in_progress: 'bg-pp-warning-soft text-pp-warning',
+  completed: 'bg-pp-success-soft text-pp-success',
   invoiced: 'bg-pp-success-soft text-pp-success',
   cancelled: 'bg-pp-danger-soft text-pp-danger',
 }
 
 const statusLabelKeys = {
   draft: 'shared.workOrderStatus.draft',
+  confirmed: 'shared.workOrderStatus.confirmed',
+  in_progress: 'shared.workOrderStatus.in_progress',
+  completed: 'shared.workOrderStatus.completed',
   invoiced: 'shared.workOrderStatus.invoiced',
   cancelled: 'shared.workOrderStatus.cancelled',
-} as const
+} satisfies Record<WorkOrder['status'], AutoServiceKey>
 
 const paymentStatusColors: Record<string, string> = {
   paid: 'bg-pp-success-soft text-pp-success',
@@ -77,7 +85,7 @@ const paymentStatusLabelKeys = {
   partial: 'shared.paymentStatus.partial',
   unpaid: 'shared.paymentStatus.unpaid',
   void: 'shared.paymentStatus.void',
-} as const
+} satisfies Record<NonNullable<WorkOrder['paymentStatus']>, AutoServiceKey>
 
 export default function WorkOrdersPage() {
   const t = useTranslations('autoService')
@@ -201,8 +209,8 @@ export default function WorkOrdersPage() {
                     </span>
                   </td>
                   <td className="px-4 py-3">
-                    <span className={`px-2 py-1 text-xs font-medium rounded-full ${statusColors[wo.status]}`}>
-                      {statusLabelKeys[wo.status as keyof typeof statusLabelKeys] && t(statusLabelKeys[wo.status as keyof typeof statusLabelKeys])}
+                    <span className={`px-2 py-1 text-xs font-medium rounded-full ${Object.hasOwn(statusColors, wo.status) ? statusColors[wo.status] : ''}`}>
+                      {Object.hasOwn(statusLabelKeys, wo.status) ? t(statusLabelKeys[wo.status]) : wo.status}
                     </span>
                     {wo.status === 'cancelled' && wo.cancellationReason && (
                       <p className="text-xs text-pp-danger mt-1" title={wo.cancellationReason}>
@@ -229,8 +237,8 @@ export default function WorkOrdersPage() {
                   </td>
                   <td className="px-4 py-3">
                     {wo.paymentStatus ? (
-                      <span className={`px-2 py-1 text-xs font-medium rounded-full ${paymentStatusColors[wo.paymentStatus]}`}>
-                        {t(paymentStatusLabelKeys[wo.paymentStatus])}
+                      <span className={`px-2 py-1 text-xs font-medium rounded-full ${Object.hasOwn(paymentStatusColors, wo.paymentStatus) ? paymentStatusColors[wo.paymentStatus] : ''}`}>
+                        {Object.hasOwn(paymentStatusLabelKeys, wo.paymentStatus) ? t(paymentStatusLabelKeys[wo.paymentStatus]) : wo.paymentStatus}
                       </span>
                     ) : (
                       <span className="text-pp-fg-muted text-xs">-</span>

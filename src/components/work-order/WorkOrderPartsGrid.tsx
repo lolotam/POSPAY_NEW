@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useCallback, useMemo } from 'react'
+import { useTranslations } from 'next-intl'
 import { useCurrency } from '@/hooks/useCurrency'
 import { currencyDecimals, moneyInputStep } from '@/lib/money'
 import { displayMoney } from '@/lib/utils/money-values'
@@ -82,6 +83,7 @@ export function WorkOrderPartsGrid({
   onConflict,
   businessType,
 }: WorkOrderPartsGridProps) {
+  const t = useTranslations('autoService')
   const [updating, setUpdating] = useState(false)
   const [localData, setLocalData] = useState<PartGridRow[]>([])
   const [alertModal, setAlertModal] = useState<{ open: boolean; title: string; message: string; variant: 'info' | 'warning' | 'error' | 'success' }>({
@@ -95,7 +97,7 @@ export function WorkOrderPartsGrid({
   const { currency } = useCurrency()
   const serverData = useMemo(() => {
     return parts.map(part => {
-      const name = part.item?.name || 'Unknown Item'
+      const name = part.item?.name || t('workOrder.detail.labels.unknownItem')
       const barcode = part.item?.barcode
       const oem = part.item?.oemPartNumber
       const sku = part.item?.sku
@@ -114,7 +116,7 @@ export function WorkOrderPartsGrid({
         availableStock: parseFloat(part.item?.availableStock || '0') || 0,
       }
     })
-  }, [parts, businessType])
+  }, [parts, businessType, t])
 
   // Use local data if we have pending edits, otherwise use server data
   const gridData = localData.length > 0 ? localData : serverData
@@ -128,14 +130,14 @@ export function WorkOrderPartsGrid({
   const columns = useMemo((): ColumnDef<PartGridRow>[] => [
     {
       key: 'itemDisplayName',
-      label: 'Part',
+      label: t('workOrder.detail.labels.part'),
       type: 'link',
       width: '35%',
       editable: canModify,
       fetchOptions: searchItems,
       onCreateNew: onCreateItem,
-      createLabel: 'Add item',
-      placeholder: 'Search parts...',
+      createLabel: t('workOrder.detail.actions.addItem'),
+      placeholder: t('workOrder.detail.placeholders.searchParts'),
       onChange: (value, _row, _index, option) => {
         const name = option?.data?.name as string || option?.label || ''
         const barcode = option?.data?.barcode as string || undefined
@@ -154,7 +156,7 @@ export function WorkOrderPartsGrid({
     },
     {
       key: 'quantity',
-      label: 'Qty',
+      label: t('workOrder.detail.labels.quantity'),
       type: 'number',
       width: '10%',
       align: 'right',
@@ -165,7 +167,7 @@ export function WorkOrderPartsGrid({
     },
     {
       key: 'unitPrice',
-      label: 'Unit Price',
+      label: t('workOrder.detail.labels.unitPrice'),
       type: 'currency',
       width: '15%',
       align: 'right',
@@ -176,7 +178,7 @@ export function WorkOrderPartsGrid({
     },
     {
       key: 'coreCharge',
-      label: 'Core',
+      label: t('workOrder.detail.labels.coreCharge'),
       type: 'currency',
       width: '12%',
       align: 'right',
@@ -187,7 +189,7 @@ export function WorkOrderPartsGrid({
     },
     {
       key: 'total',
-      label: 'Total',
+      label: t('workOrder.detail.labels.total'),
       type: 'readonly',
       width: '15%',
       align: 'right',
@@ -199,7 +201,7 @@ export function WorkOrderPartsGrid({
     },
     {
       key: 'availableStock',
-      label: 'Stock',
+      label: t('workOrder.detail.labels.stock'),
       type: 'readonly',
       width: '13%',
       align: 'right',
@@ -213,7 +215,7 @@ export function WorkOrderPartsGrid({
         )
       },
     },
-  ], [canModify, searchItems, onCreateItem, businessType, currency])
+  ], [canModify, searchItems, onCreateItem, businessType, currency, t])
 
   // Handle batch saving of dirty rows (manual save mode)
   const handleSaveChanges = useCallback(async (
@@ -238,7 +240,7 @@ export function WorkOrderPartsGrid({
 
           if (!res.ok) {
             const data = await res.json()
-            setAlertModal({ open: true, title: 'Error', message: data.error || 'Failed to delete part', variant: 'error' })
+            setAlertModal({ open: true, title: t('workOrder.detail.errors.title'), message: data.error || t('workOrder.detail.errors.deletePart'), variant: 'error' })
             hasErrors = true
             break
           }
@@ -257,15 +259,15 @@ export function WorkOrderPartsGrid({
           if ('quantity' in changes) {
             const newQty = changes.quantity as number
             if (newQty <= 0) {
-              setAlertModal({ open: true, title: 'Validation Error', message: 'Quantity must be greater than zero', variant: 'error' })
+              setAlertModal({ open: true, title: t('workOrder.detail.validation.title'), message: t('workOrder.detail.validation.quantity'), variant: 'error' })
               hasErrors = true
               break
             }
             if (newQty > row.availableStock) {
               setAlertModal({
                 open: true,
-                title: 'Insufficient Stock',
-                message: `Only ${row.availableStock.toFixed(0)} available for ${row.itemName}`,
+                title: t('workOrder.detail.validation.stockTitle'),
+                message: t('workOrder.detail.validation.stockAvailable', { available: row.availableStock.toFixed(0), name: row.itemName }),
                 variant: 'warning'
               })
               hasErrors = true
@@ -290,8 +292,8 @@ export function WorkOrderPartsGrid({
             onConflict?.()
             setAlertModal({
               open: true,
-              title: 'Conflict',
-              message: 'This work order was modified by another user. Please refresh.',
+              title: t('workOrder.detail.errors.conflictTitle'),
+              message: t('workOrder.detail.errors.gridConflict'),
               variant: 'warning'
             })
             hasErrors = true
@@ -300,7 +302,7 @@ export function WorkOrderPartsGrid({
 
           if (!res.ok) {
             const data = await res.json()
-            setAlertModal({ open: true, title: 'Error', message: data.error || 'Failed to update part', variant: 'error' })
+            setAlertModal({ open: true, title: t('workOrder.detail.errors.title'), message: data.error || t('workOrder.detail.errors.updatePart'), variant: 'error' })
             hasErrors = true
             break
           }
@@ -310,7 +312,7 @@ export function WorkOrderPartsGrid({
       }
 
       if (!hasErrors) {
-        toast.success('Parts updated')
+        toast.success(t('workOrder.detail.state.partsUpdated'))
         setLocalData([]) // Clear local changes
         onRefresh()
         onSaved?.()
@@ -320,11 +322,11 @@ export function WorkOrderPartsGrid({
       }
     } catch (error) {
       console.error('Error saving parts:', error)
-      setAlertModal({ open: true, title: 'Error', message: 'Failed to save changes', variant: 'error' })
+      setAlertModal({ open: true, title: t('workOrder.detail.errors.title'), message: t('workOrder.detail.errors.saveChanges'), variant: 'error' })
     } finally {
       setUpdating(false)
     }
-  }, [workOrderId, expectedUpdatedAt, onRefresh, onSaved, onConflict])
+  }, [workOrderId, expectedUpdatedAt, onRefresh, onSaved, onConflict, t])
 
   // Handle adding new row
   const handleRowAdd = useCallback((): PartGridRow => {
@@ -359,15 +361,15 @@ export function WorkOrderPartsGrid({
         onSaved?.()
       } else {
         const data = await res.json()
-        setAlertModal({ open: true, title: 'Error', message: data.error || 'Failed to delete part', variant: 'error' })
+        setAlertModal({ open: true, title: t('workOrder.detail.errors.title'), message: data.error || t('workOrder.detail.errors.deletePart'), variant: 'error' })
       }
     } catch (error) {
       console.error('Error deleting part:', error)
-      setAlertModal({ open: true, title: 'Error', message: 'Failed to delete part', variant: 'error' })
+      setAlertModal({ open: true, title: t('workOrder.detail.errors.title'), message: t('workOrder.detail.errors.deletePart'), variant: 'error' })
     } finally {
       setUpdating(false)
     }
-  }, [workOrderId, onRefresh, onSaved])
+  }, [workOrderId, onRefresh, onSaved, t])
 
   // Handle grid data changes (for new rows being saved)
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -383,8 +385,8 @@ export function WorkOrderPartsGrid({
         if (row.quantity > availableStock) {
           setAlertModal({
             open: true,
-            title: 'Insufficient Stock',
-            message: `Only ${availableStock.toFixed(0)} available for ${item.name}`,
+            title: t('workOrder.detail.validation.stockTitle'),
+            message: t('workOrder.detail.validation.stockAvailable', { available: availableStock.toFixed(0), name: item.name }),
             variant: 'warning'
           })
           continue
@@ -408,16 +410,16 @@ export function WorkOrderPartsGrid({
           onSaved?.()
         } else {
           const data = await res.json()
-          setAlertModal({ open: true, title: 'Error', message: data.error || 'Failed to add part', variant: 'error' })
+          setAlertModal({ open: true, title: t('workOrder.detail.errors.title'), message: data.error || t('workOrder.detail.errors.addPart'), variant: 'error' })
         }
       } catch (error) {
         console.error('Error adding part:', error)
-        setAlertModal({ open: true, title: 'Error', message: 'Failed to add part', variant: 'error' })
+        setAlertModal({ open: true, title: t('workOrder.detail.errors.title'), message: t('workOrder.detail.errors.addPart'), variant: 'error' })
       } finally {
         setUpdating(false)
       }
     }
-  }, [workOrderId, items, onRefresh, onSaved])
+  }, [workOrderId, items, onRefresh, onSaved, t])
 
   return (
     <>
@@ -432,12 +434,12 @@ export function WorkOrderPartsGrid({
         showRowNumbers
         showDeleteButton={canModify}
         showAddButton={canModify}
-        addButtonLabel="Add Part"
-        emptyMessage="No parts added"
+        addButtonLabel={t('workOrder.detail.actions.addPart')}
+        emptyMessage={t('workOrder.detail.empty.parts')}
         disabled={!canModify}
         loading={updating}
         footerTotals={[
-          { key: 'itemName', label: 'Total:' },
+          { key: 'itemName', label: t('workOrder.detail.labels.totalFooter') },
           { key: 'total' },
         ]}
         highlightNewRows

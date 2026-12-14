@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useCallback, useMemo } from 'react'
+import { useTranslations } from 'next-intl'
 import { useCurrency } from '@/hooks/useCurrency'
 import { currencyDecimals, moneyInputStep } from '@/lib/money'
 import { displayMoney } from '@/lib/utils/money-values'
@@ -80,6 +81,7 @@ export function WorkOrderServicesGrid({
   expectedUpdatedAt,
   onConflict,
 }: WorkOrderServicesGridProps) {
+  const t = useTranslations('autoService')
   const [updating, setUpdating] = useState(false)
   const [localData, setLocalData] = useState<ServiceGridRow[]>([])
   const [alertModal, setAlertModal] = useState<{ open: boolean; title: string; message: string; variant: 'info' | 'warning' | 'error' | 'success' }>({
@@ -95,14 +97,14 @@ export function WorkOrderServicesGrid({
     return services.map(service => ({
       id: service.id,
       serviceTypeId: service.serviceTypeId || '',
-      serviceName: service.serviceType?.name || service.description || 'Labor',
+      serviceName: service.serviceType?.name || service.description || t('workOrder.detail.labels.labor'),
       technicianId: service.technician?.id || '',
       technicianName: service.technician?.fullName || '',
       hours: parseFloat(service.hours) || 0,
       rate: parseFloat(service.rate) || 0,
       amount: parseFloat(service.amount) || 0,
     }))
-  }, [services])
+  }, [services, t])
 
   // Use local data if we have pending edits, otherwise use server data
   const gridData = localData.length > 0 ? localData : serverData
@@ -114,22 +116,22 @@ export function WorkOrderServicesGrid({
 
   // Technician options for select
   const technicianOptions = useMemo(() => [
-    { value: '', label: 'Not assigned' },
+    { value: '', label: t('workOrder.detail.empty.notAssigned') },
     ...technicians.map(t => ({ value: t.id, label: t.fullName }))
-  ], [technicians])
+  ], [technicians, t])
 
   // Column definitions
   const columns = useMemo((): ColumnDef<ServiceGridRow>[] => [
     {
       key: 'serviceName',
-      label: 'Service',
+      label: t('workOrder.detail.labels.service'),
       type: 'link',
       width: '35%',
       editable: canModify,
       fetchOptions: searchServiceTypes,
       onCreateNew: onCreateServiceType,
-      createLabel: 'Add service type',
-      placeholder: 'Search service types...',
+      createLabel: t('workOrder.detail.actions.addServiceType'),
+      placeholder: t('workOrder.detail.placeholders.searchServiceTypes'),
       onChange: (value, _row, _index, option) => {
         // Use option data to populate serviceName and rate
         return {
@@ -141,7 +143,7 @@ export function WorkOrderServicesGrid({
     },
     {
       key: 'technicianId',
-      label: 'Technician',
+      label: t('workOrder.detail.labels.technician'),
       type: 'select',
       width: '20%',
       editable: canModify,
@@ -149,7 +151,7 @@ export function WorkOrderServicesGrid({
     },
     {
       key: 'hours',
-      label: 'Hours',
+      label: t('workOrder.detail.labels.hours'),
       type: 'number',
       width: '12%',
       align: 'right',
@@ -160,7 +162,7 @@ export function WorkOrderServicesGrid({
     },
     {
       key: 'rate',
-      label: 'Rate',
+      label: t('workOrder.detail.labels.rate'),
       type: 'currency',
       width: '15%',
       align: 'right',
@@ -171,7 +173,7 @@ export function WorkOrderServicesGrid({
     },
     {
       key: 'amount',
-      label: 'Amount',
+      label: t('workOrder.detail.labels.amount'),
       type: 'readonly',
       width: '18%',
       align: 'right',
@@ -181,7 +183,7 @@ export function WorkOrderServicesGrid({
         return displayMoney(num, currency)
       },
     },
-  ], [canModify, technicianOptions, searchServiceTypes, onCreateServiceType, currency])
+  ], [canModify, technicianOptions, searchServiceTypes, onCreateServiceType, currency, t])
 
   // Handle batch saving of dirty rows (manual save mode)
   const handleSaveChanges = useCallback(async (
@@ -204,7 +206,7 @@ export function WorkOrderServicesGrid({
 
           if (!res.ok) {
             const data = await res.json()
-            setAlertModal({ open: true, title: 'Error', message: data.error || 'Failed to delete service', variant: 'error' })
+            setAlertModal({ open: true, title: t('workOrder.detail.errors.title'), message: data.error || t('workOrder.detail.errors.deleteService'), variant: 'error' })
             hasErrors = true
             break
           }
@@ -223,7 +225,7 @@ export function WorkOrderServicesGrid({
           if ('hours' in changes) {
             const hours = changes.hours as number
             if (hours <= 0) {
-              setAlertModal({ open: true, title: 'Validation Error', message: 'Hours must be greater than zero', variant: 'error' })
+              setAlertModal({ open: true, title: t('workOrder.detail.validation.title'), message: t('workOrder.detail.validation.hours'), variant: 'error' })
               hasErrors = true
               break
             }
@@ -246,8 +248,8 @@ export function WorkOrderServicesGrid({
             onConflict?.()
             setAlertModal({
               open: true,
-              title: 'Conflict',
-              message: 'This work order was modified by another user. Please refresh.',
+              title: t('workOrder.detail.errors.conflictTitle'),
+              message: t('workOrder.detail.errors.gridConflict'),
               variant: 'warning'
             })
             hasErrors = true
@@ -256,7 +258,7 @@ export function WorkOrderServicesGrid({
 
           if (!res.ok) {
             const data = await res.json()
-            setAlertModal({ open: true, title: 'Error', message: data.error || 'Failed to update service', variant: 'error' })
+            setAlertModal({ open: true, title: t('workOrder.detail.errors.title'), message: data.error || t('workOrder.detail.errors.updateService'), variant: 'error' })
             hasErrors = true
             break
           }
@@ -266,7 +268,7 @@ export function WorkOrderServicesGrid({
       }
 
       if (!hasErrors) {
-        toast.success('Services updated')
+        toast.success(t('workOrder.detail.state.servicesUpdated'))
         setLocalData([]) // Clear local changes
         onRefresh()
         onSaved?.()
@@ -276,11 +278,11 @@ export function WorkOrderServicesGrid({
       }
     } catch (error) {
       console.error('Error saving services:', error)
-      setAlertModal({ open: true, title: 'Error', message: 'Failed to save changes', variant: 'error' })
+      setAlertModal({ open: true, title: t('workOrder.detail.errors.title'), message: t('workOrder.detail.errors.saveChanges'), variant: 'error' })
     } finally {
       setUpdating(false)
     }
-  }, [workOrderId, expectedUpdatedAt, onRefresh, onSaved, onConflict])
+  }, [workOrderId, expectedUpdatedAt, onRefresh, onSaved, onConflict, t])
 
   // Handle adding new row
   const handleRowAdd = useCallback((): ServiceGridRow => {
@@ -314,15 +316,15 @@ export function WorkOrderServicesGrid({
         onSaved?.()
       } else {
         const data = await res.json()
-        setAlertModal({ open: true, title: 'Error', message: data.error || 'Failed to delete service', variant: 'error' })
+        setAlertModal({ open: true, title: t('workOrder.detail.errors.title'), message: data.error || t('workOrder.detail.errors.deleteService'), variant: 'error' })
       }
     } catch (error) {
       console.error('Error deleting service:', error)
-      setAlertModal({ open: true, title: 'Error', message: 'Failed to delete service', variant: 'error' })
+      setAlertModal({ open: true, title: t('workOrder.detail.errors.title'), message: t('workOrder.detail.errors.deleteService'), variant: 'error' })
     } finally {
       setUpdating(false)
     }
-  }, [workOrderId, onRefresh, onSaved])
+  }, [workOrderId, onRefresh, onSaved, t])
 
   // Handle grid data changes (for new rows being saved)
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -348,16 +350,16 @@ export function WorkOrderServicesGrid({
           onSaved?.()
         } else {
           const data = await res.json()
-          setAlertModal({ open: true, title: 'Error', message: data.error || 'Failed to add service', variant: 'error' })
+          setAlertModal({ open: true, title: t('workOrder.detail.errors.title'), message: data.error || t('workOrder.detail.errors.addService'), variant: 'error' })
         }
       } catch (error) {
         console.error('Error adding service:', error)
-        setAlertModal({ open: true, title: 'Error', message: 'Failed to add service', variant: 'error' })
+        setAlertModal({ open: true, title: t('workOrder.detail.errors.title'), message: t('workOrder.detail.errors.addService'), variant: 'error' })
       } finally {
         setUpdating(false)
       }
     }
-  }, [workOrderId, onRefresh, onSaved])
+  }, [workOrderId, onRefresh, onSaved, t])
 
   return (
     <>
@@ -372,12 +374,12 @@ export function WorkOrderServicesGrid({
         showRowNumbers
         showDeleteButton={canModify}
         showAddButton={canModify}
-        addButtonLabel="Add Service"
-        emptyMessage="No services added"
+        addButtonLabel={t('workOrder.detail.actions.addService')}
+        emptyMessage={t('workOrder.detail.empty.services')}
         disabled={!canModify}
         loading={updating}
         footerTotals={[
-          { key: 'serviceName', label: 'Total:' },
+          { key: 'serviceName', label: t('workOrder.detail.labels.totalFooter') },
           { key: 'amount' },
         ]}
         highlightNewRows
