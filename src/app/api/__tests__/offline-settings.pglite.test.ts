@@ -19,11 +19,13 @@ jest.mock('@/lib/db/pool', () => {
 jest.mock('@/lib/auth', () => ({ authWithCompany: jest.fn() }))
 import { GET, PUT } from '../pos/offline/settings/route'
 
+process.env.NEXT_PUBLIC_BASE_DOMAIN='test'
+let host='kitchen-a.test'
 const endpoint='https://kitchen-a.test/api/pos/offline/settings'
 const body={currency:'KWD',expectedRevision:'0',idleMinutes:7,reason:'Register policy'}
-function put(changes={},key=crypto.randomUUID(),origin=new URL(endpoint).origin){
+function put(changes={},key=crypto.randomUUID(),origin='https://'+host){
   return PUT(new NextRequest(endpoint,{method:'PUT',headers:{
-    origin,'Content-Type':'application/json','Idempotency-Key':key,
+    host,origin,'Content-Type':'application/json','Idempotency-Key':key,
   },body:JSON.stringify({...body,...changes})}))
 }
 
@@ -39,7 +41,7 @@ it('isolates revisions, idle permissions, retry and audit from other settings an
     }
     await pg.query("insert into settings(tenant_id,key,value) values ($1,'ordinary','keep'),($2,'pos_offline_idle_minutes','11')",[f.a.tenantId,f.b.tenantId])
     login(f.cashier)
-    expect(await (await GET()).json()).toMatchObject({idleMinutes:5,revision:'0'})
+    expect(await (await GET(new Request(endpoint,{headers:{host}}))).json()).toMatchObject({idleMinutes:5,revision:'0'})
     expect((await put({},crypto.randomUUID(),'https://different.test')).status).toBe(403)
     for(const change of [{idleMinutes:0},{idleMinutes:2.5},{reason:'  '},{credit:{deviceCap:'1.000'}}]){
       expect((await put(change)).status).toBeGreaterThanOrEqual(400)
@@ -61,8 +63,9 @@ it('isolates revisions, idle permissions, retry and audit from other settings an
     expect((await pg.query("select metadata from activity_logs where tenant_id=$1 and entity_type='pos_offline_settings'",[f.a.tenantId])).rows)
       .toEqual([{metadata:expect.objectContaining({previous:5,next:7,reason:body.reason})}])
     expect((await pg.query("select value from settings where tenant_id=$1 and key='ordinary'",[f.a.tenantId])).rows).toEqual([{value:'keep'}])
+    host='kitchen-b.test'
     login(f.foreign,f.b.tenantId)
-    expect(await (await GET()).json()).toMatchObject({idleMinutes:11,revision:'0'})
+    expect(await (await GET(new Request(endpoint,{headers:{host}}))).json()).toMatchObject({idleMinutes:11,revision:'0'})
     await pg.query('update users set is_active=false where tenant_id=$1 and id=$2',[f.b.tenantId,f.foreign])
     expect((await put()).status).toBe(403)
   }finally{

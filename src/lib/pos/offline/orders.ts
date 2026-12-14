@@ -30,6 +30,7 @@ export async function writeOrder(c:Context,input:OrderInput,prices?:{id:string,i
  const parsed=preparedBody.safeParse({operation:input.operation,body:input.body})
  if(!parsed.success)refuse('Invalid order')
  const cmd=parsed.data
+ if(cmd.operation==='kitchen.send'||cmd.operation==='kitchen.handoff')refuse('Kitchen operation requires verified evidence',409)
  await lockBranchTableBills(db,tenantId,branchId)
  let order:Bill
  if(cmd.operation==='order.create'){

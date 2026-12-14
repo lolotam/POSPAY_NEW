@@ -47,9 +47,17 @@ it('commits the original bill, sequence, encrypted action and recovery proof tog
  const calls:{challengeId:string,deviceProof:string,chains:unknown[],actions:typeof next.actions}[]=[]
  const local=Object.getOwnPropertyDescriptor(global,'localStorage')
  Object.defineProperty(global,'localStorage',{configurable:true,value:{getItem:()=>JSON.stringify(partitionKey(scope))}})
+ let race=true
  let refreshed=false
  global.fetch=jest.fn(async(url,init)=>{
    if(url==='/api/auth/session')return Response.json({user:{id:scope.userId,tenantId:scope.tenantId}})
+   if(race&&String(url).endsWith('/challenges')){
+     race=false
+     const store=reopened.transaction('bills','readwrite').objectStore('bills')
+     const key=[...partitionKey(scope),bill.clientOrderId]
+     const read=store.get(key)
+     read.onsuccess=()=>store.put({...read.result,revision:99},key)
+   }
    if(String(url).endsWith('/challenges'))return Response.json({challenge:'hello',challengeId:id()})
    if(String(url).includes('/actions?')){
      refreshed=true
@@ -64,6 +72,13 @@ it('commits the original bill, sequence, encrypted action and recovery proof tog
    const run=()=>syncOnce(reopened,q,new AbortController().signal,async()=>{
      states.push((await restore(reopened,q)).actions[0].state)
    })
+   await expect(run()).rejects.toThrow()
+   expect(calls).toHaveLength(0)
+   expect((await restore(reopened,q)).actions[0].manifest).toBeUndefined()
+   const store=reopened.transaction('bills','readwrite').objectStore('bills')
+   const key=[...partitionKey(scope),bill.clientOrderId]
+   const read=store.get(key)
+   read.onsuccess=()=>store.put({...read.result,revision:next.bills[0].localRevision},key)
    await expect(run()).rejects.toThrow('lost')
    expect(states).toContain('uploading')
    expect((await restore(reopened,q)).actions[0].state).toBe('unknown')

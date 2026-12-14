@@ -2,8 +2,9 @@ import {partitionKey,read,seal,type Partition,type Envelope} from './crypto'
 import {encode} from './credential'
 import {checkBudget,requestValue,completed} from './store'
 
-export type LocalLine={id:string,itemId:string,unitPrice:string,quantity:number,notes?:string|null,modifiers?:{id:string}[],sentQuantity?:number}
+export type LocalLine={itemName?:string,id:string,itemId:string,unitPrice:string,quantity:number,notes?:string|null,modifiers?:{id:string,name?:string}[],sentQuantity?:number}
 export type LocalBill={
+ batches?:LocalBatch[],tableName?:string,serverName?:string,
  clientOrderId:string,restaurantOrderId?:string,confirmedVersion?:string,localRevision:number,
  orderType:'dine_in'|'takeaway'|'delivery',items:LocalLine[],protectedAttempt?:boolean,tail?:string,tableId?:string,customerId?:string
 }
@@ -42,6 +43,7 @@ export async function sealCommand(q:QueueContext,command:object){
  }finally{raw.fill(0)}
 }
 export type Command={
+ frozen?:FrozenBatch,
  formatVersion:number,actionId:string,idempotencyKey:string,deviceSequence:string,deviceId:string,installationId:string,
  scope:Partition & {openingId:string,warehouseId:string,membershipId:string|null},grantId:string,snapshotId:string,
  clientOrderId:string,restaurantOrderId?:string,baseVersion?:string,origin:string,operation:string,dependsOn:string[],capturedAt:string,
@@ -121,4 +123,48 @@ export function mergeBills(confirmed:LocalBill[],local:LocalBill[],actions:BillO
    else if(fresh)merged.set(id,{...fresh,localRevision:bill.localRevision})
  }
  return [...merged.values()]
+}
+
+export type Handoff='handed'|'not_handed'|'uncertain'
+export interface History {
+ revision:number
+ disposition:Handoff|'unspecified'
+ reportedAt:string
+}
+export interface LocalBatch {
+ batchId:string
+ clientOrderId:string
+ orderType:string
+ submittedAt:string
+ tableName?:string
+ serverName?:string
+ history:History[]
+ items:{restaurantOrderItemId:string,itemName:string,quantity:number,notes?:string|null,modifiers:{id:string,name?:string}[]}[]
+}
+export function submitPortions(bill:LocalBill){
+ const items=bill.items.filter(i=>i.quantity>(i.sentQuantity??0)).map(i=>({
+   restaurantOrderItemId:i.id,itemName:i.itemName??i.itemId,quantity:i.quantity-(i.sentQuantity??0),
+   notes:i.notes??null,modifiers:(i.modifiers??[]).map(({id,name})=>({id,name}))
+ }))
+ if(!items.length||bill.protectedAttempt||bill.orderType==='dine_in'&&!bill.tableId)throw Error('No eligible portions')
+ const submittedAt=new Date().toISOString()
+ const batch:LocalBatch={batchId:crypto.randomUUID(),clientOrderId:bill.clientOrderId,orderType:bill.orderType,submittedAt,
+   tableName:bill.tableName,serverName:bill.serverName,items,history:[{revision:1,disposition:'unspecified',reportedAt:submittedAt}]}
+ return {batch,bill:{...bill,items:bill.items.map(i=>({...i,sentQuantity:i.quantity})),batches:[...bill.batches??[],batch]}}
+}
+export function disposition(batch:LocalBatch,state:Handoff):LocalBatch{
+ return {...batch,history:[...batch.history,{revision:batch.history.length+1,reportedAt:new Date().toISOString(),disposition:state}]}
+}
+export function canPresent(batch:LocalBatch,inFlight:boolean){
+ return !inFlight&&batch.history.at(-1)?.disposition==='unspecified'
+}
+export type FrozenBatch=Awaited<ReturnType<typeof freezeBatch>>
+export async function freezeBatch(batch:LocalBatch,key:CryptoKey){
+ const {history,...original}=batch
+ const last=history.at(-1)
+ if(!last||history[0].disposition!=='unspecified'||history.some((h,i)=>h.revision!==i+1))throw Error('Incomplete handoff history')
+ const historyDigest=await hashRecord(history)
+ const evidenceDigest=await hashRecord({original,historyDigest})
+ return {batchId:batch.batchId,frozenRevision:last.revision,disposition:last.disposition,history,historyDigest,evidenceDigest,
+   deviceSignature:await signRecord(key,evidenceDigest)}
 }

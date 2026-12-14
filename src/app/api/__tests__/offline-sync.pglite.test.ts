@@ -28,7 +28,7 @@ it('checks frozen ancestry, commits ordered prefixes and permits independent bil
    expect(results.map((r:{outcome:string})=>r.outcome)).toEqual(['confirmed','confirmed','confirmed'])
    expect(results[0].restaurantOrderId).toBe(results[1].restaurantOrderId)
    expect((await (await batch([first])).json()).results[0].outcome).toBe('replayed')
-   const list=await GET(new Request('https://register.test/api/pos/offline/actions?deviceId='+f.deviceId+'&limit=2'))
+   const list=await GET(new Request('https://kitchen-a.test/api/pos/offline/actions?deviceId='+f.deviceId+'&limit=2',{headers:{host:'kitchen-a.test'}}))
    expect((await list.json()).results).toHaveLength(2)
  }finally{await f.pg.close()}
 },120000)

@@ -7,6 +7,7 @@ import { useRef, useState, useCallback, useEffect } from 'react'
 import { KitchenAutoPrintToggle } from '@/components/restaurant/KitchenAutoPrintToggle'
 import { KitchenPrintBaseline } from '@/components/restaurant/KitchenPrintBaseline'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
+import { OfflineDelivery } from '@/components/restaurant/OfflineDelivery'
 import { KitchenHistory, KitchenPrintActions } from '@/components/restaurant/KitchenPrintActions'
 import { Retractions } from '@/components/restaurant/Retractions'
 import { useTranslations } from 'next-intl'
@@ -146,6 +147,7 @@ function KitchenBoard() {
   // Fetch active kitchen orders
   const cursor=useRef('')
   const scope=useRef<string|null>(null)
+  const [deliveryEnabled,setDeliveryEnabled]=useState(false)
   const [scopeKey,setScopeKey]=useState<string|null>(null)
   const [observationEpoch,setObservationEpoch]=useState(0)
   const baseline=useRef(0)
@@ -174,6 +176,7 @@ function KitchenBoard() {
       if(read!==generation.current)return
       scope.current=res.headers?.get('X-Kitchen-Scope')??null
       setScopeKey(scope.current)
+      setDeliveryEnabled(!!scope.current && res.headers?.get('X-Kitchen-Offline-Delivery')==='1')
       setObservationEpoch(n=>n+1)
       setAccessLost(false)
       setOrders(data)
@@ -421,6 +424,7 @@ function KitchenBoard() {
           </div>)}
       </section>
 
+      {deliveryEnabled && !accessLost && !readOnly && <OfflineDelivery key={scopeKey} scope={scopeKey} visible={visible} printable={printable}/>}
       {/* Orders Grid */}
       <div className="flex-1 overflow-auto p-4 bg-pp-bg">
         {refreshing && !accessLost && <p role="status">{t("refreshingKitchen")}</p>}

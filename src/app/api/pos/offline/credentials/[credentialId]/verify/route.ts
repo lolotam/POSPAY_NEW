@@ -1,3 +1,4 @@
+import {attemptOnce} from '@/lib/pos/offline/webauthn'
 import { requireBranchAccess } from '@/lib/branches/scope'
 import { authenticated } from '@/lib/pos/offline/device'
 import { person } from '@/lib/pos/offline/webauthn'
@@ -10,6 +11,6 @@ export async function POST(request: Request, context: { params: Promise<{ creden
     if (!params.success) return params.response
     const parsed = await validateBody(request, personal)
     if (!parsed.success) return parsed.response
-    return person(c, parsed.data, params.data.credentialId)
+    return attemptOnce(c,parsed.data.challengeId,()=>person(c, parsed.data, params.data.credentialId))
   })
 }

@@ -35,6 +35,8 @@ it('only caches verified assets, preserves the active shell and limits navigatio
  listeners.activate?.({waitUntil})
  await pending
  await caches.open('pos-shell-waiting')
+ // A worker restart discards module globals but keeps durable caches.
+ runInNewContext(readFileSync('public/sw.js','utf8'),{self,caches,fetch,importScripts:jest.fn(),crypto,URL,Response,setTimeout,clearTimeout,AbortController,Uint8Array})
  listeners.message({data:{type:'register-started',format:1},source:{url:self.location.origin+'/pos/register'},waitUntil})
  await pending
  expect(versioned.has('pos-shell-old')).toBe(false)
@@ -44,9 +46,18 @@ it('only caches verified assets, preserves the active shell and limits navigatio
    listeners.fetch({request:{method:'GET',url:self.location.origin+path,mode:'navigate'},respondWith})
    expect(respondWith).not.toHaveBeenCalled()
  }
+ for(const path of ['/c/demo/pos','/pos']){
  fetch.mockImplementationOnce(()=>new Promise(()=>{}))
- listeners.fetch({request:{method:'GET',url:self.location.origin+'/c/demo/pos',mode:'navigate'},respondWith:waitUntil})
+ const old=pending
+ listeners.fetch({request:{method:'GET',url:self.location.origin+path,mode:'navigate'},respondWith:waitUntil})
+ expect(pending).not.toBe(old)
  await jest.advanceTimersByTimeAsync(3000)
  expect(await (await pending as Response).text()).toBe(body)
+ }
+ cache.delete('/pos-register.html')
+ const request={method:'GET',mode:'navigate',url:self.location.origin+'/pos/register'}
+ listeners.fetch({request,respondWith:waitUntil})
+ expect(await (await pending as Response).text()).toBe(body)
+ expect(fetch).toHaveBeenCalledWith(request)
  }finally{jest.useRealTimers()}
 })

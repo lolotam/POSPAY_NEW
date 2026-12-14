@@ -38,7 +38,19 @@ export const gapRequest=z.object({gapId:uuid,decisionId:uuid,decision:z.enum(['r
 import {preparedLine} from './restaurant'
 const header=z.object({orderType:z.enum(['dine_in','takeaway','delivery']),customerId:uuid.nullish(),tableId:uuid.nullish(),
   deliveryAddress:z.string().max(500).nullish(),deliveryPhone:z.string().max(20).nullish(),deliveryNotes:z.string().max(1000).nullish()}).strict()
+const handoffState=z.enum(['unspecified','handed','not_handed','uncertain'])
+const handoffEntry=z.object({revision:z.number().int().positive(),reportedAt:z.string().datetime(),disposition:handoffState}).strict()
+const handoffHistory=z.array(handoffEntry).min(1).max(500)
+const frozenBatch=z.object({batchId:uuid,frozenRevision:z.number().int().positive(),disposition:handoffState,
+ history:handoffHistory,historyDigest:z.string().regex(/^[a-f0-9]{64}$/),evidenceDigest:z.string().regex(/^[a-f0-9]{64}$/),
+ deviceSignature:encoded.length(86)}).strict()
+const submission=z.object({batchId:uuid,clientOrderId:uuid,submittedAt:z.string().datetime(),orderType:header.shape.orderType,
+ tableName:z.string().nullish(),serverName:z.string().nullish(),history:handoffHistory,
+ items:z.array(z.object({restaurantOrderItemId:uuid,itemName:z.string(),notes:z.string().nullish(),quantity:z.number().int().positive(),
+ modifiers:z.array(z.object({id:uuid,name:z.string().optional()}).strict())}).strict()).min(1).max(500)}).strict()
 export const preparedBody=z.discriminatedUnion('operation',[
+ z.object({operation:z.literal('kitchen.send'),body:submission}),
+ z.object({operation:z.literal('kitchen.handoff'),body:handoffEntry.extend({batchId:uuid})}),
  z.object({operation:z.literal('order.create'),body:header.extend({items:z.array(preparedLine).min(1).max(500)})}),
  z.object({operation:z.literal('order.update'),body:header.partial()}),
  z.object({operation:z.literal('line.add'),body:preparedLine}),
@@ -53,9 +65,9 @@ export const commandSchema=z.object({
  scope:z.object({tenantId:uuid,branchId:uuid,deviceId:uuid,activityId:uuid,posProfileId:uuid,openingId:uuid,
    userId:uuid,membershipId:uuid.nullable(),warehouseId:uuid}).strict(),
  grantId:uuid,snapshotId:uuid,clientOrderId:uuid,restaurantOrderId:uuid.optional(),
- operation:z.enum(['order.create','order.update','line.add','line.update','line.remove']),origin:z.enum(['online','offline']),
+ operation:z.enum(['order.create','order.update','line.add','line.update','line.remove','kitchen.send','kitchen.handoff']),origin:z.enum(['online','offline']),
  dependsOn:z.array(uuid).max(50),baseVersion:z.string().datetime().optional(),capturedAt:z.string().datetime(),
- body:z.record(z.string(),z.unknown()),evidence:z.object({manifest:z.string(),prices:z.string()}).strict(),
+ frozen:frozenBatch.optional(),body:z.record(z.string(),z.unknown()),evidence:z.object({manifest:z.string(),prices:z.string()}).strict(),
  commandDigest:digest,deviceProof:encoded.length(86)
 }).strict().refine(v=>Buffer.byteLength(JSON.stringify(v))<=262144&&preparedBody.safeParse(v).success)
 export type PreparedCommand=z.infer<typeof commandSchema>

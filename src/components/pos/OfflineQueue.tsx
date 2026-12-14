@@ -3,7 +3,7 @@ import {useEffect,useRef,useState} from 'react'
 import {Button} from '@ui-sdk/react/button'
 import {restore} from '@/lib/pos/offline/queue'
 import type {Unlocked} from '@/lib/pos/offline/local'
-import {uploader} from '@/lib/pos/offline/sync'
+import {uploader,presentationState,type Presentations} from '@/lib/pos/offline/sync'
 import {OfflineStatus,waiting} from './OfflineStatus'
 import {offlineReason} from './offline-reason'
 import en from '../../../messages/en/pos.json'
@@ -33,7 +33,7 @@ export function OfflineQueue({actions,locale,retry,refreshFailed}:{actions:Item[
  </section>
 }
 
-export function RegisterQueue({register,locale}:{register:Unlocked,locale:string}){
+export function RegisterQueue({register,locale,onBatches}:{register:Unlocked,locale:string,onBatches?:(b:Presentations)=>void}){
  const [rows,setRows]=useState<Item[]>([])
  const [failed,fail]=useState(false)
  const controller=useRef<ReturnType<typeof uploader>|null>(null)
@@ -44,7 +44,7 @@ export function RegisterQueue({register,locale}:{register:Unlocked,locale:string
      const now=++revision
      try{
        const local=await restore(db,q)
-       if(alive&&revision===now){setRows(local.actions);fail(false)}
+       if(alive&&revision===now){setRows(local.actions);onBatches?.(presentationState(local.actions));fail(false)}
      }catch{if(alive)fail(true)}
    }
    const active=uploader(db,q,async failed=>{
@@ -55,6 +55,6 @@ export function RegisterQueue({register,locale}:{register:Unlocked,locale:string
    void refresh()
    window.addEventListener('offline-saved',refresh)
    return ()=>{alive=false;controller.current=null;active.stop();window.removeEventListener('offline-saved',refresh)}
- },[register])
+ },[register,onBatches])
  return <OfflineQueue locale={locale} actions={rows} refreshFailed={failed} retry={async()=>{await controller.current?.run()}}/>
 }

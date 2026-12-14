@@ -330,7 +330,7 @@ async function readPosTaxContext(isCompanyScope: boolean) {
 export default function POSPage() {
   const [prepared,setPrepared] = useState<Prepared>()
   const locale = useLocale()
-  if (prepared) return <PreparedRegister row={prepared} locale={locale === 'ar' ? 'ar' : 'en'}/>
+  if (prepared) return <PreparedRegister key={prepared.snapshotId} row={prepared} locale={locale === 'ar' ? 'ar' : 'en'}/>
   return <KitchenPrintBaseline register><RegisterPage onPrepared={setPrepared}/></KitchenPrintBaseline>
 }
 

@@ -273,6 +273,7 @@ export const BRANCH_CHILD_TABLES: readonly string[] = [
   'workOrderAssignmentHistory',
   'coreReturns',
   'vehicleInspections',
+  // Offline handoff and departed delivery inherit scope through restaurantOrders.
   'kitchenOrders',
   'kitchenOrderItems',
   'purchaseItems',

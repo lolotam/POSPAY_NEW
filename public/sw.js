@@ -23,11 +23,13 @@ async function install() {
 // Use normal worker lifecycle. An existing writer retains its controller until it closes.
 self.addEventListener('install', event => event.waitUntil(install()))
 // Only retire caches present before this worker started serving pages.
-let predecessors = []
+const activated = '/__activated-predecessors'
 self.addEventListener('activate', event => {
-  event.waitUntil(caches.keys().then(names => {
-    predecessors = names.filter(name => name.startsWith('pos-shell-') && name !== cacheName())
-  }))
+  event.waitUntil((async () => {
+    const previous = (await caches.keys()).filter(name => name.startsWith('pos-shell-') && name !== cacheName())
+    const cache = await caches.open(cacheName())
+    await cache.put(activated, new Response(JSON.stringify(previous)))
+  })())
 })
 self.addEventListener('message', event => {
   if (event.data?.type === 'register-check' && event.data.format === 1) {
@@ -39,12 +41,20 @@ self.addEventListener('message', event => {
   }
   if (event.data?.type !== 'register-started' || event.data.format !== 1 ||
     !event.source || new URL(event.source.url).pathname !== '/pos/register') return
-  event.waitUntil(Promise.all(predecessors.splice(0).map(name => caches.delete(name))))
+  event.waitUntil((async () => {
+    const cache = await caches.open(cacheName())
+    const saved = await cache.match(activated)
+    if (!saved) return
+    const predecessors = new Set(await saved.json())
+    const current = await caches.keys()
+    await Promise.all(current.filter(name => name.startsWith('pos-shell-') &&
+      name !== cacheName() && predecessors.has(name)).map(name => caches.delete(name)))
+  })())
 })
 
-async function cached(path) {
+async function cached(path, request) {
   const cache = await caches.open(cacheName())
-  return await cache.match(path) || Response.error()
+  return await cache.match(path) || (request ? fetch(request) : Response.error())
 }
 
 async function navigate(request) {
@@ -70,7 +80,7 @@ self.addEventListener('fetch', event => {
   const request = event.request
   const url = new URL(request.url)
   if (request.method !== 'GET' || url.origin !== self.location.origin || url.search || request.headers?.has('RSC')) return
-  if (request.mode === 'navigate' && url.pathname === '/pos/register') event.respondWith(cached(entry))
-  else if (request.mode === 'navigate' && /^\/c\/[a-z0-9-]+\/pos$/.test(url.pathname)) event.respondWith(navigate(request))
-  else if (shell.assets.some(asset => asset.url === url.pathname)) event.respondWith(cached(url.pathname))
+  if (request.mode === 'navigate' && url.pathname === '/pos/register') event.respondWith(cached(entry, request))
+  else if (request.mode === 'navigate' && /^(?:\/c\/[a-z0-9-]+)?\/pos$/.test(url.pathname)) event.respondWith(navigate(request))
+  else if (shell.assets.some(asset => asset.url === url.pathname)) event.respondWith(cached(url.pathname, request))
 })

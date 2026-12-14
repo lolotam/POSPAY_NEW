@@ -13,6 +13,7 @@ import {
 // GET /api/kitchen-orders
 export const kitchenOutputQuery = z.object({ view: z.literal('outputs') }).strict()
 export const kitchenOrdersListSchema = z.object({
+  offlineDeliveryRequired:z.literal('true').optional(),
   status: kitchenOrderStatusSchema.optional(),
   sortBy: z.enum(['createdAt', 'updatedAt']).default('createdAt'),
   sortOrder: z.enum(['asc', 'desc']).default('asc'),
@@ -28,7 +29,8 @@ export const kitchenOrdersListSchema = z.object({
 // PUT /api/kitchen-orders/[id]
 export const updateKitchenOrderSchema = z.object({
   action: z.enum(['bump','all_ready','mark_served']),
-}).strict()
+}).strict().or(z.object({action:z.literal('resolve_delivery'),revision:z.number().int().positive(),
+ reason:z.string().trim().min(1).max(500)}).strict())
 
 // PUT /api/kitchen-orders/[id]/items/[itemId]
 export const updateKitchenOrderItemSchema = z.object({

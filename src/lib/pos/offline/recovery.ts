@@ -43,7 +43,7 @@ export async function transfer(db:IDBDatabase,row:Locked,session=identity,post=s
    if(receipts[0]?.actionId!==record.id)throw Error('Receipt mismatch')
    const status=await post('quarantine/status',await prove(receipts,'quarantine_ack'))
    const ack:Ack=status.results[0]
-   const verified=await signedPayload<Ack & {deviceId:string,tenantId:string}>(ack.ack,row.publicKeys,'offline-ack',location.origin)
+   const verified=await signedPayload<Ack & {deviceId:string,tenantId:string}>(ack.ack,status.publicKeys,'offline-ack',location.origin)
    if(verified.tenantId!==row.tenantId||verified.deviceId!==row.deviceId||verified.actionId!==record.id||verified.state!==ack.state)
      throw Error('Acknowledgement mismatch')
    await guard()
@@ -61,9 +61,10 @@ export async function transfer(db:IDBDatabase,row:Locked,session=identity,post=s
  return results
 }
 
-export async function clearPartition(db:IDBDatabase,row:Locked,acks:Ack[],token:string){
+export async function clearPartition(db:IDBDatabase,row:Locked,acks:Ack[],token:string,verifiedKeys?:Record<string,JsonWebKey>){
  if(!acks.length||acks.some(a=>a.state!=='final_disposition_confirmed'))throw Error('Pending obligations')
- const proof=await signedPayload<{tenantId:string,deviceId:string,userId:string,expires:number,digest:string}>(token,row.publicKeys,'offline-reset',location.origin)
+ if(!verifiedKeys)throw Error("Missing reset keys")
+ const proof=await signedPayload<{tenantId:string,deviceId:string,userId:string,expires:number,digest:string}>(token,verifiedKeys,'offline-reset',location.origin)
  if(proof.userId!==row.userId||proof.deviceId!==row.deviceId||proof.tenantId!==row.tenantId||proof.expires<=Date.now()||
    proof.digest!==await hashRecord(acks.map(a=>a.ack)))throw Error('Reset refused')
  const names=['actions','bills','snapshots','receipts','authority','installation']
@@ -77,6 +78,6 @@ export async function clearPartition(db:IDBDatabase,row:Locked,acks:Ack[],token:
 }
 export async function managerReset(db:IDBDatabase,row:Locked){
  const acks:Ack[]=await requestValue(db.transaction('receipts').objectStore('receipts').getAll(range(row)))
- const {token}=await send('devices/'+row.deviceId+'/reset',{userId:row.userId,acks:acks.map(a=>a.ack)})
- await clearPartition(db,row,acks,token)
+ const {token,publicKeys}=await send('devices/'+row.deviceId+'/reset',{userId:row.userId,acks:acks.map(a=>a.ack)})
+ await clearPartition(db,row,acks,token,publicKeys)
 }

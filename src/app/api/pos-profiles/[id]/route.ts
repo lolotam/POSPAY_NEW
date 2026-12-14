@@ -1,3 +1,4 @@
+import { posOfflineDevices } from '@/lib/db/schema'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
@@ -488,6 +489,16 @@ export async function DELETE(
       // Station 1.9, K6: a scoped person may delete only the registers of their
       // own branches.
       assertRowInScope(scopeOf(session), existing)
+
+      // Serialize with enrollment before checking both active and retired registrations.
+      const registerTenant = session!.user.tenantId
+      await db.select({ id: posProfiles.id }).from(posProfiles).where(and(
+        eq(posProfiles.tenantId, registerTenant), eq(posProfiles.id, id),
+      )).for('update')
+      const [device] = await db.select({ id: posOfflineDevices.id }).from(posOfflineDevices).where(and(
+        eq(posOfflineDevices.tenantId, registerTenant), eq(posOfflineDevices.posProfileId, id),
+      )).limit(1)
+      if (device) return NextResponse.json({ error: 'REGISTER_HISTORY_EXISTS' }, { status: 409 })
 
       // Check if this is the only profile
       const profileCount = await db.query.posProfiles.findMany({

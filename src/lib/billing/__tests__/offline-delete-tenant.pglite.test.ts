@@ -78,6 +78,25 @@ it.each(['0168_branch_kitchen_output','0169_offline_pos_devices'])('deletes only
           select tenant_id,branch_id,action_id,id,'decision',resolved_by,gen_random_uuid(),repeat('b',64),'{}',revision,'{}'
           from pos_offline_reviews where state='resolved';
       `)
+      offline.push('kitchen_orders','kitchen_order_items','restaurant_order_item_voids')
+      await pg.exec(`
+        insert into kitchen_orders(id,tenant_id,restaurant_order_id,batch_no,offline_submitted_at,offline_handoff,offline_handoff_revision,
+          offline_handoff_digest,offline_handoff_at,offline_handoff_by,offline_delivery_required)
+        select id,tenant_id,restaurant_order_id,100+row_number() over(partition by tenant_id,restaurant_order_id),now(),'not_handed',1,
+          command_digest,now(),user_id,true from pos_offline_actions where state='conflict';
+        update pos_offline_actions set kitchen_order_id=id where state='conflict';
+        insert into kitchen_order_items(tenant_id,kitchen_order_id,restaurant_order_item_id,submitted_quantity)
+        select k.tenant_id,k.id,i.id,1 from kitchen_orders k join restaurant_order_items i on i.tenant_id=k.tenant_id and i.order_id=k.restaurant_order_id;
+        insert into restaurant_order_item_voids(tenant_id,branch_id,correction_id,restaurant_order_id,restaurant_order_item_id,kitchen_order_item_id,quantity,unit_price,value,reason,voided_by,voided_at)
+        select a.tenant_id,a.branch_id,gen_random_uuid(),a.restaurant_order_id,i.restaurant_order_item_id,i.id,1,1.25,1.25,'withdrawn',a.user_id,now()
+        from pos_offline_actions a join kitchen_order_items i on i.tenant_id=a.tenant_id and i.kitchen_order_id=a.kitchen_order_id;
+        insert into pos_offline_action_events(tenant_id,branch_id,action_id,event_type,actor_user_id,details)
+        select tenant_id,branch_id,id,'handoff',user_id,'{"revision":1}' from pos_offline_actions where kitchen_order_id is not null;
+      `)
+      await expect(pg.query('update kitchen_orders set offline_handoff_by=$1 where tenant_id=$2',[foreign,a.tenantId])).rejects.toMatchObject({code:'23503'})
+      await expect(pg.exec("update kitchen_orders set offline_handoff_revision=0")).rejects.toMatchObject({code:'23514'})
+      await expect(pg.exec("update kitchen_orders set offline_handoff='unknown'")).rejects.toMatchObject({code:'23514'})
+      await pg.query("update kitchen_orders set offline_delivery_required=false,offline_handoff='resolved',offline_handoff_revision=2 where tenant_id=$1",[a.tenantId])
       for(const [query,code] of [
         ["update pos_offline_actions set command_digest=repeat('d',64)",'23514'],
         ["update pos_offline_reviews set revision=0",'23514'],

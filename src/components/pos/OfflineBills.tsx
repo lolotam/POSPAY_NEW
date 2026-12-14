@@ -3,17 +3,20 @@ import {useState} from 'react'
 import {RegisterChoice} from './RegisterChoice'
 import {Input} from '@ui-sdk/react/input'
 import {addMoney,mulMoney,sumMoney} from '@/lib/money'
-import type {LocalBill} from '@/lib/pos/offline/queue'
+import {OfflineTicket} from './OfflineTicket'
+import re from '../../../messages/en/restaurant.json'
+import ra from '../../../messages/ar/restaurant.json'
+import {submitPortions,disposition,type LocalBill} from '@/lib/pos/offline/queue'
 import en from '../../../messages/en/pos.json'
 import ar from '../../../messages/ar/pos.json'
 
 type Product={id:string,name:string,price:string}
 export interface RegisterMenu {
- currency:string,menu:Product[],links:(Product & {itemId:string})[],tables:{id:string,name:string,status:string}[],bills:LocalBill[]
+ kitchen?:boolean,currency:string,menu:Product[],links:(Product & {itemId:string})[],tables:{id:string,name:string,status:string}[],bills:LocalBill[]
 }
 export type SaveBill=(bill:LocalBill,operation:string,body:object)=>Promise<LocalBill>
 const control='min-h-[44px] min-w-[44px] rounded border border-pp-border px-3 py-2'
-export function OfflineBills({data,locale,save}:{data:RegisterMenu,locale:string,save:SaveBill}){
+export function OfflineBills({data,locale,save,states}:{states?:import('@/lib/pos/offline/sync').Presentations,data:RegisterMenu,locale:string,save:SaveBill}){
  const t=(locale==='ar'?ar:en).offlineBills
  const [bills,setBills]=useState(data.bills)
  const [current,select]=useState<string>()
@@ -34,16 +37,17 @@ export function OfflineBills({data,locale,save}:{data:RegisterMenu,locale:string
      const saved=await save(next,op,body)
      setBills(rows=>rows.some(b=>b.clientOrderId===saved.clientOrderId)?rows.map(b=>b.clientOrderId===saved.clientOrderId?saved:b):[...rows,saved])
      window.dispatchEvent(new Event('offline-saved'))
-     select(saved.clientOrderId);setNote('');choose([])
+     select(saved.clientOrderId);setNote('');choose([]);return saved
    }catch{fail(true)}finally{work(false)}
  }
  function add(product:Product){
    const choices=data.links.filter(m=>m.itemId===product.id && selected.includes(m.id))
    const unitPrice=addMoney(product.price,sumMoney(choices.map(m=>m.price),currency),currency)
    const item={id:crypto.randomUUID(),itemId:product.id,quantity:1,notes:note||null,unitPrice,modifiers:choices.map(m=>({id:m.id}))}
-   if(bill)return commit({...bill,items:[...lines,item]},'line.add',item)
+   const local={...item,itemName:product.name,modifiers:choices.map(({id,name})=>({id,name}))}
+   if(bill)return commit({...bill,items:[...lines,local]},'line.add',item)
    const header={orderType:type,tableId:type==='dine_in'?table:undefined,items:[item]}
-   return commit({...header,clientOrderId:crypto.randomUUID(),localRevision:0},'order.create',header)
+   return commit({...header,items:[local],tableName:type==='dine_in'?data.tables.find(r=>r.id===table)?.name:undefined,clientOrderId:crypto.randomUUID(),localRevision:0},'order.create',header)
  }
  function change(id:string,quantity:number){
    if(!bill)return
@@ -72,6 +76,20 @@ export function OfflineBills({data,locale,save}:{data:RegisterMenu,locale:string
        <RegisterChoice pending={busy} className={control} disabled={!!i.sentQuantity} onClick={()=>change(i.id,i.quantity+1)}>+ {name}</RegisterChoice>
      </div>
    })}
+   {bill&&data.kitchen&&<>
+     <RegisterChoice className={control} disabled={busy||!lines.some(i=>i.quantity>(i.sentQuantity??0))||bill.orderType==='dine_in'&&!bill.tableId}
+       onClick={()=>{
+         const next=submitPortions(bill)
+         void commit(next.bill,'kitchen.send',next.batch)
+       }}>{(locale==='ar'?ra:re).offlineKitchen.send}</RegisterChoice>
+     {bill.batches?.map(batch=><OfflineTicket key={batch.batchId} batch={batch} locale={locale} inFlight={busy||!!states&&(!states[batch.batchId]||states[batch.batchId]==='uploading')}
+       confirmed={states?.[batch.batchId]==='confirmed'} frozen={states?.[batch.batchId]==='copy'} report={async state=>{
+       const next=disposition(batch,state)
+       const batches=bill.batches!.map(b=>b.batchId===batch.batchId?next:b)
+       const done=await commit({...bill,batches},'kitchen.handoff',{batchId:batch.batchId,...next.history.at(-1)})
+       if(!done)throw Error('Not saved')
+     }}/>)}
+   </>}
    <p>{t.subtotal} <bdi>{total} {currency}</bdi></p>
    {failed&&<p role="alert">{t.failed}</p>}
    <RegisterChoice pending={busy} className={control} disabled={!bill} onClick={()=>{select(undefined);setTable(undefined);setNote('');choose([])}}>{t.park}</RegisterChoice>

@@ -16,3 +16,23 @@ it('blocks descendants only, preserving original IDs after lost replies',()=>{
  {actionId:'c',state:'uploading',dependsOn:[]}]
  expect(pendingBatch(rows as Parameters<typeof pendingBatch>[0])).toEqual([{actionId:'c',dependsOn:[]}])
 })
+
+import {deliveryQueue} from '../offline/sync'
+it('reconciles 30 original batches after missed, delayed and repeated notifications without reopening departures',()=>{
+ const rows=Array.from({length:30},(_,n)=>({id:String(n),offlineDeliveryRequired:n%3===0,
+   offlineHandoffRevision:2,active:false,leftScreenAt:'2026-12-14',offlineHandoff:n%3===0?'uncertain':'handed'}))
+ const recovered=deliveryQueue([...rows,...rows,...rows.map(row=>({...row,offlineDeliveryRequired:true,offlineHandoffRevision:1}))])
+ expect(recovered.outstanding).toHaveLength(10)
+ expect(recovered.history).toHaveLength(20)
+ expect(recovered.outstanding.every(row=>!row.active)).toBe(true)
+ expect(deliveryQueue([]).outstanding).toEqual([])
+})
+
+import {presentationState} from '../offline/sync'
+it('protects originals during upload and keeps frozen retries as copies',()=>{
+ const send={operation:'kitchen.send',body:{batchId:'B'},state:'queued'}
+ expect(presentationState([send]).B).toBe('original')
+ expect(presentationState([{...send,state:'uploading'}]).B).toBe('uploading')
+ expect(presentationState([{...send,manifest:'signed'}]).B).toBe('copy')
+ expect(presentationState([{...send,state:'confirmed'}]).B).toBe('confirmed')
+})

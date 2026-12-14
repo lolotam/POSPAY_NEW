@@ -346,6 +346,7 @@ export const tenants = pgTable('tenants', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (table) => [
+  check('tenants_offline_revision_check', sql`pos_offline_settings_revision>=0`),
   index('idx_tenants_deletion_scheduled').on(table.deletionScheduledAt).where(sql`${table.deletionScheduledAt} IS NOT NULL`),
   index('idx_tenants_locked_at').on(table.lockedAt).where(sql`${table.lockedAt} IS NOT NULL`),
   check('tenants_file_storage_cap_override_bytes_non_negative', sql`${table.fileStorageCapOverrideBytes} >= 0`),
@@ -3138,6 +3139,13 @@ export const restaurantOrderItems = pgTable('restaurant_order_items', {
 ])
 
 export const kitchenOrders = pgTable('kitchen_orders', {
+  offlineSubmittedAt: timestamp('offline_submitted_at',{withTimezone:true}),
+  offlineHandoff: varchar('offline_handoff',{length:24}),
+  offlineHandoffRevision: integer('offline_handoff_revision'),
+  offlineHandoffDigest: varchar('offline_handoff_digest',{length:64}),
+  offlineHandoffAt: timestamp('offline_handoff_at',{withTimezone:true}),
+  offlineHandoffBy: uuid('offline_handoff_by'),
+  offlineDeliveryRequired: boolean('offline_delivery_required').notNull().default(false),
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   restaurantOrderId: uuid('restaurant_order_id').notNull(),
@@ -3149,6 +3157,10 @@ export const kitchenOrders = pgTable('kitchen_orders', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (table) => [
+  unique('ko_offline_owner').on(table.tenantId,table.restaurantOrderId,table.id),
+  foreignKey({name:'ko_offline_actor',columns:[table.tenantId,table.offlineHandoffBy],foreignColumns:[users.tenantId,users.id]}),
+  index('ko_offline_delivery').on(table.tenantId,table.restaurantOrderId,table.id).where(sql`offline_delivery_required`),
+  check('ko_offline_state', sql`(offline_submitted_at IS NULL AND offline_handoff IS NULL AND offline_handoff_revision IS NULL AND offline_handoff_digest IS NULL AND offline_handoff_at IS NULL AND offline_handoff_by IS NULL AND NOT offline_delivery_required) OR (offline_submitted_at IS NOT NULL AND offline_handoff IS NOT NULL AND offline_handoff IN ('unspecified','handed','not_handed','uncertain','resolved') AND offline_handoff_revision IS NOT NULL AND offline_handoff_revision > 0 AND offline_handoff_digest IS NOT NULL AND offline_handoff_digest ~ '^[a-f0-9]{64}$' AND offline_handoff_at IS NOT NULL AND offline_handoff_by IS NOT NULL AND offline_delivery_required = (offline_handoff IN ('unspecified','not_handed','uncertain')))`),
   unique('kitchenOrders_tenant_id_id_key').on(table.tenantId, table.id),
   foreignKey({ name: 'ko_order_fk', columns: [table.tenantId, table.restaurantOrderId], foreignColumns: [restaurantOrders.tenantId, restaurantOrders.id] }).onDelete('cascade'),
   check('ko_number', sql`${table.batchNo} > 0`),
@@ -8563,8 +8575,8 @@ export const posOfflineDevices = pgTable('pos_offline_devices', {
   publicKey: jsonb('public_key').notNull(),
   keyThumbprint: varchar('key_thumbprint', { length: 64 }).notNull(),
   grantVersion: integer('grant_version').notNull().default(1),
-  lastReceivedSequence: bigint('last_received_sequence', { mode: 'bigint' }).notNull().default(BigInt(0)),
-  lastReceiptSequence: bigint('last_receipt_sequence', { mode: 'bigint' }).notNull().default(BigInt(0)),
+  lastReceivedSequence: bigint('last_received_sequence', { mode: 'bigint' }).notNull().default(sql`0`),
+  lastReceiptSequence: bigint('last_receipt_sequence', { mode: 'bigint' }).notNull().default(sql`0`),
   lastSyncAt: timestamp('last_sync_at', { withTimezone: true }),
   storageGap: jsonb('storage_gap'),
   enrolledBy: uuid('enrolled_by').notNull(),
@@ -8573,6 +8585,13 @@ export const posOfflineDevices = pgTable('pos_offline_devices', {
   revokedAt: timestamp('revoked_at', { withTimezone: true }),
   revocationReason: text('revocation_reason'),
 }, table => [
+  check('pos_offline_devices_rule_6', sql`(revoked_at IS NULL AND revoked_by IS NULL AND revocation_reason IS NULL) OR (revoked_at IS NOT NULL AND revoked_by IS NOT NULL AND nullif(btrim(revocation_reason),'') IS NOT NULL)`),
+  check('pos_offline_devices_rule_5', sql`last_receipt_sequence>=0`),
+  check('pos_offline_devices_rule_4', sql`last_received_sequence>=0`),
+  check('pos_offline_devices_rule_3', sql`grant_version>0`),
+  check('pos_offline_devices_rule_2', sql`key_thumbprint ~ '^[a-f0-9]{64}$'`),
+  check('pos_offline_devices_rule_1', sql`receipt_prefix ~ '^[0-9A-F]{8}$'`),
+  check('pos_offline_devices_rule_0', sql`btrim(label)<>''`),
   uniqueIndex('offline_active_installation').on(table.tenantId, table.installationId).where(sql`${table.revokedAt} IS NULL`),
   uniqueIndex('offline_active_key').on(table.tenantId, table.keyThumbprint).where(sql`${table.revokedAt} IS NULL`),
   foreignKey({
@@ -8622,11 +8641,14 @@ export const posOfflineCredentials = pgTable('pos_offline_credentials', {
   userHandle: text('user_handle').notNull(),
   rpId: text('rp_id').notNull(),
   origin: text('origin').notNull(),
-  signCount: bigint('sign_count', { mode: 'bigint' }).notNull().default(BigInt(0)),
+  signCount: bigint('sign_count', { mode: 'bigint' }).notNull().default(sql`0`),
   version: integer('version').notNull().default(1),
   registeredAt: timestamp('registered_at', { withTimezone: true }).notNull().defaultNow(),
   revokedAt: timestamp('revoked_at', { withTimezone: true }),
 }, table => [
+  check('pos_offline_credentials_rule_2', sql`version>0`),
+  check('pos_offline_credentials_rule_1', sql`sign_count>=0`),
+  check('pos_offline_credentials_rule_0', sql`algorithm=-7`),
   uniqueIndex('offline_personal_binding').on(table.tenantId, table.deviceId, table.userId).where(sql`${table.revokedAt} IS NULL`),
   uniqueIndex('offline_active_credential').on(table.rpId, table.credentialId).where(sql`${table.revokedAt} IS NULL`),
   foreignKey({
@@ -8668,6 +8690,12 @@ export const posOfflineGrants = pgTable('pos_offline_grants', {
   revokedAt: timestamp('revoked_at', { withTimezone: true }),
   revocationReason: text('revocation_reason'),
 }, table => [
+  check('pos_offline_grants_rule_5', sql`(revoked_at IS NULL AND revocation_reason IS NULL) OR (revoked_at IS NOT NULL AND nullif(btrim(revocation_reason),'') IS NOT NULL)`),
+  check('pos_offline_grants_rule_4', sql`expires_at>issued_at AND expires_at<=issued_at+interval '24 hours'`),
+  check('pos_offline_grants_rule_3', sql`idle_minutes>0`),
+  check('pos_offline_grants_rule_2', sql`grant_digest ~ '^[a-f0-9]{64}$'`),
+  check('pos_offline_grants_rule_1', sql`grant_version>0`),
+  check('pos_offline_grants_rule_0', sql`credential_version>0`),
   foreignKey({
     name: 'pos_offline_grants_tenant_id_fkey',
     columns: [table.tenantId],
@@ -8710,6 +8738,10 @@ export const posOfflineChallenges = pgTable('pos_offline_challenges', {
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   consumedAt: timestamp('consumed_at', { withTimezone: true }),
 }, table => [
+  check('pos_offline_challenges_rule_3', sql`(purpose IN ('enroll','credential_register','credential_assert','grant_issue','prepare','sync') AND session_digest IS NOT NULL) OR (purpose IN ('quarantine_upload','quarantine_ack') AND session_digest IS NULL AND binding ?& ARRAY['grantDigest','installationId','keyThumbprint','requestDigest'])`),
+  check('pos_offline_challenges_rule_2', sql`(device_id IS NULL)=(purpose='enroll')`),
+  check('pos_offline_challenges_rule_1', sql`session_digest ~ '^[a-f0-9]{64}$'`),
+  check('pos_offline_challenges_rule_0', sql`challenge_digest ~ '^[a-f0-9]{64}$'`),
   index('offline_challenge_expiry').on(table.expiresAt),
   foreignKey({
     name: 'pos_offline_challenges_tenant_id_fkey',
@@ -8736,6 +8768,7 @@ export const posOfflineChallenges = pgTable('pos_offline_challenges', {
 ])
 
 export const posOfflineActions = pgTable('pos_offline_actions', {
+  kitchenOrderId: uuid('kitchen_order_id'),
   id: uuid('id').primaryKey(),
   tenantId: uuid('tenant_id').notNull(),
   branchId: uuid('branch_id').notNull(),
@@ -8766,6 +8799,8 @@ export const posOfflineActions = pgTable('pos_offline_actions', {
   result: jsonb('result'),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, table => [
+  check('offline_batch_parent', sql`kitchen_order_id IS NULL OR restaurant_order_id IS NOT NULL`),
+  foreignKey({name:'offline_action_batch',columns:[table.tenantId,table.restaurantOrderId,table.kitchenOrderId],foreignColumns:[kitchenOrders.tenantId,kitchenOrders.restaurantOrderId,kitchenOrders.id]}),
   foreignKey({ name: 'pos_offline_actions_tenant_fk', columns: [table.tenantId], foreignColumns: [tenants.id] }).onDelete('cascade'),
   foreignKey({ name: 'pos_offline_actions_device_fk', columns: [table.tenantId, table.branchId, table.deviceId], foreignColumns: [posOfflineDevices.tenantId, posOfflineDevices.branchId, posOfflineDevices.id] }).onDelete('cascade'),
   foreignKey({ name: 'pos_offline_actions_grant_fk', columns: [table.tenantId, table.branchId, table.grantId], foreignColumns: [posOfflineGrants.tenantId, posOfflineGrants.branchId, posOfflineGrants.id] }).onDelete('cascade'),
@@ -8776,7 +8811,7 @@ export const posOfflineActions = pgTable('pos_offline_actions', {
   foreignKey({ name: 'pos_offline_actions_warehouse_fk', columns: [table.tenantId, table.branchId, table.warehouseId], foreignColumns: [warehouses.tenantId, warehouses.branchId, warehouses.id] }),
   foreignKey({ name: 'pos_offline_actions_order_fk', columns: [table.tenantId, table.branchId, table.restaurantOrderId], foreignColumns: [restaurantOrders.tenantId, restaurantOrders.branchId, restaurantOrders.id] }),
   check('pos_offline_actions_rule_0', sql`device_sequence > 0`),
-  check('pos_offline_actions_rule_1', sql`operation IN ('order.create','order.update','line.add','line.update','line.remove')`),
+  check('pos_offline_actions_rule_1', sql`operation IN ('order.create','order.update','line.add','line.update','line.remove','kitchen.send','kitchen.handoff')`),
   check('pos_offline_actions_rule_2', sql`origin IN ('online','offline')`),
   check('pos_offline_actions_rule_3', sql`command_digest ~ '^[0-9a-f]{64}$' AND (request_hash IS NULL OR request_hash ~ '^[0-9a-f]{64}$')`),
   check('pos_offline_actions_rule_4', sql`jsonb_typeof(depends_on)='array' AND jsonb_typeof(request_body)='object'`),

@@ -28,6 +28,7 @@ export function OfflineLock(props:Props) {
 
 function LockedPartition({locale,idleMinutes,unlock}:Props){
   const t=(locale==='ar'?ar:en).offlineRegister
+  const [states,update]=useState<import('@/lib/pos/offline/sync').Presentations>({})
   const [view,setView]=useState<View|null>(null)
   const [busy,setBusy]=useState(false)
   const [error,setError]=useState(false)
@@ -88,8 +89,8 @@ function LockedPartition({locale,idleMinutes,unlock}:Props){
     <h1>{view?.title ?? t.locked}</h1>
     {view && remaining!==undefined && <p>{remaining<=60 && t.warning} {t.remaining} {remaining}</p>}
     <Button className="min-h-[44px] min-w-[44px] rounded px-4" disabled={busy} onClick={view?lock:resume}>{view?t.lock:t.unlock}</Button>
-    {view?.register && <RegisterQueue register={view.register} locale={locale}/>}
-    {view?.register && <OfflineBills data={view.register.data} save={view.register.save} locale={locale}/>}
+    {view?.register && <RegisterQueue onBatches={update} register={view.register} locale={locale}/>}
+    {view?.register && <OfflineBills states={states} data={view.register.data} save={view.register.save} locale={locale}/>}
     {error && <p role="alert">{t.failed}</p>}
     {!view && <a className="block min-h-[44px]" href="/login">{t.recover}</a>}
   </section>

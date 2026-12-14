@@ -1,3 +1,4 @@
+import {revokeBindings} from './device'
 import { randomUUID } from 'node:crypto'
 import { NextResponse } from 'next/server'
 import { and,eq,inArray,isNull } from 'drizzle-orm'
@@ -127,6 +128,7 @@ export async function resolveGap(c:Context,request:Request,id:string,input:z.inf
     }
     const retire=input.decision==='retire'?{revokedAt:new Date(),revokedBy:c.userId,revocationReason:input.reason}:{}
     await c.db.update(devices).set({...retire,grantVersion:d.grantVersion+1,storageGap:null,lastSyncAt:null}).where(deviceWhere(c,id))
+    if(retire.revokedAt)await revokeBindings(c,id,retire.revokedAt,input.reason)
     await audit(c,id,{gap,decision:input.decision,reason:input.reason,evidence:input.evidence,decisionId:input.decisionId})
     return NextResponse.json({deviceId:id,decision:input.decision,requiresPreparation:true})
   })

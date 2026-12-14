@@ -110,7 +110,8 @@ export async function decide(c:Context,request:Request,params:Record<string,stri
        if(!order||order.status!=='open'||order.updatedAt.toISOString()!==cmd.baseVersion)return fail(409)
        await assertUnpaid(db,order)
        if(choice==='cancel'){
-         if((await kitchenProjection(db,order,true)).hasSent)return fail(409)
+         const kitchen=await kitchenProjection(db,order,true)
+         if(kitchen.hasSent||kitchen.kitchenOrders.some(batch=>batch.offlineDeliveryRequired))return fail(409)
          await releaseTable(db,order)
          await db.update(restaurantOrders).set({status:'cancelled',cancellationReason:input.reason,cancelledAt:new Date(),updatedAt:nextBillVersion})
            .where(and(eq(restaurantOrders.tenantId,tenantId),eq(restaurantOrders.id,order.id)))

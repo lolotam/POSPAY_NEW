@@ -52,6 +52,8 @@ export async function unlockPrepared(row:Prepared){
   const db=await openStore()
   try{
     const data=JSON.parse(await loadSnapshot(db,row,row.snapshotId,key))
+    // Only the authenticated snapshot can bind the key ring and unlock descriptor.
+    if(data.descriptor!==row.descriptor||JSON.stringify(data.publicKeys)!==JSON.stringify(row.publicKeys))throw Error('Register trust changed')
     const grant=await signedPayload<Partition & {jti:string,allowedActions:string[],membershipId:string|null,installationId:string,credentialId:string,deviceKeyThumbprint:string,credentialVersion:number,grantVersion:number,iat:number,exp:number,idleMinutes:number}>(data.grant,row.publicKeys,'offline-pos',location.origin)
     const {crv,kty,x,y}=row.installationPublicKey
     const material=new TextEncoder().encode(JSON.stringify({crv,kty,x,y}))
@@ -103,7 +105,7 @@ export async function unlockPrepared(row:Prepared){
         if(bill.status==='open'&&!bill.saleId)all.set(id,{...bill,clientOrderId:id,restaurantOrderId:bill.id,confirmedVersion:bill.updatedAt,localRevision:0})
       }
       const visible=mergeBills([...all.values()],local.bills,local.actions,snapshotId)
-      register={data:{currency:company.currency,bills:visible,menu,links,tables},db,q,
+      register={data:{kitchen:grant.allowedActions.includes('kitchen.send'),currency:company.currency,bills:visible,menu,links,tables},db,q,
         save:(bill,operation,body)=>accept(db,q,bill,operation,body)}
     }
     return {title:String(data.title),register,check,release:()=>db.close()}

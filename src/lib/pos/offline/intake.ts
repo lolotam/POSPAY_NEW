@@ -1,3 +1,4 @@
+import { registerOrigin } from '@/lib/http/tenant-host'
 import {randomBytes,privateDecrypt,createDecipheriv} from 'node:crypto'
 import {NextResponse} from 'next/server'
 import {and,eq,isNull} from 'drizzle-orm'
@@ -5,7 +6,7 @@ import {z} from 'zod'
 import {AbortWrite} from '@/lib/idempotency'
 import {withTenantTransaction} from '@/lib/db/tenant-context'
 import {systemTenant} from '@/lib/db/system-tenant'
-import {posOfflineGrants as grants,posOfflineDevices as devices,posOfflineChallenges as challenges,
+import {tenants,posOfflineGrants as grants,posOfflineDevices as devices,posOfflineChallenges as challenges,
  posOfflineActionEvents as events,posOfflineActions as actions} from '@/lib/db/schema'
 import type {requireBranchAccess} from '@/lib/branches/scope'
 import {validateBody} from '@/lib/validation/helpers'
@@ -52,10 +53,10 @@ function open(item:z.infer<typeof envelope>){
 }
 
 export async function intake(request:Request,mode:'issue'|'upload'|'ack',access:typeof requireBranchAccess){
- const origin=process.env.POS_OFFLINE_ORIGIN
+ const origin=registerOrigin(request)
  const reply=(value:object,status=200)=>NextResponse.json(value,{status,headers:{'Cache-Control':'private, no-store'}})
  try{
-   if(!origin?.startsWith('https://')||new URL(request.url).origin!==origin||request.headers.get('origin')!==origin)return fail()
+   if(!origin)return fail()
    if(Number(request.headers.get('content-length'))>2097152||(await request.clone().arrayBuffer()).byteLength>2097152)return fail(413)
    const parsed=await validateBody(request,z.union([issue,upload]),{keepNulls:true})
    if(!parsed.success)return parsed.response
@@ -68,6 +69,8 @@ export async function intake(request:Request,mode:'issue'|'upload'|'ack',access:
    if(!verified.success||verified.data.deviceId!==input.deviceId)return fail()
    const {tenantId,branchId,userId,deviceId,jti,installationId,deviceKeyThumbprint}=verified.data
    return await withTenantTransaction(systemTenant(tenantId,'Verify and retain sealed register evidence only'),async db=>{
+     const [owner]=await db.select({slug:tenants.slug}).from(tenants).where(eq(tenants.id,tenantId))
+     if(!owner||registerOrigin(request,owner.slug)!==origin)return fail()
      const [d]=await db.select().from(devices).where(and(eq(devices.tenantId,tenantId),eq(devices.branchId,branchId),eq(devices.id,deviceId))).for('update')
      const [g]=await db.select().from(grants).where(and(eq(grants.tenantId,tenantId),eq(grants.branchId,branchId),eq(grants.id,jti),
        eq(grants.deviceId,deviceId),eq(grants.userId,userId),eq(grants.grantDigest,grantDigest)))
@@ -119,7 +122,7 @@ export async function intake(request:Request,mode:'issue'|'upload'|'ack',access:
          results.push({receipt:token,actionId:row.id,received:true})
        }
      }
-     return mode==='upload'?reply({receipts:results},202):reply({results})
+     return mode==='upload'?reply({receipts:results},202):reply({results,publicKeys})
    })
  }catch(error){
    if(error instanceof AbortWrite)return error.response

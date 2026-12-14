@@ -14,12 +14,15 @@ it('conceals foreign openings and protects the original storage gap against unau
   expect((await call(ready,input)).ok).toBe(false)
   const gapId=crypto.randomUUID()
   await f.pg.query('update pos_offline_devices set storage_gap=$1 where tenant_id=$2 and id=$3',[{gapId,server:{device:1,receipt:0}},f.a.tenantId,deviceId])
-  const list=async()=> (await GET(new Request('https://register.test/api/pos/offline/devices?branchId='+f.a1.branchId))).json()
+  let host='kitchen-a.test'
+  const list=async()=> (await GET(new Request('https://kitchen-a.test/api/pos/offline/devices?branchId='+f.a1.branchId,{headers:{host}}))).json()
   expect((await list()).devices[0].storageGap.gapId).toBe(gapId)
   const body={gapId,decisionId:crypto.randomUUID(),decision:'retire',reason:'Confirmed loss',evidence:'Manager checklist'}
   login(f.foreign,f.b.tenantId)
+  host='kitchen-b.test'
   expect((await list()).devices).toEqual([])
   expect((await call(resolve,body,{deviceId})).ok).toBe(false)
+  host='kitchen-a.test'
   login(f.cashier,f.a.tenantId)
   expect((await call(resolve,body,{deviceId})).status).toBe(200)
   expect((await call(resolve,body,{deviceId})).status).toBe(200)

@@ -14,11 +14,14 @@ it('binds enrollment, move and retirement to the original installation, actor an
     const second=await enroll(f,pair())
     expect(second.receiptPrefix).not.toBe(first.receiptPrefix)
     const deviceId=first.deviceId
-    const list=()=>GET(new Request('https://register.test/api/pos/offline/devices?branchId='+f.a1.branchId))
+    let host='kitchen-a.test'
+  const list=()=>GET(new Request('https://kitchen-a.test/api/pos/offline/devices?branchId='+f.a1.branchId,{headers:{host}}))
     expect((await (await list()).json()).devices).toHaveLength(2)
     login(f.foreign,f.b.tenantId)
+  host='kitchen-b.test'
     expect((await (await list()).json()).devices).toHaveLength(0)
-    login(f.waiter,f.a.tenantId,'manager')
+    host='kitchen-a.test'
+  login(f.waiter,f.a.tenantId,'manager')
     expect((await call(transition,{...target,expectedGrantVersion:1,reason:'Move',...await prove(key,{deviceId,purpose:'prepare'})},{deviceId})).status).toBe(403)
     login(f.cashier,f.a.tenantId)
     const proof=await prove(key,{deviceId,purpose:'prepare'})
@@ -45,4 +48,20 @@ it('binds enrollment, move and retirement to the original installation, actor an
     expect((await list()).status).toBe(403)
     expect((await call(POST,{})).ok).toBe(false)
   } finally {await f.pg.close()}
+},120000)
+
+import {commands} from '@/lib/db/test-support/offline-commands'
+it.each(['revoke','move'])('retires all personal credentials and grants atomically during %s',async op=>{
+ const f=await commands()
+ try{
+   const {deviceId}=f
+   const target=op==='move'?{branchId:f.a2.branchId,posProfileId:f.openings[2].posProfileId,...await prove(f.key,{deviceId,purpose:'prepare'})}:{}
+   const res=await call(op==='move'?transition:revoke,{...target,expectedGrantVersion:1,reason:'Replace'},{deviceId})
+   expect(res.ok).toBe(true)
+   for(const table of ['pos_offline_credentials','pos_offline_grants']){
+     const query='select revoked_at is not null retired from '+table+' where tenant_id=$1 and device_id=$2'
+     expect((await f.pg.query(query,[f.a.tenantId,deviceId])).rows).toEqual([{retired:true}])
+     expect((await f.pg.query(query,[f.b.tenantId,deviceId])).rows).toEqual([])
+   }
+ }finally{await f.pg.close()}
 },120000)

@@ -9,7 +9,7 @@ BEGIN
   END IF;
 END $$;
 --> statement-breakpoint
-ALTER TABLE tenants ADD COLUMN pos_offline_settings_revision bigint NOT NULL DEFAULT 0 CHECK (pos_offline_settings_revision>=0);
+ALTER TABLE tenants ADD COLUMN pos_offline_settings_revision bigint NOT NULL DEFAULT 0 CONSTRAINT tenants_offline_revision_check CHECK (pos_offline_settings_revision>=0);
 --> statement-breakpoint
 CREATE UNIQUE INDEX offline_setting ON settings(tenant_id,key)
   WHERE key IN ('pos_offline_idle_minutes','pos_offline_customer_cap','pos_offline_device_cap');
@@ -28,13 +28,13 @@ CREATE TABLE pos_offline_devices (
   installation_id uuid NOT NULL DEFAULT gen_random_uuid(),
   activity_id uuid NOT NULL,
   pos_profile_id uuid NOT NULL,
-  label varchar(100) NOT NULL CHECK (btrim(label)<>''),
-  receipt_prefix varchar(8) NOT NULL CHECK (receipt_prefix ~ '^[0-9A-F]{8}$'),
+  label varchar(100) NOT NULL CONSTRAINT pos_offline_devices_rule_0 CHECK (btrim(label)<>''),
+  receipt_prefix varchar(8) NOT NULL CONSTRAINT pos_offline_devices_rule_1 CHECK (receipt_prefix ~ '^[0-9A-F]{8}$'),
   public_key jsonb NOT NULL,
-  key_thumbprint varchar(64) NOT NULL CHECK (key_thumbprint ~ '^[a-f0-9]{64}$'),
-  grant_version integer NOT NULL DEFAULT 1 CHECK (grant_version>0),
-  last_received_sequence bigint NOT NULL DEFAULT 0 CHECK (last_received_sequence>=0),
-  last_receipt_sequence bigint NOT NULL DEFAULT 0 CHECK (last_receipt_sequence>=0),
+  key_thumbprint varchar(64) NOT NULL CONSTRAINT pos_offline_devices_rule_2 CHECK (key_thumbprint ~ '^[a-f0-9]{64}$'),
+  grant_version integer NOT NULL DEFAULT 1 CONSTRAINT pos_offline_devices_rule_3 CHECK (grant_version>0),
+  last_received_sequence bigint NOT NULL DEFAULT 0 CONSTRAINT pos_offline_devices_rule_4 CHECK (last_received_sequence>=0),
+  last_receipt_sequence bigint NOT NULL DEFAULT 0 CONSTRAINT pos_offline_devices_rule_5 CHECK (last_receipt_sequence>=0),
   last_sync_at timestamptz,
   storage_gap jsonb,
   enrolled_by uuid NOT NULL,
@@ -45,7 +45,7 @@ CREATE TABLE pos_offline_devices (
   UNIQUE (tenant_id,id),
   UNIQUE (tenant_id,branch_id,id),
   UNIQUE (tenant_id,receipt_prefix),
-  CHECK ((revoked_at IS NULL AND revoked_by IS NULL AND revocation_reason IS NULL) OR
+  CONSTRAINT pos_offline_devices_rule_6 CHECK ((revoked_at IS NULL AND revoked_by IS NULL AND revocation_reason IS NULL) OR
     (revoked_at IS NOT NULL AND revoked_by IS NOT NULL AND nullif(btrim(revocation_reason),'') IS NOT NULL)),
   FOREIGN KEY (tenant_id,activity_id) REFERENCES activities(tenant_id,id) DEFERRABLE INITIALLY DEFERRED,
   FOREIGN KEY (tenant_id,activity_id,branch_id) REFERENCES branches(tenant_id,activity_id,id) DEFERRABLE INITIALLY DEFERRED,
@@ -79,12 +79,12 @@ CREATE TABLE pos_offline_credentials (
   user_id uuid NOT NULL,
   credential_id text NOT NULL,
   public_key bytea NOT NULL,
-  algorithm integer NOT NULL CHECK (algorithm=-7),
+  algorithm integer NOT NULL CONSTRAINT pos_offline_credentials_rule_0 CHECK (algorithm=-7),
   user_handle text NOT NULL,
   rp_id text NOT NULL,
   origin text NOT NULL,
-  sign_count bigint NOT NULL DEFAULT 0 CHECK (sign_count>=0),
-  version integer NOT NULL DEFAULT 1 CHECK (version>0),
+  sign_count bigint NOT NULL DEFAULT 0 CONSTRAINT pos_offline_credentials_rule_1 CHECK (sign_count>=0),
+  version integer NOT NULL DEFAULT 1 CONSTRAINT pos_offline_credentials_rule_2 CHECK (version>0),
   registered_at timestamptz NOT NULL DEFAULT now(),
   revoked_at timestamptz,
   UNIQUE (tenant_id,id),
@@ -119,12 +119,12 @@ CREATE TABLE pos_offline_grants (
   user_id uuid NOT NULL,
   membership_id uuid,
   credential_id uuid NOT NULL,
-  credential_version integer NOT NULL CHECK (credential_version>0),
-  grant_version integer NOT NULL CHECK (grant_version>0),
+  credential_version integer NOT NULL CONSTRAINT pos_offline_grants_rule_0 CHECK (credential_version>0),
+  grant_version integer NOT NULL CONSTRAINT pos_offline_grants_rule_1 CHECK (grant_version>0),
   signing_key_id varchar(64) NOT NULL,
-  grant_digest varchar(64) NOT NULL CHECK (grant_digest ~ '^[a-f0-9]{64}$'),
+  grant_digest varchar(64) NOT NULL CONSTRAINT pos_offline_grants_rule_2 CHECK (grant_digest ~ '^[a-f0-9]{64}$'),
   permissions jsonb NOT NULL,
-  idle_minutes integer NOT NULL CHECK (idle_minutes>0),
+  idle_minutes integer NOT NULL CONSTRAINT pos_offline_grants_rule_3 CHECK (idle_minutes>0),
   issued_at timestamptz NOT NULL DEFAULT now(),
   expires_at timestamptz NOT NULL,
   revoked_at timestamptz,
@@ -133,8 +133,8 @@ CREATE TABLE pos_offline_grants (
   UNIQUE (tenant_id,branch_id,id),
   FOREIGN KEY (tenant_id,branch_id,device_id) REFERENCES pos_offline_devices(tenant_id,branch_id,id) ON DELETE CASCADE,
   FOREIGN KEY (tenant_id,user_id) REFERENCES users(tenant_id,id) DEFERRABLE INITIALLY DEFERRED,
-  CHECK (expires_at>issued_at AND expires_at<=issued_at+interval '24 hours'),
-  CHECK ((revoked_at IS NULL AND revocation_reason IS NULL) OR
+  CONSTRAINT pos_offline_grants_rule_4 CHECK (expires_at>issued_at AND expires_at<=issued_at+interval '24 hours'),
+  CONSTRAINT pos_offline_grants_rule_5 CHECK ((revoked_at IS NULL AND revocation_reason IS NULL) OR
     (revoked_at IS NOT NULL AND nullif(btrim(revocation_reason),'') IS NOT NULL)),
   FOREIGN KEY (tenant_id,membership_id) REFERENCES account_tenants(tenant_id,id) DEFERRABLE INITIALLY DEFERRED,
   FOREIGN KEY (tenant_id,branch_id,device_id,user_id,credential_id)
@@ -165,8 +165,8 @@ CREATE TABLE pos_offline_challenges (
   user_id uuid NOT NULL,
   device_id uuid,
   purpose varchar(32) NOT NULL,
-  challenge_digest varchar(64) NOT NULL CHECK (challenge_digest ~ '^[a-f0-9]{64}$'),
-  session_digest varchar(64) CHECK (session_digest ~ '^[a-f0-9]{64}$'),
+  challenge_digest varchar(64) NOT NULL CONSTRAINT pos_offline_challenges_rule_0 CHECK (challenge_digest ~ '^[a-f0-9]{64}$'),
+  session_digest varchar(64) CONSTRAINT pos_offline_challenges_rule_1 CHECK (session_digest ~ '^[a-f0-9]{64}$'),
   binding jsonb NOT NULL,
   expires_at timestamptz NOT NULL,
   consumed_at timestamptz,
@@ -174,8 +174,8 @@ CREATE TABLE pos_offline_challenges (
   UNIQUE (tenant_id,branch_id,id),
   FOREIGN KEY (tenant_id,branch_id,device_id) REFERENCES pos_offline_devices(tenant_id,branch_id,id) ON DELETE CASCADE,
   FOREIGN KEY (tenant_id,user_id) REFERENCES users(tenant_id,id) ON DELETE CASCADE,
-  CHECK ((device_id IS NULL)=(purpose='enroll')),
-  CHECK ((purpose IN ('enroll','credential_register','credential_assert','grant_issue','prepare','sync') AND session_digest IS NOT NULL)
+  CONSTRAINT pos_offline_challenges_rule_2 CHECK ((device_id IS NULL)=(purpose='enroll')),
+  CONSTRAINT pos_offline_challenges_rule_3 CHECK ((purpose IN ('enroll','credential_register','credential_assert','grant_issue','prepare','sync') AND session_digest IS NOT NULL)
     OR (purpose IN ('quarantine_upload','quarantine_ack') AND session_digest IS NULL
       AND binding ?& ARRAY['grantDigest','installationId','keyThumbprint','requestDigest'])),
   FOREIGN KEY (tenant_id,branch_id) REFERENCES branches(tenant_id,id) ON DELETE CASCADE
@@ -215,7 +215,24 @@ CREATE UNIQUE INDEX offline_restaurant_orders_parent ON restaurant_orders(tenant
 --> statement-breakpoint
 CREATE UNIQUE INDEX offline_client_order ON restaurant_orders(tenant_id,client_order_id) WHERE client_order_id IS NOT NULL;
 --> statement-breakpoint
+ALTER TABLE kitchen_orders
+  ADD COLUMN offline_submitted_at timestamptz,
+  ADD COLUMN offline_handoff varchar(24),
+  ADD COLUMN offline_handoff_revision integer,
+  ADD COLUMN offline_handoff_digest varchar(64),
+  ADD COLUMN offline_handoff_at timestamptz,
+  ADD COLUMN offline_handoff_by uuid,
+  ADD COLUMN offline_delivery_required boolean NOT NULL DEFAULT false,
+  ADD CONSTRAINT ko_offline_owner UNIQUE (tenant_id,restaurant_order_id,id),
+  ADD CONSTRAINT ko_offline_actor FOREIGN KEY (tenant_id,offline_handoff_by) REFERENCES users(tenant_id,id) DEFERRABLE INITIALLY DEFERRED,
+  ADD CONSTRAINT ko_offline_state CHECK ((offline_submitted_at IS NULL AND offline_handoff IS NULL AND offline_handoff_revision IS NULL AND offline_handoff_digest IS NULL AND offline_handoff_at IS NULL AND offline_handoff_by IS NULL AND NOT offline_delivery_required) OR (offline_submitted_at IS NOT NULL AND offline_handoff IS NOT NULL AND offline_handoff IN ('unspecified','handed','not_handed','uncertain','resolved') AND offline_handoff_revision IS NOT NULL AND offline_handoff_revision > 0 AND offline_handoff_digest IS NOT NULL AND offline_handoff_digest ~ '^[a-f0-9]{64}$' AND offline_handoff_at IS NOT NULL AND offline_handoff_by IS NOT NULL AND offline_delivery_required = (offline_handoff IN ('unspecified','not_handed','uncertain'))));
+--> statement-breakpoint
+CREATE INDEX ko_offline_delivery ON kitchen_orders(tenant_id,restaurant_order_id,id) WHERE offline_delivery_required;
+--> statement-breakpoint
 CREATE TABLE pos_offline_actions (
+  kitchen_order_id uuid,
+  CONSTRAINT offline_action_batch FOREIGN KEY (tenant_id,restaurant_order_id,kitchen_order_id) REFERENCES kitchen_orders(tenant_id,restaurant_order_id,id) DEFERRABLE INITIALLY DEFERRED,
+  CONSTRAINT offline_batch_parent CHECK (kitchen_order_id IS NULL OR restaurant_order_id IS NOT NULL),
   id uuid NOT NULL PRIMARY KEY,
   tenant_id uuid NOT NULL,
   branch_id uuid NOT NULL,
@@ -255,7 +272,7 @@ CREATE TABLE pos_offline_actions (
   CONSTRAINT pos_offline_actions_warehouse_fk FOREIGN KEY (tenant_id,branch_id,warehouse_id) REFERENCES warehouses(tenant_id,branch_id,id) DEFERRABLE INITIALLY DEFERRED,
   CONSTRAINT pos_offline_actions_order_fk FOREIGN KEY (tenant_id,branch_id,restaurant_order_id) REFERENCES restaurant_orders(tenant_id,branch_id,id) DEFERRABLE INITIALLY DEFERRED,
   CONSTRAINT pos_offline_actions_rule_0 CHECK (device_sequence > 0),
-  CONSTRAINT pos_offline_actions_rule_1 CHECK (operation IN ('order.create','order.update','line.add','line.update','line.remove')),
+  CONSTRAINT pos_offline_actions_rule_1 CHECK (operation IN ('order.create','order.update','line.add','line.update','line.remove','kitchen.send','kitchen.handoff')),
   CONSTRAINT pos_offline_actions_rule_2 CHECK (origin IN ('online','offline')),
   CONSTRAINT pos_offline_actions_rule_3 CHECK (command_digest ~ '^[0-9a-f]{64}$' AND (request_hash IS NULL OR request_hash ~ '^[0-9a-f]{64}$')),
   CONSTRAINT pos_offline_actions_rule_4 CHECK (jsonb_typeof(depends_on)='array' AND jsonb_typeof(request_body)='object'),
@@ -276,7 +293,7 @@ CREATE POLICY branch_scope_policy ON pos_offline_actions AS RESTRICTIVE FOR ALL 
 --> statement-breakpoint
 REVOKE ALL ON pos_offline_actions FROM app_user;
 --> statement-breakpoint
-GRANT SELECT, INSERT, UPDATE (restaurant_order_id,confirmed_at,state,reason_code,result,updated_at) ON pos_offline_actions TO app_user;
+GRANT SELECT, INSERT, UPDATE (kitchen_order_id,restaurant_order_id,confirmed_at,state,reason_code,result,updated_at) ON pos_offline_actions TO app_user;
 --> statement-breakpoint
 CREATE UNIQUE INDEX offline_action_tenant ON pos_offline_actions(tenant_id,id);
 --> statement-breakpoint
@@ -391,8 +408,8 @@ CREATE INDEX offline_history ON pos_offline_action_events(tenant_id,branch_id,ac
 CREATE FUNCTION offline_guard_history() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   IF TG_TABLE_NAME='pos_offline_actions' THEN
-    IF (to_jsonb(OLD) - ARRAY['restaurant_order_id','confirmed_at','state','reason_code','result','updated_at'])
-       = (to_jsonb(NEW) - ARRAY['restaurant_order_id','confirmed_at','state','reason_code','result','updated_at'])
+    IF (to_jsonb(OLD) - ARRAY['kitchen_order_id','restaurant_order_id','confirmed_at','state','reason_code','result','updated_at'])
+       = (to_jsonb(NEW) - ARRAY['kitchen_order_id','restaurant_order_id','confirmed_at','state','reason_code','result','updated_at'])
        AND OLD.state NOT IN ('confirmed','resolved') THEN RETURN NEW; END IF;
   ELSIF TG_TABLE_NAME='pos_offline_reviews' THEN
     IF NEW.revision=OLD.revision+1 AND OLD.resolved_at IS NULL THEN RETURN NEW; END IF;
@@ -405,3 +422,22 @@ CREATE TRIGGER offline_history_update BEFORE UPDATE ON pos_offline_actions FOR E
 CREATE TRIGGER offline_history_update BEFORE UPDATE ON pos_offline_reviews FOR EACH ROW EXECUTE FUNCTION offline_guard_history();
 --> statement-breakpoint
 CREATE TRIGGER offline_history_update BEFORE UPDATE ON pos_offline_action_events FOR EACH ROW EXECUTE FUNCTION offline_guard_history();
+
+--> statement-breakpoint
+GRANT UPDATE (expires_at) ON pos_offline_challenges TO app_user;
+--> statement-breakpoint
+-- Preserve recent consumed assertions until the five-minute issuance window closes.
+CREATE FUNCTION public.cleanup_offline_challenges() RETURNS void
+LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  DELETE FROM public.pos_offline_challenges c
+  USING (
+    SELECT tenant_id,id FROM public.pos_offline_challenges
+    WHERE expires_at <= now() AND (consumed_at IS NULL OR consumed_at <= now() - interval '5 minutes')
+    ORDER BY expires_at LIMIT 256 FOR UPDATE SKIP LOCKED
+  ) expired
+  WHERE c.tenant_id = expired.tenant_id AND c.id = expired.id
+$$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.cleanup_offline_challenges() FROM PUBLIC;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION public.cleanup_offline_challenges() TO app_user;

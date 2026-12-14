@@ -182,3 +182,6 @@ export async function quickPrint(
   if(current && !current())return false
   return printPrepared(title, content, locale, settings)
 }
+
+// The standalone register has no online company provider. Share its frozen print path.
+export {printTicket as printOfflineKitchenTicket} from '@/lib/pos/offline/documents'

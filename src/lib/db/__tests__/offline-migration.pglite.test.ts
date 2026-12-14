@@ -35,7 +35,12 @@ it('refuses duplicates and rolls back schema, policies and migration bookkeeping
     await expect(migrate(true)).rejects.toThrow('interrupted')
     expect((await pg.query(history)).rows).toEqual(before)
     expect((await pg.query("select coalesce(to_regclass('pos_offline_devices'),to_regclass('pos_offline_actions'),to_regclass('pos_offline_reviews'),to_regclass('pos_offline_action_events')) as t")).rows).toEqual([{t:null}])
+    expect((await pg.query("select column_name from information_schema.columns where table_name='kitchen_orders' and column_name='offline_handoff'")).rows).toEqual([])
     await migrate(false)
+    expect((await pg.query("select column_name from information_schema.columns where table_name='kitchen_orders' and column_name like 'offline_%'")).rows).toHaveLength(7)
+    expect((await pg.query("select column_default from information_schema.columns where table_name='kitchen_orders' and column_name='offline_delivery_required'")).rows).toEqual([{column_default:'false'}])
+    expect((await pg.query("select indexname from pg_indexes where tablename='kitchen_orders' and indexname='ko_offline_delivery'")).rows).toHaveLength(1)
+    expect((await pg.query("select conname from pg_constraint where conname in ('ko_offline_actor','offline_action_batch') and condeferrable")).rows).toHaveLength(2)
     expect((await pg.query('select pos_offline_settings_revision as r from tenants')).rows).toEqual([{r:0}])
     for(const key of ['idle_minutes','customer_cap','device_cap']){
       const add=()=>pg.query('insert into settings(tenant_id,key) select id,$1 from tenants',['pos_offline_'+key])
@@ -80,3 +85,16 @@ it('replays from empty and isolates branch and tenant references under app_user'
     }
   }finally{await pg.close()}
 },60000)
+
+it('names each offline SQL check and records it in the schema and snapshot',()=>{
+ const migration=readFileSync('drizzle/'+tag+'.sql','utf8').split('\n').filter(line=>!line.includes('WITH CHECK')).join('\n')
+ const checks=[...migration.matchAll(/CONSTRAINT (\w+) CHECK \(/g)].map(match=>match[1])
+ expect(checks.length).toBe(migration.match(/\bCHECK \(/g)?.length)
+ const snapshot=JSON.parse(readFileSync('drizzle/meta/0169_snapshot.json','utf8'))
+ const names=Object.values(snapshot.tables as Record<string,{checkConstraints:object}>).flatMap(table=>Object.keys(table.checkConstraints))
+ const schema=readFileSync('src/lib/db/schema.ts','utf8')
+ for(const name of checks){
+   expect(names).toContain(name)
+   expect(schema).toContain("check('"+name+"'")
+ }
+})

@@ -164,7 +164,7 @@ export async function prepare(tenantId:string,userId:string,openingId:string,loc
   const installationId=grant.installationId
   const old=await readRecord<Installation>('installation',[tenantId,installationId])
   const counters=old?.counters ?? {device:0,receipt:0}
-  const text=JSON.stringify({...data,recovery:result.recoveryKey,recoveryId:result.recoveryKeyId,grant:result.grant,title:data.content.company.name,lastCompleteSync:Date.parse(data.serverTime)})
+  const text=JSON.stringify({...data,publicKeys:result.publicKeys,descriptor:verified.descriptor,recovery:result.recoveryKey,recoveryId:result.recoveryKeyId,grant:result.grant,title:data.content.company.name,lastCompleteSync:Date.parse(data.serverTime)})
   const db=await openStore()
   try{
     const writer=crypto.randomUUID()

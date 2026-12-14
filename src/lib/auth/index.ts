@@ -1,4 +1,3 @@
-import { offlineCompanyLogin } from '@/lib/auth/session-manager'
 import NextAuth from 'next-auth'
 import Credentials from 'next-auth/providers/credentials'
 import bcrypt from 'bcryptjs'
@@ -13,6 +12,7 @@ import { isAccountActive } from '@/lib/auth/account-status'
 import { COMPANY_TRANSFER_AUDIENCE } from '@/lib/auth/token-audience'
 import { consumeTransferTokenId } from '@/lib/auth/transfer-token'
 import { isPlanPastGrace } from '@/lib/billing/plan-expiry'
+import { offlineCompanyLogin } from '@/lib/auth/session-manager'
 import { systemTenant } from '@/lib/db/system-tenant'
 
 // ---------------------------------------------------------------------------
@@ -62,7 +62,6 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         email: { label: 'Email', type: 'email' },
         password: { label: 'Password', type: 'password' },
         tenantSlug: { label: 'Tenant', type: 'text' },
-        offlineDeviceId: { label: 'Register', type: 'text' },
       },
       async authorize(credentials, request) {
         if (!credentials?.email || !credentials?.password) {
@@ -196,7 +195,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
             mode: 'company' as const,
             // The version of the sessions of the person at the moment of the sign-in.
             sessionVersion: user.sessionVersion,
-            offlineSignIn: credentials.offlineDeviceId ? offlineCompanyLogin(credentials.offlineDeviceId) : undefined,
+            offlineSignIn: offlineCompanyLogin((credentials as { offlineDeviceId?: unknown }).offlineDeviceId),
             sessionToken: crypto.randomBytes(32).toString('hex'),
             _sessionMeta: { ip: reqIp, userAgent: reqUserAgent },
           }
@@ -678,7 +677,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         session.user.logoUrl = token.logoUrl as string | undefined
         session.user.avatarUrl = token.avatarUrl as string | undefined
         session.user.sessionToken = token.sessionToken as string | undefined
-        session.user.offlineSignIn = token.offlineSignIn as CompanySession['user']['offlineSignIn']
+        ;(session.user as unknown as CompanySession['user']).offlineSignIn = token.offlineSignIn as CompanySession['user']['offlineSignIn']
         // The version of the sessions this session was signed with: the realtime
         // token is bound to it, so a token minted before a revoke cannot open a
         // connection after it.
@@ -740,7 +739,6 @@ declare module 'next-auth' {
       logoUrl?: string
       avatarUrl?: string
       sessionToken?: string
-    offlineSignIn?: { deviceId: string, issuedAt: number, proof: string }
       /** The version of the sessions (users.session_version) the session was signed with. */
       sessionVersion?: number
     }
@@ -766,7 +764,6 @@ declare module 'next-auth' {
     logoUrl?: string
     avatarUrl?: string
     sessionToken?: string
-    offlineSignIn?: { deviceId: string, issuedAt: number, proof: string }
   }
 }
 

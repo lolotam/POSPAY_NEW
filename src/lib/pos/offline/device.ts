@@ -1,3 +1,4 @@
+import { registerOrigin } from '@/lib/http/tenant-host'
 import { withDeferredEffects,flushEffects } from '@/lib/effects/scope'
 import { createHash, randomBytes, createPublicKey, verify } from 'node:crypto'
 import { NextResponse } from 'next/server'
@@ -9,7 +10,7 @@ import { BranchScopeError } from '@/lib/branches/errors'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { withAuthTenantTransaction } from '@/lib/db/with-auth-tenant'
 import { accounts, users, tenants, activities, branches, posProfiles, posProfileUsers,
-  posOfflineDevices as devices, posOfflineChallenges as challenges } from '@/lib/db/schema'
+  posOfflineCredentials as credentials, posOfflineGrants as grants, posOfflineDevices as devices, posOfflineChallenges as challenges } from '@/lib/db/schema'
 import { AbortWrite, hashRequest, parseIdempotencyKey, resolveMembership, runIdempotentWrite } from '@/lib/idempotency'
 import { logActivityTx } from '@/lib/utils/activity-log'
 import type { z } from 'zod'
@@ -33,16 +34,15 @@ export interface Context {
 export async function authenticated(request: Request, access: typeof requireBranchAccess, work: (c: Context) => Promise<Response>) {
   let response: Response
   try {
-    const origin = new URL(request.url).origin
-    if (!origin.startsWith('https://') || origin !== process.env.POS_OFFLINE_ORIGIN ||
-        (request.method !== 'GET' && request.headers.get('origin') !== origin)) fail()
     const pending = await withDeferredEffects(()=>withAuthTenantTransaction(async (session, db) => {
       const { tenantId, accountId, sessionToken } = session.user
       if (!sessionToken) return fail(401)
-      const [actor] = await db.select({ id: users.id, accountId: users.accountId, version: users.sessionVersion })
+      const [actor] = await db.select({ slug: tenants.slug, id: users.id, accountId: users.accountId, version: users.sessionVersion })
         .from(users).innerJoin(tenants,eq(tenants.id,users.tenantId))
         .where(and(eq(users.tenantId,tenantId),eq(users.id,session.user.id),eq(users.isActive,true),eq(tenants.status,'active')))
       if (!actor || actor.accountId !== (accountId ?? null) || actor.version !== session.user.sessionVersion) return fail(403,'USER_INACTIVE')
+      const origin = registerOrigin(request, actor.slug)
+      if (!origin) return fail()
       const member = await resolveMembership(db,accountId,tenantId)
       if (accountId) {
         const [account] = await db.select({ id:accounts.id }).from(accounts).where(and(eq(accounts.id,accountId),eq(accounts.isActive,true)))
@@ -173,6 +173,13 @@ export async function enroll(c:Context,request:Request,input:z.infer<typeof enro
   })
 }
 
+export async function revokeBindings(c:Context,id:string,revokedAt:Date,revocationReason:string){
+  await c.db.update(credentials).set({revokedAt}).where(and(eq(credentials.tenantId,c.tenantId),
+    eq(credentials.deviceId,id),isNull(credentials.revokedAt)))
+  await c.db.update(grants).set({revokedAt,revocationReason}).where(and(eq(grants.tenantId,c.tenantId),
+    eq(grants.deviceId,id),isNull(grants.revokedAt)))
+}
+
 export async function retire(c:Context,request:Request,id:string,input:z.infer<typeof transition>|z.infer<typeof retirement>){
   admin(c)
   const old=await locked(c,id,true)
@@ -185,6 +192,7 @@ export async function retire(c:Context,request:Request,id:string,input:z.infer<t
     }
     const grantVersion=old.grantVersion+1, revokedAt=new Date()
     await c.db.update(devices).set({grantVersion,revokedAt,revokedBy:c.userId,revocationReason:input.reason}).where(deviceWhere(c,id))
+    await revokeBindings(c,id,revokedAt,input.reason)
     await audit(c,id,{reason:input.reason,grantVersion,branchId:old.branchId})
     if('branchId' in input)return insert(c,{branchId:input.branchId,posProfileId:input.posProfileId,label:old.label,
       publicKey:old.publicKey,keyThumbprint:old.keyThumbprint},old)

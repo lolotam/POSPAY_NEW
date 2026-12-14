@@ -1,0 +1,42 @@
+'use client'
+import {useState} from 'react'
+import {Button} from '@ui-sdk/react/button'
+import {ticketHtml,ticketLines,printTicket} from '@/lib/pos/offline/documents'
+import {canPresent,type LocalBatch,type Handoff} from '@/lib/pos/offline/queue'
+import en from '../../../messages/en/restaurant.json'
+import ar from '../../../messages/ar/restaurant.json'
+import pe from '../../../messages/en/print.json'
+import pa from '../../../messages/ar/print.json'
+
+export function OfflineTicket({batch,locale,report,tablet,frozen=false,confirmed=false,inFlight=false}:{
+ batch:LocalBatch,locale:string,report:(choice:Handoff)=>Promise<void>,tablet?:boolean,frozen?:boolean,confirmed?:boolean,inFlight?:boolean
+}){
+ const t=(locale==='ar'?ar:en).offlineKitchen
+ const labels=(locale==='ar'?pa:pe).offlineKitchen
+ const [busy,setBusy]=useState(false)
+ const [error,setError]=useState(false)
+ const state=batch.history.at(-1)!.disposition
+ const screenOnly=tablet??(/iPad|iPhone|Android/.test(navigator.userAgent)||navigator.maxTouchPoints>1)
+ const original=canPresent(batch,inFlight||confirmed||frozen)
+ async function print(){
+   const target=window.open('','_blank')
+   if(!target){setError(true);return}
+   setBusy(true);setError(false)
+   try{
+     if(original)await report('uncertain')
+     await printTicket(target,ticketHtml(batch,locale,!original))
+   }catch{target.close();setError(true)}finally{setBusy(false)}
+ }
+ const control='min-h-[44px] min-w-[44px] rounded border px-3'
+ return <section className="space-y-2 break-words border-t p-2" data-testid="offline-ticket">
+   <h3>{labels.title} {!original&&labels.copy}</h3>
+   <p role="status">{confirmed?t.confirmed:t.saved} · {t[state]}</p>
+   {ticketLines(batch).map((line,i)=><p key={i}><bdi>{line}</bdi></p>)}
+   {error&&<p role="alert">{labels.failed}</p>}
+   <div className="flex flex-wrap gap-2">
+     {!screenOnly&&<Button disabled={busy||inFlight} className={control} onClick={print}>{labels.print}</Button>}
+     {(['handed','not_handed','uncertain'] as const).map(choice=><Button className={control} key={choice}
+       disabled={busy||state===choice||state==='handed'} onClick={()=>void Promise.resolve(report(choice)).catch(()=>setError(true))}>{t[choice]}</Button>)}
+   </div>
+ </section>
+}

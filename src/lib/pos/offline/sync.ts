@@ -51,7 +51,7 @@ export async function sendBatch(ids:string[],send:()=>Promise<{actionId:string,o
  return Object.fromEntries(ids.map(id=>[id,responses.find(row=>row.actionId===id)?.outcome??'unknown']))
 }
 
-import {hashRecord,restore,signRecord,type QueueContext,type Stored} from './queue'
+import {freezeBatch,type LocalBatch,hashRecord,restore,signRecord,type QueueContext,type Stored} from './queue'
 import {partitionKey,seal,type Envelope} from './crypto'
 import {completed} from './store'
 
@@ -77,8 +77,13 @@ export function pendingBatch(actions:Pending[]){
  }
  return ready
 }
-async function record(db:IDBDatabase,q:QueueContext,rows:Result[],manifests?:Map<string,Envelope>){
- const tx=db.transaction('actions','readwrite',{durability:'strict'})
+async function record(db:IDBDatabase,q:QueueContext,rows:Result[],manifests?:Map<string,Envelope>,revisions?:Map<string,number>){
+ const tx=db.transaction(revisions?['actions','bills']:['actions'],'readwrite',{durability:'strict'})
+ // A new handoff between signing and publication invalidates the whole freeze.
+ for(const [id,revision] of revisions??[]){
+   const check=tx.objectStore('bills').get([...partitionKey(q.scope),id])
+   check.onsuccess=()=>{if(check.result?.revision!==revision)tx.abort()}
+ }
  const store=tx.objectStore('actions')
  for(const row of rows){
    const key=[...partitionKey(q.scope),row.actionId]
@@ -136,13 +141,26 @@ export async function syncOnce(db:IDBDatabase,q:QueueContext,signal:AbortSignal,
  const chains=[]
  const manifests=new Map<string,Envelope>()
  for(const [id,existing] of selected){
-   if(existing){chains.push(JSON.parse(existing));continue}
    const group=actions.filter(a=>a.clientOrderId===id)
+   if(existing){
+     const prior=JSON.parse(existing)
+     chains.push(prior.chain??prior)
+     for(const item of group)if(prior.frozen?.[item.actionId])item.frozen=prior.frozen[item.actionId]
+     continue
+   }
+   const frozen:Record<string,Command['frozen']>={}
+   for(const item of group){
+     if(item.operation!=='kitchen.send')continue
+     const batch=saved.bills.find(b=>b.clientOrderId===id)?.batches?.find(b=>b.batchId===(item.body as LocalBatch).batchId)
+     if(!batch)throw Error('Incomplete handoff history')
+     item.frozen=await freezeBatch(batch,q.signingKey)
+     frozen[item.actionId]=item.frozen
+   }
    const chain=boundary(group)
    const digest=await hashRecord(chain)
    const signed={...chain,digest,signature:await signRecord(q.signingKey,digest)}
    chains.push(signed)
-   const box=await seal(q.scope,'manifest:'+id,q.key,JSON.stringify(signed))
+   const box=await seal(q.scope,'manifest:'+id,q.key,JSON.stringify({chain:signed,frozen}))
    for(const a of group)manifests.set(a.actionId,box)
  }
  async function post(path:string,body:object){
@@ -152,10 +170,12 @@ export async function syncOnce(db:IDBDatabase,q:QueueContext,signal:AbortSignal,
    if(!response.ok)throw Object.assign(Error('Retry'),{retryAfter:Number(response.headers.get('Retry-After'))||0})
    return response.json()
  }
+ if(new TextEncoder().encode(JSON.stringify({chains,actions})).length>2096000)throw Error('Batch too large')
  const {deviceId}=q.scope
  const {challenge,challengeId}=await post('challenges',{deviceId,purpose:'sync'})
  const deviceProof=await signRecord(q.signingKey,challenge)
- await record(db,q,actions.map(a=>({actionId:a.actionId,outcome:'uploading'})),manifests)
+ await record(db,q,actions.map(a=>({actionId:a.actionId,outcome:'uploading'})),manifests,
+   new Map(saved.bills.filter(b=>selected.has(b.clientOrderId)&&!selected.get(b.clientOrderId)).map(b=>[b.clientOrderId,b.localRevision])))
  let durable=false
  try{
    await changed?.()
@@ -198,4 +218,27 @@ export function uploader(db:IDBDatabase,q:QueueContext,notify:(failed?:boolean)=
  window.addEventListener('focus',run)
  void run()
  return {run,stop(){controller.abort();clearTimeout(timer);window.removeEventListener('online',run);window.removeEventListener('focus',run)}}
+}
+
+// Only persisted kitchen projections establish delivery. Event copies may
+// race a newer revision returned by a reconnect read.
+export function deliveryQueue<T extends {id:string,offlineDeliveryRequired:boolean,offlineHandoffRevision:number}>(rows:T[]){
+ const unique=new Map<string,T>()
+ for(const row of rows){
+   const old=unique.get(row.id)
+   if(!old||old.offlineHandoffRevision<=row.offlineHandoffRevision)unique.set(row.id,row)
+ }
+ const all=[...unique.values()]
+ return {outstanding:all.filter(row=>row.offlineDeliveryRequired),history:all.filter(row=>!row.offlineDeliveryRequired)}
+}
+
+export type Presentations=Record<string,'original'|'copy'|'uploading'|'confirmed'>
+export function presentationState(actions:{operation:string,body:object,state:string,manifest?:string}[]){
+ const result:Presentations={}
+ for(const action of actions){
+   if(action.operation!=='kitchen.send')continue
+   result[(action.body as LocalBatch).batchId]=action.state==='confirmed'?'confirmed':
+     action.state==='uploading'?'uploading':action.manifest||action.state!=='queued'?'copy':'original'
+ }
+ return result
 }

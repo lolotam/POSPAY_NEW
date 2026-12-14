@@ -11,6 +11,12 @@ for(const lang of ['en','ar']){
    await page.context().setOffline(true)
    await page.reload()
    await expect(page.getByTestId('offline-queue')).toHaveCount(0)
+   await expect(page.getByTestId('offline-ticket')).toHaveCount(0)
+   await expect(page.getByTestId('offline-delivery')).toHaveCount(0)
+   await page.context().setOffline(false)
+   await page.reload()
+   await expect(page.getByRole('heading')).toBeVisible()
+   await expect(page.getByTestId('offline-ticket')).toHaveCount(0)
    await expect(page.locator('input')).toHaveCount(0)
  })
 }

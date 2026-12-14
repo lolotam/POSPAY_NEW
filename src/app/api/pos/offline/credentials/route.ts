@@ -1,3 +1,4 @@
+import {attemptOnce} from '@/lib/pos/offline/webauthn'
 import { requireBranchAccess } from '@/lib/branches/scope'
 import { authenticated, locked, retry } from '@/lib/pos/offline/device'
 import { fresh, person } from '@/lib/pos/offline/webauthn'
@@ -12,6 +13,6 @@ export async function POST(request: Request) {
     fresh(c, device)
     // Retries of a lost registration response share the ceremony identity.
     const ceremony = new Request(request.url, { headers: { 'Idempotency-Key': parsed.data.challengeId } })
-    return retry(c, ceremony, 'offline.credential', device.branchId, parsed.data, () => person(c, parsed.data))
+    return attemptOnce(c,parsed.data.challengeId,()=>retry(c, ceremony, 'offline.credential', device.branchId, parsed.data, () => person(c, parsed.data)))
   })
 }

@@ -16203,6 +16203,49 @@
       "name": "kitchen_orders",
       "schema": "",
       "columns": {
+        "offline_submitted_at": {
+          "name": "offline_submitted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "offline_handoff": {
+          "name": "offline_handoff",
+          "type": "varchar(24)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "offline_handoff_revision": {
+          "name": "offline_handoff_revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "offline_handoff_digest": {
+          "name": "offline_handoff_digest",
+          "type": "varchar(64)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "offline_handoff_at": {
+          "name": "offline_handoff_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "offline_handoff_by": {
+          "name": "offline_handoff_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "offline_delivery_required": {
+          "name": "offline_delivery_required",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "id": {
           "name": "id",
           "type": "uuid",
@@ -16270,6 +16313,34 @@
         }
       },
       "indexes": {
+        "ko_offline_delivery": {
+          "name": "ko_offline_delivery",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "restaurant_order_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "offline_delivery_required",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "ko_reconcile": {
           "name": "ko_reconcile",
           "columns": [
@@ -16312,6 +16383,21 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
+        "ko_offline_actor": {
+          "name": "ko_offline_actor",
+          "tableFrom": "kitchen_orders",
+          "tableTo": "users",
+          "columnsFrom": [
+            "tenant_id",
+            "offline_handoff_by"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
         "ko_order_fk": {
           "name": "ko_order_fk",
           "tableFrom": "kitchen_orders",
@@ -16330,6 +16416,15 @@
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
+        "ko_offline_owner": {
+          "name": "ko_offline_owner",
+          "nullsNotDistinct": false,
+          "columns": [
+            "tenant_id",
+            "restaurant_order_id",
+            "id"
+          ]
+        },
         "kitchenOrders_tenant_id_id_key": {
           "name": "kitchenOrders_tenant_id_id_key",
           "nullsNotDistinct": false,
@@ -16350,6 +16445,10 @@
       },
       "policies": {},
       "checkConstraints": {
+        "ko_offline_state": {
+          "name": "ko_offline_state",
+          "value": "(offline_submitted_at IS NULL AND offline_handoff IS NULL AND offline_handoff_revision IS NULL AND offline_handoff_digest IS NULL AND offline_handoff_at IS NULL AND offline_handoff_by IS NULL AND NOT offline_delivery_required) OR (offline_submitted_at IS NOT NULL AND offline_handoff IS NOT NULL AND offline_handoff IN ('unspecified','handed','not_handed','uncertain','resolved') AND offline_handoff_revision IS NOT NULL AND offline_handoff_revision > 0 AND offline_handoff_digest IS NOT NULL AND offline_handoff_digest ~ '^[a-f0-9]{64}$' AND offline_handoff_at IS NOT NULL AND offline_handoff_by IS NOT NULL AND offline_delivery_required = (offline_handoff IN ('unspecified','not_handed','uncertain')))"
+        },
         "ko_number": {
           "name": "ko_number",
           "value": "\"kitchen_orders\".\"batch_no\" > 0"
@@ -22999,6 +23098,12 @@
       "name": "pos_offline_actions",
       "schema": "",
       "columns": {
+        "kitchen_order_id": {
+          "name": "kitchen_order_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "id": {
           "name": "id",
           "type": "uuid",
@@ -23453,6 +23558,23 @@
         }
       },
       "foreignKeys": {
+        "offline_action_batch": {
+          "name": "offline_action_batch",
+          "tableFrom": "pos_offline_actions",
+          "tableTo": "kitchen_orders",
+          "columnsFrom": [
+            "tenant_id",
+            "restaurant_order_id",
+            "kitchen_order_id"
+          ],
+          "columnsTo": [
+            "tenant_id",
+            "restaurant_order_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
         "pos_offline_actions_tenant_fk": {
           "name": "pos_offline_actions_tenant_fk",
           "tableFrom": "pos_offline_actions",
@@ -23603,13 +23725,17 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
+        "offline_batch_parent": {
+          "name": "offline_batch_parent",
+          "value": "kitchen_order_id IS NULL OR restaurant_order_id IS NOT NULL"
+        },
         "pos_offline_actions_rule_0": {
           "name": "pos_offline_actions_rule_0",
           "value": "device_sequence > 0"
         },
         "pos_offline_actions_rule_1": {
           "name": "pos_offline_actions_rule_1",
-          "value": "operation IN ('order.create','order.update','line.add','line.update','line.remove')"
+          "value": "operation IN ('order.create','order.update','line.add','line.update','line.remove','kitchen.send','kitchen.handoff')"
         },
         "pos_offline_actions_rule_2": {
           "name": "pos_offline_actions_rule_2",
@@ -23802,7 +23928,24 @@
         }
       },
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "pos_offline_challenges_rule_3": {
+          "name": "pos_offline_challenges_rule_3",
+          "value": "(purpose IN ('enroll','credential_register','credential_assert','grant_issue','prepare','sync') AND session_digest IS NOT NULL) OR (purpose IN ('quarantine_upload','quarantine_ack') AND session_digest IS NULL AND binding ?& ARRAY['grantDigest','installationId','keyThumbprint','requestDigest'])"
+        },
+        "pos_offline_challenges_rule_2": {
+          "name": "pos_offline_challenges_rule_2",
+          "value": "(device_id IS NULL)=(purpose='enroll')"
+        },
+        "pos_offline_challenges_rule_1": {
+          "name": "pos_offline_challenges_rule_1",
+          "value": "session_digest ~ '^[a-f0-9]{64}$'"
+        },
+        "pos_offline_challenges_rule_0": {
+          "name": "pos_offline_challenges_rule_0",
+          "value": "challenge_digest ~ '^[a-f0-9]{64}$'"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.pos_offline_credentials": {
@@ -24035,7 +24178,20 @@
         }
       },
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "pos_offline_credentials_rule_2": {
+          "name": "pos_offline_credentials_rule_2",
+          "value": "version>0"
+        },
+        "pos_offline_credentials_rule_1": {
+          "name": "pos_offline_credentials_rule_1",
+          "value": "sign_count>=0"
+        },
+        "pos_offline_credentials_rule_0": {
+          "name": "pos_offline_credentials_rule_0",
+          "value": "algorithm=-7"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.pos_offline_devices": {
@@ -24338,7 +24494,36 @@
         }
       },
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "pos_offline_devices_rule_6": {
+          "name": "pos_offline_devices_rule_6",
+          "value": "(revoked_at IS NULL AND revoked_by IS NULL AND revocation_reason IS NULL) OR (revoked_at IS NOT NULL AND revoked_by IS NOT NULL AND nullif(btrim(revocation_reason),'') IS NOT NULL)"
+        },
+        "pos_offline_devices_rule_5": {
+          "name": "pos_offline_devices_rule_5",
+          "value": "last_receipt_sequence>=0"
+        },
+        "pos_offline_devices_rule_4": {
+          "name": "pos_offline_devices_rule_4",
+          "value": "last_received_sequence>=0"
+        },
+        "pos_offline_devices_rule_3": {
+          "name": "pos_offline_devices_rule_3",
+          "value": "grant_version>0"
+        },
+        "pos_offline_devices_rule_2": {
+          "name": "pos_offline_devices_rule_2",
+          "value": "key_thumbprint ~ '^[a-f0-9]{64}$'"
+        },
+        "pos_offline_devices_rule_1": {
+          "name": "pos_offline_devices_rule_1",
+          "value": "receipt_prefix ~ '^[0-9A-F]{8}$'"
+        },
+        "pos_offline_devices_rule_0": {
+          "name": "pos_offline_devices_rule_0",
+          "value": "btrim(label)<>''"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.pos_offline_grants": {
@@ -24555,7 +24740,32 @@
         }
       },
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "pos_offline_grants_rule_5": {
+          "name": "pos_offline_grants_rule_5",
+          "value": "(revoked_at IS NULL AND revocation_reason IS NULL) OR (revoked_at IS NOT NULL AND nullif(btrim(revocation_reason),'') IS NOT NULL)"
+        },
+        "pos_offline_grants_rule_4": {
+          "name": "pos_offline_grants_rule_4",
+          "value": "expires_at>issued_at AND expires_at<=issued_at+interval '24 hours'"
+        },
+        "pos_offline_grants_rule_3": {
+          "name": "pos_offline_grants_rule_3",
+          "value": "idle_minutes>0"
+        },
+        "pos_offline_grants_rule_2": {
+          "name": "pos_offline_grants_rule_2",
+          "value": "grant_digest ~ '^[a-f0-9]{64}$'"
+        },
+        "pos_offline_grants_rule_1": {
+          "name": "pos_offline_grants_rule_1",
+          "value": "grant_version>0"
+        },
+        "pos_offline_grants_rule_0": {
+          "name": "pos_offline_grants_rule_0",
+          "value": "credential_version>0"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.pos_offline_reviews": {
@@ -40115,6 +40325,10 @@
       },
       "policies": {},
       "checkConstraints": {
+        "tenants_offline_revision_check": {
+          "name": "tenants_offline_revision_check",
+          "value": "pos_offline_settings_revision>=0"
+        },
         "tenants_file_storage_cap_override_bytes_non_negative": {
           "name": "tenants_file_storage_cap_override_bytes_non_negative",
           "value": "\"tenants\".\"file_storage_cap_override_bytes\" >= 0"

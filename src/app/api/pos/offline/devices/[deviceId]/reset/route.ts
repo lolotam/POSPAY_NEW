@@ -35,6 +35,6 @@ export async function POST(request:Request,ctx:{params:Promise<{deviceId:string}
    if(confirmed.size!==rows.length||confirmed.size!==acks.length)return fail(409)
    const data={deviceId,userId,tenantId:c.tenantId,digest:digest(canonical(acks)),expires:Date.now()+60000}
    await audit(c,deviceId,{...data,operation:'reset'})
-   return NextResponse.json({token:signed(c.origin,'offline-reset',data).token})
+   return NextResponse.json({publicKeys,token:signed(c.origin,'offline-reset',data).token})
  })
 }

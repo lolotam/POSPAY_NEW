@@ -50,6 +50,7 @@ const EXPECTED_BRANCH_WRITERS: WriterEntry[] = [
   { file: 'src/app/api/appointments/route.ts', table: 'appointments', inserts: 2 },
   { file: 'src/app/api/held-sales/route.ts', table: 'held_sales', inserts: 1 },
   { file: 'src/app/api/insurance-estimates/[id]/convert/route.ts', table: 'work_orders', inserts: 1 },
+  { file: 'src/app/api/kitchen-orders/[id]/route.ts', table: 'pos_offline_action_events', inserts: 1 },
   { file: 'src/app/api/layaways/[id]/complete/route.ts', table: 'payments', inserts: 1 },
   { file: 'src/app/api/layaways/[id]/complete/route.ts', table: 'sales', inserts: 1 },
   { file: 'src/app/api/layaways/[id]/complete/route.ts', table: 'stock_movements', inserts: 1 },
@@ -357,7 +358,7 @@ const EXPECTED_CHILD_MUTATIONS: ChildEntry[] = [
   { file: 'src/app/api/item-batches/[id]/route.ts', table: 'itemBatches', count: 1 },
   // First manual print stamps the batch only after checking its scoped parent and output mode.
   { file: 'src/app/api/kitchen-orders/[id]/print/route.ts', table: 'kitchenOrders', count: 1 },
-  { file: 'src/app/api/kitchen-orders/[id]/route.ts', table: 'kitchenOrders', count: 1 },
+  { file: 'src/app/api/kitchen-orders/[id]/route.ts', table: 'kitchenOrders', count: 2 },
   { file: 'src/app/api/layaways/[id]/complete/route.ts', table: 'warehouseStock', count: 1 },
   { file: 'src/app/api/layaways/[id]/route.ts', table: 'layawayItems', count: 1 },
   { file: 'src/app/api/layaways/[id]/route.ts', table: 'layawayPayments', count: 1 },
@@ -448,6 +449,7 @@ const EXPECTED_CHILD_MUTATIONS: ChildEntry[] = [
   // same transaction and checked (station 1.9b, backlog 8).
   { file: 'src/lib/payments/gateways/tenant-sale-payment.ts', table: 'gatewayTransactions', count: 4 },
   // Fix round 2 moved the stock of a sale into the shared finalisation (B9 P1).
+  { file: 'src/lib/pos/offline/replay.ts', table: 'kitchenOrders', count: 1 },
   { file: 'src/lib/pos/restaurant-kitchen.ts', table: 'kitchenOrderItems', count: 4 },
   { file: 'src/lib/pos/restaurant-kitchen.ts', table: 'kitchenOrders', count: 3 },
   { file: 'src/lib/sales/sale-finalisation.ts', table: 'warehouseStock', count: 1 },

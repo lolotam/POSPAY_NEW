@@ -14,3 +14,16 @@ it('rolls back a partial create and station reservation while preserving a singl
    expect((await f.pg.query('select id from pos_offline_actions where tenant_id=$1',[f.b.tenantId])).rows).toEqual([])
  }finally{await f.pg.close()}
 },120000)
+
+import {preparedKitchen,submit} from '@/lib/db/test-support/offline-commands'
+import {logAndBroadcast} from '@/lib/websocket/broadcast'
+it('rolls back the batch when a submitted allocation is rejected',async()=>{
+ const f=await commands()
+ try{
+   const cmd=await preparedKitchen(f)
+   await f.pg.exec("alter table kitchen_order_items add constraint fixture_hold check (submitted_quantity is null) not valid")
+   expect((await submit(cmd)).status).toBe(409)
+   expect((await f.pg.query('select id from kitchen_orders where tenant_id=$1 and id=$2',[f.a.tenantId,cmd.frozen.batchId])).rows).toEqual([])
+   expect(logAndBroadcast).not.toHaveBeenCalled()
+ }finally{await f.pg.close()}
+},120000)

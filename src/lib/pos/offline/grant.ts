@@ -37,7 +37,7 @@ export async function grant(c:Context,input:z.infer<typeof grantRequest>){
   const idleMinutes=idle?Number(idle.value):5
   if(!Number.isSafeInteger(idleMinutes)||idleMinutes<=0)return fail(409)
   const iat=Math.floor(Date.now()/1000),exp=iat+86400
-  const allowedActions=input.orderEntry?['order.create','order.update','line.add','line.update','line.remove']:[]
+  const allowedActions=input.orderEntry?['order.create','order.update','line.add','line.update','line.remove','kitchen.send','kitchen.handoff']:[]
   const common={tenantId:c.tenantId,branchId:d.branchId,deviceId:d.id,userId:c.userId,membershipId:c.membershipId,
     grantVersion:d.grantVersion,credentialId:credential.id,credentialVersion:credential.version,idleMinutes}
   const material=signed(c.origin,'offline-pos',{...common,jti,iat,exp,installationId:d.installationId,activityId:d.activityId,

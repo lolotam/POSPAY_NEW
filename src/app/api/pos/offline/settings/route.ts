@@ -1,3 +1,4 @@
+import { registerOrigin } from '@/lib/http/tenant-host'
 import { NextResponse } from 'next/server'
 import { and, eq, sql } from 'drizzle-orm'
 import { requirePermission } from '@/lib/auth/roles'
@@ -14,14 +15,16 @@ const key = 'pos_offline_idle_minutes'
 const operation = 'PUT /api/pos/offline/settings'
 const refuse = (status: number) => NextResponse.json({ error: 'OFFLINE_SETTINGS_REFUSED' }, { status })
 
-async function handle(request?: Request) {
-  if (request && request.headers.get('origin') !== new URL(request.url).origin) return refuse(403)
+async function handle(incoming: Request) {
+  const request = incoming.method === 'GET' ? undefined : incoming
   try {
     return await withAuthTenantTransaction(async (session, db) => {
       const scope = scopeOf(session)
       requireCompanyScreen(scope)
       if (requirePermission(session, 'manageSettings')) return refuse(403)
       const { tenantId, accountId } = session.user
+      const [owner] = await db.select({slug:tenants.slug}).from(tenants).where(eq(tenants.id,tenantId))
+      if (!owner || !registerOrigin(incoming,owner.slug)) return refuse(403)
       const membership = await resolveMembership(db, accountId, tenantId)
       if (accountId && !membership?.isActive) return refuse(403)
       const [actor] = await db.select({ id: users.id }).from(users).where(and(
@@ -69,11 +72,11 @@ async function handle(request?: Request) {
   }
 }
 
-async function respond(request?: Request) {
+async function respond(request: Request) {
   const response = await handle(request)
   response.headers.set('Cache-Control', 'private, no-store')
   return response
 }
 
-export async function GET() { return respond() }
+export async function GET(request: Request) { return respond(request) }
 export async function PUT(request: Request) { return respond(request) }

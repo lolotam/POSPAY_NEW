@@ -1,7 +1,8 @@
+import {AbortWrite} from '@/lib/idempotency'
 import { randomBytes } from 'node:crypto'
 import { verifyRegistrationResponse, verifyAuthenticationResponse } from '@simplewebauthn/server'
 import { decodeCredentialPublicKey } from '@simplewebauthn/server/helpers'
-import { and,eq,isNull,gte } from 'drizzle-orm'
+import { and,eq,isNull,gte,sql } from 'drizzle-orm'
 import { NextResponse } from 'next/server'
 import type { z } from 'zod'
 import { posOfflineCredentials as credentials,posOfflineChallenges as challenges,posOfflineGrants as grants } from '@/lib/db/schema'
@@ -71,7 +72,7 @@ export async function person(c:Context,input:z.infer<typeof personal>,id?:string
     const result=await verifyRegistrationResponse({...config,supportedAlgorithmIDs:[-7],
       response:response as Parameters<typeof verifyRegistrationResponse>[0]['response']}).catch(()=>null)
     const info=result?.registrationInfo
-    if(!result?.verified || !info?.userVerified || Buffer.from(info.credentialID).toString('base64url')!==response.id)return fail(403,'CREDENTIAL_BINDING_INVALID')
+    if(!result?.verified || !info?.userVerified || info.fmt!=='none' || Buffer.from(info.credentialID).toString('base64url')!==response.id)return fail(403,'CREDENTIAL_BINDING_INVALID')
     if(old){
       if(!input.wrapVerified || old.credentialId===response.id)return fail(409,'UNLOCK_UNAVAILABLE')
       const revokedAt=new Date()
@@ -86,7 +87,7 @@ export async function person(c:Context,input:z.infer<typeof personal>,id?:string
     return NextResponse.json({credentialId:row.id,descriptor:publicDescriptor(row),requiresAssertion:true},{status:201})
   }
   if(!old || old.id!==id || !input.wrapVerified || old.credentialId!==response.id || old.origin!==c.origin ||
-    old.rpId!==config.expectedRPID || (response.response.userHandle!=null && old.userHandle!==response.response.userHandle))return fail()
+    old.rpId!==config.expectedRPID || (response.response.userHandle!=null && old.userHandle!==response.response.userHandle))return fail(403,'CREDENTIAL_BINDING_INVALID')
   const result=await verifyAuthenticationResponse({...config,response:response as Parameters<typeof verifyAuthenticationResponse>[0]['response'],
     authenticator:{credentialID:Buffer.from(old.credentialId,'base64url'),credentialPublicKey:new Uint8Array(old.publicKey),counter:Number(old.signCount)}}).catch(()=>null)
   if(!result?.verified)return fail(403,'CREDENTIAL_BINDING_INVALID')
@@ -97,4 +98,23 @@ export async function person(c:Context,input:z.infer<typeof personal>,id?:string
     posProfileId:d.posProfileId,branchId:d.branchId,activityId:d.activityId,bindingId:id,version:row.version,
     sessionDigest:digest(auth.proof),ceremony:input.challengeId})
   return NextResponse.json({credentialVersion:row.version,descriptor:data.token,publicKeys:data.publicKeys,ceremony:input.challengeId})
+}
+
+// Roll back any credential changes, then invalidate the failed nonce without
+// turning it into the successful assertion that grant issuance requires.
+export async function attemptOnce(c:Context,id:string,work:()=>Promise<Response>){
+  await c.db.execute(sql`SAVEPOINT personal_ceremony`)
+  try{
+    const res=await work()
+    if(!res.ok)throw new AbortWrite(new NextResponse(res.body,{status:res.status,headers:res.headers}))
+    await c.db.execute(sql`RELEASE SAVEPOINT personal_ceremony`)
+    return res
+  }catch(error){
+    if(!(error instanceof AbortWrite))throw error
+    await c.db.execute(sql`ROLLBACK TO SAVEPOINT personal_ceremony`)
+    await c.db.execute(sql`RELEASE SAVEPOINT personal_ceremony`)
+    await c.db.update(challenges).set({expiresAt:new Date()}).where(and(eq(challenges.tenantId,c.tenantId),
+      eq(challenges.id,id),eq(challenges.userId,c.userId),eq(challenges.sessionDigest,c.sessionDigest),isNull(challenges.consumedAt)))
+    return error.response
+  }
 }

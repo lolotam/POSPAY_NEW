@@ -26,3 +26,24 @@ it('recovers immutable first-online and offline commands through ordinary cleanu
    expect((await send(cmd)).ok).toBe(false)
  }finally{await f.pg.close()}
 },120000)
+
+import {preparedKitchen,submit} from '@/lib/db/test-support/offline-commands'
+import {logAndBroadcast} from '@/lib/websocket/broadcast'
+it('recovers the original kitchen batch without sending the preparation hint twice',async()=>{
+ const f=await commands()
+ try{
+   const cmd=await preparedKitchen(f)
+   const first=await submit(cmd)
+   expect(first.status).toBe(200)
+   const value=await first.json()
+   await f.pg.query('delete from idempotency_keys where tenant_id=$1',[f.a.tenantId])
+   const now=Date.now()
+   const time=jest.spyOn(Date,'now').mockReturnValue(now+30*86400000)
+   try{
+     for(let i=0;i<100;i++)expect(await (await submit(cmd)).json()).toEqual(value)
+   }finally{time.mockRestore()}
+   expect(logAndBroadcast).toHaveBeenCalledTimes(1)
+   expect(logAndBroadcast).toHaveBeenCalledWith(f.a.tenantId,'kitchen-order','created',cmd.frozen.batchId,
+     {branchIds:[f.scope.branchId]},{restaurantOrderId:cmd.restaurantOrderId})
+ }finally{await f.pg.close()}
+},120000)

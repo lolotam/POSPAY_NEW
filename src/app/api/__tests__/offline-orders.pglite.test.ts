@@ -11,7 +11,7 @@ it('persists original identities, held changes and exact versions only in the op
   const {deviceId}=await enroll(f,pair())
   const op=f.openings[0]
   const scope={deviceId,tenantId:f.a.tenantId,openingId:op.id,branchId:op.branchId,warehouseId:op.warehouseId,posProfileId:op.posProfileId,clientOrderId:crypto.randomUUID()}
-  const send=(operation:string,body:object,extra:object={})=>authenticated(new Request(origin),requireBranchAccess,async c=>
+  const send=(operation:string,body:object,extra:object={})=>authenticated(new Request(origin,{headers:{host:'kitchen-a.test'}}),requireBranchAccess,async c=>
      NextResponse.json(await writeOrder(c,{...scope,...extra,operation,body})))
   const line={id:crypto.randomUUID(),itemId:f.a1.line.itemId,quantity:2,unitPrice:'1.250',notes:'hot'}
   const create={orderType:'takeaway',items:[line]}

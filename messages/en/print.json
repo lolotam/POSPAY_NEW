@@ -1,4 +1,10 @@
 {
+  "offlineKitchen": {
+    "print": "Print ticket",
+    "title": "Kitchen ticket",
+    "copy": "COPY",
+    "failed": "Printing could not start. Show the ticket and verify handoff."
+  },
   "action": {
     "print": "Print"
   },

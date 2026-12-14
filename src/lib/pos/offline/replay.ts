@@ -1,3 +1,7 @@
+import {kitchenOrders} from '@/lib/db/schema'
+import {resolveBranch} from '@/lib/branches/operations'
+import {assertUnpaid,lockBill,refuse} from '../restaurant-bill'
+import {submitHeld,kitchenProjection} from '../restaurant-kitchen'
 import {z} from 'zod'
 import {createPublicKey,verify} from 'node:crypto'
 import {and,eq,or,inArray,isNull,sql,lt} from 'drizzle-orm'
@@ -6,9 +10,9 @@ import {posOfflineActions,posOfflineActionEvents,posOfflineReviews,posOfflineGra
 import {AbortWrite,hashRequest,runIdempotentWrite} from '@/lib/idempotency'
 import {requireBranchAccess,scopeOf} from '@/lib/branches/scope'
 import {validateBody} from '@/lib/validation/helpers'
-import {directBody,type PreparedCommand} from '@/lib/validation/schemas/offline-pos'
+import {preparedBody,directBody,type PreparedCommand} from '@/lib/validation/schemas/offline-pos'
 import {withDeferredEffects,deferIfCollecting,flushEffects} from '@/lib/effects/scope'
-import {broadcastChange} from '@/lib/websocket/broadcast'
+import {broadcastChange,logAndBroadcast} from '@/lib/websocket/broadcast'
 import {canonical} from './queue'
 import {authenticated,deviceWhere,fail,locked,digest,profile,sellingAccess,type Context,type Device} from './device'
 import {historical} from './pricing'
@@ -19,7 +23,8 @@ export function signature(d:Device,message:string,signature:string){
  if(!verify('sha256',Buffer.from(message),{key,dsaEncoding:'ieee-p1363'},Buffer.from(signature,'base64url')))fail(403,'INVALID_PROOF')
 }
 export function verifyOriginal(d:Device,command:PreparedCommand){
- const {commandDigest,deviceProof,...original}=command
+ const {commandDigest,deviceProof,frozen,...original}=command
+ if(frozen&&command.operation!=='kitchen.send')fail(409)
  const scope=original.scope
  if(d.id!==original.deviceId||d.id!==scope.deviceId||d.installationId!==original.installationId||
    d.tenantId!==scope.tenantId||d.branchId!==scope.branchId||d.posProfileId!==scope.posProfileId||d.activityId!==scope.activityId||
@@ -76,7 +81,9 @@ export async function replay(c:Context,command:PreparedCommand,releaseExpired=fa
  const [grant]=await db.select().from(grants).where(and(eq(grants.tenantId,tenantId),eq(grants.id,command.grantId),
    eq(grants.branchId,d.branchId),eq(grants.userId,userId),eq(grants.deviceId,d.id),eq(grants.grantVersion,d.grantVersion),isNull(grants.revokedAt)))
  if(!grant||grant.membershipId!==c.membershipId||!(grant.permissions as string[]).includes(command.operation))return fail()
+ if(command.operation==='kitchen.send')verifyFreeze(d,command)
  const reserved=await reserve(c,d,command)
+ if(command.frozen&&reserved.replayed&&canonical((reserved.row.requestBody as PreparedCommand).frozen??null)!==canonical(command.frozen))return fail(409,'COMMAND_CHANGED')
  const {row}=reserved
  if(releaseExpired&&(!reserved.replayed||row.state!=='quarantined'||row.reasonCode!=='EXPIRED'))return fail(409)
  if(!releaseExpired&&reserved.replayed && row.state!=='blocked')return reserved
@@ -98,6 +105,13 @@ export async function replay(c:Context,command:PreparedCommand,releaseExpired=fa
        async()=>{
          const proof=await historical(c,command)
          for(const change of proof.changes)await event(c,row,'price',change)
+         if(command.operation==='kitchen.send'||command.operation==='kitchen.handoff'){
+           const result=await kitchenWrite(c,command,row,restaurantOrderId,version)
+           const action=command.operation==='kitchen.send'&&command.frozen?.disposition==='not_handed'?'created':'updated'
+           deferIfCollecting(()=>logAndBroadcast(tenantId,'kitchen-order',action,result.batchId,
+             {branchIds:[d.branchId]},{restaurantOrderId:result.id}))
+           return NextResponse.json(result)
+         }
          const result=await writeOrder(c,{...command.scope,clientOrderId:command.clientOrderId,operation:command.operation,
            body:command.body,baseVersion:version,restaurantOrderId},proof.links)
          broadcastChange(tenantId,'restaurant-order',command.operation==='order.create'?'created':'updated',result.id,undefined,{branchIds:[d.branchId]})
@@ -106,7 +120,7 @@ export async function replay(c:Context,command:PreparedCommand,releaseExpired=fa
      if(!res.ok)throw new AbortWrite(res)
      const result=await res.json()
      const [saved]=await db.update(posOfflineActions).set({state:'confirmed',confirmedAt:new Date(),updatedAt:new Date(),
-       result,restaurantOrderId:result.id,reasonCode:null}).where(actionWhere(c,row.id)).returning()
+       result,restaurantOrderId:result.id,kitchenOrderId:result.batchId??null,reasonCode:null}).where(actionWhere(c,row.id)).returning()
      await event(c,saved,'confirmed',{restaurantOrderId:result.id})
      return saved
    })
@@ -141,4 +155,70 @@ export async function isPrepared(request:Request){
  const parsed=await validateBody(request.clone(),z.unknown(),{keepNulls:true})
  const body=parsed.success?parsed.data:null
  return !!body&&typeof body==='object'&&['prepared','deviceProof','actionId','grantId','clientOrderId','deviceSequence','commandDigest','deviceId','installationId','snapshotId','formatVersion'].some(k=>Object.hasOwn(body,k))
+}
+
+function verifyFreeze(device:Device,command:PreparedCommand){
+ const parsed=preparedBody.parse(command)
+ const proof=command.frozen
+ if(parsed.operation!=='kitchen.send'||!proof)return fail(409,'HANDOFF_REQUIRED')
+ const {history,...original}=parsed.body
+ const last=proof.history.at(-1)!
+ if(history.length!==1||history[0].disposition!=='unspecified'||history[0].reportedAt!==original.submittedAt||
+    canonical(history[0])!==canonical(proof.history[0])||proof.batchId!==original.batchId||original.clientOrderId!==command.clientOrderId||
+    proof.history.some((entry,i)=>entry.revision!==i+1||(i>0&&entry.disposition==='unspecified'))||
+    proof.frozenRevision!==last.revision||proof.disposition!==last.disposition||
+    digest(canonical(proof.history))!==proof.historyDigest||
+    digest(canonical({original,historyDigest:proof.historyDigest}))!==proof.evidenceDigest)return fail(409,'HANDOFF_CHANGED')
+ signature(device,proof.evidenceDigest,proof.deviceSignature)
+}
+async function kitchenWrite(c:Context,command:PreparedCommand,row:Row,id?:string|null,version?:string){
+ const {db,tenantId,userId}=c
+ const {branchId,openingId,posProfileId,warehouseId}=command.scope
+ const parsed=preparedBody.parse(command)
+ if(!id||!version)return fail(409)
+ const shift=await resolveBranch(db,tenantId,{kind:'shift',actorUserId:userId,openingEntryId:openingId}).catch(()=>refuse('Shift closed',409))
+ if(shift.kind!=='shift'||shift.branchId!==branchId||shift.posProfileId!==posProfileId||shift.warehouseId!==warehouseId)refuse('Register mismatch',409)
+ const order=await lockBill(db,tenantId,scopeOf(c.session),id,version)
+ if(order.branchId!==branchId||(order.clientOrderId??order.id)!==command.clientOrderId)refuse('Order conflict',409)
+ if(parsed.operation==='kitchen.handoff'){
+   const change=parsed.body
+   const where=and(eq(kitchenOrders.tenantId,tenantId),eq(kitchenOrders.restaurantOrderId,id),eq(kitchenOrders.id,change.batchId))
+   const [batch]=await db.select().from(kitchenOrders).where(where).for('update')
+   if(!batch?.offlineHandoffRevision||batch.offlineHandoffBy!==userId||change.disposition==='unspecified')refuse('Invalid disposition',409)
+   if(change.revision<=batch.offlineHandoffRevision){
+     const [source]=await db.select().from(posOfflineActions).where(and(eq(posOfflineActions.tenantId,tenantId),
+       eq(posOfflineActions.kitchenOrderId,change.batchId),eq(posOfflineActions.operation,'kitchen.send'),eq(posOfflineActions.deviceId,row.deviceId)))
+     const entry=(source?.requestBody as PreparedCommand)?.frozen?.history[change.revision-1]
+     if(!entry||canonical({...entry,batchId:change.batchId})!==canonical(change))refuse('Revision changed',409)
+   }else{
+     if(change.revision!==batch.offlineHandoffRevision+1||batch.offlineHandoff==='resolved'||batch.offlineHandoff==='handed'||
+       batch.offlineHandoff==='uncertain'&&change.disposition==='not_handed')refuse('Manager verification required',409)
+     await db.update(kitchenOrders).set({offlineHandoff:change.disposition,offlineHandoffRevision:change.revision,
+       offlineHandoffDigest:command.commandDigest,offlineDeliveryRequired:change.disposition!=='handed',
+       offlineHandoffAt:new Date(change.reportedAt),updatedAt:new Date()}).where(where)
+     await event(c,row,'handoff',change)
+   }
+   return {id,batchId:batch.id,updatedAt:order.updatedAt,revision:change.revision}
+ }
+ if(parsed.operation!=='kitchen.send'||!command.frozen)return fail(409)
+ await assertUnpaid(db,order)
+ const body=parsed.body,proof=command.frozen
+ if(order.status!=='open'||order.saleId||order.orderType!==body.orderType||order.orderType==='dine_in'&&!order.tableId)refuse('Order conflict',409)
+ const current=await kitchenProjection(db,order,true)
+ const held=current.items.filter(i=>i.unsentQuantity>0)
+ if(held.length!==body.items.length||!held.length)refuse('Portions changed',409)
+ for(const line of held){
+   const item=body.items.find(i=>i.restaurantOrderItemId===line.id)
+   const mods=(line.modifiers??[]) as {id:string}[]
+   if(!item||line.unsentQuantity!==item.quantity||line.itemName!==item.itemName||(line.notes??null)!==(item.notes??null)||
+     canonical(mods.map(m=>m.id).sort())!==canonical(item.modifiers.map(m=>m.id).sort()))refuse('Portions changed',409)
+ }
+ const deliveryRequired=proof.disposition!=='handed'
+ const result=await submitHeld(db,order,{id:body.batchId,offlineSubmittedAt:new Date(body.submittedAt),offlineHandoffBy:userId,
+   offlineHandoff:proof.disposition,offlineHandoffRevision:proof.frozenRevision,offlineHandoffDigest:proof.evidenceDigest,
+   offlineHandoffAt:new Date(proof.history.at(-1)!.reportedAt),offlineDeliveryRequired:deliveryRequired})
+ if(!result.batch)refuse('Empty batch',409)
+ for(const entry of proof.history)await event(c,row,'handoff',{batchId:body.batchId,...entry})
+ return {id,batchId:body.batchId,batchNo:result.batch.batchNo,sentQuantity:result.sentQuantity,updatedAt:result.order.updatedAt,
+   frozenRevision:proof.frozenRevision,disposition:proof.disposition,deliveryRequired}
 }

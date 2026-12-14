@@ -2,6 +2,9 @@
 import {useState,useEffect} from 'react'
 import {Button} from '@ui-sdk/react/button'
 import {Input} from '@ui-sdk/react/input'
+import {handoffRecord} from '@/lib/pos/offline/documents'
+import english from '../../../messages/en/restaurant.json'
+import arabic from '../../../messages/ar/restaurant.json'
 import {offlineReason} from './offline-reason'
 import en from '../../../messages/en/sales.json'
 import ar from '../../../messages/ar/sales.json'
@@ -9,7 +12,7 @@ import ar from '../../../messages/ar/sales.json'
 type Decision=keyof typeof en.offlineReview.options
 interface Row {
  id:string,actionId:string,reasonCode:string,original:object,confirmed?:{updatedAt?:string},revision:number,
- decisions:Decision[],chainDigest:string,outcome:string,events?:{eventType:string,details:{captured:string,current:string,quantity:number}}[]
+ decisions:Decision[],chainDigest:string,outcome:string,events?:{eventType:string,details:{batchId?:string,revision?:number,reportedAt?:string,disposition?:'handed'|'not_handed'|'unspecified'|'uncertain',captured:string,current:string,quantity:number}}[]
 }
 const touch='min-h-[44px] min-w-[44px] rounded border px-3 text-sm'
 export function OfflineReview({branchId,locale}:{branchId:string,locale:string}){
@@ -57,6 +60,8 @@ export function OfflineReview({branchId,locale}:{branchId:string,locale:string})
    {mode&&error&&<p role="alert">{t.failed}</p>}
    {rows.map(row=><section key={row.actionId??row.id} className="space-y-2 border-t p-2">
      <h3>{offlineReason(locale,row.reasonCode)??row.outcome}</h3>
+     {row.events?.filter(e=>e.eventType==='handoff').map(({details},i)=>
+       <p key={i}><bdi>{handoffRecord(details)}</bdi> {details.disposition&&(locale==='ar'?arabic:english).offlineKitchen[details.disposition]}</p>)}
      {row.events?.filter(e=>e.eventType==='price').map(({details},index)=>
        <div key={index} className="flex flex-wrap gap-2 text-sm">
          <span>{t.quantity} <bdi>{details.quantity}</bdi></span>
