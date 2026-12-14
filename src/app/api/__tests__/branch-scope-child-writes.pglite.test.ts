@@ -141,7 +141,7 @@ function actAs(userId: string, role: 'owner' | 'manager' | 'system_manager' = 'm
 function makeReq(url: string, method: string, body?: unknown): NextRequest {
   return new NextRequest(url, {
     method,
-    headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+    headers: body !== undefined ? { 'Content-Type': 'application/json','Idempotency-Key':crypto.randomUUID() } : undefined,
     body: body !== undefined ? JSON.stringify(body) : undefined,
   })
 }
@@ -347,8 +347,7 @@ describe('Station 1.9b.i (backlog 1, 2, 3, 6, 7): child writes, bulk rollback, a
   it('backlog 3: restaurant-orders/[id]/items/[itemId] PUT checks scope even when quantity is unchanged', async () => {
     const res = await putRestaurantOrderItem(
       makeReq(`http://localhost/api/restaurant-orders/${RO_B}/items/${RO_ITEM_B}`, 'PUT', {
-        notes: 'tampered-note',
-        status: 'preparing',
+        notes: 'tampered-note',affectedQuantity:1,affectedSentQuantity:0,expectedUpdatedAt:new Date().toISOString(),
       }),
       { params: Promise.resolve({ id: RO_B, itemId: RO_ITEM_B }) }
     )
@@ -363,15 +362,32 @@ describe('Station 1.9b.i (backlog 1, 2, 3, 6, 7): child writes, bulk rollback, a
     expect(item.status).toBe('pending')
   })
 
+  it('conceals a mismatched allocation and an out-of-branch allocation identically', async () => {
+    async function advance(itemId: string) {
+      const request = makeReq('http://localhost/api/kitchen-orders/' + KO_B + '/items/' + itemId, 'PUT', {
+        expectedStatus: 'pending', expectedRemainingQuantity: 1, status: 'preparing',
+      })
+      request.headers.set('Idempotency-Key', crypto.randomUUID())
+      const response = await putKitchenOrderItem(request, { params: Promise.resolve({ id: KO_B, itemId }) })
+      return { status: response.status, body: await response.json() }
+    }
+    const absent = await advance(crypto.randomUUID())
+    expect(absent.status).toBe(404)
+    expect(await advance(KO_ITEM_B)).toEqual(absent)
+    expect(await advance(RO_ITEM_B)).toEqual(absent)
+    expect(mockLogAndBroadcast).not.toHaveBeenCalled()
+    expect(mockBroadcastChange).not.toHaveBeenCalled()
+  })
+
   it('backlog 6: child writes refuse out-of-scope parent/warehouse, write nothing, and broadcast nothing', async () => {
     const koRes = await putKitchenOrder(
-      makeReq(`http://localhost/api/kitchen-orders/${KO_B}`, 'PUT', { status: 'preparing' }),
+      makeReq(`http://localhost/api/kitchen-orders/${KO_B}`, 'PUT', { action: 'all_ready' }),
       { params: Promise.resolve({ id: KO_B }) }
     )
     expect(koRes.status).toBe(404)
 
     const koItemRes = await putKitchenOrderItem(
-      makeReq(`http://localhost/api/kitchen-orders/${KO_B}/items/${KO_ITEM_B}`, 'PUT', { status: 'preparing' }),
+      makeReq(`http://localhost/api/kitchen-orders/${KO_B}/items/${KO_ITEM_B}`, 'PUT', { status: 'preparing',expectedStatus:'pending',expectedRemainingQuantity:1 }),
       { params: Promise.resolve({ id: KO_B, itemId: KO_ITEM_B }) }
     )
     expect(koItemRes.status).toBe(404)

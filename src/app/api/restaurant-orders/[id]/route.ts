@@ -1,26 +1,30 @@
+import {tableConflict, unavailable} from '@/lib/pos/restaurant-table-conflict'
+import { findOpenShiftOfCashier } from '@/lib/branches/operations'
+import { AbortWrite } from '@/lib/idempotency'
+import { amount, acceptedSettlement, assertUnpaid, billCommand, lockBill, lockDiningTables, nextBillVersion, priceBill, refuse, releaseTable } from '@/lib/pos/restaurant-bill'
+import { checkStaffAllowedInBranch } from '@/lib/branches/staff'
+import { resolveSalePosProfileRules } from '@/lib/pos/profile-rules'
+import { kitchenProjection, settleKitchen, validateReason, withdraw } from '@/lib/pos/restaurant-kitchen'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { restaurantOrders, restaurantOrderItems, kitchenOrders, kitchenOrderItems, restaurantTables, sales, saleItems, recipes, warehouseStock, stockMovements, customers, warehouses, items } from '@/lib/db/schema'
+import { users, restaurantOrders, restaurantOrderItems, kitchenOrders, restaurantTables, sales, saleItems, recipes, warehouseStock, stockMovements, customers, warehouses, items } from '@/lib/db/schema'
 import { nextCounterNumber } from '@/lib/db/document-number'
 import { invoiceMarksFor } from '@/lib/commissions/ownership'
 import type { TenantDb } from '@/lib/db/tenant-context'
-import { eq, and, inArray, ne, or, type SQL } from 'drizzle-orm'
+import { eq, and, gt, inArray, ne, or, type SQL } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { triggerNotification } from '@/lib/notifications/auto-trigger'
 import { logError } from '@/lib/ai/error-logger'
 import { addMoney, compareMoney, mulMoney, parseMoneyInput, roundMoney, sumMoney, toDbAmount, DEFAULT_CURRENCY_CODE } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyText, toAmountText } from '@/lib/utils/money-values'
-import { roundDecimalValue } from '@/lib/utils/round'
-import { toTaxBreakdownJson } from '@/lib/utils/tax-template'
-import { recalculateDocumentTax } from '@/lib/utils/tax-recalculate'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateRestaurantOrderSchema } from '@/lib/validation/schemas/restaurant'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { assertRowFoundInScope, requireBranchAccess, scopeOf, visibleRow, COMPANY_SCOPE, withScopeElevated, type ScopeElevationClient } from '@/lib/branches/scope'
+import { assertRowFoundInScope, requireCompanyScreen, requireBranchAccess, scopeOf, visibleRow, COMPANY_SCOPE, withScopeElevated, type ScopeElevationClient } from '@/lib/branches/scope'
 import { BranchScopeError, HierarchyConflictError } from '@/lib/branches/errors'
 import { salesInsert, stockMovementInsert } from '@/lib/branches/inserts'
 import { cashOfTenders, checkOpenShiftForCash, findOpenShiftOfBranch, type OpenShiftCheck } from '@/lib/pos/open-shift'
@@ -75,15 +79,6 @@ export async function GET(
               item: true,
             },
           },
-          kitchenOrder: {
-            with: {
-              items: {
-                with: {
-                  restaurantOrderItem: true,
-                },
-              },
-            },
-          },
           sale: {
             with: {
               items: true,
@@ -118,14 +113,14 @@ export async function GET(
       // an invoice that was issued and paid in part. The lookup is the one of
       // the settle (the PUT below), so the drawer and the settle always read
       // the invoice of the same table.
-      let linkedSale: { id: string; total: string } | null = visibleOrder.sale ?? null
+      let linkedSale: { id: string; total: string } | null = visibleOrder.sale && visibleOrder.sale.tenantId===session.user.tenantId && visibleOrder.sale.branchId===visibleOrder.branchId && !visibleOrder.sale.isReturn && visibleOrder.sale.status!=="void" ? visibleOrder.sale : null
       if (!linkedSale) {
         const [invoiceOfTheOrder] = await db
           .select({ id: sales.id, total: sales.total })
           .from(sales)
           .where(and(
             eq(sales.tenantId, session.user.tenantId),
-            eq(sales.restaurantOrderId, id),
+            eq(sales.restaurantOrderId, id),eq(sales.branchId,visibleOrder.branchId),eq(sales.isReturn,false),
             ne(sales.status, 'void'),
           ))
           .limit(1)
@@ -154,7 +149,13 @@ export async function GET(
         ).outstanding
       }
 
-      return NextResponse.json({ ...visibleOrder, outstanding })
+      const [server]=visibleOrder.serverId?await db.select({name:users.fullName}).from(users)
+        .where(and(eq(users.tenantId,session.user.tenantId),eq(users.id,visibleOrder.serverId))):[]
+      const projection = await kitchenProjection(db, visibleOrder)
+      const items = projection.items.map(line => ({
+        ...line, item: visibleOrder.items.find(row => row.id === line.id)?.item,
+      }))
+      return NextResponse.json({ ...visibleOrder, ...projection, items, serverName:server?.name??null, outstanding, paid:!!linkedSale, saleId:linkedSale?.id??null, canOpenPos:!requirePermission(session,"createSales") })
     })
   } catch (error) {
     // Station 1.9b: a refusal of the branch scope is a 403, not a server
@@ -185,14 +186,120 @@ export async function PUT(
     const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
-    const parsed = await validateBody(request, updateRestaurantOrderSchema)
+    const parsed = await validateBody(request, updateRestaurantOrderSchema, { keepNulls: true })
     if (!parsed.success) return parsed.response
     const { status, tipAmount, cancellationReason, expectedUpdatedAt,
       deliveryStatus, deliveryAddress, deliveryPhone, deliveryNotes,
       driverName, driverPhone, estimatedDeliveryTime, deliveryFee,
       skipSaleCreation, saleId: providedSaleId, payments: bodyPayments } = parsed.data
 
-    return await withTenant(session, async (db) => {
+    const key = request.headers.get('Idempotency-Key')
+    const legacy = !key && !expectedUpdatedAt && status === 'completed' && skipSaleCreation === true && !!providedSaleId
+    if (legacy && Object.keys(parsed.data).some(field => !['status','skipSaleCreation','saleId','tipAmount'].includes(field))) {
+      return NextResponse.json({error:'Invalid legacy completion'}, {status:400})
+    }
+    if (!legacy && (!key || !expectedUpdatedAt)) return NextResponse.json({error:'Key and version required'},{status:400})
+    if (!legacy && status && Object.keys(parsed.data).some(field =>
+      !['expectedUpdatedAt','status','skipSaleCreation','saleId','payments','cancellationReason'].includes(field))) {
+      return NextResponse.json({error:'Unexpected financial fields'}, {status:400})
+    }
+    if (status === 'completed' && !skipSaleCreation) {
+      const denied = requirePermission(session,'createSales')
+      if (denied) return denied
+    }
+    const changes = parsed.data
+    if (deliveryStatus || driverName !== undefined || driverPhone !== undefined || estimatedDeliveryTime !== undefined) {
+      if (!deliveryStatus || !expectedUpdatedAt || Object.keys(changes).some(field =>
+        !['deliveryStatus','driverName','driverPhone','estimatedDeliveryTime','expectedUpdatedAt'].includes(field))
+        || (estimatedDeliveryTime != null && !Number.isFinite(Date.parse(estimatedDeliveryTime)))) {
+        return NextResponse.json({error:'Invalid dispatch command'},{status:400})
+      }
+      const tenantId=session.user.tenantId
+      return billCommand(request,session,userId,'restaurant.delivery',{id},changes,async (db,scope)=>{
+        const order=await lockBill(db,tenantId,scope,id,expectedUpdatedAt)
+        const next: Record<string,string[]>={pending:['dispatched'],dispatched:['in_transit'],in_transit:['failed','delivered']}
+        if (order.orderType!=='delivery'||order.status==='cancelled'||!next[order.deliveryStatus??'pending']?.includes(deliveryStatus)) {
+          refuse('Invalid delivery transition',409)
+        }
+        const [saved]=await db.update(restaurantOrders).set({
+          deliveryStatus,driverName,driverPhone,updatedAt:nextBillVersion,
+          estimatedDeliveryTime:estimatedDeliveryTime != null ? new Date(estimatedDeliveryTime) : estimatedDeliveryTime,
+          actualDeliveryTime:deliveryStatus==='delivered'?new Date():undefined
+        }).where(and(eq(restaurantOrders.tenantId,tenantId),eq(restaurantOrders.id,id))).returning()
+        logAndBroadcast(tenantId,'restaurant-order','updated',id,{branchIds:[order.branchId]})
+        return {branchId:order.branchId,result:saved}
+      })
+    }
+    if (!status && (changes.orderType !== undefined || changes.tableId !== undefined ||
+      changes.customerId !== undefined || changes.discountType !== undefined || changes.discountValue !== undefined ||
+      tipAmount !== undefined || deliveryFee !== undefined || deliveryAddress !== undefined ||
+      deliveryPhone !== undefined || deliveryNotes !== undefined)) {
+      if (!expectedUpdatedAt) return NextResponse.json({ error: 'Version required' }, { status: 400 })
+      const tenantId = session.user.tenantId
+      return await billCommand(request, session, userId, 'restaurant.header', { id }, changes, async (db, scope) => {
+        const where = and(eq(restaurantOrders.tenantId, tenantId), eq(restaurantOrders.id, id))
+        const [preview] = await db.select({ branchId: restaurantOrders.branchId }).from(restaurantOrders).where(where)
+        assertRowFoundInScope(scope, preview)
+        requireBranchAccess(scope, preview.branchId)
+        const shift = await lockTableBillWrites(db, tenantId, preview.branchId)
+        if (!canChangeTableBillAmount(shift)) throw new Error('SHIFT_NOT_OPEN')
+        const order = await lockBill(db, tenantId, scope, id, expectedUpdatedAt)
+        const reassign = order.status === 'closed' && order.orderType === 'dine_in' &&
+          !order.tableId && !!changes.tableId && (changes.orderType ?? order.orderType) === 'dine_in' &&
+          Object.keys(changes).every(k => ['expectedUpdatedAt','orderType','tableId'].includes(k))
+        if (order.status !== 'open' && !reassign) refuse('Order is not open', 409)
+        await assertUnpaid(db, order)
+        const current = await kitchenProjection(db, order, true)
+        const orderType = changes.orderType ?? order.orderType
+        const tableId = changes.tableId === undefined ? (orderType === 'dine_in' ? order.tableId : null) : changes.tableId
+        if (!reassign && current.hasSent && (orderType !== order.orderType || tableId !== order.tableId)) refuse('Already sent', 409)
+        if (tableId && orderType !== 'dine_in') refuse('Invalid table assignment')
+        let serverId = order.serverId
+        if (tableId !== order.tableId) {
+          requireCompanyScreen(scope)
+          const tables = await lockDiningTables(db, tenantId, [order.tableId, tableId].filter((v): v is string => !!v))
+          if (tableId) {
+            const table = tables.find(row => row.id === tableId)
+            if (!table?.isActive || table.currentOrderId || !['available','reserved'].includes(table.status) ||
+                !current.items.length) unavailable()
+            serverId ??= table.serverId
+            if (serverId && !(await checkStaffAllowedInBranch(db, tenantId, order.branchId, [serverId])).ok) refuse('Invalid server')
+            await db.update(restaurantTables).set({ currentOrderId: id, status: 'occupied', occupiedAt: new Date() })
+              .where(and(eq(restaurantTables.tenantId, tenantId), eq(restaurantTables.id, tableId)))
+            logAndBroadcast(tenantId, 'table', 'updated', tableId)
+          }
+          await releaseTable(db, order)
+        }
+        const currency = await getTenantCurrency(db, tenantId)
+        if (reassign) {
+          const [saved] = await db.update(restaurantOrders).set({tableId,serverId,updatedAt:nextBillVersion})
+            .where(where).returning()
+          logAndBroadcast(tenantId, 'restaurant-order', 'updated', id, {branchIds:[saved.branchId]})
+          return {branchId:saved.branchId,result:{...current,...saved}}
+        }
+        const patch = {
+          orderType, tableId, serverId,
+          customerId: changes.customerId === undefined ? order.customerId : changes.customerId,
+          tipAmount: tipAmount === undefined ? order.tipAmount : amount(tipAmount, currency),
+          discountType: changes.discountType === undefined ? order.discountType : changes.discountType,
+          discountValue: changes.discountType === null ? null : changes.discountValue ?? order.discountValue,
+          discountReason: changes.discountType === null ? null : changes.discountReason ?? order.discountReason,
+          deliveryAddress: orderType === 'delivery' ? (deliveryAddress === undefined ? order.deliveryAddress : deliveryAddress) : null,
+          deliveryPhone: orderType === 'delivery' ? (deliveryPhone === undefined ? order.deliveryPhone : deliveryPhone) : null,
+          deliveryNotes: orderType === 'delivery' ? (deliveryNotes === undefined ? order.deliveryNotes : deliveryNotes) : null,
+          deliveryFee: orderType !== 'delivery' ? '0' : deliveryFee === undefined ? order.deliveryFee : amount(deliveryFee,currency),
+        }
+        if (patch.discountType && (!patch.discountValue || !patch.discountReason)) refuse('Discount reason required')
+        const profile = await resolveSalePosProfileRules(db, { tenantId, userId, scope, branchId: order.branchId })
+        const { header } = await priceBill(db, { ...order, ...patch }, profile)
+        const [saved] = await db.update(restaurantOrders).set({ ...patch, ...header, updatedAt: nextBillVersion })
+          .where(where).returning()
+        logAndBroadcast(tenantId, 'restaurant-order', 'updated', id, { branchIds: [saved.branchId] })
+        return { branchId: saved.branchId, result: { ...current, ...saved } }
+      })
+    }
+
+    const execute = async (db: TenantDb) => {
       // The currency of the tenant decides the number of decimals of every amount below.
       const currency = await getTenantCurrency(db, session.user.tenantId)
 
@@ -272,6 +379,7 @@ export async function PUT(
         // nothing, and the branch of the locked row is checked against it
         // below.
         let invoiceShiftCheck: OpenShiftCheck | null = null
+        let actorOpeningId: string | null = null
         let previewBranchId: string | null = null
         // The shift a settle that takes no cash still belongs to. It is read
         // (and locked FOR SHARE) HERE, before the order is locked.
@@ -287,6 +395,8 @@ export async function PUT(
             .limit(1)
           if (orderPreview) {
             previewBranchId = orderPreview.branchId
+            if (status === 'cancelled') actorOpeningId = (await findOpenShiftOfCashier(tx as unknown as TenantDb,
+              session.user.tenantId,userId,orderPreview.branchId,'share'))?.id ?? null
             if (status === 'completed') {
               invoiceShiftCheck = await checkOpenShiftForCash({
                 db: tx,
@@ -351,11 +461,14 @@ export async function PUT(
         // Station 1.9b, B27: fail when RLS hides the restaurant order.
         assertRowFoundInScope(scopeOf(session), currentOrder)
 
+        if ((status === 'closed' || status === 'completed') && currentOrder.orderType === 'dine_in' && !currentOrder.tableId) {
+          throw new Error('TABLE_REQUIRED')
+        }
         // Optimistic locking check
         if (expectedUpdatedAt) {
           const clientUpdatedAt = new Date(expectedUpdatedAt).getTime()
           const serverUpdatedAt = currentOrder.updatedAt ? new Date(currentOrder.updatedAt).getTime() : 0
-          if (serverUpdatedAt > clientUpdatedAt) {
+          if (serverUpdatedAt !== clientUpdatedAt) {
             throw new Error('CONFLICT')
           }
         }
@@ -582,6 +695,11 @@ export async function PUT(
           }
         }
 
+        if (skipSaleCreation && !providedSale) refuse('Invalid linked invoice',409)
+        if (legacy && tipAmountText !== undefined && compareMoney(tipAmountText,providedSale?.tipAmount ?? '0',currency)) {
+          refuse('Tip differs from invoice',409)
+        }
+        if ((status==='closed' || status==='cancelled') && (existingOrderSale || currentOrder.saleId)) refuse('Already paid',409)
         // A repeated completion of the same sale returns the order unchanged: nothing is
         // recomputed and the ingredients are not deducted a second time (station 1.10, R3).
         //
@@ -612,7 +730,7 @@ export async function PUT(
             const [recovered] = await tx.update(restaurantOrders)
               .set({
                 tipAmount: toDbAmount(tip, currency, { integerDigits: 11 }),
-                updatedAt: new Date(),
+                updatedAt: nextBillVersion,
               })
               .where(and(
                 eq(restaurantOrders.id, id),
@@ -626,7 +744,7 @@ export async function PUT(
 
         // Build update data
         const updateData: Record<string, unknown> = {
-          updatedAt: new Date(),
+          updatedAt: nextBillVersion,
         }
 
         // R3: the totals of an order that a sale invoices are the totals of that sale.
@@ -703,27 +821,20 @@ export async function PUT(
             updateData.cancelledAt = new Date()
 
             // Set table back to available if it's a dine_in order (WSR-012)
-            if (currentOrder.tableId && currentOrder.orderType === 'dine_in') {
-              await tx.update(restaurantTables)
-                .set({ status: 'available' })
-                .where(and(
-                  eq(restaurantTables.id, currentOrder.tableId),
-                  eq(restaurantTables.tenantId, session.user.tenantId),
-                ))
+            await releaseTable(tx as unknown as TenantDb, currentOrder)
 
-              logAndBroadcast(session.user.tenantId, 'table', 'updated', currentOrder.tableId)
-            }
-
-            // Update kitchen order status to cancelled (WSR-012)
-            await tx.update(kitchenOrders)
-              .set({
-                status: 'cancelled',
-                updatedAt: new Date(),
+            const tenantDb = tx as unknown as TenantDb
+            const current = await kitchenProjection(tenantDb,currentOrder,true)
+            const reason = await validateReason(tenantDb,current.tenantId,cancellationReason)
+            const correctionId = crypto.randomUUID()
+            const at = new Date()
+            for (const line of current.items) {
+              const { affected } = await withdraw(tenantDb,current,line,line.sentQuantity,{
+                reason,userId,openingId:actorOpeningId,correctionId,at,
               })
-              .where(and(
-                eq(kitchenOrders.restaurantOrderId, id),
-                eq(kitchenOrders.tenantId, session.user.tenantId),
-              ))
+              for (const batchId of affected) logAndBroadcast(current.tenantId,'kitchen-order','updated',
+                batchId,{branchIds:[current.branchId]},{restaurantOrderId:id})
+            }
           }
 
           // When status = completed: create sale record and set table to available
@@ -732,6 +843,7 @@ export async function PUT(
             const orderItems = await tx.query.restaurantOrderItems.findMany({
               where: and(
                 eq(restaurantOrderItems.orderId, id),
+                gt(restaurantOrderItems.quantity, 0),
                 eq(restaurantOrderItems.tenantId, session.user.tenantId),
               ),
             })
@@ -743,17 +855,19 @@ export async function PUT(
               throw new Error('CANNOT_COMPLETE_EMPTY_ORDER')
             }
 
-            // Use tax template system for consistent tax across the order lifecycle
-            const lineItems = orderItems.map(item => ({
-              itemId: item.itemId,
-              lineTotal: mulMoney(item.unitPrice, item.quantity, currency),
-            }))
-            const taxCalcResult = await recalculateDocumentTax(tx, session.user.tenantId, lineItems, { type: 'sales' })
-            const subtotalStr = moneyText(taxCalcResult.subtotal, currency)
-            const taxAmountStr = moneyText(taxCalcResult.totalTax, currency)
-            const saleTaxBreakdown = taxCalcResult.taxBreakdown ? toTaxBreakdownJson(taxCalcResult.taxBreakdown) : null
+            const tenantDb = tx as unknown as TenantDb
+            const settlement = !existingOrderSale && !providedSale ? await acceptedSettlement(tenantDb,currentOrder) : null
+            if (settlement) {
+              if (currentOrder.status !== 'closed') refuse('Close the order before payment',409)
+              await settleKitchen(tenantDb,currentOrder)
+            } else {
+              await settleKitchen(tenantDb,currentOrder,true)
+            }
+            const subtotalStr = settlement?.header.subtotal ?? currentOrder.subtotal
+            const taxAmountStr = settlement?.header.taxAmount ?? currentOrder.taxAmount
+            const saleTaxBreakdown = settlement?.header.taxBreakdown ?? null
             const tipAmtStr = roundMoney(currentOrder.tipAmount || '0', currency)
-            const totalStr = addMoney(moneyText(taxCalcResult.total, currency), tipAmtStr, currency)
+            const totalStr = settlement?.header.total ?? currentOrder.total
 
             // F3: an order is invoiced once. The sale of this tenant that is already
             // linked to the order was read above, under the lock of the order:
@@ -942,7 +1056,9 @@ export async function PUT(
                 customerId: currentOrder.customerId,
                 customerName: null,
                 subtotal: toDbAmount(subtotalStr, currency, { integerDigits: 11 }),
-                discountAmount: toDbAmount('0', currency, { integerDigits: 11 }),
+                ...settlement!.snapshot,
+                discountAmount: settlement!.header.discountAmount,
+                discountType: currentOrder.discountType, discountReason: currentOrder.discountReason,
                 taxAmount: toDbAmount(taxAmountStr, currency, { integerDigits: 11 }),
                 taxBreakdown: saleTaxBreakdown,
                 total: toDbAmount(totalStr, currency, { integerDigits: 11 }),
@@ -986,26 +1102,9 @@ export async function PUT(
               // Create sale items with per-item template tax
               for (let i = 0; i < orderItems.length; i++) {
                 const orderItem = orderItems[i]
-                const perItem = taxCalcResult.perItemTax[i]
-                const itemLineTotalStr = mulMoney(orderItem.unitPrice, orderItem.quantity, currency)
-                const itemTaxAmountStr = perItem ? moneyText(perItem.taxAmount, currency) : roundMoney('0', currency)
-                const itemLineTotalNum = Number(itemLineTotalStr)
-                const itemTaxRate = itemLineTotalNum > 0
-                  ? roundDecimalValue((Number(itemTaxAmountStr) / itemLineTotalNum) * 100, 2)
-                  : 0
-
+                const accepted = settlement!.accepted.find(line=>line.restaurantOrderItemId===orderItem.id)!
                 await tx.insert(saleItems).values({
-                  tenantId: session.user.tenantId,
-                  saleId: sale.id,
-                  itemId: orderItem.itemId,
-                  itemName: orderItem.itemName,
-                  quantity: String(orderItem.quantity),
-                  unitPrice: toDbAmount(orderItem.unitPrice, currency, { integerDigits: 11 }),
-                  discount: toDbAmount('0', currency, { integerDigits: 11 }),
-                  taxRate: String(itemTaxRate),
-                  taxAmount: toDbAmount(itemTaxAmountStr, currency, { integerDigits: 13 }),
-                  taxBreakdown: perItem?.taxBreakdown ? toTaxBreakdownJson(perItem.taxBreakdown) : null,
-                  total: toDbAmount(itemLineTotalStr, currency, { integerDigits: 11 }),
+                  tenantId:session.user.tenantId, saleId:sale.id, itemId:orderItem.itemId, ...accepted,
                 })
               }
 
@@ -1090,7 +1189,7 @@ export async function PUT(
                   totals: {
                     subtotal: subtotalStr,
                     tax: taxAmountStr,
-                    discount: '0',
+                    discount: settlement!.header.discountAmount,
                     total: totalStr,
                   },
                   tenderPlan,
@@ -1098,7 +1197,7 @@ export async function PUT(
                   giftCardItemAmount: giftCardItemTotal,
                   customerId: currentOrder.customerId ?? null,
                   costCenterId,
-                  taxBreakdown: taxCalcResult.taxBreakdown ?? null,
+                  taxBreakdown: saleTaxBreakdown?.map(row=>({...row,amount:Number(row.amount)})) ?? null,
                 }
               }
 
@@ -1140,16 +1239,7 @@ export async function PUT(
             }
 
             // Set table back to available (WSR-012)
-            if (currentOrder.tableId && currentOrder.orderType === 'dine_in') {
-              await tx.update(restaurantTables)
-                .set({ status: 'available' })
-                .where(and(
-                  eq(restaurantTables.id, currentOrder.tableId),
-                  eq(restaurantTables.tenantId, session.user.tenantId),
-                ))
-
-              logAndBroadcast(session.user.tenantId, 'table', 'updated', currentOrder.tableId)
-            }
+            await releaseTable(tx as unknown as TenantDb, currentOrder)
 
             // Deduct recipe ingredient stock for completed order
             //
@@ -1184,7 +1274,7 @@ export async function PUT(
                     // WSR-012: the tenant is filtered explicitly.
                     eq(recipes.tenantId, session.user.tenantId),
                   ),
-                  with: { ingredients: true },
+                  with: { ingredients: { where: (ingredient, { eq }) => eq(ingredient.tenantId, session.user.tenantId) } },
                 })
 
                 if (!recipe || !recipe.ingredients || recipe.ingredients.length === 0) continue
@@ -1360,15 +1450,26 @@ export async function PUT(
         ...result.order,
         ...(result.tipReconciliation ? { tipReconciliation: result.tipReconciliation } : {}),
       })
+    }
+    if (legacy) return await withTenant(session, execute)
+    return await billCommand(request,session,userId,'restaurant.status',{id},parsed.data,async db=>{
+      const response = await execute(db)
+      if (!response.ok) throw new AbortWrite(response)
+      const result = await response.json()
+      return {branchId:result.branchId,result}
     })
   } catch (error) {
     const message = error instanceof Error ? error.message : ''
+    if (error instanceof AbortWrite) return error.response
+    if (message === 'TABLE_REQUIRED') return NextResponse.json({ code: 'TABLE_REQUIRED', error: 'Table required' }, { status: 400 })
     if (message === 'USER_NOT_FOUND') {
       return NextResponse.json({ error: 'User not found for this tenant. Please log out and log in again.' }, { status: 400 })
     }
 
     // Station 1.8: a rule conflict of the resolver is a 409 with a stable
     // reason, and an access refusal of the resolver is a 403.
+    const conflict = tableConflict(error)
+    if (conflict) return conflict
     const hierarchyResponse = hierarchyErrorResponse(error)
     if (hierarchyResponse) return hierarchyResponse
 
@@ -1561,41 +1662,14 @@ export async function DELETE(
           throw new Error('CANNOT_DELETE_WITH_ITEMS')
         }
 
-        // Delete kitchen order first (cascade)
-        const kitchenOrder = await tx.query.kitchenOrders.findFirst({
-          where: and(
-            eq(kitchenOrders.restaurantOrderId, id),
-            eq(kitchenOrders.tenantId, session.user.tenantId),
-          ),
-        })
+        const [batch] = await tx.select({id:kitchenOrders.id}).from(kitchenOrders)
+          .where(and(eq(kitchenOrders.tenantId, currentOrder.tenantId),eq(kitchenOrders.restaurantOrderId,id))).limit(1)
+        const [invoice] = await tx.select({id:sales.id}).from(sales)
+          .where(and(eq(sales.tenantId, currentOrder.tenantId),eq(sales.restaurantOrderId,id))).limit(1)
+        if (batch || invoice || currentOrder.saleId) throw new Error('CANNOT_DELETE_WITH_ITEMS')
 
-        if (kitchenOrder) {
-          // Delete kitchen order items first
-          await tx.delete(kitchenOrderItems)
-            .where(and(
-              eq(kitchenOrderItems.kitchenOrderId, kitchenOrder.id),
-              eq(kitchenOrderItems.tenantId, session.user.tenantId),
-            ))
-
-          // Delete kitchen order
-          await tx.delete(kitchenOrders)
-            .where(and(
-              eq(kitchenOrders.id, kitchenOrder.id),
-              eq(kitchenOrders.tenantId, session.user.tenantId),
-            ))
-        }
-
-        // Set table back to available if needed
-        if (currentOrder.tableId && currentOrder.orderType === 'dine_in') {
-          await tx.update(restaurantTables)
-            .set({ status: 'available' })
-            .where(and(
-              eq(restaurantTables.id, currentOrder.tableId),
-              eq(restaurantTables.tenantId, session.user.tenantId),
-            ))
-
-          logAndBroadcast(session.user.tenantId, 'table', 'updated', currentOrder.tableId)
-        }
+        // Only release this bill's own table.
+        await releaseTable(tx as unknown as TenantDb, currentOrder)
 
         // Delete the order
         await tx.delete(restaurantOrders)

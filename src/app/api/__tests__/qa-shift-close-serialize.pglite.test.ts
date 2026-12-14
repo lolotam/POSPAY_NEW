@@ -159,6 +159,7 @@ describe('The close of a shift and the checkout of a cash sale are serialized (P
     expect(closed.status).toBe(200)
     const body = await closed.json()
 
+    expect(body.summary).toMatchObject({sentItemVoidCount:0,sentItemVoidValue:'0.000',sentItemVoidsByUser:[]})
     // The cash of the sale is in the drawer of the shift, exactly once.
     const cash = body.reconciliation.find(
       (row: { paymentMethod: string }) => row.paymentMethod === 'cash',
@@ -221,5 +222,17 @@ describe('The close of a shift and the checkout of a cash sale are serialized (P
     expect(otherBody.error).toContain('Idempotency-Key')
 
     expect(await countRows(db)).toEqual({ sales: 1, payments: 1 })
+  })
+
+  it('never chooses a closed personal opening for a later withdrawal',async()=>{
+    const {findOpenShiftOfCashier}=await import('@/lib/branches/operations')
+    const {withTenant}=await import('@/lib/db')
+    await seedOpenShift(db)
+    const session=buildSession()
+    const [opening]=await db.select().from(schema.posOpeningEntries)
+    const choose=()=>withTenant(session,tx=>findOpenShiftOfCashier(tx,session.user.tenantId,session.user.id,opening.branchId))
+    expect(await choose()).toMatchObject({id:SHIFT_ID})
+    expect((await closeShift(closeRequest(SHIFT_ID,'0.000'),{params:Promise.resolve({id:SHIFT_ID})})).status).toBe(200)
+    expect(await choose()).toBeNull()
   })
 })

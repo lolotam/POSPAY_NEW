@@ -127,6 +127,7 @@ export type EntityType =
 export type ActionType = 'created' | 'updated' | 'deleted'
 
 export interface DataChangeEvent {
+  restaurantOrderId?: string
   type: EntityType
   action: ActionType
   tenantId?: string  // optional for account-level events

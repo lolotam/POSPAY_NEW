@@ -127,7 +127,7 @@ function actAs(userId: string, role: 'owner' | 'manager' = 'manager') {
 function makeReq(url: string, method: string, body?: unknown): NextRequest {
   return new NextRequest(url, {
     method,
-    headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+    headers: body !== undefined ? { 'Content-Type': 'application/json', ...(url.includes('/restaurant-orders') ? { 'Idempotency-Key': crypto.randomUUID() } : {}) } : undefined,
     body: body !== undefined ? JSON.stringify(body) : undefined,
   })
 }
@@ -342,7 +342,7 @@ describe('Station 1.9b.iii (B27): strict 404 on RLS-hidden operational rows (PGl
 
     // 5. restaurant-orders/[id] PUT
     const resRo = await putRestaurantOrder(
-      makeReq(`http://localhost/api/restaurant-orders/${RO_B}`, 'PUT', { status: 'closed' }),
+      makeReq(`http://localhost/api/restaurant-orders/${RO_B}`, 'PUT', { status: 'closed', expectedUpdatedAt: '2026-12-01T00:00:00.000Z' }),
       { params: Promise.resolve({ id: RO_B }) }
     )
     expect(resRo.status).toBe(404)

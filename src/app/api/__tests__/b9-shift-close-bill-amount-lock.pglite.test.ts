@@ -79,6 +79,7 @@ jest.mock('@/lib/db/pool', () => {
 let mockCompanySession: unknown = null
 
 jest.mock('@/lib/auth', () => ({
+  ...jest.requireActual('@/lib/auth/resolve-user'),
   authWithCompany: jest.fn(async () => mockCompanySession),
 }))
 
@@ -262,11 +263,12 @@ async function openShift() {
 }
 
 /** One open table bill with one line of 4.750. */
+let confirmedVersion:string
 async function openBill() {
-  await db.insert(schema.restaurantOrders).values({
+  const [saved]=await db.insert(schema.restaurantOrders).values({
     id: ORDER_ID,
     tenantId: TENANT_ID,
-    orderNo: 'RO-000003',
+    orderNo: 'RO-000003',updatedAt:new Date('2026-12-01T00:00:00.000Z'),
     branchId: BRANCH_ID,
     tableId: TABLE_ID,
     orderType: 'dine_in',
@@ -276,7 +278,8 @@ async function openBill() {
     tipAmount: '0.000',
     total: '4.750',
     createdBy: CASHIER_ID,
-  })
+  }).returning()
+  confirmedVersion=saved.updatedAt.toISOString()
   await db.insert(schema.restaurantOrderItems).values({
     id: ITEM_ID,
     tenantId: TENANT_ID,
@@ -321,8 +324,8 @@ function itemEditRequest(quantity: number) {
     `http://localhost/api/restaurant-orders/${ORDER_ID}/items/${ITEM_ID}`,
     {
       method: 'PUT',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ quantity }),
+      headers: { 'content-type': 'application/json','Idempotency-Key':crypto.randomUUID() },
+      body: JSON.stringify({ quantity,expectedUpdatedAt:confirmedVersion }),
     },
   )
 }

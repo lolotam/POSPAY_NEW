@@ -1,0 +1,20 @@
+import {createRestaurantQueue} from '@/lib/pos/restaurant-queue'
+it('retains confirmed adjustments on conflict and sends the accepted version',async()=>{
+ const bill={id:'bill',updatedAt:new Date().toISOString(),items:[],total:'1.000'}
+ const fetcher=jest.fn().mockResolvedValueOnce({ok:true,json:async()=>bill})
+   .mockResolvedValueOnce({ok:false,status:409})
+   .mockResolvedValueOnce({ok:true,json:async()=>({...bill,total:'1.125'})})
+ const queue=createRestaurantQueue(fetcher)
+ await queue.add({},{})
+ await expect(queue.header({customerId:'other'})).rejects.toThrow()
+ expect(queue.current()).toEqual(bill)
+ expect(queue.disputed()).toBeTruthy()
+ await expect(queue.header({tipAmount:'0.125'})).rejects.toThrow('Review changes before retry')
+ queue.hydrate({...bill,items:[]})
+ expect(queue.reviewDraft()?.data).toMatchObject({customerId:'other'})
+ queue.discardDraft()
+ expect(queue.reviewDraft()).toBeNull()
+ expect(fetcher).toHaveBeenCalledTimes(2)
+ expect(await queue.header({tipAmount:'0.125'})).toMatchObject({total:'1.125'})
+ expect(JSON.parse(fetcher.mock.calls[2][1].body)).toEqual({tipAmount:'0.125',expectedUpdatedAt:bill.updatedAt})
+})

@@ -616,7 +616,10 @@ export default function SalesInvoiceDetailPage() {
         body: JSON.stringify({ voidReason: reason }),
       })
       if (res.ok) {
-        toast.success(t('salesInvoice.invoiceVoided'))
+        const data = await res.json().catch(() => null)
+        toast.success(data?.warningCode === 'TABLE_REASSIGN_REQUIRED'
+          ? t('salesList.voidTableInUse', { invoiceNo: sale.invoiceNo })
+          : t('salesInvoice.invoiceVoided'))
         setShowVoidModal(false)
         fetchSale()
       } else {
@@ -627,7 +630,7 @@ export default function SalesInvoiceDetailPage() {
         toast.error(
           data.code === 'SALE_HAS_ACTIVE_RETURN'
             ? t('salesInvoice.voidBlockedByReturn')
-            : (data.error || t('salesInvoice.failedToVoidInvoice')),
+            : t('salesInvoice.failedToVoidInvoice'),
         )
       }
     } catch {

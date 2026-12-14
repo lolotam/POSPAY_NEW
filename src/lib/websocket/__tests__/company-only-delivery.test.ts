@@ -122,6 +122,9 @@ describe('Station 1.9c.i (R-D1): a connection with no loaded scope', () => {
     notifyDataChange(TENANT_ID, 'item', 'updated', 'item-a', { name: 'Widget' }, [BRANCH_A])
     notifyDataChange(TENANT_ID, 'item', 'updated', 'item-b', { name: 'Gadget' }, [BRANCH_B])
     notifyDataChange(TENANT_ID, 'item', 'updated', 'item-master', { name: 'Thing' })
+    notifyDataChange(TENANT_ID, 'table', 'updated', 'table')
+    notifyDataChange(TENANT_ID, 'restaurant-order', 'updated', 'bill', {}, [BRANCH_A])
+    notifyDataChange(TENANT_ID, 'kitchen-order', 'created', 'batch', {}, [BRANCH_A])
     // The control: a type that is neither company-only nor branch-bound.
     notifyDataChange(TENANT_ID, 'customer', 'created', 'cust-1', { name: 'Alice' })
 

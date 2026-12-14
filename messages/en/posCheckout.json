@@ -1,4 +1,28 @@
 {
+  "reviewDraft": "Review rejected change",
+  "reapply": "Apply my change",
+  "reapplyWarning": "Compare the current order with your last change. Apply it only if it is still needed.",
+  "service": {
+    "order": "Order",
+    "type": "Service",
+    "table": "Table",
+    "server": "Server",
+    "takeaway": "Takeaway",
+    "delivery": "Delivery",
+    "dineIn": "Dine-in"
+  },
+  "voids": {
+    "empty": "No withdrawn items",
+    "title": "Sent items withdrawn",
+    "actor": "Employee",
+    "count": "Lines",
+    "value": "Value",
+    "total": "Total",
+    "unavailable": "Withdrawal totals unavailable"
+  },
+  "switchBill": "Switch to this saved order?",
+  "reviewBill": "Reload the order and review changes",
+  "orderUnavailable": "Order unavailable. Refresh Orders.",
   "taxLookup": {
     "unavailable": "Tax details are unavailable. Payment is paused.",
     "retry": "Retry tax lookup"

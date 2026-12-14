@@ -8,11 +8,12 @@
  * and every operation goes through the shared money module (owner decision 3).
  */
 
-import { addMoney, roundMoney, sumMoney } from '@/lib/money'
+import { compareMoney, addMoney, roundMoney, sumMoney } from '@/lib/money'
 import {
   calculateItemTaxForCurrency,
   aggregateTaxBreakdownForCurrency,
   type TaxBreakdownItem,
+  type TaxBreakdownJson,
 } from './tax-template'
 import { getTenantCurrency } from './tenant-currency'
 import {
@@ -92,12 +93,36 @@ function amountText(value: number | string): string {
  * 3. Default tenant template (sales or purchase based on type)
  * 4. null → zero tax
  */
+export interface ExactDocumentTax {
+  currency: string
+  subtotal: string
+  totalTax: string
+  exclusiveTax: string
+  total: string
+  taxBreakdown: TaxBreakdownJson[] | null
+  perItemTax: Array<{
+    itemId: string | null
+    taxTemplateId: string | null
+    taxRate: number
+    taxAmount: string
+    taxBreakdown: TaxBreakdownJson[] | null
+    baseAmount: string
+    totalAmount: string
+  }>
+}
+
+export function recalculateDocumentTax(
+  db: DbLike, tenantId: string, lineItems: LineItemInput[], options: RecalculateOptions & { result: 'exact' },
+): Promise<ExactDocumentTax>
+export function recalculateDocumentTax(
+  db: DbLike, tenantId: string, lineItems: LineItemInput[], options: RecalculateOptions,
+): Promise<DocumentTaxResult>
 export async function recalculateDocumentTax(
   db: DbLike,
   tenantId: string,
   lineItems: LineItemInput[],
-  options: RecalculateOptions,
-): Promise<DocumentTaxResult> {
+  options: RecalculateOptions & { result?: 'exact' },
+): Promise<DocumentTaxResult | ExactDocumentTax> {
   const { type, transactionTaxTemplateId, taxExempt = false } = options
 
   // The currency of the tenant decides the number of decimals of every amount below.
@@ -122,23 +147,23 @@ export async function recalculateDocumentTax(
     : new Map<string, null>()
 
   // 4. Calculate per-item tax
-  const allBreakdowns: TaxBreakdownItem[][] = []
-  const perItemTax: PerItemTaxResult[] = []
+  const allBreakdowns: TaxBreakdownJson[][] = []
+  const perItemTax: ExactDocumentTax['perItemTax'] = []
   const lineTotals: string[] = []
 
   for (const lineItem of lineItems) {
     const lineTotal = roundMoney(amountText(lineItem.lineTotal), currency)
     lineTotals.push(lineTotal)
 
-    if (Number(lineTotal) <= 0) {
+    if (compareMoney(lineTotal, '0', currency) <= 0) {
       perItemTax.push({
         itemId: lineItem.itemId,
         taxTemplateId: null,
         taxRate: 0,
-        taxAmount: Number(roundMoney('0', currency)),
+        taxAmount: roundMoney('0', currency),
         taxBreakdown: null,
-        baseAmount: Number(lineTotal),
-        totalAmount: Number(lineTotal),
+        baseAmount: lineTotal,
+        totalAmount: lineTotal,
       })
       continue
     }
@@ -147,7 +172,7 @@ export async function recalculateDocumentTax(
     const template = txTemplate
       || getEffectiveTaxTemplate(itemTemplateMap, lineItem.itemId, defaultTemplate)
 
-    const taxResult = calculateItemTaxForCurrency(lineTotal, currency, template, taxExempt)
+    const taxResult = calculateItemTaxForCurrency(lineTotal, currency, template, taxExempt, 'exact')
 
     if (taxResult.breakdown.length > 0) {
       allBreakdowns.push(taxResult.breakdown)
@@ -166,7 +191,7 @@ export async function recalculateDocumentTax(
 
   const subtotal = sumMoney(lineTotals, currency)
   const taxBreakdown = allBreakdowns.length > 0
-    ? aggregateTaxBreakdownForCurrency(allBreakdowns, currency)
+    ? aggregateTaxBreakdownForCurrency(allBreakdowns, currency, 'exact')
     : null
 
   // Only exclusive tax is added to total (inclusive is already in subtotal)
@@ -182,13 +207,21 @@ export async function recalculateDocumentTax(
   )
   const total = addMoney(subtotal, exclusiveTax, currency)
 
+  if (options.result === 'exact') {
+    return { currency, subtotal, totalTax, taxBreakdown, exclusiveTax, total, perItemTax }
+  }
+  const numeric = (rows: TaxBreakdownJson[] | null) =>
+    rows?.map(row => ({ ...row, amount: Number(row.amount) })) ?? null
   return {
     currency,
     subtotal: Number(subtotal),
     totalTax: Number(totalTax),
-    taxBreakdown,
+    taxBreakdown: numeric(taxBreakdown),
     exclusiveTax: Number(exclusiveTax),
     total: Number(total),
-    perItemTax,
+    perItemTax: perItemTax.map(line => ({
+      ...line, taxAmount: Number(line.taxAmount), baseAmount: Number(line.baseAmount),
+      totalAmount: Number(line.totalAmount), taxBreakdown: numeric(line.taxBreakdown),
+    })),
   }
 }

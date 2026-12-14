@@ -31,6 +31,7 @@ export type CheckoutAttemptState = 'sending' | 'unknown' | 'conflict'
 
 /** The scope of an intent: one tenant, one user, one kind of checkout. */
 export interface CheckoutScope {
+  billId?:string
   tenantId: string
   userId: string
   kind: CheckoutIntentKind
@@ -60,6 +61,7 @@ export interface CheckoutAttempt extends Omit<CheckoutIntent, 'checkoutId'> {
    * matched with the body of the request instead (see {@link attemptMatchesCheckout}).
    */
   checkoutId?: string
+  method?: 'POST' | 'PUT' | 'DELETE'
   endpoint: string
   body: unknown
   startedAt: number
@@ -106,12 +108,12 @@ const SETTLED_KEYS_LIMIT = 10
 
 /** The storage key of an intent. */
 export function checkoutStorageKey(scope: CheckoutScope): string {
-  return `${CHECKOUT_STORAGE_PREFIX}:${scope.tenantId}:${scope.userId}:${scope.kind}`
+  return `${CHECKOUT_STORAGE_PREFIX}:${scope.tenantId}:${scope.userId}:${scope.kind}` + (scope.billId ? ":bill:"+encodeURIComponent(scope.billId) : "")
 }
 
 /** The storage key of the settled keys of a scope. */
 export function checkoutSettledStorageKey(scope: CheckoutScope): string {
-  return `${CHECKOUT_SETTLED_PREFIX}:${scope.tenantId}:${scope.userId}:${scope.kind}`
+  return `${CHECKOUT_SETTLED_PREFIX}:${scope.tenantId}:${scope.userId}:${scope.kind}` + (scope.billId ? ":bill:"+encodeURIComponent(scope.billId) : "")
 }
 
 /**
@@ -162,6 +164,7 @@ export function beginIntent(scope: CheckoutScope, options?: CheckoutOptions): Ch
     tenantId: scope.tenantId,
     userId: scope.userId,
     kind: scope.kind,
+    ...(scope.billId && {billId:scope.billId}),
   }
 }
 
@@ -173,7 +176,7 @@ export function beginIntent(scope: CheckoutScope, options?: CheckoutOptions): Ch
  */
 export function persistAttempt(
   intent: CheckoutIntent,
-  { endpoint, body }: { endpoint: string; body: unknown },
+  { endpoint, body, method }: { endpoint: string; body: unknown; method?: CheckoutAttempt['method'] },
   options?: CheckoutOptions
 ): boolean {
   const storage = resolveStorage(options)
@@ -185,6 +188,8 @@ export function persistAttempt(
     tenantId: intent.tenantId,
     userId: intent.userId,
     kind: intent.kind,
+    ...(intent.billId && {billId:intent.billId}),
+    ...(method && {method}),
     endpoint,
     body,
     startedAt: resolveClock(options).now(),
@@ -209,7 +214,7 @@ export function getPendingAttempt(scope: CheckoutScope, options?: CheckoutOption
   const otherScope =
     record.tenantId !== scope.tenantId ||
     record.userId !== scope.userId ||
-    record.kind !== scope.kind
+    record.kind !== scope.kind || record.billId !== scope.billId
 
   if (expired || otherScope) {
     removeAttempt(storage, checkoutStorageKey(scope))
@@ -235,7 +240,7 @@ export function markAttemptUnknown(scope: CheckoutScope, options?: CheckoutOptio
   if (
     record.tenantId !== scope.tenantId ||
     record.userId !== scope.userId ||
-    record.kind !== scope.kind
+    record.kind !== scope.kind || record.billId !== scope.billId
   ) {
     removeAttempt(storage, checkoutStorageKey(scope))
     return null
@@ -281,7 +286,7 @@ export function setAttemptState(
   if (
     record.tenantId !== scope.tenantId ||
     record.userId !== scope.userId ||
-    record.kind !== scope.kind
+    record.kind !== scope.kind || record.billId !== scope.billId
   ) {
     removeAttempt(storage, checkoutStorageKey(scope))
     return
@@ -424,6 +429,7 @@ export interface ResolvedSubmitAttempt {
  */
 export function resolveSubmitAttempt(
   input: {
+    billId?:string
     tenantId: string
     userId: string
     kind: CheckoutIntentKind
@@ -435,7 +441,7 @@ export function resolveSubmitAttempt(
   },
   options?: CheckoutOptions
 ): ResolvedSubmitAttempt {
-  const scope: CheckoutScope = { tenantId: input.tenantId, userId: input.userId, kind: input.kind }
+  const scope: CheckoutScope = { tenantId: input.tenantId, userId: input.userId, kind: input.kind, billId:input.billId }
   const pending = getPendingAttempt(scope, options)
 
   if (pending) {
@@ -470,6 +476,7 @@ export function resolveSubmitAttempt(
     tenantId: scope.tenantId,
     userId: scope.userId,
     kind: scope.kind,
+    ...(scope.billId && {billId:scope.billId}),
     endpoint: input.endpoint,
     body: input.body,
     startedAt: resolveClock(options).now(),
@@ -512,7 +519,7 @@ export async function submitCheckout({
 }): Promise<SubmitCheckoutResult> {
   try {
     const response = await fetchImpl(attempt.endpoint, {
-      method: 'POST',
+      method: attempt.method ?? 'POST',
       headers: {
         'Content-Type': 'application/json',
         [IDEMPOTENCY_KEY_HEADER]: attempt.key,
@@ -617,6 +624,8 @@ function readAttempt(storage: CheckoutStorage, key: string): CheckoutAttempt | n
       tenantId: parsed.tenantId,
       userId: parsed.userId,
       kind: parsed.kind,
+      ...(typeof parsed.billId==="string" && {billId:parsed.billId}),
+      ...(parsed.method && {method:parsed.method}),
       endpoint: parsed.endpoint,
       body: parsed.body,
       startedAt: parsed.startedAt,
@@ -684,4 +693,47 @@ function removeAttempt(storage: CheckoutStorage, key: string): void {
   } catch {
     // A storage that refuses to delete keeps the record; the expiry check removes it later.
   }
+}
+
+export function restaurantCommandSucceeded(command:'send'|'complete'|'cancel'|'close'|'bump'|'acknowledge', data:unknown):boolean {
+  if (!data || typeof data!=='object') return false
+  const value=data as Record<string,unknown>
+  if(command==='send'){
+    const order=value.order as {id?:string;updatedAt:string;items:unknown[]}|undefined
+    const sent=value.sentQuantity
+    return !!order?.id && Number.isFinite(Date.parse(order.updatedAt)) && Array.isArray(order.items)
+      && typeof sent==='number' && Number.isSafeInteger(sent) && sent>=0 &&
+      (sent===0 ? value.batch===null : !!(value.batch as {id?:string})?.id)
+  }
+  if(typeof value.id!=='string'||!value.id) return false
+  if(command==='complete') return value.status==='completed' && typeof value.saleId==='string' && !!value.saleId
+  if(command==='acknowledge') return value.acknowledged===true && typeof value.acknowledgedAt==='string' && Number.isFinite(Date.parse(value.acknowledgedAt))
+  if(command==='bump') return value.active===false && typeof value.leftScreenAt==='string' && Number.isFinite(Date.parse(value.leftScreenAt))
+  return value.status===(command==='close'?'closed':'cancelled')
+}
+
+type KitchenAction='all_ready'|'mark_served'
+export function kitchenOutcome(data:unknown,id:string,action:KitchenAction) {
+  type Line={id:string;quantity:number;status:string}
+  type Result=Line & {itemId:string;outcome:string;code?:string}
+  const response=data as {id:string;items:Line[];results:Result[];outcome:string}
+  if(response?.id!==id || !Array.isArray(response.items)||!Array.isArray(response.results))return 'unknown'
+  if(new Set(response.items.map(item=>item?.id)).size!==response.items.length)return 'unknown'
+  if(response.items.some(item=>!item?.id || !['pending','preparing','ready','served'].includes(item.status)))return 'unknown'
+  const seen=new Set<string>()
+  let updated=0,failed=0
+  for(const result of response.results){
+    if(!result?.itemId || seen.has(result.itemId)|| !Number.isSafeInteger(result.quantity)||result.quantity<0)return 'unknown'
+    seen.add(result.itemId)
+    const item=response.items.find(row=>row?.id===result.itemId)
+    if(!item && result.outcome==='skipped' && (!result.quantity||result.status==='cancelled'))continue
+    if(!item || item.status!==result.status || item.quantity!==result.quantity || !item.quantity)return 'unknown'
+    const eligible=action==='all_ready'?['pending','preparing'].includes(item.status):item.status==='ready'
+    if(result.outcome==='updated' && item.status===(action==='all_ready'?'ready':'served')) updated++
+    else if(result.outcome==='failed' && result.code && eligible)failed++
+    else if(result.outcome!=='skipped'||eligible)return 'unknown'
+  }
+  if(!response.items.length||response.items.some(item=>!seen.has(item?.id)))return 'unknown'
+  const expected=updated?(failed?'partial':'complete'):(failed?'failed':'skipped')
+  return response.outcome===expected?expected:'unknown'
 }

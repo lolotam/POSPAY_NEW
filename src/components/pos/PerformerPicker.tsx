@@ -1,5 +1,7 @@
 'use client'
 
+import { Button as OptionButton } from '@ui-sdk/react/button'
+
 import { useState } from 'react'
 import {
   Select,
@@ -155,13 +157,13 @@ export function PerformerPicker({
                   <span className="text-xs text-pp-fg-muted">%</span>
                 </span>
                 {!readOnly && (
-                  <button
+                  <OptionButton
                     onClick={() => removePerformer(performer.userId)}
                     aria-label={t('removePerformer')}
                     className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
                   >
                     <X size={14} aria-hidden="true" />
-                  </button>
+                  </OptionButton>
                 )}
               </li>
             )

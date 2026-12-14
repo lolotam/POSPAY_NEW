@@ -181,7 +181,7 @@ function actAs(userId: string, role: TestRole = 'manager') {
 function makeRequest(url: string, method: string, body?: unknown): NextRequest {
   return new NextRequest(url, {
     method,
-    headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+    headers: body !== undefined ? { 'Content-Type': 'application/json', ...(url.includes('/restaurant-orders') ? { 'Idempotency-Key': crypto.randomUUID() } : {}) } : undefined,
     body: body !== undefined ? JSON.stringify(body) : undefined,
   })
 }
@@ -632,6 +632,7 @@ describe('Station 1.9b review round 1: scoped stock oracle, counters and service
       const res = await callRoute(() =>
         createRestaurantOrder(
           makeRequest('http://localhost/api/restaurant-orders', 'POST', {
+            items: [{ itemId: ITEM_A, quantity: 1, unitPrice: '12.000' }],
             orderType: 'takeaway',
             customerCount: 1,
           })

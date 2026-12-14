@@ -15,7 +15,8 @@ import { isValidInternalSecret } from './src/lib/security/internal-secret'
 import { verifyDatabaseLogins } from './src/lib/db/login-checks'
 import { withTenant } from './src/lib/db/tenant-context'
 import { systemTenant } from './src/lib/db/system-tenant'
-import { insuranceEstimates, users, warehouses, workOrders } from './src/lib/db/schema'
+import { hasPermission } from './src/lib/auth/roles'
+import { accountTenants, customRoles, rolePermissionOverrides, insuranceEstimates, users, warehouses, workOrders } from './src/lib/db/schema'
 import { emptyScope, loadBranchScope } from './src/lib/branches/scope'
 
 /**
@@ -31,7 +32,7 @@ function registerConnectionLoaders() {
   wsManager.setScopeLoader(async (tenantId, userId) => {
     return withTenant(systemTenant(tenantId, 'the scope of a live connection'), async (db) => {
       const [person] = await db
-        .select({ id: users.id, isActive: users.isActive })
+        .select({ id: users.id, isActive: users.isActive, role: users.role, customRoleId: users.customRoleId, accountId: users.accountId })
         .from(users)
         .where(and(eq(users.tenantId, tenantId), eq(users.id, userId)))
         .limit(1)
@@ -39,7 +40,24 @@ function registerConnectionLoaders() {
       if (!person) return { scope: emptyScope(), active: false }
 
       const scope = await loadBranchScope(db, tenantId, person.id)
-      return { scope, active: person.isActive === true }
+      if (person.accountId) {
+        const [membership] = await db.select({ active: accountTenants.isActive }).from(accountTenants)
+          .where(and(eq(accountTenants.tenantId, tenantId), eq(accountTenants.accountId, person.accountId)))
+        if (!membership?.active) return { scope: emptyScope(), active: false }
+      }
+      const [custom] = person.customRoleId ? await db.select().from(customRoles)
+        .where(and(eq(customRoles.tenantId, tenantId), eq(customRoles.id, person.customRoleId))) : []
+      const overrides = await db.select().from(rolePermissionOverrides).where(eq(rolePermissionOverrides.tenantId, tenantId))
+      function allowed(permission: 'manageRestaurantOrders' | 'manageTables') {
+        if (person.customRoleId && !custom) return false
+        if (!custom && person.role === 'owner') return true
+        const role = custom?.baseRole ?? person.role
+        const rules = overrides.filter(rule => rule.permissionKey === permission)
+        return (custom && rules.find(rule => rule.customRoleId === custom.id)?.isGranted)
+          ?? rules.find(rule => rule.role === role)?.isGranted ?? hasPermission(role, permission)
+      }
+      return { scope, active: person.isActive === true, restaurantAccess: allowed('manageRestaurantOrders'),
+        tableAccess: allowed('manageTables') }
     })
   })
 

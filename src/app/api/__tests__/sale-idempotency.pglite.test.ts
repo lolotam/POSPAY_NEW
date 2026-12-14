@@ -323,6 +323,19 @@ describe('POST /api/sales idempotency (PGlite)', () => {
     if (pglite) await pglite.close()
   })
 
+  it('preserves a pre-deployment fingerprint before applying restaurant association rules',async()=>{
+    const body=validSaleBody()
+    const first=await createSale(saleRequest(body,KEY_1))
+    expect(first.status).toBe(200)
+    const session=buildSession()
+    session.user.businessType='restaurant'
+    mockAuthWithCompany.mockResolvedValue(session)
+    const replay=await createSale(saleRequest(body,KEY_1))
+    expect(replay.headers.get('Idempotent-Replay')).toBe('true')
+    expect(await replay.json()).toEqual(await first.json())
+    expect((await createSale(saleRequest(body,KEY_2))).status).toBe(400)
+  })
+
   it('creates one sale, one invoice number, and one stock movement set when the same key is sent twice, even if stock drops before replay', async () => {
     const body = validSaleBody()
 

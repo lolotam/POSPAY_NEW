@@ -64,6 +64,7 @@ import { closeAllPools, db } from '@/lib/db'
 import * as schema from '@/lib/db/schema'
 import { addMoney, subMoney } from '@/lib/money'
 import { POST as createSale } from '@/app/api/sales/route'
+import {mulMoney} from '@/lib/money'
 import { POST as createRestaurantOrder } from '@/app/api/restaurant-orders/route'
 import { POST as addRestaurantOrderItem } from '@/app/api/restaurant-orders/[id]/items/route'
 import { PUT as updateRestaurantOrder } from '@/app/api/restaurant-orders/[id]/route'
@@ -458,6 +459,9 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
     await db.delete(schema.idempotencyKeys)
     await db.delete(schema.documentCounters)
     await db.delete(schema.glEntries)
+    await db.update(schema.items).set({taxTemplateId:null})
+    await db.delete(schema.taxTemplateItems)
+    await db.delete(schema.taxTemplates)
     await db.delete(schema.accountingSettings)
     await db.delete(schema.chartOfAccounts)
     await db.delete(schema.fiscalYears)
@@ -498,11 +502,83 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
     if (pglite) await pglite.close()
   })
 
+  it('rejects a new detached checkout and a legacy linked request with a mismatched tip', async () => {
+    const order=await seedOrder(TENANT_A)
+    const [line]=await db.select().from(schema.restaurantOrderItems).where(eq(schema.restaurantOrderItems.orderId,order.id))
+    const body=validSaleBody(TENANT_A,{restaurantOrderId:order.id,orderType:order.orderType,expectedUpdatedAt:order.updatedAt.toISOString(),
+      cartItems:[{restaurantOrderItemId:line.id,itemId:line.itemId,name:line.itemName,quantity:2,unitPrice:'5.000',total:'10.000'}],
+      subtotal:'10.000',total:'10.000',discount:'0.000',tax:'0.000',amountPaid:'10.000',creditAmount:'0.000'})
+    const sale=await createSale(saleRequest(body,KEY_1))
+    expect(sale.status).toBe(200)
+    const saleId=(await sale.json()).id
+    const legacy={status:'completed',skipSaleCreation:true,saleId}
+    const ctx={params:Promise.resolve({id:order.id})}
+    for(const extra of [{tipAmount:'1.000'},{driverName:'Other'},{expectedUpdatedAt:order.updatedAt.toISOString()}]){
+      expect([400,409]).toContain((await updateRestaurantOrder(putOrderRequest(order.id,{...legacy,...extra}),ctx)).status)
+    }
+    expect((await updateRestaurantOrder(putOrderRequest(order.id,{...legacy,tipAmount:'0.000'}),ctx)).status).toBe(200)
+    expect((await createSale(saleRequest(body,KEY_1))).headers.get('Idempotent-Replay')).toBe('true')
+    expect((await createSale(saleRequest(body,KEY_2))).status).toBe(409)
+    expect((await db.select().from(schema.sales))).toHaveLength(1)
+  })
+
+  it('refuses a pre-deployment uncommitted attempt with no line identity',async()=>{
+    const order=await seedOrder(TENANT_A)
+    const res=await createSale(saleRequest(validSaleBody(TENANT_A,{restaurantOrderId:order.id}),KEY_1))
+    expect(res.status).toBe(400)
+    expect(await db.select().from(schema.sales)).toHaveLength(0)
+  })
+
+
+  // Model a current client separately from the pre-deployment requests above.
+  const acceptedRequests=new Map<string,Record<string,unknown>>()
+  async function confirmedSale(input:Record<string,unknown>,key:string){
+    if(input.isReturn || !input.restaurantOrderId)return saleRequest(input,key)
+    const id=String(input.restaurantOrderId)
+    const previous=acceptedRequests.get(id)
+    if(previous)return saleRequest(previous,key)
+    const [order]=await db.select().from(schema.restaurantOrders).where(eq(schema.restaurantOrders.id,id))
+    const lines=await db.select().from(schema.restaurantOrderItems).where(eq(schema.restaurantOrderItems.orderId,id))
+    const body:Record<string,unknown>={...input,orderType:order.orderType,expectedUpdatedAt:order.updatedAt,
+      cartItems:lines.filter(line=>line.quantity>0).map(line=>({restaurantOrderItemId:line.id,itemId:line.itemId,name:line.itemName,
+        quantity:line.quantity,unitPrice:line.unitPrice,total:mulMoney(line.unitPrice,String(line.quantity),'KWD')}))}
+    for(const field of ['subtotal','discount','tax','tipAmount','total','amountPaid','creditAmount']){
+      if(body[field]!=null) body[field]=String(body[field])
+    }
+    if(input.discount){body.discountType='fixed';body.discountReason='Guest discount'}
+    if(input.tax){
+      const [account]=await db.select().from(schema.chartOfAccounts).where(and(
+        eq(schema.chartOfAccounts.tenantId,order.tenantId),eq(schema.chartOfAccounts.accountNumber,'2100')))
+      const [template]=await db.insert(schema.taxTemplates).values({tenantId:order.tenantId,name:'VAT'}).returning()
+      await db.insert(schema.taxTemplateItems).values({tenantId:order.tenantId,taxTemplateId:template.id,
+        taxName:'VAT',rate:'10',includedInPrice:false,accountId:account.id})
+      await db.update(schema.items).set({taxTemplateId:template.id}).where(eq(schema.items.id,lines[0].itemId!))
+    }
+    await db.update(schema.restaurantOrders).set({tipAmount:String(input.tipAmount??0),
+      ...(input.discount?{discountType:'fixed',discountValue:String(input.discount),discountReason:'Guest discount'}:{})})
+      .where(eq(schema.restaurantOrders.id,id))
+    acceptedRequests.set(id,body)
+    return saleRequest(body,key)
+  }
+
+  async function versionedOrder(id:string,body:Record<string,unknown>){
+    const [order]=await db.select().from(schema.restaurantOrders).where(eq(schema.restaurantOrders.id,id))
+    const req=putOrderRequest(id,{...body,expectedUpdatedAt:order.updatedAt,
+      ...(body.tipAmount!==undefined&&{tipAmount:String(body.tipAmount)})})
+    req.headers.set('Idempotency-Key',crypto.randomUUID())
+    return req
+  }
+  async function afterRefusedTip(id:string){
+    const rejected=await updateRestaurantOrder(await versionedOrder(id,{status:'completed',tipAmount:5}),
+      {params:Promise.resolve({id})})
+    expect(rejected.status).toBe(400)
+    return versionedOrder(id,{status:'completed'})
+  }
   it('links restaurant_orders.sale_id in the sale transaction and rejects a second key with 409', async () => {
     const order = await seedOrder(TENANT_A)
 
     const first = await createSale(
-      saleRequest(validSaleBody(TENANT_A, { restaurantOrderId: order.id }), KEY_1),
+      await confirmedSale(validSaleBody(TENANT_A, { restaurantOrderId: order.id }), KEY_1),
     )
     expect(first.status).toBe(200)
     const saleJson = (await first.json()) as { id: string; invoiceNo: string }
@@ -520,7 +596,7 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
     expect(createdSale.restaurantOrderId).toBe(order.id)
 
     const second = await createSale(
-      saleRequest(validSaleBody(TENANT_A, { restaurantOrderId: order.id }), KEY_2),
+      await confirmedSale(validSaleBody(TENANT_A, { restaurantOrderId: order.id }), KEY_2),
     )
     expect(second.status).toBe(409)
     expect(await second.json()).toEqual({ error: 'Restaurant order already invoiced' })
@@ -540,13 +616,13 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
     const order = await seedOrder(TENANT_A)
 
     const saleRes = await createSale(
-      saleRequest(validSaleBody(TENANT_A, { restaurantOrderId: order.id }), KEY_1),
+      await confirmedSale(validSaleBody(TENANT_A, { restaurantOrderId: order.id }), KEY_1),
     )
     expect(saleRes.status).toBe(200)
     const saleJson = (await saleRes.json()) as { id: string }
 
     const putRes = await updateRestaurantOrder(
-      putOrderRequest(order.id, { status: 'completed' }),
+      await versionedOrder(order.id, { status: 'completed' }),
       { params: Promise.resolve({ id: order.id }) },
     )
     expect(putRes.status).toBe(200)
@@ -572,7 +648,7 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
       if (kind === 'another_order') {
         const otherOrder = await seedOrder(TENANT_A, 'ORD-OTHER')
         const otherSaleRes = await createSale(
-          saleRequest(validSaleBody(TENANT_A, { restaurantOrderId: otherOrder.id }), KEY_2),
+          await confirmedSale(validSaleBody(TENANT_A, { restaurantOrderId: otherOrder.id }), KEY_2),
         )
         expect(otherSaleRes.status).toBe(200)
         foreignSaleId = ((await otherSaleRes.json()) as { id: string }).id
@@ -580,7 +656,7 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
         mockAuthWithCompany.mockResolvedValue(buildSession(TENANT_B))
         const otherTenantOrder = await seedOrder(TENANT_B, 'ORD-B-1')
         const otherTenantSaleRes = await createSale(
-          saleRequest(validSaleBody(TENANT_B, { restaurantOrderId: otherTenantOrder.id }), KEY_3),
+          await confirmedSale(validSaleBody(TENANT_B, { restaurantOrderId: otherTenantOrder.id }), KEY_3),
         )
         expect(otherTenantSaleRes.status).toBe(200)
         foreignSaleId = ((await otherTenantSaleRes.json()) as { id: string }).id
@@ -588,7 +664,7 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
       }
 
       const res = await updateRestaurantOrder(
-        putOrderRequest(targetOrder.id, {
+        await versionedOrder(targetOrder.id, {
           status: 'completed',
           skipSaleCreation: true,
           saleId: foreignSaleId,
@@ -639,16 +715,17 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
     const createOrderRes = await createRestaurantOrder(
       new NextRequest('http://localhost/api/restaurant-orders', {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
         body: JSON.stringify({
           tableId: table.id,
           customerId: TENANT_A.customerId,
           orderType: 'dine_in',
+          items: [{ itemId: TENANT_A.itemId, quantity: 1, unitPrice: '5.000' }],
         }),
       }),
     )
     expect(createOrderRes.status).toBe(200)
-    const createdOrder = (await createOrderRes.json()) as { id: string; status: string }
+    const createdOrder = (await createOrderRes.json()) as { id: string; status: string; updatedAt: string }
     expect(createdOrder.status).toBe('open')
 
     const [occupiedTable] = await db
@@ -661,21 +738,33 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
     const addItemRes = await addRestaurantOrderItem(
       new NextRequest(`http://localhost/api/restaurant-orders/${createdOrder.id}/items`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
         body: JSON.stringify({
           itemId: TENANT_A.itemId,
           itemName: 'Burger',
           quantity: 2,
-          unitPrice: 5,
+          unitPrice: '5.000',
+          expectedUpdatedAt: createdOrder.updatedAt,
         }),
       }),
       { params: Promise.resolve({ id: createdOrder.id }) },
     )
     expect(addItemRes.status).toBe(200)
 
+    // Creating an empty order is no longer possible. Remove the held first
+    // line, retaining the original single two-unit sale and stock assertions.
+    const added=await addItemRes.json()
+    const itemId=added.items.find((line:{quantity:number})=>line.quantity===1).id
+    const {DELETE}=await import('../restaurant-orders/[id]/items/[itemId]/route')
+    const removed=await DELETE(new NextRequest('http://localhost/api/restaurant-orders/'+createdOrder.id+'/items/'+itemId,{
+      method:'DELETE',headers:{'content-type':'application/json','Idempotency-Key':crypto.randomUUID()},
+      body:JSON.stringify({expectedUpdatedAt:added.updatedAt})
+    }),{params:Promise.resolve({id:createdOrder.id,itemId})})
+    expect(removed.status).toBe(200)
+
     // 3. POS pays the sale linked to that open restaurant order.
     const saleRes = await createSale(
-      saleRequest(validSaleBody(TENANT_A, { restaurantOrderId: createdOrder.id }), KEY_1),
+      await confirmedSale(validSaleBody(TENANT_A, { restaurantOrderId: createdOrder.id }), KEY_1),
     )
     expect(saleRes.status).toBe(200)
     const saleJson = (await saleRes.json()) as { id: string }
@@ -687,7 +776,7 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
       saleId: saleJson.id,
     }
     const firstPut = await updateRestaurantOrder(
-      putOrderRequest(createdOrder.id, completeBody),
+      await versionedOrder(createdOrder.id, completeBody),
       { params: Promise.resolve({ id: createdOrder.id }) },
     )
     expect(firstPut.status).toBe(200)
@@ -728,7 +817,7 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
 
     // 5. Calling the exact same completion PUT again returns 200 with no second deduction.
     const secondPut = await updateRestaurantOrder(
-      putOrderRequest(createdOrder.id, completeBody),
+      await versionedOrder(createdOrder.id, completeBody),
       { params: Promise.resolve({ id: createdOrder.id }) },
     )
     expect(secondPut.status).toBe(200)
@@ -771,7 +860,7 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
     })
 
     const res = await createSale(
-      saleRequest(validSaleBody(TENANT_A, { restaurantOrderId: order.id }), KEY_1),
+      await confirmedSale(validSaleBody(TENANT_A, { restaurantOrderId: order.id }), KEY_1),
     )
     expect(res.status).toBe(409)
     expect(await res.json()).toEqual({ error: 'Restaurant order cannot be invoiced' })
@@ -800,7 +889,7 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
     // Linked sale has a 2.000 discount, 0.800 tax, and 0.500 tip -> total 9.300,
     // which differs from the recomputed order total of 10.000 (0.000 tax).
     const saleRes = await createSale(
-      saleRequest(
+      await confirmedSale(
         validSaleBody(TENANT_A, {
           restaurantOrderId: order.id,
           subtotal: 10,
@@ -824,7 +913,7 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
     }
 
     const firstPut = await updateRestaurantOrder(
-      putOrderRequest(order.id, completeBody),
+      await versionedOrder(order.id, completeBody),
       { params: Promise.resolve({ id: order.id }) },
     )
     expect(firstPut.status).toBe(200)
@@ -856,7 +945,7 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
       .where(eq(schema.restaurantOrders.id, order.id))
 
     const secondPut = await updateRestaurantOrder(
-      putOrderRequest(order.id, completeBody),
+      await versionedOrder(order.id, completeBody),
       { params: Promise.resolve({ id: order.id }) },
     )
     expect(secondPut.status).toBe(200)
@@ -896,7 +985,7 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
     await seedLoyaltyProgram(TENANT_A)
 
     const saleRes = await createSale(
-      saleRequest(
+      await confirmedSale(
         validSaleBody(TENANT_A, {
           restaurantOrderId: order.id,
           subtotal: 10,
@@ -920,7 +1009,7 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
     expect(linked.tipAmount).toBe('0.500')
 
     const putRes = await updateRestaurantOrder(
-      putOrderRequest(order.id, {
+      await versionedOrder(order.id, {
         status: 'completed',
         skipSaleCreation: true,
         saleId: saleJson.id,
@@ -988,7 +1077,7 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
         .where(eq(schema.restaurantOrders.id, order.id))
 
       const putRes = await updateRestaurantOrder(
-        putOrderRequest(order.id, { status: 'completed' }),
+        await versionedOrder(order.id, { status: 'completed' }),
         { params: Promise.resolve({ id: order.id }) },
       )
       expect(putRes.status).toBe(200)
@@ -1066,7 +1155,7 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
       .where(eq(schema.restaurantOrders.id, order.id))
 
     const putRes = await updateRestaurantOrder(
-      putOrderRequest(order.id, {
+      await versionedOrder(order.id, {
         status: 'completed',
         skipSaleCreation: true,
         saleId: sale.id,
@@ -1125,7 +1214,7 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
       ],
     })
 
-    const saleRes = await createSale(saleRequest(saleBody, KEY_1))
+    const saleRes = await createSale(await confirmedSale(saleBody, KEY_1))
     expect(saleRes.status).toBe(200)
     const saleJson = (await saleRes.json()) as { id: string }
 
@@ -1150,7 +1239,7 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
 
     // The cashier resends the payment with the same key: the invoice is
     // replayed, so no new write happens and the order keeps its tip.
-    const replay = await createSale(saleRequest(saleBody, KEY_1))
+    const replay = await createSale(await confirmedSale(saleBody, KEY_1))
     expect(replay.status).toBe(200)
     expect(replay.headers.get('Idempotent-Replay')).toBe('true')
 
@@ -1168,7 +1257,7 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
 
     // The completion of the order takes the tip the invoice records.
     const putRes = await updateRestaurantOrder(
-      putOrderRequest(order.id, {
+      await versionedOrder(order.id, {
         status: 'completed',
         skipSaleCreation: true,
         saleId: saleJson.id,
@@ -1195,7 +1284,7 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
 
     // A return settles an earlier invoice: it leaves the tip of the order alone.
     const returnRes = await createSale(
-      saleRequest(
+      await confirmedSale(
         {
           customerId: TENANT_A.customerId,
           warehouseId: TENANT_A.warehouseId,
@@ -1225,7 +1314,7 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
     const order = await seedOrder(TENANT_A, 'ORD-LINKED-SALE', 'open')
 
     const saleRes = await createSale(
-      saleRequest(
+      await confirmedSale(
         validSaleBody(TENANT_A, {
           restaurantOrderId: order.id,
           subtotal: 10,
@@ -1250,7 +1339,7 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
     // The order points at the invoice: the totals and the tip of the order are
     // the ones of the invoice.
     const putRes = await updateRestaurantOrder(
-      putOrderRequest(order.id, { status: 'closed' }),
+      await versionedOrder(order.id, { status: 'completed',skipSaleCreation:true,saleId:saleJson.id }),
       { params: Promise.resolve({ id: order.id }) },
     )
     expect(putRes.status).toBe(200)
@@ -1277,7 +1366,7 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
     const order = await seedOrder(TENANT_A, 'ORD-INVOICE-LINK', 'closed')
 
     const saleRes = await createSale(
-      saleRequest(
+      await confirmedSale(
         validSaleBody(TENANT_A, {
           restaurantOrderId: order.id,
           subtotal: 10,
@@ -1301,7 +1390,7 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
       .where(eq(schema.restaurantOrders.id, order.id))
 
     const putRes = await updateRestaurantOrder(
-      putOrderRequest(order.id, { status: 'completed' }),
+      await versionedOrder(order.id, { status: 'completed' }),
       { params: Promise.resolve({ id: order.id }) },
     )
     expect(putRes.status).toBe(200)
@@ -1330,7 +1419,7 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
 
     // The invoice records the tip of 0.500 it charged, in its own column.
     const saleRes = await createSale(
-      saleRequest(
+      await confirmedSale(
         validSaleBody(TENANT_A, {
           restaurantOrderId: order.id,
           subtotal: 10,
@@ -1353,7 +1442,7 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
       .where(eq(schema.restaurantOrders.id, order.id))
 
     const putRes = await updateRestaurantOrder(
-      putOrderRequest(order.id, {
+      await versionedOrder(order.id, {
         status: 'completed',
         skipSaleCreation: true,
         saleId: saleJson.id,
@@ -1389,7 +1478,7 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
     const order = await seedOrder(TENANT_A, 'ORD-COMPLETED-EARLY', 'open')
 
     const saleRes = await createSale(
-      saleRequest(
+      await confirmedSale(
         validSaleBody(TENANT_A, {
           restaurantOrderId: order.id,
           subtotal: 10,
@@ -1410,7 +1499,7 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
       saleId: saleJson.id,
     }
     const firstPut = await updateRestaurantOrder(
-      putOrderRequest(order.id, completeBody),
+      await versionedOrder(order.id, completeBody),
       { params: Promise.resolve({ id: order.id }) },
     )
     expect(firstPut.status).toBe(200)
@@ -1425,7 +1514,7 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
 
     // The repeated completion takes the tip the invoice records.
     const secondPut = await updateRestaurantOrder(
-      putOrderRequest(order.id, completeBody),
+      await versionedOrder(order.id, completeBody),
       { params: Promise.resolve({ id: order.id }) },
     )
     expect(secondPut.status).toBe(200)
@@ -1447,7 +1536,7 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
     // No invoice bills this order: the totals of the order are its own, and
     // the tip of the request is a part of them.
     const putRes = await updateRestaurantOrder(
-      putOrderRequest(order.id, { tipAmount: 2.5 }),
+      await versionedOrder(order.id, { tipAmount: 2.5 }),
       { params: Promise.resolve({ id: order.id }) },
     )
     expect(putRes.status).toBe(200)
@@ -1500,7 +1589,7 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
       .where(eq(schema.restaurantOrders.id, order.id))
 
     const putRes = await updateRestaurantOrder(
-      putOrderRequest(order.id, { status: 'completed' }),
+      await versionedOrder(order.id, { status: 'completed' }),
       { params: Promise.resolve({ id: order.id }) },
     )
     expect(putRes.status).toBe(200)
@@ -1524,7 +1613,7 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
     const order = await seedOrder(TENANT_A, 'ORD-LINKED-TIP-STORED', 'closed')
 
     const saleRes = await createSale(
-      saleRequest(
+      await confirmedSale(
         validSaleBody(TENANT_A, {
           restaurantOrderId: order.id,
           subtotal: 10,
@@ -1549,7 +1638,7 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
     // The request carries a tip of its own: the tip of an invoiced order is the
     // tip of its invoice, and the tip of the request is never written on it.
     const putRes = await updateRestaurantOrder(
-      putOrderRequest(order.id, { status: 'completed', tipAmount: 5 }),
+      await afterRefusedTip(order.id),
       { params: Promise.resolve({ id: order.id }) },
     )
     expect(putRes.status).toBe(200)
@@ -1574,7 +1663,7 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
     const order = await seedOrder(TENANT_A, 'ORD-LINKED-TIP-NONE', 'closed')
 
     const saleRes = await createSale(
-      saleRequest(
+      await confirmedSale(
         validSaleBody(TENANT_A, {
           restaurantOrderId: order.id,
           subtotal: 10,
@@ -1594,7 +1683,7 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
       .where(eq(schema.restaurantOrders.id, order.id))
 
     const putRes = await updateRestaurantOrder(
-      putOrderRequest(order.id, { status: 'completed', tipAmount: 5 }),
+      await afterRefusedTip(order.id),
       { params: Promise.resolve({ id: order.id }) },
     )
     expect(putRes.status).toBe(200)
@@ -1650,7 +1739,7 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
       .where(eq(schema.restaurantOrders.id, order.id))
 
     const putRes = await updateRestaurantOrder(
-      putOrderRequest(order.id, { status: 'completed', tipAmount: 5 }),
+      await afterRefusedTip(order.id),
       { params: Promise.resolve({ id: order.id }) },
     )
     expect(putRes.status).toBe(200)

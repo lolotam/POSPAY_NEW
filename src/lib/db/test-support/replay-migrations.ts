@@ -22,20 +22,42 @@ const { PGlite } = (
 export async function createMigratedPglite(
   options: { until?: string } = {},
 ): Promise<PGliteType> {
+  const tags = journalTags()
+  const end = options.until === undefined ? tags.length : cutoff(tags, options.until)
   const pglite = new PGlite()
-  const drizzleDir = path.join(process.cwd(), 'drizzle')
-  const journal = JSON.parse(fs.readFileSync(path.join(drizzleDir, 'meta', '_journal.json'), 'utf8')) as {
-    entries: Array<{ tag: string }>
+  try {
+    for (const tag of tags.slice(0, end)) await applyJournaledMigration(pglite, tag)
+    return pglite
+  } catch (error) {
+    await pglite.close()
+    throw error
   }
-
-  for (const { tag } of journal.entries) {
-    await applyJournaledMigration(pglite, tag)
-    if (options.until !== undefined && tag === options.until) break
-  }
-
-  return pglite
 }
 
+function journalTags(): string[] {
+  const file = path.join(process.cwd(), 'drizzle', 'meta', '_journal.json')
+  const journal: { entries: Array<{ tag: string }> } = JSON.parse(fs.readFileSync(file, 'utf8'))
+  return journal.entries.map(entry => entry.tag)
+}
+
+function cutoff(tags: string[], tag: string): number {
+  const index = tags.indexOf(tag)
+  if (index < 0) throw new Error('Unknown migration cutoff: ' + tag)
+  return index + 1
+}
+
+/** Reproduce startup's single transaction for all entries after the seeded schema. */
+export async function applyPendingMigrations(
+  pglite: PGliteType,
+  after: string,
+  apply: typeof applyJournaledMigration = applyJournaledMigration,
+): Promise<void> {
+  const tags = journalTags()
+  const pending = tags.slice(cutoff(tags, after))
+  await pglite.transaction(async tx => {
+    for (const tag of pending) await apply(tx, tag)
+  })
+}
 /**
  * The part of a PGlite session a migration needs: a suite may hand over its
  * own instance, whatever the type it declared it with.

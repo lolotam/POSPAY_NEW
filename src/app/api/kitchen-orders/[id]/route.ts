@@ -1,199 +1,73 @@
+import {logError} from '@/lib/ai/error-logger'
+import {assertRowFoundInScope,visibleRow} from '@/lib/branches/scope'
 import { NextRequest, NextResponse } from 'next/server'
-import { authWithCompany } from '@/lib/auth'
+import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { kitchenOrders, kitchenOrderItems, restaurantOrders } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
-import { assertRowFoundInScope, scopeOf, visibleRow } from '@/lib/branches/scope'
-import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { kitchenOrders, restaurantOrders } from '@/lib/db/schema'
+import { and, eq } from 'drizzle-orm'
+import { scopeOf } from '@/lib/branches/scope'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateKitchenOrderSchema } from '@/lib/validation/schemas/restaurant'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 
-// GET single kitchen order
-export async function GET(
-  request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  try {
-    const session = await authWithCompany()
-    if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+import { billCommand, refuse } from '@/lib/pos/restaurant-bill'
+import { kitchenReadScope, kitchenTickets, lockTicket, prepareTicket } from '@/lib/pos/restaurant-kitchen'
+
+type Context = {params:Promise<{id:string}>}
+
+export async function GET(_request:NextRequest,{params}:Context) {
+  const session=await authWithCompany()
+  if (!session) return NextResponse.json({error:'Unauthorized'},{status:401})
+  const denied=requirePermission(session,'manageRestaurantOrders')
+  if (denied) return denied
+  const resource=validateParams(await params,idParamSchema)
+  if (!resource.success) return resource.response
+  return withTenant(session,async db=>{
+    const [ticket]=await kitchenTickets(db,session.user.tenantId,scopeOf(session),resource.data.id)
+    if(ticket){
+      const [parent]=await db.select({branchId:restaurantOrders.branchId}).from(restaurantOrders)
+        .where(and(eq(restaurantOrders.tenantId,session.user.tenantId),eq(restaurantOrders.id,ticket.restaurantOrderId)))
+      if(!visibleRow(scopeOf(session),parent))return NextResponse.json({error:'Ticket not found'},{status:404})
     }
-
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-
-    return await withTenant(session, async (db) => {
-      const kitchenOrder = await db.query.kitchenOrders.findFirst({
-        where: eq(kitchenOrders.id, id),
-        with: {
-          restaurantOrder: {
-            with: {
-              table: true,
-              customer: true,
-            },
-          },
-          items: {
-            with: {
-              restaurantOrderItem: true,
-            },
-          },
-        },
-      })
-
-      if (!kitchenOrder) {
-        return NextResponse.json({ error: 'Kitchen order not found' }, { status: 404 })
-      }
-
-      // Transform the result
-      const restaurantOrder = Array.isArray(kitchenOrder.restaurantOrder) ? kitchenOrder.restaurantOrder[0] : kitchenOrder.restaurantOrder
-
-      // Station 1.9, K9: a kitchen order belongs to the branch of its
-      // restaurant order. A kitchen order of another branch is answered like a
-      // kitchen order that does not exist.
-      if (!visibleRow(scopeOf(session), restaurantOrder)) {
-        return NextResponse.json({ error: 'Kitchen order not found' }, { status: 404 })
-      }
-
-      const table = restaurantOrder ? (Array.isArray(restaurantOrder.table) ? restaurantOrder.table[0] : restaurantOrder.table) : null
-      const customer = restaurantOrder ? (Array.isArray(restaurantOrder.customer) ? restaurantOrder.customer[0] : restaurantOrder.customer) : null
-      const transformedResult = {
-        id: kitchenOrder.id,
-        status: kitchenOrder.status,
-        createdAt: kitchenOrder.createdAt,
-        updatedAt: kitchenOrder.updatedAt,
-        restaurantOrderId: kitchenOrder.restaurantOrderId,
-        orderNo: restaurantOrder?.orderNo || 'Unknown',
-        orderType: restaurantOrder?.orderType || 'dine_in',
-        tableName: table?.name || null,
-        tableArea: table?.area || null,
-        customerName: customer?.name || null,
-        items: (Array.isArray(kitchenOrder.items) ? kitchenOrder.items : []).map(kitchenItem => {
-          const orderItem = Array.isArray(kitchenItem.restaurantOrderItem) ? kitchenItem.restaurantOrderItem[0] : kitchenItem.restaurantOrderItem
-          return {
-            id: kitchenItem.id,
-            status: kitchenItem.status,
-            restaurantOrderItemId: kitchenItem.restaurantOrderItemId,
-            itemName: orderItem?.itemName || 'Unknown',
-            quantity: orderItem?.quantity || 0,
-            modifiers: orderItem?.modifiers || [],
-            notes: orderItem?.notes || null,
-          }
-        }),
-      }
-
-      return NextResponse.json(transformedResult)
-    })
-  } catch (error) {
-    // Station 1.9: a refusal of the branch scope is a 403 with a stable
-    // reason, never a 500.
-    const scopeRefusal = hierarchyErrorResponse(error)
-    if (scopeRefusal) return scopeRefusal
-
-    logError('api/kitchen-orders/[id]', error)
-    return NextResponse.json({ error: 'Failed to fetch kitchen order' }, { status: 500 })
-  }
+    return ticket ? NextResponse.json(ticket,{headers:{'X-Kitchen-Scope':kitchenReadScope(session.user.tenantId,session.user.id,scopeOf(session))}}) : NextResponse.json({error:'Ticket not found'},{status:404})
+  })
 }
 
-// PUT update kitchen order status
-export async function PUT(
-  request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  try {
-    const session = await authWithCompany()
-    if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+export async function PUT(request:NextRequest,{params}:Context) {
+  const session=await authWithCompany()
+  if (!session) return NextResponse.json({error:'Unauthorized'},{status:401})
+  const denied=requirePermission(session,'manageRestaurantOrders')
+  if (denied) return denied
+  const resource=validateParams(await params,idParamSchema)
+  if (!resource.success) return resource.response
+  const {id}=resource.data
+  const command=await validateBody(request,updateKitchenOrderSchema)
+  if (!command.success) return command.response
+  const tenantId=session.user.tenantId
+  const userId=await resolveUserIdRequired(session)
+  return billCommand(request,session,userId,'kitchen.'+command.data.action,{id},command.data,async(db,scope)=>{
+    const {order,batch}=await lockTicket(db,tenantId,scope,id)
+    const {branchId}=order
+    assertRowFoundInScope(scope,order)
+    const [ticket]=await kitchenTickets(db,tenantId,scope,id)
+    if(command.data.action!=='bump'){
+      if(!ticket?.active) refuse('Ticket inactive',409)
+      const outcomes=await prepareTicket(db,order,batch,command.data.action)
+      const [confirmed]=await kitchenTickets(db,tenantId,scope,id)
+      return {branchId,result:{...confirmed,...outcomes}}
     }
-
-    const permError = requirePermission(session, 'manageRestaurantOrders')
-    if (permError) return permError
-
-    const paramsParsed = validateParams(await params, idParamSchema)
-    if (!paramsParsed.success) return paramsParsed.response
-    const { id } = paramsParsed.data
-    const parsed = await validateBody(request, updateKitchenOrderSchema)
-    if (!parsed.success) return parsed.response
-    const { status } = parsed.data
-
-    return await withTenant(session, async (db) => {
-      return await db.transaction(async (tx) => {
-        // Lock and get current kitchen order
-        const [currentKitchenOrder] = await tx
-          .select()
-          .from(kitchenOrders)
-          .where(eq(kitchenOrders.id, id))
-          .for('update')
-
-        if (!currentKitchenOrder) {
-          throw new Error('NOT_FOUND')
-        }
-
-        // Station 1.9, K9: a kitchen order belongs to the branch of its
-        // restaurant order, so the branch of that order has to be inside the
-        // scope of the person before anything is written.
-        const parentOrder = await tx.query.restaurantOrders.findFirst({
-          where: eq(restaurantOrders.id, currentKitchenOrder.restaurantOrderId),
-        })
-        assertRowFoundInScope(scopeOf(session), parentOrder)
-
-        // Validate status transitions - cancelled is a terminal state
-        const validStatusTransitions: Record<string, string[]> = {
-          pending: ['preparing', 'cancelled'],
-          preparing: ['ready', 'cancelled'],
-          ready: ['served', 'cancelled'],
-          served: [],   // Terminal state
-          cancelled: [], // Terminal state
-        }
-
-        const allowedTransitions = validStatusTransitions[currentKitchenOrder.status] || []
-        if (!allowedTransitions.includes(status)) {
-          throw new Error(`INVALID_TRANSITION:Cannot change status from '${currentKitchenOrder.status}' to '${status}'. Allowed: ${allowedTransitions.join(', ') || 'none (terminal state)'}`)
-        }
-
-        // Update kitchen order status
-        const [updated] = await tx.update(kitchenOrders)
-          .set({
-            status: status as 'pending' | 'preparing' | 'ready' | 'served' | 'cancelled',
-            updatedAt: new Date(),
-          })
-          .where(eq(kitchenOrders.id, id))
-          .returning()
-
-        // If setting status to ready, served, or cancelled, update all items to match
-        if (status === 'ready' || status === 'served' || status === 'cancelled') {
-          await tx.update(kitchenOrderItems)
-            .set({ status: status as 'pending' | 'preparing' | 'ready' | 'served' | 'cancelled' })
-            .where(eq(kitchenOrderItems.kitchenOrderId, id))
-        }
-
-        // Broadcast changes
-        logAndBroadcast(session.user.tenantId, 'kitchen-order', 'updated', id, { branchIds: [parentOrder.branchId] })
-        logAndBroadcast(session.user.tenantId, 'restaurant-order', 'updated', currentKitchenOrder.restaurantOrderId, { branchIds: [parentOrder.branchId] })
-
-        return NextResponse.json(updated)
-      })
-    })
-  } catch (error) {
-    // Station 1.9: a refusal of the branch scope is a 403 with a stable
-    // reason, never a 500.
-    const scopeRefusal = hierarchyErrorResponse(error)
-    if (scopeRefusal) return scopeRefusal
-
-    logError('api/kitchen-orders/[id]', error)
-    const message = error instanceof Error ? error.message : ''
-
-    if (message === 'NOT_FOUND') {
-      return NextResponse.json({ error: 'Kitchen order not found' }, { status: 404 })
-    }
-    if (message.startsWith('INVALID_TRANSITION:')) {
-      return NextResponse.json({ error: message.replace('INVALID_TRANSITION:', '') }, { status: 400 })
-    }
-
-    return NextResponse.json({ error: 'Failed to update kitchen order' }, { status: 500 })
-  }
+    if (!ticket?.paid) refuse('Paid ticket required',409)
+    if (batch.leftScreenAt) return {branchId,result:ticket}
+    if (!ticket.active) refuse('Ticket inactive',409)
+    const at=new Date(Math.max(Date.now(),batch.updatedAt.getTime()+1))
+    const [saved]=await db.update(kitchenOrders).set({leftScreenAt:at,updatedAt:at}).where(and(
+      eq(kitchenOrders.tenantId,tenantId),eq(kitchenOrders.id,id),eq(kitchenOrders.restaurantOrderId,order.id))).returning()
+    logAndBroadcast(tenantId,'kitchen-order','updated',id,{branchIds:[branchId]},{restaurantOrderId:order.id})
+    return {branchId,result:{...ticket,leftScreenAt:saved.leftScreenAt,updatedAt:saved.updatedAt,active:false}}
+  }).catch(error=>{
+    logError('api/kitchen-orders/[id]',error)
+    return NextResponse.json({error:'Kitchen update failed'},{status:500})
+  })
 }

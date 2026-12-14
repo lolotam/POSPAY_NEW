@@ -98,6 +98,8 @@ export async function resolveSalePosProfileRules(
       .where(and(
         eq(posOpeningEntries.id, input.posOpeningEntryId),
         eq(posOpeningEntries.tenantId, input.tenantId),
+        eq(posProfiles.tenantId, input.tenantId),
+        eq(posProfiles.branchId, posOpeningEntries.branchId),
         // Only an active register rules a sale.
         eq(posProfiles.status, 'active'),
         // The register of the shift is the register of the branch of the
@@ -114,6 +116,7 @@ export async function resolveSalePosProfileRules(
   const conditions: SQL[] = [
     eq(posProfileUsers.userId, input.userId),
     eq(posProfileUsers.tenantId, input.tenantId),
+    eq(posProfiles.tenantId, input.tenantId),
     // Only an active register rules a sale.
     eq(posProfiles.status, 'active'),
   ]
@@ -440,6 +443,8 @@ export async function resolveCartLinePrices(input: {
     .where(
       and(
         eq(modifiers.tenantId, input.tenantId),
+        eq(modifierGroups.tenantId, input.tenantId),
+        eq(modifierGroupItems.tenantId, input.tenantId),
         inArray(modifiers.id, modifierIds),
       ),
     )

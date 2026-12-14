@@ -1,15 +1,18 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
+import { recoverPaid } from '@/lib/pos/restaurant-queue'
+import { restaurantCommandSucceeded } from '@/lib/pos/checkout-intent'
 import { useTranslations } from 'next-intl'
 import { compareMoney, moneyInputStep, mulMoney } from '@/lib/money'
 import { displayMoney, moneyText } from '@/lib/utils/money-values'
 import { useCurrency } from '@/hooks/useCurrency'
 import { Drawer } from '@/components/ui/modal'
-import { Button } from '@/components/ui/button'
+import { Button as LineButton } from '@ui-sdk/react/button'
 import { FormInput } from '@/components/ui/form-elements'
 import { toast } from '@/components/ui/toast'
-import { useRealtimeData, useDebouncedValue } from '@/hooks'
+import {useRealtimeData} from '@/hooks/useRealtimeData'
+import {useDebouncedValue} from '@/hooks/useDebounce'
 import { CancellationReasonModal } from '@/components/modals'
 import { restaurantReasonKey } from '@/components/modals/cancellation-reasons'
 import { OrderSettleDialog } from '@/components/restaurant/OrderSettleDialog'
@@ -36,7 +39,10 @@ interface OrderItem {
   itemName: string
   quantity: number
   unitPrice: string
-  modifiers: unknown[]
+  modifiers: { id?: string; name?: string }[]
+  sentQuantity?: number
+  unsentQuantity?: number
+  voidedQuantity?: number
   notes: string | null
   status: string | null
 }
@@ -60,6 +66,9 @@ interface Order {
    * invoice that is not paid: the balance stays here, and the drawer
    * collects it.
    */
+  paid?:boolean
+  saleId?:string|null
+  canOpenPos?:boolean
   outstanding?: string | null
   cancellationReason: string | null
   createdAt: string
@@ -81,6 +90,7 @@ interface MenuItem {
 interface OrderDetailDrawerProps {
   orderId: string | null
   isOpen: boolean
+  posPath?:string
   onClose: () => void
   onOrderUpdated?: () => void
 }
@@ -103,7 +113,7 @@ const itemStatusIcons: Record<string, React.ReactNode> = {
 export function OrderDetailDrawer({
   orderId,
   isOpen,
-  onClose,
+  posPath, onClose,
   onOrderUpdated,
 }: OrderDetailDrawerProps) {
   const t = useTranslations('restaurant')
@@ -116,6 +126,7 @@ export function OrderDetailDrawer({
     delivery: tPos('orderType.delivery'),
   }
 
+  const [withdrawLine,setWithdrawLine] = useState<{name:string;run:(reason:string)=>void} | null>(null)
   const [order, setOrder] = useState<Order | null>(null)
   const [loading, setLoading] = useState(false)
   const [menuItems, setMenuItems] = useState<MenuItem[]>([])
@@ -130,22 +141,39 @@ export function OrderDetailDrawer({
   const [showCancellationModal, setShowCancellationModal] = useState(false)
   const [showSettleDialog, setShowSettleDialog] = useState(false)
 
+  const activeRead=useRef(0)
+  const lastVersion=useRef<{id:string;updatedAt:string}|null>(null)
   // Fetch order details
   const fetchOrder = useCallback(async () => {
     if (!orderId) return
 
-    setLoading(true)
+    const read=++activeRead.current
+    const previous=lastVersion.current
+    if(previous?.id!==orderId)setLoading(true)
     try {
       const res = await fetch(`/api/restaurant-orders/${orderId}`)
+      if(read!==activeRead.current)return
+      if([401,403,404].includes(res.status)){
+        setOrder(null)
+        lastVersion.current=null
+        setShowSettleDialog(false)
+      }
       if (!res.ok) throw new Error(t('drawer.fetchFailed'))
       const data = await res.json()
+      if(read!==activeRead.current||data.id!==orderId)return
+      if(previous?.id!==data.id || previous?.updatedAt!==data.updatedAt){
+        setShowSettleDialog(false)
+        setShowCancellationModal(false)
+        setWithdrawLine(null)
+        setTipAmount(data.tipAmount || '0')
+      }
+      lastVersion.current={id:data.id,updatedAt:data.updatedAt}
       setOrder(data)
-      setTipAmount(data.tipAmount || '0')
     } catch (error) {
       console.error('Error fetching order:', error)
       toast.error(t('drawer.loadFailed'))
     } finally {
-      setLoading(false)
+      if(read===activeRead.current)setLoading(false)
     }
   }, [orderId, t])
 
@@ -177,6 +205,7 @@ export function OrderDetailDrawer({
 
   // Real-time updates
   useRealtimeData(fetchOrder, {
+    reconcile:true,
     entityType: ['restaurant-order', 'kitchen-order'],
     enabled: isOpen && !!orderId,
     refreshOnMount: false,
@@ -190,8 +219,9 @@ export function OrderDetailDrawer({
     try {
       const res = await fetch(`/api/restaurant-orders/${order.id}/items`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
         body: JSON.stringify({
+          expectedUpdatedAt: order.updatedAt,
           itemId: item.id,
           itemName: item.name,
           quantity: 1,
@@ -199,64 +229,68 @@ export function OrderDetailDrawer({
         }),
       })
 
-      if (!res.ok) {
-        const error = await res.json()
-        throw new Error(error.error || t('drawer.addFailed'))
-      }
+      if (!res.ok) throw new Error()
 
       toast.success(t('drawer.added', { name: item.name }))
       fetchOrder()
       onOrderUpdated?.()
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : t('drawer.addFailed'))
+    } catch {
+      toast.error(t('drawer.addFailed'))
     } finally {
       setAddingItem(null)
     }
   }
 
   // Update item quantity
-  async function handleUpdateQuantity(itemId: string, newQuantity: number) {
+  async function handleUpdateQuantity(itemId: string, newQuantity: number, cancellationReason?: string) {
     if (!order || order.status !== 'open' || newQuantity < 1) return
 
+    const target = order.items.find(row=>row.id===itemId)
+    if (!cancellationReason && target && (target.sentQuantity ?? 0) > newQuantity) {
+      setWithdrawLine({name:target.itemName,run:reason=>void handleUpdateQuantity(itemId,newQuantity,reason)})
+      return
+    }
     try {
       const res = await fetch(`/api/restaurant-orders/${order.id}/items/${itemId}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ quantity: newQuantity }),
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
+        body: JSON.stringify({ expectedUpdatedAt:order.updatedAt, cancellationReason, quantity:newQuantity }),
       })
 
-      if (!res.ok) {
-        const error = await res.json()
-        throw new Error(error.error || t('drawer.quantityFailed'))
-      }
+      if (!res.ok) throw new Error()
 
       fetchOrder()
       onOrderUpdated?.()
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : t('drawer.quantityFailed'))
+    } catch {
+      toast.error(t('drawer.quantityFailed'))
     }
   }
 
   // Remove item from order
-  async function handleRemoveItem(itemId: string) {
+  async function handleRemoveItem(itemId: string, cancellationReason?: string) {
     if (!order || order.status !== 'open') return
 
+
+    const target = order.items.find(row=>row.id===itemId)
+    if (!cancellationReason && target && (target.sentQuantity ?? 0) > 0) {
+      setWithdrawLine({name:target.itemName,run:reason=>void handleRemoveItem(itemId,reason)})
+      return
+    }
     setRemovingItem(itemId)
     try {
       const res = await fetch(`/api/restaurant-orders/${order.id}/items/${itemId}`, {
         method: 'DELETE',
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
+        body: JSON.stringify({ expectedUpdatedAt:order.updatedAt, cancellationReason }),
       })
 
-      if (!res.ok) {
-        const error = await res.json()
-        throw new Error(error.error || t('drawer.removeFailed'))
-      }
+      if (!res.ok) throw new Error()
 
       toast.success(t('drawer.removed'))
       fetchOrder()
       onOrderUpdated?.()
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : t('drawer.removeFailed'))
+    } catch {
+      toast.error(t('drawer.removeFailed'))
     } finally {
       setRemovingItem(null)
     }
@@ -270,23 +304,20 @@ export function OrderDetailDrawer({
     try {
       const res = await fetch(`/api/restaurant-orders/${order.id}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
         body: JSON.stringify({
           tipAmount,
           expectedUpdatedAt: order.updatedAt,
         }),
       })
 
-      if (!res.ok) {
-        const error = await res.json()
-        throw new Error(error.error || t('drawer.tipFailed'))
-      }
+      if (!res.ok) throw new Error()
 
       toast.success(t('drawer.tipSaved'))
       fetchOrder()
       onOrderUpdated?.()
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : t('drawer.tipFailed'))
+    } catch {
+      toast.error(t('drawer.tipFailed'))
     } finally {
       setSavingTip(false)
     }
@@ -305,7 +336,7 @@ export function OrderDetailDrawer({
     try {
       const res = await fetch(`/api/restaurant-orders/${order.id}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
         body: JSON.stringify({
           status: 'closed',
           expectedUpdatedAt: order.updatedAt,
@@ -313,15 +344,17 @@ export function OrderDetailDrawer({
       })
 
       if (!res.ok) {
-        const error = await res.json()
-        throw new Error(error.error || t('drawer.closeFailed'))
+        toast.error(settleErrorMessage(await res.json(), t('drawer.closeFailed')))
+        return
       }
 
+      const confirmed=await res.json()
+      if(confirmed.id!==order.id || !restaurantCommandSucceeded('close',confirmed)) throw new Error(t('commandFailed'))
       toast.success(t('drawer.closed'))
       fetchOrder()
       onOrderUpdated?.()
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : t('drawer.closeFailed'))
+    } catch {
+      toast.error(t('drawer.closeFailed'))
     } finally {
       setProcessingAction(false)
     }
@@ -352,31 +385,41 @@ export function OrderDetailDrawer({
 
   // Complete order (finalize payment) with the tenders the cashier chose (B9).
   async function handleCompleteOrder(tenders: { method: string; amount: string }[]) {
-    if (!order || (order.status !== 'closed' && !isCompletedWithBalance)) return
+    if (!order || (!order.paid && order.status !== 'closed' && !isCompletedWithBalance)) return
 
     setProcessingAction(true)
     try {
+      if(order.paid && order.saleId && !isCompletedWithBalance){
+        await recoverPaid(fetch,{id:order.id,saleId:order.saleId,updatedAt:order.updatedAt})
+        toast.success(t('drawer.completed'))
+        await fetchOrder()
+        onOrderUpdated?.()
+        return
+      }
       const res = await fetch(`/api/restaurant-orders/${order.id}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
         body: JSON.stringify({
           status: 'completed',
-          payments: tenders,
+          ...(order.paid && !isCompletedWithBalance ? {skipSaleCreation:true,saleId:order.saleId} : {payments:tenders}),
           expectedUpdatedAt: order.updatedAt,
         }),
       })
 
       if (!res.ok) {
         const error = await res.json()
-        throw new Error(settleErrorMessage(error))
+        toast.error(settleErrorMessage(error))
+        return
       }
 
+      const confirmed=await res.json()
+      if(confirmed.id!==order.id || !restaurantCommandSucceeded('complete',confirmed)) throw new Error(t('commandFailed'))
       toast.success(t('drawer.completed'))
       setShowSettleDialog(false)
       fetchOrder()
       onOrderUpdated?.()
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : t('drawer.completeFailed'))
+    } catch {
+      toast.error(t('drawer.completeFailed'))
     } finally {
       setProcessingAction(false)
     }
@@ -390,7 +433,7 @@ export function OrderDetailDrawer({
     try {
       const res = await fetch(`/api/restaurant-orders/${order.id}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
         body: JSON.stringify({
           status: 'cancelled',
           cancellationReason: reason,
@@ -398,17 +441,16 @@ export function OrderDetailDrawer({
         }),
       })
 
-      if (!res.ok) {
-        const error = await res.json()
-        throw new Error(error.error || t('drawer.cancelFailed'))
-      }
+      if (!res.ok) throw new Error()
 
+      const confirmed=await res.json()
+      if(confirmed.id!==order.id || !restaurantCommandSucceeded('cancel',confirmed)) throw new Error(t('commandFailed'))
       toast.success(t('drawer.cancelled'))
       setShowCancellationModal(false)
       fetchOrder()
       onOrderUpdated?.()
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : t('drawer.cancelFailed'))
+    } catch {
+      toast.error(t('drawer.cancelFailed'))
     } finally {
       setProcessingAction(false)
     }
@@ -418,13 +460,13 @@ export function OrderDetailDrawer({
   // shows the caption of that code in the language of the person, never the
   // raw English sentence of the server; a code without a caption falls back to
   // the generic message.
-  function settleErrorMessage(error: { error?: string; code?: string } | null): string {
+  function settleErrorMessage(error: { code?: string } | null, fallback = t('drawer.completeFailed')): string {
     const code = error?.code
     if (code) {
       const key = `drawer.settleErrors.${code}` as 'drawer.settleErrors.CONFLICT'
       if (t.has(key)) return t(key)
     }
-    return t('drawer.completeFailed')
+    return fallback
   }
 
   // Known order statuses get their caption; an unknown code keeps the raw value.
@@ -442,7 +484,7 @@ export function OrderDetailDrawer({
     return key ? tSales(key) : (reason ?? '')
   }
 
-  const isOpen_ = order?.status === 'open'
+  const isOpen_ = order?.status === 'open' && !order.paid
   const isClosed = order?.status === 'closed'
   const isTerminal = order?.status === 'completed' || order?.status === 'cancelled'
 
@@ -468,49 +510,53 @@ export function OrderDetailDrawer({
             // can be collected from the drawer: the balance of its invoice is
             // what the cashier settles.
             <div className="flex flex-wrap items-center justify-end gap-2">
-              <Button
+              <LineButton
                 type="button"
-                variant="default"
                 onClick={() => setShowSettleDialog(true)}
                 disabled={processingAction}
                 className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium bg-pp-success text-pp-primary-fg hover:bg-pp-success/90 active:bg-pp-success/90 rounded transition-colors disabled:opacity-50"
               >
                 {processingAction ? t('drawer.processing') : t('drawer.collectBalance')}
-              </Button>
+              </LineButton>
             </div>
+          ) : !isTerminal && order.paid ? (
+            <LineButton className="min-h-11" disabled={processingAction} onClick={()=>handleCompleteOrder([])}>
+              {t('finishPaid')}
+            </LineButton>
           ) : !isTerminal ? (
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <Button
+              {posPath && order.canOpenPos && <LineButton className="min-h-11"
+                onClick={()=>window.location.assign(posPath+'?restaurantOrderId='+encodeURIComponent(order.id))}>
+                {t('openPos')}
+              </LineButton>}
+              <LineButton
                 type="button"
-                variant="ghost"
                 onClick={() => setShowCancellationModal(true)}
                 disabled={processingAction}
                 className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium text-pp-danger bg-transparent hover:bg-pp-danger-soft active:bg-pp-danger-soft dark:hover:bg-pp-danger-soft dark:hover:text-pp-danger shadow-none rounded transition-colors"
               >
                 {t('drawer.cancelOrder')}
-              </Button>
+              </LineButton>
               <div className="flex gap-2">
                 {isOpen_ && (
-                  <Button
+                  <LineButton
                     type="button"
-                    variant="default"
                     onClick={handleCloseOrder}
                     disabled={processingAction || order.items.length === 0}
                     className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium bg-pp-warning text-pp-primary-fg hover:bg-pp-warning/90 active:bg-pp-warning/90 rounded transition-colors disabled:opacity-50"
                   >
                     {processingAction ? t('drawer.processing') : t('drawer.closeOrder')}
-                  </Button>
+                  </LineButton>
                 )}
                 {isClosed && (
-                  <Button
+                  <LineButton
                     type="button"
-                    variant="default"
                     onClick={() => setShowSettleDialog(true)}
                     disabled={processingAction}
                     className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium bg-pp-success text-pp-primary-fg hover:bg-pp-success/90 active:bg-pp-success/90 rounded transition-colors disabled:opacity-50"
                   >
                     {processingAction ? t('drawer.processing') : t('drawer.completeOrder')}
-                  </Button>
+                  </LineButton>
                 )}
               </div>
             </div>
@@ -568,6 +614,14 @@ export function OrderDetailDrawer({
                         {itemStatusIcons[item.status || 'pending']}
                         <div className="flex-1 min-w-0">
                           <p className="font-medium text-pp-fg truncate">{item.itemName}</p>
+                          {item.modifiers?.map((modifier,index) => modifier?.name && (
+                            <p className="text-xs break-words" key={modifier.id ?? index}><bdi>{modifier.name}</bdi></p>
+                          ))}
+                          {item.unsentQuantity !== undefined && (
+                            <p className="text-xs text-pp-fg-muted">{t('drawer.quantities', {
+                              sent: item.sentQuantity ?? 0, unsent: item.unsentQuantity, voided: item.voidedQuantity ?? 0,
+                            })}</p>
+                          )}
                           <p className="text-xs text-pp-fg-muted tabular-nums">
                             <bdi>{displayMoney(parseFloat(item.unitPrice), currency)}</bdi> x {item.quantity}
                           </p>
@@ -580,23 +634,23 @@ export function OrderDetailDrawer({
                       <div className="flex items-center gap-2 flex-shrink-0 ms-auto">
                         {isOpen_ && item.status === 'pending' && (
                           <>
-                            <button
+                            <LineButton type="button" aria-label={t('drawer.decrease', { item: item.itemName })}
                               onClick={() => handleUpdateQuantity(item.id, item.quantity - 1)}
                               disabled={item.quantity <= 1}
                               className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 flex items-center justify-center p-1 text-pp-fg-muted hover:text-pp-fg-soft disabled:opacity-50"
                             >
                               <Minus size={16} />
-                            </button>
+                            </LineButton>
                             <span className="w-8 text-center font-medium text-pp-fg tabular-nums">
                               {item.quantity}
                             </span>
-                            <button
+                            <LineButton type="button" aria-label={t('drawer.increase', { item: item.itemName })}
                               onClick={() => handleUpdateQuantity(item.id, item.quantity + 1)}
                               className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 flex items-center justify-center p-1 text-pp-fg-muted hover:text-pp-fg-soft"
                             >
                               <Plus size={16} />
-                            </button>
-                            <button
+                            </LineButton>
+                            <LineButton type="button" aria-label={t('drawer.removeLine', { item: item.itemName })}
                               onClick={() => handleRemoveItem(item.id)}
                               disabled={removingItem === item.id}
                               className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 flex items-center justify-center p-1 text-pp-danger/80 hover:text-pp-danger ms-2"
@@ -606,7 +660,7 @@ export function OrderDetailDrawer({
                               ) : (
                                 <Trash2 size={16} />
                               )}
-                            </button>
+                            </LineButton>
                           </>
                         )}
                         {(!isOpen_ || item.status !== 'pending') && (
@@ -667,7 +721,7 @@ export function OrderDetailDrawer({
                         until: t('drawer.availability.until'),
                       })
                       return (
-                        <button
+                        <LineButton
                           key={item.id}
                           onClick={() => available && handleAddItem(item)}
                           disabled={!available || addingItem === item.id}
@@ -705,7 +759,7 @@ export function OrderDetailDrawer({
                               <Plus size={16} className={available ? 'text-pp-accent' : 'text-pp-fg-muted'} />
                             )}
                           </div>
-                        </button>
+                        </LineButton>
                       )
                     })
                   )}
@@ -738,13 +792,13 @@ export function OrderDetailDrawer({
                       min={0}
                       step={moneyInputStep(currency)}
                     />
-                    <button
+                    <LineButton
                       onClick={handleSaveTip}
                       disabled={savingTip || tipAmount === order.tipAmount}
                       className="min-h-[44px] xl:min-h-0 px-2 text-xs text-pp-accent hover:text-pp-accent-hover disabled:opacity-50"
                     >
                       {savingTip ? t('drawer.saving') : t('drawer.save')}
-                    </button>
+                    </LineButton>
                   </div>
                 </div>
               )}
@@ -801,6 +855,10 @@ export function OrderDetailDrawer({
       />
 
       {/* Cancellation Reason Modal */}
+      <CancellationReasonModal listedOnly restaurantCaptions documentType="sales_order"
+        title={t('drawer.withdraw')} isOpen={!!withdrawLine} itemName={withdrawLine?.name}
+        onClose={() => setWithdrawLine(null)}
+        onConfirm={reason => {withdrawLine?.run(reason);setWithdrawLine(null)}} />
       <CancellationReasonModal
         isOpen={showCancellationModal}
         onClose={() => setShowCancellationModal(false)}

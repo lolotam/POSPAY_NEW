@@ -422,6 +422,25 @@ describe('POSPaymentModal', () => {
     expect(onPaymentMethodSpy).toHaveBeenCalledWith('cod_bacs')
   })
 
+  it.each([
+    [1.125, '7.084'],
+    [0, '8.209'],
+  ] as const)('takes an exact confirmed restaurant payment with loyalty %s and the tip already included', async (loyaltyRedeemValue, due) => {
+    const user = userEvent.setup({ delay: null })
+    const { onAmountPaidSpy, onCompleteSale } = renderPaymentModal({
+      initialAmountPaid: due,
+      overrides: { confirmedRestaurantTotal: '8.209', tipAmount: 1, loyaltyRedeemValue },
+    })
+    const complete = await screen.findByRole('button', { name: 'Complete Sale' })
+    expect(complete).toBeEnabled()
+    expect(screen.queryByText('Balance Due')).toBeNull()
+    expect(screen.queryByText('Change Due')).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Exact' }))
+    expect(onAmountPaidSpy).toHaveBeenLastCalledWith(due)
+    await user.click(complete)
+    expect(onCompleteSale).toHaveBeenCalledTimes(1)
+  })
+
   it('keeps Exact and note quick-amount calculations identical in English and Arabic with credit and tip', async () => {
     const user = userEvent.setup({ delay: null })
 

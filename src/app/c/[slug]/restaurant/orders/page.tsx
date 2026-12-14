@@ -1,5 +1,8 @@
 'use client'
+import { Button as StationButton } from '@ui-sdk/react/button'
+import { RestaurantSelect } from '@/components/restaurant/RestaurantSelect'
 
+import { FirstOrderItem, type InitialLine } from '@/components/restaurant/FirstOrderItem'
 import { useState, useCallback, useEffect } from 'react'
 import { useTranslations } from 'next-intl'
 import { displayMoney } from '@/lib/utils/money-values'
@@ -88,7 +91,7 @@ export default function RestaurantOrdersPage() {
   const { currency } = useCurrency()
   const params = useParams()
   const { data: session } = useSession()
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+
   const slug = params.slug as string
   const userRole = session?.user?.role
   const userId = session?.user?.id
@@ -112,6 +115,7 @@ export default function RestaurantOrdersPage() {
     delivery: tPos('orderType.delivery'),
   }
 
+  const [firstItem, setFirstItem] = useState<InitialLine | null>(null)
   const [showCreateModal, setShowCreateModal] = useState(false)
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null)
   const [tables, setTables] = useState<Table[]>([])
@@ -143,7 +147,7 @@ export default function RestaurantOrdersPage() {
   }, [fetchTables])
 
   // Subscribe to table updates
-  useRealtimeData(fetchTables, { entityType: 'table' })
+  useRealtimeData(fetchTables, { entityType: 'table', reconcile:true, refreshOnMount:false })
 
   // Paginated orders data
   const {
@@ -167,6 +171,7 @@ export default function RestaurantOrdersPage() {
     },
   })
 
+  useRealtimeData(()=>refresh(),{entityType:'restaurant-order',reconcile:true,refreshOnMount:false})
   // Handle row click to open detail drawer
   function handleRowClick(orderId: string) {
     setSelectedOrderId(orderId)
@@ -174,17 +179,15 @@ export default function RestaurantOrdersPage() {
 
   // Handle create order
   async function handleCreateOrder() {
-    if (createForm.orderType === 'dine_in' && !createForm.tableId) {
-      toast.error(t('orders.create.tableRequired'))
-      return
-    }
+    if (!firstItem) return
 
     setCreating(true)
     try {
       const res = await fetch('/api/restaurant-orders', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Idempotency-Key': crypto.randomUUID(), 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          items: [firstItem],
           orderType: createForm.orderType,
           tableId: createForm.tableId || null,
           customerId: createForm.customerId || null,
@@ -194,11 +197,13 @@ export default function RestaurantOrdersPage() {
 
       if (!res.ok) {
         const error = await res.json()
-        throw new Error(error.error || t('orders.create.createFailed'))
+        toast.error(error?.code === 'TABLE_UNAVAILABLE' ? tPos('cart.tableUnavailable') : t('orders.create.createFailed'))
+        return
       }
 
       const newOrder = await res.json()
       toast.success(t('orders.create.created'))
+      setFirstItem(null)
       setShowCreateModal(false)
       setCreateForm({
         orderType: 'dine_in',
@@ -208,8 +213,8 @@ export default function RestaurantOrdersPage() {
       })
       // Open the new order detail
       setSelectedOrderId(newOrder.id)
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : t('orders.create.createFailed'))
+    } catch {
+      toast.error(t('orders.create.createFailed'))
     } finally {
       setCreating(false)
     }
@@ -242,20 +247,20 @@ export default function RestaurantOrdersPage() {
         title={tNav('labels.orders')}
         actionContent={
           <div className="flex items-center gap-2">
-            <button
+            <StationButton
               onClick={openExport}
-              className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border border-pp-border rounded hover:bg-pp-surface-2"
+              className="max-lg:min-w-[44px] min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border border-pp-border rounded hover:bg-pp-surface-2"
             >
               <Download size={16} />
               {t('orders.export')}
-            </button>
-            <button
+            </StationButton>
+            <StationButton
               onClick={() => setShowCreateModal(true)}
-              className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
+              className="max-lg:min-w-[44px] min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
             >
               <Plus size={16} />
               {t('orders.newOrder')}
-            </button>
+            </StationButton>
           </div>
         }
         search={search}
@@ -265,43 +270,25 @@ export default function RestaurantOrdersPage() {
         filterContent={
           <>
             <div className="flex gap-1 bg-pp-surface-2 rounded p-0.5">
-              <button
+              <StationButton
                 onClick={() => setMyOrdersOnly(true)}
-                className={`min-h-[44px] xl:min-h-0 text-xs font-medium px-3 py-1 rounded transition-colors ${
+                className={`max-lg:min-w-[44px] min-h-[44px] xl:min-h-0 text-xs font-medium px-3 py-1 rounded transition-colors ${
                   myOrdersOnly ? 'bg-pp-surface text-pp-fg shadow-pp-xs' : 'text-pp-fg-muted'
                 }`}
               >
                 {t('orders.myOrders')}
-              </button>
-              <button
+              </StationButton>
+              <StationButton
                 onClick={() => setMyOrdersOnly(false)}
-                className={`min-h-[44px] xl:min-h-0 text-xs font-medium px-3 py-1 rounded transition-colors ${
+                className={`max-lg:min-w-[44px] min-h-[44px] xl:min-h-0 text-xs font-medium px-3 py-1 rounded transition-colors ${
                   !myOrdersOnly ? 'bg-pp-surface text-pp-fg shadow-pp-xs' : 'text-pp-fg-muted'
                 }`}
               >
                 {t('orders.allOrders')}
-              </button>
+              </StationButton>
             </div>
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm bg-pp-surface text-pp-fg border border-pp-border-strong rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
-            >
-              <option value="">{t('orders.allStatuses')}</option>
-              {Object.entries(statusLabels).map(([value, label]) => (
-                <option key={value} value={value}>{label}</option>
-              ))}
-            </select>
-            <select
-              value={orderTypeFilter}
-              onChange={(e) => setOrderTypeFilter(e.target.value)}
-              className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm bg-pp-surface text-pp-fg border border-pp-border-strong rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
-            >
-              <option value="">{t('orders.allTypes')}</option>
-              {Object.entries(orderTypeLabels).map(([value, label]) => (
-                <option key={value} value={value}>{label}</option>
-              ))}
-            </select>
+            <RestaurantSelect value={statusFilter} label={t('orders.allStatuses')} options={statusLabels} onChange={setStatusFilter}/>
+            <RestaurantSelect value={orderTypeFilter} label={t('orders.allTypes')} options={orderTypeLabels} onChange={setOrderTypeFilter}/>
             <FormSelect
               value={tableFilter}
               onChange={(e) => setTableFilter(e.target.value)}
@@ -316,12 +303,12 @@ export default function RestaurantOrdersPage() {
               ))}
             </FormSelect>
             {(statusFilter || orderTypeFilter || tableFilter) && (
-              <button
+              <StationButton
                 onClick={() => { setStatusFilter(''); setOrderTypeFilter(''); setTableFilter('') }}
                 className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center text-xs text-pp-fg-muted hover:text-pp-danger px-2 py-1.5"
               >
                 <X size={14} />
-              </button>
+              </StationButton>
             )}
           </>
         }
@@ -449,7 +436,7 @@ export default function RestaurantOrdersPage() {
               type="button"
               variant="default"
               onClick={handleCreateOrder}
-              disabled={creating}
+              disabled={creating || !firstItem}
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
             >
               {creating ? t('orders.create.creating') : t('orders.create.create')}
@@ -458,6 +445,7 @@ export default function RestaurantOrdersPage() {
         }
       >
         <div className="space-y-4">
+          <FirstOrderItem value={firstItem} onChange={setFirstItem} />
           {/* Order Type */}
           <div>
             <FormLabel required>{t('orders.create.orderType')}</FormLabel>
@@ -509,6 +497,7 @@ export default function RestaurantOrdersPage() {
 
       {/* Order Detail Drawer */}
       <OrderDetailDrawer
+        posPath={"/c/"+slug+"/pos"}
         orderId={selectedOrderId}
         isOpen={!!selectedOrderId}
         onClose={() => setSelectedOrderId(null)}

@@ -1,9 +1,12 @@
+import {restaurantVoidSummary} from '@/lib/pos/restaurant-void-summary'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import {
   posOpeningEntries,
+  posOpeningBalances,
+  posProfilePaymentMethods,
   posClosingEntries,
   posClosingReconciliation,
   sales,
@@ -45,18 +48,19 @@ export async function GET(
     return await withTenant(session, async (db) => {
       const currency = await getTenantCurrency(db, session.user.tenantId)
       const entry = await db.query.posOpeningEntries.findFirst({
-        where: eq(posOpeningEntries.id, id),
+        where: and(eq(posOpeningEntries.id, id), eq(posOpeningEntries.tenantId, session.user.tenantId)),
         with: {
           posProfile: {
             with: {
               warehouse: true,
-              paymentMethods: true,
+              paymentMethods: { where: eq(posProfilePaymentMethods.tenantId, session.user.tenantId) },
             },
           },
           warehouse: true,
-          balances: true,
+          balances: { where: eq(posOpeningBalances.tenantId, session.user.tenantId) },
           user: { columns: { id: true, fullName: true, email: true, role: true } },
           sales: {
+            where: eq(sales.tenantId, session.user.tenantId),
             orderBy: (sales, { desc }) => [desc(sales.createdAt)],
           },
         },
@@ -215,6 +219,8 @@ export async function GET(
 
       return NextResponse.json({
         ...visible,
+        ...await restaurantVoidSummary(db,session.user.tenantId,currency,{openingId:id,actor:visible.userId,
+          branchId:visible.branchId,closingId:closedSnapshot?.id}),
         openTableBills,
         closingEntry: activeClosingEntry ?? null,
         calculatedTotals,
@@ -349,11 +355,11 @@ export async function PUT(
       }
 
       const updated = await db.query.posOpeningEntries.findFirst({
-        where: eq(posOpeningEntries.id, id),
+        where: and(eq(posOpeningEntries.id, id), eq(posOpeningEntries.tenantId, session.user.tenantId)),
         with: {
           posProfile: true,
           warehouse: true,
-          balances: true,
+          balances: { where: eq(posOpeningBalances.tenantId, session.user.tenantId) },
           user: { columns: { id: true, fullName: true, email: true, role: true } },
         },
       })

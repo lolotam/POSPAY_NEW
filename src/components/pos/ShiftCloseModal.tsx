@@ -1,6 +1,9 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import {SentItemVoids,type VoidTotals} from '@/components/pos/SentItemVoids'
+import {useRealtimeData} from '@/hooks/useRealtimeData'
+import { useState, useEffect, useRef } from 'react'
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { displayMoney } from '@/lib/utils/money-values'
 import { resolveReconciledMethods } from '@/lib/utils/pos-calculations'
 import { openBillsVersion } from '@/lib/pos/open-bills-version'
@@ -9,7 +12,7 @@ import { useFormatting } from '@/hooks/useFormatting'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { useTranslations } from 'next-intl'
 import { Modal } from '@/components/ui/modal'
-import { Button } from '@/components/ui/button'
+import { Button } from '@ui-sdk/react/button'
 import { Textarea } from '@ui-sdk/react/textarea'
 import { Select, SelectContent, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@ui-sdk/react/select'
 import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
@@ -25,7 +28,7 @@ interface PaymentBalance {
   openingAmount: string
 }
 
-interface Shift {
+interface Shift extends VoidTotals {
   id: string
   entryNumber: string
   openingTime: string
@@ -82,6 +85,7 @@ function shiftOptionLabel(entry: OpenShiftOption): string {
 
 export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: ShiftCloseModalProps) {
   const { currency } = useCurrency()
+  const moneyLocale = useMoneyLocale()
   const company = useCompany()
   const t = useTranslations('posCheckout')
   // Station 2.7d: the instant the shift was opened at is read in the zone of
@@ -215,6 +219,29 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
       [paymentMethod]: Math.max(0, amount)
     }))
   }
+
+  const refreshSequence=useRef(0)
+  useRealtimeData(async()=>{
+    if(!isOpen || !targetShiftId || shiftDetails?.id!==targetShiftId)return
+    const sequence=++refreshSequence.current
+    let summary:VoidTotals={}
+    try{
+      const response=await fetch('/api/pos-opening-entries/'+targetShiftId)
+      if(response.ok){
+        const data=await response.json()
+        if(data.id!==targetShiftId)return
+        summary=data
+      }
+    }catch{
+      // A failed aggregate read must not be presented as a zero count.
+    }
+    if(sequence!==refreshSequence.current)return
+    setShiftDetails(previous=>previous?.id===targetShiftId?{
+      ...previous,sentItemVoidCount:summary.sentItemVoidCount,sentItemVoidValue:summary.sentItemVoidValue,
+      sentItemVoidsByUser:summary.sentItemVoidsByUser,
+    }:previous)
+  },{entityType:['restaurant-order','pos-shift'],enabled:isOpen&&!!targetShiftId&&!loadingDetails,
+    refreshOnMount:false,reconcile:true,requiresCompanyScope:false})
 
   function handleClose() {
     setActualAmounts({})
@@ -400,9 +427,9 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
                 {t('shiftClose.openBillsTitle')} ({openBills.length})
               </p>
               <p className="mt-1 text-sm text-pp-fg-muted">{t('shiftClose.openBillsHint')}</p>
-              <div className="mt-2 max-h-48 overflow-y-auto">
-                <table className="w-full text-xs sm:text-sm">
-                  <thead>
+              <div className="mt-2 max-h-48 overflow-auto">
+                <table className="w-full whitespace-nowrap text-xs sm:text-sm">
+                  <thead className="text-[11px] sm:text-sm">
                     <tr className="text-pp-fg-muted">
                       <th className="py-1 text-start font-medium">{t('shiftClose.openBillsOrder')}</th>
                       <th className="py-1 text-start font-medium">{t('shiftClose.openBillsTable')}</th>
@@ -415,7 +442,7 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
                         <td className="py-1"><bdi dir="ltr">{bill.orderNo}</bdi></td>
                         <td className="py-1">{bill.tableName ?? '-'}</td>
                         <td className="py-1 text-end tabular-nums">
-                          <bdi>{displayMoney(bill.total, currency)}</bdi>
+                          <bdi>{displayMoney(bill.total, currency, { symbol: true, locale: moneyLocale })}</bdi>
                         </td>
                       </tr>
                     ))}
@@ -484,6 +511,7 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
 
           {/* Payment Method Reconciliation Table */}
           <div>
+            <SentItemVoids data={shiftDetails} currency={currency}/>
             <h3 className="font-medium mb-2">{t('shiftClose.reconciliation')}</h3>
             <p className="text-sm text-pp-fg-muted mb-3">
               {t('shiftClose.reconciliationHint')}
@@ -518,7 +546,6 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
           <div className="flex flex-wrap justify-end gap-2 pt-4 border-t">
             <Button
               type="button"
-              variant="outline"
               onClick={handleClose}
               className="h-auto min-h-[44px] min-w-[44px] px-4 py-2"
             >
@@ -526,9 +553,8 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
             </Button>
             <Button
               type="submit"
-              variant="destructive"
               disabled={loading || !detailsMatchTarget || !hasActualAmounts || (needsExplicitConfirm && !confirmOpenBills)}
-              className="h-auto min-h-[44px] min-w-[44px] px-4 py-2 flex items-center gap-2"
+              className="bg-pp-danger text-pp-primary-fg rounded h-auto min-h-[44px] min-w-[44px] px-4 py-2 flex items-center gap-2"
             >
               {loading && <Loader2 size={16} className="animate-spin" />}
               {t('shiftClose.submit')}

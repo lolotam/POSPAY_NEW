@@ -96,11 +96,12 @@ function buildSession() {
   }
 }
 
+let confirmedVersion:string
 function completeRequest(orderId: string): NextRequest {
   return new NextRequest(`http://localhost/api/restaurant-orders/${orderId}`, {
     method: 'PUT',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ status: 'completed' }),
+    headers: { 'content-type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
+    body: JSON.stringify({ status: 'completed',payments:[{method:'cash',amount:'10.000'}], expectedUpdatedAt:confirmedVersion }),
   })
 }
 
@@ -206,8 +207,11 @@ describe('the cash invoice of a restaurant order (PGlite)', () => {
     await db.delete(schema.posOpeningEntries)
 
     // An order that is ready to be invoiced: the kitchen closed it.
-    await db.insert(schema.restaurantOrders).values({
+    const [table]=await db.insert(schema.restaurantTables).values({tenantId:TENANT_ID,name:crypto.randomUUID(),capacity:4}).returning()
+    const [saved]=await db.insert(schema.restaurantOrders).values({
+      tableId:table.id,
       id: ORDER_ID,
+      updatedAt: new Date('2026-12-01T00:00:00.000Z'),
       tenantId: TENANT_ID,
       orderNo: 'ORD-000001',
       branchId: BRANCH_ID,
@@ -218,7 +222,8 @@ describe('the cash invoice of a restaurant order (PGlite)', () => {
       taxAmount: '0.000',
       total: '10.000',
       createdBy: USER_ID,
-    })
+    }).returning()
+    confirmedVersion=saved.updatedAt.toISOString()
     await db.insert(schema.restaurantOrderItems).values({
       tenantId: TENANT_ID,
       orderId: ORDER_ID,

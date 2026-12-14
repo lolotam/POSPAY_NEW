@@ -1,4 +1,5 @@
 'use client'
+import { Button as StationButton } from '@ui-sdk/react/button'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useCallback, useEffect, useRef } from 'react'
@@ -72,7 +73,7 @@ function FloorPlanPageInner() {
     fetchTables()
   }, [fetchTables])
 
-  useRealtimeData(fetchTables, { entityType: ['table', 'restaurant-order'], enabled: !editMode, refreshOnMount: false })
+  useRealtimeData(fetchTables, { reconcile:true, entityType: ['table', 'restaurant-order'], enabled: !editMode, refreshOnMount: false })
 
   function enterEditMode() {
     setEditMode(true)
@@ -217,28 +218,28 @@ function FloorPlanPageInner() {
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4 bg-pp-surface border border-pp-border rounded p-3">
         <div className="flex items-center gap-2">
           {!editMode ? (
-            <button
+            <StationButton
               onClick={enterEditMode}
-              className="min-h-[44px] xl:min-h-0 flex items-center gap-2 px-3 py-1.5 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover"
+              className="max-lg:min-w-[44px] min-h-[44px] xl:min-h-0 flex items-center gap-2 px-3 py-1.5 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover"
             >
               <Edit3 size={14} /> Edit Layout
-            </button>
+            </StationButton>
           ) : (
             <>
-              <button
+              <StationButton
                 onClick={saveLayout}
                 disabled={saving}
-                className="min-h-[44px] xl:min-h-0 flex items-center gap-2 px-3 py-1.5 text-sm bg-pp-success text-pp-primary-fg rounded hover:opacity-90 disabled:opacity-50"
+                className="max-lg:min-w-[44px] min-h-[44px] xl:min-h-0 flex items-center gap-2 px-3 py-1.5 text-sm bg-pp-success text-pp-primary-fg rounded hover:opacity-90 disabled:opacity-50"
               >
                 {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
                 Save
-              </button>
-              <button
+              </StationButton>
+              <StationButton
                 onClick={cancelEdit}
-                className="min-h-[44px] xl:min-h-0 flex items-center gap-2 px-3 py-1.5 text-sm bg-pp-surface-3 text-pp-fg-soft rounded hover:bg-pp-surface-2"
+                className="max-lg:min-w-[44px] min-h-[44px] xl:min-h-0 flex items-center gap-2 px-3 py-1.5 text-sm bg-pp-surface-3 text-pp-fg-soft rounded hover:bg-pp-surface-2"
               >
                 Cancel
-              </button>
+              </StationButton>
             </>
           )}
         </div>
@@ -247,31 +248,31 @@ function FloorPlanPageInner() {
           {editMode && selectedTable && (
             <div className="flex items-center gap-1 me-4">
               <span className="text-xs text-pp-fg-muted me-2">{selectedTable.name}</span>
-              <button
+              <StationButton
                 onClick={() => rotateTable(selectedId!)}
                 className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-soft hover:bg-pp-surface-2 rounded"
                 title="Rotate 45°"
               >
                 <RotateCcw size={16} />
-              </button>
+              </StationButton>
               {['rectangle', 'round'].map(shape => (
-                <button
+                <StationButton
                   key={shape}
                   onClick={() => changeShape(selectedId!, shape)}
-                  className={`min-h-[44px] xl:min-h-0 px-2 py-1 text-xs rounded ${selectedTable.shape === shape ? 'bg-pp-accent-soft text-pp-accent-soft-fg' : 'text-pp-fg-muted hover:bg-pp-surface-2'}`}
+                  className={`max-lg:min-w-[44px] min-h-[44px] xl:min-h-0 px-2 py-1 text-xs rounded ${selectedTable.shape === shape ? 'bg-pp-accent-soft text-pp-accent-soft-fg' : 'text-pp-fg-muted hover:bg-pp-surface-2'}`}
                 >
                   {shape === 'round' ? 'Round' : 'Rect'}
-                </button>
+                </StationButton>
               ))}
             </div>
           )}
-          <button onClick={() => setZoom(z => Math.min(z + 0.1, 2))} className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-soft hover:bg-pp-surface-2 rounded">
+          <StationButton onClick={() => setZoom(z => Math.min(z + 0.1, 2))} className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-soft hover:bg-pp-surface-2 rounded">
             <ZoomIn size={16} />
-          </button>
+          </StationButton>
           <span className="text-xs text-pp-fg-muted w-10 text-center tabular-nums">{Math.round(zoom * 100)}%</span>
-          <button onClick={() => setZoom(z => Math.max(z - 0.1, 0.5))} className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-soft hover:bg-pp-surface-2 rounded">
+          <StationButton onClick={() => setZoom(z => Math.max(z - 0.1, 0.5))} className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-soft hover:bg-pp-surface-2 rounded">
             <ZoomOut size={16} />
-          </button>
+          </StationButton>
         </div>
 
         <div className="flex flex-wrap items-center gap-3 text-xs">
@@ -380,17 +381,17 @@ function FloorPlanPageInner() {
             <h4 className="text-xs font-semibold text-pp-fg-muted uppercase tracking-wider mb-3">Unplaced Tables</h4>
             <div className="space-y-2">
               {unpositionedTables.map(table => (
-                <button
+                <StationButton
                   key={table.id}
                   onClick={() => placeUnpositionedTable(table.id)}
-                  className="min-h-[44px] w-full flex items-center gap-2 p-2 text-sm text-start bg-pp-surface-2 rounded hover:bg-pp-accent-soft transition-colors"
+                  className="max-lg:min-w-[44px] min-h-[44px] w-full flex items-center gap-2 p-2 text-sm text-start bg-pp-surface-2 rounded hover:bg-pp-accent-soft transition-colors"
                 >
                   <Plus size={14} className="text-pp-accent" />
                   <div>
                     <div className="font-medium text-pp-fg">{table.name}</div>
                     <div className="text-xs text-pp-fg-muted">{table.capacity} seats</div>
                   </div>
-                </button>
+                </StationButton>
               ))}
             </div>
           </div>

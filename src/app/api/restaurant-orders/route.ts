@@ -1,9 +1,14 @@
+import {tableConflict, unavailable} from '@/lib/pos/restaurant-table-conflict'
+import { projectOrders } from '@/lib/pos/restaurant-kitchen'
+import { acceptedLine, amount, billCommand, priceBill, refuse } from '@/lib/pos/restaurant-bill'
+import { resolveSalePosProfileRules } from '@/lib/pos/profile-rules'
+import { checkStaffAllowedInBranch } from '@/lib/branches/staff'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { restaurantOrders, kitchenOrders, restaurantTables, customers } from '@/lib/db/schema'
-import { eq, and, desc, sql, or, ilike, gte, lte } from 'drizzle-orm'
+import { users, sales, restaurantOrders, restaurantOrderItems, restaurantTables, customers, posOpeningEntries } from '@/lib/db/schema'
+import { inArray, ne, eq, and, desc, sql, or, ilike, gte, lte } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
@@ -18,7 +23,7 @@ import { hierarchyErrorResponse } from '@/lib/branches/http'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { restaurantOrderInsert } from '@/lib/branches/inserts'
 import { nextCounterNumber } from '@/lib/db/document-number'
-import { branchFilter, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { branchFilter, requireBranchAccess, requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { lockBranchTableBills } from '@/lib/pos/open-table-bills'
 
 // GET all restaurant orders for the tenant (with pagination)
@@ -31,6 +36,11 @@ export async function GET(request: NextRequest) {
 
     const parsed = validateSearchParams(request, restaurantOrdersListSchema)
     if (!parsed.success) return parsed.response
+    const {running}=parsed.data
+    if(running){
+      const denied=requirePermission(session,'manageRestaurantOrders')
+      if(denied)return denied
+    }
     const { status, tableId, orderType, createdBy, deliveryStatus, startDate, endDate, search, page, pageSize, all } = parsed.data
 
     return await withTenant(session, async (db) => {
@@ -44,6 +54,11 @@ export async function GET(request: NextRequest) {
       const scoped = branchFilter(scopeOf(session), restaurantOrders.branchId)
       if (scoped) conditions.push(scoped)
 
+      if(running){
+        conditions.push(inArray(restaurantOrders.status,['open','closed']))
+        conditions.push(inArray(restaurantOrders.id,db.select({id:restaurantOrderItems.orderId}).from(restaurantOrderItems)
+          .where(and(eq(restaurantOrderItems.tenantId,session.user.tenantId),sql`${restaurantOrderItems.quantity} > 0`))))
+      }
       if (status && status !== 'all') {
         conditions.push(eq(restaurantOrders.status, status))
       }
@@ -96,24 +111,31 @@ export async function GET(request: NextRequest) {
       const limit = all ? 1000 : Math.min(pageSize, 100)
       const offset = all ? undefined : (page - 1) * pageSize
 
-      const result = await db.query.restaurantOrders.findMany({
+      const orders = await db.query.restaurantOrders.findMany({
         where: whereClause,
         with: {
           table: true,
           customer: true,
           createdByUser: { columns: { id: true, fullName: true, email: true, role: true } },
-          items: true,
-          kitchenOrder: {
-            with: {
-              items: true,
-            },
-          },
+
         },
-        orderBy: [desc(restaurantOrders.createdAt)],
+        orderBy: [desc(restaurantOrders.createdAt),desc(restaurantOrders.id)],
         limit,
         offset,
       })
 
+      const tenantId=session.user.tenantId
+      const projected=await projectOrders(db,tenantId,orders)
+      const invoices=orders.length?await db.select({id:sales.id,orderId:sales.restaurantOrderId,branchId:sales.branchId})
+        .from(sales).where(and(eq(sales.tenantId,tenantId),ne(sales.status,'void'),eq(sales.isReturn,false),
+          or(inArray(sales.restaurantOrderId,orders.map(o=>o.id)),inArray(sales.id,orders.flatMap(o=>o.saleId?[o.saleId]:[]))))):[]
+      const servers=await db.select({id:users.id,name:users.fullName}).from(users)
+        .where(and(eq(users.tenantId,tenantId),inArray(users.id,orders.flatMap(o=>o.serverId?[o.serverId]:[]))))
+      const result=projected.map(order=>{
+        const invoice=invoices.find(row=>row.branchId===order.branchId && (row.orderId===order.id ||
+          (!row.orderId && row.id===order.saleId)) && (!order.saleId||order.saleId===row.id))
+        return {...order,serverName:servers.find(u=>u.id===order.serverId)?.name??null,paid:!!invoice,saleId:invoice?.id??null}
+      })
       if (all) {
         return NextResponse.json(result)
       }
@@ -160,7 +182,8 @@ export async function POST(request: NextRequest) {
       deliveryAddress, deliveryPhone, deliveryNotes, deliveryFee,
       posOpeningEntryId } = parsed.data
 
-    return await withTenant(session, async (db) => {
+    return await billCommand(request, session, userId, 'restaurant.create', {}, parsed.data, async (db, scope) => {
+      const tenantId = session.user.tenantId
       // The currency of the tenant decides the number of decimals of the delivery fee.
       const currency = await getTenantCurrency(db, session.user.tenantId)
 
@@ -169,30 +192,9 @@ export async function POST(request: NextRequest) {
       if (deliveryFee !== undefined) {
         const parsed = parseMoneyInput(toAmountText(deliveryFee), currency)
         if (!parsed.ok) {
-          return NextResponse.json(
-            { error: `Delivery fee is not valid for ${currency}: ${parsed.reason}` },
-            { status: 400 },
-          )
+          refuse('Invalid delivery fee')
         }
         deliveryFeeText = parsed.value
-      }
-
-      // Validate table exists and is available (for dine_in)
-      if (tableId) {
-        const table = await db.query.restaurantTables.findFirst({
-          where: and(
-            eq(restaurantTables.id, tableId),
-            eq(restaurantTables.tenantId, session.user.tenantId),
-          ),
-        })
-
-        if (!table) {
-          return NextResponse.json({ error: 'Table not found' }, { status: 404 })
-        }
-
-        if (orderType === 'dine_in' && table.status !== 'available' && table.status !== 'reserved') {
-          return NextResponse.json({ error: 'Table is not available' }, { status: 400 })
-        }
       }
 
       // Validate customer if provided
@@ -204,7 +206,7 @@ export async function POST(request: NextRequest) {
           ),
         })
         if (!customer) {
-          return NextResponse.json({ error: 'Customer not found' }, { status: 404 })
+          refuse('Customer not found', 404)
         }
       }
 
@@ -223,6 +225,11 @@ export async function POST(request: NextRequest) {
         // cashier without an open shift takes the default branch of the
         // company.
         const tenantDb = tx as unknown as TenantDb
+        if (posOpeningEntryId) {
+          const [opening] = await tx.select({ id: posOpeningEntries.id }).from(posOpeningEntries)
+            .where(and(eq(posOpeningEntries.tenantId, tenantId), eq(posOpeningEntries.id, posOpeningEntryId)))
+          if (!opening) refuse('Opening not found', 404)
+        }
         const actorOpenShift = posOpeningEntryId
           ? null
           : await findOpenShiftOfCashier(tenantDb, session.user.tenantId, userId)
@@ -256,6 +263,19 @@ export async function POST(request: NextRequest) {
           await lockBranchTableBills(tx, session.user.tenantId, orderBranchId)
         }
 
+        let assignedServer = parsed.data.serverId
+        // Validate table exists and is available (for dine_in)
+        if (tableId) {
+          requireCompanyScreen(scope)
+          const [table] = await tx.select().from(restaurantTables).where(and(eq(restaurantTables.id, tableId),
+            eq(restaurantTables.tenantId, tenantId))).for('update')
+          assignedServer ??= table?.serverId
+          if (!table?.isActive || table.currentOrderId) unavailable()
+          if (orderType === 'dine_in' && table.status !== 'available' && table.status !== 'reserved') {
+            unavailable()
+          }
+        }
+
         // Generate order number from per-tenant counter (safe under branch RLS, B26)
         const orderNo = await nextCounterNumber(tx, session.user.tenantId, 'RO')
 
@@ -272,7 +292,11 @@ export async function POST(request: NextRequest) {
           customerCount: customerCount || 1,
           subtotal: toDbAmount('0', currency, { integerDigits: 11 }),
           taxAmount: toDbAmount('0', currency, { integerDigits: 11 }),
-          tipAmount: toDbAmount('0', currency, { integerDigits: 11 }),
+          tipAmount: amount(parsed.data.tipAmount ?? '0', currency),
+          discountType: parsed.data.discountType,
+          discountValue: parsed.data.discountValue,
+          discountReason: parsed.data.discountReason,
+          serverId: assignedServer,
           total: toDbAmount('0', currency, { integerDigits: 11 }),
           // Delivery fields
           ...(orderType === 'delivery' && {
@@ -286,37 +310,26 @@ export async function POST(request: NextRequest) {
         })).returning()
         const newOrder = (orderResult as typeof restaurantOrders.$inferSelect[])[0]
 
-        // Create associated kitchen order
-        const kitchenResult = await tx.insert(kitchenOrders).values({
-          tenantId: session.user.tenantId,
-          restaurantOrderId: newOrder.id,
-          status: 'pending',
-        }).returning()
-        const newKitchenOrder = (kitchenResult as typeof kitchenOrders.$inferSelect[])[0]
-
-        // Set table status to 'occupied' for dine_in orders
-        if (orderType === 'dine_in' && tableId) {
-          await tx.update(restaurantTables)
-            .set({
-              status: 'occupied',
-            })
-            .where(and(
-              eq(restaurantTables.id, tableId),
-              eq(restaurantTables.tenantId, session.user.tenantId),
-            ))
-
-          // Broadcast table update
-          logAndBroadcast(session.user.tenantId, 'table', 'updated', tableId)
+        if (newOrder.serverId && !(await checkStaffAllowedInBranch(tenantDb, tenantId, orderBranchId, [newOrder.serverId])).ok) {
+          refuse('Invalid server')
         }
-
-        return { order: newOrder, kitchenOrder: newKitchenOrder }
+        const profile = await resolveSalePosProfileRules(tenantDb, { tenantId, userId, posOpeningEntryId, branchId: orderBranchId, scope })
+        const values = []
+        for (const line of parsed.data.items) values.push(await acceptedLine(tenantDb, newOrder, line, profile))
+        await tx.insert(restaurantOrderItems).values(values)
+        const { header, lines } = await priceBill(tenantDb, newOrder, profile)
+        if (parsed.data.total !== undefined && amount(parsed.data.total, currency) !== header.total) refuse('Incorrect total')
+        const [saved] = await tx.update(restaurantOrders).set(header)
+          .where(and(eq(restaurantOrders.tenantId, tenantId), eq(restaurantOrders.id, newOrder.id))).returning()
+        if (tableId) {
+          await tx.update(restaurantTables).set({ status: 'occupied', currentOrderId: saved.id, occupiedAt: new Date() })
+            .where(and(eq(restaurantTables.tenantId, tenantId), eq(restaurantTables.id, tableId)))
+          logAndBroadcast(tenantId, 'table', 'updated', tableId)
+        }
+        return { ...saved, hasSent: false, kitchenOrders: [], unsentQuantity: lines.reduce((n,line) => n + line.quantity, 0), items: lines.map(line => ({ ...line, sentQuantity: 0, unsentQuantity: line.quantity, voidedQuantity: 0 })) }
       })
-
-      // Broadcast the changes
-      logAndBroadcast(session.user.tenantId, 'restaurant-order', 'created', result.order.id, { branchIds: [result.order.branchId] })
-      logAndBroadcast(session.user.tenantId, 'kitchen-order', 'created', result.kitchenOrder.id, { branchIds: [result.order.branchId] })
-
-      return NextResponse.json(result.order)
+      logAndBroadcast(tenantId, 'restaurant-order', 'created', result.id, { branchIds: [result.branchId] })
+      return { branchId: result.branchId, result }
     })
   } catch (error) {
     const message = error instanceof Error ? error.message : ''
@@ -327,6 +340,8 @@ export async function POST(request: NextRequest) {
     // Station 1.8: a rule conflict of the resolver is a 409 with a stable
     // reason, and an access refusal of the resolver is a 403 (the shift of
     // another cashier).
+    const conflict = tableConflict(error)
+    if (conflict) return conflict
     const hierarchyResponse = hierarchyErrorResponse(error)
     if (hierarchyResponse) return hierarchyResponse
 

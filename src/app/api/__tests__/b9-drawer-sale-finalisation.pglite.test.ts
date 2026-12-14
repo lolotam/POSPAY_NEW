@@ -382,11 +382,11 @@ async function resetSales() {
   // The order and the sale point at each other, so both links are cut first.
   await db.update(schema.sales).set({ restaurantOrderId: null }).where(eq(schema.sales.tenantId, TENANT_ID))
   await db.update(schema.restaurantOrders).set({ saleId: null }).where(eq(schema.restaurantOrders.tenantId, TENANT_ID))
+  await db.delete(schema.saleItems).where(eq(schema.saleItems.tenantId, TENANT_ID))
   await db.delete(schema.restaurantOrderItems).where(eq(schema.restaurantOrderItems.tenantId, TENANT_ID))
   await db.delete(schema.restaurantOrders).where(eq(schema.restaurantOrders.tenantId, TENANT_ID))
   await db.delete(schema.glEntries).where(eq(schema.glEntries.tenantId, TENANT_ID))
   await db.delete(schema.payments).where(eq(schema.payments.tenantId, TENANT_ID))
-  await db.delete(schema.saleItems).where(eq(schema.saleItems.tenantId, TENANT_ID))
   // The history of the gift cards points at the cards, and the gift cards
   // point at the invoice: they are cut before it. The payment entries point
   // at the invoice as well.
@@ -429,25 +429,41 @@ async function resetSales() {
   })
 }
 
-/** The same cart paid at the POS, with the tenders the cashier chose. */
+async function billVersion(){
+   const [order]=await db.select().from(schema.restaurantOrders).where(eq(schema.restaurantOrders.id,ORDER_ID))
+   return order.updatedAt.toISOString()
+ }
+ async function posEvidence(){
+   let [order]=await db.select().from(schema.restaurantOrders).where(eq(schema.restaurantOrders.id,ORDER_ID))
+   if(!order){
+     await insertDrawerOrder()
+     ;[order]=await db.select().from(schema.restaurantOrders).where(eq(schema.restaurantOrders.id,ORDER_ID))
+   }
+   const [line]=await db.select().from(schema.restaurantOrderItems).where(eq(schema.restaurantOrderItems.orderId,ORDER_ID))
+   return {restaurantOrderId:ORDER_ID,orderType:order.orderType,expectedUpdatedAt:order.updatedAt.toISOString(),
+     restaurantOrderItemId:line.id}
+ }
+
+ /** The same cart paid at the POS, with the tenders the cashier chose. */
 async function settleAtPos(tenders: { method: string; amount: string }[]) {
-  const response = await createSale(new NextRequest('http://localhost/api/sales', {
+  const evidence=await posEvidence()
+    const response = await createSale(new NextRequest('http://localhost/api/sales', {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'Idempotency-Key':crypto.randomUUID(), 'content-type': 'application/json' },
     body: JSON.stringify({
-      customerId: CUSTOMER_ID,
+      customerId: CUSTOMER_ID,restaurantOrderId:ORDER_ID,expectedUpdatedAt:evidence.expectedUpdatedAt,orderType:evidence.orderType,
       warehouseId: WAREHOUSE_ID,
       posOpeningEntryId: SHIFT_ID,
-      cartItems: [{
+      cartItems: [{restaurantOrderItemId:evidence.restaurantOrderItemId,total:TOTAL,
         itemId: CART.itemId,
         name: CART.name,
         quantity: CART.quantity,
         unitPrice: CART.unitPrice,
-        discount: 0,
+        discount: '0',
       }],
       subtotal: TOTAL,
-      discount: 0,
-      tax: 0,
+      discount: '0',
+      tax: '0',
       total: TOTAL,
       payments: tenders,
     }),
@@ -489,8 +505,8 @@ async function completeOrderInDrawer(tenders: { method: string; amount: string }
   return updateOrder(
     new NextRequest(`http://localhost/api/restaurant-orders/${ORDER_ID}`, {
       method: 'PUT',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ status: 'completed', payments: tenders }),
+      headers: { 'Idempotency-Key':crypto.randomUUID(), 'content-type': 'application/json' },
+      body: JSON.stringify({expectedUpdatedAt:await billVersion(), status: 'completed', payments: tenders }),
     }),
     { params: Promise.resolve({ id: ORDER_ID }) },
   )
@@ -715,8 +731,8 @@ describe('the finalisation of a bill settled in the Orders drawer (PGlite)', () 
     const response = await updateOrder(
       new NextRequest(`http://localhost/api/restaurant-orders/${ORDER_ID}`, {
         method: 'PUT',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ status: 'completed', payments: [{ method: 'cash', amount: '1.000' }] }),
+        headers: { 'Idempotency-Key':crypto.randomUUID(), 'content-type': 'application/json' },
+        body: JSON.stringify({expectedUpdatedAt:await billVersion(), status: 'completed', payments: [{ method: 'cash', amount: '1.000' }] }),
       }),
       { params: Promise.resolve({ id: ORDER_ID }) },
     )
@@ -852,24 +868,25 @@ describe('the finalisation of a bill settled in the Orders drawer (PGlite)', () 
   it('takes the branch lock of the open table bills when the POS invoices a table order', async () => {
     await insertDrawerOrder({ orderNo: 'RO-000030' })
 
+    const evidence=await posEvidence()
     const response = await createSale(new NextRequest('http://localhost/api/sales', {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'Idempotency-Key':crypto.randomUUID(), 'content-type': 'application/json' },
       body: JSON.stringify({
-        customerId: CUSTOMER_ID,
+        customerId: CUSTOMER_ID,restaurantOrderId:ORDER_ID,expectedUpdatedAt:evidence.expectedUpdatedAt,orderType:evidence.orderType,
         warehouseId: WAREHOUSE_ID,
         posOpeningEntryId: SHIFT_ID,
-        restaurantOrderId: ORDER_ID,
-        cartItems: [{
+        
+        cartItems: [{restaurantOrderItemId:evidence.restaurantOrderItemId,total:TOTAL,
           itemId: CART.itemId,
           name: CART.name,
           quantity: CART.quantity,
           unitPrice: CART.unitPrice,
-          discount: 0,
+          discount: '0',
         }],
         subtotal: TOTAL,
-        discount: 0,
-        tax: 0,
+        discount: '0',
+        tax: '0',
         total: TOTAL,
         payments: [{ method: 'cash', amount: TOTAL }],
       }),
@@ -887,12 +904,14 @@ describe('the finalisation of a bill settled in the Orders drawer (PGlite)', () 
 
   // ── A table the POS invoiced without collecting the money (HIGH-1) ────────
 
-  /** A table order of the POS: the order carries no lines, its invoice is the sale. */
+  /** A confirmed assigned bill, ready for the same POS invoice. */
   async function insertTableOrder() {
+    const [table]=await db.insert(schema.restaurantTables).values({tenantId:TENANT_ID,name:crypto.randomUUID(),capacity:4}).returning()
+
     await db.insert(schema.restaurantOrders).values({
       id: ORDER_ID,
       tenantId: TENANT_ID,
-      orderNo: 'RO-TABLE-1',
+      orderNo: 'RO-TABLE-1',tableId:table.id,
       branchId: BRANCH_ID,
       orderType: 'dine_in',
       status: 'open',
@@ -903,28 +922,31 @@ describe('the finalisation of a bill settled in the Orders drawer (PGlite)', () 
       total: TOTAL,
       createdBy: USER_ID,
     })
+    await db.insert(schema.restaurantOrderItems).values({tenantId:TENANT_ID,orderId:ORDER_ID,itemId:CART.itemId,
+      itemName:CART.name,quantity:CART.quantity,unitPrice:CART.unitPrice})
   }
 
   /** The POS invoices the table, with or without the money of the guest. */
   async function invoiceTableAtPos(payments: { method: string; amount: string }[]) {
+    const evidence=await posEvidence()
     const response = await createSale(new NextRequest('http://localhost/api/sales', {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'Idempotency-Key':crypto.randomUUID(), 'content-type': 'application/json' },
       body: JSON.stringify({
-        customerId: CUSTOMER_ID,
+        customerId: CUSTOMER_ID,restaurantOrderId:ORDER_ID,expectedUpdatedAt:evidence.expectedUpdatedAt,orderType:evidence.orderType,
         warehouseId: WAREHOUSE_ID,
         posOpeningEntryId: SHIFT_ID,
-        restaurantOrderId: ORDER_ID,
-        cartItems: [{
+        
+        cartItems: [{restaurantOrderItemId:evidence.restaurantOrderItemId,total:TOTAL,
           itemId: CART.itemId,
           name: CART.name,
           quantity: CART.quantity,
           unitPrice: CART.unitPrice,
-          discount: 0,
+          discount: '0',
         }],
         subtotal: TOTAL,
-        discount: 0,
-        tax: 0,
+        discount: '0',
+        tax: '0',
         total: TOTAL,
         // A table that is put on the account of a customer is invoiced with no
         // tender at all: the request names no list of payments.
@@ -954,8 +976,8 @@ describe('the finalisation of a bill settled in the Orders drawer (PGlite)', () 
     return updateOrder(
       new NextRequest(`http://localhost/api/restaurant-orders/${ORDER_ID}`, {
         method: 'PUT',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
+        headers: { 'Idempotency-Key':crypto.randomUUID(), 'content-type': 'application/json' },
+        body: JSON.stringify({expectedUpdatedAt:await billVersion(),
           status: 'completed',
           skipSaleCreation: true,
           saleId,
@@ -1156,23 +1178,24 @@ describe('the finalisation of a bill settled in the Orders drawer (PGlite)', () 
   it('locks the shift before the branch lock when the POS sale names no shift', async () => {
     await insertTableOrder()
 
+    const evidence=await posEvidence()
     const response = await createSale(new NextRequest('http://localhost/api/sales', {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'Idempotency-Key':crypto.randomUUID(), 'content-type': 'application/json' },
       body: JSON.stringify({
-        customerId: CUSTOMER_ID,
+        customerId: CUSTOMER_ID,restaurantOrderId:ORDER_ID,expectedUpdatedAt:evidence.expectedUpdatedAt,orderType:evidence.orderType,
         warehouseId: WAREHOUSE_ID,
-        restaurantOrderId: ORDER_ID,
-        cartItems: [{
+        
+        cartItems: [{restaurantOrderItemId:evidence.restaurantOrderItemId,total:TOTAL,
           itemId: CART.itemId,
           name: CART.name,
           quantity: CART.quantity,
           unitPrice: CART.unitPrice,
-          discount: 0,
+          discount: '0',
         }],
         subtotal: TOTAL,
-        discount: 0,
-        tax: 0,
+        discount: '0',
+        tax: '0',
         total: TOTAL,
         payments: [{ method: 'cash', amount: TOTAL }],
       }),
@@ -1195,23 +1218,24 @@ describe('the finalisation of a bill settled in the Orders drawer (PGlite)', () 
   // ── The retry of the POS ─────────────────────────────────────────────────
 
   it('writes nothing when the POS sale is refused, and the retry settles the bill exactly once', async () => {
+    const evidence=await posEvidence()
     const refused = await createSale(new NextRequest('http://localhost/api/sales', {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'Idempotency-Key':crypto.randomUUID(), 'content-type': 'application/json' },
       body: JSON.stringify({
-        customerId: CUSTOMER_ID,
+        customerId: CUSTOMER_ID,restaurantOrderId:ORDER_ID,expectedUpdatedAt:evidence.expectedUpdatedAt,orderType:evidence.orderType,
         warehouseId: WAREHOUSE_ID,
         posOpeningEntryId: SHIFT_ID,
-        cartItems: [{
+        cartItems: [{restaurantOrderItemId:evidence.restaurantOrderItemId,total:TOTAL,
           itemId: CART.itemId,
           name: CART.name,
           quantity: CART.quantity,
           unitPrice: CART.unitPrice,
-          discount: 0,
+          discount: '0',
         }],
         subtotal: TOTAL,
-        discount: 0,
-        tax: 0,
+        discount: '0',
+        tax: '0',
         total: TOTAL,
         payments: [{ method: 'cash', amount: '1.000' }],
       }),
@@ -1968,20 +1992,21 @@ describe('the finalisation of a bill settled in the Orders drawer (PGlite)', () 
 
   it('replays a request with the same Idempotency-Key without a second stock move, a second payment, a second voucher or a second drawer (item 6)', async () => {
     const key = '3f2b1a00-1111-4222-8333-444455556666'
+    const evidence=await posEvidence()
     const body = {
-      customerId: CUSTOMER_ID,
+      customerId: CUSTOMER_ID,restaurantOrderId:ORDER_ID,expectedUpdatedAt:evidence.expectedUpdatedAt,orderType:evidence.orderType,
       warehouseId: WAREHOUSE_ID,
       posOpeningEntryId: SHIFT_ID,
-      cartItems: [{
+      cartItems: [{restaurantOrderItemId:evidence.restaurantOrderItemId,total:TOTAL,
         itemId: CART.itemId,
         name: CART.name,
         quantity: CART.quantity,
         unitPrice: CART.unitPrice,
-        discount: 0,
+        discount: '0',
       }],
       subtotal: TOTAL,
-      discount: 0,
-      tax: 0,
+      discount: '0',
+      tax: '0',
       total: TOTAL,
       payments: [{ method: 'cash', amount: TOTAL }],
     }

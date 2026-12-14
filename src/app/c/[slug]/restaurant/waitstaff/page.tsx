@@ -1,5 +1,9 @@
 'use client'
+import { Button as StationButton } from '@ui-sdk/react/button'
 
+import { useTranslations } from 'next-intl'
+import { CancellationReasonModal } from '@/components/modals/CancellationReasonModal'
+import { FirstOrderItem, type InitialLine } from '@/components/restaurant/FirstOrderItem'
 import { useState, useCallback, useEffect } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
 import { useCurrency } from '@/hooks/useCurrency'
@@ -29,6 +33,7 @@ interface TableInfo {
 }
 
 interface OrderItem {
+  sentQuantity?: number
   id: string
   itemName: string
   quantity: number
@@ -39,6 +44,7 @@ interface OrderItem {
 }
 
 interface ActiveOrder {
+  updatedAt: string
   id: string
   orderNo: string
   tableId: string | null
@@ -81,8 +87,11 @@ export default function WaitstaffPage() {
 
   const [loading, setLoading] = useState(true)
   const [tables, setTables] = useState<TableInfo[]>([])
+  const t = useTranslations('restaurant')
+  const [withdrawLine,setWithdrawLine] = useState<{name:string;run:(reason:string)=>void} | null>(null)
   const [activeOrders, setActiveOrders] = useState<ActiveOrder[]>([])
   const [selectedTable, setSelectedTable] = useState<TableInfo | null>(null)
+  const [firstItem, setFirstItem] = useState<InitialLine | null>(null)
   const [showNewOrder, setShowNewOrder] = useState(false)
   const [showAddItem, setShowAddItem] = useState(false)
   const [activeOrderForTable, setActiveOrderForTable] = useState<ActiveOrder | null>(null)
@@ -150,7 +159,7 @@ export default function WaitstaffPage() {
 
   // Create new order for table
   const handleCreateOrder = async () => {
-    if (!selectedTable) return
+    if (!firstItem) return
     setCreatingOrder(true)
     try {
       // Station 1.8: the id of the open shift of the waiter is NOT sent with
@@ -161,9 +170,10 @@ export default function WaitstaffPage() {
       // is open NOW.
       const res = await fetch('/api/restaurant-orders', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Idempotency-Key': crypto.randomUUID(), 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          tableId: selectedTable.id,
+          items: [firstItem],
+          tableId: newOrderType === 'dine_in' ? selectedTable?.id : undefined,
           orderType: newOrderType,
           customerCount: newOrderCustomerCount,
         }),
@@ -174,6 +184,7 @@ export default function WaitstaffPage() {
       }
       const order = await res.json()
       toast.success(`Order ${order.orderNo} created`)
+      setFirstItem(null)
       setShowNewOrder(false)
       setSelectedTable(null)
       setNewOrderCustomerCount(1)
@@ -195,8 +206,9 @@ export default function WaitstaffPage() {
     try {
       const res = await fetch(`/api/restaurant-orders/${activeOrderForTable.id}/items`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
         body: JSON.stringify({
+          expectedUpdatedAt: activeOrderForTable.updatedAt,
           itemId: item.id,
           itemName: item.name,
           quantity: 1,
@@ -208,6 +220,7 @@ export default function WaitstaffPage() {
         const data = await res.json()
         throw new Error(data.error || 'Failed to add item')
       }
+      setActiveOrderForTable(await res.json())
       toast.success(`Added ${item.name}`)
       setItemNotes('')
       fetchData()
@@ -219,13 +232,20 @@ export default function WaitstaffPage() {
   }
 
   // Update item quantity
-  const handleUpdateItemQty = async (orderId: string, itemId: string, newQty: number) => {
+  const handleUpdateItemQty = async (orderId: string, itemId: string, newQty: number, cancellationReason?: string) => {
     if (newQty < 1) return
+    const order = activeOrders.find(row=>row.id === orderId)
+    if (!order) return
+    const target = order.items.find(row=>row.id===itemId)
+    if (!cancellationReason && target && (target.sentQuantity ?? 0) > newQty) {
+      setWithdrawLine({name:target.itemName,run:reason=>void handleUpdateItemQty(orderId, itemId,newQty,reason)})
+      return
+    }
     try {
       const res = await fetch(`/api/restaurant-orders/${orderId}/items/${itemId}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ quantity: newQty }),
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
+        body: JSON.stringify({ expectedUpdatedAt:order.updatedAt, cancellationReason, quantity:newQty }),
       })
       if (!res.ok) throw new Error('Failed')
       fetchData()
@@ -235,10 +255,19 @@ export default function WaitstaffPage() {
   }
 
   // Remove item from order
-  const handleRemoveItem = async (orderId: string, itemId: string) => {
+  const handleRemoveItem = async (orderId: string, itemId: string, cancellationReason?: string) => {
+    const order = activeOrders.find(row=>row.id === orderId)
+    if (!order) return
+    const target = order.items.find(row=>row.id===itemId)
+    if (!cancellationReason && target && (target.sentQuantity ?? 0) > 0) {
+      setWithdrawLine({name:target.itemName,run:reason=>void handleRemoveItem(orderId, itemId,reason)})
+      return
+    }
     try {
       const res = await fetch(`/api/restaurant-orders/${orderId}/items/${itemId}`, {
         method: 'DELETE',
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
+        body: JSON.stringify({ expectedUpdatedAt:order.updatedAt, cancellationReason }),
       })
       if (!res.ok) throw new Error('Failed')
       toast.success('Item removed')
@@ -292,7 +321,7 @@ export default function WaitstaffPage() {
 
   const myAssignedTables = tables.filter(t => t.serverId === userId)
   const occupiedTables = tables.filter(t => t.status === 'occupied')
-  const availableTables = tables.filter(t => t.status === 'available')
+  const availableTables = tables.filter(t => t.status === 'available' || t.status === 'reserved')
   const myOrders = activeOrders.filter(o => o.status === 'open')
 
   return (
@@ -308,23 +337,23 @@ export default function WaitstaffPage() {
                 {isRealtime && <span className="ms-1 text-pp-success">&#9679;</span>}
               </p>
             </div>
-            <button
+            <StationButton
               onClick={() => {
                 setSelectedTable(null)
                 setShowNewOrder(true)
               }}
-              className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-2 bg-pp-primary text-pp-primary-fg rounded text-sm font-medium hover:bg-pp-primary-hover active:bg-pp-primary-hover transition-colors"
+              className="max-lg:min-w-[44px] min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-2 bg-pp-primary text-pp-primary-fg rounded text-sm font-medium hover:bg-pp-primary-hover active:bg-pp-primary-hover transition-colors"
             >
               <Plus className="h-4 w-4" />
               New Order
-            </button>
+            </StationButton>
           </div>
 
           {/* View toggle */}
           <div className="flex gap-1 mt-3 bg-pp-surface-2 rounded p-0.5">
-            <button
+            <StationButton
               onClick={() => setViewMode('tables')}
-              className={`min-h-[44px] xl:min-h-0 flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-md text-sm font-medium transition-colors ${
+              className={`max-lg:min-w-[44px] min-h-[44px] xl:min-h-0 flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-md text-sm font-medium transition-colors ${
                 viewMode === 'tables'
                   ? 'bg-pp-surface text-pp-fg shadow-pp-xs'
                   : 'text-pp-fg-muted'
@@ -332,10 +361,10 @@ export default function WaitstaffPage() {
             >
               <UtensilsCrossed className="h-3.5 w-3.5" />
               Tables
-            </button>
-            <button
+            </StationButton>
+            <StationButton
               onClick={() => setViewMode('orders')}
-              className={`min-h-[44px] xl:min-h-0 flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-md text-sm font-medium transition-colors ${
+              className={`max-lg:min-w-[44px] min-h-[44px] xl:min-h-0 flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-md text-sm font-medium transition-colors ${
                 viewMode === 'orders'
                   ? 'bg-pp-surface text-pp-fg shadow-pp-xs'
                   : 'text-pp-fg-muted'
@@ -343,7 +372,7 @@ export default function WaitstaffPage() {
             >
               <Coffee className="h-3.5 w-3.5" />
               Orders ({myOrders.length})
-            </button>
+            </StationButton>
           </div>
         </div>
       </div>
@@ -389,7 +418,7 @@ export default function WaitstaffPage() {
                       if (order) {
                         setActiveOrderForTable(order)
                         toggleOrder(order.id)
-                      } else if (table.status === 'available') {
+                      } else if (table.status === 'available' || table.status === 'reserved') {
                         setSelectedTable(table)
                         setShowNewOrder(true)
                       }
@@ -435,16 +464,16 @@ export default function WaitstaffPage() {
                         <span className="text-xs font-medium text-pp-fg-muted tabular-nums">
                           {order.items?.length || 0} items &middot; Total: <bdi>{displayMoney(Number(order.total), currency)}</bdi>
                         </span>
-                        <button
+                        <StationButton
                           onClick={(e) => {
                             e.stopPropagation()
                             setActiveOrderForTable(order)
                             setShowAddItem(true)
                           }}
-                          className="min-h-[44px] xl:min-h-0 text-xs px-2.5 py-1 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover rounded font-medium"
+                          className="max-lg:min-w-[44px] min-h-[44px] xl:min-h-0 text-xs px-2.5 py-1 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover rounded font-medium"
                         >
                           + Add Item
-                        </button>
+                        </StationButton>
                       </div>
                       {order.items?.map(item => (
                         <div key={item.id} className="flex items-center justify-between py-1.5 border-b border-pp-border last:border-0">
@@ -457,7 +486,7 @@ export default function WaitstaffPage() {
                             )}
                           </div>
                           <div className="flex items-center gap-2 ms-2">
-                            <button
+                            <StationButton
                               onClick={(e) => {
                                 e.stopPropagation()
                                 if (item.quantity > 1) handleUpdateItemQty(order.id, item.id, item.quantity - 1)
@@ -466,9 +495,9 @@ export default function WaitstaffPage() {
                               className="min-h-[44px] min-w-[44px] xl:min-h-6 xl:min-w-6 h-6 w-6 flex items-center justify-center rounded-full bg-pp-surface-3 text-pp-fg-soft"
                             >
                               <Minus className="h-3 w-3" />
-                            </button>
+                            </StationButton>
                             <span className="text-sm font-medium w-5 text-center text-pp-fg tabular-nums">{item.quantity}</span>
-                            <button
+                            <StationButton
                               onClick={(e) => {
                                 e.stopPropagation()
                                 handleUpdateItemQty(order.id, item.id, item.quantity + 1)
@@ -476,7 +505,7 @@ export default function WaitstaffPage() {
                               className="min-h-[44px] min-w-[44px] xl:min-h-6 xl:min-w-6 h-6 w-6 flex items-center justify-center rounded-full bg-pp-primary text-pp-primary-fg"
                             >
                               <Plus className="h-3 w-3" />
-                            </button>
+                            </StationButton>
                             <span className="text-xs text-pp-fg-muted w-14 text-end tabular-nums">
                               <bdi>{displayMoney((Number(item.unitPrice) * item.quantity), currency)}</bdi>
                             </span>
@@ -504,9 +533,9 @@ export default function WaitstaffPage() {
           ) : (
             myOrders.map(order => (
               <div key={order.id} className="bg-pp-surface rounded border border-pp-border overflow-hidden">
-                <button
+                <StationButton
                   onClick={() => toggleOrder(order.id)}
-                  className="min-h-[44px] w-full flex items-center justify-between p-3 text-start active:bg-pp-surface-2"
+                  className="max-lg:min-w-[44px] min-h-[44px] w-full flex items-center justify-between p-3 text-start active:bg-pp-surface-2"
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <div className="flex items-center gap-1.5 flex-shrink-0">
@@ -538,7 +567,7 @@ export default function WaitstaffPage() {
                       <ChevronDown className="h-4 w-4 text-pp-fg-muted" />
                     )}
                   </div>
-                </button>
+                </StationButton>
 
                 {expandedOrders.has(order.id) && (
                   <div className="border-t border-pp-border bg-pp-surface-2 p-3">
@@ -546,15 +575,15 @@ export default function WaitstaffPage() {
                       <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${orderStatusColors[order.status] || ''}`}>
                         {order.status}
                       </span>
-                      <button
+                      <StationButton
                         onClick={() => {
                           setActiveOrderForTable(order)
                           setShowAddItem(true)
                         }}
-                        className="min-h-[44px] xl:min-h-0 text-xs px-2.5 py-1 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover rounded font-medium"
+                        className="max-lg:min-w-[44px] min-h-[44px] xl:min-h-0 text-xs px-2.5 py-1 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover rounded font-medium"
                       >
                         + Add Item
-                      </button>
+                      </StationButton>
                     </div>
                     {order.items?.map(item => (
                       <div key={item.id} className="flex items-center justify-between py-1.5 border-b border-pp-border last:border-0">
@@ -570,7 +599,7 @@ export default function WaitstaffPage() {
                           )}
                         </div>
                         <div className="flex items-center gap-2 ms-2">
-                          <button
+                          <StationButton
                             onClick={() => {
                               if (item.quantity > 1) handleUpdateItemQty(order.id, item.id, item.quantity - 1)
                               else handleRemoveItem(order.id, item.id)
@@ -578,14 +607,14 @@ export default function WaitstaffPage() {
                             className="min-h-[44px] min-w-[44px] xl:min-h-6 xl:min-w-6 h-6 w-6 flex items-center justify-center rounded-full bg-pp-surface-3 text-pp-fg-soft"
                           >
                             <Minus className="h-3 w-3" />
-                          </button>
+                          </StationButton>
                           <span className="text-sm font-medium w-5 text-center text-pp-fg tabular-nums">{item.quantity}</span>
-                          <button
+                          <StationButton
                             onClick={() => handleUpdateItemQty(order.id, item.id, item.quantity + 1)}
                             className="min-h-[44px] min-w-[44px] xl:min-h-6 xl:min-w-6 h-6 w-6 flex items-center justify-center rounded-full bg-pp-primary text-pp-primary-fg"
                           >
                             <Plus className="h-3 w-3" />
-                          </button>
+                          </StationButton>
                           <span className="text-xs text-pp-fg-muted w-14 text-end tabular-nums">
                             <bdi>{displayMoney((Number(item.unitPrice) * item.quantity), currency)}</bdi>
                           </span>
@@ -601,6 +630,10 @@ export default function WaitstaffPage() {
       )}
 
       {/* New Order Modal */}
+      <CancellationReasonModal listedOnly restaurantCaptions documentType="sales_order"
+        title={t('drawer.withdraw')} isOpen={!!withdrawLine} itemName={withdrawLine?.name}
+        onClose={() => setWithdrawLine(null)}
+        onConfirm={reason => {withdrawLine?.run(reason);setWithdrawLine(null)}} />
       <Modal
         isOpen={showNewOrder}
         onClose={() => {
@@ -613,7 +646,7 @@ export default function WaitstaffPage() {
             type="button"
             variant="default"
             onClick={handleCreateOrder}
-            disabled={creatingOrder || (!selectedTable && newOrderType === 'dine_in')}
+            disabled={creatingOrder || !firstItem}
             className="h-auto min-h-[44px] xl:min-h-0 w-full py-3 bg-pp-primary text-pp-primary-fg rounded-md font-medium text-sm hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50"
           >
             {creatingOrder ? 'Creating...' : 'Create Order'}
@@ -621,23 +654,24 @@ export default function WaitstaffPage() {
         }
       >
         <div>
+          <FirstOrderItem value={firstItem} onChange={setFirstItem} />
           {/* Table selection (if not pre-selected) */}
           {!selectedTable && (
             <div className="mb-4">
               <label className="text-sm font-medium text-pp-fg-soft mb-1 block">Select Table</label>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 max-h-40 overflow-y-auto">
-                {tables.filter(t => t.status === 'available').map(t => (
-                  <button
+                {tables.filter(t => t.status === 'available' || t.status === 'reserved').map(t => (
+                  <StationButton
                     key={t.id}
                     type="button"
                     onClick={() => setSelectedTable(t)}
-                    className="min-h-[44px] xl:min-h-0 p-2 rounded border border-pp-border text-pp-fg-soft hover:border-pp-accent text-center text-sm font-medium transition-colors"
+                    className="max-lg:min-w-[44px] min-h-[44px] xl:min-h-0 p-2 rounded border border-pp-border text-pp-fg-soft hover:border-pp-accent text-center text-sm font-medium transition-colors"
                   >
                     {t.name}
-                  </button>
+                  </StationButton>
                 ))}
               </div>
-              {tables.filter(t => t.status === 'available').length === 0 && (
+              {tables.filter(t => t.status === 'available' || t.status === 'reserved').length === 0 && (
                 <p className="text-sm text-pp-fg-muted text-center py-4">No available tables</p>
               )}
             </div>
@@ -658,11 +692,11 @@ export default function WaitstaffPage() {
                 { value: 'takeaway', label: 'Takeaway', icon: ShoppingBag },
                 { value: 'delivery', label: 'Delivery', icon: Truck },
               ].map(type => (
-                <button
+                <StationButton
                   key={type.value}
                   type="button"
                   onClick={() => setNewOrderType(type.value)}
-                  className={`min-h-[44px] flex flex-col items-center gap-1 p-3 rounded border text-sm font-medium transition-colors ${
+                  className={`max-lg:min-w-[44px] min-h-[44px] flex flex-col items-center gap-1 p-3 rounded border text-sm font-medium transition-colors ${
                     newOrderType === type.value
                       ? 'border-pp-accent bg-pp-accent-soft text-pp-accent-soft-fg'
                       : 'border-pp-border text-pp-fg-muted'
@@ -670,7 +704,7 @@ export default function WaitstaffPage() {
                 >
                   <type.icon className="h-5 w-5" />
                   {type.label}
-                </button>
+                </StationButton>
               ))}
             </div>
           </div>
@@ -679,23 +713,23 @@ export default function WaitstaffPage() {
           <div className="mb-2">
             <label className="text-sm font-medium text-pp-fg-soft mb-1 block">Guests</label>
             <div className="flex items-center gap-3">
-              <button
+              <StationButton
                 type="button"
                 onClick={() => setNewOrderCustomerCount(Math.max(1, newOrderCustomerCount - 1))}
                 className="min-h-[44px] min-w-[44px] h-10 w-10 rounded-full bg-pp-surface-2 text-pp-fg flex items-center justify-center"
               >
                 <Minus className="h-4 w-4" />
-              </button>
+              </StationButton>
               <span className="text-2xl font-bold text-pp-fg w-10 text-center tabular-nums">
                 {newOrderCustomerCount}
               </span>
-              <button
+              <StationButton
                 type="button"
                 onClick={() => setNewOrderCustomerCount(newOrderCustomerCount + 1)}
                 className="min-h-[44px] min-w-[44px] h-10 w-10 rounded-full bg-pp-surface-2 text-pp-fg flex items-center justify-center"
               >
                 <Plus className="h-4 w-4" />
-              </button>
+              </StationButton>
             </div>
           </div>
         </div>
@@ -769,12 +803,12 @@ export default function WaitstaffPage() {
               </div>
             ) : (
               menuItems.map(item => (
-                <button
+                <StationButton
                   key={item.id}
                   type="button"
                   onClick={() => handleAddItem(item)}
                   disabled={addingItem}
-                  className="min-h-[44px] w-full flex items-center justify-between p-3 rounded hover:bg-pp-surface-2 active:bg-pp-surface-3 transition-colors text-start"
+                  className="max-lg:min-w-[44px] min-h-[44px] w-full flex items-center justify-between p-3 rounded hover:bg-pp-surface-2 active:bg-pp-surface-3 transition-colors text-start"
                 >
                   <div>
                     <div className="text-sm font-medium text-pp-fg">{item.name}</div>
@@ -785,7 +819,7 @@ export default function WaitstaffPage() {
                   <div className="text-sm font-semibold text-pp-fg tabular-nums">
                     <bdi>{displayMoney(Number(item.sellingPrice), currency)}</bdi>
                   </div>
-                </button>
+                </StationButton>
               ))
             )}
           </div>

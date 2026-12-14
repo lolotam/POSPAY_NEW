@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWithIntl } from '@/test-utils/intl'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
@@ -42,8 +42,12 @@ jest.mock('next-auth/react', () => ({
   signOut: jest.fn(),
 }))
 
+let mockReload:()=>Promise<void>
 jest.mock('@/hooks/useRealtimeData', () => ({
-  useRealtimeData: () => ({ refresh: jest.fn(), isRealtime: false, isConnected: false }),
+  useRealtimeData: (callback:typeof mockReload) => {
+    mockReload=callback
+    return {refresh:jest.fn(),isRealtime:false,isConnected:false}
+  },
 }))
 
 const BASE_COMPANY: CompanyContext = {
@@ -386,5 +390,91 @@ describe('restaurant cancellation reasons (T011)', () => {
     renderDrawer('ar')
 
     expect(await screen.findByText('VIP came late')).toBeInTheDocument()
+  })
+})
+
+it.each(['ar', 'en'] as const)('shows accepted modifier and quantities on the %s order line', async locale => {
+  mockFetch.mockResolvedValueOnce({ ok: true, json: async () => ({
+    ...ORDER, items: [{ ...ORDER.items[0], sentQuantity: 1, unsentQuantity: 1,
+      modifiers: [{ id: 'cheese', name: 'Extra Cheese', price: '0.250' }] }],
+  }) })
+  renderDrawer(locale)
+  expect(await screen.findByText(/Extra Cheese/)).toBeInTheDocument()
+  expect(screen.getByText(locale === 'en' ? /1 unsent/i : /غير مرسل/)).toBeInTheDocument()
+})
+
+test('delivery version conflict and actions have matching Arabic and English messages', async () => {
+  const en = (await import('../../../../messages/en/restaurant.json')).default
+  const ar = (await import('../../../../messages/ar/restaurant.json')).default
+  for (const key of ['conflict','dispatch','transit','deliver','fail']) {
+    const text = (catalog:object) => Reflect.get(Reflect.get(catalog,'deliveryActions') ?? {},key)
+    expect(text(en)).toMatch(/[a-z]/i)
+    expect(text(ar)).toMatch(/[ء-ي]/)
+  }
+})
+
+it.each(['ar','en'] as const)('keeps an accessible full-size filter and sends the raw key in %s',async locale=>{
+ const {RestaurantSelect}=await import('../RestaurantSelect')
+ const user=userEvent.setup(),change=jest.fn()
+ const label=locale==='ar'?'كل الحالات':'All statuses'
+ const ready=locale==='ar'?'جاهز':'Ready'
+ renderWithIntl(<RestaurantSelect label={label} value="" options={{ready}} onChange={change}/>,{locale})
+ const trigger=screen.getByLabelText(label)
+ expect(trigger).toHaveClass('min-h-[44px]')
+ await user.click(trigger)
+ await user.click(await screen.findByRole('option',{name:ready}))
+ expect(change).toHaveBeenCalledWith('ready')
+})
+
+it('requires fresh review when an equal-total order changes during tender entry',async()=>{
+ const user=userEvent.setup({delay:null})
+ let version='2026-12-01T10:00:00.000Z'
+ mockFetch.mockImplementation(async(url:string)=>({ok:true,json:async()=>url.includes('/api/items')?{data:MENU_ITEMS}:{...ORDER,status:'closed',updatedAt:version}}))
+ renderDrawer('en')
+ await user.click(await screen.findByRole('button',{name:'Complete Order'}))
+ expect(screen.getByText('Settle the bill')).toBeVisible()
+ await act(async()=>mockReload())
+ expect(screen.getByText('Settle the bill')).toBeVisible()
+ version='2026-12-01T10:00:01.000Z'
+ await act(async()=>mockReload())
+ await waitFor(()=>expect(screen.queryByText('Settle the bill')).not.toBeInTheDocument())
+ expect(mockFetch.mock.calls.some(([,init])=>init?.method==='PUT')).toBe(false)
+})
+
+import {toast} from '@/components/ui/toast'
+
+it.each(['ar','en'] as const)('translates server refusals without displaying raw text in %s',async locale=>{
+  const report=jest.spyOn(toast,'error').mockImplementation(()=>undefined)
+  try {
+    const user=userEvent.setup({delay:null})
+    renderDrawer(locale)
+    const button=await screen.findByRole('button',{name:locale==='ar'?'إغلاق الطلب':'Close Order'})
+    mockFetch.mockResolvedValueOnce({ok:false,status:400,json:async()=>({error:'Internal SQL detail'})})
+    await user.click(button)
+    await waitFor(()=>expect(report).toHaveBeenCalledWith(locale==='ar'?'تعذّر إغلاق الطلب':'Failed to close order'))
+    expect(report).not.toHaveBeenCalledWith('Internal SQL detail')
+  } finally {report.mockRestore()}
+})
+
+
+describe.each(['ar','en'] as const)('table requirement in %s',locale=>{
+  it.each(['close','settle'])('explains how to resolve TABLE_REQUIRED on %s',async action=>{
+    const report=jest.spyOn(toast,'error').mockImplementation(()=>undefined)
+    const user=userEvent.setup()
+    const ar=locale==='ar'
+    try {
+      mockFetch.mockImplementation(async (url:string,init?:RequestInit)=>{
+        if(init?.method==='PUT')return {ok:false,status:400,json:async()=>({code:'TABLE_REQUIRED',error:'Table required'})}
+        return {ok:true,json:async()=>url.includes('/api/items')?{data:MENU_ITEMS}:
+          {...ORDER,status:action==='close'?'open':'closed',table:null,tableId:null,orderType:'dine_in'}}
+      })
+      renderDrawer(locale)
+      if(action==='close')await user.click(await screen.findByRole('button',{name:ar?'إغلاق الطلب':'Close Order'}))
+      else {
+        await user.click(await screen.findByRole('button',{name:ar?'إتمام الطلب':'Complete Order'}))
+        await user.click(await screen.findByRole('button',{name:ar?'تأكيد الدفع':'Confirm payment'}))
+      }
+      await waitFor(()=>expect(report).toHaveBeenCalledWith(ar?'عيّن طاولة للطلب من نقطة البيع أولًا.':'Assign a table to this order in POS first.'))
+    } finally {report.mockRestore()}
   })
 })

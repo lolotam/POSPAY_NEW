@@ -80,21 +80,49 @@ export interface ItemTaxResult {
  * @param template - Resolved tax template (or null for zero tax)
  * @param taxExempt - If true, returns zero tax
  */
+export interface ExactItemTaxResult {
+  baseAmount: string
+  totalTax: string
+  totalAmount: string
+  exclusiveTax: string
+  breakdown: TaxBreakdownJson[]
+  effectiveRate: number
+}
+
 export function calculateItemTaxForCurrency(
+  amount: string, currency: string, template: ResolvedTaxTemplate | null, taxExempt: boolean, mode: 'exact',
+): ExactItemTaxResult
+export function calculateItemTaxForCurrency(
+  amount: string, currency: string, template: ResolvedTaxTemplate | null, taxExempt?: boolean,
+): ItemTaxResult
+export function calculateItemTaxForCurrency(
+  amount: string, currency: string, template: ResolvedTaxTemplate | null, taxExempt = false, mode?: 'exact',
+): ExactItemTaxResult | ItemTaxResult {
+  const line = exactLine(amount, currency, template, taxExempt)
+  if (mode === 'exact') return line
+  return {
+    baseAmount: Number(line.baseAmount), totalAmount: Number(line.totalAmount),
+    totalTax: Number(line.totalTax), effectiveRate: line.effectiveRate,
+    breakdown: line.breakdown.map(item => ({ ...item, amount: Number(item.amount) })),
+  }
+}
+
+function exactLine(
   amount: string,
   currency: string,
   template: ResolvedTaxTemplate | null,
   taxExempt: boolean = false,
-): ItemTaxResult {
+): ExactItemTaxResult {
   const zero = roundMoney('0', currency)
 
   // No template or tax exempt → zero tax
   if (!template || taxExempt || template.items.length === 0) {
     const rounded = roundMoney(amount, currency)
     return {
-      baseAmount: Number(rounded),
-      totalTax: Number(zero),
-      totalAmount: Number(rounded),
+      baseAmount: rounded,
+      totalTax: zero,
+      exclusiveTax: zero,
+      totalAmount: rounded,
       breakdown: [],
       effectiveRate: 0,
     }
@@ -102,7 +130,7 @@ export function calculateItemTaxForCurrency(
 
   const inclusiveItems = template.items.filter((item) => item.includedInPrice)
   const exclusiveItems = template.items.filter((item) => !item.includedInPrice)
-  const breakdown: TaxBreakdownItem[] = []
+  const breakdown: TaxBreakdownJson[] = []
 
   // Step 1: the inclusive taxes share one total. The net is rounded once and the tax
   // that was extracted is shared by the largest remainder, so the components are never
@@ -122,7 +150,7 @@ export function calculateItemTaxForCurrency(
         taxComponentId: item.taxComponentId ?? null,
         taxName: item.taxName,
         rate: item.rate,
-        amount: Number(inclusive.taxes[index]),
+        amount: inclusive.taxes[index],
         accountId: item.accountId,
         includedInPrice: true,
       })
@@ -138,7 +166,7 @@ export function calculateItemTaxForCurrency(
       taxComponentId: item.taxComponentId ?? null,
       taxName: item.taxName,
       rate: item.rate,
-      amount: Number(taxAmount),
+      amount: taxAmount,
       accountId: item.accountId,
       includedInPrice: false,
     })
@@ -154,9 +182,10 @@ export function calculateItemTaxForCurrency(
       : 0
 
   return {
-    baseAmount: Number(baseAmount),
-    totalTax: Number(totalTax),
-    totalAmount: Number(totalAmount),
+    baseAmount,
+    totalTax,
+    totalAmount,
+    exclusiveTax: exclusiveTotal,
     breakdown,
     effectiveRate,
   }
@@ -174,24 +203,27 @@ export function calculateItemTaxForCurrency(
  * amount still names its own component.
  */
 export function aggregateTaxBreakdownForCurrency(
-  breakdowns: TaxBreakdownItem[][],
-  currency: string,
-): TaxBreakdownItem[] {
-  const map = new Map<string, TaxBreakdownItem>()
+  breakdowns: TaxBreakdownJson[][], currency: string, mode: 'exact',
+): TaxBreakdownJson[]
+export function aggregateTaxBreakdownForCurrency(
+  breakdowns: TaxBreakdownItem[][], currency: string,
+): TaxBreakdownItem[]
+export function aggregateTaxBreakdownForCurrency(
+  breakdowns: TaxBreakdownItem[][] | TaxBreakdownJson[][], currency: string, mode?: 'exact',
+): TaxBreakdownItem[] | TaxBreakdownJson[] {
+  const map = new Map<string, TaxBreakdownJson>()
 
   for (const breakdown of breakdowns) {
     for (const item of breakdown) {
       const key = `${item.accountId ?? '__no_account__'}:${item.includedInPrice}`
       const existing = map.get(key)
       if (existing) {
-        existing.amount = Number(
-          addMoney(String(existing.amount), String(item.amount), currency),
-        )
+        existing.amount = addMoney(existing.amount, String(item.amount), currency)
       } else {
         map.set(key, {
           taxName: item.taxName,
           rate: item.rate,
-          amount: item.amount,
+          amount: roundMoney(String(item.amount), currency),
           accountId: item.accountId,
           includedInPrice: item.includedInPrice,
         })
@@ -199,7 +231,8 @@ export function aggregateTaxBreakdownForCurrency(
     }
   }
 
-  return Array.from(map.values())
+  const totals = Array.from(map.values())
+  return mode === 'exact' ? totals : totals.map(row => ({ ...row, amount: Number(row.amount) }))
 }
 
 /**

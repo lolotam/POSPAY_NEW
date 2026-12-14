@@ -1,4 +1,6 @@
 'use client'
+import { Button as StationButton } from '@ui-sdk/react/button'
+import { Textarea as StationTextarea } from '@ui-sdk/react/textarea'
 
 import { useState, useEffect, useMemo } from 'react'
 import { useTranslations } from 'next-intl'
@@ -22,6 +24,7 @@ interface CancellationReasonModalProps {
   // The order of the restaurant carries the captions of the restaurant. Only
   // the callers of that order set it: a layaway or a purchase order of a
   // restaurant tenant keeps the text of the tenant.
+  listedOnly?: boolean
   restaurantCaptions?: boolean
   salesInvoiceCaptions?: boolean
 }
@@ -56,6 +59,7 @@ export function CancellationReasonModal({
   documentType,
   restaurantCaptions = false,
   salesInvoiceCaptions = false,
+  listedOnly = false,
 }: CancellationReasonModalProps) {
   const t = useTranslations('sales')
   // The restaurant carries its own reasons (the seed of the setup): they are
@@ -145,11 +149,12 @@ export function CancellationReasonModal({
         })
       : builtinOptions
 
+    if (listedOnly) return base
     return [
       ...base,
       { id: FREE_TEXT_ID, value: '', label: t('cancellation.other'), source: 'builtin', freeText: true },
     ]
-  }, [tenantReasons, builtinOptions, t, isRestaurantOrder, salesInvoiceCaptions])
+  }, [tenantReasons, builtinOptions, t, isRestaurantOrder, salesInvoiceCaptions, listedOnly])
 
   // Derive reason from the selected option and customReason
   const reason = useMemo(() => {
@@ -196,7 +201,7 @@ export function CancellationReasonModal({
         {children}
 
         <div>
-          <label className="block text-sm font-medium mb-2">{t('cancellation.reasonLabel')}</label>
+          <label className="block text-sm font-medium mb-2">{t(listedOnly ? 'cancellation.withdrawalReason' : 'cancellation.reasonLabel')}</label>
           {loadingReasons ? (
             <div className="grid grid-cols-2 gap-2 mb-3">
               {Array.from({ length: 6 }).map((_, i) => (
@@ -209,14 +214,14 @@ export function CancellationReasonModal({
           ) : (
             <div className="grid grid-cols-2 gap-2 mb-3">
               {options.map((option) => (
-                <button
+                <StationButton
                   key={option.id}
                   type="button"
                   onClick={() => setSelectedId(option.id)}
-                  className={`px-3 py-2 text-sm rounded-pp-sm border text-start transition-colors ${ selectedId === option.id ? 'border-pp-danger bg-pp-danger-soft text-pp-danger' : 'border-pp-border hover:border-pp-border hover:bg-pp-surface-2' }`}
+                  className={`max-lg:min-h-[44px] max-lg:min-w-[44px] px-3 py-2 text-sm rounded-pp-sm border text-start transition-colors ${ selectedId === option.id ? 'border-pp-danger bg-pp-danger-soft text-pp-danger' : 'border-pp-border hover:border-pp-border hover:bg-pp-surface-2' }`}
                 >
                   {option.label}
-                </button>
+                </StationButton>
               ))}
             </div>
           )}
@@ -224,10 +229,10 @@ export function CancellationReasonModal({
           {selectedId === FREE_TEXT_ID && (
             <div className="mt-3">
               <label className="block text-sm font-medium mb-1">{t('cancellation.specify')}</label>
-              <textarea
+              <StationTextarea
                 value={customReason}
                 onChange={(e) => setCustomReason(e.target.value)}
-                className="w-full px-3 py-2 border rounded-pp-sm focus:outline-none focus:ring-2 focus:ring-pp-ring"
+                className="max-lg:min-h-[44px] max-lg:min-w-[44px] w-full px-3 py-2 border rounded-pp-sm focus:outline-none focus:ring-2 focus:ring-pp-ring"
                 placeholder={t('cancellation.specifyPlaceholder')}
                 rows={3}
                 autoFocus
@@ -238,21 +243,21 @@ export function CancellationReasonModal({
         </div>
 
         <div className="flex justify-end gap-2 pt-4 border-t">
-          <button
+          <StationButton
             type="button"
             onClick={onClose}
             disabled={processing}
-            className="px-4 py-2 border rounded-pp-sm hover:bg-pp-surface-2 disabled:opacity-50 disabled:cursor-not-allowed"
+            className="max-lg:min-h-[44px] max-lg:min-w-[44px] px-4 py-2 border rounded-pp-sm hover:bg-pp-surface-2 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {t('cancellation.keep')}
-          </button>
-          <button
+          </StationButton>
+          <StationButton
             type="submit"
             disabled={!reason.trim() || processing || confirmDisabled}
-            className="px-4 py-2 bg-pp-danger text-pp-primary-fg rounded-pp-sm hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed"
+            className="max-lg:min-h-[44px] max-lg:min-w-[44px] px-4 py-2 bg-pp-danger text-pp-primary-fg rounded-pp-sm hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {processing ? t('cancellation.cancelling') : t('cancellation.cancel')}
-          </button>
+          </StationButton>
         </div>
       </form>
     </Modal>

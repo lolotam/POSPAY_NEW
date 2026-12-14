@@ -544,6 +544,14 @@ async function buildRow(
   const foreign = new Map<string, unknown>()
   const cyclic = new Set<string>()
   for (const group of groups) {
+    // A composite tenant FK with an optional target (e.g. current_order_id)
+    // needs no parent when only its shared tenant_id would require a value.
+    if (group.columns.length > 1 && group.columns.every(({ column }) =>
+      column === 'tenant_id' || (byName.get(column)?.is_nullable === 'YES' &&
+        byName.get(column)?.column_default === null && !placesRow(column) && overrides[column] === undefined)
+    )) {
+      continue
+    }
     const needed = group.columns.some(({ column }) => {
       const info = byName.get(column)
       return info !== undefined && (isRequiredColumn(info) || placesRow(column))

@@ -185,10 +185,12 @@ export async function getMenuPerformance(
   })
     .from(restaurantOrderItems)
     .innerJoin(restaurantOrders, eq(restaurantOrderItems.orderId, restaurantOrders.id))
-    .leftJoin(items, eq(restaurantOrderItems.itemId, items.id))
-    .leftJoin(categories, eq(items.categoryId, categories.id))
+    .leftJoin(items, and(eq(items.tenantId, tenantId),eq(restaurantOrderItems.itemId, items.id)))
+    .leftJoin(categories, and(eq(categories.tenantId, tenantId), eq(items.categoryId, categories.id)))
     .where(and(
       eq(restaurantOrderItems.tenantId, tenantId),
+      eq(restaurantOrders.tenantId, tenantId),
+      sql`${restaurantOrderItems.quantity} > 0`,
       gte(restaurantOrders.createdAt, new Date(filters.fromDate)),
       lte(restaurantOrders.createdAt, new Date(filters.toDate + 'T23:59:59')),
       sql`${restaurantOrders.status} != 'cancelled'`,

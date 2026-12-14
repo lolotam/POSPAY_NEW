@@ -942,6 +942,22 @@ describe('POS receipt i18n', () => {
     expect(html).not.toContain('شكراً لتسوقك!')
   })
 
+  it.each(['ar','en'] as const)('reprints escaped accepted restaurant details without charging a modifier twice in %s',async locale=>{
+    const sale={...SALE,restaurantOrderNo:'K-21',restaurantOrderType:'dine_in',restaurantServerName:'Noor & Co',
+      restaurantTableName:'Table <7>',total:'4.500',subtotal:'4.500',discountAmount:'0.000',taxAmount:'0.000',
+      items:[{...SALE.items[0],itemName:'Burger',quantity:'1',unitPrice:'3.000',total:'3.000',discount:'0.000',
+        restaurantModifiers:[{name:'Extra <Cheese>',price:'0.500'}],restaurantNotes:'No <onions>'},
+        {...SALE.items[0],id:'tea',itemName:'Tea',unitPrice:'1.500',total:'1.500',discount:'0.000'}]}
+    const user=await completeSale(locale,makeShift(),{sale})
+    for(const count of [1,2]){
+      await user.click(await screen.findByRole('button',{name:LABELS[locale].printReceipt}))
+      await waitFor(()=>expect(quickPrint).toHaveBeenCalledTimes(count))
+      const html=lastPrintCall().html
+      for(const label of ['K-21','Noor &amp; Co','Table &lt;7&gt;','Extra &lt;Cheese&gt;','No &lt;onions&gt;','3.000','4.500'])expect(html).toContain(label)
+      expect(html).not.toContain('3.500')
+    }
+  })
+
   it('omits tax and discount lines when zero and shows inclusive tax label when taxInclusive is true', async () => {
     const noTaxNoDiscSale = {
       ...SALE,

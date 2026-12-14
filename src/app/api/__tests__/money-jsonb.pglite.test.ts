@@ -160,7 +160,7 @@ function buildSession(tenantId: string) {
 function jsonRequest(url: string, body: Record<string, unknown>): NextRequest {
   return new NextRequest(url, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...(url.includes('/restaurant-orders') ? { 'Idempotency-Key': crypto.randomUUID() } : {}) },
     body: JSON.stringify(body),
   })
 }
@@ -484,6 +484,14 @@ describe('the money inside a JSONB column (PGlite)', () => {
       autoPostSales: true,
     })
 
+    const [extras] = await testDb.insert(schema.modifierGroups).values({ tenantId: KWD_TENANT_ID, name: 'Extras' }).returning()
+    await testDb.insert(schema.modifiers).values({
+      id: '90000000-9999-4999-8999-999999999997', tenantId: KWD_TENANT_ID,
+      name: 'Extra cheese', groupId: extras.id, price: '1.235',
+    })
+    await testDb.insert(schema.modifierGroupItems).values({
+      tenantId: KWD_TENANT_ID, modifierGroupId: extras.id, itemId: RESTAURANT_ITEM_ID,
+    })
     await testDb.insert(schema.restaurantOrders).values({
       id: RESTAURANT_ORDER_ID,
       tenantId: KWD_TENANT_ID,
@@ -776,13 +784,16 @@ describe('the money inside a JSONB column (PGlite)', () => {
   })
 
   it('stores the modifier prices of a restaurant order item as decimal text', async () => {
+    const [bill] = await testDb.select().from(schema.restaurantOrders)
+      .where(eq(schema.restaurantOrders.id, RESTAURANT_ORDER_ID))
     const response = await addRestaurantOrderItem(
       jsonRequest(`http://localhost/api/restaurant-orders/${RESTAURANT_ORDER_ID}/items`, {
         itemId: RESTAURANT_ITEM_ID,
         itemName: 'Margherita',
         quantity: 1,
-        unitPrice: '8.500',
-        modifiers: [{ name: 'Extra cheese', price: 1.235 }],
+        unitPrice: '9.735',
+        expectedUpdatedAt: bill.updatedAt.toISOString(),
+        modifiers: [{ id: '90000000-9999-4999-8999-999999999997', name: 'Extra cheese', price: '1.235' }],
       }),
       { params: Promise.resolve({ id: RESTAURANT_ORDER_ID }) }
     )

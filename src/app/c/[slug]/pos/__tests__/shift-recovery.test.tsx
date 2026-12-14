@@ -33,7 +33,14 @@ jest.mock('@/hooks/useRealtimeData', () => ({
 }))
 
 jest.mock('@/components/modals', () => ({
-  CustomerFormModal: () => null,
+  CustomerFormModal: ({ isOpen, onSaved, onClose }: {
+    isOpen: boolean
+    onSaved: (customer: { id: string; name: string }) => void
+    onClose: () => void
+  }) => isOpen ? <button onClick={() => {
+    onSaved({ id: 'new-customer', name: 'New Guest' })
+    onClose()
+  }}>save-customer</button> : null,
   VehicleModal: () => null,
 }))
 
@@ -88,7 +95,10 @@ jest.mock('@/components/pos', () => {
         add-item
       </button>
     ),
-    CartPanel,
+    CartPanel: (props: React.ComponentProps<typeof import('@/components/pos/CartPanel').CartPanel>) => <>
+      {props.config.enableKitchenSend && <button onClick={() => props.onCreateCustomer('New Guest')}>create-customer</button>}
+      <CartPanel {...props} />
+    </>,
     POSPaymentModal,
     SaleSuccessModal: () => null,
   }
@@ -216,6 +226,60 @@ describe('the register recovers from a cash checkout the server refused for want
       return ok([])
     })
   })
+
+  it('persists a newly created customer on the bill before checkout uses its new version', async () => {
+    const user = userEvent.setup({ delay: null })
+    const bill = {
+      id: 'bill-1', status: 'open', orderType: 'takeaway', canOpenPos: true,
+      updatedAt: '2026-12-05T08:00:00.000Z', total: '10.000',
+      items: [{ id: 'line-1', itemId: 'item-1', itemName: 'Espresso Beans', unitPrice: '10.000',
+        quantity: 1, sentQuantity: 1, unsentQuantity: 0, voidedQuantity: 0 }],
+    }
+    const updatedAt = '2026-12-05T08:01:00.000Z'
+    const fallback = fetchMock.getMockImplementation()!
+    const save = jest.fn()
+    let confirm!: () => void
+    const pending = new Promise<void>(resolve => { confirm = resolve })
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url !== '/api/restaurant-orders/bill-1') return fallback(url, init)
+      if (init?.method !== 'PUT') return { ok: true, json: async () => bill }
+      const fields = JSON.parse(String(init.body))
+      save(fields)
+      await pending
+      return { ok: true, json: async () => ({ ...bill, customerId: fields.customerId, updatedAt }) }
+    })
+    const originalUrl = window.location.href
+    window.history.replaceState(null, '', '?restaurantOrderId=bill-1')
+    try {
+      renderWithIntl(
+        <CompanyContextProvider value={{ ...KWD_COMPANY, businessType: 'restaurant' }}>
+          <POSPage />
+        </CompanyContextProvider>, { locale: 'en' },
+      )
+      expect(await screen.findByText('Espresso Beans')).toBeVisible()
+      await user.click(screen.getByText('create-customer'))
+      await user.click(screen.getByText('save-customer'))
+      await waitFor(() => expect(save).toHaveBeenCalledWith({
+        customerId: 'new-customer', expectedUpdatedAt: bill.updatedAt,
+      }))
+      const pay = screen.getByRole('button', { name: 'Pay Bill' })
+      expect(pay).toBeDisabled()
+      await act(async () => { confirm() })
+      await waitFor(() => expect(pay).toBeEnabled())
+      await user.click(pay)
+      await user.click(await screen.findByRole('button', { name: 'Complete Sale' }))
+      await waitFor(() => {
+        const sale = fetchMock.mock.calls.find(([url, init]) => url === '/api/sales' && init?.method === 'POST')
+        expect(sale).toBeDefined()
+        expect(JSON.parse(sale![1].body)).toMatchObject({
+          restaurantOrderId: bill.id, customerId: 'new-customer', expectedUpdatedAt: updatedAt,
+        })
+      })
+    } finally {
+      confirm()
+      window.history.replaceState(null, '', originalUrl)
+    }
+  }, 20000)
 
   it('keeps the cart and the tenders, offers to open a shift and sends nothing again by itself', async () => {
     const errorSpy = jest.spyOn(toast, 'error').mockImplementation(() => '')

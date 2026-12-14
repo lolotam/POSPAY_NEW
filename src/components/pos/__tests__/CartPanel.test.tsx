@@ -389,6 +389,15 @@ describe('CartPanel layout (restaurant register)', () => {
     status: 'available',
   }))
 
+  it('allows a detached sent bill to pick a replacement table while service stays locked',()=>{
+    const {props}=renderRestaurantCart({selectedTableId:null,serviceLocked:true,allowTableReassignment:true})
+    const table=screen.getByRole('button',{name:/^T1\b/})
+    expect(table).toBeEnabled()
+    table.click()
+    expect(props.onTableSelect).toHaveBeenCalledWith('table-1')
+    expect(props.onOrderTypeChange).not.toHaveBeenCalled()
+  })
+
   function renderRestaurantCart(overrides: Partial<React.ComponentProps<typeof CartPanel>> = {}) {
     const props: React.ComponentProps<typeof CartPanel> = {
       cart: RESTAURANT_CART,
@@ -449,6 +458,29 @@ describe('CartPanel layout (restaurant register)', () => {
       props,
     }
   }
+
+  it('keeps review accessible from the cart after a stale save',()=>{
+    const onReview=jest.fn()
+    renderRestaurantCart({restaurantReview:{label:'Review order',onReview},restaurantError:'Save refused'})
+    fireEvent.click(screen.getByRole('button',{name:'Review order'}))
+    expect(onReview).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('button',{name:/send to kitchen/i})).toBeDisabled()
+  })
+  it.each(['takeaway','delivery'] as const)('blocks %s while saving and shows a refusal', orderType => {
+    renderRestaurantCart({orderType, restaurantPending:true, restaurantError:'Save refused'})
+    expect(screen.getByRole('button',{name:/send to kitchen/i})).toBeDisabled()
+    expect(screen.getByRole('alert')).toHaveTextContent('Save refused')
+  })
+
+  it('keeps Send blocked until the first takeaway save is confirmed and exposes held quantities', async () => {
+    const line = { ...RESTAURANT_CART[0], restaurantOrderItemId: 'saved', unsentQuantity: 2, sentQuantity: 0 }
+    const { props } = renderRestaurantCart({ orderType: 'takeaway', cart: [line] })
+    expect(screen.getByText(/2 unsent/i)).toBeInTheDocument()
+    const send = screen.getByRole('button', { name: /send to kitchen/i })
+    send.focus()
+    await userEvent.setup().keyboard('{Enter}')
+    expect(props.onSendToKitchen).toHaveBeenCalledTimes(1)
+  })
 
   it('gives the cart a bounded root with a scrollable header, scrollable lines and a sticky footer', async () => {
     renderRestaurantCart()

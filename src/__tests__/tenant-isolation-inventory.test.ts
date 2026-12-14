@@ -52,7 +52,11 @@ function computeInventory(
     if (filePath.startsWith('src/lib/db/')) continue
 
     const isRoute = ROUTE_RE.test(filePath)
-    const hasWrapper = WRAPPER_RE.test(src)
+    // billCommand runs the entire command callback inside withTenant(session, ...).
+    // Require the reviewed helper's import and call. Raw DB imports still fail below.
+    const usesBillCommand = /import\s*\{[^}]*\bbillCommand\b[^}]*\}\s*from\s*['"]@\/lib\/pos\/restaurant-bill['"]/.test(src)
+      && /\bbillCommand\s*\(/.test(src)
+    const hasWrapper = WRAPPER_RE.test(src) || usesBillCommand
     const usesRawDb = RAW_DB_RE.test(src)
     const callsWithoutTenant = WITHOUT_RE.test(src)
 
@@ -145,6 +149,24 @@ describe('tenant isolation inventory ratchet', () => {
         src: "import { db } from '@/lib/db'\nexport async function GET() { return db.query.items.findMany() }",
       },
       expectedRoutes: ['src/app/api/example/route.ts'],
+      expectedRawDbModules: [],
+    },
+    {
+      scenario: 'an unrelated billCommand is not a tenant wrapper',
+      file: {
+        path: 'src/app/api/unrelated/route.ts',
+        src: "import { billCommand } from './other'\nexport const POST = () => billCommand()",
+      },
+      expectedRoutes: ['src/app/api/unrelated/route.ts'],
+      expectedRawDbModules: [],
+    },
+    {
+      scenario: 'a tenant bill command cannot hide a direct db import',
+      file: {
+        path: 'src/app/api/mixed/route.ts',
+        src: "import { billCommand } from '@/lib/pos/restaurant-bill'\nimport { db } from '@/lib/db'\nexport const POST = () => billCommand()",
+      },
+      expectedRoutes: ['src/app/api/mixed/route.ts'],
       expectedRawDbModules: [],
     },
     {

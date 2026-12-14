@@ -1,3 +1,4 @@
+import {restaurantVoidSummary} from '@/lib/pos/restaurant-void-summary'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { db as rawDb, withTenantTransaction } from '@/lib/db'
@@ -619,6 +620,8 @@ export async function POST(
         closingEntry: completeClosing,
         reconciliation: reconciliationWithVariance,
         summary: {
+          ...await restaurantVoidSummary(db,session.user.tenantId,currency,{openingId:id,actor:openingEntry.userId,
+            branchId:openingEntry.branchId,closingId:closingEntry.id}),
           totalSales,
           totalReturns,
           netSales,

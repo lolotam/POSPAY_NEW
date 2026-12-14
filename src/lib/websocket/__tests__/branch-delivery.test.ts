@@ -94,6 +94,7 @@ async function connectFakeWs(token: string): Promise<FakeWebSocket> {
 
 describe('Station 1.9b.ii (B16, B17, B19, B25): branch-filtered realtime delivery', () => {
   const originalSecret = process.env.NEXTAUTH_SECRET
+  const revoked = new Set<string>()
   const scopesByUser = new Map<string, BranchScope>()
 
   beforeAll(() => {
@@ -101,6 +102,8 @@ describe('Station 1.9b.ii (B16, B17, B19, B25): branch-filtered realtime deliver
     wsManager.init()
     wsManager.setScopeLoader(async (_tenantId, userId) => ({
       active: true,
+      restaurantAccess: userId !== 'sales-only' && !revoked.has(userId),
+      tableAccess: userId !== 'sales-only',
       scope: scopesByUser.get(userId) ?? emptyScope(),
     }))
   })
@@ -117,6 +120,49 @@ describe('Station 1.9b.ii (B16, B17, B19, B25): branch-filtered realtime deliver
 
   beforeEach(() => {
     scopesByUser.clear()
+  })
+
+  it('projects only batch and parent identity for restaurant WS and SSE', async () => {
+    const uid = 'cook'
+    scopesByUser.set(uid, { mode: 'scoped', branchIds: [BRANCH_A] })
+    scopesByUser.set('sales-only', COMPANY_SCOPE)
+    const token = signWsToken(uid, uid)
+    const ws = await connectFakeWs(token)
+    const denied = await connectFakeWs(signWsToken('sales-only', 'sales-only'))
+    const events: Record<string, unknown>[] = []
+    const id = await wsManager.addSSEClient(token, chunk => {
+      if (chunk.startsWith('data: ')) events.push(JSON.parse(chunk.slice(6)))
+      return true
+    })
+    ws.sent = []
+    denied.sent = []
+    try {
+      for (const userId of ['actor', undefined]) {
+        const message = { type: 'kitchen-order' as const, action: 'created' as const, tenantId: TENANT_ID,
+          userId, id: 'batch', timestamp: 10, data: { restaurantOrderId: 'bill', notes: 'private' } }
+        wsManager.broadcastToTenant(TENANT_ID, 'kitchen-order', message, [BRANCH_B])
+        wsManager.broadcastToTenant(TENANT_ID, 'kitchen-order', message, [BRANCH_A])
+      }
+      notifyDataChange(TENANT_ID, 'table', 'updated', 'table')
+      const identity = { type: 'kitchen-order', action: 'created', tenantId: TENANT_ID,
+        id: 'batch', timestamp: 10, restaurantOrderId: 'bill' }
+      expect(ws.sent).toStrictEqual([{ ...identity, userId: 'actor' }, identity])
+      expect(events).toStrictEqual(ws.sent)
+      expect(denied.sent).toEqual([])
+      revoked.add(uid)
+      await wsManager.refreshUserScope(TENANT_ID, uid)
+      ws.sent = []
+      events.length = 0
+      notifyDataChange(TENANT_ID, 'kitchen-order', 'updated', 'hidden', { restaurantOrderId:'bill' }, [BRANCH_A])
+      notifyDataChange(TENANT_ID, 'restaurant-order', 'updated', 'hidden', {}, [BRANCH_A])
+      expect(events).toEqual([])
+      expect(ws.sent).toEqual([])
+      revoked.delete(uid)
+    } finally {
+      ws.close()
+      denied.close()
+      if (id) wsManager.removeSSEClient(id)
+    }
   })
 
   it('delivers only in-scope branch events to scoped WS + SSE without data, and keeps company payload unchanged', async () => {

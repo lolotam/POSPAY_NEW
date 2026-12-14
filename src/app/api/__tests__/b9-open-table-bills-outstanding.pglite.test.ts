@@ -110,13 +110,14 @@ async function seed() {
     fullName: 'Cashier',
     role: 'cashier',
   })
-  await db.insert(schema.restaurantTables).values({
-    id: TABLE_ID,
+  const tableIds = [TABLE_ID, crypto.randomUUID(), crypto.randomUUID()]
+  await db.insert(schema.restaurantTables).values(tableIds.map((id, index) => ({
+    id,
     tenantId: TENANT_ID,
-    name: 'T7',
+    name: 'T' + (7 + index),
     capacity: 4,
-    status: 'occupied',
-  })
+    status: 'occupied' as const,
+  })))
 
   // Three tables of the branch, every one of them a bill of 4.750.
   await db.insert(schema.restaurantOrders).values([
@@ -125,7 +126,7 @@ async function seed() {
       tenantId: TENANT_ID,
       orderNo: 'RO-000001',
       branchId: BRANCH_ID,
-      tableId: TABLE_ID,
+      tableId: tableIds[0],
       orderType: 'dine_in',
       status: 'open',
       subtotal: TOTAL,
@@ -139,7 +140,7 @@ async function seed() {
       tenantId: TENANT_ID,
       orderNo: 'RO-000002',
       branchId: BRANCH_ID,
-      tableId: TABLE_ID,
+      tableId: tableIds[1],
       orderType: 'dine_in',
       status: 'open',
       subtotal: TOTAL,
@@ -153,7 +154,7 @@ async function seed() {
       tenantId: TENANT_ID,
       orderNo: 'RO-000003',
       branchId: BRANCH_ID,
-      tableId: TABLE_ID,
+      tableId: tableIds[2],
       orderType: 'dine_in',
       status: 'open',
       subtotal: TOTAL,

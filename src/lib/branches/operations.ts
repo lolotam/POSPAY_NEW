@@ -689,13 +689,15 @@ export async function lockBoundShift(
 }
 
 /**
- * The open shift of a cashier, locked FOR UPDATE.
+ * The open shift of a cashier, locked FOR UPDATE by default.
+ * Kitchen corrections and cancellations only attribute work to this shift.
+ * They take FOR SHARE before sharing all open shifts of the branch.
  *
  * The POS path needs the explicit id of the shift it works in (K2): a request
  * that names no shift while the cashier has one open is refused, instead of
  * the branch being taken from a shift that was found by a search.
  *
- * The lock is taken ONCE and it is an update lock (fix round 3, P1-NEW-1):
+ * Financial writers take the update lock once (fix round 3, P1-NEW-1):
  *
  * - A share lock that is upgraded to an update lock later deadlocks two
  *   writers of the same shift: both hold the share lock and both wait for
@@ -710,7 +712,9 @@ export async function findOpenShiftOfCashier(
   tx: TenantDb,
   tenantId: string,
   actorUserId: string,
-  branchId?: string | null
+  branchId?: string | null,
+  // Non-financial bill edits only attribute withdrawals and never upgrade this lock.
+  lockMode: 'share' | 'update' = 'update'
 ): Promise<{ id: string; branchId: string } | null> {
   const rows = await tx
     .select({ id: posOpeningEntries.id, branchId: posOpeningEntries.branchId })
@@ -730,7 +734,7 @@ export async function findOpenShiftOfCashier(
     // with any of the open shifts of the cashier (fix round 2, P1-6).
     .orderBy(desc(posOpeningEntries.openingTime), desc(posOpeningEntries.id))
     .limit(1)
-    .for('update')
+    .for(lockMode)
   return rows[0] ?? null
 }
 

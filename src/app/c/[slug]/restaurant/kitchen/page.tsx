@@ -1,6 +1,10 @@
 'use client'
 
-import { useState, useCallback, useEffect } from 'react'
+import {useSession} from 'next-auth/react'
+import { kitchenOutcome, restaurantCommandSucceeded } from '@/lib/pos/checkout-intent'
+import { Button as Action } from '@ui-sdk/react/button'
+import { useRef, useState, useCallback, useEffect } from 'react'
+import { Retractions } from '@/components/restaurant/Retractions'
 import { useTranslations } from 'next-intl'
 import { ChefHat, Clock, CheckCircle, Users, RefreshCw, Loader2 } from 'lucide-react'
 import { useRealtimeData } from '@/hooks'
@@ -13,11 +17,15 @@ interface KitchenItem {
   restaurantOrderItemId: string
   itemName: string
   quantity: number
-  modifiers: unknown[]
+  modifiers: {name?:string;id?:string}[]
   notes: string | null
 }
 
 interface KitchenOrder {
+  active?:boolean
+  serverName?:string|null
+  batchNo?:number|null
+  paid?:boolean
   id: string
   status: string
   createdAt: string
@@ -68,6 +76,12 @@ function getNextStatus(currentStatus: string): string | null {
 }
 
 export default function KitchenDisplayPage() {
+  const {data}=useSession()
+  const user=data?.user
+  return <KitchenBoard key={JSON.stringify([user?.tenantId,user?.id,user?.role])}/>
+}
+
+function KitchenBoard() {
   const t = useTranslations('restaurant')
   const tNav = useTranslations('nav')
   const tPos = useTranslations('pos')
@@ -91,18 +105,65 @@ export default function KitchenDisplayPage() {
   const [updatingOrder, setUpdatingOrder] = useState<string | null>(null)
 
   // Fetch active kitchen orders
+  const cursor=useRef('')
+  const scope=useRef<string|null>(null)
+  const [scopeKey,setScopeKey]=useState<string|null>(null)
+  const [observationEpoch,setObservationEpoch]=useState(0)
+  const baseline=useRef(0)
+  const generation=useRef(0)
+  const observed=useRef(new Set<string>())
+  const reading=useRef(new Set<string>())
+  const [accessLost,setAccessLost]=useState(false)
+  const clearBoard=useCallback(()=>{
+    generation.current++
+    cursor.current=''
+    scope.current=null
+    observed.current.clear()
+    setAccessLost(true)
+    setOrders([])
+  },[])
+  const [refreshing,setRefreshing]=useState(false)
   const fetchOrders = useCallback(async () => {
+    const read=++generation.current
+    const previous=cursor.current
     try {
       const res = await fetch('/api/kitchen-orders?activeOnly=true&sortOrder=asc')
+      if(read!==generation.current)return
+      if(res.status===401||res.status===403){clearBoard();return}
       if (!res.ok) throw new Error(t('kitchen.fetchFailed'))
       const data = await res.json()
+      if(read!==generation.current)return
+      scope.current=res.headers?.get('X-Kitchen-Scope')??null
+      setScopeKey(scope.current)
+      setObservationEpoch(n=>n+1)
+      setAccessLost(false)
       setOrders(data)
+      observed.current=new Set(data.map((row:KitchenOrder)=>row.id))
+      baseline.current=Date.now()
+      const time=res.headers?.get('X-Server-Time')
+      if(!time)return
+      cursor.current=new Date(Date.parse(time)-30000).toISOString()
+      let query='departedSince='+encodeURIComponent(previous||cursor.current)
+      while(read===generation.current){
+        const response=await fetch('/api/kitchen-orders?'+query)
+        if(read!==generation.current)return
+        if(response.status===401||response.status===403){clearBoard();return}
+        if(!response.ok)throw new Error('Departure read failed')
+        if(scope.current && scope.current!==response.headers.get('X-Kitchen-Scope')){clearBoard();return}
+        const page=await response.json()
+        if(read!==generation.current)return
+        for(const row of page.data)observed.current.add(row.id)
+        if(!page.hasMore)break
+        if(!page.cursor?.id)throw new Error('Missing departure boundary')
+        query='departedSince='+encodeURIComponent(previous||cursor.current)+'&afterId='+page.cursor.id+'&afterUpdatedAt='+encodeURIComponent(page.cursor.updatedAt)
+      }
+      setRefreshing(false)
     } catch (error) {
       console.error('Error fetching kitchen orders:', error)
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [t,clearBoard])
 
   // Initial fetch
   useEffect(() => {
@@ -110,13 +171,68 @@ export default function KitchenDisplayPage() {
   }, [fetchOrders])
 
   // Real-time updates
-  const { isRealtime } = useRealtimeData(fetchOrders, {
+  const { isRealtime } = useRealtimeData(async()=>{
+    if(!cursor.current || Date.now()-baseline.current>=60000)return fetchOrders()
+    const read=++generation.current
+    const query='updatedSince='+encodeURIComponent(cursor.current)
+    let tail=''
+    try{
+      for(let i=0;i<10;i++){
+        const res=await fetch('/api/kitchen-orders?'+query+tail)
+        if(read!==generation.current)return
+        if(res.status===401||res.status===403){clearBoard();return}
+        if(!res.ok)throw new Error()
+        if(scope.current && scope.current!==res.headers.get('X-Kitchen-Scope')){
+          clearBoard()
+          return fetchOrders()
+        }
+        const page=await res.json()
+        if(read!==generation.current)return
+        if(!page.data?.length && !page.hasMore)return
+        if(!page.cursor?.id || !page.cursor.updatedAt)break
+        for(const row of page.data)observed.current.add(row.id)
+        setOrders(old=>{
+          const map=new Map(old.map(row=>[row.id,row]))
+          for(const row of page.data)if(row.active)map.set(row.id,row);else map.delete(row.id)
+          return [...map.values()].sort((a,b)=>Date.parse(a.createdAt)-Date.parse(b.createdAt))
+        })
+        cursor.current=page.cursor.updatedAt
+        if(!page.hasMore)return
+        tail='&afterId='+page.cursor.id+'&afterUpdatedAt='+encodeURIComponent(page.cursor.updatedAt)
+      }
+    }catch{if(read!==generation.current)return}
+    setRefreshing(true)
+    await fetchOrders()
+  }, {
+    reconcile:true,refreshOnMount:false,requiresCompanyScope:false,
+    coalesceKey:'kitchen-board-'+observationEpoch,
+    onKitchenCreation:async ({id})=>{
+      if(accessLost||observed.current.has(id)||reading.current.has(id))return
+      const read=generation.current
+      reading.current.add(id)
+      try {
+        const response=await fetch('/api/kitchen-orders/'+encodeURIComponent(id))
+        if(read!==generation.current)return
+        if(response.status===401||response.status===403){clearBoard();return}
+        if(!response.ok)return
+        if(scope.current && scope.current!==response.headers.get('X-Kitchen-Scope')){
+          clearBoard()
+          return fetchOrders()
+        }
+        const ticket:KitchenOrder=await response.json()
+        if(read!==generation.current||ticket.id!==id||typeof ticket.active!=='boolean'||!Array.isArray(ticket.items))return
+        observed.current.add(id)
+        if(ticket.active)setOrders(old=>old.some(order=>order.id===id)?old:[...old,ticket])
+      } catch {
+        // The scheduled reconciliation retries persisted work after a failed detail read.
+      } finally {reading.current.delete(id)}
+    },
     entityType: ['kitchen-order', 'restaurant-order'],
     enabled: true,
   })
 
   // Update individual item status
-  async function handleUpdateItemStatus(kitchenOrderId: string, itemId: string, currentStatus: string) {
+  async function handleUpdateItemStatus(kitchenOrderId: string, itemId: string, currentStatus: string, quantity: number) {
     const nextStatus = getNextStatus(currentStatus)
     if (!nextStatus) return
 
@@ -124,81 +240,70 @@ export default function KitchenDisplayPage() {
     try {
       const res = await fetch(`/api/kitchen-orders/${kitchenOrderId}/items/${itemId}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: nextStatus }),
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
+        body: JSON.stringify({ status: nextStatus, expectedStatus:currentStatus, expectedRemainingQuantity:quantity }),
       })
 
-      if (!res.ok) {
-        const error = await res.json()
-        throw new Error(error.error || t('kitchen.updateFailed'))
-      }
+      if (!res.ok) throw new Error()
 
-      // Optimistically update local state
-      setOrders(prev => prev.map(order => {
-        if (order.id === kitchenOrderId) {
-          return {
-            ...order,
-            items: order.items.map(item =>
-              item.id === itemId ? { ...item, status: nextStatus } : item
-            ),
-          }
-        }
-        return order
-      }))
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : t('kitchen.updateFailed'))
+      const result = await res.json()
+      if (result?.item?.id !== itemId || result.item.status !== nextStatus) throw new Error(t('kitchen.updateFailed'))
+      await fetchOrders()
+    } catch {
+      await fetchOrders()
+      toast.error(t('kitchen.updateFailed'))
     } finally {
       setUpdatingItem(null)
     }
   }
 
   // Mark all items as ready
-  async function handleMarkAllReady(order: KitchenOrder) {
-    const pendingOrPreparingItems = order.items.filter(
-      item => item.status === 'pending' || item.status === 'preparing'
-    )
-
-    if (pendingOrPreparingItems.length === 0) return
-
-    setUpdatingOrder(order.id)
+  async function bump(order:KitchenOrder) {
+    const key=order.id+'bump'
+    const token=attempts.current.get(key)??crypto.randomUUID()
+    attempts.current.set(key,token)
     try {
-      // Update all items to ready
-      for (const item of pendingOrPreparingItems) {
-        await fetch(`/api/kitchen-orders/${order.id}/items/${item.id}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ status: 'ready' }),
-        })
-      }
-
-      toast.success(t('kitchen.allReadyDone'))
-    } catch {
-      toast.error(t('kitchen.someFailed'))
-    } finally {
-      setUpdatingOrder(null)
-    }
+      const response=await fetch('/api/kitchen-orders/'+order.id,{method:'PUT',
+        headers:{'Content-Type':'application/json','Idempotency-Key':token},body:JSON.stringify({action:'bump'})})
+      const result=await response.json()
+      if(!response.ok || result.id!==order.id || !restaurantCommandSucceeded('bump',result)) throw new Error()
+      attempts.current.delete(key)
+    } catch {toast.error(t('commandFailed'))}
+    await fetchOrders()
   }
 
-  // Mark all items as served
-  async function handleMarkAllServed(order: KitchenOrder) {
-    const readyItems = order.items.filter(item => item.status === 'ready')
-
-    if (readyItems.length === 0) return
-
+  type BulkAction='all_ready'|'mark_served'
+  const attempts=useRef(new Map<string,string>())
+  const [retry,setRetry]=useState<Record<string,BulkAction|undefined>>({})
+  async function bulk(order:KitchenOrder,action:BulkAction){
+    const key=order.id+action
+    const token=attempts.current.get(key)??crypto.randomUUID()
+    attempts.current.set(key,token)
     setUpdatingOrder(order.id)
     try {
-      for (const item of readyItems) {
-        await fetch(`/api/kitchen-orders/${order.id}/items/${item.id}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ status: 'served' }),
-        })
+      const response=await fetch('/api/kitchen-orders/'+order.id,{
+        method:'PUT',headers:{'Content-Type':'application/json','Idempotency-Key':token},body:JSON.stringify({action})})
+      if(!response.ok){
+        if(response.status===409)attempts.current.delete(key)
+        throw new Error()
       }
-
-      toast.success(t('kitchen.allServedDone'))
-    } catch {
-      toast.error(t('kitchen.someFailed'))
-    } finally {
+      const data=await response.json()
+      const outcome=kitchenOutcome(data,order.id,action)
+      if(outcome==='unknown')throw new Error()
+      attempts.current.delete(key)
+      if(outcome==='partial'||outcome==='failed') {
+        toast.error(t('bulkFailed',{count:data.results.filter((r:{outcome:string})=>r.outcome==='failed').length}))
+        setRetry(prev=>({...prev,[order.id]:action}))
+      }else{
+        setRetry(prev=>({...prev,[order.id]:undefined}))
+        if(outcome==='complete')toast.success(t(action==='all_ready'?'kitchen.allReadyDone':'kitchen.allServedDone'))
+        else toast.error(t('bulkSkipped'))
+      }
+    }catch{
+      setRetry(prev=>({...prev,[order.id]:action}))
+      toast.error(t('commandFailed'))
+    }finally{
+      await fetchOrders()
       setUpdatingOrder(null)
     }
   }
@@ -233,6 +338,7 @@ export default function KitchenDisplayPage() {
 
   return (
     <div className="h-full flex flex-col -m-5">
+      {!accessLost && <Retractions key={scopeKey} />}
       {/* Header */}
       <div className="px-4 py-3 bg-pp-surface text-pp-fg border-b border-pp-border flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-3">
@@ -245,17 +351,18 @@ export default function KitchenDisplayPage() {
             </span>
           )}
         </div>
-        <button
+        <Action
           onClick={fetchOrders}
           className="min-h-[44px] xl:min-h-0 flex items-center gap-2 px-3 py-1.5 text-sm bg-pp-surface-2 hover:bg-pp-surface-3 text-pp-fg border border-pp-border rounded transition-colors"
         >
           <RefreshCw size={16} />
           {t('kitchen.refresh')}
-        </button>
+        </Action>
       </div>
 
       {/* Orders Grid */}
       <div className="flex-1 overflow-auto p-4 bg-pp-bg">
+        {refreshing && !accessLost && <p role="status">{t("refreshingKitchen")}</p>}
         {orders.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full text-pp-fg-muted">
             <ChefHat size={64} className="mb-4 opacity-50" />
@@ -266,9 +373,14 @@ export default function KitchenDisplayPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
             {orders.map((order) => (
               <div
-                key={order.id}
-                className={`rounded border-2 overflow-hidden shadow-pp-xs ${statusColors[order.status]}`}
+                key={order.id} data-batch-id={order.id}
+                className={`min-w-0 break-words rounded border-2 overflow-hidden shadow-pp-xs ${statusColors[order.status]}`}
               >
+                {order.paid && <Action className="min-h-11 px-3" onClick={()=>bump(order)}>{t('paidBump')}</Action>}
+                <div className="flex flex-wrap justify-between gap-2 px-3 pt-2 text-sm">
+                  {order.batchNo!=null && <span>{t('ticketBatch',{number:String(order.batchNo)})}</span>}
+                  {order.serverName && <bdi className="break-words">{order.serverName}</bdi>}
+                </div>
                 {/* Card Header */}
                 <div className="p-3 bg-pp-surface/70 border-b border-pp-border">
                   <div className="flex items-center justify-between mb-2">
@@ -301,9 +413,9 @@ export default function KitchenDisplayPage() {
                 {/* Card Body - Items */}
                 <div className="p-3 space-y-2">
                   {order.items.map((item) => (
-                    <button
+                    <Action
                       key={item.id}
-                      onClick={() => handleUpdateItemStatus(order.id, item.id, item.status)}
+                      onClick={() => handleUpdateItemStatus(order.id, item.id, item.status, item.quantity)}
                       disabled={updatingItem === item.id || item.status === 'served' || item.status === 'cancelled'}
                       className={`min-h-[44px] w-full text-start p-2 rounded transition-all ${itemStatusColors[item.status]} ${
                         item.status !== 'served' && item.status !== 'cancelled'
@@ -321,6 +433,9 @@ export default function KitchenDisplayPage() {
                               <Loader2 size={14} className="animate-spin text-pp-fg-soft" />
                             )}
                           </div>
+                          {item.modifiers?.map((modifier,index)=>modifier?.name && (
+                            <p key={modifier.id ?? index} className="text-sm break-words"><bdi>{modifier.name}</bdi></p>
+                          ))}
                           {item.notes && (
                             <p className="text-xs text-pp-fg-soft mt-1 italic">
                               {item.notes}
@@ -331,15 +446,18 @@ export default function KitchenDisplayPage() {
                           {statusLabels[item.status]}
                         </span>
                       </div>
-                    </button>
+                    </Action>
                   ))}
                 </div>
 
+                <p className="px-3 text-sm">{t('portions',{served:order.servedItems,total:order.totalItems})}</p>
+                {retry[order.id] && <Action className="min-h-11 px-3" disabled={updatingOrder===order.id}
+                  onClick={()=>bulk(order,retry[order.id]!)}>{t('retryKitchen')}</Action>}
                 {/* Card Footer - Actions */}
                 <div className="p-3 bg-pp-surface/70 border-t border-pp-border flex gap-2">
                   {(order.pendingItems > 0 || order.preparingItems > 0) && (
-                    <button
-                      onClick={() => handleMarkAllReady(order)}
+                    <Action
+                      onClick={() => bulk(order,'all_ready')}
                       disabled={updatingOrder === order.id}
                       className="min-h-[44px] xl:min-h-0 flex-1 flex items-center justify-center gap-1 px-3 py-2 text-sm font-medium text-pp-success bg-pp-success-soft hover:opacity-90 rounded transition-colors disabled:opacity-50"
                     >
@@ -349,11 +467,11 @@ export default function KitchenDisplayPage() {
                         <CheckCircle size={16} />
                       )}
                       {t('kitchen.allReady')}
-                    </button>
+                    </Action>
                   )}
                   {order.readyItems > 0 && (
-                    <button
-                      onClick={() => handleMarkAllServed(order)}
+                    <Action
+                      onClick={() => bulk(order,'mark_served')}
                       disabled={updatingOrder === order.id}
                       className="min-h-[44px] xl:min-h-0 flex-1 flex items-center justify-center gap-1 px-3 py-2 text-sm font-medium text-pp-info bg-pp-info-soft hover:opacity-90 rounded transition-colors disabled:opacity-50"
                     >
@@ -363,7 +481,7 @@ export default function KitchenDisplayPage() {
                         <Users size={16} />
                       )}
                       {t('kitchen.markServed')}
-                    </button>
+                    </Action>
                   )}
                 </div>
 

@@ -9,6 +9,7 @@ export type ActivityAction = 'create' | 'update' | 'delete' | 'status_change' |
   'login' | 'logout' | 'print' | 'export' | 'import'
 
 export interface LogActivityParams {
+  createdAt?: Date
   tenantId: string
   userId?: string
   action: ActivityAction
@@ -54,6 +55,7 @@ export async function logActivityTx(
   params: LogActivityParams
 ): Promise<void> {
   await tx.insert(activityLogs).values({
+    ...(params.createdAt && { createdAt: params.createdAt }),
     tenantId: params.tenantId,
     userId: params.userId || null,
     action: params.action,

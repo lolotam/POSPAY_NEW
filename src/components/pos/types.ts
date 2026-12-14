@@ -78,6 +78,9 @@ export interface CartItem {
   isWeighable?: boolean
   coreCharge?: number
   restaurantOrderItemId?: string
+  sentQuantity?: number
+  unsentQuantity?: number
+  voidedQuantity?: number
   taxTemplateId?: string | null
   taxRate?: number
   taxAmount?: number

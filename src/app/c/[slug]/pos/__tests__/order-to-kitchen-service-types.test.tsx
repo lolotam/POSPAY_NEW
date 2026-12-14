@@ -1,0 +1,25 @@
+﻿import { createRestaurantQueue } from '@/lib/pos/restaurant-queue'
+
+it('retains a pre-table bill on failed assignment, switches type and locks after send',async()=>{
+  const bill={id:'order',updatedAt:new Date().toISOString(),items:[{id:'line',quantity:1,unsentQuantity:1}]}
+  const fetcher=jest.fn().mockResolvedValueOnce({ok:true,json:async()=>bill})
+    .mockResolvedValueOnce({ok:false,status:409})
+    .mockResolvedValueOnce({ok:true,json:async()=>({...bill,orderType:'takeaway'})})
+    .mockResolvedValueOnce({ok:true,json:async()=>({order:{...bill,hasSent:true},batch:{id:'batch'},sentQuantity:1})})
+  const queue=createRestaurantQueue(fetcher)
+  await queue.add({orderType:'dine_in'},{itemId:'item',quantity:1,unitPrice:'1.250'})
+  await expect(queue.changeService({tableId:'reserved'})).rejects.toThrow()
+  expect(queue.current()).toEqual(bill)
+  expect(queue.disputed()).toBeTruthy()
+  await expect(queue.header({tipAmount:'0.125'})).rejects.toThrow('Review changes before retry')
+  queue.hydrate({...bill,items:bill.items.map(item=>({...item,sentQuantity:0,voidedQuantity:0}))})
+  expect(queue.reviewDraft()?.data).toMatchObject({tableId:'reserved'})
+  queue.discardDraft()
+  expect(queue.reviewDraft()).toBeNull()
+  expect(fetcher).toHaveBeenCalledTimes(2)
+  await queue.changeService({orderType:'takeaway',tableId:null})
+  expect(fetcher.mock.calls[2][1].method).toBe('PUT')
+  await queue.send()
+  await expect(queue.changeService({orderType:'delivery'})).rejects.toThrow()
+  expect(fetcher).toHaveBeenCalledTimes(4)
+})

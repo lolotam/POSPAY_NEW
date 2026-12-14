@@ -41,6 +41,7 @@ export async function GET(request: NextRequest) {
         .from(cancellationReasons)
         .where(
           and(
+            eq(cancellationReasons.tenantId, session.user.tenantId),
             eq(cancellationReasons.documentType, documentType),
             eq(cancellationReasons.isActive, true),
           )
