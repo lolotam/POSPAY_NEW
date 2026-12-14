@@ -1,5 +1,6 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import { useState, useEffect } from 'react'
 import { moneyInputStep } from '@/lib/money'
 import { useCurrency } from '@/hooks/useCurrency'
@@ -15,6 +16,7 @@ interface ServiceTypeModalProps {
 }
 
 export function ServiceTypeModal({ isOpen, onClose, onCreated, initialName = '' }: ServiceTypeModalProps) {
+  const t = useTranslations('autoService')
   const { currency } = useCurrency()
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -54,10 +56,10 @@ export function ServiceTypeModal({ isOpen, onClose, onCreated, initialName = '' 
         handleClose()
       } else {
         const data = await res.json()
-        setError(data.error || 'Failed to create service type')
+        setError(data.error || t('modals.quickServiceType.createFailed'))
       }
     } catch {
-      setError('Failed to create service type')
+      setError(t('modals.quickServiceType.createFailed'))
     } finally {
       setSaving(false)
     }
@@ -73,7 +75,7 @@ export function ServiceTypeModal({ isOpen, onClose, onCreated, initialName = '' 
     <Modal
       isOpen={isOpen}
       onClose={handleClose}
-      title="New Service Type"
+      title={t('shared.serviceType.new')}
       size="md"
       footer={
         <div className="flex justify-end gap-2">
@@ -83,7 +85,7 @@ export function ServiceTypeModal({ isOpen, onClose, onCreated, initialName = '' 
             onClick={handleClose}
             className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg-soft shadow-none hover:bg-pp-surface-2 active:bg-pp-surface-3"
           >
-            Cancel
+            {t('shared.cancel')}
           </Button>
           <Button
             type="submit"
@@ -92,7 +94,7 @@ export function ServiceTypeModal({ isOpen, onClose, onCreated, initialName = '' 
             disabled={saving}
             className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50"
           >
-            {saving ? 'Creating...' : 'Create Service Type'}
+            {saving ? t('shared.creating') : t('modals.quickServiceType.create')}
           </Button>
         </div>
       }
@@ -105,19 +107,19 @@ export function ServiceTypeModal({ isOpen, onClose, onCreated, initialName = '' 
         )}
 
         <div>
-          <label className="block text-sm font-medium text-pp-fg-soft mb-1">Service Name *</label>
+          <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('modals.quickServiceType.name')}</label>
           <Input
             type="text"
             value={formData.name}
             onChange={(e) => setFormData({ ...formData, name: e.target.value })}
             className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pp-ring placeholder:text-pp-fg-muted"
-            placeholder="e.g., Oil Change, Brake Service, Full Service"
+            placeholder={t('modals.quickServiceType.nameExample')}
             required
             autoFocus
           />
         </div>
         <div>
-          <label className="block text-sm font-medium text-pp-fg-soft mb-1">Description</label>
+          <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('shared.description')}</label>
           <textarea
             value={formData.description}
             onChange={(e) => setFormData({ ...formData, description: e.target.value })}
@@ -127,7 +129,7 @@ export function ServiceTypeModal({ isOpen, onClose, onCreated, initialName = '' 
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-sm font-medium text-pp-fg-soft mb-1">Default Hours</label>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('shared.serviceType.hours')}</label>
             <Input
               type="number"
               step="0.25"
@@ -135,11 +137,11 @@ export function ServiceTypeModal({ isOpen, onClose, onCreated, initialName = '' 
               value={formData.defaultHours}
               onChange={(e) => setFormData({ ...formData, defaultHours: e.target.value })}
               className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pp-ring placeholder:text-pp-fg-muted"
-              placeholder="e.g., 1.5"
+              placeholder={t('shared.serviceType.hoursExample')}
             />
           </div>
           <div>
-            <label className="block text-sm font-medium text-pp-fg-soft mb-1">Default Rate</label>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('modals.quickServiceType.rate')}</label>
             <Input
               type="number"
               step={moneyInputStep(currency)}
@@ -147,7 +149,7 @@ export function ServiceTypeModal({ isOpen, onClose, onCreated, initialName = '' 
               value={formData.defaultRate}
               onChange={(e) => setFormData({ ...formData, defaultRate: e.target.value })}
               className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pp-ring placeholder:text-pp-fg-muted"
-              placeholder="e.g., 500.00"
+              placeholder={t('modals.quickServiceType.rateExample')}
             />
           </div>
         </div>
