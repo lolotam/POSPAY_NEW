@@ -796,17 +796,21 @@ export async function authWithCompany(): Promise<CompanySession | null> {
   }
   // Warm permission cache for tenant-specific overrides (non-blocking on error).
   // Also registers cache lookup functions with roles.ts (breaks static import chain to pg).
+  // SEC-PERM-2: a company whose overrides cannot be loaded (and of which no
+  // earlier load is known) is flagged, and its permissions fail closed. Every
+  // request loads again, so the flag clears as soon as the database answers.
+  const roles = await import('./roles')
   try {
     const cache = await import('./permission-cache')
-    const { registerPermissionOverrides } = await import('./roles')
-    registerPermissionOverrides({
+    roles.registerPermissionOverrides({
       getPermissionOverride: cache.getPermissionOverride,
       getCustomRolePermission: cache.getCustomRolePermission,
       getCustomRoleBaseRole: cache.getCustomRoleBaseRole,
     })
-    await cache.warmPermissionCache(session.user.tenantId)
+    const available = await cache.warmPermissionCache(session.user.tenantId)
+    roles.setPermissionOverridesAvailability(session.user.tenantId, available)
   } catch {
-    // Cache warming failure is non-fatal — falls back to system defaults
+    roles.setPermissionOverridesAvailability(session.user.tenantId, false)
   }
   return session as unknown as CompanySession
 }

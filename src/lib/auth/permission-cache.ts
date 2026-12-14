@@ -19,10 +19,16 @@ const cache = new Map<string, CacheEntry>()
 /**
  * Load all permission overrides and custom roles for a tenant into memory.
  * Called lazily from authWithCompany(). Safe to call repeatedly (TTL-gated).
+ *
+ * Answers whether the overrides of the company are known: a fresh load, or the
+ * entry of an earlier load when this one fails (bounded staleness, SEC-PERM-2).
+ * It answers false only when the load failed and no entry exists: the caller
+ * then refuses permissions instead of guessing from the system defaults. A
+ * failure is never cached, so the next request loads again.
  */
-export async function warmPermissionCache(tenantId: string): Promise<void> {
+export async function warmPermissionCache(tenantId: string): Promise<boolean> {
   const existing = cache.get(tenantId)
-  if (existing && Date.now() - existing.loadedAt < CACHE_TTL_MS) return
+  if (existing && Date.now() - existing.loadedAt < CACHE_TTL_MS) return true
 
   try {
     const [overrides, roles] = await Promise.all([
@@ -50,8 +56,11 @@ export async function warmPermissionCache(tenantId: string): Promise<void> {
     }
 
     cache.set(tenantId, entry)
+    return true
   } catch {
-    // On DB error, keep stale cache or no cache — fall back to system defaults
+    // On DB error a stale entry still answers; with no entry at all the
+    // overrides of the company are unknown.
+    return cache.has(tenantId)
   }
 }
 

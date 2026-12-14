@@ -21,6 +21,32 @@ export function registerPermissionOverrides(fns: {
   _getCustomRoleBaseRole = fns.getCustomRoleBaseRole
 }
 
+// SEC-PERM-2: the companies whose overrides could not be loaded (and of which
+// no earlier load is known). Their permissions fail CLOSED: a permission the
+// company revoked must not come back from the system defaults during a
+// database failure. Keyed per company; cleared by the next good load.
+const _overridesUnavailable = new Set<string>()
+const _warnedUnavailable = new Set<string>()
+
+/** Records the outcome of the load of the overrides of a company. */
+export function setPermissionOverridesAvailability(tenantId: string, available: boolean): void {
+  if (available) {
+    _overridesUnavailable.delete(tenantId)
+    _warnedUnavailable.delete(tenantId)
+    return
+  }
+  _overridesUnavailable.add(tenantId)
+  if (!_warnedUnavailable.has(tenantId)) {
+    _warnedUnavailable.add(tenantId)
+    console.warn(`[permissions] overrides of company ${tenantId} could not be loaded; its permissions are refused until the next good load`)
+  }
+}
+
+/** True when the overrides of the company are unknown (see above). */
+export function arePermissionOverridesUnavailable(tenantId: string | undefined): boolean {
+  return !!tenantId && _overridesUnavailable.has(tenantId)
+}
+
 /**
  * Forgets the permission overrides.
  *
@@ -32,6 +58,8 @@ export function resetPermissionOverrides(): void {
   _getPermissionOverride = null
   _getCustomRolePermission = null
   _getCustomRoleBaseRole = null
+  _overridesUnavailable.clear()
+  _warnedUnavailable.clear()
 }
 
 // Role hierarchy: owner > manager > cashier/technician/chef/waiter > specialized managers
@@ -499,6 +527,10 @@ export function hasPermission(
   // Owner always has all permissions (cannot be overridden)
   if (role === 'owner' && !customRoleId) return true
 
+  // SEC-PERM-2: the overrides of the company are unknown, so no default may
+  // stand in for them.
+  if (arePermissionOverridesUnavailable(tenantId)) return false
+
   let effectiveRole = role
 
   // 1. Custom role check: explicit permissions for the custom role
@@ -543,6 +575,11 @@ export function requirePermission(session: Session | CompanySession | null, perm
 
   const tenantId = (session.user as Record<string, unknown>)?.tenantId as string | undefined
   const customRoleId = (session.user as Record<string, unknown>)?.customRoleId as string | undefined
+
+  const isOwner = session.user.role === 'owner' && !customRoleId
+  if (!isOwner && arePermissionOverridesUnavailable(tenantId)) {
+    return NextResponse.json({ error: 'Permissions are temporarily unavailable' }, { status: 503 })
+  }
 
   if (!hasPermission(session.user.role, permission, tenantId, customRoleId)) {
     return NextResponse.json({ error: 'Insufficient permissions' }, { status: 403 })

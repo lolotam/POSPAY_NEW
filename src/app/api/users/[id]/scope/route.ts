@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { and, eq, inArray } from 'drizzle-orm'
 import { authWithCompany, type CompanySession } from '@/lib/auth'
-import { canModifyUser, hasPermission, requirePermission } from '@/lib/auth/roles'
+import { canModifyUser, arePermissionOverridesUnavailable, hasPermission, requirePermission } from '@/lib/auth/roles'
 import { withTenantTransaction, type TenantDb } from '@/lib/db'
 import { activities, branches, userScopes, users } from '@/lib/db/schema'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
@@ -338,6 +338,12 @@ export async function PUT(
       // applies when the request wants to limit the person: giving the
       // company scope back to such a holder is always allowed
       // (station 1.9, fix round 2, item 7).
+      // SEC-PERM-2: here a refused permission would ADMIT the change (a
+      // manager of the company scoped to branches), so unknown overrides
+      // refuse the change instead of answering false.
+      if (accessMode === 'scoped' && arePermissionOverridesUnavailable(tenantId)) {
+        return failure(503, 'Permissions are temporarily unavailable.', 'PERMISSIONS_UNAVAILABLE')
+      }
       if (
         accessMode === 'scoped' &&
         hasPermission(target.role, 'manageTenant', tenantId, target.customRoleId)
