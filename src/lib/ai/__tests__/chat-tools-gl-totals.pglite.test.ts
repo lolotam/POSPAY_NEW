@@ -45,6 +45,8 @@ const ACC = {
 
 /** Today in the form the tools compare with: the UTC date, as they compute it. */
 const today = new Date().toISOString().slice(0, 10)
+const nextMonthDate = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 1)
+const nextMonth = `${nextMonthDate.getFullYear()}-${String(nextMonthDate.getMonth() + 1).padStart(2, '0')}-01`
 
 async function run(name: string): Promise<string> {
   const tool = chatTools.find((candidate) => candidate.name === name)!
@@ -91,6 +93,8 @@ describe('the GL tools answer exact totals (WSR-012b, PGlite)', () => {
         // An asset movement of A, and the income of B: neither counts.
         entry(TENANT_A, ACC.cashA, '999.000', '0'),
         entry(TENANT_B, ACC.salesB, '0', '777.000'),
+        // Income posted for next month: not this month's P&L.
+        { ...entry(TENANT_A, ACC.salesA, '0', '500.000'), postingDate: nextMonth },
       ])
     })
   }, 240_000)

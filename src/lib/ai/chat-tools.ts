@@ -1,4 +1,4 @@
-import { sql, eq, gte, desc, and, isNull } from 'drizzle-orm'
+import { sql, eq, gte, lt, desc, and, isNull } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import {
   sales, saleItems, items, customers, workOrders, categories, warehouseStock,
@@ -1082,6 +1082,9 @@ export const chatTools: ChatTool[] = [
       if (!tenantId) return 'No GL entries this month.'
       const now = new Date()
       const monthStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`
+      const next = new Date(now.getFullYear(), now.getMonth() + 1, 1)
+      // Entries posted for a later month are not this month's (PR #246 round 2).
+      const nextMonthStart = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}-01`
       // The account of a row of another company is never read: the join keeps
       // the company of the account in its own clause.
       const results = await db.select({
@@ -1093,7 +1096,7 @@ export const chatTools: ChatTool[] = [
           eq(glEntries.accountId, chartOfAccounts.id),
           eq(chartOfAccounts.tenantId, tenantId),
         ))
-        .where(and(eq(glEntries.tenantId, tenantId), gte(glEntries.postingDate, monthStart)))
+        .where(and(eq(glEntries.tenantId, tenantId), gte(glEntries.postingDate, monthStart), lt(glEntries.postingDate, nextMonthStart)))
         .groupBy(chartOfAccounts.rootType)
 
       if (results.length === 0) return 'No GL entries this month.'
