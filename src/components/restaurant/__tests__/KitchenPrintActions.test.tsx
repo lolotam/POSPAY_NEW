@@ -181,7 +181,7 @@ describe('batch lookup outcomes and the fold on small screens',()=>{
       renderWithIntl(<KitchenHistory branchId="a" records={[]}/>)
       fireEvent.change(screen.getByRole('textbox'),{target:{value:'RO-000099'}})
       fireEvent.click(screen.getByRole('button',{name:'Look up batch'}))
-      expect(await screen.findByRole('alert')).toHaveTextContent('No order with this number in this branch.')
+      expect((await screen.findByRole('alert')).textContent).toBe('No order with this number in this branch.')
     }finally{global.fetch=old}
   })
 
@@ -193,7 +193,7 @@ describe('batch lookup outcomes and the fold on small screens',()=>{
       renderWithIntl(<KitchenHistory branchId="a" records={[]}/>)
       fireEvent.change(screen.getByRole('textbox'),{target:{value:'RO-000099'}})
       fireEvent.click(screen.getByRole('button',{name:'Look up batch'}))
-      expect(await screen.findByRole('alert')).toHaveTextContent('Could not print. Check the printer before retrying.')
+      expect((await screen.findByRole('alert')).textContent).toBe('Could not print. Check the printer before retrying.')
     }finally{global.fetch=old}
   })
 
@@ -205,8 +205,25 @@ describe('batch lookup outcomes and the fold on small screens',()=>{
     expect(toggle).toHaveAttribute('aria-expanded','false')
     const panel=screen.getByRole('textbox').parentElement!
     expect(panel).toHaveClass('hidden','md:flex')
+    expect(toggle).toHaveAttribute('aria-controls',panel.id)
     fireEvent.click(toggle)
     expect(toggle).toHaveAttribute('aria-expanded','true')
     expect(panel).not.toHaveClass('hidden')
+    expect(panel).toHaveClass('md:flex')
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded','false')
+    expect(panel).toHaveClass('hidden','md:flex')
+  })
+
+  it('says the order has no batches yet when it is in this branch without one',async()=>{
+    const {KitchenHistory}=await import('../KitchenPrintActions')
+    const old=global.fetch
+    global.fetch=jest.fn().mockResolvedValue({ok:true,json:async()=>({data:[{orderNo:'RO-000099',branchId:'a',kitchenOrders:[]}]})})
+    try{
+      renderWithIntl(<KitchenHistory branchId="a" records={[]}/>)
+      fireEvent.change(screen.getByRole('textbox'),{target:{value:'RO-000099'}})
+      fireEvent.click(screen.getByRole('button',{name:'Look up batch'}))
+      expect((await screen.findByRole('alert')).textContent).toBe('This order has no kitchen batches yet.')
+    }finally{global.fetch=old}
   })
 })

@@ -3,7 +3,7 @@
 import { Button } from '@ui-sdk/react/button'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@ui-sdk/react/popover'
 import { Input } from '@ui-sdk/react/input'
-import { useContext, useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState, useId } from 'react'
 import { useTranslations } from 'next-intl'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
 import { publicNumber } from '@/lib/print/documents'
@@ -134,10 +134,12 @@ export function KitchenHistory({branchId,records}:{branchId:string,records:{id:s
   const t=useTranslations('restaurant.printing')
   const [reference,setReference]=useState('')
   const [batch,setBatch]=useState<Batch>()
-  // 'failed': the request or the print broke; 'notFound': no batch has this number here.
-  const [failed,setFailed]=useState<false|'failed'|'notFound'>(false)
+  // 'failed': the request or the print broke; 'notFound': no order has this number
+  // in this branch; 'noBatches': the order is there but has no kitchen batch yet.
+  const [failed,setFailed]=useState<false|'failed'|'notFound'|'noBatches'>(false)
   // Below md the lookup folds away, so the kitchen cards start near the top.
   const [open,setOpen]=useState(false)
+  const panelId=useId()
   const seq=useRef(0)
   const [matches,setMatches]=useState<typeof records>()
   async function search(){
@@ -150,9 +152,10 @@ export function KitchenHistory({branchId,records}:{branchId:string,records:{id:s
       if(!number){setFailed('notFound');return}
       const result:{data:Order[]}=await load('/api/restaurant-orders?search='+encodeURIComponent(number)+'&pageSize=100')
       if(current!==seq.current)return
-      const rows=result.data.filter(order=>order.branchId===branchId && order.orderNo?.toLowerCase()===number.toLowerCase())
-        .flatMap(order=>(order.kitchenOrders??[]).map(({id,batchNo})=>({id,batchNo,orderNo:order.orderNo ?? number})))
-      if(!rows.length){setFailed('notFound');return}
+      const orders=result.data.filter(order=>order.branchId===branchId && order.orderNo?.toLowerCase()===number.toLowerCase())
+      if(!orders.length){setFailed('notFound');return}
+      const rows=orders.flatMap(order=>(order.kitchenOrders??[]).map(({id,batchNo})=>({id,batchNo,orderNo:order.orderNo ?? number})))
+      if(!rows.length){setFailed('noBatches');return}
       setMatches(rows)
     }catch{if(current===seq.current)setFailed('failed')}
   }
@@ -169,8 +172,8 @@ export function KitchenHistory({branchId,records}:{branchId:string,records:{id:s
   }
   const results=matches??records
   return <div className="p-2">
-    <Button type="button" className={style+' md:hidden'} aria-expanded={open} onClick={()=>setOpen(value=>!value)}>{t('lookupToggle')}</Button>
-    <div className={(open?'mt-2 flex ':'hidden ')+'flex-wrap gap-2 md:mt-0 md:flex'}>
+    <Button type="button" className={style+' md:hidden'} aria-expanded={open} aria-controls={panelId} onClick={()=>setOpen(value=>!value)}>{t('lookupToggle')}</Button>
+    <div id={panelId} className={(open?'mt-2 flex ':'hidden ')+'flex-wrap gap-2 md:mt-0 md:flex'}>
     {results.length>0 && <div className="flex max-h-48 w-full flex-wrap gap-2 overflow-y-auto">
       {results.map(row=><Button key={row.id} data-batch-reference={row.id} className={style} onClick={()=>void lookup(row.id)}>
         {t('history')} · {publicNumber(row.orderNo) && <><bdi>{row.orderNo}</bdi> · </>}<bdi>{row.batchNo ?? t('legacy')}</bdi>
