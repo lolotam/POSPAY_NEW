@@ -8,7 +8,8 @@ import { transferSerials } from '@/lib/inventory/serial-numbers'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logStatusChange } from '@/lib/utils/activity-log'
 import { logError } from '@/lib/ai/error-logger'
-import { postStockTransferToGL } from '@/lib/accounting/auto-post'
+import { TRANSIT_LOSS_REFERENCE } from '@/lib/inventory/transit-loss'
+import { postStockTransferToGL, postStockAdjustmentToGL } from '@/lib/accounting/auto-post'
 import { requireAccountingConfig } from '@/lib/accounting/validate-config'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateStockTransferSchema } from '@/lib/validation/schemas/stock'
@@ -71,7 +72,22 @@ export async function GET(
         return NextResponse.json({ error: 'Stock transfer not found' }, { status: 404 })
       }
 
-      return NextResponse.json(transfer)
+      // QA #226: the transit losses of the receipt, with the reason given.
+      const transitLosses = await db
+        .select({
+          itemId: stockMovements.itemId,
+          quantity: stockMovements.quantity,
+          reason: stockMovements.notes,
+          createdAt: stockMovements.createdAt,
+        })
+        .from(stockMovements)
+        .where(and(
+          eq(stockMovements.tenantId, session.user.tenantId),
+          eq(stockMovements.referenceType, TRANSIT_LOSS_REFERENCE),
+          eq(stockMovements.referenceId, transfer.id),
+        ))
+
+      return NextResponse.json({ ...transfer, transitLosses })
     })
   } catch (error) {
     logError('api/stock-transfers/[id]', error)
@@ -100,7 +116,7 @@ export async function PUT(
     const { id } = paramsParsed.data
     const parsed = await validateBody(request, updateStockTransferSchema)
     if (!parsed.success) return parsed.response
-    const { action, notes, cancellationReason, items: updatedItems, receivedItems, expectedUpdatedAt } = parsed.data
+    const { action, notes, cancellationReason, items: updatedItems, receivedItems, shortfallReason, expectedUpdatedAt } = parsed.data
 
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
@@ -156,7 +172,7 @@ export async function PUT(
           return await handleShip(db, session, transfer, userId)
 
         case 'receive':
-          return await handleReceive(db, session, transfer, receivedItems || [], userId)
+          return await handleReceive(db, session, transfer, receivedItems || [], userId, shortfallReason)
 
         case 'cancel':
           return await handleCancel(db, session, transfer, cancellationReason || '', userId)
@@ -724,8 +740,19 @@ async function handleShip(db: any, session: any, transfer: any, userId: string) 
   return NextResponse.json(result)
 }
 
+// STW-5: match by transferItem.id (line-item ID) not itemId (product ID); a
+// line the receipt does not name arrives in full.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function handleReceive(db: any, session: any, transfer: any, receivedItems: any[] | undefined, userId: string) {
+function receivedQuantityOf(transferItem: any, receivedItems: any[] | undefined): number {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const receivedItem = receivedItems?.find((r: any) =>
+    r.transferItemId === transferItem.id || r.itemId === transferItem.itemId
+  )
+  return receivedItem ? parseFloat(receivedItem.receivedQuantity) : parseFloat(transferItem.quantity)
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function handleReceive(db: any, session: any, transfer: any, receivedItems: any[] | undefined, userId: string, shortfallReason?: string) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const permError = requirePermission({ user: session.user } as any, 'manageInventory')
   if (permError) return permError
@@ -734,6 +761,26 @@ async function handleReceive(db: any, session: any, transfer: any, receivedItems
     return NextResponse.json({
       error: 'Can only receive transfers in transit'
     }, { status: 400 })
+  }
+
+  // QA #226: a line received short is a transit loss. It needs a reason, and
+  // it is written off (Dr stock adjustment, Cr stock), so the accounting
+  // configuration is checked before anything is written, as the stock take
+  // and the stock adjustment routes do.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const hasShortLine = transfer.items.some((transferItem: any) => {
+    const received = receivedQuantityOf(transferItem, receivedItems)
+    return received < parseFloat(transferItem.quantity)
+  })
+  if (hasShortLine) {
+    if (!shortfallReason) {
+      return NextResponse.json({
+        error: 'A reason is required when goods arrive short',
+        code: 'SHORTFALL_REASON_REQUIRED',
+      }, { status: 400 })
+    }
+    const lossAcctError = await requireAccountingConfig(db, session.user.tenantId, 'stock_adjustment')
+    if (lossAcctError) return lossAcctError
   }
 
   // Issue #64: Wrap receive in transaction with FOR UPDATE locks
@@ -788,14 +835,7 @@ async function handleReceive(db: any, session: any, transfer: any, receivedItems
 
     // Process each item
     for (const transferItem of transfer.items) {
-      // STW-5: Match by transferItem.id (line-item ID) not itemId (product ID)
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const receivedItem = receivedItems?.find((r: any) =>
-        r.transferItemId === transferItem.id || r.itemId === transferItem.itemId
-      )
-      const receivedQty = receivedItem
-        ? parseFloat(receivedItem.receivedQuantity)
-        : parseFloat(transferItem.quantity)
+      const receivedQty = receivedQuantityOf(transferItem, receivedItems)
 
       // STW-2: Validate received quantity doesn't exceed transferred
       const transferredQty = parseFloat(transferItem.quantity)
@@ -844,7 +884,10 @@ async function handleReceive(db: any, session: any, transfer: any, receivedItems
         warehouseId: transfer.toWarehouseId,
         itemId: transferItem.itemId,
         type: 'in',
-        quantity: receivedQty.toString(),
+        // The full shipped quantity arrives at the destination on paper; a
+        // shortfall leaves again below as a transit loss, so the movements of
+        // the destination add up to what it actually holds.
+        quantity: transferredQty.toString(),
         // Station 1.8: the goods arrive at the DESTINATION, so the movement
         // carries the branch of the destination leg.
         branchId: destinationBranchId,
@@ -853,6 +896,36 @@ async function handleReceive(db: any, session: any, transfer: any, receivedItems
         notes: `Transfer from ${transfer.fromWarehouse?.name || 'another warehouse'}`,
         createdBy: userId,
       }))
+
+      const shortfall = transferredQty - receivedQty
+      if (shortfall > 0) {
+        const [loss] = await tx.insert(stockMovements).values(stockMovementInsert({
+          tenantId: session.user.tenantId,
+          warehouseId: transfer.toWarehouseId,
+          itemId: transferItem.itemId,
+          type: 'adjustment',
+          quantity: (-shortfall).toString(),
+          branchId: destinationBranchId,
+          referenceType: TRANSIT_LOSS_REFERENCE,
+          referenceId: transfer.id,
+          notes: shortfallReason,
+          createdBy: userId,
+        })).returning()
+
+        // Written off at the unit cost the transfer posting itself uses.
+        const costPrice = parseFloat(transferItem.item?.costPrice || '0')
+        if (costPrice > 0) {
+          await postStockAdjustmentToGL(tx, session.user.tenantId, {
+            adjustmentId: loss.id,
+            tenantId: session.user.tenantId,
+            itemName: transferItem.item?.name || 'Item',
+            quantityChange: -shortfall,
+            costPrice,
+            costCenterId: transfer.costCenterId || null,
+            notes: `Transit loss on transfer ${transfer.transferNo}: ${shortfallReason}`,
+          })
+        }
+      }
     }
 
     return updated

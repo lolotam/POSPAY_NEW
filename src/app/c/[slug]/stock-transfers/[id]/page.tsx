@@ -54,6 +54,7 @@ interface StockTransfer {
   cancelledAt: string | null
   updatedAt: string
   items: TransferItem[]
+  transitLosses?: { itemId: string; quantity: string; reason: string | null }[]
 }
 
 const statusColors: Record<string, string> = {
@@ -88,6 +89,7 @@ export default function StockTransferDetailPage() {
   // Receiving state
   const [showReceiveModal, setShowReceiveModal] = useState(false)
   const [receivedQuantities, setReceivedQuantities] = useState<Record<string, string>>({})
+  const [shortfallReason, setShortfallReason] = useState('')
 
   const statusLabels: Record<string, string> = {
     draft: tUi('status.draft'),
@@ -161,6 +163,11 @@ export default function StockTransferDetailPage() {
     }
   }
 
+  const receiptIsShort = (transfer?.items ?? []).some((item) => {
+    const typed = Number((receivedQuantities[item.id] ?? '').trim())
+    return Number.isFinite(typed) && typed < parseFloat(item.quantity)
+  })
+
   async function handleReceive() {
     const built = buildReceivedItems(receivedQuantities)
     if (!built.ok) {
@@ -170,11 +177,20 @@ export default function StockTransferDetailPage() {
       return
     }
 
+    // QA #226: a line received short is a transit loss and needs a reason.
+    if (receiptIsShort && !shortfallReason.trim()) {
+      toast.error(t('stockTransfers.detail.shortfallReasonRequired'))
+      return
+    }
+
     if (receivingRef.current) return
     receivingRef.current = true
     setProcessing(true)
     try {
-      await performAction('receive', { receivedItems: built.receivedItems })
+      await performAction('receive', {
+        receivedItems: built.receivedItems,
+        ...(receiptIsShort ? { shortfallReason: shortfallReason.trim() } : {}),
+      })
       setShowReceiveModal(false)
     } finally {
       receivingRef.current = false
@@ -292,6 +308,28 @@ export default function StockTransferDetailPage() {
           <div className="mt-4 p-3 bg-pp-danger-soft rounded border border-pp-danger">
             <div className="text-xs text-pp-danger mb-1">{t('stockTransfers.detail.rejectionReason')}</div>
             <div className="text-sm text-pp-danger">{transfer.rejectionReason}</div>
+          </div>
+        )}
+
+        {/* QA #226: transit losses of the receipt */}
+        {(transfer.transitLosses?.length ?? 0) > 0 && (
+          <div className="mt-4 p-3 bg-pp-warning-soft rounded border border-pp-warning">
+            <div className="text-xs text-pp-warning mb-1">{t('stockTransfers.detail.transitLossTitle')}</div>
+            <ul className="text-sm space-y-1">
+              {transfer.transitLosses!.map((loss, index) => {
+                const line = transfer.items?.find((item) => item.itemId === loss.itemId)
+                const name = line?.item ? formatItemLabel(line.item, businessType) : t('stockTransfers.detail.unknownItem')
+                return (
+                  <li key={`${loss.itemId}-${index}`}>
+                    {t('stockTransfers.detail.transitLossLine', {
+                      item: name,
+                      quantity: formatting.formatQuantity(String(Math.abs(parseFloat(loss.quantity)))),
+                      reason: loss.reason || '—',
+                    })}
+                  </li>
+                )
+              })}
+            </ul>
           </div>
         )}
 
@@ -526,6 +564,22 @@ export default function StockTransferDetailPage() {
             </tbody>
           </table>
         </div>
+        {receiptIsShort && (
+          <div className="mt-4">
+            <label htmlFor="transfer-shortfall-reason" className="block text-sm font-medium text-pp-fg-soft mb-1">
+              {t('stockTransfers.detail.shortfallReasonLabel')}
+            </label>
+            <Input
+              id="transfer-shortfall-reason"
+              value={shortfallReason}
+              onChange={(e) => setShortfallReason(e.target.value)}
+              maxLength={500}
+              required
+              className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border bg-pp-surface text-pp-fg rounded text-[16px] md:text-sm"
+            />
+            <p className="text-xs text-pp-fg-muted mt-1">{t('stockTransfers.detail.shortfallReasonHint')}</p>
+          </div>
+        )}
       </Modal>
     </div>
   )

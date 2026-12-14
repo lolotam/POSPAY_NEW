@@ -976,7 +976,12 @@
       "loading": "جارٍ تحميل التحويل...",
       "rejectReasonLabel": "سبب الرفض *",
       "rejectionReason": "سبب الرفض",
-      "receiveQuantityInvalid": "أدخل كمية مستلمة صفراً أو أكثر للصنف {item}"
+      "receiveQuantityInvalid": "أدخل كمية مستلمة صفراً أو أكثر للصنف {item}",
+      "shortfallReasonLabel": "سبب النقص",
+      "shortfallReasonHint": "الكمية الناقصة تُشطب كفاقد أثناء النقل.",
+      "shortfallReasonRequired": "اكتب سبب وصول بعض البضاعة ناقصة",
+      "transitLossTitle": "فاقد أثناء النقل",
+      "transitLossLine": "{item}: فُقد {quantity} ({reason})"
     }
   },
   "warehouseStock": {

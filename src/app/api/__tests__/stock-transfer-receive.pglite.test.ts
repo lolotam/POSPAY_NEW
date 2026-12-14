@@ -187,6 +187,7 @@ describe('the receipt of a stock transfer (PGlite)', () => {
         { transferItemId: LINE_1, receivedQuantity: 5 },
         { transferItemId: LINE_2, receivedQuantity: 3 },
       ],
+      shortfallReason: 'Damaged in transit',
     })
 
     expect(res.status).toBe(200)
@@ -200,7 +201,8 @@ describe('the receipt of a stock transfer (PGlite)', () => {
 
     const movementOf = (itemId: string) => state.movements.filter((row) => row.itemId === itemId)
     expect(movementOf(ITEM_1).map((row) => [row.type, Number(row.quantity)])).toEqual([['in', 5]])
-    expect(movementOf(ITEM_2).map((row) => [row.type, Number(row.quantity)])).toEqual([['in', 3]])
+    // The second line arrived one short: the shipped quantity in, the loss out.
+    expect(movementOf(ITEM_2).map((row) => [row.type, Number(row.quantity)]).sort()).toEqual([['adjustment', -1], ['in', 4]])
 
     const receivedOf = (lineId: string) => Number(state.lines.find((row) => row.id === lineId)?.receivedQuantity)
     expect(receivedOf(LINE_1)).toBe(5)

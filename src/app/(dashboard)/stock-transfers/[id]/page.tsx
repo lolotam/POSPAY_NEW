@@ -8,6 +8,7 @@ import { ArrowRightLeft, ChevronLeft, Warehouse, ArrowRight, Loader2, Check, X, 
 import { toast } from '@/components/ui/toast'
 import { ConfirmModal } from '@/components/ui/confirm-modal'
 import { Modal } from '@/components/ui/modal'
+import { Input } from '@/components/ui/input'
 import { CancellationReasonModal } from '@/components/modals'
 import { useRealtimeDocument } from '@/hooks'
 import { PageLoading } from '@/components/ui/loading-spinner'
@@ -48,6 +49,7 @@ interface StockTransfer {
   cancelledAt: string | null
   updatedAt: string
   items: TransferItem[]
+  transitLosses?: { itemId: string; quantity: string; reason: string | null }[]
 }
 
 const statusColors: Record<string, string> = {
@@ -88,6 +90,7 @@ export default function StockTransferDetailPage() {
   // Receiving state
   const [showReceiveModal, setShowReceiveModal] = useState(false)
   const [receivedQuantities, setReceivedQuantities] = useState<Record<string, string>>({})
+  const [shortfallReason, setShortfallReason] = useState('')
 
   const fetchTransfer = useCallback(async () => {
     try {
@@ -161,6 +164,11 @@ export default function StockTransferDetailPage() {
     setShowConfirm(true)
   }
 
+  const receiptIsShort = (transfer?.items ?? []).some((item) => {
+    const typed = Number((receivedQuantities[item.id] ?? '').trim())
+    return Number.isFinite(typed) && typed < parseFloat(item.quantity)
+  })
+
   async function handleReceive() {
     const built = buildReceivedItems(receivedQuantities)
     if (!built.ok) {
@@ -170,7 +178,16 @@ export default function StockTransferDetailPage() {
       return
     }
 
-    await performAction('receive', { receivedItems: built.receivedItems })
+    // QA #226: a line received short is a transit loss and needs a reason.
+    if (receiptIsShort && !shortfallReason.trim()) {
+      toast.error('Give the reason some goods arrived short')
+      return
+    }
+
+    await performAction('receive', {
+        receivedItems: built.receivedItems,
+        ...(receiptIsShort ? { shortfallReason: shortfallReason.trim() } : {}),
+      })
     setShowReceiveModal(false)
   }
 
@@ -283,6 +300,24 @@ export default function StockTransferDetailPage() {
           <div className="mt-4 p-3 bg-gray-50 rounded">
             <div className="text-xs text-gray-500 mb-1">Notes</div>
             <div className="text-sm">{transfer.notes}</div>
+          </div>
+        )}
+
+        {/* QA #226: transit losses of the receipt */}
+        {(transfer.transitLosses?.length ?? 0) > 0 && (
+          <div className="mt-4 p-3 bg-pp-warning-soft rounded border border-pp-warning">
+            <div className="text-xs text-pp-warning mb-1">Transit loss</div>
+            <ul className="text-sm space-y-1">
+              {transfer.transitLosses!.map((loss, index) => {
+                const line = transfer.items?.find((item) => item.itemId === loss.itemId)
+                const name = line?.item ? formatItemLabel(line.item, session?.user?.businessType) : 'Unknown Item'
+                return (
+                  <li key={`${loss.itemId}-${index}`}>
+                    {`${name}: ${Math.abs(parseFloat(loss.quantity))} (${loss.reason || '—'})`}
+                  </li>
+                )
+              })}
+            </ul>
           </div>
         )}
 
@@ -494,6 +529,22 @@ export default function StockTransferDetailPage() {
             Confirm Receipt
           </button>
         </div>
+        {receiptIsShort && (
+          <div className="mt-4">
+            <label htmlFor="transfer-shortfall-reason" className="block text-sm font-medium text-pp-fg-soft mb-1">
+              Reason for the shortfall
+            </label>
+            <Input
+              id="transfer-shortfall-reason"
+              value={shortfallReason}
+              onChange={(e) => setShortfallReason(e.target.value)}
+              maxLength={500}
+              required
+              className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border bg-pp-surface text-pp-fg rounded text-[16px] md:text-sm"
+            />
+            <p className="text-xs text-pp-fg-muted mt-1">The missing quantity is written off as a transit loss.</p>
+          </div>
+        )}
       </Modal>
     </div>
   )

@@ -151,6 +151,8 @@ export const updateStockTransferSchema = z.object({
   cancellationReason: z.string().max(1000).optional(),
   items: z.array(updatedTransferItemSchema).optional(),
   receivedItems: z.array(receivedItemSchema).optional(),
+  // Required when a line of a receipt arrives short: why the goods were lost.
+  shortfallReason: z.string().trim().max(500).optional(),
 }).merge(optimisticLockSchema)
 
 // PUT /api/warehouses/[id]
