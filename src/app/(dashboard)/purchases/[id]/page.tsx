@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
-import { moneyNumber } from '@/lib/utils/money-values'
+import { moneyNumber, moneyText } from '@/lib/utils/money-values'
 import Link from 'next/link'
 import { useRouter, useParams } from 'next/navigation'
 import {
@@ -13,7 +13,7 @@ import {
 } from 'lucide-react'
 import { useRealtimeData, useSmartWarnings } from '@/hooks'
 import { useFormatting } from '@/hooks/useFormatting'
-import { addMoney, compareMoney, roundMoney, subMoney, sumMoney } from '@/lib/money'
+import { addMoney, compareMoney, subMoney, sumMoney } from '@/lib/money'
 import { attachmentUrlOf } from '@/lib/files/attachment-url'
 import { CancellationReasonModal, ItemModal, SupplierModal } from '@/components/modals'
 import { ConfirmModal } from '@/components/ui/confirm-modal'
@@ -880,7 +880,7 @@ export default function PurchaseDetailPage() {
   // The money of a line is the total the line carries (the saved total keeps
   // the tax of the line, and an edit updates it), at the decimals of the
   // currency; the document is the sum of the lines.
-  const lineTotalOf = (item: { total: number }): string => roundMoney(item.total, currency)
+  const lineTotalOf = (item: { total: number }): string => moneyText(item.total, currency)
   const totalAmount = sumMoney(editingItems.map(lineTotalOf), currency)
 
   if (loading) {

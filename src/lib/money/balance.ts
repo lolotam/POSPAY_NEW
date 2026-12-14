@@ -71,7 +71,11 @@ function hasExcessDigits(value: MoneyInput | null | undefined, currency: string)
  * they total, so the lines that are totalled are the lines that are posted.
  */
 export function isPositiveAmount(value: MoneyInput | null | undefined, currency: string): boolean {
-  return !hasExcessDigits(value, currency) && compareMoney(amountText(value, currency), '0', currency) > 0
+  const text = decimalText(value)
+  if (text === null || text.startsWith('-')) return false
+  // An amount with a digit the currency cannot hold is still a line: it is the
+  // line the route refuses, and dropping it would post the entry without it.
+  return hasExcessDigits(value, currency) || compareMoney(amountText(value, currency), '0', currency) > 0
 }
 
 /** Whether any of the amounts carries more precision than the currency holds. */

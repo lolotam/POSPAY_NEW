@@ -62,8 +62,9 @@ describe('balance', () => {
 
   it.each([
     ['0.001', 'KWD', true],
-    ['0.001', 'SAR', false],
-    ['0.004', 'SAR', false],
+    ['0.001', 'SAR', true],
+    ['0.000', 'SAR', false],
+    ['-0.004', 'SAR', false],
     ['-1.00', 'KWD', false],
     ['', 'KWD', false],
     ['abc', 'KWD', false],

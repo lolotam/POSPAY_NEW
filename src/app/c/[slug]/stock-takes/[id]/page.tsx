@@ -300,7 +300,9 @@ export default function StockTakeDetailPage() {
                 const countVal = counts[item.id] ?? (item.countedQuantity || '')
                 const expectedQty = parseFloat(item.expectedQuantity)
                 const countedQty = countVal !== '' ? parseFloat(countVal) : null
-                const variance = countedQty !== null ? countedQty - expectedQty : null
+                // The difference of two floats is written at the three decimals of the
+                // column, so no float noise reaches the money module.
+                const variance = countedQty !== null ? Number((countedQty - expectedQty).toFixed(3)) : null
                 const costPrice = parseFloat(item.costPrice || '0')
                 // The value of a variance is money. The server multiplies the
                 // difference of the quantity by the cost of the item, and it
