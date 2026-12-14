@@ -45,6 +45,10 @@ import { chatTools } from '@/lib/ai/chat-tools'
 const TENANT_A = '11111111-1111-4111-8111-0000000012a1'
 const TENANT_B = '11111111-1111-4111-8111-0000000012b2'
 const MARK = 'LEAK-B'
+/** A search term both companies match: the answer must carry the row of A and never the row of B. */
+const TOKEN = 'WSR012B'
+const CUSTOMER_A = '00000000-0000-4000-8000-0000000012a3'
+const CUSTOMER_B = '00000000-0000-4000-8000-0000000012b3'
 
 /** The SQL names of every table that carries a tenant_id column. */
 const TENANT_TABLES = new Set(
@@ -68,7 +72,7 @@ function filtersTenant(statement: Recorded, table: string, tenantId: string): bo
 function paramsFor(tenantId: string): Record<string, string> {
   return {
     tenantId,
-    query: MARK, // the search tools search for the marker of the other company
+    query: TOKEN, // the search tools search for a term the rows of both companies carry
     businessType: 'retail',
     userRole: 'owner',
     companyName: 'Company A',
@@ -112,12 +116,22 @@ describe('AI chat tools filter the company explicitly (WSR-012b, PGlite)', () =>
         { id: TENANT_B, name: `${MARK} Company`, slug: 'wsr012b-b', email: 'b@wsr012b.test' },
       ])
       await tx.insert(schema.customers).values([
-        { tenantId: TENANT_A, name: 'Customer A' },
-        { tenantId: TENANT_B, name: `${MARK} customer` },
+        { id: CUSTOMER_A, tenantId: TENANT_A, name: `${TOKEN} Customer A` },
+        { id: CUSTOMER_B, tenantId: TENANT_B, name: `${TOKEN} ${MARK} customer` },
       ])
       await tx.insert(schema.items).values([
-        { tenantId: TENANT_A, name: 'Item A', sellingPrice: '1.000' },
-        { tenantId: TENANT_B, name: `${MARK} item`, sellingPrice: '987.654' },
+        { tenantId: TENANT_A, name: `${TOKEN} Item A`, sellingPrice: '1.000' },
+        { tenantId: TENANT_B, name: `${TOKEN} ${MARK} item`, sellingPrice: '987.654' },
+      ])
+      // An active program of A, so the loyalty tool runs its second query
+      // (the transactions) instead of stopping at "no active program".
+      await tx.insert(schema.loyaltyPrograms).values([
+        { tenantId: TENANT_A, name: 'Program A', status: 'active' },
+        { tenantId: TENANT_B, name: `${MARK} program`, status: 'active' },
+      ])
+      await tx.insert(schema.loyaltyTransactions).values([
+        { tenantId: TENANT_A, customerId: CUSTOMER_A, type: 'earn', points: 5, balanceAfter: 5 },
+        { tenantId: TENANT_B, customerId: CUSTOMER_B, type: 'earn', points: 98765, balanceAfter: 98765 },
       ])
       await tx.insert(schema.suppliers).values([
         { tenantId: TENANT_A, name: 'Supplier A' },
@@ -151,11 +165,21 @@ describe('AI chat tools filter the company explicitly (WSR-012b, PGlite)', () =>
     expect(output).not.toContain('987.654')
   })
 
-  it('reads the company of the caller (the checks above are not vacuous)', async () => {
-    const { output, statements } = await runTool('search_customers')
+  it.each([
+    ['search_items', 'Item A'],
+    ['search_customers', 'Customer A'],
+  ])('%s answers the row of the caller (the checks above are not vacuous)', async (name, rowOfA) => {
+    const { output } = await runTool(name)
 
-    expect(statements.length).toBeGreaterThan(0)
-    expect(TENANT_TABLES.has('customers')).toBe(true)
-    expect(typeof output).toBe('string')
+    expect(output).toContain(rowOfA)
+    expect(output).not.toContain(MARK)
   })
+
+  it('the loyalty tool reaches its second query and reads only the points of the caller', async () => {
+    const { output, statements } = await runTool('get_loyalty_summary')
+
+    expect(statements.some((statement) => tablesOf(statement.text).includes('loyalty_transactions'))).toBe(true)
+    expect(output).not.toContain('98765')
+  })
+
 })
