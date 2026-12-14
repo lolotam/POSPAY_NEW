@@ -1904,6 +1904,10 @@ export default function POSPage() {
     }
   }
 
+  function selectCustomer(customer: Customer | null) {
+    void updateRestaurantHeader({ customerId: customer?.id ?? null }, () => setSelectedCustomer(customer))
+  }
+
   const currentBill = restaurantQueue.current()
   const allowTableReassignment = currentBill?.status === 'closed' && currentBill.orderType === 'dine_in' &&
     !currentBill.tableId && !currentBill.paid && !currentBill.saleId
@@ -3716,7 +3720,7 @@ export default function POSPage() {
             selectedVehicle={selectedVehicle}
             customers={customers}
             filteredVehicles={filteredVehicles}
-            onCustomerChange={customer=>void updateRestaurantHeader({customerId:customer?.id ?? null},()=>setSelectedCustomer(customer))}
+            onCustomerChange={selectCustomer}
             onVehicleSelect={handleVehicleSelect}
             onCreateCustomer={(name) => { setPendingCustomerName(name); setShowCustomerModal(true) }}
             onCreateVehicle={() => setShowVehicleModal(true)}
@@ -3906,7 +3910,10 @@ export default function POSPage() {
       <CustomerFormModal
         isOpen={showCustomerModal}
         onClose={() => { setShowCustomerModal(false); setPendingCustomerName('') }}
-        onSaved={(customer) => { setCustomers([...customers, customer]); setSelectedCustomer(customer) }}
+        onSaved={(customer) => {
+          setCustomers(current => [...current, customer])
+          selectCustomer(customer)
+        }}
         initialName={pendingCustomerName}
       />
 

@@ -186,11 +186,15 @@ export function POSPaymentModal({
     (CHECKOUT_PAYMENT_METHODS as readonly string[]).includes(method)
       ? t(`paymentMethods.checkout.${method}` as Parameters<typeof t>[0])
       : method
-  const rawPayableText = confirmedRestaurantTotal ?? addMoney(
-    subMoney(toAmountText(total), toAmountText(loyaltyRedeemValue), currencyCode),
-    toAmountText(tipAmount || 0),
-    currencyCode,
-  )
+  // The confirmed bill already includes its tip. Loyalty is applied at checkout.
+  const redemption = toAmountText(loyaltyRedeemValue)
+  const rawPayableText = confirmedRestaurantTotal != null
+    ? subMoney(confirmedRestaurantTotal, redemption, currencyCode)
+    : addMoney(
+        subMoney(toAmountText(total), redemption, currencyCode),
+        toAmountText(tipAmount || 0),
+        currencyCode,
+      )
   const payableTotalText = compareMoney(rawPayableText, zeroText, currencyCode) < 0 ? zeroText : rawPayableText
   const creditUsedText = parseInputMoneyText(creditAmount, currencyCode)
   const rawRemainingAfterCredit = subMoney(payableTotalText, creditUsedText, currencyCode)
