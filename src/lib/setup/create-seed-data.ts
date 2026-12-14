@@ -487,6 +487,17 @@ export async function createSeedData(
 
 // ==================== WAREHOUSES ====================
 
+/** The code, or the code with -2, -3... when one equal to it ignoring case is taken. */
+function uniqueCode(code: string, used: Set<string>): string {
+  let candidate = code
+  for (let n = 2; used.has(candidate.toLowerCase()); n++) {
+    const suffix = '-' + n
+    candidate = code.slice(0, 50 - suffix.length) + suffix
+  }
+  used.add(candidate.toLowerCase())
+  return candidate
+}
+
 async function seedWarehouses(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   tx: any,
@@ -500,9 +511,17 @@ async function seedWarehouses(
     let firstCreatedId: string | null = null
     // Ensure only one default
     let defaultFound = false
+    // A code is unique in a company whatever its case (migration 0169). Given
+    // codes are checked by the setup schema; a code made from the name can
+    // repeat ("Warehouse A", "Warehouse B"), so it gets a number.
+    // Given codes are reserved first, so a code made from a name never takes
+    // one a later warehouse asked for.
+    const usedCodes = new Set<string>(
+      data.warehouses.map(wh => (wh.code || '').trim().toLowerCase()).filter(Boolean),
+    )
     for (const wh of data.warehouses) {
       const name = (wh.name || '').trim() || 'Warehouse'
-      const code = (wh.code || '').trim() || name.substring(0, 4).toUpperCase()
+      const code = (wh.code || '').trim() || uniqueCode(name.substring(0, 4).toUpperCase(), usedCodes)
       const isDefault = !defaultFound && wh.isDefault
       if (isDefault) defaultFound = true
 

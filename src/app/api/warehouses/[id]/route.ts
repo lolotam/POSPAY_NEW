@@ -3,7 +3,7 @@ import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { warehouses, warehouseStock, userWarehouses, posProfiles, stockTransfers, workOrders, posOpeningEntries } from '@/lib/db/schema'
-import { eq, and, ne, ilike, or, sql } from 'drizzle-orm'
+import { eq, and, ne, or, sql } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
@@ -11,6 +11,7 @@ import { updateWarehouseSchema } from '@/lib/validation/schemas/stock'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { assertWarehouseBranchAgreement, hierarchyErrorResponse, lockHierarchy } from '@/lib/branches'
 import { assertRowFoundInScope, requireCompanyScope, scopeOf, visibleRow } from '@/lib/branches/scope'
+import { warehouseConflictResponse } from '@/lib/warehouses/unique-conflict'
 
 // GET single warehouse with summary
 export async function GET(
@@ -130,10 +131,12 @@ export async function PUT(
         }
       }
 
-      // Check for duplicate warehouse code (excluding current) - RLS scopes
+      // Check for duplicate warehouse code (excluding current): equal ignoring
+      // case, as uq_warehouses_tenant_code_lower compares, with no wildcard.
       const existingCode = await db.query.warehouses.findFirst({
         where: and(
-          ilike(warehouses.code, code.trim()),
+          sql`lower(${warehouses.code}) = lower(${code.trim()})`,
+          eq(warehouses.tenantId, session!.user.tenantId),
           ne(warehouses.id, id)
         ),
       })
@@ -156,7 +159,7 @@ export async function PUT(
         const defaultCount = await db
           .select({ count: sql<number>`count(*)` })
           .from(warehouses)
-          .where(eq(warehouses.isDefault, true))
+          .where(and(eq(warehouses.isDefault, true), eq(warehouses.tenantId, session!.user.tenantId)))
 
         if (Number(defaultCount[0].count) === 1) {
           return NextResponse.json({
@@ -169,7 +172,7 @@ export async function PUT(
       if (isDefault === true && !existing.isDefault) {
         await db.update(warehouses)
           .set({ isDefault: false })
-          .where(eq(warehouses.isDefault, true))
+          .where(and(eq(warehouses.isDefault, true), eq(warehouses.tenantId, session!.user.tenantId)))
       }
 
       // If deactivating, check if warehouse is in use (RLS scopes)
@@ -242,6 +245,8 @@ export async function PUT(
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)
     if (scopeRefusal) return scopeRefusal
+    const conflict = warehouseConflictResponse(error)
+    if (conflict) return conflict
 
     logError('api/warehouses/[id]', error)
     return NextResponse.json({ error: 'Failed to update warehouse' }, { status: 500 })
