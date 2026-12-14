@@ -74,12 +74,16 @@ Keep responses to 2-3 sentences. Be specific with numbers. Use simple language.`
  * language of that person's screen. Names and codes stay as the data gives
  * them; numbers use Latin digits and money keeps the decimals of its currency (station 2.7).
  */
-export function outputLanguageInstruction(locale: AppLocale, currency: string): string {
+export function outputLanguageInstruction(
+  locale: AppLocale,
+  currency: string,
+  subject = 'every title and description',
+): string {
   const language = locale === 'ar' ? 'Modern Standard Arabic' : 'English'
   const decimals = currencyDecimals(currency)
   const example = `${currency} ${(12.5).toFixed(decimals)}`
   return [
-    `Write every title and description in ${language}.`,
+    `Write ${subject} in ${language}.`,
     'Keep product names, item codes and currency codes exactly as they appear in the data.',
     `Write numbers with Latin digits (0-9); write money with ${decimals} decimals, for example ${example}.`,
   ].join('\n')

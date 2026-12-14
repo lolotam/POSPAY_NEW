@@ -2,7 +2,9 @@
 import { withoutTenant, withTenant, type TenantDb } from '@/lib/db/tenant-context'
 import { aiErrorLogs, tenants } from '@/lib/db/schema'
 import { generateText, isAIEnabled } from './gemini'
-import { SYSTEM_PROMPTS, formatErrorForPrompt } from './prompts'
+import { SYSTEM_PROMPTS, formatErrorForPrompt, outputLanguageInstruction } from './prompts'
+import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
+import { DEFAULT_LOCALE, type AppLocale } from '@/i18n/config'
 import { eq, and, gte, sql, isNull } from 'drizzle-orm'
 import crypto from 'crypto'
 import { systemTenant } from '@/lib/db/system-tenant'
@@ -185,6 +187,20 @@ async function _logAsync(
   }
 }
 
+/**
+ * The language the analysis is written in: the language cookie of the request
+ * that hit the error, else Arabic. The account is not looked up: an error can
+ * be logged outside any request, and no area's session is known here.
+ */
+async function analysisLocale(): Promise<AppLocale> {
+  try {
+    const { readRequestLocale } = await import('@/i18n/request-locale')
+    return await readRequestLocale({ accountId: null })
+  } catch {
+    return DEFAULT_LOCALE
+  }
+}
+
 async function analyzeErrorAsync(
   logId: string,
   source: string,
@@ -197,7 +213,11 @@ async function analyzeErrorAsync(
   const prompt = formatErrorForPrompt({ message, stack, source, method, path })
 
   const result = await generateText(prompt, {
-    systemPrompt: SYSTEM_PROMPTS.errorAnalysis,
+    systemPrompt: SYSTEM_PROMPTS.errorAnalysis + '\n' + outputLanguageInstruction(
+      await analysisLocale(),
+      DEFAULT_CURRENCY_CODE,
+      'the analysis and the suggestion',
+    ),
     maxTokens: 300,
     temperature: 0.3,
   })
