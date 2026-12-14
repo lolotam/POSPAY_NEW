@@ -783,6 +783,7 @@
       "cancelledWorkOrder": "إرجاع المخزون من أمر العمل الملغي {orderNo}",
       "countSurplusUnits": "الجرد {countNo}: زيادة {units} وحدة",
       "countShortageUnits": "الجرد {countNo}: نقص {units} وحدة",
+      "layawaySale": "بيع من حجز بالدفعات {layawayNo}",
       "countSurplus": "الجرد {countNo}: زيادة",
       "countShortage": "الجرد {countNo}: نقص",
       "transferTo": "تحويل إلى {warehouse}",
@@ -817,7 +818,14 @@
       "stock_transfer": "تحويل مخزون",
       "stock_transfer_cancelled": "تحويل ملغى",
       "work_order": "أمر عمل",
-      "manual_adjustment": "تسوية يدوية"
+      "manual_adjustment": "تسوية يدوية",
+      "stock_take": "جرد مخزون",
+      "bulk_adjustment": "تسوية جماعية",
+      "layaway": "حجز بالدفعات",
+      "restaurant_order": "طلب مطعم",
+      "work_order_cancelled": "أمر عمل ملغى",
+      "purchase_receipt_cancel": "إلغاء استلام",
+      "manual": "يدوي"
     }
   },
   "stockTakes": {

@@ -783,6 +783,7 @@
       "cancelledWorkOrder": "Stock restored from cancelled Work Order {orderNo}",
       "countSurplusUnits": "Stock take {countNo}: surplus of {units} units",
       "countShortageUnits": "Stock take {countNo}: shortage of {units} units",
+      "layawaySale": "Sale from layaway {layawayNo}",
       "countSurplus": "Stock take {countNo}: surplus",
       "countShortage": "Stock take {countNo}: shortage",
       "transferTo": "Transfer to {warehouse}",
@@ -817,7 +818,14 @@
       "stock_transfer": "Stock Transfer",
       "stock_transfer_cancelled": "Transfer Cancelled",
       "work_order": "Work Order",
-      "manual_adjustment": "Manual Adjustment"
+      "manual_adjustment": "Manual Adjustment",
+      "stock_take": "Stock Take",
+      "bulk_adjustment": "Bulk Adjustment",
+      "layaway": "Layaway",
+      "restaurant_order": "Restaurant Order",
+      "work_order_cancelled": "Work Order Cancelled",
+      "purchase_receipt_cancel": "Receipt Cancelled",
+      "manual": "Manual"
     }
   },
   "stockTakes": {

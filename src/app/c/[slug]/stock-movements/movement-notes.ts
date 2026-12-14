@@ -7,6 +7,7 @@
 
 type NoteKey =
   | 'stockMovements.notes.voidedSale'
+  | 'stockMovements.notes.layawaySale'
   | 'stockMovements.notes.cancelledWorkOrder'
   | 'stockMovements.notes.countSurplusUnits'
   | 'stockMovements.notes.countShortageUnits'
@@ -23,6 +24,7 @@ type Translate = (key: NoteKey, values?: Record<string, string | number>) => str
 
 const PATTERNS: { pattern: RegExp; key: NoteKey; values: (m: RegExpExecArray) => Record<string, string | number> }[] = [
   { pattern: /^Purchase Invoice (.+) submitted$/, key: 'stockMovements.purchaseSubmitted', values: (m) => ({ invoiceNo: m[1] }) },
+  { pattern: /^Sale from layaway (.+)$/, key: 'stockMovements.notes.layawaySale', values: (m) => ({ layawayNo: m[1] }) },
   { pattern: /^Stock restored from voided sale (.+)$/, key: 'stockMovements.notes.voidedSale', values: (m) => ({ invoiceNo: m[1] }) },
   { pattern: /^Stock restored from cancelled Work Order (.+)$/, key: 'stockMovements.notes.cancelledWorkOrder', values: (m) => ({ orderNo: m[1] }) },
   { pattern: /^Stock take (.+): surplus of (\d+(?:\.\d+)?) units$/, key: 'stockMovements.notes.countSurplusUnits', values: (m) => ({ countNo: m[1], units: m[2] }) },
@@ -47,12 +49,23 @@ export function translateMovementNote(note: string | null, translate: Translate)
 
 /**
  * The sign of a quantity of a movement: in is plus, out is minus. An
- * adjustment keeps the sign it was stored with: the stock-take and bulk
- * writers store the size of the difference without its direction, so a plus
- * would be wrong on a shortage.
+ * adjustment shows no sign, except a stock-take row: that writer stores the
+ * size of the difference without its direction and writes the direction into
+ * its own note. Other writers keep text of a person in the note, so the note
+ * counts only on a row whose reference is a stock take.
  */
-export function movementSign(type: string, quantity: string): '+' | '-' | '' {
+export function movementSign(
+  type: string,
+  quantity: string,
+  note?: string | null,
+  referenceType?: string | null,
+): '+' | '-' | '' {
   if (type === 'out') return '-'
   if (type === 'in') return '+'
+  // A stock take stores the size of the difference and writes its direction
+  // into the note, from the variance of the count.
+  if (referenceType !== 'stock_take') return ''
+  const direction = /^Stock take .+: (surplus|shortage)\b/.exec(note ?? '')?.[1]
+  if (direction && Number(quantity) > 0) return direction === 'surplus' ? '+' : '-'
   return ''
 }
