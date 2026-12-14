@@ -134,4 +134,39 @@ describe('the image of an item on update (PGlite)', () => {
     expect(mockRelease).toHaveBeenCalledWith(TENANT_ID, IMAGE, 'items-image', 'items.image_update')
     expect(mockAdjust).toHaveBeenCalledWith(TENANT_ID, -2048)
   })
+
+  it('removes the image on an empty string too', async () => {
+    const response = await put({ imageUrl: '' })
+    expect(response.status).toBe(200)
+    expect(await stored()).toEqual({ imageUrl: null, imageSize: null })
+    expect(mockRelease).toHaveBeenCalledWith(TENANT_ID, IMAGE, 'items-image', 'items.image_update')
+  })
+
+  it('replaces the image with another url and releases the old one', async () => {
+    const next = 'https://cdn.example.com/items-image/cd/other.webp'
+    const response = await put({ imageUrl: next })
+    expect(response.status).toBe(200)
+    expect(await stored()).toEqual({ imageUrl: next, imageSize: null })
+    expect(mockRelease).toHaveBeenCalledWith(TENANT_ID, IMAGE, 'items-image', 'items.image_update')
+  })
+
+  it('keeps an object the row names again by the time of the release', async () => {
+    // The image route stored a new image under the same key after the update
+    // committed: the release looks again under the lock of the row.
+    mockAdjust.mockImplementationOnce(async () => {
+      await withoutTenant((tx) => tx.update(schema.items).set({ imageUrl: IMAGE, imageSize: 4096 }).where(eq(schema.items.id, ITEM_ID)))
+    })
+    const response = await put({ imageUrl: null })
+    expect(response.status).toBe(200)
+    expect(mockRelease).not.toHaveBeenCalled()
+  })
+
+  it('clears a size an older update left on a row without an image', async () => {
+    await withoutTenant((tx) => tx.update(schema.items).set({ imageUrl: null, imageSize: 2048 }).where(eq(schema.items.id, ITEM_ID)))
+    const response = await put({ imageUrl: null })
+    expect(response.status).toBe(200)
+    expect(await stored()).toEqual({ imageUrl: null, imageSize: null })
+    expect(mockAdjust).toHaveBeenCalledWith(TENANT_ID, -2048)
+    expect(mockRelease).not.toHaveBeenCalled()
+  })
 })

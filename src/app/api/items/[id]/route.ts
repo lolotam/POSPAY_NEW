@@ -178,9 +178,12 @@ export async function PUT(
         // no longer clears the image). null or "" removes it; another url
         // replaces it. The image taken off is released after the commit.
         const nextImageUrl = imageUrl === undefined ? currentItem.imageUrl : (imageUrl || null)
+        // A removal also clears a size an older update left behind on a row
+        // without an image (PR #250 review, P2).
         const imageChanged = nextImageUrl !== currentItem.imageUrl
-        if (imageChanged && currentItem.imageUrl) {
-          releasedImage = { url: currentItem.imageUrl, size: currentItem.imageSize || 0 }
+          || (imageUrl !== undefined && !imageUrl && currentItem.imageSize != null)
+        if (imageChanged && (currentItem.imageUrl || currentItem.imageSize)) {
+          releasedImage = { url: currentItem.imageUrl ?? '', size: currentItem.imageSize || 0 }
         }
 
         // Optimistic locking - check if record was modified since client fetched it
@@ -413,8 +416,23 @@ export async function PUT(
     })
     const released = releasedImage as { url: string; size: number } | null
     if (released) {
-      if (released.size) adjustFileStorage(session!.user.tenantId, -released.size).catch(() => {})
-      await deleteObjectIfUnreferenced(session!.user.tenantId, released.url, session!.user.tenantSlug, 'items.image_update').catch(() => {})
+      if (released.size) {
+        await adjustFileStorage(session!.user.tenantId, -released.size)
+          .catch((err) => logError('api/items/[id] storage counter', err))
+      }
+      if (released.url) {
+        // The image route stores every image of an item under one key, so a new
+        // upload can name the very object released here. Both lock the row of
+        // the item: the release looks again under the lock and keeps an object
+        // the row names by then (PR #250 review, P1).
+        await withTenant(session!, async (db) => {
+          const [row] = await db.select({ imageUrl: items.imageUrl }).from(items)
+            .where(and(eq(items.id, id), eq(items.tenantId, session!.user.tenantId)))
+            .for('update')
+          if (row?.imageUrl === released.url) return
+          await deleteObjectIfUnreferenced(session!.user.tenantId, released.url, session!.user.tenantSlug, 'items.image_update')
+        }).catch((err) => logError('api/items/[id] image release', err))
+      }
     }
     return response
   } catch (error) {
