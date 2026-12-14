@@ -16,6 +16,7 @@ docs/pospay/user-journeys/
 │   ├── users-and-roles.md        الموظفين والأدوار
 │   └── subscription.md           الاشتراك والفوترة
 ├── retail/                (التجزئة)
+│   └── baseline.md · stock-transfers-and-stocktakes.md
 ├── supermarket/           (السوبرماركت)
 ├── restaurant/            (المطعم)
 │   ├── baseline.md · menu-management.md · pos-and-orders.md · tables-and-reservations.md
