@@ -59,6 +59,108 @@ export interface CascadeDeleteTenantOptions {
   deleteStaffDocuments?: boolean
 }
 
+/**
+ * Tenant tables that name a member of the staff (or one of the tables below)
+ * through a NOT deferrable NO ACTION foreign key, and that no earlier step of
+ * this helper removes. They are deleted first, children before parents, so
+ * the explicit steps that follow (and the removal of the users) find no row
+ * that still points at them. Generated from the catalogue of the migrated
+ * schema; the guard test delete-tenant-fk-coverage.pglite.test.ts keeps it
+ * honest. Guarded tables (immutable ledgers, the salon performer shares) are
+ * never listed here.
+ */
+export const EARLY_TENANT_TABLES = [
+  'advance_recovery_records',
+  'ai_chat_messages',
+  'ai_error_logs',
+  'collections',
+  'dealer_payments',
+  'dealer_allocations',
+  'dealership_inspections',
+  'document_comments',
+  'dunnings',
+  'employee_advances',
+  'salary_slips',
+  'employee_profiles',
+  'file_audit_logs',
+  'file_versions',
+  'files',
+  'item_batches',
+  'item_cost_history',
+  'serial_number_movements',
+  'item_serial_numbers',
+  'item_supplier_costs',
+  'label_templates',
+  'notification_logs',
+  'notification_templates',
+  'pos_closing_entries',
+  'pos_closing_reconciliation',
+  'pos_opening_balances',
+  'refunds',
+  'test_drives',
+  'vehicle_sale_details',
+  'trade_in_vehicles',
+  'vehicle_warranties',
+  'vehicle_documents',
+  'vehicle_imports',
+  'vehicle_expenses',
+  'vehicle_inventory',
+  'pos_profile_item_groups',
+  'pos_profile_payment_methods',
+  'pos_profile_users',
+  'purchase_receipt_items',
+  'purchase_order_items',
+  'purchase_receipts',
+  'supplier_quotations',
+  'purchase_orders',
+  'purchase_payments',
+  'purchase_requisitions',
+  'recurring_journal_templates',
+  'restaurant_order_item_voids',
+  'table_group_members',
+  'sales_order_items',
+  'sales_orders',
+  'saved_reports',
+  'staff_chat_conversations',
+  'staff_chat_messages',
+  'staff_chat_participants',
+  'stock_take_items',
+  'stock_takes',
+  'stock_transfer_items',
+  'stock_transfers',
+  'supplier_balance_audit',
+  'user_warehouses',
+  'waste_log',
+  'workspace_configs',
+  'warehouse_stock',
+] as const
+
+/**
+ * The register shift and its profile: the opening entry is named by the
+ * sales and the payments, and the profile by the opening entry, so they go
+ * right after the sales, and before the customers that a profile names as
+ * its default customer.
+ */
+export const SHIFT_AND_PROFILE_TABLES = [
+  'pos_opening_entries',
+  'pos_profiles',
+  'table_groups',
+] as const
+
+/** A file of the company is linked from another company: erasing it would cascade into that company. */
+export class CrossTenantFileLinkError extends Error {
+  constructor(tenantId: string) {
+    super('Files of company ' + tenantId + ' are linked from another company')
+    this.name = 'CrossTenantFileLinkError'
+  }
+}
+
+async function deleteTenantRows(tx: { execute: (query: ReturnType<typeof sql>) => Promise<unknown> }, tables: readonly string[], tenantId: string) {
+  for (const table of tables) {
+    await tx.execute(sql`DELETE FROM ${sql.identifier(table)} WHERE tenant_id = ${tenantId}`)
+  }
+}
+
 export async function cascadeDeleteTenant(
   tenantId: string,
   options: CascadeDeleteTenantOptions = {},
@@ -117,6 +219,30 @@ export async function cascadeDeleteTenant(
     // disappear with the company. The rows that wait for a person block the
     // deletion until a person settled them.
     await assertNoUnsettledOnlinePayments(tx, tenantId)
+
+    // The context of the company is set before the first delete: several of
+    // the tables below carry a FORCED policy, and a statement without the
+    // context of the company would remove nothing and then trip a foreign key.
+    const scopedTx = tx as unknown as TenantDb
+    await setTenantContextInTransaction(scopedTx, tenantId)
+
+    // A file of the company that another company links (a version, an audit
+    // row, an inspection photo, a collection member, or a file that names it
+    // as its latest version, original or folder) would be removed or unlinked
+    // in that company by the ON DELETE rules of the files. The guard of the
+    // files (migration 0161) locks each file of the company and reads the
+    // links of every company, so a link added meanwhile waits for the lock;
+    // the erasure is refused instead.
+    const linked = await tx.execute(sql`
+      SELECT 1 FROM files f
+       WHERE f.tenant_id = ${tenantId} AND public.pospay_file_row_has_foreign_dependencies(f.id)
+       LIMIT 1`)
+    if ((linked as unknown as { rows: unknown[] }).rows.length > 0) throw new CrossTenantFileLinkError(tenantId)
+
+    // 0. The rows that name the staff, children before parents. The members of
+    // a collection carry no tenant column: they go through their collection.
+    await tx.execute(sql`DELETE FROM collection_files WHERE collection_id IN (SELECT id FROM collections WHERE tenant_id = ${tenantId})`)
+    await deleteTenantRows(tx, EARLY_TENANT_TABLES, tenantId)
 
     // 1. Inspection data
     await tx.delete(inspectionPhotos).where(
@@ -226,15 +352,16 @@ export async function cascadeDeleteTenant(
     await tx.delete(payments).where(eq(payments.tenantId, tenantId))
     await tx.delete(saleItems).where(eq(saleItems.tenantId, tenantId))
     await tx.delete(sales).where(eq(sales.tenantId, tenantId))
+    await deleteTenantRows(tx, SHIFT_AND_PROFILE_TABLES, tenantId)
 
-    // 12. Work order data
+    // 12. Work order data. The core returns and the appointments name the
+    // work orders (and the appointments the vehicles), so they go first.
+    await tx.delete(coreReturns).where(eq(coreReturns.tenantId, tenantId))
+    await tx.delete(appointments).where(eq(appointments.tenantId, tenantId))
     await tx.delete(workOrderAssignmentHistory).where(eq(workOrderAssignmentHistory.tenantId, tenantId))
     await tx.delete(workOrderParts).where(eq(workOrderParts.tenantId, tenantId))
     await tx.delete(workOrderServices).where(eq(workOrderServices.tenantId, tenantId))
     await tx.delete(workOrders).where(eq(workOrders.tenantId, tenantId))
-
-    // 13. Core returns
-    await tx.delete(coreReturns).where(eq(coreReturns.tenantId, tenantId))
 
     // 14. Vehicles
     await tx.delete(vehicleOwnershipHistory).where(eq(vehicleOwnershipHistory.tenantId, tenantId))
@@ -243,9 +370,6 @@ export async function cascadeDeleteTenant(
       sql`${vehicleTypeDiagramViews.vehicleTypeId} IN (SELECT id FROM ${vehicleTypes} WHERE tenant_id = ${tenantId})`
     )
     await tx.delete(vehicleTypes).where(eq(vehicleTypes.tenantId, tenantId))
-
-    // 15. Appointments
-    await tx.delete(appointments).where(eq(appointments.tenantId, tenantId))
 
     // 16. Services
     await tx.delete(laborGuides).where(eq(laborGuides.tenantId, tenantId))
@@ -281,14 +405,18 @@ export async function cascadeDeleteTenant(
     // with them: the cleanup trigger of the station removes the inbox record
     // of a claim, and the guard of the individual removal is never called
     // here (the erasure of a company is not the removal of a document).
-    const scopedTx = tx as unknown as TenantDb
-    await setTenantContextInTransaction(scopedTx, tenantId)
-
+    // The context of the company was set at the start of the transaction.
     await tx.delete(staffDocumentReminders).where(eq(staffDocumentReminders.tenantId, tenantId))
     await tx.delete(staffDocuments).where(eq(staffDocuments.tenantId, tenantId))
 
     // 22. Users
     await tx.delete(users).where(eq(users.tenantId, tenantId))
+
+    // The dealers (named by the users, removed above) name a warehouse; the
+    // warehouses are named by the stock, the movements, the sales and the
+    // register profiles, all removed above.
+    await tx.execute(sql`DELETE FROM dealers WHERE tenant_id = ${tenantId}`)
+    await tx.execute(sql`DELETE FROM warehouses WHERE tenant_id = ${tenantId}`)
 
     // 23. Tenant usage
     await tx.delete(tenantUsage).where(eq(tenantUsage.tenantId, tenantId))
