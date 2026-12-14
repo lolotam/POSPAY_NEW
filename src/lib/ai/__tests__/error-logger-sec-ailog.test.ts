@@ -332,3 +332,68 @@ describe('SEC-AILOG round 4', () => {
     expect(mockGenerateText).not.toHaveBeenCalled()
   })
 })
+
+describe('SEC-AILOG round 4 follow-up', () => {
+  it('follow-up 1 removes every params line of a repeated block', () => {
+    const sanitized = sanitizeErrorMessage('boom\nparams: one\nparams: two')
+
+    expect(sanitized).not.toContain('one')
+    expect(sanitized).not.toContain('two')
+  })
+
+  it('follow-up 2 withholds a statement keyword whose quote opens the next line', () => {
+    expect(sanitizeErrorMessage("SELECT\n'x'")).toBe('(message withheld: it quotes SQL)')
+  })
+
+  it('follow-up 2 keeps a params block until a known Postgres field', () => {
+    const sanitized = sanitizeErrorMessage('boom\nparams: one\nEmail: example.test')
+
+    expect(sanitized).not.toContain('example.test')
+    expect(sanitizeErrorMessage('boom\nparams: one\ndetail: Key (email)=(a@b.c)')).toContain('detail:')
+  })
+
+  it('follow-up 3 cuts the query of an IPv6 url and of a bare query string', () => {
+    expect(sanitizeErrorMessage('boom http://[::1]/reset-password?token=example')).toBe('boom http://[::1]/reset-password')
+    expect(sanitizeErrorMessage('boom ?note=(sample)&token=example')).not.toContain('token=example')
+  })
+
+  it('follow-up 4 reads no frames when the header is only a prefix of the stack', () => {
+    const error = new Error('boom')
+    error.stack = 'Error: booming\n    at app (x.ts:1:2)'
+
+    expect(sanitizeError(error).stack).toBeUndefined()
+  })
+
+  it('follow-up 5 does not throw when the constructor getter of the error throws', () => {
+    const error = Object.assign(new Error('boom'), { query: 'select 1 from a', params: [] })
+    Object.defineProperty(error, 'constructor', {
+      get() {
+        throw new Error('constructor is a trap')
+      },
+    })
+
+    expect(() => sanitizeError(error)).not.toThrow()
+    expect(sanitizeError(error).message).toContain('Database error')
+  })
+
+  it('follow-up 6 keeps a plain bug-report title that quotes a word', () => {
+    expect(sanitizeErrorMessage("Can't select 'Cash' on checkout")).toBe("Can't select 'Cash' on checkout")
+    expect(sanitizeErrorMessage("Cannot delete 'x' from cart")).toBe("Cannot delete 'x' from cart")
+  })
+
+  it('follow-up 6 still withholds the titles that quote a statement', () => {
+    expect(sanitizeErrorMessage("SELECT 'x'")).toBe('(message withheld: it quotes SQL)')
+    expect(sanitizeErrorMessage('select * from users')).toBe('(message withheld: it quotes SQL)')
+    expect(sanitizeErrorMessage('delete from users where id = 1')).toBe('(message withheld: it quotes SQL)')
+    expect(sanitizeErrorMessage("SELECT\n'x'")).toBe('(message withheld: it quotes SQL)')
+    expect(sanitizeErrorMessage('bad: SELECT name FROM users WHERE id = 7')).toBe('(message withheld: it quotes SQL)')
+  })
+
+  it('follow-up 6 keeps its scan linear on a hostile labelled text', () => {
+    const hostile = ('a: select "x" from b\n').repeat(20_000)
+    const started = Date.now()
+    sanitizeErrorMessage(hostile)
+    expect(Date.now() - started).toBeLessThan(200)
+  })
+})
+

@@ -38,9 +38,11 @@ const UNPRINTABLE = '(unprintable thrown value)'
 // reference) is withheld. The segment runs to the next slash or space, so no
 // part of the token is left behind.
 const TOKEN_PATH = /\/(invites|invite|reset-password|verify-email|pay)\/[^\s/]+/g
-// A url inside a text: it stops at a space, a quote or a closing bracket, so
-// the punctuation that follows it in the text stays where it is.
-const EMBEDDED_URL = /https?:\/\/[^\s<>"'`)\]]+/gi
+// A url inside a text: it runs to the next space or quote, so a query that
+// holds parentheses or brackets (an IPv6 host, "?note=(x)") is read whole.
+const EMBEDDED_URL = /https?:\/\/[^\s<>"'`]+/gi
+// A query or a fragment that is not part of a url is cut up to the next space.
+const QUERY_RUN = /[?#]\S*/g
 
 // SEC-AILOG M6: the only fields of a browser info that may be stored.
 const BROWSER_FIELDS = ['userAgent', 'language', 'platform', 'screen', 'viewport', 'timezone'] as const
@@ -87,11 +89,19 @@ function chainOf(error: unknown): unknown[] {
   return chain
 }
 
-/** The class of a link, read from its constructor: its name may be the generic one. */
+/**
+ * The class of a link, read from its constructor: its name may be the generic
+ * one. The read is guarded: an error-like value may define `constructor` or
+ * `name` as a getter that throws, and the logger must not throw with it.
+ */
 function classNameOf(link: unknown): string {
-  const ctor = (link as { constructor?: unknown } | null)?.constructor
-  const name = typeof ctor === 'function' ? (ctor as { name?: unknown }).name : undefined
-  return typeof name === 'string' && name ? name : 'Error'
+  try {
+    const ctor = (link as { constructor?: unknown } | null)?.constructor
+    const name = typeof ctor === 'function' ? (ctor as { name?: unknown }).name : undefined
+    return typeof name === 'string' && name ? name : 'Error'
+  } catch {
+    return 'Error'
+  }
 }
 
 function isDatabaseError(link: unknown): boolean {
@@ -156,29 +166,33 @@ export function sanitizeErrorMessage(message: string): string {
 }
 
 const PARAMS_LINE = /^\s*params:/i
-const NEW_FIELD_LINE = /^[A-Za-z][A-Za-z0-9_ .-]*:/
+// The labelled fields Postgres writes next to the text of an error: only one
+// of them ends a params block, every other line belongs to the block.
+const PG_FIELD_LINE = /^\s*(code|detail|hint|where|schema|table|column|constraint):/i
 
 /**
- * Removes a params block: the line that starts it and every line that
- * continues it (an indented line, a line inside a value whose quote is still
- * open, any line that does not start a new labelled field at column 0).
+ * Removes a params block: every params line, wherever it stands, and every
+ * line that follows it until one of the labelled Postgres fields, or the end
+ * of the text. A line inside a value whose quote is still open belongs to
+ * the block even when it reads like a field.
  */
 function dropParamsBlocks(text: string): string {
   const kept: string[] = []
   let inBlock = false
   let quote: string | null = null
   for (const line of text.split('\n')) {
-    if (!inBlock) {
-      if (PARAMS_LINE.test(line)) {
-        inBlock = true
-        quote = quoteAfter(line, null)
-      } else {
-        kept.push(line)
-      }
+    if (PARAMS_LINE.test(line)) {
+      inBlock = true
+      quote = quoteAfter(line, quote)
       continue
     }
-    if (quote === null && NEW_FIELD_LINE.test(line)) {
+    if (!inBlock) {
+      kept.push(line)
+      continue
+    }
+    if (quote === null && PG_FIELD_LINE.test(line)) {
       inBlock = false
+      quote = null
       kept.push(line)
       continue
     }
@@ -208,41 +222,84 @@ function quoteAfter(line: string, open: string | null): string | null {
 const STATEMENT_WORDS = new Set(['select', 'insert', 'update', 'delete', 'with'])
 const CLAUSE_WORDS = new Set(['from', 'into', 'set', 'values', 'where', 'returning', 'join'])
 const SQL_PUNCTUATION = new Set(["'", '"', '`', '*'])
+/** How many words may stand between a statement keyword and its clause word. */
+const MAX_CLAUSE_GAP = 3
+/** How far back the label of a field may run before its colon. */
+const MAX_LABEL = 64
 
 /**
- * Whether the text reads as SQL: one statement keyword and one clause
- * keyword, or one statement keyword followed by what only a statement has (a
- * quoted literal, a star, a placeholder). The words are read one by one, so
- * the scan is linear and nothing backtracks.
+ * Whether the text reads as SQL.
+ *
+ * A statement keyword counts only when it opens the text, a line or a labelled
+ * field ("bad: SELECT ..."), so a keyword inside a sentence stays prose:
+ * "Cannot delete 'x' from cart" and "Can't select 'Cash' on checkout" are bug
+ * reports, not statements. From such a keyword the text is SQL when:
+ *   - what follows it, blanks and new lines included, is a quote, a star or a
+ *     placeholder ("SELECT 'x'", "SELECT\n'x'", "select *", "select $1"); or
+ *   - a clause word follows it within MAX_CLAUSE_GAP words, and that clause
+ *     word is followed by a name, a quoted name, a star or an opening
+ *     parenthesis ("from users", "where id = 1", "into t (...)").
+ * An apostrophe inside a word is never that quote: the quote has to follow
+ * the keyword itself. The words are read one by one and every look-around is
+ * one bounded scan, so the pass is linear and nothing backtracks.
  */
 function looksLikeSql(text: string): boolean {
-  let statement = false
-  let clause = false
   const lower = text.toLowerCase()
   const words = /[a-z_]+/g
+  let statementOpen = false
+  let gap = 0
   for (;;) {
     const match = words.exec(lower)
     if (!match) break
     const word = match[0]
+    const start = match.index
     if (STATEMENT_WORDS.has(word)) {
-      statement = true
-      if (startsSqlToken(lower, match.index + word.length)) return true
-    } else if (statement && CLAUSE_WORDS.has(word)) {
-      clause = true
+      if (!opensStatement(text, start)) continue
+      if (startsSqlToken(text, start + word.length)) return true
+      statementOpen = true
+      gap = 0
+      continue
     }
-    if (statement && clause) return true
+    if (!statementOpen) continue
+    if (CLAUSE_WORDS.has(word)) {
+      if (gap <= MAX_CLAUSE_GAP && startsClause(text, start + word.length)) return true
+      statementOpen = false
+      continue
+    }
+    gap++
   }
   return false
+}
+
+/** Whether a statement keyword opens the text, a line or a labelled field. */
+function opensStatement(text: string, index: number): boolean {
+  let before = index - 1
+  while (before >= 0 && (text[before] === ' ' || text[before] === '\t')) before--
+  if (before < 0 || text[before] === '\n') return true
+  if (text[before] !== ':') return false
+  let label = before - 1
+  while (label >= 0 && before - label <= MAX_LABEL && /[A-Za-z0-9_ .-]/.test(text[label])) label--
+  return label < before - 1
 }
 
 /** Whether what follows a statement keyword belongs to a statement, not to prose. */
 function startsSqlToken(text: string, from: number): boolean {
   let index = from
-  while (index < text.length && (text[index] === ' ' || text[index] === '\t')) index++
+  while (index < text.length && /\s/.test(text[index])) index++
   const next = text[index]
   if (next === undefined) return false
   if (SQL_PUNCTUATION.has(next)) return true
   return next === '$' && /[0-9]/.test(text[index + 1] ?? '')
+}
+
+/** Whether what follows a clause word reads as a clause: a name, a quoted name, a star or a parenthesis. */
+function startsClause(text: string, from: number): boolean {
+  let index = from
+  while (index < text.length && /\s/.test(text[index])) index++
+  const next = text[index]
+  if (next === undefined) return false
+  if (next === '"' || next === '`' || next === '*' || next === '(') return true
+  return /[A-Za-z_]/.test(next)
 }
 
 /**
@@ -255,9 +312,13 @@ function startsSqlToken(text: string, from: number): boolean {
 function framesOf(error: Error): string[] {
   const stack = error.stack
   if (!stack) return []
+  // The header has to be the whole first line: "Error: booming" is not the
+  // header of a message that says "boom".
   const header = `${error.name}: ${error.message}`
   if (!stack.startsWith(header)) return []
-  return cap(stack.slice(header.length))
+  const body = stack.slice(header.length)
+  if (body !== '' && !body.startsWith('\n')) return []
+  return cap(body)
     .split('\n')
     .filter((line) => /^ {4}at \S/.test(line))
     .slice(0, 30)
@@ -317,7 +378,8 @@ export function sanitizeUrlsInText(text: string): string {
     .map((line) =>
       line
         .replace(EMBEDDED_URL, (url) => sanitizeUrl(url) ?? '')
-        .replace(TOKEN_PATH, '/$1/(token)'),
+        .replace(TOKEN_PATH, '/$1/(token)')
+        .replace(QUERY_RUN, ''),
     )
     .join('\n')
 }
