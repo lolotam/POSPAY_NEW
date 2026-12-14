@@ -1,6 +1,6 @@
 import { test, expect, Page, BrowserContext } from '@playwright/test'
 import {
-  BUSINESS_TYPES,
+  SETUP_BUSINESS_TYPES,
   getTestConfig,
   saveUIState,
   loadUIState,
@@ -28,7 +28,7 @@ test.describe('UI — Register & Login (All Business Types)', () => {
     }
   })
 
-  BUSINESS_TYPES.forEach((type, idx) => {
+  SETUP_BUSINESS_TYPES.forEach((type, idx) => {
     test.describe.serial(`Register & Login ${type}`, () => {
       let page: Page
       let ctx: BrowserContext
@@ -53,6 +53,10 @@ test.describe('UI — Register & Login (All Business Types)', () => {
 
       test(`REG-${type}-001: Register account via API`, async () => {
         const res = await page.request.post('/api/register', {
+          // Registration allows five accounts an hour from one address, and
+          // the setup registers one account per business type. Each type
+          // registers from its own address in the documentation range.
+          headers: { 'X-Forwarded-For': `198.51.100.${idx + 1}` },
           data: {
             fullName: config.fullName,
             email: config.email,

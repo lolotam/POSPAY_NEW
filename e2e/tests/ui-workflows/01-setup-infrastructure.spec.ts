@@ -1,6 +1,6 @@
 import { test, expect, Page, BrowserContext } from '@playwright/test'
 import {
-  BUSINESS_TYPES,
+  SETUP_BUSINESS_TYPES,
   BusinessType,
   getTestConfig,
   loadUIState,
@@ -19,7 +19,7 @@ import {
 test.describe('UI — Setup Infrastructure (All Business Types)', () => {
   test.setTimeout(600_000)
 
-  BUSINESS_TYPES.forEach((type, idx) => {
+  SETUP_BUSINESS_TYPES.forEach((type, idx) => {
     test.describe.serial(`Setup ${type}`, () => {
       let page: Page
       let ctx: BrowserContext
