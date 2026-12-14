@@ -744,7 +744,8 @@ async function handleShip(db: any, session: any, transfer: any, userId: string) 
 // shortfall is exact and matches what the columns store.
 const toMilli = (value: string | number) => Math.round(Number(value) * 1000)
 
-type ReceiptLine = { shippedMilli: number; receivedMilli: number; missingSerialIds: string[] }
+/** missingSerialIds is null when the receipt did not name them at all (a client without the picker). */
+type ReceiptLine = { shippedMilli: number; receivedMilli: number; missingSerialIds: string[] | null }
 
 /**
  * STW-5: the received quantity of each line, keyed by the id of the line. A
@@ -755,7 +756,7 @@ type ReceiptLine = { shippedMilli: number; receivedMilli: number; missingSerialI
 function resolveReceipt(lines: any[], receivedItems: any[] | undefined): Map<string, ReceiptLine> | string {
   const receipt = new Map<string, ReceiptLine>()
   for (const line of lines) {
-    receipt.set(line.id, { shippedMilli: toMilli(line.quantity), receivedMilli: toMilli(line.quantity), missingSerialIds: [] })
+    receipt.set(line.id, { shippedMilli: toMilli(line.quantity), receivedMilli: toMilli(line.quantity), missingSerialIds: null })
   }
   const named = new Set<string>()
   const entries = receivedItems ?? []
@@ -764,7 +765,7 @@ function resolveReceipt(lines: any[], receivedItems: any[] | undefined): Map<str
     if (!line) return 'A received line does not belong to this transfer'
     if (named.has(entry.transferItemId)) return 'A line is received more than once'
     line.receivedMilli = toMilli(entry.receivedQuantity)
-    line.missingSerialIds = entry.missingSerialNumberIds ?? []
+    line.missingSerialIds = entry.missingSerialNumberIds ?? null
     named.add(entry.transferItemId)
   }
   for (const entry of entries.filter((r) => !r.transferItemId && r.itemId)) {
@@ -772,7 +773,7 @@ function resolveReceipt(lines: any[], receivedItems: any[] | undefined): Map<str
     if (matches.length !== 1) return 'A received item matches more than one line: name the line'
     if (named.has(matches[0].id)) return 'A line is received more than once'
     receipt.get(matches[0].id)!.receivedMilli = toMilli(entry.receivedQuantity)
-    receipt.get(matches[0].id)!.missingSerialIds = entry.missingSerialNumberIds ?? []
+    receipt.get(matches[0].id)!.missingSerialIds = entry.missingSerialNumberIds ?? null
     named.add(matches[0].id)
   }
   return receipt
@@ -794,7 +795,7 @@ function missingSerialsRefusal(
   line: ReceiptLine,
 ): { error: string; code: string } | null {
   const shipped: string[] = transferItem.serialNumberIds ?? []
-  const missing = line.missingSerialIds
+  const missing = line.missingSerialIds ?? []
   const shortMilli = line.shippedMilli - line.receivedMilli
   if (missing.length === 0 && shortMilli <= 0) return null
   if (shortMilli <= 0) {
@@ -807,6 +808,13 @@ function missingSerialsRefusal(
   }
   if (shortMilli % 1000 !== 0) {
     return { error: 'A serial-tracked item arrives short by whole units', code: 'SERIAL_SHORTFALL_MISMATCH' }
+  }
+  // A receipt without the field comes from a client that cannot name serials:
+  // it is refused even when an unserialized unit could explain the shortfall,
+  // so a lost serial never stays available by omission. An explicit empty
+  // list says the lost units were the unserialized ones.
+  if (line.missingSerialIds === null && shipped.length > 0) {
+    return { error: 'Name the serial numbers that did not arrive', code: 'SERIAL_SHORTFALL_NAMES_REQUIRED' }
   }
   const shortfall = shortMilli / 1000
   const unserialized = Math.max(0, line.shippedMilli / 1000 - shipped.length)
@@ -1012,22 +1020,23 @@ async function handleReceive(db: any, session: any, transfer: any, receivedItems
         // The serial numbers that did not arrive were moved to the
         // destination when the transfer shipped: they leave its stock as
         // lost, in the transaction of the loss, so none stays available.
-        if (line.missingSerialIds.length > 0) {
+        const missingSerialIds = line.missingSerialIds ?? []
+        if (missingSerialIds.length > 0) {
           const atDestination = await tx.select({ id: itemSerialNumbers.id })
             .from(itemSerialNumbers)
             .where(and(
               eq(itemSerialNumbers.tenantId, session.user.tenantId),
-              inArray(itemSerialNumbers.id, line.missingSerialIds),
+              inArray(itemSerialNumbers.id, missingSerialIds),
               eq(itemSerialNumbers.warehouseId, transfer.toWarehouseId),
               eq(itemSerialNumbers.status, 'available'),
             ))
             .for('update')
-          if (atDestination.length !== line.missingSerialIds.length) {
+          if (atDestination.length !== missingSerialIds.length) {
             throw new Error('VALIDATION:A missing serial number is no longer available at the destination')
           }
           await allocateSerials(scopeOf(session), tx, {
             tenantId: session.user.tenantId,
-            serialNumberIds: line.missingSerialIds,
+            serialNumberIds: missingSerialIds,
             newStatus: 'lost',
             referenceType: TRANSIT_LOSS_REFERENCE,
             referenceId: transfer.id,
@@ -1041,10 +1050,10 @@ async function handleReceive(db: any, session: any, transfer: any, receivedItems
             .from(itemSerialNumbers)
             .where(and(
               eq(itemSerialNumbers.tenantId, session.user.tenantId),
-              inArray(itemSerialNumbers.id, line.missingSerialIds),
+              inArray(itemSerialNumbers.id, missingSerialIds),
               eq(itemSerialNumbers.status, 'lost'),
             ))
-          if (marked.length !== line.missingSerialIds.length) {
+          if (marked.length !== missingSerialIds.length) {
             throw new Error('VALIDATION:A missing serial number is outside the branches you can change')
           }
         }

@@ -404,7 +404,7 @@ describe('a short receipt of a stock transfer is a transit loss (PGlite)', () =>
     const { id, line } = await newTransfer('3.000', { itemId: SERIAL_ITEM })
     const serials = await shipSerials(line, 2)
 
-    const none = await receive(id, { receivedItems: [{ transferItemId: line, receivedQuantity: 1 }], shortfallReason: 'Lost' })
+    const none = await receive(id, { receivedItems: [{ transferItemId: line, receivedQuantity: 1, missingSerialNumberIds: [] }], shortfallReason: 'Lost' })
     expect(none.status).toBe(400)
     expect((await none.json()).error).toContain('between 1 and 2')
 
@@ -431,6 +431,35 @@ describe('a short receipt of a stock transfer is a transit loss (PGlite)', () =>
       shortfallReason: 'Lost',
     })
     expect((await fraction.json()).code).toBe('SERIAL_SHORTFALL_MISMATCH')
+    expect((await readTransfer(id)).transfer.status).toBe('in_transit')
+  })
+
+  it('refuses a mixed line without names even when an unserialized unit could explain the shortfall', async () => {
+    // 3 shipped, 2 with a serial, 1 short: zero names would fit the count.
+    const { id, line } = await newTransfer('3.000', { itemId: SERIAL_ITEM })
+    const serials = await shipSerials(line, 2)
+
+    const omitted = await receive(id, { receivedItems: [{ transferItemId: line, receivedQuantity: 2 }], shortfallReason: 'Lost' })
+    expect(omitted.status).toBe(400)
+    expect((await omitted.json()).code).toBe('SERIAL_SHORTFALL_NAMES_REQUIRED')
+    expect((await readTransfer(id)).transfer.status).toBe('in_transit')
+
+    // An explicit empty list says the lost unit was the unserialized one.
+    const res = await receive(id, {
+      receivedItems: [{ transferItemId: line, receivedQuantity: 2, missingSerialNumberIds: [] }],
+      shortfallReason: 'Lost',
+    })
+    expect(res.status).toBe(200)
+    expect([...(await serialState(serials)).values()]).toEqual(['available', 'available'])
+  })
+
+  it('refuses a received entry that names no line', async () => {
+    const { id, line } = await newTransfer('3.000', { itemId: SERIAL_ITEM })
+    const serials = await shipSerials(line, 3)
+
+    const res = await receive(id, { receivedItems: [{ receivedQuantity: 2, missingSerialNumberIds: [serials[0]] }], shortfallReason: 'Lost' })
+
+    expect(res.status).toBe(400)
     expect((await readTransfer(id)).transfer.status).toBe('in_transit')
   })
 
