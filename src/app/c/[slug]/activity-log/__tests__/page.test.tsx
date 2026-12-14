@@ -201,11 +201,14 @@ function createFetchMock(
   })
 }
 
-function renderPage() {
+function renderPage(locale: 'en' | 'ar' = 'en') {
   return render(
-    <CompanyContextProvider value={KWD_COMPANY}>
-      <ActivityLogPage />
+    <CompanyContextProvider value={{ ...KWD_COMPANY, locale }}>
+      <div dir={locale === 'ar' ? 'rtl' : 'ltr'}>
+        <ActivityLogPage />
+      </div>
     </CompanyContextProvider>,
+    { locale },
   )
 }
 
@@ -235,6 +238,31 @@ describe('ActivityLogPage', () => {
   afterEach(() => {
     jest.useRealTimers()
     global.fetch = originalFetch
+  })
+
+  it.each([
+    ['en', 'sales order', 'POS shift', 'POS shift closing', 'supplier quotation'],
+    ['ar', 'أمر بيع', 'وردية نقطة البيع', 'إغلاق وردية نقطة البيع', 'عرض سعر مورد'],
+  ] as const)('localizes activity entity types in %s', async (locale, ...labels) => {
+    const entityTypes = ['sales_order', 'pos_shift', 'pos_shift_close', 'supplier-quotation', 'custom_entity']
+    global.fetch = createFetchMock(async () => ({
+      ok: true,
+      json: async () => ({
+        ...PAGE_1_RESPONSE,
+        logs: entityTypes.map((entityType) => ({
+          ...PAGE_1_RESPONSE.logs[0],
+          id: entityType,
+          entityType,
+        })),
+      }),
+    }) as Response)
+
+    renderPage(locale)
+
+    for (const label of labels) {
+      expect(await screen.findByText(label, { selector: 'span' })).toBeVisible()
+    }
+    expect(screen.getByText('custom entity')).toBeVisible()
   })
 
   it('shows initial loading state, fetches users and logs, and renders activity entries', async () => {

@@ -1669,7 +1669,7 @@ export default function PurchaseOrderDetailPage() {
                   <span className="font-medium text-pp-fg">{t('purchaseOrders.detail.receivingHistory')}</span>
                   {receipts.length > 0 && (
                     <span className="text-xs bg-pp-info-soft text-pp-info px-2 py-0.5 rounded-full">
-                      {t('purchaseOrders.detail.receiptsCount', { count: receipts.filter(r => r.status === 'completed').length, countText: String(receipts.filter(r => r.status === 'completed').length) })}
+                      {t('purchaseOrders.detail.receiptsCount', { count: receipts.filter(r => r.status === 'completed').length, countText: formatting.formatCount(receipts.filter(r => r.status === 'completed').length) })}
                     </span>
                   )}
                 </div>
@@ -1700,10 +1700,10 @@ export default function PurchaseOrderDetailPage() {
                                 {receipt.status === 'completed' ? tUi('status.completed') : receipt.status === 'cancelled' ? tUi('status.cancelled') : tUi('status.draft')}
                               </span>
                             </div>
-                            <span className="text-xs text-pp-fg-muted">{formatDate(receipt.receiptDate)}</span>
+                            <span className="text-xs text-pp-fg-muted">{formatting.formatCivilDate(receipt.receiptDate)}</span>
                           </div>
                           <div className="flex flex-wrap items-center gap-4 text-xs text-pp-fg-muted">
-                            <span>{t('purchaseOrders.detail.receiptItems', { count: receipt.totalItems, countText: String(receipt.totalItems) })}</span>
+                            <span>{t('purchaseOrders.detail.receiptItems', { count: receipt.totalItems, countText: formatting.formatCount(receipt.totalItems) })}</span>
                             <span>{t('purchaseOrders.detail.receiptQty', { qty: formatting.formatQuantity(receipt.totalQtyReceived) })}</span>
                             {receipt.receivedByName && <span>{t('purchaseOrders.detail.receiptBy', { name: receipt.receivedByName })}</span>}
                             {receipt.supplierInvoiceNo && <span>{t('purchaseOrders.detail.receiptInvoicePrefix')} <bdi dir="ltr">{receipt.supplierInvoiceNo}</bdi></span>}

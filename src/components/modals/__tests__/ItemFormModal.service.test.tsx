@@ -87,6 +87,24 @@ describe('ItemFormModal service kind toggle', () => {
     global.fetch = originalFetch
   })
 
+  it.each([
+    ['en', 'Name', 'SKU', 'Inventory', 'Unit', 'Pieces (pcs)'],
+    ['ar', 'الاسم', 'رمز الصنف', 'المخزون', 'وحدة القياس', 'قطعة'],
+  ] as const)('associates labels and presents units in %s', async (locale, name, sku, inventory, unit, pieces) => {
+    const user = userEvent.setup({ delay: null })
+    render(
+      <CompanyContextProvider value={SALON_COMPANY}>
+        <ItemFormModal isOpen={true} onClose={jest.fn()} onSaved={jest.fn()} editItem={null} />
+      </CompanyContextProvider>,
+      { locale },
+    )
+    expect(screen.getByRole('textbox', { name: new RegExp(name) })).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: sku })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: inventory }))
+    expect(screen.getByLabelText(unit)).toHaveValue('pcs')
+    expect(screen.getByRole('option', { name: pieces })).toHaveValue('pcs')
+  })
+
   it('shows duration and hides stock, batch, and serial fields when switching to service', async () => {
     const user = userEvent.setup({ delay: null })
 

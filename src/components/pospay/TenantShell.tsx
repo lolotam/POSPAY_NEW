@@ -127,6 +127,7 @@ export function TenantShell({
   const { theme, setTheme } = useTheme()
   const chatStore = useChatStore()
   const tNav = useTranslations('nav')
+  const tRoles = useTranslations('settings.staff.roles')
   const navLabel = (english: string) => translateNavLabel(tNav, english)
 
   // One module-access lookup feeds every navigation surface.
@@ -186,6 +187,7 @@ export function TenantShell({
   const basePath = `/c/${companySlug}`
   const businessType = company?.businessType || session?.user?.businessType
   const userRole = session?.user?.role
+  const roleKey = userRole?.toLowerCase() as Parameters<typeof tRoles>[0] | undefined
   const relativePath = tenantRelativePath(pathname, companySlug)
 
   // The register takes the whole screen: no rail, no sidebar, no page scroll.
@@ -240,15 +242,17 @@ export function TenantShell({
     [activeHref],
   )
 
-  const currentModuleTab = visibleTabs.find((tab) => tab.key === currentModule)
+  const warehouseRoute = relativePath === '/settings/warehouses' || relativePath.startsWith('/settings/warehouses/')
+  const breadcrumbModule = warehouseRoute ? 'stock' : currentModule
+  const currentModuleTab = visibleTabs.find((tab) => tab.key === breadcrumbModule)
   const currentModuleLabel =
     currentModuleTab?.label ??
-    navLabel(MODULE_TABS.find((tab) => tab.key === currentModule)?.label ?? 'Dashboard')
+    navLabel(MODULE_TABS.find((tab) => tab.key === breadcrumbModule)?.label ?? 'Dashboard')
 
   const breadcrumbs: TopBarCrumb[] = [
     // A module crumb is a link only when that module is in the visible tabs.
     currentModuleTab
-      ? { label: currentModuleTab.label, href: `${basePath}${currentModuleTab.href}` }
+      ? { label: warehouseRoute ? tNav('labels.stock') : currentModuleTab.label, href: `${basePath}${currentModuleTab.href}` }
       : { label: currentModuleLabel },
   ]
   if (activeItem) breadcrumbs.push({ label: navLabel(activeItem.label) })
@@ -643,7 +647,7 @@ export function TenantShell({
               </span>
               {userRole ? (
                 <span className="mt-[4px] inline-block rounded-pp-sm bg-pp-accent-soft px-[8px] py-[2px] text-pp-2xs capitalize text-pp-accent-soft-fg">
-                  {userRole}
+                  {roleKey && tRoles.has(roleKey) ? tRoles(roleKey) : userRole}
                 </span>
               ) : null}
               <span className="mt-[4px] block truncate text-pp-xs text-pp-fg-muted">{tenantName}</span>
@@ -748,7 +752,7 @@ export function TenantShell({
       )}
     >
       <GlobalSearch
-        labels={{ placeholder: tNav('searchPlaceholder'), search: tNav('search'), clear: tNav('clearSearch') }}
+        labels={{ search: tNav('search'), clear: tNav('clearSearch') }}
         inputRef={searchFieldRef}
         autoFocus={searchOpen}
         disableShortcut

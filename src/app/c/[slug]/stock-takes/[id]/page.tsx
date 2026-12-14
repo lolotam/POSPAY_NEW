@@ -2,6 +2,7 @@
 
 import { useState, useCallback, useEffect } from 'react'
 import { useTranslations } from 'next-intl'
+import { builtinReasonKey } from '@/components/modals/cancellation-reasons'
 import { compareMoney, mulMoney, roundDecimal } from '@/lib/money'
 import { moneyText } from '@/lib/utils/money-values'
 import Link from 'next/link'
@@ -61,6 +62,7 @@ interface StockTakeDetail {
 
 export default function StockTakeDetailPage() {
   const t = useTranslations('inventory')
+  const tSales = useTranslations('sales')
   const tUi = useTranslations('ui')
   const tCommon = useTranslations('common')
   const tLayout = useTranslations('layout')
@@ -217,6 +219,8 @@ export default function StockTakeDetailPage() {
 
   if (loading) return <PageLoading />
   if (!stockTake) return null
+
+  const cancellationReasonKey = builtinReasonKey(stockTake.cancellationReason)
 
   const status = statusConfig[stockTake.status] || statusConfig.draft
   const isEditable = ['draft', 'in_progress'].includes(stockTake.status)
@@ -380,7 +384,7 @@ export default function StockTakeDetailPage() {
       {stockTake.status === 'cancelled' && stockTake.cancellationReason && (
         <div className="bg-pp-danger-soft border border-pp-danger rounded p-4">
           <h3 className="text-sm font-semibold text-pp-danger mb-1">{t('stockTakes.detail.cancellationReason')}</h3>
-          <p className="text-sm text-pp-danger">{stockTake.cancellationReason}</p>
+          <p className="text-sm text-pp-danger">{cancellationReasonKey ? tSales(cancellationReasonKey) : stockTake.cancellationReason}</p>
         </div>
       )}
 

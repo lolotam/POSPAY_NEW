@@ -3,7 +3,7 @@
 import { useState, useEffect, useMemo } from 'react'
 import { useTranslations } from 'next-intl'
 import { Modal } from '@/components/ui/modal'
-import { BUILTIN_REASONS, restaurantReasonKey } from '@/components/modals/cancellation-reasons'
+import { BUILTIN_REASONS, restaurantReasonKey, salesInvoiceReasonKey } from '@/components/modals/cancellation-reasons'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
 import { AlertTriangle } from 'lucide-react'
 
@@ -23,6 +23,7 @@ interface CancellationReasonModalProps {
   // the callers of that order set it: a layaway or a purchase order of a
   // restaurant tenant keeps the text of the tenant.
   restaurantCaptions?: boolean
+  salesInvoiceCaptions?: boolean
 }
 
 /**
@@ -54,6 +55,7 @@ export function CancellationReasonModal({
   confirmDisabled = false,
   documentType,
   restaurantCaptions = false,
+  salesInvoiceCaptions = false,
 }: CancellationReasonModalProps) {
   const t = useTranslations('sales')
   // The restaurant carries its own reasons (the seed of the setup): they are
@@ -126,13 +128,14 @@ export function CancellationReasonModal({
   }, [isOpen])
   /* eslint-enable react-hooks/set-state-in-effect */
 
-  // Tenant reasons render and submit exactly as the tenant entered them. The
-  // reasons of the order of the restaurant carry their caption; a reason of
-  // another document keeps its own text.
+  // The opted-in document types localize recognized reason captions, preserving
+  // tenant-entered text for unrecognized reasons and submitting the original value.
   const options = useMemo<ReasonOption[]>(() => {
     const base = tenantReasons
       ? tenantReasons.map((reason, index) => {
-          const key = isRestaurantOrder ? restaurantReasonKey(reason) : null
+          const key = isRestaurantOrder
+            ? restaurantReasonKey(reason)
+            : salesInvoiceCaptions ? salesInvoiceReasonKey(reason) : null
           return {
             id: `tenant:${index}`,
             value: reason,
@@ -146,7 +149,7 @@ export function CancellationReasonModal({
       ...base,
       { id: FREE_TEXT_ID, value: '', label: t('cancellation.other'), source: 'builtin', freeText: true },
     ]
-  }, [tenantReasons, builtinOptions, t, isRestaurantOrder])
+  }, [tenantReasons, builtinOptions, t, isRestaurantOrder, salesInvoiceCaptions])
 
   // Derive reason from the selected option and customReason
   const reason = useMemo(() => {

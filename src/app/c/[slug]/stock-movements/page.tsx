@@ -268,6 +268,12 @@ export default function StockMovementsPage() {
             ) : (
               movements.map((movement) => {
                 const refLink = getReferenceLink(movement.referenceType, movement.referenceId)
+                const purchaseSubmission = movement.referenceType === 'purchase' && movement.type === 'in'
+                  ? /^Purchase Invoice (.+) submitted$/.exec(movement.notes ?? '')
+                  : null
+                const notes = purchaseSubmission
+                  ? t('stockMovements.purchaseSubmitted', { invoiceNo: purchaseSubmission[1] })
+                  : movement.notes
                 return (
                   <tr key={movement.id} className="hover:bg-pp-surface-2">
                     <td className="px-4 py-3 text-[12px] md:text-sm whitespace-nowrap text-pp-fg-soft">
@@ -311,8 +317,8 @@ export default function StockMovementsPage() {
                         </span>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-[12px] md:text-sm whitespace-nowrap text-pp-fg-soft max-w-[200px] truncate" title={movement.notes || ''}>
-                      {movement.notes || '-'}
+                    <td className="px-4 py-3 text-[12px] md:text-sm whitespace-nowrap text-pp-fg-soft max-w-[200px] truncate" title={notes || ''}>
+                      {notes || '-'}
                     </td>
                     <td className="px-4 py-3 text-[12px] md:text-sm whitespace-nowrap text-pp-fg-soft">
                       {movement.createdByName || '-'}

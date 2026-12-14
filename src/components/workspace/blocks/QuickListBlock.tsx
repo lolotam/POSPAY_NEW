@@ -5,8 +5,8 @@ import Link from 'next/link'
 import { ChevronRight, Loader2 } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import type { QuickListBlock as QuickListBlockType, QuickListData } from '@/lib/workspace/types'
-import { useCurrency } from '@/hooks/useCurrency'
-import { displayMoney } from '@/lib/utils/money-values'
+import { useFormatting } from '@/hooks/useFormatting'
+import type { Formatting } from '@/i18n/formatting'
 
 interface QuickListBlockProps {
   block: QuickListBlockType
@@ -14,7 +14,7 @@ interface QuickListBlockProps {
   refreshKey?: number
 }
 
-function formatValue(value: unknown, type: string | undefined, currency: string): string {
+function formatValue(value: unknown, type: string | undefined, formatting: Formatting): string {
   if (value === null || value === undefined) return '-'
 
   // Guard against objects being rendered directly
@@ -23,15 +23,14 @@ function formatValue(value: unknown, type: string | undefined, currency: string)
   }
 
   if (type === 'currency') {
-    const num = Number(value)
-    return isNaN(num) ? String(value) : displayMoney(num, currency)
+    return formatting.formatMoney(value as string | number, { symbol: true })
   }
 
   if (type === 'date') {
-    const d = value instanceof Date ? value : new Date(value as string)
-    if (isNaN(d.getTime())) return String(value)
-    return d.toLocaleDateString('en', { month: 'short', day: 'numeric' })
+    return formatting.formatCivilDate(value as string | Date)
   }
+
+  if (type === 'number') return formatting.formatQuantity(value as string | number)
 
   if (type === 'status') {
     const str = String(value)
@@ -58,7 +57,33 @@ const statusColors = {
   rejected: 'bg-pp-danger-soft text-pp-danger',
   arrived: 'bg-pp-info-soft text-pp-info',
   invoiced: 'bg-pp-accent-soft text-pp-accent-soft-fg',
+  invoice_created: 'bg-pp-accent-soft text-pp-accent-soft-fg',
 } as const
+
+const columnKeys = {
+  invoiceNo: 'invoiceNo',
+  customerName: 'customer',
+  total: 'total',
+  originalTotal: 'total',
+  status: 'status',
+  createdAt: 'date',
+  scheduledDate: 'date',
+  vehiclePlate: 'vehicle',
+  phone: 'phone',
+  email: 'email',
+  estimateNo: 'estimateNo',
+  serviceName: 'service',
+  currentStock: 'stock',
+  minStock: 'min',
+  warehouseName: 'warehouse',
+} as const
+
+function getColumnKey(column: string, list: string) {
+  if (column === 'name') return list === 'low_stock_items' ? 'item' : 'name'
+  if (column === 'orderNo') return list === 'recent_purchase_orders' ? 'purchaseOrderNo' : 'orderNo'
+  if (Object.hasOwn(columnKeys, column)) return columnKeys[column as keyof typeof columnKeys]
+  return null
+}
 
 type KnownStatusKey = keyof typeof statusColors
 
@@ -68,7 +93,7 @@ function isKnownStatus(status: string): status is KnownStatusKey {
 
 export function QuickListBlock({ block, basePath, refreshKey }: QuickListBlockProps) {
   const t = useTranslations('workspace')
-  const { currency } = useCurrency()
+  const formatting = useFormatting()
   const { title, listKey, limit = 5, href } = block.data
   const [data, setData] = useState<QuickListData | null>(null)
   const [loading, setLoading] = useState(true)
@@ -120,14 +145,17 @@ export function QuickListBlock({ block, basePath, refreshKey }: QuickListBlockPr
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-pp-border">
-                {data.columns.map((col) => (
-                  <th
-                    key={col.key}
-                    className="px-4 py-2 text-start text-xs font-medium text-pp-fg-muted"
-                  >
-                    {col.label}
-                  </th>
-                ))}
+                {data.columns.map((col) => {
+                  const key = getColumnKey(col.key, listKey)
+                  return (
+                    <th
+                      key={col.key}
+                      className="px-4 py-2 text-start text-xs font-medium text-pp-fg-muted"
+                    >
+                      {key ? t(`blocks.columns.${key}`) : col.label}
+                    </th>
+                  )
+                })}
               </tr>
             </thead>
             <tbody>
@@ -155,14 +183,14 @@ export function QuickListBlock({ block, basePath, refreshKey }: QuickListBlockPr
                             <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${colorClass}`}>
                               {knownStatus
                                 ? t(`blocks.status.${statusStr}`)
-                                : formatValue(val, col.type, currency)}
+                                : formatValue(val, col.type, formatting)}
                             </span>
                           </td>
                         )
                       }
                       return (
                         <td key={col.key} className="px-4 py-2.5 text-pp-fg-soft truncate max-w-[200px]">
-                          {formatValue(val, col.type, currency)}
+                          {formatValue(val, col.type, formatting)}
                         </td>
                       )
                     })}

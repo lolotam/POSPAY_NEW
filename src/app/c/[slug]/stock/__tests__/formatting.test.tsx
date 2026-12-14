@@ -17,6 +17,15 @@ jest.mock('@/hooks', () => ({
       itemName: 'Bulk rice',
       quantity: '1234.560',
       createdAt: '2026-12-13T20:05:00Z',
+    }, {
+      id: 'purchase-movement',
+      type: 'in',
+      itemName: 'Olive oil',
+      quantity: '1',
+      referenceType: 'purchase',
+      referenceId: 'purchase-1',
+      notes: 'Purchase Invoice PI-0001 submitted',
+      createdAt: '2026-12-13T20:05:00Z',
     }] : [],
     search: '',
     pagination: { page: 1, pageSize: 25, total: 1, totalPages: 1 },
@@ -31,7 +40,7 @@ jest.mock('@/components/auth/PermissionGuard', () => ({
 }))
 jest.mock('@/components/import-export/ExportDialog', () => ({ ExportDialog: () => null }))
 
-function renderSupermarket(page: ReactNode) {
+function renderSupermarket(page: ReactNode, locale: 'en' | 'ar' = 'ar') {
   renderWithIntl(
     <CompanyContextProvider value={{
       tenantId: 'tenant', tenantSlug: 'market', tenantName: 'Market', businessType: 'supermarket',
@@ -40,7 +49,7 @@ function renderSupermarket(page: ReactNode) {
     }}>
       {page}
     </CompanyContextProvider>,
-    { locale: 'ar' },
+    { locale },
   )
 }
 
@@ -59,6 +68,15 @@ it('shows outgoing ledger quantities with Latin digits and stored precision', ()
 
   const row = within(screen.getByRole('row', { name: /Bulk rice/ }))
   expect(row.getByRole('cell', { name: '-1,234.560' })).toBeVisible()
+})
+
+it.each([
+  ['en', 'Purchase Invoice PI-0001 submitted'],
+  ['ar', 'تم اعتماد فاتورة الشراء PI-0001'],
+] as const)('localizes a purchase submission ledger note in %s', (locale, note) => {
+  renderSupermarket(<StockMovementsPage />, locale)
+  const row = within(screen.getByRole('row', { name: /Olive oil/ }))
+  expect(row.getByRole('cell', { name: note })).toHaveAttribute('title', note)
 })
 
 it('shows expiry as a civil date with Latin digits', async () => {

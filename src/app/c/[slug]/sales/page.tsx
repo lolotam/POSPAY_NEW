@@ -1055,6 +1055,7 @@ export default function SalesPage() {
       itemName={t('salesList.voidSaleItem', { invoiceNo: voidingSaleNo })}
       processing={processing}
       documentType="sales_invoice"
+      salesInvoiceCaptions
     />
 
     <ExportDialog

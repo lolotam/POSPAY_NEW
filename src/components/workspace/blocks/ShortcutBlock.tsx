@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { Plus } from 'lucide-react'
 import { useTranslations } from 'next-intl'
+import { useFormatting } from '@/hooks/useFormatting'
 import type { ShortcutBlock as ShortcutBlockType, MetricValues } from '@/lib/workspace/types'
 import { getIcon } from '../icon-map'
 
@@ -27,6 +28,7 @@ interface ShortcutBlockProps {
 
 export function ShortcutBlock({ block, metrics, colorScheme, onAddShortcut }: ShortcutBlockProps) {
   const t = useTranslations('workspace')
+  const { formatCount } = useFormatting()
   const { shortcuts } = block.data
 
   const schemeClasses: Record<string, { bg: string; border: string; hover: string; text: string; iconBg: string }> = {
@@ -62,7 +64,7 @@ export function ShortcutBlock({ block, metrics, colorScheme, onAddShortcut }: Sh
               >
                 {badgeValue !== undefined && badgeValue > 0 && (
                   <span className="absolute -top-1.5 -end-1.5 min-w-[18px] h-[18px] px-1 bg-pp-danger text-pp-primary-fg text-[10px] font-bold rounded-full flex items-center justify-center shadow-sm">
-                    {badgeValue > 99 ? '99+' : badgeValue}
+                    {formatCount(Math.min(badgeValue, 99))}{badgeValue > 99 && '+'}
                   </span>
                 )}
                 <div className={`w-7 h-7 ${shortcut.color ? COLOR_BG[shortcut.color] || scheme.iconBg : scheme.iconBg} rounded-md flex items-center justify-center flex-shrink-0`}>

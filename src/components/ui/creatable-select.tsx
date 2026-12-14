@@ -26,6 +26,7 @@ interface CreatableSelectProps {
   value: string
   onChange: (value: string) => void
   onCreateNew?: (searchValue: string) => void
+  inputId?: string
   placeholder?: string
   disabled?: boolean
   className?: string
@@ -39,6 +40,7 @@ export function CreatableSelect({
   value,
   onChange,
   onCreateNew,
+  inputId,
   placeholder,
   disabled = false,
   className = '',
@@ -203,7 +205,8 @@ export function CreatableSelect({
           )}
         >
           <ComboboxInput
-            aria-label={resolvedPlaceholder}
+            id={inputId}
+            aria-label={inputId ? undefined : resolvedPlaceholder}
             placeholder={displayLabel || resolvedPlaceholder}
             onKeyDown={(e) => {
               if (

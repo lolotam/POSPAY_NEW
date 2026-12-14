@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useRef, useEffect, useCallback, useMemo } from 'react'
+import { useState, useRef, useEffect, useCallback, useMemo, useSyncExternalStore } from 'react'
 import { useRouter } from 'next/navigation'
 import { useLocale, useTranslations } from 'next-intl'
 import { Search, X, User, Car, Wrench, FileText, ShoppingCart, Package, Loader2, Truck, FolderOpen, ClipboardList, Navigation } from 'lucide-react'
@@ -84,6 +84,9 @@ interface GlobalSearchProps {
   labels?: { placeholder?: string; search?: string; clear?: string }
 }
 
+const subscribeToPlatform = () => () => {}
+const getSearchShortcut = () => /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl+K'
+
 export function GlobalSearch({
   inputRef,
   autoFocus = false,
@@ -98,6 +101,7 @@ export function GlobalSearch({
 }: GlobalSearchProps = {}) {
   const t = useTranslations('layout')
   const locale = useLocale()
+  const shortcut = useSyncExternalStore(subscribeToPlatform, getSearchShortcut, () => 'Ctrl+K')
   const router = useRouter()
   const [query, setQuery] = useState('')
   const [internalPanelOpen, setInternalPanelOpen] = useState(false)
@@ -241,7 +245,7 @@ export function GlobalSearch({
         <AutocompleteInput
           ref={fieldRef}
           type="text"
-          placeholder={labels?.placeholder ?? t('search.placeholder')}
+          placeholder={labels?.placeholder ?? t('search.placeholder', { shortcut })}
           aria-label={labels?.search ?? t('search.label')}
           onFocus={() => setPanelOpen(true)}
           className={cn(

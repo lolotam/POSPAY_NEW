@@ -6,6 +6,7 @@ import { useSession } from 'next-auth/react'
 import { useTranslations } from 'next-intl'
 import { RefreshCw, Settings2, Loader2 } from 'lucide-react'
 import { useRealtimeData, useModuleAccess } from '@/hooks'
+import { useFormatting } from '@/hooks/useFormatting'
 import { useMyScope } from '@/hooks/useMyScope'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
 import type { WorkspaceConfig, WorkspaceBlock, MetricValues } from '@/lib/workspace/types'
@@ -20,6 +21,7 @@ import { CardBlock } from './blocks/CardBlock'
 import { SpacerBlock } from './blocks/SpacerBlock'
 import { WorkspaceCustomizer } from './WorkspaceCustomizer'
 import { ShortcutPickerModal } from './ShortcutPickerModal'
+import { workspaceDefaultDisplay } from './default-display'
 
 
 interface WorkspaceRendererProps {
@@ -30,6 +32,7 @@ interface WorkspaceRendererProps {
 
 export function WorkspaceRenderer({ workspaceKey, renderSettingsContent }: WorkspaceRendererProps) {
   const t = useTranslations('workspace')
+  const formatting = useFormatting()
   const params = useParams()
   const slug = params.slug as string
   const basePath = `/c/${slug}`
@@ -50,6 +53,7 @@ export function WorkspaceRenderer({ workspaceKey, renderSettingsContent }: Works
   const { data: session } = useSession()
   const company = useCompanyOptional()
   const businessType = company?.businessType || session?.user?.businessType
+  const { title, description, localizeBlock } = workspaceDefaultDisplay(config, businessType, t, formatting.formatCount(7))
   const role = session?.user?.role
   const { isModuleEnabled } = useModuleAccess()
   // A branch-limited person is not offered the company-only screens.
@@ -242,7 +246,8 @@ export function WorkspaceRenderer({ workspaceKey, renderSettingsContent }: Works
   if (editMode) {
     return (
       <WorkspaceCustomizer
-        config={config}
+        config={{ ...config, title }}
+        localizeBlock={localizeBlock}
         onSave={handleSave}
         onCancel={() => setEditMode(false)}
         onReset={handleReset}
@@ -260,8 +265,8 @@ export function WorkspaceRenderer({ workspaceKey, renderSettingsContent }: Works
       {/* Compact Module Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2.5">
-          <h1 className="text-lg font-semibold text-pp-fg">{String(config.title || '')}</h1>
-          <span className="text-sm text-pp-fg-muted hidden sm:inline">{String(config.description || '')}</span>
+          <h1 className="text-lg font-semibold text-pp-fg">{title}</h1>
+          <span className="text-sm text-pp-fg-muted hidden sm:inline">{description}</span>
         </div>
         <div className="flex items-center gap-1.5">
           <button
@@ -284,7 +289,8 @@ export function WorkspaceRenderer({ workspaceKey, renderSettingsContent }: Works
 
       {/* Blocks Grid */}
       <div className="grid grid-cols-12 gap-3">
-        {config.blocks.map((block) => {
+        {config.blocks.map((storedBlock) => {
+          const block = localizeBlock(storedBlock, true)
           // For settings_content blocks, pre-check if the section renders content
           if (block.type === 'settings_content') {
             if (!renderSettingsContent) return null

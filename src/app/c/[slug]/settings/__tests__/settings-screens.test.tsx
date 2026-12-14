@@ -1,4 +1,5 @@
 import { screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { renderWithIntl } from '@/test-utils/intl'
 
 /**
@@ -65,6 +66,8 @@ jest.mock('@/components/ui/toast', () => ({
 import ModuleAccessPage from '../module-access/page'
 import WarehousesPage from '../warehouses/page'
 import PosProfilesPage from '../pos-profiles/page'
+import BranchesPage from '../branches/page'
+import LoyaltyPage from '../loyalty/page'
 
 beforeAll(() => {
   Element.prototype.getAnimations = () => []
@@ -115,6 +118,7 @@ describe('the live administration screens of the settings', () => {
               paymentMethods: [],
               users: [],
             },
+            { id: 'p-2', name: 'Default POS', code: 'DEFAULT', status: 'active' },
           ],
         } as unknown as Response
       }
@@ -135,6 +139,17 @@ describe('the live administration screens of the settings', () => {
             },
           ],
         } as unknown as Response
+      }
+      if (url === '/api/branches') {
+        return { ok: true, json: async () => [
+          { id: 'b-1', name: 'Main Branch', code: 'MAIN', activityName: 'supermarket', activityNameAr: null, activityIsActive: true },
+        ] } as Response
+      }
+      if (url === '/api/activities') {
+        return { ok: true, json: async () => [] } as Response
+      }
+      if (url === '/api/loyalty-programs') {
+        return { ok: true, json: async () => ({ name: 'Loyalty Rewards' }) } as Response
       }
       if (url === '/api/module-access') {
         return {
@@ -191,13 +206,47 @@ describe('the live administration screens of the settings', () => {
 
     expect((await screen.findAllByText('POS Profile')).length).toBeGreaterThan(0)
     expect(screen.getByRole('button', { name: 'Add Profile' })).toBeInTheDocument()
+    expect(await screen.findByText('Default POS')).toBeInTheDocument()
     unmount()
 
     renderWithIntl(<PosProfilesPage />, { locale: 'ar' })
 
     expect((await screen.findAllByText('ملف نقطة البيع')).length).toBeGreaterThan(0)
     expect(screen.getByRole('button', { name: 'إضافة ملف' })).toBeInTheDocument()
+    expect(await screen.findByText('نقطة البيع الافتراضية')).toBeInTheDocument()
+    expect(screen.getByText('Front Counter')).toBeInTheDocument()
   })
+
+  it.each([
+    ['en', 'Add Warehouse', 'Create', 'Name is required', 'Code is required'],
+    ['ar', 'إضافة مستودع', 'إنشاء', 'الاسم مطلوب', 'الرمز مطلوب'],
+  ] as const)('shows the warehouse field errors in %s', async (locale, add, create, nameError, codeError) => {
+    const user = userEvent.setup({ delay: null })
+    renderWithIntl(<WarehousesPage />, { locale })
+    await user.click(await screen.findByRole('button', { name: add }))
+    expect(screen.queryByText(nameError)).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: create }))
+    expect(await screen.findByText(nameError)).toBeVisible()
+    expect(screen.getByText(codeError)).toBeVisible()
+  })
+
+  it.each([['en', 'Supermarket'], ['ar', 'سوبرماركت']] as const)(
+    'localizes a seeded branch activity in %s',
+    async (locale, label) => {
+      renderWithIntl(<BranchesPage />, { locale })
+      expect(await screen.findByText(label)).toBeInTheDocument()
+    },
+  )
+
+  // The program name is editable data: the field shows the stored value in
+  // every language, so saving never writes a translation over it.
+  it.each(['en', 'ar'] as const)(
+    'shows the stored loyalty program name in %s',
+    async (locale) => {
+      renderWithIntl(<LoyaltyPage />, { locale })
+      expect(await screen.findByDisplayValue('Loyalty Rewards')).toBeInTheDocument()
+    },
+  )
 
   it('shows the module access screen in Arabic', async () => {
     renderWithIntl(<ModuleAccessPage />, { locale: 'ar' })

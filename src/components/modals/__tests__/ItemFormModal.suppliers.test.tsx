@@ -102,7 +102,7 @@ beforeEach(() => {
       // The server answers the whole list, filtered by name; the picker of the
       // form asks for it instead of filtering the first 50 rows it loaded once.
       const rows = search
-        ? ALL_SUPPLIERS.filter((s) => s.name.toLowerCase().includes(search))
+        ? ALL_SUPPLIERS.filter((s) => s.name.toLowerCase().includes(search)).slice(0, 50)
         : FIRST_FIFTY
       return jsonResponse(rows)
     }
@@ -149,21 +149,20 @@ describe('the supplier picker of the item form', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Supplier' }))
 
-    const input = (await screen.findByLabelText('Select Supplier')) as HTMLInputElement
+    const input = (await screen.findByLabelText('Supplier')) as HTMLInputElement
     await user.click(input)
     await user.type(input, 'Supplier 51')
-
-    const option = await screen.findByText('Supplier 51', {}, { timeout: 4000 })
-    await user.click(option)
 
     // The search went to the server, and the supplier that the first 50 rows
     // never carry is the one the form now holds.
     await waitFor(() => {
       const searched = fetchMock.mock.calls
-        .map((call) => String(call[0]))
-        .filter((url) => url.includes('search=Supplier'))
-      expect(searched.length).toBeGreaterThan(0)
-    })
+        .map(([url]) => new URL(String(url), 'http://localhost').searchParams.get('search'))
+      expect(searched).toContain('Supplier 51')
+    }, { timeout: 4000 })
+    const option = await screen.findByText('Supplier 51')
+    await user.click(option)
+
     await waitFor(() => expect(input.value).toBe('Supplier 51'))
   })
 
@@ -177,7 +176,7 @@ describe('the supplier picker of the item form', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Supplier' }))
 
-    const input = (await screen.findByLabelText('Select Supplier')) as HTMLInputElement
+    const input = (await screen.findByLabelText('Supplier')) as HTMLInputElement
     await waitFor(() => expect(input.value).toBe(FIFTY_FIRST.name))
   })
 })

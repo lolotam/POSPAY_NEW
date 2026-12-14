@@ -104,6 +104,21 @@ describe('BulkPriceUpdatePage', () => {
     jest.restoreAllMocks()
   })
 
+  it.each([
+    ['en', 'Item ID', 'Paste the item ID', 'Upload CSV'],
+    ['ar', 'معرف الصنف', 'الصق معرّف الصنف', 'رفع ملف قيم مفصولة بفواصل (CSV)'],
+  ] as const)('localizes the CSV instructions and manual item field in %s', (locale, label, placeholder, uploadLabel) => {
+    render(
+      <CompanyContextProvider value={KWD_COMPANY}>
+        <BulkPriceUpdatePage />
+      </CompanyContextProvider>,
+      { locale },
+    )
+    expect(screen.getByLabelText(label)).toHaveAttribute('placeholder', placeholder)
+    expect(screen.getByRole('button', { name: uploadLabel })).toBeInTheDocument()
+    expect(screen.getByText('item_id, cost_price, selling_price')).toHaveAttribute('dir', 'ltr')
+  })
+
   it('queues manual entry with 3-decimal prices and submits exact parsed numbers', async () => {
     const user = userEvent.setup({ delay: null })
     const confirmSpy = jest.spyOn(window, 'confirm').mockReturnValue(true)
@@ -118,7 +133,7 @@ describe('BulkPriceUpdatePage', () => {
     const addButton = screen.getByRole('button', { name: 'Add' })
     expect(addButton).toBeDisabled()
 
-    const itemIdInput = screen.getByPlaceholderText('UUID')
+    const itemIdInput = screen.getByLabelText('Item ID')
     const [costInput, sellingInput] = screen.getAllByRole('spinbutton')
 
     await user.type(itemIdInput, 'item-123')
@@ -169,7 +184,7 @@ describe('BulkPriceUpdatePage', () => {
       </CompanyContextProvider>,
     )
 
-    await user.type(screen.getByPlaceholderText('UUID'), 'item-123')
+    await user.type(screen.getByLabelText('Item ID'), 'item-123')
     const [costInput, sellingInput] = screen.getAllByRole('spinbutton')
     await user.type(costInput, '2.005')
     await user.type(sellingInput, '3.125')

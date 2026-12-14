@@ -30,7 +30,7 @@ import { sortPerformersForDisplay } from '@/lib/sales/performers'
 import { labelWithValue } from '@/lib/utils/label'
 import { LinkField, LinkFieldOption } from '@/components/ui/link-field'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip'
-import { builtinReasonKey } from '@/components/modals/cancellation-reasons'
+import { builtinReasonKey, salesInvoiceReasonKey } from '@/components/modals/cancellation-reasons'
 import { DocumentCommentsAndActivity } from '@/components/ui/document-comments'
 import { Button } from '@/components/ui/button'
 import { PrintPreview, ReceiptTemplate } from '@/components/print'
@@ -1187,9 +1187,9 @@ export default function SalesInvoiceDetailPage() {
   // The caption of a reason that the product knows: the reason that was
   // stored keeps the text of the tenant, a built-in reason is read in the
   // language of the screen (QA-047).
-  const reasonCaption = (reason: string | null | undefined): string => {
+  const reasonCaption = (reason: string | null | undefined, isVoidReason = false): string => {
     if (!reason) return '-'
-    const key = builtinReasonKey(reason)
+    const key = isVoidReason ? salesInvoiceReasonKey(reason) : builtinReasonKey(reason)
     if (key) return t(key)
     // The reason the server writes for a return is a fixed sentence: the
     // screen says it in the language of the screen.
@@ -1581,7 +1581,7 @@ export default function SalesInvoiceDetailPage() {
           {isVoid && sale.voidReason && (
             <div className="bg-pp-danger-soft rounded border border-pp-danger px-4 py-3">
               <p className="text-sm font-medium text-pp-danger">{t('salesInvoice.voidReason')}</p>
-              <p className="text-sm text-pp-danger mt-1">{reasonCaption(sale.voidReason)}</p>
+              <p className="text-sm text-pp-danger mt-1">{reasonCaption(sale.voidReason, true)}</p>
               {sale.voidedAt && <p className="text-xs text-pp-danger mt-1">{t('salesInvoice.voidedOn', { date: formatting.formatDateTime(sale.voidedAt) })}</p>}
             </div>
           )}
@@ -1688,6 +1688,7 @@ export default function SalesInvoiceDetailPage() {
 
       {/* Void Modal */}
       <CancellationReasonModal
+        salesInvoiceCaptions
         isOpen={showVoidModal}
         onClose={() => setShowVoidModal(false)}
         onConfirm={handleVoid}

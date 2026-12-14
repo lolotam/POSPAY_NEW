@@ -21,6 +21,7 @@ import { SpacerBlock } from './blocks/SpacerBlock'
 
 interface WorkspaceCustomizerProps {
   config: WorkspaceConfig
+  localizeBlock: (block: WorkspaceBlock) => WorkspaceBlock
   onSave: (blocks: WorkspaceBlock[]) => void
   onCancel: () => void
   onReset: () => void
@@ -100,6 +101,7 @@ function getBlockLabel(
 
 export function WorkspaceCustomizer({
   config,
+  localizeBlock,
   onSave,
   onCancel,
   onReset,
@@ -356,6 +358,7 @@ export function WorkspaceCustomizer({
       {/* Visual Grid Editor */}
       <div ref={gridRef} className="grid grid-cols-12 gap-4">
         {blocks.map((block, index) => {
+          const displayBlock = localizeBlock(block)
           const isDragged = dragState.draggedIdx === index
           const isDropTarget = dragState.dropTargetIdx === index
           const isResizing = resizeState?.index === index
@@ -384,7 +387,7 @@ export function WorkspaceCustomizer({
               >
                 {/* Live block content (non-interactive) */}
                 <div className="pointer-events-none select-none">
-                  {renderBlockContent(block)}
+                  {renderBlockContent(displayBlock)}
                 </div>
 
                 {/* Hover overlay controls */}
@@ -401,7 +404,7 @@ export function WorkspaceCustomizer({
                     >
                       <GripVertical className="w-3.5 h-3.5 text-pp-fg-muted" />
                       <span className="text-[10px] font-medium text-pp-fg-muted max-w-[120px] truncate">
-                        {getBlockLabel(block, t)}
+                        {getBlockLabel(displayBlock, t)}
                       </span>
                     </div>
 

@@ -9,6 +9,7 @@ import { useSession } from 'next-auth/react'
 import { useTranslations } from 'next-intl'
 import { usePathname } from 'next/navigation'
 import Link from 'next/link'
+import { useFormatting } from '@/hooks/useFormatting'
 import { useStaffChat } from '@/hooks/useStaffChat'
 import { useChatStore } from '@/lib/stores/chat-store'
 import { ConversationList } from './ConversationList'
@@ -161,6 +162,9 @@ export function ChatHub() {
   // The accessible names of the floating button are translated: a screen
   // reader reads the same words as the screen shows.
   const tCommon = useTranslations('common')
+  const tStaff = useTranslations('layout.staffChat')
+  const tRoles = useTranslations('settings.staff.roles')
+  const { formatCount } = useFormatting()
 
   // Hub view state
   const [view, setView] = useState<ChatHubView>('closed')
@@ -304,6 +308,10 @@ export function ChatHub() {
   }, [staffChat])
 
   const activeConversation = staffChat.conversations.find(c => c.id === staffChat.activeConversationId)
+  const otherParticipants = activeConversation?.participants.filter(p => p.userId !== userId) ?? []
+  const memberCount = otherParticipants.length + 1
+  const participantRole = otherParticipants[0]?.role ?? ''
+  const roleKey = participantRole as Parameters<typeof tRoles>[0]
 
   // ─── AI Chat Handlers ────────────────────────────────────────────
 
@@ -395,16 +403,16 @@ export function ChatHub() {
                 <MessageCircle size={18} className="text-pp-primary" />
                 {totalUnreadCount > 0 && (
                   <span className="absolute -top-0.5 -end-0.5 w-4 h-4 bg-pp-danger text-pp-primary-fg text-[9px] font-bold rounded-full flex items-center justify-center">
-                    {totalUnreadCount > 9 ? '9+' : totalUnreadCount}
+                    {totalUnreadCount > 9 ? `${formatCount(9)}+` : formatCount(totalUnreadCount)}
                   </span>
                 )}
               </div>
               <div className="min-w-0">
-                <span className="text-sm font-medium text-pp-fg">Team Chat</span>
+                <span className="text-sm font-medium text-pp-fg">{tStaff('title')}</span>
                 <p className="text-xs text-pp-fg-muted">
                   {totalUnreadCount > 0
-                    ? `${totalUnreadCount} unread message${totalUnreadCount > 1 ? 's' : ''}`
-                    : 'Chat with your team'}
+                    ? tStaff('unread', { count: totalUnreadCount, countText: formatCount(totalUnreadCount) })
+                    : tStaff('subtitle')}
                 </p>
               </div>
             </button>
@@ -424,7 +432,7 @@ export function ChatHub() {
                       variant="ghost"
                       size="icon"
                       onClick={handleStaffBack}
-                      aria-label="Back to conversations"
+                      aria-label={tStaff('back')}
                       className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 shrink-0"
                     >
                       <ArrowLeft className="w-4 h-4 text-pp-fg-muted rtl:-scale-x-100" />
@@ -435,8 +443,8 @@ export function ChatHub() {
                       </p>
                       <p className="text-[11px] text-pp-fg-muted">
                         {activeConversation.type === 'group'
-                          ? `${activeConversation.participants.filter(p => p.userId !== userId).length + 1} members`
-                          : activeConversation.participants.find(p => p.userId !== userId)?.role || ''
+                          ? tStaff('members', { count: memberCount, countText: formatCount(memberCount) })
+                          : tRoles.has(roleKey) ? tRoles(roleKey) : participantRole
                         }
                       </p>
                     </div>
@@ -448,7 +456,7 @@ export function ChatHub() {
                         variant="ghost"
                         size="icon"
                         onClick={() => setView('ai')}
-                        title="Switch to AI Assistant" aria-label="Switch to AI Assistant"
+                        title={tStaff('switchToAI')} aria-label={tStaff('switchToAI')}
                         className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0"
                       >
                         <Bot size={14} className="text-pp-accent" />
@@ -458,7 +466,7 @@ export function ChatHub() {
                       href={`/c/${tenantSlug}/chat`}
                       onClick={() => setView('closed')}
                       className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1.5 hover:bg-pp-surface-3 rounded"
-                      title="Open full view" aria-label="Open full view"
+                      title={tStaff('fullView')} aria-label={tStaff('fullView')}
                     >
                       <Maximize2 className="w-3.5 h-3.5 text-pp-fg-muted" />
                     </Link>
@@ -468,7 +476,7 @@ export function ChatHub() {
                 <>
                   <div className="flex items-center gap-2">
                     <MessageCircle className="w-4 h-4 text-pp-primary" />
-                    <span className="text-sm font-semibold text-pp-fg">Team Chat</span>
+                    <span className="text-sm font-semibold text-pp-fg">{tStaff('title')}</span>
                   </div>
                   <div className="flex items-center gap-1">
                     {aiEnabled && (
@@ -477,7 +485,7 @@ export function ChatHub() {
                         variant="ghost"
                         size="icon"
                         onClick={() => setView('ai')}
-                        title="Switch to AI Assistant" aria-label="Switch to AI Assistant"
+                        title={tStaff('switchToAI')} aria-label={tStaff('switchToAI')}
                         className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0"
                       >
                         <Bot size={14} className="text-pp-accent" />
@@ -488,7 +496,7 @@ export function ChatHub() {
                       variant="ghost"
                       size="icon"
                       onClick={() => setShowNewChat(true)}
-                      title="New chat" aria-label="New chat"
+                      title={tStaff('newChat')} aria-label={tStaff('newChat')}
                       className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0"
                     >
                       <Plus className="w-4 h-4 text-pp-fg-muted" />
@@ -497,7 +505,7 @@ export function ChatHub() {
                       href={`/c/${tenantSlug}/chat`}
                       onClick={() => setView('closed')}
                       className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1.5 hover:bg-pp-surface-3 rounded"
-                      title="Open full view" aria-label="Open full view"
+                      title={tStaff('fullView')} aria-label={tStaff('fullView')}
                     >
                       <Maximize2 className="w-3.5 h-3.5 text-pp-fg-muted" />
                     </Link>
@@ -506,7 +514,7 @@ export function ChatHub() {
                       variant="ghost"
                       size="icon"
                       onClick={() => setView('closed')}
-                      aria-label="Close chat"
+                      aria-label={tStaff('close')}
                       className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0"
                     >
                       <X className="w-4 h-4 text-pp-fg-muted" />
@@ -556,7 +564,7 @@ export function ChatHub() {
                   variant="ghost"
                   size="icon"
                   onClick={() => setView('staff')}
-                  title="Switch to Team Chat" aria-label="Switch to Team Chat"
+                  title={tStaff('switchToStaff')} aria-label={tStaff('switchToStaff')}
                   className="relative h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 text-pp-accent-fg hover:bg-pp-accent-hover hover:text-pp-accent-fg"
                 >
                   <MessageCircle size={14} />

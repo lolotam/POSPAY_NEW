@@ -1,6 +1,7 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AIInsightsWidget } from '@/components/dashboard/AIInsightsWidget'
+import { renderWithIntl as render } from '@/test-utils/intl'
 
 const ENABLED_INSIGHTS_RESPONSE = {
   enabled: true,
@@ -77,10 +78,23 @@ describe('AIInsightsWidget', () => {
     expect(screen.getByText('Peak Hours')).toBeInTheDocument()
     expect(screen.getByText('Most orders arrive between 4 PM and 7 PM.')).toBeInTheDocument()
     expect(
-      screen.getByText(`Updated ${new Date('2026-12-05T10:30:00Z').toLocaleTimeString()}`),
+      screen.getByText('Updated 1:30:00 PM'),
     ).toBeInTheDocument()
     expect(screen.getByText('Powered by AI')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Refresh insights' })).toBeEnabled()
+  })
+
+  it('renders Arabic widget text and the refresh control', async () => {
+    ;(global.fetch as jest.Mock).mockResolvedValueOnce({
+      ok: true,
+      json: async () => ENABLED_INSIGHTS_RESPONSE,
+    } as Response)
+
+    render(<AIInsightsWidget />, { locale: 'ar' })
+
+    expect(screen.getByRole('heading', { name: 'تحليلات الذكاء الاصطناعي' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'تحديث التحليلات' })).toBeEnabled()
+    expect(screen.getByText('مدعوم بالذكاء الاصطناعي')).toBeInTheDocument()
   })
 
   it('renders unconfigured state with server message or default fallback when AI is disabled', async () => {

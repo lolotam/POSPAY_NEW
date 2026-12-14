@@ -213,6 +213,22 @@ function renderItemsPage() {
   )
 }
 
+it.each([
+  ['en', 'SKU', 'OEM Part #', 'PLU'],
+  ['ar', 'رمز الصنف', 'رقم القطعة الأصلي', 'رمز البحث عن السعر'],
+] as const)('localizes item identifier column headers in %s', (locale, sku, oem, plu) => {
+  renderWithIntl(
+    <CompanyContextProvider value={{ ...COMPANY, businessType: 'supermarket' }}>
+      <ItemsPage />
+    </CompanyContextProvider>,
+    { locale },
+  )
+  for (const name of [sku, oem, plu]) {
+    expect(screen.getByRole('columnheader', { name })).toBeInTheDocument()
+  }
+  expect(screen.getByText('BP-01')).toBeInTheDocument()
+})
+
 describe('items list selection touch targets', () => {
   it('wraps the select-all checkbox in a 44px label and selects every row from it', async () => {
     const user = userEvent.setup()

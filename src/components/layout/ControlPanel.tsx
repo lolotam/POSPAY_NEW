@@ -23,7 +23,7 @@ interface BreadcrumbsProps {
 export function Breadcrumbs({ items, className }: BreadcrumbsProps) {
   const t = useTranslations('layout')
   return (
-    <nav className={cn('flex items-center gap-1 text-sm min-w-0', className)} aria-label={t('controlPanel.breadcrumb')}>
+    <nav data-pospay-breadcrumb="" className={cn('flex items-center gap-1 text-sm min-w-0', className)} aria-label={t('controlPanel.breadcrumb')}>
       {items.map((item, index) => {
         const isLast = index === items.length - 1
         return (

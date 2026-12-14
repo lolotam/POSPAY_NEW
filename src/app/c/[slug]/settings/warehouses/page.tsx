@@ -1,5 +1,6 @@
 'use client'
 
+import { useFormatting } from '@/hooks/useFormatting'
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { useTranslations } from 'next-intl'
 import {
@@ -19,7 +20,7 @@ import {
   DialogContent,
   DialogTitle,
 } from '@ui-sdk/react/dialog'
-import { Field, FieldDescription, FieldLabel } from '@ui-sdk/react/field'
+import { Field, FieldDescription, FieldError, FieldLabel } from '@ui-sdk/react/field'
 import { Input } from '@ui-sdk/react/input'
 import { Textarea } from '@ui-sdk/react/textarea'
 import {
@@ -41,7 +42,6 @@ import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
 import { hierarchyStyles } from '@/components/settings/hierarchy-shared'
 import { toast } from '@/components/ui/toast'
-import { useTerminology } from '@/hooks'
 import { useRealtimeData } from '@/hooks/useRealtimeData'
 import { useErrorDisplay } from '@/lib/errors/adapter'
 import { resolveErrorDescriptor, type ErrorDescriptor } from '@/lib/errors/resolve'
@@ -65,8 +65,9 @@ interface WarehouseData {
 }
 
 export default function WarehousesPage() {
-  const terminology = useTerminology()
+  const tNavLabels = useTranslations('nav.labels')
   const { tenantSlug } = useCompany()
+  const formatting = useFormatting()
   const t = useTranslations('settings')
   const { describe, describeStatus, describeNetwork } = useErrorDisplay()
 
@@ -74,6 +75,7 @@ export default function WarehousesPage() {
   const [loading, setLoading] = useState(true)
   const [showInactive, setShowInactive] = useState(false)
   const [showModal, setShowModal] = useState(false)
+  const [validateForm, setValidateForm] = useState(false)
   const [editingWarehouse, setEditingWarehouse] = useState<WarehouseData | null>(null)
   const [formData, setFormData] = useState({
     name: '',
@@ -143,6 +145,7 @@ export default function WarehousesPage() {
   }, [fetchWarehouses])
 
   function openCreateModal() {
+    setValidateForm(false)
     setFormData({
       name: '',
       code: '',
@@ -156,6 +159,7 @@ export default function WarehousesPage() {
   }
 
   function openEditModal(warehouse: WarehouseData) {
+    setValidateForm(false)
     setFormData({
       name: warehouse.name,
       code: warehouse.code,
@@ -171,15 +175,8 @@ export default function WarehousesPage() {
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
 
-    if (!formData.name.trim()) {
-      toast.error(t('warehouses.validation.nameRequired'))
-      return
-    }
-
-    if (!formData.code.trim()) {
-      toast.error(t('warehouses.validation.codeRequired'))
-      return
-    }
+    setValidateForm(true)
+    if (!formData.name.trim() || !formData.code.trim()) return
 
     setSubmitting(true)
     try {
@@ -263,7 +260,7 @@ export default function WarehousesPage() {
 
   return (
     <ListPageLayout
-      module={terminology.stockModule}
+      module={tNavLabels('stock')}
       moduleHref="/stock"
       title={t('warehouses.title')}
       actionContent={
@@ -381,14 +378,14 @@ export default function WarehousesPage() {
                             <span className="flex items-center gap-1">
                               <Package size={12} aria-hidden="true" />
                               {t.rich('warehouses.counts.stockItems', {
-                                count: String(warehouse._summary.stockItems),
+                                count: formatting.formatCount(warehouse._summary.stockItems),
                                 bdi: (chunks: ReactNode) => <bdi dir="ltr">{chunks}</bdi>,
                               })}
                             </span>
                             <span className="flex items-center gap-1">
                               <Users size={12} aria-hidden="true" />
                               {t.rich('warehouses.counts.assignedUsers', {
-                                count: String(warehouse._summary.assignedUsers),
+                                count: formatting.formatCount(warehouse._summary.assignedUsers),
                                 bdi: (chunks: ReactNode) => <bdi dir="ltr">{chunks}</bdi>,
                               })}
                             </span>
@@ -484,7 +481,7 @@ export default function WarehousesPage() {
             </div>
 
             <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
-              <Field name="name" className={hierarchyStyles.field}>
+              <Field name="name" invalid={validateForm && !formData.name.trim()} className={hierarchyStyles.field}>
                 <FieldLabel className={hierarchyStyles.fieldLabel}>
                   {t('warehouses.fields.name')}{' '}
                   <span className="text-pp-danger" aria-hidden="true">
@@ -498,9 +495,14 @@ export default function WarehousesPage() {
                   onValueChange={(value) => setFormData({ ...formData, name: value })}
                   className={hierarchyStyles.input}
                 />
+                {validateForm && !formData.name.trim() && (
+                  <FieldError match className={hierarchyStyles.fieldError}>
+                    {t('warehouses.validation.nameRequired')}
+                  </FieldError>
+                )}
               </Field>
 
-              <Field name="code" className={hierarchyStyles.field}>
+              <Field name="code" invalid={validateForm && !formData.code.trim()} className={hierarchyStyles.field}>
                 <FieldLabel className={hierarchyStyles.fieldLabel}>
                   {t('warehouses.fields.code')}{' '}
                   <span className="text-pp-danger" aria-hidden="true">
@@ -521,6 +523,11 @@ export default function WarehousesPage() {
                 <FieldDescription className={hierarchyStyles.fieldDescription}>
                   {t('warehouses.fields.codeHint')}
                 </FieldDescription>
+                {validateForm && !formData.code.trim() && (
+                  <FieldError match className={hierarchyStyles.fieldError}>
+                    {t('warehouses.validation.codeRequired')}
+                  </FieldError>
+                )}
               </Field>
 
               <Field name="address" className={hierarchyStyles.field}>

@@ -40,6 +40,7 @@ interface AsyncCreatableSelectProps {
   onChange: (value: string, option: AsyncSelectOption | null) => void
   /** Called when user clicks "Create new" */
   onCreateNew?: (searchText: string) => void
+  inputId?: string
   /** Placeholder text */
   placeholder?: string
   /** Label for create button */
@@ -69,6 +70,7 @@ export function AsyncCreatableSelect({
   value,
   onChange,
   onCreateNew,
+  inputId,
   placeholder,
   createLabel,
   disabled = false,
@@ -409,7 +411,8 @@ export function AsyncCreatableSelect({
         >
           <Search size={14} className="text-pp-fg-muted flex-shrink-0" aria-hidden="true" />
           <ComboboxInput
-            aria-label={resolvedPlaceholder}
+            id={inputId}
+            aria-label={inputId ? undefined : resolvedPlaceholder}
             placeholder={displayLabel || resolvedPlaceholder}
             className="flex-1 min-w-0 min-h-[44px] xl:min-h-0 bg-transparent outline-none border-0 p-0 text-pp-sm max-md:text-[16px] text-pp-fg placeholder:text-pp-fg-muted disabled:cursor-not-allowed"
           />

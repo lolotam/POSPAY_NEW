@@ -617,6 +617,9 @@
       "avgOrderValue": "متوسط قيمة الطلب"
     },
     "filters": {
+      "openCalendar": "افتح التقويم لحقل {field}",
+      "previousMonth": "الشهر السابق",
+      "nextMonth": "الشهر التالي",
       "groupByOptions": {
         "day": "اليوم",
         "week": "الأسبوع",

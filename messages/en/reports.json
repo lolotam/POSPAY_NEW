@@ -617,6 +617,9 @@
       "avgOrderValue": "Avg Order Value"
     },
     "filters": {
+      "openCalendar": "Open calendar for {field}",
+      "previousMonth": "Previous month",
+      "nextMonth": "Next month",
       "groupByOptions": {
         "day": "Day",
         "week": "Week",

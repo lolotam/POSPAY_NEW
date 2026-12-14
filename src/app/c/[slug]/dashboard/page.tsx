@@ -3,10 +3,12 @@
 import { useEffect, useState, useCallback } from 'react'
 import { useRouter, useParams } from 'next/navigation'
 import { useSession } from 'next-auth/react'
+import { useTranslations } from 'next-intl'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
 import { WorkspaceRenderer } from '@/components/workspace/WorkspaceRenderer'
 import { ErrorBoundary } from '@/components/ui/error-boundary'
-import { useRealtimeData, useDateFormat } from '@/hooks'
+import { useRealtimeData } from '@/hooks'
+import { useFormatting } from '@/hooks/useFormatting'
 import { useMyScope } from '@/hooks/useMyScope'
 import { AlertTriangle, Clock } from 'lucide-react'
 import { AIInsightsWidget } from '@/components/dashboard/AIInsightsWidget'
@@ -20,10 +22,11 @@ interface ExpiringItem {
 }
 
 function ExpiringItemsWidget() {
+  const t = useTranslations('workspace.dashboard.expiring')
   const [items, setItems] = useState<ExpiringItem[]>([])
   const [loading, setLoading] = useState(true)
   const params = useParams()
-  const { fDate } = useDateFormat()
+  const { context, formatCivilDate, formatCount, formatDayNumber } = useFormatting()
   const slug = params.slug as string
 
   const fetchExpiringItems = useCallback(async () => {
@@ -52,19 +55,12 @@ function ExpiringItemsWidget() {
 
   useRealtimeData(fetchExpiringItems, { entityType: 'item', refreshOnMount: false })
 
-  function getDaysRemaining(expiryDate: string): number {
-    const today = new Date()
-    today.setHours(0, 0, 0, 0)
-    const expiry = new Date(expiryDate)
-    expiry.setHours(0, 0, 0, 0)
-    return Math.ceil((expiry.getTime() - today.getTime()) / (1000 * 60 * 60 * 24))
-  }
+  const today = formatDayNumber(context.referenceTime)
 
   function getDaysLabel(days: number): string {
-    if (days < 0) return `${Math.abs(days)}d overdue`
-    if (days === 0) return 'Expires today'
-    if (days === 1) return '1 day left'
-    return `${days} days left`
+    if (days === 0) return t('today')
+    const count = Math.abs(days)
+    return t(days < 0 ? 'overdue' : 'remaining', { count, days: formatCount(count) })
   }
 
   if (loading) {
@@ -72,9 +68,9 @@ function ExpiringItemsWidget() {
       <div className="bg-pp-surface rounded-pp-lg border border-pp-border p-4 min-w-0">
         <div className="flex items-center gap-2 mb-3">
           <AlertTriangle size={18} className="text-pp-warning" />
-          <h3 className="font-semibold text-pp-fg">Expiring Soon</h3>
+          <h3 className="font-semibold text-pp-fg">{t('title')}</h3>
         </div>
-        <div className="text-sm text-pp-fg-muted">Loading...</div>
+        <div className="text-sm text-pp-fg-muted">{t('loading')}</div>
       </div>
     )
   }
@@ -84,10 +80,10 @@ function ExpiringItemsWidget() {
       <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
         <div className="flex items-center gap-2 min-w-0">
           <AlertTriangle size={18} className="text-pp-warning shrink-0" />
-          <h3 className="font-semibold text-pp-fg">Expiring Soon</h3>
+          <h3 className="font-semibold text-pp-fg">{t('title')}</h3>
           {items.length > 0 && (
             <span className="text-xs bg-pp-warning-soft text-pp-warning px-1.5 py-0.5 rounded-full tabular-nums">
-              {items.length}
+              {formatCount(items.length)}
             </span>
           )}
         </div>
@@ -95,20 +91,21 @@ function ExpiringItemsWidget() {
           href={`/c/${slug}/items?filter=expiring`}
           className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-xs text-pp-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pp-ring rounded-pp-sm"
         >
-          View all
+          {t('viewAll')}
         </a>
       </div>
 
       {items.length === 0 ? (
         <div className="text-center py-6">
           <Clock size={32} className="mx-auto text-pp-fg-muted mb-2" />
-          <p className="text-sm text-pp-fg-muted">No items expiring soon</p>
+          <p className="text-sm text-pp-fg-muted">{t('empty')}</p>
         </div>
       ) : (
         <div className="space-y-2">
           {items.map(item => {
-            const days = getDaysRemaining(item.expiryDate)
-            const isUrgent = days < 3
+            const expiresOn = formatDayNumber(item.expiryDate)
+            const days = expiresOn === null || today === null ? null : expiresOn - today
+            const isUrgent = days !== null && days < 3
             const colorClass = isUrgent
               ? 'text-pp-danger bg-pp-danger-soft'
               : 'text-pp-warning bg-pp-warning-soft'
@@ -130,11 +127,13 @@ function ExpiringItemsWidget() {
                 </div>
                 <div className="flex items-center gap-2 sm:gap-3 ms-2 sm:ms-3 shrink-0">
                   <div className="text-xs text-pp-fg-muted tabular-nums">
-                    <bdi dir="ltr">{fDate(item.expiryDate)}</bdi>
+                    <bdi>{formatCivilDate(item.expiryDate)}</bdi>
                   </div>
-                  <span className={`text-xs font-medium px-2 py-0.5 rounded-full whitespace-nowrap ${colorClass}`}>
-                    {getDaysLabel(days)}
-                  </span>
+                  {days !== null && (
+                    <span className={`text-xs font-medium px-2 py-0.5 rounded-full whitespace-nowrap ${colorClass}`}>
+                      {getDaysLabel(days)}
+                    </span>
+                  )}
                 </div>
               </div>
             )

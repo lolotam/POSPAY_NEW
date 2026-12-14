@@ -33,6 +33,7 @@ interface PurchaseItem {
   id: string
   itemId: string | null
   itemName: string
+  catalogItemName?: string | null
   itemSku: string | null
   itemBarcode: string | null
   itemOemPartNumber: string | null
@@ -122,6 +123,7 @@ interface EditableItem {
   id: string
   itemId: string
   itemName: string
+  catalogItemName?: string | null
   itemSku: string | null
   itemBarcode: string | null
   itemPartNumber: string | null
@@ -129,6 +131,17 @@ interface EditableItem {
   unitPrice: number
   total: number
   isNew?: boolean
+}
+
+function purchaseItemLabel(item: EditableItem, businessType: string | null | undefined): string {
+  const storedName = item.itemName.trim()
+  const name = storedName === item.itemId || !storedName ? item.catalogItemName ?? '' : storedName
+  return formatItemLabel({
+    name,
+    barcode: item.itemBarcode,
+    sku: item.itemSku,
+    oemPartNumber: item.itemPartNumber,
+  }, businessType)
 }
 
 export default function PurchaseDetailPage() {
@@ -277,6 +290,7 @@ export default function PurchaseDetailPage() {
           id: item.id,
           itemId: item.itemId || '',
           itemName: item.itemName,
+          catalogItemName: item.catalogItemName,
           itemSku: item.itemSku,
           itemBarcode: item.itemBarcode || null,
           itemPartNumber: item.itemOemPartNumber || item.itemPluCode || null,
@@ -756,6 +770,7 @@ export default function PurchaseDetailPage() {
         ...newItems[index],
         itemId,
         itemName: option.data?.name as string || option.label,
+        catalogItemName: null,
         itemSku: option.data?.sku as string || option.sublabel || null,
         itemBarcode: option.data?.barcode as string || null,
         itemPartNumber: (option.data?.oemPartNumber || option.data?.sku || option.data?.pluCode) as string || null,
@@ -1645,7 +1660,7 @@ export default function PurchaseDetailPage() {
                       ) : (
                         editingItems.map((item, index) => (
                           <tr key={item.id} className="hover:bg-pp-surface-2">
-                            <td className="px-3 py-2 text-pp-fg-muted text-[12px] md:text-sm whitespace-nowrap">{index + 1}</td>
+                            <td className="px-3 py-2 text-pp-fg-muted text-[12px] md:text-sm whitespace-nowrap">{formatting.formatCount(index + 1)}</td>
                             <td className="px-3 py-2 text-[12px] md:text-sm whitespace-nowrap">
                               {canEdit ? (
                                 <LinkField
@@ -1655,12 +1670,12 @@ export default function PurchaseDetailPage() {
                                   onCreateNew={(name) => { setItemInitialName(name); setPendingItemRowIndex(index); setShowItemModal(true) }}
                                   placeholder={t('purchases.detail.selectItem')}
                                   createLabel={t('purchases.detail.createItem')}
-                                  displayValue={formatItemLabel({ name: item.itemName, barcode: item.itemBarcode, sku: item.itemSku, oemPartNumber: item.itemPartNumber }, businessType)}
+                                  displayValue={purchaseItemLabel(item, businessType) || (item.itemId ? t('purchases.detail.selectItem') : '')}
                                 />
                               ) : (
                                 <div>
                                   <div className="text-xs md:text-sm font-medium text-pp-fg">
-                                    {formatItemLabel({ name: item.itemName, barcode: item.itemBarcode, sku: item.itemSku, oemPartNumber: item.itemPartNumber }, businessType)}
+                                    {purchaseItemLabel(item, businessType) || '-'}
                                   </div>
                                 </div>
                               )}

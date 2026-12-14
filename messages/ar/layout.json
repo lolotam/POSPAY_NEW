@@ -1,6 +1,22 @@
 {
+  "staffChat": {
+    "title": "محادثة الفريق",
+    "subtitle": "تحدث مع فريقك",
+    "search": "ابحث في المحادثات...",
+    "noMatches": "لا توجد محادثات مطابقة",
+    "empty": "لا توجد محادثات بعد",
+    "noMessages": "لا توجد رسائل بعد",
+    "back": "العودة إلى المحادثات",
+    "switchToAI": "التبديل إلى مساعد الذكاء الاصطناعي",
+    "switchToStaff": "التبديل إلى محادثة الفريق",
+    "fullView": "فتح العرض الكامل",
+    "newChat": "محادثة جديدة",
+    "close": "إغلاق المحادثة",
+    "unread": "{count, plural, one {رسالة واحدة غير مقروءة} two {رسالتان غير مقروءتين} few {{countText} رسائل غير مقروءة} other {{countText} رسالة غير مقروءة}}",
+    "members": "{count, plural, one {عضو واحد} two {عضوان} few {{countText} أعضاء} other {{countText} عضواً}}"
+  },
   "search": {
-    "placeholder": "بحث... (⌘K)",
+    "placeholder": "بحث... ({shortcut})",
     "label": "بحث",
     "clear": "مسح البحث",
     "searching": "جارٍ البحث...",
