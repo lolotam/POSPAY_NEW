@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { useLocale, useTranslations } from 'next-intl'
 import {
   Sparkles, TrendingUp, TrendingDown, Minus,
@@ -77,12 +77,18 @@ export function AIInsightsWidget() {
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
 
+  // Only the latest read may fill the card: an answer of an earlier language
+  // (or an earlier refresh) that arrives late is dropped.
+  const latestRead = useRef(0)
   const fetchInsights = useCallback(async (isRefresh = false) => {
+    const read = ++latestRead.current
     if (isRefresh) setRefreshing(true)
     try {
       const res = await fetch('/api/ai/insights')
+      if (read !== latestRead.current) return
       if (res.ok) {
         const result = await res.json()
+        if (read !== latestRead.current) return
         setData(result)
       }
     } catch {

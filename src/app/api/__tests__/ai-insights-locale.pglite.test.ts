@@ -133,23 +133,24 @@ describe('AI insights in the language of the screen (PGlite)', () => {
     jest.mocked(generateJSON).mockClear()
   })
 
-  it('asks for Arabic on an Arabic screen and for English on an English one, each cached on its own', async () => {
+  it('keeps an Arabic and an English answer apart, each cached on its own', async () => {
+    withLocaleCookie('en')
+    expect((await getAiInsights()).status).toBe(200)
+    const afterEnglish = jest.mocked(generateJSON).mock.calls.length
+
     withLocaleCookie('ar')
     expect((await getAiInsights()).status).toBe(200)
+    // The cached English answer did not answer the Arabic screen.
+    expect(generateJSON).toHaveBeenCalledTimes(afterEnglish + 1)
     expect(lastSystemPrompt()).toContain('Write every title and description in Modern Standard Arabic.')
     expect(lastSystemPrompt()).toContain('Latin digits')
 
-    expect(generateJSON).toHaveBeenCalledTimes(1)
-
-    // The English answer of the first test is its own cache entry: the Arabic
-    // one did not replace it, and it did not answer the Arabic screen.
+    // Each language is now answered from its own cache entry.
     withLocaleCookie('en')
     expect((await getAiInsights()).status).toBe(200)
-    expect(generateJSON).toHaveBeenCalledTimes(1)
-
     withLocaleCookie('ar')
     expect((await getAiInsights()).status).toBe(200)
-    expect(generateJSON).toHaveBeenCalledTimes(1)
+    expect(generateJSON).toHaveBeenCalledTimes(afterEnglish + 1)
   })
 
 })

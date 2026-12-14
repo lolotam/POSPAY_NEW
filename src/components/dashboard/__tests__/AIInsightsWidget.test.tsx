@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AIInsightsWidget } from '@/components/dashboard/AIInsightsWidget'
 import { IntlTestProvider, renderWithIntl as render } from '@/test-utils/intl'
@@ -302,5 +302,19 @@ describe('AIInsightsWidget', () => {
     expect(global.fetch).toHaveBeenCalledTimes(1)
     view.rerender(<IntlTestProvider locale="en"><AIInsightsWidget /></IntlTestProvider>)
     await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(2))
+  })
+
+  it('keeps the answer of the new language when the answer of the old one arrives later', async () => {
+    const answers: Array<(value: unknown) => void> = []
+    ;(global.fetch as jest.Mock).mockImplementation(() => new Promise(resolve => answers.push(resolve)))
+    const reply = (title: string) => ({ ok: true, json: async () => ({ ...ENABLED_INSIGHTS_RESPONSE, insights: [{ title, description: 'about ' + title, type: 'info' }] }) })
+    const view = renderPlain(<IntlTestProvider locale="ar"><AIInsightsWidget /></IntlTestProvider>)
+    view.rerender(<IntlTestProvider locale="en"><AIInsightsWidget /></IntlTestProvider>)
+    await waitFor(() => expect(answers).toHaveLength(2))
+    await act(async () => { answers[1](reply('English answer')) })
+    await screen.findByText('English answer')
+    await act(async () => { answers[0](reply('جواب عربي')) })
+    expect(screen.getByText('English answer')).toBeInTheDocument()
+    expect(screen.queryByText('جواب عربي')).not.toBeInTheDocument()
   })
 })
