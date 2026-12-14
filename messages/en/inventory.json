@@ -981,7 +981,7 @@
       "shortfallReasonHint": "The missing quantity is written off as a transit loss.",
       "shortfallReasonRequired": "Give the reason some goods arrived short",
       "transitLossTitle": "Transit loss",
-      "transitLossLine": "{item}: {quantity} lost ({reason})"
+      "transitLossLine": "<bdi>{item}</bdi>: {quantity} lost"
     }
   },
   "warehouseStock": {

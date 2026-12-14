@@ -323,11 +323,15 @@ export default function StockTransferDetailPage() {
                 const name = line?.item ? formatItemLabel(line.item, businessType) : t('stockTransfers.detail.unknownItem')
                 return (
                   <li key={`${loss.itemId}-${index}`}>
-                    {t('stockTransfers.detail.transitLossLine', {
-                      item: name,
-                      quantity: formatting.formatQuantity(String(Math.abs(parseFloat(loss.quantity)))),
-                      reason: loss.reason || '—',
-                    })}
+                    {/* bdi keeps a name or reason in the other script in its own direction */}
+                    <div className="font-medium">
+                      {t.rich('stockTransfers.detail.transitLossLine', {
+                        item: name,
+                        quantity: formatting.formatQuantity(String(Math.abs(parseFloat(loss.quantity)))),
+                        bdi: (chunks) => <bdi>{chunks}</bdi>,
+                      })}
+                    </div>
+                    {loss.reason && <div className="text-pp-fg-muted break-words"><bdi>{loss.reason}</bdi></div>}
                   </li>
                 )
               })}

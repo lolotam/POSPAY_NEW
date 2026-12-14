@@ -317,7 +317,8 @@ export default function StockTransferDetailPage() {
                 const name = line?.item ? formatItemLabel(line.item, session?.user?.businessType) : 'Unknown Item'
                 return (
                   <li key={`${loss.itemId}-${index}`}>
-                    {`${name}: ${Math.abs(parseFloat(loss.quantity))} (${loss.reason || '—'})`}
+                    <div className="font-medium"><bdi>{name}</bdi>: {Math.abs(parseFloat(loss.quantity))} lost</div>
+                    {loss.reason && <div className="text-pp-fg-muted break-words"><bdi>{loss.reason}</bdi></div>}
                   </li>
                 )
               })}
