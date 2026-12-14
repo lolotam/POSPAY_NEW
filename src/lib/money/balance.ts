@@ -12,7 +12,7 @@
  */
 
 import { currencyDecimals } from './currencies'
-import { addMoney, isZeroMoney, roundMoney, subMoney, sumMoney, type MoneyInput } from './money'
+import { addMoney, compareMoney, isZeroMoney, roundMoney, subMoney, sumMoney, type MoneyInput } from './money'
 
 /** The text of a decimal amount. */
 const DECIMAL_TEXT = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/
@@ -62,6 +62,16 @@ function hasExcessDigits(value: MoneyInput | null | undefined, currency: string)
   } catch {
     return true
   }
+}
+
+/**
+ * Whether an amount is more than zero at the decimals of the currency.
+ *
+ * The screens that pick the lines they post read this one rule for the lines
+ * they total, so the lines that are totalled are the lines that are posted.
+ */
+export function isPositiveAmount(value: MoneyInput | null | undefined, currency: string): boolean {
+  return !hasExcessDigits(value, currency) && compareMoney(amountText(value, currency), '0', currency) > 0
 }
 
 /** Whether any of the amounts carries more precision than the currency holds. */

@@ -307,8 +307,13 @@ export default function StockTakeDetailPage() {
                 // writes the cost at the decimals of the currency before it
                 // multiplies it. The screen multiplies it the same way, so
                 // the screen and the server read one number.
+                // A count that has not been edited shows the value the record
+                // carries: it is what was posted, whatever the rule was when
+                // it was written.
                 const varianceValue =
-                  variance !== null
+                  variance !== null && item.varianceValue !== null && countVal === item.countedQuantity
+                    ? moneyText(item.varianceValue, currency)
+                    : variance !== null
                     ? mulMoney(variance, moneyText(item.costPrice || '0', currency), currency)
                     : null
                 // The quantity of the row is written at the scale of the

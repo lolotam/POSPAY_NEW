@@ -4,7 +4,7 @@ import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 import { useState, useCallback, useEffect } from 'react'
 import { useTranslations } from 'next-intl'
 import { moneyInputStep } from '@/lib/money'
-import { absMoney, balanceDifference, compareMoney, isBalancedAmounts, isZeroMoney, sumAmounts } from '@/lib/money'
+import { absMoney, balanceDifference, compareMoney, isBalancedAmounts, isPositiveAmount, isZeroMoney, sumAmounts } from '@/lib/money'
 import { displayMoney, moneyText } from '@/lib/utils/money-values'
 import { useFormatting } from '@/hooks/useFormatting'
 import { useParams } from 'next/navigation'
@@ -113,16 +113,21 @@ function OpeningBalancesPageInner() {
   // decimals of the currency, and the balance is the rule of the route that
   // posts these entries: a difference the currency cannot hold is no
   // difference at all.
-  const totalDebit = sumAmounts(rows.map((row) => row.debit), currency)
-  const totalCredit = sumAmounts(rows.map((row) => row.credit), currency)
+  // The lines that are totalled are the lines that are posted: a row with no
+  // account, or with no amount, is not a line of the entry.
+  const postableRows = rows.filter(
+    (row) => row.accountId && (isPositiveAmount(row.debit, currency) || isPositiveAmount(row.credit, currency)),
+  )
+  const totalDebit = sumAmounts(postableRows.map((row) => row.debit), currency)
+  const totalCredit = sumAmounts(postableRows.map((row) => row.credit), currency)
   const difference = balanceDifference(
-    rows.map((row) => row.debit),
-    rows.map((row) => row.credit),
+    postableRows.map((row) => row.debit),
+    postableRows.map((row) => row.credit),
     currency,
   )
   const isBalanced = isBalancedAmounts(
-    rows.map((row) => row.debit),
-    rows.map((row) => row.credit),
+    postableRows.map((row) => row.debit),
+    postableRows.map((row) => row.credit),
     currency,
   )
   const hasAmounts =
@@ -182,7 +187,7 @@ function OpeningBalancesPageInner() {
       return
     }
 
-    const validRows = rows.filter((r) => r.accountId && (parseFloat(r.debit) > 0 || parseFloat(r.credit) > 0))
+    const validRows = postableRows
     if (validRows.length === 0) {
       toast.error(t('openingBalances.entryRequired'))
       return

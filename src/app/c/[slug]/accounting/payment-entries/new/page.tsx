@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import { useTranslations } from 'next-intl'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 import { moneyInputStep } from '@/lib/money'
-import { compareMoney, hasExcessPrecision, subMoney, sumAmounts, unallocatedPaymentAmount } from '@/lib/money'
+import { compareMoney, hasExcessPrecision, isPositiveAmount, subMoney, sumAmounts, unallocatedPaymentAmount } from '@/lib/money'
 import { moneyNumber, moneyText } from '@/lib/utils/money-values'
 import { useFormatting } from '@/hooks/useFormatting'
 import { useRouter, useSearchParams } from 'next/navigation'
@@ -390,8 +390,12 @@ function NewPaymentEntryPageInner() {
   // The totals and the amount that is left are money: they are taken by
   // the money module, at the decimals of the currency, and the amount that is
   // left is the one the route that posts the entry takes.
-  const deductionAmounts = deductions.filter((d) => d.amount > 0).map((d) => d.amount)
-  const allocatedAmounts = references.map((ref) => ref.allocatedAmount)
+  // The lines that are totalled are the lines that are posted: an allocation
+  // or a deduction that is no more than zero is not a line of the entry.
+  const postedReferences = references.filter((ref) => isPositiveAmount(ref.allocatedAmount, currency))
+  const postedDeductions = deductions.filter((d) => isPositiveAmount(d.amount, currency))
+  const deductionAmounts = postedDeductions.map((d) => d.amount)
+  const allocatedAmounts = postedReferences.map((ref) => ref.allocatedAmount)
   const totalAllocated = sumAmounts(allocatedAmounts, currency)
   const unallocated = unallocatedPaymentAmount(
     form.paidAmount,
@@ -425,8 +429,8 @@ function NewPaymentEntryPageInner() {
         ...form,
         paidAmount: parseFloat(form.paidAmount),
         receivedAmount: parseFloat(form.paidAmount),
-        references: references.filter((r) => r.allocatedAmount > 0),
-        deductions: deductions.filter((d) => d.amount > 0),
+        references: postedReferences,
+        deductions: postedDeductions,
       }
 
       const res = await fetch('/api/accounting/payment-entries', {

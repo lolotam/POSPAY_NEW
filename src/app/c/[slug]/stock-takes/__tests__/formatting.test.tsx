@@ -104,6 +104,23 @@ const STOCK_TAKE = {
       countedAt: null,
       notes: null,
     },
+    {
+      id: 'sti-2',
+      itemId: 'item-2',
+      itemName: 'Oil Filter',
+      itemSku: 'OF-02',
+      binLocation: 'A-2',
+      expectedQuantity: '10.000',
+      countedQuantity: '12.000',
+      variance: '2.000',
+      // A record written when the server multiplied first: 2.000 times a cost
+      // of 0.1255 is 0.251. Rounding the cost before multiplying gives 0.252.
+      varianceValue: '0.251',
+      costPrice: '0.1255',
+      countedBy: null,
+      countedAt: null,
+      notes: null,
+    },
   ],
 }
 
@@ -254,6 +271,13 @@ describe('The dates and the money of the stock takes (T051)', () => {
 
     // The server stored 2.468 for a variance of 2.500 times a cost of 0.987.
     expect(await screen.findByText('د.ك 2.468')).toBeInTheDocument()
+  })
+
+  it('shows the value a historical row carries, not a cost rounded before multiplying', async () => {
+    renderDetail()
+
+    expect(await screen.findByText('د.ك 0.251')).toBeInTheDocument()
+    expect(screen.queryByText('د.ك 0.252')).not.toBeInTheDocument()
   })
 
   it('keeps the quantity of the row as it was counted', async () => {

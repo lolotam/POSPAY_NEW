@@ -1,6 +1,7 @@
 import {
   balanceDifference,
   hasExcessPrecision,
+  isPositiveAmount,
   isBalancedAmounts,
   sumAmounts,
   unallocatedPaymentAmount,
@@ -57,5 +58,17 @@ describe('balance', () => {
 
   it('does not throw on an amount with more digits than the money module reads', () => {
     expect(() => unallocatedPaymentAmount('10.000', ['0.12345678901234567890'], [], 'KWD')).not.toThrow()
+  })
+
+  it.each([
+    ['0.001', 'KWD', true],
+    ['0.001', 'SAR', false],
+    ['0.004', 'SAR', false],
+    ['-1.00', 'KWD', false],
+    ['', 'KWD', false],
+    ['abc', 'KWD', false],
+    ['.50', 'SAR', true],
+  ])('reads %s in %s as a positive line: %s', (value, currency, positive) => {
+    expect(isPositiveAmount(value, currency)).toBe(positive)
   })
 })
