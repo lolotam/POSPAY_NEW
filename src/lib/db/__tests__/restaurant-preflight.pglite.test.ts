@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs'
 import {createMigratedPglite} from '../test-support/replay-migrations'
 import {seedRestaurantFixture} from '../test-support/restaurant-fixture'
 
-const migration=readFileSync('drizzle/0167_restaurant_kitchen_integrity.sql','utf8')
+const migration=readFileSync('drizzle/0165_restaurant_kitchen_integrity.sql','utf8')
 const checks=migration.split('--> statement-breakpoint')[1]
 jest.setTimeout(120000)
 
