@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useTranslations } from 'next-intl'
+import { useSession } from 'next-auth/react'
 import {
   Select,
   SelectContent,
@@ -12,6 +13,7 @@ import {
 } from '@ui-sdk/react/select'
 import { Warehouse, ChevronDown, Check, Loader2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { sharedRead } from '@/lib/client/shared-read'
 
 interface WarehouseOption {
   id: string
@@ -59,12 +61,22 @@ export function WarehouseSelector({
   const [loading, setLoading] = useState(true)
   const [open, setOpen] = useState(false)
 
+  // QA #226: a screen that mounts the selector more than once (New Estimate
+  // asked four times on load) reads the list once: the shared read serves a
+  // read in flight and a young answer, keyed by the person and the company.
+  const { data: session, status: sessionStatus } = useSession()
+  const userId = session?.user?.id ?? null
+  const tenantId = (session?.user as { tenantId?: string } | undefined)?.tenantId ?? null
+
   const fetchIdRef = useRef(0)
   // The warehouse id this component already auto-selected for the current empty
   // value, so the same state never calls onChange twice.
   const autoSelectedRef = useRef<string | null>(null)
 
   const fetchWarehouses = useCallback(async () => {
+    // The person is not known yet: the read waits for the session, so it is
+    // not made twice (once without the person, once with).
+    if (sessionStatus === 'loading') return
     const requestId = ++fetchIdRef.current
     setLoading(true)
     try {
@@ -80,16 +92,16 @@ export function WarehouseSelector({
         if (userOnly) params.set('userOnly', 'true')
       }
 
-      const res = await fetch(`/api/warehouses?${params}`)
+      const result = await sharedRead<WarehouseOption[]>({ userId, tenantId }, `/api/warehouses?${params}`)
       if (requestId !== fetchIdRef.current) return
 
-      if (res.ok) {
-        const data = await res.json()
-        if (requestId !== fetchIdRef.current) return
-
-        setWarehouses(data)
+      if (result.ok && Array.isArray(result.data)) {
+        setWarehouses(result.data)
+      } else if (result.status === 0) {
+        // The request never reached the server (network).
+        console.error('Error fetching warehouses:', new Error('The warehouses could not be read'))
       } else {
-        console.error(`Error fetching warehouses (${res.status})`)
+        console.error(`Error fetching warehouses (${result.status})`)
       }
     } catch (err) {
       if (requestId === fetchIdRef.current) {
@@ -100,7 +112,7 @@ export function WarehouseSelector({
         setLoading(false)
       }
     }
-  }, [purpose, userOnly])
+  }, [purpose, userOnly, sessionStatus, userId, tenantId])
 
   useEffect(() => {
     fetchWarehouses()
