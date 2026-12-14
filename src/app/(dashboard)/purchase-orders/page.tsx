@@ -2,7 +2,6 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
-import { displayMoney } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import {
@@ -12,13 +11,13 @@ import {
   Send, CheckCircle, Ban, Loader2
 } from 'lucide-react'
 import { usePaginatedData } from '@/hooks'
+import { useFormatting } from '@/hooks/useFormatting'
 import { ExportDialog } from '@/components/import-export/ExportDialog'
 import { useExport } from '@/hooks/useExport'
 import { CancellationReasonModal } from '@/components/modals'
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { formatDate } from '@/lib/utils/date-format'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { toast } from '@/components/ui/toast'
 
@@ -98,7 +97,11 @@ const statusConfig: Record<string, { label: string; color: string; bgColor: stri
   },
 }
   const router = useRouter()
-  const { tenantSlug, currency } = useCompany()
+  const { tenantSlug } = useCompany()
+  // Station 2.7e (T052): the money and the dates of the screen are read
+  // through the shared formatting layer, so the language of the screen, the
+  // pattern of the tenant and the zone of the company decide the text.
+  const formatting = useFormatting()
   const { showExportDialog, openExport, closeExport } = useExport()
 
   // Filters state
@@ -607,7 +610,7 @@ const statusConfig: Record<string, { label: string; color: string; bgColor: stri
                             <bdi dir="ltr">{order.orderNo}</bdi>
                           </span>
                           <div className="text-[12px] md:text-sm text-pp-fg-muted">
-                            {formatDate(order.createdAt)}
+                            {formatting.formatCivilDate(order.createdAt)}
                           </div>
                         </div>
                       </div>
@@ -632,7 +635,7 @@ const statusConfig: Record<string, { label: string; color: string; bgColor: stri
                     </div>
                     <div className="w-32 px-4 py-3 text-end">
                       <span className="text-[12px] md:text-sm font-medium text-pp-fg">
-                        <bdi>{displayMoney(parseFloat(order.total), currency)}</bdi>
+                        <bdi>{formatting.formatMoney(order.total, { symbol: false })}</bdi>
                       </span>
                     </div>
                   </div>

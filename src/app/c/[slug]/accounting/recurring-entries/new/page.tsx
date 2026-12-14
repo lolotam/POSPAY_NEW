@@ -4,7 +4,9 @@ import { useState, useEffect, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 import { moneyInputStep } from '@/lib/money'
-import { displayMoney, moneyText } from '@/lib/utils/money-values'
+import { absMoney, balanceDifference, compareMoney, isBalancedAmounts, isZeroMoney, sumAmounts } from '@/lib/money'
+import { moneyText } from '@/lib/utils/money-values'
+import { useFormatting } from '@/hooks/useFormatting'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { Home, ChevronRight, Plus, X, Loader2, Save } from 'lucide-react'
@@ -59,6 +61,9 @@ function NewRecurringEntryPageInner() {
   const t = useTranslations('accountingDocs')
   const { tenantSlug } = useCompany()
   const { currency } = useCurrency()
+  // Station 2.7f: the totals and the balance of the lines are money, and the
+  // formatting layer of the screen writes them.
+  const formatting = useFormatting()
   const router = useRouter()
   const [accounts, setAccounts] = useState<Account[]>([])
   const [costCenters, setCostCenters] = useState<CostCenter[]>([])
@@ -154,9 +159,16 @@ function NewRecurringEntryPageInner() {
     loadData()
   }, [t])
 
-  const totalDebit = lines.reduce((sum, l) => sum + (parseFloat(l.debit) || 0), 0)
-  const totalCredit = lines.reduce((sum, l) => sum + (parseFloat(l.credit) || 0), 0)
-  const difference = totalDebit - totalCredit
+  // The totals are money: they are summed by the money module, at the
+  // decimals of the currency, and the difference is the rule of the route that
+  // posts these lines.
+  const totalDebit = sumAmounts(lines.map((line) => line.debit), currency)
+  const totalCredit = sumAmounts(lines.map((line) => line.credit), currency)
+  const difference = balanceDifference(
+    lines.map((line) => line.debit),
+    lines.map((line) => line.credit),
+    currency,
+  )
 
   function addRow() {
     setLines([...lines, newLineItem()])
@@ -235,9 +247,13 @@ function NewRecurringEntryPageInner() {
       return false
     }
 
-    const lineDebit = validLines.reduce((sum, l) => sum + (parseFloat(l.debit) || 0), 0)
-    const lineCredit = validLines.reduce((sum, l) => sum + (parseFloat(l.credit) || 0), 0)
-    if (Math.round((lineDebit - lineCredit) * 100) / 100 !== 0) {
+    // The balance is the rule of the route that posts these lines: a
+    // difference the currency cannot hold is no difference at all.
+    if (!isBalancedAmounts(
+      validLines.map((line) => line.debit),
+      validLines.map((line) => line.credit),
+      currency,
+    )) {
       toast.error(t('newRecurringEntry.unbalanced'))
       return false
     }
@@ -612,18 +628,18 @@ function NewRecurringEntryPageInner() {
                   {t('common.totals')}
                 </td>
                 <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm font-semibold text-end font-mono tabular-nums text-pp-fg">
-                  {displayMoney(totalDebit, currency, { symbol: true })}
+                  {formatting.formatMoney(totalDebit, { symbol: true })}
                 </td>
                 <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm font-semibold text-end font-mono tabular-nums text-pp-fg">
-                  {displayMoney(totalCredit, currency, { symbol: true })}
+                  {formatting.formatMoney(totalCredit, { symbol: true })}
                 </td>
                 <td colSpan={5} className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm">
-                  {Math.abs(difference) > 0.01 && (
+                  {!isZeroMoney(difference, currency) && (
                     <span className="text-sm font-semibold text-pp-danger">
-                      {t('common.difference', { amount: displayMoney(Math.abs(difference), currency, { symbol: true }) })}
+                      {t('common.difference', { amount: formatting.formatMoney(absMoney(difference, currency), { symbol: true }) })}
                     </span>
                   )}
-                  {Math.abs(difference) <= 0.01 && totalDebit > 0 && (
+                  {isZeroMoney(difference, currency) && compareMoney(totalDebit, '0', currency) > 0 && (
                     <span className="text-sm font-semibold text-pp-success">
                       {t('common.balanced')}
                     </span>

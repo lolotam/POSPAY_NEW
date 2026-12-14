@@ -11,4 +11,5 @@
 
 export * from './currencies'
 export * from './money'
+export * from './balance'
 export * from './format'

@@ -157,6 +157,22 @@ const ITEMS_RESPONSE = {
       dimensions: null,
       imageUrl: null,
     },
+    {
+      id: 'item-3',
+      name: 'Premium Filter',
+      sku: 'PF-03',
+      barcode: '9876543210123',
+      sellingPrice: '1234.500',
+      costPrice: '1000.000',
+      brand: null,
+      oemPartNumber: null,
+      pluCode: null,
+      category: null,
+      unit: 'pcs',
+      weight: null,
+      dimensions: null,
+      imageUrl: null,
+    },
   ],
 }
 
@@ -187,11 +203,12 @@ function createFetchMock(overrides?: {
   })
 }
 
-function renderPage() {
+function renderPage(options?: { locale?: 'en' | 'ar' }) {
   return render(
     <CompanyContextProvider value={KWD_COMPANY}>
       <BarcodePrintPage />
     </CompanyContextProvider>,
+    { locale: options?.locale ?? 'en' },
   )
 }
 
@@ -408,5 +425,39 @@ describe('BarcodePrintPage', () => {
     await waitFor(() => {
       expect(toast.error).toHaveBeenCalledWith('Failed to open print dialog')
     })
+  })
+
+  it('shows the visible price of a row grouped, and keeps the barcode of the row as it is stored', async () => {
+    const user = userEvent.setup({ delay: null })
+    renderPage()
+
+    await user.click(screen.getByRole('button', { name: 'Toggle options' }))
+    await user.click(
+      await screen.findByRole('option', {
+        name: 'Premium Filter (PF-03) [9876543210123]',
+      }),
+    )
+
+    const row = screen.getByRole('row', { name: /Premium Filter/ })
+    // The price a person reads is grouped; the amount itself is not changed.
+    expect(row).toHaveTextContent('د.ك1,234.500')
+    // The barcode is a machine value: it stays as it is stored.
+    expect(within(row).getByText('9876543210123')).toBeInTheDocument()
+  })
+
+  it('writes the price of a row the same way in Arabic, with Latin digits', async () => {
+    const user = userEvent.setup({ delay: null })
+    renderPage({ locale: 'ar' })
+
+    await user.click(screen.getByRole('button', { name: 'عرض الخيارات' }))
+    await user.click(
+      await screen.findByRole('option', {
+        name: 'Premium Filter (PF-03) [9876543210123]',
+      }),
+    )
+
+    const row = screen.getByRole('row', { name: /Premium Filter/ })
+    expect(row).toHaveTextContent('د.ك1,234.500')
+    expect(row.textContent).not.toMatch(/[٠-٩]/)
   })
 })

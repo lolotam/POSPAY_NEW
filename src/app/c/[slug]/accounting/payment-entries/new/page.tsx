@@ -4,7 +4,9 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import { useTranslations } from 'next-intl'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 import { moneyInputStep } from '@/lib/money'
-import { displayMoney, moneyNumber, moneyText } from '@/lib/utils/money-values'
+import { compareMoney, subMoney, sumAmounts, unallocatedPaymentAmount } from '@/lib/money'
+import { moneyNumber, moneyText } from '@/lib/utils/money-values'
+import { useFormatting } from '@/hooks/useFormatting'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import {
@@ -83,6 +85,9 @@ function NewPaymentEntryPageInner() {
   const searchParams = useSearchParams()
   const { tenantSlug } = useCompany()
   const { currency } = useCurrency()
+  // Station 2.7f: the allocations and the amount that is left are money, and
+  // the formatting layer of the screen writes them.
+  const formatting = useFormatting()
   const [saving, setSaving] = useState(false)
   const [accounts, setAccounts] = useState<Account[]>([])
   const [modes, setModes] = useState<ModeOfPayment[]>([])
@@ -366,22 +371,35 @@ function NewPaymentEntryPageInner() {
 
   // Auto-allocate FIFO
   function autoAllocate() {
-    const amount = parseFloat(form.paidAmount) || 0
-    if (amount <= 0) { toast.error(t('newPaymentEntry.enterAmountFirst')); return }
+    // The allocation is money: the amounts are taken at the decimals of
+    // the currency, and the amount that is left is taken from them.
+    const amount = moneyText(form.paidAmount, currency)
+    if (compareMoney(amount, '0', currency) <= 0) { toast.error(t('newPaymentEntry.enterAmountFirst')); return }
 
     let remaining = amount
     const updated = references.map((ref) => {
-      if (remaining <= 0) return { ...ref, allocatedAmount: 0 }
-      const allocate = Math.min(remaining, ref.outstandingAmount)
-      remaining -= allocate
-      return { ...ref, allocatedAmount: Math.round(allocate * 100) / 100 }
+      if (compareMoney(remaining, '0', currency) <= 0) return { ...ref, allocatedAmount: 0 }
+      const outstanding = moneyText(ref.outstandingAmount, currency)
+      const allocate = compareMoney(remaining, outstanding, currency) < 0 ? remaining : outstanding
+      remaining = subMoney(remaining, allocate, currency)
+      return { ...ref, allocatedAmount: moneyNumber(allocate, currency) }
     })
     setReferences(updated)
   }
 
-  const totalAllocated = references.reduce((sum, r) => sum + r.allocatedAmount, 0)
-  const totalDeductions = deductions.reduce((sum, d) => sum + Math.abs(d.amount), 0)
-  const unallocated = Math.round(((parseFloat(form.paidAmount) || 0) - totalAllocated - totalDeductions) * 100) / 100
+  // The totals and the amount that is left are money: they are taken by
+  // the money module, at the decimals of the currency, and the amount that is
+  // left is the one the route that posts the entry takes.
+  const deductionAmounts = deductions.filter((d) => d.amount > 0).map((d) => d.amount)
+  const allocatedAmounts = references.map((ref) => ref.allocatedAmount)
+  const totalAllocated = sumAmounts(allocatedAmounts, currency)
+  const unallocated = unallocatedPaymentAmount(
+    form.paidAmount,
+    allocatedAmounts,
+    deductionAmounts,
+    currency,
+  )
+  const unallocatedIsPositive = compareMoney(unallocated, '0', currency) > 0
 
   async function handleSave(andSubmit = false) {
     if (!form.paymentType || !form.postingDate || !form.paidAmount) {
@@ -647,8 +665,8 @@ function NewPaymentEntryPageInner() {
                           <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm font-medium text-pp-fg whitespace-nowrap">
                             <bdi dir="ltr">{ref.referenceNumber}</bdi>
                           </td>
-                          <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end text-pp-fg-soft whitespace-nowrap">{displayMoney(ref.totalAmount, currency, { symbol: true })}</td>
-                          <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end text-pp-fg-soft whitespace-nowrap">{displayMoney(ref.outstandingAmount, currency, { symbol: true })}</td>
+                          <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end text-pp-fg-soft whitespace-nowrap">{formatting.formatMoney(ref.totalAmount, { symbol: true })}</td>
+                          <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end text-pp-fg-soft whitespace-nowrap">{formatting.formatMoney(ref.outstandingAmount, { symbol: true })}</td>
                           <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm">
                             <input
                               type="number"
@@ -688,10 +706,10 @@ function NewPaymentEntryPageInner() {
               {/* Summary */}
               <div className="mt-3 flex items-center justify-end gap-6 flex-wrap text-sm">
                 <div className="text-pp-fg-muted">
-                  {t('newPaymentEntry.allocatedLabel')} <span className="font-medium text-pp-fg">{displayMoney(totalAllocated, currency, { symbol: true })}</span>
+                  {t('newPaymentEntry.allocatedLabel')} <span className="font-medium text-pp-fg">{formatting.formatMoney(totalAllocated, { symbol: true })}</span>
                 </div>
                 <div className="text-pp-fg-muted">
-                  {t('newPaymentEntry.unallocatedLabel')} <span className={`font-medium ${unallocated > 0 ? 'text-pp-warning' : 'text-pp-fg'}`}>{displayMoney(Math.max(0, unallocated), currency, { symbol: true })}</span>
+                  {t('newPaymentEntry.unallocatedLabel')} <span className={`font-medium ${unallocatedIsPositive ? 'text-pp-warning' : 'text-pp-fg'}`}>{formatting.formatMoney(unallocatedIsPositive ? unallocated : '0', { symbol: true })}</span>
                 </div>
               </div>
             </div>

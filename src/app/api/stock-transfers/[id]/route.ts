@@ -411,7 +411,7 @@ async function handleSubmitForApproval(db: any, session: any, transfer: any) {
 
       // Check available stock (current - already reserved)
       if ((available - reserved) < requested) {
-        throw new Error(`VALIDATION:Insufficient stock for ${item.item.name}. Available: ${(available - reserved).toFixed(2)}, Requested: ${requested}`)
+        throw new Error(`VALIDATION:Insufficient stock for ${item.item.name}. Available: ${Number((available - reserved).toFixed(3))}, Requested: ${requested}`)
       }
     }
 

@@ -3,17 +3,16 @@
 import { useState, useEffect } from 'react'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 import { useTranslations } from 'next-intl'
-import { displayMoney } from '@/lib/utils/money-values'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { Home, ChevronRight, Plus, FileText, Loader2 } from 'lucide-react'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { usePaginatedData } from '@/hooks'
+import { useFormatting } from '@/hooks/useFormatting'
 import { Pagination } from '@/components/ui/pagination'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { toast } from '@/components/ui/toast'
-import { formatDate } from '@/lib/utils/date-format'
 
 interface Quotation {
   id: string
@@ -38,7 +37,11 @@ function SupplierQuotationsPageInner() {
   const tUi = useTranslations('ui')
   const tCommon = useTranslations('common')
   const router = useRouter()
-  const { tenantSlug, currency } = useCompany()
+  const { tenantSlug } = useCompany()
+  // Station 2.7e (T052): the money and the dates of the screen are read
+  // through the shared formatting layer, so the language of the screen, the
+  // pattern of the tenant and the zone of the company decide the text.
+  const formatting = useFormatting()
   const statusConfig: Record<string, { label: string; color: string; bg: string }> = {
     draft: { label: tUi('status.draft'), color: 'text-pp-fg-soft', bg: 'bg-pp-surface-2' },
     submitted: { label: tUi('status.submitted'), color: 'text-pp-info', bg: 'bg-pp-info-soft' },
@@ -248,10 +251,10 @@ function SupplierQuotationsPageInner() {
                           {status.label}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-pp-fg-muted text-[12px] md:text-sm whitespace-nowrap">{q.validUntil ? formatDate(q.validUntil) : '-'}</td>
+                      <td className="px-4 py-3 text-pp-fg-muted text-[12px] md:text-sm whitespace-nowrap">{q.validUntil ? formatting.formatCivilDate(q.validUntil) : '-'}</td>
                       <td className="px-4 py-3 text-center text-pp-fg-muted text-[12px] md:text-sm whitespace-nowrap">{q.deliveryDays ? t('common.daysCount', { count: q.deliveryDays, countText: String(q.deliveryDays) }) : '-'}</td>
-                      <td className="px-4 py-3 text-end font-medium text-[12px] md:text-sm whitespace-nowrap">{displayMoney(parseFloat(q.total), currency, { symbol: true })}</td>
-                      <td className="px-4 py-3 text-pp-fg-muted text-[12px] md:text-sm whitespace-nowrap">{formatDate(q.createdAt)}</td>
+                      <td className="px-4 py-3 text-end font-medium text-[12px] md:text-sm whitespace-nowrap">{formatting.formatMoney(q.total, { symbol: true })}</td>
+                      <td className="px-4 py-3 text-pp-fg-muted text-[12px] md:text-sm whitespace-nowrap">{formatting.formatCivilDate(q.createdAt)}</td>
                     </tr>
                   )
                 })

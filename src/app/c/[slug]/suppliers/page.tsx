@@ -2,9 +2,10 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
-import { displayMoney } from '@/lib/utils/money-values'
+import { compareMoney } from '@/lib/money'
 import { Plus, Pencil, Trash2, Phone, Mail, Building2, X, History, ArrowRight, ExternalLink, Download, Upload, Package } from 'lucide-react'
 import { usePaginatedData, useRealtimeData, useCurrency } from '@/hooks'
+import { useFormatting } from '@/hooks/useFormatting'
 import { SupplierFormModal } from '@/components/modals'
 import { ExportDialog } from '@/components/import-export/ExportDialog'
 import { ImportWizard } from '@/components/import-export/ImportWizard'
@@ -85,6 +86,11 @@ export default function SuppliersPage() {
   const t = useTranslations('purchasing')
   const tCommon = useTranslations('common')
   const { currency } = useCurrency()
+  // Station 2.7e (T047, T052): the money, the dates and the numbers of the
+  // screen are read through the shared formatting layer, so the language of
+  // the screen, the pattern of the tenant and the zone of the company decide
+  // the text.
+  const formatting = useFormatting()
   const { showExportDialog, openExport, closeExport } = useExport()
   const { showImportWizard, openImport, closeImport } = useImport()
   const [showModal, setShowModal] = useState(false)
@@ -234,16 +240,6 @@ export default function SuppliersPage() {
     setSelectedSupplier(supplier)
   }
 
-  function formatDate(dateString: string) {
-    return new Date(dateString).toLocaleString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-      hour: 'numeric',
-      minute: '2-digit',
-    })
-  }
-
   function handleEdit(supplier: Supplier) {
     setEditingSupplier(supplier)
     setShowModal(true)
@@ -379,8 +375,8 @@ export default function SuppliersPage() {
                           </div>
                         </td>
                         <td className="px-4 py-3 text-end text-[12px] md:text-sm whitespace-nowrap">
-                          <span className={`font-medium ${parseFloat(supplier.balance) < 0 ? 'text-pp-danger' : 'text-pp-fg'}`}>
-                            {displayMoney(parseFloat(supplier.balance), currency, { symbol: true })}
+                          <span className={`font-medium ${compareMoney(supplier.balance, '0', currency) < 0 ? 'text-pp-danger' : 'text-pp-fg'}`}>
+                            {formatting.formatMoney(supplier.balance, { symbol: true })}
                           </span>
                         </td>
                         <td className="px-4 py-3 text-center text-[12px] md:text-sm whitespace-nowrap">
@@ -470,13 +466,13 @@ export default function SuppliersPage() {
               {/* Current Balance */}
               <div className="bg-gradient-to-r from-pp-info-soft to-pp-info-soft rounded p-4 border border-pp-primary">
                 <div className="text-sm font-medium text-pp-primary mb-1">{t('suppliers.currentBalance')}</div>
-                <div className={`text-3xl font-bold ${parseFloat(balanceHistory?.supplier?.currentBalance || selectedSupplier.balance) < 0 ? 'text-pp-danger' : 'text-pp-fg'}`}>
-                  {displayMoney(parseFloat(balanceHistory?.supplier?.currentBalance || selectedSupplier.balance), currency, { symbol: true })}
+                <div className={`text-3xl font-bold ${compareMoney(balanceHistory?.supplier?.currentBalance || selectedSupplier.balance, '0', currency) < 0 ? 'text-pp-danger' : 'text-pp-fg'}`}>
+                  {formatting.formatMoney(balanceHistory?.supplier?.currentBalance || selectedSupplier.balance, { symbol: true })}
                 </div>
                 <div className="text-xs text-pp-fg-muted mt-1">
-                  {parseFloat(selectedSupplier.balance) > 0
+                  {compareMoney(selectedSupplier.balance, '0', currency) > 0
                     ? t('suppliers.amountOwed')
-                    : parseFloat(selectedSupplier.balance) < 0
+                    : compareMoney(selectedSupplier.balance, '0', currency) < 0
                       ? t('suppliers.creditWithSupplier')
                       : t('suppliers.noOutstandingBalance')}
                 </div>
@@ -517,12 +513,13 @@ export default function SuppliersPage() {
                         </thead>
                         <tbody className="divide-y divide-pp-border">
                           {balanceHistory.records.map((record) => {
-                            const amount = parseFloat(record.amount)
-                            const isIncrease = amount > 0
+                            // The sign of the change is read with the arithmetic
+                            // of the server, at the decimals of the currency.
+                            const isIncrease = compareMoney(record.amount, '0', currency) > 0
                             return (
                               <tr key={record.id} className="hover:bg-pp-surface-2">
                                 <td className="px-3 py-2 text-pp-fg-soft whitespace-nowrap text-[12px] md:text-sm">
-                                  <div>{formatDate(record.createdAt)}</div>
+                                  <div>{formatting.formatDateTime(record.createdAt)}</div>
                                   {record.createdByName && (
                                     <div className="text-xs text-pp-fg-muted">{record.createdByName}</div>
                                   )}
@@ -533,14 +530,14 @@ export default function SuppliersPage() {
                                   </LabelBadge>
                                 </td>
                                 <td className={`px-3 py-2 text-end font-medium text-[12px] md:text-sm whitespace-nowrap ${isIncrease ? 'text-pp-success' : 'text-pp-danger'}`}>
-                                  {isIncrease ? '+' : ''}{displayMoney(amount, currency, { symbol: true })}
+                                  {isIncrease ? '+' : ''}{formatting.formatMoney(record.amount, { symbol: true })}
                                 </td>
                                 <td className="px-3 py-2 text-[12px] md:text-sm whitespace-nowrap">
                                   <div className="flex items-center justify-center gap-1 text-xs text-pp-fg-muted">
-                                    {displayMoney(parseFloat(record.previousBalance), currency, { symbol: true })}
+                                    {formatting.formatMoney(record.previousBalance, { symbol: true })}
                                     <ArrowRight size={12} className="rtl:-scale-x-100" />
                                     <span className="font-medium text-pp-fg-soft">
-                                      {displayMoney(parseFloat(record.newBalance), currency, { symbol: true })}
+                                      {formatting.formatMoney(record.newBalance, { symbol: true })}
                                     </span>
                                   </div>
                                 </td>
@@ -638,13 +635,13 @@ export default function SuppliersPage() {
                                 {ic.itemSku && <div className="text-xs text-pp-fg-muted"><bdi dir="ltr">{ic.itemSku}</bdi></div>}
                               </td>
                               <td className="px-3 py-2 text-end font-mono text-pp-fg text-[12px] md:text-sm whitespace-nowrap">
-                                {displayMoney(parseFloat(ic.lastCostPrice), currency, { symbol: true })}
+                                {formatting.formatMoney(ic.lastCostPrice, { symbol: true })}
                               </td>
                               <td className="px-3 py-2 text-end text-pp-fg-soft text-[12px] md:text-sm whitespace-nowrap">
-                                {parseFloat(ic.totalPurchasedQty).toFixed(0)}
+                                {formatting.formatQuantity(ic.totalPurchasedQty, { maximumFractionDigits: 0 })}
                               </td>
                               <td className="px-3 py-2 text-pp-fg-soft text-[12px] md:text-sm whitespace-nowrap">
-                                {ic.lastPurchaseDate ? new Date(ic.lastPurchaseDate).toLocaleDateString() : '-'}
+                                {ic.lastPurchaseDate ? formatting.formatCivilDate(ic.lastPurchaseDate) : '-'}
                                 {ic.lastPurchaseNo && <div className="text-xs text-pp-fg-muted"><bdi dir="ltr">{ic.lastPurchaseNo}</bdi></div>}
                               </td>
                             </tr>
