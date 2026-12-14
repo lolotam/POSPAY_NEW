@@ -158,7 +158,15 @@ async function storageKeyReferences(tenantId: string, url: string): Promise<Stor
   )
 }
 
-async function scanStorageKeyReferences(db: TenantDb, tenantId: string, url: string): Promise<StorageReference[]> {
+/**
+ * The rows of the tenant that name the key of the object of `url`, read in the
+ * transaction of the caller.
+ *
+ * Exported for the writers that take a URL from a request body: they need the
+ * same answer the removal gets, inside their own transaction, so a URL they
+ * accept is a URL the reference scan of a release would keep.
+ */
+export async function scanStorageKeyReferences(db: TenantDb, tenantId: string, url: string): Promise<StorageReference[]> {
   const key = storageKeyOf(url)
   if (!key) return []
 

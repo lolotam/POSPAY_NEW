@@ -35,7 +35,12 @@ jest.mock('@/lib/db/storage-quota', () => ({
 jest.mock('@/lib/websocket/broadcast', () => ({ broadcastChange: jest.fn(), logAndBroadcast: jest.fn() }))
 jest.mock('@/lib/ai/error-logger', () => ({ logError: jest.fn() }))
 jest.mock('@/lib/ai/anomaly-detector', () => ({ checkPriceChangeAnomalies: jest.fn() }))
-jest.mock('@/lib/files/storage-lifecycle', () => ({ deleteObjectIfUnreferenced: jest.fn(async () => {}) }))
+// The real module stays: the route locks the row that names the image of the
+// body through its reference scan, and only the removal is replaced here.
+jest.mock('@/lib/files/storage-lifecycle', () => ({
+  ...jest.requireActual('@/lib/files/storage-lifecycle'),
+  deleteObjectIfUnreferenced: jest.fn(async () => {}),
+}))
 
 import { authWithCompany } from '@/lib/auth'
 import { withoutTenant } from '@/lib/db'
@@ -157,6 +162,12 @@ describe('the image of an item on update (PGlite)', () => {
 
   it('replaces the image with another url and releases the old one', async () => {
     const next = 'https://cdn.example.com/items-image/cd/other.webp'
+    // A url taken from the body has to name an object a row of the company
+    // stores, so the new image is one this company uploaded to the files table.
+    await withoutTenant((tx) => tx.insert(schema.files).values({
+      tenantId: TENANT_ID, fileName: 'other.webp', fileType: 'image/webp', fileSize: 10,
+      isPrivate: false, isFolder: false, fileUrl: next, contentHash: 'other-hash', uploadedBy: USER_ID,
+    }))
     const response = await put({ imageUrl: next })
     expect(response.status).toBe(200)
     expect(await stored()).toEqual({ imageUrl: next, imageSize: null })

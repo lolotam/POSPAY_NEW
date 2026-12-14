@@ -20,6 +20,8 @@ import { moneyText, toAmountText } from '@/lib/utils/money-values'
 import { resolveItemKind, isItemKindCheckViolation } from '@/lib/items/item-kind'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { COMPANY_SCOPE, requireCompanyScreen, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
+import type { TenantDb } from '@/lib/db/tenant-context'
+import { lockRowsNamingUrl } from '@/lib/files/reuse-lock'
 
 // GET single item
 export async function GET(
@@ -178,6 +180,21 @@ export async function PUT(
         // no longer clears the image). null or "" removes it; another url
         // replaces it. The image taken off is released after the commit.
         const nextImageUrl = imageUrl === undefined ? currentItem.imageUrl : (imageUrl || null)
+
+        // The image comes from the body, so it has to name an object a row of
+        // this company stores, and every row that names it is locked before the
+        // item is written: a release of that object waits for this commit and
+        // its reference scan then keeps the object. An object of another
+        // company, a URL no row names and an object whose row is being released
+        // never reach the row of the item. The url the item already carries is
+        // named by this very row, which is locked above; null and "" remove the
+        // image and are not a URL.
+        if (imageUrl) {
+          const named = await lockRowsNamingUrl(tx as unknown as TenantDb, session!.user.tenantId, imageUrl)
+          if (!named) {
+            throw new Error('INVALID_IMAGE_URL')
+          }
+        }
         // A removal also clears a size an older update left behind on a row
         // without an image (PR #250 review, P2).
         const imageChanged = nextImageUrl !== currentItem.imageUrl
@@ -483,6 +500,12 @@ export async function PUT(
     }
     if (message === 'INVALID_SUPPLIER') {
       return NextResponse.json({ error: 'The supplier was not found in this company' }, { status: 400 })
+    }
+    if (message === 'INVALID_IMAGE_URL') {
+      return NextResponse.json(
+        { error: 'The image is not stored by this company. Upload the image again.', code: 'INVALID_IMAGE_URL' },
+        { status: 400 },
+      )
     }
 
     return NextResponse.json({ error: 'Failed to update item' }, { status: 500 })
