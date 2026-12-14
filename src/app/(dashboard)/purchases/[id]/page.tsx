@@ -769,7 +769,8 @@ export default function PurchaseDetailPage() {
       newItems[index] = {
         ...newItems[index],
         itemId,
-        itemName: option.data?.name as string || option.label,
+        // R33: the label of an option can be the id of the item; never send that as the name.
+        itemName: (option.data?.name as string) || (option.label !== itemId ? option.label : ''),
         catalogItemName: null,
         itemSku: option.data?.sku as string || option.sublabel || null,
         itemBarcode: option.data?.barcode as string || null,

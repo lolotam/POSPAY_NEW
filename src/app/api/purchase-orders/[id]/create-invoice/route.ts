@@ -21,6 +21,7 @@ import { purchaseInsert, stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { assertRowFoundInScope, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 import { findServiceItems, serviceItemResponse } from '@/lib/items/item-kind'
+import { catalogueItemNames, catalogueNameOf, unknownItemIds } from '@/lib/purchases/line-names'
 
 // POST create invoice from purchase order
 export async function POST(
@@ -144,6 +145,9 @@ export async function POST(
       ), { status: 400 }) }
     }
 
+    // R33: a linked invoice line carries the catalogue name, not the name the order line stored.
+    const itemNames = await catalogueItemNames(tx, session.user.tenantId, linkedItemIds)
+
     // Issue #37: Validate received quantities before processing
     if (receivedQuantities) {
       for (const item of orderItems) {
@@ -189,7 +193,7 @@ export async function POST(
       return {
         tenantId: session.user.tenantId,
         itemId: item.itemId,
-        itemName: item.itemName,
+        itemName: item.itemId ? catalogueNameOf(itemNames, item.itemId) ?? item.itemName : item.itemName,
         quantity: receivedQty.toString(), // A quantity is not money
         unitPrice: toDbAmount(unitPrice, currency, { integerDigits: 11 }),
         tax: toDbAmount(itemTax, currency, { integerDigits: 11 }),
@@ -197,6 +201,16 @@ export async function POST(
         purchaseOrderItemId: item.id,
       }
     }).filter(item => parseFloat(item.quantity) > 0)
+
+    // An invoiced line whose item is not an item of the tenant is refused
+    // before any write. Lines that receive nothing are not invoiced, so they
+    // do not block the rest.
+    const invoicedItemIds = invoiceItems
+      .map((item) => item.itemId)
+      .filter((value): value is string => Boolean(value))
+    if (unknownItemIds(invoicedItemIds, itemNames).length > 0) {
+      return { error: NextResponse.json({ error: 'Item not found' }, { status: 400 }) }
+    }
 
     if (invoiceItems.length === 0) {
       return { error: NextResponse.json({ error: 'No items to receive (all quantities are 0)' }, { status: 400 }) }

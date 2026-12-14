@@ -11,7 +11,7 @@ import { toTaxBreakdownJson } from '@/lib/utils/tax-template'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { recalculateDocumentTax } from '@/lib/utils/tax-recalculate'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
-import { addPurchaseItemSchema, updatePurchaseOrderItemSchema } from '@/lib/validation/schemas/purchases'
+import { addPurchaseOrderItemSchema, updatePurchaseOrderItemSchema } from '@/lib/validation/schemas/purchases'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { assertRowFoundInScope, scopeOf, visibleRow } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
@@ -146,7 +146,7 @@ export async function POST(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
 
-  const parsed = await validateBody(request, addPurchaseItemSchema)
+  const parsed = await validateBody(request, addPurchaseOrderItemSchema)
   if (!parsed.success) return parsed.response
   const { itemId, itemName, quantity, unitPrice, tax } = parsed.data
 

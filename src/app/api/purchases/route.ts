@@ -23,6 +23,7 @@ import { purchaseInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { branchFilter, COMPANY_SCOPE, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
 import { findServiceItems, serviceItemResponse } from '@/lib/items/item-kind'
+import { catalogueItemNames, catalogueNameOf, unknownItemIds } from '@/lib/purchases/line-names'
 
 // GET all purchases for the tenant (with pagination support)
 export async function GET(request: NextRequest) {
@@ -271,6 +272,13 @@ export async function POST(request: NextRequest) {
         ), { status: 400 }) }
       }
 
+      // R33: a linked line carries the catalogue name, never the name the client sent.
+      const itemNames = await catalogueItemNames(tx, session.user.tenantId, purchasedItemIds)
+      const missingItemIds = unknownItemIds(purchasedItemIds, itemNames)
+      if (missingItemIds.length > 0) {
+        return { error: NextResponse.json({ error: 'Item not found' }, { status: 400 }) }
+      }
+
       // Station 1.8: the branch of this invoice is the branch of the stock
       // location that receives the goods. The resolver locks that stock
       // location FOR SHARE, so it cannot move between this decision and the
@@ -350,7 +358,7 @@ export async function POST(request: NextRequest) {
             tenantId: session.user.tenantId,
             purchaseId: newPurchase.id,
             itemId: item.itemId || null,
-            itemName: item.itemName,
+            itemName: item.itemId ? catalogueNameOf(itemNames, item.itemId) ?? item.itemName : item.itemName,
             quantity: item.quantity.toString(),
             unitPrice: toDbAmount(toAmountText(item.unitPrice), currency, { integerDigits: 11 }),
             tax: toDbAmount(itemTax, currency, { integerDigits: 11 }),

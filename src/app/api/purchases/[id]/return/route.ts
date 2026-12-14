@@ -25,6 +25,7 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { authWithCompany } from '@/lib/auth'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { createPurchaseReturnSchema } from '@/lib/validation/schemas/purchases'
+import { catalogueItemNames, catalogueNameOf } from '@/lib/purchases/line-names'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { currentBranchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
 import { purchaseInsert, stockMovementInsert } from '@/lib/branches/inserts'
@@ -364,12 +365,21 @@ export async function POST(
 
       // Create the return purchase items. The amounts are the stored line's share (see
       // above), so repeated partial returns sum exactly to the stored line.
+      // R33: a linked return line carries the catalogue name, not a name the
+      // original line may have stored wrongly.
+      const returnItemNames = await catalogueItemNames(
+        tx,
+        session.user.tenantId,
+        returnLines.map((line) => line.item.itemId).filter((value): value is string => Boolean(value))
+      )
       for (const line of returnLines) {
         await tx.insert(purchaseItems).values({
           tenantId: session.user.tenantId,
           purchaseId: returnPurchase.id,
           itemId: line.item.itemId,
-          itemName: line.item.itemName,
+          itemName: line.item.itemId
+            ? catalogueNameOf(returnItemNames, line.item.itemId) ?? line.item.itemName
+            : line.item.itemName,
           quantity: (-line.returnQty).toString(),
           unitPrice: toDbAmount(line.item.unitPrice, currency, { integerDigits: 11 }),
           tax: toDbAmount(subMoney('0', line.taxAmount, currency), currency, { integerDigits: 13 }),
