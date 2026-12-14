@@ -177,7 +177,7 @@ export async function POST(
     return await withTenantTransaction(session!, async (tx) => {
       // Verify warehouse exists (RLS scopes to tenant)
       const warehouse = await tx.query.warehouses.findFirst({
-        where: and(eq(warehouses.id, warehouseId), eq(warehouses.tenantId, session.user.tenantId)),
+        where: and(eq(warehouses.id, warehouseId), eq(warehouses.tenantId, session!.user.tenantId)),
       })
 
       if (!warehouse) {
@@ -203,7 +203,7 @@ export async function POST(
 
       // Verify item exists (RLS scopes to tenant)
       const item = await tx.query.items.findFirst({
-        where: and(eq(items.id, itemId), eq(items.tenantId, session.user.tenantId)),
+        where: and(eq(items.id, itemId), eq(items.tenantId, session!.user.tenantId)),
       })
 
       if (!item) {
@@ -264,7 +264,7 @@ export async function POST(
 
         const [updated] = await tx.update(warehouseStock)
           .set(updates)
-          .where(and(eq(warehouseStock.id, stockRecord.id), eq(warehouseStock.tenantId, session.user.tenantId)))
+          .where(and(eq(warehouseStock.id, stockRecord.id), eq(warehouseStock.tenantId, session!.user.tenantId)))
           .returning()
 
         logAndBroadcast(session!.user.tenantId, 'warehouse-stock', 'updated', warehouseId, { branchIds: [warehouse.branchId] })
@@ -319,7 +319,7 @@ export async function POST(
 
       const [updated] = await tx.update(warehouseStock)
         .set(updates)
-        .where(and(eq(warehouseStock.id, stockRecord.id), eq(warehouseStock.tenantId, session.user.tenantId)))
+        .where(and(eq(warehouseStock.id, stockRecord.id), eq(warehouseStock.tenantId, session!.user.tenantId)))
         .returning()
 
       // Record stock movement. The branch of the movement was checked above,
