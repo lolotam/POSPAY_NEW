@@ -61,7 +61,7 @@ jest.mock('@/lib/files/r2', () => {
 import { authWithCompany } from '@/lib/auth'
 import { withoutTenant } from '@/lib/db'
 import { deleteFromR2, uploadToR2 } from '@/lib/files/r2'
-import { POST as uploadDiagram } from '@/app/api/vehicle-types/[id]/diagram/route'
+import { POST as uploadDiagram, DELETE as deleteDiagram } from '@/app/api/vehicle-types/[id]/diagram/route'
 import { POST as bulkCopy } from '@/app/api/files/bulk-copy/route'
 import { POST as uploadFile } from '@/app/api/files/route'
 import { PUT as updateFile } from '@/app/api/files/[id]/route'
@@ -221,6 +221,35 @@ describe('a writer that reuses a stored object locks its source first (PGlite)',
     expect(response.status).toBe(200)
     const removal = indexOf(/^R2 DELETE$/)
     const commit = indexOf(/^commit/i, indexOf(/update "files"/i))
+    expect(removal).toBeGreaterThan(-1)
+    expect(commit).toBeGreaterThan(-1)
+    expect(removal).toBeGreaterThan(commit)
+    mockDelete.mockImplementation(async () => true)
+  })
+
+  it('removes the objects of a deleted diagram only after its commit (#245 review round 3, P1)', async () => {
+    // Bytes no other row stores, so the object is the diagram's alone.
+    const form = new FormData()
+    form.append('file', new File([Buffer.concat([Buffer.from(pngBytes()), Buffer.from('delete-only')])], 'own.png', { type: 'image/png' }))
+    const upload = await uploadDiagram(
+      new NextRequest(`http://localhost/api/vehicle-types/${VEHICLE_TYPE_ID}/diagram`, { method: 'POST', body: form }),
+      { params: Promise.resolve({ id: VEHICLE_TYPE_ID }) },
+    )
+    expect(upload.status).toBeLessThan(300)
+    recorded.length = 0
+    mockDelete.mockImplementation(async () => {
+      recorded.push({ text: 'R2 DELETE', values: [] })
+      return true
+    })
+
+    const response = await deleteDiagram(
+      new NextRequest(`http://localhost/api/vehicle-types/${VEHICLE_TYPE_ID}/diagram`, { method: 'DELETE' }),
+      { params: Promise.resolve({ id: VEHICLE_TYPE_ID }) },
+    )
+
+    expect(response.status).toBe(200)
+    const removal = indexOf(/^R2 DELETE$/)
+    const commit = indexOf(/^commit/i, indexOf(/delete from "files"/i))
     expect(removal).toBeGreaterThan(-1)
     expect(commit).toBeGreaterThan(-1)
     expect(removal).toBeGreaterThan(commit)

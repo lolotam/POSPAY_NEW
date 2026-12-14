@@ -4,7 +4,7 @@ import { withTenant } from '@/lib/db'
 import { vehicleTypes, vehicleTypeDiagramViews, files } from '@/lib/db/schema'
 import { eq, and, or, isNull, sql } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { validateFile, storeFile, computeFileHash, deleteStoredFile } from '@/lib/files'
+import { validateFile, storeFile, computeFileHash } from '@/lib/files'
 import { logError } from '@/lib/ai/error-logger'
 import { requireQuota, invalidateStorageCache } from '@/lib/db/storage-quota'
 import { requirePermission } from '@/lib/auth/roles'
@@ -280,7 +280,8 @@ export async function DELETE(
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    return await withTenant(session, async (db) => {
+    const deleteReleased = new Set<string>()
+    const response = await withTenant(session, async (db) => {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
@@ -323,15 +324,13 @@ export async function DELETE(
         ),
       })
 
+      // The objects are released after the commit, through the reference scan
+      // (#245 review round 3, P1): a removal inside the transaction lost the
+      // object of a row that an abort (a detected deadlock) put back.
       for (const f of diagramFiles) {
         await db.delete(files).where(eq(files.id, f.id))
-        if (f.contentHash) {
-          const otherRef = await db.query.files.findFirst({
-            where: eq(files.contentHash, f.contentHash),
-          })
-          if (!otherRef) {
-            await deleteStoredFile(f.fileUrl, session.user.tenantSlug)
-          }
+        for (const url of [f.fileUrl, f.thumbnailUrl, f.privateFileUrl]) {
+          if (url) deleteReleased.add(url)
         }
       }
 
@@ -347,6 +346,10 @@ export async function DELETE(
 
       return NextResponse.json({ success: true })
     })
+    for (const url of deleteReleased) {
+      await deleteObjectIfUnreferenced(session.user.tenantId, url, session.user.tenantSlug, 'vehicle_types.diagram_delete').catch(() => {})
+    }
+    return response
   } catch (error) {
     // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
     const refusal = hierarchyErrorResponse(error)
