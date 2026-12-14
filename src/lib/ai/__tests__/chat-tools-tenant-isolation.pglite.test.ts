@@ -52,8 +52,8 @@ const CUSTOMER_B = '00000000-0000-4000-8000-0000000012b3'
 
 /** The SQL names of every table that carries a tenant_id column. */
 const TENANT_TABLES = new Set(
-  Object.values(schema)
-    .filter((value): value is PgTable => is(value, PgTable))
+  (Object.values(schema) as unknown[])
+    .filter((value: unknown): value is PgTable => is(value, PgTable))
     .filter((table) => Object.values(getTableColumns(table)).some((column) => column.name === 'tenant_id'))
     .map((table) => getTableName(table))
 )
