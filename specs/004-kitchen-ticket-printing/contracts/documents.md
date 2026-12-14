@@ -202,6 +202,8 @@ No print command endpoint is required.
 
 ## 7. Kitchen ticket
 
+For manual and automatic tickets, after preparing an authorized document and before invoking the browser, POST to `/api/kitchen-orders/[id]/print` with `{branchId, screen}` where screen is `cashier` or `kds`. Automatic claims also pass `automatic: true` and the ISO `expectedUpdatedAt` of the freshly prepared batch. The server checks the active version under a parent lock. The server checks the tenant, restaurant permission, parent branch and current output mode. The first successful claim returns `{copy:false}`. Every later claim returns `{copy:true}`, including requests from another device. A failed claim prevents invocation. A cancelled dialog or lost response cannot undo a committed claim. VOID documents do not claim the original kitchen ticket.
+
 | Section | Required content |
 |---|---|
 | Heading | Translated kitchen ticket heading and COPY when applicable |
@@ -240,7 +242,7 @@ Show the recorded status on historical documents. Do not describe previously ser
 
 For legacy allocations with no verified submitted quantity, use only the baseline and quantities established by 5.0.
 
-Identify an unnumbered legacy batch with a translated legacy label, its complete ID and available original time.
+Identify an unnumbered legacy batch with a translated legacy label and available original time. Keep its UUID internal.
 
 ## 8. VOID ticket
 
@@ -266,6 +268,8 @@ Acknowledging a notice does not create or suppress a withdrawal record.
 VOID tickets are manual. A withdrawal notification never triggers automatic printing.
 
 ## 9. Device-local automatic printing
+
+> Owner decision 2026-12-14: opt-in browser auto-print
 
 ### Eligible screens
 
@@ -293,7 +297,7 @@ Before activation, explain:
 - Launch a verified Chrome or Edge shortcut with `--kiosk-printing`.
 - The application cannot detect the launch flag.
 - A normal print dialog may appear without a working kiosk configuration.
-- Other enabled computers can each print their own copy.
+- The first enabled device claims the original. Other devices skip automatic output for that batch.
 
 Turning the toggle off stops future automatic invocations immediately. Retain the handled IDs.
 
@@ -325,8 +329,8 @@ For every candidate:
 7. Exclude withdrawn, served or departed work that has no active preparation.
 8. Check the current branch output mode.
 9. Prepare its localized HTML.
-10. Claim its batch ID using the coordinated local operation. Under the same lock, re-read the batch's current state and require it is still confirmed, not departed and has active remaining preparation, and that its version matches the prepared document. If the batch is no longer eligible, discard without printing. If only the version changed (for example a partial withdrawal) and active preparation remains, release the lock, prepare a fresh document from the current detail and repeat the claim, so the batch still gets exactly one automatic invocation with the corrected quantities. A pruned ID belongs only to departed work, so this recheck also stops a stale competing candidate.
-11. Request one browser print invocation.
+10. Claim its batch ID using the coordinated local operation. Under the same lock, re-read the batch's current state and require it is still confirmed, not departed and has active remaining preparation, and that its version matches the prepared document. If the batch is no longer eligible, discard without printing. If only the version changed (for example a partial withdrawal) and active preparation remains, rebuild the document from the fresh detail under the lock before claiming, so the batch still gets exactly one automatic invocation with the corrected quantities. A pruned ID belongs only to departed work, so this recheck also stops a stale competing candidate.
+11. Record the server stamp. Request one browser print invocation only for the original.
 
 Do not automatically print an older submission discovered only through historical overlap.
 
@@ -361,7 +365,7 @@ Persist the ID before the automatic browser call.
 
 Two tabs observing the same candidate must produce one automatic invocation in that browser profile.
 
-Different browser profiles may each produce one invocation.
+Different profiles share the first server claim. A response of `{copy:true}` skips automatic invocation. Manual repeats remain available as COPY.
 
 The set contains at most 1,024 handled IDs per tenant and branch.
 
@@ -574,7 +578,7 @@ Disable repeated taps for the same pending document.
 | Browser invocation is requested | Do not claim physical delivery. |
 | Dialog closes or is cancelled | Do not repeat automatically or mutate business records. |
 | Explicit receipt reprint | Include COPY. |
-| Explicit repeat of a locally handled batch | Include COPY. |
+| Explicit repeat of a server-recorded batch | Include COPY. |
 
 A fresh accepted sale offers Print receipt. A reopened receipt offers Reprint.
 

@@ -4,7 +4,8 @@ import { AbortWrite } from '@/lib/idempotency'
 import { amount, acceptedSettlement, assertUnpaid, billCommand, lockBill, lockDiningTables, nextBillVersion, priceBill, refuse, releaseTable } from '@/lib/pos/restaurant-bill'
 import { checkStaffAllowedInBranch } from '@/lib/branches/staff'
 import { resolveSalePosProfileRules } from '@/lib/pos/profile-rules'
-import { kitchenProjection, settleKitchen, validateReason, withdraw } from '@/lib/pos/restaurant-kitchen'
+import { branchOutputs } from '@/lib/print/branch-outputs'
+import { recordedWithdrawals, kitchenProjection, settleKitchen, validateReason, withdraw } from '@/lib/pos/restaurant-kitchen'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
@@ -155,7 +156,14 @@ export async function GET(
       const items = projection.items.map(line => ({
         ...line, item: visibleOrder.items.find(row => row.id === line.id)?.item,
       }))
-      return NextResponse.json({ ...visibleOrder, ...projection, items, serverName:server?.name??null, outstanding, paid:!!linkedSale, saleId:linkedSale?.id??null, canOpenPos:!requirePermission(session,"createSales") })
+      const outputMode = !requirePermission(session,'manageRestaurantOrders') && visibleOrder.branchId
+        ? (await branchOutputs(db,session.user.tenantId,scopeOf(session),visibleOrder.branchId))[0]?.outputMode : undefined
+      const withdrawals = outputMode && visibleOrder.branchId
+        ? await recordedWithdrawals(db,session.user.tenantId,id,visibleOrder.branchId) : []
+      const kitchenOrders = projection.kitchenOrders.map(batch => ({
+        ...batch, withdrawals: withdrawals.filter(row => row.kitchenOrderId === batch.id),
+      }))
+      return NextResponse.json({ ...visibleOrder, ...projection, kitchenOrders, outputMode, items, serverName:server?.name??null, outstanding, paid:!!linkedSale, saleId:linkedSale?.id??null, canOpenPos:!requirePermission(session,"createSales") })
     })
   } catch (error) {
     // Station 1.9b: a refusal of the branch scope is a 403, not a server

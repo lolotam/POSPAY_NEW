@@ -152,6 +152,11 @@ export function useRealtimeData(
       if(event.type==='kitchen-order' && event.action==='created' && capture.current){
         const identity=event.tenantId+':'+event.id
         if(!observed.current.has(identity)){
+          // Coalesce bursts only. The durable print check owns long-term deduplication.
+          if (observed.current.size>=1024) {
+            const oldest=observed.current.values().next().value
+            if (oldest!==undefined) observed.current.delete(oldest)
+          }
           observed.current.add(identity)
           capture.current(event)
         }

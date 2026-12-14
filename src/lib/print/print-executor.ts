@@ -275,7 +275,8 @@ export function executePrint(
   title: string,
   styles: string,
   content: string,
-  locale?: AppLocale
+  locale?: AppLocale,
+  invocation: 'manual' | 'automatic' = 'manual'
 ): Promise<boolean> {
   const documentLocale = resolvePrintLocale(locale)
 
@@ -300,7 +301,7 @@ export function executePrint(
 
       if (!iframeDoc || !iframeWin) {
         document.body.removeChild(iframe)
-        resolveOnce(fallbackPrint(title, styles, content, documentLocale))
+        resolveOnce(invocation === 'manual' && fallbackPrint(title, styles, content, documentLocale))
         return
       }
 
@@ -335,6 +336,7 @@ export function executePrint(
         if (triggered) return
         triggered = true
 
+        let invoked = false
         try {
           await waitForImages()
 
@@ -344,6 +346,7 @@ export function executePrint(
           }
 
           iframeWin.focus()
+          invoked = true
           iframeWin.print()
 
           // Resolve immediately — buttons stay enabled
@@ -353,7 +356,7 @@ export function executePrint(
           setTimeout(cleanup, 60000)
         } catch {
           cleanup()
-          resolveOnce(fallbackPrint(title, styles, content, documentLocale))
+          resolveOnce(!invoked && invocation === 'manual' && fallbackPrint(title, styles, content, documentLocale))
         }
       }
 
@@ -365,7 +368,7 @@ export function executePrint(
       }
 
     } catch {
-      resolveOnce(fallbackPrint(title, styles, content, documentLocale))
+      resolveOnce(invocation === 'manual' && fallbackPrint(title, styles, content, documentLocale))
     }
   })
 }

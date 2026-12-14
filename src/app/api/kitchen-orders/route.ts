@@ -9,7 +9,8 @@ import { branchFilter,scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { logError } from '@/lib/ai/error-logger'
 import { validateSearchParams } from '@/lib/validation/helpers'
-import { kitchenOrdersListSchema } from '@/lib/validation/schemas/restaurant'
+import { branchOutputs } from '@/lib/print/branch-outputs'
+import { kitchenOrdersListSchema, kitchenOutputQuery } from '@/lib/validation/schemas/restaurant'
 
 // GET kitchen orders for kitchen display
 export async function GET(request: NextRequest) {
@@ -22,6 +23,13 @@ export async function GET(request: NextRequest) {
     const permError = requirePermission(session, 'manageRestaurantOrders')
     if (permError) return permError
 
+    if (request.nextUrl.searchParams.has('view')) {
+      const query = validateSearchParams(request, kitchenOutputQuery)
+      if (!query.success) return query.response
+      return withTenant(session, async db => NextResponse.json({
+        branches: await branchOutputs(db, session.user.tenantId, scopeOf(session)),
+      }))
+    }
     const parsed = validateSearchParams(request, kitchenOrdersListSchema)
     if (!parsed.success) return parsed.response
     const { status, sortBy, sortOrder, activeOnly } = parsed.data

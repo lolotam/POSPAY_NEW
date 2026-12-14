@@ -1,3 +1,4 @@
+import { kitchenOutputs } from '@/lib/print/output-mode'
 import { z } from 'zod'
 import { businessTypeSchema, uuidSchema } from './common'
 
@@ -107,6 +108,7 @@ export const createBranchSchema = z
  */
 export const updateBranchSchema = z
   .object({
+    kitchenOutput: z.enum(kitchenOutputs).optional(),
     activityId: uuidSchema.optional(),
     name: z.string().trim().min(1, 'Name is required').max(255).optional(),
     nameAr: z.string().trim().max(255).nullish(),
@@ -127,6 +129,7 @@ export const updateBranchSchema = z
     }
     const hasAction = Boolean(data.makeDefault || data.deactivate)
     const hasField =
+      data.kitchenOutput !== undefined ||
       data.activityId !== undefined ||
       data.name !== undefined ||
       data.nameAr !== undefined ||

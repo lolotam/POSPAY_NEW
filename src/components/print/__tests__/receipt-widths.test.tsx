@@ -148,7 +148,8 @@ describeBrowser('thermal printable bounds in Chromium (T037/T080)', () => {
         let symbolAtStart = false
         while (walker.nextNode()) {
           const node = walker.currentNode
-          const sample = 'د.ك \u200e99,999,999,999.999'
+          // The shared formatter uses the ISO code in English and the local symbol in Arabic.
+          const sample = direction === 'rtl' ? 'د.ك \u200e99,999,999,999.999' : 'KWD \u200e99,999,999,999.999'
           const offset = node.textContent?.indexOf(sample) ?? -1
           if (offset !== -1) {
             const range = document.createRange()

@@ -98,6 +98,16 @@ describe('the execution of a print (station 2.7h)', () => {
     jest.restoreAllMocks()
   })
 
+  it('does not replay a manual invocation with an uncertain outcome', async () => {
+    const open = jest.spyOn(window, 'open').mockReturnValue(null)
+    const pending = executePrint('Kitchen', '', 'Batch', 'en')
+    const frame = document.body.lastElementChild as HTMLIFrameElement
+    frame.contentWindow!.focus = jest.fn()
+    frame.contentWindow!.print = () => { throw new Error('uncertain') }
+    expect(await pending).toBe(false)
+    expect(open).not.toHaveBeenCalled()
+  })
+
   it('writes the composed content and the captured language into the printed frame', async () => {
     const printed = await executePrint(
       'فاتورة',

@@ -329,6 +329,22 @@ describe('Station 1.7 activities, branches, assignments, writers & isolation (PG
     if (pglite) await pglite.close()
   })
 
+  it('restricts output to active restaurant branches and preserves omitted values', async () => {
+    const patch = (id:string, fields:object) => updateBranch(makeRequest('http://localhost/api/branches/'+id,'PATCH',fields),idParams(id))
+    const fields = {kitchenOutput:'cashier_kds'}
+    expect((await patch(BRANCH_A_DEFAULT, fields)).ok).toBe(false)
+    expect((await patch(BRANCH_B_DEFAULT, fields)).status).toBe(404)
+    const cafe = await createExtraActivity('Cafe')
+    const site = await createExtraBranch(cafe.id,'Cafe','CF')
+    expect((await patch(site.id,{...fields,makeDefault:true})).status).toBe(400)
+    expect((await patch(site.id,fields)).status).toBe(200)
+    expect(await (await patch(site.id,{name:'Deli'})).json()).toMatchObject(fields)
+    expect((await patch(site.id,{deactivate:true})).ok).toBe(true)
+    expect((await patch(site.id,fields)).ok).toBe(false)
+    mockAuthWithCompany.mockResolvedValue(buildSession(TENANT_B,'cashier'))
+    expect((await patch(BRANCH_B_DEFAULT,fields)).status).toBe(403)
+  })
+
   // ==================== 1. AUTH & PERMISSIONS ====================
 
   describe('1. Auth and manageTenant permission', () => {

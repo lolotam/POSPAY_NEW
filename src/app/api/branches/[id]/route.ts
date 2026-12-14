@@ -63,6 +63,7 @@ export async function PATCH(
         const parsed = await validateBody(request, updateBranchSchema, { keepNulls: true })
         if (!parsed.success) return { kind: 'invalid' as const, response: parsed.response }
         const {
+          kitchenOutput,
           activityId,
           name,
           nameAr,
@@ -82,6 +83,13 @@ export async function PATCH(
 
         const existing = await getBranch(db, tenantId, id)
         if (!existing) return { kind: 'notFound' as const }
+
+        if (kitchenOutput !== undefined) {
+          const activity = await getActivity(db, tenantId, activityId ?? existing.activityId)
+          if (!existing.isActive || !activity?.isActive || activity.businessType !== 'restaurant') {
+            return { kind: 'invalid' as const, response: NextResponse.json({ error: 'Kitchen output requires an active restaurant branch' }, { status: 400 }) }
+          }
+        }
 
         if (makeDefault) {
           if (existing.isDefault) {
@@ -151,6 +159,7 @@ export async function PATCH(
         }
 
         const updateData: {
+          kitchenOutput?: typeof branches.$inferSelect.kitchenOutput
           activityId?: string
           name?: string
           nameAr?: string | null
@@ -160,6 +169,7 @@ export async function PATCH(
           timezone?: string | null
           updatedAt: Date
         } = { updatedAt: new Date() }
+        if (kitchenOutput !== undefined) updateData.kitchenOutput = kitchenOutput
         if (activityId !== undefined) updateData.activityId = activityId
         if (name !== undefined) updateData.name = name
         if (nameAr !== undefined) updateData.nameAr = nameAr?.trim() || null

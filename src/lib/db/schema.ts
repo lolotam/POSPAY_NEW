@@ -890,6 +890,7 @@ export const activities = pgTable('activities', {
 // Branch: a site of the company, owned by one activity.
 // Exactly one active default branch per tenant. The code is unique per tenant.
 export const branches = pgTable('branches', {
+  kitchenOutput: text('kitchen_output').$type<import('@/lib/print/output-mode').KitchenOutput>().notNull().default('kds'),
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
   activityId: uuid('activity_id').notNull(),
@@ -904,6 +905,7 @@ export const branches = pgTable('branches', {
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
+  check('branches_kitchen_output_check', sql`${table.kitchenOutput} IN ('kds', 'cashier', 'cashier_kds', 'kitchen_pc')`),
   index('idx_branches_tenant_id').on(table.tenantId),
   index('idx_branches_activity_id').on(table.activityId),
   unique('branches_tenant_id_id_key').on(table.tenantId, table.id),
@@ -3131,6 +3133,8 @@ export const kitchenOrders = pgTable('kitchen_orders', {
   restaurantOrderId: uuid('restaurant_order_id').notNull(),
   batchNo: integer('batch_no'),
   leftScreenAt: timestamp('left_screen_at'),
+  printedAt: timestamp('printed_at', { withTimezone: true }),
+  printedBy: uuid('printed_by'),
   status: kitchenOrderStatusEnum('status').notNull().default('pending'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),

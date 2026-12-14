@@ -80,6 +80,7 @@ export async function GET(request: NextRequest) {
           code: branches.code,
           address: branches.address,
           phone: branches.phone,
+          kitchenOutput: branches.kitchenOutput,
           timezone: branches.timezone,
           isDefault: branches.isDefault,
           isActive: branches.isActive,

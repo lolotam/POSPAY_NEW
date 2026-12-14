@@ -88,6 +88,7 @@ interface CartPanelProps {
   onTableSelect?: (tableId: string) => void
   tipAmount?: number
   onTipChange?: (amount: number) => void
+  kitchenDocuments?: React.ReactNode
   onSendToKitchen?: () => void
   restaurantOrderId?: string | null
   deliveryBill?: ConfirmedBill | null
@@ -152,6 +153,7 @@ export function CartPanel({
   onRunningBills, onTableSelect,
   tipAmount,
   onTipChange,
+  kitchenDocuments,
   onSendToKitchen,
   restaurantOrderId,
   deliveryBill, onDeliveryChange,
@@ -639,6 +641,7 @@ export function CartPanel({
         </div>
 
         {/* Send to Kitchen (Restaurant) */}
+        {!isReturnMode && kitchenDocuments}
         {config.enableKitchenSend && !isReturnMode && onSendToKitchen && (
           <div className="px-5 pb-2">
             {restaurantReview && (

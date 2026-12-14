@@ -16,7 +16,7 @@ export async function GET(request: NextRequest) {
   const { tenantId } = session.user
   return withTenant(session, async db => {
     const notices = await db.select({
-      id:v.id, correctionId:v.correctionId, restaurantOrderId:o.id, orderNo:o.orderNo, orderType:o.orderType,
+      branchId:o.branchId, id:v.id, correctionId:v.correctionId, restaurantOrderId:o.id, orderNo:o.orderNo, orderType:o.orderType,
       kitchenOrderId:b.id, batchNo:b.batchNo, restaurantOrderItemId:line.id, kitchenOrderItemId:k.id,
       itemName:line.itemName, quantity:v.quantity, modifiers:line.modifiers, notes:line.notes,
       reason:v.reason, voidedAt:v.voidedAt, status:k.status, tableName:restaurantTables.name, serverName:users.fullName,

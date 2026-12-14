@@ -342,6 +342,8 @@ const EXPECTED_CHILD_MUTATIONS: ChildEntry[] = [
   { file: 'src/app/api/insurance-estimates/[id]/route.ts', table: 'insuranceEstimates', count: 2 },
   { file: 'src/app/api/insurance-estimates/[id]/submit/route.ts', table: 'insuranceEstimates', count: 1 },
   { file: 'src/app/api/item-batches/[id]/route.ts', table: 'itemBatches', count: 1 },
+  // First manual print stamps the batch only after checking its scoped parent and output mode.
+  { file: 'src/app/api/kitchen-orders/[id]/print/route.ts', table: 'kitchenOrders', count: 1 },
   { file: 'src/app/api/kitchen-orders/[id]/route.ts', table: 'kitchenOrders', count: 1 },
   { file: 'src/app/api/layaways/[id]/complete/route.ts', table: 'warehouseStock', count: 1 },
   { file: 'src/app/api/layaways/[id]/route.ts', table: 'layawayItems', count: 1 },

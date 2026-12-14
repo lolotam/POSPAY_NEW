@@ -80,7 +80,13 @@ const orderTypeColors: Record<string, string> = {
   delivery: 'bg-pp-info-soft text-pp-info',
 }
 
+import { KitchenPrintBaseline } from '@/components/restaurant/KitchenPrintBaseline'
+
 export default function RestaurantOrdersPage() {
+  return <KitchenPrintBaseline><OrdersScreen/></KitchenPrintBaseline>
+}
+
+function OrdersScreen() {
   const t = useTranslations('restaurant')
   // Station 2.7d: the day and the time of the order are read through the
   // shared formatting layer.

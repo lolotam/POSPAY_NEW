@@ -53,6 +53,7 @@ jest.mock('@/hooks/useRealtimeData', () => ({
 const FIXED_NOW = new Date('2026-12-05T10:05:00.000Z')
 
 const KITCHEN_ORDER = {
+  branchId: 'main',
   id: 'kitchen-order-1',
   status: 'pending',
   createdAt: '2026-12-05T10:00:00.000Z',
@@ -101,7 +102,9 @@ beforeEach(() => {
     }
     return { ok: true, json: async () => ({}) }
   })
-  global.fetch = mockFetch as unknown as typeof fetch
+  global.fetch = (async (url: string, init?: RequestInit) => url === '/api/kitchen-orders?view=outputs'
+    ? {ok:true,json:async()=>({branches:[{id:'main',name:'Main',outputMode:{kitchen:'kds',receipt:'browser'}}]})}
+    : mockFetch(url,init)) as typeof fetch
 })
 
 afterEach(() => {
@@ -362,3 +365,25 @@ it.each(['ar','en'] as const)('translates server refusals without displaying raw
   } finally {report.mockRestore()}
 })
 
+
+it('keeps visible tickets and withdrawals through failed polls and hides only known cashier branches',async()=>{
+  const outputs=jest.fn().mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce({ok:true,json:async()=>({branches:[{id:'main',name:'Main',outputMode:{kitchen:'cashier'}}]})})
+    .mockResolvedValue({ok:false,status:503})
+  const tickets=[KITCHEN_ORDER,{...KITCHEN_ORDER,id:'other',branchId:'absent',orderNo:'ORD-OTHER'}]
+  const notices=tickets.map(row=>({id:row.id,branchId:row.branchId,itemName:'Withdrawal-'+row.branchId,
+    orderNo:'Before',reason:'Wrong order',quantity:1}))
+  global.fetch=jest.fn(async(url)=>String(url).includes('view=outputs') ? outputs() :
+    {ok:true,json:async()=>String(url).includes('retractions')?notices:tickets})
+  renderKitchen('en')
+  await screen.findByText(/Withdrawal-main/)
+  expect(screen.getAllByText('ORD-1001')[0]).toBeVisible()
+  for(let i=0;i<2;i++){
+    await act(async()=>{await jest.advanceTimersByTimeAsync(15000)})
+    expect(screen.queryByText(/Withdrawal-main/)).toBeNull()
+    expect(screen.queryAllByText('ORD-1001')).toHaveLength(0)
+    expect(screen.getAllByText('ORD-OTHER')[0]).toBeVisible()
+    expect(screen.getByText(/Withdrawal-absent/)).toBeVisible()
+  }
+  expect(outputs).toHaveBeenCalledTimes(3)
+})
