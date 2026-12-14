@@ -606,7 +606,13 @@
       "kitchenIssue": "مشكلة في المطبخ",
       "ingredientUnavailable": "المكوّن غير متوفر",
       "longWaitTime": "انتظار طويل",
-      "wrongOrder": "طلب خاطئ"
+      "wrongOrder": "طلب خاطئ",
+      "countEnteredInError": "خطأ في إدخال الجرد",
+      "recountNeeded": "يلزم إعادة الجرد",
+      "stockMovedDuringCount": "تحرّك المخزون أثناء الجرد",
+      "insufficientStockAtSource": "المخزون غير كافٍ في المصدر",
+      "wrongWarehouse": "مستودع خاطئ",
+      "transferNotNeeded": "لم يعد التحويل مطلوباً"
     }
   },
   "invoiceModal": {

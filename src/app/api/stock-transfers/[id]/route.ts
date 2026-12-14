@@ -539,21 +539,32 @@ async function handleReject(db: any, session: any, transfer: any, reason: string
     }, { status: 400 })
   }
 
+  // QA P3: the person who rejects says why; the reason is stored as given.
+  const rejectionReason = (reason ?? '').trim()
+  if (!rejectionReason) {
+    return NextResponse.json({ error: 'A reason is required to reject a transfer' }, { status: 400 })
+  }
+
   // STW-8: Use distinct 'rejected' status instead of 'cancelled'
   const [updated] = await db.update(stockTransfers)
     .set({
       status: 'rejected',
       rejectedBy: userId,
       rejectedAt: new Date(),
-      rejectionReason: reason || 'Rejected by manager',
+      rejectionReason,
       updatedAt: new Date(),
     })
-    .where(eq(stockTransfers.id, transfer.id))
+    // The status read above is not locked: an approval that lands first
+    // must win, so the rejection only applies to a transfer still pending.
+    .where(and(eq(stockTransfers.id, transfer.id), eq(stockTransfers.status, 'pending_approval')))
     .returning()
+  if (!updated) {
+    return NextResponse.json({ error: 'Transfer is no longer pending approval' }, { status: 409 })
+  }
 
   // STW-6: Log status change
   await logStatusChange(db, session.user.tenantId, userId, 'stock_transfer', transfer.id,
-    'pending_approval', 'rejected', reason)
+    'pending_approval', 'rejected', rejectionReason)
 
   logAndBroadcast(session.user.tenantId, 'stock-transfer', 'updated', transfer.id, { branchIds: [transfer.fromBranchId, transfer.toBranchId].filter(Boolean) })
   return NextResponse.json(updated)
@@ -728,6 +739,23 @@ async function handleReceive(db: any, session: any, transfer: any, receivedItems
   // Issue #64: Wrap receive in transaction with FOR UPDATE locks
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const result = await db.transaction(async (tx: any) => {
+    // Claim the transfer first: only one receipt can move it out of
+    // in_transit, so a retry, a double click or a concurrent request never
+    // credits the destination twice. The status read before the transaction
+    // is not locked; this conditional update is the check that counts.
+    const [updated] = await tx.update(stockTransfers)
+      .set({
+        status: 'completed',
+        receivedAt: new Date(),
+        receivedBy: userId,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(stockTransfers.id, transfer.id), eq(stockTransfers.status, 'in_transit')))
+      .returning()
+    if (!updated) {
+      throw new Error('VALIDATION:Transfer is no longer in transit')
+    }
+
     // STW-7: Re-validate warehouses are still active
     const fromWarehouse = await tx.query.warehouses.findFirst({
       where: and(eq(warehouses.id, transfer.fromWarehouseId), eq(warehouses.isActive, true)),
@@ -826,16 +854,6 @@ async function handleReceive(db: any, session: any, transfer: any, receivedItems
         createdBy: userId,
       }))
     }
-
-    const [updated] = await tx.update(stockTransfers)
-      .set({
-        status: 'completed',
-        receivedAt: new Date(),
-        receivedBy: userId,
-        updatedAt: new Date(),
-      })
-      .where(eq(stockTransfers.id, transfer.id))
-      .returning()
 
     return updated
   })

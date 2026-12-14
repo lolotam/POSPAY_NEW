@@ -32,7 +32,8 @@
     "statuses": {
       "pendingApproval": "بانتظار الموافقة",
       "pendingReview": "بانتظار المراجعة",
-      "inTransit": "في الطريق"
+      "inTransit": "في الطريق",
+      "rejected": "مرفوض"
     },
     "saving": "جارٍ الحفظ..."
   },
@@ -950,7 +951,10 @@
       "receiveHint": "تأكيد الكميات المستلمة",
       "confirmReceipt": "تأكيد الاستلام",
       "cancelItemName": "تحويل {transferNo}",
-      "loading": "جارٍ تحميل التحويل..."
+      "loading": "جارٍ تحميل التحويل...",
+      "rejectReasonLabel": "سبب الرفض *",
+      "rejectionReason": "سبب الرفض",
+      "receiveQuantityInvalid": "أدخل كمية مستلمة صفراً أو أكثر للصنف {item}"
     }
   },
   "warehouseStock": {

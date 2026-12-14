@@ -463,6 +463,7 @@ export default function StockTakeDetailPage() {
         onConfirm={handleCancel}
         title={t('stockTakes.detail.cancelTitle')}
         itemName={t('stockTakes.detail.cancelItemName', { countNo: stockTake.countNo })}
+        builtinSet="stock_take"
 
         processing={saving}
       />

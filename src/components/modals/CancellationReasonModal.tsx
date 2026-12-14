@@ -5,7 +5,7 @@ import { Textarea as StationTextarea } from '@ui-sdk/react/textarea'
 import { useState, useEffect, useMemo } from 'react'
 import { useTranslations } from 'next-intl'
 import { Modal } from '@/components/ui/modal'
-import { BUILTIN_REASONS, restaurantReasonKey, salesInvoiceReasonKey } from '@/components/modals/cancellation-reasons'
+import { BUILTIN_REASONS, BUILTIN_REASON_SETS, type BuiltinReasonSet, restaurantReasonKey, salesInvoiceReasonKey } from '@/components/modals/cancellation-reasons'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
 import { AlertTriangle } from 'lucide-react'
 
@@ -27,6 +27,12 @@ interface CancellationReasonModalProps {
   listedOnly?: boolean
   restaurantCaptions?: boolean
   salesInvoiceCaptions?: boolean
+  // The built-in reasons offered when the tenant has none: the service list
+  // by default, or the list of a stock count or a stock transfer.
+  builtinSet?: BuiltinReasonSet
+  // The captions of a decision that is not a cancellation (a rejection):
+  // each one falls back to the caption of the cancellation.
+  captions?: { confirmTitle?: string; body?: string; reasonLabel?: string; keep?: string; confirm?: string; processing?: string }
 }
 
 /**
@@ -60,6 +66,8 @@ export function CancellationReasonModal({
   restaurantCaptions = false,
   salesInvoiceCaptions = false,
   listedOnly = false,
+  builtinSet = 'service',
+  captions,
 }: CancellationReasonModalProps) {
   const t = useTranslations('sales')
   // The restaurant carries its own reasons (the seed of the setup): they are
@@ -83,16 +91,14 @@ export function CancellationReasonModal({
   // in one place, so a screen that shows a stored reason shows the caption
   // of the reason too (QA-047).
   const builtinOptions = useMemo<ReasonOption[]>(
-    () => [
-      { id: 'builtin:customerRequest', value: BUILTIN_REASONS.customerRequest.value, label: t(BUILTIN_REASONS.customerRequest.key), source: 'builtin' },
-      { id: 'builtin:customerNoShow', value: BUILTIN_REASONS.customerNoShow.value, label: t(BUILTIN_REASONS.customerNoShow.key), source: 'builtin' },
-      { id: 'builtin:schedulingConflict', value: BUILTIN_REASONS.schedulingConflict.value, label: t(BUILTIN_REASONS.schedulingConflict.key), source: 'builtin' },
-      { id: 'builtin:partsNotAvailable', value: BUILTIN_REASONS.partsNotAvailable.value, label: t(BUILTIN_REASONS.partsNotAvailable.key), source: 'builtin' },
-      { id: 'builtin:serviceNoLongerNeeded', value: BUILTIN_REASONS.serviceNoLongerNeeded.value, label: t(BUILTIN_REASONS.serviceNoLongerNeeded.key), source: 'builtin' },
-      { id: 'builtin:duplicateEntry', value: BUILTIN_REASONS.duplicateEntry.value, label: t(BUILTIN_REASONS.duplicateEntry.key), source: 'builtin' },
-      { id: 'builtin:errorInCreation', value: BUILTIN_REASONS.errorInCreation.value, label: t(BUILTIN_REASONS.errorInCreation.key), source: 'builtin' },
-    ],
-    [t]
+    () =>
+      BUILTIN_REASON_SETS[builtinSet].map((name) => ({
+        id: `builtin:${name}`,
+        value: BUILTIN_REASONS[name].value,
+        label: t(BUILTIN_REASONS[name].key),
+        source: 'builtin' as const,
+      })),
+    [t, builtinSet]
   )
 
   // Fetch tenant-specific reasons when modal opens
@@ -178,11 +184,11 @@ export function CancellationReasonModal({
         <div className="flex items-start gap-3 p-4 bg-pp-danger-soft border border-pp-danger rounded-pp-sm">
           <AlertTriangle className="text-pp-danger shrink-0 mt-0.5" size={24} />
           <div>
-            <p className="text-pp-danger font-semibold text-lg">{t('cancellation.confirmTitle')}</p>
+            <p className="text-pp-danger font-semibold text-lg">{captions?.confirmTitle ?? t('cancellation.confirmTitle')}</p>
             {itemName && (
               <p className="text-pp-danger font-medium mt-1">{itemName}</p>
             )}
-            <p className="text-pp-danger text-sm mt-2">{t('cancellation.body')}</p>
+            <p className="text-pp-danger text-sm mt-2">{captions?.body ?? t('cancellation.body')}</p>
           </div>
         </div>
 
@@ -201,7 +207,7 @@ export function CancellationReasonModal({
         {children}
 
         <div>
-          <label className="block text-sm font-medium mb-2">{t(listedOnly ? 'cancellation.withdrawalReason' : 'cancellation.reasonLabel')}</label>
+          <label className="block text-sm font-medium mb-2">{captions?.reasonLabel ?? t(listedOnly ? 'cancellation.withdrawalReason' : 'cancellation.reasonLabel')}</label>
           {loadingReasons ? (
             <div className="grid grid-cols-2 gap-2 mb-3">
               {Array.from({ length: 6 }).map((_, i) => (
@@ -249,14 +255,14 @@ export function CancellationReasonModal({
             disabled={processing}
             className="max-lg:min-h-[44px] max-lg:min-w-[44px] px-4 py-2 border rounded-pp-sm hover:bg-pp-surface-2 disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {t('cancellation.keep')}
+            {captions?.keep ?? t('cancellation.keep')}
           </StationButton>
           <StationButton
             type="submit"
             disabled={!reason.trim() || processing || confirmDisabled}
             className="max-lg:min-h-[44px] max-lg:min-w-[44px] px-4 py-2 bg-pp-danger text-pp-primary-fg rounded-pp-sm hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {processing ? t('cancellation.cancelling') : t('cancellation.cancel')}
+            {processing ? (captions?.processing ?? t('cancellation.cancelling')) : (captions?.confirm ?? t('cancellation.cancel'))}
           </StationButton>
         </div>
       </form>
