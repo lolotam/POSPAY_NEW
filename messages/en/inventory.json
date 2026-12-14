@@ -778,6 +778,19 @@
   "stockMovements": {
     "title": "Stock Ledger",
     "purchaseSubmitted": "Purchase Invoice {invoiceNo} submitted",
+    "notes": {
+      "voidedSale": "Stock restored from voided sale {invoiceNo}",
+      "cancelledWorkOrder": "Stock restored from cancelled Work Order {orderNo}",
+      "countSurplusUnits": "Stock take {countNo}: surplus of {units} units",
+      "countShortageUnits": "Stock take {countNo}: shortage of {units} units",
+      "countSurplus": "Stock take {countNo}: surplus",
+      "countShortage": "Stock take {countNo}: shortage",
+      "transferTo": "Transfer to {warehouse}",
+      "transferFrom": "Transfer from {warehouse}",
+      "cancelledTransferPartial": "Cancelled transfer - partially received stock reversed",
+      "cancelledTransferRestored": "Cancelled transfer - stock restored from {warehouse}",
+      "cancelledTransferSerials": "Transfer cancelled - serials returned to source"
+    },
     "loading": "Loading stock movements...",
     "searchPlaceholder": "Search by item name, SKU, barcode, OEM part #...",
     "allTypes": "All Types",
@@ -860,6 +873,7 @@
       "updateStatusFailed": "Failed to update status",
       "updateStatusError": "Error updating status",
       "completeFailed": "Failed to complete stock take",
+      "completed": "Stock take completed. {count} adjustment(s) applied.",
       "cancelled": "Stock take cancelled",
       "cancelFailed": "Failed to cancel",
       "cancelError": "Error cancelling stock take"

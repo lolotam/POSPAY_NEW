@@ -352,7 +352,7 @@ function generateTempId(): string {
 export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug: string; id: string }> }) {
   const { slug, id } = use(params)
   const router = useRouter()
-  const { businessType, tenantSlug, currency } = useCompany()
+  const { businessType, tenantSlug, currency, tenantName } = useCompany()
   // Station 2.7d: the dates of the order are read through the shared
   // formatting layer.
   const formatting = useFormatting()
@@ -2828,7 +2828,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
               })),
             }}
             settings={DEFAULT_PRINT_SETTINGS.work_order}
-            businessName="Smart POS"
+            businessName={tenantName}
           />
         </PrintPreview>
       )}

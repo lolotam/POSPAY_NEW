@@ -186,7 +186,11 @@ export default function StockTakeDetailPage() {
     })
     if (res.ok) {
       const result = await res.json()
-      toast.success(result.message)
+      // The count comes from the server; the sentence is written here so it
+      // follows the language of the screen.
+      toast.success(typeof result.adjustmentCount === 'number'
+        ? t('stockTakes.detail.completed', { count: result.adjustmentCount })
+        : result.message)
       fetchStockTake()
     } else {
       const err = await res.json()

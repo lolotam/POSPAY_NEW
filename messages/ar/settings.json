@@ -1150,7 +1150,7 @@
       "title": "حذف دليل العمل"
     },
     "filters": {
-      "allMakes": "كل الأصنعة",
+      "allMakes": "كل الماركات",
       "allModels": "كل الطرازات",
       "allServiceTypes": "كل أنواع الخدمات",
       "clear": "مسح عوامل التصفية"
@@ -1166,7 +1166,7 @@
       "serviceTypePlaceholder": "اختر نوع الخدمة",
       "update": "تحديث الدليل",
       "vehicleMake": "صنع السيارة",
-      "vehicleMakeHint": "اتركه فارغًا ليطبّق على كل الأصنعة",
+      "vehicleMakeHint": "اتركه فارغًا ليطبّق على كل الماركات",
       "vehicleModel": "طراز السيارة",
       "vehicleModelHintAll": "اتركه فارغًا ليطبّق على كل الطرازات",
       "vehicleModelHintSelectMake": "اختر الصنع أولًا",

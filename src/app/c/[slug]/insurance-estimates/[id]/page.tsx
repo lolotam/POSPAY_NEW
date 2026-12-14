@@ -209,7 +209,7 @@ const estimateTypeKeys: Record<string, AutoServiceKey> = {
 export default function InsuranceEstimateDetailPage({ params }: { params: Promise<{ slug: string; id: string }> }) {
   const { slug, id: estimateId } = use(params)
   const router = useRouter()
-  const { tenantSlug, businessType, currency } = useCompany()
+  const { tenantSlug, businessType, currency, tenantName } = useCompany()
   // Station 2.7d: the dates of the estimate are read through the shared
   // formatting layer, and the money of the estimate is computed by the money
   // module.
@@ -3668,7 +3668,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
             })),
           }}
           settings={DEFAULT_PRINT_SETTINGS.estimate}
-          businessName="Smart POS"
+          businessName={tenantName}
         />
       </PrintPreview>
 
