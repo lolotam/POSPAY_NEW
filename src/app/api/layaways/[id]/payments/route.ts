@@ -160,11 +160,9 @@ export async function POST(
     const totalText = moneyText(layaway.total, currency)
     const paidText = moneyText(layaway.paidAmount, currency)
     // What is left to pay: the total minus the amount paid. The stored
-    // balance is taken when it is bigger, so an old row whose balance is out
-    // of step with its amounts never refuses a payment the customer owes.
-    const dueFromAmounts = layawayBalanceDue(totalText, paidText, currency)
-    const storedDue = moneyText(layaway.balanceDue, currency)
-    const currentBalanceDue = compareMoney(dueFromAmounts, storedDue, currency) > 0 ? dueFromAmounts : storedDue
+    // balance can be out of step on an old row, so the amounts are the only
+    // truth, the same rule the completion and the screens use.
+    const currentBalanceDue = layawayBalanceDue(totalText, paidText, currency)
     const owesMoney = compareMoney(currentBalanceDue, '0', currency) > 0
 
     if (layaway.status !== 'active' && !(layaway.status === 'fully_paid' && owesMoney)) {

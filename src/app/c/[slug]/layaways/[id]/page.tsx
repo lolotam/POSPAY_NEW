@@ -23,7 +23,7 @@ import { useCurrency } from '@/hooks/useCurrency'
 import { DocumentCommentsAndActivity } from '@/components/ui/document-comments'
 import { useErrorDisplay } from '@/lib/errors/adapter'
 import { resolveErrorDescriptor } from '@/lib/errors/resolve'
-import { isLayawayPaidInFull } from '@/lib/layaways/paid-in-full'
+import { isLayawayPaidInFull, layawayBalanceDue } from '@/lib/layaways/paid-in-full'
 
 interface LayawayItem {
   id: string
@@ -173,7 +173,7 @@ function LayawayDetailPageInner({ params }: { params: Promise<{ id: string }> })
       return
     }
 
-    const balanceDue = parseFloat(layaway.balanceDue)
+    const balanceDue = parseFloat(layawayBalanceDue(layaway.total, layaway.paidAmount, currencyCode))
     if (amount > balanceDue + 0.01) {
       setAlertModal({ open: true, title: t('layawayDetail.amountExceedsBalance'), message: t('layawayDetail.exceedsBalanceMessage', { currency: currencyCode, amount: displayMoney(balanceDue, currencyCode) }), variant: 'warning' })
       return
@@ -303,7 +303,7 @@ function LayawayDetailPageInner({ params }: { params: Promise<{ id: string }> })
     )
   }
 
-  const balanceDue = parseFloat(layaway.balanceDue)
+  const balanceDue = parseFloat(layawayBalanceDue(layaway.total, layaway.paidAmount, currencyCode))
   // Station QA (fix round 1, item 1): the layaway is paid in full when the
   // amount paid covers the whole total. The rule is the one rule of the
   // layaways, and it is exact: no tolerance of a cent.

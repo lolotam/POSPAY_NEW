@@ -18,7 +18,7 @@ import { CancellationReasonModal } from '@/components/modals'
 import { ConfirmModal } from '@/components/ui/confirm-modal'
 import { useCurrency } from '@/hooks/useCurrency'
 import { formatItemLabel } from '@/lib/utils/item-display'
-import { isLayawayPaidInFull } from '@/lib/layaways/paid-in-full'
+import { isLayawayPaidInFull, layawayBalanceDue } from '@/lib/layaways/paid-in-full'
 
 const paymentMethodLabels: Record<string, string> = {
   cash: 'Cash', card: 'Card', bank_transfer: 'Bank Transfer', credit: 'Credit', gift_card: 'Gift Card', knet: 'KNET',
@@ -161,7 +161,7 @@ export default function LayawayDetailPage({ params }: { params: Promise<{ id: st
       return
     }
 
-    const balanceDue = parseFloat(layaway.balanceDue)
+    const balanceDue = parseFloat(layawayBalanceDue(layaway.total, layaway.paidAmount, currencyCode))
     if (amount > balanceDue + 0.01) {
       setAlertModal({
         open: true,
@@ -394,7 +394,7 @@ export default function LayawayDetailPage({ params }: { params: Promise<{ id: st
     )
   }
 
-  const balanceDue = parseFloat(layaway.balanceDue)
+  const balanceDue = parseFloat(layawayBalanceDue(layaway.total, layaway.paidAmount, currencyCode))
   // Station QA (fix round 1, item 1): the layaway is paid in full when the
   // amount paid covers the whole total. The rule is the one rule of the
   // layaways, and it is exact: no tolerance of a cent.

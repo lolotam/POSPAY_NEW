@@ -610,6 +610,29 @@ describe('the layaway that is paid in full (PGlite)', () => {
     expect(layaway.balanceDue).toBe('0.000')
   })
 
+  // Verify of fix round 3: the stored balance of an old row can disagree with
+  // its amounts. The amounts are the truth: a layaway whose paid amount equals
+  // its total owes nothing, so a payment is refused even though the stored
+  // balance still says 0.010.
+  it('refuses a payment when the amounts say paid in full but the stored balance says 0.010', async () => {
+    const layawayId = await seedStaleFullyPaidLayaway('0.000')
+    await db.update(schema.layaways)
+      .set({ balanceDue: '0.010' })
+      .where(eq(schema.layaways.id, layawayId))
+
+    const response = await addLayawayPayment(
+      postRequest(`http://localhost/api/layaways/${layawayId}/payments`, {
+        amount: 0.010,
+        paymentMethod: 'cash',
+      }),
+      { params: Promise.resolve({ id: layawayId }) },
+    )
+
+    expect(response?.status).toBe(400)
+    const layaway = await layawayRow(layawayId)
+    expect(layaway.paidAmount).toBe('10.000')
+  })
+
   // Station QA (fix round 3, P1-2): the total of the layaway is the total
   // the template of the tax computes, and the deposit is measured against
   // that total: the deposit of the whole total pays the layaway in full,
