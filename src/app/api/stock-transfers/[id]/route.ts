@@ -1034,6 +1034,19 @@ async function handleReceive(db: any, session: any, transfer: any, receivedItems
             changedBy: userId,
             notes: shortfallReason,
           })
+          // allocateSerials skips a serial its branch filter hides (the
+          // destination re-parented since the transfer): the loss never
+          // commits with a named serial still available.
+          const marked = await tx.select({ id: itemSerialNumbers.id })
+            .from(itemSerialNumbers)
+            .where(and(
+              eq(itemSerialNumbers.tenantId, session.user.tenantId),
+              inArray(itemSerialNumbers.id, line.missingSerialIds),
+              eq(itemSerialNumbers.status, 'lost'),
+            ))
+          if (marked.length !== line.missingSerialIds.length) {
+            throw new Error('VALIDATION:A missing serial number is outside the branches you can change')
+          }
         }
       }
     }

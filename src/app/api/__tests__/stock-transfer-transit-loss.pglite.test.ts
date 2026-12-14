@@ -359,6 +359,81 @@ describe('a short receipt of a stock transfer is a transit loss (PGlite)', () =>
       .toEqual([['available', 'lost', 'stock_transfer_loss']])
   })
 
+  it('leaves the named serials available when the write-off of the loss fails', async () => {
+    const { id, line } = await newTransfer('2.000', { itemId: SERIAL_ITEM })
+    const serials = await shipSerials(line, 2)
+    mockWriteOffCalls = 0
+    mockFailWriteOffAt = 1
+    try {
+      const res = await receive(id, {
+        receivedItems: [{ transferItemId: line, receivedQuantity: 1, missingSerialNumberIds: [serials[0]] }],
+        shortfallReason: 'Lost',
+      })
+      expect(res.status).not.toBe(200)
+    } finally {
+      mockFailWriteOffAt = 0
+    }
+
+    expect((await readTransfer(id)).transfer.status).toBe('in_transit')
+    expect((await serialState(serials)).get(serials[0])).toBe('available')
+    const history = await withoutTenant((tx) => tx.select().from(schema.serialNumberMovements)
+      .where(eq(schema.serialNumberMovements.serialNumberId, serials[0])))
+    expect(history).toHaveLength(0)
+  })
+
+  it('refuses, and writes nothing, when a named serial is no longer available at the destination', async () => {
+    const { id, line } = await newTransfer('2.000', { itemId: SERIAL_ITEM })
+    const serials = await shipSerials(line, 2)
+    await withoutTenant((tx) => tx.update(schema.itemSerialNumbers)
+      .set({ status: 'sold' }).where(eq(schema.itemSerialNumbers.id, serials[0])))
+
+    const res = await receive(id, {
+      receivedItems: [{ transferItemId: line, receivedQuantity: 1, missingSerialNumberIds: [serials[0]] }],
+      shortfallReason: 'Lost',
+    })
+
+    expect(res.status).toBe(400)
+    const state = await readTransfer(id)
+    expect(state.transfer.status).toBe('in_transit')
+    expect(state.movements).toHaveLength(0)
+    expect((await serialState(serials)).get(serials[0])).toBe('sold')
+  })
+
+  it('accepts a range of named serials on a line shipped partly without serials', async () => {
+    // 3 shipped, only 2 with a serial; 2 short: between 1 and 2 serials are missing.
+    const { id, line } = await newTransfer('3.000', { itemId: SERIAL_ITEM })
+    const serials = await shipSerials(line, 2)
+
+    const none = await receive(id, { receivedItems: [{ transferItemId: line, receivedQuantity: 1 }], shortfallReason: 'Lost' })
+    expect(none.status).toBe(400)
+    expect((await none.json()).error).toContain('between 1 and 2')
+
+    const res = await receive(id, {
+      receivedItems: [{ transferItemId: line, receivedQuantity: 1, missingSerialNumberIds: [serials[1]] }],
+      shortfallReason: 'Lost',
+    })
+    expect(res.status).toBe(200)
+    expect((await serialState(serials)).get(serials[1])).toBe('lost')
+  })
+
+  it('refuses a serial named twice and a fractional shortfall of a serial item', async () => {
+    const { id, line } = await newTransfer('2.000', { itemId: SERIAL_ITEM })
+    const serials = await shipSerials(line, 2)
+
+    const twice = await receive(id, {
+      receivedItems: [{ transferItemId: line, receivedQuantity: 0, missingSerialNumberIds: [serials[0], serials[0]] }],
+      shortfallReason: 'Lost',
+    })
+    expect((await twice.json()).code).toBe('SERIAL_SHORTFALL_MISMATCH')
+
+    const fraction = await receive(id, {
+      receivedItems: [{ transferItemId: line, receivedQuantity: 1.5, missingSerialNumberIds: [serials[0]] }],
+      shortfallReason: 'Lost',
+    })
+    expect((await fraction.json()).code).toBe('SERIAL_SHORTFALL_MISMATCH')
+    expect((await readTransfer(id)).transfer.status).toBe('in_transit')
+  })
+
   it('refuses a short serial receipt that names no serial, and writes nothing', async () => {
     const { id, line } = await newTransfer('2.000', { itemId: SERIAL_ITEM })
     const serials = await shipSerials(line, 2)
