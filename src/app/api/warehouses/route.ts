@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
-import { requirePermission } from '@/lib/auth/roles'
+import { hasPermission, requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { warehouses, userWarehouses } from '@/lib/db/schema'
+import { warehouses, userWarehouses, users } from '@/lib/db/schema'
 import { eq, and, ilike, sql, or, asc, desc, inArray } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -93,7 +93,16 @@ export async function GET(request: NextRequest) {
       // part of the query, so the count and the pages agree with it.
       if (userOnly) {
         conditions.push(eq(warehouses.isActive, true))
-        const managesInventory = requirePermission(session, 'manageInventory') === null
+        // The role is read from the row, not from the token: a person whose
+        // role was lowered keeps the old role in their token until it renews.
+        const [me] = await db
+          .select({ role: users.role, customRoleId: users.customRoleId, isActive: users.isActive })
+          .from(users)
+          .where(and(eq(users.id, session.user.id), eq(users.tenantId, session.user.tenantId)))
+          .limit(1)
+        const managesInventory = Boolean(
+          me?.isActive && hasPermission(me.role, 'manageInventory', session.user.tenantId, me.customRoleId),
+        )
         if (!managesInventory) {
           const assignments = await db.select({ warehouseId: userWarehouses.warehouseId })
             .from(userWarehouses)
