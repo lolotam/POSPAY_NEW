@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { auth } from '@/lib/auth'
+import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { eq, and } from 'drizzle-orm'
@@ -35,7 +35,7 @@ const PREPARATION_FAILED = 'Message could not be sent'
 // POST - Send SMS or email notification
 export async function POST(request: Request) {
   try {
-    const session = await auth()
+    const session = await authWithCompany()
     if (!session?.user?.tenantId) {
       return errorResponse(
         request,

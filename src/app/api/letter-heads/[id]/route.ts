@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { auth } from '@/lib/auth'
+import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withAuthTenant } from '@/lib/db'
 import { letterHeads } from '@/lib/db/schema'
@@ -40,7 +40,7 @@ export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const session = await auth()
+  const session = await authWithCompany()
   const permError = requirePermission(session, 'managePrintTemplates')
   if (permError) return permError
 
@@ -110,7 +110,7 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const session = await auth()
+    const session = await authWithCompany()
     const permError = requirePermission(session, 'managePrintTemplates')
     if (permError) return permError
 

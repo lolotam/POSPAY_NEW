@@ -1,4 +1,4 @@
-import { auth } from '@/lib/auth'
+import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
 import { eq } from 'drizzle-orm'
 import { smsSettings } from '@/lib/db/schema'
@@ -17,7 +17,7 @@ import { deliveryMessage } from '@/lib/i18n/delivery-messages'
 // POST - Test SMS connection or send test message
 export async function POST(request: Request) {
   try {
-    const session = await auth()
+    const session = await authWithCompany()
     if (!session?.user?.tenantId) {
       return errorResponse(
         request,

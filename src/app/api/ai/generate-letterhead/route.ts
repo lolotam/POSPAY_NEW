@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { auth } from '@/lib/auth'
+import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { generateText, isAIEnabledForTenant } from '@/lib/ai/gemini'
 import { validateBody } from '@/lib/validation/helpers'
@@ -7,7 +7,7 @@ import { generateLetterheadSchema } from '@/lib/validation/schemas/ai'
 import { escapeHtml } from '@/lib/utils/escape-html'
 
 export async function POST(request: Request) {
-  const session = await auth()
+  const session = await authWithCompany()
   if (!session?.user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }

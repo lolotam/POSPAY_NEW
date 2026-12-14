@@ -15,36 +15,21 @@ export function registerPermissionOverrides(fns: {
   getPermissionOverride: typeof _getPermissionOverride
   getCustomRolePermission: typeof _getCustomRolePermission
   getCustomRoleBaseRole: typeof _getCustomRoleBaseRole
+  arePermissionOverridesUnknown?: (tenantId: string) => boolean
 }) {
   _getPermissionOverride = fns.getPermissionOverride
   _getCustomRolePermission = fns.getCustomRolePermission
   _getCustomRoleBaseRole = fns.getCustomRoleBaseRole
+  _arePermissionOverridesUnknown = fns.arePermissionOverridesUnknown ?? null
 }
 
-// SEC-PERM-2: the companies whose overrides could not be loaded (and of which
-// no earlier load is known). Their permissions fail CLOSED: a permission the
-// company revoked must not come back from the system defaults during a
-// database failure. Keyed per company; cleared by the next good load.
-const _overridesUnavailable = new Set<string>()
-const _warnedUnavailable = new Set<string>()
+// SEC-PERM-2: answers whether the overrides of a company are unknown (attempted
+// and not loaded now). Registered with the cache lookups; per company.
+let _arePermissionOverridesUnknown: ((tenantId: string) => boolean) | null = null
 
-/** Records the outcome of the load of the overrides of a company. */
-export function setPermissionOverridesAvailability(tenantId: string, available: boolean): void {
-  if (available) {
-    _overridesUnavailable.delete(tenantId)
-    _warnedUnavailable.delete(tenantId)
-    return
-  }
-  _overridesUnavailable.add(tenantId)
-  if (!_warnedUnavailable.has(tenantId)) {
-    _warnedUnavailable.add(tenantId)
-    console.warn(`[permissions] overrides of company ${tenantId} could not be loaded; its permissions are refused until the next good load`)
-  }
-}
-
-/** True when the overrides of the company are unknown (see above). */
+/** True when the overrides of the company are unknown: its permissions fail closed. */
 export function arePermissionOverridesUnavailable(tenantId: string | undefined): boolean {
-  return !!tenantId && _overridesUnavailable.has(tenantId)
+  return !!tenantId && !!_arePermissionOverridesUnknown && _arePermissionOverridesUnknown(tenantId)
 }
 
 /**
@@ -58,8 +43,7 @@ export function resetPermissionOverrides(): void {
   _getPermissionOverride = null
   _getCustomRolePermission = null
   _getCustomRoleBaseRole = null
-  _overridesUnavailable.clear()
-  _warnedUnavailable.clear()
+  _arePermissionOverridesUnknown = null
 }
 
 // Role hierarchy: owner > manager > cashier/technician/chef/waiter > specialized managers
@@ -490,6 +474,12 @@ export function checkRoleGrant(
   const tenantId = actor.tenantId
   const actorHolds = (permission: Permission) =>
     holds(actor.role, permission, tenantId, actor.customRoleId ?? null)
+
+  // SEC-PERM-2: with unknown overrides every permission of the target reads
+  // false, which would let the subset check below pass with nothing checked.
+  if (arePermissionOverridesUnavailable(tenantId)) {
+    return escalationDenied('Permissions are temporarily unavailable.')
+  }
 
   // Every non-owner, an existing system manager included, passes the whole
   // subset check on the role the target would end up with.

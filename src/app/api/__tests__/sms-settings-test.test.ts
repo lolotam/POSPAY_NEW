@@ -13,6 +13,8 @@ const mockSendSms = jest.fn()
 let mockSettingsRows: Array<Record<string, unknown>> = []
 
 jest.mock('@/lib/auth', () => ({
+  // SEC-PERM-2: the routes load the session through authWithCompany.
+  authWithCompany: (...args: unknown[]) => jest.requireMock('@/lib/auth').auth(...args),
   auth: jest.fn(async () => ({
     user: {
       id: 'user-1',

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { auth } from '@/lib/auth'
+import { auth, authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { db, withTenant } from '@/lib/db'
 import { vehicleMakes } from '@/lib/db/schema'
@@ -37,7 +37,7 @@ export async function GET() {
 // POST create new vehicle make
 export async function POST(request: NextRequest) {
   try {
-    const session = await auth()
+    const session = await authWithCompany()
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }

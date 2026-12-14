@@ -41,6 +41,8 @@ const TEMPLATE = {
 const NOW = new Date('2024-03-15T09:30:00.000Z')
 
 jest.mock('@/lib/auth', () => ({
+  // SEC-PERM-2: the routes load the session through authWithCompany.
+  authWithCompany: (...args: unknown[]) => jest.requireMock('@/lib/auth').auth(...args),
   auth: jest.fn(async () => ({
     user: {
       id: 'user-1',

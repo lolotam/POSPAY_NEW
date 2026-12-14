@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { auth } from '@/lib/auth'
+import { auth, authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { eq, desc, and, ilike, or, sql } from 'drizzle-orm'
@@ -118,7 +118,7 @@ export async function GET(request: Request) {
 // POST - Create notification template
 export async function POST(request: Request) {
   try {
-    const session = await auth()
+    const session = await authWithCompany()
     if (!session?.user?.tenantId) {
       return errorResponse(
         request,

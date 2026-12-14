@@ -1,8 +1,12 @@
 import { db } from '@/lib/db'
 import { rolePermissionOverrides, customRoles } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
+import { registerPermissionOverrides } from './roles'
 
 const CACHE_TTL_MS = 5 * 60 * 1000 // 5 minutes
+// SEC-PERM-2 (PM ruling B): an entry older than this no longer answers when a
+// reload fails; the permissions of the company then fail closed.
+export const STALE_MAX_MS = 30 * 60 * 1000 // 30 minutes
 
 interface CacheEntry {
   loadedAt: number
@@ -17,6 +21,27 @@ interface CacheEntry {
 const cache = new Map<string, CacheEntry>()
 
 /**
+ * SEC-PERM-2: the companies this process has tried to load, keyed per company.
+ * A company that was never attempted keeps the system defaults (unit tests
+ * that mock the session, nothing else). A company that was attempted and has
+ * no entry now is UNKNOWN and fails closed: its load failed, its entry crossed
+ * the stale cap, or a change of its roles cleared it during a request.
+ */
+const attempted = new Set<string>()
+const warned = new Set<string>()
+
+function warnOnce(tenantId: string, why: string): void {
+  if (warned.has(tenantId)) return
+  warned.add(tenantId)
+  console.warn(`[permissions] company ${tenantId}: ${why}; its permissions are refused until the next good load`)
+}
+
+/** True when the overrides of the company were attempted and are not known now. */
+export function arePermissionOverridesUnknown(tenantId: string): boolean {
+  return attempted.has(tenantId) && !cache.has(tenantId)
+}
+
+/**
  * Load all permission overrides and custom roles for a tenant into memory.
  * Called lazily from authWithCompany(). Safe to call repeatedly (TTL-gated).
  *
@@ -27,6 +52,7 @@ const cache = new Map<string, CacheEntry>()
  * failure is never cached, so the next request loads again.
  */
 export async function warmPermissionCache(tenantId: string): Promise<boolean> {
+  attempted.add(tenantId)
   const existing = cache.get(tenantId)
   if (existing && Date.now() - existing.loadedAt < CACHE_TTL_MS) return true
 
@@ -56,12 +82,43 @@ export async function warmPermissionCache(tenantId: string): Promise<boolean> {
     }
 
     cache.set(tenantId, entry)
+    warned.delete(tenantId)
     return true
   } catch {
-    // On DB error a stale entry still answers; with no entry at all the
-    // overrides of the company are unknown.
-    return cache.has(tenantId)
+    // On DB error a stale entry still answers, up to the stale cap; with no
+    // entry at all the overrides of the company are unknown.
+    const stale = cache.get(tenantId)
+    if (stale && Date.now() - stale.loadedAt <= STALE_MAX_MS) return true
+    if (stale) {
+      cache.delete(tenantId)
+      warnOnce(tenantId, 'the permission overrides are older than the 30-minute cap and cannot be reloaded')
+    } else {
+      warnOnce(tenantId, 'the permission overrides could not be loaded')
+    }
+    return false
   }
+}
+
+/**
+ * The permission step of every company request (called by authWithCompany):
+ * wires the cache into roles.ts and loads the overrides of the company. A
+ * failure is never cached: the next request loads again.
+ */
+export async function loadPermissionsForRequest(tenantId: string): Promise<boolean> {
+  registerPermissionOverrides({
+    getPermissionOverride,
+    getCustomRolePermission,
+    getCustomRoleBaseRole,
+    arePermissionOverridesUnknown,
+  })
+  return warmPermissionCache(tenantId)
+}
+
+/** Test hook: forgets every company, as a fresh process. */
+export function resetPermissionCacheForTests(): void {
+  cache.clear()
+  attempted.clear()
+  warned.clear()
 }
 
 /**
@@ -112,7 +169,9 @@ export function getCachedCustomRoles(tenantId: string): Array<{ id: string; base
 }
 
 /**
- * Invalidate cache for a tenant. Called after permission mutations.
+ * Invalidate cache for a tenant. Called after permission mutations. The
+ * company stays attempted, so a request still running answers closed until
+ * the next request reloads it (SEC-PERM-2).
  */
 export function invalidatePermissionCache(tenantId: string): void {
   cache.delete(tenantId)

@@ -799,18 +799,14 @@ export async function authWithCompany(): Promise<CompanySession | null> {
   // SEC-PERM-2: a company whose overrides cannot be loaded (and of which no
   // earlier load is known) is flagged, and its permissions fail closed. Every
   // request loads again, so the flag clears as soon as the database answers.
-  const roles = await import('./roles')
+  // A failure inside the load is answered by the cache itself; this catch only
+  // sees a failed import of the cache module, which leaves the lookups of an
+  // earlier request (or none) registered.
   try {
     const cache = await import('./permission-cache')
-    roles.registerPermissionOverrides({
-      getPermissionOverride: cache.getPermissionOverride,
-      getCustomRolePermission: cache.getCustomRolePermission,
-      getCustomRoleBaseRole: cache.getCustomRoleBaseRole,
-    })
-    const available = await cache.warmPermissionCache(session.user.tenantId)
-    roles.setPermissionOverridesAvailability(session.user.tenantId, available)
+    await cache.loadPermissionsForRequest(session.user.tenantId)
   } catch {
-    roles.setPermissionOverridesAvailability(session.user.tenantId, false)
+    console.warn('[permissions] the permission cache module could not be loaded')
   }
   return session as unknown as CompanySession
 }

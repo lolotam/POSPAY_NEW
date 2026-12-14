@@ -1,10 +1,13 @@
 /** @jest-environment node */
 
 /**
- * SEC-PERM-2: when the permission overrides of a company cannot be loaded and
- * no earlier load is known, its permissions fail CLOSED. A permission the
- * company revoked must not come back from the system defaults during a
- * database failure.
+ * SEC-PERM-2: when the permission overrides of a company are unknown, its
+ * permissions fail CLOSED. A permission the company revoked must not come back
+ * from the system defaults during a database failure, after the stale cap, or
+ * when a change of its roles clears the cache during a request.
+ *
+ * The tests drive loadPermissionsForRequest, the very step authWithCompany
+ * runs on every company request.
  */
 
 const mockRows = { fail: false, overrides: [] as unknown[] }
@@ -23,59 +26,50 @@ jest.mock('@/lib/db', () => ({
 }))
 
 import {
-  getCustomRoleBaseRole,
-  getCustomRolePermission,
-  getPermissionOverride,
   invalidatePermissionCache,
-  warmPermissionCache,
+  loadPermissionsForRequest,
+  resetPermissionCacheForTests,
 } from '@/lib/auth/permission-cache'
-import {
-  hasPermission,
-  registerPermissionOverrides,
-  requirePermission,
-  resetPermissionOverrides,
-  setPermissionOverridesAvailability,
-} from '@/lib/auth/roles'
+import { checkRoleGrant, hasPermission, requirePermission, resetPermissionOverrides } from '@/lib/auth/roles'
 
 const TENANT_A = '11111111-1111-4111-8111-00000000aaaa'
 const TENANT_B = '11111111-1111-4111-8111-00000000bbbb'
+const MINUTE = 60 * 1000
 
 function sessionOf(role: string, tenantId: string) {
   return { user: { id: 'u1', role, tenantId } } as unknown as Parameters<typeof requirePermission>[0]
 }
 
-/** What authWithCompany does on every request. */
-async function signIn(tenantId: string) {
-  setPermissionOverridesAvailability(tenantId, await warmPermissionCache(tenantId))
-}
+const revokedFromManagers = [{ role: 'manager', permissionKey: 'manageCommissions', isGranted: false }]
 
 describe('permission overrides fail closed (SEC-PERM-2)', () => {
   let warn: jest.SpyInstance
+  let now: number
 
   beforeEach(() => {
     resetPermissionOverrides()
-    registerPermissionOverrides({ getPermissionOverride, getCustomRolePermission, getCustomRoleBaseRole })
-    invalidatePermissionCache(TENANT_A)
-    invalidatePermissionCache(TENANT_B)
+    resetPermissionCacheForTests()
     mockRows.fail = false
     mockRows.overrides = []
+    now = Date.parse('2026-12-14T10:00:00Z')
+    jest.spyOn(Date, 'now').mockImplementation(() => now)
     warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
   })
 
   afterEach(() => {
-    warn.mockRestore()
+    jest.restoreAllMocks()
     resetPermissionOverrides()
+    resetPermissionCacheForTests()
   })
 
   it('refuses a permission the company revoked when its overrides cannot be loaded', async () => {
-    // The company revoked manageCommissions from managers; the default grants it.
-    mockRows.overrides = [{ role: 'manager', permissionKey: 'manageCommissions', isGranted: false }]
-    await signIn(TENANT_A)
+    mockRows.overrides = revokedFromManagers
+    await loadPermissionsForRequest(TENANT_A)
     expect(requirePermission(sessionOf('manager', TENANT_A), 'manageCommissions')?.status).toBe(403)
 
     invalidatePermissionCache(TENANT_A)
     mockRows.fail = true
-    await signIn(TENANT_A)
+    await loadPermissionsForRequest(TENANT_A)
 
     expect(hasPermission('manager', 'manageCommissions', TENANT_A)).toBe(false)
     expect(requirePermission(sessionOf('manager', TENANT_A), 'manageCommissions')?.status).toBe(503)
@@ -83,57 +77,88 @@ describe('permission overrides fail closed (SEC-PERM-2)', () => {
 
   it('lets the owner through, as the owner cannot be overridden', async () => {
     mockRows.fail = true
-    await signIn(TENANT_A)
+    await loadPermissionsForRequest(TENANT_A)
 
     expect(requirePermission(sessionOf('owner', TENANT_A), 'manageCommissions')).toBeNull()
   })
 
-  it('still answers from an earlier load when the next one fails', async () => {
+  it('refuses during a request whose company had its roles changed (cache cleared mid-request)', async () => {
+    mockRows.overrides = revokedFromManagers
+    await loadPermissionsForRequest(TENANT_A)
+
+    invalidatePermissionCache(TENANT_A) // another request changed a role of the company
+
+    expect(hasPermission('manager', 'manageCommissions', TENANT_A)).toBe(false)
+    expect(requirePermission(sessionOf('manager', TENANT_A), 'manageCommissions')?.status).toBe(503)
+  })
+
+  it('still answers from an earlier load up to the 30-minute cap, then fails closed and warns once', async () => {
     mockRows.overrides = [{ role: 'cashier', permissionKey: 'manageCommissions', isGranted: true }]
-    await signIn(TENANT_A)
-    jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 10 * 60 * 1000) // past the 5-minute TTL
+    await loadPermissionsForRequest(TENANT_A)
     mockRows.fail = true
 
-    await signIn(TENANT_A)
-
+    now += 29 * MINUTE
+    await loadPermissionsForRequest(TENANT_A)
     expect(requirePermission(sessionOf('cashier', TENANT_A), 'manageCommissions')).toBeNull()
-    ;(Date.now as jest.Mock).mockRestore()
+
+    now += 2 * MINUTE
+    await loadPermissionsForRequest(TENANT_A)
+    await loadPermissionsForRequest(TENANT_A)
+    expect(requirePermission(sessionOf('cashier', TENANT_A), 'manageCommissions')?.status).toBe(503)
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(warn.mock.calls[0][0]).toContain('30-minute cap')
   })
 
   it('loads again on the next request and clears the refusal once the database answers', async () => {
     mockRows.fail = true
-    await signIn(TENANT_A)
+    await loadPermissionsForRequest(TENANT_A)
     expect(requirePermission(sessionOf('manager', TENANT_A), 'manageCommissions')?.status).toBe(503)
 
     mockRows.fail = false
-    await signIn(TENANT_A)
+    await loadPermissionsForRequest(TENANT_A)
 
     expect(requirePermission(sessionOf('manager', TENANT_A), 'manageCommissions')).toBeNull()
   })
 
   it('never refuses another company because one company failed', async () => {
     mockRows.fail = true
-    await signIn(TENANT_A)
+    await loadPermissionsForRequest(TENANT_A)
     mockRows.fail = false
-    await signIn(TENANT_B)
+    await loadPermissionsForRequest(TENANT_B)
 
     expect(requirePermission(sessionOf('manager', TENANT_A), 'manageCommissions')?.status).toBe(503)
     expect(requirePermission(sessionOf('manager', TENANT_B), 'manageCommissions')).toBeNull()
   })
 
+  it('keeps "never attempted" per company: a failed company does not touch an untouched one', async () => {
+    mockRows.fail = true
+    await loadPermissionsForRequest(TENANT_A)
+
+    expect(hasPermission('manager', 'manageCommissions', TENANT_B)).toBe(true)
+  })
+
   it('warns once per failed company, not on every request', async () => {
     mockRows.fail = true
-    await signIn(TENANT_A)
-    await signIn(TENANT_A)
-    await signIn(TENANT_A)
-    await signIn(TENANT_B)
+    await loadPermissionsForRequest(TENANT_A)
+    await loadPermissionsForRequest(TENANT_A)
+    await loadPermissionsForRequest(TENANT_A)
+    await loadPermissionsForRequest(TENANT_B)
 
     expect(warn).toHaveBeenCalledTimes(2)
     expect(warn.mock.calls[0][0]).toContain(TENANT_A)
     expect(warn.mock.calls[1][0]).toContain(TENANT_B)
   })
 
-  it('keeps the defaults for a company whose load was never attempted (tests, client pages)', () => {
+  it('refuses a role grant while the overrides are unknown (the subset check would pass empty)', async () => {
+    mockRows.fail = true
+    await loadPermissionsForRequest(TENANT_A)
+
+    const check = checkRoleGrant({ role: 'manager', tenantId: TENANT_A }, { role: 'hr_manager' })
+
+    expect(check.allowed).toBe(false)
+  })
+
+  it('keeps the defaults for a company that was never loaded in this process', () => {
     expect(hasPermission('manager', 'manageCommissions', TENANT_A)).toBe(true)
     expect(hasPermission('cashier', 'manageCommissions', TENANT_A)).toBe(false)
   })

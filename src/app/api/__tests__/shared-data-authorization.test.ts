@@ -8,6 +8,8 @@ import { GET as getAccountCurrency } from '@/app/api/accounts/[accountId]/curren
 import { POST as createVehicleMake } from '@/app/api/vehicle-makes/route'
 
 jest.mock('@/lib/auth', () => ({
+  // SEC-PERM-2: the routes load the session through authWithCompany.
+  authWithCompany: (...args: unknown[]) => jest.requireMock('@/lib/auth').auth(...args),
   auth: jest.fn(),
 }))
 
