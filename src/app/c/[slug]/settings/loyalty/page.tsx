@@ -217,7 +217,7 @@ function LoyaltySettingsPageInner() {
             </FieldLabel>
             <Input
               type="text"
-              value={name === 'Loyalty Rewards' ? t('loyalty.defaultProgramName') : name}
+              value={name}
               onValueChange={(value) => setName(value)}
               className={cn(hierarchyStyles.input, 'h-auto min-h-[44px] xl:min-h-0')}
             />

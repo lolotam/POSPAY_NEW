@@ -514,16 +514,17 @@ html[data-theme="pospay"] body {
   }
 }
 
+/* Touch targets below 1280px (phones and tablets). In the base layer, so any
+ * utility on the element still wins. Checkboxes, radios and file inputs keep
+ * their own size: their 44px target is the label or wrapper around them. */
+@layer base {
 @media screen and (width < 1280px) {
   html[data-theme="pospay"] :where(
-    input:not([type="hidden"], [type="range"], [type="color"], [hidden], .sr-only, [aria-hidden="true"]),
+    input:not([type="hidden"], [type="checkbox"], [type="radio"], [type="file"], [type="range"], [type="color"], [hidden], .sr-only, [aria-hidden="true"]),
     :is(select, textarea):not([hidden], .sr-only, [aria-hidden="true"]),
-    [data-slot="select-trigger"],
-    [data-slot="checkbox"],
-    button.px-4.py-2
+    [data-slot="select-trigger"]
   ) {
     min-block-size: 44px;
-    min-inline-size: 44px;
   }
 
   html[data-theme="pospay"] :where([data-pospay-breadcrumb]) {
@@ -536,6 +537,7 @@ html[data-theme="pospay"] body {
     min-block-size: 44px;
     min-inline-size: 44px;
   }
+}
 }
 
 /* ===== ui-sdk parts: what the --ui-* tokens cannot express ===== */
