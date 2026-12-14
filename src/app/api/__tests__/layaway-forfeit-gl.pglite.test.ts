@@ -103,9 +103,6 @@ const ACC_TAX = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaac8'
 
 const CURRENCY = 'KWD'
 const TOTAL = '10.000'
-/** The money the customer paid: 4.000 in cash and 6.000 on a card. */
-const CASH_PART = '4.000'
-const CARD_PART = '6.000'
 
 function buildSession() {
   return {
@@ -139,13 +136,6 @@ function postRequest(url: string, body?: unknown): NextRequest {
   })
 }
 
-function putRequest(url: string, body: unknown): NextRequest {
-  return new NextRequest(url, {
-    method: 'PUT',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(body),
-  })
-}
 
 interface RouteAnswer {
   status: number
