@@ -40,7 +40,7 @@ function renderForm(
   renderWithIntl(
     <ChecklistForm
       categories={CATEGORIES}
-      responses={responses}
+      responses={responses.map((r) => ({ ...r, notes: r.notes ?? null }))}
       onResponseChange={jest.fn()}
     />,
   )
