@@ -45,4 +45,16 @@ describe('the shortcut hint of the search (touch devices)', () => {
     renderWithIntl(<GlobalSearch />, { locale })
     expect(screen.getByPlaceholderText(placeholder)).toBeInTheDocument()
   })
+
+  it('removes its media listener when it leaves the page', () => {
+    const add = jest.fn()
+    const remove = jest.fn()
+    window.matchMedia = jest.fn().mockImplementation((query: string) => ({
+      matches: true, media: query, addEventListener: add, removeEventListener: remove,
+    })) as unknown as typeof window.matchMedia
+    const { unmount } = renderWithIntl(<GlobalSearch />, { locale: 'en' })
+    expect(add).toHaveBeenCalledWith('change', expect.any(Function))
+    unmount()
+    expect(remove).toHaveBeenCalledWith('change', add.mock.calls[0][1])
+  })
 })
