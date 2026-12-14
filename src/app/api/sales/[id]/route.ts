@@ -92,6 +92,31 @@ async function readSaleTenderRows(
 }
 
 // GET single sale
+/**
+ * The rows of the basis of a refund, one per method: the money and the
+ * settled part of every live row of the method, added up. The rows of a
+ * layaway are the instalments of a contract of the company, and a scoped
+ * person may read the money of a method, never the instalments.
+ */
+function totalsPerMethod(
+  rows: ReturnRefundBasis['rows'],
+  currency: string,
+): ReturnRefundBasis['rows'] {
+  const byMethod = new Map<string, { amounts: string[]; applied: string[] }>()
+  for (const row of rows) {
+    if (row.voidedAt) continue
+    const entry = byMethod.get(row.method) ?? { amounts: [], applied: [] }
+    entry.amounts.push(row.amount)
+    entry.applied.push(row.appliedAmount ?? row.amount)
+    byMethod.set(row.method, entry)
+  }
+  return Array.from(byMethod, ([method, entry]) => ({
+    method,
+    amount: sumMoney(entry.amounts, currency),
+    appliedAmount: sumMoney(entry.applied, currency),
+  }))
+}
+
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -557,6 +582,15 @@ export async function GET(
       // the refund only: their details are a company screen
       // (/api/layaways/[id]/payments refuses a scoped person), so a scoped
       // person gets the totals and no rows.
+      // The same rule holds for the basis of the plan of the return: a scoped
+      // person gets the money of every method of the layaway, never the
+      // instalments one by one (Codex bot on PR #240). The plan reads the
+      // totals the same way, and they are the totals refundableTenders
+      // already answers.
+      const scopedRefundBasis: ReturnRefundBasis = layawaySubstitution.isLayawaySale
+        ? { ...refundBasis, rows: totalsPerMethod(refundBasis.rows, currency) }
+        : refundBasis
+
       const scopedPayments = layawaySubstitution.isLayawaySale
         ? []
         : filteredPayments.filter((payment) => !isLegacyHeaderPinRow(payment))
@@ -570,7 +604,7 @@ export async function GET(
         ...(mayPostReturn
           ? {
               refundableTenders: refundable.ok ? refundable.plan.tenders : [],
-              refundBasis,
+              refundBasis: scopedRefundBasis,
               refundableMoneyTotal: refundable.ok ? refundable.plan.refundableMoneyTotal : '0',
               // The tenders of the sale could not be proven: no money is paid
               // back on it, a return of it goes to the store credit of the

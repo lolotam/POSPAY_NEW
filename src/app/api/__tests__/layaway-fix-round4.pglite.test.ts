@@ -126,6 +126,7 @@ const BRANCH_ID = '33333333-3333-4333-8333-3333333333d1'
 const WAREHOUSE_ID = '44444444-4444-4444-8444-4444444444d1'
 const USER_ID = '55555555-5555-4555-8555-5555555555d1'
 const SCOPED_USER_ID = '55555555-5555-4555-8555-5555555555d2'
+const SCOPED_MANAGER_ID = '55555555-5555-4555-8555-5555555555d3'
 const CUSTOMER_ID = '66666666-6666-4666-8666-6666666666d1'
 const OTHER_CUSTOMER_ID = '66666666-6666-4666-8666-6666666666d2'
 
@@ -172,15 +173,16 @@ function buildSession() {
   }
 }
 
-function buildScopedSession() {
+function buildScopedSession(role: 'cashier' | 'manager' = 'cashier') {
   const session = buildSession()
+  const id = role === 'cashier' ? SCOPED_USER_ID : SCOPED_MANAGER_ID
   return {
     user: {
       ...session.user,
-      id: SCOPED_USER_ID,
-      email: 'cashier@layaway-gl.test',
-      name: 'Cashier',
-      role: 'cashier' as const,
+      id,
+      email: `${role}@layaway-gl.test`,
+      name: role,
+      role,
       isOwner: false,
     },
   }
@@ -938,30 +940,23 @@ describe('the fourth round of the review of the layaway ledger (PGlite)', () => 
     let saleId = ''
 
     beforeAll(async () => {
-      await db.insert(schema.users).values({
-        id: SCOPED_USER_ID,
-        tenantId: TENANT_ID,
-        email: 'cashier@layaway-gl.test',
-        passwordHash: 'h',
-        fullName: 'Cashier',
-        role: 'cashier',
-        accessMode: 'scoped',
-        isActive: true,
-      })
-      await db.insert(schema.userScopes).values({
-        tenantId: TENANT_ID,
-        userId: SCOPED_USER_ID,
-        branchId: BRANCH_ID,
-        createdBy: USER_ID,
-      })
+      await db.insert(schema.users).values([
+        { id: SCOPED_USER_ID, tenantId: TENANT_ID, email: 'cashier@layaway-gl.test', passwordHash: 'h', fullName: 'Cashier', role: 'cashier', accessMode: 'scoped', isActive: true },
+        { id: SCOPED_MANAGER_ID, tenantId: TENANT_ID, email: 'manager@layaway-gl.test', passwordHash: 'h', fullName: 'Manager', role: 'manager', accessMode: 'scoped', isActive: true },
+      ])
+      await db.insert(schema.userScopes).values([
+        { tenantId: TENANT_ID, userId: SCOPED_USER_ID, branchId: BRANCH_ID, createdBy: USER_ID },
+        { tenantId: TENANT_ID, userId: SCOPED_MANAGER_ID, branchId: BRANCH_ID, createdBy: USER_ID },
+      ])
     })
 
     beforeEach(async () => {
       mockCompanySession = buildSession()
       const layaway = await createLayawayThroughTheRoute({
         items: [{ itemId: PLAIN_ITEM_ID, itemName: 'Plain Item', quantity: 1, unitPrice: 10 }],
-        depositAmount: 10,
+        depositAmount: 4,
       })
+      await payInstalment(layaway.id, 6, 'cash')
       saleId = await completeThroughTheRoute(layaway.id)
     })
 
@@ -976,7 +971,7 @@ describe('the fourth round of the review of the layaway ledger (PGlite)', () => 
       const company = await readAnswer(await read())
       expect(company.status).toBe(200)
       const companyBody = company.body as { payments: unknown[]; balanceDue?: string }
-      expect(companyBody.payments).toHaveLength(1)
+      expect(companyBody.payments).toHaveLength(2)
 
       mockCompanySession = buildScopedSession()
       const scoped = await readAnswer(await read())
@@ -985,6 +980,23 @@ describe('the fourth round of the review of the layaway ledger (PGlite)', () => 
       expect(body.payments).toHaveLength(0)
       expect(body.layawayReceiptsHidden).toBe(true)
       expect(body.balanceDue).toBe('0.000')
+    })
+
+    it('gives a scoped person who may refund the money per method, never the instalments', async () => {
+      const read = () => getSale(getRequest('http://localhost/api/sales/' + saleId), idParams(saleId))
+      type Body = {
+        refundBasis?: { rows: Array<{ method: string; amount: string }> }
+        refundableMoneyTotal?: string
+      }
+      const company = (await readAnswer(await read())).body as Body
+      expect(company.refundBasis?.rows).toHaveLength(2)
+
+      mockCompanySession = buildScopedSession('manager')
+      const scoped = await readAnswer(await read())
+      expect(scoped.status).toBe(200)
+      const body = scoped.body as Body
+      expect(body.refundBasis?.rows).toEqual([{ method: 'cash', amount: '10.000', appliedAmount: '10.000' }])
+      expect(body.refundableMoneyTotal).toBe(company.refundableMoneyTotal)
     })
   })
 
