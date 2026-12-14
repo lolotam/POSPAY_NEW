@@ -427,7 +427,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 409 })
     }
     logError('api/insurance-estimates', error)
-    console.error('POST /api/insurance-estimates error:', error)
 
     return NextResponse.json({ error: 'Failed to create insurance estimate' }, { status: 500 })
   }

@@ -6,7 +6,7 @@ import { SYSTEM_PROMPTS, formatErrorForPrompt } from './prompts'
 import { eq, and, gte, sql, isNull } from 'drizzle-orm'
 import crypto from 'crypto'
 import { systemTenant } from '@/lib/db/system-tenant'
-import { sanitizeError, sanitizeErrorMessage } from './error-sanitize'
+import { sanitizeError, sanitizeErrorMessage, sanitizeUrl } from './error-sanitize'
 
 export type ErrorSource = 'system' | 'user_report' | 'frontend'
 
@@ -42,6 +42,10 @@ export function logError(
   error: unknown,
   context?: ErrorContext
 ): void {
+  // SEC-AILOG: the raw error goes to the server console only (operators read
+  // it in the server logs); the database and the AI provider get the
+  // sanitized text below. One line per call: the routes print nothing more.
+  console.error(`[${source}]`, error)
   // Fire-and-forget — don't block the API route
   _logErrorAsync(source, error, context).catch(err => {
     console.error('[AI ErrorLogger] Failed to log error:', err)
@@ -76,9 +80,9 @@ async function _logErrorAsync(
   context?: ErrorContext
 ): Promise<void> {
   // SEC-AILOG: SQL text and bound values never reach the log or the AI.
-  const { message, stack } = sanitizeError(error)
+  const { message, stack, identity } = sanitizeError(error)
 
-  await _logAsync('error', source, message, stack, context)
+  await _logAsync('error', source, message, stack, context, identity)
 }
 
 async function _logAsync(
@@ -86,16 +90,18 @@ async function _logAsync(
   source: string,
   message: string,
   stack?: string,
-  context?: ErrorContext
+  context?: ErrorContext,
+  identity?: string
 ): Promise<void> {
   // A warning or info text built by a caller may quote a query as well.
   message = sanitizeErrorMessage(message)
+  const key = identity ?? message
 
   // Generate group hash for similar error grouping
-  const groupHash = generateGroupHash(source, message)
+  const groupHash = generateGroupHash(source, key)
 
   // Generate fingerprint for deduplication (more specific than groupHash)
-  const fingerprint = generateFingerprint(source, message, stack)
+  const fingerprint = generateFingerprint(source, key, stack)
 
   // Sanitize context — remove sensitive fields
   const safeContext = context ? sanitizeContext(context) : null
@@ -138,7 +144,7 @@ async function _logAsync(
       errorFingerprint: fingerprint,
       occurrenceCount: 1,
       lastOccurredAt: new Date(),
-      reportedUrl: context?.url || null,
+      reportedUrl: sanitizeUrl(context?.url),
       userAgent: context?.userAgent || null,
       browserInfo: context?.browserInfo || null,
     }).returning()
@@ -172,7 +178,7 @@ async function _logAsync(
       : context?.platformOnly === true
 
     if (shouldAnalyze) {
-      analyzeErrorAsync(result.logEntry.id, source, message, stack, context?.method, context?.path, result.logEntry.tenantId).catch(() => {
+      analyzeErrorAsync(result.logEntry.id, source, message, stack, context?.method, sanitizeUrl(context?.path) ?? undefined, result.logEntry.tenantId).catch(() => {
         // Silently ignore AI analysis failures
       })
     }
@@ -254,8 +260,10 @@ function sanitizeContext(context: ErrorContext): Record<string, unknown> {
   if (context.userId) safe.userId = context.userId
   if (context.tenantId) safe.tenantId = context.tenantId
   if (context.method) safe.method = context.method
-  if (context.path) safe.path = context.path
-  if (context.params) safe.params = context.params
+  // SEC-AILOG: a path may carry a token in its query string, and params may
+  // carry raw values: the path is kept without its query, the params by name.
+  if (context.path) safe.path = sanitizeUrl(context.path)
+  if (context.params) safe.paramKeys = Object.keys(context.params)
 
   // Don't store request body — may contain passwords/tokens
   return safe

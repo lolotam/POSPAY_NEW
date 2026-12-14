@@ -449,7 +449,6 @@ export async function PUT(
     if (scopeRefusal) return scopeRefusal
 
     logError('api/pos-profiles/[id]', error)
-    console.error('PUT /api/pos-profiles/[id] error:', error)
     return NextResponse.json({ error: 'Failed to update POS profile' }, { status: 500 })
   }
 }

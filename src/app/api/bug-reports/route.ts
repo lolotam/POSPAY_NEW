@@ -1,3 +1,4 @@
+import { sanitizeUrl } from '@/lib/ai/error-sanitize'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
@@ -33,7 +34,7 @@ export async function POST(request: NextRequest) {
         errorSource: 'user_report',
         reportedByUserId: session.user.id,
         userDescription: description?.trim() || null,
-        reportedUrl: url || null,
+        reportedUrl: sanitizeUrl(url),
         userAgent: userAgent || null,
         resolutionStatus: 'open',
         occurrenceCount: 1,
