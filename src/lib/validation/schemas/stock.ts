@@ -141,7 +141,7 @@ const receivedItemSchema = z.object({
   receivedQuantity: z.coerce.number().min(0, 'Received quantity cannot be negative')
     // Quantities are numeric(12,3): a finer value would be rounded differently
     // by the receipt and by the column.
-    .refine((value) => Math.abs(value * 1000 - Math.round(value * 1000)) < 1e-6, 'Use at most 3 decimals'),
+    .refine((value) => /^\d+(\.\d{1,3})?$/.test(String(value)), 'Use at most 3 decimals'),
 })
 const updatedTransferItemSchema = z.object({
   itemId: uuidSchema,

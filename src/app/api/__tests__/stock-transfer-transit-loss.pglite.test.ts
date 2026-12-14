@@ -379,6 +379,15 @@ describe('a short receipt of a stock transfer is a transit loss (PGlite)', () =>
     expect(state.movements).toHaveLength(0)
   })
 
+  it('refuses a line named by its id and again by its product', async () => {
+    const { id, line } = await newTransfer('5.000')
+
+    const res = await receive(id, { receivedItems: [{ transferItemId: line, receivedQuantity: 5 }, { itemId: ITEM, receivedQuantity: 3 }] })
+
+    expect(res.status).toBe(400)
+    expect((await readTransfer(id)).transfer.status).toBe('in_transit')
+  })
+
   it('refuses a line named twice', async () => {
     const { id, line } = await newTransfer('5.000')
 
