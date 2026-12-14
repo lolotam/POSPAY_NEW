@@ -84,7 +84,7 @@
   "app/api/files/[id]/route.ts": 5,
   "app/api/files/[id]/star/route.ts": 2,
   "app/api/files/[id]/thumbnail/route.ts": 1,
-  "app/api/files/[id]/versions/route.ts": 3,
+  "app/api/files/[id]/versions/route.ts": 2,
   "app/api/files/[id]/view/route.ts": 1,
   "app/api/files/bulk/route.ts": 1,
   "app/api/financing-options/[id]/route.ts": 3,
