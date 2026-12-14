@@ -142,7 +142,12 @@ const receivedItemSchema = z.object({
     // Quantities are numeric(12,3): a finer value would be rounded differently
     // by the receipt and by the column.
     .refine((value) => /^\d+(\.\d{1,3})?$/.test(String(value)), 'Use at most 3 decimals'),
-})
+  // A serial-tracked line received short names the serial numbers that did
+  // not arrive: they are marked lost with the transit loss.
+  // No cap of its own: a line may ship more serials than any fixed cap, and
+  // the body size limit bounds the request.
+  missingSerialNumberIds: z.array(uuidSchema).optional(),
+}).refine((entry) => Boolean(entry.transferItemId || entry.itemId), 'Name the line: transferItemId or itemId')
 const updatedTransferItemSchema = z.object({
   itemId: uuidSchema,
   quantity: z.coerce.number().positive('Quantity must be greater than zero'),
