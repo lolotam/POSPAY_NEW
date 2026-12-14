@@ -166,7 +166,8 @@ export default function StockTransferDetailPage() {
 
   const receiptIsShort = (transfer?.items ?? []).some((item) => {
     const typed = Number((receivedQuantities[item.id] ?? '').trim())
-    return Number.isFinite(typed) && typed < parseFloat(item.quantity)
+    // Compared in thousandths, as the server does (numeric(12,3)).
+    return Number.isFinite(typed) && Math.round(typed * 1000) < Math.round(parseFloat(item.quantity) * 1000)
   })
 
   async function handleReceive() {
@@ -405,7 +406,7 @@ export default function StockTransferDetailPage() {
             key: 'submit',
             label: t('stockTransfers.detail.submitForApproval'),
             variant: 'primary',
-            onClick: () => performAction('submit_for_approval'),
+            onClick: async () => { await performAction('submit_for_approval') },
             confirmation: {
               title: t('stockTransfers.detail.submitForApproval'),
               message: t('stockTransfers.detail.submitConfirmMessage'),
@@ -428,7 +429,7 @@ export default function StockTransferDetailPage() {
             label: t('stockTransfers.detail.approve'),
             icon: <Check className="w-4 h-4" />,
             variant: 'success',
-            onClick: () => performAction('approve'),
+            onClick: async () => { await performAction('approve') },
             confirmation: {
               title: t('stockTransfers.detail.approveTitle'),
               message: t('stockTransfers.detail.approveMessage'),
@@ -443,7 +444,7 @@ export default function StockTransferDetailPage() {
             label: t('stockTransfers.detail.ship'),
             icon: <Truck className="w-4 h-4" />,
             variant: 'primary',
-            onClick: () => performAction('ship'),
+            onClick: async () => { await performAction('ship') },
             confirmation: {
               title: t('stockTransfers.detail.shipTitle'),
               message: t('stockTransfers.detail.shipMessage'),

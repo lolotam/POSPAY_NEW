@@ -51,13 +51,16 @@ jest.mock('@/lib/ai/error-logger', () => ({
   logError: jest.fn(),
 }))
 
-let mockFailWriteOff = false
+/** The write-off call that throws (1 = the first), or 0 for none. */
+let mockFailWriteOffAt = 0
+let mockWriteOffCalls = 0
 jest.mock('@/lib/accounting/auto-post', () => {
   const actual = jest.requireActual('@/lib/accounting/auto-post')
   return {
     ...actual,
     postStockAdjustmentToGL: jest.fn((...args: unknown[]) => {
-      if (mockFailWriteOff) throw new Error('GL_ACCOUNTS_MISSING: simulated')
+      mockWriteOffCalls += 1
+      if (mockFailWriteOffAt === mockWriteOffCalls) throw new Error('GL_ACCOUNTS_MISSING: simulated')
       return actual.postStockAdjustmentToGL(...args)
     }),
   }
@@ -283,14 +286,17 @@ describe('a short receipt of a stock transfer is a transit loss (PGlite)', () =>
     const { id, line } = await newTransfer('0.125')
     const destinationBefore = await stockAt(WH_TO)
 
-    const res = await receive(id, { receivedItems: [{ transferItemId: line, receivedQuantity: 0.0625 }], shortfallReason: 'Spilled' })
+    const res = await receive(id, { receivedItems: [{ transferItemId: line, receivedQuantity: 0.062 }], shortfallReason: 'Spilled' })
 
     expect(res.status).toBe(200)
     const credited = Math.round((await stockAt(WH_TO) - destinationBefore) * 1000)
     const state = await readTransfer(id)
     const net = state.movements.filter((row) => row.warehouseId === WH_TO)
       .reduce((sum, row) => sum + Math.round(Number(row.quantity) * 1000), 0)
-    expect(net).toBe(credited)
+    expect(credited).toBe(62)
+    expect(net).toBe(62)
+    const loss = state.movements.find((row) => row.type === 'adjustment')!
+    expect(Number(loss.quantity)).toBe(-0.063)
   })
 
   it('refuses a product id that matches two lines, and writes nothing', async () => {
@@ -314,16 +320,24 @@ describe('a short receipt of a stock transfer is a transit loss (PGlite)', () =>
     expect((await readTransfer(id)).transfer.status).toBe('in_transit')
   })
 
-  it('rolls the whole receipt back when the write-off fails', async () => {
-    const { id, line } = await newTransfer('4.000')
+  it('rolls the whole receipt back when the second write-off fails', async () => {
+    const { id, line } = await newTransfer('4.000', { secondLine: '3.000' })
+    const lines = await withoutTenant((tx) => tx.select().from(schema.stockTransferItems).where(eq(schema.stockTransferItems.transferId, id)))
+    const second = lines.find((row) => row.id !== line)!
     const destinationBefore = await stockAt(WH_TO)
     const adjustmentBefore = await balanceOf(ADJUSTMENT_ACCOUNT)
-    mockFailWriteOff = true
+    mockWriteOffCalls = 0
+    mockFailWriteOffAt = 2
     try {
-      const res = await receive(id, { receivedItems: [{ transferItemId: line, receivedQuantity: 3 }], shortfallReason: 'Broken' })
+      const res = await receive(id, {
+        receivedItems: [{ transferItemId: line, receivedQuantity: 3 }, { transferItemId: second.id, receivedQuantity: 2 }],
+        shortfallReason: 'Broken',
+      })
       expect(res.status).toBeGreaterThanOrEqual(400)
+      // Both lines wrote their movements before the first write-off was posted.
+      expect(mockWriteOffCalls).toBe(2)
     } finally {
-      mockFailWriteOff = false
+      mockFailWriteOffAt = 0
     }
 
     const state = await readTransfer(id)
@@ -348,5 +362,50 @@ describe('a short receipt of a stock transfer is a transit loss (PGlite)', () =>
 
     expect(res.status).toBe(404)
     expect(JSON.stringify(await res.json())).not.toContain('Broken')
+  })
+
+  it('refuses before writing when the transfer posting configuration is refused', async () => {
+    const { id, line } = await newTransfer('4.000')
+    ;(requireAccountingConfig as jest.Mock).mockImplementation(async (_db: unknown, _tenant: string, operation: string) =>
+      operation === 'stock_transfer' ? NextResponse.json({ error: 'Transfer accounts missing' }, { status: 400 }) : null)
+    try {
+      const res = await receive(id, { receivedItems: [{ transferItemId: line, receivedQuantity: 4 }] })
+      expect(res.status).toBe(400)
+    } finally {
+      ;(requireAccountingConfig as jest.Mock).mockImplementation(async () => null)
+    }
+    const state = await readTransfer(id)
+    expect(state.transfer.status).toBe('in_transit')
+    expect(state.movements).toHaveLength(0)
+  })
+
+  it('refuses a line named twice', async () => {
+    const { id, line } = await newTransfer('5.000')
+
+    const res = await receive(id, { receivedItems: [{ transferItemId: line, receivedQuantity: 3 }, { transferItemId: line, receivedQuantity: 5 }] })
+
+    expect(res.status).toBe(400)
+    expect((await readTransfer(id)).transfer.status).toBe('in_transit')
+  })
+
+  it('refuses a received quantity finer than a thousandth', async () => {
+    const { id, line } = await newTransfer('0.501')
+
+    const res = await receive(id, { receivedItems: [{ transferItemId: line, receivedQuantity: 0.5005 }], shortfallReason: 'x' })
+
+    expect(res.status).toBe(400)
+    expect((await readTransfer(id)).transfer.status).toBe('in_transit')
+  })
+
+  it('refuses a short receipt of a line shipped with serials even if tracking was turned off', async () => {
+    const { id, line } = await newTransfer('2.000')
+    await withoutTenant((tx) => tx.update(schema.stockTransferItems)
+      .set({ serialNumberIds: ['d0000000-0000-4000-8000-000000000001', 'd0000000-0000-4000-8000-000000000002'] })
+      .where(eq(schema.stockTransferItems.id, line)))
+
+    const res = await receive(id, { receivedItems: [{ transferItemId: line, receivedQuantity: 1 }], shortfallReason: 'Lost' })
+
+    expect(res.status).toBe(400)
+    expect((await res.json()).code).toBe('SERIAL_SHORTFALL_UNSUPPORTED')
   })
 })

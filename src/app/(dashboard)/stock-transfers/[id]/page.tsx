@@ -169,7 +169,8 @@ export default function StockTransferDetailPage() {
 
   const receiptIsShort = (transfer?.items ?? []).some((item) => {
     const typed = Number((receivedQuantities[item.id] ?? '').trim())
-    return Number.isFinite(typed) && typed < parseFloat(item.quantity)
+    // Compared in thousandths, as the server does (numeric(12,3)).
+    return Number.isFinite(typed) && Math.round(typed * 1000) < Math.round(parseFloat(item.quantity) * 1000)
   })
 
   async function handleReceive() {

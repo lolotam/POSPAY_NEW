@@ -762,13 +762,14 @@ function resolveReceipt(lines: any[], receivedItems: any[] | undefined): Map<str
   for (const entry of entries.filter((r) => r.transferItemId)) {
     const line = receipt.get(entry.transferItemId)
     if (!line) return 'A received line does not belong to this transfer'
+    if (named.has(entry.transferItemId)) return 'A line is received more than once'
     line.receivedMilli = toMilli(entry.receivedQuantity)
     named.add(entry.transferItemId)
   }
   for (const entry of entries.filter((r) => !r.transferItemId && r.itemId)) {
     const matches = lines.filter((line) => line.itemId === entry.itemId)
     if (matches.length !== 1) return 'A received item matches more than one line: name the line'
-    if (named.has(matches[0].id)) continue
+    if (named.has(matches[0].id)) return 'A line is received more than once'
     receipt.get(matches[0].id)!.receivedMilli = toMilli(entry.receivedQuantity)
     named.add(matches[0].id)
   }
@@ -804,7 +805,8 @@ async function handleReceive(db: any, session: any, transfer: any, receivedItems
     // A lost serial number would stay available at the destination: a short
     // receipt of a serial-tracked item is refused until it can name them.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    if (shortLines.some((transferItem: any) => transferItem.item?.trackSerialNumbers)) {
+    if (shortLines.some((transferItem: any) =>
+      transferItem.item?.trackSerialNumbers || (transferItem.serialNumberIds?.length ?? 0) > 0)) {
       return NextResponse.json({
         error: 'A serial-tracked item cannot be received short yet',
         code: 'SERIAL_SHORTFALL_UNSUPPORTED',
@@ -816,14 +818,14 @@ async function handleReceive(db: any, session: any, transfer: any, receivedItems
         code: 'SHORTFALL_REASON_REQUIRED',
       }, { status: 400 })
     }
-    const lossAcctError = await requireAccountingConfig(db, session.user.tenantId, 'stock_adjustment')
+    const lossAcctError = await requireAccountingConfig(db, session.user.tenantId, 'stock_adjustment', { readThroughHandle: true })
     if (lossAcctError) return lossAcctError
   }
 
   // The transfer posting runs after the receipt commits: its configuration is
   // checked before anything is written, so a refusal never follows a saved
   // receipt.
-  const acctError = await requireAccountingConfig(db, session.user.tenantId, 'stock_transfer')
+  const acctError = await requireAccountingConfig(db, session.user.tenantId, 'stock_transfer', { readThroughHandle: true })
   if (acctError) return acctError
 
   // Issue #64: Wrap receive in transaction with FOR UPDATE locks

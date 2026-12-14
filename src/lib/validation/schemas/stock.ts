@@ -138,7 +138,10 @@ const transferActionValues = ['submit_for_approval', 'approve', 'reject', 'ship'
 const receivedItemSchema = z.object({
   transferItemId: z.string().uuid().optional(),
   itemId: z.string().uuid().optional(),
-  receivedQuantity: z.coerce.number().min(0, 'Received quantity cannot be negative'),
+  receivedQuantity: z.coerce.number().min(0, 'Received quantity cannot be negative')
+    // Quantities are numeric(12,3): a finer value would be rounded differently
+    // by the receipt and by the column.
+    .refine((value) => Math.abs(value * 1000 - Math.round(value * 1000)) < 1e-6, 'Use at most 3 decimals'),
 })
 const updatedTransferItemSchema = z.object({
   itemId: uuidSchema,
