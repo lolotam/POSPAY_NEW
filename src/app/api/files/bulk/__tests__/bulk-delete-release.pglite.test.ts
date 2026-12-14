@@ -174,10 +174,14 @@ describe('the bulk delete releases the objects of the deleted rows (PGlite)', ()
   })
 
   it('removes a shared object once when every row naming it is deleted', async () => {
-    const response = await bulk(bulkDelete([SHARED_B]))
+    const both = ['c2300000-0000-4000-8000-00000000000a', 'c2300000-0000-4000-8000-00000000000b']
+    const url = `https://cdn.example.com/${SLUG}/mn/both.png`
+    await withoutTenant((tx) => tx.insert(schema.files).values(both.map((id) => fileRow(id, url))))
+
+    const response = await bulk(bulkDelete(both))
 
     expect(response.status).toBe(200)
-    expect(deletedKeys()).toEqual([`${SLUG}/cd/shared.png`])
+    expect(deletedKeys()).toEqual([`${SLUG}/mn/both.png`])
   })
 
   it('removes no object when the delete is refused before it commits', async () => {
@@ -220,7 +224,11 @@ describe('the bulk delete releases the objects of the deleted rows (PGlite)', ()
 
     expect(response.status).toBe(200)
     expect(await rowsLeft([FAIL_FIRST])).toBe(0)
-    expect(mockDelete).toHaveBeenCalledTimes(3)
+    expect(deletedKeys().sort()).toEqual([
+      `${SLUG}/ij/one.png`,
+      `private/${SLUG}/ij/one.png`,
+      `thumbnails/${SLUG}/ij/one-thumb.png`,
+    ].sort())
   })
 
   it('releases the objects of a private row whose public twin with the same bytes stays', async () => {
