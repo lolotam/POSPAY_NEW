@@ -300,6 +300,49 @@ suite('independent attendance writers on disposable local PostgreSQL', () => {
     }
   }, 30000)
 
+  test('first writers wait on the same branch key before creating its settings', async () => {
+    await advance()
+    await issue() // Establish the tenant default on a different branch even when run alone.
+    const id = await branch()
+    const employee = await person()
+    const supervisor = await person('manager')
+    const lock = await admin.connect()
+    const pending: Promise<Reply>[] = []
+    let replies: Reply[]
+    try {
+      await lock.query('BEGIN')
+      const blocker = await lock.query('SELECT pg_backend_pid() AS pid, pg_advisory_xact_lock(hashtextextended($1, 0))',
+        [`attendance-window:${tenantId}:${id}`])
+      pending.push(
+        send(left, manager, display, { branchId: id }),
+        send(right, manager, display, { branchId: id }),
+        send(left, other, configure, { scope: 'branch', branchId: id, rotationSeconds: 45 }),
+        send(right, supervisor, manual, correction(employee, undefined, id)),
+      )
+      const until = Date.now() + 10000
+      for (;;) {
+        const waiting = await admin.query(`SELECT pid FROM pg_stat_activity WHERE application_name=$1
+          AND $2::int=ANY(pg_blocking_pids(pid)) AND wait_event='advisory'`, [namespace, blocker.rows[0].pid])
+        if (waiting.rowCount === pending.length) break
+        if (Date.now() >= until) throw new Error(`Only ${waiting.rowCount} writers waiting on the branch key`)
+        await delay(10)
+      }
+      // The settings writer must already protect updated_by against a concurrent
+      // correction's user lock before it takes the branch lock.
+      const actor = await lock.query('SELECT id FROM users WHERE tenant_id=$1 AND id=$2 FOR UPDATE SKIP LOCKED',
+        [tenantId, other])
+      expect(actor.rows).toEqual([])
+    } finally {
+      await lock.query('ROLLBACK')
+      lock.release()
+      replies = await Promise.all(pending)
+    }
+    expect(replies.map(reply => reply.status)).toEqual([200, 200, 200, 200])
+    expect(replies[0].body.token === replies[1].body.token).toBe(true)
+    expect(replies[0].body.window).toEqual(replies[1].body.window)
+    await check(employee, 1, 1, 1)
+  }, 30000)
+
   test('overlapping manager and employee identities use a deterministic user lock order', async () => {
     await advance()
     const pair = await Promise.all([

@@ -13,17 +13,26 @@ function duration(seconds: number): AttendanceWindow['windowSeconds'] {
   return seconds
 }
 
+// Call after locking the tenant default. A first window has no row or start
+// to lock yet, and a rotation change must serialize on the same branch key.
+export async function lockBranchSettings(tx: TenantDb, tenantId: string, branchId: string, establish: boolean) {
+  const key = `attendance-window:${tenantId}:${branchId}`
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`)
+  if (establish) {
+    await tx.insert(settings).values({ tenantId, branchId }).onConflictDoNothing()
+  }
+  const [branch] = await tx.select().from(settings)
+    .where(and(eq(settings.tenantId, tenantId), eq(settings.branchId, branchId))).for('update')
+  return branch
+}
+
 async function lockWindow(tx: TenantDb, tenantId: string, branchId: string, establish: boolean, subjectId?: string) {
   if (establish) {
     await tx.insert(settings).values({ tenantId, rotationSeconds: 30 }).onConflictDoNothing()
   }
   const [defaults] = await tx.select({ seconds: settings.rotationSeconds }).from(settings)
     .where(and(eq(settings.tenantId, tenantId), isNull(settings.branchId))).for('share')
-  if (establish) {
-    await tx.insert(settings).values({ tenantId, branchId }).onConflictDoNothing()
-  }
-  const [branch] = await tx.select().from(settings)
-    .where(and(eq(settings.tenantId, tenantId), eq(settings.branchId, branchId))).for('update')
+  const branch = await lockBranchSettings(tx, tenantId, branchId, establish)
   if (!branch) throw new Error('QR_NOT_CURRENT')
   if (subjectId) {
     // The user lock serializes new intervals. Lock an existing interval only

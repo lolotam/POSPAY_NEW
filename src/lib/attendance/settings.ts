@@ -2,7 +2,7 @@ import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { NextResponse } from 'next/server'
 import { requireFreshPermission } from '@/lib/auth/require-fresh-permission'
 import { loadBranchScope, type BranchScope } from '@/lib/branches/scope'
-import { attendanceQrSettings as settings } from '@/lib/db/schema'
+import { attendanceQrSettings as settings, users } from '@/lib/db/schema'
 import type { TenantDb, TenantSessionContext } from '@/lib/db/tenant-context'
 import { logActivityTx } from '@/lib/utils/activity-log'
 import type { SettingsChange } from '@/lib/validation/schemas/attendance'
@@ -10,6 +10,7 @@ import { authorizeAttendance, refuse, resolveActor } from './access'
 import { isAttendanceEnabledFor } from './enablement'
 import { eligibleBranches } from './history'
 import { failure } from './http'
+import { lockBranchSettings } from './windows'
 
 async function operator(tx: TenantDb, session: TenantSessionContext) {
   const { tenantId } = session.user
@@ -56,16 +57,13 @@ export async function changeSettings(tx: TenantDb, session: TenantSessionContext
     if (access.scope.mode !== 'company' || requestScope.mode !== 'company') return failure(refuse('COMPANY_SCOPE_REQUIRED', 403))
   }
 
+  // Take the updated_by FK lock before settings, in the same order as corrections.
+  await tx.select({ id: users.id }).from(users)
+    .where(and(eq(users.tenantId, tenantId), eq(users.id, actorId))).for('key share')
   await tx.insert(settings).values({ tenantId, rotationSeconds: 30 }).onConflictDoNothing()
   const [defaults] = await tx.select().from(settings)
     .where(and(eq(settings.tenantId, tenantId), isNull(settings.branchId))).for(branchId ? 'share' : 'update')
-  let target = defaults
-  if (branchId) {
-    await tx.insert(settings).values({ tenantId, branchId }).onConflictDoNothing()
-    const [branch] = await tx.select().from(settings)
-      .where(and(eq(settings.tenantId, tenantId), eq(settings.branchId, branchId))).for('update')
-    target = branch
-  }
+  const target = branchId ? await lockBranchSettings(tx, tenantId, branchId, true) : defaults
   const clock = await tx.execute<{ instant: string }>(sql`select clock_timestamp()::text as instant`)
   const now = new Date(clock.rows[0]?.instant)
   const start = target.currentWindowStart ? new Date(target.currentWindowStart).getTime() : null
