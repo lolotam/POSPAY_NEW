@@ -61,11 +61,13 @@ export function isLayawaySummaryRow(row: {
 }
 
 /**
- * The shape of the number of a layaway: the `LAY-` prefix and at least six
- * digits, the way `DOCUMENT_SERIES.layaway` writes it
- * (`src/lib/db/document-number.ts`).
+ * The shape of the number of a layaway, exactly the way
+ * `DOCUMENT_SERIES.layaway` writes it (`src/lib/db/document-number.ts`):
+ * the `LAY-` prefix and the counter padded to six digits, so six digits, or
+ * more digits without a leading zero. The counter starts at one, so a number
+ * of zeros only is never written.
  */
-const LAYAWAY_NO_PATTERN = /^LAY-\d{6,}$/
+const LAYAWAY_NO_PATTERN = /^LAY-(?!0{6}$)(?:\d{6}|[1-9]\d{6,})$/
 
 /**
  * The number of the layaway a summary stands for, when the reference carries

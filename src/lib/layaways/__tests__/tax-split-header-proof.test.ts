@@ -49,3 +49,38 @@ describe('planLayawayLineTax: the header is proven against the lines', () => {
     expect(plan.ok).toBe(true)
   })
 })
+
+describe('planLayawayLineTax: round 6 of the header proof', () => {
+  it('refuses lines that add up to the total when a line adds a tax on top and the header has no breakdown', () => {
+    const plan = planLayawayLineTax({
+      lines: [
+        { total: '11.000', taxAmount: '1.000', taxRate: '10', taxBreakdown: [INSIDE] },
+        { total: '10.000', taxAmount: '1.000', taxRate: '10', taxBreakdown: [ADDED] },
+      ],
+      subtotal: '19.000',
+      taxAmount: '2.000',
+      total: '21.000',
+      taxBreakdown: null,
+      currency: 'KWD',
+    })
+
+    expect(plan.ok).toBe(false)
+  })
+
+  it('accepts lines that add up to the total when the tax added on top is 0.000', () => {
+    const zeroAdded = { ...ADDED, amount: '0.000' }
+    const plan = planLayawayLineTax({
+      lines: [
+        { total: '11.000', taxAmount: '1.000', taxRate: '10', taxBreakdown: [INSIDE, zeroAdded] },
+        { total: '11.000', taxAmount: '1.000', taxRate: '10', taxBreakdown: [INSIDE] },
+      ],
+      subtotal: '20.000',
+      taxAmount: '2.000',
+      total: '22.000',
+      taxBreakdown: [{ ...INSIDE, amount: '2.000' }, zeroAdded],
+      currency: 'KWD',
+    })
+
+    expect(plan.ok).toBe(true)
+  })
+})
