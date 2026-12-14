@@ -7,20 +7,27 @@
  * claimed evidence of an approved statement. It runs inside the tenant
  * transaction of its route and does, in this order:
  *
- *   1. take the advisory lock of the stream, so two approvals of the same
+ *   1. read the header of the statement, so an unknown statement is
+ *      refused before anything else;
+ *   2. take the advisory lock of the cutover of the company, and read the
+ *      business type of the company AFTER it, from the row of the company:
+ *      a company that left the salon refuses the approval, and the refusal
+ *      is taken under the SAME lock the switch away from the salon takes, so
+ *      the approval and the switch cannot cross;
+ *   3. take the advisory lock of the stream, so two approvals of the same
  *      employee, currency and month wait for each other;
- *   2. lock the header of the statement, so the state it reads is the state it
+ *   4. lock the header of the statement, so the state it reads is the state it
  *      writes;
- *   3. recompute the current candidate (the unclaimed events of the month and
+ *   5. recompute the current candidate (the unclaimed events of the month and
  *      the outstanding carry) and its review digest, and refuse a digest that
  *      does not describe that candidate;
- *   4. refuse a draft whose preview membership is not the candidate any more,
+ *   6. refuse a draft whose preview membership is not the candidate any more,
  *      or whose header no longer agrees with it;
- *   5. sample the operation clock AFTER the locks, in a statement of its own,
+ *   7. sample the operation clock AFTER the locks, in a statement of its own,
  *      so an approval that waited across midnight decides for the instant it
  *      was granted, and refuse the month while it is still open in one of the
  *      earning timezones the evidence recorded;
- *   6. classify the exact amount due and persist the disposition, the approval
+ *   8. classify the exact amount due and persist the disposition, the approval
  *      and the claim of every line as one atomic unit.
  *
  * An approval never writes payment evidence, never creates an accounting entry
@@ -30,6 +37,10 @@
 import { sql } from 'drizzle-orm'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { sampleOperationClock } from '@/lib/commissions/posting-rules'
+import {
+  lockLegacyCommissionCutover,
+  readStoredBusinessType,
+} from '@/lib/commissions/legacy-cutover'
 import {
   classifyApprovalResult,
   statementTotalsOf,
@@ -64,6 +75,8 @@ export type ApproveSalonStatementResult =
   | { kind: 'stale_review' }
   | { kind: 'month_open'; earliestApprovalAt: string }
   | { kind: 'invalid_transition' }
+  /** The company left the salon: the engine of the salon is no longer active. */
+  | { kind: 'engine_inactive' }
 
 export interface ApproveSalonStatementInput {
   tenantId: string
@@ -195,6 +208,21 @@ export async function approveSalonStatement(
   // taken, and the header is read again under the lock.
   const seen = await readHeader(db, tenantId, statementId, false)
   if (!seen) return { kind: 'not_found' }
+
+  // The lock of the cutover is taken BEFORE anything is written, and the
+  // business type of the company is read AFTER it, from the row of the
+  // company: the session of the request is never the authority (a session
+  // that was opened before the switch still carries the business type the
+  // company had before it), and the lock is the SAME lock the switch away
+  // from the salon takes, so the approval and the switch cannot be separated
+  // by a write of the salon engine: the approval waits for the switch, and
+  // the switch sees the statement the approval wrote.
+  //
+  // A company that is not a salon anymore does not run the engine of the
+  // salon: the approval is refused and NOTHING is written.
+  await lockLegacyCommissionCutover(db, tenantId)
+  const storedBusinessType = await readStoredBusinessType(db, tenantId)
+  if (storedBusinessType !== 'salon') return { kind: 'engine_inactive' }
 
   const stream: SalonStatementStream = {
     tenantId,

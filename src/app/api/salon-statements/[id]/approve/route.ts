@@ -4,7 +4,12 @@ import { withTenant } from '@/lib/db/tenant-context'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
-import { invalidRequest, moneyRangeExceeded, statementNotFound } from '@/lib/commissions/statements/http'
+import {
+  invalidRequest,
+  moneyRangeExceeded,
+  salonEngineInactiveResponse,
+  statementNotFound,
+} from '@/lib/commissions/statements/http'
 import { SalonStatementAmountError } from '@/lib/commissions/statements/money'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { approveSalonStatementSchema } from '@/lib/validation/schemas/salon-statements'
@@ -135,6 +140,14 @@ export async function POST(
               },
               { status: 409 },
             )
+          }
+
+          // The company left the salon while the request was running: the
+          // approval took the lock of the cutover before it read the row of
+          // the company, so it knows the company is not a salon anymore, and
+          // it wrote NOTHING.
+          if (result.kind === 'engine_inactive') {
+            return salonEngineInactiveResponse()
           }
 
           return NextResponse.json(result.body, { status: 200, headers: NO_STORE })

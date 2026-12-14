@@ -102,7 +102,14 @@ import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withoutTenant } from '@/lib/db'
 import { __resetAppRoleCheckForTests } from '@/lib/db/tenant-context'
 import { PATCH as updateActivity } from '@/app/api/activities/[id]/route'
+import { POST as prepareStatementRoute } from '@/app/api/salon-statements/route'
+import { POST as approveStatementRoute } from '@/app/api/salon-statements/[id]/approve/route'
 import { LEGACY_CUTOVER_LOCK_PREFIX } from '@/lib/commissions/legacy-cutover'
+import {
+  createSalon46Fixture,
+  SALON_46_IDS,
+  type Salon46Fixture,
+} from '@/lib/commissions/__tests__/salon-4-6-fixture'
 
 const mockAuthWithCompany = authWithCompany as jest.Mock
 const mockResolveUserIdRequired = resolveUserIdRequired as jest.Mock
@@ -398,5 +405,276 @@ describe('the switch away from the salon refuses the statements it still owes (P
     expect(lockIndex).toBeGreaterThanOrEqual(0)
     expect(countIndex).toBeGreaterThanOrEqual(0)
     expect(lockIndex).toBeLessThan(countIndex)
+  })
+})
+
+/**
+ * The approval of a statement of the salon and the switch AWAY from the salon
+ * (P1 of the review).
+ *
+ * The switch counts the statements the company still owes UNDER the advisory
+ * lock of the cutover, and the approval of a statement is a write of the
+ * engine of the salon: an approval that runs while the switch runs leaves a
+ * statement behind an engine the company no longer runs, and the staff of the
+ * company wait for a money no screen of the company can produce any more.
+ *
+ * The approval therefore takes the SAME lock FIRST and reads the row of the
+ * company AFTER it, so the two requests cannot cross. The session is never the
+ * authority: a session that was opened before the switch still carries the
+ * business type the company had before it.
+ *
+ * The suite drives the REAL routes of the approval (POST
+ * /api/salon-statements/[id]/approve) and of the switch (PATCH
+ * /api/activities/[id]), so the order of the statements is the order of the
+ * production.
+ */
+describe('the approval of a statement and the switch away from the salon cannot cross (PGlite)', () => {
+  jest.setTimeout(900_000)
+
+  const originalAppRole = process.env.DATABASE_APP_ROLE
+  const ids = SALON_46_IDS
+
+  /** The retail activity the company leaves the salon for. */
+  const RETAIL_ACTIVITY = 'aaaa4444-1111-4111-8111-111111114601'
+
+  let fixture: Salon46Fixture
+
+  beforeAll(() => {
+    process.env.DATABASE_APP_ROLE = 'app_user'
+    __resetAppRoleCheckForTests()
+  })
+
+  afterAll(() => {
+    if (originalAppRole === undefined) delete process.env.DATABASE_APP_ROLE
+    else process.env.DATABASE_APP_ROLE = originalAppRole
+    __resetAppRoleCheckForTests()
+  })
+
+  beforeEach(async () => {
+    jest.clearAllMocks()
+    fixture = await createSalon46Fixture({ migrations: 'all' })
+
+    await fixture.query(
+      'INSERT INTO public.activities (id, tenant_id, name, business_type, is_default, is_active)' +
+        ' VALUES ($1, $2, $3, $4, false, true)',
+      [RETAIL_ACTIVITY, ids.tenantA, 'Retail Ops', 'retail'],
+    )
+
+    const basePool = pgliteAsPool(fixture.pglite)
+    testPool = {
+      ...basePool,
+      // Every statement of the request is logged, so the suite can watch the
+      // order of the lock of the cutover and of the writes of the approval.
+      connect: async () => {
+        const client = await basePool.connect()
+        return {
+          query: async (
+            queryOrText: string | { text: string; values?: unknown[]; rowMode: 'array' },
+            values?: unknown[],
+          ) => {
+            const text = typeof queryOrText === 'string' ? queryOrText : queryOrText.text
+            sqlLog.push({ text, values: values ?? [] })
+            return client.query(queryOrText, values)
+          },
+          release: () => client.release(),
+        }
+      },
+      async query(queryOrText, values) {
+        const client = await basePool.connect()
+        try {
+          return await client.query(queryOrText, values)
+        } finally {
+          client.release()
+        }
+      },
+    }
+    sqlLog.length = 0
+  })
+
+  afterEach(async () => {
+    if (fixture) await fixture.close()
+  })
+
+  /**
+   * The session of an actor of the company.
+   *
+   * The business type of the session can be stated by the caller: a session
+   * that was opened BEFORE the switch away from the salon still carries the
+   * business type the company had before it, and that session is the one the
+   * race is about.
+   */
+  async function actAs(userId: string, businessType?: string) {
+    const session = await fixture.session(userId, ids.tenantA)
+    const user = {
+      ...session.user,
+      businessType: businessType ?? session.user.businessType,
+    }
+    mockAuthWithCompany.mockResolvedValue({ user })
+    mockResolveUserIdRequired.mockResolvedValue(userId)
+    return user
+  }
+
+  /**
+   * The draft of the salon of the employee: a real earning, a real
+   * preparation and the digest of the evidence the approver reviews.
+   */
+  async function prepareDraftOfStylist(): Promise<{ id: string; reviewDigest: string }> {
+    fixture.setOperationInstant('2026-11-10T09:00:00.000Z')
+    await fixture.postEarn({
+      tenantId: ids.tenantA,
+      branchId: ids.branchKuwait,
+      performers: [{ userId: ids.stylistA, shareBps: 10000 }],
+      amount: '125.000',
+    })
+    // November has closed in every applicable earning timezone.
+    fixture.setOperationInstant('2026-12-01T07:00:00.000Z')
+
+    const response = await prepareStatementRoute(
+      makeRequest('http://localhost/api/salon-statements', 'POST', {
+        userId: ids.stylistA,
+        month: '2026-11',
+        currency: 'KWD',
+      }),
+    )
+    if (response.status !== 200 && response.status !== 201) {
+      throw new Error('The preparation answered ' + response.status)
+    }
+    const body = (await response.json()) as { id: string; reviewDigest: string }
+    return body
+  }
+
+  async function approveStatement(id: string, body: unknown) {
+    return approveStatementRoute(
+      makeRequest('http://localhost/api/salon-statements/' + id + '/approve', 'POST', body),
+      { params: Promise.resolve({ id }) },
+    )
+  }
+
+  async function switchToRetail() {
+    return updateActivity(
+      makeRequest('http://localhost/api/activities/' + RETAIL_ACTIVITY, 'PATCH', {
+        makeDefault: true,
+      }),
+      idParams(RETAIL_ACTIVITY),
+    )
+  }
+
+  async function readFixtureTenant(): Promise<{ business_type: string }> {
+    const [row] = await fixture.query<{ business_type: string }>(
+      'SELECT business_type FROM public.tenants WHERE id = $1',
+      [ids.tenantA],
+    )
+    return row
+  }
+
+  async function headerOf(id: string): Promise<{
+    status: string
+    disposition: string | null
+    approved_by: string | null
+    approved_at: string | null
+  }> {
+    const [row] = await fixture.query<{
+      status: string
+      disposition: string | null
+      approved_by: string | null
+      approved_at: string | null
+    }>(
+      'SELECT status, disposition, approved_by, approved_at FROM public.commission_payouts' +
+        ' WHERE tenant_id = $1 AND id = $2',
+      [ids.tenantA, id],
+    )
+    return row
+  }
+
+  /** The number of the claimed lines of a statement. */
+  async function claimedCountOf(id: string): Promise<number> {
+    const [row] = await fixture.query<{ rows: number }>(
+      'SELECT count(*)::int AS rows FROM public.salon_statement_lines' +
+        ' WHERE tenant_id = $1 AND payout_id = $2 AND claimed',
+      [ids.tenantA, id],
+    )
+    return row?.rows ?? 0
+  }
+
+  /**
+   * The index of the first write of the approval: the header of the statement
+   * and the claim of its membership.
+   */
+  function firstApprovalWriteIndex(): number {
+    return sqlLog.findIndex((entry) =>
+      /^\s*(update|insert|delete)\s+(public\.)?(commission_payouts|salon_statement_lines)\b/i.test(
+        entry.text,
+      ),
+    )
+  }
+
+  it('refuses the approval with 409 SALON_ENGINE_INACTIVE once the company left the salon, and the statement stays a draft', async () => {
+    await actAs(ids.managerA)
+    const draft = await prepareDraftOfStylist()
+
+    // The switch goes through: a draft is not money the company owes.
+    await actAs(ids.dualA)
+    const switched = await switchToRetail()
+    expect(switched.status).toBe(200)
+    expect((await readFixtureTenant()).business_type).toBe('retail')
+
+    // The approval runs with the session it was given BEFORE the switch: the
+    // session still carries the business type the company had before it, and
+    // the row of the company is the authority.
+    await actAs(ids.managerA, 'salon')
+    const refused = await approveStatement(draft.id, { reviewDigest: draft.reviewDigest })
+    expect(refused.status).toBe(409)
+    const body = (await refused.json()) as {
+      code: string
+      message: { en: string; ar: string }
+    }
+    expect(body.code).toBe('SALON_ENGINE_INACTIVE')
+    expect(body.message.en.length).toBeGreaterThan(0)
+    expect(body.message.ar.length).toBeGreaterThan(0)
+
+    // Nothing was written: the statement is still the draft it was, and not
+    // one of its lines is claimed.
+    expect(await headerOf(draft.id)).toMatchObject({
+      status: 'draft',
+      disposition: null,
+      approved_by: null,
+      approved_at: null,
+    })
+    expect(await claimedCountOf(draft.id)).toBe(0)
+  })
+
+  it('refuses the switch with 409 SALON_STATEMENTS_UNPAID once the statement was approved, and the company keeps the salon', async () => {
+    await actAs(ids.managerA)
+    const draft = await prepareDraftOfStylist()
+
+    const approved = await approveStatement(draft.id, { reviewDigest: draft.reviewDigest })
+    expect(approved.status).toBe(200)
+
+    await actAs(ids.dualA)
+    const switched = await switchToRetail()
+    expect(switched.status).toBe(409)
+    const body = (await switched.json()) as { code: string; unpaidStatements: number }
+    expect(body.code).toBe('SALON_STATEMENTS_UNPAID')
+    expect(body.unpaidStatements).toBe(1)
+
+    // The company keeps the salon: nothing was switched.
+    expect((await readFixtureTenant()).business_type).toBe('salon')
+  })
+
+  it('takes the advisory lock of the cutover BEFORE the writes of the approval', async () => {
+    await actAs(ids.managerA)
+    const draft = await prepareDraftOfStylist()
+
+    // Only the statements of the approval are watched.
+    sqlLog.length = 0
+
+    const approved = await approveStatement(draft.id, { reviewDigest: draft.reviewDigest })
+    expect(approved.status).toBe(200)
+
+    const lockIndex = cutoverLockIndex()
+    const writeIndex = firstApprovalWriteIndex()
+    expect(lockIndex).toBeGreaterThanOrEqual(0)
+    expect(writeIndex).toBeGreaterThanOrEqual(0)
+    expect(lockIndex).toBeLessThan(writeIndex)
   })
 })
