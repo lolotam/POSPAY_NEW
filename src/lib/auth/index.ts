@@ -401,7 +401,13 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
             accountId: lockedAccount.id,
             email: lockedAccount.email,
             name: lockedAccount.fullName,
-            role: lockedMembership.role,
+            // S-11 (round 3): the session is signed with the role of the ROW of
+            // the person in this company, never with the role of the membership:
+            // a person who was demoted in the company must not get the old role
+            // back through the account portal. Every role change of a linked
+            // person writes the membership in the same transaction, so the two
+            // agree; the row is the one the company manages.
+            role: user.role,
             customRoleId: user.customRoleId || lockedMembership.customRoleId || null,
             tenantId: tenant.id,
             tenantSlug: tenant.slug,
@@ -409,7 +415,9 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
             businessType: tenant.businessType,
             aiEnabled: tenant.aiEnabled,
             isSuperAdmin: user.isSuperAdmin || false,
-            isOwner: lockedMembership.isOwner,
+            // The owner of a company is the person whose row says so, exactly as
+            // the credentials provider reads it.
+            isOwner: user.role === 'owner',
             mode: 'company' as const,
             // The version of the sessions of the person at the moment of the sign-in.
             sessionVersion: user.sessionVersion,

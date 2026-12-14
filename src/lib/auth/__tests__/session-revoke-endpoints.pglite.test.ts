@@ -134,6 +134,7 @@ import * as rateLimit from '@/lib/auth/rate-limit'
 import { notifyUserScopeChanged } from '@/lib/websocket/broadcast'
 import { POST as logoutAll } from '@/app/api/auth/logout-all/route'
 import { POST as revokeSessions } from '@/app/api/users/[id]/revoke-sessions/route'
+import { DELETE as deactivateUser } from '@/app/api/users/[id]/route'
 
 const TENANT_A = '11111111-1111-4111-8111-111111111111'
 const TENANT_B = '11111111-1111-4111-8111-222222222222'
@@ -153,6 +154,10 @@ const LOCK_ACTOR_2 = '22222222-2222-4222-8222-bbbbbbbbbbbb'
 const LOCK_TARGET_2 = '22222222-2222-4222-8222-cccccccccccc'
 const STALE_A = '22222222-2222-4222-8222-dddddddddddd'
 const REVOKED_A = '22222222-2222-4222-8222-eeeeeeeeeeee'
+const SCOPE_ACTOR = '22222222-2222-4222-8222-ffffffffffff'
+const GRANT_ACTOR = '22222222-2222-4222-8222-121212121212'
+const GRANT_TARGET = '22222222-2222-4222-8222-131313131313'
+const DELETE_TARGET = '22222222-2222-4222-8222-141414141414'
 
 const PASSWORD = 'OldPass123!'
 const REQUEST_HEADERS = { 'Content-Type': 'application/json' }
@@ -308,6 +313,10 @@ describe('the endpoints that end the sessions of a person (PGlite)', () => {
         { id: LOCK_TARGET_2, tenantId: TENANT_A, email: 'lock-target-2@endpoints.test', passwordHash: hash, fullName: 'Lock Target 2', role: 'cashier', isActive: true },
         { id: STALE_A, tenantId: TENANT_A, email: 'stale@endpoints.test', passwordHash: hash, fullName: 'Stale A', role: 'manager', isActive: true },
         { id: REVOKED_A, tenantId: TENANT_A, email: 'revoked@endpoints.test', passwordHash: hash, fullName: 'Revoked A', role: 'manager', isActive: true },
+        { id: SCOPE_ACTOR, tenantId: TENANT_A, email: 'scope-actor@endpoints.test', passwordHash: hash, fullName: 'Scope Actor', role: 'manager', isActive: true },
+        { id: GRANT_ACTOR, tenantId: TENANT_A, email: 'grant-actor@endpoints.test', passwordHash: hash, fullName: 'Grant Actor', role: 'manager', isActive: true },
+        { id: GRANT_TARGET, tenantId: TENANT_A, email: 'grant-target@endpoints.test', passwordHash: hash, fullName: 'Grant Target', role: 'cashier', isActive: true },
+        { id: DELETE_TARGET, tenantId: TENANT_A, email: 'delete-target@endpoints.test', passwordHash: hash, fullName: 'Delete Target', role: 'cashier', isActive: true },
       ])
     })
   }, 240_000)
@@ -644,5 +653,91 @@ describe('the endpoints that end the sessions of a person (PGlite)', () => {
       ['concurrent-actor', 'concurrent_test'],
     )) as { rows: Array<{ attempts: number }> }
     expect(Number(counted.rows[0].attempts)).toBe(8)
+  })
+
+  it('a revoke is refused when the actor was narrowed to the branches after the guard read the scope (S-07)', async () => {
+    const targetToken = await signIn('cashier@endpoints.test', PASSWORD)
+    const before = await versionOf(CASHIER_A)
+
+    // The company narrows the actor to the branches right after the statement
+    // that locks the row of the actor and the row of the target. The guard at the
+    // top of the route had already loaded a company-wide scope and kept it on the
+    // session, so only a read of the scope inside the lock can see the change.
+    let fired = false
+    dbState.after = async (text) => {
+      if (fired || !/for update/i.test(text) || !/from\s+"?users"?/i.test(text)) return
+      fired = true
+      await rawClient.query("UPDATE users SET access_mode = 'scoped' WHERE id = $1", [SCOPE_ACTOR])
+    }
+
+    mockAuthFn.mockResolvedValue(await sessionOf(SCOPE_ACTOR, 'manager', 'scope-actor@endpoints.test'))
+    const res = await revokeSessions(revokeRequest(CASHIER_A), {
+      params: Promise.resolve({ id: CASHIER_A }),
+    })
+    expect(fired).toBe(true)
+    expect(res.status).toBe(403)
+    expect((await res.json()).reason).toBe('COMPANY_SCOPE_REQUIRED')
+
+    expect(await versionOf(CASHIER_A)).toBe(before)
+    expect((await refresh(targetToken)).invalid).toBeFalsy()
+  })
+
+  it('a revoke is refused when the company granted the target a permission the actor lacks after the cache was warmed (S-07)', async () => {
+    // The cache of the permissions of the company answers that the cashier holds
+    // nothing the manager does not hold.
+    mockAuthFn.mockResolvedValue(await sessionOf(GRANT_ACTOR, 'manager', 'grant-actor@endpoints.test'))
+    const allowed = await revokeSessions(revokeRequest(GRANT_TARGET), {
+      params: Promise.resolve({ id: GRANT_TARGET }),
+    })
+    expect(allowed.status).toBe(200)
+    const before = await versionOf(GRANT_TARGET)
+
+    // The company grants `manageTenant` to the role of the cashier. The cache
+    // keeps answering the old state for five minutes.
+    await testPool.query(
+      'INSERT INTO role_permission_overrides (tenant_id, role, permission_key, is_granted) VALUES ($1, $2, $3, true)',
+      [TENANT_A, 'cashier', 'manageTenant'],
+    )
+    try {
+      const refused = await revokeSessions(revokeRequest(GRANT_TARGET), {
+        params: Promise.resolve({ id: GRANT_TARGET }),
+      })
+      expect(refused.status).toBe(403)
+      expect((await refused.json()).code).toBe('ROLE_ESCALATION_DENIED')
+      expect(await versionOf(GRANT_TARGET)).toBe(before)
+    } finally {
+      await testPool.query(
+        'DELETE FROM role_permission_overrides WHERE tenant_id = $1 AND role = $2 AND permission_key = $3',
+        [TENANT_A, 'cashier', 'manageTenant'],
+      )
+    }
+  })
+
+  it('the disconnect notice of a deactivation goes out after the commit (S-19)', async () => {
+    const duringDelete: boolean[] = []
+    ;(notifyUserScopeChanged as jest.Mock).mockImplementation(() => {
+      duringDelete.push(dbState.open)
+    })
+
+    mockAuthFn.mockResolvedValue(await sessionOf(OWNER_A, 'owner', 'owner@endpoints.test'))
+    const res = await deactivateUser(
+      new NextRequest(`http://localhost/api/users/${DELETE_TARGET}`, {
+        method: 'DELETE',
+        headers: REQUEST_HEADERS,
+      }),
+      { params: Promise.resolve({ id: DELETE_TARGET }) },
+    )
+    expect(res.status).toBe(200)
+    // The notice is sent after the commit: a connection is never closed for a
+    // write that could still be rolled back, and a client that reopens a
+    // connection at once reads the committed state.
+    expect(duringDelete).toEqual([false])
+
+    const row = (await testPool.query(
+      'SELECT is_active, session_version FROM users WHERE id = $1',
+      [DELETE_TARGET],
+    )) as { rows: Array<{ is_active: boolean; session_version: number }> }
+    expect(row.rows[0].is_active).toBe(false)
+    expect(Number(row.rows[0].session_version)).toBe(1)
   })
 })

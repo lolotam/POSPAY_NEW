@@ -51,10 +51,14 @@ export async function PUT(
         return NextResponse.json({ error: 'Cannot base custom roles on owner' }, { status: 400 })
       }
 
-      // Check role exists (RLS scopes)
-      const existing = await db.query.customRoles.findFirst({
-        where: eq(customRoles.id, id),
-      })
+      // S-18 (round 3): the row of the role is locked before anything is read
+      // from it. Every writer of this role takes the same lock, so the state the
+      // decision of the bump is taken on is the state the write runs on.
+      const [existing] = await db
+        .select()
+        .from(customRoles)
+        .where(eq(customRoles.id, id))
+        .for('update')
       if (!existing) return { error: 'Custom role not found', status: 404 }
 
       // QA-021: the role the update would leave behind is checked as a whole
@@ -119,34 +123,53 @@ export async function PUT(
         }
       }
 
-      // What the sessions of the people who hold the role may claim changes only
-      // when the permissions, the base role or the state of the role changes. A
-      // name, a colour or a description is not part of a session.
-      const nextPermissions: Record<string, boolean> =
-        permissions === undefined
-          ? currentPermissions
-          : Object.fromEntries(toInsert.map((row) => [row.permissionKey, row.isGranted]))
-      const claimsChanged =
-        !samePermissionSet(currentPermissions, nextPermissions) ||
-        (baseRole !== undefined && baseRole !== existing.baseRole) ||
-        (isActive !== undefined && isActive !== existing.isActive)
-
       const [updated] = await db.update(customRoles)
         .set(updateData)
         .where(eq(customRoles.id, id))
         .returning()
 
-      // Update permissions if provided
+      // Update permissions if provided. S-18 (round 3): the permissions are
+      // compared from the rows the delete really removed and the rows the insert
+      // really wrote, never from the read above. A request that commits between
+      // that read and these writes leaves rows the delete removes, and those rows
+      // are part of the change.
+      let removedPermissions = currentPermissions
+      let nextPermissions = currentPermissions
       if (permissions !== undefined) {
-        // Delete existing custom role permissions
-        await db.delete(rolePermissionOverrides).where(
-          and(eq(rolePermissionOverrides.customRoleId, id))
+        const removed = await db
+          .delete(rolePermissionOverrides)
+          .where(and(eq(rolePermissionOverrides.customRoleId, id)))
+          .returning({
+            permissionKey: rolePermissionOverrides.permissionKey,
+            isGranted: rolePermissionOverrides.isGranted,
+          })
+        removedPermissions = Object.fromEntries(
+          removed.map((row) => [row.permissionKey, row.isGranted])
         )
 
-        if (toInsert.length > 0) {
-          await db.insert(rolePermissionOverrides).values(toInsert)
-        }
+        const inserted =
+          toInsert.length > 0
+            ? await db
+                .insert(rolePermissionOverrides)
+                .values(toInsert)
+                .returning({
+                  permissionKey: rolePermissionOverrides.permissionKey,
+                  isGranted: rolePermissionOverrides.isGranted,
+                })
+            : []
+        nextPermissions = Object.fromEntries(
+          inserted.map((row) => [row.permissionKey, row.isGranted])
+        )
       }
+
+      // What the sessions of the people who hold the role may claim changes only
+      // when the permissions, the base role or the state of the role changes. A
+      // name, a colour or a description is not part of a session. The base role
+      // and the state come from the locked row above.
+      const claimsChanged =
+        !samePermissionSet(removedPermissions, nextPermissions) ||
+        (baseRole !== undefined && baseRole !== existing.baseRole) ||
+        (isActive !== undefined && isActive !== existing.isActive)
 
       // A real change ends every session of every person who holds the role, in
       // the SAME transaction as the write.

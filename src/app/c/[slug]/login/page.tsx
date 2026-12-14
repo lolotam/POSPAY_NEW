@@ -162,19 +162,14 @@ function CompanyLoginForm({ slug }: { slug: string }) {
     fetch('/api/auth/session')
       .then(res => res.ok ? res.json() : null)
       .then(data => {
-<<<<<<< HEAD
-        if (data?.user?.tenantSlug === slug && !isExplicitLogout) {
-          // Station 4.13, P2-10: the session that is already open ends at
-          // the same destination as the login with the password.
-          destinationAfterLogin().then((destination) => router.push(destination))
-=======
         // A session the server ended answers with a user whose id is empty,
         // whatever the address says: the page must not open a new company
         // session from the account session by itself in that case.
         const endedByServer = Boolean(data?.user) && !data.user.id
         if (data?.user?.tenantSlug === slug && !isExplicitLogout && !endedByServer) {
-          router.push(`/c/${slug}/dashboard`)
->>>>>>> b4bac1e (wip(#6b): round-2 review fixes (local))
+          // Station 4.13, P2-10: the session that is already open ends at
+          // the same destination as the login with the password.
+          destinationAfterLogin().then((destination) => router.push(destination))
         } else {
           // Skip auto-transfer if user explicitly logged out or the session was revoked
           if (isExplicitLogout || isRevoked || endedByServer) {

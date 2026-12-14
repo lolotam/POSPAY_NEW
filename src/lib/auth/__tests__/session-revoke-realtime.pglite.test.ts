@@ -102,6 +102,7 @@ import { __resetAppRoleCheckForTests } from '@/lib/db/tenant-context'
 import { COMPANY_SCOPE, emptyScope } from '@/lib/branches/scope'
 import { GET as issueWsToken } from '@/app/api/auth/ws-token/route'
 import { setAccountPassword } from '@/lib/auth/sync-account-password'
+import { readAccountSessionState } from '@/lib/auth/account-session-version'
 import { wsManager } from '@/lib/websocket/server'
 
 const TENANT_ID = '11111111-1111-4111-8111-111111111111'
@@ -191,6 +192,59 @@ async function bump(userId: string): Promise<void> {
   })
 }
 
+/** The row of the person of a company, the way the custom server reads it. */
+async function readPerson(tenantId: string, userId: string) {
+  const person = await withoutTenant(async (tx) => {
+    const [row] = await tx
+      .select({
+        isActive: schema.users.isActive,
+        sessionVersion: schema.users.sessionVersion,
+      })
+      .from(schema.users)
+      .where(and(eq(schema.users.tenantId, tenantId), eq(schema.users.id, userId)))
+      .limit(1)
+    return row
+  })
+
+  return person
+    ? { scope: COMPANY_SCOPE, active: person.isActive === true, sessionVersion: person.sessionVersion }
+    : { scope: emptyScope(), active: false, sessionVersion: 0 }
+}
+
+/**
+ * The loader of the custom server: the row of the person, with the version of
+ * its sessions. `afterRead` runs right after a read, which is how a test makes
+ * a revoke land between two reads of the manager.
+ */
+function installPersonLoader(afterRead?: () => Promise<void>): void {
+  wsManager.setScopeLoader(async (tenantId, userId) => {
+    const loaded = await readPerson(tenantId, userId)
+    if (afterRead) await afterRead()
+    return loaded
+  })
+}
+
+/** The session of the account portal. */
+function accountSession() {
+  return {
+    user: {
+      id: ACCOUNT_ID,
+      accountId: ACCOUNT_ID,
+      email: LINKED_EMAIL,
+      name: 'Linked Account',
+    },
+  }
+}
+
+/** The realtime token of the account portal (an account-mode token). */
+async function issueAccountToken(): Promise<string> {
+  mockAuthFn.mockResolvedValue(accountSession())
+  const res = await issueWsToken()
+  expect(res.status).toBe(200)
+  const body = (await res.json()) as { token: string }
+  return body.token
+}
+
 describe('the realtime token is bound to the version of the session that issued it (PGlite)', () => {
   const originalAppRole = process.env.DATABASE_APP_ROLE
   let errorSpy: jest.SpyInstance
@@ -257,30 +311,17 @@ describe('the realtime token is bound to the version of the session that issued 
     })
 
     wsManager.init()
-    // The loader of the custom server: the row of the person, with the version
-    // of its sessions.
-    wsManager.setScopeLoader(async (tenantId, userId) => {
-      const person = await withoutTenant(async (tx) => {
-        const [row] = await tx
-          .select({
-            isActive: schema.users.isActive,
-            sessionVersion: schema.users.sessionVersion,
-          })
-          .from(schema.users)
-          .where(and(eq(schema.users.tenantId, tenantId), eq(schema.users.id, userId)))
-          .limit(1)
-        return row
-      })
-
-      const loaded = person
-        ? { scope: COMPANY_SCOPE, active: person.isActive === true, sessionVersion: person.sessionVersion }
-        : { scope: emptyScope(), active: false, sessionVersion: 0 }
-      return loaded
-    })
+    installPersonLoader()
+    // The loader of an account-mode connection: the account, and the sum of the
+    // versions of the sessions of the rows linked to it.
+    wsManager.setAccountSessionLoader(async (accountId) =>
+      withoutTenant((tx) => readAccountSessionState(tx, accountId)),
+    )
   }, 240_000)
 
   afterAll(async () => {
     wsManager.setScopeLoader(null)
+    wsManager.setAccountSessionLoader(null)
     wsManager.shutdown()
     errorSpy.mockRestore()
     warnSpy.mockRestore()
@@ -355,5 +396,83 @@ describe('the realtime token is bound to the version of the session that issued 
     expect(sse).toBeTruthy()
     if (sse) wsManager.removeSSEClient(sse)
     first.close()
+  })
+
+  it('a connection whose registration races a revoke is dropped at once (S-03)', async () => {
+    const token = await issueToken()
+
+    // The sessions of the person end right after the first check of the token,
+    // while the connection is not registered yet: the notice cannot reach a
+    // connection that does not exist. The read that follows the registration
+    // drops the connection instead of leaving it to the next sweep.
+    let reads = 0
+    installPersonLoader(async () => {
+      reads += 1
+      if (reads === 1) await bump(USER_ID)
+    })
+
+    try {
+      const ws = await connectFakeWs(token)
+      expect(reads).toBeGreaterThanOrEqual(2)
+      expect(ws.closedWith?.code).toBe(4002)
+      expect(ws.sent.some((message) => message.type === 'authenticated')).toBe(false)
+    } finally {
+      installPersonLoader()
+    }
+  })
+
+  it('an account-mode token cannot open a connection after the account was deactivated (S-03)', async () => {
+    const token = await issueAccountToken()
+
+    const live = await connectFakeWs(token)
+    expect(live.sent.some((message) => message.type === 'authenticated')).toBe(true)
+    live.close()
+
+    await withoutTenant(async (tx) => {
+      await tx
+        .update(schema.accounts)
+        .set({ isActive: false })
+        .where(eq(schema.accounts.id, ACCOUNT_ID))
+    })
+
+    try {
+      const refused = await connectFakeWs(token)
+      expect(refused.closedWith?.code).toBe(4002)
+      expect(await wsManager.addSSEClient(token, () => true)).toBeNull()
+
+      // The issuer does not hand a token to an account that is no longer active.
+      mockAuthFn.mockResolvedValue(accountSession())
+      expect((await issueWsToken()).status).toBe(401)
+    } finally {
+      await withoutTenant(async (tx) => {
+        await tx
+          .update(schema.accounts)
+          .set({ isActive: true })
+          .where(eq(schema.accounts.id, ACCOUNT_ID))
+      })
+    }
+  })
+
+  it('an account-mode token cannot open a connection after the password of the account changed (S-03)', async () => {
+    const token = await issueAccountToken()
+
+    const live = await connectFakeWs(token)
+    expect(live.sent.some((message) => message.type === 'authenticated')).toBe(true)
+    live.close()
+
+    // The password of the account changes: the version of the sessions of every
+    // linked row rises with it, so the token of the account portal is stale.
+    await setAccountPassword(ACCOUNT_ID, await bcrypt.hash('NewPass456!', 4), new Date())
+    await settle()
+
+    const refused = await connectFakeWs(token)
+    expect(refused.closedWith?.code).toBe(4002)
+    expect(await wsManager.addSSEClient(token, () => true)).toBeNull()
+
+    // A token issued after the change opens a connection again.
+    const fresh = await issueAccountToken()
+    const reopened = await connectFakeWs(fresh)
+    expect(reopened.sent.some((message) => message.type === 'authenticated')).toBe(true)
+    reopened.close()
   })
 })

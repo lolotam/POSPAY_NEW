@@ -139,6 +139,24 @@ export async function PUT(
           ))
       }
 
+      // S-11 (round 3): the role of a linked person is the role of the
+      // membership of the account in this company. A demotion that left the
+      // membership behind would hand the old role back at the next transfer
+      // sign-in, so the membership follows the row in the SAME transaction.
+      if (role !== undefined && role !== target.role && row.accountId) {
+        await tx
+          .update(accountTenants)
+          .set({
+            role,
+            isOwner: role === 'owner',
+            updatedAt: new Date(),
+          })
+          .where(and(
+            eq(accountTenants.accountId, row.accountId),
+            eq(accountTenants.tenantId, companyId),
+          ))
+      }
+
       return { kind: 'updated' as const, row, ended }
     })
 

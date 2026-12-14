@@ -41,12 +41,32 @@ export async function endSessionsWhere(
   db: TenantDb,
   where: SQL | undefined,
 ): Promise<EndedSessions[]> {
-  const rows = await db
-    .update(users)
-    .set({ sessionVersion: raiseSessionVersion })
-    .where(where)
-    .returning({ tenantId: users.tenantId, userId: users.id })
-  return rows
+  // S-19 (round 3): the rows are locked in the order of their ids BEFORE they are
+  // written. Two transactions that end the sessions of two sets of people that
+  // overlap (two batches of the matrix of the modules, for instance) take the
+  // rows in the same order, so neither of them can wait for the other for ever:
+  // a plain UPDATE takes its locks in the order of its scan, which is whatever
+  // the plan of the moment happens to be.
+  //
+  // The rows the statement updates are exactly the rows the locked read answered,
+  // and they stay locked until the commit, so nothing can change between the two.
+  const result = await db.execute(sql`
+    WITH targets AS MATERIALIZED (
+      SELECT ${users.id}
+      FROM ${users}
+      WHERE ${where ?? sql`true`}
+      ORDER BY ${users.id}
+      FOR UPDATE
+    )
+    UPDATE ${users}
+    SET session_version = session_version + 1
+    WHERE ${users.id} IN (SELECT id FROM targets)
+    RETURNING ${users.tenantId}, ${users.id}
+  `)
+
+  const rows =
+    (result as unknown as { rows?: Array<{ tenant_id: string; id: string }> }).rows ?? []
+  return rows.map((row) => ({ tenantId: row.tenant_id, userId: row.id }))
 }
 
 /** The people of a company who hold a custom role. */
@@ -98,6 +118,12 @@ export function samePermissionSet(
 /**
  * Tells the live connections of every person of the list that their sessions
  * are over. It runs after the commit of the write that raised the version.
+ *
+ * A notice that cannot be delivered is logged and never throws: the write it
+ * belongs to is already committed, so a failed notice must not turn a committed
+ * change (a password, a role, a deactivation) into a failed request — the
+ * caller would be told the change failed, although it did not. The sweep of
+ * the realtime server closes the connections the notice did not reach.
  */
 export function notifySessionsEnded(rows: EndedSessions[]): void {
   const seen = new Set<string>()
@@ -105,6 +131,13 @@ export function notifySessionsEnded(rows: EndedSessions[]): void {
     const key = `${row.tenantId}:${row.userId}`
     if (seen.has(key)) continue
     seen.add(key)
-    notifyUserScopeChanged(row.tenantId, row.userId, 'disconnect')
+    try {
+      notifyUserScopeChanged(row.tenantId, row.userId, 'disconnect')
+    } catch (error) {
+      console.error(
+        '[SessionBump] The notice of the ended sessions was not delivered:',
+        (error as Error)?.message || error,
+      )
+    }
   }
 }

@@ -3,7 +3,8 @@ import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm'
 import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
 import { users } from '@/lib/db/schema'
-import { canModifyUser, checkRoleGrant, ROLE_ESCALATION_DENIED } from '@/lib/auth/roles'
+import { canModifyUser, ROLE_ESCALATION_DENIED } from '@/lib/auth/roles'
+import { checkFreshRoleGrant } from '@/lib/auth/fresh-role-grant'
 import { resolveActiveActor, grantActorOf } from '@/lib/auth/actor'
 import { requireFreshPermission } from '@/lib/auth/require-fresh-permission'
 import { consumeRateLimitAttempt, REVOKE_SESSIONS_RATE_LIMIT } from '@/lib/auth/rate-limit'
@@ -13,7 +14,7 @@ import { validateBody } from '@/lib/validation'
 import { validateParams } from '@/lib/validation/helpers'
 import { anyJsonBodySchema, idParamSchema } from '@/lib/validation/schemas/common'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { loadBranchScope, requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 
 /**
  * The refusal every check of this route answers with. It names no role and no
@@ -85,7 +86,9 @@ export async function POST(
     if (!parsed.success) return parsed.response
 
     const outcome = await withTenant(session, async (db) => {
-      // The scope of the request is the one the guard above loaded.
+      // The scope of the request is the one the guard above loaded: a person who
+      // is already scoped is refused here, before any lock is taken. The decision
+      // itself is taken again under the lock, on a fresh read (S-07, round 3).
       requireCompanyScreen(scopeOf(session))
 
       // QA-021: the guard of the operation and the grant check read the ACTIVE
@@ -135,6 +138,14 @@ export async function POST(
         }
       }
 
+      // S-07 (round 3): the scope of the branches is read again INSIDE the lock.
+      // The guard above loaded it in a transaction of its own that took no lock
+      // and kept it on the session, so a company that narrowed the actor to the
+      // branches between that guard and this statement would still be answered
+      // like a company-wide person. The row of the actor is locked here, so
+      // nobody can change its access mode between this read and the write below.
+      requireCompanyScreen(await loadBranchScope(db, session.user.tenantId, actor.id))
+
       // S-07: the session of the actor is checked against the locked row. A
       // session that was ended before this call is not a session of the actor,
       // so the call is refused like a call without a session.
@@ -182,12 +193,17 @@ export async function POST(
       // QA-021: ending the sessions of a person is a way into the account of
       // that person, so the actor may not touch a person who holds a permission
       // the actor does not hold. The owner is covered by the rank check above.
+      //
+      // S-07 (round 3): the overrides of the company are read from the rows of
+      // this transaction, never from the cache of the application: a permission
+      // the company granted to the role of the target after the cache was warmed
+      // refuses the call at once, not five minutes later.
       if (target.role !== 'owner') {
-        const grant = checkRoleGrant(grantActorOf(actor, session.user.tenantId), {
+        const grant = await checkFreshRoleGrant(db, grantActorOf(actor, session.user.tenantId), {
           role: target.role,
           customRoleId: target.customRoleId,
         })
-        if (!grant.allowed) {
+        if (grant.kind !== 'allowed') {
           return {
             kind: 'refused' as const,
             response: NextResponse.json(GENERIC_REFUSAL, { status: 403 }),

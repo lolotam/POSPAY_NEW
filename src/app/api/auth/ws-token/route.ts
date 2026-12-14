@@ -1,9 +1,11 @@
 import { NextResponse } from 'next/server'
 import { auth } from '@/lib/auth'
 import { accountAuth } from '@/lib/auth/account-auth'
+import { db } from '@/lib/db'
 import jwt from 'jsonwebtoken'
 import { logError } from '@/lib/ai/error-logger'
 import { resolveUserId } from '@/lib/auth/resolve-user'
+import { passwordChangedSeconds, readAccountSessionState } from '@/lib/auth/account-session-version'
 import { WS_AUDIENCE } from '@/lib/auth/token-audience'
 
 export async function GET() {
@@ -61,12 +63,26 @@ export async function GET() {
     // Fall back to account auth (account-mode token)
     const accountSession = await accountAuth()
     if (accountSession?.user?.id && accountSession.user.id !== '') {
+      const accountId =
+        (accountSession.user as unknown as { accountId?: string }).accountId || accountSession.user.id
+
+      // S-03 (round 3): an account-mode token is bound to the state of the
+      // sessions of the account, so it cannot open a connection after the
+      // account was deactivated or after its password changed. An account that
+      // is no longer active gets no token at all.
+      const state = await readAccountSessionState(db, accountId)
+      if (!state.active) {
+        return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      }
+
       const token = jwt.sign(
         {
           id: accountSession.user.id,
-          accountId: (accountSession.user as unknown as { accountId?: string }).accountId || accountSession.user.id,
+          accountId,
           name: accountSession.user.name,
           mode: 'account',
+          sv: state.sessionVersion,
+          pw: passwordChangedSeconds(state.passwordChangedAt),
         },
         secret,
         { expiresIn: '1h', audience: WS_AUDIENCE }

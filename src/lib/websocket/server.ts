@@ -44,6 +44,12 @@ interface ConnectionScopeState {
   tokenExp?: number
   /** The version of the sessions (`users.session_version`) the token was minted with. */
   sv?: number
+  /** The account of an account-mode connection (the `accountId` claim of the token). */
+  accountId?: string
+  /** The instant the token was minted, in seconds since the epoch. */
+  tokenIat?: number
+  /** The instant of the last password change of the account the token was minted with, in seconds. */
+  pw?: number
 }
 
 interface AuthenticatedClient extends ConnectionScopeState {
@@ -80,6 +86,12 @@ interface DecodedToken {
   uid?: string
   /** The version of the sessions the token was minted with; absent on a token minted before #6b. */
   sv?: number
+  /** The account of an account-mode token; absent on a token minted before #6b round 3. */
+  accountId?: string
+  /** The instant of the last password change of the account the token was minted with, in seconds. */
+  pw?: number
+  /** The instant the token was minted, in seconds since the epoch. */
+  iat?: number
   /** Expiry of the token, in ms since the epoch. */
   exp?: number
 }
@@ -106,6 +118,27 @@ export interface ConnectionScope {
  */
 export type ScopeLoader = (tenantId: string, userId: string) => Promise<ConnectionScope>
 
+/** What the loader of an account-mode connection answers (#6b S-03, round 3). */
+export interface AccountSessionState {
+  /** False when the account is missing or no longer active: the connection is closed. */
+  active: boolean
+  /**
+   * The version of the sessions of the account: the sum of the versions of
+   * every row of a company linked to the account. Every statement that raises
+   * the version of one of those rows raises this sum, so a token minted with
+   * another sum belongs to sessions that are over.
+   */
+  sessionVersion?: number
+  /** The instant of the last change of the password of the account. */
+  passwordChangedAt?: Date | string | null
+}
+
+/**
+ * Loads the state of the sessions of an account. Handed over by `server.ts`
+ * like the scope loader, so the manager itself never imports the database.
+ */
+export type AccountSessionLoader = (accountId: string) => Promise<AccountSessionState>
+
 /**
  * Reads the branch of a row behind a resource channel (`work-order:<id>`,
  * `estimate:<id>`), or null when the row does not exist (B24).
@@ -127,6 +160,7 @@ class WebSocketManager {
   private isShuttingDown = false
   private scopeLoader: ScopeLoader | null = null
   private resourceBranchLoader: ResourceBranchLoader | null = null
+  private accountSessionLoader: AccountSessionLoader | null = null
   /** True while a sweep of the versions of the sessions is running (#6b S-03). */
   private versionSweepRunning = false
 
@@ -136,6 +170,14 @@ class WebSocketManager {
    */
   setScopeLoader(loader: ScopeLoader | null) {
     this.scopeLoader = loader
+  }
+
+  /**
+   * The function that reads the state of the sessions of an account (#6b S-03,
+   * round 3). It is handed over by `server.ts` like the scope loader.
+   */
+  setAccountSessionLoader(loader: AccountSessionLoader | null) {
+    this.accountSessionLoader = loader
   }
 
   /** The function that reads the branch of the row behind a resource channel (B24). */
@@ -290,6 +332,9 @@ class WebSocketManager {
       Object.assign(existingClient, loaded)
       existingClient.tokenExp = decoded.exp
       existingClient.sv = decoded.sv
+      existingClient.accountId = decoded.accountId
+      existingClient.tokenIat = decoded.iat
+      existingClient.pw = decoded.pw
 
       // Reset subscriptions
       existingClient.subscriptions.clear()
@@ -302,6 +347,16 @@ class WebSocketManager {
         const defaultChannels = getDefaultTenantChannels(decoded.tenantId)
         defaultChannels.forEach((ch) => existingClient.subscriptions.add(ch))
         this.connectionsByTenant.set(decoded.tenantId, (this.connectionsByTenant.get(decoded.tenantId) || 0) + 1)
+      }
+
+      // S-03 (round 3): the connection is registered with its subscriptions; the
+      // state of the sessions is read AGAIN right after the registration, so a
+      // revoke whose notice landed between the check above and this registration
+      // closes the connection instead of leaving it to the next sweep.
+      if (!(await this.sessionIsCurrent(decoded))) {
+        this.removeClient(ws)
+        ws.close(4002, 'Session ended')
+        return false
       }
 
       this.send(ws, {
@@ -329,6 +384,9 @@ class WebSocketManager {
       ...loaded,
       tokenExp: decoded.exp,
       sv: decoded.sv,
+      accountId: decoded.accountId,
+      tokenIat: decoded.iat,
+      pw: decoded.pw,
     }
 
     this.clients.set(ws, client)
@@ -346,6 +404,16 @@ class WebSocketManager {
     if (decoded.mode === 'tenant' && decoded.tenantId) {
       const defaultChannels = getDefaultTenantChannels(decoded.tenantId)
       defaultChannels.forEach((channel) => client.subscriptions.add(channel))
+    }
+
+    // S-03 (round 3): the connection is registered with its subscriptions; the
+    // state of the sessions is read AGAIN right after the registration, so a
+    // revoke whose notice landed between the check above and this registration
+    // closes the connection instead of leaving it to the next sweep.
+    if (!(await this.sessionIsCurrent(decoded))) {
+      this.removeClient(ws)
+      ws.close(4002, 'Session ended')
+      return false
     }
 
     // Send authenticated confirmation
@@ -473,6 +541,10 @@ class WebSocketManager {
         uid?: string
         /** The version of the sessions the token was minted with (#6b). */
         sv?: number
+        /** The instant of the last password change of the account the token was minted with (#6b round 3). */
+        pw?: number
+        /** The instant the token was minted, in seconds since the epoch. */
+        iat?: number
         /** Expiry of the token, in seconds since the epoch. */
         exp?: number
       }
@@ -499,6 +571,12 @@ class WebSocketManager {
         mode,
         uid: decoded.uid,
         sv: typeof decoded.sv === 'number' ? decoded.sv : undefined,
+        // The account of an account-mode token; the id of the session is the
+        // account itself when the token carries no claim (a token minted before
+        // round 3).
+        accountId: mode === 'account' ? decoded.accountId || userId : undefined,
+        pw: typeof decoded.pw === 'number' ? decoded.pw : undefined,
+        iat: typeof decoded.iat === 'number' ? decoded.iat : undefined,
         exp: typeof decoded.exp === 'number' ? decoded.exp * 1000 : undefined,
       }
     } catch (error) {
@@ -534,10 +612,17 @@ class WebSocketManager {
    * `uid` claim, a loader that failed, a person that is not active (fail closed),
    * or a token minted with another version of the sessions of the person.
    *
+   * An account-mode token has no row of a company behind it: it is checked
+   * against the account itself and the versions of the sessions of every row
+   * linked to it (#6b S-03, round 3).
+   *
    * When no loader is registered the connection keeps no scope at all, and a
    * connection without a scope receives no event of a branch entity type.
    */
   private async loadConnectionScope(decoded: DecodedToken): Promise<ConnectionScopeState | null> {
+    if (decoded.mode === 'account') {
+      return (await this.accountSessionIsCurrent(decoded)) ? {} : null
+    }
     if (decoded.mode !== 'tenant' || !decoded.tenantId) return {}
     if (!decoded.uid) return null
     if (!this.scopeLoader) return {}
@@ -554,6 +639,59 @@ class WebSocketManager {
       console.error('[WebSocket] Scope load failed:', (error as Error)?.message || error)
       return null
     }
+  }
+
+  /**
+   * True when the sessions an account-mode token was minted with are still the
+   * sessions of the account (#6b S-03, round 3).
+   *
+   * The account must still be active, the sum of the versions of the sessions of
+   * every linked row must still be the one the token carries (every statement
+   * that ends the sessions of a linked person raises it), and the password of the
+   * account must not have changed since the token was minted — which covers an
+   * account that has no row in a company at all.
+   *
+   * Without a loader nothing can be read: the connection keeps the behaviour it
+   * had before the check existed. The custom server always registers one, and a
+   * read that FAILS closes the connection (fail closed).
+   */
+  private async accountSessionIsCurrent(decoded: DecodedToken): Promise<boolean> {
+    const loader = this.accountSessionLoader
+    if (!loader) return true
+
+    try {
+      const loaded = await loader(decoded.accountId || decoded.id)
+      return !this.accountStateEnded(decoded, loaded)
+    } catch (error) {
+      console.error('[WebSocket] Account session check failed:', (error as Error)?.message || error)
+      return false
+    }
+  }
+
+  /** True when the state of the account no longer matches what a connection was opened with. */
+  private accountStateEnded(
+    state: { sv?: number; pw?: number },
+    loaded: AccountSessionState
+  ): boolean {
+    if (!loaded.active) return true
+    if (this.versionOf(state.sv) !== this.versionOf(loaded.sessionVersion)) return true
+    const changedAt = loaded.passwordChangedAt ? new Date(loaded.passwordChangedAt) : null
+    const changedSec = changedAt && !Number.isNaN(changedAt.getTime())
+      ? Math.floor(changedAt.getTime() / 1000)
+      : 0
+    return changedSec !== this.versionOf(state.pw)
+  }
+
+  /**
+   * The sessions of a token are still the sessions of the row, read again right
+   * after the connection was registered (#6b S-03, round 3).
+   *
+   * The check of the token runs before the registration, so a revoke whose
+   * notice landed in between would leave a connection the notice could not reach:
+   * this second read closes it at once instead of leaving it to the next sweep.
+   */
+  private async sessionIsCurrent(decoded: DecodedToken): Promise<boolean> {
+    return (await this.loadConnectionScope(decoded)) !== null
   }
 
   /** The version of the sessions a value stands for; anything that is not a number counts as 0. */
@@ -584,13 +722,30 @@ class WebSocketManager {
         connections: Array<{ ws?: AuthenticatedClient; sse?: SSEClient }>
       }
     >()
+    const accountGroups = new Map<
+      string,
+      {
+        accountId: string
+        state: ConnectionScopeState
+        connections: Array<{ ws?: AuthenticatedClient; sse?: SSEClient }>
+      }
+    >()
+
     const collect = (
       tenantId: string | undefined,
       state: ConnectionScopeState,
       connection: { ws?: AuthenticatedClient; sse?: SSEClient }
     ) => {
-      // An account-mode connection has no row of a company behind it.
-      if (!tenantId || !state.uid) return
+      // S-03 (round 3): an account-mode connection has no row of a company
+      // behind it; it is swept against the account and the rows linked to it.
+      if (!tenantId || !state.uid) {
+        if (!state.accountId) return
+        const accountKey = state.accountId + '|' + this.versionOf(state.sv) + '|' + this.versionOf(state.pw)
+        const accountGroup = accountGroups.get(accountKey)
+        if (accountGroup) accountGroup.connections.push(connection)
+        else accountGroups.set(accountKey, { accountId: state.accountId, state, connections: [connection] })
+        return
+      }
       const version = this.versionOf(state.sv)
       const key = `${tenantId}|${state.uid}|${version}`
       const group = groups.get(key)
@@ -607,10 +762,19 @@ class WebSocketManager {
 
     this.clients.forEach((client) => collect(client.tenantId, client, { ws: client }))
     this.sseClients.forEach((client) => collect(client.tenantId, client, { sse: client }))
-    if (groups.size === 0) return
+    if (groups.size === 0 && accountGroups.size === 0) return
 
     this.versionSweepRunning = true
     try {
+      const closeAll = (connections: Array<{ ws?: AuthenticatedClient; sse?: SSEClient }>) => {
+        for (const { ws, sse } of connections) {
+          // A connection that is no longer registered was closed meanwhile.
+          if (ws && this.clients.get(ws.ws) !== ws) continue
+          if (sse && this.sseClients.get(sse.id) !== sse) continue
+          this.closeConnection(ws, sse, 'Session ended')
+        }
+      }
+
       for (const group of groups.values()) {
         let ended = false
         try {
@@ -621,11 +785,22 @@ class WebSocketManager {
           ended = true
         }
         if (!ended) continue
-        for (const { ws, sse } of group.connections) {
-          // A connection that is no longer registered was closed meanwhile.
-          if (ws && this.clients.get(ws.ws) !== ws) continue
-          if (sse && this.sseClients.get(sse.id) !== sse) continue
-          this.closeConnection(ws, sse, 'Session ended')
+        closeAll(group.connections)
+      }
+
+      const accountLoader = this.accountSessionLoader
+      if (accountLoader) {
+        for (const group of accountGroups.values()) {
+          let ended = false
+          try {
+            const loaded = await accountLoader(group.accountId)
+            ended = this.accountStateEnded(group.state, loaded)
+          } catch (error) {
+            console.error('[WebSocket] Account session sweep failed:', (error as Error)?.message || error)
+            ended = true
+          }
+          if (!ended) continue
+          closeAll(group.connections)
         }
       }
     } finally {
@@ -1087,7 +1262,7 @@ class WebSocketManager {
     if (!loaded) return null
 
     const id = `sse-${++this.sseIdCounter}`
-    this.sseClients.set(id, {
+    const client: SSEClient = {
       id,
       userId: decoded.id,
       tenantId: decoded.tenantId,
@@ -1098,7 +1273,21 @@ class WebSocketManager {
       ...loaded,
       tokenExp: decoded.exp,
       sv: decoded.sv,
-    })
+      accountId: decoded.accountId,
+      tokenIat: decoded.iat,
+      pw: decoded.pw,
+    }
+    this.sseClients.set(id, client)
+
+    // S-03 (round 3): the stream is registered; the state of the sessions is
+    // read AGAIN right after the registration, so a revoke whose notice landed
+    // between the check above and this registration ends the stream at once
+    // instead of leaving it to the next sweep.
+    if (!(await this.sessionIsCurrent(decoded))) {
+      this.sseClients.delete(id)
+      this.endSSEClient(client)
+      return null
+    }
 
     console.log(`[SSE] Client connected: ${decoded.id} (mode: ${decoded.mode}${decoded.tenantId ? `, tenant: ${decoded.tenantId}` : ''})`)
     return id

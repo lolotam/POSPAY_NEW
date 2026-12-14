@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
 import { rolePermissionOverrides, customRoles } from '@/lib/db/schema'
-import { eq, and, isNotNull } from 'drizzle-orm'
+import { eq, and, isNotNull, sql } from 'drizzle-orm'
 import { requirePermission, ROLE_PERMISSIONS, OWNER_ONLY_PERMISSIONS, type Permission } from '@/lib/auth/roles'
 import { invalidatePermissionCache } from '@/lib/auth/permission-cache'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -115,29 +115,31 @@ export async function PUT(request: Request) {
         }
       }
 
-      // The overrides the role carries now: the sessions of the people the role
-      // reaches end only when this write really changes them (#6b).
-      const currentRows = await db
-        .select({
-          permissionKey: rolePermissionOverrides.permissionKey,
-          isGranted: rolePermissionOverrides.isGranted,
-        })
-        .from(rolePermissionOverrides)
+      // S-18 (round 3): the writers of the overrides of one role of one company
+      // are serialized, so the delete and the insert below never collide on the
+      // unique index of the table and the rows they answer are the rows of this
+      // write.
+      await db.execute(
+        sql`SELECT pg_advisory_xact_lock(hashtextextended(${`role-permissions:${session.user.tenantId}:${role}`}, 0))`
+      )
+
+      // Delete existing overrides for this role. S-18 (round 3): the rows the
+      // delete really removes are the state this write runs on. The decision of
+      // the bump is taken on them and on the rows the insert really writes, never
+      // on a read that ran before the writes: a request that commits between a
+      // read and a write would be written back without ending the sessions it
+      // reached.
+      const removed = await db
+        .delete(rolePermissionOverrides)
         .where(
           and(
             eq(rolePermissionOverrides.role, role as typeof rolePermissionOverrides.role.enumValues[number]),
           )
         )
-      const currentPermissions: Record<string, boolean> = Object.fromEntries(
-        currentRows.map((row) => [row.permissionKey, row.isGranted])
-      )
-
-      // Delete existing overrides for this role
-      await db.delete(rolePermissionOverrides).where(
-        and(
-          eq(rolePermissionOverrides.role, role as typeof rolePermissionOverrides.role.enumValues[number]),
-        )
-      )
+        .returning({
+          permissionKey: rolePermissionOverrides.permissionKey,
+          isGranted: rolePermissionOverrides.isGranted,
+        })
 
       // Insert new overrides (only where they differ from system defaults)
       const systemDefaults = ROLE_PERMISSIONS as Record<string, readonly string[]>
@@ -162,19 +164,29 @@ export async function PUT(request: Request) {
         }
       }
 
-      if (toInsert.length > 0) {
-        await db.insert(rolePermissionOverrides).values(toInsert)
-      }
+      const inserted =
+        toInsert.length > 0
+          ? await db
+              .insert(rolePermissionOverrides)
+              .values(toInsert)
+              .returning({
+                permissionKey: rolePermissionOverrides.permissionKey,
+                isGranted: rolePermissionOverrides.isGranted,
+              })
+          : []
 
+      const removedPermissions: Record<string, boolean> = Object.fromEntries(
+        removed.map((row) => [row.permissionKey, row.isGranted])
+      )
       // Only the overrides that differ from the system defaults are stored, so
       // they are the ones the sessions of the people carry.
       const nextPermissions: Record<string, boolean> = Object.fromEntries(
-        toInsert.map((row) => [row.permissionKey, row.isGranted])
+        inserted.map((row) => [row.permissionKey, row.isGranted])
       )
       // A real change ends every session of the people the role reaches, in the
       // SAME transaction as the write: the people of the role itself, and the
       // people whose custom role falls back to it.
-      const ended = samePermissionSet(currentPermissions, nextPermissions)
+      const ended = samePermissionSet(removedPermissions, nextPermissions)
         ? []
         : await endSessionsWhere(db, peopleOfBuiltInRole(session.user.tenantId, role))
 

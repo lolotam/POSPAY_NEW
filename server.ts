@@ -13,9 +13,10 @@ import type { EntityType } from './src/lib/websocket/events'
 import { logError } from './src/lib/ai/error-logger'
 import { isValidInternalSecret } from './src/lib/security/internal-secret'
 import { verifyDatabaseLogins } from './src/lib/db/login-checks'
-import { withTenant } from './src/lib/db/tenant-context'
+import { withTenant, withoutTenant } from './src/lib/db/tenant-context'
 import { systemTenant } from './src/lib/db/system-tenant'
 import { hasPermission } from './src/lib/auth/roles'
+import { readAccountSessionState } from './src/lib/auth/account-session-version'
 import { accountTenants, customRoles, rolePermissionOverrides, insuranceEstimates, users, warehouses, workOrders } from './src/lib/db/schema'
 import { emptyScope, loadBranchScope } from './src/lib/branches/scope'
 
@@ -61,6 +62,14 @@ function registerConnectionLoaders() {
       return { scope, active: person.isActive === true, sessionVersion: person.sessionVersion,
         restaurantAccess: allowed('manageRestaurantOrders'), tableAccess: allowed('manageTables') }
     })
+  })
+
+  // #6b S-03 (round 3): an account-mode connection has no row of a company
+  // behind it. It is checked against the account itself and the versions of the
+  // sessions of every row linked to it, on the privileged connection (the rows
+  // of several companies belong to the answer).
+  wsManager.setAccountSessionLoader(async (accountId) => {
+    return withoutTenant(async (db) => readAccountSessionState(db, accountId))
   })
 
   wsManager.setResourceBranchLoader(async (tenantId, type, id) => {
