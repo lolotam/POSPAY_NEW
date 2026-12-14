@@ -477,7 +477,9 @@ export function checkRoleGrant(
 
   // SEC-PERM-2: with unknown overrides every permission of the target reads
   // false, which would let the subset check below pass with nothing checked.
-  if (arePermissionOverridesUnavailable(tenantId)) {
+  // Only the cache answers through hasPermission: a caller that passes its
+  // own fresh reader (fresh-role-grant.ts) does not depend on the cache.
+  if (holds === hasPermission && arePermissionOverridesUnavailable(tenantId)) {
     return escalationDenied('Permissions are temporarily unavailable.')
   }
 

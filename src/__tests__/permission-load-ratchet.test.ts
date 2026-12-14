@@ -12,6 +12,12 @@ import path from 'node:path'
  *
  * The rule is textual and per handler: the first loader call must come before
  * the first permission call in the body of the handler.
+ *
+ * Its blind spots (review round 2): a helper that decides a permission on a
+ * session passed in from a plain auth(); handlers built by a factory, renamed
+ * or re-exported; a loader that comes first in the text but not on the path
+ * that runs. The helpers of today (user permissions, payment connectors,
+ * attachments) load the session through authWithCompany.
  */
 
 const REPO_ROOT = path.resolve(__dirname, '../..')
@@ -43,20 +49,24 @@ function handlers(source: string): Array<{ name: string; body: string }> {
   }))
 }
 
-export function findUnloadedPermissionChecks(): string[] {
+/** The handlers of one route file that decide a permission before loading it. */
+function unloadedHandlers(relative: string, source: string): string[] {
   const problems: string[] = []
-  for (const file of routeFiles(API_ROOT)) {
-    const relative = path.relative(REPO_ROOT, file).split(path.sep).join('/')
-    for (const { name, body } of handlers(fs.readFileSync(file, 'utf8'))) {
-      const permission = body.search(PERMISSION_CALL)
-      if (permission < 0) continue
-      const loader = body.search(LOADER_CALL)
-      if (loader >= 0 && loader < permission) continue
-      if (ALLOWLIST.some((entry) => entry.file === relative && entry.handler === name)) continue
-      problems.push(`${relative} ${name}`)
-    }
+  for (const { name, body } of handlers(source)) {
+    const permission = body.search(PERMISSION_CALL)
+    if (permission < 0) continue
+    const loader = body.search(LOADER_CALL)
+    if (loader >= 0 && loader < permission) continue
+    if (ALLOWLIST.some((entry) => entry.file === relative && entry.handler === name)) continue
+    problems.push(`${relative} ${name}`)
   }
   return problems
+}
+
+function findUnloadedPermissionChecks(): string[] {
+  return routeFiles(API_ROOT).flatMap((file) =>
+    unloadedHandlers(path.relative(REPO_ROOT, file).split(path.sep).join('/'), fs.readFileSync(file, 'utf8'))
+  )
 }
 
 describe('permission load ratchet (SEC-PERM-2)', () => {
@@ -64,9 +74,19 @@ describe('permission load ratchet (SEC-PERM-2)', () => {
     expect(findUnloadedPermissionChecks()).toEqual([])
   })
 
-  it('catches a handler that checks a permission on a plain auth() session', () => {
-    const body = `export async function PUT() {\n  const session = await auth()\n  const e = requirePermission(session, 'x')\n  return withAuthTenant(async () => e)\n}`
-    const [handler] = handlers(body)
-    expect(handler.body.search(PERMISSION_CALL)).toBeLessThan(handler.body.search(LOADER_CALL))
+  it('catches a handler that checks a permission on a plain auth() session, and only that one', () => {
+    const source = [
+      'export async function GET() {',
+      '  const session = await authWithCompany()',
+      "  return requirePermission(session, 'x')",
+      '}',
+      'export async function PUT() {',
+      '  const session = await auth()',
+      "  const e = requirePermission(session, 'x')",
+      '  return withAuthTenant(async () => e)',
+      '}',
+    ].join('\n')
+
+    expect(unloadedHandlers('src/app/api/fixture/route.ts', source)).toEqual(['src/app/api/fixture/route.ts PUT'])
   })
 })

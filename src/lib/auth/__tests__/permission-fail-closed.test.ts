@@ -10,13 +10,14 @@
  * runs on every company request.
  */
 
-const mockRows = { fail: false, overrides: [] as unknown[] }
+const mockRows = { fail: false, overrides: [] as unknown[], gate: null as Promise<void> | null }
 
 jest.mock('@/lib/db', () => ({
   db: {
     select: () => ({
       from: () => ({
         where: async () => {
+          if (mockRows.gate) await mockRows.gate
           if (mockRows.fail) throw new Error('connection refused')
           return mockRows.overrides
         },
@@ -51,6 +52,7 @@ describe('permission overrides fail closed (SEC-PERM-2)', () => {
     resetPermissionCacheForTests()
     mockRows.fail = false
     mockRows.overrides = []
+    mockRows.gate = null
     now = Date.parse('2026-12-14T10:00:00Z')
     jest.spyOn(Date, 'now').mockImplementation(() => now)
     warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
@@ -109,6 +111,32 @@ describe('permission overrides fail closed (SEC-PERM-2)', () => {
     expect(warn.mock.calls[0][0]).toContain('30-minute cap')
   })
 
+  it('stops answering from an entry past the cap even without a new load', async () => {
+    mockRows.overrides = [{ role: 'cashier', permissionKey: 'manageCommissions', isGranted: true }]
+    await loadPermissionsForRequest(TENANT_A)
+
+    now += 31 * MINUTE // no request reloaded it in between
+
+    expect(requirePermission(sessionOf('cashier', TENANT_A), 'manageCommissions')?.status).toBe(503)
+  })
+
+  it('never publishes a load that started before a change of the roles', async () => {
+    mockRows.overrides = [{ role: 'manager', permissionKey: 'manageCommissions', isGranted: true }]
+    let release!: () => void
+    mockRows.gate = new Promise((resolve) => { release = resolve })
+    const load = loadPermissionsForRequest(TENANT_A) // reads the rows before the change
+
+    mockRows.overrides = revokedFromManagers
+    invalidatePermissionCache(TENANT_A) // the change lands while the old rows are in flight
+    release()
+    await load
+
+    expect(requirePermission(sessionOf('manager', TENANT_A), 'manageCommissions')?.status).toBe(503)
+    mockRows.gate = null
+    await loadPermissionsForRequest(TENANT_A)
+    expect(requirePermission(sessionOf('manager', TENANT_A), 'manageCommissions')?.status).toBe(403)
+  })
+
   it('loads again on the next request and clears the refusal once the database answers', async () => {
     mockRows.fail = true
     await loadPermissionsForRequest(TENANT_A)
@@ -156,6 +184,15 @@ describe('permission overrides fail closed (SEC-PERM-2)', () => {
     const check = checkRoleGrant({ role: 'manager', tenantId: TENANT_A }, { role: 'hr_manager' })
 
     expect(check.allowed).toBe(false)
+  })
+
+  it('lets a role grant with its own fresh reader decide, whatever the cache says', async () => {
+    mockRows.fail = true
+    await loadPermissionsForRequest(TENANT_A)
+
+    const check = checkRoleGrant({ role: 'manager', tenantId: TENANT_A }, { role: 'hr_manager' }, () => true)
+
+    expect(check.allowed).toBe(true)
   })
 
   it('keeps the defaults for a company that was never loaded in this process', () => {

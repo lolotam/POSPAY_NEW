@@ -30,6 +30,24 @@ const cache = new Map<string, CacheEntry>()
 const attempted = new Set<string>()
 const warned = new Set<string>()
 
+/**
+ * The generation of the cache of each company: an invalidation bumps it, and a
+ * load publishes its rows only if the generation did not move while it read
+ * them. A load that started before a change of the roles would otherwise
+ * write the old rows back over the change (SEC-PERM-2, round 2).
+ */
+const generation = new Map<string, number>()
+
+/**
+ * The entry of a company when it may still answer: an entry older than the
+ * stale cap answers nothing, whenever it is read (round 2).
+ */
+function usableEntry(tenantId: string): CacheEntry | undefined {
+  const entry = cache.get(tenantId)
+  if (!entry) return undefined
+  return Date.now() - entry.loadedAt <= STALE_MAX_MS ? entry : undefined
+}
+
 function warnOnce(tenantId: string, why: string): void {
   if (warned.has(tenantId)) return
   warned.add(tenantId)
@@ -38,7 +56,7 @@ function warnOnce(tenantId: string, why: string): void {
 
 /** True when the overrides of the company were attempted and are not known now. */
 export function arePermissionOverridesUnknown(tenantId: string): boolean {
-  return attempted.has(tenantId) && !cache.has(tenantId)
+  return attempted.has(tenantId) && !usableEntry(tenantId)
 }
 
 /**
@@ -55,6 +73,7 @@ export async function warmPermissionCache(tenantId: string): Promise<boolean> {
   attempted.add(tenantId)
   const existing = cache.get(tenantId)
   if (existing && Date.now() - existing.loadedAt < CACHE_TTL_MS) return true
+  const startedAt = generation.get(tenantId) ?? 0
 
   try {
     const [overrides, roles] = await Promise.all([
@@ -81,6 +100,9 @@ export async function warmPermissionCache(tenantId: string): Promise<boolean> {
       entry.customRoleMap.set(r.id, { baseRole: r.baseRole, name: r.name })
     }
 
+    // A change of the roles landed while the rows were read: they are not
+    // published, and the company stays unknown until the next load.
+    if ((generation.get(tenantId) ?? 0) !== startedAt) return false
     cache.set(tenantId, entry)
     warned.delete(tenantId)
     return true
@@ -119,6 +141,7 @@ export function resetPermissionCacheForTests(): void {
   cache.clear()
   attempted.clear()
   warned.clear()
+  generation.clear()
 }
 
 /**
@@ -126,7 +149,7 @@ export function resetPermissionCacheForTests(): void {
  * Returns undefined if no override exists (caller should use system default).
  */
 export function getPermissionOverride(tenantId: string, role: string, permission: string): boolean | undefined {
-  const entry = cache.get(tenantId)
+  const entry = usableEntry(tenantId)
   if (!entry) return undefined
   return entry.builtinOverrides.get(`${role}:${permission}`)
 }
@@ -136,7 +159,7 @@ export function getPermissionOverride(tenantId: string, role: string, permission
  * Returns undefined if no explicit permission set (caller should check base role).
  */
 export function getCustomRolePermission(tenantId: string, customRoleId: string, permission: string): boolean | undefined {
-  const entry = cache.get(tenantId)
+  const entry = usableEntry(tenantId)
   if (!entry) return undefined
   return entry.customRolePerms.get(`${customRoleId}:${permission}`)
 }
@@ -145,7 +168,7 @@ export function getCustomRolePermission(tenantId: string, customRoleId: string, 
  * Get the base role for a custom role (for fallback to system defaults).
  */
 export function getCustomRoleBaseRole(tenantId: string, customRoleId: string): string | undefined {
-  const entry = cache.get(tenantId)
+  const entry = usableEntry(tenantId)
   if (!entry) return undefined
   return entry.customRoleMap.get(customRoleId)?.baseRole
 }
@@ -154,7 +177,7 @@ export function getCustomRoleBaseRole(tenantId: string, customRoleId: string): s
  * Get the display name for a custom role.
  */
 export function getCustomRoleName(tenantId: string, customRoleId: string): string | undefined {
-  const entry = cache.get(tenantId)
+  const entry = usableEntry(tenantId)
   if (!entry) return undefined
   return entry.customRoleMap.get(customRoleId)?.name
 }
@@ -163,7 +186,7 @@ export function getCustomRoleName(tenantId: string, customRoleId: string): strin
  * Get all custom roles for a tenant (from cache).
  */
 export function getCachedCustomRoles(tenantId: string): Array<{ id: string; baseRole: string; name: string }> {
-  const entry = cache.get(tenantId)
+  const entry = usableEntry(tenantId)
   if (!entry) return []
   return Array.from(entry.customRoleMap.entries()).map(([id, data]) => ({ id, ...data }))
 }
@@ -174,5 +197,6 @@ export function getCachedCustomRoles(tenantId: string): Array<{ id: string; base
  * the next request reloads it (SEC-PERM-2).
  */
 export function invalidatePermissionCache(tenantId: string): void {
+  generation.set(tenantId, (generation.get(tenantId) ?? 0) + 1)
   cache.delete(tenantId)
 }
