@@ -166,15 +166,17 @@ interface InsuranceEstimate {
   revisions: Revision[]
 }
 
-const statusConfig: Record<string, { color: string; bgColor: string; icon: React.ComponentType<{ size?: number }>; label: string }> = {
-  draft: { color: 'text-pp-fg-soft', bgColor: 'bg-pp-surface-2', icon: FileText, label: 'Draft' },
-  submitted: { color: 'text-pp-info', bgColor: 'bg-pp-info-soft', icon: Clock, label: 'Submitted' },
-  under_review: { color: 'text-pp-warning', bgColor: 'bg-pp-warning-soft', icon: AlertCircle, label: 'Under Review' },
-  approved: { color: 'text-pp-success', bgColor: 'bg-pp-success-soft', icon: CheckCircle, label: 'Approved' },
-  partially_approved: { color: 'text-pp-warning', bgColor: 'bg-pp-warning-soft border border-pp-warning', icon: AlertCircle, label: 'Partially Approved' },
-  rejected: { color: 'text-pp-danger', bgColor: 'bg-pp-danger-soft', icon: XCircle, label: 'Rejected' },
-  work_order_created: { color: 'text-pp-primary-fg', bgColor: 'bg-pp-primary', icon: CheckCircle, label: 'Work Order Created' },
-  cancelled: { color: 'text-pp-danger', bgColor: 'bg-pp-danger-soft', icon: XCircle, label: 'Cancelled' },
+type AutoServiceKey = Parameters<ReturnType<typeof useTranslations<'autoService'>>>[0]
+
+const statusConfig: Record<string, { color: string; bgColor: string; icon: React.ComponentType<{ size?: number }>; labelKey: AutoServiceKey }> = {
+  draft: { color: 'text-pp-fg-soft', bgColor: 'bg-pp-surface-2', icon: FileText, labelKey: 'insurance.detail.status.draft' },
+  submitted: { color: 'text-pp-info', bgColor: 'bg-pp-info-soft', icon: Clock, labelKey: 'insurance.detail.status.submitted' },
+  under_review: { color: 'text-pp-warning', bgColor: 'bg-pp-warning-soft', icon: AlertCircle, labelKey: 'insurance.detail.status.under_review' },
+  approved: { color: 'text-pp-success', bgColor: 'bg-pp-success-soft', icon: CheckCircle, labelKey: 'insurance.detail.status.approved' },
+  partially_approved: { color: 'text-pp-warning', bgColor: 'bg-pp-warning-soft border border-pp-warning', icon: AlertCircle, labelKey: 'insurance.detail.status.partially_approved' },
+  rejected: { color: 'text-pp-danger', bgColor: 'bg-pp-danger-soft', icon: XCircle, labelKey: 'insurance.detail.status.rejected' },
+  work_order_created: { color: 'text-pp-primary-fg', bgColor: 'bg-pp-primary', icon: CheckCircle, labelKey: 'insurance.detail.status.work_order_created' },
+  cancelled: { color: 'text-pp-danger', bgColor: 'bg-pp-danger-soft', icon: XCircle, labelKey: 'insurance.detail.status.cancelled' },
 }
 
 const itemStatusColors: Record<string, string> = {
@@ -185,12 +187,23 @@ const itemStatusColors: Record<string, string> = {
   requires_reinspection: 'bg-pp-info-soft text-pp-info',
 }
 
-const itemStatusLabels: Record<string, string> = {
-  pending: 'Pending',
-  approved: 'Approved',
-  price_adjusted: 'Price Adjusted',
-  rejected: 'Rejected',
-  requires_reinspection: 'Re-inspection',
+const itemStatusKeys: Record<string, AutoServiceKey> = {
+  pending: 'insurance.detail.itemStatus.pending',
+  approved: 'insurance.detail.itemStatus.approved',
+  price_adjusted: 'insurance.detail.itemStatus.price_adjusted',
+  rejected: 'insurance.detail.itemStatus.rejected',
+  requires_reinspection: 'insurance.detail.itemStatus.requires_reinspection',
+}
+
+const reviewStatusKeys: Record<string, AutoServiceKey> = {
+  approved: 'insurance.detail.reviewStatus.approved',
+  partially_approved: 'insurance.detail.reviewStatus.partially_approved',
+  rejected: 'insurance.detail.reviewStatus.rejected',
+}
+
+const estimateTypeKeys: Record<string, AutoServiceKey> = {
+  insurance: 'insurance.detail.type.insurance',
+  direct: 'insurance.detail.type.direct',
 }
 
 export default function InsuranceEstimateDetailPage({ params }: { params: Promise<{ slug: string; id: string }> }) {
@@ -203,7 +216,14 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
   const formatting = useFormatting()
   const locale = useLocale()
   const moneyLocale = useMoneyLocale()
+  const t = useTranslations('autoService')
   const tPrint = useTranslations('print')
+
+  // Keep the ungrouped English counts and revision numbers shown before localization.
+  const formatInteger = (value: number) => locale === 'en' ? String(value) : formatting.formatCount(value)
+  const countValues = (count: number) => ({ count, number: formatInteger(count) })
+  const itemStatusLabel = (status: string) => Object.hasOwn(itemStatusKeys, status) ? t(itemStatusKeys[status]) : status
+  const reviewStatusLabel = (status: string) => Object.hasOwn(reviewStatusKeys, status) ? t(reviewStatusKeys[status]) : status
   const isCreateMode = estimateId === 'new'
 
   const [estimate, setEstimate] = useState<InsuranceEstimate | null>(null)
@@ -374,6 +394,9 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
   const routerRef = useRef(router)
   routerRef.current = router
 
+  const translationsRef = useRef(t)
+  translationsRef.current = t
+
   const fetchEstimate = useCallback(async () => {
     try {
       const res = await fetch(`/api/insurance-estimates/${estimateId}`)
@@ -385,10 +408,10 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
         console.error('Failed to fetch estimate:', res.status, errorData)
         // Only redirect for 404 (not found), show error for other cases
         if (res.status === 404) {
-          toast.error('Estimate not found')
+          toast.error(translationsRef.current('insurance.detail.feedback.notFound'))
           routerRef.current.push('/insurance-estimates')
         } else {
-          toast.error(errorData.error || 'Failed to load estimate')
+          toast.error(errorData.error || translationsRef.current('insurance.detail.feedback.loadFailed'))
           setEstimate(null)
         }
       }
@@ -550,23 +573,23 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
   async function handleCreateEstimate(confirmMismatch = false) {
     // Validate required fields
     if (!createFormData.vehicleId) {
-      setCreateError('Vehicle is required')
+      setCreateError(t('insurance.detail.validation.vehicleRequired'))
       return
     }
     if (!createFormData.customerId) {
-      setCreateError('Customer is required')
+      setCreateError(t('insurance.detail.validation.customerRequired'))
       return
     }
     if (!createFormData.odometerIn || parseInt(createFormData.odometerIn) <= 0) {
-      setCreateError('Valid odometer reading is required')
+      setCreateError(t('insurance.detail.validation.odometerRequired'))
       return
     }
     if (!createWarehouseId) {
-      setCreateError('Warehouse is required')
+      setCreateError(t('insurance.detail.validation.warehouseRequired'))
       return
     }
     if (createFormData.estimateType === 'insurance' && !createFormData.insuranceCompanyId) {
-      setCreateError('Insurance company is required for insurance estimates')
+      setCreateError(t('insurance.detail.validation.insurerRequired'))
       return
     }
 
@@ -595,7 +618,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
           fetchAssessors()
         } else {
           const errData = await createRes.json()
-          setCreateError(errData.error || 'Failed to create assessor')
+          setCreateError(errData.error || t('insurance.detail.feedback.createAssessorFailed'))
           setCreating(false)
           return
         }
@@ -622,7 +645,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
 
       if (res.ok) {
         const savedEstimate = await res.json()
-        toast.success(`Estimate ${savedEstimate.estimateNo} created successfully!`)
+        toast.success(t('insurance.detail.feedback.created', { estimateNo: savedEstimate.estimateNo }))
         router.replace(`/c/${slug}/insurance-estimates/${savedEstimate.id}`)
       } else if (res.status === 409) {
         const data = await res.json()
@@ -630,15 +653,15 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
           setCreateMismatchInfo({ vehicleOwnerName: data.vehicleOwnerName, vehicleOwnerId: data.vehicleOwnerId })
           setShowCreateMismatchDialog(true)
         } else {
-          setCreateError(data.message || 'Failed to create estimate')
+          setCreateError(data.message || t('insurance.detail.feedback.createFailed'))
         }
       } else {
         const data = await res.json()
-        setCreateError(data.error || 'Failed to create estimate')
+        setCreateError(data.error || t('insurance.detail.feedback.createFailed'))
       }
     } catch (err) {
       console.error('Error creating estimate:', err)
-      setCreateError('Failed to create estimate')
+      setCreateError(t('insurance.detail.feedback.createFailed'))
     } finally {
       setCreating(false)
     }
@@ -794,15 +817,15 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
 
       if (res.ok) {
         const data = await res.json()
-        toast.success(`Applied template: ${data.templateName} (${data.itemsAdded} items added)`)
+        toast.success(t('insurance.detail.template.applied', { name: data.templateName, ...countValues(data.itemsAdded) }))
         await fetchEstimate()
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to apply template')
+        toast.error(data.error || t('insurance.detail.feedback.applyTemplateFailed'))
       }
     } catch (error) {
       console.error('Error applying template:', error)
-      toast.error('Failed to apply template')
+      toast.error(t('insurance.detail.feedback.applyTemplateFailed'))
     } finally {
       setApplyingTemplate(false)
     }
@@ -843,7 +866,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
 
   async function handleSaveAssessor() {
     if (!estimate || !assessorForm.assessorName) {
-      toast.error('Assessor name is required')
+      toast.error(t('insurance.detail.validation.assessorRequired'))
       return
     }
 
@@ -870,7 +893,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
           await fetchAssessors() // Refresh assessors list
         } else {
           const errData = await createRes.json()
-          toast.error(errData.error || 'Failed to save assessor')
+          toast.error(errData.error || t('insurance.detail.feedback.saveAssessorFailed'))
           setProcessing(false)
           return
         }
@@ -891,14 +914,14 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
       if (updateRes.ok) {
         await fetchEstimate()
         setEditingAssessor(false)
-        toast.success('Assessor details saved')
+        toast.success(t('insurance.detail.feedback.assessorSaved'))
       } else {
         const errData = await updateRes.json()
-        toast.error(errData.error || 'Failed to update estimate')
+        toast.error(errData.error || t('insurance.detail.feedback.updateFailed'))
       }
     } catch (error) {
       console.error('Error saving assessor:', error)
-      toast.error('Failed to save assessor')
+      toast.error(t('insurance.detail.feedback.saveAssessorFailed'))
     } finally {
       setProcessing(false)
     }
@@ -919,14 +942,14 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
       if (res.ok) {
         await fetchEstimate()
         setEditingDescription(false)
-        toast.success('Description saved')
+        toast.success(t('insurance.detail.feedback.descriptionSaved'))
       } else {
         const errData = await res.json()
-        toast.error(errData.error || 'Failed to update description')
+        toast.error(errData.error || t('insurance.detail.feedback.updateDescriptionFailed'))
       }
     } catch (error) {
       console.error('Error saving description:', error)
-      toast.error('Failed to save description')
+      toast.error(t('insurance.detail.feedback.saveDescriptionFailed'))
     } finally {
       setProcessing(false)
     }
@@ -978,21 +1001,21 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
         if (res.ok) {
           // Check if file was linked from another estimate
           if (data.linkedFrom) {
-            toast.success(`${file.name} linked from ${data.linkedFrom}`)
+            toast.success(t('insurance.detail.attachments.linkedFrom', { name: file.name, source: data.linkedFrom }))
           } else {
-            toast.success(`Uploaded ${file.name}`)
+            toast.success(t('insurance.detail.attachments.uploaded', { name: file.name }))
           }
         } else if (res.status === 409 && data.duplicate) {
           // Duplicate file in same estimate
-          toast.error(`${file.name} has already been uploaded to this estimate`)
+          toast.error(t('insurance.detail.attachments.duplicate', { name: file.name }))
         } else {
-          toast.error(data.error || `Failed to upload ${file.name}`)
+          toast.error(data.error || t('insurance.detail.attachments.uploadFailed', { name: file.name }))
         }
       }
       await fetchAttachments()
     } catch (error) {
       console.error('Error uploading attachments:', error)
-      toast.error('Failed to upload files')
+      toast.error(t('insurance.detail.feedback.uploadFilesFailed'))
     } finally {
       setUploadingAttachment(false)
       if (fileInputRef.current) {
@@ -1010,14 +1033,14 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
 
       if (res.ok) {
         setAttachments(attachments.filter(a => a.id !== attachmentId))
-        toast.success('Attachment deleted')
+        toast.success(t('insurance.detail.feedback.attachmentDeleted'))
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to delete attachment')
+        toast.error(data.error || t('insurance.detail.feedback.deleteAttachmentFailed'))
       }
     } catch (error) {
       console.error('Error deleting attachment:', error)
-      toast.error('Failed to delete attachment')
+      toast.error(t('insurance.detail.feedback.deleteAttachmentFailed'))
     }
   }
 
@@ -1032,15 +1055,15 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
 
       const data = await res.json()
       if (res.ok) {
-        toast.success(data.message || `Linked ${data.linked} attachment${data.linked !== 1 ? 's' : ''}`)
+        toast.success(data.message || t('insurance.detail.attachments.linked', countValues(data.linked)))
         // Refresh attachments list
         fetchAttachments()
       } else {
-        toast.error(data.error || 'Failed to link attachments')
+        toast.error(data.error || t('insurance.detail.feedback.linkAttachmentsFailed'))
       }
     } catch (error) {
       console.error('Error linking attachments:', error)
-      toast.error('Failed to link attachments')
+      toast.error(t('insurance.detail.feedback.linkAttachmentsFailed'))
     }
   }
 
@@ -1049,11 +1072,11 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
     if (!estimate) return
 
     if (!isValidStrictlyPositiveNumber(serviceFormData.hours)) {
-      toast.error('Hours must be greater than zero')
+      toast.error(t('insurance.detail.validation.hours'))
       return
     }
     if (!isValidPositiveNumber(serviceFormData.rate)) {
-      toast.error('Please enter a valid rate')
+      toast.error(t('insurance.detail.validation.rate'))
       return
     }
 
@@ -1079,11 +1102,11 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
         triggerSaveAnimation()
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to add service')
+        toast.error(data.error || t('insurance.detail.feedback.addServiceFailed'))
       }
     } catch (error) {
       console.error('Error adding service:', error)
-      toast.error('Failed to add service')
+      toast.error(t('insurance.detail.feedback.addServiceFailed'))
     } finally {
       setUpdating(false)
     }
@@ -1094,11 +1117,11 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
     if (!estimate) return
 
     if (!isValidQuantity(partFormData.quantity)) {
-      toast.error('Please enter a valid quantity')
+      toast.error(t('insurance.detail.validation.quantity'))
       return
     }
     if (!isValidPositiveNumber(partFormData.unitPrice)) {
-      toast.error('Please enter a valid unit price')
+      toast.error(t('insurance.detail.validation.unitPrice'))
       return
     }
 
@@ -1128,17 +1151,17 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
 
         // Show stock warning if applicable
         if (data.stockWarning) {
-          toast.error(`Stock warning: ${data.stockWarning}`)
+          toast.error(t('insurance.detail.feedback.stockWarning', { warning: data.stockWarning }))
         } else if (data.stockWarnings && data.stockWarnings.length > 0) {
-          toast.error(`Stock warnings: ${data.stockWarnings.join(', ')}`)
+          toast.error(t('insurance.detail.feedback.stockWarnings', { warnings: data.stockWarnings.join(', ') }))
         }
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to add part')
+        toast.error(data.error || t('insurance.detail.feedback.addPartFailed'))
       }
     } catch (error) {
       console.error('Error adding part:', error)
-      toast.error('Failed to add part')
+      toast.error(t('insurance.detail.feedback.addPartFailed'))
     } finally {
       setUpdating(false)
     }
@@ -1157,11 +1180,11 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
         triggerSaveAnimation()
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to remove item')
+        toast.error(data.error || t('insurance.detail.feedback.removeItemFailed'))
       }
     } catch (error) {
       console.error('Error removing item:', error)
-      toast.error('Failed to remove item')
+      toast.error(t('insurance.detail.feedback.removeItemFailed'))
     } finally {
       setUpdating(false)
       setRemoveItemConfirm({ open: false, id: null })
@@ -1182,7 +1205,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
         triggerSaveAnimation()
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to update item')
+        toast.error(data.error || t('insurance.detail.feedback.updateItemFailed'))
       }
     } catch (error) {
       console.error('Error updating item:', error)
@@ -1198,10 +1221,10 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
 
     if (res.ok) {
       await fetchEstimate()
-      toast.success('Estimate submitted to insurance')
+      toast.success(t('insurance.detail.feedback.submitted'))
     } else {
       const data = await res.json()
-      toast.error(data.error || 'Failed to submit estimate')
+      toast.error(data.error || t('insurance.detail.feedback.submitFailed'))
     }
   }
 
@@ -1216,15 +1239,15 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
 
       if (res.ok) {
         await fetchEstimate()
-        toast.success('Estimate cancelled')
+        toast.success(t('insurance.detail.feedback.cancelled'))
         setShowCancellationModal(false)
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to cancel estimate')
+        toast.error(data.error || t('insurance.detail.feedback.cancelFailed'))
       }
     } catch (error) {
       console.error('Error cancelling estimate:', error)
-      toast.error('Failed to cancel estimate')
+      toast.error(t('insurance.detail.feedback.cancelFailed'))
     } finally {
       setProcessing(false)
     }
@@ -1243,7 +1266,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
       const checkData = await checkRes.json()
 
       if (!checkRes.ok) {
-        toast.error(checkData.error || 'Failed to check stock availability')
+        toast.error(checkData.error || t('insurance.detail.feedback.checkStockFailed'))
         return
       }
 
@@ -1259,7 +1282,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
       await executeConversion([])
     } catch (error) {
       console.error('Error converting estimate:', error)
-      toast.error('Failed to convert estimate')
+      toast.error(t('insurance.detail.feedback.convertFailed'))
       setProcessing(false)
     }
   }
@@ -1275,7 +1298,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
 
       const data = await res.json()
       if (res.ok) {
-        toast.success(data.message || 'Work order created')
+        toast.success(data.message || t('insurance.detail.feedback.workOrderCreated'))
         // Show warnings about skipped items
         if (data.warnings && data.warnings.length > 0) {
           data.warnings.forEach((warning: string) => toast.warning(warning))
@@ -1286,10 +1309,17 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
           const { noStock, noInventoryLink, byUser } = data.skipped || { noStock: 0, noInventoryLink: 0, byUser: 0 }
           const skippedTotal = noStock + noInventoryLink + byUser
           if (skippedTotal > 0 || partialParts > 0) {
-            let msg = `Converted: ${services} services, ${parts} parts`
-            if (partialParts > 0) msg += ` (${partialParts} partial)`
-            if (skippedTotal > 0) msg += `. Skipped: ${skippedTotal} items`
-            toast.info(msg)
+            toast.info(t('insurance.detail.conversion.summary', {
+              services,
+              serviceCount: formatInteger(services),
+              parts,
+              partCount: formatInteger(parts),
+              hasPartial: partialParts > 0 ? 'yes' : 'no',
+              partialCount: formatInteger(partialParts),
+              hasSkipped: skippedTotal > 0 ? 'yes' : 'no',
+              skipped: skippedTotal,
+              skippedCount: formatInteger(skippedTotal),
+            }))
           }
         }
         setShowStockAdjustmentModal(false)
@@ -1298,11 +1328,11 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
           router.push(`/c/${tenantSlug}/work-orders/${data.workOrder.id}`)
         }
       } else {
-        toast.error(data.error || 'Failed to convert estimate')
+        toast.error(data.error || t('insurance.detail.feedback.convertFailed'))
       }
     } catch (error) {
       console.error('Error converting estimate:', error)
-      toast.error('Failed to convert estimate')
+      toast.error(t('insurance.detail.feedback.convertFailed'))
     } finally {
       setProcessing(false)
     }
@@ -1320,7 +1350,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
       setTimeout(() => {
         assessorNameInputRef.current?.focus()
       }, 100)
-      toast.error('Please enter assessor information first')
+      toast.error(t('insurance.detail.validation.enterAssessorFirst'))
       return
     }
 
@@ -1334,14 +1364,14 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
 
       if (res.ok) {
         await fetchEstimate()
-        toast.success('Assessor visit recorded')
+        toast.success(t('insurance.detail.feedback.assessorVisitRecorded'))
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to update status')
+        toast.error(data.error || t('insurance.detail.feedback.updateStatusFailed'))
       }
     } catch (error) {
       console.error('Error updating status:', error)
-      toast.error('Failed to update status')
+      toast.error(t('insurance.detail.feedback.updateStatusFailed'))
     } finally {
       setProcessing(false)
     }
@@ -1403,11 +1433,11 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
         triggerSaveAnimation()
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to save item review')
+        toast.error(data.error || t('insurance.detail.feedback.saveItemReviewFailed'))
       }
     } catch (error) {
       console.error('Error saving item review:', error)
-      toast.error('Failed to save item review')
+      toast.error(t('insurance.detail.feedback.saveItemReviewFailed'))
     } finally {
       setUpdating(false)
     }
@@ -1429,14 +1459,14 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
         await fetchEstimate()
         setShowCompleteReviewModal(false)
         setReviewRemarks('')
-        toast.success(`Estimate marked as ${finalStatus.replace('_', ' ')}`)
+        toast.success(t('insurance.detail.review.marked', { status: reviewStatusLabel(finalStatus) }))
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to complete review')
+        toast.error(data.error || t('insurance.detail.feedback.completeReviewFailed'))
       }
     } catch (error) {
       console.error('Error completing review:', error)
-      toast.error('Failed to complete review')
+      toast.error(t('insurance.detail.feedback.completeReviewFailed'))
     } finally {
       setProcessing(false)
     }
@@ -1447,7 +1477,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
     if (!estimate) return
     const pendingItems = estimate.items.filter(i => i.status === 'pending')
     if (pendingItems.length === 0) {
-      toast.info('No pending items to update')
+      toast.info(t('insurance.detail.feedback.noPendingItems'))
       return
     }
 
@@ -1480,14 +1510,14 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
     setProcessing(false)
 
     if (errorCount === 0) {
-      toast.success(`${successCount} items ${action === 'approve' ? 'approved' : 'rejected'}`)
+      toast.success(t(action === 'approve' ? 'insurance.detail.review.bulkApproved' : 'insurance.detail.review.bulkRejected', countValues(successCount)))
     } else {
-      toast.warning(`${successCount} succeeded, ${errorCount} failed`)
+      toast.warning(t('insurance.detail.review.bulkResult', { succeeded: formatInteger(successCount), failed: formatInteger(errorCount) }))
     }
   }
 
   if (loading) {
-    return <PageLoading text="Loading estimate..." />
+    return <PageLoading text={t('insurance.detail.loading')} />
   }
 
   // ===== CREATE MODE UI =====
@@ -1501,9 +1531,9 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
         <div className="mb-6">
           <Link href={`/c/${slug}/insurance-estimates`} className="inline-flex items-center gap-2 min-h-[44px] xl:min-h-0 text-pp-fg-soft hover:text-pp-fg mb-4">
             <ArrowLeft size={20} className="rtl:-scale-x-100" />
-            Back to Estimates
+            {t('insurance.detail.back')}
           </Link>
-          <h1 className="text-2xl font-bold text-pp-fg">New Estimate</h1>
+          <h1 className="text-2xl font-bold text-pp-fg">{t('insurance.detail.create.title')}</h1>
         </div>
 
         {createError && (
@@ -1516,7 +1546,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
         <div className="bg-pp-surface rounded border border-pp-border p-4 sm:p-6 space-y-6">
           {/* Estimate Type */}
           <div>
-            <h3 className="text-sm font-medium text-pp-fg-soft mb-3">Estimate Type</h3>
+            <h3 className="text-sm font-medium text-pp-fg-soft mb-3">{t('insurance.detail.create.type')}</h3>
             <div className="flex flex-col sm:flex-row gap-4">
               <label
                 className={`flex items-center gap-3 px-4 py-3 border rounded cursor-pointer transition-colors flex-1 ${
@@ -1536,8 +1566,8 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                 <div className="flex items-center gap-2">
                   <Shield size={18} className="text-pp-accent" />
                   <div>
-                    <span className="font-medium text-pp-fg">Insurance Claim</span>
-                    <p className="text-xs text-pp-fg-muted">With insurance company, assessor review</p>
+                    <span className="font-medium text-pp-fg">{t('insurance.detail.create.insuranceClaim')}</span>
+                    <p className="text-xs text-pp-fg-muted">{t('insurance.detail.create.insuranceHelp')}</p>
                   </div>
                 </div>
               </label>
@@ -1559,8 +1589,8 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                 <div className="flex items-center gap-2">
                   <FileText size={18} className="text-pp-fg-soft" />
                   <div>
-                    <span className="font-medium text-pp-fg">Direct Estimate</span>
-                    <p className="text-xs text-pp-fg-muted">Simple quote for walk-in customers</p>
+                    <span className="font-medium text-pp-fg">{t('insurance.detail.create.directEstimate')}</span>
+                    <p className="text-xs text-pp-fg-muted">{t('insurance.detail.create.directHelp')}</p>
                   </div>
                 </div>
               </label>
@@ -1569,22 +1599,25 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
 
           {/* Vehicle & Customer */}
           <div>
-            <h3 className="text-sm font-medium text-pp-fg-soft mb-3">Vehicle & Customer</h3>
+            <h3 className="text-sm font-medium text-pp-fg-soft mb-3">{t('insurance.detail.create.vehicleAndCustomer')}</h3>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                  Vehicle <span className="text-pp-danger">*</span>
+                  {t('insurance.detail.vehicle')} <span className="text-pp-danger">*</span>
                 </label>
                 <CreatableSelect
-                  options={filteredCreateVehicles.map(v => ({
-                    value: v.id,
-                    label: `${v.licensePlate ? `[${v.licensePlate}] ` : ''}${v.year ? `${v.year} ` : ''}${v.make} ${v.model}${createFormData.customerId && v.customerId !== createFormData.customerId ? ' (Other Owner)' : ''}`
-                  }))}
+                  options={filteredCreateVehicles.map(v => {
+                    const vehicle = `${v.licensePlate ? `[${v.licensePlate}] ` : ''}${v.year ? `${v.year} ` : ''}${v.make} ${v.model}`
+                    const label = createFormData.customerId && v.customerId !== createFormData.customerId
+                      ? t('insurance.detail.create.otherOwner', { vehicle })
+                      : vehicle
+                    return { value: v.id, label }
+                  })}
                   value={createFormData.vehicleId}
                   onChange={handleCreateVehicleChange}
                   onCreateNew={() => setShowCreateVehicleModal(true)}
-                  placeholder="Search or select vehicle..."
-                  createLabel="Add new vehicle"
+                  placeholder={t('insurance.detail.create.vehicleSearch')}
+                  createLabel={t('insurance.detail.create.addVehicle')}
                 />
                 {selectedVehicle && (
                   <p className="text-xs text-pp-fg-muted mt-1">
@@ -1596,13 +1629,13 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
 
               <div>
                 <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                  Customer <span className="text-pp-danger">*</span>
+                  {t('insurance.detail.customer')} <span className="text-pp-danger">*</span>
                 </label>
                 <CreatableSelect
                   options={filteredCreateCustomers.map(c => {
                     const vehicle = vehicles.find(v => v.id === createFormData.vehicleId)
                     const isNotOwner = createFormData.vehicleId && vehicle?.customerId && vehicle.customerId !== c.id
-                    return { value: c.id, label: `${c.name}${isNotOwner ? ' (Not Owner)' : ''}` }
+                    return { value: c.id, label: isNotOwner ? t('insurance.detail.create.notOwner', { customer: c.name }) : c.name }
                   })}
                   value={createFormData.customerId}
                   onChange={(customerId) => setCreateFormData(prev => ({ ...prev, customerId }))}
@@ -1610,19 +1643,19 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                     setPendingNewCustomerName(name)
                     setShowCreateCustomerModal(true)
                   }}
-                  placeholder="Search or select customer..."
-                  createLabel="Add new customer"
+                  placeholder={t('insurance.detail.create.customerSearch')}
+                  createLabel={t('insurance.detail.create.addCustomer')}
                 />
                 {selectedCustomer && (
                   <p className="text-xs text-pp-fg-muted mt-1">
-                    {selectedCustomer.phone ? <bdi dir="ltr">{selectedCustomer.phone}</bdi> : 'No phone'}
+                    {selectedCustomer.phone ? <bdi dir="ltr">{selectedCustomer.phone}</bdi> : t('insurance.detail.create.noPhone')}
                   </p>
                 )}
               </div>
 
               <div>
                 <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                  Odometer In (km) <span className="text-pp-danger">*</span>
+                  {t('insurance.detail.create.odometerIn')} <span className="text-pp-danger">*</span>
                 </label>
                 <input
                   type="number"
@@ -1630,19 +1663,19 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                   value={createFormData.odometerIn}
                   onChange={(e) => setCreateFormData(prev => ({ ...prev, odometerIn: e.target.value }))}
                   className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-2 focus:ring-pp-ring placeholder:text-pp-fg-muted"
-                  placeholder="Current odometer reading"
+                  placeholder={t('insurance.detail.create.odometerPlaceholder')}
                 />
               </div>
 
               <div>
                 <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                  Warehouse <span className="text-pp-danger">*</span>
+                  {t('insurance.detail.create.warehouse')} <span className="text-pp-danger">*</span>
                 </label>
                 <WarehouseSelector
                   value={createWarehouseId}
                   onChange={setCreateWarehouseId}
                   userOnly={true}
-                  placeholder="Select warehouse"
+                  placeholder={t('insurance.detail.create.selectWarehouse')}
                   required={true}
                 />
               </div>
@@ -1652,7 +1685,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
               <div className="mt-4 p-3 bg-pp-warning-soft border border-pp-warning rounded text-sm text-pp-warning flex items-start gap-2">
                 <AlertTriangle size={16} className="mt-0.5 flex-shrink-0" />
                 <span>
-                  The selected vehicle belongs to a different customer. You can still proceed, but this will be flagged.
+                  {t('insurance.detail.create.ownerWarning')}
                 </span>
               </div>
             )}
@@ -1661,18 +1694,18 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
           {/* Insurance Details - only for insurance estimates */}
           {createFormData.estimateType === 'insurance' && (
             <div>
-              <h3 className="text-sm font-medium text-pp-fg-soft mb-3">Insurance Details</h3>
+              <h3 className="text-sm font-medium text-pp-fg-soft mb-3">{t('insurance.detail.insuranceDetails')}</h3>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                    Insurance Company <span className="text-pp-danger">*</span>
+                    {t('insurance.detail.create.insuranceCompany')} <span className="text-pp-danger">*</span>
                   </label>
                   <select
                     value={createFormData.insuranceCompanyId}
                     onChange={(e) => setCreateFormData(prev => ({ ...prev, insuranceCompanyId: e.target.value }))}
                     className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
                   >
-                    <option value="">Select Insurance Company</option>
+                    <option value="">{t('insurance.detail.create.selectInsurer')}</option>
                     {insuranceCompanies.map(ic => (
                       <option key={ic.id} value={ic.id}>
                         {ic.shortName ? `${ic.shortName} - ${ic.name}` : ic.name}
@@ -1682,7 +1715,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium text-pp-fg-soft mb-1">Incident Date</label>
+                  <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('insurance.detail.incidentDate')}</label>
                   <input
                     type="date"
                     value={createFormData.incidentDate}
@@ -1692,73 +1725,73 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium text-pp-fg-soft mb-1">Policy Number</label>
+                  <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('insurance.detail.create.policyNumber')}</label>
                   <input
                     type="text"
                     value={createFormData.policyNumber}
                     onChange={(e) => setCreateFormData(prev => ({ ...prev, policyNumber: e.target.value }))}
                     className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-2 focus:ring-pp-ring placeholder:text-pp-fg-muted"
-                    placeholder="Insurance policy number"
+                    placeholder={t('insurance.detail.create.policyPlaceholder')}
                   />
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium text-pp-fg-soft mb-1">Claim Number</label>
+                  <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('insurance.detail.create.claimNumber')}</label>
                   <input
                     type="text"
                     value={createFormData.claimNumber}
                     onChange={(e) => setCreateFormData(prev => ({ ...prev, claimNumber: e.target.value }))}
                     className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-2 focus:ring-pp-ring placeholder:text-pp-fg-muted"
-                    placeholder="Insurance claim number"
+                    placeholder={t('insurance.detail.create.claimPlaceholder')}
                   />
                 </div>
               </div>
 
               {/* Assessor Section */}
               <div className="mt-4 border-t border-pp-border pt-4">
-                <h4 className="text-sm font-medium mb-3 text-pp-fg-soft">Assessor Details (Optional)</h4>
+                <h4 className="text-sm font-medium mb-3 text-pp-fg-soft">{t('insurance.detail.create.assessorOptional')}</h4>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-sm font-medium text-pp-fg-soft mb-1">Select Assessor</label>
+                    <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('insurance.detail.create.selectAssessor')}</label>
                     <select
                       value={createFormData.assessorId}
                       onChange={(e) => handleCreateAssessorSelect(e.target.value)}
                       className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
                     >
-                      <option value="">-- New Assessor --</option>
+                      <option value="">{t('insurance.detail.assessor.new')}</option>
                       {filteredCreateAssessors.map(a => (
                         <option key={a.id} value={a.id}>{a.name}</option>
                       ))}
                     </select>
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-pp-fg-soft mb-1">Name</label>
+                    <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('insurance.detail.assessor.name')}</label>
                     <input
                       type="text"
                       value={createFormData.assessorName}
                       onChange={(e) => setCreateFormData(prev => ({ ...prev, assessorName: e.target.value, assessorId: '' }))}
                       className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-2 focus:ring-pp-ring placeholder:text-pp-fg-muted"
-                      placeholder="Assessor name"
+                      placeholder={t('insurance.detail.assessor.namePlaceholder')}
                     />
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-pp-fg-soft mb-1">Phone</label>
+                    <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('insurance.detail.assessor.phone')}</label>
                     <input
                       type="tel"
                       value={createFormData.assessorPhone}
                       onChange={(e) => setCreateFormData(prev => ({ ...prev, assessorPhone: e.target.value }))}
                       className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-2 focus:ring-pp-ring placeholder:text-pp-fg-muted"
-                      placeholder="Phone number"
+                      placeholder={t('insurance.detail.assessor.phonePlaceholder')}
                     />
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-pp-fg-soft mb-1">Email</label>
+                    <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('insurance.detail.assessor.email')}</label>
                     <input
                       type="email"
                       value={createFormData.assessorEmail}
                       onChange={(e) => setCreateFormData(prev => ({ ...prev, assessorEmail: e.target.value }))}
                       className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-2 focus:ring-pp-ring placeholder:text-pp-fg-muted"
-                      placeholder="Email address"
+                      placeholder={t('insurance.detail.assessor.emailPlaceholder')}
                     />
                   </div>
                 </div>
@@ -1769,21 +1802,21 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
           {/* Notes / Incident Description */}
           <div>
             <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-              {createFormData.estimateType === 'insurance' ? 'Incident Description' : 'Notes'}
+              {createFormData.estimateType === 'insurance' ? t('insurance.detail.incidentDescription') : t('insurance.detail.notes')}
             </label>
             <textarea
               value={createFormData.incidentDescription}
               onChange={(e) => setCreateFormData(prev => ({ ...prev, incidentDescription: e.target.value }))}
               className="w-full px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-2 focus:ring-pp-ring placeholder:text-pp-fg-muted"
               rows={4}
-              placeholder={createFormData.estimateType === 'insurance' ? 'Describe the accident or incident...' : 'Add any notes...'}
+              placeholder={createFormData.estimateType === 'insurance' ? t('insurance.detail.describeIncident') : t('insurance.detail.create.notesPlaceholder')}
             />
           </div>
 
           {/* Info box */}
           <div className="bg-pp-info-soft border border-pp-info rounded p-3">
             <p className="text-sm text-pp-info">
-              Estimate items (parts, labor, paint) can be added after creating the estimate.
+              {t('insurance.detail.create.itemsHelp')}
             </p>
           </div>
 
@@ -1793,7 +1826,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
               href={`/c/${slug}/insurance-estimates`}
               className="min-h-[44px] xl:min-h-0 inline-flex items-center justify-center px-4 py-2 border border-pp-border-strong rounded text-pp-fg-soft hover:bg-pp-surface-2"
             >
-              Cancel
+              {t('insurance.detail.action.cancel')}
             </Link>
             <button
               type="button"
@@ -1801,7 +1834,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
               disabled={creating}
               className="min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50"
             >
-              {creating ? 'Creating...' : 'Create Estimate'}
+              {creating ? t('insurance.detail.create.creating') : t('insurance.detail.create.create')}
             </button>
           </div>
         </div>
@@ -1816,7 +1849,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
           title={
             <span className="flex items-center gap-2 text-pp-warning">
               <AlertTriangle size={20} />
-              Vehicle Ownership Mismatch
+              {t('insurance.detail.create.ownershipMismatch')}
             </span>
           }
           size="sm"
@@ -1824,10 +1857,10 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
           {createMismatchInfo && (
             <>
               <p className="text-pp-fg-soft mb-4">
-                This vehicle belongs to <strong>&quot;{createMismatchInfo.vehicleOwnerName}&quot;</strong>, not the selected customer.
+                {t.rich('insurance.detail.create.belongsToOwner', { name: createMismatchInfo.vehicleOwnerName, owner: (chunks) => <strong>{chunks}</strong> })}
               </p>
               <p className="text-sm text-pp-fg-muted mb-6">
-                Do you want to proceed with the selected customer, or use the vehicle owner as the customer?
+                {t('insurance.detail.create.ownershipQuestion')}
               </p>
               <div className="flex flex-col gap-2">
                 <Button
@@ -1836,7 +1869,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                   onClick={handleCreateMismatchConfirm}
                   className="h-auto min-h-[44px] xl:min-h-0 w-full px-4 py-2 bg-pp-warning text-pp-primary-fg hover:bg-pp-warning active:bg-pp-warning"
                 >
-                  Proceed with Selected Customer
+                  {t('insurance.detail.create.proceedWithCustomer')}
                 </Button>
                 <Button
                   type="button"
@@ -1844,7 +1877,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                   onClick={handleCreateMismatchUseOwner}
                   className="h-auto min-h-[44px] xl:min-h-0 w-full px-4 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
                 >
-                  Use Vehicle Owner ({createMismatchInfo.vehicleOwnerName})
+                  {t('insurance.detail.create.useOwner', { name: createMismatchInfo.vehicleOwnerName })}
                 </Button>
                 <Button
                   type="button"
@@ -1855,7 +1888,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                   }}
                   className="h-auto min-h-[44px] xl:min-h-0 w-full px-4 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg-soft shadow-none hover:bg-pp-surface-2 active:bg-pp-surface-3"
                 >
-                  Cancel
+                  {t('insurance.detail.action.cancel')}
                 </Button>
               </div>
             </>
@@ -1888,10 +1921,10 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
   }
 
   if (!estimate) {
-    return <div className="text-center py-8 text-pp-fg-muted">Estimate not found</div>
+    return <div className="text-center py-8 text-pp-fg-muted">{t('insurance.detail.feedback.notFound')}</div>
   }
 
-  const config = statusConfig[estimate.status] || statusConfig.draft
+  const config = Object.hasOwn(statusConfig, estimate.status) ? statusConfig[estimate.status] : statusConfig.draft
   const StatusIcon = config.icon
   const isInsuranceEstimate = estimate.estimateType === 'insurance'
   const hasUnreviewedItems = estimate.items.some(i => i.status === 'requires_reinspection' || i.status === 'pending')
@@ -1951,7 +1984,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
       <div className="mb-6">
         <Link href={`/c/${tenantSlug}/insurance-estimates`} className="inline-flex items-center gap-2 min-h-[44px] xl:min-h-0 text-pp-fg-soft hover:text-pp-fg mb-4">
           <ArrowLeft size={20} className="rtl:-scale-x-100" />
-          Back to Estimates
+          {t('insurance.detail.back')}
         </Link>
 
         <div className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-3">
@@ -1959,17 +1992,17 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
             <div className="flex flex-wrap items-center gap-3">
               <h1 className="text-2xl font-bold text-pp-fg"><bdi dir="ltr">{estimate.estimateNo}</bdi></h1>
               <span className={`text-xs px-2 py-0.5 rounded ${isInsuranceEstimate ? 'bg-pp-info-soft text-pp-info' : 'bg-pp-surface-2 text-pp-fg-soft'}`}>
-                {isInsuranceEstimate ? 'Insurance' : 'Direct'}
+                {Object.hasOwn(estimateTypeKeys, estimate.estimateType) ? t(estimateTypeKeys[estimate.estimateType]) : estimate.estimateType}
               </span>
               {estimate.revisionNumber > 1 && (
                 <span className="text-sm bg-pp-info-soft text-pp-info px-2.5 py-1 rounded-full font-medium flex items-center gap-1">
                   <FileText size={12} />
-                  Revision {estimate.revisionNumber}
+                  {t('insurance.detail.revision.number', { number: formatInteger(estimate.revisionNumber) })}
                 </span>
               )}
             </div>
             <p className="text-pp-fg-muted text-sm mt-1">
-              Created {formatting.formatDateTime(estimate.createdAt)}
+              {t('insurance.detail.created', { date: formatting.formatDateTime(estimate.createdAt) })}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 sm:gap-3">
@@ -1984,23 +2017,23 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                 }`}
               >
                 {updating ? (
-                  <><div className="w-3 h-3 border-2 border-pp-info border-t-transparent rounded-full animate-spin" /> Saving...</>
+                  <><div className="w-3 h-3 border-2 border-pp-info border-t-transparent rounded-full animate-spin" /> {t('insurance.detail.saving')}</>
                 ) : (
                   <><CheckCircle size={12} className={justSaved ? 'animate-bounce' : ''} />
-                    {justSaved ? 'Saved!' : canReviewItems || canReviewUnreviewedOnly ? 'Review Saved' : 'Draft Saved'}</>
+                    {justSaved ? t('insurance.detail.saved') : canReviewItems || canReviewUnreviewedOnly ? t('insurance.detail.reviewSaved') : t('insurance.detail.draftSaved')}</>
                 )}
               </span>
             )}
             <span className={`inline-flex items-center gap-1 px-3 py-1 text-sm font-medium rounded-full ${config.bgColor} ${config.color}`}>
               <StatusIcon size={14} />
-              {config.label}
+              {Object.hasOwn(statusConfig, estimate.status) ? t(config.labelKey) : estimate.status}
             </span>
           </div>
         </div>
         {estimate.status === 'cancelled' && estimate.cancellationReason && (
           <div className="mt-2 p-3 bg-pp-danger-soft border border-pp-danger rounded">
             <p className="text-sm text-pp-danger">
-              <span className="font-medium">Cancellation Reason:</span> {estimate.cancellationReason}
+              <span className="font-medium">{t('insurance.detail.cancellationReason')}</span> {estimate.cancellationReason}
             </p>
           </div>
         )}
@@ -2012,10 +2045,13 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
           <div className="flex items-center gap-3">
             <Wrench className="text-pp-info shrink-0" size={20} />
             <span className="text-pp-info">
-              This estimate was converted to work order{' '}
-              <Link href={`/c/${tenantSlug}/work-orders/${estimate.workOrder.id}`} className="font-medium underline hover:text-pp-fg">
-                <bdi dir="ltr">{estimate.workOrder.orderNo}</bdi>
-              </Link>
+              {t.rich('insurance.detail.conversion.workOrderLink', {
+                order: () => (
+                  <Link href={`/c/${tenantSlug}/work-orders/${estimate.workOrder!.id}`} className="font-medium underline hover:text-pp-fg">
+                    <bdi dir="ltr">{estimate.workOrder!.orderNo}</bdi>
+                  </Link>
+                ),
+              })}
             </span>
           </div>
         </div>
@@ -2028,10 +2064,10 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
             <AlertCircle className="text-pp-warning shrink-0" size={20} />
             <div>
               <span className="text-pp-warning font-medium">
-                {estimate.items.filter(i => i.status === 'requires_reinspection' || i.status === 'pending').length} item(s) still need review
+                {t('insurance.detail.review.stillNeedReview', countValues(estimate.items.filter(i => i.status === 'requires_reinspection' || i.status === 'pending').length))}
               </span>
               <p className="text-pp-warning text-sm mt-1">
-                Update pending/re-inspection items. Work order can be created once all items are reviewed.
+                {t('insurance.detail.review.updateUnreviewed')}
               </p>
             </div>
           </div>
@@ -2048,7 +2084,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
               <div>
                 <h3 className="text-sm font-medium text-pp-fg-muted mb-2 flex items-center gap-2">
                   <User size={16} />
-                  Customer
+                  {t('insurance.detail.customer')}
                 </h3>
                 {estimate.customer ? (
                   <div>
@@ -2057,18 +2093,18 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                     {/* X5: Show customer credit balance */}
                     {parseFloat(estimate.customer.balance || '0') !== 0 && (
                       <p className={`text-sm font-medium ${parseFloat(estimate.customer.balance || '0') > 0 ? 'text-pp-success' : 'text-pp-danger'}`}>
-                        Credit: <bdi>{formatCurrencyWithSymbol(estimate.customer.balance || '0', currency, moneyLocale)}</bdi>
+                        {t.rich('insurance.detail.credit', { value: formatCurrencyWithSymbol(estimate.customer.balance || '0', currency, moneyLocale), amount: (chunks) => <bdi>{chunks}</bdi> })}
                       </p>
                     )}
                   </div>
                 ) : (
-                  <p className="text-pp-fg-muted">No customer assigned</p>
+                  <p className="text-pp-fg-muted">{t('insurance.detail.noCustomer')}</p>
                 )}
               </div>
               <div>
                 <h3 className="text-sm font-medium text-pp-fg-muted mb-2 flex items-center gap-2">
                   <Car size={16} />
-                  Vehicle
+                  {t('insurance.detail.vehicle')}
                 </h3>
                 {estimate.vehicle ? (
                   <div>
@@ -2078,18 +2114,18 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                       {estimate.vehicle.make} {estimate.vehicle.model}
                     </p>
                     {estimate.odometerIn && (
-                      <p className="text-sm text-pp-fg-soft">Odometer: <bdi>{formatting.formatQuantity(estimate.odometerIn)}</bdi> km</p>
+                      <p className="text-sm text-pp-fg-soft">{t.rich('insurance.detail.odometer', { number: formatting.formatQuantity(estimate.odometerIn), distance: (chunks) => <bdi>{chunks}</bdi> })}</p>
                     )}
                   </div>
                 ) : (
-                  <p className="text-pp-fg-muted">No vehicle assigned</p>
+                  <p className="text-pp-fg-muted">{t('insurance.detail.noVehicle')}</p>
                 )}
               </div>
             </div>
             {(estimate.incidentDescription || canEditDescription) && (
               <div className="mt-4 pt-4 border-t border-pp-border">
                 <h3 className="text-sm font-medium text-pp-fg-muted mb-1 flex items-center justify-between">
-                  {estimate.estimateType === 'direct' ? 'Notes' : 'Incident Description'}
+                  {estimate.estimateType === 'direct' ? t('insurance.detail.notes') : t('insurance.detail.incidentDescription')}
                   {canEditDescription && !editingDescription && (
                     <button
                       onClick={() => {
@@ -2098,7 +2134,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                       }}
                       className="min-h-[44px] xl:min-h-0 px-2 text-xs text-pp-accent hover:text-pp-accent-hover"
                     >
-                      {estimate.incidentDescription ? 'Edit' : 'Add'}
+                      {estimate.incidentDescription ? t('insurance.detail.action.edit') : t('insurance.detail.action.add')}
                     </button>
                   )}
                 </h3>
@@ -2109,7 +2145,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                       onChange={(e) => setDescriptionValue(e.target.value)}
                       className="w-full px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded text-sm focus:outline-none focus:ring-2 focus:ring-pp-ring placeholder:text-pp-fg-muted"
                       rows={3}
-                      placeholder={estimate.estimateType === 'direct' ? 'Enter notes...' : 'Describe the accident or incident...'}
+                      placeholder={estimate.estimateType === 'direct' ? t('insurance.detail.enterNotes') : t('insurance.detail.describeIncident')}
                     />
                     <div className="flex gap-2">
                       <button
@@ -2117,18 +2153,18 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                         disabled={processing}
                         className="min-h-[44px] xl:min-h-0 px-3 py-1 bg-pp-primary text-pp-primary-fg rounded text-sm hover:bg-pp-primary-hover disabled:opacity-50"
                       >
-                        Save
+                        {t('insurance.detail.action.save')}
                       </button>
                       <button
                         onClick={() => setEditingDescription(false)}
                         className="min-h-[44px] xl:min-h-0 px-3 py-1 border border-pp-border-strong text-pp-fg-soft rounded text-sm hover:bg-pp-surface-2"
                       >
-                        Cancel
+                        {t('insurance.detail.action.cancel')}
                       </button>
                     </div>
                   </div>
                 ) : (
-                  <p className="text-pp-fg-soft">{estimate.incidentDescription || <span className="text-pp-fg-muted">No description added</span>}</p>
+                  <p className="text-pp-fg-soft">{estimate.incidentDescription || <span className="text-pp-fg-muted">{t('insurance.detail.noDescription')}</span>}</p>
                 )}
               </div>
             )}
@@ -2139,8 +2175,8 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
             <div className="bg-pp-info-soft border border-pp-info rounded p-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
-                  <h3 className="font-medium text-pp-info">Quick Start with Template</h3>
-                  <p className="text-sm text-pp-info">Apply a pre-defined template to add common items</p>
+                  <h3 className="font-medium text-pp-info">{t('insurance.detail.template.title')}</h3>
+                  <p className="text-sm text-pp-info">{t('insurance.detail.template.help')}</p>
                 </div>
                 <div className="flex items-center gap-2">
                   <select
@@ -2153,15 +2189,15 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                     disabled={applyingTemplate}
                     className="min-h-[44px] xl:min-h-0 w-full sm:w-auto px-3 py-2 border border-pp-border-strong rounded bg-pp-surface text-pp-fg text-sm focus:outline-none focus:ring-2 focus:ring-pp-ring"
                   >
-                    <option value="">Select a template...</option>
-                    {templates.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name} ({(t.itemsTemplate as unknown[]).length} items)
+                    <option value="">{t('insurance.detail.template.select')}</option>
+                    {templates.map((template) => (
+                      <option key={template.id} value={template.id}>
+                        {t('insurance.detail.template.option', { name: template.name, ...countValues((template.itemsTemplate as unknown[]).length) })}
                       </option>
                     ))}
                   </select>
                   {applyingTemplate && (
-                    <span className="text-sm text-pp-info">Applying...</span>
+                    <span className="text-sm text-pp-info">{t('insurance.detail.template.applying')}</span>
                   )}
                 </div>
               </div>
@@ -2173,7 +2209,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
             <div className="p-4 border-b border-pp-border flex flex-wrap justify-between items-center gap-2 bg-pp-surface">
               <h3 className="font-medium text-pp-fg flex items-center gap-2">
                 <Wrench size={18} />
-                Services
+                {t('insurance.detail.services.title')}
               </h3>
               {canEdit && (
                 <button
@@ -2181,7 +2217,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                   className="min-h-[44px] xl:min-h-0 text-sm text-pp-accent hover:text-pp-accent-hover flex items-center gap-1"
                 >
                   <Plus size={16} />
-                  Add Service
+                  {t('insurance.detail.services.add')}
                 </button>
               )}
             </div>
@@ -2198,8 +2234,8 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                         setPendingServiceTypeName(name)
                         setShowServiceTypeModal(true)
                       }}
-                      placeholder="Search service types..."
-                      createLabel="Add service type"
+                      placeholder={t('insurance.detail.services.search')}
+                      createLabel={t('insurance.detail.services.addType')}
                       displayValue={selectedServiceOption?.label || serviceFormData.description || ''}
                     />
                   </div>
@@ -2208,7 +2244,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                       type="number"
                       step="0.25"
                       min="0"
-                      placeholder="Hours"
+                      placeholder={t('insurance.detail.services.hours')}
                       value={serviceFormData.hours}
                       onChange={(e) => setServiceFormData({ ...serviceFormData, hours: e.target.value })}
                       className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded text-sm placeholder:text-pp-fg-muted"
@@ -2220,7 +2256,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                       type="number"
                       step={moneyInputStep(currency)}
                       min="0"
-                      placeholder="Rate"
+                      placeholder={t('insurance.detail.services.rate')}
                       value={serviceFormData.rate}
                       onChange={(e) => setServiceFormData({ ...serviceFormData, rate: e.target.value })}
                       className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded text-sm placeholder:text-pp-fg-muted"
@@ -2233,7 +2269,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                       disabled={processing}
                       className="min-h-[44px] xl:min-h-0 px-3 py-1 bg-pp-primary text-pp-primary-fg rounded text-sm hover:bg-pp-primary-hover disabled:opacity-50"
                     >
-                      Add
+                      {t('insurance.detail.action.add')}
                     </button>
                     <button
                       type="button"
@@ -2243,7 +2279,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                       }}
                       className="min-h-[44px] xl:min-h-0 px-3 py-1 border border-pp-border-strong text-pp-fg-soft rounded text-sm hover:bg-pp-surface-2"
                     >
-                      Cancel
+                      {t('insurance.detail.action.cancel')}
                     </button>
                   </div>
                 </form>
@@ -2252,23 +2288,23 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
 
             <div className="overflow-x-auto max-h-[340px] overflow-y-auto">
             <table className="w-full text-xs sm:text-sm">
-              <caption className="sr-only">Services for estimate</caption>
+              <caption className="sr-only">{t('insurance.detail.services.caption')}</caption>
               <thead className="bg-pp-surface-2 sticky top-0 z-10">
                 <tr>
-                  <th scope="col" className="px-4 py-2 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">Service</th>
-                  <th scope="col" className="px-4 py-2 text-end text-xs sm:text-sm font-medium text-pp-fg-soft">Hours</th>
-                  <th scope="col" className="px-4 py-2 text-end text-xs sm:text-sm font-medium text-pp-fg-soft">Rate</th>
-                  <th scope="col" className="px-4 py-2 text-end text-xs sm:text-sm font-medium text-pp-fg-soft">Amount</th>
-                  <th scope="col" className="px-4 py-2 text-center text-xs sm:text-sm font-medium text-pp-fg-soft">Status</th>
-                  {showApprovedColumn && <th scope="col" className="px-4 py-2 text-end text-xs sm:text-sm font-medium text-pp-fg-soft">Approved</th>}
-                  {(canEdit || canReviewItems || canReviewUnreviewedOnly) && <th scope="col" className="px-4 py-2 w-10"><span className="sr-only">Actions</span></th>}
+                  <th scope="col" className="px-4 py-2 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">{t('insurance.detail.services.service')}</th>
+                  <th scope="col" className="px-4 py-2 text-end text-xs sm:text-sm font-medium text-pp-fg-soft">{t('insurance.detail.services.hours')}</th>
+                  <th scope="col" className="px-4 py-2 text-end text-xs sm:text-sm font-medium text-pp-fg-soft">{t('insurance.detail.services.rate')}</th>
+                  <th scope="col" className="px-4 py-2 text-end text-xs sm:text-sm font-medium text-pp-fg-soft">{t('insurance.detail.columns.amount')}</th>
+                  <th scope="col" className="px-4 py-2 text-center text-xs sm:text-sm font-medium text-pp-fg-soft">{t('insurance.detail.columns.status')}</th>
+                  {showApprovedColumn && <th scope="col" className="px-4 py-2 text-end text-xs sm:text-sm font-medium text-pp-fg-soft">{t('insurance.detail.columns.approved')}</th>}
+                  {(canEdit || canReviewItems || canReviewUnreviewedOnly) && <th scope="col" className="px-4 py-2 w-10"><span className="sr-only">{t('insurance.detail.columns.actions')}</span></th>}
                 </tr>
               </thead>
               <tbody>
                 {estimate.items.filter(i => i.itemType === 'service').length === 0 ? (
                   <tr>
                     <td colSpan={showApprovedColumn ? 7 : canEdit ? 6 : 5} className="px-4 py-4 text-center text-pp-fg-muted">
-                      No services added
+                      {t('insurance.detail.services.empty')}
                     </td>
                   </tr>
                 ) : (
@@ -2282,12 +2318,12 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                       <td className="px-4 py-2">
                         <div>
                           <div className="flex items-center gap-2">
-                            {item.serviceType?.name || item.description || 'Service'}
+                            {item.serviceType?.name || item.description || t('insurance.detail.services.service')}
                             {item.convertedToWorkOrderId && (
-                              <span className="px-1.5 py-0.5 text-xs bg-pp-success-soft text-pp-success rounded">Converted</span>
+                              <span className="px-1.5 py-0.5 text-xs bg-pp-success-soft text-pp-success rounded">{t('insurance.detail.conversion.converted')}</span>
                             )}
                             {item.conversionSkippedReason && !item.convertedToWorkOrderId && (
-                              <span className="px-1.5 py-0.5 text-xs bg-pp-warning-soft text-pp-warning rounded" title={item.conversionSkippedReason}>Pending</span>
+                              <span className="px-1.5 py-0.5 text-xs bg-pp-warning-soft text-pp-warning rounded" title={item.conversionSkippedReason}>{t('insurance.detail.itemStatus.pending')}</span>
                             )}
                           </div>
                           {item.conversionSkippedReason && !item.convertedToWorkOrderId && (
@@ -2297,7 +2333,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                             <div className="mt-1">
                               <input
                                 type="text"
-                                placeholder={currentStatus === 'rejected' ? "Rejection reason..." : "Assessor notes..."}
+                                placeholder={currentStatus === 'rejected' ? t('insurance.detail.review.rejectionPlaceholder') : t('insurance.detail.review.assessorNotesPlaceholder')}
                                 defaultValue={item.assessorNotes || ''}
                                 onChange={(e) => handleItemReviewChange(item.id, 'assessorNotes', e.target.value)}
                                 onBlur={() => handleSaveItemReview(item.id)}
@@ -2307,7 +2343,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                           )}
                           {!canReviewThisItem && item.assessorNotes && (
                             <p className={`text-xs mt-1 ${item.status === 'rejected' ? 'text-pp-danger' : 'text-pp-info'}`}>
-                              {item.status === 'rejected' ? 'Reason' : 'Note'}: {item.assessorNotes}
+                              {t(item.status === 'rejected' ? 'insurance.detail.review.reason' : 'insurance.detail.review.note', { note: item.assessorNotes })}
                             </p>
                           )}
                         </div>
@@ -2376,26 +2412,27 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                             }}
                             className={`px-2 py-1 text-xs font-medium rounded border border-pp-border-strong ${itemStatusColors[currentStatus]}`}
                           >
+                            {!Object.hasOwn(itemStatusKeys, currentStatus) && <option value={currentStatus}>{currentStatus}</option>}
                             {canReviewUnreviewedOnly ? (
                               <>
-                                <option value="requires_reinspection">Re-inspection</option>
-                                <option value="approved">Approved</option>
-                                <option value="price_adjusted">Price Adjusted</option>
-                                <option value="rejected">Rejected</option>
+                                <option value="requires_reinspection">{t('insurance.detail.itemStatus.requires_reinspection')}</option>
+                                <option value="approved">{t('insurance.detail.itemStatus.approved')}</option>
+                                <option value="price_adjusted">{t('insurance.detail.itemStatus.price_adjusted')}</option>
+                                <option value="rejected">{t('insurance.detail.itemStatus.rejected')}</option>
                               </>
                             ) : (
                               <>
-                                <option value="pending">Pending</option>
-                                <option value="approved">Approved</option>
-                                <option value="price_adjusted">Price Adjusted</option>
-                                <option value="rejected">Rejected</option>
-                                <option value="requires_reinspection">Re-inspection</option>
+                                <option value="pending">{t('insurance.detail.itemStatus.pending')}</option>
+                                <option value="approved">{t('insurance.detail.itemStatus.approved')}</option>
+                                <option value="price_adjusted">{t('insurance.detail.itemStatus.price_adjusted')}</option>
+                                <option value="rejected">{t('insurance.detail.itemStatus.rejected')}</option>
+                                <option value="requires_reinspection">{t('insurance.detail.itemStatus.requires_reinspection')}</option>
                               </>
                             )}
                           </select>
                         ) : (
                           <span className={`px-2 py-1 text-xs font-medium rounded-full ${itemStatusColors[item.status]}`}>
-                            {itemStatusLabels[item.status] || item.status}
+                            {itemStatusLabel(item.status)}
                           </span>
                         )}
                       </td>
@@ -2435,7 +2472,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                                   }}
                                   className={`w-12 px-1 py-1 border rounded text-end text-xs ${!item.approvedAmount ? 'border-pp-danger bg-pp-danger-soft text-pp-fg' : 'border-pp-border-strong bg-pp-surface text-pp-fg'}`}
                                 />
-                                <span className="text-xs text-pp-fg-muted w-10">% off</span>
+                                <span className="text-xs text-pp-fg-muted w-10">{t('insurance.detail.discountUnit')}</span>
                               </div>
                               <div className="flex items-center justify-end gap-1">
                                 <input
@@ -2457,7 +2494,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                                   }}
                                   className={`w-24 px-1 py-1 border rounded text-end text-xs ${!item.approvedAmount ? 'border-pp-danger bg-pp-danger-soft text-pp-fg' : 'border-pp-border-strong bg-pp-surface text-pp-fg'}`}
                                 />
-                                <span className="text-xs text-pp-fg-muted">Total</span>
+                                <span className="text-xs text-pp-fg-muted">{t('insurance.detail.columns.total')}</span>
                               </div>
                             </div>
                           )}
@@ -2465,7 +2502,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                             <div className="text-end">
                               {item.status === 'price_adjusted' && item.approvedAmount && (
                                 <span className="text-xs text-pp-warning block">
-                                  {formatting.formatQuantity(markdownPercent(item.approvedAmount, item.originalAmount), { maximumFractionDigits: 0 })}% off
+                                  {t('insurance.detail.discount', { number: formatting.formatQuantity(markdownPercent(item.approvedAmount, item.originalAmount), { maximumFractionDigits: 0 }) })}
                                 </span>
                               )}
                               <span className="text-pp-success text-sm"><bdi>{displayMoney(item.approvedAmount || item.originalAmount, currency)}</bdi></span>
@@ -2477,7 +2514,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                         <td className="px-4 py-2">
                           <button
                             onClick={() => setRemoveItemConfirm({ open: true, id: item.id })}
-                            aria-label={`Remove ${item.serviceType?.name || 'service'}`}
+                            aria-label={item.serviceType?.name ? t('insurance.detail.services.remove', { name: item.serviceType.name }) : t('insurance.detail.services.removeUnnamed')}
                             className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-danger hover:bg-pp-danger-soft rounded"
                           >
                             <Trash2 size={16} />
@@ -2499,7 +2536,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
               <div className="flex flex-wrap items-center gap-4">
                 <h3 className="font-medium text-pp-fg flex items-center gap-2">
                   <FileText size={18} />
-                  Parts
+                  {t('insurance.detail.parts.title')}
                 </h3>
                 {/* Hold Stock checkbox - only show when editable */}
                 {!['work_order_created', 'cancelled'].includes(estimate.status) && (
@@ -2518,19 +2555,19 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                           const data = await res.json()
                           if (!res.ok) {
                             // Show error message from API (e.g., insufficient stock)
-                            toast.error(data.error || 'Failed to update stock hold setting')
+                            toast.error(data.error || t('insurance.detail.feedback.updateStockHoldFailed'))
                             return
                           }
                           setEstimate({ ...estimate, holdStock: newHoldStock })
-                          toast.success(newHoldStock ? 'Stock reserved for this estimate' : 'Stock reservation released')
+                          toast.success(newHoldStock ? t('insurance.detail.feedback.stockReserved') : t('insurance.detail.feedback.stockReleased'))
                         } catch {
-                          toast.error('Failed to update stock hold setting')
+                          toast.error(t('insurance.detail.feedback.updateStockHoldFailed'))
                         }
                       }}
                       className="w-4 h-4 rounded border-pp-border-strong text-pp-accent focus:ring-pp-ring"
                     />
-                    <span>Reserve Stock</span>
-                    <span className="text-pp-fg-muted text-xs" title="When enabled, parts in this estimate will be reserved from available stock">(i)</span>
+                    <span>{t('insurance.detail.parts.reserve')}</span>
+                    <span className="text-pp-fg-muted text-xs" title={t('insurance.detail.parts.reserveHelp')}>{t('insurance.detail.parts.reserveIndicator')}</span>
                   </label>
                 )}
               </div>
@@ -2540,7 +2577,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                   className="min-h-[44px] xl:min-h-0 text-sm text-pp-accent hover:text-pp-accent-hover flex items-center gap-1"
                 >
                   <Plus size={16} />
-                  Add Part
+                  {t('insurance.detail.parts.add')}
                 </button>
               )}
             </div>
@@ -2557,8 +2594,8 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                         setPendingItemName(name)
                         setShowItemModal(true)
                       }}
-                      placeholder="Search parts..."
-                      createLabel="Add part/item"
+                      placeholder={t('insurance.detail.parts.search')}
+                      createLabel={t('insurance.detail.parts.addItem')}
                       displayValue={selectedItemOption?.label || ''}
                     />
                   </div>
@@ -2567,7 +2604,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                       type="number"
                       step="1"
                       min="1"
-                      placeholder="Qty"
+                      placeholder={t('insurance.detail.parts.quantity')}
                       value={partFormData.quantity}
                       onChange={(e) => setPartFormData({ ...partFormData, quantity: e.target.value })}
                       className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded text-sm placeholder:text-pp-fg-muted"
@@ -2579,7 +2616,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                       type="number"
                       step={moneyInputStep(currency)}
                       min="0"
-                      placeholder="Unit Price"
+                      placeholder={t('insurance.detail.parts.unitPrice')}
                       value={partFormData.unitPrice}
                       onChange={(e) => setPartFormData({ ...partFormData, unitPrice: e.target.value })}
                       className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded text-sm placeholder:text-pp-fg-muted"
@@ -2592,7 +2629,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                       disabled={processing}
                       className="min-h-[44px] xl:min-h-0 px-3 py-1 bg-pp-primary text-pp-primary-fg rounded text-sm hover:bg-pp-primary-hover disabled:opacity-50"
                     >
-                      Add
+                      {t('insurance.detail.action.add')}
                     </button>
                     <button
                       type="button"
@@ -2602,7 +2639,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                       }}
                       className="min-h-[44px] xl:min-h-0 px-3 py-1 border border-pp-border-strong text-pp-fg-soft rounded text-sm hover:bg-pp-surface-2"
                     >
-                      Cancel
+                      {t('insurance.detail.action.cancel')}
                     </button>
                   </div>
                 </form>
@@ -2611,23 +2648,23 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
 
             <div className="overflow-x-auto max-h-[340px] overflow-y-auto">
             <table className="w-full text-xs sm:text-sm">
-              <caption className="sr-only">Parts for estimate</caption>
+              <caption className="sr-only">{t('insurance.detail.parts.caption')}</caption>
               <thead className="bg-pp-surface-2 sticky top-0 z-10">
                 <tr>
-                  <th scope="col" className="px-4 py-2 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">Part</th>
-                  <th scope="col" className="px-4 py-2 text-end text-xs sm:text-sm font-medium text-pp-fg-soft">Qty</th>
-                  <th scope="col" className="px-4 py-2 text-end text-xs sm:text-sm font-medium text-pp-fg-soft">Price</th>
-                  <th scope="col" className="px-4 py-2 text-end text-xs sm:text-sm font-medium text-pp-fg-soft">Total</th>
-                  <th scope="col" className="px-4 py-2 text-center text-xs sm:text-sm font-medium text-pp-fg-soft">Status</th>
-                  {showApprovedColumn && <th scope="col" className="px-4 py-2 text-end text-xs sm:text-sm font-medium text-pp-fg-soft">Approved</th>}
-                  {(canEdit || canReviewItems || canReviewUnreviewedOnly) && <th scope="col" className="px-4 py-2 w-10"><span className="sr-only">Actions</span></th>}
+                  <th scope="col" className="px-4 py-2 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">{t('insurance.detail.parts.part')}</th>
+                  <th scope="col" className="px-4 py-2 text-end text-xs sm:text-sm font-medium text-pp-fg-soft">{t('insurance.detail.parts.quantity')}</th>
+                  <th scope="col" className="px-4 py-2 text-end text-xs sm:text-sm font-medium text-pp-fg-soft">{t('insurance.detail.parts.price')}</th>
+                  <th scope="col" className="px-4 py-2 text-end text-xs sm:text-sm font-medium text-pp-fg-soft">{t('insurance.detail.columns.total')}</th>
+                  <th scope="col" className="px-4 py-2 text-center text-xs sm:text-sm font-medium text-pp-fg-soft">{t('insurance.detail.columns.status')}</th>
+                  {showApprovedColumn && <th scope="col" className="px-4 py-2 text-end text-xs sm:text-sm font-medium text-pp-fg-soft">{t('insurance.detail.columns.approved')}</th>}
+                  {(canEdit || canReviewItems || canReviewUnreviewedOnly) && <th scope="col" className="px-4 py-2 w-10"><span className="sr-only">{t('insurance.detail.columns.actions')}</span></th>}
                 </tr>
               </thead>
               <tbody>
                 {parts.length === 0 ? (
                   <tr>
                     <td colSpan={showApprovedColumn ? 7 : canEdit ? 6 : 5} className="px-4 py-4 text-center text-pp-fg-muted">
-                      No parts added
+                      {t('insurance.detail.parts.empty')}
                     </td>
                   </tr>
                 ) : (
@@ -2641,12 +2678,12 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                         <td className="px-4 py-2">
                           <div>
                             <div className="flex items-center gap-2">
-                              {item.item ? formatItemLabel(item.item, businessType) : (item.partName || 'Part')}
+                              {item.item ? formatItemLabel(item.item, businessType) : (item.partName || t('insurance.detail.parts.part'))}
                               {item.convertedToWorkOrderId && (
-                                <span className="px-1.5 py-0.5 text-xs bg-pp-success-soft text-pp-success rounded">Converted</span>
+                                <span className="px-1.5 py-0.5 text-xs bg-pp-success-soft text-pp-success rounded">{t('insurance.detail.conversion.converted')}</span>
                               )}
                               {item.conversionSkippedReason && !item.convertedToWorkOrderId && (
-                                <span className="px-1.5 py-0.5 text-xs bg-pp-warning-soft text-pp-warning rounded" title={item.conversionSkippedReason}>Pending</span>
+                                <span className="px-1.5 py-0.5 text-xs bg-pp-warning-soft text-pp-warning rounded" title={item.conversionSkippedReason}>{t('insurance.detail.itemStatus.pending')}</span>
                               )}
                             </div>
                             {item.conversionSkippedReason && !item.convertedToWorkOrderId && (
@@ -2656,7 +2693,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                               <div className="mt-1">
                                 <input
                                   type="text"
-                                  placeholder={currentStatus === 'rejected' ? "Rejection reason..." : "Assessor notes..."}
+                                  placeholder={currentStatus === 'rejected' ? t('insurance.detail.review.rejectionPlaceholder') : t('insurance.detail.review.assessorNotesPlaceholder')}
                                   defaultValue={item.assessorNotes || ''}
                                   onChange={(e) => handleItemReviewChange(item.id, 'assessorNotes', e.target.value)}
                                   onBlur={() => handleSaveItemReview(item.id)}
@@ -2666,7 +2703,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                             )}
                             {!canReviewThisItem && item.assessorNotes && (
                               <p className={`text-xs mt-1 ${item.status === 'rejected' ? 'text-pp-danger' : 'text-pp-info'}`}>
-                                {item.status === 'rejected' ? 'Reason' : 'Note'}: {item.assessorNotes}
+                                {t(item.status === 'rejected' ? 'insurance.detail.review.reason' : 'insurance.detail.review.note', { note: item.assessorNotes })}
                               </p>
                             )}
                           </div>
@@ -2734,26 +2771,27 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                               }}
                               className={`px-2 py-1 text-xs font-medium rounded border border-pp-border-strong ${itemStatusColors[currentStatus]}`}
                             >
+                              {!Object.hasOwn(itemStatusKeys, currentStatus) && <option value={currentStatus}>{currentStatus}</option>}
                               {canReviewUnreviewedOnly ? (
                                 <>
-                                  <option value="requires_reinspection">Re-inspection</option>
-                                  <option value="approved">Approved</option>
-                                  <option value="price_adjusted">Price Adjusted</option>
-                                  <option value="rejected">Rejected</option>
+                                  <option value="requires_reinspection">{t('insurance.detail.itemStatus.requires_reinspection')}</option>
+                                  <option value="approved">{t('insurance.detail.itemStatus.approved')}</option>
+                                  <option value="price_adjusted">{t('insurance.detail.itemStatus.price_adjusted')}</option>
+                                  <option value="rejected">{t('insurance.detail.itemStatus.rejected')}</option>
                                 </>
                               ) : (
                                 <>
-                                  <option value="pending">Pending</option>
-                                  <option value="approved">Approved</option>
-                                  <option value="price_adjusted">Price Adjusted</option>
-                                  <option value="rejected">Rejected</option>
-                                  <option value="requires_reinspection">Re-inspection</option>
+                                  <option value="pending">{t('insurance.detail.itemStatus.pending')}</option>
+                                  <option value="approved">{t('insurance.detail.itemStatus.approved')}</option>
+                                  <option value="price_adjusted">{t('insurance.detail.itemStatus.price_adjusted')}</option>
+                                  <option value="rejected">{t('insurance.detail.itemStatus.rejected')}</option>
+                                  <option value="requires_reinspection">{t('insurance.detail.itemStatus.requires_reinspection')}</option>
                                 </>
                               )}
                             </select>
                           ) : (
                             <span className={`px-2 py-1 text-xs font-medium rounded-full ${itemStatusColors[item.status]}`}>
-                              {itemStatusLabels[item.status] || item.status}
+                              {itemStatusLabel(item.status)}
                             </span>
                           )}
                         </td>
@@ -2793,7 +2831,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                                     }}
                                     className={`w-12 px-1 py-1 border rounded text-end text-xs ${!item.approvedAmount ? 'border-pp-danger bg-pp-danger-soft text-pp-fg' : 'border-pp-border-strong bg-pp-surface text-pp-fg'}`}
                                   />
-                                  <span className="text-xs text-pp-fg-muted w-10">% off</span>
+                                  <span className="text-xs text-pp-fg-muted w-10">{t('insurance.detail.discountUnit')}</span>
                                 </div>
                                 <div className="flex items-center justify-end gap-1">
                                   <input
@@ -2827,7 +2865,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                                     }}
                                     className={`w-20 px-1 py-1 border rounded text-end text-xs ${!item.approvedAmount ? 'border-pp-danger bg-pp-danger-soft text-pp-fg' : 'border-pp-border-strong bg-pp-surface text-pp-fg'}`}
                                   />
-                                  <span className="text-xs text-pp-fg-muted w-6">/ea</span>
+                                  <span className="text-xs text-pp-fg-muted w-6">{t('insurance.detail.parts.perUnit')}</span>
                                 </div>
                               </div>
                             )}
@@ -2835,7 +2873,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                               <div className="text-end">
                                 {item.status === 'price_adjusted' && item.approvedAmount && (
                                   <span className="text-xs text-pp-warning block">
-                                    {Math.round((1 - parseFloat(item.approvedAmount) / parseFloat(item.originalAmount)) * 100)}% off
+                                    {t('insurance.detail.discount', { number: Math.round((1 - parseFloat(item.approvedAmount) / parseFloat(item.originalAmount)) * 100) })}
                                   </span>
                                 )}
                                 <span className="text-pp-success text-sm"><bdi>{displayMoney(item.approvedAmount || item.originalAmount, currency)}</bdi></span>
@@ -2847,7 +2885,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                           <td className="px-4 py-2">
                             <button
                               onClick={() => setRemoveItemConfirm({ open: true, id: item.id })}
-                              aria-label={`Remove ${item.item?.name || 'part'}`}
+                              aria-label={item.item?.name ? t('insurance.detail.parts.remove', { name: item.item.name }) : t('insurance.detail.parts.removeUnnamed')}
                               className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-danger hover:bg-pp-danger-soft rounded"
                             >
                               <Trash2 size={16} />
@@ -2867,7 +2905,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
           {/* Insurance Remarks - Insurance Only */}
           {isInsuranceEstimate && estimate.insuranceRemarks && (
             <div className="bg-pp-warning-soft border border-pp-warning rounded p-4">
-              <h3 className="font-medium text-pp-warning mb-2">Insurance Remarks</h3>
+              <h3 className="font-medium text-pp-warning mb-2">{t('insurance.detail.review.insuranceRemarks')}</h3>
               <p className="text-pp-warning whitespace-pre-wrap">{estimate.insuranceRemarks}</p>
             </div>
           )}
@@ -2881,14 +2919,14 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
               <div className="flex items-center justify-between mb-3">
                 <h3 className="font-medium text-pp-fg flex items-center gap-2">
                   <User size={16} />
-                  Assessor
+                  {t('insurance.detail.assessor.title')}
                 </h3>
                 {canEditAssessor && !editingAssessor && (
                   <button
                     onClick={() => setEditingAssessor(true)}
                     className="min-h-[44px] xl:min-h-0 px-2 text-xs text-pp-accent hover:text-pp-accent-hover"
                   >
-                    {estimate.assessorName ? 'Edit' : 'Add'}
+                    {estimate.assessorName ? t('insurance.detail.action.edit') : t('insurance.detail.action.add')}
                   </button>
                 )}
               </div>
@@ -2900,7 +2938,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                     onChange={(e) => handleAssessorSelect(e.target.value)}
                     className="w-full min-h-[44px] xl:min-h-0 px-2 py-1.5 border border-pp-border-strong bg-pp-surface text-pp-fg rounded text-sm"
                   >
-                    <option value="">-- New Assessor --</option>
+                    <option value="">{t('insurance.detail.assessor.new')}</option>
                     {assessors
                       .filter(a => !estimate.insuranceCompany?.id || a.insuranceCompanyId === estimate.insuranceCompany.id || !a.insuranceCompanyId)
                       .map(a => (
@@ -2913,21 +2951,21 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                     type="text"
                     value={assessorForm.assessorName}
                     onChange={(e) => setAssessorForm({ ...assessorForm, assessorName: e.target.value })}
-                    placeholder="Name *"
+                    placeholder={t('insurance.detail.assessor.nameRequired')}
                     className="w-full min-h-[44px] xl:min-h-0 px-2 py-1.5 border border-pp-border-strong bg-pp-surface text-pp-fg rounded text-sm placeholder:text-pp-fg-muted"
                   />
                   <input
                     type="tel"
                     value={assessorForm.assessorPhone}
                     onChange={(e) => setAssessorForm({ ...assessorForm, assessorPhone: e.target.value })}
-                    placeholder="Phone"
+                    placeholder={t('insurance.detail.assessor.phone')}
                     className="w-full min-h-[44px] xl:min-h-0 px-2 py-1.5 border border-pp-border-strong bg-pp-surface text-pp-fg rounded text-sm placeholder:text-pp-fg-muted"
                   />
                   <input
                     type="email"
                     value={assessorForm.assessorEmail}
                     onChange={(e) => setAssessorForm({ ...assessorForm, assessorEmail: e.target.value })}
-                    placeholder="Email"
+                    placeholder={t('insurance.detail.assessor.email')}
                     className="w-full min-h-[44px] xl:min-h-0 px-2 py-1.5 border border-pp-border-strong bg-pp-surface text-pp-fg rounded text-sm placeholder:text-pp-fg-muted"
                   />
                   <div className="flex gap-2">
@@ -2936,7 +2974,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                       disabled={processing || !assessorForm.assessorName}
                       className="min-h-[44px] xl:min-h-0 flex-1 px-2 py-1.5 bg-pp-primary text-pp-primary-fg text-xs rounded hover:bg-pp-primary-hover disabled:opacity-50"
                     >
-                      {assessorForm.assessorId ? 'Save' : 'Save & Create'}
+                      {assessorForm.assessorId ? t('insurance.detail.action.save') : t('insurance.detail.assessor.saveAndCreate')}
                     </button>
                     <button
                       onClick={() => {
@@ -2950,7 +2988,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                       }}
                       className="min-h-[44px] xl:min-h-0 px-2 py-1.5 border border-pp-border-strong text-pp-fg-soft text-xs rounded hover:bg-pp-surface-2"
                     >
-                      Cancel
+                      {t('insurance.detail.action.cancel')}
                     </button>
                   </div>
                 </div>
@@ -2975,7 +3013,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                     )}
                   </div>
                 ) : (
-                  <p className="text-sm text-pp-fg-muted">No assessor assigned</p>
+                  <p className="text-sm text-pp-fg-muted">{t('insurance.detail.assessor.empty')}</p>
                 )
               )}
             </div>
@@ -2986,35 +3024,35 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
             <div className="bg-pp-surface rounded border border-pp-border p-4">
               <h3 className="font-medium text-pp-fg mb-3 flex items-center gap-2">
                 <Building2 size={16} />
-                Insurance Details
+                {t('insurance.detail.insuranceDetails')}
               </h3>
               <div className="space-y-2 text-sm">
                 <div>
-                  <label className="text-pp-fg-muted">Company</label>
+                  <label className="text-pp-fg-muted">{t('insurance.detail.company')}</label>
                   <p className="font-medium text-pp-fg">
-                    {estimate.insuranceCompany?.name || <span className="text-pp-fg-muted">Not selected</span>}
+                    {estimate.insuranceCompany?.name || <span className="text-pp-fg-muted">{t('insurance.detail.companyNotSelected')}</span>}
                   </p>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="text-pp-fg-muted">Policy #</label>
+                    <label className="text-pp-fg-muted">{t('insurance.detail.policyNumber')}</label>
                     <p className="font-medium text-pp-fg">{estimate.policyNumber ? <bdi dir="ltr">{estimate.policyNumber}</bdi> : '-'}</p>
                   </div>
                   <div>
-                    <label className="text-pp-fg-muted">Claim #</label>
+                    <label className="text-pp-fg-muted">{t('insurance.detail.claimNumber')}</label>
                     <p className="font-medium text-pp-fg">{estimate.claimNumber ? <bdi dir="ltr">{estimate.claimNumber}</bdi> : '-'}</p>
                   </div>
                 </div>
                 <div>
-                  <label className="text-pp-fg-muted">Incident Date</label>
+                  <label className="text-pp-fg-muted">{t('insurance.detail.incidentDate')}</label>
                   <p className="font-medium text-pp-fg">
                     {estimate.incidentDate ? formatting.formatCivilDate(estimate.incidentDate) : '-'}
                   </p>
                 </div>
                 <div>
-                  <label className="text-pp-fg-muted">Odometer In</label>
+                  <label className="text-pp-fg-muted">{t('insurance.detail.odometerIn')}</label>
                   <p className="font-medium text-pp-fg">
-                    {estimate.odometerIn ? <><bdi>{formatting.formatCount(estimate.odometerIn)}</bdi> km</> : '-'}
+                    {estimate.odometerIn ? t.rich('insurance.detail.distance', { number: formatting.formatCount(estimate.odometerIn), distance: (chunks) => <bdi>{chunks}</bdi> }) : '-'}
                   </p>
                 </div>
               </div>
@@ -3023,20 +3061,20 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
 
           {/* Estimate Summary */}
           <div className="bg-pp-surface rounded border border-pp-border p-4">
-            <h3 className="font-medium text-pp-fg mb-4">Estimate Summary</h3>
+            <h3 className="font-medium text-pp-fg mb-4">{t('insurance.detail.summary.title')}</h3>
 
             <div className="space-y-2 text-sm">
               <div className="flex justify-between">
-                <span className="text-pp-fg-muted">Services ({estimate.items.filter(i => i.itemType === 'service').length})</span>
+                <span className="text-pp-fg-muted">{t('insurance.detail.summary.serviceCount', { number: formatInteger(estimate.items.filter(i => i.itemType === 'service').length) })}</span>
                 <span className="tabular-nums"><bdi>{formatCurrencyWithSymbol(sumMoney(estimate.items.filter(i => i.itemType === 'service').map(i => i.originalAmount), currency), currency, moneyLocale)}</bdi></span>
               </div>
               <div className="flex justify-between">
-                <span className="text-pp-fg-muted">Parts ({estimate.items.filter(i => i.itemType === 'part').length})</span>
+                <span className="text-pp-fg-muted">{t('insurance.detail.summary.partCount', { number: formatInteger(estimate.items.filter(i => i.itemType === 'part').length) })}</span>
                 <span className="tabular-nums"><bdi>{formatCurrencyWithSymbol(sumMoney(estimate.items.filter(i => i.itemType === 'part').map(i => i.originalAmount), currency), currency, moneyLocale)}</bdi></span>
               </div>
               <div className="border-t border-pp-border pt-2 mt-2">
                 <div className="flex justify-between font-medium text-pp-fg">
-                  <span>Original Total</span>
+                  <span>{t('insurance.detail.summary.originalTotal')}</span>
                   <span className="tabular-nums"><bdi>{formatCurrencyWithSymbol(originalTotal, currency, moneyLocale)}</bdi></span>
                 </div>
               </div>
@@ -3045,12 +3083,12 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                 <>
                   <div className="border-t border-pp-border pt-2 mt-2">
                     <div className="flex justify-between text-pp-success font-medium">
-                      <span>Approved Total</span>
+                      <span>{t('insurance.detail.summary.approvedTotal')}</span>
                       <span className="tabular-nums"><bdi>{formatCurrencyWithSymbol(approvedTotal, currency, moneyLocale)}</bdi></span>
                     </div>
                     {variance && (
                       <div className="flex justify-between text-xs mt-1">
-                        <span className="text-pp-fg-muted">Variance</span>
+                        <span className="text-pp-fg-muted">{t('insurance.detail.summary.variance')}</span>
                         <span className={compareMoney(variance ?? '0', '0', currency) < 0 ? 'text-pp-danger' : 'text-pp-success'}>
                           {compareMoney(variance ?? '0', '0', currency) > 0 ? '+' : ''}{formatting.formatQuantity(variance ?? '0', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%
                         </span>
@@ -3065,7 +3103,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
           {/* Item Status Breakdown */}
           {estimate.items.length > 0 && (
             <div className="bg-pp-surface rounded border border-pp-border p-4">
-              <h3 className="font-medium text-pp-fg mb-3">Item Status</h3>
+              <h3 className="font-medium text-pp-fg mb-3">{t('insurance.detail.summary.itemStatus')}</h3>
               <div className="space-y-2 text-sm">
                 {['pending', 'approved', 'price_adjusted', 'rejected', 'requires_reinspection'].map(status => {
                   const count = estimate.items.filter(i => i.status === status).length
@@ -3073,9 +3111,9 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                   return (
                     <div key={status} className="flex justify-between items-center">
                       <span className={`px-2 py-0.5 text-xs rounded-full ${itemStatusColors[status]}`}>
-                        {itemStatusLabels[status]}
+                        {itemStatusLabel(status)}
                       </span>
-                      <span className="text-pp-fg-soft">{count} item{count !== 1 ? 's' : ''}</span>
+                      <span className="text-pp-fg-soft">{t('insurance.detail.summary.itemCount', countValues(count))}</span>
                     </div>
                   )
                 })}
@@ -3088,7 +3126,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
             <div className="p-4 border-b border-pp-border flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <ImageIcon size={20} className="text-pp-fg-muted" />
-                <h3 className="font-medium text-pp-fg">Photos & Attachments</h3>
+                <h3 className="font-medium text-pp-fg">{t('insurance.detail.attachments.title')}</h3>
                 {attachments.length > 0 && (
                   <span className="text-xs bg-pp-info-soft text-pp-info px-2 py-0.5 rounded-full font-medium">
                     {attachments.length}
@@ -3101,7 +3139,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                   className="min-h-[44px] xl:min-h-0 flex items-center gap-1 px-3 py-1.5 text-sm border border-pp-border-strong text-pp-fg-soft rounded cursor-pointer hover:bg-pp-surface-2"
                 >
                   <FolderSearch size={16} />
-                  Browse Existing
+                  {t('insurance.detail.attachments.browse')}
                 </button>
                 <input
                   ref={fileInputRef}
@@ -3119,14 +3157,14 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                   }`}
                 >
                   <Upload size={16} />
-                  {uploadingAttachment ? 'Uploading...' : 'Upload'}
+                  {uploadingAttachment ? t('insurance.detail.attachments.uploading') : t('insurance.detail.attachments.upload')}
                 </label>
               </div>
             </div>
             <div className="p-4">
               {attachments.length === 0 ? (
                 <p className="text-sm text-pp-fg-muted text-center py-4">
-                  No attachments yet. Upload photos of damage, documents, or other relevant files.
+                  {t('insurance.detail.attachments.empty')}
                 </p>
               ) : (
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -3155,8 +3193,8 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                       <button
                         onClick={() => handleDeleteAttachment(attachment.id)}
                         className="absolute top-1 end-1 p-1 bg-pp-danger text-pp-primary-fg rounded-full opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity hover:bg-pp-danger"
-                        title="Delete attachment"
-                        aria-label={`Delete ${attachment.fileName}`}
+                        title={t('insurance.detail.attachments.delete')}
+                        aria-label={t('insurance.detail.attachments.deleteNamed', { name: attachment.fileName })}
                       >
                         <X size={14} />
                       </button>
@@ -3183,9 +3221,9 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                   onClick={() => setShowRevisions(!showRevisions)}
                   className="min-h-[44px] xl:min-h-0 flex items-center gap-2 text-pp-fg"
                 >
-                  <h3 className="font-medium">Revision History</h3>
+                  <h3 className="font-medium">{t('insurance.detail.revision.history')}</h3>
                   <span className="text-xs bg-pp-info-soft text-pp-info px-2 py-0.5 rounded-full font-medium">
-                    {estimate.revisions.length}
+                    {formatInteger(estimate.revisions.length)}
                   </span>
                   {showRevisions ? <ChevronUp size={20} /> : <ChevronDown size={20} />}
                 </button>
@@ -3195,7 +3233,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                     onClick={() => setShowRevisionComparison(true)}
                     className="min-h-[44px] xl:min-h-0 px-3 py-1 text-sm text-pp-accent hover:bg-pp-accent-soft rounded"
                   >
-                    Compare Revisions
+                    {t('insurance.detail.revision.compare')}
                   </button>
                 )}
               </div>
@@ -3215,7 +3253,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                           <div className="text-sm">
                             <div className="flex items-center gap-2 flex-wrap">
                               <span className={`font-semibold ${index === 0 ? 'text-pp-accent' : 'text-pp-fg-soft'}`}>
-                                Rev {rev.revisionNumber}
+                                {t('insurance.detail.revision.shortNumber', { number: formatInteger(rev.revisionNumber) })}
                               </span>
                               <span className="text-pp-fg-muted">•</span>
                               <span className="text-pp-fg-muted">
@@ -3224,7 +3262,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                               {rev.changedByUser && (
                                 <>
                                   <span className="text-pp-fg-muted">•</span>
-                                  <span className="text-pp-fg-muted text-xs">by {rev.changedByUser.fullName}</span>
+                                  <span className="text-pp-fg-muted text-xs">{t('insurance.detail.revision.changedBy', { name: rev.changedByUser.fullName })}</span>
                                 </>
                               )}
                             </div>
@@ -3254,7 +3292,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
         if (canCancel) {
           a.push({
             key: 'cancel',
-            label: 'Cancel Estimate',
+            label: t('insurance.detail.action.cancelEstimate'),
             variant: 'danger',
             position: 'left',
             disabled: processing,
@@ -3274,7 +3312,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
         if (canMarkUnderReview) {
           a.push({
             key: 'assessor-visit',
-            label: 'Assessor Visit',
+            label: t('insurance.detail.action.assessorVisit'),
             icon: <User size={14} />,
             variant: 'warning',
             disabled: processing,
@@ -3284,7 +3322,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
         if (canCompleteReview) {
           a.push({
             key: 'complete-review',
-            label: 'Complete Review',
+            label: t('insurance.detail.action.completeReview'),
             icon: <CheckCircle size={14} />,
             variant: 'primary',
             disabled: processing,
@@ -3294,64 +3332,64 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
         if ((canReviewItems || canReviewUnreviewedOnly) && pendingCount > 0) {
           a.push({
             key: 'approve-all',
-            label: `Approve All (${pendingCount})`,
+            label: t('insurance.detail.action.approveAllCount', { number: formatInteger(pendingCount) }),
             icon: <CheckCircle size={14} />,
             variant: 'success',
             disabled: processing,
             onClick: () => handleBulkItemAction('approve'),
             confirmation: {
-              title: 'Approve All Pending Items',
-              message: `Are you sure you want to approve all ${pendingCount} pending item(s)?`,
+              title: t('insurance.detail.review.approveAllPending'),
+              message: t('insurance.detail.review.approveAllMessage', countValues(pendingCount)),
               variant: 'default',
-              confirmText: 'Approve All',
+              confirmText: t('insurance.detail.action.approveAll'),
             },
           })
           a.push({
             key: 'reject-all',
-            label: `Reject All (${pendingCount})`,
+            label: t('insurance.detail.action.rejectAllCount', { number: formatInteger(pendingCount) }),
             icon: <XCircle size={14} />,
             variant: 'danger',
             disabled: processing,
             onClick: () => handleBulkItemAction('reject'),
             confirmation: {
-              title: 'Reject All Pending Items',
-              message: `Are you sure you want to reject all ${pendingCount} pending item(s)?`,
+              title: t('insurance.detail.review.rejectAllPending'),
+              message: t('insurance.detail.review.rejectAllMessage', countValues(pendingCount)),
               variant: 'danger',
-              confirmText: 'Reject All',
+              confirmText: t('insurance.detail.action.rejectAll'),
             },
           })
         }
         if (canSubmit) {
           a.push({
             key: 'submit',
-            label: 'Submit to Insurance',
+            label: t('insurance.detail.action.submitToInsurance'),
             icon: <Send size={14} />,
             variant: 'primary',
             disabled: processing,
             onClick: handleSubmit,
             confirmation: {
-              title: 'Submit Estimate',
-              message: `Are you sure you want to submit ${estimate.estimateNo} to ${estimate.insuranceCompany?.name}? This will create a revision snapshot.`,
+              title: t('insurance.detail.action.submitEstimate'),
+              message: t('insurance.detail.review.submitMessage', { estimateNo: estimate.estimateNo, company: String(estimate.insuranceCompany?.name) }),
               variant: 'default',
-              confirmText: 'Submit',
+              confirmText: t('insurance.detail.action.submit'),
             },
           })
         }
         if (canConvert) {
           a.push({
             key: 'convert',
-            label: estimate.status === 'work_order_created' ? `Convert Remaining (${remainingItemsToConvert})` : 'Create Work Order',
+            label: estimate.status === 'work_order_created' ? t('insurance.detail.conversion.remainingCount', { number: formatInteger(remainingItemsToConvert) }) : t('insurance.detail.action.createWorkOrder'),
             icon: <Wrench size={14} />,
             variant: 'success',
             disabled: processing,
             onClick: handleConvert,
             confirmation: {
-              title: estimate.status === 'work_order_created' ? 'Convert Remaining Items' : 'Convert to Work Order',
+              title: estimate.status === 'work_order_created' ? t('insurance.detail.conversion.remainingTitle') : t('insurance.detail.conversion.title'),
               message: estimate.status === 'work_order_created'
-                ? 'This will create a new work order with remaining unconverted items. If items have insufficient stock, you\'ll be able to choose partial quantities or skip them.'
-                : `This will create a work order with approved items (${estimate.items.filter(i => ['approved', 'price_adjusted'].includes(i.status) && !i.convertedToWorkOrderId).length} items). If items have insufficient stock, you'll be able to choose partial quantities or skip them.`,
+                ? t('insurance.detail.conversion.remainingMessage')
+                : t('insurance.detail.conversion.message', countValues(estimate.items.filter(i => ['approved', 'price_adjusted'].includes(i.status) && !i.convertedToWorkOrderId).length)),
               variant: 'default',
-              confirmText: estimate.status === 'work_order_created' ? 'Convert Remaining' : 'Create Work Order',
+              confirmText: estimate.status === 'work_order_created' ? t('insurance.detail.conversion.remaining') : t('insurance.detail.action.createWorkOrder'),
             },
           })
         }
@@ -3364,8 +3402,8 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
         isOpen={showCancellationModal}
         onClose={() => setShowCancellationModal(false)}
         onConfirm={handleCancel}
-        title="Cancel Estimate"
-        itemName={`Estimate ${estimate.estimateNo}`}
+        title={t('insurance.detail.action.cancelEstimate')}
+        itemName={t('insurance.detail.estimateNumber', { estimateNo: estimate.estimateNo })}
         processing={processing}
         documentType="estimate"
       />
@@ -3382,9 +3420,9 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
         isOpen={removeItemConfirm.open}
         onClose={() => setRemoveItemConfirm({ open: false, id: null })}
         onConfirm={handleRemoveItem}
-        title="Remove Item"
-        message="Are you sure you want to remove this item from the estimate?"
-        confirmText="Remove"
+        title={t('insurance.detail.action.removeItem')}
+        message={t('insurance.detail.review.removeItemMessage')}
+        confirmText={t('insurance.detail.action.remove')}
         variant="danger"
       />
 
@@ -3396,9 +3434,9 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
             handleCompleteReview(completeReviewConfirm.status as 'approved' | 'partially_approved' | 'rejected')
             setCompleteReviewConfirm({ open: false, status: '' })
           }}
-          title="Complete Review"
-          message={`Are you sure you want to complete this review as "${completeReviewConfirm.status.replace('_', ' ')}"?`}
-          confirmText="Complete Review"
+          title={t('insurance.detail.action.completeReview')}
+          message={t('insurance.detail.review.completeMessage', { status: reviewStatusLabel(completeReviewConfirm.status) })}
+          confirmText={t('insurance.detail.action.completeReview')}
           variant="warning"
         />
       )}
@@ -3451,7 +3489,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
           setShowCompleteReviewModal(false)
           setReviewRemarks('')
         }}
-        title="Complete Insurance Review"
+        title={t('insurance.detail.review.completeInsuranceReview')}
         size="sm"
         footer={
           <div className="flex justify-end gap-2">
@@ -3465,7 +3503,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
               }}
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg-soft shadow-none hover:bg-pp-surface-2 active:bg-pp-surface-3"
             >
-              Cancel
+              {t('insurance.detail.action.cancel')}
             </Button>
             {(() => {
               const hasReinspection = estimate.items.some(i => i.status === 'requires_reinspection')
@@ -3482,9 +3520,9 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
 
               // E2: Show appropriate button text and color based on actual final status
               const buttonConfig = {
-                approved: { text: 'Approve All', color: 'bg-pp-success hover:bg-pp-success active:bg-pp-success' },
-                partially_approved: { text: 'Mark as Partially Approved', color: 'bg-pp-warning hover:bg-pp-warning active:bg-pp-warning' },
-                rejected: { text: 'Reject All', color: 'bg-pp-danger hover:bg-pp-danger active:bg-pp-danger' },
+                approved: { text: t('insurance.detail.action.approveAll'), color: 'bg-pp-success hover:bg-pp-success active:bg-pp-success' },
+                partially_approved: { text: t('insurance.detail.review.markPartiallyApproved'), color: 'bg-pp-warning hover:bg-pp-warning active:bg-pp-warning' },
+                rejected: { text: t('insurance.detail.action.rejectAll'), color: 'bg-pp-danger hover:bg-pp-danger active:bg-pp-danger' },
               }
               const config = buttonConfig[finalStatus as keyof typeof buttonConfig] || buttonConfig.approved
 
@@ -3497,7 +3535,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                   className={`h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-pp-primary-fg rounded disabled:opacity-50 flex items-center gap-2 ${config.color}`}
                 >
                   <CheckCircle size={18} />
-                  {processing ? 'Processing...' : config.text}
+                  {processing ? t('insurance.detail.processing') : config.text}
                 </Button>
               )
             })()}
@@ -3506,44 +3544,44 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
       >
         <div className="space-y-4">
           <p className="text-sm text-pp-fg-soft">
-            Review the item statuses and select the final outcome for this estimate.
+            {t('insurance.detail.review.instructions')}
           </p>
 
           {/* Item Status Summary */}
           <div className="bg-pp-surface-2 rounded p-3">
-            <h3 className="text-sm font-medium text-pp-fg-soft mb-2">Item Status Summary</h3>
+            <h3 className="text-sm font-medium text-pp-fg-soft mb-2">{t('insurance.detail.review.summary')}</h3>
             <div className="grid grid-cols-2 gap-2 text-sm">
               <div className="flex justify-between">
-                <span className="text-pp-success">Approved:</span>
-                <span>{estimate.items.filter(i => i.status === 'approved').length}</span>
+                <span className="text-pp-success">{t('insurance.detail.review.summaryApproved')}</span>
+                <span>{formatInteger(estimate.items.filter(i => i.status === 'approved').length)}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-pp-warning">Adjusted:</span>
-                <span>{estimate.items.filter(i => i.status === 'price_adjusted').length}</span>
+                <span className="text-pp-warning">{t('insurance.detail.review.summaryAdjusted')}</span>
+                <span>{formatInteger(estimate.items.filter(i => i.status === 'price_adjusted').length)}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-pp-danger">Rejected:</span>
-                <span>{estimate.items.filter(i => i.status === 'rejected').length}</span>
+                <span className="text-pp-danger">{t('insurance.detail.review.summaryRejected')}</span>
+                <span>{formatInteger(estimate.items.filter(i => i.status === 'rejected').length)}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-pp-info">Re-inspection:</span>
-                <span>{estimate.items.filter(i => i.status === 'requires_reinspection').length}</span>
+                <span className="text-pp-info">{t('insurance.detail.review.summaryReinspection')}</span>
+                <span>{formatInteger(estimate.items.filter(i => i.status === 'requires_reinspection').length)}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-pp-fg-soft">Pending:</span>
-                <span>{estimate.items.filter(i => i.status === 'pending').length}</span>
+                <span className="text-pp-fg-soft">{t('insurance.detail.review.summaryPending')}</span>
+                <span>{formatInteger(estimate.items.filter(i => i.status === 'pending').length)}</span>
               </div>
             </div>
           </div>
 
           <div>
             <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-              Insurance Remarks (Optional)
+              {t('insurance.detail.review.remarksOptional')}
             </label>
             <textarea
               value={reviewRemarks}
               onChange={(e) => setReviewRemarks(e.target.value)}
-              placeholder="Add any remarks from the insurance company..."
+              placeholder={t('insurance.detail.review.remarksPlaceholder')}
               rows={3}
               className="w-full px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded text-sm focus:outline-none focus:ring-2 focus:ring-pp-ring placeholder:text-pp-fg-muted"
             />
@@ -3558,11 +3596,11 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
               return (
                 <div className="bg-pp-warning-soft border border-pp-warning rounded p-4 text-center">
                   <AlertCircle className="mx-auto text-pp-warning mb-2" size={24} />
-                  <p className="text-pp-warning font-medium">Cannot Complete Review</p>
+                  <p className="text-pp-warning font-medium">{t('insurance.detail.review.cannotComplete')}</p>
                   <p className="text-pp-warning text-sm mt-1">
-                    {hasReinspection && `${estimate.items.filter(i => i.status === 'requires_reinspection').length} item(s) marked for re-inspection. `}
-                    {hasPending && `${estimate.items.filter(i => i.status === 'pending').length} item(s) still pending. `}
-                    Please review all items before completing.
+                    {hasReinspection && t('insurance.detail.review.needsReinspection', countValues(estimate.items.filter(i => i.status === 'requires_reinspection').length))}
+                    {hasPending && t('insurance.detail.review.stillPending', countValues(estimate.items.filter(i => i.status === 'pending').length))}
+                    {t('insurance.detail.review.reviewAllFirst')}
                   </p>
                 </div>
               )
