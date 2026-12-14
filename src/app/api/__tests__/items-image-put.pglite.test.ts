@@ -72,6 +72,19 @@ async function resetImage() {
   await withoutTenant((tx) => tx.update(schema.items).set({ imageUrl: IMAGE, imageSize: 2048 }).where(eq(schema.items.id, ITEM_ID)))
 }
 
+/**
+ * The release names the tenant, the url, the slug and the operation, and runs
+ * its scan in the caller's transaction (the fifth argument). The arguments are
+ * compared one by one: a mismatch printed with the transaction object in it
+ * never finishes.
+ */
+function expectReleased(url: string) {
+  expect(mockRelease).toHaveBeenCalledTimes(1)
+  const [tenantId, released, slug, operation, options] = mockRelease.mock.calls[0]
+  expect([tenantId, released, slug, operation]).toEqual([TENANT_ID, url, 'items-image', 'items.image_update'])
+  expect(options?.db).toBeDefined()
+}
+
 describe('the image of an item on update (PGlite)', () => {
   beforeAll(async () => {
     pglite = await createMigratedPglite()
@@ -131,7 +144,7 @@ describe('the image of an item on update (PGlite)', () => {
     expect(response.status).toBe(200)
     expect(seenByRelease).toEqual({ imageUrl: null, imageSize: null })
     expect(await stored()).toEqual({ imageUrl: null, imageSize: null })
-    expect(mockRelease).toHaveBeenCalledWith(TENANT_ID, IMAGE, 'items-image', 'items.image_update')
+    expectReleased(IMAGE)
     expect(mockAdjust).toHaveBeenCalledWith(TENANT_ID, -2048)
   })
 
@@ -139,7 +152,7 @@ describe('the image of an item on update (PGlite)', () => {
     const response = await put({ imageUrl: '' })
     expect(response.status).toBe(200)
     expect(await stored()).toEqual({ imageUrl: null, imageSize: null })
-    expect(mockRelease).toHaveBeenCalledWith(TENANT_ID, IMAGE, 'items-image', 'items.image_update')
+    expectReleased(IMAGE)
   })
 
   it('replaces the image with another url and releases the old one', async () => {
@@ -147,7 +160,7 @@ describe('the image of an item on update (PGlite)', () => {
     const response = await put({ imageUrl: next })
     expect(response.status).toBe(200)
     expect(await stored()).toEqual({ imageUrl: next, imageSize: null })
-    expect(mockRelease).toHaveBeenCalledWith(TENANT_ID, IMAGE, 'items-image', 'items.image_update')
+    expectReleased(IMAGE)
   })
 
   it('keeps an object the row names again by the time of the release', async () => {
