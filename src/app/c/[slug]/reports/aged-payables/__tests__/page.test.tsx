@@ -177,34 +177,34 @@ describe('AgedPayablesPage', () => {
 
     expect(within(row1).getAllByRole('cell').map((c) => c.textContent)).toEqual([
       'Al-Noor Parts',
-      'د.ك 4.720',
-      'د.ك 0.125',
+      'KWD 4.720',
+      'KWD 0.125',
       '-',
-      'د.ك 10.000',
-      'د.ك 14.845',
+      'KWD 10.000',
+      'KWD 14.845',
     ])
 
     expect(within(row2).getAllByRole('cell').map((c) => c.textContent)).toEqual([
       'Gulf Motors',
       '-',
-      'د.ك 2.500',
-      'د.ك 5.100',
+      'KWD 2.500',
+      'KWD 5.100',
       '-',
-      'د.ك 7.600',
+      'KWD 7.600',
     ])
 
     expect(within(totalRow).getAllByRole('cell').map((c) => c.textContent)).toEqual([
       'Total',
-      'د.ك 4.720',
-      'د.ك 2.625',
-      'د.ك 5.100',
-      'د.ك 10.000',
-      'د.ك 22.445',
+      'KWD 4.720',
+      'KWD 2.625',
+      'KWD 5.100',
+      'KWD 10.000',
+      'KWD 22.445',
     ])
 
     expect(screen.getByText('2 suppliers')).toBeInTheDocument()
-    expect(screen.getAllByText('د.ك 22.445')).toHaveLength(2)
-    expect(screen.getAllByText('د.ك 2.625')).toHaveLength(2)
+    expect(screen.getAllByText('KWD 22.445')).toHaveLength(2)
+    expect(screen.getAllByText('KWD 2.625')).toHaveLength(2)
   })
 
   it('sends updated asOfDate param when Generate is clicked and updates rendered report', async () => {
@@ -233,11 +233,11 @@ describe('AgedPayablesPage', () => {
     const updatedRow = await screen.findByRole('row', { name: /Al-Noor Parts/ })
     expect(within(updatedRow).getAllByRole('cell').map((c) => c.textContent)).toEqual([
       'Al-Noor Parts',
-      'د.ك 1.005',
+      'KWD 1.005',
       '-',
       '-',
       '-',
-      'د.ك 1.005',
+      'KWD 1.005',
     ])
     expect(screen.getByText('1 supplier')).toBeInTheDocument()
   })

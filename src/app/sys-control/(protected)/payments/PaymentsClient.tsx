@@ -1,5 +1,6 @@
 'use client'
 
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useState, useEffect, useCallback } from 'react'
 import {
   Check, X, Eye, Loader2, Clock, CheckCircle, XCircle, FileText, Zap, Building2, List,
@@ -174,6 +175,7 @@ const tableCellClass = 'px-4 py-3 text-start text-pp-fg-soft'
 const iconButtonClass = 'min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0'
 
 export default function PaymentsPage() {
+  const moneyLocale = useMoneyLocale()
   const [activeTab, setActiveTab] = useState<Tab>('bank_deposits')
   const [payments, setPayments] = useState<Payment[]>([])
   const [payhereTransactions, setPayhereTransactions] = useState<PayhereTransaction[]>([])
@@ -437,7 +439,7 @@ export default function PaymentsPage() {
                     <Clock className="size-[20px] text-pp-warning" aria-hidden="true" />
                     <span className="text-pp-sm font-medium text-pp-fg">
                       {pendingCount} pending payment{pendingCount !== 1 ? 's' : ''} totaling{' '}
-                      <strong>{formatCurrencyWithSymbol(pendingTotal, PLATFORM_BILLING_CURRENCY)}</strong>
+                      <strong>{formatCurrencyWithSymbol(pendingTotal, PLATFORM_BILLING_CURRENCY, moneyLocale)}</strong>
                     </span>
                   </div>
                 </Card>
@@ -507,14 +509,14 @@ export default function PaymentsPage() {
                             </td>
                             <td className={cn(tableCellClass, 'text-end')}>
                               <p className="font-semibold text-pp-fg tabular-nums">
-                                {formatCurrencyWithSymbol(Number(payment.amount), payment.currency)}
+                                {formatCurrencyWithSymbol(Number(payment.amount), payment.currency, moneyLocale)}
                               </p>
                             </td>
                             <td className={cn(tableCellClass, 'text-end')}>
                               {expectedAmount !== null ? (
                                 <div>
                                   <p className={cn('font-medium tabular-nums', amountMatches ? 'text-pp-success' : 'text-pp-danger')}>
-                                    {formatCurrencyWithSymbol(expectedAmount, PLATFORM_BILLING_CURRENCY)}
+                                    {formatCurrencyWithSymbol(expectedAmount, PLATFORM_BILLING_CURRENCY, moneyLocale)}
                                   </p>
                                   {!amountMatches && <p className="text-pp-xs text-pp-danger">Mismatch</p>}
                                 </div>
@@ -525,7 +527,7 @@ export default function PaymentsPage() {
                             <td className={cn(tableCellClass, 'text-end')}>
                               {payment.currentPrice ? (
                                 <p className="font-medium tabular-nums text-pp-fg-soft">
-                                  {formatCurrencyWithSymbol(payment.currentPrice, PLATFORM_BILLING_CURRENCY)}
+                                  {formatCurrencyWithSymbol(payment.currentPrice, PLATFORM_BILLING_CURRENCY, moneyLocale)}
                                 </p>
                               ) : (
                                 <span className="text-pp-fg-muted">N/A</span>
@@ -659,14 +661,14 @@ export default function PaymentsPage() {
                       <div>
                         <p className="text-pp-sm text-pp-fg-muted">Amount Paid</p>
                         <p className="text-pp-xl font-semibold text-pp-fg tabular-nums">
-                          {formatCurrencyWithSymbol(Number(viewingPayment.amount), viewingPayment.currency)}
+                          {formatCurrencyWithSymbol(Number(viewingPayment.amount), viewingPayment.currency, moneyLocale)}
                         </p>
                       </div>
                       <div>
                         <p className="text-pp-sm text-pp-fg-muted">Expected Amount</p>
                         <p className="text-pp-xl font-semibold text-pp-fg tabular-nums">
                           {viewingPayment.expectedAmount
-                            ? formatCurrencyWithSymbol(viewingPayment.expectedAmount, PLATFORM_BILLING_CURRENCY)
+                            ? formatCurrencyWithSymbol(viewingPayment.expectedAmount, PLATFORM_BILLING_CURRENCY, moneyLocale)
                             : 'N/A'}
                         </p>
                       </div>
@@ -677,7 +679,7 @@ export default function PaymentsPage() {
                         <p className="text-pp-sm text-pp-fg-muted">Current price</p>
                         <p className="font-medium text-pp-fg tabular-nums">
                           {viewingPayment.currentPrice
-                            ? formatCurrencyWithSymbol(viewingPayment.currentPrice, PLATFORM_BILLING_CURRENCY)
+                            ? formatCurrencyWithSymbol(viewingPayment.currentPrice, PLATFORM_BILLING_CURRENCY, moneyLocale)
                             : 'N/A'}
                         </p>
                       </div>
@@ -907,7 +909,7 @@ export default function PaymentsPage() {
                           </td>
                           <td className={cn(tableCellClass, 'text-end')}>
                             <p className="font-semibold text-pp-fg tabular-nums">
-                              {formatCurrencyWithSymbol(Number(tx.amount), tx.currency)}
+                              {formatCurrencyWithSymbol(Number(tx.amount), tx.currency, moneyLocale)}
                             </p>
                           </td>
                           <td className={tableCellClass}>{getGatewayStatusBadge(tx.status)}</td>
@@ -1055,7 +1057,7 @@ export default function PaymentsPage() {
                             </td>
                             <td className={cn(tableCellClass, 'text-end')}>
                               <p className="font-semibold text-pp-fg tabular-nums">
-                                {formatCurrencyWithSymbol(Number(tx.amount), tx.currency)}
+                                {formatCurrencyWithSymbol(Number(tx.amount), tx.currency, moneyLocale)}
                               </p>
                               {tx.billingCycle && (
                                 <p className="text-pp-xs text-pp-fg-muted">{tx.billingCycle}</p>

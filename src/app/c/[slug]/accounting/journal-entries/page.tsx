@@ -1,4 +1,5 @@
 'use client'
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useFormatting } from '@/hooks/useFormatting'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
@@ -27,6 +28,7 @@ interface JournalEntry {
 }
 
 function JournalEntriesPageInner() {
+  const moneyLocale = useMoneyLocale()
   const t = useTranslations('accountingDocs')
   const formatting = useFormatting()
   const { tenantSlug } = useCompany()
@@ -219,10 +221,10 @@ function JournalEntriesPageInner() {
                       {typeLabels[entry.entryType] ?? entry.entryType}
                     </td>
                     <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end font-mono tabular-nums text-pp-fg">
-                      {displayMoney(totalDebit, currency, { symbol: true })}
+                      {displayMoney(totalDebit, currency, { symbol: true, locale: moneyLocale })}
                     </td>
                     <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end font-mono tabular-nums text-pp-fg">
-                      {displayMoney(totalCredit, currency, { symbol: true })}
+                      {displayMoney(totalCredit, currency, { symbol: true, locale: moneyLocale })}
                     </td>
                     <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm">
                       <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap ${statusColors[entry.status] ?? 'bg-pp-surface-2 text-pp-fg-soft'}`}>

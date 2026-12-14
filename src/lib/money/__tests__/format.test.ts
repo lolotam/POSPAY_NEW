@@ -35,6 +35,14 @@ describe('formatMoney', () => {
     expect(formatMoney('12.5', 'KWD', { symbol: true })).toBe('د.ك 12.500')
   })
 
+  it.each([
+    ['KWD', 'KWD 12.500', 'د.ك 12.500'],
+    ['SAR', 'SAR 12.50', '﷼ 12.50'],
+  ])('localizes the %s prefix', (currency, english, arabic) => {
+    expect(formatMoney('12.5', currency, { symbol: true, locale: 'en' })).toBe(english)
+    expect(formatMoney('12.5', currency, { symbol: true, locale: PRODUCTION_ARABIC })).toBe(arabic)
+  })
+
   it('groups for the locale it is given', () => {
     expect(formatMoney('1234.5', 'KWD', { locale: 'de-DE', symbol: false })).toBe('1.234,500')
   })

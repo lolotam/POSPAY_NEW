@@ -1,5 +1,6 @@
 'use client'
 
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import React, { useState, useEffect, useLayoutEffect, use, useMemo, useCallback, useRef } from 'react'
 import { useLocale, useTranslations } from 'next-intl'
 import { DEFAULT_LOCALE, toAppLocale, type AppLocale } from '@/i18n/config'
@@ -311,6 +312,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
   // formatting layer.
   const formatting = useFormatting()
   const locale = useLocale()
+  const moneyLocale = useMoneyLocale()
   const tPrint = useTranslations('print')
   const tValidation = useTranslations('errors.workOrder')
   const isCreateMode = id === 'new'
@@ -2237,7 +2239,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
                             <td className="px-3 py-2 text-xs sm:text-sm">{formatting.formatCivilDate(payment.createdAt)}</td>
                             <td className="px-3 py-2 text-xs sm:text-sm capitalize">{payment.method}</td>
                             <td className="px-3 py-2 text-xs sm:text-sm text-pp-fg-muted">{payment.reference ? <bdi dir="ltr">{payment.reference}</bdi> : '-'}</td>
-                            <td className="px-3 py-2 text-end text-xs sm:text-sm font-medium text-pp-success tabular-nums"><bdi>{formatCurrencyWithSymbol(payment.amount, currency)}</bdi></td>
+                            <td className="px-3 py-2 text-end text-xs sm:text-sm font-medium text-pp-success tabular-nums"><bdi>{formatCurrencyWithSymbol(payment.amount, currency, moneyLocale)}</bdi></td>
                             <td className="px-3 py-2 text-xs sm:text-sm text-pp-fg-muted">{payment.receivedBy || '-'}</td>
                           </tr>
                         ))}
@@ -2257,7 +2259,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
                                 <bdi dir="ltr">{pe.entryNumber}</bdi>
                               </Link>
                             </td>
-                            <td className="px-3 py-2 text-end text-xs sm:text-sm font-medium text-pp-success tabular-nums"><bdi>{formatCurrencyWithSymbol(pe.allocatedAmount, currency)}</bdi></td>
+                            <td className="px-3 py-2 text-end text-xs sm:text-sm font-medium text-pp-success tabular-nums"><bdi>{formatCurrencyWithSymbol(pe.allocatedAmount, currency, moneyLocale)}</bdi></td>
                             <td className="px-3 py-2 text-xs sm:text-sm text-pp-fg-muted">-</td>
                           </tr>
                         ))}
@@ -2438,7 +2440,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
                               {formatting.formatCivilDate(entry.createdAt)}
                               {entry.odometerIn && ` - ${formatting.formatCount(entry.odometerIn)} km`}
                               {' - '}
-                              <bdi>{formatCurrencyWithSymbol(entry.total, currency)}</bdi>
+                              <bdi>{formatCurrencyWithSymbol(entry.total, currency, moneyLocale)}</bdi>
                             </div>
                           </Link>
                         ))}

@@ -720,6 +720,24 @@ describe('the captured context of the print preview (station 2.7h)', () => {
     global.fetch = originalFetch
   })
 
+  it.each([
+    ['en', 'ar', 'د.ك 10.000'],
+    ['ar', 'en', 'KWD 10.000'],
+  ] as const)('uses the receipt prefix with a %s screen and %s document', async (screenLocale, receiptLocale, amount) => {
+    render(
+      <IntlTestProvider locale={screenLocale}>
+        <CompanyContextProvider value={COMPANY}>
+          <PrintPreview isOpen onClose={jest.fn()} title="Receipt" documentType="receipt" locale={receiptLocale}>
+            <ReceiptTemplate sale={SALE} settings={{ ...DEFAULT_PRINT_SETTINGS.receipt, paperSize: 'a4' }} businessName="Smart POS" />
+          </PrintPreview>
+        </CompanyContextProvider>
+      </IntlTestProvider>
+    )
+
+    await flushMicrotasks()
+    expect(screen.getAllByText(amount)[0].closest('[lang]')).toHaveAttribute('lang', receiptLocale)
+  })
+
   it('uses the document branch and currency through a company settings change', async () => {
     const sale = { ...SALE, createdAt: '2026-12-12T20:30:00Z' }
     function documentPreview(company: CompanyContext) {

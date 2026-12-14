@@ -279,27 +279,27 @@ describe('The dates and the money of the stock takes (T051)', () => {
   it('shows the total of the variance as the server stored it', async () => {
     renderDetail()
 
-    expect(await screen.findByText('د.ك 1,234.500')).toBeInTheDocument()
+    expect(await screen.findByText('KWD 1,234.500')).toBeInTheDocument()
   })
 
   it('shows the value of the variance of the row as the server stored it', async () => {
     renderDetail()
 
     // The server stored 2.468 for a variance of 2.500 times a cost of 0.987.
-    expect(await screen.findByText('د.ك 2.468')).toBeInTheDocument()
+    expect(await screen.findByText('KWD 2.468')).toBeInTheDocument()
   })
 
   it('shows the value a historical row carries, not a cost rounded before multiplying', async () => {
     renderDetail()
 
-    expect(await screen.findByText('د.ك 0.251')).toBeInTheDocument()
-    expect(screen.queryByText('د.ك 0.252')).not.toBeInTheDocument()
+    expect(await screen.findByText('KWD 0.251')).toBeInTheDocument()
+    expect(screen.queryByText('KWD 0.252')).not.toBeInTheDocument()
   })
 
   it('computes the value of a variance whose float difference carries noise (0.3 - 0.1)', async () => {
     renderDetail()
 
-    expect(await screen.findByText('د.ك 0.400')).toBeInTheDocument()
+    expect(await screen.findByText('KWD 0.400')).toBeInTheDocument()
   })
 
   it('keeps the quantity of the row as it was counted', async () => {

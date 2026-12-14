@@ -1,4 +1,5 @@
 'use client'
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useEffect } from 'react'
@@ -50,6 +51,7 @@ function getComparisonAmount(rows: AccountRow[], accountName: string, accountNum
 }
 
 function BalanceSheetPageInner() {
+  const moneyLocale = useMoneyLocale()
   const t = useTranslations('reports.balanceSheet')
   const tc = useTranslations('reports.common')
   const ts = useTranslations('reports.shell')
@@ -217,12 +219,12 @@ function BalanceSheetPageInner() {
                         </span>
                       </td>
                       <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">
-                        {displayMoney(row.amount, currency, { symbol: true })}
+                        {displayMoney(row.amount, currency, { symbol: true, locale: moneyLocale })}
                       </td>
                       {hasComparison && (
                         <>
                           <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg-muted">
-                            {displayMoney(compAmount, currency, { symbol: true })}
+                            {displayMoney(compAmount, currency, { symbol: true, locale: moneyLocale })}
                           </td>
                           {renderChange(row.amount, compAmount)}
                         </>
@@ -243,10 +245,10 @@ function BalanceSheetPageInner() {
                       </span>
                     </td>
                     <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">
-                      {displayMoney(0, currency, { symbol: true })}
+                      {displayMoney(0, currency, { symbol: true, locale: moneyLocale })}
                     </td>
                     <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg-muted">
-                      {displayMoney(cr.amount, currency, { symbol: true })}
+                      {displayMoney(cr.amount, currency, { symbol: true, locale: moneyLocale })}
                     </td>
                     {renderChange(0, cr.amount)}
                   </tr>
@@ -259,12 +261,12 @@ function BalanceSheetPageInner() {
                   {t('summary.totalSection', { section: title })}
                 </td>
                 <td className={`px-4 py-3 text-sm font-semibold text-end font-mono tabular-nums ${colorClass}`}>
-                  {displayMoney(total, currency, { symbol: true })}
+                  {displayMoney(total, currency, { symbol: true, locale: moneyLocale })}
                 </td>
                 {hasComparison && comparisonTotal !== undefined && (
                   <>
                     <td className="px-4 py-3 text-sm font-semibold text-end font-mono tabular-nums text-pp-fg-muted">
-                      {displayMoney(comparisonTotal, currency, { symbol: true })}
+                      {displayMoney(comparisonTotal, currency, { symbol: true, locale: moneyLocale })}
                     </td>
                     {renderChange(total, comparisonTotal)}
                   </>
@@ -449,12 +451,12 @@ function BalanceSheetPageInner() {
                                 </span>
                             </td>
                             <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">
-                              {displayMoney(row.amount, currency, { symbol: true })}
+                              {displayMoney(row.amount, currency, { symbol: true, locale: moneyLocale })}
                             </td>
                             {hasComparison && (
                               <>
                                 <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg-muted">
-                                  {displayMoney(compAmount, currency, { symbol: true })}
+                                  {displayMoney(compAmount, currency, { symbol: true, locale: moneyLocale })}
                                 </td>
                                 {renderChange(row.amount, compAmount)}
                               </>
@@ -474,10 +476,10 @@ function BalanceSheetPageInner() {
                                 </span>
                             </td>
                             <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">
-                              {displayMoney(0, currency, { symbol: true })}
+                              {displayMoney(0, currency, { symbol: true, locale: moneyLocale })}
                             </td>
                             <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg-muted">
-                              {displayMoney(cr.amount, currency, { symbol: true })}
+                              {displayMoney(cr.amount, currency, { symbol: true, locale: moneyLocale })}
                             </td>
                             {renderChange(0, cr.amount)}
                           </tr>
@@ -499,12 +501,12 @@ function BalanceSheetPageInner() {
                             ? 'text-pp-success'
                             : 'text-pp-danger'
                         }`}>
-                          {displayMoney(data.netProfit, currency, { symbol: true })}
+                          {displayMoney(data.netProfit, currency, { symbol: true, locale: moneyLocale })}
                         </td>
                         {hasComparison && data.comparison && (
                           <>
                             <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg-muted">
-                              {displayMoney(data.comparison.netProfit, currency, { symbol: true })}
+                              {displayMoney(data.comparison.netProfit, currency, { symbol: true, locale: moneyLocale })}
                             </td>
                             {renderChange(data.netProfit, data.comparison.netProfit)}
                           </>
@@ -519,12 +521,12 @@ function BalanceSheetPageInner() {
                       {t('summary.totalEquity')}
                     </td>
                     <td className="px-4 py-3 text-sm font-semibold text-end font-mono tabular-nums text-pp-accent-soft-fg">
-                      {displayMoney(data.totalEquity + data.netProfit, currency, { symbol: true })}
+                      {displayMoney(data.totalEquity + data.netProfit, currency, { symbol: true, locale: moneyLocale })}
                     </td>
                     {hasComparison && data.comparison && (
                       <>
                         <td className="px-4 py-3 text-sm font-semibold text-end font-mono tabular-nums text-pp-fg-muted">
-                          {displayMoney(data.comparison.totalEquity + data.comparison.netProfit, currency, { symbol: true })}
+                          {displayMoney(data.comparison.totalEquity + data.comparison.netProfit, currency, { symbol: true, locale: moneyLocale })}
                         </td>
                         {renderChange(
                           data.totalEquity + data.netProfit,
@@ -545,11 +547,11 @@ function BalanceSheetPageInner() {
                 <span className="font-medium text-pp-fg-soft">{t('summary.totalAssets')}</span>
                 <div className="flex items-center gap-4">
                   <span className="font-mono tabular-nums font-semibold text-pp-fg">
-                    {displayMoney(data.totalAssets, currency, { symbol: true })}
+                    {displayMoney(data.totalAssets, currency, { symbol: true, locale: moneyLocale })}
                   </span>
                   {hasComparison && data.comparison && (
                     <span className="text-xs text-pp-fg-muted font-mono tabular-nums">
-                      {t('summary.vs', { amount: displayMoney(data.comparison.totalAssets, currency, { symbol: true }) })}
+                      {t('summary.vs', { amount: displayMoney(data.comparison.totalAssets, currency, { symbol: true, locale: moneyLocale }) })}
                     </span>
                   )}
                 </div>
@@ -559,11 +561,11 @@ function BalanceSheetPageInner() {
                 <span className="font-medium text-pp-fg-soft">{t('summary.totalLiabilities')}</span>
                 <div className="flex items-center gap-4">
                   <span className="font-mono tabular-nums text-pp-fg">
-                    {displayMoney(data.totalLiabilities, currency, { symbol: true })}
+                    {displayMoney(data.totalLiabilities, currency, { symbol: true, locale: moneyLocale })}
                   </span>
                   {hasComparison && data.comparison && (
                     <span className="text-xs text-pp-fg-muted font-mono tabular-nums">
-                      {t('summary.vs', { amount: displayMoney(data.comparison.totalLiabilities, currency, { symbol: true }) })}
+                      {t('summary.vs', { amount: displayMoney(data.comparison.totalLiabilities, currency, { symbol: true, locale: moneyLocale }) })}
                     </span>
                   )}
                 </div>
@@ -572,11 +574,11 @@ function BalanceSheetPageInner() {
                 <span className="font-medium text-pp-fg-soft">{t('summary.totalEquity')}</span>
                 <div className="flex items-center gap-4">
                   <span className="font-mono tabular-nums text-pp-fg">
-                    {displayMoney(data.totalEquity + data.netProfit, currency, { symbol: true })}
+                    {displayMoney(data.totalEquity + data.netProfit, currency, { symbol: true, locale: moneyLocale })}
                   </span>
                   {hasComparison && data.comparison && (
                     <span className="text-xs text-pp-fg-muted font-mono tabular-nums">
-                      {t('summary.vs', { amount: displayMoney(data.comparison.totalEquity + data.comparison.netProfit, currency, { symbol: true }) })}
+                      {t('summary.vs', { amount: displayMoney(data.comparison.totalEquity + data.comparison.netProfit, currency, { symbol: true, locale: moneyLocale }) })}
                     </span>
                   )}
                 </div>
@@ -588,11 +590,11 @@ function BalanceSheetPageInner() {
                   </span>
                   <div className="flex items-center gap-4">
                     <span className="font-mono tabular-nums font-bold text-pp-fg">
-                      {displayMoney(data.totalLiabilitiesAndEquity, currency, { symbol: true })}
+                      {displayMoney(data.totalLiabilitiesAndEquity, currency, { symbol: true, locale: moneyLocale })}
                     </span>
                     {hasComparison && data.comparison && (
                       <span className="text-xs text-pp-fg-muted font-mono tabular-nums">
-                        {t('summary.vs', { amount: displayMoney(data.comparison.totalLiabilities + data.comparison.totalEquity + data.comparison.netProfit, currency, { symbol: true }) })}
+                        {t('summary.vs', { amount: displayMoney(data.comparison.totalLiabilities + data.comparison.totalEquity + data.comparison.netProfit, currency, { symbol: true, locale: moneyLocale }) })}
                       </span>
                     )}
                   </div>
@@ -601,7 +603,7 @@ function BalanceSheetPageInner() {
               {Math.abs(data.totalAssets - data.totalLiabilitiesAndEquity) > 0.01 && (
                 <div className="mt-2 p-2 bg-pp-danger-soft rounded text-sm text-pp-danger">
                   {t('messages.balanceWarning', {
-                    amount: displayMoney(Math.abs(data.totalAssets - data.totalLiabilitiesAndEquity), currency, { symbol: true }),
+                    amount: displayMoney(Math.abs(data.totalAssets - data.totalLiabilitiesAndEquity), currency, { symbol: true, locale: moneyLocale }),
                   })}
                 </div>
               )}

@@ -5,6 +5,8 @@
  */
 import { render, screen } from '@testing-library/react'
 
+jest.mock('next-intl/server', () => ({ getLocale: async () => 'en' }))
+
 const mockRequireAdminPage = jest.fn(async () => undefined)
 
 /** The seasonal offer setting, which decides what the seasonal tile shows. */

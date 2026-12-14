@@ -423,8 +423,8 @@ export function formatCurrency(
  *
  * @deprecated Use `formatMoney(value, currency, { symbol: true })` from `@/lib/money` instead.
  */
-export function formatCurrencyWithSymbol(amount: number | string, currencyCode: string): string {
-  return formatMoneySafely(amount, currencyCode, { symbol: true })
+export function formatCurrencyWithSymbol(amount: number | string, currencyCode: string, locale?: string): string {
+  return formatMoneySafely(amount, currencyCode, { symbol: true, locale })
 }
 
 /**

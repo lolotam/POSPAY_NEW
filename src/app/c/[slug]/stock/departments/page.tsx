@@ -1,5 +1,6 @@
 'use client'
 
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useState, useCallback, useEffect } from 'react'
 import { useTranslations } from 'next-intl'
 import { displayMoney } from '@/lib/utils/money-values'
@@ -29,6 +30,7 @@ interface Department {
 }
 
 export default function DepartmentsPage() {
+  const moneyLocale = useMoneyLocale()
   const t = useTranslations('inventory')
   const { currency } = useCurrency()
   const params = useParams()
@@ -111,7 +113,7 @@ export default function DepartmentsPage() {
           <div className="text-sm text-pp-fg-muted">{t('stock.departments.totalItems')}</div>
         </div>
         <div className="bg-pp-surface border rounded p-4 text-center">
-          <div className="text-2xl font-bold text-pp-primary"><bdi>{displayMoney(totalValue, currency, { symbol: true })}</bdi></div>
+          <div className="text-2xl font-bold text-pp-primary"><bdi>{displayMoney(totalValue, currency, { symbol: true, locale: moneyLocale })}</bdi></div>
           <div className="text-sm text-pp-fg-muted">{t('stock.departments.totalStockValue')}</div>
         </div>
       </div>
@@ -147,7 +149,7 @@ export default function DepartmentsPage() {
               </div>
               <div>
                 <div className="text-xs text-pp-fg-muted">{t('common.value')}</div>
-                <div className="text-lg font-bold text-pp-primary"><bdi>{displayMoney(dept.totalStockValue, currency, { symbol: true })}</bdi></div>
+                <div className="text-lg font-bold text-pp-primary"><bdi>{displayMoney(dept.totalStockValue, currency, { symbol: true, locale: moneyLocale })}</bdi></div>
               </div>
               <div>
                 {dept.lowStockCount > 0 ? (

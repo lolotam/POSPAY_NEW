@@ -1,5 +1,6 @@
 'use client'
 
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useState, useEffect, useCallback, use } from 'react'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 import { useTranslations } from 'next-intl'
@@ -79,6 +80,7 @@ interface Warehouse {
 }
 
 function PurchaseRequisitionDetailPageInner({ params }: { params: Promise<{ slug: string; id: string }> }) {
+  const moneyLocale = useMoneyLocale()
   const { id, slug: _slug } = use(params)
   const t = useTranslations('purchasing')
   const tUi = useTranslations('ui')
@@ -639,8 +641,8 @@ function PurchaseRequisitionDetailPageInner({ params }: { params: Promise<{ slug
                         </span>
                       ) : '-'}
                     </td>
-                    <td className="px-4 py-3 text-end text-[12px] md:text-sm whitespace-nowrap">{displayMoney(parseFloat(item.estimatedUnitPrice), currency, { symbol: true })}</td>
-                    <td className="px-4 py-3 text-end font-medium text-[12px] md:text-sm whitespace-nowrap">{displayMoney(parseFloat(item.estimatedTotal), currency, { symbol: true })}</td>
+                    <td className="px-4 py-3 text-end text-[12px] md:text-sm whitespace-nowrap">{displayMoney(parseFloat(item.estimatedUnitPrice), currency, { symbol: true, locale: moneyLocale })}</td>
+                    <td className="px-4 py-3 text-end font-medium text-[12px] md:text-sm whitespace-nowrap">{displayMoney(parseFloat(item.estimatedTotal), currency, { symbol: true, locale: moneyLocale })}</td>
                     <td className="px-4 py-3 text-pp-fg-muted text-[12px] md:text-sm whitespace-nowrap">{item.preferredSupplierName || '-'}</td>
                   </tr>
                 ))
@@ -650,7 +652,7 @@ function PurchaseRequisitionDetailPageInner({ params }: { params: Promise<{ slug
               <tfoot>
                 <tr className="bg-pp-surface-2">
                   <td colSpan={4} className="px-4 py-3 text-end font-medium text-pp-fg text-[12px] md:text-sm whitespace-nowrap">{t('requisitions.detail.estimatedTotal')}</td>
-                  <td className="px-4 py-3 text-end font-bold text-pp-fg text-[12px] md:text-sm whitespace-nowrap">{displayMoney(parseFloat(requisition.estimatedTotal), currency, { symbol: true })}</td>
+                  <td className="px-4 py-3 text-end font-bold text-pp-fg text-[12px] md:text-sm whitespace-nowrap">{displayMoney(parseFloat(requisition.estimatedTotal), currency, { symbol: true, locale: moneyLocale })}</td>
                   <td></td>
                 </tr>
               </tfoot>

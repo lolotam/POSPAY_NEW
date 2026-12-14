@@ -1,4 +1,5 @@
 'use client'
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState } from 'react'
@@ -47,6 +48,7 @@ const typeColors = {
 }
 
 function PaymentEntriesPageInner() {
+  const moneyLocale = useMoneyLocale()
   const t = useTranslations('accountingDocs')
   const router = useRouter()
   const { tenantSlug } = useCompany()
@@ -238,10 +240,10 @@ function PaymentEntriesPageInner() {
                       {entry.modeName ? <bdi dir="ltr">{entry.modeName}</bdi> : '-'}
                     </td>
                     <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end font-medium text-pp-fg whitespace-nowrap">
-                      {displayMoney(Number(entry.paidAmount), currency, { symbol: true })}
+                      {displayMoney(Number(entry.paidAmount), currency, { symbol: true, locale: moneyLocale })}
                     </td>
                     <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end text-pp-fg-soft whitespace-nowrap">
-                      {Number(entry.unallocatedAmount) > 0 ? displayMoney(Number(entry.unallocatedAmount), currency, { symbol: true }) : '-'}
+                      {Number(entry.unallocatedAmount) > 0 ? displayMoney(Number(entry.unallocatedAmount), currency, { symbol: true, locale: moneyLocale }) : '-'}
                     </td>
                     <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm">
                       <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap ${statusColors[entry.status] ?? 'bg-pp-surface-2 text-pp-fg-soft'}`}>

@@ -1,4 +1,5 @@
 'use client'
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState } from 'react'
@@ -46,6 +47,7 @@ const emptyForm = {
 }
 
 function BankAccountsPageInner() {
+  const moneyLocale = useMoneyLocale()
   const t = useTranslations('accountingDocs')
 
   // The stored status code stays untouched; only its display label is translated.
@@ -251,7 +253,7 @@ function BankAccountsPageInner() {
                     </td>
                     <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end font-mono tabular-nums">
                       <span className={balance < 0 ? 'text-pp-danger' : 'text-pp-fg'}>
-                        {displayMoney(balance, currency, { symbol: true })}
+                        {displayMoney(balance, currency, { symbol: true, locale: moneyLocale })}
                       </span>
                     </td>
                     <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-start">

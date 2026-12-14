@@ -28,6 +28,7 @@ const KWD_COMPANY: CompanyContext = {
   role: 'owner',
   isOwner: true,
   currency: 'KWD',
+  locale: 'en',
   dateFormat: 'DD/MM/YYYY',
   timeFormat: '12h',
 }
@@ -149,7 +150,7 @@ describe('ShiftOpenModal', () => {
     // sign and not the code.
     const field = input.parentElement as HTMLElement
     const prefix = field.querySelector('span') as HTMLElement
-    expect(prefix).toHaveTextContent('د.ك')
+    expect(prefix).toHaveTextContent('KWD')
     // The prefix stands in the flow of the field, beside the digits, so it
     // never covers what the cashier types.
     expect(prefix).not.toHaveClass('absolute')
@@ -179,7 +180,7 @@ describe('ShiftOpenModal', () => {
     expect(input.type).toBe('text')
 
     const prefix = (input.parentElement as HTMLElement).querySelector('span') as HTMLElement
-    expect(prefix).toHaveTextContent('﷼')
+    expect(prefix).toHaveTextContent('SAR')
     // Two decimals, the minor unit of the riyal.
     expect(input).toHaveAttribute('placeholder', '0.00')
 

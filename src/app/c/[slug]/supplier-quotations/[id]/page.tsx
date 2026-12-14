@@ -1,5 +1,6 @@
 'use client'
 
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useState, useEffect, useCallback, use } from 'react'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 import { useTranslations } from 'next-intl'
@@ -66,6 +67,7 @@ interface Warehouse {
 }
 
 function SupplierQuotationDetailPageInner({ params }: { params: Promise<{ slug: string; id: string }> }) {
+  const moneyLocale = useMoneyLocale()
   const { id } = use(params)
   const t = useTranslations('purchasing')
   const tUi = useTranslations('ui')
@@ -315,7 +317,7 @@ function SupplierQuotationDetailPageInner({ params }: { params: Promise<{ slug: 
         </div>
         <div className="bg-pp-surface rounded border border-pp-border p-4">
           <h3 className="text-xs text-pp-fg-muted mb-1">{t('quotations.detail.total')}</h3>
-          <p className="text-lg font-bold text-pp-fg">{displayMoney(parseFloat(quotation.total), currency, { symbol: true })}</p>
+          <p className="text-lg font-bold text-pp-fg">{displayMoney(parseFloat(quotation.total), currency, { symbol: true, locale: moneyLocale })}</p>
           {quotation.paymentTerms && (
             <p className="text-xs text-pp-fg-muted mt-1">{quotation.paymentTerms}</p>
           )}
@@ -435,9 +437,9 @@ function SupplierQuotationDetailPageInner({ params }: { params: Promise<{ slug: 
                   <tr key={item.id} className="border-b border-pp-border">
                     <td className="px-4 py-3 font-medium text-pp-fg text-[12px] md:text-sm whitespace-nowrap">{item.itemName}</td>
                     <td className="px-4 py-3 text-end text-[12px] md:text-sm whitespace-nowrap">{parseFloat(item.quantity)}</td>
-                    <td className="px-4 py-3 text-end text-[12px] md:text-sm whitespace-nowrap">{displayMoney(parseFloat(item.unitPrice), currency, { symbol: true })}</td>
-                    <td className="px-4 py-3 text-end text-[12px] md:text-sm whitespace-nowrap">{displayMoney(parseFloat(item.tax), currency, { symbol: true })}</td>
-                    <td className="px-4 py-3 text-end font-medium text-[12px] md:text-sm whitespace-nowrap">{displayMoney(parseFloat(item.total), currency, { symbol: true })}</td>
+                    <td className="px-4 py-3 text-end text-[12px] md:text-sm whitespace-nowrap">{displayMoney(parseFloat(item.unitPrice), currency, { symbol: true, locale: moneyLocale })}</td>
+                    <td className="px-4 py-3 text-end text-[12px] md:text-sm whitespace-nowrap">{displayMoney(parseFloat(item.tax), currency, { symbol: true, locale: moneyLocale })}</td>
+                    <td className="px-4 py-3 text-end font-medium text-[12px] md:text-sm whitespace-nowrap">{displayMoney(parseFloat(item.total), currency, { symbol: true, locale: moneyLocale })}</td>
                   </tr>
                 ))
               )}
@@ -447,17 +449,17 @@ function SupplierQuotationDetailPageInner({ params }: { params: Promise<{ slug: 
                 <tr className="bg-pp-surface-2">
                   <td colSpan={3}></td>
                   <td className="px-4 py-2 text-end text-pp-fg-muted text-[12px] md:text-sm whitespace-nowrap">{t('quotations.detail.subtotal')}</td>
-                  <td className="px-4 py-2 text-end font-medium text-[12px] md:text-sm whitespace-nowrap">{displayMoney(parseFloat(quotation.subtotal), currency, { symbol: true })}</td>
+                  <td className="px-4 py-2 text-end font-medium text-[12px] md:text-sm whitespace-nowrap">{displayMoney(parseFloat(quotation.subtotal), currency, { symbol: true, locale: moneyLocale })}</td>
                 </tr>
                 <tr className="bg-pp-surface-2">
                   <td colSpan={3}></td>
                   <td className="px-4 py-2 text-end text-pp-fg-muted text-[12px] md:text-sm whitespace-nowrap">{t('quotations.detail.taxTotal')}</td>
-                  <td className="px-4 py-2 text-end font-medium text-[12px] md:text-sm whitespace-nowrap">{displayMoney(parseFloat(quotation.taxAmount), currency, { symbol: true })}</td>
+                  <td className="px-4 py-2 text-end font-medium text-[12px] md:text-sm whitespace-nowrap">{displayMoney(parseFloat(quotation.taxAmount), currency, { symbol: true, locale: moneyLocale })}</td>
                 </tr>
                 <tr className="bg-pp-surface-2">
                   <td colSpan={3}></td>
                   <td className="px-4 py-2 text-end font-medium text-pp-fg text-[12px] md:text-sm whitespace-nowrap">{t('quotations.detail.totalTotal')}</td>
-                  <td className="px-4 py-2 text-end font-bold text-pp-fg text-[12px] md:text-sm whitespace-nowrap">{displayMoney(parseFloat(quotation.total), currency, { symbol: true })}</td>
+                  <td className="px-4 py-2 text-end font-bold text-pp-fg text-[12px] md:text-sm whitespace-nowrap">{displayMoney(parseFloat(quotation.total), currency, { symbol: true, locale: moneyLocale })}</td>
                 </tr>
               </tfoot>
             )}

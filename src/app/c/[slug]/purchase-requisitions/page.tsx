@@ -1,4 +1,5 @@
 'use client'
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState } from 'react'
@@ -28,6 +29,7 @@ interface Requisition {
 }
 
 function PurchaseRequisitionsPageInner() {
+  const moneyLocale = useMoneyLocale()
   const t = useTranslations('purchasing')
   const tUi = useTranslations('ui')
   const router = useRouter()
@@ -199,7 +201,7 @@ function PurchaseRequisitionsPageInner() {
                       <td className="px-4 py-3 text-pp-fg-muted text-[12px] md:text-sm whitespace-nowrap">{req.requestedByName || '-'}</td>
                       <td className="px-4 py-3 text-pp-fg-muted text-[12px] md:text-sm whitespace-nowrap">{req.department || '-'}</td>
                       <td className="px-4 py-3 text-pp-fg-muted text-[12px] md:text-sm whitespace-nowrap">{req.requiredByDate ? formatDate(req.requiredByDate) : '-'}</td>
-                      <td className="px-4 py-3 text-end font-medium text-[12px] md:text-sm whitespace-nowrap">{displayMoney(parseFloat(req.estimatedTotal), currency, { symbol: true })}</td>
+                      <td className="px-4 py-3 text-end font-medium text-[12px] md:text-sm whitespace-nowrap">{displayMoney(parseFloat(req.estimatedTotal), currency, { symbol: true, locale: moneyLocale })}</td>
                       <td className="px-4 py-3 text-pp-fg-muted text-[12px] md:text-sm whitespace-nowrap">{formatDate(req.createdAt)}</td>
                     </tr>
                   )

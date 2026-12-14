@@ -1,4 +1,5 @@
 'use client'
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState } from 'react'
@@ -54,6 +55,7 @@ const selectClass =
   'w-full min-h-[44px] xl:min-h-0 border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg'
 
 function PaymentRequestsPageInner() {
+  const moneyLocale = useMoneyLocale()
   const t = useTranslations('accountingDocs')
   const { currency } = useCurrency()
   const [showModal, setShowModal] = useState(false)
@@ -252,7 +254,7 @@ function PaymentRequestsPageInner() {
                     {req.emailTo ? <bdi dir="ltr">{req.emailTo}</bdi> : '-'}
                   </td>
                   <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end font-medium text-pp-fg whitespace-nowrap">
-                    <bdi dir="ltr">{req.currency}</bdi> {displayMoney(Number(req.amount), req.currency, { symbol: true })}
+                    <bdi dir="ltr">{req.currency}</bdi> {displayMoney(Number(req.amount), req.currency, { symbol: true, locale: moneyLocale })}
                   </td>
                   <td className="px-3 py-2.5 text-center text-[12px] sm:px-4 sm:py-3 sm:text-sm">
                     <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap ${statusColors[req.status] ?? 'bg-pp-surface-2 text-pp-fg-soft'}`}>

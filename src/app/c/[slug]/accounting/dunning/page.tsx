@@ -1,5 +1,6 @@
 'use client'
 
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useState, useEffect } from 'react'
 import { useTranslations } from 'next-intl'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
@@ -71,6 +72,7 @@ function DunningStatusBadge({ status, label }: { status: string; label: string }
 }
 
 function DunningPageInner() {
+  const moneyLocale = useMoneyLocale()
   const t = useTranslations('accounting')
   const { currency } = useCurrency()
   const [showModal, setShowModal] = useState(false)
@@ -233,10 +235,10 @@ function DunningPageInner() {
                   <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-pp-fg-soft whitespace-nowrap">{d.dunningTypeName || '-'}</td>
                   <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-pp-fg whitespace-nowrap">{d.customerName || '-'}</td>
                   <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end text-pp-fg-soft whitespace-nowrap">
-                    <bdi dir="ltr">{displayMoney(Number(d.outstandingAmount), currency, { symbol: true })}</bdi>
+                    <bdi dir="ltr">{displayMoney(Number(d.outstandingAmount), currency, { symbol: true, locale: moneyLocale })}</bdi>
                   </td>
                   <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end font-medium text-pp-fg whitespace-nowrap">
-                    <bdi dir="ltr">{displayMoney(Number(d.grandTotal), currency, { symbol: true })}</bdi>
+                    <bdi dir="ltr">{displayMoney(Number(d.grandTotal), currency, { symbol: true, locale: moneyLocale })}</bdi>
                   </td>
                   <td className="px-3 py-2.5 text-center text-[12px] sm:px-4 sm:py-3 sm:text-sm">
                     <DunningStatusBadge status={d.status} label={statusLabels[d.status] || d.status} />

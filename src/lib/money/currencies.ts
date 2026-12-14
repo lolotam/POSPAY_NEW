@@ -97,7 +97,7 @@ export function currencyDecimals(code: string): 2 | 3 {
   return getCurrencyInfo(code).decimals
 }
 
-/** The display symbol of a currency code; the code itself when it is not supported. */
-export function getCurrencySymbol(code: string): string {
-  return getCurrencyInfo(code).symbol
+/** The Arabic display symbol, or the currency code for other languages. */
+export function getCurrencySymbol(code: string, locale = 'ar'): string {
+  return /^ar(?:-|$)/i.test(locale) ? getCurrencyInfo(code).symbol : code
 }

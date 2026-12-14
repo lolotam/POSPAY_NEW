@@ -198,7 +198,8 @@ describe('the renderer of the templates reads the rows of its own company only',
   it.each(['ar', 'en'] as const)('presents the signed return total for a %s recipient', async (locale) => {
     const template = '{{invoice_no}} | {{sale_total}}'
     const context = { tenantId: TENANT_A, saleId: RETURN_A, locale }
-    expect(await renderTemplate(COMPANY_SCOPE, template, context)).toBe('INV-RETURN | د.ك -1,234.567')
+    const prefix = locale === 'ar' ? 'د.ك' : 'KWD'
+    expect(await renderTemplate(COMPANY_SCOPE, template, context)).toBe(`INV-RETURN | ${prefix} -1,234.567`)
     expect(await renderTemplate(COMPANY_SCOPE, template, { ...context, tenantId: TENANT_B })).toBe(template)
   })
 

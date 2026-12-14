@@ -1,5 +1,6 @@
 'use client'
 
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useState } from 'react'
 import { moneyInputStep } from '@/lib/money'
 import { displayMoney, moneyText } from '@/lib/utils/money-values'
@@ -100,6 +101,7 @@ const COMMON_ALLERGENS = [
 // ============================================
 
 export default function ModifierGroupsPage() {
+  const moneyLocale = useMoneyLocale()
   const router = useRouter()
   const { tenantSlug, currency } = useCompany()
 
@@ -687,7 +689,7 @@ export default function ModifierGroupsPage() {
                                 <div className="flex items-center flex-wrap gap-3 text-xs text-pp-fg-muted mt-0.5">
                                   {parseFloat(modifier.price) > 0 && (
                                     <span className="font-medium text-pp-success tabular-nums">
-                                      <bdi>+{displayMoney(modifier.price, currency, { symbol: true })}</bdi>
+                                      <bdi>+{displayMoney(modifier.price, currency, { symbol: true, locale: moneyLocale })}</bdi>
                                     </span>
                                   )}
                                   {modifier.allergens && modifier.allergens.length > 0 && (

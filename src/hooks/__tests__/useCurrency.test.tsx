@@ -115,12 +115,15 @@ describe('useCurrency', () => {
     expect(result.current.fCurrency('-1234.565')).toBe('﷼ -1,234.57')
   })
 
-  it('writes the same amount in Arabic and in English', () => {
+  it('localizes the amount prefix and the standalone symbol', () => {
     const arabic = renderHook(() => useCurrency(), { wrapper: wrapperOf(ARABIC_COMPANY) })
     const english = renderHook(() => useCurrency(), { wrapper: wrapperOf(ENGLISH_COMPANY) })
 
     expect(arabic.result.current.fCurrency('1234.500')).toBe('د.ك 1,234.500')
-    expect(english.result.current.fCurrency('1234.500')).toBe('د.ك 1,234.500')
+    expect(english.result.current.fCurrency('1234.500')).toBe('KWD 1,234.500')
+    expect(arabic.result.current.currencySymbol).toBe('د.ك')
+    expect(english.result.current.currencySymbol).toBe('KWD')
+    expect(english.result.current.fCurrency('abc')).toBe('KWD 0.000')
     expect(arabic.result.current.currency).toBe(english.result.current.currency)
   })
 
@@ -143,7 +146,7 @@ describe('useCurrency', () => {
     company = ENGLISH_COMPANY
     rerender()
 
-    expect(result.current.fCurrency('1234.500')).toBe('د.ك 1,234.500')
+    expect(result.current.fCurrency('1234.500')).toBe('KWD 1,234.500')
     expect(formatMoneyMock).toHaveBeenLastCalledWith(
       '1234.500',
       'KWD',

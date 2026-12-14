@@ -1,5 +1,6 @@
 'use client'
 
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useState, useEffect, useCallback, use } from 'react'
 import { useTranslations } from 'next-intl'
 import { moneyInputStep, mulDivMoney, mulMoney } from '@/lib/money'
@@ -129,6 +130,7 @@ const INITIAL_INGREDIENT: IngredientFormData = {
 // ============================================
 
 export default function RecipeDetailPage({ params }: { params: Promise<{ slug: string; id: string }> }) {
+  const moneyLocale = useMoneyLocale()
   const { slug: _slug, id } = use(params)
   const router = useRouter()
   const { tenantSlug, currency } = useCompany()
@@ -528,7 +530,7 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
               Total Recipe Cost
             </div>
             <div className="text-lg font-semibold text-pp-fg tabular-nums">
-              <bdi>{displayMoney(totalRecipeCost, currency, { symbol: true })}</bdi>
+              <bdi>{displayMoney(totalRecipeCost, currency, { symbol: true, locale: moneyLocale })}</bdi>
             </div>
           </div>
 
@@ -554,7 +556,7 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
             </div>
             {menuItemPrice !== null && (
               <div className="text-xs text-pp-fg-muted mt-1">
-                Menu price: <bdi>{displayMoney(menuItemPrice, currency, { symbol: true })}</bdi>
+                Menu price: <bdi>{displayMoney(menuItemPrice, currency, { symbol: true, locale: moneyLocale })}</bdi>
               </div>
             )}
           </div>
@@ -640,10 +642,10 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
                           {formatting.formatPercent(ingredient.wastePercentage ?? '0', { maximumFractionDigits: 2 })}
                         </td>
                         <td className="px-4 py-2.5 text-xs sm:text-sm text-pp-fg-soft text-end tabular-nums">
-                          <bdi>{displayMoney(ingredient.ingredientItem?.costPrice ?? '0', currency, { symbol: true })}</bdi>
+                          <bdi>{displayMoney(ingredient.ingredientItem?.costPrice ?? '0', currency, { symbol: true, locale: moneyLocale })}</bdi>
                         </td>
                         <td className="px-4 py-2.5 text-xs sm:text-sm font-medium text-pp-fg text-end tabular-nums">
-                          <bdi>{displayMoney(lineCosts[index], currency, { symbol: true })}</bdi>
+                          <bdi>{displayMoney(lineCosts[index], currency, { symbol: true, locale: moneyLocale })}</bdi>
                         </td>
                         <td className="px-4 py-2.5 text-end">
                           <button
@@ -669,7 +671,7 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
                         Total Recipe Cost
                       </td>
                       <td className="px-4 py-2.5 text-xs sm:text-sm font-bold text-pp-fg text-end tabular-nums">
-                        <bdi>{displayMoney(totalRecipeCost, currency, { symbol: true })}</bdi>
+                        <bdi>{displayMoney(totalRecipeCost, currency, { symbol: true, locale: moneyLocale })}</bdi>
                       </td>
                       <td></td>
                     </tr>
@@ -848,7 +850,7 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
                     <span className="text-pp-fg">{item.label}</span>
                     {item.data?.costPrice && (
                       <span className="ms-2 text-xs text-pp-fg-muted tabular-nums">
-                        Cost: <bdi>{displayMoney(item.data.costPrice, currency, { symbol: true })}</bdi>
+                        Cost: <bdi>{displayMoney(item.data.costPrice, currency, { symbol: true, locale: moneyLocale })}</bdi>
                       </span>
                     )}
                   </button>
@@ -938,7 +940,7 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
                         currency,
                       ),
                       currency,
-                      { symbol: true },
+                      { symbol: true, locale: moneyLocale },
                     )}
                   </bdi>
                 </span>
@@ -958,7 +960,7 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
                           currency,
                         ),
                         currency,
-                        { symbol: true },
+                        { symbol: true, locale: moneyLocale },
                       )}
                     </bdi>
                   </span>

@@ -1,5 +1,6 @@
 'use client'
 
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useState, useEffect, useCallback } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
 import { X, Loader2, Search, Link2, CheckCircle2 } from 'lucide-react'
@@ -54,6 +55,7 @@ export function MatchBankTransactionModal({
   transaction,
   hasLinkedAccount,
 }: MatchBankTransactionModalProps) {
+  const moneyLocale = useMoneyLocale()
   const { currency } = useCurrency()
   const [search, setSearch] = useState('')
   const debouncedSearch = useDebouncedValue(search, 300)
@@ -178,7 +180,7 @@ export function MatchBankTransactionModal({
             <div>
               <span className="text-pp-fg-muted text-xs">Amount</span>
               <p className={`font-semibold font-mono ${txnDebit > 0 ? 'text-pp-danger' : 'text-pp-success'}`}>
-                {txnDebit > 0 ? '-' : '+'}{displayMoney(txnAmount, currency, { symbol: true })}
+                {txnDebit > 0 ? '-' : '+'}{displayMoney(txnAmount, currency, { symbol: true, locale: moneyLocale })}
               </p>
             </div>
             {transaction.referenceNumber && (
@@ -283,7 +285,7 @@ export function MatchBankTransactionModal({
                                   ? 'text-pp-danger'
                                   : 'text-pp-success'
                               }`}>
-                                {c.direction === 'debit' ? '-' : '+'}{displayMoney(c.amount, currency, { symbol: true })}
+                                {c.direction === 'debit' ? '-' : '+'}{displayMoney(c.amount, currency, { symbol: true, locale: moneyLocale })}
                               </span>
                             </div>
                           </div>

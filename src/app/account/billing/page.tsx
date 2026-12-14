@@ -1,5 +1,6 @@
 'use client'
 
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useState, useCallback } from 'react'
 import { useRealtimeData } from '@/hooks'
 import {
@@ -69,6 +70,7 @@ function formatDate(date: string): string {
 
 
 export default function BillingPage() {
+  const moneyLocale = useMoneyLocale()
   const t = useTranslations('account')
 
   // Display captions for the invoice status codes. An unknown code keeps its raw value.
@@ -147,7 +149,7 @@ export default function BillingPage() {
             <span className="text-sm font-medium text-gray-500 dark:text-gray-400">{t('billing.yearlySubtotal')}</span>
           </div>
           <p className="text-3xl font-bold text-gray-900 dark:text-white">
-            {formatCurrencyWithSymbol(billing.summary.subtotal, billing.summary.currency)}
+            {formatCurrencyWithSymbol(billing.summary.subtotal, billing.summary.currency, moneyLocale)}
           </p>
           <p className="text-sm text-gray-500 dark:text-gray-400 mt-2">
             {t('billing.activeCompanies', {
@@ -179,7 +181,7 @@ export default function BillingPage() {
           <p className="text-sm text-gray-500 dark:text-gray-400 mt-2">
             {billing.summary.discountPercent > 0
               ? t('billing.savingPerYear', {
-                  amount: formatCurrencyWithSymbol(billing.summary.discount, billing.summary.currency),
+                  amount: formatCurrencyWithSymbol(billing.summary.discount, billing.summary.currency, moneyLocale),
                 })
               : t('billing.unlockDiscounts')}
           </p>
@@ -194,7 +196,7 @@ export default function BillingPage() {
             <span className="text-sm font-medium text-gray-300">{t('billing.yearlyTotal')}</span>
           </div>
           <p className="text-3xl font-bold">
-            {formatCurrencyWithSymbol(billing.summary.total, billing.summary.currency)}
+            {formatCurrencyWithSymbol(billing.summary.total, billing.summary.currency, moneyLocale)}
           </p>
           <p className="text-sm text-gray-400 mt-2">
             {t('billing.afterDiscounts')}
@@ -287,7 +289,7 @@ export default function BillingPage() {
                   </div>
                   <div className="text-end">
                     <div className="font-semibold text-gray-900 dark:text-white">
-                      {item.status === 'trial' ? 'Free' : formatCurrencyWithSymbol(item.priceYearly, item.planCurrency)}
+                      {item.status === 'trial' ? 'Free' : formatCurrencyWithSymbol(item.priceYearly, item.planCurrency, moneyLocale)}
                     </div>
                     <div className="text-sm text-gray-500 dark:text-gray-400">{t('common.perYearCompact')}</div>
                   </div>
@@ -338,7 +340,7 @@ export default function BillingPage() {
             <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">
               {billing.summary.total > 0
                 ? t('billing.amountDueNextPeriod', {
-                    amount: formatCurrencyWithSymbol(billing.summary.total, billing.summary.currency),
+                    amount: formatCurrencyWithSymbol(billing.summary.total, billing.summary.currency, moneyLocale),
                   })
                 : t('billing.noActivePaidSubscriptions')}
             </p>
@@ -391,7 +393,7 @@ export default function BillingPage() {
                     </td>
                     <td className="px-6 py-4 text-[12px] md:text-sm whitespace-nowrap">
                       <div className="font-semibold text-gray-900 dark:text-white">
-                        {formatCurrencyWithSymbol(parseFloat(invoice.total), billing.summary.currency)}
+                        {formatCurrencyWithSymbol(parseFloat(invoice.total), billing.summary.currency, moneyLocale)}
                       </div>
                     </td>
                     <td className="px-6 py-4 text-[12px] md:text-sm whitespace-nowrap">

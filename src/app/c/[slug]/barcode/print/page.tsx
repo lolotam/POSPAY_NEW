@@ -234,7 +234,7 @@ export default function BarcodePrintPage() {
                         {row.item.barcode ? <bdi dir="ltr">{row.item.barcode}</bdi> : <span className="text-pp-fg-muted">-</span>}
                       </td>
                       <td className="px-4 py-2.5 text-end text-[12px] md:text-sm font-medium tabular-nums whitespace-nowrap">
-                        {currencySymbol}<bdi>{formatting.formatMoney(row.item.sellingPrice, { symbol: false, currency })}</bdi>
+                        <bdi>{formatting.formatMoney(row.item.sellingPrice, { symbol: true, currency })}</bdi>
                       </td>
                       <td className="px-4 py-2.5">
                         <div className="flex items-center justify-center gap-1">

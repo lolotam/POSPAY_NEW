@@ -1,5 +1,6 @@
 'use client'
 
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useState, useCallback, useMemo, useEffect } from 'react'
 import { useTranslations } from 'next-intl'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
@@ -53,6 +54,7 @@ const selectClass =
   'w-full min-h-[44px] xl:min-h-0 border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg'
 
 function PaymentReconciliationPageInner() {
+  const moneyLocale = useMoneyLocale()
   const t = useTranslations('accountingDocs')
   const { currency } = useCurrency()
   const [partyType, setPartyType] = useState<'customer' | 'supplier'>('customer')
@@ -132,11 +134,11 @@ function PaymentReconciliationPageInner() {
     const payRemaining = getPaymentRemaining(selectedPayment)
     const invRemaining = getInvoiceRemaining(selectedInvoice)
     if (amount > payRemaining + 0.005) {
-      toast.error(t('paymentReconciliation.exceedsPayment', { amount: displayMoney(payRemaining, currency, { symbol: true }) }))
+      toast.error(t('paymentReconciliation.exceedsPayment', { amount: displayMoney(payRemaining, currency, { symbol: true, locale: moneyLocale }) }))
       return
     }
     if (amount > invRemaining + 0.005) {
-      toast.error(t('paymentReconciliation.exceedsInvoice', { amount: displayMoney(invRemaining, currency, { symbol: true }) }))
+      toast.error(t('paymentReconciliation.exceedsInvoice', { amount: displayMoney(invRemaining, currency, { symbol: true, locale: moneyLocale }) }))
       return
     }
 
@@ -363,14 +365,14 @@ function PaymentReconciliationPageInner() {
                         <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-pp-fg-soft whitespace-nowrap">
                           <bdi dir="ltr">{format(new Date(p.postingDate), 'MMM dd')}</bdi>
                         </td>
-                        <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end text-pp-fg-soft whitespace-nowrap">{displayMoney(Number(p.paidAmount), currency, { symbol: true })}</td>
+                        <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end text-pp-fg-soft whitespace-nowrap">{displayMoney(Number(p.paidAmount), currency, { symbol: true, locale: moneyLocale })}</td>
                         <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end font-medium whitespace-nowrap">
                           {isFullyAllocated ? (
                             <span className="text-pp-success">{t('paymentReconciliation.allocated')}</span>
                           ) : remaining < Number(p.unallocatedAmount) ? (
-                            <span className="text-pp-warning">{displayMoney(remaining, currency, { symbol: true })}</span>
+                            <span className="text-pp-warning">{displayMoney(remaining, currency, { symbol: true, locale: moneyLocale })}</span>
                           ) : (
-                            <span className="text-pp-warning">{displayMoney(Number(p.unallocatedAmount), currency, { symbol: true })}</span>
+                            <span className="text-pp-warning">{displayMoney(Number(p.unallocatedAmount), currency, { symbol: true, locale: moneyLocale })}</span>
                           )}
                         </td>
                       </tr>
@@ -435,14 +437,14 @@ function PaymentReconciliationPageInner() {
                         <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-pp-fg-soft whitespace-nowrap">
                           <bdi dir="ltr">{format(new Date(inv.postingDate), 'MMM dd')}</bdi>
                         </td>
-                        <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end text-pp-fg-soft whitespace-nowrap">{displayMoney(inv.totalAmount, currency, { symbol: true })}</td>
+                        <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end text-pp-fg-soft whitespace-nowrap">{displayMoney(inv.totalAmount, currency, { symbol: true, locale: moneyLocale })}</td>
                         <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end font-medium whitespace-nowrap">
                           {isFullyAllocated ? (
                             <span className="text-pp-success">{t('paymentReconciliation.allocated')}</span>
                           ) : remaining < Math.abs(inv.outstandingAmount) ? (
-                            <span className={isReturn ? 'text-pp-success' : 'text-pp-danger'}>{displayMoney(remaining, currency, { symbol: true })}</span>
+                            <span className={isReturn ? 'text-pp-success' : 'text-pp-danger'}>{displayMoney(remaining, currency, { symbol: true, locale: moneyLocale })}</span>
                           ) : (
-                            <span className={isReturn ? 'text-pp-success' : 'text-pp-danger'}>{displayMoney(Math.abs(inv.outstandingAmount), currency, { symbol: true })}</span>
+                            <span className={isReturn ? 'text-pp-success' : 'text-pp-danger'}>{displayMoney(Math.abs(inv.outstandingAmount), currency, { symbol: true, locale: moneyLocale })}</span>
                           )}
                         </td>
                       </tr>
@@ -463,7 +465,7 @@ function PaymentReconciliationPageInner() {
                   <bdi dir="ltr">{selectedPayment.entryNumber}</bdi>
                 </span>
                 <span className="text-pp-primary">
-                  {t('paymentReconciliation.remainingAmount', { amount: displayMoney(getPaymentRemaining(selectedPayment), currency, { symbol: true }) })}
+                  {t('paymentReconciliation.remainingAmount', { amount: displayMoney(getPaymentRemaining(selectedPayment), currency, { symbol: true, locale: moneyLocale }) })}
                 </span>
               </div>
               <ArrowRight size={14} className="text-pp-primary shrink-0 rtl:-scale-x-100" />
@@ -472,7 +474,7 @@ function PaymentReconciliationPageInner() {
                   <bdi dir="ltr">{selectedInvoice.referenceNumber}</bdi>
                 </span>
                 <span className="text-pp-primary">
-                  {t('paymentReconciliation.remainingAmount', { amount: displayMoney(getInvoiceRemaining(selectedInvoice), currency, { symbol: true }) })}
+                  {t('paymentReconciliation.remainingAmount', { amount: displayMoney(getInvoiceRemaining(selectedInvoice), currency, { symbol: true, locale: moneyLocale }) })}
                 </span>
               </div>
               <div className="flex items-center gap-2 ms-auto flex-wrap">
@@ -571,7 +573,7 @@ function PaymentReconciliationPageInner() {
                         <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-pp-fg-soft whitespace-nowrap">
                           {referenceTypeLabels[alloc.referenceType] ?? alloc.referenceType}
                         </td>
-                        <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end font-medium text-pp-fg whitespace-nowrap">{displayMoney(alloc.allocatedAmount, currency, { symbol: true })}</td>
+                        <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end font-medium text-pp-fg whitespace-nowrap">{displayMoney(alloc.allocatedAmount, currency, { symbol: true, locale: moneyLocale })}</td>
                         <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end">
                           <button
                             onClick={() => handleRemoveAllocation(i)}
@@ -587,7 +589,7 @@ function PaymentReconciliationPageInner() {
                   })}
                   <tr className="bg-pp-surface-2">
                     <td colSpan={3} className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm font-medium text-pp-fg-soft text-end">{t('paymentReconciliation.totalAllocated')}</td>
-                    <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end font-semibold text-pp-fg whitespace-nowrap">{displayMoney(totalAllocated, currency, { symbol: true })}</td>
+                    <td className="px-3 py-2.5 text-[12px] sm:px-4 sm:py-3 sm:text-sm text-end font-semibold text-pp-fg whitespace-nowrap">{displayMoney(totalAllocated, currency, { symbol: true, locale: moneyLocale })}</td>
                     <td></td>
                   </tr>
                 </tbody>

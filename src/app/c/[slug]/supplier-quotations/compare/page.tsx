@@ -1,4 +1,5 @@
 'use client'
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useEffect } from 'react'
@@ -36,6 +37,7 @@ interface ComparisonItem {
 }
 
 function QuotationComparePageInner() {
+  const moneyLocale = useMoneyLocale()
   const t = useTranslations('purchasing')
   const { tenantSlug, currency } = useCompany()
   const searchParams = useSearchParams()
@@ -139,10 +141,10 @@ function QuotationComparePageInner() {
                       return (
                         <td key={q.id} className="px-4 py-3 text-center text-[12px] md:text-sm whitespace-nowrap">
                           <span className={`font-medium ${isBest ? 'text-pp-success' : 'text-pp-fg'}`}>
-                            {displayMoney(parseFloat(data.unitPrice), currency, { symbol: true })}
+                            {displayMoney(parseFloat(data.unitPrice), currency, { symbol: true, locale: moneyLocale })}
                           </span>
                           <div className="text-xs text-pp-fg-muted">
-                            x <bdi>{parseFloat(data.quantity)}</bdi> = {displayMoney(parseFloat(data.total), currency, { symbol: true })}
+                            x <bdi>{parseFloat(data.quantity)}</bdi> = {displayMoney(parseFloat(data.total), currency, { symbol: true, locale: moneyLocale })}
                           </div>
                           {isBest && (
                             <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-pp-success-soft text-pp-success mt-1">
@@ -165,7 +167,7 @@ function QuotationComparePageInner() {
                     return (
                       <td key={q.id} className="px-4 py-3 text-center text-[12px] md:text-sm whitespace-nowrap">
                         <span className={`text-lg font-bold ${isBestTotal ? 'text-pp-success' : 'text-pp-fg'}`}>
-                          {displayMoney(parseFloat(q.total), currency, { symbol: true })}
+                          {displayMoney(parseFloat(q.total), currency, { symbol: true, locale: moneyLocale })}
                         </span>
                         {isBestTotal && quotations.length > 1 && (
                           <div className="text-xs text-pp-success mt-1">{t('quotations.compare.lowestTotal')}</div>

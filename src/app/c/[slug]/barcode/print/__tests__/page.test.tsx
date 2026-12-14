@@ -29,10 +29,6 @@ jest.mock('@/lib/labels/label-renderer', () => ({
   getShapeBorderRadius: jest.fn(() => ''),
 }))
 
-jest.mock('@/hooks', () => ({
-  useTenantCurrency: () => ({ symbol: 'د.ك', currency: 'KWD' }),
-}))
-
 jest.mock('@/components/ui/toast', () => ({
   toast: {
     success: jest.fn(),
@@ -204,11 +200,12 @@ function createFetchMock(overrides?: {
 }
 
 function renderPage(options?: { locale?: 'en' | 'ar' }) {
+  const locale = options?.locale ?? 'en'
   return render(
-    <CompanyContextProvider value={KWD_COMPANY}>
+    <CompanyContextProvider value={{ ...KWD_COMPANY, locale }}>
       <BarcodePrintPage />
     </CompanyContextProvider>,
-    { locale: options?.locale ?? 'en' },
+    { locale },
   )
 }
 
@@ -273,7 +270,7 @@ describe('BarcodePrintPage', () => {
     const row = screen.getByRole('row', { name: /Brake Pad/ })
     expect(row).toHaveTextContent('SKU: BP-01')
     expect(within(row).getByText('1234567890128')).toBeInTheDocument()
-    expect(row).toHaveTextContent('د.ك12.500')
+    expect(row).toHaveTextContent('KWD 12.500')
     expect(within(row).getByRole('spinbutton')).toHaveValue(1)
     expect(screen.getByText(/1 item/)).toBeInTheDocument()
     expect(screen.getByText(/1 label total/)).toBeInTheDocument()
@@ -376,7 +373,7 @@ describe('BarcodePrintPage', () => {
         },
       ],
       { labelsPerRow: 3, gapMm: 5, pageSize: 'A4' },
-      'د.ك',
+      'KWD',
       'Test Shop',
       'MAKEPROFIT',
       'KWD',
@@ -440,7 +437,7 @@ describe('BarcodePrintPage', () => {
 
     const row = screen.getByRole('row', { name: /Premium Filter/ })
     // The price a person reads is grouped; the amount itself is not changed.
-    expect(row).toHaveTextContent('د.ك1,234.500')
+    expect(row).toHaveTextContent('KWD 1,234.500')
     // The barcode is a machine value: it stays as it is stored.
     expect(within(row).getByText('9876543210123')).toBeInTheDocument()
   })
@@ -457,7 +454,7 @@ describe('BarcodePrintPage', () => {
     )
 
     const row = screen.getByRole('row', { name: /Premium Filter/ })
-    expect(row).toHaveTextContent('د.ك1,234.500')
+    expect(row).toHaveTextContent('د.ك 1,234.500')
     expect(row.textContent).not.toMatch(/[٠-٩]/)
   })
 })

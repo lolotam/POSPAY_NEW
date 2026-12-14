@@ -1,5 +1,6 @@
 'use client'
 
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useFormatting } from '@/hooks/useFormatting'
 import { useState, useCallback, useEffect } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
@@ -86,6 +87,7 @@ const WASTE_UNITS = [
 // ============================================
 
 export default function WasteLogPage() {
+  const moneyLocale = useMoneyLocale()
   const formatting = useFormatting()
   const { currency } = useCurrency()
   const { showExportDialog, openExport, closeExport } = useExport()
@@ -361,7 +363,7 @@ export default function WasteLogPage() {
               {summary.todayCount} <span className="text-sm font-normal text-pp-fg-muted">entries</span>
             </div>
             <div className="text-sm font-medium text-pp-danger mt-1 tabular-nums">
-              {displayMoney(summary.todayCost, currency, { symbol: true })} lost
+              {displayMoney(summary.todayCost, currency, { symbol: true, locale: moneyLocale })} lost
             </div>
           </div>
 
@@ -374,7 +376,7 @@ export default function WasteLogPage() {
               {summary.weekCount} <span className="text-sm font-normal text-pp-fg-muted">entries</span>
             </div>
             <div className="text-sm font-medium text-pp-danger mt-1 tabular-nums">
-              {displayMoney(summary.weekCost, currency, { symbol: true })} lost
+              {displayMoney(summary.weekCost, currency, { symbol: true, locale: moneyLocale })} lost
             </div>
           </div>
 
@@ -384,7 +386,7 @@ export default function WasteLogPage() {
               Total Cost (All Time)
             </div>
             <div className="text-2xl font-bold text-pp-danger tabular-nums">
-              {displayMoney(summary.totalCost, currency, { symbol: true })}
+              {displayMoney(summary.totalCost, currency, { symbol: true, locale: moneyLocale })}
             </div>
           </div>
         </div>
@@ -498,7 +500,7 @@ export default function WasteLogPage() {
                       </span>
                     </td>
                     <td className="px-4 py-3 text-sm font-medium text-pp-danger text-end whitespace-nowrap tabular-nums">
-                      {displayMoney(entry.cost, currency, { symbol: true })}
+                      {displayMoney(entry.cost, currency, { symbol: true, locale: moneyLocale })}
                     </td>
                     <td className="px-4 py-3 text-sm text-pp-fg-soft">
                       {entry.recordedByName}
@@ -584,7 +586,7 @@ export default function WasteLogPage() {
                     <span className="text-pp-fg">{item.label}</span>
                     {item.data?.costPrice && (
                       <span className="ms-2 text-xs text-pp-fg-muted">
-                        Cost: {displayMoney(item.data.costPrice, currency, { symbol: true })}
+                        Cost: {displayMoney(item.data.costPrice, currency, { symbol: true, locale: moneyLocale })}
                       </span>
                     )}
                   </button>

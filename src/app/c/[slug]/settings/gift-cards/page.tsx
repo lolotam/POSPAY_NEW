@@ -1,4 +1,5 @@
 'use client'
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useFormatting } from '@/hooks/useFormatting'
 
 import { useState, useCallback, useEffect } from 'react'
@@ -70,6 +71,7 @@ function generateCardNumber(): string {
 }
 
 function GiftCardsPageInner() {
+  const moneyLocale = useMoneyLocale()
   const { currency } = useCurrency()
   const t = useTranslations('posCheckout')
   const formatting = useFormatting()
@@ -354,7 +356,7 @@ function GiftCardsPageInner() {
       })
 
       if (res.ok) {
-        toast.success(t('giftCards.amountAdded', { amount: displayMoney(amount, currency, { symbol: true }) }))
+        toast.success(t('giftCards.amountAdded', { amount: displayMoney(amount, currency, { symbol: true, locale: moneyLocale }) }))
         closeReloadModal()
         refresh()
       } else {
@@ -444,11 +446,11 @@ function GiftCardsPageInner() {
                       <td className="px-4 py-3 tabular-nums">
                         <div className="flex flex-col">
                           <span className="font-medium text-pp-fg">
-                            <bdi>{displayMoney(parseFloat(card.currentBalance), currency, { symbol: true })}</bdi>
+                            <bdi>{displayMoney(parseFloat(card.currentBalance), currency, { symbol: true, locale: moneyLocale })}</bdi>
                           </span>
                           {card.currentBalance !== card.initialBalance && (
                             <span className="text-xs text-pp-fg-muted">
-                              {t('giftCards.ofInitialBalance')} <bdi>{displayMoney(parseFloat(card.initialBalance), currency, { symbol: true })}</bdi>
+                              {t('giftCards.ofInitialBalance')} <bdi>{displayMoney(parseFloat(card.initialBalance), currency, { symbol: true, locale: moneyLocale })}</bdi>
                             </span>
                           )}
                         </div>
@@ -736,13 +738,13 @@ function GiftCardsPageInner() {
                 <div className="bg-pp-surface-2 rounded p-4">
                   <div className="text-sm text-pp-fg-muted mb-1">{t('giftCards.currentBalance')}</div>
                   <div className="text-2xl font-bold text-pp-fg tabular-nums">
-                    <bdi>{displayMoney(parseFloat(selectedCard.currentBalance), currency, { symbol: true })}</bdi>
+                    <bdi>{displayMoney(parseFloat(selectedCard.currentBalance), currency, { symbol: true, locale: moneyLocale })}</bdi>
                   </div>
                 </div>
                 <div className="bg-pp-surface-2 rounded p-4">
                   <div className="text-sm text-pp-fg-muted mb-1">{t('giftCards.initialBalance')}</div>
                   <div className="text-2xl font-bold text-pp-fg tabular-nums">
-                    <bdi>{displayMoney(parseFloat(selectedCard.initialBalance), currency, { symbol: true })}</bdi>
+                    <bdi>{displayMoney(parseFloat(selectedCard.initialBalance), currency, { symbol: true, locale: moneyLocale })}</bdi>
                   </div>
                 </div>
               </div>
@@ -804,11 +806,11 @@ function GiftCardsPageInner() {
                             }`}>
                               <bdi>
                                 {tx.type === 'reload' || tx.type === 'refund' ? '+' : '-'}
-                                {displayMoney(parseFloat(tx.amount), currency, { symbol: true })}
+                                {displayMoney(parseFloat(tx.amount), currency, { symbol: true, locale: moneyLocale })}
                               </bdi>
                             </td>
                             <td className="px-3 py-2 text-end text-pp-fg-soft tabular-nums">
-                              <bdi>{displayMoney(parseFloat(tx.balanceAfter), currency, { symbol: true })}</bdi>
+                              <bdi>{displayMoney(parseFloat(tx.balanceAfter), currency, { symbol: true, locale: moneyLocale })}</bdi>
                             </td>
                             <td className="px-3 py-2 text-pp-fg-soft">
                               {tx.sale?.invoiceNo ? <bdi dir="ltr">{tx.sale.invoiceNo}</bdi> : '-'}
@@ -869,7 +871,7 @@ function GiftCardsPageInner() {
               <div className="font-mono font-medium text-pp-fg"><bdi dir="ltr">{selectedCard.cardNumber}</bdi></div>
               <div className="text-sm text-pp-fg-muted mt-2">{t('giftCards.currentBalance')}</div>
               <div className="font-semibold text-pp-fg tabular-nums">
-                <bdi>{displayMoney(parseFloat(selectedCard.currentBalance), currency, { symbol: true })}</bdi>
+                <bdi>{displayMoney(parseFloat(selectedCard.currentBalance), currency, { symbol: true, locale: moneyLocale })}</bdi>
               </div>
             </div>
 
@@ -894,7 +896,7 @@ function GiftCardsPageInner() {
               <div className="bg-pp-success-soft rounded p-3 text-sm tabular-nums">
                 <span className="text-pp-success">{t('giftCards.newBalance')}</span>
                 <span className="font-semibold text-pp-success">
-                  <bdi>{displayMoney(parseFloat(selectedCard.currentBalance) + parseFloat(reloadAmount), currency, { symbol: true })}</bdi>
+                  <bdi>{displayMoney(parseFloat(selectedCard.currentBalance) + parseFloat(reloadAmount), currency, { symbol: true, locale: moneyLocale })}</bdi>
                 </span>
               </div>
             )}

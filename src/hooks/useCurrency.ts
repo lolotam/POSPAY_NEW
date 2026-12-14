@@ -2,7 +2,7 @@
 
 import { useCallback } from 'react'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
-import { intlLocaleOf } from '@/i18n/config'
+import { DEFAULT_LOCALE, intlLocaleOf } from '@/i18n/config'
 import { currencyDecimals, formatMoney, getCurrencySymbol } from '@/lib/money'
 import { displayAmount } from '@/lib/utils/money-values'
 
@@ -28,14 +28,12 @@ function zeroAt(decimals: number): string {
 export function useCurrency() {
   const { currency, locale } = useCompany()
 
-  // The tag of the language of the screen; a context without a language keeps
-  // the default of the money module.
-  const tag = locale ? intlLocaleOf(locale) : undefined
+  const language = locale ?? DEFAULT_LOCALE
+  const tag = intlLocaleOf(language)
+  const currencySymbol = getCurrencySymbol(currency, language)
 
   const fCurrency = useCallback(
     (amount: number | string | null | undefined, decimals?: number) => {
-      const symbol = getCurrencySymbol(currency)
-
       // The amount is handed over as the money module reads it, without a rounding
       // of its own: the presentation rounds once, at the decimals of the currency
       // (review round 1, finding 1).
@@ -46,15 +44,15 @@ export function useCurrency() {
         // An explicit number of decimals wins over the currency's own.
         return formatMoney(value, currency, { symbol: true, locale: tag, decimals })
       } catch {
-        return `${symbol} ${zeroAt(decimals ?? currencyDecimals(currency))}`
+        return `${currencySymbol} ${zeroAt(decimals ?? currencyDecimals(currency))}`
       }
     },
-    [currency, tag]
+    [currency, currencySymbol, tag]
   )
 
   return {
     fCurrency,
     currency,
-    currencySymbol: getCurrencySymbol(currency),
+    currencySymbol,
   }
 }

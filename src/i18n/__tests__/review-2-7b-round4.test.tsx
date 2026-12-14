@@ -118,7 +118,7 @@ describe('2.7b review round 4: a float amount reaches the presentation without i
   it('fCurrency keeps every digit of a wide amount', () => {
     const fCurrency = fCurrencyOf()
     expect(fCurrency(Number('9999999999999.998'))).toContain('9,999,999,999,999.998')
-    expect(fCurrency(Number.MAX_SAFE_INTEGER)).toBe('د.ك 9,007,199,254,740,991.000')
+    expect(fCurrency(Number.MAX_SAFE_INTEGER)).toBe('KWD 9,007,199,254,740,991.000')
   })
 
   it('reads the exponent form of a number as the decimal it stands for', () => {
@@ -133,9 +133,9 @@ describe('2.7b review round 4: a float amount reaches the presentation without i
     expect(() => displayMoney(Number.NEGATIVE_INFINITY, 'KWD')).toThrow(TypeError)
 
     const fCurrency = fCurrencyOf()
-    expect(fCurrency(Number.NaN)).toBe('د.ك 0.000')
-    expect(fCurrency(Number.POSITIVE_INFINITY)).toBe('د.ك 0.000')
-    expect(fCurrency(Number.NEGATIVE_INFINITY)).toBe('د.ك 0.000')
+    expect(fCurrency(Number.NaN)).toBe('KWD 0.000')
+    expect(fCurrency(Number.POSITIVE_INFINITY)).toBe('KWD 0.000')
+    expect(fCurrency(Number.NEGATIVE_INFINITY)).toBe('KWD 0.000')
   })
 })
 

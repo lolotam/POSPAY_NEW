@@ -1,5 +1,6 @@
 'use client'
 
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useState, useEffect, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
 import { displayMoney } from '@/lib/utils/money-values'
@@ -43,6 +44,7 @@ interface ReorderData {
 }
 
 export default function ReorderDashboardPage() {
+  const moneyLocale = useMoneyLocale()
   const t = useTranslations('inventory')
   const tLayout = useTranslations('layout')
   const router = useRouter()
@@ -186,7 +188,7 @@ export default function ReorderDashboardPage() {
               <div className="flex items-center gap-3">
                 <ShoppingCart size={20} className="text-pp-primary" />
                 <div>
-                  <div className="text-2xl font-bold text-pp-fg"><bdi>{displayMoney(data.summary.estimatedReorderValue, currency, { symbol: true })}</bdi></div>
+                  <div className="text-2xl font-bold text-pp-fg"><bdi>{displayMoney(data.summary.estimatedReorderValue, currency, { symbol: true, locale: moneyLocale })}</bdi></div>
                   <div className="text-xs text-pp-fg-muted">{t('stock.reorderDashboard.estimatedValue')}</div>
                 </div>
               </div>
@@ -216,7 +218,7 @@ export default function ReorderDashboardPage() {
                         <span className="text-xs bg-pp-surface-2 text-pp-fg-soft px-2 py-0.5 rounded-full">
                           {t('stock.reorderDashboard.itemCount', { count: group.items.length, countText: String(group.items.length) })}
                         </span>
-                        <span className="text-xs text-pp-fg-muted">{t('stock.reorderDashboard.estLabel')} <bdi>{displayMoney(group.totalCost, currency, { symbol: true })}</bdi></span>
+                        <span className="text-xs text-pp-fg-muted">{t('stock.reorderDashboard.estLabel')} <bdi>{displayMoney(group.totalCost, currency, { symbol: true, locale: moneyLocale })}</bdi></span>
                       </div>
                       {expandedGroups.has(group.supplierId) ? <ChevronUp size={16} className="shrink-0 text-pp-fg-muted" /> : <ChevronDown size={16} className="shrink-0 text-pp-fg-muted" />}
                     </button>
@@ -257,7 +259,7 @@ export default function ReorderDashboardPage() {
                               </td>
                               <td className="px-4 py-2 text-end text-[12px] md:text-sm whitespace-nowrap text-pp-fg-soft">{item.minStock}</td>
                               <td className="px-4 py-2 text-end text-[12px] md:text-sm whitespace-nowrap font-medium text-pp-primary">{item.suggestedQty}</td>
-                              <td className="px-4 py-2 text-end text-[12px] md:text-sm whitespace-nowrap text-pp-fg-soft"><bdi>{displayMoney(item.estimatedCost, currency, { symbol: true })}</bdi></td>
+                              <td className="px-4 py-2 text-end text-[12px] md:text-sm whitespace-nowrap text-pp-fg-soft"><bdi>{displayMoney(item.estimatedCost, currency, { symbol: true, locale: moneyLocale })}</bdi></td>
 
                             </tr>
                           ))}

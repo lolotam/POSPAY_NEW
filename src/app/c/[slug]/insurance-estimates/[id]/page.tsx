@@ -1,5 +1,6 @@
 'use client'
 
+import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import React, { useState, useEffect, useCallback, useRef, useMemo, use } from 'react'
 import { useLocale, useTranslations } from 'next-intl'
 import { DEFAULT_LOCALE, toAppLocale, type AppLocale } from '@/i18n/config'
@@ -201,6 +202,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
   // module.
   const formatting = useFormatting()
   const locale = useLocale()
+  const moneyLocale = useMoneyLocale()
   const tPrint = useTranslations('print')
   const isCreateMode = estimateId === 'new'
 
@@ -2055,7 +2057,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                     {/* X5: Show customer credit balance */}
                     {parseFloat(estimate.customer.balance || '0') !== 0 && (
                       <p className={`text-sm font-medium ${parseFloat(estimate.customer.balance || '0') > 0 ? 'text-pp-success' : 'text-pp-danger'}`}>
-                        Credit: <bdi>{formatCurrencyWithSymbol(estimate.customer.balance || '0', currency)}</bdi>
+                        Credit: <bdi>{formatCurrencyWithSymbol(estimate.customer.balance || '0', currency, moneyLocale)}</bdi>
                       </p>
                     )}
                   </div>
@@ -3026,16 +3028,16 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
             <div className="space-y-2 text-sm">
               <div className="flex justify-between">
                 <span className="text-pp-fg-muted">Services ({estimate.items.filter(i => i.itemType === 'service').length})</span>
-                <span className="tabular-nums"><bdi>{formatCurrencyWithSymbol(sumMoney(estimate.items.filter(i => i.itemType === 'service').map(i => i.originalAmount), currency), currency)}</bdi></span>
+                <span className="tabular-nums"><bdi>{formatCurrencyWithSymbol(sumMoney(estimate.items.filter(i => i.itemType === 'service').map(i => i.originalAmount), currency), currency, moneyLocale)}</bdi></span>
               </div>
               <div className="flex justify-between">
                 <span className="text-pp-fg-muted">Parts ({estimate.items.filter(i => i.itemType === 'part').length})</span>
-                <span className="tabular-nums"><bdi>{formatCurrencyWithSymbol(sumMoney(estimate.items.filter(i => i.itemType === 'part').map(i => i.originalAmount), currency), currency)}</bdi></span>
+                <span className="tabular-nums"><bdi>{formatCurrencyWithSymbol(sumMoney(estimate.items.filter(i => i.itemType === 'part').map(i => i.originalAmount), currency), currency, moneyLocale)}</bdi></span>
               </div>
               <div className="border-t border-pp-border pt-2 mt-2">
                 <div className="flex justify-between font-medium text-pp-fg">
                   <span>Original Total</span>
-                  <span className="tabular-nums"><bdi>{formatCurrencyWithSymbol(originalTotal, currency)}</bdi></span>
+                  <span className="tabular-nums"><bdi>{formatCurrencyWithSymbol(originalTotal, currency, moneyLocale)}</bdi></span>
                 </div>
               </div>
 
@@ -3044,7 +3046,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
                   <div className="border-t border-pp-border pt-2 mt-2">
                     <div className="flex justify-between text-pp-success font-medium">
                       <span>Approved Total</span>
-                      <span className="tabular-nums"><bdi>{formatCurrencyWithSymbol(approvedTotal, currency)}</bdi></span>
+                      <span className="tabular-nums"><bdi>{formatCurrencyWithSymbol(approvedTotal, currency, moneyLocale)}</bdi></span>
                     </div>
                     {variance && (
                       <div className="flex justify-between text-xs mt-1">
