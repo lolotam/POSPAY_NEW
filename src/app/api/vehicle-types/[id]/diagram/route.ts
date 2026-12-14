@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { vehicleTypes, vehicleTypeDiagramViews, files } from '@/lib/db/schema'
-import { eq, and, or, isNull, sql } from 'drizzle-orm'
+import type { TenantDb } from '@/lib/db/tenant-context'
+import { vehicleTypes, vehicleTypeDiagramViews, files, fileVersions } from '@/lib/db/schema'
+import { eq, and, or, isNull, sql, inArray } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { validateFile, storeFile, computeFileHash } from '@/lib/files'
 import { logError } from '@/lib/ai/error-logger'
@@ -161,6 +162,28 @@ export async function POST(
       // other to delete it (#245 review, P2).
       await db.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${'vehicle-type-diagram:' + id.toLowerCase()}, 0))`)
 
+      // The rows this upload replaces are locked first, in id order (the
+      // order of the bulk delete), before the reuse lock below: taking the
+      // reuse lock first could wait in the other order (#262 review). Their
+      // objects, those of their saved versions and of the view this upload
+      // rewrites are gathered now: the versions go with the rows (cascade).
+      const oldFiles = await db.select().from(files)
+        .where(and(
+          eq(files.tenantId, session.user.tenantId),
+          eq(files.attachedToType, 'vehicle-type'),
+          eq(files.attachedToId, id),
+          eq(files.attachedToField, 'diagram'),
+        ))
+        .orderBy(files.id)
+        .for('update')
+      const [ownView] = await db.select({ imageUrl: vehicleTypeDiagramViews.imageUrl }).from(vehicleTypeDiagramViews)
+        .where(and(eq(vehicleTypeDiagramViews.vehicleTypeId, id), eq(vehicleTypeDiagramViews.tenantId, session.user.tenantId)))
+        .for('update')
+      const replacedUrls = await diagramObjectUrls(db, session.user.tenantId, oldFiles, ownView ? [ownView.imageUrl] : [])
+      // A private object cannot be removed without the private bucket: refused
+      // (503) before anything is stored or deleted.
+      assertPrivateStorageForUrls(replacedUrls)
+
       // The candidate is locked before its object is reused (#243 review, P1).
       const existingFile = await lockRowForReuse(db, await db.query.files.findFirst({
         where: eq(files.contentHash, contentHash),
@@ -184,30 +207,11 @@ export async function POST(
         fileUrl = stored.fileUrl
       }
 
-      // Delete old diagram file records. The rows are locked (in id order) so
-      // a version saved meanwhile is either waited for or seen, and the urls
-      // released are those the DELETE returned as well as those read.
-      const oldFiles = await db.select().from(files)
-        .where(and(
-          eq(files.tenantId, session.user.tenantId),
-          eq(files.attachedToType, 'vehicle-type'),
-          eq(files.attachedToId, id),
-          eq(files.attachedToField, 'diagram'),
-        ))
-        .orderBy(files.id)
-        .for('update')
-      // A private object cannot be removed without the private bucket: refused
-      // (503) before the rows go.
-      assertPrivateStorageForUrls(oldFiles.flatMap((old) => [old.fileUrl, old.thumbnailUrl, old.privateFileUrl]))
-
+      // Delete the old diagram rows (locked above); their objects, those of
+      // their versions and of the view rewritten below go after the commit.
+      for (const url of replacedUrls) releasedUrls.add(url)
       for (const old of oldFiles) {
-        const removed = await db.delete(files).where(eq(files.id, old.id))
-          .returning({ fileUrl: files.fileUrl, thumbnailUrl: files.thumbnailUrl, privateFileUrl: files.privateFileUrl })
-        for (const row of [old, ...removed]) {
-          for (const url of [row.fileUrl, row.thumbnailUrl, row.privateFileUrl]) {
-            if (url) releasedUrls.add(url)
-          }
-        }
+        await db.delete(files).where(eq(files.id, old.id))
       }
 
       // Insert new file record
@@ -325,6 +329,11 @@ export async function DELETE(
         )
       }
 
+      // The upload of a diagram of this type runs before or after this delete,
+      // never across it: a replacement written meanwhile would escape the read
+      // below and lose its view (#262 review).
+      await db.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${'vehicle-type-diagram:' + id.toLowerCase()}, 0))`)
+
       // Delete file records, locked in id order (see the POST above).
       const diagramFiles = await db.select().from(files)
         .where(and(
@@ -335,19 +344,18 @@ export async function DELETE(
         ))
         .orderBy(files.id)
         .for('update')
-      assertPrivateStorageForUrls(diagramFiles.flatMap((f) => [f.fileUrl, f.thumbnailUrl, f.privateFileUrl]))
+      const ownViews = await db.select({ imageUrl: vehicleTypeDiagramViews.imageUrl }).from(vehicleTypeDiagramViews)
+        .where(and(eq(vehicleTypeDiagramViews.vehicleTypeId, id), eq(vehicleTypeDiagramViews.tenantId, session.user.tenantId)))
+        .for('update')
+      const removedUrls = await diagramObjectUrls(db, session.user.tenantId, diagramFiles, ownViews.map((view) => view.imageUrl))
+      assertPrivateStorageForUrls(removedUrls)
+      for (const url of removedUrls) deleteReleased.add(url)
 
       // The objects are released after the commit, through the reference scan
       // (#245 review round 3, P1): a removal inside the transaction lost the
       // object of a row that an abort (a detected deadlock) put back.
       for (const f of diagramFiles) {
-        const removed = await db.delete(files).where(eq(files.id, f.id))
-          .returning({ fileUrl: files.fileUrl, thumbnailUrl: files.thumbnailUrl, privateFileUrl: files.privateFileUrl })
-        for (const row of [f, ...removed]) {
-          for (const url of [row.fileUrl, row.thumbnailUrl, row.privateFileUrl]) {
-            if (url) deleteReleased.add(url)
-          }
-        }
+        await db.delete(files).where(eq(files.id, f.id))
       }
 
       // Delete only this tenant's own diagram views, never shared (tenant_id IS NULL) ones
@@ -375,4 +383,27 @@ export async function DELETE(
     logError('api/vehicle-types/[id]/diagram', error)
     return NextResponse.json({ error: 'Failed to delete diagram' }, { status: 500 })
   }
+}
+
+/**
+ * The objects a diagram change releases: the urls of the locked rows (file,
+ * thumbnail, private copy), of their saved versions (removed with the rows by
+ * the cascade) and of the views it rewrites or removes. The rows are locked,
+ * so no version is saved in between.
+ */
+async function diagramObjectUrls(
+  db: TenantDb,
+  tenantId: string,
+  rows: Array<{ id: string; fileUrl: string | null; thumbnailUrl: string | null; privateFileUrl: string | null }>,
+  viewUrls: Array<string | null>,
+): Promise<string[]> {
+  const urls = new Set<string>()
+  for (const row of rows) for (const url of [row.fileUrl, row.thumbnailUrl, row.privateFileUrl]) if (url) urls.add(url)
+  if (rows.length > 0) {
+    const versions = await db.select({ fileUrl: fileVersions.fileUrl }).from(fileVersions)
+      .where(and(eq(fileVersions.tenantId, tenantId), inArray(fileVersions.fileId, rows.map((row) => row.id))))
+    for (const version of versions) if (version.fileUrl) urls.add(version.fileUrl)
+  }
+  for (const url of viewUrls) if (url) urls.add(url)
+  return [...urls]
 }

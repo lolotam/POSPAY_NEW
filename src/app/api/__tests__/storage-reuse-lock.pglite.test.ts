@@ -348,4 +348,55 @@ describe('a writer that reuses a stored object locks its source first (PGlite)',
     expect(lock).toBeGreaterThanOrEqual(0)
     expect(removal).toBeGreaterThan(lock)
   })
+
+  it('releases the objects of the saved versions of a deleted diagram (#262 review)', async () => {
+    const rowId = 'd2620000-0000-4000-8000-0000000006a1'
+    const versionUrl = `https://cdn.example.com/${SLUG}/r262/diagram-v1.png`
+    await withoutTenant(async (tx) => {
+      await tx.delete(schema.files).where(and(eq(schema.files.attachedToType, 'vehicle-type'), eq(schema.files.attachedToId, VEHICLE_TYPE_ID)))
+      await tx.insert(schema.files).values({
+        id: rowId, tenantId: TENANT_ID, fileName: 'diagram.png', fileType: 'image/png', fileSize: 16, isPrivate: false,
+        fileUrl: `https://cdn.example.com/${SLUG}/r262/diagram-v2.png`, uploadedBy: OWNER_ID,
+        attachedToType: 'vehicle-type', attachedToId: VEHICLE_TYPE_ID, attachedToField: 'diagram',
+      })
+      await tx.insert(schema.fileVersions).values({ tenantId: TENANT_ID, fileId: rowId, versionNumber: 1, fileUrl: versionUrl })
+    })
+    mockDelete.mockClear()
+
+    const response = await deleteDiagram(
+      new NextRequest(`http://localhost/api/vehicle-types/${VEHICLE_TYPE_ID}/diagram`, { method: 'DELETE' }),
+      { params: Promise.resolve({ id: VEHICLE_TYPE_ID }) },
+    )
+
+    expect(response.status).toBe(200)
+    const removedKeys = mockDelete.mock.calls.map((call) => String(call[0]))
+    expect(removedKeys.some((key) => key.endsWith('r262/diagram-v1.png'))).toBe(true)
+  })
+
+  it('refuses a diagram delete whose view names a private object while the private bucket is missing (#262 review)', async () => {
+    const saved = ['R2_PRIVATE_BUCKET_NAME', 'R2_PRIVATE_ACCESS_KEY_ID', 'R2_PRIVATE_SECRET_ACCESS_KEY'].map((k) => [k, process.env[k]] as const)
+    for (const [k] of saved) delete process.env[k]
+    try {
+      await withoutTenant(async (tx) => {
+        await tx.delete(schema.files).where(and(eq(schema.files.attachedToType, 'vehicle-type'), eq(schema.files.attachedToId, VEHICLE_TYPE_ID)))
+        await tx.delete(schema.vehicleTypeDiagramViews).where(eq(schema.vehicleTypeDiagramViews.vehicleTypeId, VEHICLE_TYPE_ID))
+        await tx.insert(schema.vehicleTypeDiagramViews).values({
+          tenantId: TENANT_ID, vehicleTypeId: VEHICLE_TYPE_ID, viewName: 'top', imageUrl: 'private/' + SLUG + '/view-only.png', sortOrder: 0,
+        })
+      })
+      mockDelete.mockClear()
+
+      const response = await deleteDiagram(
+        new NextRequest(`http://localhost/api/vehicle-types/${VEHICLE_TYPE_ID}/diagram`, { method: 'DELETE' }),
+        { params: Promise.resolve({ id: VEHICLE_TYPE_ID }) },
+      )
+
+      expect(response.status).toBe(503)
+      expect(mockDelete).not.toHaveBeenCalled()
+      const views = await withoutTenant((tx) => tx.select({ id: schema.vehicleTypeDiagramViews.id }).from(schema.vehicleTypeDiagramViews).where(eq(schema.vehicleTypeDiagramViews.vehicleTypeId, VEHICLE_TYPE_ID)))
+      expect(views).toHaveLength(1)
+    } finally {
+      for (const [k, v] of saved) if (v === undefined) delete process.env[k]; else process.env[k] = v
+    }
+  })
 })
