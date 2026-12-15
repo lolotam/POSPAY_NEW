@@ -1,5 +1,17 @@
 {
+  "offlineCash": {
+    "pending": "Verify cash collection",
+    "stock": "Stock discrepancy"
+  },
   "codes": {
+    "OFFLINE_SHIFT_CLOSED": "Original shift closed",
+    "OFFLINE_PRICE_UNPROVEN": "Saved price could not be verified",
+    "OFFLINE_ORDER_CONFLICT": "Bill changed. Compare both versions.",
+    "OFFLINE_EXPIRED": "Offline authority expired",
+    "OFFLINE_DEPENDENCY": "Waiting for an earlier change",
+    "FRESH_SIGN_IN_REQUIRED": "Sign in again on this register before preparing it.",
+    "OFFLINE_STORAGE": "Persistent storage is unavailable on this register.",
+    "OFFLINE_GAP": "Ask a manager to reconcile the storage gap before preparing.",
     "VALIDATION_FAILED": "Please correct the highlighted fields and try again.",
     "INVALID_JSON": "The request body is not valid JSON.",
     "UNSUPPORTED_MEDIA_TYPE": "This request must be sent as JSON.",

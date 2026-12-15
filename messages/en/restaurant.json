@@ -1,4 +1,22 @@
 {
+  "offlineKitchen": {
+    "history": "Recovered tickets",
+    "outstanding": "Outstanding kitchen delivery",
+    "verify": "Verify handoff without restarting preparation",
+    "deliver": "Deliver to kitchen",
+    "reason": "How was delivery verified?",
+    "resolve": "Confirm delivery",
+    "failed": "Could not verify delivery. Check the latest status.",
+    "send": "Save kitchen ticket",
+    "saved": "Saved locally. Verify delivery to the kitchen.",
+    "handed": "Handed to kitchen",
+    "not_handed": "Not handed",
+    "uncertain": "Uncertain",
+    "unspecified": "Awaiting handoff",
+    "confirmed": "Server confirmed",
+    "resolved": "Verified"
+  },
+  "confirmedOnly": "Confirmed bills only. Check the register for local changes.",
   "autoPrint": {
     "readFailed": "Could not refresh kitchen tickets. Retrying automatically.",
     "toggle": "Auto-print on this screen",

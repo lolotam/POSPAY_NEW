@@ -1,0 +1,103 @@
+import { z } from 'zod'
+
+export const idleSettings = z.object({
+  expectedRevision: z.string().regex(/^(0|[1-9]\d{0,18})$/),
+  currency: z.enum(['KWD', 'BHD', 'OMR', 'SAR', 'AED', 'QAR']),
+  idleMinutes: z.number().int().positive().max(2147483647),
+  reason: z.string().trim().min(1).max(500),
+}).strict()
+
+const uuid=z.string().uuid()
+export const branchQuery=z.object({branchId:uuid}).strict()
+export const deviceParam=z.object({deviceId:uuid}).strict()
+export const credentialParam=z.object({credentialId:uuid}).strict()
+const target=branchQuery.extend({posProfileId:uuid})
+const encoded=z.string().regex(/^[A-Za-z0-9_-]+$/)
+export const proof=z.object({challengeId:uuid,challenge:encoded.length(43),deviceProof:encoded.length(86)}).strict()
+export const ceremony=z.discriminatedUnion('purpose',[
+  target.extend({purpose:z.literal('enroll'),keyThumbprint:z.string().regex(/^[a-f0-9]{64}$/)}),
+  deviceParam.extend({purpose:z.literal('credential_register'),replace:uuid.optional()}),
+  deviceParam.extend({purpose:z.enum(['credential_assert','grant_issue','prepare','sync'])}),
+])
+export const enrollment=proof.extend({...target.shape,label:z.string().trim().min(1).max(100),
+  publicKey:z.object({kty:z.literal('EC'),crv:z.literal('P-256'),x:encoded.length(43),y:encoded.length(43)}).strict()})
+export const retirement=z.object({expectedGrantVersion:z.number().int().positive(),reason:z.string().trim().min(1).max(500)}).strict()
+export const transition=retirement.extend({...target.shape,...proof.shape})
+export const personal=proof.extend({deviceId:uuid,wrapVerified:z.literal(true).optional(),
+  response:z.object({id:encoded.max(2048),rawId:encoded.max(2048),type:z.literal('public-key'),
+    clientExtensionResults:z.object({prf:z.object({enabled:z.boolean()}).strict().optional()}).strict(),
+    response:z.object({clientDataJSON:encoded.max(8192),attestationObject:encoded.max(65536).optional(),
+      authenticatorData:encoded.max(8192).optional(),signature:encoded.max(256).optional(),userHandle:encoded.nullish()}).strict()}).strict()})
+export const grantRequest=proof.extend({deviceId:uuid,credentialId:uuid,signInProof:uuid,orderEntry:z.literal(true).optional()})
+export const downloadRequest=proof.extend({deviceId:uuid,grantId:uuid,grant:z.string().min(1).max(8192),openingId:uuid})
+const counters=z.object({device:z.number().int().nonnegative().safe(),receipt:z.number().int().nonnegative().safe()}).strict()
+export const readyRequest=downloadRequest.extend({manifest:z.string().min(1).max(8192),snapshotId:uuid,counters,
+  checks:z.object({shell:z.literal(true),storage:z.literal(true),credential:z.literal(true),secure:z.literal(true)}).strict()})
+export const gapRequest=z.object({gapId:uuid,decisionId:uuid,decision:z.enum(['retire','restore']),reason:z.string().trim().min(1).max(500),
+  evidence:z.string().trim().min(1).max(2000),proof:proof.optional(),counters:counters.optional()}).strict()
+import {preparedLine} from './restaurant'
+const header=z.object({orderType:z.enum(['dine_in','takeaway','delivery']),customerId:uuid.nullish(),tableId:uuid.nullish(),
+  deliveryAddress:z.string().max(500).nullish(),deliveryPhone:z.string().max(20).nullish(),deliveryNotes:z.string().max(1000).nullish()}).strict()
+const handoffState=z.enum(['unspecified','handed','not_handed','uncertain'])
+const handoffEntry=z.object({revision:z.number().int().positive(),reportedAt:z.string().datetime(),disposition:handoffState}).strict()
+const handoffHistory=z.array(handoffEntry).min(1).max(500)
+const frozenBatch=z.object({batchId:uuid,frozenRevision:z.number().int().positive(),disposition:handoffState,
+ history:handoffHistory,historyDigest:z.string().regex(/^[a-f0-9]{64}$/),evidenceDigest:z.string().regex(/^[a-f0-9]{64}$/),
+ deviceSignature:encoded.length(86)}).strict()
+const submission=z.object({batchId:uuid,clientOrderId:uuid,submittedAt:z.string().datetime(),orderType:header.shape.orderType,
+ tableName:z.string().nullish(),serverName:z.string().nullish(),history:handoffHistory,
+ items:z.array(z.object({restaurantOrderItemId:uuid,itemName:z.string(),notes:z.string().nullish(),quantity:z.number().int().positive(),
+ modifiers:z.array(z.object({id:uuid,name:z.string().optional()}).strict())}).strict()).min(1).max(500)}).strict()
+export const preparedBody=z.discriminatedUnion('operation',[
+ z.object({operation:z.literal('kitchen.send'),body:submission}),
+ z.object({operation:z.literal('kitchen.handoff'),body:handoffEntry.extend({batchId:uuid})}),
+ z.object({operation:z.literal('order.create'),body:header.extend({items:z.array(preparedLine).min(1).max(500)})}),
+ z.object({operation:z.literal('order.update'),body:header.partial()}),
+ z.object({operation:z.literal('line.add'),body:preparedLine}),
+ z.object({operation:z.literal('line.update'),body:z.object({id:uuid,quantity:z.number().int().positive().max(2147483647)}).strict()}),
+ z.object({operation:z.literal('line.remove'),body:z.object({id:uuid}).strict()}),
+])
+
+const sequence=z.string().regex(/^[1-9]\d{0,15}$/).refine(s=>Number.isSafeInteger(Number(s)))
+const digest=z.string().regex(/^[a-f0-9]{64}$/)
+const cashAmount=z.string().regex(/^\d{1,11}(\.\d{1,3})?$/)
+export const cashBody=z.object({
+ automatic:submission.optional(),
+ request:z.record(z.string(),z.unknown()),currency:z.enum(['KWD','AED','BHD','OMR','QAR','SAR']),
+ amount:cashAmount,cashRetained:cashAmount,cashTendered:cashAmount,change:cashAmount,
+ status:z.enum(['received','prepared_uncertain']),offlineReceiptNo:z.string().max(64).regex(/^OFF-[A-F0-9]{8}-[0-9]{8,}$/),
+ checkoutId:uuid,startedAt:z.number().int().nonnegative(),method:z.literal('POST'),endpoint:z.literal('/api/sales')
+}).strict()
+export const completionBody=z.object({saleId:uuid,status:z.literal('completed'),skipSaleCreation:z.literal(true),expectedUpdatedAt:z.string().datetime()}).strict()
+export const commandSchema=z.object({
+ formatVersion:z.literal(1),actionId:uuid,idempotencyKey:uuid,deviceId:uuid,installationId:uuid,deviceSequence:sequence,
+ scope:z.object({tenantId:uuid,branchId:uuid,deviceId:uuid,activityId:uuid,posProfileId:uuid,openingId:uuid,
+   userId:uuid,membershipId:uuid.nullable(),warehouseId:uuid}).strict(),
+ grantId:uuid,snapshotId:uuid,clientOrderId:uuid,restaurantOrderId:uuid.optional(),
+ operation:z.enum(['order.create','order.update','line.add','line.update','line.remove','kitchen.send','kitchen.handoff','sale.create','order.complete']),origin:z.enum(['online','offline']),
+ dependsOn:z.array(uuid).max(50),baseVersion:z.string().datetime().optional(),capturedAt:z.string().datetime(),
+ collection:z.object({receivedAt:z.string().datetime(),signature:encoded.length(86)}).strict().optional(),frozen:frozenBatch.optional(),body:z.record(z.string(),z.unknown()),evidence:z.object({manifest:z.string(),prices:z.string()}).strict(),
+ commandDigest:digest,deviceProof:encoded.length(86)
+}).strict().refine(v=>Buffer.byteLength(JSON.stringify(v))<=262144&&(v.operation==='sale.create'?cashBody.safeParse(v.body).success:v.operation==='order.complete'?completionBody.safeParse(v.body).success:preparedBody.safeParse(v).success))
+export type PreparedCommand=z.infer<typeof commandSchema>
+export const directBody=z.object({prepared:commandSchema}).strict()
+export const actionQuery=deviceParam.extend({cursor:sequence.optional(),limit:z.coerce.number().int().min(1).max(100).default(50)})
+export const batch=proof.extend({deviceId:uuid,currentGrantId:uuid,formatVersion:z.literal(1),actions:z.array(commandSchema).min(1).max(50),
+ chains:z.array(z.object({clientOrderId:uuid,deviceId:uuid,installationId:uuid,openingId:uuid,userId:uuid,branchId:uuid,tenantId:uuid,
+ firstSequence:sequence,lastSequence:sequence,entries:z.array(z.object({id:uuid,digest,dependsOn:z.array(uuid)}).strict()).min(1).max(10000),
+ digest,signature:encoded.length(86)}).strict()).min(1).max(50)})
+
+export const reviewParams=z.object({reviewId:uuid}).strict()
+export const reviewQuery=z.object({clientOrderId:uuid.optional(),receipt:z.string().trim().min(1).max(100).optional(),branchId:uuid.optional(),cursor:uuid.optional(),limit:z.coerce.number().int().min(1).max(100).default(50),
+ deviceId:uuid.optional(),state:z.string().max(32).optional(),category:z.string().max(32).optional(),openingId:uuid.optional(),
+ userId:uuid.optional(),from:z.string().datetime().optional(),to:z.string().datetime().optional()}).strict()
+export const decision=z.object({decisionId:uuid,expectedReviewVersion:sequence,reason:z.string().trim().min(1).max(500),
+ decision:z.enum(['accept_valid_action','correct_association','reject','keep','transfer','cancel','approve','still_uncertain','cash_received','no_cash','refund','original_settlement']).optional(),
+ actionId:uuid.optional(),amount:cashAmount.optional(),currency:z.string().regex(/^[A-Z]{3}$/).optional(),
+ evidence:z.string().trim().min(1).max(500).optional(),referenceId:uuid.optional(),
+ targetOpeningId:uuid.optional(),chainDigest:digest.optional(),expectedUpdatedAt:z.string().datetime().optional(),
+ association:z.object({tableId:uuid.nullish(),customerId:uuid.nullish()}).strict().optional()}).strict()
+
+export const lateDecision=z.object({decisionId:uuid,expectedReviewVersion:sequence,chainDigest:digest,
+ openingEntryId:uuid,closingEntryId:uuid,cashAlreadyCounted:cashAmount,cashReceivedSeparately:cashAmount,
+ currency:z.string().regex(/^[A-Z]{3}$/),evidenceReference:z.string().trim().min(1).max(255),reason:z.string().trim().min(1).max(500)}).strict()

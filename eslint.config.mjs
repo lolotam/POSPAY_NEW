@@ -95,6 +95,8 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // Generated at build (CJS with require)
     "server.js",
+    // esbuild output. Lint the source modules, including the register entry and React components.
+    "public/pos-shell.js",
     // Legacy CJS scripts (run with node, not ESM)
     "dark-mode-fix.js",
     "dark-mode-scan.js",

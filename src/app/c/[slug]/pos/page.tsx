@@ -44,7 +44,7 @@ import { isShiftRefusalCode, readRefusalCode } from '@/lib/pos/refusal'
 import { WeightInputModal } from '@/components/pos/WeightInputModal'
 import { SerialPickerModal } from '@/components/pos/SerialPickerModal'
 import { ModifierPickerModal } from '@/components/pos/ModifierPickerModal'
-import { RegisterLayout } from '@/components/pos/RegisterLayout'
+import { RegisterFrame, RegisterLayout } from '@/components/pos/RegisterLayout'
 import type {
   Item,
   Category,
@@ -91,7 +91,7 @@ import {
   beginIntent,
   clearIntent,
   classifyResponse,
-  getPendingAttempt,
+  getPendingAttempt,restaurantPayment,
   markAttemptUnknown,
   recordOutcome,
   resolveSubmitAttempt,
@@ -109,6 +109,11 @@ import { CashierAutoPrint } from '@/components/restaurant/KitchenAutoPrintToggle
 import { KitchenPrintBaseline } from '@/components/restaurant/KitchenPrintBaseline'
 import { creationEvent } from '@/hooks/useKitchenAutoPrint'
 import { CashierBatches } from '@/components/restaurant/KitchenPrintActions'
+import { checkoutRecovery } from '@/lib/pos/offline/queue'
+import type { Prepared } from '@/lib/pos/offline/local'
+import { PreparedRegister } from '@/components/pos/PreparedRegister'
+import { OfflineReview } from '@/components/pos/OfflineReview'
+import { OfflinePreparation } from '@/components/pos/OfflinePreparation'
 import { useLocale, useTranslations } from 'next-intl'
 import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useFormatting } from '@/hooks/useFormatting'
@@ -324,10 +329,13 @@ async function readPosTaxContext(isCompanyScope: boolean) {
 }
 
 export default function POSPage() {
-  return <KitchenPrintBaseline register><RegisterPage/></KitchenPrintBaseline>
+  const [prepared,setPrepared] = useState<Prepared>()
+  const locale = useLocale()
+  if (prepared) return <PreparedRegister key={prepared.snapshotId} row={prepared} locale={locale === 'ar' ? 'ar' : 'en'}/>
+  return <KitchenPrintBaseline register><RegisterPage onPrepared={setPrepared}/></KitchenPrintBaseline>
 }
 
-function RegisterPage() {
+function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
   const { currency: currencyCode } = useCurrency()
   const moneyLocale = useMoneyLocale()
   const t = useTranslations('posCheckout')
@@ -1138,7 +1146,7 @@ function RegisterPage() {
     try {
       const result = await submitCheckout({ fetchImpl: fetch, attempt: stored })
       // F3: a 2xx is only a finished write when the answer of the sale can be read.
-      const outcome = result.networkError ? 'retry-same' : classifyResponse(result.status, { body: result.json })
+      const outcome = result.networkError || (restaurantPayment(stored) && result.status>=200 && result.status<300 && checkoutRecovery(stored,result.json).state==='review') ? 'retry-same' : classifyResponse(result.status, { body: result.json })
       recordOutcome(scope, outcome)
       if (outcome === 'done') {
         const sale = (result.json ?? {}) as SaleResponse
@@ -1163,7 +1171,7 @@ function RegisterPage() {
             : t('posPage.serverDidNotConfirm')
         )
       } else if (outcome === 'conflict') {
-        setConflictNotice({ open: true, kind: pendingAttempt.kind })
+        if (!restaurantPayment(stored)) setConflictNotice({ open: true, kind: pendingAttempt.kind })
         toast.error(t('posPage.conflictDifferentContentShort'))
       } else {
         // The request certainly did not commit: the attempt is dropped.
@@ -1258,7 +1266,7 @@ function RegisterPage() {
 
   /** Drops the stored attempt: the cashier decides that it must not be sent again. */
   function discardPendingAttempt() {
-    if (!pendingAttempt || !userId) return
+    if (!pendingAttempt || !userId || restaurantPayment(pendingAttempt)) return
     clearIntent({ tenantId, userId, kind: pendingAttempt.kind,billId:pendingAttempt.billId })
     setPendingAttempt(null)
     setRecoveryOpen(false)
@@ -3330,7 +3338,12 @@ function RegisterPage() {
       // A stored attempt is never replaced by a new key: an answer that was lost must not
       // become a second sale (station 1.10, F1).
       if (resolved.conflict) {
-        setConflictNotice({ open: true, kind: 'sale' })
+        if (restaurantPayment(resolved.attempt)) {
+          setPendingAttempt(resolved.attempt)
+          setRecoveryOpen(true)
+        } else {
+          setConflictNotice({ open: true, kind: 'sale' })
+        }
         toast.error(t('posPage.conflictDifferentContent'))
         return
       }
@@ -3343,7 +3356,7 @@ function RegisterPage() {
 
       const result = await submitCheckout({ fetchImpl: fetch, attempt: resolved.attempt })
       // F3: a 2xx is only a finished write when the answer of the sale can be read.
-      const outcome = result.networkError ? 'retry-same' : classifyResponse(result.status, { body: result.json })
+      const outcome = result.networkError || (restaurantPayment(resolved.attempt) && result.status>=200 && result.status<300 && checkoutRecovery(resolved.attempt,result.json).state==='review') ? 'retry-same' : classifyResponse(result.status, { body: result.json })
       recordOutcome({ tenantId, userId, kind: 'sale',billId:restaurantOrderId??undefined }, outcome)
       if (outcome === 'done') {
         const sale = (result.json ?? {}) as SaleResponse
@@ -3364,7 +3377,12 @@ function RegisterPage() {
             : t('posPage.serverBusySale')
         )
       } else if (outcome === 'conflict') {
-        setConflictNotice({ open: true, kind: 'sale' })
+        if (restaurantPayment(resolved.attempt)) {
+          setPendingAttempt(resolved.attempt)
+          setRecoveryOpen(true)
+        } else {
+          setConflictNotice({ open: true, kind: 'sale' })
+        }
         toast.error(t('posPage.conflictDifferentContent'))
       } else {
         const error = result.json as { error?: string; code?: string; reason?: string } | null
@@ -3505,9 +3523,12 @@ function RegisterPage() {
           : 'flex h-[calc(100dvh-48px)] md:h-[calc(100dvh-48px)] bg-pp-surface-2 -m-5 overflow-hidden'
       }
     >
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      {company.businessType==='restaurant' && <div ref={setMobilePrintAlert} className="md:hidden"/>}
-      <div className="flex min-h-0 min-w-0 flex-1">
+      <RegisterFrame status={<>
+        {company.businessType==="restaurant" && activeBranchId && <OfflineReview key={tenantId+userId+activeBranchId} branchId={activeBranchId} locale={locale}/>}
+        {company.businessType==="restaurant" && userId && <OfflinePreparation slug={company.tenantSlug} key={tenantId+userId+(activeShift?.id ?? "")}
+          tenantId={tenantId} userId={userId} openingId={itemCount===0 ? activeShift?.id : undefined} locale={locale} onPrepared={onPrepared}/>}
+        {company.businessType==="restaurant" && <div ref={setMobilePrintAlert} className="md:hidden"/>}
+      </>}>
       <RegisterLayout
         itemCount={itemCount}
         products={
@@ -3616,8 +3637,7 @@ function RegisterPage() {
           />
         }
       />
-      </div>
-      </div>
+      </RegisterFrame>
 
       {picker && <RunningBillsModal currency={currencyCode} tableId={picker.tableId} onClose={()=>setPicker(null)}
         onSelect={(id,paid)=>{
@@ -3778,7 +3798,7 @@ function RegisterPage() {
         isOpen={recoveryOpen && pendingAttempt !== null}
         onClose={() => setRecoveryOpen(false)}
         onResend={resendPendingAttempt}
-        onDiscard={requestDiscardPendingAttempt}
+        onDiscard={pendingAttempt && restaurantPayment(pendingAttempt) ? undefined : requestDiscardPendingAttempt}
         processing={processing}
       />
 

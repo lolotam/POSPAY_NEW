@@ -12,6 +12,7 @@ import { isAccountActive } from '@/lib/auth/account-status'
 import { COMPANY_TRANSFER_AUDIENCE } from '@/lib/auth/token-audience'
 import { consumeTransferTokenId } from '@/lib/auth/transfer-token'
 import { isPlanPastGrace } from '@/lib/billing/plan-expiry'
+import { offlineCompanyLogin } from '@/lib/auth/session-manager'
 import { systemTenant } from '@/lib/db/system-tenant'
 
 // ---------------------------------------------------------------------------
@@ -194,6 +195,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
             mode: 'company' as const,
             // The version of the sessions of the person at the moment of the sign-in.
             sessionVersion: user.sessionVersion,
+            offlineSignIn: offlineCompanyLogin((credentials as { offlineDeviceId?: unknown }).offlineDeviceId),
             sessionToken: crypto.randomBytes(32).toString('hex'),
             _sessionMeta: { ip: reqIp, userAgent: reqUserAgent },
           }
@@ -489,6 +491,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
     async jwt({ token, user, trigger, session }) {
       if (user) {
         token.id = user.id
+        token.offlineSignIn = user.offlineSignIn
         token.accountId = user.accountId
         token.role = user.role
         token.customRoleId = user.customRoleId || null
@@ -674,6 +677,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         session.user.logoUrl = token.logoUrl as string | undefined
         session.user.avatarUrl = token.avatarUrl as string | undefined
         session.user.sessionToken = token.sessionToken as string | undefined
+        ;(session.user as unknown as CompanySession['user']).offlineSignIn = token.offlineSignIn as CompanySession['user']['offlineSignIn']
         // The version of the sessions this session was signed with: the realtime
         // token is bound to it, so a token minted before a revoke cannot open a
         // connection after it.
@@ -711,6 +715,7 @@ declare module 'next-auth' {
     logoUrl?: string
     avatarUrl?: string
     sessionToken?: string
+    offlineSignIn?: { deviceId: string, issuedAt: number, proof: string }
     /** The version of the sessions of the person (`users.session_version`) at sign-in. */
     sessionVersion?: number
     _sessionMeta?: { ip: string; userAgent: string }
@@ -765,6 +770,8 @@ declare module 'next-auth' {
 // Helper type for sessions with company context
 export interface CompanySession {
   user: {
+    sessionToken?: string
+    offlineSignIn?: { deviceId: string, issuedAt: number, proof: string }
     id: string
     accountId: string | null
     email: string

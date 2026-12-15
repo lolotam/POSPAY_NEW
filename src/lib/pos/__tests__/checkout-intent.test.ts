@@ -847,3 +847,35 @@ it('separates two bill attempts and keeps exact method and key',async()=>{
    api.clearIntent(scope)
  }
 })
+
+import {restaurantAttempts} from '../checkout-intent'
+it('retains legacy restaurant payments for protected import before the ordinary clock expires them',()=>{
+ const storage=createMemoryStorage(),clock=createClock(60)
+ const scope={tenantId:'tenant',userId:'cashier',kind:'sale' as const,billId:'order'}
+ const intent=beginIntent(scope,{storage,clock})
+ const body={restaurantOrderId:'order',total:'4.750'}
+ expect(persistAttempt(intent,{endpoint:'/api/sales',body},{storage,clock})).toBe(true)
+ clock.advance(CHECKOUT_ATTEMPT_TTL_MS*30)
+ expect(restaurantAttempts(scope,storage,['order'])).toEqual([{...intent,startedAt:60,method:'POST',state:'sending',endpoint:'/api/sales',body}])
+ expect(getPendingAttempt(scope,{storage,clock})?.key).toBe(intent.key)
+ expect(restaurantAttempts({...scope,userId:'different'},storage,['order'])).toEqual([])
+ const retry=resolveSubmitAttempt({...scope,endpoint:'/api/sales',body:{...body,total:'9.500'}},{storage,clock})
+ expect(retry.cartChanged).toBe(true)
+ expect(retry.attempt.key).toBe(intent.key)
+})
+
+it('protects a conflicting restaurant collection from generic discard until an authoritative outcome',async()=>{
+ const api=await import('../checkout-intent')
+ const storage=createMemoryStorage(),clock=createClock(120)
+ const options={storage,clock}
+ const scope={tenantId:'tenant',userId:'cashier',kind:'sale' as const,billId:'restaurant'}
+ const body={restaurantOrderId:scope.billId,total:'4.750'}
+ const intent=api.resolveSubmitAttempt({...scope,endpoint:'/api/sales',body},options).attempt
+ for(const outcome of ['retry-same','conflict'] as const){
+   api.recordOutcome(scope,outcome,options)
+   api.clearIntent(scope,options)
+   expect(api.getPendingAttempt(scope,options)).toMatchObject({key:intent.key,body})
+ }
+ api.recordOutcome(scope,'done',options)
+ expect(api.getPendingAttempt(scope,options)).toBeNull()
+})

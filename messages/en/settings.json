@@ -1,4 +1,13 @@
 {
+  "offlineIdle": {
+    "title": "Offline register lock",
+    "minutes": "Idle minutes before locking",
+    "reason": "Reason for change",
+    "save": "Save timeout",
+    "saved": "Timeout saved",
+    "failed": "Could not load or save. Try again.",
+    "stale": "Settings changed. Reload the page before saving."
+  },
   "restaurantReceipt": "Restaurant receipts are printed manually. These preferences apply to other business types.",
   "kitchenOutput": {
     "saved": "Kitchen output saved",

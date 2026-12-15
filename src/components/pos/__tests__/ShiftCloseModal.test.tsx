@@ -1,3 +1,4 @@
+import * as offlineStore from '@/lib/pos/offline/store'
 import { act, screen, waitFor, fireEvent } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWithIntl as render } from '@/test-utils/intl'
@@ -90,6 +91,30 @@ describe('ShiftCloseModal', () => {
   beforeEach(() => {
     fetchMock.mockReset()
     global.fetch = fetchMock as unknown as typeof fetch
+  })
+
+  it('blocks cash closure when the register retains local money',async()=>{
+    const local=jest.spyOn(offlineStore,'hasPendingMoney').mockResolvedValue(true)
+    try{
+      fetchMock.mockResolvedValueOnce({ok:true,json:async()=>EMPTY_SHIFT})
+          const onShiftClosed = jest.fn()
+
+    render(
+      <CompanyContextProvider value={KWD_COMPANY}>
+        <ShiftCloseModal
+          isOpen
+          shift={EMPTY_SHIFT}
+          onClose={jest.fn()}
+          onShiftClosed={onShiftClosed}
+        />
+      </CompanyContextProvider>,
+    )
+
+    const closeButton = await screen.findByRole('button', { name: /close shift/i })
+      expect(await screen.findByText(/Resolve offline payments/i)).toBeVisible()
+      expect(closeButton).toBeDisabled()
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+    }finally{local.mockRestore()}
   })
 
   it('closes a zero-balance shift with a counted cash amount of 0', async () => {

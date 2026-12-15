@@ -2,7 +2,8 @@
 // Called from existing API routes to create GL entries automatically
 
 import { createGLEntries, planGLPosting, reverseGLEntries, GLAccountInvalidError, type GLEntryInput } from './gl'
-import { accountingSettings, modesOfPayment } from '@/lib/db/schema'
+import {postIfEnabled,PostingRequiredError} from './post-if-enabled'
+import { glEntries, accountingSettings, modesOfPayment } from '@/lib/db/schema'
 import { eq, and } from 'drizzle-orm'
 import { addMoney, compareMoney, mulMoney, subMoney, sumMoney, type MoneyInput } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
@@ -2488,4 +2489,36 @@ export async function postGiftCardBreakageToGL(
     currency,
     entries,
   })
+}
+
+/** Post only the counted overage already recognized by the submitted closure. */
+export async function postLateSaleToGL(tx:DbOrTx,tenantId:string,evidence:{
+ closingEntryId:string,cashAlreadyCounted:string,previouslyCounted:string,decisionId:string
+},postSale:()=>Promise<string[]|null>){
+ const [settings]=await tx.select().from(accountingSettings).where(eq(accountingSettings.tenantId,tenantId)).for('share')
+ const outcome=await postIfEnabled(settings??null,async()=>{
+   const vouchers=await postSale()
+   if(!vouchers?.length)throw new PostingRequiredError()
+   const currency=await getTenantCurrency(tx,tenantId)
+   const counted=evidence.cashAlreadyCounted
+   if(compareMoney(counted,'0',currency)===0)return {adjustmentVoucherId:null}
+   const {defaultCashAccountId:cash,defaultCashOverShortAccountId:variance,currentFiscalYearId:fiscalYearId}=settings
+   if(!cash||!variance||!fiscalYearId||cash===variance)throw new PostingRequiredError('Missing adjustment accounts')
+   const entries:Pick<typeof glEntries.$inferSelect,'accountId'|'debit'|'credit'>[]=await tx.select({
+     accountId:glEntries.accountId,debit:glEntries.debit,credit:glEntries.credit
+   }).from(glEntries).where(and(eq(glEntries.tenantId,tenantId),eq(glEntries.voucherType,'pos_shift_closing'),
+     eq(glEntries.voucherId,evidence.closingEntryId))).for('share')
+   const net=(account:string)=>sumMoney(entries.filter(e=>e.accountId===account).map(e=>subMoney(e.debit,e.credit,currency)),currency)
+   const required=addMoney(evidence.previouslyCounted,counted,currency)
+   if(compareMoney(net(cash),required,currency)<0||compareMoney(subMoney('0',net(variance),currency),required,currency)<0)
+     throw new PostingRequiredError('Unrecognized original closing cash')
+   const adjustmentVoucherId=crypto.randomUUID()
+   const correction=await createGLEntries(tx,{tenantId,currency,fiscalYearId,postingDate:new Date().toISOString().split('T')[0],
+     voucherType:'offline_cash_adjustment',voucherId:adjustmentVoucherId,voucherNumber:'LATE-'+evidence.decisionId,
+     entries:[{accountId:variance,debit:counted,remarks:'Already counted at '+evidence.closingEntryId},
+       {accountId:cash,credit:counted,remarks:'Already counted at '+evidence.closingEntryId}]})
+   if(!correction||correction.length!==2)throw new PostingRequiredError()
+   return {adjustmentVoucherId}
+ })
+ return {autoPostSales:outcome.autoPostSales,adjustmentVoucherId:outcome.result?.adjustmentVoucherId??null}
 }

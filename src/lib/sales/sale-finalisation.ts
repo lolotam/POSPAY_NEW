@@ -40,7 +40,7 @@ import { requireBranchAccess, type BranchScope } from '@/lib/branches/scope'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { compareMoney, subMoney, toDbAmount, type MoneyInput } from '@/lib/money'
 import { moneyNumber, moneyText } from '@/lib/utils/money-values'
-import { postSaleToGL } from '@/lib/accounting/auto-post'
+import { postSaleToGL,postLateSaleToGL } from '@/lib/accounting/auto-post'
 import type { TaxBreakdownItem } from '@/lib/utils/tax-template'
 import type { TenderPlan } from '@/lib/sales/tenders'
 
@@ -138,18 +138,18 @@ export async function finaliseSaleLineStock(input: {
     requireBranchAccess(input.scope, input.warehouseBranchId)
   }
 
-  // Get item info (for trackStock flag) - RLS scopes inside transaction
+  // Keep both locks scoped even when a reconciliation runs with elevated branch access.
   const [lockedItem] = line.itemId
-    ? await tx.select().from(items).where(eq(items.id, line.itemId)).for('update')
+    ? await tx.select().from(items).where(and(eq(items.tenantId, input.tenantId), eq(items.id, line.itemId))).for('update')
     : [undefined]
 
   let lockedStock: { id: string; currentStock: string } | undefined
   if (lockedItem?.trackStock) {
-    // Lock and get warehouse stock - RLS scopes inside transaction
     const [row] = await tx
       .select()
       .from(warehouseStock)
       .where(and(
+        eq(warehouseStock.tenantId, input.tenantId),
         eq(warehouseStock.itemId, line.itemId as string),
         eq(warehouseStock.warehouseId, input.warehouseId),
       ))
@@ -222,7 +222,7 @@ export async function finaliseSaleLineStock(input: {
         currentStock: sql`${warehouseStock.currentStock} - ${line.quantity}`,
         updatedAt: new Date(),
       })
-      .where(eq(warehouseStock.id, lockedStock.id))
+      .where(and(eq(warehouseStock.tenantId, input.tenantId), eq(warehouseStock.id, lockedStock.id)))
   } else {
     // Create warehouse stock record (for returns adding new stock)
     await tx.insert(warehouseStock).values({
@@ -594,6 +594,7 @@ export async function issueGiftCardsForSale(input: {
  * (station 3.4).
  */
 export async function postSaleVoucherToGL(input: {
+  late?:import('@/lib/pos/offline/settlement').LatePosting
   tx: FinalisationTx
   tenantId: string
   currency: string
@@ -623,7 +624,7 @@ export async function postSaleVoucherToGL(input: {
   // Every amount of the voucher is handed over as text: the ledger keeps
   // three decimals, and the money of the sale is never carried as a float
   // between the drawer and the column of the voucher.
-  await postSaleToGL(input.tx, input.tenantId, {
+  const post=()=>postSaleToGL(input.tx, input.tenantId, {
     saleId: input.sale.id,
     invoiceNumber: input.sale.invoiceNo,
     saleDate: input.saleDate ?? new Date().toISOString().split('T')[0],
@@ -648,4 +649,6 @@ export async function postSaleVoucherToGL(input: {
     costCenterId: input.costCenterId ?? null,
     taxBreakdown: input.taxBreakdown ?? undefined,
   })
+  if(input.late)input.late.result=await postLateSaleToGL(input.tx,input.tenantId,input.late,post)
+  else await post()
 }

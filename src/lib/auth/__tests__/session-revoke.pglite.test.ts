@@ -286,6 +286,18 @@ describe('the company session ends with the version of the sessions (PGlite)', (
     if (pglite) await pglite.close()
   })
 
+  it('binds a register to the initial password sign-in and preserves the original proof age on refresh', async () => {
+    const deviceId = crypto.randomUUID()
+    const user = await capturedAuthorize!({
+      email: 'owner@revoke.test', password: OLD_PASSWORD, tenantSlug: TENANT_SLUG, offlineDeviceId: deviceId,
+    }, AUTHORIZE_REQUEST)
+    const token = await capturedJwtCallback!({ token: {}, user: user as Record<string, unknown> })
+    expect(token.offlineSignIn).toMatchObject({deviceId,issuedAt:expect.any(Number),proof:expect.any(String)})
+    expect((await refresh(token)).offlineSignIn).toEqual(token.offlineSignIn)
+    const ordinary = await signIn('owner@revoke.test', OLD_PASSWORD)
+    expect((await refresh(ordinary)).offlineSignIn).toBeUndefined()
+  })
+
   it('a company password change ends the session that keeps refreshing, and only a new sign-in reopens it', async () => {
     expect(capturedJwtCallback).toBeDefined()
     expect(capturedAuthorize).toBeDefined()

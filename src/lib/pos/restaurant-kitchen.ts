@@ -58,6 +58,9 @@ export async function projectOrders<T extends Bill>(db: TenantDb, tenantId: stri
   // Keep manual print attribution out of shared order and board projections.
   const headers = await db.select({
     id: kitchenOrders.id, tenantId: kitchenOrders.tenantId, restaurantOrderId: kitchenOrders.restaurantOrderId,
+    offlineSubmittedAt:kitchenOrders.offlineSubmittedAt,offlineHandoff:kitchenOrders.offlineHandoff,
+    offlineHandoffRevision:kitchenOrders.offlineHandoffRevision,offlineHandoffAt:kitchenOrders.offlineHandoffAt,
+    offlineDeliveryRequired:kitchenOrders.offlineDeliveryRequired,
     batchNo: kitchenOrders.batchNo, leftScreenAt: kitchenOrders.leftScreenAt, status: kitchenOrders.status,
     createdAt: kitchenOrders.createdAt, updatedAt: kitchenOrders.updatedAt,
   }).from(kitchenOrders).where(and(eq(kitchenOrders.tenantId, tenantId),
@@ -150,13 +153,14 @@ export async function recordedWithdrawals(db: TenantDb, tenantId: string, orderI
     .orderBy(asc(v.voidedAt),asc(v.id))
 }
 
-export async function submitHeld(db: TenantDb, order: Bill) {
+export async function submitHeld(db: TenantDb, order: Bill, offline?:Pick<typeof kitchenOrders.$inferInsert,
+  'id'|'offlineSubmittedAt'|'offlineHandoff'|'offlineHandoffRevision'|'offlineHandoffBy'|'offlineHandoffAt'|'offlineHandoffDigest'|'offlineDeliveryRequired'>) {
   const current = await kitchenProjection(db, order, true)
   const sentQuantity = current.unsentQuantity
   if (!sentQuantity) return { order: current, batch: null, sentQuantity }
   const { id, tenantId } = order
   const batchNo = 1 + current.kitchenOrders.reduce((n,h) => Math.max(n, h.batchNo ?? 0), 0)
-  const [header] = await db.insert(kitchenOrders).values({ tenantId, restaurantOrderId: id, batchNo }).returning()
+  const [header] = await db.insert(kitchenOrders).values({ ...offline,tenantId, restaurantOrderId: id, batchNo }).returning()
   await db.insert(kitchenOrderItems).values(current.items.filter(item => item.unsentQuantity > 0).map(item => ({
     tenantId, kitchenOrderId: header.id, restaurantOrderItemId: item.id, submittedQuantity: item.unsentQuantity,
   })))
@@ -244,7 +248,7 @@ export function ticketState(order: Projection, batch: Projection['kitchenOrders'
   return { ...batch, branchId:order.branchId, status, items, orderNo:order.orderNo, orderType:order.orderType,
     totalItems: count(), pendingItems:count('pending'), preparingItems:count('preparing'),
     readyItems:count('ready'), servedItems:count('served'),
-    active: !batch.historical && !batch.leftScreenAt && order.status !== 'cancelled' && status !== 'served' && status !== 'cancelled' }
+    active: (!batch.offlineHandoff||batch.offlineHandoff==='not_handed') && !batch.historical && !batch.leftScreenAt && order.status !== 'cancelled' && status !== 'served' && status !== 'cancelled' }
 }
 
 export async function lockTicket(db:TenantDb,tenantId:string,scope:BranchScope,id:string) {
@@ -275,12 +279,13 @@ export async function refreshTicket(db:TenantDb,order:Projection,batch:Projectio
 
 // Called only inside the transaction recording payment. Earlier dine-in
 // work leaves the screen without manufacturing a served timestamp.
-export async function settleKitchen(db: TenantDb, order: Bill, linkedCompletion=false) {
+export async function settleKitchen(db: TenantDb, order: Bill, linkedCompletion=false, automatic?:Parameters<typeof submitHeld>[2]) {
   // A linked sale has already sent any new batch. Only legacy allocations
   // still need their baseline and departure established during recovery.
   const submitted=linkedCompletion
     ? {order:await kitchenProjection(db,order,true),batch:null}
-    : await submitHeld(db,order)
+    : await submitHeld(db,order,automatic)
+  if(automatic&&!submitted.batch)refuse('Portions changed',409)
   const {tenantId,branchId,id}=order
   for (const batch of submitted.order.kitchenOrders) {
     if (batch.leftScreenAt || batch.id===submitted.batch?.id || (linkedCompletion && batch.batchNo!==null)) continue
@@ -305,13 +310,14 @@ export function kitchenReadScope(tenantId:string,userId:string,scope:BranchScope
   return createHash('sha256').update(JSON.stringify([tenantId,userId,branches])).digest('hex')
 }
 
-export async function kitchenTickets(db:TenantDb, tenantId:string, scope:BranchScope, id?:string|string[], activeOnly=false) {
+export async function kitchenTickets(db:TenantDb, tenantId:string, scope:BranchScope, id?:string|string[], activeOnly=false,deliveryOnly=false) {
   const parents = await db.selectDistinct({order:restaurantOrders,tableName:restaurantTables.name,
     tableArea:restaurantTables.area,serverName:users.fullName}).from(restaurantOrders)
     .innerJoin(kitchenOrders,and(eq(kitchenOrders.tenantId,tenantId),eq(kitchenOrders.restaurantOrderId,restaurantOrders.id)))
     .leftJoin(restaurantTables,and(eq(restaurantTables.tenantId,tenantId),eq(restaurantTables.id,restaurantOrders.tableId)))
     .leftJoin(users,and(eq(users.tenantId,tenantId),eq(users.id,restaurantOrders.serverId)))
     .where(and(eq(restaurantOrders.tenantId,tenantId),branchFilter(scope,restaurantOrders.branchId),
+      deliveryOnly ? eq(kitchenOrders.offlineDeliveryRequired,true) : undefined,
       activeOnly ? visibleTicket(tenantId) : undefined,
       Array.isArray(id)?inArray(kitchenOrders.id,id):id ? eq(kitchenOrders.id,id) : undefined))
   if (!parents.length) return []
@@ -327,10 +333,11 @@ export async function kitchenTickets(db:TenantDb, tenantId:string, scope:BranchS
     const {tableName,tableArea,serverName}=parents[index]
     const sale=order.saleId ? saleById.get(order.saleId) : saleByOrder.get(order.id)
     const paid=!!sale && sale.branchId===order.branchId && (!sale.orderId || sale.orderId===order.id)
-    return order.kitchenOrders.filter(batch=>requested?requested.has(batch.id):!id||batch.id===id).map(batch=>{
+    return order.kitchenOrders.filter(batch=>!deliveryOnly||batch.offlineDeliveryRequired).filter(batch=>requested?requested.has(batch.id):!id||batch.id===id).map(batch=>{
       const ticket=ticketState(order,batch)
       return {...ticket,paid,tableName,tableArea,serverName,
-        ...(typeof id==='string' ? { printItems: ticket.items } : {}),
+        ...(typeof id==='string'||deliveryOnly ? { printItems: ticket.items } : {}),
+        ...(deliveryOnly?{nextAction:ticket.active&&ticket.offlineHandoff==='not_handed'?'deliver':'verify'}:{}),
         active:ticket.active && (order.status!=='completed'||paid),
         items:ticket.items.filter(item=>item.quantity>0 && item.status!=='cancelled')}
     })

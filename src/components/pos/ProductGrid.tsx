@@ -1,5 +1,6 @@
 'use client'
 
+import { RegisterChoice } from './RegisterChoice'
 import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { getCurrencySymbol } from '@/lib/money/currencies'
 import { useMemo, useRef, useState, useCallback, useEffect } from 'react'
@@ -272,7 +273,7 @@ export function ProductGrid({
             const isOutOfStock = item.trackStock && stock <= 0
 
             return (
-              <button
+              <RegisterChoice
                 key={item.id}
                 onClick={() => onAddToCart(item)}
                 disabled={isOutOfStock && !isReturnMode}
@@ -335,7 +336,7 @@ export function ProductGrid({
                     </Badge>
                   )}
                 </div>
-              </button>
+              </RegisterChoice>
             )
           })}
         </div>

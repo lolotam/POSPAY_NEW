@@ -523,3 +523,9 @@ describe('RegisterLayout with a real restaurant cart', () => {
     expect(screen.queryByRole('tablist')).toBeNull()
   })
 })
+
+it('keeps register status outside both switchable panes',async()=>{
+  const { RegisterFrame } = await import('../RegisterLayout')
+  render(<RegisterFrame status={<span>Ready</span>}><div>Register</div></RegisterFrame>)
+  expect(screen.getByText('Ready').nextElementSibling).toContainElement(screen.getByText('Register'))
+})

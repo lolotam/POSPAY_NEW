@@ -158,3 +158,18 @@ describe('The methods of an invoice in the list of the sales', () => {
     expect(screen.getAllByText('نقداً + بطاقة').length).toBeGreaterThan(0)
   })
 })
+
+it.each(['ar','en'] as const)('shows the original cash receipt beside its final invoice in %s',async locale=>{
+ const receipt='OFF-ABC123-000042'
+ const cash={...OLD_SALE,paymentMethod:'cash',paymentMethods:['cash'],offlineReceiptNo:receipt}
+ const prior={...OLD_SALE}
+ try{
+   Object.assign(OLD_SALE,cash)
+   renderWithIntl(<SalesPage/>,{locale})
+   const invoice=await screen.findByText('INV-000029')
+   expect(screen.getByText(receipt).closest('span')).toHaveTextContent(locale==='ar'?'إيصال دون اتصال':'Offline receipt')
+   expect(invoice.parentElement?.parentElement).toContainElement(screen.getByText(receipt))
+ }finally{
+   Object.assign(OLD_SALE,prior,{offlineReceiptNo:undefined})
+ }
+})

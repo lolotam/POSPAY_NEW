@@ -1,4 +1,5 @@
 'use client'
+import {LateSales,type LateSale} from '@/components/pos/LateSales'
 
 import {SentItemVoids,type VoidTotals} from '@/components/pos/SentItemVoids'
 import { useState, useCallback, useEffect, useRef } from 'react'
@@ -42,6 +43,7 @@ interface ShiftSummary {
 }
 
 interface DailySummaryData extends VoidTotals {
+  lateSales?: LateSale[]
   date: string
   totalShifts: number
   summary: {
@@ -339,6 +341,7 @@ export default function DailySummaryPage() {
         )}
 
         {visibleData && <SentItemVoids data={visibleData} currency={currency}/>}
+        <LateSales entries={visibleData?.lateSales}/>
         {/* Summary Cards */}
         {summary && (
           <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-6">

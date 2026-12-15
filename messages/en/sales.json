@@ -1,4 +1,46 @@
 {
+  "offlineMoney": {
+    "posted": "Confirmed sales",
+    "outstanding": "Unresolved amount",
+    "receipt": "Offline receipt number",
+    "invoice": "Invoice number",
+    "original": "Original amount",
+    "remaining": "Remaining amount",
+    "evidence": "Physical evidence",
+    "reference": "Financial reference",
+    "amount": "Amount",
+    "stock": "Stock discrepancy"
+  },
+  "offlineReferences": {
+    "receipt": "Offline receipt",
+    "invoice": "Final invoice"
+  },
+  "offlineReview": {
+    "currentPrice": "Current price",
+    "quantity": "Quantity",
+    "title": "Review orders",
+    "audit": "Action history",
+    "local": "Captured",
+    "confirmed": "Confirmed",
+    "reason": "Reason",
+    "failed": "Check access and refresh.",
+    "target": "Table or opening ID",
+    "options": {
+      "reconcile_late_sale": "Reconcile late sale",
+      "no_cash": "Verified no cash",
+      "still_uncertain": "Still uncertain",
+      "cash_received": "Cash received",
+      "refund": "Apply verified refund",
+      "original_settlement": "Verify original sale",
+      "accept_valid_action": "Accept",
+      "correct_association": "Change table",
+      "keep": "Keep unpaid",
+      "transfer": "Transfer",
+      "cancel": "Cancel bill",
+      "reject": "Reject",
+      "approve": "Approve recovery"
+    }
+  },
   "common": {
     "cancel": "Cancel",
     "create": "Create",
@@ -159,7 +201,7 @@
   "salesList": {
     "loading": "Loading sales...",
     "export": "Export",
-    "searchPlaceholder": "Invoice number, customer...",
+    "searchPlaceholder": "Invoice number, offline receipt, customer...",
     "allStatuses": "All Statuses",
     "pendingFilter": "Pending",
     "completedFilter": "Completed",

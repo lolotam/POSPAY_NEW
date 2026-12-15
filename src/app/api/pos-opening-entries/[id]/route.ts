@@ -1,3 +1,4 @@
+import {lateSales} from '@/lib/pos/offline/late-report'
 import {restaurantVoidSummary} from '@/lib/pos/restaurant-void-summary'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
@@ -223,6 +224,7 @@ export async function GET(
           branchId:visible.branchId,closingId:closedSnapshot?.id}),
         openTableBills,
         closingEntry: activeClosingEntry ?? null,
+        lateSales: await lateSales(db,session.user.tenantId,closedSnapshot?[closedSnapshot.id]:[]),
         calculatedTotals,
         paymentMethodBreakdown: {
           openingBalances,

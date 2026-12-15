@@ -1,3 +1,5 @@
+import {settlementContext} from '@/lib/pos/offline/settlement'
+import {direct,isPrepared} from '@/lib/pos/offline/replay'
 import {tableConflict, unavailable} from '@/lib/pos/restaurant-table-conflict'
 import { findOpenShiftOfCashier } from '@/lib/branches/operations'
 import { AbortWrite } from '@/lib/idempotency'
@@ -182,7 +184,8 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const session = await authWithCompany()
+    const binding=settlementContext(request)
+    const session = binding?.session ?? await authWithCompany()
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
@@ -190,10 +193,11 @@ export async function PUT(
     const permError = requirePermission(session, 'manageRestaurantOrders')
     if (permError) return permError
 
-    const userId = await resolveUserIdRequired(session)
+    const userId = binding?.userId ?? await resolveUserIdRequired(session)
     const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
+    if(!binding && await isPrepared(request))return direct(request,'order.update',id)
     const parsed = await validateBody(request, updateRestaurantOrderSchema, { keepNulls: true })
     if (!parsed.success) return parsed.response
     const { status, tipAmount, cancellationReason, expectedUpdatedAt,
@@ -405,7 +409,9 @@ export async function PUT(
             previewBranchId = orderPreview.branchId
             if (status === 'cancelled') actorOpeningId = (await findOpenShiftOfCashier(tx as unknown as TenantDb,
               session.user.tenantId,userId,orderPreview.branchId,'share'))?.id ?? null
-            if (status === 'completed') {
+            // Bound completion already holds its opening and the branch advisory.
+            // Looking up more shifts here can deadlock a second register.
+            if (!binding && status === 'completed') {
               invoiceShiftCheck = await checkOpenShiftForCash({
                 db: tx,
                 tenantId: session.user.tenantId,
@@ -436,7 +442,7 @@ export async function PUT(
             // shift locks its row FOR UPDATE, so a write that changes the
             // amount of a bill and the close of the shift are serialized on
             // that row.
-            const writeLock = await lockTableBillWrites(
+            const writeLock = binding ? null : await lockTableBillWrites(
               tx,
               session.user.tenantId,
               previewBranchId,
@@ -450,7 +456,7 @@ export async function PUT(
               tipAmountText !== undefined &&
               status !== 'completed' &&
               status !== 'cancelled'
-            if (changesOpenBillAmount && !canChangeTableBillAmount(writeLock)) {
+            if (changesOpenBillAmount && (!writeLock || !canChangeTableBillAmount(writeLock))) {
               throw new Error('SHIFT_NOT_OPEN')
             }
           }
@@ -468,6 +474,7 @@ export async function PUT(
 
         // Station 1.9b, B27: fail when RLS hides the restaurant order.
         assertRowFoundInScope(scopeOf(session), currentOrder)
+        if(currentOrder.pendingOfflineActionId)refuse('PAYMENT_VERIFICATION_PENDING',409)
 
         if ((status === 'closed' || status === 'completed') && currentOrder.orderType === 'dine_in' && !currentOrder.tableId) {
           throw new Error('TABLE_REQUIRED')
@@ -1459,6 +1466,7 @@ export async function PUT(
         ...(result.tipReconciliation ? { tipReconciliation: result.tipReconciliation } : {}),
       })
     }
+    if(binding)return await execute(binding.db)
     if (legacy) return await withTenant(session, execute)
     return await billCommand(request,session,userId,'restaurant.status',{id},parsed.data,async db=>{
       const response = await execute(db)
@@ -1646,6 +1654,7 @@ export async function DELETE(
 
         // Station 1.9b, B27: fail when RLS hides the restaurant order before any read/write.
         assertRowFoundInScope(scopeOf(session), currentOrder)
+        if(currentOrder.pendingOfflineActionId)refuse('PAYMENT_VERIFICATION_PENDING',409)
 
         // The branch the lock was taken for is the branch of the locked row.
         if (orderBranchRow && currentOrder.branchId !== orderBranchRow.branchId) {

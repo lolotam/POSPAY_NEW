@@ -656,6 +656,22 @@ describe('POS shift expected cash scenario (PGlite)', () => {
       .where(eq(schema.customers.id, CUSTOMER_ID))
   })
 
+  it('F3 counts the cash retained from forty sales with change once at closure',async()=>{
+    await seedOpeningEntry([{paymentMethod:'cash',openingAmount:'20.000'}])
+    for(let i=0;i<40;i++){
+      const total=i<35?0.9:0.85
+      const result=await submitSale(buildSalePayload({cartItems:[{itemId:ITEM_IDS[0],name:'Item 1',quantity:1,unitPrice:total}],
+        paymentMethod:'cash',amountPaid:1,total,addOverpaymentToCredit:false}))
+      expect(result.status).toBe(200)
+    }
+    const screen=await fetchShiftScreen(OPENING_ENTRY_ID)
+    expect(screen.body.paymentMethodBreakdown.expectedAmounts.cash).toBe(55.75)
+    const closed=await closeShift(OPENING_ENTRY_ID,[{paymentMethod:'cash',amount:'55.750'}])
+    expect(closed.status).toBe(200)
+    expect(closed.body.summary?.totalVariance).toBe(0)
+    expect(closed.body.summary?.totalTransactions).toBe(40)
+  },180000)
+
   it('records expected cash per payment method across a full POS shift', async () => {
     await seedOpeningEntry([
       { paymentMethod: 'cash', openingAmount: '10.000' },

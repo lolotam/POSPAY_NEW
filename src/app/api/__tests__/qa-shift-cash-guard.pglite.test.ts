@@ -13,7 +13,7 @@
  */
 
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
-import { eq } from 'drizzle-orm'
+import { and,eq } from 'drizzle-orm'
 import { NextRequest } from 'next/server'
 import { createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
 
@@ -615,6 +615,22 @@ describe('The cash of a sale needs the open shift of the cashier (PGlite)', () =
     expect(body.code).toBe('OPEN_SHIFT_REQUIRED')
 
     expect(await countEffects()).toEqual(before)
+  })
+
+  it('preserves the original cash shift and change after a repeated idempotent submission',async()=>{
+    const shift=await seedOpenShift()
+    const key=crypto.randomUUID()
+    const post=async()=>{
+      const req=salesRequest({...saleBody({unitPrice:10,total:10}),payments:[{method:'cash',amount:'12.000'}],posOpeningEntryId:shift})
+      req.headers.set('Idempotency-Key',key)
+      return createSale(req)
+    }
+    const first=await post()
+    const sale=await first.json()
+    expect([first.status,sale]).toEqual([200,expect.objectContaining({id:expect.any(String)})])
+    expect(await (await post()).json()).toEqual(sale)
+    const rows=await db.select().from(schema.payments).where(and(eq(schema.payments.tenantId,TENANT_ID),eq(schema.payments.saleId,sale.id)))
+    expect(rows).toMatchObject([{amount:'12.000',appliedAmount:'10.000',posOpeningEntryId:shift}])
   })
 
   it('binds a valid cash sale to the exact shift of the cashier and to its payment row', async () => {

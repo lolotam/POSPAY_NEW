@@ -2,9 +2,9 @@ import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
 import { edgeDb } from '@/lib/edge-db'
 import { getClientIp } from '@/lib/http/client-ip'
+import { candidateHost as resolveHost, tenantSubdomain } from '@/lib/http/tenant-host'
 import {
   DEFAULT_BASE_DOMAIN,
-  RESERVED_SUBDOMAINS,
   THEME_REQUEST_HEADER,
   resolveServerThemeAttribute,
 } from '@/lib/navigation/product-theme'
@@ -19,10 +19,6 @@ const SENSITIVE_PARAMS = ['password', 'pwd', 'pass', 'secret', 'token', 'apikey'
 
 // Routes where we should be extra careful about sensitive data in URLs
 const AUTH_ROUTES = ['/login', '/register', '/reset-password', '/forgot-password']
-
-// Reserved subdomains (cannot be used for tenants). The list lives with the
-// product scope, which decides the same thing for `data-theme`.
-const RESERVED_SUBDOMAIN_SET = new Set(RESERVED_SUBDOMAINS)
 
 /**
  * The parameters that travel with the redirect from the domain of the account
@@ -83,11 +79,7 @@ function effectiveHost(request: NextRequest): string {
   // 2. host (direct Host header from request)
   // 3. x-original-host (some proxies use this)
   // 4. Fallback to request.nextUrl.hostname
-  const forwardedHost = request.headers.get('x-forwarded-host')
-  const hostHeader = request.headers.get('host')
-  const originalHostHeader = request.headers.get('x-original-host')
-  
-  const candidateHost = forwardedHost || hostHeader || originalHostHeader || hostname
+  const candidateHost = resolveHost(request.headers) || hostname
 
   // ==================== SECURITY: Host Header Validation ====================
   // Validate the candidate host against allowed patterns to prevent host header
@@ -155,6 +147,8 @@ export async function middleware(request: NextRequest) {
 
 async function routeRequest(request: NextRequest) {
   const { pathname, searchParams } = request.nextUrl
+  if (pathname === '/pos/register') return NextResponse.rewrite(new URL('/pos-register.html', request.url))
+  if (['/pos/manifest.webmanifest','/pos-register.html','/pos-shell.js','/pos-shell.css','/pos-shell-manifest.js'].includes(pathname)) return NextResponse.next()
   
   // The host the request is routed on (validated; see effectiveHost).
   const originalHost = effectiveHost(request)
@@ -210,22 +204,7 @@ async function routeRequest(request: NextRequest) {
   const isRealDomain = BASE_DOMAIN && BASE_DOMAIN !== 'localhost'
   const baseDomain = (isRealDomain ? BASE_DOMAIN : 'localhost').toLowerCase()
 
-  // Extract subdomain from hostname
-  const extractSubdomain = (host: string): string | null => {
-    const cleanHost = host.split(':')[0].toLowerCase() // Remove port and normalize case
-
-    // Check if it's our domain
-    if (cleanHost === baseDomain) return null // Root domain
-    if (cleanHost.endsWith(`.${baseDomain}`)) {
-      const subdomain = cleanHost.replace(`.${baseDomain}`, '')
-      if (subdomain && !RESERVED_SUBDOMAIN_SET.has(subdomain)) {
-        return subdomain
-      }
-    }
-    return null
-  }
-
-  const subdomain = extractSubdomain(normalizedHostname)
+  const subdomain = tenantSubdomain(normalizedHostname, baseDomain)
 
   // Determine protocol for redirects (https for real domains, http locally)
   const protocol = isRealDomain ? 'https' : 'http'

@@ -5,13 +5,13 @@ import { db as rawDb, withTenantTransaction } from '@/lib/db'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { nextDailyCounterNumber } from '@/lib/db/document-number'
 import {
-  posOpeningEntries,
+  posOpeningEntries, posOfflineActions,
   posClosingEntries,
   posClosingReconciliation,
   users,
   accounts,
 } from '@/lib/db/schema'
-import { eq, and } from 'drizzle-orm'
+import { eq, and, notInArray } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { postPosShiftVarianceToGL } from '@/lib/accounting/auto-post'
@@ -269,6 +269,11 @@ export async function POST(
       // confirms it. The confirmation is the close itself: the approver signs
       // in and closes the shift, the way every approval of this product is
       // the approver acting on the document.
+      const [pending]=await db.select({id:posOfflineActions.id}).from(posOfflineActions).where(and(
+        eq(posOfflineActions.tenantId,session.user.tenantId),eq(posOfflineActions.branchId,openingEntry.branchId),
+        eq(posOfflineActions.posOpeningEntryId,id),eq(posOfflineActions.operation,'sale.create'),
+        notInArray(posOfflineActions.state,['confirmed','resolved']))).limit(1)
+      if(pending)return NextResponse.json({error:'Resolve offline payments first',code:'OFFLINE_MONEY_PENDING'},{status:409})
       const openBills = await loadOpenTableBills(db, session.user.tenantId, openingEntry.branchId, currency)
       const openBillsConfirmed = openBills.length === 0 || canConfirmOpenBills({
         // The role of the database, read a few lines above: a session that

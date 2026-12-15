@@ -28,6 +28,9 @@ const TARGET_TABLES: Record<string, { table: string; stamps: string[] }> = {
   appointments: { table: 'appointments', stamps: ['branchId'] },
   dayEndSessions: { table: 'day_end_sessions', stamps: ['branchId'] },
   warehouses: { table: 'warehouses', stamps: ['branchId'] },
+  posOfflineActions: { table: 'pos_offline_actions', stamps: ['branchId'] },
+  posOfflineReviews: { table: 'pos_offline_reviews', stamps: ['branchId'] },
+  posOfflineActionEvents: { table: 'pos_offline_action_events', stamps: ['branchId'] },
   posProfiles: { table: 'pos_profiles', stamps: ['branchId'] },
 }
 
@@ -47,6 +50,7 @@ const EXPECTED_BRANCH_WRITERS: WriterEntry[] = [
   { file: 'src/app/api/appointments/route.ts', table: 'appointments', inserts: 2 },
   { file: 'src/app/api/held-sales/route.ts', table: 'held_sales', inserts: 1 },
   { file: 'src/app/api/insurance-estimates/[id]/convert/route.ts', table: 'work_orders', inserts: 1 },
+  { file: 'src/app/api/kitchen-orders/[id]/route.ts', table: 'pos_offline_action_events', inserts: 1 },
   { file: 'src/app/api/layaways/[id]/complete/route.ts', table: 'payments', inserts: 1 },
   { file: 'src/app/api/layaways/[id]/complete/route.ts', table: 'sales', inserts: 1 },
   { file: 'src/app/api/layaways/[id]/complete/route.ts', table: 'stock_movements', inserts: 1 },
@@ -92,6 +96,12 @@ const EXPECTED_BRANCH_WRITERS: WriterEntry[] = [
   // write them through the same module.
   // Fix round 4 (item 1): the collection of an invoice pins the money its
   // header carried as a row of its own, the way the payment route pins it.
+  { file: 'src/lib/pos/offline/late.ts', table: 'pos_offline_action_events', inserts: 1 },
+  { file: 'src/lib/pos/offline/orders.ts', table: 'restaurant_orders', inserts: 1 },
+  { file: 'src/lib/pos/offline/replay.ts', table: 'pos_offline_action_events', inserts: 1 },
+  { file: 'src/lib/pos/offline/replay.ts', table: 'pos_offline_actions', inserts: 1 },
+  { file: 'src/lib/pos/offline/replay.ts', table: 'pos_offline_reviews', inserts: 1 },
+  { file: 'src/lib/pos/offline/review.ts', table: 'pos_offline_action_events', inserts: 2 },
   { file: 'src/lib/pos/restaurant-kitchen.ts', table: 'restaurant_order_item_voids', inserts: 1 },
   { file: 'src/lib/sales/invoice-collection.ts', table: 'payments', inserts: 1 },
   { file: 'src/lib/sales/sale-finalisation.ts', table: 'payments', inserts: 1 },
@@ -200,6 +210,17 @@ const EXPECTED_BRANCH_MUTATIONS: MutationEntry[] = [
   { file: 'src/lib/payments/gateways/tenant-sale-payment.ts', table: 'sales', mutations: 1 },
   // Fix round 3 (HIGH-1, HIGH-3): the collection of the balance of an invoice
   // writes the invoice it collects on.
+  { file: 'src/lib/pos/offline/cash-guard.ts', table: 'posOfflineActions', mutations: 1 },
+  { file: 'src/lib/pos/offline/cash-guard.ts', table: 'restaurantOrders', mutations: 1 },
+  { file: 'src/lib/pos/offline/late.ts', table: 'posOfflineActions', mutations: 2 },
+  { file: 'src/lib/pos/offline/late.ts', table: 'posOfflineReviews', mutations: 2 },
+  { file: 'src/lib/pos/offline/late.ts', table: 'restaurantOrders', mutations: 1 },
+  { file: 'src/lib/pos/offline/orders.ts', table: 'restaurantOrders', mutations: 1 },
+  { file: 'src/lib/pos/offline/replay.ts', table: 'posOfflineActions', mutations: 3 },
+  { file: 'src/lib/pos/offline/review.ts', table: 'posOfflineActions', mutations: 3 },
+  { file: 'src/lib/pos/offline/review.ts', table: 'posOfflineReviews', mutations: 2 },
+  { file: 'src/lib/pos/offline/review.ts', table: 'restaurantOrders', mutations: 3 },
+  { file: 'src/lib/pos/offline/settlement.ts', table: 'sales', mutations: 1 },
   { file: 'src/lib/pos/restaurant-kitchen.ts', table: 'restaurantOrders', mutations: 1 },
   { file: 'src/lib/sales/invoice-collection.ts', table: 'sales', mutations: 1 },
   { file: 'src/lib/setup/create-seed-data.ts', table: 'posProfiles', mutations: 2 },
@@ -344,7 +365,7 @@ const EXPECTED_CHILD_MUTATIONS: ChildEntry[] = [
   { file: 'src/app/api/item-batches/[id]/route.ts', table: 'itemBatches', count: 1 },
   // First manual print stamps the batch only after checking its scoped parent and output mode.
   { file: 'src/app/api/kitchen-orders/[id]/print/route.ts', table: 'kitchenOrders', count: 1 },
-  { file: 'src/app/api/kitchen-orders/[id]/route.ts', table: 'kitchenOrders', count: 1 },
+  { file: 'src/app/api/kitchen-orders/[id]/route.ts', table: 'kitchenOrders', count: 2 },
   { file: 'src/app/api/layaways/[id]/complete/route.ts', table: 'warehouseStock', count: 1 },
   { file: 'src/app/api/layaways/[id]/route.ts', table: 'layawayItems', count: 1 },
   { file: 'src/app/api/layaways/[id]/route.ts', table: 'layawayPayments', count: 1 },
@@ -435,6 +456,7 @@ const EXPECTED_CHILD_MUTATIONS: ChildEntry[] = [
   // same transaction and checked (station 1.9b, backlog 8).
   { file: 'src/lib/payments/gateways/tenant-sale-payment.ts', table: 'gatewayTransactions', count: 4 },
   // Fix round 2 moved the stock of a sale into the shared finalisation (B9 P1).
+  { file: 'src/lib/pos/offline/replay.ts', table: 'kitchenOrders', count: 1 },
   { file: 'src/lib/pos/restaurant-kitchen.ts', table: 'kitchenOrderItems', count: 4 },
   { file: 'src/lib/pos/restaurant-kitchen.ts', table: 'kitchenOrders', count: 3 },
   { file: 'src/lib/sales/sale-finalisation.ts', table: 'warehouseStock', count: 1 },
@@ -1137,4 +1159,10 @@ describe('branch child-table ratchet (station 1.9b, backlog 8)', () => {
 
     expect(helpers).toEqual(['src/lib/branches/scope.ts'])
   })
+})
+
+it('keeps offline command writers in the branch policy inventory',()=>{
+  for(const table of ['posOfflineActions','posOfflineReviews','posOfflineActionEvents']){
+    expect(fs.readFileSync(path.join(process.cwd(),'src/lib/branches/scope-coverage.ts'),'utf8')).toContain(table)
+  }
 })

@@ -9,7 +9,7 @@
  * - the key is minted when the cart starts, not when Pay is pressed;
  * - the key AND the exact request body are persisted before the first send, so an unknown outcome
  *   can be retried with the very same request;
- * - a pending attempt is scoped by tenant, user and kind and expires after 24 h;
+ * - a pending attempt is scoped by tenant, user and kind. Only non-restaurant attempts expire after 24 h;
  * - the state of the attempt says what may happen next: a new key is minted only when there is no
  *   stored attempt, after an explicit discard, or after a request that certainly did not commit;
  * - the response is classified so the caller knows whether to keep the intent, drop it, or ask the
@@ -200,7 +200,7 @@ export function persistAttempt(
 }
 
 /**
- * The stored attempt of a scope, or `null` when there is none. An expired attempt (older than 24 h)
+ * The stored attempt of a scope, or `null` when there is none. An expired non-restaurant attempt (older than 24 h)
  * and an attempt of another tenant or user are removed and ignored.
  */
 export function getPendingAttempt(scope: CheckoutScope, options?: CheckoutOptions): CheckoutAttempt | null {
@@ -216,7 +216,8 @@ export function getPendingAttempt(scope: CheckoutScope, options?: CheckoutOption
     record.userId !== scope.userId ||
     record.kind !== scope.kind || record.billId !== scope.billId
 
-  if (expired || otherScope) {
+  // Never erase the only evidence of a potentially committed restaurant payment.
+  if ((expired && !restaurantPayment(record)) || otherScope) {
     removeAttempt(storage, checkoutStorageKey(scope))
     return null
   }
@@ -264,7 +265,7 @@ export function recordOutcome(
   options?: CheckoutOptions
 ): void {
   if (outcome === 'done' || outcome === 'rejected') {
-    clearIntent(scope, options)
+    settleIntent(scope, options)
     return
   }
 
@@ -302,6 +303,12 @@ export function setAttemptState(
  * another body, the server would answer 422 (station 1.10, F1).
  */
 export function clearIntent(scope: CheckoutScope, options?: CheckoutOptions): void {
+  const pending = getPendingAttempt(scope, options)
+  if (pending && restaurantPayment(pending)) return
+  settleIntent(scope, options)
+}
+
+function settleIntent(scope: CheckoutScope, options?: CheckoutOptions): void {
   const storage = resolveStorage(options)
   if (!storage) return
   markSettledKey(storage, scope)
@@ -736,4 +743,21 @@ export function kitchenOutcome(data:unknown,id:string,action:KitchenAction) {
   if(!response.items.length||response.items.some(item=>!seen.has(item?.id)))return 'unknown'
   const expected=updated?(failed?'partial':'complete'):(failed?'failed':'skipped')
   return response.outcome===expected?expected:'unknown'
+}
+
+export function restaurantPayment(attempt: CheckoutAttempt) {
+  const id = (attempt.body as {restaurantOrderId?:unknown}|null)?.restaurantOrderId
+  return attempt.kind==='sale' && attempt.endpoint==='/api/sales' && (attempt.method??'POST')==='POST'
+    && typeof id==='string' && id.length>0 && (!attempt.billId || attempt.billId===id)
+}
+
+export function restaurantAttempts(scope: CheckoutScope,storage:CheckoutStorage,ids:string[]){
+  const attempts:CheckoutAttempt[]=[]
+  for(const billId of new Set([undefined,...ids])){
+    const record=readAttempt(storage,checkoutStorageKey({...scope,billId}))
+    if(record&&record.tenantId===scope.tenantId&&record.userId===scope.userId&&record.billId===billId&&restaurantPayment(record)){
+      attempts.push({...record,method:record.method??'POST'})
+    }
+  }
+  return attempts
 }

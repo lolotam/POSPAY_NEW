@@ -125,6 +125,8 @@ const C_ROUTES_WITHOUT_A_COMPANY_ONLY_SCREEN: readonly string[] = [
   'src/app/api/notification-templates/[id]/route.ts',
   'src/app/api/notification-templates/route.ts',
   'src/app/api/pos-profiles/route.ts',
+  // /settings stays visible to scoped staff. Only its company-only idle policy panel calls this API.
+  'src/app/api/pos/offline/settings/route.ts',
   'src/app/api/print-settings/route.ts',
   'src/app/api/print-templates/[id]/route.ts',
   'src/app/api/print-templates/[id]/set-default/route.ts',

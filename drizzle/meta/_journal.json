@@ -1198,6 +1198,13 @@
       "when": 1797277632962,
       "tag": "0170_salon_qr_attendance",
       "breakpoints": true
+    },
+    {
+      "idx": 171,
+      "version": "7",
+      "when": 1797326209983,
+      "tag": "0171_offline_pos_devices",
+      "breakpoints": true
     }
   ]
 }

@@ -55,7 +55,7 @@ function normalizeIp(raw: string | null | undefined): string | null {
   return isIpv4(value) || isIpv6(value) ? value : null
 }
 
-function readTrustedProxyHops(): number {
+export function readTrustedProxyHops(): number {
   const raw = process.env.TRUSTED_PROXY_HOPS
   if (raw === undefined || raw.trim() === '') return DEFAULT_TRUSTED_PROXY_HOPS
   const trimmed = raw.trim()

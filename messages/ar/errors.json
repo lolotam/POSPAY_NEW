@@ -1,5 +1,17 @@
 {
+  "offlineCash": {
+    "pending": "تحقق من تحصيل النقد",
+    "stock": "فرق المخزون"
+  },
   "codes": {
+    "OFFLINE_SHIFT_CLOSED": "الوردية الأصلية مغلقة",
+    "OFFLINE_PRICE_UNPROVEN": "تعذر التحقق من السعر المحفوظ",
+    "OFFLINE_ORDER_CONFLICT": "تغيّرت الفاتورة. راجع النسختين.",
+    "OFFLINE_EXPIRED": "انتهت صلاحية البيع دون اتصال",
+    "OFFLINE_DEPENDENCY": "بانتظار تأكيد تعديل سابق",
+    "FRESH_SIGN_IN_REQUIRED": "سجّل الدخول مجددًا على هذا الجهاز قبل تجهيزه.",
+    "OFFLINE_STORAGE": "التخزين الدائم غير متاح على هذا الجهاز.",
+    "OFFLINE_GAP": "يجب أن يراجع المدير فجوة التخزين قبل التجهيز.",
     "VALIDATION_FAILED": "يرجى تصحيح الحقول المميزة والمحاولة مرة أخرى.",
     "INVALID_JSON": "محتوى الطلب ليس بصيغة JSON صالحة.",
     "UNSUPPORTED_MEDIA_TYPE": "يجب إرسال هذا الطلب بصيغة JSON.",

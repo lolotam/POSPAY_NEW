@@ -1313,3 +1313,10 @@ describe('POS receipt i18n', () => {
     })
   });
 })
+
+it.each(['ar','en'])('labels the offline cash receipt separately from the invoice in %s',locale=>{
+ const messages=locale==='ar'?arReceipt:enReceipt
+ expect(messages.offlineReceipt).toMatchObject({title:expect.any(String),copy:expect.any(String),change:expect.any(String)})
+})
+import arReceipt from '../../../../../../messages/ar/print.json'
+import enReceipt from '../../../../../../messages/en/print.json'

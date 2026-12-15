@@ -1,3 +1,4 @@
+import { posOfflineDevices, posOfflineActions } from '@/lib/db/schema'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
@@ -31,7 +32,7 @@ export async function GET(
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
       const warehouse = await db.query.warehouses.findFirst({
-        where: eq(warehouses.id, id),
+        where: and(eq(warehouses.id, id), eq(warehouses.tenantId, session!.user.tenantId)),
       })
 
       if (!warehouse) {
@@ -271,11 +272,26 @@ export async function DELETE(
     return await withTenant(session!, async (db) => {
       // Verify warehouse exists (RLS scopes the query)
       const existing = await db.query.warehouses.findFirst({
-        where: eq(warehouses.id, id),
+        where: and(eq(warehouses.id, id), eq(warehouses.tenantId, session!.user.tenantId)),
       })
 
       // Station 1.9b, B27: fail when the row is missing or out of scope.
       assertRowFoundInScope(scopeOf(session!), existing)
+
+      // Serialize with enrollment before checking both active and retired registrations.
+      const registerTenant = session!.user.tenantId
+      await db.select({ id: warehouses.id }).from(warehouses).where(and(
+        eq(warehouses.tenantId, registerTenant), eq(warehouses.id, id),
+      )).for('update')
+      await db.select({ id: posProfiles.id }).from(posProfiles).where(and(
+        eq(posProfiles.tenantId, registerTenant), eq(posProfiles.warehouseId, id),
+      )).for('update')
+      const [device] = await db.select({ id: posOfflineDevices.id }).from(posOfflineDevices)
+        .innerJoin(posProfiles, and(eq(posProfiles.id, posOfflineDevices.posProfileId), eq(posProfiles.tenantId, registerTenant)))
+        .where(and(eq(posOfflineDevices.tenantId, registerTenant), eq(posProfiles.warehouseId, id))).limit(1)
+      const [history] = await db.select({ id: posOfflineActions.id }).from(posOfflineActions)
+        .where(and(eq(posOfflineActions.tenantId, registerTenant), eq(posOfflineActions.warehouseId, id))).limit(1)
+      if (device || history) return NextResponse.json({ error: 'REGISTER_HISTORY_EXISTS' }, { status: 409 })
 
       // Cannot delete default warehouse
       if (existing.isDefault) {

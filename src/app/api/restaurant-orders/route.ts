@@ -1,3 +1,4 @@
+import {direct,isPrepared} from '@/lib/pos/offline/replay'
 import {tableConflict, unavailable} from '@/lib/pos/restaurant-table-conflict'
 import { projectOrders } from '@/lib/pos/restaurant-kitchen'
 import { acceptedLine, amount, billCommand, priceBill, refuse } from '@/lib/pos/restaurant-bill'
@@ -176,6 +177,7 @@ export async function POST(request: NextRequest) {
 
     const userId = await resolveUserIdRequired(session)
 
+    if(await isPrepared(request))return direct(request,'order.create')
     const parsed = await validateBody(request, createRestaurantOrderSchema)
     if (!parsed.success) return parsed.response
     const { tableId, customerId, orderType, customerCount,

@@ -14,7 +14,8 @@ import { useCurrency } from '@/hooks/useCurrency'
 import { useFormatting } from '@/hooks/useFormatting'
 import { getCurrencyNotes } from '@/lib/utils/countries'
 import { DEFAULT_CURRENCY_CODE, getCurrencySymbol } from '@/lib/money/currencies'
-import { useTranslations } from 'next-intl'
+import { OfflineStatus } from './OfflineStatus'
+import { useLocale, useTranslations } from 'next-intl'
 import type { Customer, PaymentMethodConfig, LoyaltyProgram, GiftCardInfo, PosTender, RefundableTender } from './types'
 
 // The checkout surface keeps its own tender names ("Transfer", "Mobile"); the
@@ -175,6 +176,7 @@ export function POSPaymentModal({
   const { currency: currencyCode } = useCurrency()
   const moneyLocale = useMoneyLocale()
   const t = useTranslations('posCheckout')
+  const registerLocale = useLocale()
   // Station 2.7d: the tender suggestions of the drawer are written with the
   // grouping of the language of the screen, and they keep the precision of
   // their own value.
@@ -481,6 +483,8 @@ export function POSPaymentModal({
       }
     >
       <div className="space-y-5">
+        <OfflineStatus locale={registerLocale}/>
+        <a href="/pos/register" className="inline-flex items-center min-h-[44px] text-xs">{t('queueAccess')}</a>
         {/* Customer name */}
         {selectedCustomer && (
           <p className={`text-sm ${isReturnMode ? 'text-pp-danger' : 'text-pp-primary'}`}>

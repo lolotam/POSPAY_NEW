@@ -1,3 +1,5 @@
+import {posOfflineActions,posOfflineActionEvents} from '@/lib/db/schema'
+import {logActivityTx} from '@/lib/utils/activity-log'
 import {logError} from '@/lib/ai/error-logger'
 import {assertRowFoundInScope,visibleRow} from '@/lib/branches/scope'
 import { NextRequest, NextResponse } from 'next/server'
@@ -60,6 +62,25 @@ export async function PUT(request:NextRequest,{params}:Context) {
     const {branchId}=order
     assertRowFoundInScope(scope,order)
     const [ticket]=await kitchenTickets(db,tenantId,scope,id)
+    if(command.data.action==='resolve_delivery'){
+      const change=command.data
+      if(!batch.offlineDeliveryRequired||change.revision!==batch.offlineHandoffRevision)refuse('Delivery changed',409)
+      const at=new Date(Math.max(Date.now(),batch.updatedAt.getTime()+1))
+      const revision=change.revision+1
+      const [saved]=await db.update(kitchenOrders).set({offlineHandoff:'resolved',offlineHandoffRevision:revision,
+        offlineHandoffAt:at,offlineDeliveryRequired:false,updatedAt:at}).where(and(eq(kitchenOrders.tenantId,tenantId),
+        eq(kitchenOrders.restaurantOrderId,order.id),eq(kitchenOrders.id,id),eq(kitchenOrders.offlineHandoffRevision,change.revision))).returning()
+      if(!saved)refuse('Delivery changed',409)
+      const [original]=await db.select({id:posOfflineActions.id}).from(posOfflineActions).where(and(
+        eq(posOfflineActions.tenantId,tenantId),eq(posOfflineActions.branchId,branchId),eq(posOfflineActions.restaurantOrderId,order.id),
+        eq(posOfflineActions.kitchenOrderId,id),eq(posOfflineActions.operation,'kitchen.send')))
+      const details={batchId:id,revision,reason:change.reason,disposition:'resolved'}
+      if(original)await db.insert(posOfflineActionEvents).values({tenantId,branchId,actionId:original.id,
+        actorUserId:userId,eventType:'handoff',details})
+      await logActivityTx(db,{tenantId,userId,entityType:'kitchen_order',entityId:id,action:'update',metadata:details})
+      logAndBroadcast(tenantId,'kitchen-order','updated',id,{branchIds:[branchId]},{restaurantOrderId:order.id})
+      return {branchId,result:{id,revision,offlineDeliveryRequired:false}}
+    }
     if(command.data.action!=='bump'){
       if(!ticket?.active) refuse('Ticket inactive',409)
       const outcomes=await prepareTicket(db,order,batch,command.data.action)

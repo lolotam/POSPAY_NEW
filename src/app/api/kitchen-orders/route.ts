@@ -39,7 +39,11 @@ export async function GET(request: NextRequest) {
       const serverTime=new Date().toISOString()
       const tenantId=session.user.tenantId
       const scope=scopeOf(session)
-      const headers={'X-Server-Time':serverTime,'X-Kitchen-Scope':kitchenReadScope(tenantId,session.user.id,scope)}
+      const headers={'X-Kitchen-Offline-Delivery':'1','X-Server-Time':serverTime,'X-Kitchen-Scope':kitchenReadScope(tenantId,session.user.id,scope)}
+      if(parsed.data.offlineDeliveryRequired){
+        const pending=await kitchenTickets(db,tenantId,scope,undefined,false,true)
+        return NextResponse.json(pending,{headers:{...headers,'Cache-Control':'private, no-store'}})
+      }
       if(updatedSince || departedSince){
         const lower=departedSince?Math.min(Date.parse(departedSince),Date.now()-720000):Date.parse(updatedSince!)-30000
         const stamp=sql`date_trunc('milliseconds',${batches.updatedAt})`

@@ -1,0 +1,48 @@
+import {addMoney,allocateDiscount,compareMoneyExact,fromMinor,mulMoney,subMoney,sumMoney,toMinor,isSupportedCurrency} from '@/lib/money'
+import {calculateItemTaxForCurrency} from '@/lib/utils/tax-template'
+import type {LocalBill} from './queue'
+
+export type CashRules={
+ currency:string,menu:{id:string,price:string,taxTemplateId?:string|null}[],
+ taxes:{id:string,name:string,rate:string,included:boolean}[],links:{itemId:string,id:string,price:string}[],
+ cashTendered:string,discount?:string,tipAmount?:string,allowTip?:boolean,taxExempt?:boolean
+}
+export function exactCash(text:unknown,currency:string){
+ if(!isSupportedCurrency(currency)||typeof text!=='string'||!/^\d{1,11}(?:\.\d{1,3})?$/.test(text))throw Error('Invalid cash')
+ const canonical=fromMinor(toMinor(text,currency),currency)
+ if(compareMoneyExact(text,canonical)!==0)throw Error('Invalid scale')
+ return canonical
+}
+
+export function quoteCash(bill:LocalBill,rules:CashRules){
+ const {currency}=rules
+ const exact=(text:string)=>exactCash(text,currency)
+ const discount=exact(rules.discount??'0'),tipAmount=exact(rules.tipAmount??'0')
+ if(!bill.items.length||bill.protectedAttempt||(rules.allowTip===false&&toMinor(tipAmount,currency)>BigInt(0)))throw Error('Ineligible bill')
+ const sorted=[...bill.items].sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0)
+ const entries=sorted.map(line=>{
+   const item=rules.menu.find(m=>m.id===line.itemId)
+   if(!item||!Number.isSafeInteger(line.quantity)||line.quantity<1)throw Error('Invalid line')
+   const modifiers=(line.modifiers??[]).map(({id})=>({id}))
+   const extras=modifiers.map(({id})=>exact(rules.links.find(m=>m.itemId===line.itemId&&m.id===id)?.price??''))
+   const unitPrice=addMoney(exact(item.price),sumMoney(extras,currency),currency)
+   if(compareMoneyExact(unitPrice,line.unitPrice)!==0)throw Error('Price changed')
+   const components=rules.taxes.filter(t=>t.id===item.taxTemplateId)
+   if(item.taxTemplateId&&!components.length)throw Error('Missing tax')
+   const template=item.taxTemplateId?{id:item.taxTemplateId,name:item.taxTemplateId,items:components.map(t=>({
+     taxName:t.name,rate:Number(t.rate),accountId:null,includedInPrice:t.included}))}:null
+   const total=mulMoney(unitPrice,String(line.quantity),currency)
+   return {template,row:{restaurantOrderItemId:line.id,itemId:line.itemId,name:line.itemName??line.itemId,quantity:line.quantity,
+     notes:line.notes??undefined,modifiers,unitPrice,total,discount:exact('0')}}
+ })
+ const totals=entries.map(e=>e.row.total)
+ const shares=allocateDiscount(totals,discount,currency)
+ const taxes=entries.map((e,i)=>calculateItemTaxForCurrency(subMoney(e.row.total,shares[i],currency),currency,e.template,!!rules.taxExempt,'exact'))
+ const subtotal=sumMoney(totals,currency),tax=sumMoney(taxes.map(t=>t.totalTax),currency)
+ const amount=addMoney(sumMoney(taxes.map(t=>t.totalAmount),currency),tipAmount,currency)
+ const cashTendered=exact(rules.cashTendered),change=subMoney(cashTendered,amount,currency)
+ if(toMinor(change,currency)<BigInt(0)||toMinor(amount,currency)<=BigInt(0))throw Error('Cash insufficient')
+ return {currency,amount,cashRetained:amount,cashTendered,change,request:{subtotal,tax,total:amount,tipAmount,discount,
+    orderType:bill.orderType,restaurantOrderId:bill.restaurantOrderId,expectedUpdatedAt:bill.confirmedVersion,
+    cartItems:entries.map((e,i)=>({...e.row,taxAmount:taxes[i].totalTax})),payments:[{method:'cash',amount:cashTendered}]}}
+}

@@ -1,3 +1,4 @@
+import {lateSales} from '@/lib/pos/offline/late-report'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
@@ -38,7 +39,7 @@ export async function GET(
       const currency = await getTenantCurrency(db, session.user.tenantId)
 
       const entry = await db.query.posClosingEntries.findFirst({
-        where: eq(posClosingEntries.id, id),
+        where: and(eq(posClosingEntries.tenantId, session.user.tenantId), eq(posClosingEntries.id, id)),
         with: {
           openingEntry: {
             with: {
@@ -102,6 +103,7 @@ export async function GET(
       return NextResponse.json({
         ...visible,
         reconciliation: reconciliationWithVariance,
+        lateSales: await lateSales(db,session.user.tenantId,[visible.id]),
         totalVariance,
       })
     })
@@ -276,7 +278,7 @@ export async function PUT(
     // Fetch updated entry after transaction
     const updated = await withTenant(session, async (db) => {
       const entry = await db.query.posClosingEntries.findFirst({
-        where: eq(posClosingEntries.id, id),
+        where: and(eq(posClosingEntries.tenantId, session.user.tenantId), eq(posClosingEntries.id, id)),
         with: {
           openingEntry: {
             with: {

@@ -56,7 +56,17 @@ function computeInventory(
     // Require the reviewed helper's import and call. Raw DB imports still fail below.
     const usesBillCommand = /import\s*\{[^}]*\bbillCommand\b[^}]*\}\s*from\s*['"]@\/lib\/pos\/restaurant-bill['"]/.test(src)
       && /\bbillCommand\s*\(/.test(src)
-    const hasWrapper = WRAPPER_RE.test(src) || usesBillCommand
+    // Like billCommand, require both the reviewed import and invocation.
+    // authenticated uses withAuthTenantTransaction. intake verifies the signed
+    // grant before opening withTenantTransaction for its tenant.
+    const offlineRoute = filePath.startsWith('src/app/api/pos/offline/')
+    const usesRegister = offlineRoute
+      && /import\s*\{[^}]*\bauthenticated\b[^}]*\}\s*from\s*['"]@\/lib\/pos\/offline\/device['"]/.test(src)
+      && /\bauthenticated\(\s*request,\s*requireBranchAccess,\s*async\b/.test(src)
+    const usesIntake = filePath.startsWith('src/app/api/pos/offline/quarantine/')
+      && /import\s*\{[^}]*\bintake\b[^}]*\}\s*from\s*['"]@\/lib\/pos\/offline\/intake['"]/.test(src)
+      && /\breturn\s+intake\(request,\s*['"](?:issue|upload|ack)['"],\s*requireBranchAccess\)/.test(src)
+    const hasWrapper = WRAPPER_RE.test(src) || usesBillCommand || usesRegister || usesIntake
     const usesRawDb = RAW_DB_RE.test(src)
     const callsWithoutTenant = WITHOUT_RE.test(src)
 
@@ -139,6 +149,29 @@ describe('tenant isolation inventory ratchet', () => {
       .map(([routePath, category]) => `${routePath}: ${category}`)
 
     expect(invalid).toEqual([])
+  })
+
+  it('keeps offline wrappers tied to their reviewed tenant transactions', () => {
+    const source = (name: string) => fs.readFileSync(path.join(SRC_DIR, 'lib/pos/offline', name + '.ts'), 'utf8')
+    const device = source('device').split('export async function authenticated(')[1].split('\n}')[0]
+    expect(device).toMatch(/withAuthTenantTransaction\(async \(session, db\) => \{[\s\S]*return work\(\{db, session/)
+    const intake = source('intake').split('export async function intake(')[1]
+    expect(intake).toMatch(/claims\.safeParse\(await signedPayload\([\s\S]*?=verified\.data[\s\S]*?withTenantTransaction\(systemTenant\(tenantId,/)
+  })
+
+  it.each([
+    ['authenticated', 'device', 'authenticated(request, requireBranchAccess, async c => work(c))'],
+    ['intake', 'intake', "intake(request, 'upload', requireBranchAccess)"],
+  ])('requires the reviewed %s import and call and rejects raw access', (helper, moduleName, call) => {
+    const route = helper === 'intake' ? 'src/app/api/pos/offline/quarantine/route.ts' : 'src/app/api/pos/offline/example/route.ts'
+    const imported = "import { " + helper + " } from '@/lib/pos/offline/" + moduleName + "'\n"
+    const body = 'export async function POST(request: Request) { return ' + call + ' }'
+    const flagged = (src: string) => computeInventory([{ path: route, src }]).routes.has(route)
+    expect(flagged(imported + body)).toBe(false)
+    expect(flagged(imported)).toBe(true)
+    expect(flagged(imported + body.replace('requireBranchAccess', 'unverified'))).toBe(true)
+    expect(flagged(imported.replace('@/lib/pos/offline/', './') + body)).toBe(true)
+    expect(flagged("import { db } from '@/lib/db'\n" + imported + body)).toBe(true)
   })
 
   test.each([

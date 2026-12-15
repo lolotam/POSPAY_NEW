@@ -1,3 +1,4 @@
+import {direct,isPrepared} from '@/lib/pos/offline/replay'
 import {requireBranchAccess} from '@/lib/branches/scope'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { deferIfCollecting } from '@/lib/effects/scope'
@@ -19,6 +20,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     if (denied) return denied
     const resource = validateParams(await params, idParamSchema)
     if (!resource.success) return resource.response
+    if(await isPrepared(request))return direct(request,'kitchen.send',resource.data.id)
     const body = await validateBody(request, sendRestaurantOrderSchema)
     if (!body.success) return body.response
     const { id } = resource.data

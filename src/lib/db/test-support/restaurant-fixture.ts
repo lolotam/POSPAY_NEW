@@ -9,10 +9,12 @@ export async function seedRestaurantFixture(pg: PGlite | Pool) {
   const db = 'exec' in pg ? drizzle(pg) : postgres(pg)
   const execute = (sql:string, values:unknown[]) => 'exec' in pg ? pg.query(sql,values) : pg.query(sql,values)
   async function company(slug: string) {
-    const [tenant] = await db.insert(schema.tenants).values({
-      slug, name: slug, email: slug + '@example.test', currency: 'KWD', businessType: 'restaurant',
-    }).returning()
-    const tenantId = tenant.id
+    // This fixture also runs before 0169 added the offline settings revision.
+    const result = await execute(
+      `insert into tenants(slug,name,email,currency,business_type)
+       values ($1,$1,$2,'KWD','restaurant') returning id`, [slug, slug + '@example.test'],
+    )
+    const tenantId = (result.rows[0] as { id: string }).id
     const [activity] = await db.insert(schema.activities).values({
       tenantId, name: 'Restaurant', businessType: 'restaurant', isDefault: true,
     }).returning()

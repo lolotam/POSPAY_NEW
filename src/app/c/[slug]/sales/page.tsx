@@ -55,6 +55,7 @@ interface Payment {
 interface Sale {
   id: string
   invoiceNo: string
+  offlineReceiptNo?: string | null
   subtotal: string
   discountAmount: string
   taxAmount: string
@@ -457,6 +458,11 @@ export default function SalesPage() {
                     <div>
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className={`font-medium ${sale.isReturn ? 'text-pp-danger' : 'text-pp-primary'}`}><bdi dir="ltr">{sale.invoiceNo}</bdi></span>
+                        {sale.offlineReceiptNo && (
+                          <span className="break-all text-xs text-pp-fg-soft">
+                            {t('offlineReferences.receipt')} <bdi dir="ltr">{sale.offlineReceiptNo}</bdi>
+                          </span>
+                        )}
                         {/* Return indicator for return invoices */}
                         {sale.isReturn && (
                           <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-pp-danger-soft text-pp-danger">
