@@ -112,6 +112,35 @@ describeIf('PostgreSQL cash races',()=>{
     expect((await mockPool.query('select resolution from pos_offline_reviews where tenant_id=$1 and id=$2',[tenantId,review.id])).rows).toEqual([{resolution:'transfer'}])
   },60000)
  })
+ describeIf('bound completion across registers',()=>{
+  const {setup,teardown,race}=postgresRace()
+  beforeAll(setup,120_000)
+  afterAll(teardown,120_000)
+  it('N1 completes A while B adds a line on another open shift in the same branch',async()=>{
+    const f=fixture
+    const {tenantId,openingId}=f.scope
+    const {pay,complete}=await cashBill(f)
+    const sale=await (await attempt(pay)).json()
+    const finish=complete(sale.id,sale.restaurantOrderUpdatedAt)
+
+    login(f.colleague,tenantId)
+    const other=await commandsFor({...f,cashier:f.colleague,openings:[f.openings[1]],pg:mockPool},'1.250',f.server)
+    expect(other.scope.branchId).toBe(f.scope.branchId)
+    expect(other.scope.openingId).not.toBe(openingId)
+    const bill=other.make()
+    expect((await submit(bill)).status).toBe(200)
+    const add=other.make(2,{operation:'line.add',clientOrderId:bill.clientOrderId,dependsOn:[bill.actionId],body:other.line})
+    login(f.cashier,tenantId)
+    const branch=/pg_advisory_xact_lock.*pos_open_table_bills/i
+    const replies=await race(branch,()=>attempt(finish),()=>{
+      login(f.colleague,tenantId)
+      return submit(add)
+    },{verify:()=>expectLocked('pos_opening_entries',tenantId,openingId),waiting:branch})
+    expect(replies.map(r=>r.status)).toEqual([200,200])
+    expect((await replies[0].json()).status).toBe('completed')
+    expect((await replies[1].json()).items).toHaveLength(2)
+  },60000)
+ })
  for(const first of [true,false])describeIf('close race, sale first '+first,()=>{
   const {setup,teardown,race}=postgresRace()
   beforeAll(setup,120_000)

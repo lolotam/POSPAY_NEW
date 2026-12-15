@@ -409,7 +409,9 @@ export async function PUT(
             previewBranchId = orderPreview.branchId
             if (status === 'cancelled') actorOpeningId = (await findOpenShiftOfCashier(tx as unknown as TenantDb,
               session.user.tenantId,userId,orderPreview.branchId,'share'))?.id ?? null
-            if (status === 'completed') {
+            // Bound completion already holds its opening and the branch advisory.
+            // Looking up more shifts here can deadlock a second register.
+            if (!binding && status === 'completed') {
               invoiceShiftCheck = await checkOpenShiftForCash({
                 db: tx,
                 tenantId: session.user.tenantId,
@@ -440,7 +442,7 @@ export async function PUT(
             // shift locks its row FOR UPDATE, so a write that changes the
             // amount of a bill and the close of the shift are serialized on
             // that row.
-            const writeLock = await lockTableBillWrites(
+            const writeLock = binding ? null : await lockTableBillWrites(
               tx,
               session.user.tenantId,
               previewBranchId,
@@ -454,7 +456,7 @@ export async function PUT(
               tipAmountText !== undefined &&
               status !== 'completed' &&
               status !== 'cancelled'
-            if (changesOpenBillAmount && !canChangeTableBillAmount(writeLock)) {
+            if (changesOpenBillAmount && (!writeLock || !canChangeTableBillAmount(writeLock))) {
               throw new Error('SHIFT_NOT_OPEN')
             }
           }

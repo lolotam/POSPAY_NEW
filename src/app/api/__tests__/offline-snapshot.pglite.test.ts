@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import {commandsFor} from '@/lib/db/test-support/offline-commands'
 import {call,setup,enroll,pair,login,prove} from '@/lib/db/test-support/offline-fixture'
 import {POST as snapshot} from '../pos/offline/snapshot/route'
 import {POST as ready} from '../pos/offline/ready/route'
@@ -27,5 +28,16 @@ it('conceals foreign openings and protects the original storage gap against unau
   expect((await call(resolve,body,{deviceId})).status).toBe(200)
   expect((await call(resolve,body,{deviceId})).status).toBe(200)
   expect((await list()).devices[0].status).toBe('retired')
+ }finally{await f.pg.close()}
+},120000)
+
+it('downloads the register snapshot under a shared opening lock',async()=>{
+ const f=await setup()
+ try{
+   const trace=jest.spyOn(f.pg,'query')
+   await commandsFor(f)
+   const opening=trace.mock.calls.find(([sql])=>/from "pos_opening_entries".*for /i.test(sql))
+   trace.mockRestore()
+   expect(opening?.[0]).toMatch(/for share/i)
  }finally{await f.pg.close()}
 },120000)

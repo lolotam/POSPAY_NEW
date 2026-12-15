@@ -102,8 +102,14 @@ it('B1 keeps a nested stock refusal in review',async()=>{
  const f=await commands()
  try{
    const {pay}=await cashBill(f)
-   const spy=jest.spyOn(salesRoute,'POST').mockResolvedValueOnce(NextResponse.json({error:'INSUFFICIENT_STOCK'},{status:409}))
-   try{expect((await submit(pay)).status).toBe(409)}finally{spy.mockRestore()}
-   expect((await f.pg.query('select reason_code from pos_offline_reviews where tenant_id=$1 and action_id=$2',[f.a.tenantId,pay.actionId])).rows).toEqual([{reason_code:'INSUFFICIENT_STOCK'}])
+   const {tenantId,warehouseId}=f.scope
+   await f.pg.query('update items set track_stock=true where tenant_id=$1 and id=$2',[tenantId,f.line.itemId])
+   await f.pg.query('insert into warehouse_stock(tenant_id,item_id,warehouse_id,current_stock) values($1,$2,$3,1)',[tenantId,f.line.itemId,warehouseId])
+   const spy=jest.spyOn(salesRoute,'POST')
+   try{
+     expect((await submit(pay)).status).toBe(409)
+     expect((await spy.mock.results[0].value).status).toBe(400)
+   }finally{spy.mockRestore()}
+   expect((await f.pg.query('select reason_code from pos_offline_reviews where tenant_id=$1 and action_id=$2',[f.a.tenantId,pay.actionId])).rows).toEqual([{reason_code:expect.stringMatching(/^Insufficient stock/)}])
  }finally{await f.pg.close()}
 },120000)
