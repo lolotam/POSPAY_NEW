@@ -20,6 +20,8 @@ import { moneyText, toAmountText } from '@/lib/utils/money-values'
 import { resolveItemKind, isItemKindCheckViolation } from '@/lib/items/item-kind'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { COMPANY_SCOPE, requireCompanyScreen, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
+import type { TenantDb } from '@/lib/db/tenant-context'
+import { lockKeysOfUrls, lockRowsNamingUrl } from '@/lib/files/reuse-lock'
 
 // GET single item
 export async function GET(
@@ -159,11 +161,22 @@ export async function PUT(
 
       // Use transaction with FOR UPDATE to prevent race conditions
       const result = await db.transaction(async (tx) => {
+        // The image of the body names an object of the bucket: the lock of its
+        // key is the FIRST lock of this transaction, before the row of the item
+        // (round-2 review of fix/body-url-lock). A release of that key takes
+        // the same lock before it reads, and every other writer that names the
+        // key takes it before its own row, so the two can never wait for each
+        // other. The image the item carries now is not locked: it is known only
+        // after the row is read, and the update writes nothing to it.
+        if (imageUrl) {
+          await lockKeysOfUrls(tx as unknown as TenantDb, session!.user.tenantId, [imageUrl])
+        }
+
         // Lock and get current item (RLS scopes the query)
         const [currentItem] = await tx
           .select()
           .from(items)
-          .where(eq(items.id, id))
+          .where(and(eq(items.id, id), eq(items.tenantId, session!.user.tenantId)))
           .for('update')
 
         if (!currentItem) {
@@ -177,7 +190,23 @@ export async function PUT(
         // An omitted image is unchanged (a client that does not send the field
         // no longer clears the image). null or "" removes it; another url
         // replaces it. The image taken off is released after the commit.
-        const nextImageUrl = imageUrl === undefined ? currentItem.imageUrl : (imageUrl || null)
+        let nextImageUrl = imageUrl === undefined ? currentItem.imageUrl : (imageUrl || null)
+
+        // The image comes from the body, so it has to be an address of the
+        // storage of this deployment that a trusted row of this company names,
+        // and every row that names it is locked before the item is written: a
+        // release of that object waits for this commit and its reference scan
+        // then keeps the object. The URL the item already carries is NOT
+        // checked: the form resends it on every save, nothing is written to
+        // the image, and a row another writer holds must never refuse the
+        // update of the item. null and "" remove the image and are not a URL.
+        if (imageUrl && imageUrl !== currentItem.imageUrl) {
+          const proven = await lockRowsNamingUrl(tx as unknown as TenantDb, session!.user.tenantId, imageUrl)
+          if (!proven) {
+            throw new Error('INVALID_IMAGE_URL')
+          }
+          nextImageUrl = proven
+        }
         // A removal also clears a size an older update left behind on a row
         // without an image (PR #250 review, P2).
         const imageChanged = nextImageUrl !== currentItem.imageUrl
@@ -358,7 +387,7 @@ export async function PUT(
             taxTemplateId: taxTemplateId !== undefined ? (taxTemplateId || null) : undefined,
             updatedAt: new Date(),
           })
-          .where(eq(items.id, id))
+          .where(and(eq(items.id, id), eq(items.tenantId, session!.user.tenantId)))
           .returning()
 
         // Log cost change if costPrice was manually adjusted
@@ -431,6 +460,12 @@ export async function PUT(
         // The screen is company-only (requireCompanyScreen above), so the
         // session reads every branch of the tenant, as the scan needs.
         await withTenant(session!, async (db) => {
+          // The key of the image this update took off is the FIRST lock of
+          // this transaction, before the row of the item (round-3 review of
+          // fix/body-url-lock): a writer that names that key takes the same
+          // lock before it locks the row, so the two can never wait for each
+          // other. The row is read again under both locks.
+          await lockKeysOfUrls(db, tenantId, [released.url])
           const [row] = await db.select({ imageUrl: items.imageUrl }).from(items)
             .where(and(eq(items.id, id), eq(items.tenantId, tenantId)))
             .for('update')
@@ -483,6 +518,12 @@ export async function PUT(
     }
     if (message === 'INVALID_SUPPLIER') {
       return NextResponse.json({ error: 'The supplier was not found in this company' }, { status: 400 })
+    }
+    if (message === 'INVALID_IMAGE_URL') {
+      return NextResponse.json(
+        { error: 'The image is not stored by this company. Upload the image again.', code: 'INVALID_IMAGE_URL' },
+        { status: 400 },
+      )
     }
 
     return NextResponse.json({ error: 'Failed to update item' }, { status: 500 })

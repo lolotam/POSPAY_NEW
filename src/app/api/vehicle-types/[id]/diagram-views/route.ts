@@ -12,6 +12,7 @@ import { createDiagramViewSchema } from '@/lib/validation/schemas/vehicles'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { lockRowsNamingUrl } from '@/lib/files/reuse-lock'
 
 // GET diagram views for a vehicle type
 export async function GET(
@@ -104,15 +105,37 @@ export async function POST(
 
       // Get current max sortOrder
       const existingViews = await db.query.vehicleTypeDiagramViews.findMany({
-        where: eq(vehicleTypeDiagramViews.vehicleTypeId, id),
+        where: and(
+          eq(vehicleTypeDiagramViews.vehicleTypeId, id),
+          eq(vehicleTypeDiagramViews.tenantId, session.user.tenantId)
+        ),
       })
       const maxSortOrder = Math.max(...existingViews.map(v => v.sortOrder), -1)
+
+      // The image of the view comes from the body, so it has to name an object
+      // a row of this company stores, and every row that names it is locked
+      // before the view is written: a release of that object waits for this
+      // commit and its reference scan then keeps the object. An object of
+      // another company, a URL no row names and an object whose row is being
+      // released never reach a view of this company. No image at all (null or
+      // "") is not a URL and stays allowed.
+      let storedImageUrl: string | null = null
+      if (imageUrl) {
+        const proven = await lockRowsNamingUrl(db, session.user.tenantId, imageUrl)
+        if (!proven) {
+          return NextResponse.json(
+            { error: 'The diagram image is not stored by this company. Upload the diagram again.', code: 'INVALID_IMAGE_URL' },
+            { status: 400 },
+          )
+        }
+        storedImageUrl = proven
+      }
 
       const [newView] = await db.insert(vehicleTypeDiagramViews).values({
         tenantId: session.user.tenantId,
         vehicleTypeId: id,
         viewName,
-        imageUrl: imageUrl || null,
+        imageUrl: storedImageUrl,
         imageWidth: imageWidth ?? null,
         imageHeight: imageHeight ?? null,
         sortOrder: sortOrder ?? maxSortOrder + 1,

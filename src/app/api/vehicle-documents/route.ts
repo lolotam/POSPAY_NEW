@@ -12,6 +12,7 @@ import { validateSearchParams, validateBody } from '@/lib/validation/helpers'
 import { vehicleDocumentsListSchema, createVehicleDocumentSchema } from '@/lib/validation/schemas/vehicles'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
+import { lockRowsNamingUrl } from '@/lib/files/reuse-lock'
 
 // GET all vehicle documents for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -183,6 +184,22 @@ export async function POST(request: NextRequest) {
         : []
       requireBranchAccess(scopeOf(session), vehicleWarehouse?.branchId ?? null)
 
+      // The file of the document comes from the body, so it is proven before
+      // the row is written: it has to be an address of the storage of this
+      // deployment that a trusted row of this company names, and every row
+      // that names it is locked. The row stores the canonical form of the URL.
+      let storedFileUrl: string | null = null
+      if (fileUrl) {
+        const proven = await lockRowsNamingUrl(db, session.user.tenantId, fileUrl)
+        if (!proven) {
+          return NextResponse.json(
+            { error: 'The file is not stored by this company. Upload the file again.', code: 'INVALID_FILE_URL' },
+            { status: 400 },
+          )
+        }
+        storedFileUrl = proven
+      }
+
       // Calculate isExpired
       const isExpired = expiryDate ? new Date(expiryDate) < new Date() : false
 
@@ -194,7 +211,7 @@ export async function POST(request: NextRequest) {
         documentType,
         name,
         description: description || null,
-        fileUrl: fileUrl || null,
+        fileUrl: storedFileUrl,
         fileType: fileType || null,
         fileSize: fileSize ?? null,
         issueDate: issueDate || null,
