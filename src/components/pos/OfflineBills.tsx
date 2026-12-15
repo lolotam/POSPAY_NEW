@@ -13,6 +13,7 @@ import ar from '../../../messages/ar/pos.json'
 
 type Product={id:string,name:string,price:string}
 export interface RegisterMenu {
+ allowDiscountChange?:boolean,maxDiscountPercent?:string
  taxes?:import('@/lib/pos/offline/cash').CashRules['taxes'],allowTip?:boolean,kitchen?:boolean,currency:string,menu:Product[],links:(Product & {itemId:string})[],tables:{id:string,name:string,status:string}[],bills:LocalBill[]
 }
 export type SaveBill=(bill:LocalBill,operation:string,body:object)=>Promise<LocalBill>

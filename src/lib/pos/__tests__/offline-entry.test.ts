@@ -20,3 +20,14 @@ it.each(['ar','en'])('announces storage initialization failure and keeps locked 
   expect(screen.getByRole('link')).toHaveAttribute('href','/login')
   expect(screen.queryByRole('button')).toBeNull()
 })
+
+it('uses Arabic and RTL for storage failure without a saved register language',async()=>{
+  const language=jest.spyOn(navigator,'language','get').mockReturnValue('ar-KW')
+  try{
+    document.body.innerHTML='<main id="register"></main>'
+    await jest.isolateModulesAsync(async()=>{await import('../offline/entry')})
+    expect(await screen.findByRole('alert')).toHaveTextContent(ar.codes.OFFLINE_STORAGE)
+    expect(document.documentElement.lang).toBe('ar')
+    expect(document.documentElement.dir).toBe('rtl')
+  }finally{language.mockRestore()}
+})

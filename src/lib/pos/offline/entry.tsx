@@ -24,7 +24,8 @@ async function launch(){
   let locale:'ar'|'en'=navigator.language.startsWith('ar')?'ar':'en'
   let stored
   try{
-    locale=localStorage.getItem('pospay-register-language')==='ar'?'ar':'en'
+    const savedLocale=localStorage.getItem('pospay-register-language')
+    if(savedLocale==='ar'||savedLocale==='en')locale=savedLocale
     stored=await readRegister()
   }catch{
     const message=document.createElement('p')

@@ -19,3 +19,23 @@ it.each(['KWD','BHD','OMR','SAR','AED','QAR'])('allocates by UUID and computes m
  expect(()=>quoteCash(bill,{...input,allowTip:false})).toThrow()
  expect(()=>quoteCash(bill,{...input,links:[]})).toThrow()
 })
+
+const edited={clientOrderId:'order',localRevision:1,orderType:'takeaway' as const,
+ items:[{id:'line',itemId:'tea',quantity:2,unitPrice:'2.500'}],discountAmount:'0.250'}
+const rules={currency:'KWD',menu:[{id:'tea',price:'2.500'}],links:[],taxes:[],cashTendered:'5.000',
+ discount:edited.discountAmount,allowDiscountChange:true,maxDiscountPercent:'10.000'}
+
+it('recomputes a snapshot percentage on the edited subtotal at the profile limit',()=>{
+ const quote=quoteCash({...edited,discountType:'percentage',discountValue:'10.000'},rules)
+ expect(quote.request).toMatchObject({subtotal:'5.000',discount:'0.500',total:'4.500',discountType:'percentage'})
+ expect(quote.change).toBe('0.500')
+})
+
+it('blocks a fixed discount above the new cap after reducing quantity',()=>{
+ const bill={...edited,discountType:'fixed' as const,items:[{...edited.items[0],quantity:1}]}
+ expect(()=>quoteCash(bill,{...rules,maxDiscountPercent:'5'})).toThrow('Discount not allowed')
+})
+
+it('blocks positive discounts when the profile disallows them',()=>{
+ expect(()=>quoteCash({...edited,discountType:'fixed'},{...rules,allowDiscountChange:false})).toThrow('Discount not allowed')
+})

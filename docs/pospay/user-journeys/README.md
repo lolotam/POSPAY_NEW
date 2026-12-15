@@ -4,12 +4,7 @@
 
 > استثناء معتمد من المالك: ملفات المجلد ده بالعربي فقط (الخطوات والنتائج والشروط). باقي وثائق المشروع بالإنجليزي.
 
-## 006 — 5.7a
-
-5.7a local QA (2026-12-15, main ae03bec): NO — §5, §9, §16 failed (fixed in this PR); §6 deferred to 5.7b (T150)
-
-- HUMAN — §7 installed PWA launch on a real device
-- HUMAN — §10 ten real browser/device restarts
+[نتيجة الفحص المحلي للمحطة 006 — 5.7a والخطوات المطلوبة يدويًا](restaurant/stations/5.6-offline-pos.md#qa-57a)
 
 ## الهيكل
 
