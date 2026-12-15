@@ -10,7 +10,7 @@ jest.mock('@/lib/ai/calculation-auditor',()=>({auditSaleCalculation:jest.fn()}))
 jest.mock('@/lib/audit/realtime-hooks',()=>({auditSaleIntegrity:jest.fn()}))
 jest.mock('@/lib/notifications/auto-trigger',()=>({triggerNotification:jest.fn()}))
 export function paymentRequest(path:string,body:object,key:string,method='POST'){
- return new NextRequest(origin+path,{method,headers:{host:'kitchen-a.test',origin,'content-type':'application/json','Idempotency-Key':key},
+ return new NextRequest(origin+path,{method,headers:{host:new URL(origin).host,origin,'content-type':'application/json','Idempotency-Key':key},
    body:JSON.stringify(body)})
 }
 export function attempt(cmd:Command){

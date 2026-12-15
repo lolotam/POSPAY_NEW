@@ -336,3 +336,193 @@ Final results in command order were 4/4, 12/12, 53/53, 41/41, 32/32 and 49/49. A
 The N1 PostgreSQL 18 race pauses A after the branch advisory and observes B waiting on it while adding a line on a second opening. Before the fix and again with the PUT guards temporarily reverted, PostgreSQL reported deadlock detected. After byte-for-byte restoration both returned 200, A completed and B had two lines. Snapshot and stock tests also verified FOR SHARE on download and the real sales 400 Insufficient stock response retained for review (outer 409).
 
 Final targeted Jest runs used --ci --maxWorkers=1. Settlement and review ran separately (13/13 and 4/4), T105 and branch scope passed 32/32, and six PGlite suites passed 42/42. Targeted TypeScript diagnostics and ESLint passed for five files.
+
+### 5.7b part 1 delta 2 on ee8acfb0
+
+Uncommitted continuation in feat/5-7b-offline-credit. This is not pilot sign-off. The locally available pospay/main was ae03bec3. No PostgreSQL race, real payment, migration on a live database, full Jest, full TypeScript or physical-device acceptance was performed.
+
+#### Dependency and task disposition
+
+| Tasks | Payments dependency and remaining work |
+| --- | --- |
+| T140 | None. Rollback and generation ownership tested with PGlite. |
+| T141 | None for synthetic retention and rollback tests. No live credit or late collection writer required. |
+| T142, T143 | None for DDL and release on removal under the PM retention decision. Live issuance still needs R3. |
+| T144, T150 | None. Configuration only. |
+| T145, T146, T148, T151, T152, T153 | R3 for authoritative customer exposure, reservations, all connected debt writers and release. Stopped before enabling issuance. Device transition protection and aggregate constraints alone cannot enforce customer headroom. |
+| T147 | Local storage can be tested independently. End-to-end tests need R3-backed signed assignments and settlement. No spendable balance installed. |
+| T149, T154, T155 | R3 for on-account settlement and R2 for any linked loyalty calculation. Only the authorized settings UI and the blocked-transition path are present. No credit checkout or receipt. |
+| T156, T157, T158, T159, T160, T161, T162, T163 | None for manual capture, original guard, review or report matching. T159 awaits actual PG18 lock observations. T160 uses simulated report responses. |
+| T164, T165 | No dependency for open guest payments or verified declines. R1 for the closed-opening path and R2 for customer loyalty. Open guest card and KNET use the original sales writer, with no automatic authorization. Late, competing and customer-linked approvals stay protected. Full M1, pre-parent historical binding, additional-money follow-up and connected UI acceptance remain open. |
+| T166, T167, T168, T169 | R1 for late card/KNET, R3 for credit and R2 for linked loyalty. Only authorized reference search, pending history and open-guest posting are covered. Late non-cash GL, variance, reporting and financial acceptance remain open. |
+| T170 | R1, R2 and R3 for complete acceptance. Lead runs K2. Physical Windows Chrome and iPad Safari/Home Screen, personal authenticator, restart, sustained outage, print checks and SC-001–018 remain open. |
+| T171, T172, T173 | No direct Payments dependency for running gates. Complete release awaits all three, full validation, independent reviews, heavy debate, G3 evidence, PM numbering, CI and merge. |
+
+The local main still associates a collection shift only for cash in the late payment path. The sales loyalty path still uses floating arithmetic and Math.floor. The shared reservation-aware positive credit limit guard is absent. Do not enable credit or historical electronic posting from these partial results.
+
+#### Data change
+
+`drizzle/0172_offline_pos_credit.sql`, `drizzle/meta/0172_snapshot.json` and the journal follow 0171. Journal idx 172 and when 1797326924155 follow idx 171 and when 1797326209983. No historical customer or payment backfill.
+
+The new financial table `pos_offline_credit_allocations` has numeric(14,3) columns `customer_cap`, `device_cap`, `assigned_amount`, `consumed_amount` and `released_amount`. The sixth money column is `pos_offline_devices.active_device_cap` of the same type. The active generation ID, allocation pointer, terminal method, identity, match attribution, review flag, report interval and digest are additional non-money fields. The two cap settings use existing settings storage. RLS is enabled and forced with a restrictive branch policy. app_user has no allocation DELETE grant.
+
+Allocation parents and the action reference use ON DELETE RESTRICT. Device or grant revocation and customer archival retain the allocation, set state released, record the timestamp and actor, and release the remaining balance. Open is assigned minus consumed minus released. No money column was added in delta 2. Hard deletion of a protected parent fails even after archival. The unchanged erasure helper rolls back at offline_credit_customer_fk (23001).
+
+0172 adds only invoker functions. The existing scoped challenge cleanup stays in 0171.
+
+#### Lock order and pending K2 evidence
+
+- Settings lock the tenant revision before writes. Allocation insertion takes the issuing device FOR NO KEY UPDATE at step 2, then validates the grant and customer under shared locks. Customer removal locks affected devices in UUID order before the customer, rechecks membership and releases active allocations. Device and credential revocation start with the device before changing grants or allocations. None of these paths subsequently acquires bill locks or posts debt.
+- Registration uses sorted bill advisories, device, challenge where applicable and sorted tenant/terminal advisories before reservation and reviews. The terminal key serializes coverage with delayed registration. Opening NO KEY UPDATE precedes the branch table-bill advisory and parent FOR UPDATE. The binder preserves earlier sales.
+- Report confirmation discovers bill keys, locks them in order, then takes the terminal advisory and validates the complete scoped set and revisions before assigning matches. Manager recovery and verification take the bill identity before review and action. Approval then locks the original opening, branch advisory and order before kitchen and sale work. Decline skips unused stages. No closed-opening posting was added.
+- `src/lib/pos/__tests__/offline-credit-concurrency.pg.test.ts` exercises simultaneous settings updates and the database ceiling trigger, both orderings of production customer and device removals, repeat revocation and denied parent deletion. `src/lib/pos/__tests__/offline-settlement-concurrency.pg.test.ts` adds both writer directions, delayed report contention, a rejected mismatched reference, two reviewers and two orders competing for an approval. Both depend on the localhost-only DATABASE_URL_TEST harness. No observed waits claimed. Customer-wide K2 remains blocked on R3.
+
+#### Executed cases for checked tasks
+
+- T140 in `src/lib/db/__tests__/offline-migration.pglite.test.ts`
+  - `rolls back 0172 and enforces scoped generation and report constraints`
+- T141 and T143 in `src/lib/billing/__tests__/offline-delete-tenant.pglite.test.ts`
+  - `deletes only A with populated POS parents at 0172_offline_pos_credit`
+  - `preserves both tenants when RESTRICT protects consumed and archived allocations`
+- T142 and T143 in `src/lib/db/__tests__/offline-migration.pglite.test.ts`
+  - `rolls back 0172 and enforces scoped generation and report constraints` checks all seven RESTRICT edges.
+- T141 and T142 in `src/app/api/__tests__/offline-credit.pglite.test.ts`
+  - `releases only remaining credit on device removal and retains immutable evidence` and its customer and grant variants. Each checks refused hard deletion and conservation (5.000 assigned, 1.125 consumed, 3.875 released, 0.000 open).
+  - `keeps a sibling grant active until its own removal and refuses a revoked assignment`
+- T142 in `src/app/api/__tests__/offline-grant.pglite.test.ts`
+  - `issues one bounded grant after actual ES256 registration and assertion, never a second from the same login` covers revocation during credential replacement.
+- T144, T150 in `src/app/api/__tests__/offline-settings.pglite.test.ts`
+  - `isolates revisions, idle permissions, retry and audit from other settings and companies`
+- T156, T161 in `src/lib/pos/__tests__/offline-terminal.test.ts`
+  - `protects a reference-free attempt across reload and never issues a paid document`
+  - `signs capture separately, preserves the kitchen batch and prints only an unverified acknowledgement`
+- T157, T162 in `src/app/api/__tests__/offline-terminal.pglite.test.ts`
+  - `flags a delayed upload after a finalized date and refuses both competing collections or generic rejection`
+  - `posts the approved open guest card once with the original reference and zero cash`
+  - `posts the approved open guest knet once with the original reference and zero cash`
+  - `keeps incomplete terminal evidence protected and recovers the original once before report matching`
+  - `preserves a preceding POS settlement and subsequent signed terminal evidence without posting another sale`
+- T158, T163 in `src/app/api/__tests__/offline-terminal-report.pglite.test.ts`
+  - `requires original branch and a complete current review set, matches once and retains uncovered exposure`
+  - `uses receipt instants, rejects missing capture or ambiguous references and never widens either margin`
+- T158, T163 in `src/app/api/__tests__/offline-terminal.pglite.test.ts`
+  - `flags a delayed upload after a finalized date and refuses both competing collections or generic rejection`
+  - `flags overlapping retained reports on first receipt and keeps the same pending original on retry`
+- T160 in `src/components/pos/__tests__/OfflinePayment.test.tsx`
+  - `shows only enabled terminal methods, waits for durable preparation and never calls capture a paid sale`
+- T160 in `src/components/pos/__tests__/OfflineReview.test.tsx`
+  - `keeps terminal references as text and exposes only a report-backed decline`
+  - `submits only explicitly confirmed report coverage and current revisions`
+- T162 in `src/components/restaurant/__tests__/OrderDetailDrawer.money.test.tsx`
+  - `hides collection while an offline payment is protected`
+- T160 in `e2e/tests/ui-workflows/14-offline-pos-reconciliation.spec.ts`
+  - `twenty unverified card and KNET attempts survive reload until a supplementary report and explicit decline`
+
+#### Commands and outcomes
+
+The test commands below use the installed repository runner. Each line of paths is a separate group for `node node_modules/jest/bin/jest.js --ci --maxWorkers=1 --runTestsByPath <paths>`. Totals count the latest result per file, excluding repeat runs. Jest JSON reports were used to distinguish native test outcomes from PowerShell stderr decoration.
+
+- 25 targeted Jest suites passed 108/108 unique cases. Before implementation the three removal variants failed on missing grant_id and the migration case failed on the RESTRICT count.
+- 15 repository gates passed 603/604 cases after removing four resolved customer predicates from the T105 baseline and rerunning the ratchet. Only `src/lib/billing/__tests__/delete-tenant-fk-coverage.pglite.test.ts` failed in `freezes the uncovered foreign keys of the erasure helper`. Six new edges from pos_offline_credit_allocations remain uncovered. They are offline_credit_archiver_fk and offline_credit_user_fk to users, offline_credit_customer_fk to customers, offline_credit_device_fk to pos_offline_devices, offline_credit_grant_fk to pos_offline_grants and offline_credit_tenant_fk to tenants. The helper and its coverage baseline are unchanged.
+- `npm run validate:migrations` passed for 173 files with no gap. `src/__tests__/migrations-integrity.test.ts` passed 4/4. Offline drizzle-kit generate with a dummy DATABASE_URL reported No schema changes, nothing to migrate.
+- `node node_modules/typescript/bin/tsc -p .delta-tsconfig.json --pretty false` passed with a temporary include list of 51 touched TS/TSX files, noEmit and incremental false. `node node_modules/eslint/bin/eslint.js <same files>` returned zero errors and warnings. The generated temporary config and logs were removed.
+- Playwright ui-workflows discovery found 762 tests in 18 files. After `npm.cmd run build:offline`, workflows 12, 13 and 14 passed 21/21 on Chromium with one worker using built assets and simulated APIs on loopback port 35742. No physical device or provider was used.
+
+```text
+src/lib/billing/__tests__/offline-delete-tenant.pglite.test.ts src/lib/db/__tests__/offline-migration.pglite.test.ts
+src/app/api/__tests__/offline-credit.pglite.test.ts src/app/api/__tests__/offline-settings.pglite.test.ts
+src/app/api/__tests__/offline-terminal.pglite.test.ts src/app/api/__tests__/offline-terminal-report.pglite.test.ts
+src/app/api/__tests__/offline-grant.pglite.test.ts src/lib/pos/__tests__/offline-terminal.test.ts
+src/app/api/__tests__/offline-limits.pglite.test.ts src/app/api/__tests__/offline-quarantine.pglite.test.ts
+src/app/api/__tests__/offline-money-disposition.pglite.test.ts src/app/api/__tests__/offline-late-sale.pglite.test.ts src/app/api/__tests__/offline-audit.pglite.test.ts
+src/app/api/__tests__/offline-sync.pglite.test.ts src/lib/accounting/__tests__/offline-late-sale.pglite.test.ts src/app/api/__tests__/offline-variance.pglite.test.ts
+src/lib/pos/__tests__/offline-sync.test.ts src/lib/pos/__tests__/offline-checkout.test.ts src/lib/pos/__tests__/offline-cash.test.ts
+src/components/pos/__tests__/OfflineReview.test.tsx src/components/pos/__tests__/OfflineQueue.test.tsx src/components/pos/__tests__/OfflinePayment.test.tsx
+src/components/pos/__tests__/RunningBillsModal.test.tsx src/components/restaurant/__tests__/OrderDetailDrawer.money.test.tsx src/components/pos/__tests__/OfflineIdleSettings.test.tsx
+src/app/api/__tests__/offline-terminal.pglite.test.ts src/lib/billing/__tests__/offline-delete-tenant.pglite.test.ts src/lib/pos/__tests__/offline-terminal.test.ts
+src/app/api/__tests__/offline-terminal.pglite.test.ts src/app/api/__tests__/offline-terminal-report.pglite.test.ts src/lib/pos/__tests__/offline-terminal.test.ts
+src/app/api/__tests__/offline-terminal.pglite.test.ts src/components/pos/__tests__/OfflineReview.test.tsx src/app/api/__tests__/offline-terminal-report.pglite.test.ts
+src/__tests__/branch-scope-ratchet.test.ts src/__tests__/attendance-inventory.test.ts src/__tests__/attachment-public-url-ratchet.test.ts
+src/__tests__/company-only-ratchet.test.ts src/__tests__/branch-writers-ratchet.test.ts src/__tests__/invoice-writers-ratchet.test.ts
+src/__tests__/no-hardcoded-plan-price.test.ts src/__tests__/storage-reuse-lock-ratchet.test.ts src/__tests__/permission-load-ratchet.test.ts
+src/app/api/__tests__/company-only-403.pglite.test.ts src/__tests__/tenant-id-only-predicates-ratchet.test.ts src/__tests__/tenant-isolation-inventory.test.ts
+src/lib/db/__tests__/migration-0150-branch-rls.pglite.test.ts src/lib/billing/__tests__/delete-tenant-fk-coverage.pglite.test.ts src/lib/db/__tests__/app-user-grants.pglite.test.ts
+```
+
+### 5.7b delta 3 on 279d1039 — T159 PostgreSQL 18.7
+
+The original pair reproduced 23 passes and three failures in 377.763 s. Both manager cases submitted lowercase method names inside an uppercase-only terminal ID (400 before contention). Orders tried open to completed without an existing linked sale (INVALID_TRANSITION). The fixture now issues a real close PUT and carries its version into the contenders. No production race was reproduced. The lead's all-26 failures were not reproduced locally and counts alone do not identify their cause.
+
+The previous harness replayed migrations six times and created eleven additional clones per invocation. PostgreSQL showed WalSync during DDL and CheckpointDone during disposal. Some tests reused a pool, login and installation. The revised harness replays the journal once per file in a fresh template0 database, with asynchronous commit only for the temporary migration connection. Each test uses a fresh tenant namespace, matching origin, host and RP ID, new installation and a separate two-connection pool. Application transactions retain server defaults. The admin connection observes pg_blocking_pids on the same local server and port. No reset or data cleanup runs against the supplied parent database.
+
+```text
+node node_modules/jest/bin/jest.js --ci --maxWorkers=1 --runTestsByPath src/lib/pos/__tests__/offline-credit-concurrency.pg.test.ts src/lib/pos/__tests__/offline-settlement-concurrency.pg.test.ts
+```
+
+Ten consecutive invocations on the same loopback instance passed 26/26 each (260/260), with no retries. Durations in seconds were 107.716, 117, 108.506, 108.599, 107.757, 114.331, 104.713, 106.363, 104.157 and 104.915. After the tenth invocation, there were zero leftover test databases, other test sessions or advisory locks.
+
+#### Negative controls
+
+Each mutation was temporary. The changed files were restored byte for byte after each group. All 26 distinct Jest cases failed under at least one matching mutation. A failed lock probe establishes missing exclusion, without implying a second sale occurred.
+
+| Case and variants | Reversal and observed failure |
+| --- | --- |
+| Credit settings | Removing the revision lock let the winner return 200 without the lock. |
+| Frozen generation | Without the device lock the NOWAIT probe succeeded. Separately, disabling the aggregate limit admitted 9.000 against 8.000 instead of raising 23514. |
+| Allocation archival, customer first and device first | Removing the customer route's ordered device lock lost the leader lock and the follower's expected device wait respectively. |
+| Recovery across installations, both winners | Removing the bill advisory let the probe acquire the same key. |
+| I1 | Restoring the catalog FOR SHARE blocked the independent item writer. |
+| I2, deferred and immediate | Taking the opening before reservation prevented both backends from reaching the barrier in both modes. Separately, changing NO KEY UPDATE to UPDATE deadlocked with immediate FK checking. The deferred variant alone passed that second mutation. |
+| F2 | Removing parent row locks allowed settlement to return 200 without the observed order lock. |
+| F4 | Reverting to the shared opening lock let the independent SHARE probe succeed. |
+| F3 | Removing the target opening lock let the independent writer probe succeed. |
+| N1 | Restoring the bound PUT's extra shift scan and locking caused a PostgreSQL deadlock. |
+| Closing, sale first and close first | Downgrading both initial opening locks to SHARE made close return a non-OK response after sale, and deadlocked with close first. Downgrading to KEY SHARE alone missed the close-first lock but the sale-first case still passed. |
+| Interrupted cash and terminal registration first, POS and Orders | Removing the pending guards yielded [409, 200] instead of [409, 409] in all four cases. |
+| Delayed terminal registration | Removing the terminal advisory let report finalization return 200 without the lock. |
+| Two reviewers, card and KNET | Without the review row lock the independent NOWAIT probe succeeded in both cases. |
+| POS and Orders first | Removing order locks let each online writer return 200 without acquiring the required parent lock. |
+| One approval across two orders, both winners | Without the terminal advisory the independent probe acquired the key. Removing the prior-claim check alone lost the inconsistent competitor. Removing that check and offline_approved_once together produced two matched_approved rows with null sale IDs for one approval. |
+
+After restoration, both PostgreSQL suites passed 26/26 again in 112.88 s. The final cleanup checks also returned zero. Targeted TypeScript and ESLint checks passed on eight changed TypeScript files.
+
+The PM-approved DT-OFFLINE-CREDIT baseline in `src/lib/billing/__tests__/delete-tenant-fk-coverage.pglite.test.ts` passed 3/3. Tenant erasure with allocations still fails closed by design. No erasure helper, production lock or migration change remains. T159 sign-off stays with the lead.
+
+### 5.7b part 1 review round 1 on f55fc645
+
+All five findings reproduced or were confirmed by inspection. The changes require no new Payments dependency, monetary column, table, elevated branch scope or SECURITY DEFINER. Issuance remains gated on R3. Card authorization remains manual.
+
+| Finding | Fix and evidence |
+| --- | --- |
+| P1 report lock order | `src/lib/pos/offline/terminal.ts:122-141` discovers only unresolved reviews. It locks distinct sorted bill identities, then the terminal, then rechecks the same action/review/bill set without row locks. New candidates cause STALE_TERMINAL_REPORT before the restricted FOR UPDATE. `src/app/api/__tests__/offline-terminal-report.pglite.test.ts:6` covers resolved reviews. `src/lib/pos/__tests__/offline-settlement-concurrency.pg.test.ts:205` adds `rechecks newly discovered bills before terminal recovery, unsafe locking join %s`. |
+| P1 duplicate approval | `terminal.ts:73,164,177` and `src/lib/pos/offline/replay.ts:131` keep writes under the original branch scope. A savepoint handles only 23505 on offline_approved_once. The existing approval stays intact and the competitor becomes inconsistent and flagged without discarding unrelated matches. The deferred report FK allows recording the final classifications in the immutable event. A duplicate report identity aborts the transaction with 409. `src/app/api/__tests__/offline-terminal-report.pglite.test.ts:6`, `requires original branch and a complete current review set, matches once and retains uncovered exposure`, and `offline-terminal.pglite.test.ts:189`, `keeps cross-branch approvals inconsistent on upload and confirmation without losing other entries`, failed before the fix with 409 and CONFLICT respectively. |
+| P2 customer archive | `drizzle/0172_offline_pos_credit.sql:8-16`, `src/lib/db/schema.ts:1417-1418` and the customer POST/PUT duplicate checks exclude archived rows. The existing delete decision is unchanged. `src/lib/pos/offline/orders.ts:90` refuses archived associations. `src/app/api/__tests__/offline-credit.pglite.test.ts:37`, customer removal variant, checks contact reuse, duplicate refusal and PUT. `offline-review.pglite.test.ts:99`, `corrects an association and transfers or cancels closed-opening work using the confirmed dependency`, rejects the archived association before accepting a valid correction. The old behavior gave 400 on reuse and 200 on an archived association. |
+| P2 device cap | `src/lib/pos/__tests__/offline-credit-concurrency.pg.test.ts:33`, `serializes different customers sharing one frozen generation`, seeds customers before the race and asserts app_user and active row security on both connections with transaction-local tenant and branch settings. Both transactions commit explicitly to exercise the deferred aggregate check. `src/lib/db/__tests__/offline-migration.pglite.test.ts:123`, `rolls back 0172 and enforces scoped generation and report constraints`, also exercises the restricted insert and 23514 on commit. |
+| Revocation integrity | `0172_offline_pos_credit.sql:19-28,330` and `schema.ts:8717` pair revoked_by with revoked_at. Validation runs immediately when historical data permits. For a 0171 revocation lacking an actor, the CHECK enforces all subsequent writes while preserving the unknown historical actor. The migration rollback test covers both paths. `offline-credit.pglite.test.ts:127`, `requires both grant revocation fields even without allocations`, and the three removal cases cover one-sided writes and a clock behind assigned_at. |
+
+PG18 remains with the lead. The report race pauses discovery, commits another registration and pauses the production recovery route after it locks the new review. The safe case requires 409 on the report, 200 on recovery and no report event. The negative control reinstates FOR UPDATE on the report connection's recheck with the same parameters, coordinates the two backends through pg_blocking_pids and requires PostgreSQL 40P01. No production switch or retry is involved.
+
+Final local checks used targeted Jest with --ci --maxWorkers=1. The latest results per file were 116/116 across 26 targeted suites and 608/608 across 16 repository suites including migrations-integrity 4/4. The branch writer inventory stayed unchanged. The migration suite passed 5/5 after flushing the old fixture's deferred FK events inside the rollback test. Offline Drizzle generation reported no schema changes after regenerating the 0172 snapshot. Numbering validation covered 173 migrations through 0172. Chromium workflows 12 through 14 passed 21/21 against built assets on loopback with simulated APIs. No PostgreSQL concurrency sign-off is claimed.
+
+### 5.7b delta 5 on f590e2ae (PG 18.7)
+
+The unmodified pair failed 1/28 on the new instance. The second retained-approval variant received RATE_LIMITED from the enrollment challenge before contention. The fixtures shared the fallback IP key `unknown` across restaurants and could exceed 60 challenges in 60 seconds. Each case now uses a distinct documentation IP and verifies exactly two persisted challenge attempts after seeding. The production quota and transaction paths are unchanged.
+
+The initial invocation started about 15 seconds after PostgreSQL startup. The reported 28/28 startup failures did not reproduce. Each file already created its own UUID database from template0. The setup now waits for a writable server and holds one session advisory lock on the shared control database across creation and journal replay, including cluster role provisioning. Only readiness may repeat. The six offline-bootstrap unit cases cover startup, permanent failures, lock lifetime and single execution on DDL failure.
+
+```text
+npx.cmd --no-install jest --ci --maxWorkers=1 src/lib/pos/__tests__/offline-credit-concurrency.pg.test.ts src/lib/pos/__tests__/offline-settlement-concurrency.pg.test.ts
+```
+
+The ten-run proof used a newly named control database created from template0 on the supplied loopback instance. There was no container restart or cluster role reset. All ten runs passed 28/28 (280/280). Durations in seconds were 129.052, 123.885, 156.989, 133.639, 132.713, 128.126, 159.993, 132.070, 121.650 and 118.158.
+
+Fourteen temporary mutation groups produced 32 expected failures covering all 28 distinct cases. The delta 3 controls above still caught missing exclusion, 9.000 against 8.000, competing 200 responses and deadlocks. Removing the single-approval index allowed duplicate matching. Restoring the locking join in confirmReport deadlocked. Disabling the unsafe-join injection in the companion control yielded null instead of 40P01. Each group restored its inputs byte for byte. After restoration, both suites passed 28/28 in 113.751 seconds. Cleanup left zero QA databases, other clients or advisory locks.
+
+### 5.7b review round 2 on 5d5e15aa
+
+- Before the change, the four online calls in `offline-credit.pglite.test.ts` returned 200 for an archived buyer. Order POST, header PUT and credit GET/POST now return 404. The test also verifies no new order link or credit transaction, then exercises an active buyer.
+- The customer removal case returned 200 for a profile default, then 400 when an unrelated dependency hid the archive conflict. Company-wide archive checks now return 409 with CUSTOMER_POS_DEFAULT or CUSTOMER_OPEN_ORDER in both the legacy code field and the requested issue descriptor. The test covers another branch, open and closed orders, an unchanged active allocation, the ordinary dependency refusal and successful archival after cancellation. Both codes have Arabic and English messages. Hard deletion without allocation history retains the existing policy.
+- When a header changes the buyer, online and offline writers lock the parent first and take customer FOR KEY SHARE during pricing. Creation already has the foreign key lock. Ordinary repricing and settlement acquire no additional customer lock. Archival keeps the existing device then customer FOR UPDATE order and reads references without locking orders. The new case in `offline-credit-concurrency.pg.test.ts` pauses after reading tax exemption, probes with FOR UPDATE NOWAIT before the header write and requires the real archive route to wait and return 409. Removing KEY SHARE would allow the probe to succeed. PG18 execution remains with the lead.
+- `offline-bootstrap.test.ts` reproduced rejection of localhost and [::1] and now checks all three loopback spellings and rejection of external hosts, query strings and fragments.
+- Targeted Jest with `--ci --maxWorkers=1 --runTestsByPath` passed 206/206 across 47 suites and 608/608 across 16 repository gates. T105 dropped the credit route's three resolved predicates. Targeted TypeScript and ESLint passed. No schema or money columns changed.
+- Separate follow-up outside 5.7b: the POS profile editor at `src/app/api/pos-profiles/[id]/route.ts` assigns defaultCustomerId directly. It needs its own eligibility check when assigning a default after or concurrently with archival.

@@ -76,7 +76,7 @@ it('replays from empty and isolates branch and tenant references under app_user'
       select tenant_id,branch_id,id,enrolled_by,id::text,'x',-7,'h','test','https://test' from pos_offline_devices`)
     await expect(pg.exec(`insert into pos_offline_grants(tenant_id,branch_id,device_id,user_id,credential_id,credential_version,grant_version,signing_key_id,grant_digest,permissions,idle_minutes,expires_at)
       select tenant_id,branch_id,device_id,user_id,id,1,1,'key',repeat('a',64),'[]',5,now()+interval '25 hours' from pos_offline_credentials`)).rejects.toMatchObject({code:'23514'})
-    expect((await pg.query("select relname from pg_class where relname like 'pos_offline_%' and relrowsecurity and relforcerowsecurity")).rows).toHaveLength(7)
+    expect((await pg.query("select relname from pg_class where relname like 'pos_offline_%' and relrowsecurity and relforcerowsecurity")).rows).toHaveLength(8)
     expect((await pg.query("select id from restaurant_orders where client_order_id is not null or origin_device_id is not null")).rows).toEqual([])
     for(const name of ['offline_client_order','offline_create_once','offline_decision_once']){
       expect((await pg.query("select indexname from pg_indexes where indexname=$1 and indexdef like '%UNIQUE%'",[name])).rows).toHaveLength(1)
@@ -120,3 +120,93 @@ it('adds nullable cash evidence, scoped receipt uniqueness and deferred money ow
    expect(columns.rows).toHaveLength(8)
  }finally{await pg.close()}
 },120000)
+it('rolls back 0172 and enforces scoped generation and report constraints',async()=>{
+  const pg=await createMigratedPglite({until:tag})
+  try {
+    const f=await seedRestaurantFixture(pg)
+    await pg.exec(`insert into pos_offline_devices(tenant_id,activity_id,branch_id,pos_profile_id,label,receipt_prefix,public_key,key_thumbprint,enrolled_by)
+      select o.tenant_id,b.activity_id,b.id,o.pos_profile_id,o.entry_number,upper(left(md5(o.id::text),8)),'{}',repeat(md5(o.id::text),2),o.user_id
+      from pos_opening_entries o join branches b on b.id=o.branch_id and b.tenant_id=o.tenant_id`)
+    const seedGrants=`with creds as (
+      insert into pos_offline_credentials(tenant_id,branch_id,device_id,user_id,credential_id,public_key,algorithm,user_handle,rp_id,origin)
+        select tenant_id,branch_id,id,enrolled_by,id::text,'x',-7,'h','test','https://test' from pos_offline_devices returning *)
+      insert into pos_offline_grants(tenant_id,branch_id,device_id,user_id,credential_id,credential_version,grant_version,signing_key_id,grant_digest,permissions,idle_minutes,expires_at)
+        select tenant_id,branch_id,device_id,user_id,id,1,1,'key',repeat('a',64),'[]',5,now()+interval '24 hours' from creds`
+    const creditTag='0172_offline_pos_credit'
+    await pg.exec('create schema drizzle; create table drizzle.__drizzle_migrations(id serial primary key, hash text, created_at bigint)')
+    await pg.query(insert,record(tag))
+    const before=(await pg.query(history)).rows
+    const migrate=()=>pg.transaction(async tx=>{
+      await applyJournaledMigration(tx,creditTag)
+      await tx.query(insert,record(creditTag))
+    })
+    await expect(pg.transaction(async tx=>{
+      // A 0171 grant has no revoker column. Never assign historical actions
+      // to the cashier when there is no recorded actor.
+      await tx.exec(seedGrants)
+      await tx.query("update pos_offline_grants set revoked_at=now(),revocation_reason='old' where tenant_id=$1",[f.a.tenantId])
+      // Flush deferred 0171 seed FKs as a prior commit would, while keeping
+      // the seed inside the rollback probe.
+      await tx.exec('set constraints all immediate; set constraints all deferred')
+      await applyJournaledMigration(tx,'0172_offline_pos_credit')
+      expect((await tx.query('select distinct revoked_by from pos_offline_grants where tenant_id=$1 and revoked_at is not null',[f.a.tenantId])).rows)
+        .toEqual([{revoked_by:null}])
+      expect((await tx.query("select convalidated from pg_constraint where conname='offline_grant_revocation_pair'")).rows)
+        .toEqual([{convalidated:false}])
+      await tx.query(insert,record(creditTag))
+      throw new Error('abort')
+    })).rejects.toThrow('abort')
+    expect((await pg.query(history)).rows).toEqual(before)
+    expect((await pg.query("select 1 from information_schema.columns where table_name='pos_offline_actions' and column_name='terminal_method'")).rows).toEqual([])
+    expect((await pg.query("select to_regclass('pos_offline_credit_allocations') as t")).rows).toEqual([{t:null}])
+    await migrate()
+    expect((await pg.query("select convalidated from pg_constraint where conname='offline_grant_revocation_pair'")).rows)
+      .toEqual([{convalidated:true}])
+    expect((await pg.query(history)).rows).toHaveLength(before.length+1)
+    expect((await pg.query(`select column_name from information_schema.columns where table_name='pos_offline_action_events'
+      and is_nullable='YES' and column_name in ('action_id','review_id','report_reference','report_digest','coverage_from','coverage_to')`)).rows).toHaveLength(6)
+    expect((await pg.query("select 1 from pg_indexes where indexname='offline_approved_once' and indexdef like '%UNIQUE%matched_approved%'")).rows).toHaveLength(1)
+    expect((await pg.query("select 1 from pg_constraint where conname in ('offline_match_report_fk','offline_match_user_fk','offline_allocation_fk') and condeferrable and condeferred")).rows).toHaveLength(3)
+    expect((await pg.query("select conname from pg_constraint where conname in ('offline_credit_tenant_fk','offline_credit_customer_fk','offline_credit_grant_fk','offline_credit_device_fk','offline_credit_user_fk','offline_credit_archiver_fk','offline_allocation_fk') and confdeltype='r'")).rows).toHaveLength(7)
+    const report=`insert into pos_offline_action_events(tenant_id,branch_id,event_type,actor_user_id,decision_id,decision_hash,decision_result,details,
+      report_reference,report_terminal_id,report_business_date,coverage_from,coverage_to,report_digest)
+      select tenant_id,branch_id,'terminal_report',enrolled_by,gen_random_uuid(),repeat('a',64),'{}','{}',
+      'R1',receipt_prefix,current_date,now(),now()+$1::interval,repeat('a',64) from pos_offline_devices`
+    await expect(pg.query(report,['-1 hour'])).rejects.toMatchObject({code:'23514'})
+    await pg.query(report,['1 hour'])
+    await expect(pg.query(report,['1 hour'])).rejects.toMatchObject({code:'23505'})
+    expect((await pg.query('select id from pos_offline_devices where active_generation_id is not null or active_device_cap is not null')).rows).toEqual([])
+    await expect(pg.exec('update pos_offline_devices set active_device_cap=8')).rejects.toMatchObject({code:'23514'})
+    await pg.exec(`insert into customers(tenant_id,name) select distinct tenant_id,'Test credit' from pos_offline_devices`)
+    await pg.exec(seedGrants)
+    const assign=`insert into pos_offline_credit_allocations(tenant_id,branch_id,device_id,generation_id,grant_id,customer_id,settings_revision,currency,customer_cap,device_cap,assigned_amount,assigned_by)
+      select d.tenant_id,d.branch_id,d.id,d.active_generation_id,g.id,c.id,1,'KWD',5,8,5,d.enrolled_by from pos_offline_devices d join pos_offline_grants g on g.tenant_id=d.tenant_id and g.device_id=d.id join customers c on c.tenant_id=d.tenant_id and c.name='Test credit'`
+    await pg.transaction(async tx=>{
+      await tx.exec('update pos_offline_devices set active_generation_id=gen_random_uuid(),active_device_cap=8')
+      await tx.exec(assign)
+    })
+    await expect(pg.transaction(async tx=>{
+      await tx.exec('set local role app_user')
+      await tx.query("select set_config('app.tenant_id',$1,true),set_config('app.branch_ids',$2,true)",[f.a.tenantId,f.a1.branchId])
+      expect((await tx.query("select current_user as actor,row_security_active('pos_offline_credit_allocations') as active")).rows)
+        .toEqual([{actor:'app_user',active:true}])
+      await tx.query("insert into customers(tenant_id,name) values ($1,'Extra buyer')",[f.a.tenantId])
+      await tx.exec(assign.replace('Test credit','Extra buyer'))
+      expect((await tx.query('select sum(assigned_amount) as total from pos_offline_credit_allocations group by device_id')).rows)
+        .toEqual([{total:'10.000'},{total:'10.000'}])
+    })).rejects.toMatchObject({code:'23514'})
+    await expect(pg.exec(assign)).rejects.toMatchObject({code:'23505'})
+    await expect(pg.exec(assign.replace('d.active_generation_id','gen_random_uuid()'))).rejects.toMatchObject({code:'23514'})
+    await expect(pg.exec(assign.replace('c.id,1','c.id,2'))).rejects.toMatchObject({code:'23514'})
+    await expect(pg.exec('update pos_offline_devices set active_generation_id=null,active_device_cap=null')).rejects.toMatchObject({code:'23514'})
+    for(const change of ['consumed_amount=6','released_amount=-1','settings_revision=2','generation_id=gen_random_uuid()','device_cap=9']){
+      await expect(pg.exec('update pos_offline_credit_allocations set '+change)).rejects.toMatchObject({code:'23514'})
+    }
+    await pg.transaction(async tx=>{
+      await tx.exec('set local role app_user')
+      await tx.query("select set_config('app.tenant_id',$1,true),set_config('app.branch_ids',$2,true)",[f.a.tenantId,f.a1.branchId])
+      expect((await tx.query('select distinct branch_id from pos_offline_credit_allocations')).rows).toEqual([{branch_id:f.a1.branchId}])
+      expect((await tx.query("select has_table_privilege('pos_offline_credit_allocations','DELETE') as allowed")).rows).toEqual([{allowed:false}])
+    })
+  }finally{await pg.close()}
+},90000)

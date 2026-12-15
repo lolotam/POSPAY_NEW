@@ -33,6 +33,12 @@ export function handoffRecord(entry:{batchId?:string,revision?:number,reportedAt
 export {receiptReference} from './queue'
 export type PrintedReceipt={receiptReference:string,clientOrderId:string,capturedAt:string,currency:string,amount:string,change:string,cashTendered:string,
  request:{subtotal?:string,discount?:string,tax?:string,tipAmount?:string,cartItems:object[]}}
+export function terminalAcknowledgement(command:import('./queue').Command,locale:string){
+ if(command.operation!=='payment.verify')throw Error('Terminal attempt required')
+ const label=(locale==='ar'?ar:en).offlineTerminal
+ const capture=command.capture
+ return [label,command.actionId,capture?.reference,capture?.amount,capture?.currency].filter(Boolean).join(' - ')
+}
 export function receiptLines(row:PrintedReceipt,locale:string){
  const t=(locale==='ar'?ar:en).offlineReceipt
  const {request,currency}=row

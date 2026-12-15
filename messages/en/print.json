@@ -1,4 +1,5 @@
 {
+  "offlineTerminal": "Unverified terminal payment",
   "offlineReceipt": {
     "title": "OFFLINE RECEIPT",
     "copy": "COPY",

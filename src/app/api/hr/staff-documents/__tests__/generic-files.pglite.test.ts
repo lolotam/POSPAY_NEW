@@ -347,8 +347,19 @@ describe('the isolation of the staff file from the general files (station 4.13)'
     })
 
     // The general path removes the row of the general files...
-    const response = await callRoute(FILE_ROUTE, 'DELETE', getRequest(), { id: FILE_REMOVED })
-    expect(response.status).toBe(200)
+    // Capture the real broadcast in process so the HTTP fallback cannot outlive Jest.
+    const previousProcessor = globalThis.__broadcastProcessor
+    const onChange = jest.fn()
+    globalThis.__broadcastProcessor = onChange
+    try {
+      const response = await callRoute(FILE_ROUTE, 'DELETE', getRequest(), { id: FILE_REMOVED })
+      expect(response.status).toBe(200)
+      expect(onChange).toHaveBeenCalledWith(expect.objectContaining({
+        tenantId: ids.tenantA, entityType: 'file', action: 'deleted', id: FILE_REMOVED,
+      }))
+    } finally {
+      globalThis.__broadcastProcessor = previousProcessor
+    }
 
     const rows = await pglite.query(
       "SELECT count(*)::int AS count FROM public.files WHERE id = '" + FILE_REMOVED + "'",

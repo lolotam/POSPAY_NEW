@@ -63,8 +63,6 @@
   "app/api/commissions/calculate/route.ts": 3,
   "app/api/cron/enforce-subscriptions/route.ts": 4,
   "app/api/custom-roles/[id]/route.ts": 4,
-  "app/api/customers/[id]/credit/route.ts": 3,
-  "app/api/customers/[id]/route.ts": 4,
   "app/api/dealer-allocations/[id]/route.ts": 3,
   "app/api/dealer-allocations/route.ts": 2,
   "app/api/dealer-payments/[id]/confirm/route.ts": 2,

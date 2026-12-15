@@ -7,7 +7,10 @@ import { POST as register } from '@/app/api/pos/offline/devices/route'
 
 let mockShared:import('pg').Pool|undefined
 let mockConnect:(()=>Promise<unknown>)|undefined
-export function configurePostgresFixture(pool:import('pg').Pool,connect:()=>Promise<unknown>){
+let clientHeaders:Record<string,string>={}
+export function configurePostgresFixture(pool:import('pg').Pool,connect:()=>Promise<unknown>,suffix='',clientIp?:string){
+  clientHeaders=clientIp ? {'x-forwarded-for':clientIp} : {}
+  origin='https://kitchen-a'+suffix+'.test'
   mockShared=pool
   mockConnect=connect
 }
@@ -27,9 +30,9 @@ const previousProcessor=globalThis.__broadcastProcessor
 beforeEach(()=>{globalThis.__broadcastProcessor=jest.fn()})
 afterEach(()=>{globalThis.__broadcastProcessor=previousProcessor})
 
-export const origin='https://kitchen-a.test'
+export let origin='https://kitchen-a.test'
 export function login(id:string,tenantId:string,role='owner',extra:Record<string,unknown>={}){
-  ;(authWithCompany as jest.Mock).mockImplementation(async()=>({user:{id,tenantId,role,mode:'company',tenantSlug:'kitchen-a',sessionToken:'test-session',sessionVersion:0,...extra}}))
+  ;(authWithCompany as jest.Mock).mockImplementation(async()=>({user:{id,tenantId,role,mode:'company',tenantSlug:new URL(origin).hostname.split('.')[0],sessionToken:'test-session',sessionVersion:0,...extra}}))
 }
 export async function setup(){
   process.env.DATABASE_APP_ROLE='app_user'
@@ -48,7 +51,7 @@ export function pair(){
   return {privateKey,jwk,keyThumbprint}
 }
 export function call<T extends Record<string,string>>(fn:(request:Request,ctx:{params:Promise<T>})=>Promise<Response>,body:unknown,params={} as T,key=crypto.randomUUID()){
-  return fn(new Request(origin+'/api/pos/offline',{method:'POST',headers:{host:new URL(origin).host,origin,'Idempotency-Key':key,'Content-Type':'application/json'},body:JSON.stringify(body)}),{params:Promise.resolve(params)})
+  return fn(new Request(origin+'/api/pos/offline',{method:'POST',headers:{...clientHeaders,host:new URL(origin).host,origin,'Idempotency-Key':key,'Content-Type':'application/json'},body:JSON.stringify(body)}),{params:Promise.resolve(params)})
 }
 export async function prove(key:ReturnType<typeof pair>,body:Record<string,string>){
   const r=await call(challenge,body)

@@ -46,7 +46,7 @@ export async function POST(request:Request){
      const review=pending.find(r=>r.actionId===id)
      if(row.state==='confirmed'){results.push({actionId:id,outcome:'already_confirmed'});continue}
      if(row.reasonCode!=='EXPIRED'||review?.state!=='open'){results.push({actionId:id,outcome:'manager_review_required'});continue}
-     if(row.operation==='sale.create'||row.operation==='order.complete'){
+     if(row.operation==='payment.verify'||row.operation==='sale.create'||row.operation==='order.complete'){
        results.push({actionId:id,outcome:'manager_review_required'});continue
      }
      const result=await replay(c,row.requestBody as PreparedCommand,true)

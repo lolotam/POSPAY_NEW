@@ -71,7 +71,7 @@ Unique:
 - `(tenant_id, receipt_prefix)`.
 - `(tenant_id, key_thumbprint)` and `(tenant_id, installation_id)` for active enrollments only.
 
-Keep one key per installation. Lock the active enrollment on transition. Reject ordinary enrollment of a historical key. Never reactivate a revoked enrollment. The generation and cap are null together or present together on the owning enrollment. Clear both only after verified reconciliation. Revocation preserves any outstanding pair on the retired row until reconciliation.
+Keep one key per installation. Lock the active enrollment on transition. Reject ordinary enrollment of a historical key. Never reactivate a revoked enrollment. The generation and cap are null together or present together on the owning enrollment. Verified reconciliation clears both together. Under 0172, device revocation releases and archives all active allocations and clears both fields in the same transaction. Customer archival or grant revocation releases only the affected allocations and clears the pair only when none remain active on that device.
 
 Counter fields start at zero on first enrollment. Carry both high-water marks forward on transition. Retire the source with its manager, time and transition reason. Give its successor a fresh prefix. Preserve all old references.
 
@@ -400,6 +400,9 @@ One authorized customer assignment within a shared installation generation.
 | `id` | uuid | Assignment identity. |
 | `tenant_id`, `branch_id`, `device_id` | uuid | Original installation. |
 | `generation_id` | uuid | Required server UUID shared by one enrollment's assignments. |
+| `grant_id` | uuid | Issuing grant in the original tenant, branch and enrollment. |
+| `state` | varchar(10) | `active` until release, then permanently `released`. |
+| `archived_at`, `archived_by` | timestamptz, uuid | Required together on release, absent while active. The actor belongs to the tenant. |
 | `settings_revision` | bigint | Required non-negative tenant settings revision at allocation. Immutable across the generation. |
 | `customer_id` | uuid | Known eligible customer. |
 | `currency` | varchar(3) | Original tenant currency. |
@@ -409,7 +412,7 @@ One authorized customer assignment within a shared installation generation.
 | `consumed_amount` | numeric(14,3) | Confirmed posted credit. Default zero. |
 | `released_amount` | numeric(14,3) | Explicitly reconciled unused capacity. Default zero. |
 | `assigned_by`, `assigned_at` | uuid, timestamptz | Original authorizer and time. |
-| `reconciled_at` | timestamptz, nullable | Confirmed generation closure. |
+| `reconciled_at` | timestamptz, nullable | Assignment closure. The device generation ends with its final active assignment. |
 
 Require:
 
@@ -421,6 +424,8 @@ consumed_amount + released_amount <= assigned_amount
 ```
 
 Use one active assignment per tenant, customer and device.
+
+The PM retention decision for 5.7b requires release on device retirement, customer removal or explicit revocation of the issuing grant. Preserve consumed credit and record the remaining amount as released. Open credit is derived exactly as assigned minus consumed minus released. A released allocation has zero open credit and cannot be updated or deleted. Retain the customer as an archived parent when allocation history exists. Store the revoking actor on the grant. Keep unrelated grants and customers active. Expiration alone does not revoke a grant.
 
 Lock the enrollment. Check tenant, branch and device ownership. Assign one generation UUID and cap atomically with its rows. Require the same revision, currency and device cap on every row. Reject another unreconciled generation for this installation.
 
@@ -981,17 +986,17 @@ The following actions cover the new relationships.
 
 | Relationship | Delete action |
 |---|---|
-| Every new tenant table | Required `tenant_id REFERENCES tenants(id) ON DELETE CASCADE`. |
+| New non-financial offline tables | Required `tenant_id REFERENCES tenants(id) ON DELETE CASCADE`. |
 | Devices to activity, branch, profile and enrolling or revoking users | Tenant-qualified `NO ACTION DEFERRABLE INITIALLY DEFERRED`. |
 | Credentials to device | Tenant-qualified `ON DELETE CASCADE`. |
 | Credentials to original user | Tenant-qualified deferred `NO ACTION`. |
 | Grants to device and credential | Tenant-qualified `ON DELETE CASCADE`. |
 | Grants to user and membership | Tenant-qualified deferred `NO ACTION`. |
 | Challenges to device or user | Tenant-qualified `ON DELETE CASCADE`. |
-| Allocations and actions to device, actions to grant | Tenant-qualified `ON DELETE CASCADE`. |
-| Allocations to customer and assigning user | Tenant-qualified deferred `NO ACTION`. |
+| Actions to device and grant | Tenant-qualified `ON DELETE CASCADE`. |
+| Allocations to tenant, device, issuing grant, customer, authorizer and archiver | `ON DELETE RESTRICT` with scoped parent keys. |
 | Actions to user, membership, profile, opening and warehouse | Tenant-qualified deferred `NO ACTION`. |
-| Actions to allocation | Tenant-qualified deferred `NO ACTION`. |
+| Actions to allocation | Tenant, branch and device qualified `ON DELETE RESTRICT`. |
 | Actions to restaurant order, kitchen batch and sale | Tenant-qualified deferred `NO ACTION`. Preserve original business references until authorized lifecycle deletion. |
 | Restaurant order to origin device | Tenant-qualified `ON DELETE SET NULL` for `origin_device_id` only. |
 | Restaurant order to pending action | Tenant-qualified deferred `NO ACTION`. Clear the pointer only through authorized resolution or lifecycle cleanup. |
@@ -1011,9 +1016,9 @@ The GL voucher reference is an immutable typed voucher identity. When present, i
 
 ### Tenant deletion
 
-Leave `src/lib/billing/delete-tenant.ts` and its privileged transaction unchanged. Preserve existing guards. Every new offline table cascades directly from the tenant. Owned children also cascade from their parent. Defer non-owning references through commit. Restrict ordinary deletion of history. Deauthorization and reset cannot invoke tenant deletion.
+Leave `src/lib/billing/delete-tenant.ts` and its privileged transaction unchanged. Preserve existing guards. Non-financial offline rows cascade through their ownership relationships. Under 0172, allocation history never cascades. Its ON DELETE RESTRICT references survive release and archival. Tenant erasure with retained allocations fails closed and rolls back the entire transaction (DT-OFFLINE-CREDIT). Defer non-owning references through commit. Restrict ordinary deletion of history. Deauthorization and reset cannot invoke tenant deletion.
 
-In migrated PGlite populate both tenants in every available new table. Assert positive counts before deletion. Extend the fixture at each slice through all eight tables. Run the existing authorized deletion for A. Require zero A rows and unchanged B rows and global accounts. Prove rollback separately. Report any independent existing constraint failure. Never disable constraints or omit parents to pass.
+In migrated PGlite populate both tenants in every available new table. Assert positive counts before deletion. Extend the fixture at each slice through all eight tables. Run the existing authorized deletion for A. Without allocations require zero A rows and unchanged B rows and global accounts. With retained allocations verify RESTRICT and atomic rollback for both tenants and global accounts. Report any independent existing constraint failure. Never disable constraints or omit parents to pass.
 
 ## 7. Migrations
 
@@ -1024,7 +1029,7 @@ drizzle/NNNN_offline_pos_devices.sql
 drizzle/NNNN_offline_pos_commands.sql
 drizzle/NNNN_offline_pos_kitchen.sql
 drizzle/NNNN_offline_pos_cash.sql
-drizzle/NNNN_offline_pos_credit_terminal.sql
+drizzle/0172_offline_pos_credit.sql
 ```
 
 The PM assigns each number in merge order.

@@ -307,7 +307,9 @@ export async function PUT(
         }
         if (patch.discountType && (!patch.discountValue || !patch.discountReason)) refuse('Discount reason required')
         const profile = await resolveSalePosProfileRules(db, { tenantId, userId, scope, branchId: order.branchId })
-        const { header } = await priceBill(db, { ...order, ...patch }, profile)
+        const { header } = await priceBill(db, { ...order, ...patch }, profile, {
+          linkingCustomer: patch.customerId !== order.customerId,
+        })
         const [saved] = await db.update(restaurantOrders).set({ ...patch, ...header, updatedAt: nextBillVersion })
           .where(where).returning()
         logAndBroadcast(tenantId, 'restaurant-order', 'updated', id, { branchIds: [saved.branchId] })

@@ -5,7 +5,7 @@ import {requireBranchAccess,scopeOf} from '@/lib/branches/scope'
 import {NextRequest,NextResponse} from 'next/server'
 import {and,eq,isNull} from 'drizzle-orm'
 import {posProfilePaymentMethods as methods,posOpeningEntries as openings,restaurantOrders as orders,sales,type posOfflineActions} from '@/lib/db/schema'
-import {cashBody,completionBody,type PreparedCommand} from '@/lib/validation/schemas/offline-pos'
+import {terminalBody,cashBody,completionBody,type PreparedCommand} from '@/lib/validation/schemas/offline-pos'
 import {compareMoneyExact,toMinor} from '@/lib/money'
 import {refuse} from '../restaurant-bill'
 import type {Context} from './device'
@@ -17,7 +17,7 @@ type Automatic=Parameters<typeof import('../restaurant-kitchen').submitHeld>[2]
 const transactions=new WeakMap<Request,Context & {automatic?:Automatic,reviewerId?:string,approvedShift?:{kind:"shift",branchId:string,warehouseId:string},late?:LatePosting}>()
 export const settlementContext=(request:Request)=>transactions.get(request)
 type Row=typeof posOfflineActions.$inferSelect
-export async function settlement(c:Context,cmd:PreparedCommand,id:string|undefined,version:string|undefined,parent?:Row,approval?:{decisionId:string,historicalCashier:string,late?:LatePosting}){
+export async function settlement(c:Context,cmd:PreparedCommand,id:string|undefined,version:string|undefined,parent?:Row,approval?:{decisionId:string,historicalCashier:string,late?:LatePosting,verifiedTerminal?:Row}){
  const {db,tenantId}=c
  const userId=approval?.historicalCashier??c.userId
  const {openingId,branchId,posProfileId,warehouseId}=cmd.scope
@@ -29,11 +29,29 @@ export async function settlement(c:Context,cmd:PreparedCommand,id:string|undefin
  await lockBranchTableBills(db,tenantId,branchId)
  const [order]=await db.select().from(orders).where(and(eq(orders.tenantId,tenantId),eq(orders.branchId,branchId),eq(orders.id,id))).for('update')
  if(!order||(order.clientOrderId??order.id)!==cmd.clientOrderId)refuse('ORDER_CONFLICT',409)
- const pay=cmd.operation==='sale.create'
- const payment=pay?cashBody.parse(cmd.body):null
+ const terminal=cmd.operation==='payment.verify'?terminalBody.parse(cmd.body):null
+ const pay=cmd.operation==='sale.create'||!!terminal
+ const payment=cmd.operation==='sale.create'?cashBody.parse(cmd.body):null
  let automatic:Automatic
  let body:object
- if(payment){
+ if(terminal){
+   const verified=approval?.verifiedTerminal
+   if(!verified||verified.id!==cmd.actionId||verified.tenantId!==tenantId||verified.branchId!==branchId||
+      verified.terminalMatchState!=='matched_approved'||!verified.terminalReference||!verified.terminalReportEventId||
+      verified.terminalMethod!==terminal.method||!terminal.request||order.customerId||approval?.late||opening.status!=='open')
+     refuse('FINANCIAL_REVIEW_REQUIRED',409)
+   const {request,amount,currency,method}=terminal
+   const [enabled]=await db.select({method:methods.paymentMethod}).from(methods).where(and(
+     eq(methods.tenantId,tenantId),eq(methods.posProfileId,posProfileId),eq(methods.paymentMethod,method))).for('share')
+   if(!enabled||await getTenantCurrency(db,tenantId)!==currency||request.posOpeningEntryId!==openingId||
+     request.warehouseId!==warehouseId||request.restaurantOrderId&&request.restaurantOrderId!==id||
+     compareMoneyExact(request.total,amount)!==0)refuse('TERMINAL_MISMATCH',409)
+   for(const value of [amount,request.total,request.tax,request.subtotal,request.tipAmount,request.discount,
+     ...request.cartItems.flatMap(item=>[item.unitPrice,item.total,item.discount,item.taxAmount])]){
+     try{exactCash(value,currency)}catch{refuse('TERMINAL_MISMATCH',409)}
+   }
+   body={...request,restaurantOrderId:id,expectedUpdatedAt:version,payments:[{method,amount,reference:verified.terminalReference}]}
+ }else if(payment){
    const [cash]=await db.select({id:methods.posProfileId}).from(methods).where(and(eq(methods.tenantId,tenantId),
      eq(methods.posProfileId,posProfileId),eq(methods.paymentMethod,'cash'))).for('share')
    if(!cash)refuse('CASH_DISABLED',409)
@@ -54,23 +72,26 @@ export async function settlement(c:Context,cmd:PreparedCommand,id:string|undefin
       typeof request.total!=='string'||compareMoneyExact(request.total,amount)!==0||compareMoneyExact(cashRetained,amount)!==0||
       compareMoneyExact(cashTendered,tenders[0].amount)!==0||toMinor(cashTendered,currency)-toMinor(amount,currency)!==toMinor(change,currency))
      refuse('CASH_MISMATCH',409)
-   if(payment.automatic){
+   body={...request,restaurantOrderId:id,expectedUpdatedAt:version}
+ }else{
+   const completion=completionBody.parse(cmd.body)
+   if(!parent||parent.saleId!==completion.saleId||order.saleId!==parent.saleId||completion.expectedUpdatedAt!==version)refuse('SALE_MISMATCH',409)
+   body=completion
+ }
+ if(pay){
+   const batch=payment?.automatic??terminal?.automatic
+   if(batch){
      const {validatePortions}=await import('./replay')
-     await validatePortions(db,order,payment.automatic)
+     await validatePortions(db,order,batch)
      const proof=cmd.frozen
      if(!proof)refuse('HANDOFF_REQUIRED',409)
-     automatic={id:payment.automatic.batchId,offlineSubmittedAt:new Date(payment.automatic.submittedAt),offlineHandoffBy:userId,
+     automatic={id:batch.batchId,offlineSubmittedAt:new Date(batch.submittedAt),offlineHandoffBy:userId,
        offlineHandoff:proof.disposition,offlineHandoffRevision:proof.frozenRevision,offlineHandoffDigest:proof.evidenceDigest,
        offlineHandoffAt:new Date(proof.history.at(-1)!.reportedAt),offlineDeliveryRequired:proof.disposition!=='handed'}
    }else if(cmd.origin==='offline'){
      const {kitchenProjection}=await import('../restaurant-kitchen')
      if((await kitchenProjection(db,order,true)).unsentQuantity)refuse('HANDOFF_REQUIRED',409)
    }
-   body={...request,restaurantOrderId:id,expectedUpdatedAt:version}
- }else{
-   const completion=completionBody.parse(cmd.body)
-   if(!parent||parent.saleId!==completion.saleId||order.saleId!==parent.saleId||completion.expectedUpdatedAt!==version)refuse('SALE_MISMATCH',409)
-   body=completion
  }
  const request=new NextRequest(c.origin+(pay?'/api/sales':'/api/restaurant-orders/'+id),{method:pay?'POST':'PUT',
    headers:{'Content-Type':'application/json','Idempotency-Key':approval?.decisionId??cmd.idempotencyKey},body:JSON.stringify(body)})

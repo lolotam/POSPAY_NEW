@@ -77,7 +77,7 @@ export async function person(c:Context,input:z.infer<typeof personal>,id?:string
       if(!input.wrapVerified || old.credentialId===response.id)return fail(409,'UNLOCK_UNAVAILABLE')
       const revokedAt=new Date()
       await c.db.update(credentials).set({revokedAt}).where(and(where,eq(credentials.id,old.id)))
-      await c.db.update(grants).set({revokedAt,revocationReason:'credential_replaced'}).where(and(
+      await c.db.update(grants).set({revokedAt,revokedBy:c.userId,revocationReason:'credential_replaced'}).where(and(
         eq(grants.tenantId,c.tenantId),eq(grants.deviceId,d.id),eq(grants.userId,c.userId),
         eq(grants.credentialId,old.id),isNull(grants.revokedAt)))
     }

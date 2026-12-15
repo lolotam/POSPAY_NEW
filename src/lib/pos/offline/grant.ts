@@ -37,9 +37,10 @@ export async function grant(c:Context,input:z.infer<typeof grantRequest>){
   const idleMinutes=idle?Number(idle.value):5
   if(!Number.isSafeInteger(idleMinutes)||idleMinutes<=0)return fail(409)
   const iat=Math.floor(Date.now()/1000),exp=iat+86400
-  const [cash]=await c.db.select({id:methods.posProfileId}).from(methods).where(and(eq(methods.tenantId,c.tenantId),
-    eq(methods.posProfileId,d.posProfileId),eq(methods.paymentMethod,'cash')))
-  const allowedActions=allowedOperations(!!input.orderEntry,!!cash)
+  const enabled=await c.db.select({method:methods.paymentMethod}).from(methods).where(and(
+    eq(methods.tenantId,c.tenantId),eq(methods.posProfileId,d.posProfileId)))
+  const allowedActions=allowedOperations(!!input.orderEntry,enabled.some(p=>p.method==='cash'),
+    enabled.some(p=>p.method==='knet'||p.method==='card'))
   const common={tenantId:c.tenantId,branchId:d.branchId,deviceId:d.id,userId:c.userId,membershipId:c.membershipId,
     grantVersion:d.grantVersion,credentialId:credential.id,credentialVersion:credential.version,idleMinutes}
   const material=signed(c.origin,'offline-pos',{...common,jti,iat,exp,installationId:d.installationId,activityId:d.activityId,
@@ -50,7 +51,7 @@ export async function grant(c:Context,input:z.infer<typeof grantRequest>){
   return NextResponse.json({grant:material.token,grantId:jti,publicKeys:material.publicKeys,recoveryKeyId:material.recoveryKeyId,recoveryKey:keyRing().recoveryKey,serverTime:new Date()},{status:201})
 }
 
-export function allowedOperations(orderEntry:boolean,cash:boolean){
+export function allowedOperations(orderEntry:boolean,cash:boolean,terminal=false){
  return orderEntry?['order.create','order.update','line.add','line.update','line.remove','kitchen.send','kitchen.handoff',
-   ...(cash?['sale.create','order.complete']:[])]:[]
+   ...(terminal?['payment.verify']:[]),...(cash?['sale.create']:[]),...(cash||terminal?['order.complete']:[])]:[]
 }

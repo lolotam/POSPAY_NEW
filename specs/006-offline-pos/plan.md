@@ -56,7 +56,7 @@ These are design assessments. The physical feasibility exercise, implementation 
 
 | Principle | Before research | After design |
 |---|---|---|
-| I. Tenant isolation | PASS. Require tenant transactions, explicit predicates and two-tenant persistence tests. | PASS in design. Qualify touched reads, counts, relationships and writes. Preserve branch RLS. Restrict company-wide financial calculations to bounded aggregate reads. Start enrollment and grant reads inside the verified tenant context. Use tenant and parent cascades. Test two branches per tenant and populated tenant deletion. |
+| I. Tenant isolation | PASS. Require tenant transactions, explicit predicates and two-tenant persistence tests. | PASS in design. Qualify touched reads, counts, relationships and writes. Preserve branch RLS. Restrict company-wide financial calculations to bounded aggregate reads. Start enrollment and grant reads inside the verified tenant context. Use tenant and parent cascades for non-financial ownership and RESTRICT for credit allocations. Test two branches per tenant and populated tenant deletion. |
 | II. Money correctness | K1 applies. Principle II as clarified in 1.1.1 (posted at most once, exactly once when auto-post is on). Preserve exact restaurant calculations and original opening attribution. | PASS under Principle II 1.1.1. Use scale-3 storage, bigint minor units, deterministic line ordering, shared receivable calculations, reservation protection and append-only late reconciliation. Use `postIfEnabled` for late-sale GL posting. Preserve ordinary open-shift enforcement and submitted variance. |
 | III. Test-backed delivery | PASS under K2. Require regression-first delivery. | PASS in design. Use migrated PGlite for persistence. Reserve disposable PostgreSQL for observed independent-connection races. Require physical feasibility, browser interruption and the four gates. |
 | IV. Migration discipline | PASS. The PM assigns numbers in merge order. | PASS. Use contiguous journaled SQL. Exercise every pending migration in one outer transaction and prove complete rollback. No historical order, payment or identity backfill. |
@@ -92,7 +92,7 @@ New files below are proposed implementation locations. Station 5.0 modules remai
 | Area | Files and responsibilities |
 |---|---|
 | Schema and migrations | `src/lib/db/schema.ts`, PM-numbered SQL under `drizzle/`, `drizzle/meta/_journal.json`. Enrollment, credentials, grant history, permanent command outcomes, review history, credit reservations, receipt linkage and late adjustments. |
-| Tenant lifecycle | `src/lib/billing/__tests__/`, `src/lib/db/test-support/replay-migrations.ts`. Prove cascades with populated fixtures. Leave `src/lib/billing/delete-tenant.ts` unchanged. |
+| Tenant lifecycle | `src/lib/billing/__tests__/`, `src/lib/db/test-support/replay-migrations.ts`. Prove cascades without allocations and financial retention with populated fixtures. Leave `src/lib/billing/delete-tenant.ts` unchanged. |
 | Tenant authorization | `src/lib/db/{tenant-context,with-auth-tenant}.ts`, `src/lib/branches/{scope,operations,inserts,scope-coverage}.ts`, `src/lib/auth/roles.ts`. Apply current access, existing branch rules and explicitly qualified relationships. |
 | Authentication | `src/lib/auth/{index,account-auth,session-manager}.ts`. Preserve online session behaviour. Bind grant issuance to fresh company authentication. |
 | Device security | New `src/lib/pos/offline/{device,grant,credential,authority}.ts`. Separate server and browser entry points. Device proof, registered personal credential, signed authority, expiry and lock. |
@@ -441,7 +441,7 @@ Follow [quickstart.md](quickstart.md) for SC-001–018.
 | Required late-sale posting returns no result | `postIfEnabled` raises `PostingRequiredError` when auto-post is on. Roll back the reviewed operation. |
 | Kitchen work vanishes at payment | Persist its delivery obligation independently of active preparation. |
 | A revoked user needs to transfer evidence | Signed write-only intake and opaque final acknowledgement. |
-| New references prevent tenant deletion | Tenant and parent cascades and populated two-tenant deletion tests. |
+| New references prevent tenant deletion | Test non-financial cascades and two-tenant rollback with restricted financial allocations. |
 | Browser storage is destroyed externally | Detect enrollment and sequence gaps. Require preparation and manager reconciliation. |
 
 ### Open questions and approval conditions

@@ -63,6 +63,33 @@ it('isolates revisions, idle permissions, retry and audit from other settings an
     expect((await pg.query("select metadata from activity_logs where tenant_id=$1 and entity_type='pos_offline_settings'",[f.a.tenantId])).rows)
       .toEqual([{metadata:expect.objectContaining({previous:5,next:7,reason:body.reason})}])
     expect((await pg.query("select value from settings where tenant_id=$1 and key='ordinary'",[f.a.tenantId])).rows).toEqual([{value:'keep'}])
+    const read=async()=> (await GET(new Request(endpoint,{headers:{host}}))).json()
+    for(const currency of ['KWD','BHD','OMR','SAR','AED','QAR']){
+      await pg.query('update tenants set currency=$2 where id=$1',[f.a.tenantId,currency])
+      const three=['KWD','BHD','OMR'].includes(currency)
+      expect((await read()).credit).toEqual({customerCap:three?'10.000':'100.00',deviceCap:three?'50.000':'500.00',source:'currency_default'})
+    }
+    const credit={customerCap:'0.00',deviceCap:'10.01'}
+    const caps={currency:'QAR',expectedRevision:'1',idleMinutes:undefined,credit}
+    login(f.cashier,f.a.tenantId,'system_manager')
+    expect(await read()).not.toHaveProperty('credit')
+    expect((await put(caps)).status).toBe(403)
+    login(f.waiter,f.a.tenantId,'manager')
+    expect((await put(caps)).status).toBe(403)
+    login(f.cashier,f.a.tenantId,'manager')
+    expect(await read()).not.toHaveProperty('idleMinutes')
+    expect((await put({...caps,idleMinutes:8})).status).toBe(403)
+    for(const customerCap of ['-0.01','0.001','1e2',1,'NaN']){
+      expect((await put({...caps,credit:{...credit,customerCap}})).status).toBeGreaterThanOrEqual(400)
+    }
+    expect((await put({...caps,currency:'KWD',credit:{customerCap:'0.000',deviceCap:'1.000'}})).status).toBe(409)
+    const retry=crypto.randomUUID()
+    expect((await put(caps,retry)).status).toBe(200)
+    expect((await put(caps,retry)).status).toBe(200)
+    expect((await put(caps)).status).toBe(409)
+    expect(await read()).toMatchObject({revision:'2',credit})
+    expect((await pg.query("select metadata from activity_logs where tenant_id=$1 and entity_type='pos_offline_settings' and metadata->>'revision'='2'",[f.a.tenantId])).rows)
+      .toEqual([{metadata:expect.objectContaining({previous:expect.objectContaining({customerCap:'100.00',deviceCap:'500.00'}),next:credit})}])
     host='kitchen-b.test'
     login(f.foreign,f.b.tenantId)
     expect(await (await GET(new Request(endpoint,{headers:{host}}))).json()).toMatchObject({idleMinutes:11,revision:'0'})

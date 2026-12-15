@@ -44,6 +44,8 @@
     "TOO_BIG": "This value is too large.",
     "INVALID_UNION": "The value entered does not match any allowed form.",
     "UNRECOGNIZED_KEYS": "This request contains fields that are not known.",
+    "CUSTOMER_POS_DEFAULT": "Change the default customer on the POS profile before archiving this customer.",
+    "CUSTOMER_OPEN_ORDER": "Complete or cancel the restaurant order before archiving this customer.",
     "CUSTOMER_NOT_FOUND": "Customer not found",
     "CUSTOMER_HAS_DEPENDENCIES": "This customer still has records that depend on it. Remove or reassign them first.",
     "CUSTOMER_PHONE_EXISTS": "A customer with this phone number already exists.",

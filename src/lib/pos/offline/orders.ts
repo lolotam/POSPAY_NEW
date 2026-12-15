@@ -1,5 +1,5 @@
 import {bindCashGuard,lockCashIdentity} from './cash-guard'
-import {and,eq} from 'drizzle-orm'
+import {and,eq,isNull} from 'drizzle-orm'
 import {restaurantOrders,restaurantOrderItems,restaurantTables,customers} from '@/lib/db/schema'
 import {restaurantOrderInsert} from '@/lib/branches/inserts'
 import {scopeOf,requireCompanyScreen,requireBranchAccess} from '@/lib/branches/scope'
@@ -55,6 +55,7 @@ export async function applyOrder(c:Context,input:OrderInput,userId:string,prices
  if(cmd.operation==='kitchen.send'||cmd.operation==='kitchen.handoff')refuse('Kitchen operation requires verified evidence',409)
  await lockBranchTableBills(db,tenantId,branchId)
  let order:Bill
+ let linkingCustomer=false
  if(cmd.operation==='order.create'){
    if(input.restaurantOrderId||input.baseVersion)refuse('Invalid creation')
    const {items, ...header}=cmd.body
@@ -73,6 +74,7 @@ export async function applyOrder(c:Context,input:OrderInput,userId:string,prices
    if(cmd.operation==='order.update'){
      const prior=order
      order={...order,...cmd.body}
+     linkingCustomer=order.customerId!==prior.customerId
      if(order.orderType!=='dine_in')order.tableId=null
      if(prior.tableId!==order.tableId && prior.tableId){requireCompanyScreen(scope);await releaseTable(db,prior)}
    }else if(cmd.operation==='line.add'){
@@ -87,7 +89,7 @@ export async function applyOrder(c:Context,input:OrderInput,userId:string,prices
    }
  }
  if(order.customerId){
-   const [customer]=await db.select({id:customers.id}).from(customers).where(and(eq(customers.tenantId,tenantId),eq(customers.id,order.customerId)))
+   const [customer]=await db.select({id:customers.id}).from(customers).where(and(eq(customers.tenantId,tenantId),eq(customers.id,order.customerId),isNull(customers.archivedAt)))
    if(!customer)refuse('Invalid customer',409)
  }
  if(order.tableId){
@@ -98,7 +100,7 @@ export async function applyOrder(c:Context,input:OrderInput,userId:string,prices
    if(table.currentOrderId!==order.id)await db.update(restaurantTables).set({currentOrderId:order.id,status:'occupied',occupiedAt:new Date()})
      .where(and(eq(restaurantTables.tenantId,tenantId),eq(restaurantTables.id,order.tableId)))
  }
- const {header,lines}=await priceBill(db,order,rules)
+ const {header,lines}=await priceBill(db,order,rules,{linkingCustomer})
  if(!lines.length)refuse('Empty bill',409)
  const {customerId,orderType,tableId,deliveryAddress,deliveryPhone,deliveryNotes}=order
  const [saved]=await db.update(restaurantOrders).set({...header,customerId,orderType,tableId,deliveryAddress,deliveryPhone,deliveryNotes,updatedAt:nextBillVersion})

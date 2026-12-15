@@ -3,7 +3,7 @@ import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { customers, customerCreditTransactions } from '@/lib/db/schema'
-import { eq, desc } from 'drizzle-orm'
+import { eq, desc, and, isNull } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
@@ -44,7 +44,7 @@ export async function GET(
 
       // Get customer with balance (RLS scopes to tenant)
       const customer = await db.query.customers.findFirst({
-        where: eq(customers.id, customerId),
+        where: and(eq(customers.tenantId, session.user.tenantId), eq(customers.id, customerId), isNull(customers.archivedAt)),
       })
 
       if (!customer) {
@@ -52,7 +52,8 @@ export async function GET(
       }
 
       const transactions = await db.query.customerCreditTransactions.findMany({
-        where: eq(customerCreditTransactions.customerId, customerId),
+        where: and(eq(customerCreditTransactions.tenantId, session.user.tenantId),
+          eq(customerCreditTransactions.customerId, customerId)),
         with: {
           createdByUser: { columns: { id: true, fullName: true, email: true, role: true } },
         },
@@ -135,18 +136,18 @@ export async function POST(
         ? transactionAmountStr.slice(1)
         : transactionAmountStr
 
+      const activeCustomer = and(eq(customers.tenantId, session!.user.tenantId),
+        eq(customers.id, customerId), isNull(customers.archivedAt))
       // Create transaction with row-level locking to prevent race conditions
       const result = await db.transaction(async (tx) => {
         // Lock customer row and get current balance (RLS scopes to tenant)
         const [customer] = await tx
           .select()
           .from(customers)
-          .where(eq(customers.id, customerId))
+          .where(activeCustomer)
           .for('update') // Row-level lock prevents concurrent balance modifications
 
-        if (!customer) {
-          throw new Error('Customer not found')
-        }
+        if (!customer) return null
 
         const currentBalanceStr = roundMoney(customer.balance || '0', currency)
 
@@ -170,7 +171,7 @@ export async function POST(
             balance: toDbAmount(newBalanceStr, currency, { integerDigits: 11 }),
             updatedAt: new Date(),
           })
-          .where(eq(customers.id, customerId))
+          .where(activeCustomer)
 
         // Create credit transaction record (manual adjustments cannot forge sale/overpayment references)
         const [transaction] = await tx.insert(customerCreditTransactions).values({
@@ -209,6 +210,8 @@ export async function POST(
         return { transaction, newBalance: newBalanceStr }
       })
 
+      if (!result) return NextResponse.json({ error: 'Customer not found' }, { status: 404 })
+
       // Broadcast the change
       logAndBroadcast(session!.user.tenantId, 'customer', 'updated', customerId)
 
@@ -235,9 +238,6 @@ export async function POST(
     logError('api/customers/[id]/credit', error)
     const message = error instanceof Error ? error.message : 'Failed to add credit'
     // Return specific error messages for known errors
-    if (message === 'Customer not found') {
-      return NextResponse.json({ error: message }, { status: 404 })
-    }
     if (message === 'Insufficient credit balance') {
       return NextResponse.json({ error: message }, { status: 400 })
     }

@@ -3,6 +3,18 @@
     "blocked": "Resolve offline payments before closing the shift."
   },
   "offlineCash": {
+    "methods": "Payment",
+    "terminalId": "Terminal ID",
+    "businessDate": "Terminal business date",
+    "card": "Prepare card",
+    "knet": "Prepare KNET",
+    "useTerminal": "Use the standalone terminal once",
+    "reference": "Transaction reference",
+    "actual": "Actual amount",
+    "approval": "Approval code if shown",
+    "record": "Record terminal result",
+    "unknown": "Result unknown · keep protected",
+    "manual": "Manual verification required. Never enter a card number or PIN.",
     "title": "Cash only",
     "tender": "Cash tendered",
     "change": "Change",

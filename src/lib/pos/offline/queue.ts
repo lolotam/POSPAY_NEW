@@ -1,3 +1,4 @@
+import { terminalBody, terminalPreparation, terminalCapture, type TerminalPreparation, type TerminalCapture, type CaptureProof } from '@/lib/validation/schemas/offline-pos'
 import {cashOnly} from './authority'
 import {partitionKey,read,seal,type Partition,type Envelope} from './crypto'
 import {encode} from './credential'
@@ -11,7 +12,7 @@ export type LocalBill={
  orderType:'dine_in'|'takeaway'|'delivery',items:LocalLine[],protectedAttempt?:boolean,paymentId?:string,tail?:string,tableId?:string,customerId?:string
 }
 export interface QueueContext {
- receiptPrefix?:string,cashEnabled?:boolean,
+ receiptPrefix?:string,cashEnabled?:boolean,terminalMethods?:string[],
  scope:Partition,installationId:string,grantId:string,snapshotId:string,openingId:string,warehouseId:string,
  membershipId:string|null,grant:string,key:CryptoKey,signingKey:CryptoKey,recovery:JsonWebKey,recoveryId:string,
  evidence:object,check:()=>Promise<number>,allowedActions:string[]
@@ -46,7 +47,7 @@ export async function sealCommand(q:QueueContext,command:object){
  }finally{raw.fill(0)}
 }
 export type Command={
- collection?:{receivedAt:string,signature:string},frozen?:FrozenBatch,
+ capture?:CaptureProof, collection?:{receivedAt:string,signature:string},frozen?:FrozenBatch,
  formatVersion:number,actionId:string,idempotencyKey:string,deviceSequence:string,deviceId:string,installationId:string,
  scope:Partition & {openingId:string,warehouseId:string,membershipId:string|null},grantId:string,snapshotId:string,
  clientOrderId:string,restaurantOrderId?:string,baseVersion?:string,origin:string,operation:string,dependsOn:string[],capturedAt:string,
@@ -68,7 +69,8 @@ export async function restore(db:IDBDatabase,q:QueueContext){
 const reservation=Symbol('cash')
 export async function accept(db:IDBDatabase,q:QueueContext,input:LocalBill,operation:string,body:object,confirmation?:string,token?:typeof reservation){
  const cash=operation==='sale.create'
- if(cash&&token!==reservation)throw Error('Cash preparation required')
+ const protectedPayment=cash||operation==='payment.verify'
+ if(protectedPayment&&token!==reservation)throw Error('Cash preparation required')
  const linked=operation==='order.complete'&&!!confirmation&&confirmation===(input.paymentId??input.tail)
  if(!q.allowedActions.includes(operation)||(input.protectedAttempt&&!linked&&operation!=='kitchen.handoff')||!await q.check())throw Error('Unavailable')
  const partition=partitionKey(q.scope),installation=[q.scope.tenantId,q.installationId]
@@ -99,9 +101,9 @@ export async function accept(db:IDBDatabase,q:QueueContext,input:LocalBill,opera
    baseVersion:input.confirmedVersion,origin:globalThis.navigator?.onLine?'online':'offline',operation,
    dependsOn:input.tail?[confirmation??input.tail]:[],capturedAt:new Date().toISOString(),body,evidence:q.evidence}
  const commandDigest=await hashRecord(draft)
- const batch=operation==='kitchen.send'?body as LocalBatch:cash?(body as CashPreparation).automatic:undefined
+ const batch=operation==='kitchen.send'?body as LocalBatch:protectedPayment?(body as CashPreparation).automatic:undefined
  const command={...draft,...(batch?{frozen:await freezeBatch(batch,q.signingKey)}:{}),commandDigest,deviceProof:await signRecord(q.signingKey,commandDigest)}
- const next={...input,...(cash?{paymentId:actionId}:{}),...(linked||operation==='sale.create'?{protectedAttempt:true}:{}),localRevision:input.localRevision+1,tail:actionId}
+ const next={...input,...(protectedPayment?{paymentId:actionId}:{}),...(linked||protectedPayment?{protectedAttempt:true}:{}),localRevision:input.localRevision+1,tail:actionId}
  const [record,projection,recoveryEnvelope]=await Promise.all([seal(q.scope,'action:'+actionId,q.key,JSON.stringify(command)),
    seal(q.scope,'bill:'+input.clientOrderId,q.key,JSON.stringify(next)),sealCommand(q,command)])
  const size=record.bytes.byteLength+projection.bytes.byteLength+bytes(JSON.stringify(recoveryEnvelope)).length
@@ -109,7 +111,7 @@ export async function accept(db:IDBDatabase,q:QueueContext,input:LocalBill,opera
  const free=estimate?Math.floor((estimate.quota??0)-(estimate.usage??0)):Number.MAX_SAFE_INTEGER
  checkBudget(0,(prior.bytes??0)+size,record.bytes.byteLength,free,(prior.count??0)+1)
  if(!await q.check())throw Error('Expired')
- const moneyOpening=cash?await openingMarker(q.openingId):undefined
+ const moneyOpening=protectedPayment?await openingMarker(q.openingId):undefined
  const write=db.transaction(['installation','actions','bills','authority'],'readwrite',{durability:'strict'})
  const done=completed(write)
  const current=write.objectStore('installation').get(installation)
@@ -119,7 +121,7 @@ export async function accept(db:IDBDatabase,q:QueueContext,input:LocalBill,opera
    if(row?.revision!==prior.revision || row.writerLease?.until>Date.now() || authority.result?.snapshotId!==q.snapshotId || authority.result.suspended)return write.abort()
    try{
      if(linked)write.objectStore('actions').put({...dependency,state:'confirmed',settledSnapshot:q.snapshotId},[...partition,confirmation!])
-     write.objectStore('actions').add({record,recoveryEnvelope,moneyOpening,id:actionId,state:cash?'prepared_uncertain':'queued'},[...partition,actionId])
+     write.objectStore('actions').add({record,recoveryEnvelope,moneyOpening,id:actionId,state:protectedPayment?'prepared_uncertain':'queued'},[...partition,actionId])
      write.objectStore('bills').put({record:projection,id:input.clientOrderId,revision:next.localRevision,tail:actionId},billId)
      write.objectStore('installation').put({...row,revision:row.revision+1,counters:{...row.counters,device:sequence,receipt},bytes:(row.bytes??0)+size,count:(row.count??0)+1},installation)
    }catch{write.abort()}
@@ -168,7 +170,10 @@ export function submitPortions(bill:LocalBill){
  const submittedAt=new Date().toISOString()
  const batch:LocalBatch={batchId:crypto.randomUUID(),clientOrderId:bill.clientOrderId,orderType:bill.orderType,submittedAt,
    tableName:bill.tableName,serverName:bill.serverName,items,history:[{revision:1,disposition:'unspecified',reportedAt:submittedAt}]}
- return {batch,bill:{...bill,items:bill.items.map(i=>({...i,sentQuantity:i.quantity})),batches:[...bill.batches??[],batch]}}
+ return {batch,bill:withBatch(bill,batch)}
+}
+function withBatch(bill:LocalBill,batch:LocalBatch):LocalBill{
+ return {...bill,items:bill.items.map(i=>({...i,sentQuantity:i.quantity})),batches:[...bill.batches??[],batch]}
 }
 export function disposition(batch:LocalBatch,state:Handoff):LocalBatch{
  return {...batch,history:[...batch.history,{revision:batch.history.length+1,reportedAt:new Date().toISOString(),disposition:state}]}
@@ -215,6 +220,39 @@ export function interruptCash(q:QueueContext,id:string){collecting.get(q)?.delet
 export function automaticBatch(bill:LocalBill){
  if(bill.items.some(i=>i.quantity>(i.sentQuantity??0)))return submitPortions(bill).batch
 }
+export async function prepareTerminal(db:IDBDatabase,q:QueueContext,input:LocalBill,facts:TerminalPreparation,
+ checkout?:ReturnType<typeof import('./cash').quoteBill>['request']){
+ const prepared=terminalPreparation.parse(facts)
+ if(!input.items.length||input.customerId||input.protectedAttempt||!q.terminalMethods?.includes(facts.method)||
+    !q.allowedActions.includes('order.complete')||!await q.check())throw Error('Unavailable')
+ const request=checkout?{...checkout,payments:[],warehouseId:q.warehouseId,posOpeningEntryId:q.openingId}:undefined
+ const body=terminalBody.parse({...prepared,request,automatic:automaticBatch(input)})
+ if(request&&request.total!==prepared.amount)throw Error('Invalid terminal total')
+ const bill=await accept(db,q,input,'payment.verify',body,undefined,reservation)
+ const active=collecting.get(q)??new Set<string>()
+ active.add(bill.tail)
+ collecting.set(q,active)
+ return bill
+}
+
+export async function confirmTerminal(db:IDBDatabase,q:QueueContext,id:string,input:TerminalCapture){
+ const facts=terminalCapture.parse(input)
+ if(!activePreparation(q,id)||!q.allowedActions.includes('payment.verify')||!await q.check())throw Error('Unavailable')
+ const partition=partitionKey(q.scope),installation=[q.scope.tenantId,q.installationId],key=[...partition,id]
+ const tx=db.transaction(['installation','actions'])
+ const [prior,old]=await Promise.all([requestValue(tx.objectStore('installation').get(installation)),
+   requestValue<Stored>(tx.objectStore('actions').get(key))])
+ if(old?.state!=='prepared_uncertain'||old.manifest)throw Error('Unavailable')
+ const command:Command=JSON.parse(await read(q.scope,'action:'+id,q.key,old.record))
+ if(command.actionId!==id||command.operation!=='payment.verify'||command.scope.openingId!==q.openingId||
+    command.grantId!==q.grantId||command.snapshotId!==q.snapshotId)throw Error('Register changed')
+ const evidence={...facts,capturedAt:new Date().toISOString()}
+ const signature=await signRecord(q.signingKey,await hashRecord({commandDigest:command.commandDigest,...evidence}))
+ const confirmed={...command,capture:{...evidence,signature}}
+ await commitPayment(db,q,prior,confirmed)
+ return confirmed
+}
+
 export async function prepareCash(db:IDBDatabase,q:QueueContext,input:LocalBill,quote:CashQuote){
  if(input.customerId||!q.allowedActions.includes('order.complete')||!cashOnly(quote.request)||!q.receiptPrefix||!q.cashEnabled||!input.items.length||input.protectedAttempt||!await q.check())throw Error('Unavailable')
  const request={...quote.request,warehouseId:q.warehouseId,posOpeningEntryId:q.openingId}
@@ -241,40 +279,50 @@ export async function confirmCash(db:IDBDatabase,q:QueueContext,id:string){
  const command:Command=JSON.parse(await read(q.scope,'action:'+id,q.key,old.record))
  if(command.actionId!==id||command.operation!=='sale.create'||command.scope.openingId!==q.openingId||command.grantId!==q.grantId)throw Error('Register changed')
  const body=command.body as CashPreparation
- const billKey=[...partition,command.clientOrderId]
- const saved=await requestValue(db.transaction('bills').objectStore('bills').get(billKey))
- if(saved.tail!==id)throw Error('Stale payment')
- const bill:LocalBill=JSON.parse(await read(q.scope,'bill:'+command.clientOrderId,q.key,saved.record))
  const receivedAt=new Date().toISOString()
  const signature=await signRecord(q.signingKey,await hashRecord({commandDigest:command.commandDigest,receivedAt}))
  const confirmed={...command,collection:{receivedAt,signature}}
- const next={...bill,...(body.automatic?{
-   batches:[...bill.batches??[],body.automatic],items:bill.items.map(i=>({...i,sentQuantity:i.quantity}))
- }:{}),localRevision:bill.localRevision+1}
- const ref=body.offlineReceiptNo
- const receipt={...body,actionId:id,receiptReference:ref,capturedAt:receivedAt,clientOrderId:bill.clientOrderId,status:'received'}
+ const receipt={...body,actionId:id,receiptReference:body.offlineReceiptNo,capturedAt:receivedAt,clientOrderId:command.clientOrderId,status:'received'}
+ return commitPayment(db,q,prior,confirmed,receipt)
+}
+
+// Commit the signed evidence and the exact reserved ticket as one local change.
+// Only a cash collection also owns a paid receipt.
+async function commitPayment(db:IDBDatabase,q:QueueContext,prior:{revision:number,bytes?:number,count:number},
+ confirmed:Command,receipt?:{receiptReference:string}){
+ const {actionId:id,clientOrderId}=confirmed
+ const partition=partitionKey(q.scope),installation=[q.scope.tenantId,q.installationId],actionKey=[...partition,id]
+ const billKey=[...partition,clientOrderId]
+ const saved=await requestValue(db.transaction('bills').objectStore('bills').get(billKey))
+ if(saved?.tail!==id)throw Error('Stale payment')
+ const bill:LocalBill=JSON.parse(await read(q.scope,'bill:'+clientOrderId,q.key,saved.record))
+ const {automatic}=confirmed.body as {automatic?:LocalBatch}
+ const next={...(automatic?withBatch(bill,automatic):bill),localRevision:bill.localRevision+1}
+ const ref=receipt?.receiptReference
  const [record,projection,document,recoveryEnvelope]=await Promise.all([
    seal(q.scope,'action:'+id,q.key,JSON.stringify(confirmed)),seal(q.scope,'bill:'+bill.clientOrderId,q.key,JSON.stringify(next)),
-   seal(q.scope,'receipt:'+ref,q.key,JSON.stringify(receipt)),sealCommand(q,confirmed)])
- const size=record.bytes.byteLength+projection.bytes.byteLength+document.bytes.byteLength+bytes(JSON.stringify(recoveryEnvelope)).length
+   receipt?seal(q.scope,'receipt:'+ref,q.key,JSON.stringify(receipt)):undefined,sealCommand(q,confirmed)])
+ const size=record.bytes.byteLength+projection.bytes.byteLength+(document?.bytes.byteLength??0)+bytes(JSON.stringify(recoveryEnvelope)).length
  const estimate=await globalThis.navigator?.storage?.estimate()
  checkBudget(0,(prior.bytes??0)+size,record.bytes.byteLength,estimate?Math.floor((estimate.quota??0)-(estimate.usage??0)):Number.MAX_SAFE_INTEGER,prior.count)
  if(!activePreparation(q,id)||!await q.check())throw Error('Expired')
- const write=db.transaction(['installation','actions','bills','receipts','authority'],'readwrite',{durability:'strict'})
+ const stores=['installation','actions','bills','authority']
+ if(receipt)stores.push('receipts')
+ const write=db.transaction(stores,'readwrite',{durability:'strict'})
  const done=completed(write)
  const current=write.objectStore('installation').get(installation)
  const action=write.objectStore('actions').get(actionKey)
  const guard=write.objectStore('bills').get(billKey)
- const exists=write.objectStore('receipts').get([...partition,ref])
+ const exists=ref?write.objectStore('receipts').get([...partition,ref]):undefined
  const authority=write.objectStore('authority').get(partition)
  authority.onsuccess=()=>{
    const row=current.result
-   if(row?.revision!==prior.revision||row.writerLease?.until>Date.now()||action.result?.state!=='prepared_uncertain'||exists.result||
+   if(row?.revision!==prior.revision||row.writerLease?.until>Date.now()||action.result?.state!=='prepared_uncertain'||action.result.manifest||exists?.result||
       guard.result?.revision!==saved.revision||authority.result?.snapshotId!==q.snapshotId||authority.result.suspended)return write.abort()
    try{
      write.objectStore('actions').put({...action.result,id,state:'queued',record,recoveryEnvelope},actionKey)
      write.objectStore('bills').put({...saved,revision:next.localRevision,record:projection},billKey)
-     write.objectStore('receipts').put({id:ref,record:document,state:'original'},[...partition,ref])
+     if(ref&&document)write.objectStore('receipts').put({id:ref,record:document,state:'original'},[...partition,ref])
      write.objectStore('installation').put({...row,revision:row.revision+1,bytes:(row.bytes??0)+size},installation)
    }catch{write.abort()}
  }

@@ -177,7 +177,7 @@ export async function enroll(c:Context,request:Request,input:z.infer<typeof enro
 export async function revokeBindings(c:Context,id:string,revokedAt:Date,revocationReason:string){
   await c.db.update(credentials).set({revokedAt}).where(and(eq(credentials.tenantId,c.tenantId),
     eq(credentials.deviceId,id),isNull(credentials.revokedAt)))
-  await c.db.update(grants).set({revokedAt,revocationReason}).where(and(eq(grants.tenantId,c.tenantId),
+  await c.db.update(grants).set({revokedAt,revokedBy:c.userId,revocationReason}).where(and(eq(grants.tenantId,c.tenantId),
     eq(grants.deviceId,id),isNull(grants.revokedAt)))
 }
 
@@ -188,6 +188,7 @@ export async function retire(c:Context,request:Request,id:string,input:z.infer<t
   return retry(c,request,'branchId' in input?'offline.move':'offline.revoke',old.branchId,{id,input},async()=>{
     if(old.revokedAt || old.grantVersion!==input.expectedGrantVersion)return fail(409)
     if('branchId' in input){
+      if(old.activeGenerationId)return fail(409,'CREDIT_RECONCILIATION_REQUIRED')
       if(old.storageGap || input.branchId===old.branchId)return fail(409)
       await consume(c,input,'prepare',old)
     }

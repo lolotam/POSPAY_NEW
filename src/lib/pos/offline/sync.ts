@@ -78,19 +78,33 @@ export function pendingBatch(actions:Pending[]){
  return ready
 }
 export async function record(db:IDBDatabase,q:QueueContext,rows:Result[],manifests?:Map<string,Envelope>,revisions?:Map<string,number>){
- if(rows.some(r=>['confirmed','replayed'].includes(r.outcome))){
+ const releases=new Map<string,{id:string,revision:number,record:Envelope}>()
+ if(rows.some(r=>['confirmed','replayed','resolved'].includes(r.outcome))){
    const saved=await restore(db,q)
    for(const r of rows){
-     const payment=saved.actions.find(a=>a.actionId===r.actionId&&a.operation==='sale.create'&&a.state!=='confirmed')
-     if(!payment||!['confirmed','replayed'].includes(r.outcome))continue
+     const payment=saved.actions.find(a=>a.actionId===r.actionId&&(a.operation==='sale.create'||a.operation==='payment.verify')&&a.state!=='confirmed')
+     if(!payment)continue
      const bill=saved.bills.find(b=>(b.paymentId??b.tail)===payment.actionId)
+     // A terminal decline resolves the action without posting a sale or its
+     // automatic batch. Undo only that reservation, never a prior kitchen send.
+     if(r.outcome==='resolved'&&!r.saleId&&payment.operation==='payment.verify'){
+       const batch=bill?.batches?.find(b=>b.batchId===payment.frozen?.batchId)
+       if(!bill||!batch)continue
+       const reserved=new Map(batch.items.map(i=>[i.restaurantOrderItemId,i.quantity]))
+       const next={...bill,localRevision:bill.localRevision+1,batches:bill.batches!.filter(b=>b!==batch),
+         items:bill.items.map(i=>reserved.has(i.id)?{...i,sentQuantity:i.quantity-reserved.get(i.id)!}:i)}
+       releases.set(payment.actionId,{id:bill.clientOrderId,revision:bill.localRevision,
+         record:await seal(q.scope,'bill:'+bill.clientOrderId,q.key,JSON.stringify(next))})
+       continue
+     }
+     if(!['confirmed','replayed'].includes(r.outcome))continue
      if(!bill||!r.saleId||!r.restaurantOrderId||!r.updatedAt||!Number.isFinite(Date.parse(r.updatedAt))||
         (bill.restaurantOrderId&&bill.restaurantOrderId!==r.restaurantOrderId))throw Error('Unproven settlement')
      await accept(db,q,{...bill,restaurantOrderId:r.restaurantOrderId,confirmedVersion:r.updatedAt},'order.complete',
        {saleId:r.saleId,status:'completed',skipSaleCreation:true,expectedUpdatedAt:r.updatedAt},payment.actionId)
    }
  }
- const tx=db.transaction(revisions?['actions','bills']:['actions'],'readwrite',{durability:'strict'})
+ const tx=db.transaction(revisions||releases.size?['actions','bills']:['actions'],'readwrite',{durability:'strict'})
  // A new handoff between signing and publication invalidates the whole freeze.
  for(const [id,revision] of revisions??[]){
    const check=tx.objectStore('bills').get([...partitionKey(q.scope),id])
@@ -103,6 +117,16 @@ export async function record(db:IDBDatabase,q:QueueContext,rows:Result[],manifes
    get.onsuccess=()=>{
      const old:Stored=get.result
      if(!old||old.state==='confirmed'||old.state==='resolved')return
+     const release=releases.get(row.actionId)
+     if(release){
+       const bills=tx.objectStore('bills')
+       const billKey=[...partitionKey(q.scope),release.id]
+       const bill=bills.get(billKey)
+       bill.onsuccess=()=>{
+         if(bill.result?.revision!==release.revision)return tx.abort()
+         bills.put({...bill.result,revision:release.revision+1,record:release.record},billKey)
+       }
+     }
      store.put({...old,settledSnapshot:['confirmed','resolved','replayed'].includes(row.outcome)?q.snapshotId:undefined,manifest:old.manifest??manifests?.get(row.actionId),state:row.outcome==='replayed'?'confirmed':row.outcome,reason:row.reason??undefined},key)
    }
  }

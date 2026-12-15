@@ -78,6 +78,13 @@ const UNCOVERED_BASELINE = [
   'payment_terms_templates.payment_terms_templates_tenant_id_fkey->tenants',
   'payroll_runs.payroll_runs_tenant_id_fkey->tenants',
   'period_closing_vouchers.period_closing_vouchers_tenant_id_fkey->tenants',
+  // DT-OFFLINE-CREDIT: tenant erasure fails closed (RESTRICT, full rollback) for tenants with offline credit allocations; follow-up ticket
+  'pos_offline_credit_allocations.offline_credit_archiver_fk->users',
+  'pos_offline_credit_allocations.offline_credit_customer_fk->customers',
+  'pos_offline_credit_allocations.offline_credit_device_fk->pos_offline_devices',
+  'pos_offline_credit_allocations.offline_credit_grant_fk->pos_offline_grants',
+  'pos_offline_credit_allocations.offline_credit_tenant_fk->tenants',
+  'pos_offline_credit_allocations.offline_credit_user_fk->users',
   'print_templates.print_templates_tenant_id_fkey->tenants',
   'recipe_ingredients.recipe_ingredients_ingredient_item_id_fkey->items',
   'recipe_ingredients.recipe_ingredients_tenant_id_fkey->tenants',

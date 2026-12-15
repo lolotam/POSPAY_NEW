@@ -26,15 +26,15 @@ export async function commandsFor<T extends Seed & {pg:Awaited<ReturnType<typeof
  const pg={query:(text:string,values:unknown[])=>'exec' in db?db.query(text,values):db.query(text,values)}
  const scope={tenantId:f.a.tenantId,branchId:op.branchId,deviceId,posProfileId:op.posProfileId,openingId:op.id,
    userId:f.cashier,membershipId:null,warehouseId:op.warehouseId,activityId:((await pg.query('select activity_id id from branches where tenant_id=$1 and id=$2',[op.tenantId,op.branchId])).rows[0] as {id:string}).id}
- const actions=['order.create','order.update','line.add','line.update','line.remove','kitchen.send','kitchen.handoff','sale.create','order.complete']
+ const actions=['order.create','order.update','line.add','line.update','line.remove','kitchen.send','kitchen.handoff','sale.create','order.complete','payment.verify']
  const now=Math.floor(Date.now()/1000)
  const token=signed(origin,'offline-pos',{...scope,jti:grantId,deviceId,installationId,grantVersion:1,deviceKeyThumbprint:key.keyThumbprint,iat:now,exp:now+86400,allowedActions:actions}).token
  const hash=(s:string)=>createHash('sha256').update(s).digest('hex')
  await pg.query(`with c as (insert into pos_offline_credentials(tenant_id,branch_id,device_id,user_id,credential_id,public_key,algorithm,user_handle,rp_id,origin)
-   select tenant_id,branch_id,id,enrolled_by,id::text,'x',-7,'h','kitchen-a.test',$1 from pos_offline_devices where tenant_id=$2 and id=$3 returning *)
+   select tenant_id,branch_id,id,enrolled_by,id::text,'x',-7,'h',$7,$1 from pos_offline_devices where tenant_id=$2 and id=$3 returning *)
    insert into pos_offline_grants(id,tenant_id,branch_id,device_id,user_id,credential_id,credential_version,grant_version,signing_key_id,grant_digest,permissions,idle_minutes,expires_at)
    select $4,tenant_id,branch_id,device_id,user_id,id,1,1,'current',$5,$6,5,now()+interval '24 hours' from c`,
-   [origin,scope.tenantId,deviceId,grantId,hash(token),JSON.stringify(actions)])
+   [origin,scope.tenantId,deviceId,grantId,hash(token),JSON.stringify(actions),new URL(origin).hostname])
  await pg.query('update items set selling_price=$1 where tenant_id=$2 and id=$3',[price,scope.tenantId,f.a1.line.itemId])
  const response=await call(snapshot,{deviceId,grantId,grant:token,openingId:op.id,...await prove(key,{deviceId,purpose:'prepare'})})
  if(!response.ok)throw Error(await response.text())

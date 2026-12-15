@@ -9,7 +9,7 @@ import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { users, sales, restaurantOrders, restaurantOrderItems, restaurantTables, customers, posOpeningEntries } from '@/lib/db/schema'
-import { inArray, ne, eq, and, desc, sql, or, ilike, gte, lte } from 'drizzle-orm'
+import { isNull, inArray, ne, eq, and, desc, sql, or, ilike, gte, lte } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
@@ -205,6 +205,7 @@ export async function POST(request: NextRequest) {
           where: and(
             eq(customers.id, customerId),
             eq(customers.tenantId, session.user.tenantId),
+            isNull(customers.archivedAt),
           ),
         })
         if (!customer) {

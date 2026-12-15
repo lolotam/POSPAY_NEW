@@ -1,5 +1,5 @@
 import {checkKitchenDuration} from './kitchen-duration'
-﻿import { and, asc, eq, gt, inArray, sql } from 'drizzle-orm'
+﻿import { and, asc, eq, gt, inArray, isNull, sql } from 'drizzle-orm'
 import { NextResponse } from 'next/server'
 import { withTenant } from '@/lib/db'
 import type { TenantDb, TenantSessionContext } from '@/lib/db/tenant-context'
@@ -105,7 +105,8 @@ async function validateTaxReferences(db: TenantDb, tenantId: string, lines: Bill
     components.some(row => !row.component || row.accountId !== row.account)) refuse('Invalid tax template')
 }
 
-export async function priceBill(db: TenantDb, order: Bill, profile?: PosProfileRules | null) {
+export async function priceBill(db: TenantDb, order: Bill, profile?: PosProfileRules | null,
+  options?: { linkingCustomer: boolean }) {
   const { tenantId } = order
   const currency = await getTenantCurrency(db, tenantId)
   const lines = await db.select().from(restaurantOrderItems).where(and(
@@ -115,8 +116,11 @@ export async function priceBill(db: TenantDb, order: Bill, profile?: PosProfileR
   await validateTaxReferences(db, tenantId, lines)
   let taxExempt = false
   if (order.customerId) {
-    const [customer] = await db.select({ exempt: customers.taxExempt }).from(customers)
-      .where(and(eq(customers.tenantId, tenantId), eq(customers.id, order.customerId)))
+    // A new order already holds the FK lock. Protect a changed association
+    // until its header write, leaving settlement's customer lock to the sale.
+    const eligible = db.select({ exempt: customers.taxExempt }).from(customers)
+      .where(and(eq(customers.tenantId, tenantId), eq(customers.id, order.customerId), isNull(customers.archivedAt)))
+    const [customer] = await (options?.linkingCustomer ? eligible.for('key share') : eligible)
     if (!customer) refuse('Customer not found', 404)
     taxExempt = !!customer.exempt
   }

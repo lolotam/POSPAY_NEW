@@ -96,3 +96,47 @@ it('keeps read-only cases visible without offering a reason form',async()=>{
    expect(screen.queryByLabelText('Reason')).toBeNull()
  }finally{global.fetch=prior}
 })
+
+it('keeps terminal references as text and exposes only a report-backed decline',async()=>{
+ const prior=global.fetch
+ const user=userEvent.setup()
+ const fetcher=jest.fn().mockResolvedValue({ok:true,json:async()=>({results:[{id:'case',actionId:'a',revision:2,
+   terminalId:'K01',terminalReference:'000042',terminalMatchState:'matched_declined',terminalMethod:'knet',
+   terminalReportEventId:'report',originalAmount:'2.500',currency:'KWD',decisions:['verify_payment']}]})})
+ global.fetch=fetcher
+ try{
+   render(<OfflineReview branchId="branch" locale="en"/>)
+   await user.click(screen.getByText('Review orders'))
+   await user.type(await screen.findByRole('textbox',{name:'Terminal reference'}),'000042')
+   expect(fetcher.mock.calls.at(-1)[0]).toContain('terminalReference=000042')
+   expect(await screen.findByText('000042')).toBeVisible()
+   expect(screen.queryByText('Reject')).toBeNull()
+   const release=screen.getByRole('button',{name:'Release declined attempt'})
+   expect(release).toBeDisabled()
+   await user.type(screen.getByRole('textbox',{name:/reason/i}),'Report checked')
+   await user.click(release)
+   const post=fetcher.mock.calls.find(([url])=>url.endsWith('/verify-payment'))
+   expect(JSON.parse(post[1].body)).toMatchObject({reportEventId:'report',reference:'000042',outcome:'declined',expectedReviewVersion:'2'})
+ }finally{global.fetch=prior}
+})
+
+it('submits only explicitly confirmed report coverage and current revisions',async()=>{
+ const prior=global.fetch
+ const user=userEvent.setup()
+ const fetcher=jest.fn().mockResolvedValue({ok:true,json:async()=>({results:[{id:'case',actionId:'a',revision:2,decisions:[],
+   terminalId:'K01',terminalBusinessDate:'2026-12-12',receivedAt:'2026-12-12T15:00:00Z',terminalMatchState:'awaiting_report'}]})})
+ global.fetch=fetcher
+ try{
+   render(<OfflineReview branchId="branch" locale="en"/>)
+   await user.click(screen.getByText('Review orders'))
+   await user.click(await screen.findByText('Review terminal report'))
+   const submit=screen.getByRole('button',{name:'Confirm complete coverage'})
+   expect(submit).toBeDisabled()
+   for(const [name,value] of [['Terminal ID','K01'],['Business date','2026-12-12'],['Report reference','0009'],['Coverage from','2026-12-12T00:00:00Z'],['Coverage to','2026-12-13T00:00:00Z'],['Reason','No entries']]){
+     await user.type(screen.getByLabelText(name),value)
+   }
+   await user.click(submit)
+   const post=fetcher.mock.calls.find(([url])=>url.endsWith('/terminal-reports'))
+   expect(JSON.parse(post[1].body)).toMatchObject({reportReference:'0009',completeCoverageConfirmed:true,entries:[],reviews:[{reviewId:'case',expectedReviewVersion:'2'}]})
+ }finally{global.fetch=prior}
+})

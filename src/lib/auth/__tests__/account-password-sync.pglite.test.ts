@@ -79,7 +79,12 @@ const USER_B_T1_ID = '33333333-3333-4333-8333-444444444444'
 const MISSING_ACCOUNT_ID = '99999999-9999-4999-8999-999999999999'
 
 describe('account password sync & account active status (PGlite)', () => {
+  const previousProcessor = globalThis.__userScopeChangedProcessor
+  const onScopeChange = jest.fn()
+
   beforeAll(async () => {
+    // Handle notifications in process instead of leaving HTTP requests pending at teardown.
+    globalThis.__userScopeChangedProcessor = onScopeChange
     pglite = new PGlite()
 
     const fakeClient = {
@@ -144,6 +149,7 @@ describe('account password sync & account active status (PGlite)', () => {
   }, 240_000)
 
   afterAll(async () => {
+    globalThis.__userScopeChangedProcessor = previousProcessor
     if (pglite) {
       await pglite.close()
     }
@@ -257,6 +263,9 @@ describe('account password sync & account active status (PGlite)', () => {
     expect(userAT1.passwordChangedAt?.getTime()).toBe(changedAt.getTime())
     expect(userAT2.passwordHash).toBe('new-synced-hash')
     expect(userAT2.passwordChangedAt?.getTime()).toBe(changedAt.getTime())
+    expect(onScopeChange).toHaveBeenCalledTimes(2)
+    expect(onScopeChange).toHaveBeenCalledWith({ tenantId: TENANT_1_ID, userId: USER_A_T1_ID, kind: 'disconnect' })
+    expect(onScopeChange).toHaveBeenCalledWith({ tenantId: TENANT_2_ID, userId: USER_A_T2_ID, kind: 'disconnect' })
   })
 
   it('setAccountPassword leaves staff-only user with same email and account B user untouched', async () => {
