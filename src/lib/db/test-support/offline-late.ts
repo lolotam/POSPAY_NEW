@@ -1,3 +1,4 @@
+import {fromMinor} from '@/lib/money'
 import {cashBill,attempt} from './offline-cash'
 import {login,call} from './offline-fixture'
 import type {commands} from './offline-commands'
@@ -12,7 +13,7 @@ export async function lateCash(f:Awaited<ReturnType<typeof commands>>,counted='4
  const tender={method:'cash',amount:'5.000'}
  const command=f.make(2,{...common,origin:'online',operation:'sale.create',body:{...body,amount:'4.750',cashRetained:'4.750',
    cashTendered:'5.000',change:'0.250',request:{...request,subtotal:'4.750',total:'4.750',payments:[tender],
-     cartItems:[{...request.cartItems[0],unitPrice:'2.375',total:'4.750'}]}}})
+     cartItems:[{...request.cartItems[0],unitPrice:fromMinor(BigInt(2375),'KWD'),total:'4.750'}]}}})
  const id=scope.openingId
  const res=await close(closeRequest(id,addMoney('100',counted,'KWD')),{params:Promise.resolve({id})})
  const data=await res.json()

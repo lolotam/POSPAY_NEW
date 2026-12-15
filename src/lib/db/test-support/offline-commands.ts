@@ -1,3 +1,4 @@
+import {fromMinor} from '@/lib/money'
 jest.mock('@/lib/websocket/broadcast',()=>({broadcastChange:jest.fn(),logAndBroadcast:jest.fn()}))
 import {createHash,generateKeyPairSync,sign} from 'node:crypto'
 import {setup,enroll,pair,prove,call,origin} from './offline-fixture'
@@ -5,11 +6,11 @@ import {signed} from '@/lib/pos/offline/signing'
 import {POST as snapshot} from '@/app/api/pos/offline/snapshot/route'
 import {canonical,type Command} from '@/lib/pos/offline/queue'
 
-export async function commands(price='1.250'){
+export async function commands(price=fromMinor(BigInt(1250),'KWD')){
  return commandsFor(await setup(),price)
 }
 type Seed=Omit<Awaited<ReturnType<typeof setup>>,'pg'>
-export async function commandsFor<T extends Seed & {pg:Awaited<ReturnType<typeof setup>>['pg']|import('pg').Pool}>(f:T,price='1.250',signer=pair()){
+export async function commandsFor<T extends Seed & {pg:Awaited<ReturnType<typeof setup>>['pg']|import('pg').Pool}>(f:T,price=fromMinor(BigInt(1250),'KWD'),signer=pair()){
  const key=pair(),server=signer,rsa=generateKeyPairSync('rsa',{modulusLength:2048})
  process.env.POS_OFFLINE_SIGNING_ID='current'
  process.env.POS_OFFLINE_SIGNING_KEY=server.privateKey.export({format:'pem',type:'pkcs8'}).toString()

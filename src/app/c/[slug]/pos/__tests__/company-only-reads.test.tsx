@@ -53,6 +53,7 @@ jest.mock('@/components/pos/WeightInputModal', () => ({ WeightInputModal: () => 
 jest.mock('@/components/pos/SerialPickerModal', () => ({ SerialPickerModal: () => null }))
 jest.mock('@/components/pos/ModifierPickerModal', () => ({ ModifierPickerModal: () => null }))
 jest.mock('@/components/pos/RegisterLayout', () => ({
+  ...jest.requireActual('@/components/pos/RegisterLayout'),
   RegisterLayout: ({ products, cart }: { products: React.ReactNode; cart: React.ReactNode }) => (
     <div data-testid="register-layout">
       {products}

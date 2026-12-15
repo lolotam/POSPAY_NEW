@@ -26,7 +26,7 @@ export async function cashBill(f:Awaited<ReturnType<typeof commandsFor>>,index=1
  const order=await (await submit(parent)).json()
  const item=order.items[0]
  const request={restaurantOrderId:order.id,expectedUpdatedAt:order.updatedAt,orderType:'takeaway',warehouseId:f.scope.warehouseId,posOpeningEntryId:f.scope.openingId,
-   cartItems:[{restaurantOrderItemId:item.id,itemId:item.itemId,name:item.itemName,quantity:2,unitPrice:'1.250',total:'2.500',modifiers:[],discount:'0.000',taxAmount:'0.000'}],
+   cartItems:[{restaurantOrderItemId:item.id,itemId:item.itemId,name:item.itemName,quantity:2,unitPrice:f.line.unitPrice,total:'2.500',modifiers:[],discount:'0.000',taxAmount:'0.000'}],
    total:'2.500',subtotal:'2.500',discount:'0.000',tax:'0.000',tipAmount:'0.000',payments:[{method:'cash',amount:'3.000'}]}
  const {receipt_prefix:prefix}=(await query('select receipt_prefix from pos_offline_devices where tenant_id=$1 and id=$2',[f.scope.tenantId,f.deviceId])).rows[0] as {receipt_prefix:string}
  const body={request,currency:'KWD',amount:'2.500',cashRetained:'2.500',cashTendered:'3.000',change:'0.500',status:'received',

@@ -151,6 +151,23 @@ describe('CompanyLoginPage', () => {
     consoleErrorSpy.mockRestore()
   })
 
+  it('includes the registered device for explicit offline sign-in', async () => {
+    currentSearchParams = new URLSearchParams('offline=1')
+    localStorage.setItem('pospay-register:acme', 'register-a')
+    try {
+      mockSignIn.mockResolvedValue({ error: 'CredentialsSignin' })
+      const user = userEvent.setup({ delay: null })
+      await renderLoginPage()
+      await user.type(await screen.findByLabelText('Email Address'), 'staff@acme.test')
+      await user.type(screen.getByLabelText('Password'), 'secret123')
+      await user.click(screen.getByRole('button', { name: 'Sign In' }))
+      await waitFor(() => expect(mockSignIn).toHaveBeenCalledWith('credentials',
+        expect.objectContaining({ tenantSlug: 'acme', offlineDeviceId: 'register-a' })))
+    } finally {
+      localStorage.removeItem('pospay-register:acme')
+    }
+  })
+
   it('shows error alert when signIn returns an error or rejects', async () => {
     const user = userEvent.setup({ delay: null })
     mockSignIn.mockResolvedValueOnce({ error: 'CredentialsSignin' })

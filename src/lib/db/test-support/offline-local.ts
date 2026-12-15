@@ -1,3 +1,4 @@
+import {fromMinor} from '@/lib/money'
 import { openStore } from '@/lib/pos/offline/store'
 import { createVault,installationKey,personalKey,partitionKey } from '@/lib/pos/offline/crypto'
 export async function localRegister(){
@@ -12,6 +13,6 @@ export async function localRegister(){
  const tx=db.transaction(['installation','authority'],'readwrite')
  tx.objectStore('installation').put({deviceId:scope.deviceId,signingKey:signing.privateKey,counters:{device:0,receipt:0},revision:0},[scope.tenantId,installationId])
  tx.objectStore('authority').put({snapshotId},partitionKey(scope))
- const bill={clientOrderId:id(),localRevision:0,orderType:'takeaway' as const,items:[{id:id(),itemId:id(),quantity:1,unitPrice:'4.750'}]}
+ const bill={clientOrderId:id(),localRevision:0,orderType:'takeaway' as const,items:[{id:id(),itemId:id(),quantity:1,unitPrice:fromMinor(BigInt(4750),'KWD')}]}
  return {id,scope,db,q,bill}
 }

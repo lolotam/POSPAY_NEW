@@ -4,7 +4,7 @@ import { createHash, randomBytes, createPublicKey, verify } from 'node:crypto'
 import { NextResponse } from 'next/server'
 import { and, eq, isNull } from 'drizzle-orm'
 import type { CompanySession } from '@/lib/auth'
-import { requirePermission } from '@/lib/auth/roles'
+import { requirePermission, type Permission } from '@/lib/auth/roles'
 import { scopeOf, requireBranchAccess } from '@/lib/branches/scope'
 import { BranchScopeError } from '@/lib/branches/errors'
 import type { TenantDb } from '@/lib/db/tenant-context'
@@ -31,7 +31,7 @@ export interface Context {
   origin: string
   access: typeof requireBranchAccess
 }
-export async function authenticated(request: Request, access: typeof requireBranchAccess, work: (c: Context) => Promise<Response>) {
+export async function authenticated(request: Request, access: typeof requireBranchAccess, work: (c: Context) => Promise<Response>, permission?: Permission) {
   let response: Response
   try {
     const pending = await withDeferredEffects(()=>withAuthTenantTransaction(async (session, db) => {
@@ -48,6 +48,7 @@ export async function authenticated(request: Request, access: typeof requireBran
         const [account] = await db.select({ id:accounts.id }).from(accounts).where(and(eq(accounts.id,accountId),eq(accounts.isActive,true)))
         if (!account || !member?.isActive) return fail(403,'MEMBERSHIP_INACTIVE')
       }
+      if (permission && requirePermission(session, permission)) return fail()
       return work({db, session, tenantId, userId:actor.id, membershipId:member?.id ?? null, sessionDigest:digest(sessionToken), origin, access})
      }))
     flushEffects(pending.effects)

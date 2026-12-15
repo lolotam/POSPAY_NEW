@@ -1,5 +1,4 @@
 import { getClientIp } from '@/lib/http/client-ip'
-import { sql } from 'drizzle-orm'
 import { NextResponse } from 'next/server'
 import { consumeRateLimitAttempt } from '@/lib/auth/rate-limit'
 import { requireBranchAccess } from '@/lib/branches/scope'
@@ -16,7 +15,6 @@ export async function POST(request: Request) {
       status: 429, headers: { 'Retry-After': String(Math.max(1, Math.ceil((result.retryAfterMs ?? 60000) / 1000))) },
     })
   return authenticated(request, requireBranchAccess, async c => {
-    await c.db.execute(sql`select public.cleanup_offline_challenges()`)
     const parsed = await validateBody(request, ceremony)
     if (!parsed.success) return parsed.response
     const purpose = parsed.data.purpose

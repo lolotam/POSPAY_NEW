@@ -262,7 +262,7 @@ function CompanyLoginForm({ slug }: { slug: string }) {
 
     try {
       const result = await signIn('credentials', {
-        offlineDeviceId: searchParams.get('offline') === '1' ? localStorage.getItem('pospay-register:' + slug) ?? '' : '',
+        ...(searchParams.get('offline') === '1' ? { offlineDeviceId: localStorage.getItem('pospay-register:' + slug) ?? '' } : {}),
         email,
         password,
         tenantSlug: slug,

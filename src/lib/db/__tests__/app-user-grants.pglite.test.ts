@@ -134,16 +134,20 @@ describe('app_user write grants (WSR-005)', () => {
       'pospay_salon_rule_posted',
     ])
 
-    const SPEC_007_GUARDS = new Set([
+    expect(res.rows.find(fn => fn.name === 'cleanup_offline_challenges')).toMatchObject({
+      sig: 'cleanup_offline_challenges()', app_exec: false, public_exec: false,
+    })
+    const PINNED_RLS_FUNCTIONS = new Set([
+      'cleanup_offline_challenges',
       'pospay_damage_mark_has_foreign_photos',
       'pospay_file_row_has_foreign_dependencies',
       'pospay_inspection_cascade_has_foreign_children',
     ])
     for (const fn of res.rows) {
       expect({ sig: fn.sig, public_exec: fn.public_exec }).toEqual({ sig: fn.sig, public_exec: false })
-      // The spec 007 guards (0161) read past row level security, so they also
+      // The 0161 guards and the 0171 expiry trigger run as their owner and
       // pin row_security off next to a search path without public.
-      const config = SPEC_007_GUARDS.has(fn.name)
+      const config = PINNED_RLS_FUNCTIONS.has(fn.name)
         ? ['search_path=pg_catalog, pg_temp', 'row_security=off']
         : ['search_path=public, pg_temp']
       expect({ sig: fn.sig, config: fn.config }).toEqual({ sig: fn.sig, config })

@@ -42,6 +42,11 @@ const OPERATIONAL_RLS_TABLES = [
   'work_orders',
 ] as const
 
+const OFFLINE_RLS_TABLES_0171 = [
+  'pos_offline_action_events', 'pos_offline_actions', 'pos_offline_challenges',
+  'pos_offline_credentials', 'pos_offline_devices', 'pos_offline_grants', 'pos_offline_reviews',
+] as const
+
 const MONEY_RLS_TABLES = [
   'payments',
   'pos_closing_entries',
@@ -178,7 +183,7 @@ describe('Station 1.9b.iii: migration 0150 branch RLS and document counter seeds
     expect(map.get('ST2026')).toBe(11)
   })
 
-  it('creates RESTRICTIVE branch_scope_policy FOR ALL TO app_user on exactly the 8 operational tables (and 19 total with 0148 + 0150 + 0158 + 0166 + 0169)', async () => {
+  it('creates RESTRICTIVE branch_scope_policy FOR ALL TO app_user on exactly the 8 operational tables (and 22 total with 0148 + 0150 + 0158 + 0166 + 0171)', async () => {
     const res = await pglite.query<{
       tablename: string
       policyname: string
@@ -196,7 +201,7 @@ describe('Station 1.9b.iii: migration 0150 branch RLS and document counter seeds
 
     const allPolicyTables = res.rows.map((r) => r.tablename).sort()
     const expectedAll = [...MONEY_RLS_TABLES, ...OPERATIONAL_RLS_TABLES, 'salon_commission_entries', 'restaurant_order_item_voids',
-      'pos_offline_challenges', 'pos_offline_credentials', 'pos_offline_devices', 'pos_offline_grants'].sort()
+      ...OFFLINE_RLS_TABLES_0171].sort()
     expect(allPolicyTables).toEqual(expectedAll)
     expect(allPolicyTables).toEqual(RLS_BRANCH_TABLES.map(toSnakeCase).sort())
 
@@ -206,7 +211,7 @@ describe('Station 1.9b.iii: migration 0150 branch RLS and document counter seeds
     }
 
     const byTable = new Map(res.rows.map((r) => [r.tablename, r]))
-    for (const table of OPERATIONAL_RLS_TABLES) {
+    for (const table of [...OPERATIONAL_RLS_TABLES, ...OFFLINE_RLS_TABLES_0171]) {
       const policy = byTable.get(table)
       expect(policy).toBeDefined()
       expect(policy?.permissive).toBe('RESTRICTIVE')

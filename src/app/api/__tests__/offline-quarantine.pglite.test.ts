@@ -1,5 +1,6 @@
 /** @jest-environment node */
 import {commands} from '@/lib/db/test-support/offline-commands'
+import {registerPermissionOverrides,resetPermissionOverrides} from '@/lib/auth/roles'
 import * as devices from '@/lib/pos/offline/device'
 import {POST as approve} from '../pos/offline/reviews/[reviewId]/approve/route'
 import {login,call} from '@/lib/db/test-support/offline-fixture'
@@ -74,6 +75,13 @@ it.each([false,true])('accepts revoked historical evidence once without restorin
    expect([accepted.status,await accepted.json()]).toEqual([200,expect.objectContaining({result:expect.objectContaining({createdBy:f.cashier})})])
    const final=(await (await call(status,await prepare(receipts,'quarantine_ack'))).json()).results[0]
    expect(final.state).toBe('final_disposition_confirmed')
+   registerPermissionOverrides({
+     getPermissionOverride:(company,role,permission)=>company===tenantId&&role==='manager'&&permission==='manageSales'?false:undefined,
+     getCustomRolePermission:null,getCustomRoleBaseRole:null,
+   })
+   try{
+     await refused(await call(reset,{acks:[final.ack],userId:f.cashier},{deviceId:f.deviceId}),403)
+   }finally{resetPermissionOverrides()}
    const trace=jest.spyOn(f.pg,'query')
    const done=await call(reset,{acks:[final.ack],userId:f.cashier},{deviceId:f.deviceId})
    const queries=trace.mock.calls.slice()

@@ -4,7 +4,6 @@ import {and,eq} from 'drizzle-orm'
 import {NextResponse} from 'next/server'
 import {z} from 'zod'
 import {posOfflineActions as actions} from '@/lib/db/schema'
-import {requirePermission} from '@/lib/auth/roles'
 import {requireBranchAccess} from '@/lib/branches/scope'
 import {validateBody,validateParams} from '@/lib/validation/helpers'
 import {deviceParam} from '@/lib/validation/schemas/offline-pos'
@@ -15,7 +14,6 @@ import {canonical} from '@/lib/pos/offline/queue'
 const schema=z.object({userId:z.string().uuid(),acks:z.array(z.string().max(4096)).min(1).max(10000)}).strict()
 export async function POST(request:Request,ctx:{params:Promise<{deviceId:string}>}){
  return authenticated(request,requireBranchAccess,async c=>{
-   if(requirePermission(c.session,'manageSales'))return fail()
    const path=validateParams(await ctx.params,deviceParam,request)
    if(!path.success)return path.response
    const parsed=await validateBody(request,schema)
@@ -46,5 +44,5 @@ export async function POST(request:Request,ctx:{params:Promise<{deviceId:string}
    const data={deviceId,userId,tenantId:c.tenantId,digest:digest(canonical(acks)),expires:Date.now()+60000}
    await audit(c,deviceId,{...data,operation:'reset'})
    return NextResponse.json({publicKeys,token:signed(c.origin,'offline-reset',data).token})
- })
+ },'manageSales')
 }

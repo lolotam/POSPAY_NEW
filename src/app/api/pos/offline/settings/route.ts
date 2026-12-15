@@ -2,7 +2,7 @@ import { registerOrigin } from '@/lib/http/tenant-host'
 import { NextResponse } from 'next/server'
 import { and, eq, sql } from 'drizzle-orm'
 import { requirePermission } from '@/lib/auth/roles'
-import { BranchScopeError } from '@/lib/branches/errors'
+import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { withAuthTenantTransaction } from '@/lib/db/with-auth-tenant'
 import { settings, tenants, users } from '@/lib/db/schema'
@@ -67,7 +67,8 @@ async function handle(incoming: Request) {
     }) ?? refuse(401)
   } catch (error) {
     if (error instanceof AbortWrite) return error.response
-    if (error instanceof BranchScopeError) return refuse(403)
+    const refusal = hierarchyErrorResponse(error)
+    if (refusal) return refusal
     throw error
   }
 }

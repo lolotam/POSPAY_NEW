@@ -427,20 +427,30 @@ CREATE TRIGGER offline_history_update BEFORE UPDATE ON pos_offline_action_events
 GRANT UPDATE (expires_at) ON pos_offline_challenges TO app_user;
 --> statement-breakpoint
 -- Preserve recent consumed assertions until the five-minute issuance window closes.
-CREATE FUNCTION public.cleanup_offline_challenges() RETURNS void
-LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+-- Only an insert into this register's branch can schedule expiry work.
+-- app_user has neither DELETE on the table nor EXECUTE on this trigger.
+CREATE FUNCTION public.cleanup_offline_challenges() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+SET row_security = off AS $$
+BEGIN
   DELETE FROM public.pos_offline_challenges c
   USING (
-    SELECT tenant_id,id FROM public.pos_offline_challenges
-    WHERE expires_at <= now() AND (consumed_at IS NULL OR consumed_at <= now() - interval '5 minutes')
+    SELECT tenant_id, id FROM public.pos_offline_challenges
+    WHERE tenant_id = NEW.tenant_id AND branch_id = NEW.branch_id
+      AND expires_at <= now() AND (consumed_at IS NULL OR consumed_at <= now() - interval '5 minutes')
     ORDER BY expires_at LIMIT 256 FOR UPDATE SKIP LOCKED
   ) expired
-  WHERE c.tenant_id = expired.tenant_id AND c.id = expired.id
+  WHERE c.tenant_id = expired.tenant_id AND c.id = expired.id;
+  RETURN NULL;
+END
 $$;
 --> statement-breakpoint
-REVOKE ALL ON FUNCTION public.cleanup_offline_challenges() FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.cleanup_offline_challenges() FROM PUBLIC, app_user;
 --> statement-breakpoint
-GRANT EXECUTE ON FUNCTION public.cleanup_offline_challenges() TO app_user;
+CREATE TRIGGER offline_challenge_expiry_cleanup
+AFTER INSERT ON public.pos_offline_challenges
+FOR EACH ROW EXECUTE FUNCTION public.cleanup_offline_challenges();
 
 --> statement-breakpoint
 ALTER TABLE sales ADD COLUMN offline_receipt_no varchar(64);
