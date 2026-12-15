@@ -1,0 +1,1065 @@
+/** @jest-environment node */
+
+/**
+ * R36: a KNET amount is only ever posted to a bank account of the company.
+ *
+ * The money of a KNET amount is money of the bank, never money of the drawer.
+ * Every posting of the ledger that carries a KNET amount resolves its account
+ * in ONE place (src/lib/accounting/knet-bank-account.ts):
+ *
+ * - the account of the mode of payment of KNET, when it is a bank account of
+ *   the company;
+ * - otherwise the default bank account of the accounting settings;
+ * - otherwise the posting is REFUSED: the money never falls back to the cash
+ *   account, the transaction of the caller rolls back and nothing is saved.
+ *
+ * The tests of the routes that still carry a KNET tender (the payment of a
+ * sale, the payment of a purchase, the sale of a gift card, the payout of a
+ * commission, the instalment of a layaway and the modes of payment) go through
+ * the REAL routes, so they prove what the person of the company gets: a 400
+ * with the code of the refusal, and nothing written.
+ *
+ * The three helpers of the trim (the invoice of a purchase, the reload of a
+ * gift card and the credit of a customer) are proved at the HELPER level: the
+ * routes of the trim do not carry a method of payment anymore, so no route
+ * reaches their KNET branch today.
+ */
+
+import type { PGlite as PGliteType } from '@electric-sql/pglite'
+import { and, eq } from 'drizzle-orm'
+import { NextRequest } from 'next/server'
+import { createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
+
+let pglite: PGliteType
+
+jest.mock('@/lib/db/pool', () => {
+  const makePool = () => {
+    const pool = pgliteAsPool(pglite)
+    return {
+      ...pool,
+      query: async (
+        q: string | { text: string; values?: unknown[]; rowMode?: 'array' },
+        v?: unknown[],
+      ) => (await pool.connect()).query(q, v),
+    }
+  }
+  return {
+    getSharedPool: makePool,
+    getTenantPool: makePool,
+    closeSharedPool: jest.fn(),
+  }
+})
+
+let mockCompanySession: unknown = null
+
+jest.mock('@/lib/auth', () => ({
+  authWithCompany: jest.fn(async () => mockCompanySession),
+  resolveUserId: jest.fn(async () => null),
+  resolveUserIdRequired: jest.fn(async () => {
+    const session = mockCompanySession as { user?: { id?: string } } | null
+    const id = session?.user?.id
+    if (!id) throw new Error('No person in the session of the test')
+    return id
+  }),
+}))
+
+jest.mock('@/lib/websocket/broadcast', () => ({
+  broadcastChange: jest.fn(),
+  broadcastAccountChange: jest.fn(),
+  logAndBroadcast: jest.fn(),
+  notifyUserScopeChanged: jest.fn(),
+}))
+
+jest.mock('@/lib/ai/error-logger', () => ({
+  logError: jest.fn(),
+  logWarning: jest.fn(),
+  logInfo: jest.fn(),
+}))
+
+jest.mock('@/lib/db/storage-quota', () => ({
+  requireQuota: jest.fn(async () => null),
+  invalidateStorageCache: jest.fn(),
+}))
+
+jest.mock('@/lib/notifications/auto-trigger', () => ({
+  triggerNotification: jest.fn(async () => undefined),
+}))
+
+jest.mock('@/lib/ai/anomaly-detector', () => ({
+  checkSaleAnomalies: jest.fn(),
+  checkRefundAnomalies: jest.fn(),
+  checkDuplicateTransaction: jest.fn(),
+}))
+
+jest.mock('@/lib/ai/calculation-auditor', () => ({
+  auditSaleCalculation: jest.fn(),
+}))
+
+jest.mock('@/lib/audit/realtime-hooks', () => ({
+  auditSaleIntegrity: jest.fn(),
+}))
+
+import { closeAllPools, db } from '@/lib/db'
+import * as schema from '@/lib/db/schema'
+import { postCustomerCreditToGL, postGiftCardReloadToGL, postPurchaseToGL } from '@/lib/accounting/auto-post'
+import { GLAccountInvalidError } from '@/lib/accounting/gl'
+import { GLAccountsMissingError } from '@/lib/accounting/gl-refusal'
+import { POST as addSalePayment } from '@/app/api/sales/[id]/payments/route'
+import { POST as createSale } from '@/app/api/sales/route'
+import { POST as addPurchasePayment } from '@/app/api/purchases/[id]/payments/route'
+import { PUT as updateCommissionPayout } from '@/app/api/commission-payouts/[id]/route'
+import { POST as addLayawayPayment } from '@/app/api/layaways/[id]/payments/route'
+import { POST as createModeOfPayment } from '@/app/api/accounting/modes-of-payment/route'
+import { PUT as updateModeOfPayment } from '@/app/api/accounting/modes-of-payment/[id]/route'
+
+const TENANT_ID = '11111111-1111-4111-8111-1111111111c1'
+const ACTIVITY_ID = '22222222-2222-4222-8222-2222222222c1'
+const BRANCH_ID = '33333333-3333-4333-8333-3333333333c1'
+const WAREHOUSE_ID = '44444444-4444-4444-8444-4444444444c1'
+const USER_ID = '55555555-5555-4555-8555-5555555555c1'
+const CUSTOMER_ID = '66666666-6666-4666-8666-6666666666c1'
+const SUPPLIER_ID = '66666666-6666-4666-8666-6666666666c2'
+const ITEM_ID = '77777777-7777-4777-8777-7777777777c1'
+const GIFT_CARD_ITEM_ID = '77777777-7777-4777-8777-7777777777c2'
+const FY_ID = '99999999-9999-4999-8999-9999999999c1'
+
+const SALE_ID = 'a1111111-1111-4111-8111-111111111111'
+const PURCHASE_ID = 'a2222222-2222-4222-8222-222222222222'
+const PAYOUT_ID = 'a5555555-5555-4555-8555-555555555555'
+const LAYAWAY_ID = 'a6666666-6666-4666-8666-666666666666'
+const LAYAWAY_ITEM_ID = 'a7777777-7777-4777-8777-777777777777'
+const MODE_KNET_ID = 'ab111111-1111-4111-8111-111111111111'
+
+// The vouchers of the helpers of the trim: one identifier per voucher, so
+// the rows of one helper are never mixed with the rows of another.
+const HELPER_GIFT_CARD_TX_ID = 'b1111111-1111-4111-8111-111111111111'
+const HELPER_CREDIT_TX_ID = 'b2222222-2222-4222-8222-222222222222'
+
+const ACC_CASH = 'bb111111-1111-4111-8111-111111111111'
+const ACC_BANK = 'bb222222-2222-4222-8222-222222222222'
+const ACC_RECEIVABLE = 'bb333333-3333-4333-8333-333333333333'
+const ACC_INCOME = 'bb444444-4444-4444-8444-444444444444'
+const ACC_ADVANCE = 'bb555555-5555-4555-8555-555555555555'
+const ACC_COGS = 'bb666666-6666-4666-8666-666666666666'
+const ACC_STOCK = 'bb777777-7777-4777-8777-777777777777'
+const ACC_TAX = 'bb888888-8888-4888-8888-888888888888'
+const ACC_PAYABLE = 'bb999999-9999-4999-8999-999999999999'
+const ACC_GIFT_LIABILITY = 'bbaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+
+const CURRENCY = 'KWD'
+const TOTAL = '10.000'
+const POSTING_DATE = '2026-12-15'
+
+function buildSession() {
+  return {
+    user: {
+      id: USER_ID,
+      accountId: null,
+      email: 'owner@r36.test',
+      name: 'Owner',
+      role: 'owner' as const,
+      tenantId: TENANT_ID,
+      tenantSlug: 'r36-knet',
+      tenantName: 'R36 KNET',
+      businessType: 'retail',
+      aiEnabled: false,
+      isSuperAdmin: false,
+      isOwner: true,
+      mode: 'company' as const,
+    },
+  }
+}
+
+function idParams(id: string) {
+  return { params: Promise.resolve({ id }) }
+}
+
+function postRequest(url: string, body?: unknown): NextRequest {
+  return new NextRequest(url, {
+    method: 'POST',
+    headers: body !== undefined ? { 'content-type': 'application/json' } : undefined,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  })
+}
+
+function putRequest(url: string, body: unknown): NextRequest {
+  return new NextRequest(url, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+}
+
+interface RouteAnswer {
+  status: number
+  body: unknown
+}
+
+async function readAnswer(res: Response | undefined): Promise<RouteAnswer> {
+  if (!res) throw new Error('The handler answered nothing')
+  const text = await res.text()
+  let body: unknown = null
+  try {
+    body = text ? JSON.parse(text) : null
+  } catch {
+    body = text
+  }
+  return { status: res.status, body }
+}
+
+/** The code of the refusal of the ledger, as the route answers it. */
+function codeOf(body: unknown): string | undefined {
+  return (body as { code?: string } | null)?.code
+}
+
+type GlRow = typeof schema.glEntries.$inferSelect
+
+async function glRows(): Promise<GlRow[]> {
+  return db
+    .select()
+    .from(schema.glEntries)
+    .where(eq(schema.glEntries.tenantId, TENANT_ID))
+}
+
+/** The rows of one voucher. */
+async function voucherRows(voucherType: string, voucherId: string): Promise<GlRow[]> {
+  const rows = await glRows()
+  return rows.filter((row) => row.voucherType === voucherType && row.voucherId === voucherId)
+}
+
+async function setSettings(values: Partial<typeof schema.accountingSettings.$inferInsert>): Promise<void> {
+  await db.update(schema.accountingSettings).set(values).where(eq(schema.accountingSettings.tenantId, TENANT_ID))
+}
+
+/**
+ * The company has no bank account at all: the mode of payment of KNET is
+ * gone and the default bank account of the settings is not set.
+ */
+async function removeBankAccount(): Promise<void> {
+  await db
+    .delete(schema.modesOfPayment)
+    .where(and(
+      eq(schema.modesOfPayment.tenantId, TENANT_ID),
+      eq(schema.modesOfPayment.methodKey, 'knet'),
+    ))
+  await setSettings({ defaultBankAccountId: null })
+}
+
+/**
+ * The mode of payment of KNET points at an account that is not a bank
+ * account: the mapping is never used.
+ */
+async function mapKnetOnCashAccount(): Promise<void> {
+  await db
+    .delete(schema.modesOfPayment)
+    .where(and(
+      eq(schema.modesOfPayment.tenantId, TENANT_ID),
+      eq(schema.modesOfPayment.methodKey, 'knet'),
+    ))
+  await db.insert(schema.modesOfPayment).values({
+    id: MODE_KNET_ID,
+    tenantId: TENANT_ID,
+    name: 'KNET',
+    type: 'bank',
+    methodKey: 'knet',
+    defaultAccountId: ACC_CASH,
+    isEnabled: true,
+    sortOrder: 5,
+  })
+}
+
+describe('R36: a KNET amount is only ever posted to a bank account (PGlite)', () => {
+  const originalAppRole = process.env.DATABASE_APP_ROLE
+
+  beforeAll(async () => {
+    // The role switch is skipped in this test: the assertions are about what
+    // the posting code writes, not about RLS.
+    delete process.env.DATABASE_APP_ROLE
+    mockCompanySession = buildSession()
+
+    pglite = await createMigratedPglite()
+
+    await db.insert(schema.tenants).values({
+      id: TENANT_ID,
+      name: 'R36 KNET',
+      slug: 'r36-knet',
+      email: 'owner@r36.test',
+      businessType: 'retail',
+      currency: CURRENCY,
+      timezone: 'UTC',
+    })
+    await db.insert(schema.activities).values({
+      id: ACTIVITY_ID,
+      tenantId: TENANT_ID,
+      name: 'Main',
+      businessType: 'retail',
+      isDefault: true,
+      isActive: true,
+    })
+    await db.insert(schema.branches).values({
+      id: BRANCH_ID,
+      tenantId: TENANT_ID,
+      activityId: ACTIVITY_ID,
+      name: 'Main Branch',
+      code: 'BR-1',
+      isDefault: true,
+      isActive: true,
+    })
+    await db.insert(schema.warehouses).values({
+      id: WAREHOUSE_ID,
+      tenantId: TENANT_ID,
+      branchId: BRANCH_ID,
+      name: 'Main Warehouse',
+      code: 'WH-1',
+      isDefault: true,
+      isActive: true,
+    })
+    await db.insert(schema.users).values({
+      id: USER_ID,
+      tenantId: TENANT_ID,
+      email: 'owner@r36.test',
+      passwordHash: 'h',
+      fullName: 'Owner',
+      role: 'owner',
+      accessMode: 'company',
+      isActive: true,
+    })
+    await db.insert(schema.customers).values({
+      id: CUSTOMER_ID,
+      tenantId: TENANT_ID,
+      name: 'R36 Customer',
+      balance: '0.000',
+    })
+    await db.insert(schema.suppliers).values({
+      id: SUPPLIER_ID,
+      tenantId: TENANT_ID,
+      name: 'R36 Supplier',
+      balance: '0.000',
+    })
+    await db.insert(schema.items).values([
+      {
+        id: ITEM_ID,
+        tenantId: TENANT_ID,
+        name: 'R36 Item',
+        kind: 'product',
+        trackStock: false,
+        sellingPrice: TOTAL,
+        costPrice: '4.000',
+      },
+      {
+        id: GIFT_CARD_ITEM_ID,
+        tenantId: TENANT_ID,
+        name: 'R36 Gift Card',
+        kind: 'product',
+        trackStock: false,
+        sellingPrice: TOTAL,
+        costPrice: '0.000',
+        isGiftCard: true,
+      },
+    ])
+    await db.insert(schema.fiscalYears).values({
+      id: FY_ID,
+      tenantId: TENANT_ID,
+      name: '2020-2035',
+      startDate: '2020-01-01',
+      endDate: '2035-12-31',
+      isClosed: false,
+    })
+    await db.insert(schema.chartOfAccounts).values([
+      { id: ACC_CASH, tenantId: TENANT_ID, currency: CURRENCY, name: 'Cash', accountNumber: '1200', rootType: 'asset', accountType: 'cash' },
+      { id: ACC_BANK, tenantId: TENANT_ID, currency: CURRENCY, name: 'Bank', accountNumber: '1210', rootType: 'asset', accountType: 'bank' },
+      { id: ACC_RECEIVABLE, tenantId: TENANT_ID, currency: CURRENCY, name: 'Accounts Receivable', accountNumber: '1100', rootType: 'asset', accountType: 'receivable' },
+      { id: ACC_INCOME, tenantId: TENANT_ID, currency: CURRENCY, name: 'Sales Revenue', accountNumber: '4100', rootType: 'income', accountType: 'income_account' },
+      { id: ACC_ADVANCE, tenantId: TENANT_ID, currency: CURRENCY, name: 'Customer Advances', accountNumber: '2300', rootType: 'liability', accountType: 'current_liability' },
+      { id: ACC_COGS, tenantId: TENANT_ID, currency: CURRENCY, name: 'Cost of Goods Sold', accountNumber: '5100', rootType: 'expense', accountType: 'cost_of_goods_sold' },
+      { id: ACC_STOCK, tenantId: TENANT_ID, currency: CURRENCY, name: 'Stock / Inventory', accountNumber: '1300', rootType: 'asset', accountType: 'stock' },
+      { id: ACC_TAX, tenantId: TENANT_ID, currency: CURRENCY, name: 'VAT Payable', accountNumber: '4500', rootType: 'liability', accountType: 'tax' },
+      { id: ACC_PAYABLE, tenantId: TENANT_ID, currency: CURRENCY, name: 'Accounts Payable', accountNumber: '2100', rootType: 'liability', accountType: 'payable' },
+      { id: ACC_GIFT_LIABILITY, tenantId: TENANT_ID, currency: CURRENCY, name: 'Gift Card Liability', accountNumber: '2400', rootType: 'liability', accountType: 'current_liability' },
+    ])
+    await db.insert(schema.accountingSettings).values({
+      tenantId: TENANT_ID,
+      defaultCashAccountId: ACC_CASH,
+      defaultBankAccountId: ACC_BANK,
+      defaultReceivableAccountId: ACC_RECEIVABLE,
+      defaultIncomeAccountId: ACC_INCOME,
+      defaultAdvanceReceivedAccountId: ACC_ADVANCE,
+      defaultTaxAccountId: ACC_TAX,
+      defaultCOGSAccountId: ACC_COGS,
+      defaultStockAccountId: ACC_STOCK,
+      defaultPayableAccountId: ACC_PAYABLE,
+      defaultGiftCardLiabilityAccountId: ACC_GIFT_LIABILITY,
+      currentFiscalYearId: FY_ID,
+      autoPostSales: true,
+      autoPostPurchases: true,
+    })
+    await db.insert(schema.modesOfPayment).values([
+      {
+        tenantId: TENANT_ID,
+        name: 'Cash',
+        type: 'cash',
+        methodKey: 'cash',
+        defaultAccountId: ACC_CASH,
+        isEnabled: true,
+        sortOrder: 1,
+      },
+      {
+        tenantId: TENANT_ID,
+        name: 'Card',
+        type: 'bank',
+        methodKey: 'card',
+        defaultAccountId: ACC_BANK,
+        isEnabled: true,
+        sortOrder: 2,
+      },
+    ])
+  }, 240_000)
+
+  afterAll(async () => {
+    if (originalAppRole === undefined) delete process.env.DATABASE_APP_ROLE
+    else process.env.DATABASE_APP_ROLE = originalAppRole
+    await closeAllPools()
+    if (pglite) await pglite.close()
+  })
+
+  beforeEach(async () => {
+    jest.clearAllMocks()
+    mockCompanySession = buildSession()
+
+    // The cleanup of the fixtures touches the rows of THIS company only.
+    await db.delete(schema.glEntries).where(eq(schema.glEntries.tenantId, TENANT_ID))
+    await db.delete(schema.activityLogs).where(eq(schema.activityLogs.tenantId, TENANT_ID))
+    await db.delete(schema.documentCounters).where(eq(schema.documentCounters.tenantId, TENANT_ID))
+    await db.delete(schema.customerCreditTransactions).where(eq(schema.customerCreditTransactions.tenantId, TENANT_ID))
+    await db.delete(schema.giftCardTransactions).where(eq(schema.giftCardTransactions.tenantId, TENANT_ID))
+    await db.delete(schema.purchasePayments).where(eq(schema.purchasePayments.tenantId, TENANT_ID))
+    await db.delete(schema.supplierBalanceAudit).where(eq(schema.supplierBalanceAudit.tenantId, TENANT_ID))
+    await db.delete(schema.payments).where(eq(schema.payments.tenantId, TENANT_ID))
+    await db.delete(schema.saleItems).where(eq(schema.saleItems.tenantId, TENANT_ID))
+    // The gift cards of a sale point at the sale, so they go before it.
+    await db.delete(schema.giftCards).where(eq(schema.giftCards.tenantId, TENANT_ID))
+    await db.delete(schema.sales).where(eq(schema.sales.tenantId, TENANT_ID))
+    await db.delete(schema.layawayPayments).where(eq(schema.layawayPayments.tenantId, TENANT_ID))
+    await db.delete(schema.layawayItems).where(eq(schema.layawayItems.tenantId, TENANT_ID))
+    await db.delete(schema.layaways).where(eq(schema.layaways.tenantId, TENANT_ID))
+    await db.delete(schema.purchaseItems).where(eq(schema.purchaseItems.tenantId, TENANT_ID))
+    // The costs of the items point at the purchase they came from, so they go
+    // before it.
+    await db.delete(schema.itemSupplierCosts).where(eq(schema.itemSupplierCosts.tenantId, TENANT_ID))
+    await db.delete(schema.itemCostHistory).where(eq(schema.itemCostHistory.tenantId, TENANT_ID))
+    await db.delete(schema.purchases).where(eq(schema.purchases.tenantId, TENANT_ID))
+    await db.delete(schema.purchaseOrderItems).where(eq(schema.purchaseOrderItems.tenantId, TENANT_ID))
+    await db.delete(schema.purchaseOrders).where(eq(schema.purchaseOrders.tenantId, TENANT_ID))
+    await db.delete(schema.commissions).where(eq(schema.commissions.tenantId, TENANT_ID))
+    await db.delete(schema.commissionPayouts).where(eq(schema.commissionPayouts.tenantId, TENANT_ID))
+    await db.delete(schema.stockMovements).where(eq(schema.stockMovements.tenantId, TENANT_ID))
+    await db.delete(schema.warehouseStock).where(eq(schema.warehouseStock.tenantId, TENANT_ID))
+    // The mode of payment of KNET is written by the first KNET tender of the
+    // company, so the cleanup takes it away before every test.
+    await db.delete(schema.modesOfPayment).where(eq(schema.modesOfPayment.tenantId, TENANT_ID))
+    await db
+      .update(schema.customers)
+      .set({ balance: '0.000' })
+      .where(and(
+        eq(schema.customers.tenantId, TENANT_ID),
+        eq(schema.customers.id, CUSTOMER_ID),
+      ))
+    await db
+      .update(schema.suppliers)
+      .set({ balance: '0.000' })
+      .where(and(
+        eq(schema.suppliers.tenantId, TENANT_ID),
+        eq(schema.suppliers.id, SUPPLIER_ID),
+      ))
+    await setSettings({
+      autoPostSales: true,
+      autoPostPurchases: true,
+      defaultBankAccountId: ACC_BANK,
+      defaultCashAccountId: ACC_CASH,
+      defaultReceivableAccountId: ACC_RECEIVABLE,
+      defaultPayableAccountId: ACC_PAYABLE,
+      defaultAdvanceReceivedAccountId: ACC_ADVANCE,
+      defaultGiftCardLiabilityAccountId: ACC_GIFT_LIABILITY,
+      currentFiscalYearId: FY_ID,
+    })
+    await db
+      .update(schema.chartOfAccounts)
+      .set({ isActive: true })
+      .where(eq(schema.chartOfAccounts.tenantId, TENANT_ID))
+
+    await db.insert(schema.modesOfPayment).values([
+      {
+        tenantId: TENANT_ID,
+        name: 'Cash',
+        type: 'cash',
+        methodKey: 'cash',
+        defaultAccountId: ACC_CASH,
+        isEnabled: true,
+        sortOrder: 1,
+      },
+      {
+        tenantId: TENANT_ID,
+        name: 'Card',
+        type: 'bank',
+        methodKey: 'card',
+        defaultAccountId: ACC_BANK,
+        isEnabled: true,
+        sortOrder: 2,
+      },
+    ])
+  })
+
+  // ─────────────────────────────────────────────────────────────────────
+  // 1. The payment of a sale (postPaymentToGL, the customer side).
+  // ─────────────────────────────────────────────────────────────────────
+  describe('the payment of a sale', () => {
+    async function seedOpenSale(): Promise<void> {
+      await db.insert(schema.sales).values({
+        id: SALE_ID,
+        tenantId: TENANT_ID,
+        invoiceNo: 'INV-R36-000001',
+        customerId: CUSTOMER_ID,
+        warehouseId: WAREHOUSE_ID,
+        branchId: BRANCH_ID,
+        subtotal: TOTAL,
+        taxAmount: '0.000',
+        total: TOTAL,
+        paidAmount: '0.000',
+        status: 'pending',
+        createdBy: USER_ID,
+      })
+      await db.insert(schema.saleItems).values({
+        tenantId: TENANT_ID,
+        saleId: SALE_ID,
+        itemId: ITEM_ID,
+        itemName: 'R36 Item',
+        quantity: '1.000',
+        unitPrice: TOTAL,
+        total: TOTAL,
+      })
+    }
+
+    async function pay(): Promise<RouteAnswer> {
+      return readAnswer(
+        await addSalePayment(
+          postRequest(`http://localhost/api/sales/${SALE_ID}/payments`, { amount: 4, method: 'knet' }),
+          idParams(SALE_ID),
+        ),
+      )
+    }
+
+    it('refuses a KNET payment and keeps nothing when the company has no bank account', async () => {
+      await seedOpenSale()
+      await removeBankAccount()
+      const before = (await glRows()).length
+
+      const answer = await pay()
+      expect(answer.status).toBe(400)
+      expect(codeOf(answer.body)).toBe('GL_ACCOUNTS_MISSING')
+
+      const payments = await db.select().from(schema.payments).where(eq(schema.payments.tenantId, TENANT_ID))
+      expect(payments).toHaveLength(0)
+      const [sale] = await db.select().from(schema.sales).where(eq(schema.sales.id, SALE_ID))
+      expect(sale.paidAmount).toBe('0.000')
+      expect((await glRows()).length).toBe(before)
+    })
+
+    it('posts a KNET payment to the bank account of the company and never to its cash account', async () => {
+      await seedOpenSale()
+
+      const answer = await pay()
+      expect(answer.status).toBe(200)
+
+      const voucher = await voucherRows('payment', (await db.select().from(schema.payments).where(eq(schema.payments.tenantId, TENANT_ID)))[0].id)
+      expect(voucher).toHaveLength(2)
+      expect(voucher).toContainEqual(expect.objectContaining({ accountId: ACC_BANK, debit: '4.000' }))
+      expect(voucher.some((row) => row.accountId === ACC_CASH)).toBe(false)
+    })
+
+    it('refuses a KNET payment when the mode of payment of KNET points at the cash account', async () => {
+      await seedOpenSale()
+      await mapKnetOnCashAccount()
+      const before = (await glRows()).length
+
+      const answer = await pay()
+      expect(answer.status).toBe(400)
+      expect(codeOf(answer.body)).toBe('GL_ACCOUNT_INVALID')
+
+      const payments = await db.select().from(schema.payments).where(eq(schema.payments.tenantId, TENANT_ID))
+      expect(payments).toHaveLength(0)
+      expect((await glRows()).length).toBe(before)
+    })
+  })
+
+  // ─────────────────────────────────────────────────────────────────────
+  // 2. The payment of a purchase (postPaymentToGL, the supplier side).
+  // ─────────────────────────────────────────────────────────────────────
+  describe('the payment of a purchase', () => {
+    async function seedOpenPurchase(): Promise<void> {
+      await db.insert(schema.purchases).values({
+        id: PURCHASE_ID,
+        tenantId: TENANT_ID,
+        purchaseNo: 'PUR-R36-000001',
+        supplierId: SUPPLIER_ID,
+        warehouseId: WAREHOUSE_ID,
+        branchId: BRANCH_ID,
+        subtotal: TOTAL,
+        taxAmount: '0.000',
+        total: TOTAL,
+        paidAmount: '0.000',
+        status: 'pending',
+        createdBy: USER_ID,
+      })
+    }
+
+    async function pay(): Promise<RouteAnswer> {
+      return readAnswer(
+        await addPurchasePayment(
+          postRequest(`http://localhost/api/purchases/${PURCHASE_ID}/payments`, { amount: 4, paymentMethod: 'knet' }),
+          idParams(PURCHASE_ID),
+        ),
+      )
+    }
+
+    it('refuses a KNET payment and keeps nothing when the company has no bank account', async () => {
+      await seedOpenPurchase()
+      await removeBankAccount()
+      const before = (await glRows()).length
+
+      const answer = await pay()
+      expect(answer.status).toBe(400)
+      expect(codeOf(answer.body)).toBe('GL_ACCOUNTS_MISSING')
+
+      const receipts = await db.select().from(schema.purchasePayments).where(eq(schema.purchasePayments.tenantId, TENANT_ID))
+      expect(receipts).toHaveLength(0)
+      const [purchase] = await db.select().from(schema.purchases).where(eq(schema.purchases.id, PURCHASE_ID))
+      expect(purchase.paidAmount).toBe('0.000')
+      expect((await glRows()).length).toBe(before)
+    })
+
+    it('credits the bank account of the company and never its cash account', async () => {
+      await seedOpenPurchase()
+
+      const answer = await pay()
+      expect(answer.status).toBe(200)
+
+      const receipts = await db.select().from(schema.purchasePayments).where(eq(schema.purchasePayments.tenantId, TENANT_ID))
+      expect(receipts).toHaveLength(1)
+      const voucher = await voucherRows('payment', receipts[0].id)
+      expect(voucher).toContainEqual(expect.objectContaining({ accountId: ACC_BANK, credit: '4.000' }))
+      expect(voucher.some((row) => row.accountId === ACC_CASH)).toBe(false)
+    })
+
+    it('refuses a KNET payment when the mode of payment of KNET points at the cash account', async () => {
+      await seedOpenPurchase()
+      await mapKnetOnCashAccount()
+      const before = (await glRows()).length
+
+      const answer = await pay()
+      expect(answer.status).toBe(400)
+      expect(codeOf(answer.body)).toBe('GL_ACCOUNT_INVALID')
+
+      const receipts = await db.select().from(schema.purchasePayments).where(eq(schema.purchasePayments.tenantId, TENANT_ID))
+      expect(receipts).toHaveLength(0)
+      expect((await glRows()).length).toBe(before)
+    })
+  })
+
+  // ─────────────────────────────────────────────────────────────────────
+  // 3. The sale of a gift card (postGiftCardSaleToGL).
+  // ─────────────────────────────────────────────────────────────────────
+  describe('the sale of a gift card', () => {
+    async function sellGiftCard(): Promise<RouteAnswer> {
+      return readAnswer(
+        await createSale(
+          postRequest('http://localhost/api/sales', {
+            warehouseId: WAREHOUSE_ID,
+            cartItems: [{
+              itemId: GIFT_CARD_ITEM_ID,
+              name: 'R36 Gift Card',
+              quantity: 1,
+              unitPrice: 10,
+            }],
+            subtotal: 10,
+            discount: 0,
+            tax: 0,
+            total: 10,
+            paymentMethod: 'knet',
+            amountPaid: 10,
+          }),
+        ),
+      )
+    }
+
+    it('refuses the sale and keeps nothing when the company has no bank account', async () => {
+      await removeBankAccount()
+      const before = (await glRows()).length
+
+      const answer = await sellGiftCard()
+      expect(answer.status).toBe(400)
+      expect(codeOf(answer.body)).toBe('GL_ACCOUNTS_MISSING')
+
+      const sales = await db.select().from(schema.sales).where(eq(schema.sales.tenantId, TENANT_ID))
+      expect(sales).toHaveLength(0)
+      expect((await glRows()).length).toBe(before)
+    })
+
+    it('posts the money of the gift card to the bank account of the company and never to its cash account', async () => {
+      const answer = await sellGiftCard()
+      expect(answer.status).toBe(200)
+
+      const sales = await db.select().from(schema.sales).where(eq(schema.sales.tenantId, TENANT_ID))
+      expect(sales).toHaveLength(1)
+      const voucher = await voucherRows('gift_card_sale', sales[0].id)
+      expect(voucher).toHaveLength(2)
+      expect(voucher).toContainEqual(expect.objectContaining({ accountId: ACC_BANK, debit: '10.000' }))
+      expect(voucher.some((row) => row.accountId === ACC_CASH)).toBe(false)
+    })
+
+    it('refuses the sale when the mode of payment of KNET points at the cash account', async () => {
+      await mapKnetOnCashAccount()
+      const before = (await glRows()).length
+
+      const answer = await sellGiftCard()
+      expect(answer.status).toBe(400)
+      expect(codeOf(answer.body)).toBe('GL_ACCOUNT_INVALID')
+
+      const sales = await db.select().from(schema.sales).where(eq(schema.sales.tenantId, TENANT_ID))
+      expect(sales).toHaveLength(0)
+      expect((await glRows()).length).toBe(before)
+    })
+  })
+
+  // ─────────────────────────────────────────────────────────────────────
+  // 4. The payout of a commission (postCommissionPayoutToGL).
+  // ─────────────────────────────────────────────────────────────────────
+  describe('the payout of a commission', () => {
+    async function seedApprovedPayout(): Promise<void> {
+      await db.insert(schema.commissionPayouts).values({
+        id: PAYOUT_ID,
+        tenantId: TENANT_ID,
+        payoutNo: 'PAY-R36-000001',
+        userId: USER_ID,
+        totalAmount: TOTAL,
+        commissionsCount: 1,
+        status: 'approved',
+        origin: 'legacy',
+        createdBy: USER_ID,
+      })
+    }
+
+    async function payPayout(): Promise<RouteAnswer> {
+      return readAnswer(
+        await updateCommissionPayout(
+          putRequest(`http://localhost/api/commission-payouts/${PAYOUT_ID}`, {
+            status: 'paid',
+            paymentMethod: 'knet',
+          }),
+          idParams(PAYOUT_ID),
+        ),
+      )
+    }
+
+    it('refuses the payout and keeps nothing when the company has no bank account', async () => {
+      await seedApprovedPayout()
+      await removeBankAccount()
+      const before = (await glRows()).length
+
+      const answer = await payPayout()
+      expect(answer.status).toBe(400)
+      expect(codeOf(answer.body)).toBe('GL_ACCOUNTS_MISSING')
+
+      const [payout] = await db.select().from(schema.commissionPayouts).where(eq(schema.commissionPayouts.id, PAYOUT_ID))
+      expect(payout.status).toBe('approved')
+      expect((await glRows()).length).toBe(before)
+    })
+
+    it('credits the bank account of the company and never its cash account', async () => {
+      await seedApprovedPayout()
+
+      const answer = await payPayout()
+      expect(answer.status).toBe(200)
+
+      const voucher = await voucherRows('commission_payout', PAYOUT_ID)
+      expect(voucher).toHaveLength(2)
+      expect(voucher).toContainEqual(expect.objectContaining({ accountId: ACC_BANK, credit: '10.000' }))
+      expect(voucher.some((row) => row.accountId === ACC_CASH)).toBe(false)
+    })
+
+    it('refuses the payout when the mode of payment of KNET points at the cash account', async () => {
+      await seedApprovedPayout()
+      await mapKnetOnCashAccount()
+      const before = (await glRows()).length
+
+      const answer = await payPayout()
+      expect(answer.status).toBe(400)
+      expect(codeOf(answer.body)).toBe('GL_ACCOUNT_INVALID')
+
+      const [payout] = await db.select().from(schema.commissionPayouts).where(eq(schema.commissionPayouts.id, PAYOUT_ID))
+      expect(payout.status).toBe('approved')
+      expect((await glRows()).length).toBe(before)
+    })
+  })
+
+  // ─────────────────────────────────────────────────────────────────────
+  // 5. The instalment of a layaway (the mode-account path of R34).
+  // ─────────────────────────────────────────────────────────────────────
+  describe('the instalment of a layaway', () => {
+    async function seedOpenLayaway(): Promise<void> {
+      await db.insert(schema.layaways).values({
+        id: LAYAWAY_ID,
+        tenantId: TENANT_ID,
+        layawayNo: 'LAY-R36-000001',
+        customerId: CUSTOMER_ID,
+        subtotal: '20.000',
+        taxAmount: '0.000',
+        total: '20.000',
+        depositAmount: '0.000',
+        paidAmount: '0.000',
+        balanceDue: '20.000',
+        status: 'active',
+        createdBy: USER_ID,
+      })
+      await db.insert(schema.layawayItems).values({
+        id: LAYAWAY_ITEM_ID,
+        tenantId: TENANT_ID,
+        layawayId: LAYAWAY_ID,
+        itemId: ITEM_ID,
+        itemName: 'R36 Item',
+        quantity: '1.000',
+        unitPrice: '20.000',
+        total: '20.000',
+      })
+    }
+
+    async function pay(): Promise<RouteAnswer> {
+      return readAnswer(
+        await addLayawayPayment(
+          postRequest(`http://localhost/api/layaways/${LAYAWAY_ID}/payments`, {
+            amount: 4,
+            paymentMethod: 'knet',
+          }),
+          idParams(LAYAWAY_ID),
+        ),
+      )
+    }
+
+    it('refuses the instalment and keeps nothing when the company has no bank account', async () => {
+      await seedOpenLayaway()
+      await removeBankAccount()
+      const before = (await glRows()).length
+
+      const answer = await pay()
+      expect(answer.status).toBe(400)
+      expect(codeOf(answer.body)).toBe('GL_ACCOUNTS_MISSING')
+
+      const receipts = await db.select().from(schema.layawayPayments).where(eq(schema.layawayPayments.tenantId, TENANT_ID))
+      expect(receipts).toHaveLength(0)
+      expect((await glRows()).length).toBe(before)
+    })
+
+    it('debits the bank account of the company and never its cash account', async () => {
+      await seedOpenLayaway()
+
+      const answer = await pay()
+      expect(answer.status).toBe(200)
+
+      const voucher = await voucherRows('layaway_payment', LAYAWAY_ID)
+      expect(voucher).toContainEqual(expect.objectContaining({ accountId: ACC_BANK, debit: '4.000' }))
+      expect(voucher.some((row) => row.accountId === ACC_CASH)).toBe(false)
+    })
+
+    it('refuses the instalment when the mode of payment of KNET points at the cash account', async () => {
+      await seedOpenLayaway()
+      await mapKnetOnCashAccount()
+      const before = (await glRows()).length
+
+      const answer = await pay()
+      expect(answer.status).toBe(400)
+      expect(codeOf(answer.body)).toBe('GL_ACCOUNT_INVALID')
+
+      const receipts = await db.select().from(schema.layawayPayments).where(eq(schema.layawayPayments.tenantId, TENANT_ID))
+      expect(receipts).toHaveLength(0)
+      expect((await glRows()).length).toBe(before)
+    })
+  })
+
+  // ─────────────────────────────────────────────────────────────────────
+  // 6. The modes of payment: KNET never points at another account.
+  // ─────────────────────────────────────────────────────────────────────
+  describe('the mode of payment of KNET', () => {
+    it('refuses a mode of payment of KNET that points at the cash account', async () => {
+      const answer = await readAnswer(
+        await createModeOfPayment(
+          postRequest('http://localhost/api/accounting/modes-of-payment', {
+            name: 'KNET',
+            type: 'bank',
+            methodKey: 'knet',
+            defaultAccountId: ACC_CASH,
+            isEnabled: true,
+            sortOrder: 5,
+          }),
+        ),
+      )
+
+      expect(answer.status).toBe(400)
+      expect(codeOf(answer.body)).toBe('GL_ACCOUNT_INVALID')
+      const modes = await db.select().from(schema.modesOfPayment).where(eq(schema.modesOfPayment.tenantId, TENANT_ID))
+      expect(modes.some((mode) => mode.methodKey === 'knet')).toBe(false)
+    })
+
+    it('writes a mode of payment of KNET that points at a bank account', async () => {
+      const answer = await readAnswer(
+        await createModeOfPayment(
+          postRequest('http://localhost/api/accounting/modes-of-payment', {
+            name: 'KNET',
+            type: 'bank',
+            methodKey: 'knet',
+            defaultAccountId: ACC_BANK,
+            isEnabled: true,
+            sortOrder: 5,
+          }),
+        ),
+      )
+
+      expect(answer.status).toBe(201)
+      const modes = await db.select().from(schema.modesOfPayment).where(eq(schema.modesOfPayment.tenantId, TENANT_ID))
+      const knet = modes.find((mode) => mode.methodKey === 'knet')
+      expect(knet?.defaultAccountId).toBe(ACC_BANK)
+    })
+
+    it('refuses to move the mode of payment of KNET to the cash account', async () => {
+      await db.insert(schema.modesOfPayment).values({
+        id: MODE_KNET_ID,
+        tenantId: TENANT_ID,
+        name: 'KNET',
+        type: 'bank',
+        methodKey: 'knet',
+        defaultAccountId: ACC_BANK,
+        isEnabled: true,
+        sortOrder: 5,
+      })
+
+      const answer = await readAnswer(
+        await updateModeOfPayment(
+          putRequest(`http://localhost/api/accounting/modes-of-payment/${MODE_KNET_ID}`, {
+            defaultAccountId: ACC_CASH,
+          }),
+          idParams(MODE_KNET_ID),
+        ),
+      )
+
+      expect(answer.status).toBe(400)
+      expect(codeOf(answer.body)).toBe('GL_ACCOUNT_INVALID')
+      const [mode] = await db.select().from(schema.modesOfPayment).where(eq(schema.modesOfPayment.id, MODE_KNET_ID))
+      expect(mode.defaultAccountId).toBe(ACC_BANK)
+    })
+  })
+
+  // ─────────────────────────────────────────────────────────────────────
+  // 7. The helpers of the trim, at their own level.
+  // ─────────────────────────────────────────────────────────────────────
+  //
+  // The routes of the trim (the invoice of a purchase, the invoice of a
+  // purchase order, the return of a purchase, the reload of a gift card and
+  // the credit of a customer) do not carry a method of payment anymore, so
+  // NO ROUTE reaches the KNET branch of the helpers below today. The rule
+  // stays in the helpers, and these tests prove it there: the refusal is
+  // typed, it happens before any write, and the money of the tender lands on
+  // the bank account of the company and on nothing else.
+  describe('the helpers of the trim', () => {
+    interface HelperCase {
+      /** The name of the helper. */
+      name: string
+      /** The kind of the voucher the helper writes. */
+      voucherType: string
+      /** The identifier of the voucher the helper writes. */
+      voucherId: string
+      /** The line of the money of the tender, and where it must land. */
+      money: { accountId: string; debit: string; credit: string }
+      /** The posting of the helper. */
+      post: () => Promise<unknown>
+    }
+
+    const HELPER_CASES: HelperCase[] = [
+      {
+        name: 'postPurchaseToGL',
+        voucherType: 'purchase',
+        voucherId: PURCHASE_ID,
+        money: { accountId: ACC_BANK, debit: '0.000', credit: '10.000' },
+        post: () => postPurchaseToGL(db, TENANT_ID, {
+          purchaseId: PURCHASE_ID,
+          invoiceNumber: 'PUR-R36-000010',
+          purchaseDate: POSTING_DATE,
+          subtotal: 10,
+          tax: 0,
+          discount: 0,
+          total: 10,
+          amountPaid: 10,
+          paymentMethod: 'knet',
+          supplierId: SUPPLIER_ID,
+          costCenterId: null,
+        }),
+      },
+      {
+        name: 'postGiftCardReloadToGL',
+        voucherType: 'gift_card_reload',
+        voucherId: HELPER_GIFT_CARD_TX_ID,
+        money: { accountId: ACC_BANK, debit: '10.000', credit: '0.000' },
+        post: () => postGiftCardReloadToGL(db, TENANT_ID, {
+          giftCardId: 'b3333333-3333-4333-8333-333333333333',
+          transactionId: HELPER_GIFT_CARD_TX_ID,
+          amount: 10,
+          paymentMethod: 'knet',
+          costCenterId: null,
+        }),
+      },
+      {
+        name: 'postCustomerCreditToGL',
+        voucherType: 'customer_credit',
+        voucherId: HELPER_CREDIT_TX_ID,
+        money: { accountId: ACC_BANK, debit: '10.000', credit: '0.000' },
+        post: () => postCustomerCreditToGL(db, TENANT_ID, {
+          transactionId: HELPER_CREDIT_TX_ID,
+          customerId: CUSTOMER_ID,
+          type: 'add',
+          amount: 10,
+          paymentMethod: 'knet',
+          notes: undefined,
+        }),
+      },
+    ]
+
+    describe.each(HELPER_CASES)('$name', (helper) => {
+      it('refuses the posting with the typed refusal and writes nothing when the company has no bank account', async () => {
+        await removeBankAccount()
+        const before = (await glRows()).length
+
+        await expect(helper.post()).rejects.toBeInstanceOf(GLAccountsMissingError)
+
+        expect((await glRows()).length).toBe(before)
+      })
+
+      it('puts the money of the tender on the bank account of the company and never on its cash account', async () => {
+        await helper.post()
+
+        const voucher = await voucherRows(helper.voucherType, helper.voucherId)
+        expect(voucher).toContainEqual(expect.objectContaining({
+          accountId: helper.money.accountId,
+          debit: helper.money.debit,
+          credit: helper.money.credit,
+        }))
+        expect(voucher.some((row) => row.accountId === ACC_CASH)).toBe(false)
+      })
+
+      it('refuses the posting when the mode of payment of KNET points at the cash account', async () => {
+        await mapKnetOnCashAccount()
+        const before = (await glRows()).length
+
+        await expect(helper.post()).rejects.toBeInstanceOf(GLAccountInvalidError)
+
+        expect((await glRows()).length).toBe(before)
+      })
+    })
+  })
+})

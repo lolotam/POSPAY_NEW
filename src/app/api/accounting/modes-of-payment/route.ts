@@ -10,6 +10,7 @@ import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
 import { modesOfPaymentListSchema, createModeOfPaymentSchema } from '@/lib/validation/schemas/accounting'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { knetBankAccountRefusal } from '@/lib/accounting/modes-of-payment'
 
 function attachAccount(rows: { accountId: string | null; accountName: string | null; accountNumber: string | null }[]) {
   return rows.map(({ accountId, accountName, accountNumber, ...rest }) => ({
@@ -103,6 +104,14 @@ export async function POST(request: NextRequest) {
     const parsed = await validateBody(request, createModeOfPaymentSchema)
     if (!parsed.success) return parsed.response
     const { name, type, methodKey, defaultAccountId, isEnabled, sortOrder } = parsed.data
+
+    // Station R36: the money of a KNET amount is money of the bank. A mode of
+    // payment of KNET that points at another kind of account is refused with
+    // the code of the refusal (GL_ACCOUNT_INVALID, 400).
+    const knetRefusal = await knetBankAccountRefusal(db, session.user.tenantId, methodKey, defaultAccountId)
+    if (knetRefusal) {
+      return NextResponse.json({ error: knetRefusal.message, code: knetRefusal.code }, { status: 400 })
+    }
 
     const [mode] = await db.insert(modesOfPayment).values({
       tenantId: session.user.tenantId,

@@ -7,6 +7,7 @@ import { and, eq, inArray } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { postCommissionPayoutToGL } from '@/lib/accounting/auto-post'
+import { glRefusal, logGLRefusal } from '@/lib/accounting/gl-refusal'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateCommissionPayoutSchema } from '@/lib/validation/schemas/commissions'
 import { idParamSchema } from '@/lib/validation/schemas/common'
@@ -142,10 +143,14 @@ export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  // The company of the request, for the log of a refused posting (R36): the
+  // refusal is logged outside the transaction, where the session is gone.
+  let requestTenantId: string | undefined
   try {
     const session = await authWithCompany()
     const permError = requirePermission(session, 'manageCommissions')
     if (permError) return permError
+    requestTenantId = session!.user.tenantId
 
     const currentUserId = await resolveUserIdRequired(session!)
 
@@ -336,6 +341,17 @@ export async function PUT(
     }
     if (error instanceof PayoutNotFoundError) {
       return NextResponse.json({ error: 'Commission payout not found' }, { status: 404 })
+    }
+
+    // Station R36: the ledger refused the posting of the money (a KNET amount
+    // needs a bank account of the company, and a mode of payment that points
+    // at an account that cannot carry the voucher is refused). The refusal
+    // leaves the transaction, the transaction rolls back and nothing of the
+    // payout is kept: the answer is built here, outside the transaction.
+    const glRefusalAnswer = glRefusal(error)
+    if (glRefusalAnswer) {
+      logGLRefusal('api/commission-payouts/[id]', error, requestTenantId)
+      return NextResponse.json(glRefusalAnswer.body, { status: glRefusalAnswer.status })
     }
 
     // Station 1.9b: a refusal of the branch scope is a 403, not a server

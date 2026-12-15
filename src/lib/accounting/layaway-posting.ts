@@ -1,5 +1,12 @@
 import enErrors from '../../../messages/en/errors.json'
 import { logError } from '@/lib/ai/error-logger'
+import { GLAccountsMissingError, GL_ACCOUNTS_MISSING_CODE } from '@/lib/accounting/gl-refusal'
+import { GLAccountInvalidError } from '@/lib/accounting/gl'
+
+// The code of a posting refused because an account is not configured. It
+// lives with the other refusals of the ledger (R36), and it is re-exported
+// here for the callers that already read it from this module.
+export { GL_ACCOUNTS_MISSING_CODE }
 
 /**
  * The refusals of the posting of a layaway deposit or instalment (R34).
@@ -17,9 +24,6 @@ import { logError } from '@/lib/ai/error-logger'
  *   (409) — an inactive account, a closed period, no current fiscal year or a
  *   writer that refused the voucher.
  */
-
-/** The code of a posting refused because an account is not configured. */
-export const GL_ACCOUNTS_MISSING_CODE = 'GL_ACCOUNTS_MISSING'
 
 /** The code of a posting the ledger refused for any other reason. */
 export const GL_POSTING_FAILED_CODE = 'GL_POSTING_FAILED'
@@ -39,10 +43,14 @@ export const GL_POSTING_FAILED_CODE = 'GL_POSTING_FAILED'
  */
 export const GL_POSTING_FAILED_MESSAGE: string = enErrors.codes.GL_POSTING_FAILED
 
-/** A required account of the voucher of the payment is not configured. */
-export class LayawayPostingAccountsMissingError extends Error {
-  readonly code = GL_ACCOUNTS_MISSING_CODE
-
+/**
+ * A required account of the voucher of the payment is not configured.
+ *
+ * It is the refusal of the ledger that every caller answers the same way
+ * (R36): the code of the refusal is GL_ACCOUNTS_MISSING and the status is a
+ * 400.
+ */
+export class LayawayPostingAccountsMissingError extends GLAccountsMissingError {
   constructor(
     message = 'Accounting not configured: missing Customer Advances or Cash account. Go to Settings → Accounting to configure default accounts.',
   ) {
@@ -73,10 +81,29 @@ export interface LayawayPostingRefusal {
  * and must not wear its code.
  */
 export function layawayPostingRefusal(error: unknown): LayawayPostingRefusal | null {
-  if (error instanceof LayawayPostingAccountsMissingError) {
+  // Every refusal of the ledger that is a missing account of the company is
+  // answered the same way (R36): the layaway and the KNET amount share the
+  // refusal of the accounts of the company.
+  if (error instanceof GLAccountsMissingError) {
     return {
       status: 400,
       body: { error: error.message, code: GL_ACCOUNTS_MISSING_CODE },
+    }
+  }
+
+  // The class of the invalid account comes from the module of the ledger,
+  // and a test that mocks that module leaves it undefined: the check asks the
+  // class first, so a missing class is a refusal of ANOTHER kind.
+  if (typeof GLAccountInvalidError === 'function' && error instanceof GLAccountInvalidError) {
+    // Station R36: the account the money of the payment lands on cannot carry
+    // the voucher (a KNET amount pointed at an account that is not a bank
+    // account): the answer carries the code of the refusal.
+    return {
+      status: 400,
+      body: {
+        error: error.message,
+        code: error.code,
+      },
     }
   }
 

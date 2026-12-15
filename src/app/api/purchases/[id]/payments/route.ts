@@ -6,6 +6,7 @@ import { eq, desc, and, isNotNull } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { postPaymentToGL } from '@/lib/accounting/auto-post'
 import { requireAccountingConfig } from '@/lib/accounting/validate-config'
+import { glRefusal, logGLRefusal } from '@/lib/accounting/gl-refusal'
 import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { authWithCompany } from '@/lib/auth'
@@ -348,6 +349,17 @@ export async function POST(
     }
   })
   } catch (error) {
+    // Station R36: the ledger refused the posting of the money (a KNET amount
+    // needs a bank account of the company, and a mode of payment that points
+    // at an account that cannot carry the voucher is refused). The refusal
+    // leaves the transaction, the transaction rolls back and nothing of the
+    // payment is kept: the answer is built here, outside the transaction.
+    const glRefusalAnswer = glRefusal(error)
+    if (glRefusalAnswer) {
+      logGLRefusal('api/purchases/[id]/payments', error, preSession.user.tenantId)
+      return NextResponse.json(glRefusalAnswer.body, { status: glRefusalAnswer.status })
+    }
+
     // Station 1.9: a branch outside the scope of the person is a 403, not a
     // server fault.
     const refusal = hierarchyErrorResponse(error)

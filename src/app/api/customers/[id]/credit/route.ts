@@ -11,6 +11,7 @@ import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { customerCreditSchema } from '@/lib/validation/schemas/customers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { postCustomerCreditToGL } from '@/lib/accounting/auto-post'
+import { glRefusal, logGLRefusal } from '@/lib/accounting/gl-refusal'
 import { absMoney, addMoney, compareMoney, parseMoneyInput, roundMoney, subMoney, toDbAmount } from '@/lib/money'
 import { toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
@@ -96,10 +97,14 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  // The company of the request, for the log of a refused posting (R36): the
+  // refusal is logged outside the transaction, where the session is gone.
+  let requestTenantId: string | undefined
   try {
     const session = await authWithCompany()
     const permError = requirePermission(session, 'manageCustomerCredit')
     if (permError) return permError
+    requestTenantId = session!.user.tenantId
 
     const quotaError = await requireQuota(session!.user.tenantId, 'standard')
     if (quotaError) return quotaError
@@ -181,17 +186,18 @@ export async function POST(
         }).returning()
 
         // Post GL entry for manual credit operations
-        try {
-          await postCustomerCreditToGL(tx, session!.user.tenantId, {
-            transactionId: transaction.id,
-            customerId,
-            type: type as 'add' | 'refund' | 'use' | 'adjustment',
-            amount: Number(transactionAmountStr),
-            notes: notes || undefined,
-          })
-        } catch (glErr) {
-          console.warn('[GL] Failed to post customer credit GL entry:', glErr)
-        }
+        //
+        // Station R36: the posting is NOT swallowed. A refusal of the ledger
+        // (a KNET deposit without a bank account of the company) leaves the
+        // transaction, the transaction rolls back and nothing of the credit is
+        // kept: the route answers the coded refusal outside the transaction.
+        await postCustomerCreditToGL(tx, session!.user.tenantId, {
+          transactionId: transaction.id,
+          customerId,
+          type: type as 'add' | 'refund' | 'use' | 'adjustment',
+          amount: Number(transactionAmountStr),
+          notes: notes || undefined,
+        })
 
         return { transaction, newBalance: newBalanceStr }
       })
@@ -205,6 +211,17 @@ export async function POST(
       })
     })
   } catch (error) {
+    // Station R36: the ledger refused the posting of the money (a KNET amount
+    // needs a bank account of the company, and a mode of payment that points
+    // at an account that cannot carry the voucher is refused). The refusal
+    // leaves the transaction, the transaction rolls back and nothing of the
+    // credit is kept: the answer is built here, outside the transaction.
+    const glRefusalAnswer = glRefusal(error)
+    if (glRefusalAnswer) {
+      logGLRefusal('api/customers/[id]/credit', error, requestTenantId)
+      return NextResponse.json(glRefusalAnswer.body, { status: glRefusalAnswer.status })
+    }
+
     const refusal = hierarchyErrorResponse(error)
     if (refusal) return refusal
 

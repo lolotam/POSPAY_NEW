@@ -25,6 +25,8 @@ import { requireBranchAccess, COMPANY_SCOPE, scopeOf, visibleRow, withScopeEleva
 import { LEGACY_HEADER_PRIOR_ROWS_REFERENCE, LEGACY_HEADER_REFERENCE, isLegacyHeaderPinRow } from '@/lib/utils/pos-calculations'
 import { substituteLayawayTenders } from '@/lib/layaways/summary-payment'
 import { errorResponse } from '@/lib/errors/response'
+import { glRefusal, logGLRefusal } from '@/lib/accounting/gl-refusal'
+import type { ErrorCode } from '@/lib/errors/catalogue'
 import { lockBranchTableBills } from '@/lib/pos/open-table-bills'
 
 /**
@@ -393,6 +395,9 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  // The company of the request, for the log of a refused posting (R36): the
+  // refusal is logged outside the transaction, where the session is gone.
+  let requestTenantId: string | undefined
   try {
     const session = await authWithCompany()
     if (!session) {
@@ -402,6 +407,7 @@ export async function POST(
         { status: 401, issue: { code: 'UNAUTHORIZED' } }
       )
     }
+    requestTenantId = session.user.tenantId
 
     const permError = requirePermission(session, 'createSales')
     if (permError) return permError
@@ -1131,6 +1137,24 @@ export async function POST(
     // The write was refused on purpose: the transaction is rolled back and the answer
     // of the route is the one the write produced.
     if (error instanceof AbortWrite) return error.response
+
+    // Station R36: the ledger refused the posting of the money (a KNET amount
+    // needs a bank account of the company, and a mode of payment that points
+    // at an account that cannot carry the voucher is refused). The refusal
+    // leaves the transaction, the transaction rolls back and nothing of the
+    // payment is kept: the answer is built here, outside the transaction.
+    const glRefusalAnswer = glRefusal(error)
+    if (glRefusalAnswer) {
+      logGLRefusal('api/sales/[id]/payments', error, requestTenantId)
+      return errorResponse(
+        request,
+        { error: glRefusalAnswer.body.error, code: glRefusalAnswer.body.code },
+        {
+          status: glRefusalAnswer.status,
+          issue: { code: glRefusalAnswer.body.code as ErrorCode },
+        }
+      )
+    }
 
     // Station 1.8: a rule conflict of the resolver is a 409 with a stable
     // reason, and an access refusal of the resolver is a 403.

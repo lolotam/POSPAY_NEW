@@ -13,6 +13,7 @@ import {
   LayawayPostingFailedError,
   GL_POSTING_FAILED_MESSAGE,
 } from '@/lib/accounting/layaway-posting'
+import { resolveKnetBankAccount } from '@/lib/accounting/knet-bank-account'
 import type { TaxBreakdownItem } from '@/lib/utils/tax-template'
 
 // Accept any drizzle DB instance (PgTransaction or NodePgDatabase)
@@ -959,17 +960,25 @@ export async function postPurchaseToGL(
     // If payment made immediately
     if (data.amountPaid > 0) {
       // M2: Resolve payment account from Modes of Payment, with fallback
-      const modeAccount = await resolvePaymentAccountFromMode(tx, tenantId, data.paymentMethod || 'cash')
+      const purchaseMethod = data.paymentMethod || 'cash'
       let paymentAccountId: string
-      if (modeAccount) {
-        paymentAccountId = modeAccount
-      } else if (data.paymentMethod === 'cash') {
-        paymentAccountId = config.defaultCashAccountId
-      } else if (data.paymentMethod === 'bank_transfer' || data.paymentMethod === 'card') {
-        paymentAccountId = config.defaultBankAccountId || config.defaultCashAccountId
+      if (purchaseMethod === 'knet') {
+        // Station R36: the money of a KNET amount is money of the bank of the
+        // company, never money of the drawer: the account is a bank account of
+        // the company, or the posting is refused (nothing is saved).
+        paymentAccountId = await resolveKnetBankAccount(tx, tenantId, config)
       } else {
-        console.warn(`[GL] No Mode of Payment found for purchase method "${data.paymentMethod}" (tenant: ${tenantId}). Falling back to default Cash account.`)
-        paymentAccountId = config.defaultCashAccountId
+        const modeAccount = await resolvePaymentAccountFromMode(tx, tenantId, purchaseMethod)
+        if (modeAccount) {
+          paymentAccountId = modeAccount
+        } else if (purchaseMethod === 'cash') {
+          paymentAccountId = config.defaultCashAccountId
+        } else if (purchaseMethod === 'bank_transfer' || purchaseMethod === 'card') {
+          paymentAccountId = config.defaultBankAccountId || config.defaultCashAccountId
+        } else {
+          console.warn(`[GL] No Mode of Payment found for purchase method "${data.paymentMethod}" (tenant: ${tenantId}). Falling back to default Cash account.`)
+          paymentAccountId = config.defaultCashAccountId
+        }
       }
 
       // Dr Accounts Payable
@@ -1054,26 +1063,32 @@ export async function postPaymentToGL(
   const currency = await getTenantCurrency(tx, tenantId)
 
   // Resolve payment account from Modes of Payment, then fall back to accounting settings
-  const modeAccount = await resolvePaymentAccountFromMode(tx, tenantId, data.paymentMethod)
   let paymentAccountId: string
-  if (modeAccount) {
-    paymentAccountId = modeAccount
-  } else if (data.paymentMethod === 'cash') {
-    paymentAccountId = config.defaultCashAccountId
-  } else if (
-    data.paymentMethod === 'bank_transfer' ||
-    data.paymentMethod === 'card' ||
-    data.paymentMethod === 'knet' ||
-    data.paymentMethod === 'online'
-  ) {
-    // The money of an online payment arrives on the account of the company,
-    // so it is money of the bank and not money of the cash box.
-    paymentAccountId = config.defaultBankAccountId || config.defaultCashAccountId
-  } else if (data.paymentMethod === 'gift_card' && config.defaultGiftCardLiabilityAccountId) {
-    paymentAccountId = config.defaultGiftCardLiabilityAccountId
+  if (data.paymentMethod === 'knet') {
+    // Station R36: the money of a KNET amount is money of the bank of the
+    // company, never money of the drawer: the account is a bank account of
+    // the company, or the posting is refused (nothing is saved).
+    paymentAccountId = await resolveKnetBankAccount(tx, tenantId, config)
   } else {
-    console.warn(`[GL] No Mode of Payment found for method "${data.paymentMethod}" (tenant: ${tenantId}). Falling back to default Cash account.`)
-    paymentAccountId = config.defaultCashAccountId
+    const modeAccount = await resolvePaymentAccountFromMode(tx, tenantId, data.paymentMethod)
+    if (modeAccount) {
+      paymentAccountId = modeAccount
+    } else if (data.paymentMethod === 'cash') {
+      paymentAccountId = config.defaultCashAccountId
+    } else if (
+      data.paymentMethod === 'bank_transfer' ||
+      data.paymentMethod === 'card' ||
+      data.paymentMethod === 'online'
+    ) {
+      // The money of an online payment arrives on the account of the company,
+      // so it is money of the bank and not money of the cash box.
+      paymentAccountId = config.defaultBankAccountId || config.defaultCashAccountId
+    } else if (data.paymentMethod === 'gift_card' && config.defaultGiftCardLiabilityAccountId) {
+      paymentAccountId = config.defaultGiftCardLiabilityAccountId
+    } else {
+      console.warn(`[GL] No Mode of Payment found for method "${data.paymentMethod}" (tenant: ${tenantId}). Falling back to default Cash account.`)
+      paymentAccountId = config.defaultCashAccountId
+    }
   }
 
   const entries: GLEntryInput[] = []
@@ -1556,23 +1571,29 @@ export async function postGiftCardSaleToGL(
   if (amount <= 0) return null
 
   // Resolve payment account from Modes of Payment, then fall back to accounting settings
-  const modeAccount = await resolvePaymentAccountFromMode(tx, tenantId, data.paymentMethod)
   let paymentAccountId: string
-  if (data.paymentMethod === 'gift_card') {
-    paymentAccountId = modeAccount || config.defaultGiftCardLiabilityAccountId  // Buying gift card with another gift card
-  } else if (modeAccount) {
-    paymentAccountId = modeAccount
-  } else if (data.paymentMethod === 'cash') {
-    paymentAccountId = config.defaultCashAccountId
-  } else if (
-    data.paymentMethod === 'bank_transfer' ||
-    data.paymentMethod === 'card' ||
-    data.paymentMethod === 'knet'
-  ) {
-    paymentAccountId = config.defaultBankAccountId || config.defaultCashAccountId
+  if (data.paymentMethod === 'knet') {
+    // Station R36: the money of a KNET amount is money of the bank of the
+    // company, never money of the drawer: the account is a bank account of
+    // the company, or the posting is refused (nothing is saved).
+    paymentAccountId = await resolveKnetBankAccount(tx, tenantId, config)
   } else {
-    console.warn(`[GL] No Mode of Payment found for method "${data.paymentMethod}" (tenant: ${tenantId}). Falling back to default Cash account.`)
-    paymentAccountId = config.defaultCashAccountId
+    const modeAccount = await resolvePaymentAccountFromMode(tx, tenantId, data.paymentMethod)
+    if (data.paymentMethod === 'gift_card') {
+      paymentAccountId = modeAccount || config.defaultGiftCardLiabilityAccountId  // Buying gift card with another gift card
+    } else if (modeAccount) {
+      paymentAccountId = modeAccount
+    } else if (data.paymentMethod === 'cash') {
+      paymentAccountId = config.defaultCashAccountId
+    } else if (
+      data.paymentMethod === 'bank_transfer' ||
+      data.paymentMethod === 'card'
+    ) {
+      paymentAccountId = config.defaultBankAccountId || config.defaultCashAccountId
+    } else {
+      console.warn(`[GL] No Mode of Payment found for method "${data.paymentMethod}" (tenant: ${tenantId}). Falling back to default Cash account.`)
+      paymentAccountId = config.defaultCashAccountId
+    }
   }
 
   // When paying with a gift card, both sides hit the same liability account (net zero)
@@ -1648,17 +1669,24 @@ export async function postGiftCardReloadToGL(
   if (amount <= 0) return null
 
   const paymentMethod = data.paymentMethod || 'cash'
-  const modeAccount = await resolvePaymentAccountFromMode(tx, tenantId, paymentMethod)
   let paymentAccountId: string
-  if (modeAccount) {
-    paymentAccountId = modeAccount
-  } else if (paymentMethod === 'cash') {
-    paymentAccountId = config.defaultCashAccountId
-  } else if (paymentMethod === 'bank_transfer' || paymentMethod === 'card') {
-    paymentAccountId = config.defaultBankAccountId || config.defaultCashAccountId
+  if (paymentMethod === 'knet') {
+    // Station R36: the money of a KNET amount is money of the bank of the
+    // company, never money of the drawer: the account is a bank account of
+    // the company, or the posting is refused (nothing is saved).
+    paymentAccountId = await resolveKnetBankAccount(tx, tenantId, config)
   } else {
-    console.warn(`[GL] No Mode of Payment found for method "${paymentMethod}" (tenant: ${tenantId}). Falling back to default Cash account.`)
-    paymentAccountId = config.defaultCashAccountId
+    const modeAccount = await resolvePaymentAccountFromMode(tx, tenantId, paymentMethod)
+    if (modeAccount) {
+      paymentAccountId = modeAccount
+    } else if (paymentMethod === 'cash') {
+      paymentAccountId = config.defaultCashAccountId
+    } else if (paymentMethod === 'bank_transfer' || paymentMethod === 'card') {
+      paymentAccountId = config.defaultBankAccountId || config.defaultCashAccountId
+    } else {
+      console.warn(`[GL] No Mode of Payment found for method "${paymentMethod}" (tenant: ${tenantId}). Falling back to default Cash account.`)
+      paymentAccountId = config.defaultCashAccountId
+    }
   }
 
   const costCenterId = data.costCenterId || config.defaultCostCenterId || null
@@ -1736,17 +1764,24 @@ export async function postCustomerCreditToGL(
 
     // M3: Resolve payment account from Modes of Payment instead of always Cash
     const method = data.paymentMethod || 'cash'
-    const modeAccount = await resolvePaymentAccountFromMode(tx, tenantId, method)
     let cashAccountId: string
-    if (modeAccount) {
-      cashAccountId = modeAccount
-    } else if (method === 'cash') {
-      cashAccountId = config.defaultCashAccountId
-    } else if (method === 'bank_transfer' || method === 'card') {
-      cashAccountId = config.defaultBankAccountId || config.defaultCashAccountId
+    if (method === 'knet') {
+      // Station R36: the money of a KNET amount is money of the bank of the
+      // company, never money of the drawer: the account is a bank account of
+      // the company, or the posting is refused (nothing is saved).
+      cashAccountId = await resolveKnetBankAccount(tx, tenantId, config)
     } else {
-      console.warn(`[GL] No Mode of Payment found for customer credit method "${method}" (tenant: ${tenantId}). Falling back to default Cash account.`)
-      cashAccountId = config.defaultCashAccountId
+      const modeAccount = await resolvePaymentAccountFromMode(tx, tenantId, method)
+      if (modeAccount) {
+        cashAccountId = modeAccount
+      } else if (method === 'cash') {
+        cashAccountId = config.defaultCashAccountId
+      } else if (method === 'bank_transfer' || method === 'card') {
+        cashAccountId = config.defaultBankAccountId || config.defaultCashAccountId
+      } else {
+        console.warn(`[GL] No Mode of Payment found for customer credit method "${method}" (tenant: ${tenantId}). Falling back to default Cash account.`)
+        cashAccountId = config.defaultCashAccountId
+      }
     }
 
     entries.push({
@@ -2113,34 +2148,33 @@ export async function postLayawayPaymentToGL(
   const costCenterId = data.costCenterId || config.defaultCostCenterId || null
 
   // Resolve payment account from Modes of Payment
-  const modeAccount = await resolvePaymentAccountFromMode(tx, tenantId, data.paymentMethod)
   let paymentAccountId: string
-  if (modeAccount) {
-    paymentAccountId = modeAccount
-  } else if (data.paymentMethod === 'cash') {
-    paymentAccountId = config.defaultCashAccountId
-  } else if (data.paymentMethod === 'knet') {
-    // Station 3.4 (decision D1): the money of a KNET tender is money of the
-    // bank, never money of the drawer. A company without a bank account cannot
-    // post a KNET instalment: the voucher is refused (a missing account of the
-    // company, 400) instead of posting the money of the bank to the cash
-    // account of the company.
-    if (!config.defaultBankAccountId) {
-      throw new LayawayPostingAccountsMissingError(
-        'Accounting not configured: missing Bank account for the KNET payment. Go to Settings → Accounting to configure default accounts.'
-      )
-    }
-    paymentAccountId = config.defaultBankAccountId
-  } else if (
-    data.paymentMethod === 'bank_transfer' ||
-    data.paymentMethod === 'card'
-  ) {
-    // The card and the bank transfer keep the rule of the main: the account
-    // of the bank, else the cash account of the company.
-    paymentAccountId = config.defaultBankAccountId || config.defaultCashAccountId
+  if (data.paymentMethod === 'knet') {
+    // Station R36: the money of a KNET tender is money of the bank, never
+    // money of the drawer. The account of the mode of payment of KNET is used
+    // only when it is a bank account of the company; otherwise the default
+    // bank account of the company is used. A company without a bank account
+    // cannot post a KNET instalment: the voucher is refused (a missing
+    // account of the company, 400) instead of posting the money of the bank
+    // to the cash account of the company.
+    paymentAccountId = await resolveKnetBankAccount(tx, tenantId, config)
   } else {
-    console.warn(`[GL] No Mode of Payment found for layaway method "${data.paymentMethod}" (tenant: ${tenantId}). Falling back to default Cash account.`)
-    paymentAccountId = config.defaultCashAccountId
+    const modeAccount = await resolvePaymentAccountFromMode(tx, tenantId, data.paymentMethod)
+    if (modeAccount) {
+      paymentAccountId = modeAccount
+    } else if (data.paymentMethod === 'cash') {
+      paymentAccountId = config.defaultCashAccountId
+    } else if (
+      data.paymentMethod === 'bank_transfer' ||
+      data.paymentMethod === 'card'
+    ) {
+      // The card and the bank transfer keep the rule of the main: the account
+      // of the bank, else the cash account of the company.
+      paymentAccountId = config.defaultBankAccountId || config.defaultCashAccountId
+    } else {
+      console.warn(`[GL] No Mode of Payment found for layaway method "${data.paymentMethod}" (tenant: ${tenantId}). Falling back to default Cash account.`)
+      paymentAccountId = config.defaultCashAccountId
+    }
   }
 
   const entries: GLEntryInput[] = [
@@ -2384,21 +2418,27 @@ export async function postCommissionPayoutToGL(
   const costCenterId = data.costCenterId || config.defaultCostCenterId || null
 
   // Resolve payment account from Modes of Payment
-  const modeAccount = await resolvePaymentAccountFromMode(tx, tenantId, data.paymentMethod)
   let paymentAccountId: string
-  if (modeAccount) {
-    paymentAccountId = modeAccount
-  } else if (data.paymentMethod === 'cash') {
-    paymentAccountId = config.defaultCashAccountId
-  } else if (
-    data.paymentMethod === 'bank_transfer' ||
-    data.paymentMethod === 'card' ||
-    data.paymentMethod === 'knet'
-  ) {
-    paymentAccountId = config.defaultBankAccountId || config.defaultCashAccountId
+  if (data.paymentMethod === 'knet') {
+    // Station R36: the money of a KNET amount is money of the bank of the
+    // company, never money of the drawer: the account is a bank account of
+    // the company, or the posting is refused (nothing is saved).
+    paymentAccountId = await resolveKnetBankAccount(tx, tenantId, config)
   } else {
-    console.warn(`[GL] No Mode of Payment found for commission payout method "${data.paymentMethod}" (tenant: ${tenantId}). Falling back to default Cash account.`)
-    paymentAccountId = config.defaultCashAccountId
+    const modeAccount = await resolvePaymentAccountFromMode(tx, tenantId, data.paymentMethod)
+    if (modeAccount) {
+      paymentAccountId = modeAccount
+    } else if (data.paymentMethod === 'cash') {
+      paymentAccountId = config.defaultCashAccountId
+    } else if (
+      data.paymentMethod === 'bank_transfer' ||
+      data.paymentMethod === 'card'
+    ) {
+      paymentAccountId = config.defaultBankAccountId || config.defaultCashAccountId
+    } else {
+      console.warn(`[GL] No Mode of Payment found for commission payout method "${data.paymentMethod}" (tenant: ${tenantId}). Falling back to default Cash account.`)
+      paymentAccountId = config.defaultCashAccountId
+    }
   }
 
   const entries: GLEntryInput[] = [
