@@ -71,7 +71,7 @@ Unique:
 - `(tenant_id, receipt_prefix)`.
 - `(tenant_id, key_thumbprint)` and `(tenant_id, installation_id)` for active enrollments only.
 
-Keep one key per installation. Lock the active enrollment on transition. Reject ordinary enrollment of a historical key. Never reactivate a revoked enrollment. The generation and cap are null together or present together on the owning enrollment. Clear both only after verified reconciliation. Revocation preserves any outstanding pair on the retired row until reconciliation.
+Keep one key per installation. Lock the active enrollment on transition. Reject ordinary enrollment of a historical key. Never reactivate a revoked enrollment. The generation and cap are null together or present together on the owning enrollment. Verified reconciliation clears both together. Under 0172, device revocation releases and archives all active allocations and clears both fields in the same transaction. Customer archival or grant revocation releases only the affected allocations and clears the pair only when none remain active on that device.
 
 Counter fields start at zero on first enrollment. Carry both high-water marks forward on transition. Retire the source with its manager, time and transition reason. Give its successor a fresh prefix. Preserve all old references.
 
@@ -1016,7 +1016,7 @@ The GL voucher reference is an immutable typed voucher identity. When present, i
 
 ### Tenant deletion
 
-Leave `src/lib/billing/delete-tenant.ts` and its privileged transaction unchanged. Preserve existing guards. Non-financial offline rows cascade through their ownership relationships. Allocation history always restricts deletion, including after release. Defer non-owning references through commit. Restrict ordinary deletion of history. Deauthorization and reset cannot invoke tenant deletion.
+Leave `src/lib/billing/delete-tenant.ts` and its privileged transaction unchanged. Preserve existing guards. Non-financial offline rows cascade through their ownership relationships. Under 0172, allocation history never cascades. Its ON DELETE RESTRICT references survive release and archival. Tenant erasure with retained allocations fails closed and rolls back the entire transaction (DT-OFFLINE-CREDIT). Defer non-owning references through commit. Restrict ordinary deletion of history. Deauthorization and reset cannot invoke tenant deletion.
 
 In migrated PGlite populate both tenants in every available new table. Assert positive counts before deletion. Extend the fixture at each slice through all eight tables. Run the existing authorized deletion for A. Without allocations require zero A rows and unchanged B rows and global accounts. With retained allocations verify RESTRICT and atomic rollback for both tenants and global accounts. Report any independent existing constraint failure. Never disable constraints or omit parents to pass.
 

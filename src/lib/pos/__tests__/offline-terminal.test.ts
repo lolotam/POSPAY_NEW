@@ -2,9 +2,34 @@
 import 'fake-indexeddb/auto'
 import { localRegister } from '@/lib/db/test-support/offline-local'
 import { prepareTerminal, confirmTerminal, restore, receipts } from '../offline/queue'
+import { quoteBill } from '../offline/cash'
+import { terminalBody } from '@/lib/validation/schemas/offline-pos'
 import { terminalAcknowledgement } from '../offline/documents'
 
 const facts = {method:'knet' as const, terminalId:'T01', businessDate:'2026-12-12', amount:'4.750',currency:'KWD' as const}
+it.each([
+  ['card','fixed','0.250','4.500'],
+  ['knet','percentage','0.475','4.275'],
+  ['card',undefined,'0.000','4.750'],
+] as const)('prepares and restores a real %s checkout with %s discount',async(method,discountType,discount,amount)=>{
+  const {db,q,bill}=await localRegister()
+  try {
+    const input={...bill,discountType,discountReason:discountType?'Lunch offer':undefined,
+      discountValue:discountType==='percentage'?'10':discount,discountAmount:discount}
+    const {request}=quoteBill(input,{currency:'KWD',menu:[{id:bill.items[0].itemId,price:'4.750'}],links:[],taxes:[]})
+    const context={...q,terminalMethods:[method],allowedActions:[...q.allowedActions,'payment.verify']}
+    await prepareTerminal(db,context,input,{...facts,method,amount},request)
+    const [action]=(await restore(db,context)).actions
+    const saved=terminalBody.parse(action.body).request!
+    expect(saved).toMatchObject({discount,total:amount,payments:[]})
+    expect(saved.discountType).toBe(discountType)
+    expect(saved.discountReason).toBe(input.discountReason)
+    for(const extra of [{discountType:'unsupported'},{discountReason:'x'.repeat(501)},{extra:true}]){
+      expect(terminalBody.safeParse({...action.body,request:{...saved,...extra}}).success).toBe(false)
+    }
+  } finally {db.close()}
+})
+
 it('protects a reference-free attempt across reload and never issues a paid document', async()=>{
   const {db,q:base,bill}=await localRegister()
   const q={...base,terminalMethods:['knet']}

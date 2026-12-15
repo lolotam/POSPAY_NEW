@@ -303,7 +303,8 @@ export async function kitchenWrite(c:Context,command:PreparedCommand,row:Row,id?
    if(!batch?.offlineHandoffRevision||batch.offlineHandoffBy!==userId||change.disposition==='unspecified')refuse('Invalid disposition',409)
    if(change.revision<=batch.offlineHandoffRevision){
      const [source]=await db.select().from(posOfflineActions).where(and(eq(posOfflineActions.tenantId,tenantId),
-       eq(posOfflineActions.kitchenOrderId,change.batchId),inArray(posOfflineActions.operation,['kitchen.send','sale.create']),eq(posOfflineActions.deviceId,row.deviceId)))
+       eq(posOfflineActions.branchId,branchId),eq(posOfflineActions.deviceId,row.deviceId),
+       eq(posOfflineActions.kitchenOrderId,change.batchId),inArray(posOfflineActions.operation,['kitchen.send','sale.create','payment.verify'])))
      const entry=(source?.requestBody as PreparedCommand)?.frozen?.history[change.revision-1]
      if(!entry||canonical({...entry,batchId:change.batchId})!==canonical(change))refuse('Revision changed',409)
    }else{

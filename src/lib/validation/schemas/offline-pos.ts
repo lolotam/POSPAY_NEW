@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { discountTypeSchema } from './common'
 import { validCap } from '@/lib/pos/offline/credit'
 
 export const idleSettings = z.object({
@@ -85,6 +86,7 @@ const terminalCheckout = z.object({
   restaurantOrderId:uuid.optional(),expectedUpdatedAt:z.string().datetime().optional(),
   orderType:header.shape.orderType,warehouseId:uuid,posOpeningEntryId:uuid,
   total:cashAmount,subtotal:cashAmount,discount:cashAmount,tax:cashAmount,tipAmount:cashAmount,
+  discountType:discountTypeSchema.optional(),discountReason:z.string().max(500).optional(),
   payments:z.array(z.never()).max(0),
   cartItems:z.array(z.object({
     restaurantOrderItemId:uuid,itemId:uuid,name:z.string().max(500),quantity:z.number().int().positive(),

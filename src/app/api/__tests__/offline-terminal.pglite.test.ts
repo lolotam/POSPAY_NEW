@@ -9,6 +9,8 @@ import { POST as verify } from '../pos/offline/reviews/[reviewId]/verify-payment
 import { POST as reject } from '../pos/offline/reviews/[reviewId]/reject/route'
 import { GET as audit } from '../pos/offline/audit/route'
 import { GET as pending } from '../pos/offline/reviews/route'
+import { quoteBill } from '@/lib/pos/offline/cash'
+import { disposition, freezeBatch, submitPortions } from '@/lib/pos/offline/queue'
 import { canonical } from '@/lib/pos/offline/queue'
 
 it('flags a delayed upload after a finalized date and refuses both competing collections or generic rejection',async()=>{
@@ -68,18 +70,40 @@ it('flags a delayed upload after a finalized date and refuses both competing col
   }finally{await f.pg.close()}
 },90000)
 
-it.each(['card','knet'] as const)('posts the approved open guest %s once with the original reference and zero cash',async method=>{
+it.each([
+ ['card',undefined,false],['knet',undefined,false],
+ ['card','fixed',true],['knet','percentage',true],['card',undefined,true],
+] as const)('posts the approved open guest %s once with the original reference and zero cash (%s, automatic %s)',async(method,discountType,automatic)=>{
  const f=await commands()
  try{
-   const {common,request,order}=await cashBill(f)
-   const facts={terminalId:'TERM01',businessDate:'2026-12-15',method,currency:'KWD' as const,amount:'2.500'}
-   const cmd=f.make(2,{...common,origin:'online',operation:'payment.verify',body:{...facts,request:{...request,payments:[]}}})
+   const {common,order}=await cashBill(f)
+   const discountReason=discountType?'Lunch offer':undefined
+   const discountValue=discountType==='percentage'?'10':discountType?'0.250':'0'
+   const amount=discountType?'2.250':'2.500'
+   const bill={...order,localRevision:0,restaurantOrderId:order.id,confirmedVersion:order.updatedAt,
+     discountType,discountReason,discountValue,discountAmount:discountType?'0.250':'0.000'}
+   if(discountType){
+     await f.pg.query('update pos_profiles set allow_discount_change=true,max_discount_percent=15 where tenant_id=$1 and id=$2',[f.a.tenantId,f.scope.posProfileId])
+     await f.pg.query('update restaurant_orders set discount_type=$3,discount_value=$4,discount_amount=$5,discount_reason=$6,total=$7 where tenant_id=$1 and id=$2',
+       [f.a.tenantId,order.id,discountType,discountValue,bill.discountAmount,discountReason,amount])
+   }
+   const quote=quoteBill(bill,{...f.content,currency:'KWD',...f.content.rules})
+   expect(quote.amount).toBe(amount)
+   const request={...quote.request,warehouseId:f.scope.warehouseId,posOpeningEntryId:f.scope.openingId,payments:[]}
+   const facts={terminalId:'TERM01',businessDate:'2026-12-15',method,currency:'KWD' as const,amount}
+   const batch=automatic?submitPortions(bill).batch:undefined
+   const cmd=f.make(2,{...common,origin:automatic?'offline':'online',operation:'payment.verify',body:{...facts,request,automatic:batch}})
+   if(batch){
+     const key=await crypto.subtle.importKey('jwk',f.key.privateKey.export({format:'jwk'}),{name:'ECDSA',namedCurve:'P-256'},false,['sign'])
+     cmd.frozen=await freezeBatch(disposition(batch,'handed'),key)
+   }
    const evidence={...facts,reference:'000009',approvalShown:true,approvalCode:'0007',capturedAt:new Date().toISOString()}
    cmd.capture={...evidence,signature:f.proof(f.hash(canonical({commandDigest:cmd.commandDigest,...evidence})))}
    const sent=await submit(cmd)
    expect(await sent.json()).toMatchObject({reason:'PAYMENT_VERIFICATION_PENDING',terminalMatchState:'awaiting_report'})
    const reviewId=(await f.pg.query<{id:string}>('select id from pos_offline_reviews where tenant_id=$1 and action_id=$2',[f.a.tenantId,cmd.actionId])).rows[0].id
-   const entry={method,currency:'KWD',amount:'2.500',reference:'000009',outcome:'approved'}
+   if(batch)login(f.colleague,f.a.tenantId)
+   const entry={method,currency:'KWD',amount,reference:'000009',outcome:'approved'}
    const now=Date.now()
    const input={decisionId:crypto.randomUUID(),branchId:f.a1.branchId,terminalId:facts.terminalId,businessDate:facts.businessDate,
      reportReference:'C1',coverageFrom:new Date(now-30000).toISOString(),coverageTo:new Date(now+30000).toISOString(),
@@ -90,18 +114,39 @@ it.each(['card','knet'] as const)('posts the approved open guest %s once with th
    const sale=()=>f.pg.query('select id from sales where tenant_id=$1 and restaurant_order_id=$2',[f.a.tenantId,order.id])
    expect((await sale()).rows).toHaveLength(0)
    expect((await call(verify,{...decision,amount:'2.501'},{reviewId})).status).toBe(409)
+   if(discountType){
+     for(const [type,reason] of [[discountType,'Different'],[discountType==='fixed'?'percentage':'fixed',discountReason]]){
+       await f.pg.query('update restaurant_orders set discount_type=$3,discount_reason=$4,discount_value=$5 where tenant_id=$1 and id=$2',
+         [f.a.tenantId,order.id,type,reason,type==='percentage'?'10':'0.250'])
+       const refused=await call(verify,{...decision,decisionId:crypto.randomUUID()},{reviewId})
+       expect([refused.status,await refused.json()]).toEqual([409,expect.objectContaining({error:'Bill mismatch'})])
+       expect((await sale()).rows).toHaveLength(0)
+     }
+     await f.pg.query('update restaurant_orders set discount_type=$3,discount_reason=$4,discount_value=$5 where tenant_id=$1 and id=$2',
+       [f.a.tenantId,order.id,discountType,discountReason,discountValue])
+   }
    const res=await call(verify,decision,{reviewId})
    const result=await res.json()
    expect(result).toMatchObject({outcome:'approved',saleId:expect.any(String)})
    expect(await (await call(verify,decision,{reviewId})).json()).toEqual(result)
+   if(batch)login(f.cashier,f.a.tenantId)
    expect(await (await submit(cmd)).json()).toMatchObject({saleId:result.saleId,outcome:'approved'})
    const version=result.restaurantOrderUpdatedAt
-   const completion=f.make(3,{...common,operation:'order.complete',baseVersion:version,dependsOn:[cmd.actionId],
+   if(batch&&cmd.frozen){
+     const events=await f.pg.query("select actor_user_id,review_id,details from pos_offline_action_events where tenant_id=$1 and action_id=$2 and event_type='handoff' order by details->>'revision'",[f.a.tenantId,cmd.actionId])
+     const replay=f.make(3,{...common,operation:'kitchen.handoff',baseVersion:version,dependsOn:[cmd.actionId],
+       body:{...cmd.frozen.history[1],batchId:batch.batchId}})
+     const response=await submit(replay)
+     expect({history:events.rows,status:response.status,result:await response.json()}).toMatchObject({
+       history:cmd.frozen.history.map(entry=>({actor_user_id:f.cashier,review_id:reviewId,details:{batchId:batch.batchId,...entry}})),
+       status:200,result:{batchId:batch.batchId,revision:2}})
+   }
+   const completion=f.make(batch?4:3,{...common,operation:'order.complete',baseVersion:version,dependsOn:[cmd.actionId],
      body:{saleId:result.saleId,status:'completed',skipSaleCreation:true,expectedUpdatedAt:version}})
    expect((await submit(completion)).status).toBe(200)
    expect((await sale()).rows).toEqual([{id:result.saleId}])
    expect((await f.pg.query('select method,reference,amount from payments where tenant_id=$1 and sale_id=$2',[f.a.tenantId,result.saleId])).rows)
-     .toEqual([{method,reference:'000009',amount:'2.500'}])
+     .toEqual([{method,reference:'000009',amount}])
  }finally{await f.pg.close()}
 },90000)
 

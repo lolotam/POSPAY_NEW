@@ -13,7 +13,7 @@ import {validateBody,validateParams,validateSearchParams} from '@/lib/validation
 import {terminalDecision,reviewParams,reviewQuery,decision,type PreparedCommand} from '@/lib/validation/schemas/offline-pos'
 import {canonical} from './queue'
 import {validCap} from './credit'
-import {actionWhere,resolveDependent,kitchenWrite,archivedCommand} from './replay'
+import {actionWhere,resolveDependent,kitchenWrite,archivedCommand,event} from './replay'
 import {audit,digest,fail,profile,type Context} from './device'
 import {historical} from './pricing'
 import {applyOrder} from './orders'
@@ -458,6 +458,12 @@ export async function verifyTerminal(c:Context,request:Request,params:Record<str
   const now=new Date()
   await db.update(posOfflineActions).set({state:approved?'confirmed':'resolved',saleId,restaurantOrderId:order?.id,
     confirmedAt:approved?now:null,kitchenOrderId:approved?cmd.frozen?.batchId:undefined,reasonCode:null,updatedAt:now,result}).where(actionWhere(c,actionId))
+  if(approved&&cmd.frozen){
+    // The cashier attested the frozen history. The manager signs the separate approval below.
+    for(const entry of cmd.frozen.history){
+      await event({db,tenantId,userId:action.userId},action,'handoff',{batchId:cmd.frozen.batchId,...entry},reviewId)
+    }
+  }
   if(!approved&&order?.pendingOfflineActionId===actionId){
     const [next]=await db.select().from(actions).where(and(eq(actions.tenantId,tenantId),eq(actions.branchId,branchId),
       eq(actions.clientOrderId,action.clientOrderId),inArray(actions.operation,['sale.create','payment.verify']),
