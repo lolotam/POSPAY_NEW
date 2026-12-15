@@ -3,6 +3,7 @@ import {useState} from 'react'
 import {RegisterChoice} from './RegisterChoice'
 import {Input} from '@ui-sdk/react/input'
 import {addMoney,mulMoney,sumMoney} from '@/lib/money'
+import {billDiscount} from '@/lib/pos/offline/cash'
 import {OfflinePayment} from './OfflinePayment'
 import {OfflineTicket} from './OfflineTicket'
 import re from '../../../messages/en/restaurant.json'
@@ -13,6 +14,7 @@ import ar from '../../../messages/ar/pos.json'
 
 type Product={id:string,name:string,price:string}
 export interface RegisterMenu {
+ allowDiscountChange?:boolean,maxDiscountPercent?:string
  taxes?:import('@/lib/pos/offline/cash').CashRules['taxes'],allowTip?:boolean,kitchen?:boolean,currency:string,menu:Product[],links:(Product & {itemId:string})[],tables:{id:string,name:string,status:string}[],bills:LocalBill[]
 }
 export type SaveBill=(bill:LocalBill,operation:string,body:object)=>Promise<LocalBill>
@@ -34,11 +36,14 @@ export function OfflineBills({data,locale,save,states,register,liveBills}:{liveB
  const bill=latest&&selectedBill&&latest.localRevision>selectedBill.localRevision?latest:selectedBill
  const lines=bill?.items??[]
  const currency=data.currency
- const total=sumMoney(lines.map(i=>mulMoney(i.unitPrice,String(i.quantity),currency)),currency)
+ const subtotal=(items:LocalBill['items'])=>sumMoney(items.map(i=>mulMoney(i.unitPrice,String(i.quantity),currency)),currency)
+ const total=subtotal(lines)
  async function commit(next:LocalBill,op:string,body:object){
    if(busy)return
    work(true);fail(false)
    try{
+     // Replay prices every order edit, including intermediate states before payment.
+     if(op.startsWith('line.')||op==='order.update')billDiscount(next,subtotal(next.items),data)
      const saved=await save(next,op,body)
      setBills(rows=>rows.some(b=>b.clientOrderId===saved.clientOrderId)?rows.map(b=>b.clientOrderId===saved.clientOrderId?saved:b):[...rows,saved])
      window.dispatchEvent(new Event('offline-saved'))

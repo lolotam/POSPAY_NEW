@@ -10,6 +10,7 @@ import {RegisterQueue} from './OfflineQueue'
 import {OfflineBills} from './OfflineBills'
 import type {Unlocked} from '@/lib/pos/offline/local'
 interface View {
+  entryNumber?:string
   register?:Unlocked
   title:string
   release:()=>void
@@ -90,6 +91,7 @@ function LockedPartition({locale,idleMinutes,unlock}:Props){
   return <section dir={locale==='ar'?'rtl':'ltr'} className="space-y-4 p-4 text-center">
     {!view?.register&&<OfflineStatus locale={locale}/>}
     <h1>{view?.title ?? t.locked}</h1>
+    {view?.entryNumber && <p>{(locale==='ar'?ar:en).lateSales.opening} <bdi>{view.entryNumber}</bdi></p>}
     {view && remaining!==undefined && <p>{remaining<=60 && t.warning} {t.remaining} {remaining}</p>}
     <Button className="min-h-[44px] min-w-[44px] rounded px-4" disabled={busy} onClick={view?lock:resume}>{view?t.lock:t.unlock}</Button>
     {view?.register && <RegisterQueue onBills={publish} onBatches={update} register={view.register} locale={locale}/>}

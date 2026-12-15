@@ -1,5 +1,24 @@
 import {render,screen,fireEvent,waitFor} from '@testing-library/react'
 import {OfflineBills} from '../OfflineBills'
+it.each([
+ ['line.update',2,'0.500','10.00',true,'− Tea'],
+ ['line.remove',1,'3.000','100.00',true,'− Tea'],
+ ['line.add',2,'0.500','100.00',false,'Tea'],
+ ['order.update',2,'0.500','100.00',false,'Delivery'],
+] as const)('rejects %s before saving an invalid discounted bill',async(_,quantity,discountAmount,maxDiscountPercent,allowDiscountChange,label)=>{
+ const save=jest.fn(async b=>b)
+ const line={id:'tea',itemId:'a',quantity,unitPrice:'2.500'}
+ const bill={clientOrderId:'order',orderType:'takeaway' as const,localRevision:0,discountType:'fixed' as const,
+   discountAmount,discountValue:discountAmount,items:quantity===1?[line,{...line,id:'other',itemId:'b'}]:[line]}
+ const data={currency:'KWD',menu:[{id:'a',name:'Tea',price:'2.500'}],links:[],tables:[],bills:[bill],allowDiscountChange,maxDiscountPercent}
+ render(<OfflineBills locale="en" data={data} save={save}/>)
+ fireEvent.click(screen.getByText('Bill 1'))
+ fireEvent.click(screen.getByText(label))
+ expect(save).not.toHaveBeenCalled()
+ expect(await screen.findByRole('alert')).toBeVisible()
+ expect(screen.getByText(/5.000 KWD/)).toBeVisible()
+})
+
 it('keeps accepted bills through deliberate switching and preserves the previous total after failed storage',async()=>{
  const save=jest.fn(async(b)=>({...b,localRevision:b.localRevision+1}))
  const data={currency:'KWD',menu:[{id:'a',name:'Dinner',price:'4.750'},{id:'b',name:'Tea',price:'0.250'}],links:[],tables:[],bills:[]}
