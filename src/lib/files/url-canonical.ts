@@ -12,16 +12,21 @@
  *     whatever its path is: the same path on another host is another address,
  *     and a row that stored it would point at a server this company does not
  *     own.
- *   - the query string and the fragment are dropped, and the key is the
- *     canonical one (`normalizeObjectKey`: slashes collapsed, no leading
- *     slash, case kept). The row stores the canonical URL, so the value the
- *     reference scan reads and the value a later request sends are the same.
+ *   - the key is read by the ONE function every reader of a stored value uses
+ *     (`storageKeyOf`, which asks the resolver of the bucket first): a legacy
+ *     `/uploads/` path and the path of a public base that carries a path are
+ *     part of the address, never of the key. A writer that computed its own
+ *     key would store an address the release scan reads as another object.
+ *   - the query string and the fragment are dropped, and the row stores the
+ *     canonical URL, so the value the reference scan reads and the value a
+ *     later request sends are the same.
  *   - a private object is named by its own path form
  *     (`/storage/private/...`). A public address never names a private
  *     object: the private bucket has no public access at all.
  */
 
-import { cdnUrl, isPrivateKey, isR2PublicUrlConfigured, normalizeObjectKey, publicBaseUrl, withoutUrlSuffix } from './r2'
+import { cdnUrl, isPrivateKey, isR2PublicUrlConfigured, publicBaseUrl, withoutUrlSuffix } from './r2'
+import { storageKeyOf } from './storage-lifecycle'
 
 /** The canonical key and URL of a value a request body carried. */
 export interface CanonicalStorageUrl {
@@ -61,7 +66,7 @@ export function canonicalStorageUrlOf(value: string | null | undefined): Canonic
     // address, so it is refused before anything else is read.
     if (parsed.protocol !== baseUrl.protocol || parsed.host.toLowerCase() !== baseUrl.host.toLowerCase()) return null
 
-    const key = normalizeObjectKey(parsed.pathname)
+    const key = storageKeyOf(bare)
     // A public address never names a private object.
     if (!key || isPrivateKey(key)) return null
     return { key, url: cdnUrl(key) }
@@ -69,14 +74,15 @@ export function canonicalStorageUrlOf(value: string | null | undefined): Canonic
 
   // The explicit form of a private object.
   if (bare.startsWith('/storage/private/')) {
-    const rest = normalizeObjectKey(bare.slice('/storage/private/'.length))
-    if (!rest) return null
-    return { key: 'private/' + rest, url: '/storage/private/' + rest }
+    const key = storageKeyOf(bare)
+    const rest = key?.slice('private/'.length)
+    if (!key || !rest) return null
+    return { key, url: '/storage/private/' + rest }
   }
 
   // A path of the application itself: the object of the public bucket.
   if (bare.startsWith('/')) {
-    const key = normalizeObjectKey(bare)
+    const key = storageKeyOf(bare)
     if (!key || isPrivateKey(key)) return null
     return { key, url: isR2PublicUrlConfigured() ? cdnUrl(key) : '/' + key }
   }

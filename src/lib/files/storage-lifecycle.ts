@@ -125,6 +125,26 @@ export async function lockStorageKey(db: TenantDb, tenantId: string, key: string
   await db.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${'pospay-storage-key:' + tenantId + ':' + key}, 0))`)
 }
 
+/**
+ * The advisory locks of several keys of one company, taken in one order.
+ *
+ * A transaction that touches several keys (the file a row carries and the file
+ * a request names) takes them sorted, so two transactions that lock the same
+ * keys never wait for each other.
+ *
+ * @param db - The transaction of the caller
+ * @param tenantId - The company whose keys are locked
+ * @param keys - The canonical keys of the objects; a key that is not there is skipped
+ */
+export async function lockStorageKeys(
+  db: TenantDb,
+  tenantId: string,
+  keys: Array<string | null | undefined>,
+): Promise<void> {
+  const ordered = [...new Set(keys.filter((key): key is string => Boolean(key)))].sort()
+  for (const key of ordered) await lockStorageKey(db, tenantId, key)
+}
+
 /** Escapes the wildcards of a LIKE pattern, so a key is matched literally. */
 function escapeLike(value: string): string {
   return value.replace(/[\\%_]/g, (char) => `\\${char}`)
@@ -139,14 +159,21 @@ function escapeLike(value: string): string {
  * slash never matched such a row: the scan answered that nothing names this
  * key, and the object was removed from the bucket while a row of the tenant
  * still named it. The column is compared with the key itself as well.
+ *
+ * Round-2 review of fix/body-url-lock: the patterns are read on the RAW value
+ * of the column, and a raw value that resolves to the key does not always
+ * contain the key: a doubled slash (`{slug}//ab/file.png`), a backslash or the
+ * path of a public base that carries a path all resolve to the same key
+ * without containing it. The last segment of the key is the part every such
+ * form keeps, so it is matched as well. The pre-filter stays a superset: the
+ * exact comparison is made afterwards with the canonical key of the column.
  */
 function keyMatch(column: SQLWrapper, key: string): SQL {
-  // A superset of the rows that can name the key: the exact value, and any
-  // value that CONTAINS the canonical key (a url on the public base, a
-  // private path, a legacy path, a value with a query string). The exact
-  // comparison is made afterwards with the canonical key of the column, so a
-  // row of another object with a similar name is not a reference.
-  return sql`(${column} = ${key} OR ${column} LIKE ${'%' + escapeLike(key) + '%'})`
+  const fileName = key.slice(key.lastIndexOf('/') + 1)
+  const patterns = [key, fileName]
+    .filter((pattern, index, all) => pattern.length > 0 && all.indexOf(pattern) === index)
+    .map((pattern) => sql`${column} LIKE ${'%' + escapeLike(pattern) + '%'}`)
+  return sql`(${column} = ${key} OR ${sql.join(patterns, sql` OR `)})`
 }
 
 /** The rows of one table whose columns may hold the key. */

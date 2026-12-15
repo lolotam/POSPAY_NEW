@@ -28,6 +28,9 @@ const recorded: Recorded[] = []
 /** Runs once, on the connection of the request, right before the first locked read. */
 let beforeLockedRead: ((run: (text: string, values?: unknown[]) => Promise<unknown>) => Promise<void>) | null = null
 
+/** Runs once, on the connection of the request, right before the update of a document. */
+let beforeDocumentUpdate: ((run: (text: string, values?: unknown[]) => Promise<unknown>) => Promise<void>) | null = null
+
 let pglite: PGliteType
 let testPool: ReturnType<typeof pgliteAsPool>
 
@@ -76,6 +79,7 @@ const USER_ID = '22222222-2222-4222-8222-0000000b0001'
 const OTHER_ITEM_ID = '55555555-5555-4555-8555-5555555b0002'
 const OWN_FILE_ID = 'b2600000-0000-4000-8000-0000000000a1'
 const DOCUMENT_ID = '77777777-7777-4777-8777-7777777b0001'
+const LEGACY_DOCUMENT_ID = '77777777-7777-4777-8777-7777777b0002'
 const SLUG = 'trust-chain'
 
 const OWN_URL = 'https://cdn.example.com/trust-chain/ab/own.png'
@@ -157,6 +161,11 @@ describe('a body url is proven before a row of the company names it (PGlite)', (
             beforeLockedRead = null
             await hook((statement, values) => query(statement, values))
           }
+          if (beforeDocumentUpdate && /update "vehicle_documents"/i.test(text)) {
+            const hook = beforeDocumentUpdate
+            beforeDocumentUpdate = null
+            await hook((statement, values) => query(statement, values))
+          }
           return query(...args)
         }
         return client as never
@@ -204,6 +213,7 @@ describe('a body url is proven before a row of the company names it (PGlite)', (
 
   beforeEach(async () => {
     beforeLockedRead = null
+    beforeDocumentUpdate = null
     await withoutTenant((tx) => tx.delete(schema.items).where(eq(schema.items.name, 'Created item')))
     await withoutTenant((tx) => tx.update(schema.vehicleDocuments)
       .set({ fileUrl: DOCUMENT_URL }).where(eq(schema.vehicleDocuments.id, DOCUMENT_ID)))
@@ -225,6 +235,26 @@ describe('a body url is proven before a row of the company names it (PGlite)', (
 
       expect(response.status).toBe(400)
       expect(await itemsNamed('Created item')).toEqual([])
+    })
+
+    it('refuses an image url that only a legacy row of the company names on the object of another company', async () => {
+      // Round-2 review of fix/body-url-lock: the tables that take a url from
+      // the body accepted one before the proof existed, so a row written then
+      // may name an object of another company. A naming row proves a key only
+      // when the key belongs to this company.
+      await withoutTenant((tx) => tx.insert(schema.vehicleDocuments).values({
+        id: LEGACY_DOCUMENT_ID, tenantId: TENANT_ID, documentType: 'other', name: 'Legacy document',
+        fileUrl: FOREIGN_URL, uploadedBy: USER_ID,
+      }))
+      try {
+        const response = await createItemRequest({ imageUrl: FOREIGN_URL })
+
+        expect(response.status).toBe(400)
+        expect(await itemsNamed('Created item')).toEqual([])
+      } finally {
+        await withoutTenant((tx) => tx.delete(schema.vehicleDocuments)
+          .where(eq(schema.vehicleDocuments.id, LEGACY_DOCUMENT_ID)))
+      }
     })
 
     it('refuses an image url on another host even when a row names the same path', async () => {
@@ -322,6 +352,65 @@ describe('a body url is proven before a row of the company names it (PGlite)', (
 
       expect(response.status).toBe(200)
       expect(await documentRow()).toEqual({ fileUrl: DOCUMENT_URL })
+    })
+
+    it('takes the lock of the key before it locks a row that names it', async () => {
+      const response = await updateDocumentRequest({ fileUrl: OWN_URL })
+
+      expect(response.status).toBe(200)
+      const advisory = indexOf(/pg_advisory_xact_lock/i)
+      const rowLock = indexOf(/for share skip locked/i)
+      expect(advisory).toBeGreaterThanOrEqual(0)
+      expect(rowLock).toBeGreaterThan(advisory)
+    })
+
+    it('locks the key of the body and the key of the file the document carries, in one order', async () => {
+      const response = await updateDocumentRequest({ fileUrl: OWN_URL })
+
+      expect(response.status).toBe(200)
+      // The pool of the suite hands the same session to every checkout, so a
+      // statement is recorded once per checkout: the order of the keys is the
+      // order of their first lock.
+      const locked = recorded
+        .filter((statement) => /pg_advisory_xact_lock/i.test(statement.text))
+        .map((statement) => String(statement.values[0] ?? '').split(':').slice(2).join(':'))
+      const keys = locked.filter((key, index) => locked.indexOf(key) === index)
+      expect(keys).toEqual(['trust-chain/ab/own.png', 'trust-chain/ef/document.pdf'])
+    })
+
+    it('does not rewrite the file url when the body names the url the document carried when it was read', async () => {
+      beforeDocumentUpdate = async (run) => {
+        // Another request changed the file of the document after this one read it.
+        await run('UPDATE "vehicle_documents" SET "file_url" = $1 WHERE "id" = $2', [OWN_URL, DOCUMENT_ID])
+      }
+
+      const response = await updateDocumentRequest({ fileUrl: DOCUMENT_URL })
+
+      expect(response.status).toBe(200)
+      expect(await documentRow()).toEqual({ fileUrl: OWN_URL })
+    })
+
+    it('refuses with 409 when the file url changed before the update', async () => {
+      beforeDocumentUpdate = async (run) => {
+        await run('UPDATE "vehicle_documents" SET "file_url" = $1 WHERE "id" = $2', [OWN_URL, DOCUMENT_ID])
+      }
+
+      const response = await updateDocumentRequest({ fileUrl: ITEMS_NAMED_URL })
+
+      expect(response.status).toBe(409)
+      expect(await documentRow()).toEqual({ fileUrl: OWN_URL })
+    })
+
+    it('reads and updates the document with the tenant in the predicate', async () => {
+      const response = await updateDocumentRequest({ fileUrl: OWN_URL })
+
+      expect(response.status).toBe(200)
+      const read = recorded.find((statement) => /from "vehicle_documents"/i.test(statement.text))
+      expect(read).toBeDefined()
+      expect(read?.values).toContain(TENANT_ID)
+      const update = recorded.find((statement) => /update "vehicle_documents"/i.test(statement.text))
+      expect(update).toBeDefined()
+      expect(update?.values).toContain(TENANT_ID)
     })
   })
 })

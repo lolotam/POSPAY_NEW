@@ -22,9 +22,10 @@
  */
 
 import { and, eq, sql } from 'drizzle-orm'
-import { files } from '@/lib/db/schema'
+import { files, tenants } from '@/lib/db/schema'
 import type { TenantDb } from '@/lib/db/tenant-context'
-import { lockStorageKey, scanStorageKeyReferences, storageKeyOf, type StorageReference } from './storage-lifecycle'
+import { lockStorageKey, lockStorageKeys, scanStorageKeyReferences, storageKeyOf, type StorageReference } from './storage-lifecycle'
+import { storageKeyBelongsToTenant } from './storage'
 import { canonicalStorageUrlOf } from './url-canonical'
 
 /** The columns of a row that name stored objects. */
@@ -158,24 +159,26 @@ async function lockNamingRow(
 }
 
 /**
- * The tables whose rows PROVE that the company stores an object.
+ * The advisory locks of the keys of `urls`, taken before any row lock.
  *
- * A row of the files table is the trusted upload record: only an upload route
- * writes it. The other tables are the ones whose every writer either uploads
- * the bytes itself (the image of an item, the logo of the company, the diagram
- * of a vehicle type, a saved version) or proves the URL with this function
- * before it writes (the items, the vehicle documents, the diagram views, the
- * logo of the setup). A row of any other table the scan reads is NOT a proof:
- * a writer this module does not audit must never be able to plant one.
+ * Every transaction that names an object of the bucket takes the lock of its
+ * key FIRST (round-2 review of fix/body-url-lock): a writer that locks a row
+ * (or writes a row a foreign key checks) before the key and a release that
+ * locks the key before it reads can wait for each other. The keys of a
+ * transaction are taken in one order, so two of them never wait for each other
+ * either.
+ *
+ * @param db - The tenant transaction of the writer
+ * @param tenantId - The tenant of the writer
+ * @param urls - The values whose keys the transaction touches
  */
-const TRUSTED_PROOF_TABLES: ReadonlySet<string> = new Set([
-  'files',
-  'file_versions',
-  'items',
-  'tenants',
-  'vehicle_documents',
-  'vehicle_type_diagram_views',
-])
+export async function lockKeysOfUrls(
+  db: TenantDb,
+  tenantId: string,
+  urls: Array<string | null | undefined>,
+): Promise<void> {
+  await lockStorageKeys(db, tenantId, urls.map((url) => storageKeyOf(url)))
+}
 
 /**
  * The rows of the tenant that name the object of `url`, locked FOR SHARE
@@ -191,6 +194,10 @@ const TRUSTED_PROOF_TABLES: ReadonlySet<string> = new Set([
  *     made up never reach a row of this company. The answer is the answer of
  *     the reference scan of a release (scanStorageKeyReferences), which reads
  *     every table that can hold a key with the tenant in the predicate.
+ *   - the key belongs to this company: a row of the files table names it (the
+ *     trusted upload record), or the key is under the prefix the company
+ *     writes. A row of another table that names the object of another company
+ *     proves nothing.
  *   - every row that names it is locked FOR SHARE, so a release that removes
  *     such a row waits for the commit of this writer, and the scan that
  *     follows sees the new row and keeps the object. That is the lock of
@@ -223,8 +230,22 @@ export async function lockRowsNamingUrl(
 
   const references = await scanStorageKeyReferences(db, tenantId, canonical.url)
   if (references.length === 0) return null
-  // A proof is a trusted row; every other naming row is still locked below.
-  if (!references.some((reference) => TRUSTED_PROOF_TABLES.has(reference.table))) return null
+
+  // A naming row proves the key only when the key belongs to this company
+  // (round-2 review of fix/body-url-lock): a row of the files table is the
+  // trusted upload record, and a key under the prefix of the company is an
+  // object the company wrote (`{slug}/`, `private/{slug}/`, `thumbnails/…`,
+  // `logos/{tenantId}`, `items/{tenantId}/`). A row of any other table may
+  // name the object of another company: those tables took a url from a body
+  // before this proof existed, and such a row proves nothing.
+  const [tenant] = await db
+    .select({ slug: tenants.slug })
+    .from(tenants)
+    .where(eq(tenants.id, tenantId))
+    .limit(1)
+  const proven = references.some((reference) => reference.table === 'files')
+    || storageKeyBelongsToTenant(key, tenant?.slug ?? '', tenantId)
+  if (!proven) return null
 
   const ordered = [...references].sort((a, b) => (
     a.table === b.table ? a.id.localeCompare(b.id) : a.table.localeCompare(b.table)

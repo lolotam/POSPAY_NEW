@@ -51,7 +51,6 @@ import { getDefaultBranch, resolveBranchForNewProfile } from '@/lib/branches'
 import { posProfileInsert, warehouseInsert } from '@/lib/branches/inserts'
 import { COMPANY_SCOPE, requireBranchAccess } from '@/lib/branches/scope'
 import { HierarchyConflictError } from '@/lib/branches/errors'
-import type { TenantDb } from '@/lib/db/tenant-context'
 
 export interface WarehouseInput {
   name: string

@@ -196,15 +196,28 @@ describe('the image url of an item on update (PGlite)', () => {
     }
   })
 
-  it('does not check or lock when the body names the url the item already carries', async () => {
+  it('does not prove the url the item already carries', async () => {
     // The form resends the image it loaded: nothing is written to the image,
     // so the update of the item is never refused by a row another writer holds.
+    // The lock of the key is still the first lock of the transaction (round-2
+    // review: the key is locked before the row of the item), and the scan of
+    // the references never runs.
     const response = await put({ imageUrl: IMAGE })
 
     expect(response.status).toBe(200)
     expect(indexOf(/from "files"/i)).toBe(-1)
-    expect(indexOf(/pg_advisory_xact_lock/i)).toBe(-1)
+    expect(indexOf(/for share skip locked/i)).toBe(-1)
     expect(await stored()).toEqual({ imageUrl: IMAGE, imageSize: 2048 })
+  })
+
+  it('takes the lock of the key before it locks the row of the item', async () => {
+    const response = await put({ imageUrl: NEXT_URL })
+
+    expect(response.status).toBe(200)
+    const advisory = indexOf(/pg_advisory_xact_lock/i)
+    const rowLock = indexOf(/from "items"[\s\S]*for update/i)
+    expect(advisory).toBeGreaterThanOrEqual(0)
+    expect(rowLock).toBeGreaterThan(advisory)
   })
 
   it('reads and updates the item with the tenant in the predicate', async () => {

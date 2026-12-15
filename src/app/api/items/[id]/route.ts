@@ -21,7 +21,7 @@ import { resolveItemKind, isItemKindCheckViolation } from '@/lib/items/item-kind
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { COMPANY_SCOPE, requireCompanyScreen, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
 import type { TenantDb } from '@/lib/db/tenant-context'
-import { lockRowsNamingUrl } from '@/lib/files/reuse-lock'
+import { lockKeysOfUrls, lockRowsNamingUrl } from '@/lib/files/reuse-lock'
 
 // GET single item
 export async function GET(
@@ -161,6 +161,17 @@ export async function PUT(
 
       // Use transaction with FOR UPDATE to prevent race conditions
       const result = await db.transaction(async (tx) => {
+        // The image of the body names an object of the bucket: the lock of its
+        // key is the FIRST lock of this transaction, before the row of the item
+        // (round-2 review of fix/body-url-lock). A release of that key takes
+        // the same lock before it reads, and every other writer that names the
+        // key takes it before its own row, so the two can never wait for each
+        // other. The image the item carries now is not locked: it is known only
+        // after the row is read, and the update writes nothing to it.
+        if (imageUrl) {
+          await lockKeysOfUrls(tx as unknown as TenantDb, session!.user.tenantId, [imageUrl])
+        }
+
         // Lock and get current item (RLS scopes the query)
         const [currentItem] = await tx
           .select()

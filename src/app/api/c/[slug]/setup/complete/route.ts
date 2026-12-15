@@ -17,6 +17,7 @@ import { setupCompleteSchema } from '@/lib/validation/schemas/settings'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { hierarchyErrorResponse, lockHierarchy } from '@/lib/branches'
 import type { TenantDb } from '@/lib/db/tenant-context'
+import { lockKeysOfUrls } from '@/lib/files/reuse-lock'
 
 export async function POST(
   request: NextRequest,
@@ -74,6 +75,14 @@ export async function POST(
       // tenant row lock comes after it, so setup and a default-activity change
       // (which updates the tenant row) can never wait for each other.
       await lockHierarchy(tx as unknown as TenantDb, tenantRef.id)
+
+      // The logo of the body names an object of the bucket: the lock of its
+      // key comes before the lock of the row of the company (round-2 review of
+      // fix/body-url-lock). A view created from the same key takes the lock of
+      // the key and then the row of the company through its foreign key, so a
+      // setup that locked the row first would wait for that view while the
+      // view waits for the row.
+      await lockKeysOfUrls(tx as unknown as TenantDb, tenantRef.id, [body.logoUrl])
 
       // Lock the tenant row to prevent concurrent setup, and re-read it under
       // both locks: every decision below (the owner, setupCompletedAt) is

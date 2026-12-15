@@ -140,4 +140,23 @@ describe('the release of a stored object (PGlite)', () => {
     expect(outcome.referenceCount).toBe(1)
     expect(mockDelete).not.toHaveBeenCalled()
   })
+
+  it('keeps the object while a row names it in a form that resolves to the same key', async () => {
+    // Round-2 review of fix/body-url-lock: the pre-filter of the scan used to
+    // read the RAW value of the column, so a row that names the object with a
+    // doubled slash (a legacy value the canonical reader resolves to the same
+    // key) was dropped before the exact comparison, and the object was removed
+    // while the row still named it.
+    await withoutTenant((tx) => tx.insert(schema.files).values({
+      id: FILE_ID, tenantId: TENANT_ID, fileName: 'own.png', fileType: 'image/png', fileSize: 10,
+      isPrivate: false, isFolder: false, fileUrl: 'https://cdn.example.com/key-lock//ab/own.png',
+      contentHash: 'own-hash', uploadedBy: USER_ID,
+    }))
+
+    const outcome = await deleteObjectIfUnreferenced(TENANT_ID, URL, SLUG, 'test.release')
+
+    expect(outcome.referenceCount).toBe(1)
+    expect(outcome.kept).toBe(true)
+    expect(mockDelete).not.toHaveBeenCalled()
+  })
 })
