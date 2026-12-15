@@ -82,6 +82,7 @@ import {
   type NavSection,
 } from '@/components/pospay/shell/AppSidebar'
 import { IconRail, railIconClass } from '@/components/pospay/shell/IconRail'
+import { LinkPendingIndicator } from '@/components/layout/LinkPendingIndicator'
 import { TopBar, type TopBarCrumb } from '@/components/pospay/shell/TopBar'
 import { findActiveSidebarItem, tenantRelativePath } from '@/components/pospay/tenant-nav'
 import { cn } from '@/lib/utils'
@@ -948,6 +949,7 @@ export function TenantShell({
                 >
                   <Icon aria-hidden="true" className="size-[16px] shrink-0" />
                   <span className="truncate">{tab.label}</span>
+                  <LinkPendingIndicator />
                 </Link>
               </li>
             )
