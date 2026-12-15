@@ -3,27 +3,13 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { createMigratedPglite } from '../test-support/replay-migrations'
+import { RLS_EXEMPT_TENANT_TABLES, TENANT_PATH_WRITES } from '../test-support/app-user-grant-expectations'
 
 // WSR-005. app_user (and the pospay_tenant login, which inherits it) may write only the
 // tables tenant code writes. Platform tables (no tenant_id) and the five tenant tables
 // exempt from RLS are written by the privileged login or by SECURITY DEFINER functions.
 // 0073 grants writes on every future table by default, so a new table fails here until
 // it is either a tenant table under RLS or added below with the tenant route that writes it.
-
-const RLS_EXEMPT_TENANT_TABLES = [
-  'account_sessions',
-  'account_tenants',
-  'subscription_payments',
-  'subscriptions',
-  'tenant_usage',
-]
-
-/** Table -> writes app_user keeps, each needed by a route running inside withTenant. */
-const TENANT_PATH_WRITES: Record<string, string[]> = {
-  tenants: ['UPDATE'], // api/tenant PUT, api/settings/logo
-  collection_files: ['DELETE', 'INSERT'], // api/collections/[id]/files
-  account_tenants: ['UPDATE'], // api/users/[id] keeps isActive in sync
-}
 
 const WRITES = ['INSERT', 'UPDATE', 'DELETE'] as const
 

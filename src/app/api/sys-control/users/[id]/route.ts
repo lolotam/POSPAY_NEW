@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
+import { lockAccountExclusive } from '@/lib/db/account-lock'
 import { accounts, users } from '@/lib/db/schema'
 import { eq, sql } from 'drizzle-orm'
 import { adminAudit, withRateLimit, adminRateLimitKey, STRICT_LIMIT, validateAdminSession } from '@/lib/admin'
@@ -69,14 +70,11 @@ export async function PUT(
         }
       }
 
-      // Update account
-      await tx.update(accounts)
-        .set(updateData)
-        .where(eq(accounts.id, id))
-
       // A real change of the state of the account ends every company session of
       // every person linked to it, in the same transaction. The same state again
-      // is not a change: nothing ends.
+      // is not a change: nothing ends. Lock the users rows via this update before
+      // taking the advisory lock, matching the shift close's users-to-account
+      // lock order.
       if (stateChanges) {
         const rows = await tx
           .update(users)
@@ -85,6 +83,13 @@ export async function PUT(
           .returning({ tenantId: users.tenantId, userId: users.id })
         ended.push(...rows)
       }
+
+      if (isActive !== undefined) await lockAccountExclusive(tx, id)
+
+      // Update account
+      await tx.update(accounts)
+        .set(updateData)
+        .where(eq(accounts.id, id))
 
       return { details, ended }
     })

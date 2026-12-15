@@ -2,6 +2,7 @@ import {restaurantVoidSummary} from '@/lib/pos/restaurant-void-summary'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { db as rawDb, withTenantTransaction } from '@/lib/db'
+import { lockAccountShared } from '@/lib/db/account-lock'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { nextDailyCounterNumber } from '@/lib/db/document-number'
 import {
@@ -213,8 +214,8 @@ export async function POST(
       const actorAccountId = (session.user as { accountId?: string | null }).accountId ?? null
       // B8 (MEDIUM-5): the row of the person is read INSIDE this transaction
       // and is locked FOR SHARE, so it cannot be disabled, demoted or
-      // deleted while the close waits for the lock of the shift and writes
-      // its audit trail. An account that was disabled after the session was
+      // deleted before the close writes its audit trail and commits.
+      // An account that was disabled after the session was
       // issued never confirms a close.
       const [actorById] = await db
         .select({ id: users.id, role: users.role, isActive: users.isActive })
@@ -234,19 +235,18 @@ export async function POST(
       const actorRole = actorRow?.role ?? null
       const actorIsActive = actorRow?.isActive ?? true
 
-      // B8 (MEDIUM-5): the ACCOUNT of the person is read and locked FOR
-      // SHARE as well. Disabling an account writes in `accounts`, and that
-      // write was outside the check that was locked before: a close could
-      // wait for the lock of the shift and be confirmed by an account that
-      // was disabled in the meantime. The account is locked here, so it
-      // cannot be disabled while this close waits.
+      // B8 (MEDIUM-5): lock the shift, then the users row, then the account
+      // advisory lock. Read the account after taking the shared lock so a
+      // deactivation that won the lock is visible. The exclusive writer must
+      // wait until this transaction ends. The tenant role has SELECT only on
+      // accounts, so this read must not take a row lock.
+      if (actorAccountId) await lockAccountShared(db, actorAccountId)
       const [actorAccountRow] = actorAccountId
         ? await db
             .select({ id: accounts.id, isActive: accounts.isActive })
             .from(accounts)
             .where(eq(accounts.id, actorAccountId))
             .limit(1)
-            .for('share')
         : []
       const actorAccountIsActive = actorAccountRow?.isActive ?? true
 
