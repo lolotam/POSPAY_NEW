@@ -100,7 +100,17 @@ export async function requireAccountingConfig(
   _db: DbOrTx,
   tenantId: string,
   operation: OperationType,
-  options?: { readThroughHandle?: boolean }
+  options?: {
+    readThroughHandle?: boolean
+    /**
+     * The accounts the caller does not need for THIS request.
+     *
+     * The cash account of the company is not needed by a request that moves
+     * no money of the drawer (a KNET payment, whose money is money of the
+     * bank). The names are the fields of the settings of the company.
+     */
+    skipAccounts?: readonly string[]
+  }
 ): Promise<NextResponse | null> {
   // Use withTenant to ensure proper RLS context instead of raw db,
   // which can pick up leaked app_user role from the shared connection pool.
@@ -130,7 +140,9 @@ export async function requireAccountingConfig(
 
   // Check all required accounts
   const missing: string[] = []
+  const skipped = new Set(options?.skipAccounts ?? [])
   for (const account of requirements.accounts) {
+    if (skipped.has(account.field)) continue
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     if (!(settings as any)[account.field]) {
       missing.push(account.label)

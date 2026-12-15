@@ -21,6 +21,7 @@ import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { computePosExclusiveTax } from '@/lib/pos/cart-money'
 import { computeShiftDrawerSummary, loadShiftDrawerEntry } from '@/lib/pos/shift-drawer-cash'
 import { postSaleToGL, postGiftCardSaleToGL } from '@/lib/accounting/auto-post'
+import { glRefusal, logGLRefusal } from '@/lib/accounting/gl-refusal'
 import { requireAccountingConfig, requireOverpaymentAdvanceAccount } from '@/lib/accounting/validate-config'
 import { checkSaleAnomalies, checkRefundAnomalies, checkDuplicateTransaction } from '@/lib/ai/anomaly-detector'
 import { auditSaleCalculation } from '@/lib/ai/calculation-auditor'
@@ -857,6 +858,9 @@ async function pageReturns(
 
 // POST create new sale
 export async function POST(request: NextRequest) {
+  // The company of the request, for the log of a refused posting (R36): the
+  // refusal is logged outside the transaction, where the session is gone.
+  let requestTenantId: string | undefined
   try {
     const binding=settlementContext(request)
     if(!binding && await isPrepared(request))return direct(request,'sale.create')
@@ -864,6 +868,7 @@ export async function POST(request: NextRequest) {
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
+    requestTenantId = session.user.tenantId
 
     // The idempotency key is read before the body: a malformed key is refused before
     // any write. A missing key is accepted (owner decision C4) and logged once below.
@@ -4559,6 +4564,17 @@ export async function POST(request: NextRequest) {
     // reason, and an access refusal of the resolver is a 403.
     const hierarchyResponse = hierarchyErrorResponse(error)
     if (hierarchyResponse) return hierarchyResponse
+
+    // Station R36: the ledger refused the posting of the money (a KNET amount
+    // needs a bank account of the company, and a mode of payment that points
+    // at an account that cannot carry the voucher is refused). The refusal
+    // leaves the transaction, the transaction rolls back and nothing of the
+    // sale is kept: the answer is built here, outside the transaction.
+    const glRefusalAnswer = glRefusal(error)
+    if (glRefusalAnswer) {
+      logGLRefusal('api/sales', error, requestTenantId)
+      return NextResponse.json(glRefusalAnswer.body, { status: glRefusalAnswer.status })
+    }
 
     logError('api/sales', error, { method: 'POST', path: '/api/sales' })
     const message = error instanceof Error ? error.message : ''

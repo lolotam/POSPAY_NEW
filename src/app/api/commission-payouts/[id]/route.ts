@@ -7,6 +7,7 @@ import { and, eq, inArray } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { postCommissionPayoutToGL } from '@/lib/accounting/auto-post'
+import { glRefusal, logGLRefusal } from '@/lib/accounting/gl-refusal'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateCommissionPayoutSchema } from '@/lib/validation/schemas/commissions'
 import { idParamSchema } from '@/lib/validation/schemas/common'
@@ -142,10 +143,14 @@ export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  // The company of the request, for the log of a refused posting (R36): the
+  // refusal is logged outside the transaction, where the session is gone.
+  let requestTenantId: string | undefined
   try {
     const session = await authWithCompany()
     const permError = requirePermission(session, 'manageCommissions')
     if (permError) return permError
+    requestTenantId = session!.user.tenantId
 
     const currentUserId = await resolveUserIdRequired(session!)
 
@@ -188,7 +193,11 @@ export async function PUT(
       // Station 4.6: a salon statement is never approved, paid or cancelled
       // through the legacy lifecycle (tasks.md T012).
       const existingPayout = await db.query.commissionPayouts.findFirst({
-        where: and(eq(commissionPayouts.id, id), eq(commissionPayouts.origin, 'legacy')),
+        where: and(
+          eq(commissionPayouts.id, id),
+          eq(commissionPayouts.tenantId, session!.user.tenantId),
+          eq(commissionPayouts.origin, 'legacy'),
+        ),
       })
 
       if (!existingPayout) {
@@ -267,6 +276,9 @@ export async function PUT(
         const expectedFrom = status ? payoutStatusesBefore(status) : []
         const conditions = [
           eq(commissionPayouts.id, id),
+          // Station R36 (P2-e): the write is filtered by the company of the
+          // request, and never touches the payout of another company.
+          eq(commissionPayouts.tenantId, session!.user.tenantId),
           // Station 4.6: the legacy lifecycle never writes a salon
           // statement, and the filter of the origin is on the write itself
           // and not only on the read that precedes it (P2 of the fourth
@@ -296,9 +308,15 @@ export async function PUT(
 
         // Update linked commissions status if payout is paid or cancelled
         if (status === 'paid') {
+          // Station R36 (fix round 2, P6): the write is filtered by the
+          // company of the request, and never touches the commission of
+          // another company.
           await tx.update(commissions)
             .set({ status: 'paid' })
-            .where(eq(commissions.payoutId, id))
+            .where(and(
+              eq(commissions.payoutId, id),
+              eq(commissions.tenantId, session!.user.tenantId),
+            ))
 
           // Post GL: Dr Commission Expense, Cr Cash/Bank
           await postCommissionPayoutToGL(tx, session!.user.tenantId, {
@@ -309,9 +327,13 @@ export async function PUT(
           })
         } else if (status === 'cancelled') {
           // Unlink commissions and reset their payoutId so they can be included in future payouts
+          // (the write is filtered by the company of the request too).
           await tx.update(commissions)
             .set({ payoutId: null })
-            .where(eq(commissions.payoutId, id))
+            .where(and(
+              eq(commissions.payoutId, id),
+              eq(commissions.tenantId, session!.user.tenantId),
+            ))
         }
 
         return updated
@@ -336,6 +358,17 @@ export async function PUT(
     }
     if (error instanceof PayoutNotFoundError) {
       return NextResponse.json({ error: 'Commission payout not found' }, { status: 404 })
+    }
+
+    // Station R36: the ledger refused the posting of the money (a KNET amount
+    // needs a bank account of the company, and a mode of payment that points
+    // at an account that cannot carry the voucher is refused). The refusal
+    // leaves the transaction, the transaction rolls back and nothing of the
+    // payout is kept: the answer is built here, outside the transaction.
+    const glRefusalAnswer = glRefusal(error)
+    if (glRefusalAnswer) {
+      logGLRefusal('api/commission-payouts/[id]', error, requestTenantId)
+      return NextResponse.json(glRefusalAnswer.body, { status: glRefusalAnswer.status })
     }
 
     // Station 1.9b: a refusal of the branch scope is a 403, not a server

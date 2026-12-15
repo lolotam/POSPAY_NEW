@@ -29,6 +29,15 @@ export interface GLEntryInput {
   againstVoucherType?: string | null
   againstVoucherId?: string | null
   remarks?: string | null
+  /**
+   * The tag of the money of the line (R36).
+   *
+   * A line of a KNET amount carries the tag 'knet': the writer checks the
+   * LOCKED row of its account and refuses the voucher when the account is
+   * not a bank account of the company, so the money of a KNET amount never
+   * lands in the drawer.
+   */
+  paymentTag?: 'knet'
 }
 
 export interface GLPostingInput {
@@ -140,6 +149,8 @@ interface GLAccountRow {
   id: string
   name: string
   isActive: boolean
+  /** The type of the account (bank, cash, receivable, ...). */
+  accountType: string
   /** The company the account belongs to. */
   tenantId: string
   /** A group of accounts never carries a posting. */
@@ -183,6 +194,31 @@ export class GLAccountInvalidError extends Error {
   constructor(message: string) {
     super(message)
     this.name = 'GLAccountInvalidError'
+  }
+}
+
+/**
+ * The refusal of a fiscal year that is not a fiscal year of the company of
+ * the voucher (R36, fix round 4, P7).
+ *
+ * The year of a voucher belongs to the company of the voucher: the year of
+ * another company, and a year that does not exist, are refused with a TYPED
+ * error, so the route answers a 400 with the code of the refusal instead of
+ * a fault of the server.
+ *
+ * The class lives beside the refusal of the invalid account, and the module
+ * of the refusals (src/lib/accounting/gl-refusal.ts) re-exports it: the
+ * writer of the ledger and the routes that answer the refusals read the same
+ * class.
+ */
+export class GLFiscalYearNotFoundError extends Error {
+  readonly code = 'GL_FISCAL_YEAR_NOT_FOUND'
+
+  constructor(
+    message: string = 'The fiscal year of this voucher is not a fiscal year of this company. Go to Settings → Accounting to choose the fiscal year of the company.',
+  ) {
+    super(message)
+    this.name = 'GLFiscalYearNotFoundError'
   }
 }
 
@@ -331,7 +367,7 @@ export async function planGLReversals(
  * @param tx - The transaction of the caller
  * @param plan - The plan of the transaction
  */
-async function acquireGLLocks(tx: DbOrTx, plan: GLLockPlan): Promise<GLLockPlan> {
+async function acquireGLLocks(tx: DbOrTx, plan: GLLockPlan, tenantId: string): Promise<GLLockPlan> {
   const years = [...plan.fiscalYearIds]
     .filter((id) => !plan.lockedFiscalYearIds.has(id))
     .sort()
@@ -356,7 +392,13 @@ async function acquireGLLocks(tx: DbOrTx, plan: GLLockPlan): Promise<GLLockPlan>
         isClosed: fiscalYears.isClosed,
       })
       .from(fiscalYears)
-      .where(inArray(fiscalYears.id, years))
+      .where(and(
+        inArray(fiscalYears.id, years),
+        // Station R36 (fix round 2, P6): the year of the voucher belongs to
+        // the company of the voucher: the year of another company is never
+        // the year of this one.
+        eq(fiscalYears.tenantId, tenantId),
+      ))
       .orderBy(asc(fiscalYears.id))
       .for('key share')
 
@@ -379,9 +421,19 @@ async function acquireGLLocks(tx: DbOrTx, plan: GLLockPlan): Promise<GLLockPlan>
         tenantId: chartOfAccounts.tenantId,
         isGroup: chartOfAccounts.isGroup,
         rootType: chartOfAccounts.rootType,
+        // Station R36: the type of the account is read on the LOCKED row, so
+        // the check of a KNET line runs on the classification of the account
+        // at the instant of the write.
+        accountType: chartOfAccounts.accountType,
       })
       .from(chartOfAccounts)
-      .where(inArray(chartOfAccounts.id, accounts))
+      .where(and(
+        inArray(chartOfAccounts.id, accounts),
+        // Station R36 (fix round 2, P6): the accounts of the voucher belong
+        // to the company of the voucher: an account of another company is
+        // never an account of this one.
+        eq(chartOfAccounts.tenantId, tenantId),
+      ))
       .orderBy(asc(chartOfAccounts.id))
       .for('no key update')
 
@@ -436,13 +488,17 @@ export async function createGLEntries(
   // this call, because its locks do not outlive the call.
   const plan = glLockPlanOf(tx)
   addToGLLockPlan(plan, { fiscalYearIds: [fiscalYearId], accountIds: uniqueAccountIds })
-  await acquireGLLocks(tx, plan)
+  await acquireGLLocks(tx, plan, tenantId)
 
   // The state of the fiscal year is read on the locked row.
   if (fiscalYearId) {
     const fy = plan.fiscalYears.get(fiscalYearId)
     if (!fy) {
-      throw new Error('Fiscal year not found')
+      // Station R36 (fix round 4, P7): the year of the voucher belongs to the
+      // company of the voucher. The year of another company, and a year that
+      // does not exist, are refused with a TYPED error: the route answers a
+      // 400 with the code of the refusal.
+      throw new GLFiscalYearNotFoundError()
     }
     if (!skipFiscalYearValidation) {
       if (fy.isClosed) {
@@ -462,6 +518,39 @@ export async function createGLEntries(
   for (const expectation of input.accountChecks ?? []) {
     const account = plan.accounts.get(expectation.accountId) ?? null
     expectation.check?.(account)
+  }
+
+  // Station R36 (P2-d): the money of a KNET amount is money of the bank of
+  // the company. The check runs on the LOCKED row of the account: a change
+  // of the type of the account that waits for the lock is refused until the
+  // transaction commits, so the money never lands in the drawer.
+  for (const entry of entries) {
+    if (entry.paymentTag !== 'knet') continue
+
+    const account = plan.accounts.get(entry.accountId) ?? null
+    if (!account || account.tenantId !== tenantId) {
+      throw new GLAccountInvalidError(
+        'The money of a KNET payment points at an account that is not one of the accounts of this company. Go to Settings → Accounting to choose the bank account of the company.',
+      )
+    }
+    if (account.accountType !== 'bank' || account.isGroup) {
+      throw new GLAccountInvalidError(
+        `The money of a KNET payment cannot be posted to "${account.name}": the money of a KNET amount is money of the bank. Go to Settings → Accounting to choose the bank account of the company.`,
+      )
+    }
+  }
+
+  // Station R36 (fix round 2, P6): every account of the voucher belongs to
+  // the company of the voucher. An account of another company is never an
+  // account of this one: the voucher is REFUSED and NOTHING is written.
+  const foreignAccountIds = uniqueAccountIds.filter((id) => {
+    const account = plan.accounts.get(id)
+    return !account || account.tenantId !== tenantId
+  })
+  if (foreignAccountIds.length > 0) {
+    throw new GLAccountInvalidError(
+      'The voucher points at an account that is not one of the accounts of this company. Go to Settings → Accounting to choose the accounts of the company.',
+    )
   }
 
   // Validate all target accounts are active before posting.
@@ -510,7 +599,13 @@ export async function createGLEntries(
   await tx
     .select({ id: chartOfAccounts.id })
     .from(chartOfAccounts)
-    .where(inArray(chartOfAccounts.id, [...uniqueAccountIds].sort()))
+    .where(and(
+      inArray(chartOfAccounts.id, [...uniqueAccountIds].sort()),
+      // Station R36 (fix round 4, P7): the accounts of the voucher belong to
+      // the company of the voucher: the lock of this second pass never
+      // reaches the account of another company.
+      eq(chartOfAccounts.tenantId, tenantId),
+    ))
     .orderBy(asc(chartOfAccounts.id))
     .for('no key update')
 
@@ -567,7 +662,12 @@ export async function createGLEntries(
         balance: sql`CAST(CAST(${chartOfAccounts.balance} AS numeric) + ${balanceChange} AS numeric(16,3))`,
         updatedAt: new Date(),
       })
-      .where(eq(chartOfAccounts.id, entry.accountId))
+      // Station R36 (P2-e): the balance is moved on the account of the
+      // company of the voucher, and never on the account of another company.
+      .where(and(
+        eq(chartOfAccounts.id, entry.accountId),
+        eq(chartOfAccounts.tenantId, tenantId),
+      ))
   }
 
   // Broadcast GL entry creation and affected account updates for real-time UI refresh

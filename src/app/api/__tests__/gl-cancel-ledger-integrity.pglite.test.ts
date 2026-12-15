@@ -297,7 +297,13 @@ function lockedFiscalYearIds(): string[] {
   return mockRecordedSql
     .map((text, index) => ({ text, params: mockRecordedParams[index] }))
     .filter(({ text }) => /fiscal_years/i.test(text) && /for key share/i.test(text))
-    .flatMap(({ params }) => params.map((value) => String(value)))
+    .flatMap(({ params }) => {
+      // The lock of the years is scoped to the tenant (R36): the tenant id is
+      // a parameter of every lock, and it is not a year.
+      const values = params.map((value) => String(value))
+      expect(values).toContain(TENANT_ID)
+      return values.filter((value) => value !== TENANT_ID)
+    })
 }
 
 function jsonRequest(url: string, body: unknown): NextRequest {

@@ -115,7 +115,15 @@ export const commissionRateMatrixUpdateSchema = z.object({
 // PUT /api/commission-payouts/[id]
 export const updateCommissionPayoutSchema = z.object({
   status: payoutStatusSchema.optional(),
-  paymentMethod: z.string().max(50).optional(),
+  // Station R36 (fix round 4, P2): the method of payment is kept as it
+  // was sent. The key of a mode of payment belongs to the company (a company
+  // that names its mode of payment "DirectDeposit" keeps that key), so the
+  // method is never folded into another one.
+  //
+  // ONLY the check of KNET is case-insensitive (isKnet, in
+  // src/lib/accounting/knet-method.ts): a method written "KNET" is the method
+  // of the bank, whatever the case it was written in.
+  paymentMethod: z.string().trim().max(50).optional(),
   paymentReference: z.string().max(255).optional(),
   notes: z.string().trim().max(5000).nullish(),
 })

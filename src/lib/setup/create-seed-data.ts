@@ -1213,7 +1213,12 @@ async function seedModesOfPayment(
     { name: 'Cheque', type: 'bank' as const, methodKey: 'cheque', accountId: bankAccountId, sortOrder: 4 },
     // Station 3.4 (decision D1): the money of a KNET tender is money of the
     // bank, never money of the drawer.
-    { name: 'KNET', type: 'bank' as const, methodKey: 'knet', accountId: bankAccountId, sortOrder: 5 },
+    // Station R36 (P2-a): the mode of payment of KNET carries NO account: the
+    // number 1120 is the GROUP of the banks of the default chart of
+    // accounts, and a group never carries a voucher. The account of the money
+    // of the KNET amounts is the bank account of the company, and it is
+    // resolved where the money is posted.
+    { name: 'KNET', type: 'bank' as const, methodKey: 'knet', accountId: null, sortOrder: 5 },
   ]
 
   for (const mode of defaultModes) {

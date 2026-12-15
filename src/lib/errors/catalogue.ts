@@ -243,6 +243,9 @@ export const ERROR_CATALOGUE = {
   // what the customer paid.
   GL_ACCOUNTS_MISSING: { params: {} },
   GL_ACCOUNT_INVALID: { params: {} },
+  // The fiscal year of a voucher that is not a fiscal year of the company of
+  // the voucher (R36, fix round 4, P7).
+  GL_FISCAL_YEAR_NOT_FOUND: { params: {} },
   LAYAWAY_ADVANCE_MISMATCH: { params: {} },
   GL_POSTING_FAILED: { params: {} },
   // The tenders of a sale that cannot be proven (the money of a layaway that

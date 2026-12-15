@@ -15,6 +15,7 @@ import type { TaxBreakdownItem } from '@/lib/utils/tax-template'
 import { allocateSerials } from '@/lib/inventory/serial-numbers'
 import { logError } from '@/lib/ai/error-logger'
 import { postSaleToGL, postWorkOrderInvoiceWipToGL } from '@/lib/accounting/auto-post'
+import { glRefusal, logGLRefusal } from '@/lib/accounting/gl-refusal'
 import { requireAccountingConfig, requireOverpaymentAdvanceAccount } from '@/lib/accounting/validate-config'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
@@ -39,11 +40,15 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  // The company of the request, kept for the catch: the refusal of the
+  // ledger is logged with the company of the operation.
+  let requestTenantId: string | undefined
   try {
     const session = await authWithCompany()
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
+    requestTenantId = session.user.tenantId
 
     // W8: Check permission
     const permError = requirePermission(session, 'manageWorkOrders')
@@ -939,6 +944,20 @@ export async function POST(
     // reason, never a 500. The mapping is the first statement of the catch.
     const scopeRefusal = hierarchyErrorResponse(error)
     if (scopeRefusal) return scopeRefusal
+
+    // Station R36 (fix round 4, P4): a refusal of the ledger is a state of
+    // the books, not a fault of the server. The typed refusals (the accounts
+    // of the company are missing, the account of the voucher is invalid)
+    // answer with a 400 and the code of the refusal.
+    //
+    // The answer is built OUTSIDE the transaction of the invoice: the
+    // transaction has rolled back by now, and nothing of the invoice (the
+    // sale, its lines, its payment and its voucher) was kept.
+    const glRefusalAnswer = glRefusal(error)
+    if (glRefusalAnswer) {
+      logGLRefusal('api/work-orders/[id]/invoice', error, requestTenantId)
+      return NextResponse.json(glRefusalAnswer.body, { status: glRefusalAnswer.status })
+    }
 
     const message = error instanceof Error ? error.message : ''
     if (message === 'USER_NOT_FOUND') {

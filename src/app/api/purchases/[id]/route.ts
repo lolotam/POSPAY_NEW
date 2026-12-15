@@ -5,6 +5,7 @@ import { purchases, purchaseItems, purchasePayments, suppliers, warehouses, user
 import { eq, and, sql } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { postPurchaseToGL, postVoidToGL } from '@/lib/accounting/auto-post'
+import { glRefusal, logGLRefusal } from '@/lib/accounting/gl-refusal'
 import { requireAccountingConfig } from '@/lib/accounting/validate-config'
 import { logError } from '@/lib/ai/error-logger'
 import { recalculateDocumentTax } from '@/lib/utils/tax-recalculate'
@@ -145,6 +146,9 @@ export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  // The company of the request, for the log of a refused posting (R36): the
+  // refusal is logged outside the transaction, where the session is gone.
+  let requestTenantId: string | undefined
   try {
   const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
@@ -525,12 +529,18 @@ export async function PUT(
       result = await withAuthTenantTransaction(async (session, tx) => {
       const permError = requirePermission(session, 'managePurchases')
       if (permError) return { error: permError }
+      requestTenantId = session.user.tenantId
 
       // The currency of the tenant decides the number of decimals of every amount.
       const currency = await getTenantCurrency(tx, session.user.tenantId)
 
-      // Pre-validate accounting config before GL posting
-      const acctError = await requireAccountingConfig(null, session.user.tenantId, 'purchase')
+      // Pre-validate accounting config before GL posting.
+      //
+      // The settings are read THROUGH the transaction of this route: a check
+      // that opens a transaction of its own commits the transaction of the
+      // caller (the check ends before the writes of the route begin), and a
+      // refusal of the ledger would then not roll them back (R36).
+      const acctError = await requireAccountingConfig(tx, session.user.tenantId, 'purchase', { readThroughHandle: true })
       if (acctError) return { error: acctError }
 
       // Issue #39: Lock purchase row with FOR UPDATE to prevent race conditions
@@ -1035,6 +1045,17 @@ export async function PUT(
   })
   return NextResponse.json(result.data)
   } catch (error) {
+    // Station R36: the ledger refused the posting of the money (a KNET amount
+    // needs a bank account of the company, and a mode of payment that points
+    // at an account that cannot carry the voucher is refused). The refusal
+    // leaves the transaction, the transaction rolls back and nothing of the
+    // invoice is kept: the answer is built here, outside the transaction.
+    const glRefusalAnswer = glRefusal(error)
+    if (glRefusalAnswer) {
+      logGLRefusal('api/purchases/[id]', error, requestTenantId)
+      return NextResponse.json(glRefusalAnswer.body, { status: glRefusalAnswer.status })
+    }
+
     // Station 1.9: a refusal of the branch scope is a 403 with a stable
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)

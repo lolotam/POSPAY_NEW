@@ -37,6 +37,7 @@ import {
   lockTableBillWrites,
 } from '@/lib/pos/open-table-bills'
 import { createFreshHoldCache, finaliseSaleLineStock, issueGiftCardsForSale, postSaleVoucherToGL, recordSaleTenders, resolveSaleCostCenter, resolveSaleStockLocation } from '@/lib/sales/sale-finalisation'
+import { glRefusal, logGLRefusal } from '@/lib/accounting/gl-refusal'
 import { loadSaleStockReservations } from '@/lib/sales/stock-reservations'
 import { planTenders, type TenderPlan } from '@/lib/sales/tenders'
 import { collectOnLinkedInvoice, type LinkedInvoice } from '@/lib/sales/invoice-collection'
@@ -183,12 +184,15 @@ export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  // The company of the request, for the log of a refused posting (R36).
+  let requestTenantId: string | undefined
   try {
     const binding=settlementContext(request)
     const session = binding?.session ?? await authWithCompany()
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
+    requestTenantId = session.user.tenantId
 
     const permError = requirePermission(session, 'manageRestaurantOrders')
     if (permError) return permError
@@ -1477,6 +1481,19 @@ export async function PUT(
   } catch (error) {
     const message = error instanceof Error ? error.message : ''
     if (error instanceof AbortWrite) return error.response
+
+    // Station R36: the ledger refused the posting of the money of the bill
+    // (a KNET amount needs a bank account of the company, and a mode of
+    // payment that points at an account that cannot carry the voucher is
+    // refused). The refusal leaves the transaction, the transaction rolls back
+    // and the bill is NOT settled: the answer is built here, outside the
+    // transaction.
+    const glRefusalAnswer = glRefusal(error)
+    if (glRefusalAnswer) {
+      logGLRefusal('api/restaurant-orders/[id]', error, requestTenantId)
+      return NextResponse.json(glRefusalAnswer.body, { status: glRefusalAnswer.status })
+    }
+
     if (message === 'TABLE_REQUIRED') return NextResponse.json({ code: 'TABLE_REQUIRED', error: 'Table required' }, { status: 400 })
     if (message === 'USER_NOT_FOUND') {
       return NextResponse.json({ error: 'User not found for this tenant. Please log out and log in again.' }, { status: 400 })

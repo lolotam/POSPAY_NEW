@@ -13,22 +13,95 @@
  * row that is already there.
  */
 
-import { and, eq, sql } from 'drizzle-orm'
+import { and, asc, eq, isNull, sql } from 'drizzle-orm'
 import { accountingSettings, chartOfAccounts, modesOfPayment } from '@/lib/db/schema'
+import { GLAccountInvalidError } from '@/lib/accounting/gl'
+import { KNET_METHOD_KEY } from '@/lib/accounting/knet-method'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type DbOrTx = any
 
-/** The key of the mode of payment of KNET. */
-export const KNET_METHOD_KEY = 'knet'
+/**
+ * The key of the mode of payment of KNET.
+ *
+ * The key lives in the leaf module of the name of the method
+ * (src/lib/accounting/knet-method.ts), so the schema of a request may read it
+ * without dragging the ledger with it.
+ */
+export { KNET_METHOD_KEY }
 
 /** The name the mode of payment carries in the interface of the company. */
 export const KNET_MODE_NAME = 'KNET'
 
 /**
+ * Reads an account of the company and keeps it only when it is a bank account
+ * that can carry a voucher (R36).
+ *
+ * The mode of payment of KNET points at a bank account, never at another
+ * account: an account of another company, an account that is not a bank
+ * account, an account that is deactivated and a group of accounts are all
+ * refused here.
+ */
+export async function readBankAccountId(
+  db: DbOrTx,
+  tenantId: string,
+  accountId: string | null | undefined,
+): Promise<string | null> {
+  if (!accountId) return null
+
+  const [account] = await db
+    .select({
+      id: chartOfAccounts.id,
+      accountType: chartOfAccounts.accountType,
+      isActive: chartOfAccounts.isActive,
+      isGroup: chartOfAccounts.isGroup,
+    })
+    .from(chartOfAccounts)
+    .where(and(
+      eq(chartOfAccounts.id, accountId),
+      eq(chartOfAccounts.tenantId, tenantId),
+    ))
+    .limit(1)
+
+  if (!account) return null
+  if (account.accountType !== 'bank') return null
+  if (!account.isActive || account.isGroup) return null
+
+  return account.id
+}
+
+/**
+ * The account the mode of payment of KNET of the company points at (or null
+ * when the company has no such mode of payment, or when it points at no
+ * account at all).
+ *
+ * The row is READ here and never WRITTEN: a refusal never leaves a row
+ * behind.
+ *
+ * @param db - The handle of the caller (a transaction of the company)
+ * @param tenantId - The company of the mode of payment
+ */
+export async function readKnetModeAccountId(db: DbOrTx, tenantId: string): Promise<string | null> {
+  const [mode] = await db
+    .select({ defaultAccountId: modesOfPayment.defaultAccountId })
+    .from(modesOfPayment)
+    .where(and(
+      eq(modesOfPayment.tenantId, tenantId),
+      eq(modesOfPayment.methodKey, KNET_METHOD_KEY),
+    ))
+    .limit(1)
+
+  return mode?.defaultAccountId ?? null
+}
+
+/**
  * The bank account of the company: the account of the mode of payment of a
  * bank transfer, else the default bank account of its accounting settings,
- * else the bank group of its chart of accounts.
+ * else any bank account of its chart of accounts (R36, P2-b).
+ *
+ * Every candidate is read as a bank account of the company (R36): the money
+ * of a KNET amount is money of the bank, so a row that points at another kind
+ * of account is not a candidate.
  */
 async function resolveBankAccountId(db: DbOrTx, tenantId: string): Promise<string | null> {
   const [bankMode] = await db
@@ -40,7 +113,8 @@ async function resolveBankAccountId(db: DbOrTx, tenantId: string): Promise<strin
     ))
     .limit(1)
 
-  if (bankMode?.defaultAccountId) return bankMode.defaultAccountId
+  const bankModeAccountId = await readBankAccountId(db, tenantId, bankMode?.defaultAccountId)
+  if (bankModeAccountId) return bankModeAccountId
 
   const [settings] = await db
     .select({ bankAccountId: accountingSettings.defaultBankAccountId })
@@ -48,18 +122,106 @@ async function resolveBankAccountId(db: DbOrTx, tenantId: string): Promise<strin
     .where(eq(accountingSettings.tenantId, tenantId))
     .limit(1)
 
-  if (settings?.bankAccountId) return settings.bankAccountId
+  const settingsAccountId = await readBankAccountId(db, tenantId, settings?.bankAccountId)
+  if (settingsAccountId) return settingsAccountId
 
+  return findAnyBankAccountId(db, tenantId)
+}
+
+/**
+ * Any bank account of the company (R36, P2-b).
+ *
+ * The money of a KNET amount is money of the bank, so the account it lands on
+ * is an active account of the company, of the bank type, that is not a group
+ * of accounts. The company is not required to keep its bank under the number
+ * 1120: that number is the group of the banks of the default chart of
+ * accounts, and a group never carries a voucher.
+ *
+ * The order is fixed (the number of the account, then its identifier), so
+ * two postings of the same company always pick the same bank account.
+ *
+ * @param db - The handle of the caller (a transaction of the company)
+ * @param tenantId - The company whose bank account is looked for
+ * @returns The identifier of a bank account of the company, or null
+ */
+export async function findAnyBankAccountId(db: DbOrTx, tenantId: string): Promise<string | null> {
   const [bankAccount] = await db
     .select({ id: chartOfAccounts.id })
     .from(chartOfAccounts)
     .where(and(
       eq(chartOfAccounts.tenantId, tenantId),
-      eq(chartOfAccounts.accountNumber, '1120'),
+      eq(chartOfAccounts.accountType, 'bank'),
+      eq(chartOfAccounts.isActive, true),
+      eq(chartOfAccounts.isGroup, false),
     ))
+    .orderBy(asc(chartOfAccounts.accountNumber), asc(chartOfAccounts.id))
     .limit(1)
 
   return bankAccount?.id ?? null
+}
+
+/**
+ * The refusal of a mode of payment of KNET that points at an account that is
+ * not a bank account of the company (R36).
+ *
+ * The money of a KNET amount is money of the bank, never money of the drawer.
+ * A company that points its mode of payment of KNET at its cash account (or at
+ * any account that is not a bank account) is refused with the code of the
+ * refusal (GL_ACCOUNT_INVALID, 400): the mapping is never used.
+ *
+ * @param db - The handle of the caller (a transaction of the company)
+ * @param tenantId - The company of the mode of payment
+ * @param methodKey - The key of the method of the mode of payment
+ * @param defaultAccountId - The account the mode of payment points at
+ * @returns The refusal, or null when the mode of payment may be written
+ */
+export async function knetBankAccountRefusal(
+  db: DbOrTx,
+  tenantId: string,
+  methodKey: string | null | undefined,
+  defaultAccountId: string | null | undefined,
+): Promise<GLAccountInvalidError | null> {
+  if (methodKey !== KNET_METHOD_KEY) return null
+
+  // A mode of payment without an account is allowed: the money of the KNET
+  // amounts lands on the default bank account of the company until the owner
+  // chooses the account of the mode of payment.
+  if (!defaultAccountId) return null
+
+  const [account] = await db
+    .select({
+      id: chartOfAccounts.id,
+      name: chartOfAccounts.name,
+      accountType: chartOfAccounts.accountType,
+      isActive: chartOfAccounts.isActive,
+      isGroup: chartOfAccounts.isGroup,
+    })
+    .from(chartOfAccounts)
+    .where(and(
+      eq(chartOfAccounts.id, defaultAccountId),
+      eq(chartOfAccounts.tenantId, tenantId),
+    ))
+    .limit(1)
+
+  if (!account) {
+    return new GLAccountInvalidError(
+      'The account of the mode of payment of KNET is not an account of this company. Go to Settings → Accounting to choose the bank account of the company.',
+    )
+  }
+
+  if (account.accountType !== 'bank') {
+    return new GLAccountInvalidError(
+      `The mode of payment of KNET cannot point at "${account.name}": the money of a KNET amount is money of the bank. Go to Settings → Accounting to choose the bank account of the company.`,
+    )
+  }
+
+  if (!account.isActive || account.isGroup) {
+    return new GLAccountInvalidError(
+      `The bank account of the KNET payments ("${account.name}") cannot carry a voucher. Go to Settings → Accounting to choose another account.`,
+    )
+  }
+
+  return null
 }
 
 /**
@@ -77,6 +239,14 @@ async function resolveBankAccountId(db: DbOrTx, tenantId: string): Promise<strin
 export async function ensureKnetModeOfPayment(
   db: DbOrTx,
   tenantId: string,
+  /**
+   * The bank account the row must point at, when the caller resolved it.
+   *
+   * The caller that resolved the bank account of the company passes it here,
+   * so the row of the mode of payment names the account the money actually
+   * lands on, and not another bank account of the same company.
+   */
+  accountId?: string | null,
 ): Promise<string | null> {
   const [existing] = await db
     .select({ defaultAccountId: modesOfPayment.defaultAccountId })
@@ -88,32 +258,96 @@ export async function ensureKnetModeOfPayment(
     .limit(1)
 
   if (existing) {
-    if (existing.defaultAccountId) return existing.defaultAccountId
+    if (existing.defaultAccountId) {
+      // The row carries an account: it is kept when it can carry the money of
+      // the bank, and it is validated (the money of a KNET amount is money
+      // of the bank: an account of another company, an account that was
+      // deactivated and a group of accounts never carry it).
+      const usable = await readBankAccountId(db, tenantId, existing.defaultAccountId)
+      if (usable) return usable
+
+      // The row carries an account that cannot carry the money of the bank.
+      // Only a GROUP of bank accounts (the 1120 group the old setup wrote) is
+      // replaced with the bank account of the company; any other account
+      // (cash, another type, another company, a deactivated account) is a
+      // mapping the owner must fix, so it is refused and never overwritten.
+      const [mapped] = await db
+        .select({ accountType: chartOfAccounts.accountType, isGroup: chartOfAccounts.isGroup })
+        .from(chartOfAccounts)
+        .where(and(
+          eq(chartOfAccounts.id, existing.defaultAccountId),
+          eq(chartOfAccounts.tenantId, tenantId),
+        ))
+        .limit(1)
+      if (!mapped || !mapped.isGroup || mapped.accountType !== 'bank') {
+        throw new GLAccountInvalidError(
+          'The mode of payment of KNET points at an account that is not a bank account. Go to Settings → Accounting to choose the bank account of the company.',
+        )
+      }
+
+      // The write is a COMPARE AND SET (the row still carries the account it
+      // carried), so a writer that changed the row in the meantime is never
+      // overwritten.
+      const resolvedAccountId = accountId ?? (await resolveBankAccountId(db, tenantId))
+      if (!resolvedAccountId) return null
+
+      const replaced = await db
+        .update(modesOfPayment)
+        .set({ defaultAccountId: resolvedAccountId })
+        .where(and(
+          eq(modesOfPayment.tenantId, tenantId),
+          eq(modesOfPayment.methodKey, KNET_METHOD_KEY),
+          eq(modesOfPayment.defaultAccountId, existing.defaultAccountId),
+        ))
+        .returning({ defaultAccountId: modesOfPayment.defaultAccountId })
+
+      if (replaced.length > 0) {
+        return validatedBankAccountId(db, tenantId, replaced[0].defaultAccountId)
+      }
+
+      // The row was changed by somebody else between the read and the write:
+      // the account it carries is read again, and it is validated.
+      return readValidatedKnetAccount(db, tenantId)
+    }
 
     // The row exists without an account: the company had no bank account when
     // it was written. The account is filled in now, when there is one.
-    const accountId = await resolveBankAccountId(db, tenantId)
-    if (!accountId) return null
+    const resolvedAccountId = accountId ?? (await resolveBankAccountId(db, tenantId))
+    if (!resolvedAccountId) return null
 
-    await db
+    // The write fills a row that still carries NO account (R36, fix round 2,
+    // P3): a row that was filled by somebody else in the meantime keeps the
+    // account it carries, so two postings of the same company never fight
+    // over the account of the KNET money.
+    const filled = await db
       .update(modesOfPayment)
-      .set({ defaultAccountId: accountId })
+      .set({ defaultAccountId: resolvedAccountId })
       .where(and(
         eq(modesOfPayment.tenantId, tenantId),
         eq(modesOfPayment.methodKey, KNET_METHOD_KEY),
+        isNull(modesOfPayment.defaultAccountId),
       ))
+      .returning({ defaultAccountId: modesOfPayment.defaultAccountId })
 
-    return accountId
+    if (filled.length > 0) {
+      return validatedBankAccountId(db, tenantId, filled[0].defaultAccountId)
+    }
+
+    // The row was filled by somebody else between the read and the write: the
+    // account it carries is read again, and it is kept only when it is a bank
+    // account of the company (the money of a KNET amount is money of the
+    // bank).
+    return readValidatedKnetAccount(db, tenantId)
   }
 
-  const accountId = await resolveBankAccountId(db, tenantId)
+  const resolvedAccountId = accountId ?? (await resolveBankAccountId(db, tenantId))
 
   await db.insert(modesOfPayment).values({
     tenantId,
     name: KNET_MODE_NAME,
     type: 'bank',
     methodKey: KNET_METHOD_KEY,
-    defaultAccountId: accountId,
+    defaultAccountId: resolvedAccountId,
     isEnabled: true,
     sortOrder: 5,
   }).onConflictDoNothing({
@@ -127,5 +361,55 @@ export async function ensureKnetModeOfPayment(
     where: sql`${modesOfPayment.methodKey} IS NOT NULL`,
   })
 
-  return accountId
+  // The write may have LOST the race (R36, fix round 4, P1): the row of the
+  // company then carries the account of the writer that won it, and that
+  // account is the one the money of the KNET amounts lands on. The row is
+  // read again here, and the account it carries is validated: the caller
+  // posts to the account of the row, never to the account it had picked
+  // before the race.
+  return readValidatedKnetAccount(db, tenantId)
+}
+
+/**
+ * The account the row of the mode of payment of KNET carries, when that
+ * account can carry the money of the bank.
+ *
+ * The row is read again (the write of the caller may have lost the race), and
+ * the account it carries is kept only when it is an active account of the
+ * company, of the bank type, that is not a group of accounts. Any other
+ * account is refused with the typed error of the ledger.
+ *
+ * @param db - The handle of the caller (a transaction of the company)
+ * @param tenantId - The company of the mode of payment
+ * @returns The identifier of the bank account, or null when the row carries
+ *   no account at all
+ */
+async function readValidatedKnetAccount(db: DbOrTx, tenantId: string): Promise<string | null> {
+  const currentAccountId = await readKnetModeAccountId(db, tenantId)
+  if (!currentAccountId) return null
+
+  return validatedBankAccountId(db, tenantId, currentAccountId)
+}
+
+/**
+ * The account, when it can carry the money of the bank, and the typed refusal
+ * of the ledger when it cannot.
+ *
+ * @param db - The handle of the caller (a transaction of the company)
+ * @param tenantId - The company of the account
+ * @param accountId - The account to validate
+ */
+async function validatedBankAccountId(
+  db: DbOrTx,
+  tenantId: string,
+  accountId: string,
+): Promise<string> {
+  const bankAccountId = await readBankAccountId(db, tenantId, accountId)
+  if (!bankAccountId) {
+    throw new GLAccountInvalidError(
+      'The mode of payment of KNET points at an account that cannot carry the money of the bank. Go to Settings → Accounting to choose the bank account of the company.',
+    )
+  }
+
+  return bankAccountId
 }
