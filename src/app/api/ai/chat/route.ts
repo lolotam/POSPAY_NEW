@@ -4,7 +4,10 @@ import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
 import { db as rawDb } from '@/lib/db'
 import { generateText, isAIEnabledForTenant, getLastError } from '@/lib/ai/gemini'
-import { SYSTEM_PROMPTS } from '@/lib/ai/prompts'
+import { SYSTEM_PROMPTS, outputLanguageInstruction } from '@/lib/ai/prompts'
+import { readRequestLocale } from '@/i18n/request-locale'
+import { DEFAULT_LOCALE } from '@/i18n/config'
+import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 import { chatTools, getAllowedTools, getToolCatalog, findRelevantToolsByKeyword, parseToolSelection } from '@/lib/ai/chat-tools'
 import { logError } from '@/lib/ai/error-logger'
 import { hasPermission, ROLE_PERMISSIONS, type Permission } from '@/lib/auth/roles'
@@ -71,6 +74,15 @@ export async function POST(request: NextRequest) {
         userPermissions.push(perm)
       }
     }
+
+    // A branch-limited person is refused before anything else is read,
+    // including the account language below.
+    await withTenant(session, async () => requireCompanyScreen(scopeOf(session)))
+
+    // Read before the work transaction opens: without a cookie it asks the
+    // database for the account language on a connection of its own.
+    // Outside a request (no cookies) the chat falls back to Arabic.
+    const locale = await readRequestLocale({ accountId: session.user.accountId ?? null }).catch(() => DEFAULT_LOCALE)
 
     return await withTenant(session, async (db) => {
       // Station 1.9b, disposition C (B7): the AI chat screen has no
@@ -178,7 +190,13 @@ export async function POST(request: NextRequest) {
       const prompt = contextParts.join('\n') + `\n\nUser question: ${message}`
 
       const aiResponse = await generateText(prompt, {
-        systemPrompt: SYSTEM_PROMPTS.chatAssistant,
+        // The answer follows the language of the screen. Stored history keeps
+        // whatever was generated at the time.
+        systemPrompt: SYSTEM_PROMPTS.chatAssistant + '\n' + outputLanguageInstruction(
+          locale,
+          companyInfo.currency || DEFAULT_CURRENCY_CODE,
+          'your whole answer',
+        ),
         maxTokens: 800,
         temperature: 0.7,
       })

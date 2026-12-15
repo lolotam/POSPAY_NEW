@@ -43,6 +43,9 @@ jest.mock('../gemini', () => ({
   generateText: (...args: unknown[]) => mockGenerateText(...(args as [])),
 }))
 
+jest.mock('next/headers', () => ({ cookies: jest.fn(async () => { throw new Error('outside a request') }) }))
+
+import { cookies } from 'next/headers'
 import { logError } from '../error-logger'
 import { boundedRawError, sanitizeBrowserInfo, sanitizeError, sanitizeErrorMessage, sanitizeUrl } from '../error-sanitize'
 
@@ -422,3 +425,31 @@ describe('SEC-AILOG round 4 follow-up', () => {
     expect(sanitizeUrl('https://a.test/pos#step')).toBe('https://a.test/pos')
   })
 
+describe('I18N-AI-OTHER: the error analysis follows the language of the request', () => {
+  beforeEach(() => {
+    tenantRows = [{ aiEnabled: true }]
+    mockGenerateText.mockClear()
+    jest.spyOn(console, 'error').mockImplementation(() => {})
+  })
+  afterEach(() => jest.restoreAllMocks())
+
+  function lastPrompt(): string {
+    const calls = mockGenerateText.mock.calls as unknown as Array<[string, { systemPrompt: string }]>
+    return calls[calls.length - 1][1].systemPrompt
+  }
+
+  it('writes the analysis in English when the request carries an English cookie', async () => {
+    jest.mocked(cookies).mockImplementationOnce(async () => ({ get: () => ({ name: 'pp_locale', value: 'en' }) }) as never)
+    logError('api/items', new Error('boom en'), { tenantId: TENANT })
+    await flush()
+    expect(lastPrompt()).toContain('Write the analysis and the suggestion in English.')
+  })
+
+  it('writes it in Arabic when no request is there to ask', async () => {
+    logError('api/items', new Error('boom ar'), { tenantId: TENANT })
+    await flush()
+    expect(lastPrompt()).toContain('Write the analysis and the suggestion in Modern Standard Arabic.')
+    // No currency is forced on an error, and the base prompt no longer asks for English.
+    expect(lastPrompt()).not.toMatch(/\d decimals|plain-English/)
+  })
+})

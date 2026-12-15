@@ -7,7 +7,7 @@ import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 export const SYSTEM_PROMPTS = {
   errorAnalysis: `You are an expert software debugger analyzing errors from a multi-tenant POS/ERP system built with Next.js, PostgreSQL, and Drizzle ORM.
 Given an error, provide:
-1. A plain-English explanation of what went wrong (1-2 sentences)
+1. A plain-language explanation of what went wrong (1-2 sentences)
 2. The likely root cause
 3. A suggested fix (1-2 sentences)
 Keep responses concise and actionable.`,
@@ -74,15 +74,24 @@ Keep responses to 2-3 sentences. Be specific with numbers. Use simple language.`
  * language of that person's screen. Names and codes stay as the data gives
  * them; numbers use Latin digits and money keeps the decimals of its currency (station 2.7).
  */
-export function outputLanguageInstruction(locale: AppLocale, currency: string): string {
+export function outputLanguageInstruction(
+  locale: AppLocale,
+  currency: string | null,
+  subject = 'every title and description',
+): string {
   const language = locale === 'ar' ? 'Modern Standard Arabic' : 'English'
-  const decimals = currencyDecimals(currency)
-  const example = `${currency} ${(12.5).toFixed(decimals)}`
-  return [
-    `Write every title and description in ${language}.`,
+  const lines = [
+    `Write ${subject} in ${language}.`,
     'Keep product names, item codes and currency codes exactly as they appear in the data.',
-    `Write numbers with Latin digits (0-9); write money with ${decimals} decimals, for example ${example}.`,
-  ].join('\n')
+  ]
+  if (currency) {
+    const decimals = currencyDecimals(currency)
+    lines.push(`Write numbers with Latin digits (0-9); write money with ${decimals} decimals, for example ${currency} ${(12.5).toFixed(decimals)}.`)
+  } else {
+    // No currency is known (an error can name any company's money): digits only.
+    lines.push('Write numbers with Latin digits (0-9); do not change the value or the decimals of any amount.')
+  }
+  return lines.join('\n')
 }
 
 export function formatMetricsForPrompt(metrics: {
