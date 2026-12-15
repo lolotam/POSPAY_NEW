@@ -1403,6 +1403,9 @@ export const customers = pgTable('customers', {
   // Auto Service
   driverLicenseNumber: varchar('driver_license_number', { length: 50 }),
 
+  archivedAt: timestamp('archived_at', { withTimezone: true }),
+  archivedBy: uuid('archived_by'),
+
   // Loyalty
   loyaltyTier: loyaltyTierEnum('loyalty_tier').default('bronze'),
   loyaltyPoints: integer('loyalty_points').notNull().default(0),
@@ -1411,8 +1414,11 @@ export const customers = pgTable('customers', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (table) => [
-  uniqueIndex('customers_tenant_email_unique').on(table.tenantId, table.email).where(sql`${table.email} IS NOT NULL AND ${table.email} != ''`),
-  uniqueIndex('customers_tenant_phone_unique').on(table.tenantId, table.phone).where(sql`${table.phone} IS NOT NULL AND ${table.phone} != ''`),
+  uniqueIndex('customers_tenant_email_unique').on(table.tenantId, table.email).where(sql`${table.archivedAt} IS NULL AND ${table.email} IS NOT NULL AND ${table.email} != ''`),
+  uniqueIndex('customers_tenant_phone_unique').on(table.tenantId, table.phone).where(sql`${table.archivedAt} IS NULL AND ${table.phone} IS NOT NULL AND ${table.phone} != ''`),
+  check('offline_customer_archive_pair', sql`(archived_at IS NULL) = (archived_by IS NULL)`),
+  foreignKey({ name: 'offline_customer_archiver_fk', columns: [table.tenantId, table.archivedBy], foreignColumns: [users.tenantId, users.id] }),
+  uniqueIndex('offline_customer_owner').on(table.tenantId, table.id),
   index('idx_customers_tenant').on(table.tenantId),
   index('idx_customers_tenant_id').on(table.tenantId),
 ])
@@ -8576,6 +8582,8 @@ export const staffDocumentReminders = pgTable('staff_document_reminders', {
 const credentialBytes = customType<{data: Buffer}>({dataType: () => 'bytea'})
 
 export const posOfflineDevices = pgTable('pos_offline_devices', {
+  activeGenerationId: uuid('active_generation_id'),
+  activeDeviceCap: decimal('active_device_cap', { precision: 14, scale: 3 }),
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull(),
   branchId: uuid('branch_id').notNull(),
@@ -8597,6 +8605,8 @@ export const posOfflineDevices = pgTable('pos_offline_devices', {
   revokedAt: timestamp('revoked_at', { withTimezone: true }),
   revocationReason: text('revocation_reason'),
 }, table => [
+  check('offline_generation_pair', sql`(active_generation_id IS NULL) = (active_device_cap IS NULL) AND active_device_cap > 0 AND active_device_cap < 'NaN'::numeric`),
+  uniqueIndex('offline_generation_owner').on(table.tenantId, table.activeGenerationId),
   check('pos_offline_devices_rule_6', sql`(revoked_at IS NULL AND revoked_by IS NULL AND revocation_reason IS NULL) OR (revoked_at IS NOT NULL AND revoked_by IS NOT NULL AND nullif(btrim(revocation_reason),'') IS NOT NULL)`),
   check('pos_offline_devices_rule_5', sql`last_receipt_sequence>=0`),
   check('pos_offline_devices_rule_4', sql`last_received_sequence>=0`),
@@ -8701,7 +8711,11 @@ export const posOfflineGrants = pgTable('pos_offline_grants', {
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   revokedAt: timestamp('revoked_at', { withTimezone: true }),
   revocationReason: text('revocation_reason'),
+  revokedBy: uuid('revoked_by'),
 }, table => [
+  uniqueIndex('offline_grant_device_owner').on(table.tenantId, table.branchId, table.deviceId, table.id),
+  check('offline_grant_revocation_pair', sql`(revoked_at IS NULL) = (revoked_by IS NULL)`),
+  foreignKey({ name: 'offline_grant_revoker_fk', columns: [table.tenantId, table.revokedBy], foreignColumns: [users.tenantId, users.id] }),
   check('pos_offline_grants_rule_5', sql`(revoked_at IS NULL AND revocation_reason IS NULL) OR (revoked_at IS NOT NULL AND nullif(btrim(revocation_reason),'') IS NOT NULL)`),
   check('pos_offline_grants_rule_4', sql`expires_at>issued_at AND expires_at<=issued_at+interval '24 hours'`),
   check('pos_offline_grants_rule_3', sql`idle_minutes>0`),
@@ -8779,7 +8793,59 @@ export const posOfflineChallenges = pgTable('pos_offline_challenges', {
   unique('pos_offline_challenges_tenant_id_branch_id_id_key').on(table.tenantId, table.branchId, table.id),
 ])
 
+export const posOfflineCreditAllocations = pgTable('pos_offline_credit_allocations', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull(),
+  branchId: uuid('branch_id').notNull(),
+  deviceId: uuid('device_id').notNull(),
+  generationId: uuid('generation_id').notNull(),
+  grantId: uuid('grant_id').notNull(),
+  state: varchar('state', { length: 10 }).notNull().default('active'),
+  archivedAt: timestamp('archived_at', { withTimezone: true }),
+  archivedBy: uuid('archived_by'),
+  settingsRevision: bigint('settings_revision', { mode: 'bigint' }).notNull(),
+  customerId: uuid('customer_id').notNull(),
+  currency: varchar('currency', { length: 3 }).notNull(),
+  customerCap: decimal('customer_cap', { precision: 14, scale: 3 }).notNull(),
+  deviceCap: decimal('device_cap', { precision: 14, scale: 3 }).notNull(),
+  assignedAmount: decimal('assigned_amount', { precision: 14, scale: 3 }).notNull(),
+  consumedAmount: decimal('consumed_amount', { precision: 14, scale: 3 }).notNull().default('0'),
+  releasedAmount: decimal('released_amount', { precision: 14, scale: 3 }).notNull().default('0'),
+  assignedBy: uuid('assigned_by').notNull(),
+  assignedAt: timestamp('assigned_at', { withTimezone: true }).notNull().defaultNow(),
+  reconciledAt: timestamp('reconciled_at', { withTimezone: true }),
+}, table => [
+  check('offline_credit_bounds', sql`settings_revision >= 0 AND currency IN ('KWD','BHD','OMR','SAR','AED','QAR')
+    AND assigned_amount > 0 AND assigned_amount <= customer_cap AND assigned_amount <= device_cap
+    AND customer_cap < 'NaN'::numeric AND device_cap < 'NaN'::numeric
+    AND consumed_amount >= 0 AND released_amount >= 0 AND consumed_amount + released_amount <= assigned_amount
+    AND ((state='active' AND reconciled_at IS NULL AND released_amount=0 AND archived_at IS NULL AND archived_by IS NULL)
+      OR (state='released' AND reconciled_at IS NOT NULL AND reconciled_at>=assigned_at AND archived_at IS NOT NULL
+          AND archived_at>=reconciled_at AND archived_by IS NOT NULL AND consumed_amount+released_amount=assigned_amount))`),
+  uniqueIndex('offline_credit_active').on(table.tenantId, table.customerId, table.deviceId).where(sql`reconciled_at IS NULL`),
+  uniqueIndex('offline_credit_owner').on(table.tenantId, table.branchId, table.deviceId, table.id),
+  index('offline_credit_generation').on(table.tenantId, table.deviceId, table.generationId),
+  index('offline_credit_grant').on(table.tenantId, table.branchId, table.deviceId, table.grantId),
+  index('offline_credit_customer').on(table.tenantId, table.customerId, table.deviceId),
+  foreignKey({ name: 'offline_credit_archiver_fk', columns: [table.tenantId, table.archivedBy], foreignColumns: [users.tenantId, users.id] }).onDelete('restrict'),
+  foreignKey({ name: 'offline_credit_grant_fk', columns: [table.tenantId, table.branchId, table.deviceId, table.grantId], foreignColumns: [posOfflineGrants.tenantId, posOfflineGrants.branchId, posOfflineGrants.deviceId, posOfflineGrants.id] }).onDelete('restrict'),
+  foreignKey({ name: 'offline_credit_tenant_fk', columns: [table.tenantId], foreignColumns: [tenants.id] }).onDelete('restrict'),
+  foreignKey({ name: 'offline_credit_device_fk', columns: [table.tenantId, table.branchId, table.deviceId], foreignColumns: [posOfflineDevices.tenantId, posOfflineDevices.branchId, posOfflineDevices.id] }).onDelete('restrict'),
+  foreignKey({ name: 'offline_credit_customer_fk', columns: [table.tenantId, table.customerId], foreignColumns: [customers.tenantId, customers.id] }).onDelete('restrict'),
+  foreignKey({ name: 'offline_credit_user_fk', columns: [table.tenantId, table.assignedBy], foreignColumns: [users.tenantId, users.id] }).onDelete('restrict'),
+])
+
 export const posOfflineActions = pgTable('pos_offline_actions', {
+  allocationId: uuid('allocation_id'),
+  terminalId: varchar('terminal_id', { length: 100 }),
+  terminalBusinessDate: date('terminal_business_date'),
+  terminalReference: varchar('terminal_reference', { length: 255 }),
+  terminalReferenceNormalized: varchar('terminal_reference_normalized', { length: 255 }),
+  terminalMethod: varchar('terminal_method', { length: 8 }),
+  terminalMatchState: varchar('terminal_match_state', { length: 32 }),
+  terminalReportEventId: uuid('terminal_report_event_id'),
+  terminalMatchedBy: uuid('terminal_matched_by'),
+  terminalMatchedAt: timestamp('terminal_matched_at', { withTimezone: true }),
   offlineReceiptNo: varchar('offline_receipt_no', { length: 64 }),
   saleId: uuid('sale_id'),
   currency: varchar('currency', { length: 3 }),
@@ -8815,10 +8881,25 @@ export const posOfflineActions = pgTable('pos_offline_actions', {
   reasonCode: varchar('reason_code', { length: 80 }),
   result: jsonb('result'),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-}, table => [
+}, (table): import('drizzle-orm/pg-core').PgTableExtraConfigValue[] => [
+  foreignKey({ name: 'offline_allocation_fk', columns: [table.tenantId, table.branchId, table.deviceId, table.allocationId], foreignColumns: [posOfflineCreditAllocations.tenantId, posOfflineCreditAllocations.branchId, posOfflineCreditAllocations.deviceId, posOfflineCreditAllocations.id] }).onDelete('restrict'),
+  foreignKey({ name: 'offline_match_user_fk', columns: [table.tenantId, table.terminalMatchedBy], foreignColumns: [users.tenantId, users.id] }),
+  foreignKey({ name: 'offline_match_report_fk', columns: [table.tenantId, table.branchId, table.terminalId, table.terminalBusinessDate, table.terminalReportEventId], foreignColumns: [posOfflineActionEvents.tenantId, posOfflineActionEvents.branchId, posOfflineActionEvents.reportTerminalId, posOfflineActionEvents.reportBusinessDate, posOfflineActionEvents.id] }),
+  uniqueIndex('offline_approved_once').on(table.tenantId, table.terminalId, table.terminalBusinessDate, table.terminalReferenceNormalized).where(sql`terminal_match_state='matched_approved'`),
+  check('offline_credit_action', sql`allocation_id IS NULL OR (operation='sale.create' AND cash_retained=0 AND amount>0)`),
+  check('offline_terminal_fields', sql`(operation<>'payment.verify' AND num_nonnulls(terminal_id,terminal_business_date,terminal_reference,terminal_reference_normalized,terminal_method,terminal_match_state,terminal_report_event_id,terminal_matched_by,terminal_matched_at)=0)
+    OR (operation='payment.verify' AND amount>0 AND cash_retained=0 AND num_nonnulls(terminal_id,terminal_business_date,terminal_method,terminal_match_state)=4
+      AND btrim(terminal_id)<>'' AND terminal_method IN ('card','knet')
+      AND (terminal_reference IS NULL)=(terminal_reference_normalized IS NULL)
+      AND (terminal_reference IS NULL OR (btrim(terminal_reference)<>'' AND btrim(terminal_reference_normalized)<>''))
+      AND ((terminal_match_state='awaiting_report' AND num_nonnulls(terminal_report_event_id,terminal_matched_by,terminal_matched_at)=0)
+        OR (terminal_match_state IN ('unmatched','inconsistent','matched_approved','matched_declined') AND terminal_report_event_id IS NOT NULL
+          AND ((terminal_match_state IN ('unmatched','inconsistent') AND num_nonnulls(terminal_matched_by,terminal_matched_at)=0)
+            OR (terminal_match_state IN ('matched_approved','matched_declined') AND terminal_reference IS NOT NULL AND terminal_matched_by IS NOT NULL AND terminal_matched_at IS NOT NULL))))
+      AND (sale_id IS NULL OR terminal_match_state='matched_approved'))`),
   check('offline_action_format', sql`offline_receipt_no IS NULL OR offline_receipt_no ~ '^OFF-[A-F0-9]{8}-[0-9]{8,}$'`),
-  check('offline_action_money', sql`(operation <> 'sale.create' AND amount IS NULL AND currency IS NULL AND cash_retained IS NULL AND offline_receipt_no IS NULL) OR (operation = 'sale.create' AND currency IS NOT NULL AND currency ~ '^[A-Z]{3}$' AND amount IS NOT NULL AND amount >= 0 AND cash_retained IS NOT NULL AND cash_retained BETWEEN 0 AND amount)`),
-  check('offline_action_invoice', sql`sale_id IS NULL OR (restaurant_order_id IS NOT NULL AND operation IN ('sale.create','order.complete'))`),
+  check('offline_action_money', sql`(operation NOT IN ('sale.create','payment.verify') AND amount IS NULL AND currency IS NULL AND cash_retained IS NULL AND offline_receipt_no IS NULL) OR (operation IN ('sale.create','payment.verify') AND currency IS NOT NULL AND currency ~ '^[A-Z]{3}$' AND amount IS NOT NULL AND amount >= 0 AND cash_retained IS NOT NULL AND cash_retained BETWEEN 0 AND amount)`),
+  check('offline_action_invoice', sql`sale_id IS NULL OR (restaurant_order_id IS NOT NULL AND operation IN ('sale.create','order.complete','payment.verify'))`),
   uniqueIndex('offline_cash_parent').on(table.tenantId, table.branchId, table.restaurantOrderId, table.id),
   uniqueIndex('offline_action_receipt').on(table.tenantId, table.offlineReceiptNo).where(sql`offline_receipt_no IS NOT NULL`),
   uniqueIndex('offline_cash_source').on(table.tenantId, table.branchId, table.id, table.posOpeningEntryId, table.saleId),
@@ -8836,7 +8917,7 @@ export const posOfflineActions = pgTable('pos_offline_actions', {
   foreignKey({ name: 'pos_offline_actions_warehouse_fk', columns: [table.tenantId, table.branchId, table.warehouseId], foreignColumns: [warehouses.tenantId, warehouses.branchId, warehouses.id] }),
   foreignKey({ name: 'pos_offline_actions_order_fk', columns: [table.tenantId, table.branchId, table.restaurantOrderId], foreignColumns: [restaurantOrders.tenantId, restaurantOrders.branchId, restaurantOrders.id] }),
   check('pos_offline_actions_rule_0', sql`device_sequence > 0`),
-  check('pos_offline_actions_rule_1', sql`operation IN ('order.create','order.update','line.add','line.update','line.remove','kitchen.send','kitchen.handoff','sale.create','order.complete')`),
+  check('pos_offline_actions_rule_1', sql`operation IN ('order.create','order.update','line.add','line.update','line.remove','kitchen.send','kitchen.handoff','sale.create','order.complete','payment.verify')`),
   check('pos_offline_actions_rule_2', sql`origin IN ('online','offline')`),
   check('pos_offline_actions_rule_3', sql`command_digest ~ '^[0-9a-f]{64}$' AND (request_hash IS NULL OR request_hash ~ '^[0-9a-f]{64}$')`),
   check('pos_offline_actions_rule_4', sql`jsonb_typeof(depends_on)='array' AND jsonb_typeof(request_body)='object'`),
@@ -8853,6 +8934,7 @@ export const posOfflineActions = pgTable('pos_offline_actions', {
 ])
 
 export const posOfflineReviews = pgTable('pos_offline_reviews', {
+  flaggedAt: timestamp('flagged_at', { withTimezone: true }),
   originalAmount: decimal('original_amount', { precision: 14, scale: 3 }),
   unresolvedAmount: decimal('unresolved_amount', { precision: 14, scale: 3 }),
   currency: varchar('currency', { length: 3 }),
@@ -8875,12 +8957,14 @@ export const posOfflineReviews = pgTable('pos_offline_reviews', {
   resolution: varchar('resolution', { length: 40 }),
   resolutionReason: text('resolution_reason'),
 }, table => [
+  check('offline_terminal_flag', sql`flagged_at IS NULL OR category='terminal'`),
+  index('offline_terminal_flags').on(table.tenantId, table.branchId, table.flaggedAt).where(sql`flagged_at IS NOT NULL AND resolved_at IS NULL`),
   check('offline_exposure', sql`(original_amount IS NULL AND unresolved_amount IS NULL AND currency IS NULL) OR (original_amount IS NOT NULL AND unresolved_amount IS NOT NULL AND currency IS NOT NULL AND currency ~ '^[A-Z]{3}$' AND unresolved_amount BETWEEN 0 AND original_amount AND (resolved_at IS NULL OR unresolved_amount=0))`),
   foreignKey({ name: 'offline_cash_review_fk', columns: [table.tenantId, table.branchId, table.resultSaleId], foreignColumns: [sales.tenantId, sales.branchId, sales.id] }),
   foreignKey({ name: 'pos_offline_reviews_tenant_fk', columns: [table.tenantId], foreignColumns: [tenants.id] }).onDelete('cascade'),
   foreignKey({ name: 'pos_offline_reviews_action_fk', columns: [table.tenantId, table.branchId, table.actionId], foreignColumns: [posOfflineActions.tenantId, posOfflineActions.branchId, posOfflineActions.id] }).onDelete('cascade'),
   foreignKey({ name: 'pos_offline_reviews_user_fk', columns: [table.tenantId, table.resolvedBy], foreignColumns: [users.tenantId, users.id] }),
-  check('pos_offline_reviews_rule_0', sql`category IN ('conflict','quarantine','stock','delivery','late_sale')`),
+  check('pos_offline_reviews_rule_0', sql`category IN ('conflict','quarantine','stock','delivery','late_sale','terminal')`),
   check('pos_offline_reviews_rule_1', sql`revision > 0`),
   check('pos_offline_reviews_rule_2', sql`chain_digest IS NULL OR chain_digest ~ '^[0-9a-f]{64}$'`),
   check('pos_offline_reviews_rule_3', sql`(resolved_at IS NULL AND resolved_by IS NULL AND resolution IS NULL AND resolution_reason IS NULL) OR (resolved_at IS NOT NULL AND resolved_by IS NOT NULL AND resolution IS NOT NULL AND nullif(btrim(resolution_reason),'') IS NOT NULL)`),
@@ -8891,6 +8975,12 @@ export const posOfflineReviews = pgTable('pos_offline_reviews', {
 ])
 
 export const posOfflineActionEvents = pgTable('pos_offline_action_events', {
+  reportReference: varchar('report_reference', { length: 255 }),
+  reportTerminalId: varchar('report_terminal_id', { length: 100 }),
+  reportBusinessDate: date('report_business_date'),
+  coverageFrom: timestamp('coverage_from', { withTimezone: true }),
+  coverageTo: timestamp('coverage_to', { withTimezone: true }),
+  reportDigest: varchar('report_digest', { length: 64 }),
   openingEntryId: uuid('opening_entry_id'),
   closingEntryId: uuid('closing_entry_id'),
   saleId: uuid('sale_id'),
@@ -8904,7 +8994,7 @@ export const posOfflineActionEvents = pgTable('pos_offline_action_events', {
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull(),
   branchId: uuid('branch_id').notNull(),
-  actionId: uuid('action_id').notNull(),
+  actionId: uuid('action_id'),
   reviewId: uuid('review_id'),
   eventType: varchar('event_type', { length: 50 }).notNull(),
   actorUserId: uuid('actor_user_id'),
@@ -8915,6 +9005,13 @@ export const posOfflineActionEvents = pgTable('pos_offline_action_events', {
   recordedAt: timestamp('recorded_at', { withTimezone: true }).notNull().defaultNow(),
   details: jsonb('details').notNull(),
 }, table => [
+  foreignKey({ name: 'offline_report_branch_fk', columns: [table.tenantId, table.branchId], foreignColumns: [branches.tenantId, branches.id] }),
+  uniqueIndex('offline_report_identity').on(table.tenantId, table.reportTerminalId, table.reportBusinessDate, table.reportReference),
+  uniqueIndex('offline_report_owner').on(table.tenantId, table.branchId, table.reportTerminalId, table.reportBusinessDate, table.id),
+  check('offline_report_fields', sql`(event_type='terminal_report' AND action_id IS NULL AND review_id IS NULL AND actor_user_id IS NOT NULL AND decision_id IS NOT NULL
+    AND num_nonnulls(report_reference,report_terminal_id,report_business_date,coverage_from,coverage_to,report_digest)=6
+    AND btrim(report_reference)<>'' AND btrim(report_terminal_id)<>'' AND coverage_from < coverage_to AND report_digest ~ '^[a-f0-9]{64}$')
+    OR (event_type<>'terminal_report' AND action_id IS NOT NULL AND num_nonnulls(report_reference,report_terminal_id,report_business_date,coverage_from,coverage_to,report_digest)=0)`),
   check('offline_late_evidence', sql`(event_type <> 'late_sale_reconciled' AND opening_entry_id IS NULL AND closing_entry_id IS NULL AND sale_id IS NULL AND currency IS NULL AND sale_amount IS NULL AND cash_retained IS NULL AND cash_already_counted IS NULL AND cash_received_separately IS NULL AND auto_post_sales IS NULL AND adjustment_voucher_id IS NULL) OR (event_type = 'late_sale_reconciled' AND opening_entry_id IS NOT NULL AND closing_entry_id IS NOT NULL AND sale_id IS NOT NULL AND currency IS NOT NULL AND sale_amount IS NOT NULL AND cash_retained IS NOT NULL AND cash_already_counted IS NOT NULL AND cash_received_separately IS NOT NULL AND auto_post_sales IS NOT NULL AND actor_user_id IS NOT NULL AND decision_id IS NOT NULL AND action_id IS NOT NULL AND review_id IS NOT NULL AND review_revision IS NOT NULL AND currency ~ '^[A-Z]{3}$' AND cash_already_counted>=0 AND cash_received_separately>=0 AND cash_retained=cash_already_counted+cash_received_separately AND cash_retained<=sale_amount AND (adjustment_voucher_id IS NOT NULL)=(auto_post_sales AND cash_already_counted>0))`),
   uniqueIndex('offline_late_once').on(table.tenantId, table.saleId).where(sql`event_type = 'late_sale_reconciled'`),
   uniqueIndex('offline_adjustment_once').on(table.tenantId, table.adjustmentVoucherId).where(sql`adjustment_voucher_id IS NOT NULL`),

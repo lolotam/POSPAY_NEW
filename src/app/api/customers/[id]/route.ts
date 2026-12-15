@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { customers, vehicles, workOrders, sales, layaways, appointments } from '@/lib/db/schema'
-import { eq, and, ne, inArray, sql } from 'drizzle-orm'
+import { customers, vehicles, workOrders, sales, layaways, appointments, posProfiles, restaurantOrders, posOfflineDevices, posOfflineCreditAllocations } from '@/lib/db/schema'
+import { eq, and, ne, inArray, sql, asc, isNull } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
@@ -35,7 +35,7 @@ export async function GET(
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
       const customer = await db.query.customers.findFirst({
-        where: eq(customers.id, id),
+        where: and(eq(customers.tenantId, session.user.tenantId), eq(customers.id, id), isNull(customers.archivedAt)),
       })
 
       if (!customer) {
@@ -91,7 +91,7 @@ export async function PUT(
         const [currentCustomer] = await tx
           .select()
           .from(customers)
-          .where(eq(customers.id, id))
+          .where(and(eq(customers.tenantId, session!.user.tenantId), eq(customers.id, id), isNull(customers.archivedAt)))
           .for('update')
 
         if (!currentCustomer) {
@@ -112,6 +112,8 @@ export async function PUT(
           const normalizedPhone = phone.replace(/\s+/g, '').trim()
           const existingPhone = await tx.query.customers.findFirst({
             where: and(
+              eq(customers.tenantId, session!.user.tenantId),
+              isNull(customers.archivedAt),
               eq(customers.phone, normalizedPhone),
               ne(customers.id, id)
             ),
@@ -160,7 +162,7 @@ export async function PUT(
             paymentTermsTemplateId: paymentTermsTemplateId || null,
             updatedAt: new Date(),
           })
-          .where(eq(customers.id, id))
+          .where(and(eq(customers.tenantId, session!.user.tenantId), eq(customers.id, id), isNull(customers.archivedAt)))
           .returning()
 
         return updated
@@ -233,6 +235,7 @@ export async function DELETE(
         .select({ count: sql<number>`count(*)::int` })
         .from(workOrders)
         .where(and(
+          eq(workOrders.tenantId, tenantId),
           eq(workOrders.customerId, id),
           eq(workOrders.status, 'draft')
         ))
@@ -245,7 +248,7 @@ export async function DELETE(
       const [ownedVehicles] = await db
         .select({ count: sql<number>`count(*)::int` })
         .from(vehicles)
-        .where(eq(vehicles.customerId, id))
+        .where(and(eq(vehicles.tenantId, tenantId), eq(vehicles.customerId, id)))
       if (ownedVehicles?.count > 0) {
         dependencies.push(`${ownedVehicles.count} vehicle(s)`)
         dependencyKinds.push({ kind: 'vehicle', count: ownedVehicles.count })
@@ -256,6 +259,7 @@ export async function DELETE(
         .select({ count: sql<number>`count(*)::int` })
         .from(layaways)
         .where(and(
+          eq(layaways.tenantId, tenantId),
           eq(layaways.customerId, id),
           ne(layaways.status, 'completed'),
           ne(layaways.status, 'cancelled')
@@ -270,6 +274,7 @@ export async function DELETE(
         .select({ count: sql<number>`count(*)::int` })
         .from(appointments)
         .where(and(
+          eq(appointments.tenantId, tenantId),
           eq(appointments.customerId, id),
           inArray(appointments.status, ['scheduled', 'confirmed'])
         ))
@@ -282,10 +287,42 @@ export async function DELETE(
       const [customerSales] = await db
         .select({ count: sql<number>`count(*)::int` })
         .from(sales)
-        .where(eq(sales.customerId, id))
+        .where(and(eq(sales.tenantId, tenantId), eq(sales.customerId, id)))
       if (customerSales?.count > 0) {
         dependencies.push(`${customerSales.count} sale record(s)`)
         dependencyKinds.push({ kind: 'sale', count: customerSales.count })
+      }
+
+      // Lock the affected enrollments before the customer. Recheck the set
+      // under the customer lock so a concurrent assignment cannot invert it.
+      const allocations = posOfflineCreditAllocations
+      const owned = and(eq(allocations.tenantId, tenantId), eq(allocations.customerId, id))
+      const active = and(owned, eq(allocations.state, 'active'))
+      const devices = await db.select({ id: posOfflineDevices.id }).from(posOfflineDevices)
+        .where(and(eq(posOfflineDevices.tenantId, tenantId), inArray(posOfflineDevices.id,
+          db.select({ id: allocations.deviceId }).from(allocations).where(active))))
+        .orderBy(asc(posOfflineDevices.id)).for('no key update')
+      const customer = and(eq(customers.tenantId, tenantId), eq(customers.id, id), isNull(customers.archivedAt))
+      const [current] = await db.select({ id: customers.id }).from(customers).where(customer).for('update')
+      const [history] = await db.select({ id: allocations.id }).from(allocations).where(owned).limit(1)
+      if (current && history) {
+        // Company scope covers every branch. Read dependencies without taking
+        // order locks after the customer (order writers take the opposite path).
+        const [profile] = await db.select({ id: posProfiles.id }).from(posProfiles)
+          .where(and(eq(posProfiles.tenantId, tenantId), eq(posProfiles.defaultCustomerId, id))).limit(1)
+        if (profile) {
+          return errorResponse(request,
+            { code: 'CUSTOMER_POS_DEFAULT', error: 'Change the default customer on the POS profile before archiving this customer.' },
+            { status: 409, issue: { code: 'CUSTOMER_POS_DEFAULT' } })
+        }
+        const [order] = await db.select({ id: restaurantOrders.id }).from(restaurantOrders)
+          .where(and(eq(restaurantOrders.tenantId, tenantId), eq(restaurantOrders.customerId, id),
+            inArray(restaurantOrders.status, ['open', 'closed']))).limit(1)
+        if (order) {
+          return errorResponse(request,
+            { code: 'CUSTOMER_OPEN_ORDER', error: 'Complete or cancel the restaurant order before archiving this customer.' },
+            { status: 409, issue: { code: 'CUSTOMER_OPEN_ORDER' } })
+        }
       }
 
       // If there are dependencies, prevent deletion
@@ -303,9 +340,17 @@ export async function DELETE(
         )
       }
 
-      const [deleted] = await db.delete(customers)
-        .where(eq(customers.id, id))
-        .returning()
+      if (current && history) {
+        const locked = new Set(devices.map(device => device.id))
+        const live = await db.select({ id: allocations.deviceId }).from(allocations).where(active)
+        if (live.some(device => !locked.has(device.id))) {
+          return NextResponse.json({ error: 'CREDIT_ASSIGNMENT_CHANGED' }, { status: 409 })
+        }
+        await db.update(customers).set({ archivedAt: new Date(), archivedBy: session!.user.id }).where(customer)
+        logAndBroadcast(tenantId, 'customer', 'deleted', id)
+        return NextResponse.json({ success: true, archived: true })
+      }
+      const [deleted] = await db.delete(customers).where(customer).returning()
 
       if (!deleted) {
         return errorResponse(

@@ -1,11 +1,13 @@
 import { z } from 'zod'
+import { validCap } from '@/lib/pos/offline/credit'
 
 export const idleSettings = z.object({
   expectedRevision: z.string().regex(/^(0|[1-9]\d{0,18})$/),
   currency: z.enum(['KWD', 'BHD', 'OMR', 'SAR', 'AED', 'QAR']),
-  idleMinutes: z.number().int().positive().max(2147483647),
+  idleMinutes: z.number().int().positive().max(2147483647).optional(),
+  credit: z.object({ customerCap: z.string(), deviceCap: z.string() }).strict().optional(),
   reason: z.string().trim().min(1).max(500),
-}).strict()
+}).strict().refine(input => input.idleMinutes !== undefined || input.credit !== undefined)
 
 const uuid=z.string().uuid()
 export const branchQuery=z.object({branchId:uuid}).strict()
@@ -69,16 +71,52 @@ export const cashBody=z.object({
  checkoutId:uuid,startedAt:z.number().int().nonnegative(),method:z.literal('POST'),endpoint:z.literal('/api/sales')
 }).strict()
 export const completionBody=z.object({saleId:uuid,status:z.literal('completed'),skipSaleCreation:z.literal(true),expectedUpdatedAt:z.string().datetime()}).strict()
+const terminalFields = z.object({
+  method: z.enum(['card','knet']),
+  terminalId: z.string().regex(/^[A-Z0-9._/-]{1,100}$/),
+  businessDate: z.string().date(),
+  currency: z.enum(['KWD','BHD','OMR','SAR','AED','QAR']),
+  amount: cashAmount,
+}).strict()
+const exactTerminalAmount = (facts:z.infer<typeof terminalFields>) =>
+  validCap(facts.currency,facts.amount) && /[1-9]/.test(facts.amount)
+export const terminalPreparation = terminalFields.refine(exactTerminalAmount)
+const terminalCheckout = z.object({
+  restaurantOrderId:uuid.optional(),expectedUpdatedAt:z.string().datetime().optional(),
+  orderType:header.shape.orderType,warehouseId:uuid,posOpeningEntryId:uuid,
+  total:cashAmount,subtotal:cashAmount,discount:cashAmount,tax:cashAmount,tipAmount:cashAmount,
+  payments:z.array(z.never()).max(0),
+  cartItems:z.array(z.object({
+    restaurantOrderItemId:uuid,itemId:uuid,name:z.string().max(500),quantity:z.number().int().positive(),
+    unitPrice:cashAmount,total:cashAmount,discount:cashAmount,taxAmount:cashAmount,notes:z.string().max(1000).optional(),
+    modifiers:z.array(z.object({id:uuid}).strict()).max(100),
+  }).strict()).min(1).max(500),
+}).strict()
+export const terminalBody = terminalFields.extend({automatic:submission.optional(),request:terminalCheckout.optional()}).refine(exactTerminalAmount)
+const captured = terminalFields.extend({
+  reference:z.string().regex(/^[A-Za-z0-9._/-]{1,255}$/), approvalShown:z.boolean(),
+  approvalCode:z.string().regex(/^[A-Za-z0-9-]{1,32}$/).optional(),
+})
+const validCapture = (facts:z.infer<typeof captured>) =>
+  exactTerminalAmount(facts) && facts.approvalShown === (facts.approvalCode !== undefined)
+export const terminalCapture = captured.refine(validCapture)
+const captureProof = captured.extend({ capturedAt:z.string().datetime(), signature:encoded.length(86) }).refine(validCapture)
+export type TerminalPreparation = z.infer<typeof terminalPreparation>
+export type TerminalCapture = z.infer<typeof terminalCapture>
+export type CaptureProof = z.infer<typeof captureProof>
 export const commandSchema=z.object({
  formatVersion:z.literal(1),actionId:uuid,idempotencyKey:uuid,deviceId:uuid,installationId:uuid,deviceSequence:sequence,
  scope:z.object({tenantId:uuid,branchId:uuid,deviceId:uuid,activityId:uuid,posProfileId:uuid,openingId:uuid,
    userId:uuid,membershipId:uuid.nullable(),warehouseId:uuid}).strict(),
  grantId:uuid,snapshotId:uuid,clientOrderId:uuid,restaurantOrderId:uuid.optional(),
- operation:z.enum(['order.create','order.update','line.add','line.update','line.remove','kitchen.send','kitchen.handoff','sale.create','order.complete']),origin:z.enum(['online','offline']),
+ operation:z.enum(['order.create','order.update','line.add','line.update','line.remove','kitchen.send','kitchen.handoff','sale.create','payment.verify','order.complete']),origin:z.enum(['online','offline']),
  dependsOn:z.array(uuid).max(50),baseVersion:z.string().datetime().optional(),capturedAt:z.string().datetime(),
+ capture:captureProof.optional(),
  collection:z.object({receivedAt:z.string().datetime(),signature:encoded.length(86)}).strict().optional(),frozen:frozenBatch.optional(),body:z.record(z.string(),z.unknown()),evidence:z.object({manifest:z.string(),prices:z.string()}).strict(),
  commandDigest:digest,deviceProof:encoded.length(86)
-}).strict().refine(v=>Buffer.byteLength(JSON.stringify(v))<=262144&&(v.operation==='sale.create'?cashBody.safeParse(v.body).success:v.operation==='order.complete'?completionBody.safeParse(v.body).success:preparedBody.safeParse(v).success))
+}).strict().refine(v=>Buffer.byteLength(JSON.stringify(v))<=262144&&
+ (v.operation==='payment.verify' ? !v.collection && terminalBody.safeParse(v.body).success :
+ !v.capture && (v.operation==='sale.create'?cashBody.safeParse(v.body).success:v.operation==='order.complete'?completionBody.safeParse(v.body).success:preparedBody.safeParse(v).success)))
 export type PreparedCommand=z.infer<typeof commandSchema>
 export const directBody=z.object({prepared:commandSchema}).strict()
 export const actionQuery=deviceParam.extend({cursor:sequence.optional(),limit:z.coerce.number().int().min(1).max(100).default(50)})
@@ -88,12 +126,13 @@ export const batch=proof.extend({deviceId:uuid,currentGrantId:uuid,formatVersion
  digest,signature:encoded.length(86)}).strict()).min(1).max(50)})
 
 export const reviewParams=z.object({reviewId:uuid}).strict()
-export const reviewQuery=z.object({clientOrderId:uuid.optional(),receipt:z.string().trim().min(1).max(100).optional(),branchId:uuid.optional(),cursor:uuid.optional(),limit:z.coerce.number().int().min(1).max(100).default(50),
+export const reviewQuery=z.object({terminalReference:z.string().trim().min(1).max(255).toUpperCase().optional(),clientOrderId:uuid.optional(),receipt:z.string().trim().min(1).max(100).optional(),branchId:uuid.optional(),cursor:uuid.optional(),limit:z.coerce.number().int().min(1).max(100).default(50),
  deviceId:uuid.optional(),state:z.string().max(32).optional(),category:z.string().max(32).optional(),openingId:uuid.optional(),
  userId:uuid.optional(),from:z.string().datetime().optional(),to:z.string().datetime().optional()}).strict()
 export const decision=z.object({decisionId:uuid,expectedReviewVersion:sequence,reason:z.string().trim().min(1).max(500),
- decision:z.enum(['accept_valid_action','correct_association','reject','keep','transfer','cancel','approve','still_uncertain','cash_received','no_cash','refund','original_settlement']).optional(),
- actionId:uuid.optional(),amount:cashAmount.optional(),currency:z.string().regex(/^[A-Z]{3}$/).optional(),
+ decision:z.enum(['accept_valid_action','correct_association','reject','keep','transfer','cancel','approve','still_uncertain','cash_received','no_cash','terminal_operated','refund','original_settlement']).optional(),
+ knownTerminalFacts:captured.pick({reference:true,amount:true,approvalCode:true}).partial().strict().optional(),
+ terminalCapture:terminalCapture.optional(),actionId:uuid.optional(),amount:cashAmount.optional(),currency:z.string().regex(/^[A-Z]{3}$/).optional(),
  evidence:z.string().trim().min(1).max(500).optional(),referenceId:uuid.optional(),
  targetOpeningId:uuid.optional(),chainDigest:digest.optional(),expectedUpdatedAt:z.string().datetime().optional(),
  association:z.object({tableId:uuid.nullish(),customerId:uuid.nullish()}).strict().optional()}).strict()
@@ -101,3 +140,25 @@ export const decision=z.object({decisionId:uuid,expectedReviewVersion:sequence,r
 export const lateDecision=z.object({decisionId:uuid,expectedReviewVersion:sequence,chainDigest:digest,
  openingEntryId:uuid,closingEntryId:uuid,cashAlreadyCounted:cashAmount,cashReceivedSeparately:cashAmount,
  currency:z.string().regex(/^[A-Z]{3}$/),evidenceReference:z.string().trim().min(1).max(255),reason:z.string().trim().min(1).max(500)}).strict()
+
+const terminalToken = z.string().trim().min(1).max(255).regex(/^[A-Za-z0-9._/-]+$/).toUpperCase()
+const terminalEntry = z.object({
+  reference: terminalToken,
+  method: z.enum(['card', 'knet']),
+  amount: cashAmount,
+  currency: z.enum(['KWD','BHD','OMR','SAR','AED','QAR']),
+  outcome: z.enum(['approved', 'declined']),
+}).strict()
+export const terminalDecision = terminalEntry.extend({
+  decisionId:uuid,expectedReviewVersion:sequence,reportEventId:uuid,reason:z.string().trim().min(1).max(500),
+}).refine(input=>validCap(input.currency,input.amount))
+export const terminalReport = z.object({
+  decisionId: uuid, branchId: uuid, terminalId: z.string().trim().min(1).max(100).regex(/^[A-Za-z0-9._/-]+$/).toUpperCase(),
+  businessDate: z.string().date(), reportReference: terminalToken,
+  coverageFrom: z.string().datetime({offset:true}), coverageTo: z.string().datetime({offset:true}),
+  completeCoverageConfirmed: z.literal(true),
+  reviews: z.array(z.object({reviewId:uuid,expectedReviewVersion:sequence}).strict()).max(500),
+  entries: z.array(terminalEntry).max(1000),
+  reason: z.string().trim().min(1).max(500),
+}).strict().refine(input => Date.parse(input.coverageFrom) < Date.parse(input.coverageTo))
+export type TerminalReport = z.infer<typeof terminalReport>

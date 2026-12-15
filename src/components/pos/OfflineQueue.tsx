@@ -9,9 +9,11 @@ import {offlineReason} from './offline-reason'
 import en from '../../../messages/en/pos.json'
 import ar from '../../../messages/ar/pos.json'
 
+import enPrint from '../../../messages/en/print.json'
+import arPrint from '../../../messages/ar/print.json'
 import enErrors from '../../../messages/en/errors.json'
 import arErrors from '../../../messages/ar/errors.json'
-type Item={operation?:string,body?:object,actionId:string,clientOrderId:string,state:string,capturedAt:string,reason?:string}
+type Item={operation?:string,capture?:{reference:string,amount:string,currency:string},body?:object,actionId:string,clientOrderId:string,state:string,capturedAt:string,reason?:string}
 export function OfflineQueue({actions,locale,retry,refreshFailed}:{actions:Item[],locale:string,retry:()=>Promise<void>,refreshFailed?:boolean}){
  const t=(locale==='ar'?ar:en).offlineQueue
  const [busy,setBusy]=useState(false)
@@ -24,7 +26,9 @@ export function OfflineQueue({actions,locale,retry,refreshFailed}:{actions:Item[
        <th>{t.bill}</th><th>{t.time}</th><th>{t.state}</th><th>{t.reason}</th>
      </tr></thead><tbody>{outstanding.map(row=><tr key={row.actionId}>
        <td><bdi>{row.clientOrderId}</bdi></td><td><bdi>{row.capturedAt}</bdi></td>
-       <td>{row.state==='prepared_uncertain'?(locale==='ar'?arErrors:enErrors).offlineCash.pending:t.states[row.state as keyof typeof t.states]??row.state}
+       <td>{row.operation==='payment.verify'?<bdi>
+          {(locale==='ar'?arPrint:enPrint).offlineTerminal} {row.actionId} {row.capture?.reference} {row.capture?.amount??(row.body as {amount:string}).amount} {row.capture?.currency??(row.body as {currency:string}).currency}
+         </bdi>:row.state==='prepared_uncertain'?(locale==='ar'?arErrors:enErrors).offlineCash.pending:t.states[row.state as keyof typeof t.states]??row.state}
          {row.operation==='sale.create'&&<bdi className="ms-2">{(row.body as {amount:string}).amount} {(row.body as {currency:string}).currency}</bdi>}</td><td>{offlineReason(locale,row.reason)}</td>
      </tr>)}</tbody></table>
    </div>}

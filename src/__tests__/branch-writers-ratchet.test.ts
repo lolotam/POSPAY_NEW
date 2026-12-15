@@ -28,6 +28,7 @@ const TARGET_TABLES: Record<string, { table: string; stamps: string[] }> = {
   appointments: { table: 'appointments', stamps: ['branchId'] },
   dayEndSessions: { table: 'day_end_sessions', stamps: ['branchId'] },
   warehouses: { table: 'warehouses', stamps: ['branchId'] },
+  posOfflineCreditAllocations: { table: 'pos_offline_credit_allocations', stamps: ['branchId'] },
   posOfflineActions: { table: 'pos_offline_actions', stamps: ['branchId'] },
   posOfflineReviews: { table: 'pos_offline_reviews', stamps: ['branchId'] },
   posOfflineActionEvents: { table: 'pos_offline_action_events', stamps: ['branchId'] },
@@ -101,7 +102,8 @@ const EXPECTED_BRANCH_WRITERS: WriterEntry[] = [
   { file: 'src/lib/pos/offline/replay.ts', table: 'pos_offline_action_events', inserts: 1 },
   { file: 'src/lib/pos/offline/replay.ts', table: 'pos_offline_actions', inserts: 1 },
   { file: 'src/lib/pos/offline/replay.ts', table: 'pos_offline_reviews', inserts: 1 },
-  { file: 'src/lib/pos/offline/review.ts', table: 'pos_offline_action_events', inserts: 2 },
+  { file: 'src/lib/pos/offline/review.ts', table: 'pos_offline_action_events', inserts: 4 },
+  { file: 'src/lib/pos/offline/terminal.ts', table: 'pos_offline_action_events', inserts: 2 },
   { file: 'src/lib/pos/restaurant-kitchen.ts', table: 'restaurant_order_item_voids', inserts: 1 },
   { file: 'src/lib/sales/invoice-collection.ts', table: 'payments', inserts: 1 },
   { file: 'src/lib/sales/sale-finalisation.ts', table: 'payments', inserts: 1 },
@@ -216,11 +218,13 @@ const EXPECTED_BRANCH_MUTATIONS: MutationEntry[] = [
   { file: 'src/lib/pos/offline/late.ts', table: 'posOfflineReviews', mutations: 2 },
   { file: 'src/lib/pos/offline/late.ts', table: 'restaurantOrders', mutations: 1 },
   { file: 'src/lib/pos/offline/orders.ts', table: 'restaurantOrders', mutations: 1 },
-  { file: 'src/lib/pos/offline/replay.ts', table: 'posOfflineActions', mutations: 3 },
-  { file: 'src/lib/pos/offline/review.ts', table: 'posOfflineActions', mutations: 3 },
-  { file: 'src/lib/pos/offline/review.ts', table: 'posOfflineReviews', mutations: 2 },
-  { file: 'src/lib/pos/offline/review.ts', table: 'restaurantOrders', mutations: 3 },
+  { file: 'src/lib/pos/offline/replay.ts', table: 'posOfflineActions', mutations: 4 },
+  { file: 'src/lib/pos/offline/review.ts', table: 'posOfflineActions', mutations: 6 },
+  { file: 'src/lib/pos/offline/review.ts', table: 'posOfflineReviews', mutations: 4 },
+  { file: 'src/lib/pos/offline/review.ts', table: 'restaurantOrders', mutations: 5 },
   { file: 'src/lib/pos/offline/settlement.ts', table: 'sales', mutations: 1 },
+  { file: 'src/lib/pos/offline/terminal.ts', table: 'posOfflineActions', mutations: 1 },
+  { file: 'src/lib/pos/offline/terminal.ts', table: 'posOfflineReviews', mutations: 1 },
   { file: 'src/lib/pos/restaurant-kitchen.ts', table: 'restaurantOrders', mutations: 1 },
   { file: 'src/lib/sales/invoice-collection.ts', table: 'sales', mutations: 1 },
   { file: 'src/lib/setup/create-seed-data.ts', table: 'posProfiles', mutations: 2 },
@@ -1168,7 +1172,7 @@ describe('branch child-table ratchet (station 1.9b, backlog 8)', () => {
 })
 
 it('keeps offline command writers in the branch policy inventory',()=>{
-  for(const table of ['posOfflineActions','posOfflineReviews','posOfflineActionEvents']){
+  for(const table of ['posOfflineCreditAllocations','posOfflineActions','posOfflineReviews','posOfflineActionEvents']){
     expect(fs.readFileSync(path.join(process.cwd(),'src/lib/branches/scope-coverage.ts'),'utf8')).toContain(table)
   }
 })

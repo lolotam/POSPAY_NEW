@@ -90,6 +90,8 @@ export const ERROR_CATALOGUE = {
 
   // The customers.
   CUSTOMER_NOT_FOUND: { params: {} },
+  CUSTOMER_POS_DEFAULT: { params: {} },
+  CUSTOMER_OPEN_ORDER: { params: {} },
   CUSTOMER_HAS_DEPENDENCIES: { params: { dependencies: { kind: 'dependencyList' } } },
   CUSTOMER_PHONE_EXISTS: { params: {} },
   CUSTOMER_VEHICLE_MISMATCH: { params: {} },

@@ -15,7 +15,7 @@ export function exactCash(text:unknown,currency:string){
  return canonical
 }
 
-export function quoteCash(bill:LocalBill,rules:CashRules){
+export function quoteBill(bill:LocalBill,rules:Omit<CashRules,'cashTendered'>){
  const {currency}=rules
  const exact=(text:string)=>exactCash(text,currency)
  const tipAmount=exact(rules.tipAmount??'0')
@@ -43,12 +43,18 @@ export function quoteCash(bill:LocalBill,rules:CashRules){
  const taxes=entries.map((e,i)=>calculateItemTaxForCurrency(subMoney(e.row.total,shares[i],currency),currency,e.template,!!rules.taxExempt,'exact'))
  const tax=sumMoney(taxes.map(t=>t.totalTax),currency)
  const amount=addMoney(sumMoney(taxes.map(t=>t.totalAmount),currency),tipAmount,currency)
- const cashTendered=exact(rules.cashTendered),change=subMoney(cashTendered,amount,currency)
- if(toMinor(change,currency)<BigInt(0)||toMinor(amount,currency)<=BigInt(0))throw Error('Cash insufficient')
- return {currency,amount,cashRetained:amount,cashTendered,change,request:{subtotal,tax,total:amount,tipAmount,discount,
+ if(toMinor(amount,currency)<=BigInt(0))throw Error('Invalid total')
+ return {currency,amount,request:{subtotal,tax,total:amount,tipAmount,discount,
     discountType:bill.discountType??undefined,discountReason:bill.discountReason??undefined,
     orderType:bill.orderType,restaurantOrderId:bill.restaurantOrderId,expectedUpdatedAt:bill.confirmedVersion,
-    cartItems:entries.map((e,i)=>({...e.row,taxAmount:taxes[i].totalTax})),payments:[{method:'cash',amount:cashTendered}]}}
+    cartItems:entries.map((e,i)=>({...e.row,taxAmount:taxes[i].totalTax}))}}
+}
+
+export function quoteCash(bill:LocalBill,rules:CashRules){
+ const {currency,amount,request}=quoteBill(bill,rules)
+ const cashTendered=exactCash(rules.cashTendered,currency),change=subMoney(cashTendered,amount,currency)
+ if(toMinor(change,currency)<BigInt(0))throw Error('Cash insufficient')
+ return {currency,amount,cashRetained:amount,cashTendered,change,request:{...request,payments:[{method:'cash',amount:cashTendered}]}}
 }
 
 export function billDiscount(bill:LocalBill,subtotal:string,rules:Pick<CashRules,'currency'|'discount'|'allowDiscountChange'|'maxDiscountPercent'>){

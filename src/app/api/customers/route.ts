@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
 import { customers } from '@/lib/db/schema'
-import { eq, or, ilike, sql } from 'drizzle-orm'
+import { eq, or, ilike, sql, and, isNull } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { requirePermission } from '@/lib/auth/roles'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -30,15 +30,15 @@ export async function GET(request: NextRequest) {
 
     // Execute with RLS tenant context
     return await withTenant(session, async (db) => {
-      // Build where clause (tenantId filter handled by RLS)
-      let whereClause = undefined
+      const active = and(eq(customers.tenantId, session.user.tenantId), isNull(customers.archivedAt))
+      let whereClause = active
       if (search) {
         const escaped = escapeLikePattern(search)
-        whereClause = or(
+        whereClause = and(active, or(
           ilike(customers.name, `%${escaped}%`),
           ilike(customers.phone, `%${escaped}%`),
           ilike(customers.email, `%${escaped}%`)
-        )
+        ))
       }
 
       // Get total count for pagination
@@ -116,7 +116,7 @@ export async function POST(request: NextRequest) {
       if (phone) {
         const normalizedPhone = phone.replace(/\s+/g, '').trim()
         const existingPhone = await db.query.customers.findFirst({
-          where: eq(customers.phone, normalizedPhone),
+          where: and(eq(customers.tenantId, session!.user.tenantId), isNull(customers.archivedAt), eq(customers.phone, normalizedPhone)),
         })
         if (existingPhone) {
           return NextResponse.json({ error: 'A customer with this phone number already exists' }, { status: 400 })

@@ -5,10 +5,11 @@ import { drizzle } from 'drizzle-orm/pglite'
 import * as schema from '@/lib/db/schema'
 
 // Seed as the migration owner before handing the session to the restricted pool.
-export async function seedRestaurantFixture(pg: PGlite | Pool) {
+export async function seedRestaurantFixture(pg: PGlite | Pool, suffix = '') {
   const db = 'exec' in pg ? drizzle(pg) : postgres(pg)
   const execute = (sql:string, values:unknown[]) => 'exec' in pg ? pg.query(sql,values) : pg.query(sql,values)
-  async function company(slug: string) {
+  async function company(base: string) {
+    const slug = base + suffix
     // This fixture also runs before 0169 added the offline settings revision.
     const result = await execute(
       `insert into tenants(slug,name,email,currency,business_type)

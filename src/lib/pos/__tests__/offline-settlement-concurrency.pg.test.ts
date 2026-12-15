@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import {migratedTemplate,expectLocked,mockPool,fixture,postgresRace,describeIf} from '@/lib/db/test-support/offline-postgres'
+import {isolatedPostgresRaces,expectLocked,mockPool,fixture,describeIf} from '@/lib/db/test-support/offline-postgres'
 import {randomUUID} from 'node:crypto'
 import {NextRequest} from 'next/server'
 import {POST as resolve} from '@/app/api/pos/offline/reviews/[reviewId]/resolve/route'
@@ -10,14 +10,31 @@ import {POST as closeShift} from '@/app/api/pos-opening-entries/[id]/close/route
 import {closeRequest} from '@/lib/db/test-support/shift-checkout'
 import {POST} from '@/app/api/sales/route'
 import {DELETE,PUT} from '@/app/api/restaurant-orders/[id]/route'
+import { POST as recoverTerminal } from '@/app/api/pos/offline/reviews/[reviewId]/resolve-preparation/route'
+const {race,reportDuringRecovery,togetherAtReservation}=isolatedPostgresRaces()
+
+// Orders collects from a closed bill. Use the real transition and sign
+// the resulting version so either contender can legitimately win.
+async function competingBill(f:typeof fixture,index:number,writer:string){
+  const bill=await cashBill(f,index)
+  if(writer==='drawer'){
+    const {order}=bill
+    const response=await PUT(paymentRequest('/api/restaurant-orders/'+order.id,
+      {status:'closed',expectedUpdatedAt:order.updatedAt},randomUUID(),'PUT'),{params:Promise.resolve({id:order.id})})
+    expect(response.status).toBe(200)
+    const closed=await response.json()
+    expect(closed).toMatchObject({status:'closed',id:order.id,updatedAt:expect.any(String)})
+    bill.order=closed
+    bill.common.baseVersion=closed.updatedAt
+    bill.request.expectedUpdatedAt=closed.updatedAt
+  }
+  return bill
+}
+
 const opening=/from "pos_opening_entries"[\s\S]*for (no key update|update|share)/i
 const parent=/from "restaurant_orders"[\s\S]*for update/i
 describeIf('PostgreSQL cash races',()=>{
- migratedTemplate()
  describeIf('prepared settlement contention',()=>{
-  const {setup,teardown,race,togetherAtReservation}=postgresRace()
-  beforeAll(setup,120_000)
-  afterAll(teardown,120_000)
   it.each([true,false])('recovers one paid bill across installations, original first %s',async first=>{
     const f=fixture
     const other=await commandsFor({...f,pg:mockPool},'1.250',f.server)
@@ -113,9 +130,6 @@ describeIf('PostgreSQL cash races',()=>{
   },60000)
  })
  describeIf('bound completion across registers',()=>{
-  const {setup,teardown,race}=postgresRace()
-  beforeAll(setup,120_000)
-  afterAll(teardown,120_000)
   it('N1 completes A while B adds a line on another open shift in the same branch',async()=>{
     const f=fixture
     const {tenantId,openingId}=f.scope
@@ -142,9 +156,6 @@ describeIf('PostgreSQL cash races',()=>{
   },60000)
  })
  for(const first of [true,false])describeIf('close race, sale first '+first,()=>{
-  const {setup,teardown,race}=postgresRace()
-  beforeAll(setup,120_000)
-  afterAll(teardown,120_000)
   it('orders settlement before the closing snapshot or retains a late review',async()=>{
     const f=fixture,id=f.scope.openingId
     const {pay}=await cashBill(f)
@@ -159,12 +170,9 @@ describeIf('PostgreSQL cash races',()=>{
   },60000)
  })
  describeIf('interrupted collection',()=>{
-  const {setup,teardown,race}=postgresRace()
-  beforeAll(setup,120_000)
-  afterAll(teardown,120_000)
   it.each(['pos','drawer'])('blocks a competing %s writer under the parent lock',async writer=>{
     const f=fixture
-    const {order,request,body,common}=await cashBill(f,writer==='pos'?1:4)
+    const {order,request,body,common}=await competingBill(f,writer==='pos'?1:4,writer)
     const cmd=f.make(writer==='pos'?2:5,{...common,operation:'sale.create',body:{...body,status:'prepared_uncertain'}})
     const competing=()=>writer==='pos'?POST(paymentRequest('/api/sales',request,crypto.randomUUID())):
       PUT(paymentRequest('/api/restaurant-orders/'+order.id,{status:'completed',expectedUpdatedAt:order.updatedAt,payments:request.payments},crypto.randomUUID(),'PUT'),{params:Promise.resolve({id:order.id})})
@@ -175,4 +183,166 @@ describeIf('PostgreSQL cash races',()=>{
     expect((await result[1].json()).error).toBe('PAYMENT_VERIFICATION_PENDING')
   },60000)
  })
+})
+
+import { POST as reportTerminal } from '@/app/api/pos/offline/terminal-reports/route'
+
+describeIf('Standalone terminal coverage and collection guards',()=>{
+  const body={method:'knet',terminalId:'K01',businessDate:'2026-12-12',currency:'KWD',amount:'2.500'}
+  it.each(['pos','drawer'])('holds the original parent against %s until registration commits',async writer=>{
+    const f=fixture
+    const index=writer==='pos'?1:4
+    const {order,request,common}=await competingBill(f,index,writer)
+    const cmd=f.make(index+1,{...common,operation:'payment.verify',body})
+    const competing=()=>writer==='pos'?POST(paymentRequest('/api/sales',request,randomUUID())):
+      PUT(paymentRequest('/api/restaurant-orders/'+order.id,{status:'completed',expectedUpdatedAt:order.updatedAt,payments:request.payments},randomUUID(),'PUT'),{params:Promise.resolve({id:order.id})})
+    const result=await race(parent,()=>submit(cmd),competing,{
+      verify:()=>expectLocked('restaurant_orders',f.a.tenantId,order.id),
+    })
+    expect(result.map(r=>r.status)).toEqual([409,409])
+    expect((await result[1].json()).error).toBe('PAYMENT_VERIFICATION_PENDING')
+  },60000)
+  it.each([false,true])('rechecks newly discovered bills before terminal recovery, unsafe locking join %s',async unsafeJoin=>{
+    const f=fixture
+    const {common}=await cashBill(f)
+    const cmd=f.make(2,{...common,operation:'payment.verify',body})
+    const now=Date.now()
+    const report={decisionId:randomUUID(),branchId:f.a1.branchId,terminalId:body.terminalId,businessDate:body.businessDate,
+      reportReference:'RACE',coverageFrom:new Date(now-60000).toISOString(),coverageTo:new Date(now+60000).toISOString(),
+      completeCoverageConfirmed:true,entries:[],reviews:[],reason:'Complete terminal report'}
+    const raceResult=reportDuringRecovery(()=>call(reportTerminal,report),async()=>{
+      expect((await submit(cmd)).status).toBe(409)
+      const [review]=(await mockPool.query('select id from pos_offline_reviews where tenant_id=$1 and action_id=$2',
+        [f.a.tenantId,cmd.actionId])).rows
+      return ()=>call(recoverTerminal,{decision:'terminal_operated',decisionId:randomUUID(),expectedReviewVersion:'1',
+        reason:'Operator confirmed',actionId:cmd.actionId,evidence:'terminal_log',knownTerminalFacts:{reference:'000077'}},{reviewId:review.id})
+    },unsafeJoin)
+    if(unsafeJoin){
+      // Either backend can be chosen as the deadlock victim.
+      const code=await raceResult.then(()=>null,error=>error.cause?.code??error.code)
+      expect(code).toBe('40P01')
+      return
+    }
+    const [stale,updated]=await raceResult
+    expect([stale.status,await stale.json()]).toEqual([409,{error:'STALE_TERMINAL_REPORT'}])
+    expect(updated.status).toBe(200)
+    expect((await mockPool.query('select id from pos_offline_action_events where tenant_id=$1 and decision_id=$2',
+      [f.a.tenantId,report.decisionId])).rowCount).toBe(0)
+  },60000)
+
+  it('makes a delayed registration wait for report finalization and flag the missing entry',async()=>{
+    const f=fixture
+    const {common}=await cashBill(f,7)
+    const cmd=f.make(8,{...common,operation:'payment.verify',body})
+    const report={decisionId:randomUUID(),branchId:f.a1.branchId,terminalId:body.terminalId,businessDate:body.businessDate,
+      reportReference:'CLOSE',coverageFrom:'2026-12-12T00:00:00Z',coverageTo:'2026-12-13T00:00:00Z',
+      completeCoverageConfirmed:true,entries:[],reviews:[],reason:'Checked terminal'}
+    const lock=/pg_advisory_xact_lock\(hashtextextended/i
+    const replies=await race(lock,()=>call(reportTerminal,report),()=>submit(cmd),{
+      waiting:lock,
+      verify:async()=>{
+        const probe=await mockPool.query('select pg_try_advisory_xact_lock(hashtextextended($1,0)) acquired',[f.a.tenantId+':offline-terminal:K01'])
+        expect(probe.rows[0].acquired).toBe(false)
+      },
+    })
+    expect(replies.map(r=>r.status)).toEqual([200,409])
+    const rows=await mockPool.query('select flagged_at from pos_offline_reviews where tenant_id=$1 and action_id=$2',[f.a.tenantId,cmd.actionId])
+    expect(rows.rows).toEqual([{flagged_at:expect.anything()}])
+  },60000)
+})
+
+import { POST as verifyTerminalPayment } from '@/app/api/pos/offline/reviews/[reviewId]/verify-payment/route'
+import { canonical } from '@/lib/pos/offline/queue'
+
+describeIf('Manager confirmation of original electronic payments',()=>{
+  it.each(['card','knet'] as const)('serializes two reviewers of one %s assignment',async method=>{
+    const f=fixture
+    const index=method==='card'?1:4
+    const {order,request,common}=await cashBill(f,index)
+    const facts={terminalId:'TERM-'+method.toUpperCase(),method,currency:'KWD' as const,businessDate:'2026-12-15',amount:'2.500'}
+    const cmd=f.make(index+1,{...common,origin:'online',operation:'payment.verify',body:{...facts,request:{...request,payments:[]}}})
+    const capture={...facts,reference:'000777',approvalShown:false,capturedAt:new Date().toISOString()}
+    cmd.capture={...capture,signature:f.proof(f.hash(canonical({commandDigest:cmd.commandDigest,...capture})))}
+    expect((await submit(cmd)).status).toBe(409)
+    const reviewId=(await mockPool.query('select id from pos_offline_reviews where tenant_id=$1 and action_id=$2',[f.a.tenantId,cmd.actionId])).rows[0].id
+    const entry={method,currency:facts.currency,amount:facts.amount,reference:capture.reference,outcome:'approved'}
+    const decisionId=randomUUID()
+    const now=Date.now()
+    expect((await call(reportTerminal,{decisionId,branchId:f.a1.branchId,terminalId:facts.terminalId,businessDate:facts.businessDate,
+      coverageFrom:new Date(now-60000).toISOString(),coverageTo:new Date(now+60000).toISOString(),reportReference:'FINAL',
+      completeCoverageConfirmed:true,entries:[entry],reviews:[{reviewId,expectedReviewVersion:'1'}],reason:'Verified closing'})).status).toBe(200)
+    const reportEventId=(await mockPool.query('select id from pos_offline_action_events where tenant_id=$1 and decision_id=$2',[f.a.tenantId,decisionId])).rows[0].id
+    const approve=()=>call(verifyTerminalPayment,{...entry,decisionId:randomUUID(),expectedReviewVersion:'2',reportEventId,reason:'Approved original'},{reviewId})
+    const mismatch=await call(verifyTerminalPayment,{...entry,reference:'000778',decisionId:randomUUID(),
+      expectedReviewVersion:'2',reportEventId,reason:'Different reference'},{reviewId})
+    expect(mismatch.status).toBe(409)
+    expect((await mockPool.query('select id from sales where tenant_id=$1 and restaurant_order_id=$2',[f.a.tenantId,order.id])).rowCount).toBe(0)
+    const replies=await race(parent,approve,approve,{
+      waiting:/pg_advisory_xact_lock/i,
+      verify:async()=>{
+        await expectLocked('restaurant_orders',f.a.tenantId,order.id)
+        await expectLocked('pos_offline_reviews',f.a.tenantId,reviewId)
+        await expectLocked('pos_opening_entries',f.a.tenantId,f.scope.openingId)
+      },
+    })
+    expect(replies.map(r=>r.status)).toEqual([200,409])
+    const result=await mockPool.query(`select p.reference from payments p join sales s on s.tenant_id=p.tenant_id and s.id=p.sale_id
+      where s.tenant_id=$1 and s.restaurant_order_id=$2`,[f.a.tenantId,order.id])
+    expect(result.rows).toEqual([{reference:'000777'}])
+  },60000)
+})
+
+describeIf('Preceding collections and competing terminal originals',()=>{
+  const facts={method:'card' as const,terminalId:'K02',businessDate:'2026-12-12',currency:'KWD' as const,amount:'2.500'}
+  it.each(['pos','drawer'])('retains terminal evidence when %s commits first',async writer=>{
+    const f=fixture
+    const index=writer==='pos'?1:4
+    const {order,request,common}=await competingBill(f,index,writer)
+    const cmd=f.make(index+1,{...common,operation:'payment.verify',body:facts})
+    const online=()=>writer==='pos'?POST(paymentRequest('/api/sales',request,randomUUID())):
+      PUT(paymentRequest('/api/restaurant-orders/'+order.id,{status:'completed',expectedUpdatedAt:order.updatedAt,payments:request.payments},randomUUID(),'PUT'),{params:Promise.resolve({id:order.id})})
+    const replies=await race(parent,online,()=>submit(cmd),{
+      verify:()=>expectLocked('restaurant_orders',f.a.tenantId,order.id),
+    })
+    expect(replies[0].ok).toBe(true)
+    expect(replies[1].status).toBe(409)
+    expect((await mockPool.query('select id from sales where tenant_id=$1 and restaurant_order_id=$2',[f.a.tenantId,order.id])).rowCount).toBe(1)
+    expect((await mockPool.query('select unresolved_amount from pos_offline_reviews where tenant_id=$1 and action_id=$2',[f.a.tenantId,cmd.actionId])).rows)
+      .toEqual([{unresolved_amount:'2.500'}])
+  },60000)
+
+  it.each([true,false])('assigns one retained approval across two orders, first device wins %s',async first=>{
+    const f=fixture
+    const other=await commandsFor({...f,pg:mockPool},'1.250',f.server)
+    const index=first?7:10
+    const terminalId=first?'K03':'K04'
+    const body={...facts,terminalId}
+    const entry={method:body.method,amount:body.amount,currency:body.currency,reference:'000011',outcome:'approved'}
+    const now=Date.now()
+    expect((await call(reportTerminal,{decisionId:randomUUID(),branchId:f.a1.branchId,terminalId,businessDate:body.businessDate,
+      coverageFrom:new Date(now-60000).toISOString(),coverageTo:new Date(now+60000).toISOString(),reportReference:'FINAL',
+      completeCoverageConfirmed:true,entries:[entry],reviews:[],reason:'Confirmed all transactions'})).status).toBe(200)
+    const original=async (device:typeof f|typeof other,n:number)=>{
+      const {common}=await cashBill(device,n)
+      const cmd=device.make(n+1,{...common,operation:'payment.verify',body})
+      const capture={...body,reference:entry.reference,approvalShown:false,capturedAt:new Date().toISOString()}
+      cmd.capture={...capture,signature:device.proof(device.hash(canonical({commandDigest:cmd.commandDigest,...capture})))}
+      return cmd
+    }
+    const a=await original(f,index),b=await original(other,1)
+    const [winner,loser]=first?[a,b]:[b,a]
+    const replies=await race(/from "pos_offline_action_events"[\s\S]*report_terminal_id/i,()=>submit(winner),()=>submit(loser),{
+      waiting:/pg_advisory_xact_lock/i,
+      verify:async()=>{
+        const probe=await mockPool.query('select pg_try_advisory_xact_lock(hashtextextended($1,0)) acquired',[f.a.tenantId+':offline-terminal:'+terminalId])
+        expect(probe.rows[0].acquired).toBe(false)
+      },
+    })
+    expect(replies.map(r=>r.status)).toEqual([409,409])
+    const result=await mockPool.query('select id,terminal_match_state,sale_id from pos_offline_actions where tenant_id=$1 and terminal_id=$2',[f.a.tenantId,terminalId])
+    expect(result.rows).toEqual(expect.arrayContaining([
+      {id:winner.actionId,terminal_match_state:'matched_approved',sale_id:null},
+      {id:loser.actionId,terminal_match_state:'inconsistent',sale_id:null},
+    ]))
+  },60000)
 })

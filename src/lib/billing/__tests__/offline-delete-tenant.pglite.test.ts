@@ -30,7 +30,12 @@ async function snapshot(tenantId:string) {
 }
 
 let offline: string[]=[]
-it.each(['0170_salon_qr_attendance','0171_offline_pos_devices'])('deletes only A with populated POS parents at %s',async until=>{
+it.each(['0170_salon_qr_attendance','0171_offline_pos_devices','0172_offline_pos_credit'])('deletes only A with populated POS parents at %s',until=>exerciseDeletion(until,false),120000)
+
+it('preserves both tenants when RESTRICT protects consumed and archived allocations',
+  ()=>exerciseDeletion('0172_offline_pos_credit',true),120000)
+
+async function exerciseDeletion(until:string,withCredit:boolean){
   pg=await createMigratedPglite({until})
   try{
     const {a,b,foreign,cashier}=await seedRestaurantFixture(pg)
@@ -48,7 +53,7 @@ it.each(['0170_salon_qr_attendance','0171_offline_pos_devices'])('deletes only A
         select tenant_id,id,'cash' from pos_closing_entries;
     `)
     offline=[]
-    if(until==='0171_offline_pos_devices'){
+    if(until!=='0170_salon_qr_attendance'){
       offline=['pos_offline_devices','pos_offline_credentials','pos_offline_grants','pos_offline_challenges','pos_offline_actions','pos_offline_reviews','pos_offline_action_events']
       await pg.exec(`
         insert into pos_offline_devices(tenant_id,branch_id,pos_profile_id,activity_id,label,receipt_prefix,public_key,key_thumbprint,enrolled_by)
@@ -116,6 +121,32 @@ it.each(['0170_salon_qr_attendance','0171_offline_pos_devices'])('deletes only A
           select tenant_id,branch_id,id,'late_sale','CLOSED','resolved',2,user_id,now(),'approve','Cash verified',amount,0,currency,sale_id,offline_receipt_no
           from pos_offline_actions where operation='sale.create';
       `)
+      if(until==='0172_offline_pos_credit'){
+        const report=`insert into pos_offline_action_events(tenant_id,branch_id,event_type,actor_user_id,decision_id,decision_hash,decision_result,details,
+          report_reference,report_terminal_id,report_business_date,coverage_from,coverage_to,report_digest)
+          select tenant_id,branch_id,'terminal_report',enrolled_by,gen_random_uuid(),repeat('a',64),'{}','{}',
+          '0001',receipt_prefix,current_date,now(),now()+$1::interval,repeat('a',64) from pos_offline_devices`
+        await expect(pg.query(report,['0 seconds'])).rejects.toMatchObject({code:'23514'})
+        await pg.query(report,['1 hour'])
+        await expect(pg.query(report,['1 hour'])).rejects.toMatchObject({code:'23505'})
+        const attempt=`insert into pos_offline_actions(id,tenant_id,branch_id,device_id,grant_id,user_id,membership_id,pos_profile_id,pos_opening_entry_id,warehouse_id,
+          client_order_id,device_sequence,idempotency_key,operation,origin,command_digest,request_body,depends_on,snapshot_id,captured_at,state,
+          currency,amount,cash_retained,terminal_id,terminal_business_date,terminal_reference,terminal_reference_normalized,terminal_method,terminal_match_state)
+          select gen_random_uuid(),a.tenant_id,a.branch_id,a.device_id,a.grant_id,a.user_id,a.membership_id,a.pos_profile_id,a.pos_opening_entry_id,a.warehouse_id,
+          gen_random_uuid(),$1,gen_random_uuid(),'payment.verify','offline',repeat('d',64),'{}','[]',a.snapshot_id,now(),'conflict',
+          'KWD',1.250,0,d.receipt_prefix,current_date,'0009','0009',$2,'awaiting_report'
+          from pos_offline_actions a join pos_offline_devices d on d.tenant_id=a.tenant_id and d.id=a.device_id where a.operation='sale.create'`
+        await expect(pg.query(attempt,[5,'cash'])).rejects.toMatchObject({code:'23514'})
+        await pg.query(attempt,[5,'card'])
+        await pg.query(attempt,[6,'knet'])
+        const match=`update pos_offline_actions a set terminal_match_state='matched_approved',terminal_matched_by=a.user_id,terminal_matched_at=now(),
+          terminal_report_event_id=e.id from pos_offline_action_events e where e.tenant_id=a.tenant_id and e.branch_id=a.branch_id
+          and e.report_terminal_id=a.terminal_id and a.device_sequence=$1`
+        await pg.query(match,[5])
+        await expect(pg.query(match,[6])).rejects.toMatchObject({code:'23505'})
+        await pg.exec(`insert into pos_offline_reviews(tenant_id,branch_id,action_id,category,reason_code,state,revision,flagged_at)
+          select tenant_id,branch_id,id,'terminal','UNMATCHED','open',1,now() from pos_offline_actions where device_sequence=6`)
+      }
       const late=`insert into pos_offline_action_events(tenant_id,branch_id,action_id,review_id,event_type,actor_user_id,decision_id,decision_hash,decision_result,review_revision,details,
         opening_entry_id,closing_entry_id,sale_id,currency,sale_amount,cash_retained,cash_already_counted,cash_received_separately,auto_post_sales,adjustment_voucher_id)
         select a.tenant_id,a.branch_id,a.id,r.id,'late_sale_reconciled',a.user_id,gen_random_uuid(),repeat('b',64),'{}',r.revision,'{}',
@@ -127,8 +158,42 @@ it.each(['0170_salon_qr_attendance','0171_offline_pos_devices'])('deletes only A
       await expect(pg.query(late,[1,.25,false,crypto.randomUUID()])).rejects.toMatchObject({code:'23514'})
       await pg.query(late,[0,'1.250',true,null])
       await expect(pg.query(late,[0,'1.250',true,null])).rejects.toMatchObject({code:'23505'})
+      if(withCredit){
+        // Historical evidence fixture only. This never invokes a payment provider or
+        // enables late posting. Both tenants have an approved card and a held KNET.
+        await pg.exec(`
+          insert into restaurant_orders(tenant_id,branch_id,order_no,order_type,status,client_order_id,total,pending_offline_action_id)
+            select tenant_id,branch_id,'T-'||id,'takeaway',case when device_sequence=5 then 'completed' else 'open' end,
+              client_order_id,amount,case when device_sequence=6 then id end
+            from pos_offline_actions where operation='payment.verify';
+          insert into sales(tenant_id,branch_id,invoice_no,total,paid_amount,restaurant_order_id,pos_opening_entry_id,offline_receipt_no)
+            select a.tenant_id,a.branch_id,'C-'||a.terminal_id,a.amount,a.amount,r.id,a.pos_opening_entry_id,'OFF-'||a.terminal_id||'-00000002'
+            from pos_offline_actions a join restaurant_orders r on r.tenant_id=a.tenant_id and r.branch_id=a.branch_id and r.client_order_id=a.client_order_id
+            where a.terminal_match_state='matched_approved';
+          update pos_offline_actions a set sale_id=s.id,restaurant_order_id=s.restaurant_order_id,state='confirmed',confirmed_at=now()
+            from sales s where a.tenant_id=s.tenant_id and a.branch_id=s.branch_id and s.invoice_no='C-'||a.terminal_id and a.device_sequence=5;
+          insert into payments(tenant_id,branch_id,sale_id,pos_opening_entry_id,method,amount,reference)
+            select tenant_id,branch_id,sale_id,pos_opening_entry_id,'card',amount,terminal_reference
+            from pos_offline_actions where terminal_match_state='matched_approved';
+          insert into pos_offline_reviews(tenant_id,branch_id,action_id,category,reason_code,state,revision,resolved_by,resolved_at,resolution,resolution_reason,
+            original_amount,unresolved_amount,currency,result_sale_id,reconciliation_reference)
+            select tenant_id,branch_id,id,'terminal','CLOSED','resolved',2,user_id,now(),'approve','Card verified',amount,0,currency,sale_id,terminal_reference
+            from pos_offline_actions where terminal_match_state='matched_approved';
+          update pos_offline_actions a set terminal_match_state='unmatched',terminal_report_event_id=e.id,restaurant_order_id=r.id
+            from pos_offline_action_events e,restaurant_orders r where a.tenant_id=e.tenant_id and a.branch_id=e.branch_id
+            and e.report_terminal_id=a.terminal_id and r.tenant_id=a.tenant_id and r.branch_id=a.branch_id
+            and r.client_order_id=a.client_order_id and a.device_sequence=6;
+        `)
+        await pg.query(late.replace("a.operation='sale.create'", "a.terminal_match_state='matched_approved'"),[0,0,false,null])
+        for(const tenant of [a.tenantId,b.tenantId]){
+          const evidence=await pg.query(`select p.reference from pos_offline_action_events e
+            join payments p on p.tenant_id=e.tenant_id and p.branch_id=e.branch_id and p.sale_id=e.sale_id
+            where e.tenant_id=$1 and e.event_type='late_sale_reconciled' and p.method='card' and e.cash_retained=0`,[tenant])
+          expect(evidence.rows.length).toBeGreaterThan(0)
+        }
+      }
       await expect(pg.query('update restaurant_orders set pending_offline_action_id=(select id from pos_offline_actions where tenant_id=$1 limit 1) where tenant_id=$2',[b.tenantId,a.tenantId])).rejects.toMatchObject({code:'23503'})
-      await pg.query('update restaurant_orders set pending_offline_action_id=null where tenant_id=$1',[a.tenantId])
+      await pg.query("update restaurant_orders set pending_offline_action_id=null where tenant_id=$1 and order_no not like 'T-%'",[a.tenantId])
       await expect(pg.query('update kitchen_orders set offline_handoff_by=$1 where tenant_id=$2',[foreign,a.tenantId])).rejects.toMatchObject({code:'23503'})
       await expect(pg.exec("update kitchen_orders set offline_handoff_revision=0")).rejects.toMatchObject({code:'23514'})
       await expect(pg.exec("update kitchen_orders set offline_handoff='unknown'")).rejects.toMatchObject({code:'23514'})
@@ -144,6 +209,21 @@ it.each(['0170_salon_qr_attendance','0171_offline_pos_devices'])('deletes only A
       await expect(pg.query('update pos_offline_grants set membership_id=(select id from account_tenants where tenant_id=$1) where tenant_id=$2',
         [b.tenantId,a.tenantId])).rejects.toMatchObject({code:'23503'})
     }
+    if(withCredit){
+      offline.push('pos_offline_credit_allocations')
+      await pg.transaction(async tx=>{
+        await tx.exec(`insert into customers(tenant_id,name)
+            select distinct tenant_id,'Offline test account' from pos_offline_devices;
+          update pos_offline_devices set active_generation_id=gen_random_uuid(),active_device_cap=8;
+          insert into pos_offline_credit_allocations(tenant_id,branch_id,device_id,generation_id,grant_id,customer_id,settings_revision,
+            currency,customer_cap,device_cap,assigned_amount,assigned_by)
+            select d.tenant_id,d.branch_id,d.id,d.active_generation_id,g.id,c.id,0,'KWD',5,8,5,d.enrolled_by
+            from pos_offline_devices d join pos_offline_grants g on g.tenant_id=d.tenant_id and g.device_id=d.id join customers c on c.tenant_id=d.tenant_id and c.name='Offline test account';
+          update pos_offline_credit_allocations set consumed_amount=3;
+          update pos_offline_credit_allocations set state='released',released_amount=2,reconciled_at=now(),archived_at=now(),archived_by=assigned_by;
+          update pos_offline_devices set active_generation_id=null,active_device_cap=null;`)
+      })
+    }
     const accounts=async()=> (await pg.query('select * from accounts order by id')).rows
     const globalBefore=await accounts()
     const control=await snapshot(b.tenantId)
@@ -154,6 +234,13 @@ it.each(['0170_salon_qr_attendance','0171_offline_pos_devices'])('deletes only A
     await expect(cascadeDeleteTenant(a.tenantId)).rejects.toBeInstanceOf(UnsettledOnlinePaymentsError)
     expect(await snapshot(a.tenantId)).toEqual(initial)
     await pg.query("update gateway_transactions set status='failed' where tenant_id=$1",[a.tenantId])
+    if(withCredit){
+      await expect(cascadeDeleteTenant(a.tenantId)).rejects.toMatchObject({cause:{code:'23001',constraint:'offline_credit_customer_fk'}})
+      expect(await snapshot(a.tenantId)).toEqual(initial)
+      expect(await snapshot(b.tenantId)).toEqual(control)
+      expect(await accounts()).toEqual(globalBefore)
+      return
+    }
     try{
       await cascadeDeleteTenant(a.tenantId)
     }catch(error){
@@ -166,4 +253,4 @@ it.each(['0170_salon_qr_attendance','0171_offline_pos_devices'])('deletes only A
     expect(await snapshot(b.tenantId)).toEqual(control)
     expect(await accounts()).toEqual(globalBefore)
   }finally{await pg.close()}
-},120000)
+}

@@ -85,7 +85,7 @@ export async function download(c:Context,input:z.infer<typeof downloadRequest>){
   const tables=scopeOf(c.session).mode==='company' ? await db.select({id:restaurantTables.id,name:restaurantTables.name,status:restaurantTables.status})
     .from(restaurantTables).where(and(eq(restaurantTables.tenantId,tenantId),eq(restaurantTables.isActive,true))) : []
   const permitted=rules.defaultCustomerId ? await db.select({id:customers.id,name:customers.name,taxExempt:customers.taxExempt})
-    .from(customers).where(and(eq(customers.tenantId,tenantId),eq(customers.id,rules.defaultCustomerId))) : []
+    .from(customers).where(and(eq(customers.tenantId,tenantId),eq(customers.id,rules.defaultCustomerId),isNull(customers.archivedAt))) : []
   if(rules.defaultCustomerId && !permitted.length)return fail(409,'SNAPSHOT_INCOMPLETE')
   const content={receiptPrefix:d.receiptPrefix,format:1,snapshotId,tenantId,userId,branchId,activityId:d.activityId,installationId:d.installationId,
     deviceId:d.id,membershipId:c.membershipId,grantId:grant.id,expiresAt:grant.expiresAt,shift,company,rules,payments,groups,

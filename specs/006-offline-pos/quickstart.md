@@ -1393,9 +1393,9 @@ Complete the authorized disposition of the deleting tenant's synthetic evidence.
 
 Run the existing authorized tenant lifecycle against tenant A in the isolated fixture. Leave the privileged transaction unchanged. Test rollback independently.
 
-Verify the tenant and owned-child cascades. Report existing parent constraint failures separately. Do not bypass constraints.
+Verify tenant and owned-child cascades for non-financial rows. Report existing parent constraint failures separately. Do not bypass constraints.
 
-Verify tenant A's owned offline data is removed.
+Without credit allocations verify tenant A's owned offline data is removed. Repeat with retained allocations and verify the RESTRICT failure rolls back all changes. Verify release on device retirement, customer archival and issuing-grant revocation, including immutable consumed amounts and zero open credit on released rows.
 
 Compare tenant B's original row identities, financial values, queue, reports, receipts, allocations and credentials.
 

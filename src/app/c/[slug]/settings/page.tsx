@@ -416,8 +416,9 @@ export default function SettingsPage() {
 
         {/* Right column: AI Features + Subscription */}
         <div className="space-y-6">
-          {isCompanyScope && session?.user && hasPermission(session.user.role, 'manageSettings', session.user.tenantId, session.user.customRoleId) && (
-            <SectionCard title={t('offlineIdle.title')} icon={<ShieldCheck size={16} />}>
+          {isCompanyScope && session?.user && (hasPermission(session.user.role, 'manageSettings', session.user.tenantId, session.user.customRoleId) ||
+            hasPermission(session.user.role, 'manageCustomerCredit', session.user.tenantId, session.user.customRoleId)) && (
+            <SectionCard title={t('offlineIdle.policy')} icon={<ShieldCheck size={16} />}>
               <OfflineIdleSettings key={tenantSlug} />
             </SectionCard>
           )}

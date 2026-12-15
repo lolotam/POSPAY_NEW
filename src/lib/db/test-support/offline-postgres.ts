@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import {localhostUrl,withOfflineBootstrap} from './offline-bootstrap'
 import {randomUUID} from 'node:crypto'
 import path from 'node:path'
 import {readMigrationFiles} from 'drizzle-orm/migrator'
@@ -36,80 +37,95 @@ export async function expectLocked(table:'pos_opening_entries'|'restaurant_order
     .rejects.toMatchObject({code:'55P03'})
 }
 
-// Settlement runs independent scenarios on fresh clones of one migrated database.
-let templateName:string|undefined
-function localhostUrl(){
-  const url=new URL(testPgUrl!)
-  if (!['localhost','127.0.0.1','[::1]'].includes(url.hostname) || url.search) throw new Error('Local disposable PostgreSQL required')
-  return url
-}
-
-export function migratedTemplate(){
-  let admin:Pool|undefined
-  beforeAll(async()=>{
-    const url=localhostUrl()
-    admin=new Pool({connectionString:url.toString()})
-    const name='qa_offline_'+randomUUID().replaceAll('-','')
-    await admin.query('CREATE DATABASE "' + name + '" TEMPLATE template0')
-    templateName=name
-    url.pathname='/'+name
-    const target=new Pool({connectionString:url.toString(),max:1})
-    try{await applyMigrations(target)}finally{await target.end()}
-  },120_000)
-  afterAll(async()=>{
-    try{
-      if(templateName)await admin?.query('DROP DATABASE "' + templateName + '"')
-    }finally{
-      templateName=undefined
-      await admin?.end()
-    }
-  },120_000)
-}
-
 export function postgresRace(){
   let afterLock:((sql:string,pid:number,client:import("pg").PoolClient)=>Promise<void>)|undefined
+  let caseNumber=0
+  let unsafeReporter:number|undefined
   let adminPool: Pool
   let databaseName: string | undefined
 
-  async function setup(){
-    const url = localhostUrl()
-    adminPool = new Pool({ connectionString: url.toString() })
-    const name = 'qa_commands_' + randomUUID().replaceAll('-', '')
-    await adminPool.query('CREATE DATABASE "' + name + '" TEMPLATE "' + (templateName ?? 'template0') + '"')
-    databaseName = name
+  let casePool:Pool|undefined
+  async function createDatabase(){
+    const url = localhostUrl(testPgUrl!)
+    adminPool = new Pool({ connectionString: url.toString(), max: 1, connectionTimeoutMillis: 3000 })
+    await withOfflineBootstrap(adminPool, async admin => {
+      const name = 'qa_commands_' + randomUUID().replaceAll('-', '')
+      await admin.query('CREATE DATABASE "' + name + '" TEMPLATE template0')
+      databaseName = name
+      url.pathname = '/' + name
+      // Only the disposable DDL session avoids a disk flush per breakpoint.
+      // The two competing application connections retain server defaults.
+      const ddl=new Pool({connectionString:url.toString(),max:1,options:'-c synchronous_commit=off'})
+      try { await applyMigrations(ddl) } finally { await ddl.end() }
+    })
+  }
 
-    url.pathname = '/' + name
-    mockPool = new Pool({ connectionString: url.toString(), max: 2, statement_timeout: 20_000 })
-    if(!templateName)await applyMigrations(mockPool)
+  async function seedCase(){
+    if(!databaseName)throw new Error('Missing disposable database')
+    const url=localhostUrl(testPgUrl!)
+    url.pathname='/'+databaseName
+    const suffix='-'+randomUUID().replaceAll('-','')
+    const pool=new Pool({ connectionString:url.toString(), max:2, statement_timeout:20_000 })
+    casePool=mockPool=pool
     process.env.DATABASE_APP_ROLE='app_user'
     process.env.NEXT_PUBLIC_BASE_DOMAIN='test'
-    configurePostgresFixture(mockPool,async()=>{
-      const client=await mockPool.connect()
+    // Every independent restaurant represents a distinct client. Keep the
+    // real challenge quota and use a stable documentation address per case.
+    const clientIp='192.0.2.'+(++caseNumber)
+    process.env.TRUSTED_PROXY_HOPS='1'
+    configurePostgresFixture(pool,async()=>{
+      const client=await pool.connect()
       const {rows}=await client.query<{pid:number}>('select pg_backend_pid() pid')
       return {
         release:()=>client.release(),
         async query(query:string|QueryConfig,values?:unknown[]){
+          // Negative control only. Restore the old locking join on the actual
+          // recheck with its original parameters, connection and RLS context.
+          const text=typeof query==='string'?query:query.text
+          if(unsafeReporter===rows[0].pid && /from "pos_offline_actions" inner join "pos_offline_reviews"[\s\S]*terminal_match_state/i.test(text)){
+            unsafeReporter=undefined
+            query=typeof query==='string'?text+' for update':{...query,text:text+' for update'}
+          }
           const result=await client.query(query,values)
           if(afterLock)await afterLock(typeof query==='string'?query:query.text,rows[0].pid,client)
           return result
         }
       }
-    })
-    const seeded=await seedRestaurantFixture(mockPool)
+    },suffix,clientIp)
+    const seeded=await seedRestaurantFixture(pool,suffix)
     login(seeded.cashier,seeded.a.tenantId)
     fixture=await commandsFor({...seeded,pg:mockPool})
+    const quota=await pool.query("select attempts from rate_limit_attempts where category='offline-challenge' and key=$1",[clientIp])
+    expect(quota.rows).toEqual([{attempts:2}])
+  }
+
+  async function endCase(){
+    afterLock=undefined
+    const pool=casePool
+    casePool=undefined
+    if(!pool)return
+    try {
+      const {closeAllPools}=await import('@/lib/db')
+      await closeAllPools()
+    } finally { await pool.end() }
   }
 
   async function teardown(){
     try {
-      // getDb caches the shared Drizzle instance across describe blocks.
-      const {closeAllPools}=await import('@/lib/db')
-      await closeAllPools()
-      await mockPool?.end()
-      if (databaseName) await adminPool.query('DROP DATABASE "' + databaseName + '"')
+      await endCase()
     } finally {
-      await adminPool?.end()
+      try {
+        if(databaseName)await adminPool.query('DROP DATABASE "' + databaseName + '"')
+      } finally {
+        databaseName=undefined
+        await adminPool?.end()
+      }
     }
+  }
+
+  async function setup(){
+    await createDatabase()
+    await seedCase()
   }
 
   async function waitForBlockedBackend(blocker: number, waiting?:RegExp) {
@@ -123,6 +139,60 @@ export function postgresRace(){
       await new Promise((resolve) => setTimeout(resolve, 25))
     }
     throw new Error('The second route never waited for ' + blocker)
+  }
+
+  // Pause the report after its first candidate read. A new bill is committed,
+  // then the recovery route holds its review while the report rechecks scope.
+  // Without the recheck the join locks the action and waits on this review.
+  async function reportDuringRecovery(report:()=>Promise<Response>,register:()=>Promise<()=>Promise<Response>>,unsafeJoin:boolean){
+    const discovered=Promise.withResolvers<void>()
+    const continueReport=Promise.withResolvers<void>()
+    const holdingReview=Promise.withResolvers<number>()
+    const continueRecovery=Promise.withResolvers<void>()
+    let reporter=0
+    afterLock=async(text,pid)=>{
+      if(!/from "pos_offline_actions"[\s\S]*terminal_match_state/i.test(text))return
+      afterLock=undefined
+      reporter=pid
+      discovered.resolve()
+      await continueReport.promise
+    }
+    const reporting=report()
+    let recovering:Promise<Response>|undefined
+    try{
+      await Promise.race([discovered.promise,reporting.then(()=>{throw Error('Report skipped discovery')})])
+      const recover=await register()
+      afterLock=async(text,pid)=>{
+        if(!/from "pos_offline_reviews"[\s\S]*for update/i.test(text))return
+        afterLock=undefined
+        holdingReview.resolve(pid)
+        await continueRecovery.promise
+      }
+      recovering=recover()
+      const reviewer=await Promise.race([holdingReview.promise,recovering.then(()=>{throw Error('Recovery missed review lock')})])
+      expect(reviewer).not.toBe(reporter)
+      if(unsafeJoin)unsafeReporter=reporter
+      continueReport.resolve()
+      const done=reporting.then(()=>true)
+      let blocked=false
+      const deadline=Date.now()+5000
+      while(!await Promise.race([done,new Promise<false>(resolve=>setTimeout(()=>resolve(false),20))])){
+        const {rows}=await adminPool.query('select $1::int=any(pg_blocking_pids($2)) as waiting',[reviewer,reporter])
+        if(rows[0].waiting){blocked=true;break}
+        if(Date.now()>deadline)throw Error('Report did not finish its candidate recheck')
+      }
+      // In the negative control this closes the action/review deadlock cycle.
+      continueRecovery.resolve()
+      const replies=await Promise.all([reporting,recovering])
+      expect(blocked).toBe(false)
+      return replies
+    }finally{
+      unsafeReporter=undefined
+      afterLock=undefined
+      continueReport.resolve()
+      continueRecovery.resolve()
+      await Promise.allSettled([reporting,recovering])
+    }
   }
 
   async function race(lock:RegExp,first:()=>Promise<Response>,second:()=>Promise<Response>,proof:{verify:()=>Promise<void>,waiting?:RegExp}){
@@ -181,5 +251,18 @@ export function postgresRace(){
       afterLock=undefined
     }
   }
-  return {setup,teardown,race,togetherAtReservation}
+  return {setup,teardown,race,reportDuringRecovery,togetherAtReservation,createDatabase,seedCase,endCase}
+}
+
+// One clean database per Jest file, never reused across invocations. Each
+// scenario has distinct tenant IDs, host names, installations and sessions.
+export function isolatedPostgresRaces(){
+  const {createDatabase,seedCase,endCase,teardown,race,reportDuringRecovery,togetherAtReservation}=postgresRace()
+  if(testPgUrl){
+    beforeAll(createDatabase,300_000)
+    beforeEach(seedCase,120_000)
+    afterEach(endCase,120_000)
+    afterAll(teardown,120_000)
+  }
+  return {race,reportDuringRecovery,togetherAtReservation}
 }

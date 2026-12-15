@@ -147,6 +147,14 @@ it('issues one bounded grant after actual ES256 registration and assertion, neve
    expect((await call(resolveGap,restore,{deviceId})).status).toBe(200)
    await denied(await current(data.grantId),403,'REGISTER_UNAVAILABLE')
    await denied(await call(download,{...base,...await prove(key,{deviceId,purpose:'prepare'})}),403,'REGISTER_UNAVAILABLE')
+   await f.pg.transaction(async tx=>{
+     await tx.query('update pos_offline_devices set active_generation_id=gen_random_uuid(),active_device_cap=8 where tenant_id=$1 and id=$2',[f.a.tenantId,deviceId])
+     await tx.query(`with buyer as (insert into customers(tenant_id,name) values ($1,'Original grant') returning id)
+       insert into pos_offline_credit_allocations(tenant_id,branch_id,device_id,generation_id,grant_id,customer_id,settings_revision,currency,customer_cap,device_cap,assigned_amount,assigned_by)
+       select d.tenant_id,d.branch_id,d.id,d.active_generation_id,$3,b.id,0,'KWD',5,8,5,d.enrolled_by
+       from pos_offline_devices d cross join buyer b where d.tenant_id=$1 and d.id=$2`,[f.a.tenantId,deviceId,data.grantId])
+   })
+   const reserved=async()=> (await f.pg.query('select state,released_amount,archived_by from pos_offline_credit_allocations where tenant_id=$1 and grant_id=$2',[f.a.tenantId,data.grantId])).rows
    const replaceProof=await prove(key,{deviceId,purpose:'credential_register',replace:credentialId})
    const nextClient=Buffer.from(JSON.stringify({type:'webauthn.create',origin,challenge:replaceProof.challenge}))
    const nextId=hash('replacement credential')
@@ -162,7 +170,9 @@ it('issues one bounded grant after actual ES256 registration and assertion, neve
    const renewedClient=Buffer.from(JSON.stringify({type:'webauthn.create',origin,challenge:renewed.challenge}))
    const newRegistration={...replaceBody,...renewed,wrapVerified:true,response:{...replaceBody.response,
      response:{...replaceBody.response.response,clientDataJSON:renewedClient.toString('base64url')}}}
+   expect(await reserved()).toEqual([{state:'active',released_amount:'0.000',archived_by:null}])
    expect((await call(register,newRegistration)).status).toBe(201)
+   expect(await reserved()).toEqual([{state:'released',released_amount:'5.000',archived_by:f.cashier}])
    const history=await f.pg.query('select version, revoked_at is null as active from pos_offline_credentials where tenant_id=$1 and device_id=$2 order by version',[f.a.tenantId,deviceId])
    expect(history.rows).toEqual([{version:1,active:false},{version:2,active:true}])
    expect((await f.pg.query('select id from pos_offline_grants where tenant_id=$1',[f.a.tenantId])).rows).toHaveLength(1)

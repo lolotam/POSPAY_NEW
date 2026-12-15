@@ -1205,6 +1205,13 @@
       "when": 1797326209983,
       "tag": "0171_offline_pos_devices",
       "breakpoints": true
+    },
+    {
+      "idx": 172,
+      "version": "7",
+      "when": 1797326924155,
+      "tag": "0172_offline_pos_credit",
+      "breakpoints": true
     }
   ]
 }

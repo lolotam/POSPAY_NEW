@@ -14,6 +14,9 @@ import ar from '../../../messages/ar/sales.json'
 type Decision=keyof typeof en.offlineReview.options
 type Totals={currency:string,confirmedAmount:string,unresolvedAmount:string}
 interface Row {
+ receivedAt:string,coverage?:{reference:string,from:string,to:string},
+ terminalId?:string,terminalBusinessDate?:string,terminalMethod?:string,terminalReference?:string,terminalReportEventId?:string,
+ flaggedAt?:string,terminalMatchState?:keyof typeof en.offlineReview.states,
  offlineReceiptNo?:string,invoiceNo?:string,confirmedAmount?:string,
  openingId?:string,closingEntryId?:string,originalAmount?:string,unresolvedAmount?:string,currency?:string,category?:string,
  id:string,actionId:string,reasonCode:string,original:object,confirmed?:{updatedAt?:string},revision:number,
@@ -22,6 +25,8 @@ interface Row {
 const touch='min-h-[44px] min-w-[44px] rounded border px-3 text-sm'
 export function OfflineReview({branchId,locale}:{branchId:string,locale:string}){
  const t=(locale==='ar'?ar:en).offlineReview
+ const [authorized,setAuthorized]=useState("")
+ const [terminalReference,setTerminalReference]=useState('')
  const [mode,setMode]=useState('')
  const [totals,setTotals]=useState<Totals[]>([])
  const [rows,show]=useState<Row[]>([])
@@ -33,25 +38,46 @@ export function OfflineReview({branchId,locale}:{branchId:string,locale:string})
    const controller=new AbortController()
    const load=async()=>{
      try{
-       const res=await fetch('/api/pos/offline/'+mode+'?branchId='+branchId,{cache:'no-store',signal:controller.signal})
-       if(!res.ok)throw Error()
-       const data=await res.json()
-       if(!controller.signal.aborted){show(data.results);setTotals(data.totals??[]);fail(false)}
+       const query=new URLSearchParams({branchId})
+       if(terminalReference.trim())query.set('terminalReference',terminalReference.trim())
+       const results:Row[]=[]
+       do{
+         const res=await fetch('/api/pos/offline/'+mode+'?'+query,{cache:'no-store',signal:controller.signal})
+         if(!res.ok)throw Error()
+         const data=await res.json()
+         results.push(...data.results)
+         if(controller.signal.aborted)return
+         if(!data.nextCursor){
+           show(results);setTotals(data.totals??[]);fail(false);setAuthorized(branchId)
+           break
+         }
+         query.set('cursor',data.nextCursor)
+       }while(!controller.signal.aborted)
      }catch{if(!controller.signal.aborted){show([]);setTotals([]);fail(true)}}
    }
    window.addEventListener('focus',load)
    void load()
    return ()=>{controller.abort();window.removeEventListener('focus',load)}
- },[branchId,mode,reload])
+ },[branchId,mode,reload,terminalReference])
  return <div data-testid="offline-review" className="min-w-0 overflow-y-auto max-h-[50dvh]">
    {['reviews','audit'].map(m=><Button className={touch} key={m} onClick={()=>{show([]);setTotals([]);setMode(m===mode?'':m)}}>{m==='reviews'?t.title:t.audit}</Button>)}
+   {mode&&<Input className={touch+' w-full my-2'} value={terminalReference} aria-label={t.terminalReference}
+     placeholder={t.terminalReference} maxLength={255} onValueChange={value=>{show([]);setTotals([]);setTerminalReference(value)}}/>}
+   {mode==='reviews'&&authorized===branchId&&!terminalReference&&<ReportForm key={branchId} rows={rows} branchId={branchId} locale={locale}
+     done={()=>{show([]);refresh(n=>n+1)}} failed={()=>fail(true)}/>}
    {mode&&error&&<p role="alert">{t.failed}</p>}
    {mode==='audit'&&totals.map(total=><div key={total.currency} className="flex flex-wrap gap-2 p-2">
      <span>{m.posted} <bdi>{total.confirmedAmount} {total.currency}</bdi></span>
      <span>{m.outstanding} <bdi>{total.unresolvedAmount} {total.currency}</bdi></span>
    </div>)}
    {rows.map(row=><section key={row.actionId??row.id} className="space-y-2 border-t p-2">
-     <h3>{offlineReason(locale,row.reasonCode)??row.outcome}</h3>
+     <h3>{row.terminalMatchState?t.states[row.terminalMatchState]:offlineReason(locale,row.reasonCode)??row.outcome}</h3>
+     {row.terminalId&&<div className="flex flex-wrap gap-2 break-all">
+       {row.coverage&&<bdi>{row.coverage.reference} {row.coverage.from} - {row.coverage.to}</bdi>}
+       {row.flaggedAt&&<strong role="status">{t.flagged}</strong>}
+       <bdi>{row.terminalId}</bdi><bdi>{row.terminalBusinessDate}</bdi><bdi>{row.terminalMethod}</bdi>
+       {row.terminalReference&&<bdi>{row.terminalReference}</bdi>}
+     </div>}
      {row.events?.filter(e=>e.eventType==='handoff').map(({details},i)=>
        <p key={i}><bdi>{handoffRecord(details)}</bdi> {details.disposition&&(locale==='ar'?arabic:english).offlineKitchen[details.disposition]}</p>)}
      {row.events?.filter(e=>e.eventType==='price').map(({details},index)=>
@@ -90,14 +116,21 @@ function ReviewForm({row,locale,onDone,onError}:{row:Row,locale:string,onDone:()
  const [evidence,setEvidence]=useState('')
  const [reference,setReference]=useState('')
  const [amount,setAmount]=useState('')
+ const [approvalCode,setCode]=useState('')
  const [target,setTarget]=useState('')
  const [retry,remember]=useState<{body:string,id:string}>()
  async function decide(row:Row,choice:Decision){
    const disposition=choice==='refund'||choice==='original_settlement'
-   const preparation=['cash_received','no_cash','still_uncertain'].includes(choice)
+   const preparation=['terminal_operated','cash_received','no_cash','still_uncertain'].includes(choice)
    const reconcile=choice==='reconcile_late_sale'
-   const route=reconcile?'reconcile-late-sale':disposition?'money-disposition':preparation?'resolve-preparation':choice==='reject'||choice==='approve'?choice:'resolve'
-   const data=reconcile?{expectedReviewVersion:String(row.revision),chainDigest:row.chainDigest,reason,openingEntryId:row.openingId,
+   const terminal=choice==='verify_payment'
+   const route=terminal?'verify-payment':reconcile?'reconcile-late-sale':disposition?'money-disposition':preparation?'resolve-preparation':choice==='reject'||choice==='approve'?choice:'resolve'
+   const data=choice==='terminal_operated'?{decision:choice,reason,actionId:row.actionId,expectedReviewVersion:String(row.revision),evidence,
+     knownTerminalFacts:(!reference||!amount)&&(reference||amount||approvalCode)?
+       {reference:reference||undefined,amount:amount||undefined,approvalCode:approvalCode||undefined}:undefined,
+     terminalCapture:reference&&amount?{reference,method:row.terminalMethod,currency:row.currency,businessDate:row.terminalBusinessDate,terminalId:row.terminalId,
+       amount,approvalShown:!!approvalCode,approvalCode:approvalCode||undefined}:undefined}:terminal?{reason,expectedReviewVersion:String(row.revision),reportEventId:row.terminalReportEventId,
+     method:row.terminalMethod,reference:row.terminalReference,amount:row.originalAmount,currency:row.currency,outcome:row.terminalMatchState==='matched_approved'?'approved':'declined'}:reconcile?{expectedReviewVersion:String(row.revision),chainDigest:row.chainDigest,reason,openingEntryId:row.openingId,
      closingEntryId:row.closingEntryId,currency:row.currency,evidenceReference:evidence,cashAlreadyCounted:counted,cashReceivedSeparately:separate}:{...(disposition||preparation?{actionId:row.actionId,amount:disposition?amount:row.unresolvedAmount,currency:row.currency,evidence,referenceId:disposition?reference:undefined}:{}),decision:choice,expectedReviewVersion:String(row.revision),chainDigest:row.chainDigest??undefined,reason,
      expectedUpdatedAt:row.confirmed?.updatedAt,targetOpeningId:choice==='transfer'?target:undefined,
      association:choice==='correct_association'?{tableId:target}:undefined}
@@ -118,15 +151,80 @@ function ReviewForm({row,locale,onDone,onError}:{row:Row,locale:string,onDone:()
          <Input className={touch} value={counted} onValueChange={setCounted} aria-label={late.counted} placeholder={late.counted} inputMode="decimal"/>
          <Input className={touch} value={separate} onValueChange={setSeparate} aria-label={late.separate} placeholder={late.separate} inputMode="decimal"/>
        </>}
-       {row.originalAmount&&<Input className={touch} value={evidence} onValueChange={setEvidence} aria-label={isLate?late.reference:m.evidence} placeholder={isLate?late.reference:m.evidence}/>}
+       {row.originalAmount&&!row.terminalId&&<Input className={touch} value={evidence} onValueChange={setEvidence} aria-label={isLate?late.reference:m.evidence} placeholder={isLate?late.reference:m.evidence}/>}
+       {row.decisions.includes('terminal_operated')&&<div className="grid gap-2">
+         <p>{t.recoveryHint}</p>
+         {(['operator','merchant_copy','terminal_log'] as const).map(key=><Button key={key} className={touch} aria-pressed={key===evidence} onClick={()=>setEvidence(key)}>{t[key]}</Button>)}
+         <Input className={touch} value={reference} onValueChange={setReference} aria-label={t.terminalReference} placeholder={t.terminalReference}/>
+         <Input className={touch} value={amount} onValueChange={setAmount} aria-label={t.amount} placeholder={t.amount} inputMode="decimal"/>
+         <Input className={touch} value={approvalCode} onValueChange={setCode} aria-label={t.code} placeholder={t.code}/>
+       </div>}
        {row.decisions.includes('refund')&&<>
          <Input className={touch} value={reference} onValueChange={setReference} aria-label={m.reference} placeholder={m.reference}/>
          <Input className={touch} value={amount} onValueChange={setAmount} aria-label={m.amount} placeholder={m.amount} inputMode="decimal"/>
      </>}
        {row.decisions.map(choice=><Button key={choice} className={touch} disabled={busy||!reason.trim()||
+         (choice==='terminal_operated'&&!evidence)||
          (choice==='reconcile_late_sale'&&(!evidence.trim()||!counted.trim()||!separate.trim()||!row.openingId||!row.closingEntryId))||
          (['no_cash','cash_received','still_uncertain','refund','original_settlement'].includes(choice)&&!evidence.trim())||
          (['refund','original_settlement'].includes(choice)&&(!reference||!amount))||
-         ((choice==='transfer'||choice==='correct_association')&&!target)} onClick={()=>decide(row,choice)}>{t.options[choice]}</Button>)}
+         ((choice==='transfer'||choice==='correct_association')&&!target)} onClick={()=>decide(row,choice)}>{choice==='verify_payment'&&row.terminalMatchState==='matched_approved'?t.settleApproved:t.options[choice]}</Button>)}
+ </>
+}
+
+const reportFields=['terminalId','businessDate','reportReference','coverageFrom','coverageTo','reason'] as const
+type ReportLine={reference:string,method:string,currency:string,amount:string,outcome:string}
+function ReportForm({rows,branchId,locale,done,failed}:{rows:Row[],branchId:string,locale:string,done:()=>void,failed:()=>void}){
+ const t=(locale==='ar'?ar:en).offlineReview
+ const [open,toggle]=useState(false)
+ const [fields,change]=useState({terminalId:'',businessDate:'',reportReference:'',coverageFrom:'',coverageTo:'',reason:''})
+ const [entries,replace]=useState<ReportLine[]>([])
+ const [busy,working]=useState(false)
+ const [retry,remember]=useState<{key:string,id:string}>()
+ const start=Date.parse(fields.coverageFrom), end=Date.parse(fields.coverageTo)
+ const reviews=rows.filter(row=>row.terminalId===fields.terminalId.trim().toUpperCase()&&row.terminalBusinessDate===fields.businessDate&&
+   ['awaiting_report','unmatched','inconsistent'].includes(row.terminalMatchState??'')&&
+   Date.parse(row.receivedAt)>=start-300000&&Date.parse(row.receivedAt)<end+300000)
+   .map(row=>({reviewId:row.id,expectedReviewVersion:String(row.revision)}))
+ function update(index:number,patch:Partial<ReportLine>){
+   replace(entries.map((entry,i)=>i===index?{...entry,...patch}:entry))
+ }
+ async function confirm(){
+   const data={branchId,...fields,entries,reviews,completeCoverageConfirmed:true}
+   const key=JSON.stringify(data)
+   const id=retry?.key===key?retry.id:crypto.randomUUID()
+   working(true);remember({key,id})
+   try{
+     const res=await fetch('/api/pos/offline/terminal-reports',{method:'POST',headers:{'Content-Type':'application/json'},
+       body:JSON.stringify({...data,decisionId:id})})
+     if(!res.ok)throw Error()
+     toggle(false);replace([]);change({...fields,reportReference:'',reason:''});done()
+   }catch{failed()}finally{working(false)}
+ }
+ return <>
+   <Button className={touch} aria-expanded={open} onClick={()=>toggle(!open)}>{t.reviewReport}</Button>
+   {open&&<fieldset disabled={busy} className="grid gap-2 py-2">
+     <p>{t.reportHint}</p>
+     {reportFields.map(key=><label key={key}>{t[key]}
+       <Input className={touch+' w-full'} dir="auto" aria-label={t[key]} value={fields[key]}
+         placeholder={key.startsWith('coverage')?'2026-12-12T00:00:00+03:00':key==='businessDate'?'2026-12-12':undefined}
+         onValueChange={value=>change({...fields,[key]:value})}/>
+     </label>)}
+     {entries.map((entry,i)=><div key={i} className="flex flex-wrap gap-2 border-t pt-2">
+       {(['reference','amount','currency'] as const).map(key=>{
+         const label=key==='reference'?t.terminalReference:t[key]
+         return <Input key={key} className={touch} value={entry[key]} aria-label={label} placeholder={label}
+           onValueChange={value=>update(i,{[key]:key==='currency'?value.toUpperCase():value})}/>
+       })}
+       {(['card','knet'] as const).map(method=><Button key={method} className={touch} aria-pressed={entry.method===method}
+         onClick={()=>update(i,{method})}>{method.toUpperCase()}</Button>)}
+       {(['approved','declined'] as const).map(outcome=><Button key={outcome} className={touch} aria-pressed={entry.outcome===outcome}
+         onClick={()=>update(i,{outcome})}>{t[outcome]}</Button>)}
+       <Button className={touch} onClick={()=>replace(entries.filter((_,index)=>i!==index))}>{t.removeEntry}</Button>
+     </div>)}
+     <Button className={touch} onClick={()=>replace([...entries,{reference:'',amount:'',currency:'',method:'',outcome:''}])}>{t.addEntry}</Button>
+     <Button className={touch} disabled={busy||!(start<end)||reportFields.some(k=>!fields[k].trim())||
+       entries.some(entry=>Object.values(entry).some(v=>!v.trim()))} onClick={confirm}>{t.submitReport}</Button>
+   </fieldset>}
  </>
 }

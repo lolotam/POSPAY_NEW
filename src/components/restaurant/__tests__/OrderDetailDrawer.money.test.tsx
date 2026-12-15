@@ -120,6 +120,20 @@ afterEach(() => {
 })
 
 describe('The money of the lines of the order drawer (station 2.7d)', () => {
+  it('hides collection while an offline payment is protected', async () => {
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({
+      ...ORDER, status: 'closed', pendingOfflineActionId: 'protected',
+    }) } as Response)
+    renderWithIntl(
+      <CompanyContextProvider value={SAR_COMPANY}>
+        <OrderDetailDrawer orderId="order-1" isOpen onClose={jest.fn()} />
+      </CompanyContextProvider>,
+      { locale: 'en' },
+    )
+    expect(await screen.findByText('Payment under review. Do not collect again.')).toBeVisible()
+    expect(screen.queryByRole('button', {name: /complete order/i})).toBeNull()
+  })
+
   it('reads the line the way the route of the order items reads it', async () => {
     renderWithIntl(
       <CompanyContextProvider value={SAR_COMPANY}>

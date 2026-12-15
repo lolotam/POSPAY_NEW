@@ -1,3 +1,4 @@
+import {lockTerminal} from './terminal'
 import {lockCashIdentities,lockBatchOpenings} from './cash-guard'
 import {disposable} from '@/lib/pos/offline/disposal'
 import {consumeRateLimitAttempt} from '@/lib/auth/rate-limit'
@@ -140,6 +141,8 @@ export async function intake(request:Request,mode:'issue'|'upload'|'ack',access:
      if(!ticket||ticket.expiresAt.getTime()<=Date.now()||ticket.challengeDigest!==digest(input.challenge)||
        canonical(ticket.binding)!==canonical({...routing,requestDigest}))return fail()
      await db.update(challenges).set({consumedAt:new Date()}).where(where)
+     const terminals=[...commands.values()].filter(cmd=>cmd.operation==='payment.verify').map(cmd=>String(cmd.body.terminalId))
+     for(const id of [...new Set(terminals)].sort())await lockTerminal(ctx,id)
      // Claim actions under the device and cash locks before any hold can bind a bill.
      const reserved=new Map<typeof input.items[number],Awaited<ReturnType<typeof reserve>>>()
      for(const [item,cmd] of commands){

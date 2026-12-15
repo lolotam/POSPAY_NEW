@@ -97,7 +97,7 @@ export async function reconcileLate(c:Context,request:Request,params:Record<stri
      version=(item.result as {updatedAt:string}).updatedAt
      continue
    }
-   if(item.state==='resolved'||item.operation==='sale.create'||item.operation==='order.complete')return fail(409)
+   if(item.state==='resolved'||item.operation==='payment.verify'||item.operation==='sale.create'||item.operation==='order.complete')return fail(409)
    const proof=await historical(c,cmd)
    const result=cmd.operation==='kitchen.send'||cmd.operation==='kitchen.handoff'?
      await kitchenWrite(c,cmd,item,id,version,{historicalCashier:row.userId}):

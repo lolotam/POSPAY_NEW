@@ -96,7 +96,8 @@ export async function unlockPrepared(row:Prepared){
     if(grant.allowedActions?.includes('order.create')){
       const {tenantId,userId,deviceId,activityId,branchId,posProfileId,installationId,snapshotId,grantId}=row
       const {shift,company,bills,menu,links,tables,prices,rules}=data.content
-      const q:QueueContext={receiptPrefix:data.content.receiptPrefix,cashEnabled:data.content.payments?.some((p:{method:string})=>p.method==='cash'),scope:{tenantId,userId,deviceId,activityId,branchId,posProfileId},installationId,snapshotId,grantId,
+      const q:QueueContext={terminalMethods:data.content.payments?.map((p:{method:string})=>p.method),
+        receiptPrefix:data.content.receiptPrefix,cashEnabled:data.content.payments?.some((p:{method:string})=>p.method==='cash'),scope:{tenantId,userId,deviceId,activityId,branchId,posProfileId},installationId,snapshotId,grantId,
         grant:data.grant,check,key,signingKey:stored,recovery:data.recovery,recoveryId:data.recoveryId,
         evidence:{prices,manifest:data.manifest},openingId:shift.openingEntryId,warehouseId:shift.warehouseId,
         allowedActions:grant.allowedActions,membershipId:grant.membershipId}

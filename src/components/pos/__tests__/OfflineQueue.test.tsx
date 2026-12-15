@@ -27,3 +27,12 @@ it('counts protected money once and distinguishes it from an ordinary upload',()
  expect(screen.getByText(/4.750 KWD/)).toBeVisible()
  expect(screen.getByText('Verify cash collection')).toBeVisible()
 })
+
+it('keeps unverified terminal attempts and original references visible after reload',()=>{
+ const action={operation:'payment.verify',actionId:'try1',clientOrderId:'order',state:'prepared_uncertain',capturedAt:'2026-12-14T00:00:00Z',body:{amount:'2.500',currency:'KWD'}}
+ const view=render(<OfflineQueue locale="en" actions={[action]} retry={jest.fn()}/>)
+ expect(screen.getByText(/Unverified.*try1.*2.500 KWD/)).toBeVisible()
+ const captured={...action,state:'conflict',capture:{reference:'000077',amount:'2.500',currency:'KWD'}}
+ view.rerender(<OfflineQueue locale="en" actions={[captured]} retry={jest.fn()}/>)
+ expect(screen.getByText(/Unverified.*000077/)).toBeVisible()
+})

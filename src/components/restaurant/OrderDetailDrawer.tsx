@@ -71,6 +71,7 @@ interface Order extends OrderDocuments {
    * invoice that is not paid: the balance stays here, and the drawer
    * collects it.
    */
+  pendingOfflineActionId?:string|null
   paid?:boolean
   saleId?:string|null
   canOpenPos?:boolean
@@ -124,6 +125,7 @@ export function OrderDetailDrawer({
   const t = useTranslations('restaurant')
   const tPos = useTranslations('pos')
   const tSales = useTranslations('sales')
+  const offlinePayment = useTranslations('posCheckout.offlineCash')
   const { currency } = useCurrency()
   const orderTypeLabels: Record<string, string> = {
     dine_in: tPos('orderType.dineIn'),
@@ -392,7 +394,7 @@ export function OrderDetailDrawer({
 
   // Complete order (finalize payment) with the tenders the cashier chose (B9).
   async function handleCompleteOrder(tenders: { method: string; amount: string }[]) {
-    if (!order || (!order.paid && order.status !== 'closed' && !isCompletedWithBalance)) return
+    if (!order || order.pendingOfflineActionId || (!order.paid && order.status !== 'closed' && !isCompletedWithBalance)) return
 
     setProcessingAction(true)
     try {
@@ -513,7 +515,9 @@ export function OrderDetailDrawer({
         }
         size="lg"
         footer={
-          order && (isCompletedWithBalance ? (
+          order && (order.pendingOfflineActionId ? (
+            <p role="status">{offlinePayment('protected')}</p>
+          ) : isCompletedWithBalance ? (
             // B9/R2 (HIGH-1): a table that was completed and still owes money
             // can be collected from the drawer: the balance of its invoice is
             // what the cashier settles.
@@ -856,7 +860,7 @@ export function OrderDetailDrawer({
 
       {/* The tenders of the bill (B9): the cashier chooses how the guest pays. */}
       <OrderSettleDialog
-        open={showSettleDialog && (isClosed || isCompletedWithBalance)}
+        open={showSettleDialog && !order?.pendingOfflineActionId && (isClosed || isCompletedWithBalance)}
         onOpenChange={setShowSettleDialog}
         total={settleTotal}
         currency={currency}

@@ -81,7 +81,7 @@ export async function record(db:IDBDatabase,q:QueueContext,rows:Result[],manifes
  if(rows.some(r=>['confirmed','replayed'].includes(r.outcome))){
    const saved=await restore(db,q)
    for(const r of rows){
-     const payment=saved.actions.find(a=>a.actionId===r.actionId&&a.operation==='sale.create'&&a.state!=='confirmed')
+     const payment=saved.actions.find(a=>a.actionId===r.actionId&&(a.operation==='sale.create'||a.operation==='payment.verify')&&a.state!=='confirmed')
      if(!payment||!['confirmed','replayed'].includes(r.outcome))continue
      const bill=saved.bills.find(b=>(b.paymentId??b.tail)===payment.actionId)
      if(!bill||!r.saleId||!r.restaurantOrderId||!r.updatedAt||!Number.isFinite(Date.parse(r.updatedAt))||

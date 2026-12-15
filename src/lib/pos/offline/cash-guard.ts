@@ -36,7 +36,7 @@ export async function lockReviewIdentity(db:TenantDb,tenantId:string,reviewId:st
 // Caller already authenticated the branch of the installation, including protected intake.
 export async function bindCashGuard(db:TenantDb,tenantId:string,branchId:string,clientOrderId:string){
  const [row]=await db.select().from(posOfflineActions).where(and(eq(posOfflineActions.tenantId,tenantId),
-   eq(posOfflineActions.branchId,branchId),eq(posOfflineActions.clientOrderId,clientOrderId),eq(posOfflineActions.operation,'sale.create'),
+   eq(posOfflineActions.branchId,branchId),eq(posOfflineActions.clientOrderId,clientOrderId),inArray(posOfflineActions.operation,['sale.create','payment.verify']),
    inArray(posOfflineActions.state,['prepared_uncertain','conflict','quarantined']))).orderBy(asc(posOfflineActions.receivedAt)).limit(1)
  if(!row)return
  const cmd=row.requestBody as PreparedCommand

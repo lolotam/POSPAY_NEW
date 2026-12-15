@@ -10,8 +10,9 @@ import {scopeOf,requireBranchAccess} from '@/lib/branches/scope'
 import {requirePermission} from '@/lib/auth/roles'
 import {posOfflineReviews,posOfflineActions,posOfflineActionEvents,posOpeningEntries,restaurantOrders,restaurantOrderItems} from '@/lib/db/schema'
 import {validateBody,validateParams,validateSearchParams} from '@/lib/validation/helpers'
-import {reviewParams,reviewQuery,decision,type PreparedCommand} from '@/lib/validation/schemas/offline-pos'
+import {terminalDecision,reviewParams,reviewQuery,decision,type PreparedCommand} from '@/lib/validation/schemas/offline-pos'
 import {canonical} from './queue'
+import {validCap} from './credit'
 import {actionWhere,resolveDependent,kitchenWrite,archivedCommand} from './replay'
 import {audit,digest,fail,profile,type Context} from './device'
 import {historical} from './pricing'
@@ -62,7 +63,7 @@ async function reconcile(authenticatedReviewer:Context,row:Action,approvedDecisi
 async function hasProtectedCash(c:Context,row:Action){
  const [pending]=await c.db.select({id:actions.id}).from(actions).where(and(
    eq(actions.tenantId,c.tenantId),eq(actions.branchId,row.branchId),
-   eq(actions.clientOrderId,row.clientOrderId),eq(actions.operation,'sale.create'),
+   eq(actions.clientOrderId,row.clientOrderId),inArray(actions.operation,['sale.create','payment.verify']),
    sql`${actions.state} <> 'resolved'`)).limit(1)
  return !!pending
 }
@@ -81,7 +82,7 @@ export async function lookup(c:Context,request:Request,history=false,reviewId?:s
  manager(c)
  const parsed=validateSearchParams(request,reviewQuery)
  if(!parsed.success)return parsed.response
- const {limit,cursor,branchId,deviceId,userId,category,state,from,to,openingId,receipt,clientOrderId}=parsed.data
+ const {limit,cursor,branchId,deviceId,userId,category,state,from,to,openingId,receipt,clientOrderId,terminalReference}=parsed.data
  const {db,tenantId}=c
  let branch=branchId
  if(reviewId){
@@ -93,6 +94,7 @@ export async function lookup(c:Context,request:Request,history=false,reviewId?:s
  requireBranchAccess(scopeOf(c.session),branch)
  const join=and(eq(reviews.tenantId,tenantId),eq(reviews.branchId,branch),eq(reviews.actionId,actions.id))
  const where=and(eq(actions.tenantId,tenantId),eq(actions.branchId,branch),
+   terminalReference?eq(actions.terminalReferenceNormalized,terminalReference):undefined,
    clientOrderId?eq(actions.clientOrderId,clientOrderId):undefined,
    receipt?sql`(${actions.offlineReceiptNo}=${receipt} or exists (select 1 from sales invoice
      where invoice.tenant_id=${tenantId} and invoice.branch_id=${branch} and invoice.id=${actions.saleId}
@@ -102,13 +104,13 @@ export async function lookup(c:Context,request:Request,history=false,reviewId?:s
    userId?eq(actions.userId,userId):undefined,deviceId?eq(actions.deviceId,deviceId):undefined,
    openingId?eq(actions.posOpeningEntryId,openingId):undefined,from?gte(actions.receivedAt,new Date(from)):undefined,to?lte(actions.receivedAt,new Date(to)):undefined)
  const [all]=await db.select({total:count()}).from(actions).leftJoin(reviews,join).where(where)
- // One sale.create per immutable receipt, excluding linked completions. Sum
+ // One original financial action per attempt, excluding linked completions. Sum
  // before pagination and without joining the one-to-many event history.
  const totals=history?await db.select({currency:actions.currency,
    confirmedAmount:sql<string>`coalesce(sum(${actions.amount}) filter (where ${actions.saleId} is not null),0.000)::text`,
    unresolvedAmount:sql<string>`sum(coalesce(${reviews.unresolvedAmount},
      case when ${actions.saleId} is null then ${actions.amount} else 0.000 end))::text`
- }).from(actions).leftJoin(reviews,join).where(and(where,eq(actions.operation,'sale.create')))
+ }).from(actions).leftJoin(reviews,join).where(and(where,inArray(actions.operation,['sale.create','payment.verify'])))
    .groupBy(actions.currency).orderBy(actions.currency):undefined
  const page=cursor?sql`(${actions.receivedAt},${actions.id}) > (select received_at,id from pos_offline_actions where tenant_id=${tenantId} and branch_id=${branch} and id=${cursor})`:undefined
  // Drizzle uses the first joined column to detect a missing row. Money is nullable on unpaid reviews.
@@ -118,6 +120,9 @@ export async function lookup(c:Context,request:Request,history=false,reviewId?:s
  const visible=rows.slice(0,limit)
  const logs=visible.length?await db.select().from(events).where(and(eq(events.tenantId,tenantId),eq(events.branchId,branch),
    inArray(events.actionId,visible.map(v=>v.action.id)))).orderBy(asc(events.recordedAt),asc(events.id)):[]
+ const reportIds=visible.flatMap(({action})=>action.terminalReportEventId?[action.terminalReportEventId]:[])
+ const reports=reportIds.length?await db.select({id:events.id,reference:events.reportReference,from:events.coverageFrom,to:events.coverageTo})
+   .from(events).where(and(eq(events.tenantId,tenantId),eq(events.branchId,branch),inArray(events.id,reportIds))):[]
  const results=[]
  for(const {action,review} of visible){
    const decisions=['reject']
@@ -132,6 +137,11 @@ export async function lookup(c:Context,request:Request,history=false,reviewId?:s
      else if(closing)decisions.push('reconcile_late_sale')
      else if(review?.category==='quarantine')decisions.push('approve')
      else if(!requirePermission(c.session,'processReturns'))decisions.push('refund','original_settlement')
+   }else if(action.operation==='payment.verify'){
+     decisions.length=0
+     if(!action.terminalReference)decisions.push('terminal_operated')
+     if(action.terminalMatchState==='matched_declined'||(action.terminalMatchState==='matched_approved'&&
+        (action.requestBody as PreparedCommand).body.request))decisions.push('verify_payment')
    }else if(action.operation==='order.complete')decisions.length=0
    else if(review?.category==='quarantine')decisions.push('approve')
    else if(review?.reasonCode==='Shift closed'){
@@ -144,8 +154,11 @@ export async function lookup(c:Context,request:Request,history=false,reviewId?:s
    results.push({...review,actionId:action.id,deviceId:action.deviceId,userId:action.userId,openingId:action.posOpeningEntryId,
      clientOrderId:action.clientOrderId,restaurantOrderId:action.restaurantOrderId,operation:action.operation,outcome:action.state,
      closingEntryId:closing?.id,offlineReceiptNo:action.offlineReceiptNo,invoiceNo:(action.result as {invoiceNo?:string})?.invoiceNo,
-     originalAmount:action.amount,currency:action.currency,confirmedAt:action.confirmedAt,
-     confirmedAmount:action.operation==='sale.create'&&action.saleId?action.amount:null,
+     coverage:reports.find(r=>r.id===action.terminalReportEventId),terminalId:action.terminalId,terminalReference:action.terminalReference,terminalMethod:action.terminalMethod,
+     terminalBusinessDate:action.terminalBusinessDate,terminalMatchState:action.terminalMatchState,
+     terminalReportEventId:action.terminalReportEventId,terminalMatchedAt:action.terminalMatchedAt,terminalMatchedBy:action.terminalMatchedBy,
+     originalAmount:action.operation==='payment.verify'?(action.requestBody as PreparedCommand).body.amount??action.amount:action.amount,currency:action.currency,confirmedAt:action.confirmedAt,
+     confirmedAmount:['sale.create','payment.verify'].includes(action.operation)&&action.saleId?action.amount:null,
      unresolvedAmount:review?.unresolvedAmount??(action.operation==='sale.create'?(action.saleId?'0.000':action.amount):null),
      receivedAt:action.receivedAt,capturedAt:action.capturedAt,original:(action.requestBody as PreparedCommand).body,
      confirmed:await comparison(c,action),events:logs.filter(e=>e.actionId===action.id),decisions:review&&review.state!=='resolved'?decisions:[]})
@@ -162,7 +175,8 @@ export async function decide(c:Context,request:Request,params:Record<string,stri
  const input=parsed.data
  const money=kind==='money-disposition'||kind==='resolve-preparation'
  const choice=kind==='resolve'||money?input.decision:kind
- if(money&&(!choice||!(kind==='resolve-preparation'?['no_cash','cash_received','still_uncertain']:['refund','original_settlement']).includes(choice)))return fail(400)
+ if(money&&(!choice||!(kind==='resolve-preparation'?['no_cash','cash_received','still_uncertain','terminal_operated']:['refund','original_settlement']).includes(choice)))return fail(400)
+ if((choice==='terminal_operated'&&kind!=='resolve-preparation')||((input.terminalCapture||input.knownTerminalFacts)&&choice!=='terminal_operated'))return fail(400)
  if(!money&&choice&&['no_cash','cash_received','still_uncertain','refund','original_settlement'].includes(choice))return fail(400)
  if(!choice||!money&&kind!=='resolve'&&input.decision&&input.decision!==kind||kind==='resolve'&&choice==='approve')return fail(400)
  const {reviewId}=path.data
@@ -180,8 +194,30 @@ export async function decide(c:Context,request:Request,params:Record<string,stri
  if((review.state!=='open'&&!(money&&review.state==='awaiting_money_disposition'))||String(review.revision)!==input.expectedReviewVersion)return fail(409)
  const [row]=await db.select().from(actions).where(actionWhere(c,actionId)).for('update')
  if(!row||row.branchId!==branchId)return fail(404)
+ if(choice==='terminal_operated'){
+   const capture=input.terminalCapture
+   const knownTerminalFacts=input.knownTerminalFacts
+   if(knownTerminalFacts&&(capture||!Object.keys(knownTerminalFacts).length||
+      (knownTerminalFacts.amount&&!validCap(row.currency??'',knownTerminalFacts.amount))))return fail(422)
+   if(row.operation!=='payment.verify'||row.terminalReference||row.saleId||input.actionId!==actionId||
+      !input.evidence||!['terminal_log','operator','merchant_copy'].includes(input.evidence)||
+      (row.requestBody as PreparedCommand).capture)return fail(409)
+   if(capture&&(capture.method!==row.terminalMethod||capture.terminalId!==row.terminalId||
+      capture.currency!==row.currency||capture.businessDate!==row.terminalBusinessDate))return fail(422)
+   // The original signed request is immutable. Only fill an absent search key once.
+   if(capture)await db.update(posOfflineActions).set({terminalReference:capture.reference,
+     terminalReferenceNormalized:capture.reference.toUpperCase()}).where(and(actionWhere(c,actionId),eq(actions.branchId,branchId)))
+   const revision=review.revision+1
+   const output={reviewId,revision,requiresReport:true,complete:!!capture}
+   await db.update(posOfflineReviews).set({revision,updatedAt:new Date(),flaggedAt:review.flaggedAt??new Date(),
+     confirmedSnapshot:{terminalCapture:capture??null,knownTerminalFacts}}).where(and(clause,eq(reviews.branchId,branchId)))
+   await db.insert(posOfflineActionEvents).values({tenantId,branchId,actionId,reviewId,reviewRevision:revision,
+     actorUserId:userId,eventType:'terminal_recovery',decisionId:input.decisionId,decisionHash:hash,decisionResult:output,
+     details:{source:input.evidence,reason:input.reason,knownTerminalFacts,capture:capture??null}})
+   return NextResponse.json(output)
+ }
  if(row.operation==='sale.create'&&(money||choice==='reject'||choice==='approve'))return financial(c,review,row,input,choice as MoneyChoice,hash)
- if(money||row.operation==='sale.create'||row.operation==='order.complete')return fail(409,'FINANCIAL_REVIEW_REQUIRED')
+ if(money||row.operation==='payment.verify'||row.operation==='sale.create'||row.operation==='order.complete')return fail(409,'FINANCIAL_REVIEW_REQUIRED')
  if(review.reasonCode==='Shift closed'){
    if(await hasProtectedCash(c,row))return fail(409,'FINANCIAL_REVIEW_REQUIRED')
  }
@@ -334,7 +370,7 @@ async function financial(c:Context,review:Review,row:Action,input:MoneyDecision,
      result:result??output}).where(actionWhere(c,row.id))
    if(order?.pendingOfflineActionId===row.id&&!result){
      const [next]=await db.select().from(actions).where(and(eq(actions.tenantId,tenantId),eq(actions.branchId,branchId),
-       eq(actions.clientOrderId,row.clientOrderId),eq(actions.operation,'sale.create'),
+       eq(actions.clientOrderId,row.clientOrderId),inArray(actions.operation,['sale.create','payment.verify']),
        inArray(actions.state,['prepared_uncertain','conflict','quarantined','blocked']))).orderBy(asc(actions.receivedAt)).limit(1)
      if(next)await db.update(posOfflineActions).set({restaurantOrderId:order.id}).where(actionWhere(c,next.id))
      await db.update(restaurantOrders).set({pendingOfflineActionId:next?.id??null}).where(match)
@@ -350,4 +386,88 @@ async function financial(c:Context,review:Review,row:Action,input:MoneyDecision,
    details:{choice,reason:input.reason,reference,evidence:input.evidence,amount:input.amount,currency,historicalCashier:row.userId}})
  await audit(c,row.deviceId,{reviewId,actionId,revision,choice,reason:input.reason})
  return NextResponse.json(output)
+}
+
+export async function verifyTerminal(c:Context,request:Request,params:Record<string,string>){
+  manager(c)
+  const path=validateParams(params,reviewParams,request)
+  if(!path.success)return path.response
+  const body=await validateBody(request,terminalDecision)
+  if(!body.success)return body.response
+  const input=body.data
+  const {reviewId}=path.data
+  const {db,tenantId,userId}=c
+  if(!await lockReviewIdentity(db,tenantId,reviewId))return fail(404)
+  const where=and(eq(reviews.tenantId,tenantId),eq(reviews.id,reviewId))
+  const [review]=await db.select().from(reviews).where(where).for('update')
+  if(!review)return fail(404)
+  const {actionId,branchId}=review
+  requireBranchAccess(scopeOf(c.session),branchId)
+  const hash=digest(canonical({reviewId,tenantId,branchId,userId,input,operation:'verify_payment'}))
+  const [prior]=await db.select().from(events).where(and(eq(events.tenantId,tenantId),eq(events.branchId,branchId),
+    eq(events.decisionId,input.decisionId)))
+  if(prior)return prior.decisionHash===hash?NextResponse.json(prior.decisionResult):fail(422)
+  if(review.state!=='open'||String(review.revision)!==input.expectedReviewVersion)return fail(409)
+  const [action]=await db.select().from(actions).where(and(actionWhere(c,actionId),eq(actions.branchId,branchId))).for('update')
+  if(!action||action.operation!=='payment.verify'||!action.amount||action.saleId||
+    action.terminalReportEventId!==input.reportEventId||action.terminalMatchState!=='matched_'+input.outcome||
+    action.terminalReferenceNormalized!==input.reference||action.terminalMethod!==input.method||
+    action.currency!==input.currency||compareMoneyExact(action.amount,input.amount)!==0)return fail(409)
+  const [report]=await db.select().from(events).where(and(eq(events.tenantId,tenantId),eq(events.branchId,branchId),
+    eq(events.id,input.reportEventId),eq(events.eventType,'terminal_report')))
+  if(!report||report.reportTerminalId!==action.terminalId||report.reportBusinessDate!==action.terminalBusinessDate||
+    !report.coverageFrom||!report.coverageTo||!report.reportBusinessDate)return fail(409)
+  const {classifyAttempt}=await import('./terminal')
+  const entries=(report.details as import('@/lib/validation/schemas/offline-pos').TerminalReport).entries
+  if(classifyAttempt(action,{entries,businessDate:report.reportBusinessDate,coverageFrom:report.coverageFrom.toISOString(),
+    coverageTo:report.coverageTo.toISOString()},review.confirmedSnapshot)!==action.terminalMatchState)return fail(409)
+  const approved=input.outcome==='approved'
+  const cmd=archivedCommand(action)
+  const parent=await parentOf(c,action)
+  if(approved){
+    const [opening]=await db.select().from(posOpeningEntries).where(and(eq(posOpeningEntries.tenantId,tenantId),
+      eq(posOpeningEntries.branchId,branchId),eq(posOpeningEntries.id,action.posOpeningEntryId),
+      eq(posOpeningEntries.userId,action.userId),eq(posOpeningEntries.posProfileId,action.posProfileId),
+      eq(posOpeningEntries.warehouseId,action.warehouseId))).for('no key update')
+    if(opening?.status!=='open')return fail(409,'LATE_REVIEW_REQUIRED')
+    if(!parent?.id||!parent.version||!cmd.body.request||action.state==='quarantined')return fail(409,'FINANCIAL_REVIEW_REQUIRED')
+  }
+  await lockBranchTableBills(db,tenantId,branchId)
+  const billWhere=and(eq(restaurantOrders.tenantId,tenantId),eq(restaurantOrders.branchId,branchId),
+    action.restaurantOrderId?eq(restaurantOrders.id,action.restaurantOrderId):eq(restaurantOrders.clientOrderId,action.clientOrderId))
+  const [order]=await db.select().from(restaurantOrders).where(billWhere).for('update')
+  if(order&&(order.clientOrderId??order.id)!==action.clientOrderId)return fail(409)
+  const revision=review.revision+1
+  let saleId:string|undefined
+  let invoiceNo:string|undefined
+  let restaurantOrderUpdatedAt:string|undefined
+  if(approved){
+    if(!order||order.saleId||order.customerId||order.id!==parent?.id||order.pendingOfflineActionId!==actionId)return fail(409)
+    await db.update(restaurantOrders).set({pendingOfflineActionId:null}).where(billWhere)
+    const response=await settlement(c,cmd,parent.id,parent.version,undefined,{
+      historicalCashier:action.userId,decisionId:input.decisionId,verifiedTerminal:action,
+    })
+    if(!response.ok)throw new AbortWrite(response)
+    const sale=await response.json()
+    if(!sale.id||!sale.restaurantOrderUpdatedAt)return fail(409,'UNPROVEN_SALE')
+    saleId=sale.id
+    invoiceNo=sale.invoiceNo
+    restaurantOrderUpdatedAt=sale.restaurantOrderUpdatedAt
+  }
+  const result={reviewId,actionId,revision,outcome:input.outcome,reportEventId:report.id,saleId,invoiceNo,restaurantOrderUpdatedAt}
+  const now=new Date()
+  await db.update(posOfflineActions).set({state:approved?'confirmed':'resolved',saleId,restaurantOrderId:order?.id,
+    confirmedAt:approved?now:null,kitchenOrderId:approved?cmd.frozen?.batchId:undefined,reasonCode:null,updatedAt:now,result}).where(actionWhere(c,actionId))
+  if(!approved&&order?.pendingOfflineActionId===actionId){
+    const [next]=await db.select().from(actions).where(and(eq(actions.tenantId,tenantId),eq(actions.branchId,branchId),
+      eq(actions.clientOrderId,action.clientOrderId),inArray(actions.operation,['sale.create','payment.verify']),
+      inArray(actions.state,['prepared_uncertain','conflict','quarantined','blocked']))).orderBy(asc(actions.receivedAt),asc(actions.id)).limit(1)
+    if(next)await db.update(posOfflineActions).set({restaurantOrderId:order.id}).where(actionWhere(c,next.id))
+    await db.update(restaurantOrders).set({pendingOfflineActionId:next?.id??null}).where(billWhere)
+  }
+  await db.update(posOfflineReviews).set({revision,state:'resolved',resolvedAt:now,resolvedBy:userId,updatedAt:now,
+    unresolvedAmount:'0.000',resultSaleId:saleId,resolution:approved?'terminal_approved':'terminal_declined',resolutionReason:input.reason}).where(where)
+  await db.insert(posOfflineActionEvents).values({tenantId,branchId,reviewId,actionId,actorUserId:userId,eventType:approved?'terminal_approved':'terminal_declined',
+    decisionId:input.decisionId,decisionHash:hash,decisionResult:result,reviewRevision:revision,details:{reason:input.reason,reportEventId:report.id}})
+  return NextResponse.json(result)
 }

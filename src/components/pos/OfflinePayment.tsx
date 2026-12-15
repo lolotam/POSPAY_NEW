@@ -2,9 +2,10 @@
 import {useEffect,useRef,useState} from 'react'
 import {Input} from '@ui-sdk/react/input'
 import {Button} from '@ui-sdk/react/button'
-import {claimReceipt,prepareCash,confirmCash,interruptCash,receipts,type LocalBill,type Receipt} from '@/lib/pos/offline/queue'
-import {quoteCash} from '@/lib/pos/offline/cash'
-import {receiptHtml,receiptLines,printTicket} from '@/lib/pos/offline/documents'
+import {prepareTerminal,confirmTerminal,claimReceipt,prepareCash,confirmCash,interruptCash,receipts,type LocalBill,type Receipt} from '@/lib/pos/offline/queue'
+import {terminalPreparation,type TerminalPreparation} from '@/lib/validation/schemas/offline-pos'
+import {quoteBill,quoteCash} from '@/lib/pos/offline/cash'
+import {terminalAcknowledgement,receiptHtml,receiptLines,printTicket} from '@/lib/pos/offline/documents'
 import type {Unlocked} from '@/lib/pos/offline/local'
 import en from '../../../messages/en/posCheckout.json'
 import ar from '../../../messages/ar/posCheckout.json'
@@ -13,6 +14,15 @@ const control='min-h-[44px] min-w-[44px] rounded border border-pp-border px-3 py
 export function OfflinePayment({bill,register,locale,onSaved}:{bill:LocalBill,register:Unlocked,locale:string,onSaved:(next:LocalBill)=>void}){
  const {data,q,db}=register
  const t=(locale==='ar'?ar:en).offlineCash
+ const methods=(['card','knet'] as const).filter(method=>q.allowedActions.includes('payment.verify')&&
+   q.allowedActions.includes('order.complete')&&q.terminalMethods?.includes(method)&&!bill.customerId)
+ const [terminalId,setTerminalId]=useState('')
+ const [businessDate,setBusinessDate]=useState('')
+ const [actual,setActual]=useState('')
+ const [approval,setApproval]=useState('')
+ const [reference,setReference]=useState('')
+ const [attempt,setAttempt]=useState<{id:string,facts:TerminalPreparation}>()
+ const [ack,setAck]=useState('')
  const [cash,setCash]=useState('')
  const [prompt,setPrompt]=useState<{id:string,quote:ReturnType<typeof quoteCash>}>()
  const [receipt,setReceipt]=useState<Receipt>()
@@ -27,6 +37,29 @@ export function OfflinePayment({bill,register,locale,onSaved}:{bill:LocalBill,re
    return ()=>{alive=false}
  },[db,q,bill])
  useEffect(()=>()=>{if(prompt)interruptCash(q,prompt.id)},[prompt,q])
+ useEffect(()=>()=>{if(attempt)interruptCash(q,attempt.id)},[attempt,q])
+ async function terminal(method:'card'|'knet'){
+   if(active.current||prompt)return
+   active.current=true
+   setBusy(true)
+   setError(false)
+   try{
+     if(!attempt){
+       const quote=quoteBill(bill,{...data,taxes:data.taxes??[],discount:bill.discountAmount,tipAmount:bill.tipAmount})
+       const facts=terminalPreparation.parse({method,terminalId:terminalId.trim().toUpperCase(),businessDate,
+         currency:quote.currency,amount:quote.amount})
+       const next=await prepareTerminal(db,q,bill,facts,quote.request)
+       setAttempt({id:next.tail!,facts})
+       onSaved(next)
+     }else{
+       const confirmed=await confirmTerminal(db,q,attempt.id,{...attempt.facts,reference:reference.trim(),amount:actual.trim(),
+         approvalShown:!!approval.trim(),approvalCode:approval.trim()||undefined})
+       setAck(terminalAcknowledgement(confirmed,locale))
+       setAttempt(undefined)
+     }
+     window.dispatchEvent(new Event('offline-saved'))
+   }catch{setError(true)}finally{active.current=false;setBusy(false)}
+ }
  const enabled=q.cashEnabled&&q.allowedActions.includes('sale.create')&&q.allowedActions.includes('order.complete')&&!bill.customerId
  let quote
  try{
@@ -59,10 +92,22 @@ export function OfflinePayment({bill,register,locale,onSaved}:{bill:LocalBill,re
      await printTicket(target,receiptHtml(row,locale,ownership==='copy'))
    }catch{target.close();setError(true)}
  }
- return <section aria-label={t.title} className="min-w-0 space-y-2 break-words rounded border p-3 text-start">
-   <h3 className="font-medium">{t.title}</h3>
+ const title=methods.length?t.methods:t.title
+ return <section aria-label={title} className="min-w-0 space-y-2 break-words rounded border p-3 text-start">
+   <h3 className="font-medium">{title}</h3>
    {error&&<p role="alert">{t.failed}</p>}
-   {receipt?<div>
+   {ack?<p role="status"><bdi>{ack}</bdi></p>:attempt?<div className="grid min-w-0 gap-2">
+     <p role="status">{t.useTerminal}</p>
+     <bdi>{attempt.facts.method.toUpperCase()} {attempt.facts.amount} {attempt.facts.currency}</bdi>
+     <p>{t.manual}</p>
+     <Input className={control} aria-label={t.reference} placeholder={t.reference} value={reference} onValueChange={setReference} autoComplete="off" maxLength={255}/>
+     <Input className={control} aria-label={t.actual} placeholder={t.actual} value={actual} onValueChange={setActual} inputMode="decimal"/>
+     <Input className={control} aria-label={t.approval} placeholder={t.approval} value={approval} onValueChange={setApproval} autoComplete="off" maxLength={32}/>
+     <Button type="button" className={control} disabled={busy||!reference.trim()||!actual} onClick={()=>terminal(attempt.facts.method)}>{t.record}</Button>
+     <Button type="button" className={control} disabled={busy} onClick={()=>{
+       interruptCash(q,attempt.id);setAttempt(undefined);window.dispatchEvent(new Event('offline-saved'))
+     }}>{t.unknown}</Button>
+   </div>:receipt?<div>
      <p>{t.receipt}</p>
      {receiptLines(receipt,locale).map((line,i)=><p key={i}><bdi>{line}</bdi></p>)}
      {navigator.maxTouchPoints<=1||!navigator.maxTouchPoints?<Button type="button" className={control} onClick={()=>print(receipt)}>
@@ -76,10 +121,16 @@ export function OfflinePayment({bill,register,locale,onSaved}:{bill:LocalBill,re
      <Button type="button" className={control} disabled={busy} onClick={()=>{
        interruptCash(q,prompt.id);setPrompt(undefined);window.dispatchEvent(new Event('offline-saved'))
      }}>{t.uncertain}</Button>
-   </div>:bill.protectedAttempt?<p role="status">{t.protected}</p>:!enabled?<p>{t.disabled}</p>:<>
+   </div>:bill.protectedAttempt?<p role="status">{t.protected}</p>:!enabled?(methods.length?null:<p>{t.disabled}</p>):<>
      <label>{t.tender}<Input className={control+' block w-full'} inputMode="decimal" value={cash} onValueChange={setCash} disabled={busy}/></label>
      {offer?<p aria-live="polite">{t.total} <bdi>{offer.amount} {offer.currency}</bdi> · {t.change} <bdi>{offer.change} {offer.currency}</bdi></p>:cash?<p>{t.invalid}</p>:null}
      <Button type="button" className={control} disabled={busy||!offer} onClick={save}>{t.prepare}</Button>
    </>}
+   {methods.length>0&&!bill.protectedAttempt&&!prompt&&!attempt&&!ack&&<div className="grid min-w-0 gap-2 border-t pt-2">
+     <label>{t.terminalId}<Input className={control+' block w-full'} value={terminalId} onValueChange={setTerminalId} maxLength={100}/></label>
+     <label>{t.businessDate}<Input type="date" className={control+' block w-full'} value={businessDate} onValueChange={setBusinessDate}/></label>
+     {methods.map(method=><Button type="button" className={control} key={method} disabled={busy||!terminalId.trim()||!businessDate}
+       onClick={()=>terminal(method)}>{t[method]}</Button>)}
+   </div>}
  </section>
 }

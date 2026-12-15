@@ -1,5 +1,11 @@
 {
   "offlineIdle": {
+    "customerCap": "Customer credit cap",
+    "deviceCap": "Shared device credit cap",
+    "policy": "Offline register settings",
+    "savePolicy": "Save settings",
+    "savedPolicy": "Settings saved",
+    "hint": "Zero blocks new credit. Existing reservations stay in place.",
     "title": "Offline register lock",
     "minutes": "Idle minutes before locking",
     "reason": "Reason for change",

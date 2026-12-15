@@ -29,7 +29,7 @@ for(const width of [390,820,1024,1440])for(const locale of ['ar','en']){
    const action=page.getByRole('button',{name:locale==='ar'?'تسوية بيع متأخر':'Reconcile late sale'})
    await expect(action).toBeDisabled()
    await expect(page.getByRole('textbox',{name:locale==='ar'?'المبلغ المعدود سابقًا':'Cash already counted'})).toBeVisible()
-   const boxes=page.getByRole('textbox')
+   const boxes=page.locator('section').getByRole('textbox')
    await boxes.nth(0).fill('Witnessed count')
    await boxes.nth(1).fill('3.000')
    await boxes.nth(2).fill('1.750')
@@ -50,3 +50,64 @@ for(const width of [390,820,1024,1440])for(const locale of ['ar','en']){
    expect(await page.evaluate(()=>document.body.scrollWidth<=innerWidth)).toBe(true)
  })
 }
+
+test('twenty unverified card and KNET attempts survive reload until a supplementary report and explicit decline',async({page})=>{
+ const js=await build({stdin:{loader:'tsx',resolveDir:process.cwd(),contents:`
+   import {createRoot} from 'react-dom/client'
+   import {OfflineReview} from './src/components/pos/OfflineReview'
+   createRoot(document.getElementById('root')).render(<OfflineReview branchId="b" locale="en"/>)
+ `},jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'},platform:'browser',bundle:true,write:false})
+ const rows=Array.from({length:20},(_,i)=>({
+   id:'case'+i,actionId:'action'+i,revision:1,terminalId:'T01',terminalMethod:i%2?'knet':'card',terminalBusinessDate:'2026-12-12',
+   terminalReference:String(i+1).padStart(6,'0'),terminalMatchState:i?'unmatched':'inconsistent',flaggedAt:'2026-12-12T12:00:00Z',
+   receivedAt:'2026-12-12T12:00:00Z',originalAmount:'2.500',currency:'KWD',decisions:[] as string[],terminalReportEventId:'',
+ }))
+ const posts:string[]=[]
+ await page.clock.setFixedTime(new Date('2026-12-18T12:00:00Z'))
+ await page.route('https://pos.test/',route=>route.fulfill({contentType:'text/html',body:'<div id="root"></div>'}))
+ await page.route('**/api/**',async route=>{
+   const request=route.request()
+   const path=new URL(request.url()).pathname
+   if(request.method()==='GET'&&path.endsWith('/reviews'))return route.fulfill({json:{results:rows}})
+   posts.push(path)
+   if(path.endsWith('/terminal-reports')){
+     const data=request.postDataJSON()
+     expect(data.reviews).toHaveLength(20)
+     expect(data.entries).toEqual([{reference:'000001',method:'card',currency:'KWD',amount:'2.500',outcome:'declined'}])
+     Object.assign(rows[0],{revision:2,terminalMatchState:'matched_declined',flaggedAt:null,terminalReportEventId:'event',decisions:['verify_payment']})
+     return route.fulfill({json:{reviewed:20}})
+   }
+   if(path.endsWith('/case0/verify-payment')){
+     expect(request.postDataJSON()).toMatchObject({outcome:'declined',reference:'000001',reportEventId:'event',expectedReviewVersion:'2'})
+     rows.shift()
+     return route.fulfill({json:{outcome:'declined'}})
+   }
+   return route.abort()
+ })
+ await page.goto('https://pos.test/')
+ for(const reload of [false,true]){
+   if(reload)await page.reload()
+   await page.addStyleTag({content:css})
+   await page.addScriptTag({content:js.outputFiles[0].text})
+   await page.getByText('Review orders').click()
+   await expect(page.getByText('Manager review required')).toHaveCount(20)
+   await expect(page.getByText('000001')).toBeVisible()
+   await expect(page.getByText('Post verified payment')).toHaveCount(0)
+   await expect(page.getByText('Reject',{exact:true})).toHaveCount(0)
+   expect(posts).toEqual([])
+ }
+ await page.getByText('Review terminal report').click()
+ await page.getByText('Add transaction').click()
+ const form=page.locator('fieldset')
+ for(const [name,value] of Object.entries({'Terminal ID':'T01','Business date':'2026-12-12','Report reference':'S1',
+   'Coverage from':'2026-12-12T00:00:00Z','Coverage to':'2026-12-13T00:00:00Z','Reason':'Supplement checked',
+   'Terminal reference':'000001','Actual amount':'2.500','Currency':'KWD'}))await form.getByLabel(name,{exact:true}).fill(value)
+ await form.getByText('CARD',{exact:true}).click()
+ await form.getByText('Declined',{exact:true}).click()
+ await form.getByText('Confirm complete coverage').click()
+ await page.getByLabel('Reason',{exact:true}).fill('Decline confirmed')
+ await page.getByText('Release declined attempt').click()
+ await expect(page.locator('section')).toHaveCount(19)
+ await expect(page.getByText('000001')).toHaveCount(0)
+ expect(posts).toEqual(['/api/pos/offline/terminal-reports','/api/pos/offline/reviews/case0/verify-payment'])
+})
