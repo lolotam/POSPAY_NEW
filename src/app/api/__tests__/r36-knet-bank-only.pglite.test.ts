@@ -358,7 +358,7 @@ function txWithModeFilledInTheMeantime(tx: unknown, accountId: string): unknown 
                     returning: (columns?: unknown) => {
                       const afterReturning = (afterWhere as { returning: (c?: unknown) => unknown })
                         .returning(columns)
-                      return withBefore(afterReturning, async () => {
+                      return withBefore(afterReturning as object, async () => {
                         // The other writer fills the row of the mode of payment
                         // NOW: its query is sent to the database before the
                         // query of the writer that follows.
@@ -409,7 +409,7 @@ function txWithModeInsertedByAnotherWriter(tx: unknown, accountId: string): unkn
               return {
                 onConflictDoNothing: (options: unknown) => {
                   const afterConflict = afterValues.onConflictDoNothing(options)
-                  return withBefore(afterConflict, async () => {
+                  return withBefore(afterConflict as object, async () => {
                     // The other writer writes the row FIRST: the insert of the
                     // caller loses the race and changes nothing.
                     await handle.insert(schema.modesOfPayment).values({
@@ -2258,6 +2258,22 @@ describe('R36: a KNET amount is only ever posted to a bank account (PGlite)', ()
         ],
       }
     }
+
+    // Station R36 (narrow fix): a row that carries a NON-bank account (here
+    // the cash account) is refused, never silently replaced with a bank.
+    it('refuses, and keeps, a mode of payment of KNET that points at the cash account', async () => {
+      await seedEmptyKnetMode()
+      await db.update(schema.modesOfPayment)
+        .set({ defaultAccountId: ACC_CASH })
+        .where(eq(schema.modesOfPayment.id, MODE_KNET_ID))
+
+      await expect(
+        db.transaction(async (tx) => ensureKnetModeOfPayment(tx, TENANT_ID, ACC_BANK)),
+      ).rejects.toBeInstanceOf(GLAccountInvalidError)
+
+      const [mode] = await db.select().from(schema.modesOfPayment).where(eq(schema.modesOfPayment.id, MODE_KNET_ID))
+      expect(mode.defaultAccountId).toBe(ACC_CASH)
+    })
 
     it('keeps the account the row carries when the row was filled in the meantime', async () => {
       await seedEmptyKnetMode()

@@ -1090,6 +1090,11 @@ export async function postPaymentToGL(
   if (missing) {
     throw new Error(`GL_ACCOUNTS_MISSING: Cannot post payment — missing ${missing} account(s). Configure in Settings → Accounting.`)
   }
+  // The check above guarantees these accounts; the locals carry the narrowed
+  // types (the cash account is only guaranteed for a payment that is not KNET).
+  const receivableAccountId = config.defaultReceivableAccountId as string
+  const payableAccountId = config.defaultPayableAccountId as string
+  const cashAccountId = config.defaultCashAccountId as string
 
   const costCenterId = data.costCenterId || config.defaultCostCenterId || null
 
@@ -1108,7 +1113,7 @@ export async function postPaymentToGL(
     if (modeAccount) {
       paymentAccountId = modeAccount
     } else if (data.paymentMethod === 'cash') {
-      paymentAccountId = config.defaultCashAccountId
+      paymentAccountId = cashAccountId
     } else if (
       data.paymentMethod === 'bank_transfer' ||
       data.paymentMethod === 'card' ||
@@ -1116,12 +1121,12 @@ export async function postPaymentToGL(
     ) {
       // The money of an online payment arrives on the account of the company,
       // so it is money of the bank and not money of the cash box.
-      paymentAccountId = config.defaultBankAccountId || config.defaultCashAccountId
+      paymentAccountId = config.defaultBankAccountId || cashAccountId
     } else if (data.paymentMethod === 'gift_card' && config.defaultGiftCardLiabilityAccountId) {
       paymentAccountId = config.defaultGiftCardLiabilityAccountId
     } else {
       console.warn(`[GL] No Mode of Payment found for method "${data.paymentMethod}" (tenant: ${tenantId}). Falling back to default Cash account.`)
-      paymentAccountId = config.defaultCashAccountId
+      paymentAccountId = cashAccountId
     }
   }
 
@@ -1150,7 +1155,7 @@ export async function postPaymentToGL(
     const party = data.partyId ? { partyType: 'customer' as const, partyId: data.partyId } : {}
     if (receivableCredit > 0) {
       entries.push({
-        accountId: config.defaultReceivableAccountId,
+        accountId: receivableAccountId,
         credit: receivableCredit,
         ...party,
         costCenterId,
@@ -1169,7 +1174,7 @@ export async function postPaymentToGL(
   } else {
     // Paying supplier
     entries.push({
-      accountId: config.defaultPayableAccountId,
+      accountId: payableAccountId,
       debit: amount,
       ...(data.partyId ? { partyType: 'supplier' as const, partyId: data.partyId } : {}),
       costCenterId,

@@ -266,10 +266,28 @@ export async function ensureKnetModeOfPayment(
       const usable = await readBankAccountId(db, tenantId, existing.defaultAccountId)
       if (usable) return usable
 
-      // The row carries an account that cannot carry the money of the bank: it
-      // is replaced with the bank account of the company. The write is a
-      // COMPARE AND SET (the row still carries the account it carried), so a
-      // writer that changed the row in the meantime is never overwritten.
+      // The row carries an account that cannot carry the money of the bank.
+      // Only a GROUP of bank accounts (the 1120 group the old setup wrote) is
+      // replaced with the bank account of the company; any other account
+      // (cash, another type, another company, a deactivated account) is a
+      // mapping the owner must fix, so it is refused and never overwritten.
+      const [mapped] = await db
+        .select({ accountType: chartOfAccounts.accountType, isGroup: chartOfAccounts.isGroup })
+        .from(chartOfAccounts)
+        .where(and(
+          eq(chartOfAccounts.id, existing.defaultAccountId),
+          eq(chartOfAccounts.tenantId, tenantId),
+        ))
+        .limit(1)
+      if (!mapped || !mapped.isGroup || mapped.accountType !== 'bank') {
+        throw new GLAccountInvalidError(
+          'The mode of payment of KNET points at an account that is not a bank account. Go to Settings → Accounting to choose the bank account of the company.',
+        )
+      }
+
+      // The write is a COMPARE AND SET (the row still carries the account it
+      // carried), so a writer that changed the row in the meantime is never
+      // overwritten.
       const resolvedAccountId = accountId ?? (await resolveBankAccountId(db, tenantId))
       if (!resolvedAccountId) return null
 
