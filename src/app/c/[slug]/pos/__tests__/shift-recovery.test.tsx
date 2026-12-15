@@ -72,7 +72,8 @@ jest.mock('@/components/pos', () => {
     HeldSalesModal: () => null,
     ReturnLookupModal: () => null,
     VehicleMismatchDialog: () => null,
-    PendingAttemptDialog: () => null,
+    PendingAttemptDialog: ({ isOpen, onResend }: { isOpen: boolean; onResend: () => void }) =>
+      isOpen ? <button type="button" onClick={onResend}>Resend</button> : null,
     ProductGrid: ({ onAddToCart }: { onAddToCart: (item: unknown) => void }) => (
       <button
         type="button"
@@ -355,6 +356,19 @@ describe('the register recovers from a cash checkout the server refused for want
 
 describe('the register answers a refusal it does not know in the words of the screen', () => {
   const fetchMock = jest.fn()
+  const unknownRefusal = {
+    code: 'SHIFT_REQUIRED_LATER',
+    reason: 'SHIFT_REQUIRED_LATER',
+    error: 'The register refused this payment because of its shift state',
+  }
+  const creditLimitRefusal = {
+    code: 'CREDIT_LIMIT_EXCEEDED',
+    issue: { code: 'CREDIT_LIMIT_EXCEEDED' },
+    error: 'Raw credit-limit refusal',
+  }
+  const creditLimitMessage = "This sale would exceed the customer's credit limit."
+  let refusal: Record<string, unknown>
+  let loseFirstResponse: boolean
 
   beforeAll(() => {
     Element.prototype.getAnimations = () => []
@@ -392,6 +406,8 @@ describe('the register answers a refusal it does not know in the words of the sc
   })
 
   beforeEach(() => {
+    refusal = unknownRefusal
+    loseFirstResponse = false
     localStorage.clear()
     fetchMock.mockReset()
     global.fetch = fetchMock as unknown as typeof fetch
@@ -404,16 +420,14 @@ describe('the register answers a refusal it does not know in the words of the sc
       if (url.startsWith('/api/my/scope')) return ok({ mode: 'company' })
       if (url.startsWith('/api/pos-opening-entries?current=true')) return ok({ shift: OPENED_SHIFT })
       if (url === '/api/sales' && method === 'POST') {
-        // A refusal the screen does not know: a machine code of its own and
-        // the English sentence of the server.
+        if (loseFirstResponse) {
+          loseFirstResponse = false
+          return { ok: false, status: 503, json: async () => ({}) }
+        }
         return {
           ok: false,
           status: 409,
-          json: async () => ({
-            code: 'SHIFT_REQUIRED_LATER',
-            reason: 'SHIFT_REQUIRED_LATER',
-            error: 'The register refused this payment because of its shift state',
-          }),
+          json: async () => refusal,
         }
       }
       if (url.startsWith('/api/items')) return ok({ data: [], pagination: { total: 0 } })
@@ -432,7 +446,13 @@ describe('the register answers a refusal it does not know in the words of the sc
     })
   })
 
-  it('never shows the English sentence of the server for an unknown reason (fix round 2, P2-11)', async () => {
+  it.each([
+    ['unknown reason', unknownRefusal, 'The server refused this payment. Check the last sale and try again.', false],
+    ['credit limit', creditLimitRefusal, creditLimitMessage, false],
+    ['credit limit after resend', creditLimitRefusal, creditLimitMessage, true],
+  ] as const)('shows the local message for a sale refused for %s', async (_reason, body, message, resend) => {
+    refusal = body
+    loseFirstResponse = resend
     const errorSpy = jest.spyOn(toast, 'error').mockImplementation(() => '')
     const successSpy = jest.spyOn(toast, 'success').mockImplementation(() => '')
 
@@ -450,15 +470,13 @@ describe('the register answers a refusal it does not know in the words of the sc
       const payment = await screen.findByRole('dialog')
       await user.click(within(payment).getByRole('button', { name: 'Complete Sale' }))
 
+      if (resend) await user.click(await screen.findByRole('button', { name: 'Resend' }))
       await waitFor(() => {
-        expect(errorSpy).toHaveBeenCalled()
+        expect(errorSpy).toHaveBeenCalledWith(message)
       })
 
       const messages = errorSpy.mock.calls.map((call) => call[0])
-      // The words of the screen...
-      expect(messages).toContain('The server refused this payment. Check the last sale and try again.')
-      // ...and never the sentence the server sent.
-      expect(messages).not.toContain('The register refused this payment because of its shift state')
+      expect(messages).not.toContain(body.error)
     } finally {
       errorSpy.mockRestore()
       successSpy.mockRestore()

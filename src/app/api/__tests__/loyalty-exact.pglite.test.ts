@@ -93,6 +93,11 @@ async function post(body: Record<string, unknown>) {
 const loyaltyRows = () => db.select().from(schema.loyaltyTransactions)
   .where(eq(schema.loyaltyTransactions.tenantId, tenantId))
 
+async function customerPoints() {
+  const [customer] = await db.select({ points: schema.customers.loyaltyPoints }).from(schema.customers).where(customerWhere)
+  return customer.points
+}
+
 async function program(collectionFactor: string, earnRate: string, conversionFactor = '0.0100', redeemRate = '1.00') {
   await db.insert(schema.loyaltyPrograms).values({
     tenantId, name: 'Rewards', collectionFactor, conversionFactor, status: 'active',
@@ -112,21 +117,25 @@ beforeEach(async () => {
 it.each([
   ['0.290 × 100', 0.29, '100.0000', '1.00', [29]],
   ['fractional factors', 10, '0.3333', '1.50', [4]],
+  ['fractional earn rate', 1, '1.0000', '33.33', [33]],
   ['zero collection factor', 10, '0.0000', '1.50', []],
   ['zero earn rate', 10, '1.0000', '0.00', []],
 ] as const)('earns exact points for %s', async (_label, total, factor, rate, expected) => {
   await program(factor, rate)
   expect(await post(saleBody({ unitPrice: total, total }))).toMatchObject({ status: 200 })
-  expect((await loyaltyRows()).map((row) => row.points)).toEqual(expected)
+  expect(await loyaltyRows()).toMatchObject(expected.map((points) => ({ type: 'earn', points, balanceAfter: 100 + points })))
+  expect(await customerPoints()).toBe(100 + (expected[0] ?? 0))
 })
 
-it('floors redemption once below the next fil', async () => {
-  await program('0', '1', '0.3333', '1.50')
-  // 1 point × 1.50 × 0.3333 is 0.49995 KWD, floored to 0.499 KWD.
+it.each([
+  [10, 9.501, '0.3333', '1.50', '9.501'],
+  [1, 0.997, '0.0100', '0.35', '0.997'],
+] as const)('floors redemption once below the next fil on a %s KWD sale', async (unitPrice, total, factor, rate, storedTotal) => {
+  await program('0', '1', factor, rate)
   expect(await post({
-    ...saleBody({ unitPrice: 10, total: 9.501 }),
+    ...saleBody({ unitPrice, total }),
     loyaltyPointsRedeemed: 1,
-  })).toMatchObject({ status: 200, body: { total: '9.501' } })
+  })).toMatchObject({ status: 200, body: { total: storedTotal } })
   expect(await loyaltyRows()).toMatchObject([{ type: 'redeem', points: -1, balanceAfter: 99 }])
 })
 
@@ -165,6 +174,7 @@ it('reverses 3 + 3 + 4 points across three equal returns', async () => {
   expect(await returnUnits(original, 1)).toBe(-3)
   expect(await returnUnits(original, 1)).toBe(-3)
   expect(await returnUnits(original, 1)).toBe(-4)
+  expect(await customerPoints()).toBe(100)
 })
 
 it('reverses the full remainder and ignores foreign loyalty rows', async () => {
@@ -175,9 +185,19 @@ it('reverses the full remainder and ignores foreign loyalty rows', async () => {
     type: 'earn', points: 50, balanceAfter: 50,
   })
   expect(await returnUnits(original, 1)).toBe(-3)
+  expect(await customerPoints()).toBe(107)
   expect(await returnUnits(original, 2)).toBe(-7)
+  expect(await customerPoints()).toBe(100)
   expect(await db.select().from(schema.loyaltyTransactions)
     .where(eq(schema.loyaltyTransactions.tenantId, otherTenantId))).toMatchObject([{ points: 50 }])
+})
+
+it('reverses the full earn in a single return and keeps the customer balance at or above zero', async () => {
+  await program('3.5', '1')
+  const original = await sellThree(1)
+  await db.update(schema.customers).set({ loyaltyPoints: 5 }).where(customerWhere)
+  expect(await returnUnits(original, 3)).toBe(-10)
+  expect(await customerPoints()).toBe(0)
 })
 
 it('never reverses points beyond the original earn after a historical reversal', async () => {

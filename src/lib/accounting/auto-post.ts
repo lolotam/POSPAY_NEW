@@ -1089,7 +1089,7 @@ export async function postPaymentToGL(
     !config.defaultPayableAccountId && 'Accounts Payable',
   ].filter(Boolean).join(', ')
   if (missing) {
-    throw new Error(`GL_ACCOUNTS_MISSING: Cannot post payment — missing ${missing} account(s). Configure in Settings → Accounting.`)
+    throw new GLAccountsMissingError(`Cannot post payment — missing ${missing} account(s). Configure in Settings → Accounting.`)
   }
   // The check above guarantees these accounts; the locals carry the narrowed
   // types (the cash account is only guaranteed for a payment that is not KNET).

@@ -117,9 +117,19 @@ describe('ShiftCloseModal', () => {
     }finally{local.mockRestore()}
   })
 
-  it('closes a zero-balance shift with a counted cash amount of 0', async () => {
+  it.each([
+    ['zero-balance shift', EMPTY_SHIFT, [{ paymentMethod: 'cash', amount: 0 }]],
+    ['shift with a late KNET collection', {
+      ...EMPTY_SHIFT,
+      paymentMethodBreakdown: {
+        ...EMPTY_SHIFT.paymentMethodBreakdown,
+        salesByMethod: { knet: { sales: 5, returns: 0, netSales: 5, transactionCount: 0 } },
+        expectedAmounts: { cash: 0, knet: 5 },
+      },
+    }, [{ paymentMethod: 'cash', amount: 0 }, { paymentMethod: 'knet', amount: 0 }]],
+  ] as const)('initializes and submits counted amounts for a %s', async (_label, shiftDetails, actualAmounts) => {
     fetchMock
-      .mockResolvedValueOnce({ ok: true, json: async () => EMPTY_SHIFT })
+      .mockResolvedValueOnce({ ok: true, json: async () => shiftDetails })
       .mockResolvedValueOnce({ ok: true, json: async () => ({ id: 'closing-1' }) })
     const onShiftClosed = jest.fn()
 
@@ -141,7 +151,7 @@ describe('ShiftCloseModal', () => {
     await waitFor(() => expect(onShiftClosed).toHaveBeenCalledTimes(1))
     const [url, init] = fetchMock.mock.calls[1]
     expect(url).toBe('/api/pos-opening-entries/shift-1/close')
-    expect(JSON.parse(init.body).actualAmounts).toEqual([{ paymentMethod: 'cash', amount: 0 }])
+    expect(JSON.parse(init.body).actualAmounts).toEqual(actualAmounts)
   })
 
   it('shows the Arabic labels beside the unchanged payment values and submits raw method codes', async () => {

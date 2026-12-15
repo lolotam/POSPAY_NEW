@@ -8,10 +8,12 @@ import {
   absMoney,
   addMoney,
   compareMoney,
+  compareMoneyExact,
   isZeroMoney,
   roundMoney,
   subMoney,
   sumMoney,
+  type MoneyInput,
 } from '@/lib/money'
 import { displayMoney, toAmountText } from '@/lib/utils/money-values'
 import { isLayawaySummaryRow } from '@/lib/layaways/summary-payment'
@@ -535,6 +537,17 @@ export function sumOpeningBalancesByMethod(
  * opened with them.
  */
 export const RECONCILED_ACTIVITY_METHODS: readonly string[] = ['cash', 'card', 'knet']
+
+/** Late collections can add money to a method without adding a sale to the shift. */
+export function activeShiftMethods(
+  totalsByMethod: Record<string, { transactionCount: number; sales: MoneyInput; returns: MoneyInput }>,
+): string[] {
+  return Object.entries(totalsByMethod)
+    .filter(([, totals]) => totals.transactionCount > 0
+      || compareMoneyExact(totals.sales, '0') !== 0
+      || compareMoneyExact(totals.returns, '0') !== 0)
+    .map(([method]) => method)
+}
 
 /**
  * Reconciled payment methods for a shift: the methods the shift was opened
