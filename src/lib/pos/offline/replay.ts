@@ -1,3 +1,4 @@
+import {lockBranchTableBills} from '../open-table-bills'
 import {chainFor} from './late-chain'
 import {posOpeningEntries} from '@/lib/db/schema'
 import {cashOnly} from './authority'
@@ -8,7 +9,6 @@ import {bindCashGuard,lockCashIdentity} from './cash-guard'
 import {createSaleSchema} from '@/lib/validation/schemas/sales'
 import {saleFingerprint} from './sale-fingerprint'
 import {kitchenOrders} from '@/lib/db/schema'
-import {resolveBranch} from '@/lib/branches/operations'
 import {assertUnpaid,lockBill,refuse} from '../restaurant-bill'
 import {submitHeld,kitchenProjection} from '../restaurant-kitchen'
 import {z} from 'zod'
@@ -25,7 +25,7 @@ import {broadcastChange,logAndBroadcast} from '@/lib/websocket/broadcast'
 import {canonical} from './queue'
 import {authenticated,deviceWhere,fail,locked,digest,profile,sellingAccess,type Context,type Device} from './device'
 import {historical} from './pricing'
-import {writeOrder} from './orders'
+import {resolveOfflineShift,writeOrder} from './orders'
 
 export function signature(d:Device,message:string,signature:string){
  const key=createPublicKey({key:d.publicKey as import('node:crypto').JsonWebKey,format:'jwk'})
@@ -207,7 +207,11 @@ export async function replay(c:Context,command:PreparedCommand,releaseExpired=fa
  }catch(error){
    await db.execute(sql`ROLLBACK TO SAVEPOINT offline_write`)
    await db.execute(sql`RELEASE SAVEPOINT offline_write`)
-   const code=(error as {cause?:{code?:string}}).cause?.code
+   // A database failure must abort the outer transaction, even if a writer
+   // attached it to an HTTP error. A retry must see the original command.
+   const cause=(error as {cause?:{code?:string}}).cause
+   const code=cause?.code
+   if(error instanceof AbortWrite && cause && code && /^[0-9A-Z]{5}$/.test(code))throw cause
    if(!(error instanceof AbortWrite)&&!['23505','23503','23514'].includes(code??''))throw error
    if(releaseExpired)return fail(409)
    const reason=error instanceof AbortWrite?(await error.response.clone().json()).error:'ORDER_CONFLICT'
@@ -259,9 +263,10 @@ export async function kitchenWrite(c:Context,command:PreparedCommand,row:Row,id?
  const parsed=preparedBody.parse(command)
  if(!id||!version)return fail(409)
  if(!reviewed){
- const shift=await resolveBranch(db,tenantId,{kind:'shift',actorUserId:userId,openingEntryId:openingId}).catch(()=>refuse('Shift closed',409))
+ const shift=await resolveOfflineShift(db,tenantId,userId,openingId)
  if(shift.kind!=='shift'||shift.branchId!==branchId||shift.posProfileId!==posProfileId||shift.warehouseId!==warehouseId)refuse('Register mismatch',409)
  }
+ await lockBranchTableBills(db,tenantId,branchId)
  const order=await lockBill(db,tenantId,scopeOf(c.session),id,version)
  if(order.branchId!==branchId||(order.clientOrderId??order.id)!==command.clientOrderId)refuse('Order conflict',409)
  if(parsed.operation==='kitchen.handoff'){

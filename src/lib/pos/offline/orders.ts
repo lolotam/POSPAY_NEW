@@ -1,8 +1,9 @@
 import {bindCashGuard,lockCashIdentity} from './cash-guard'
 import {and,eq} from 'drizzle-orm'
-import {restaurantOrders,restaurantOrderItems,restaurantTables,customers} from '@/lib/db/schema'
+import {posOpeningEntries,restaurantOrders,restaurantOrderItems,restaurantTables,customers} from '@/lib/db/schema'
 import {restaurantOrderInsert} from '@/lib/branches/inserts'
 import {scopeOf,requireCompanyScreen,requireBranchAccess} from '@/lib/branches/scope'
+import {BranchAccessError,HierarchyConflictError} from '@/lib/branches/errors'
 import {resolveBranch} from '@/lib/branches/operations'
 import {nextCounterNumber} from '@/lib/db/document-number'
 import {preparedBody} from '@/lib/validation/schemas/offline-pos'
@@ -16,6 +17,15 @@ export interface OrderInput {
  tenantId:string,branchId:string,deviceId:string,openingId:string,posProfileId:string,warehouseId:string,
  operation:string,clientOrderId:string,restaurantOrderId?:string,baseVersion?:string,body:object
 }
+export async function resolveOfflineShift(db:Context['db'],tenantId:string,userId:string,openingId:string){
+ try{
+   return await resolveBranch(db,tenantId,{kind:'shift',actorUserId:userId,openingEntryId:openingId})
+ }catch(error){
+   if(error instanceof HierarchyConflictError||error instanceof BranchAccessError)refuse('Shift closed',409)
+   throw error
+ }
+}
+
 export async function writeOrder(c:Context,input:OrderInput,prices?:{id:string,itemId:string,price:string}[]){
  const {db,userId,tenantId}=c
  const {branchId,openingId,posProfileId,deviceId}=input
@@ -26,7 +36,14 @@ export async function writeOrder(c:Context,input:OrderInput,prices?:{id:string,i
  requireBranchAccess(scope,branchId)
  if(d.storageGap||d.branchId!==branchId||d.posProfileId!==posProfileId||tenantId!==input.tenantId)refuse('Register mismatch',409)
  await profile(c,branchId,posProfileId,true)
- const shift=await resolveBranch(db,tenantId,{kind:'shift',actorUserId:userId,openingEntryId:openingId}).catch(()=>refuse('Shift closed',409))
+ // Creation can bind a pending payment. Acquire the exclusive opening
+ // lock before the resolver reads it FOR SHARE and before any branch lock.
+ if(input.operation==='order.create'){
+   await db.select({id:posOpeningEntries.id}).from(posOpeningEntries).where(and(
+     eq(posOpeningEntries.tenantId,tenantId),eq(posOpeningEntries.branchId,branchId),
+     eq(posOpeningEntries.id,openingId),eq(posOpeningEntries.userId,userId))).for('update')
+ }
+ const shift=await resolveOfflineShift(db,tenantId,userId,openingId)
  if(shift.kind!=='shift'||shift.branchId!==branchId||shift.posProfileId!==posProfileId||shift.warehouseId!==input.warehouseId)refuse('Register mismatch',409)
  return applyOrder(c,input,userId,prices)
 }

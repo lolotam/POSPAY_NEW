@@ -1,3 +1,4 @@
+import {lockBranchTableBills} from '../open-table-bills'
 import {getTenantCurrency} from '@/lib/utils/tenant-currency'
 import {exactCash} from './cash'
 import {requireBranchAccess,scopeOf} from '@/lib/branches/scope'
@@ -25,6 +26,7 @@ export async function settlement(c:Context,cmd:PreparedCommand,id:string|undefin
  const [opening]=await db.select().from(openings).where(and(eq(openings.tenantId,tenantId),eq(openings.id,openingId),
    eq(openings.userId,userId),eq(openings.branchId,branchId),eq(openings.posProfileId,posProfileId),eq(openings.warehouseId,warehouseId))).for('update')
  if(!opening)refuse('INVALID_OPENING',409)
+ await lockBranchTableBills(db,tenantId,branchId)
  const [order]=await db.select().from(orders).where(and(eq(orders.tenantId,tenantId),eq(orders.branchId,branchId),eq(orders.id,id))).for('update')
  if(!order||(order.clientOrderId??order.id)!==cmd.clientOrderId)refuse('ORDER_CONFLICT',409)
  const pay=cmd.operation==='sale.create'

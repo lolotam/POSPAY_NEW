@@ -86,7 +86,7 @@ export async function profile(c:Context, branchId:string, profileId:string, assi
 
 export const deviceWhere = (c:Pick<Context,'tenantId'>,id:string) => and(eq(devices.tenantId,c.tenantId),eq(devices.id,id))
 export async function locked(c:Context,id:string,allowRetired=false) {
-  const [row] = await c.db.select().from(devices).where(deviceWhere(c,id)).for('update')
+  const [row] = await c.db.select().from(devices).where(deviceWhere(c,id)).for('no key update')
   if (!row) return fail(404)
   c.access(scopeOf(c.session),row.branchId)
   if (!allowRetired && row.revokedAt) fail(403,'DEVICE_REVOKED')

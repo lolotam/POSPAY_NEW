@@ -6,6 +6,7 @@ import {expectLocked,mockPool,fixture,postgresRace,describeIf} from '@/lib/db/te
 import {boundary} from '../offline/sync'
 import {canonical} from '../offline/queue'
 import {POST as sync} from '@/app/api/pos/offline/sync/route'
+import {POST as resolve} from '@/app/api/pos/offline/reviews/[reviewId]/resolve/route'
 import {POST as reject} from '@/app/api/pos/offline/reviews/[reviewId]/reject/route'
 describeIf('Restaurant operations serialize (PostgreSQL)',()=>{
   const {setup,teardown,race}=postgresRace()
@@ -21,7 +22,7 @@ describeIf('Restaurant operations serialize (PostgreSQL)',()=>{
       deviceId:f.deviceId,currentGrantId:f.grantId,...await prove(f.key,{deviceId:f.deviceId,purpose:'sync'})}
     const directCall=()=>submit(cmd)
     const syncCall=()=>call(sync,body)
-    const [winner,loser]=await race(/from "pos_offline_devices"[\s\S]*for update/i,
+    const [winner,loser]=await race(/from "pos_offline_devices"[\s\S]*for (?:no key )?update/i,
       directFirst?directCall:syncCall,directFirst?syncCall:directCall,{
         verify:()=>expectLocked('pos_offline_devices',f.a.tenantId,f.deviceId)
       })
@@ -52,5 +53,31 @@ describeIf('Restaurant operations serialize (PostgreSQL)',()=>{
      })
     expect(replies.map(r=>r.status)).toEqual([200,409])
     expect((await mockPool.query('select actor_user_id from pos_offline_action_events where tenant_id=$1 and review_id=$2 and decision_id is not null',[f.a.tenantId,review.id])).rows).toEqual([{actor_user_id:f.colleague}])
+  },60000)
+
+  it('F1 accepts a held create while the original register submits another bill',async()=>{
+    const f=fixture
+    const {tenantId,openingId}=f.scope
+    login(f.cashier,tenantId)
+    const held=f.make(10),next=f.make(11)
+    const active=(flag:boolean)=>mockPool.query('update items set is_active=$3 where tenant_id=$1 and id=$2',[tenantId,f.line.itemId,flag])
+    await active(false)
+    expect((await submit(held)).status).toBe(409)
+    await active(true)
+    const [review]=(await mockPool.query('select id from pos_offline_reviews where tenant_id=$1 and action_id=$2',[tenantId,held.actionId])).rows
+    login(f.colleague,tenantId,'manager')
+    const approve=()=>call(resolve,{decision:'accept_valid_action',decisionId:randomUUID(),expectedReviewVersion:'1',reason:'Restored item'},{reviewId:review.id})
+    const follower=()=>{
+      login(f.cashier,tenantId)
+      return submit(next)
+    }
+    const replies=await race(/from "pos_opening_entries"[\s\S]*for update/i,approve,follower,{
+      verify:()=>expectLocked('pos_opening_entries',tenantId,openingId),
+      waiting:/pos_opening_entries/i
+    })
+    expect(replies.map(r=>r.status)).toEqual([200,200])
+    const ids=[held.actionId,next.actionId]
+    expect((await mockPool.query("select id from pos_offline_actions where tenant_id=$1 and id=any($2::uuid[]) and state='confirmed'",[tenantId,ids])).rowCount).toBe(2)
+    expect((await mockPool.query("select id from pos_offline_reviews where tenant_id=$1 and action_id=any($2::uuid[]) and reason_code='Shift closed'",[tenantId,ids])).rowCount).toBe(0)
   },60000)
 })

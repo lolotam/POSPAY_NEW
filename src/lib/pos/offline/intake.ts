@@ -80,8 +80,11 @@ export async function intake(request:Request,mode:'issue'|'upload'|'ack',access:
  const reply=(value:object,status=200)=>NextResponse.json(value,{status,headers:{'Cache-Control':'private, no-store'}})
  try{
    if(!origin)return fail()
-   const ipLimit=await throttle(getClientIp(name=>request.headers.get(name))??'unknown','offline-recovery-ip',600)
-   if(ipLimit)return ipLimit
+   const ip=getClientIp(name=>request.headers.get(name))
+   if(ip){
+     const ipLimit=await throttle(ip,'offline-recovery-ip',600)
+     if(ipLimit)return ipLimit
+   }
    if(Number(request.headers.get('content-length'))>2097152||(await request.clone().arrayBuffer()).byteLength>2097152)return fail(413)
    const parsed=await validateBody(request,z.union([issue,upload]),{keepNulls:true})
    if(!parsed.success)return parsed.response
@@ -131,7 +134,7 @@ export async function intake(request:Request,mode:'issue'|'upload'|'ack',access:
        commands.set(item,cmd)
      }
      await lockCashIdentities(db,tenantId,[...commands.values()].map(cmd=>cmd.clientOrderId))
-     const [current]=await db.select().from(devices).where(deviceScope).for('update')
+     const [current]=await db.select().from(devices).where(deviceScope).for('no key update')
      if(!current||current.installationId!==installationId||current.keyThumbprint!==deviceKeyThumbprint)return fail()
      const [ticket]=await db.select().from(challenges).where(where).for('update')
      if(!ticket||ticket.expiresAt.getTime()<=Date.now()||ticket.challengeDigest!==digest(input.challenge)||

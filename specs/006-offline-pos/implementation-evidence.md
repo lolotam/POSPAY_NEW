@@ -254,3 +254,47 @@ node node_modules/jest/bin/jest.js --ci --maxWorkers=1 'offline-(sync|pricing|sa
 ```
 
 Targeted TypeScript diagnostics for 17 files returned zero errors. Targeted ESLint passed after renaming the test fixture setup function to configurePostgresFixture. No full Jest or project-wide type check ran. No schema changes were needed in this delta.
+
+### Delta 6 — PostgreSQL 18 lock order on c60de727
+
+The order for affected writes is sorted cash identities, register, challenge/action/review rows, opening rows, branch table-bill advisory lock, order and tables. A repeated acquisition of an already held lock is re-entrant. The device write lock in the earlier K2 notes is now FOR NO KEY UPDATE in both device and recovery paths. It still serializes register writers and permits the KEY SHARE taken by offline_order_origin. The same-bill contention matcher requires pg_advisory_xact_lock(hashtextextended(...)) so waiting on the branch lock cannot satisfy it.
+
+Each new PostgreSQL case ran with the repair, then with just its corresponding change temporarily reversed using the same file and `-t F1` through `-t F4` respectively. Each negative run failed one test. The source was restored byte for byte before the next experiment. The two complete suites passed again after restoration.
+
+| Case | Positive observation | Isolated negative check |
+| --- | --- | --- |
+| F1, review suite | Manager accepts a held create while another bill on the same register waits on the opening. Both return 200, both actions are confirmed and neither has a Shift closed review. | Restoring FOR UPDATE in device.ts reproduced deadlock detected on the origin-device FK insert. |
+| F2, settlement suite | Settlement holds the branch before the order. DELETE waits and returns the business rejection 400 after settlement returns 200. The sale stays linked and there is no payment review. | Removing the early settlement branch advisory lock made DELETE return 500 instead of 400. |
+| F3, settlement suite | Transfer holds the target opening immediately after the original. The concurrent online header PUT waits, then receives 409 after transfer succeeds with 200. | Moving the target opening after the order let the NOWAIT probe succeed at the order gate instead of raising 55P03. |
+| F4, settlement suite | Both installations can create bills with the opening locked FOR UPDATE before the branch advisory. The second writer waits at the opening. Both return 200. | Removing the upfront exclusive opening lock allowed FOR SHARE NOWAIT at the branch gate, exposing the potential late upgrade in bindCashGuard. |
+
+F3 and F4 fail at the lock probe before starting the follower when the fix is absent. Only F1 exposed the database deadlock error directly. The early branch acquisition also covers closed-shift and financial review, late settlement, cash binding and kitchen writes.
+
+The order and kitchen resolvers map only hierarchy and branch access errors to Shift closed. The two new offline-savepoint.pglite cases exercise 40P01, 55P03, 57014 and 40001 as direct, query-wrapped and AbortWrite-attached errors. Before the change the submissions resolved instead of rejecting. After the change neither tenant has an action or review for the failed attempt and the same request succeeds on retry. The offline-limits.pglite missing-IP case observed two shared unknown attempts before the fix. With the fix it observes only the verified recovery identity counter and a 429 when exhausted.
+
+Commands ran sequentially. Both PostgreSQL test URL variables were removed from the child environment for the final three commands.
+
+```powershell
+node node_modules/jest/bin/jest.js --ci --maxWorkers=1 --runTestsByPath src/lib/pos/__tests__/offline-review-concurrency.pg.test.ts
+node node_modules/jest/bin/jest.js --ci --maxWorkers=1 --runTestsByPath src/lib/pos/__tests__/offline-settlement-concurrency.pg.test.ts
+node node_modules/jest/bin/jest.js --ci --maxWorkers=1 'tenant-id-only-predicates-ratchet|branch-(scope|writers)-ratchet|delete-tenant-fk-coverage.pglite'
+node node_modules/jest/bin/jest.js --ci --maxWorkers=1 'offline-(review|quarantine|kitchen|reauthorization|limits|savepoint|orders|permanent-command|device|delivery|grant).pglite'
+node node_modules/jest/bin/jest.js --ci --maxWorkers=1 'offline-(sync|pricing|settlement|money-disposition|late-sale|audit|variance|close|money|receipt).pglite'
+```
+
+Final results in command order were 4/4, 9/9, 53/53, 36/36 and 32/32. All 134 tests across 28 suites passed, excluding deliberate negative runs and repeats. Targeted ESLint and TypeScript diagnostics passed for the 12 changed TypeScript files. No full Jest or project-wide type check ran. No schema changes. T044, T051 and T096 remain open for the lead.
+
+
+### Global lock order for 006
+
+Every 006 write path takes its locks in this one order and never in reverse. It extends the order that main already uses for restaurant bills (`src/lib/pos/open-table-bills.ts:94-99`: opening rows before the branch table-bill advisory), so offline writers interleave with the online writers instead of inverting them.
+
+1. Cash-identity advisory locks (`pg_advisory_xact_lock`), sorted by key when a batch carries several identities.
+2. The device row, `FOR NO KEY UPDATE`, so foreign-key checks that reference the device do not conflict with it.
+3. Challenge, action and review rows of that device or bill.
+4. Opening rows (`pos_opening_entries`), the original shift before any target shift.
+5. The branch table-bill advisory (`lockBranchTableBills`).
+6. Order rows (`restaurant_orders`), sorted by id when several are locked.
+7. Table rows.
+
+Database errors raised while a lock is held (for example `40P01`, `55P03` and `57014`) are rethrown. They are never turned into a "Shift closed" refusal or a durable review.

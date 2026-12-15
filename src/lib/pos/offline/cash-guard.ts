@@ -1,3 +1,4 @@
+import {lockBranchTableBills} from '../open-table-bills'
 import {and,eq,inArray,isNull,sql,asc} from 'drizzle-orm'
 import {posOfflineActions,posOfflineReviews,restaurantOrders,posOpeningEntries} from '@/lib/db/schema'
 import {requireBranchAccess} from '@/lib/branches/scope'
@@ -36,6 +37,7 @@ export async function bindCashGuard(db:TenantDb,tenantId:string,branchId:string,
    eq(posOpeningEntries.posProfileId,row.posProfileId),eq(posOpeningEntries.userId,row.userId),
    eq(posOpeningEntries.warehouseId,row.warehouseId))).for('update')
  if(!opening)refuse('INVALID_OPENING',409)
+ await lockBranchTableBills(db,tenantId,branchId)
  const [order]=await db.select().from(restaurantOrders).where(and(eq(restaurantOrders.tenantId,tenantId),
     eq(restaurantOrders.branchId,branchId),cmd.restaurantOrderId?eq(restaurantOrders.id,cmd.restaurantOrderId):
       eq(restaurantOrders.clientOrderId,clientOrderId))).for('update')

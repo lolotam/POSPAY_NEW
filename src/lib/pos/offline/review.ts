@@ -1,3 +1,4 @@
+import {lockBranchTableBills} from '../open-table-bills'
 import {sales,refunds,posClosingEntries} from '@/lib/db/schema'
 import {lockReviewIdentity} from './cash-guard'
 import {settlement} from './settlement'
@@ -193,9 +194,16 @@ export async function decide(c:Context,request:Request,params:Record<string,stri
      const [original]=await db.select().from(posOpeningEntries).where(and(eq(posOpeningEntries.tenantId,tenantId),
        eq(posOpeningEntries.branchId,branchId),eq(posOpeningEntries.id,row.posOpeningEntryId))).for('update')
      if(!original||original.status!=='closed')return fail(409)
+     if(choice==='transfer'){
+       if(!input.targetOpeningId)return fail(400)
+       const [target]=await db.select().from(posOpeningEntries).where(and(eq(posOpeningEntries.tenantId,tenantId),
+         eq(posOpeningEntries.branchId,branchId),eq(posOpeningEntries.id,input.targetOpeningId),eq(posOpeningEntries.status,'open'))).for('update')
+       if(!target||target.posProfileId!==row.posProfileId||target.warehouseId!==row.warehouseId)return fail(409)
+     }
      const parent=await parentOf(c,row)
      if(!parent||original.userId!==row.userId)return fail(409)
      if(parent.id){
+       await lockBranchTableBills(db,tenantId,branchId)
        const [order]=await db.select().from(restaurantOrders).where(and(eq(restaurantOrders.tenantId,tenantId),
          eq(restaurantOrders.branchId,branchId),eq(restaurantOrders.id,parent.id))).for('update')
        if(!order||order.status!=='open'||order.updatedAt.toISOString()!==parent.version)return fail(409)
@@ -207,12 +215,6 @@ export async function decide(c:Context,request:Request,params:Record<string,stri
          await db.update(restaurantOrders).set({status:'cancelled',cancellationReason:input.reason,cancelledAt:new Date(),updatedAt:nextBillVersion})
            .where(and(eq(restaurantOrders.tenantId,tenantId),eq(restaurantOrders.id,order.id)))
        }
-     }
-     if(choice==='transfer'){
-       if(!input.targetOpeningId)return fail(400)
-       const [target]=await db.select().from(posOpeningEntries).where(and(eq(posOpeningEntries.tenantId,tenantId),
-         eq(posOpeningEntries.branchId,branchId),eq(posOpeningEntries.id,input.targetOpeningId),eq(posOpeningEntries.status,'open'))).for('update')
-       if(!target||target.posProfileId!==row.posProfileId||target.warehouseId!==row.warehouseId)return fail(409)
      }
    }else if(review.reasonCode==='Shift closed')return fail(409)
    if(!['keep','cancel'].includes(choice)){
@@ -265,6 +267,7 @@ async function financial(c:Context,review:Review,row:Action,input:MoneyDecision,
    eq(posOpeningEntries.id,row.posOpeningEntryId),eq(posOpeningEntries.branchId,branchId),eq(posOpeningEntries.userId,row.userId),
    eq(posOpeningEntries.posProfileId,row.posProfileId),eq(posOpeningEntries.warehouseId,row.warehouseId))).for('update')
  if(!opening)return fail(409)
+ await lockBranchTableBills(db,tenantId,branchId)
  const where=and(eq(restaurantOrders.tenantId,tenantId),eq(restaurantOrders.branchId,branchId),
    parent?.id?eq(restaurantOrders.id,parent.id):eq(restaurantOrders.clientOrderId,row.clientOrderId))
  const [order]=await db.select().from(restaurantOrders).where(where).for('update')

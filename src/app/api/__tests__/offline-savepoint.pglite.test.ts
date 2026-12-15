@@ -27,3 +27,29 @@ it('rolls back the batch when a submitted allocation is rejected',async()=>{
    expect(logAndBroadcast).not.toHaveBeenCalled()
  }finally{await f.pg.close()}
 },120000)
+
+import * as operations from '@/lib/branches/operations'
+import {AbortWrite} from '@/lib/idempotency'
+import {NextResponse} from 'next/server'
+
+it.each(['order.create','kitchen.send'])('propagates database failures without holding %s for manager review',async operation=>{
+ const f=await commands()
+ const resolve=jest.spyOn(operations,'resolveBranch')
+ try{
+   const cmd=operation==='order.create'?f.make():await preparedKitchen(f)
+   for(const code of ['40P01','55P03','57014','40001']){
+     const failure=Object.assign(new Error('statement failed'),{code})
+     for(const error of [failure,new Error('query failed',{cause:failure}),
+       Object.assign(new AbortWrite(NextResponse.json({error:'Unavailable'},{status:409})),{cause:failure})]){
+       resolve.mockRejectedValueOnce(error)
+       await expect(submit(cmd)).rejects.toBe(error instanceof AbortWrite?failure:error)
+       for(const tenant of [f.a,f.b]){
+         const args=[tenant.tenantId,cmd.actionId]
+         expect((await f.pg.query('select id from pos_offline_actions where tenant_id=$1 and id=$2',args)).rows).toEqual([])
+         expect((await f.pg.query('select id from pos_offline_reviews where tenant_id=$1 and action_id=$2',args)).rows).toEqual([])
+       }
+     }
+   }
+   expect((await submit(cmd)).status).toBe(200)
+ }finally{resolve.mockRestore();await f.pg.close()}
+},120000)

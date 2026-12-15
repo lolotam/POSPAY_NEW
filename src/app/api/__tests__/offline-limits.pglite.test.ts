@@ -26,7 +26,7 @@ import {POST as recovery} from '../pos/offline/quarantine/challenges/route'
 it('charges malformed routing only to the IP and isolates verified recovery identities',async()=>{
  const f=await commands()
  try{
-   const issue=(grant:string)=>call(recovery,{deviceId:f.deviceId,grant,purpose:'quarantine_upload',requestDigest:f.hash('evidence')})
+   const issue=(grant:string)=>issueFrom('192.0.2.37',f.deviceId,grant)
    const counters=async()=> (await f.pg.query<{key:string,category:string,attempts:number}>('select key,category,attempts from rate_limit_attempts where category like $1 order by category',['offline-recovery%'])).rows
    expect((await issue('invalid')).status).toBe(403)
    expect(await counters()).toEqual([expect.objectContaining({category:'offline-recovery-ip',attempts:1})])
@@ -92,3 +92,18 @@ it('evicts the oldest denial at 4096 without denying an unrelated address',async
    expect((await send(5000)).status).toBe(403)
  }finally{limit.mockRestore()}
 },60000)
+
+it('skips a missing IP without sharing a bucket or losing grant limits',async()=>{
+ const f=await commands()
+ try{
+   const issue=(grant:string)=>call(recovery,{deviceId:f.deviceId,grant,purpose:'quarantine_upload',requestDigest:f.hash('evidence')})
+   expect((await issue('invalid')).status).toBe(403)
+   expect((await issue(f.token)).status).toBe(200)
+   const key=f.hash(f.deviceId+':'+f.grantId)
+   expect((await f.pg.query("select key,category,attempts from rate_limit_attempts where category like 'offline-recovery-%'")).rows)
+     .toEqual([{key,category:'offline-recovery-grant',attempts:1}])
+   await f.pg.query("update rate_limit_attempts set attempts=120 where category='offline-recovery-grant' and key=$1",[key])
+   const refused=await issue(f.token)
+   expect([refused.status,await refused.json()]).toEqual([429,{error:'RATE_LIMITED'}])
+ }finally{await f.pg.close()}
+},120000)

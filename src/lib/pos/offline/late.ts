@@ -1,3 +1,4 @@
+import {lockBranchTableBills} from '../open-table-bills'
 import {NextResponse} from 'next/server'
 import {and,eq,sql} from 'drizzle-orm'
 import {requirePermission} from '@/lib/auth/roles'
@@ -77,6 +78,7 @@ export async function reconcileLate(c:Context,request:Request,params:Record<stri
  if(!chain.complete||chain.hash!==input.chainDigest)return fail(409,'INCOMPLETE_CHAIN')
  let id:string|undefined,version:string|undefined
  const now=new Date()
+ await lockBranchTableBills(db,tenantId,branchId)
  for(const item of chain.rows){
    const cmd=archivedCommand(item)
    if(cmd.commandDigest!==item.commandDigest||cmd.scope.userId!==row.userId||cmd.scope.membershipId!==row.membershipId||
