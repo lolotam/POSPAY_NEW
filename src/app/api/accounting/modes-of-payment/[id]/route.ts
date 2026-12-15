@@ -75,6 +75,13 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     // The row of the company, read before the write: the refusal of a mode of
     // payment of KNET is about the row the write produces (the method and the
     // account it ends with).
+    //
+    // The row is read FOR UPDATE, inside the transaction of the request
+    // (R36, fix round 4, P6): two requests that change the mode of payment of
+    // KNET wait for each other, and the refusal of the mapping is decided on
+    // the LOCKED row. Two requests that map KNET to an account that is not a
+    // bank account can therefore never be saved together: the second one
+    // reads the row the first one wrote.
     const [existing] = await db
       .select({
         id: modesOfPayment.id,
@@ -87,6 +94,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
         eq(modesOfPayment.tenantId, session.user.tenantId),
       ))
       .limit(1)
+      .for('update')
 
     if (!existing) {
       return NextResponse.json({ error: 'Mode of payment not found' }, { status: 404 })

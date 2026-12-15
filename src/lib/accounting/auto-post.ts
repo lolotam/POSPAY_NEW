@@ -1068,12 +1068,26 @@ export async function postPaymentToGL(
     throw new Error('No active fiscal year configured. Please set a current fiscal year in Accounting Settings.')
   }
 
-  if (!config.defaultCashAccountId || !config.defaultReceivableAccountId || !config.defaultPayableAccountId) {
-    const missing = [
-      !config.defaultCashAccountId && 'Cash',
-      !config.defaultReceivableAccountId && 'Accounts Receivable',
-      !config.defaultPayableAccountId && 'Accounts Payable',
-    ].filter(Boolean).join(', ')
+  // The money of a KNET amount is money of the bank of the company, never
+  // money of the drawer (R36, fix round 4, P5): the bank account is resolved
+  // BEFORE the accounts of the voucher are read, and the cash account of the
+  // company is NOT required for a KNET payment.
+  //
+  // The refusal of the resolver is the typed one of the ledger: the route
+  // answers it with a 400 and the code of the refusal, and the transaction
+  // of the caller rolls back.
+  const knetPayment = isKnet(data.paymentMethod)
+  const knetAccountId = knetPayment
+    ? await resolveKnetBankAccount(tx, tenantId, config)
+    : null
+
+  const missing = [
+    // The cash account is only needed by a payment that pays the drawer.
+    !knetPayment && !config.defaultCashAccountId && 'Cash',
+    !config.defaultReceivableAccountId && 'Accounts Receivable',
+    !config.defaultPayableAccountId && 'Accounts Payable',
+  ].filter(Boolean).join(', ')
+  if (missing) {
     throw new Error(`GL_ACCOUNTS_MISSING: Cannot post payment — missing ${missing} account(s). Configure in Settings → Accounting.`)
   }
 
@@ -1084,11 +1098,11 @@ export async function postPaymentToGL(
 
   // Resolve payment account from Modes of Payment, then fall back to accounting settings
   let paymentAccountId: string
-  if (data.paymentMethod === 'knet') {
-    // Station R36: the money of a KNET amount is money of the bank of the
-    // company, never money of the drawer: the account is a bank account of
-    // the company, or the posting is refused (nothing is saved).
-    paymentAccountId = await resolveKnetBankAccount(tx, tenantId, config)
+  if (knetAccountId) {
+    // Station R36: the account was resolved above, before the accounts of the
+    // voucher were read: the money of a KNET amount is money of the bank of
+    // the company, never money of the drawer.
+    paymentAccountId = knetAccountId
   } else {
     const modeAccount = await resolvePaymentAccountFromMode(tx, tenantId, data.paymentMethod)
     if (modeAccount) {
@@ -1124,7 +1138,7 @@ export async function postPaymentToGL(
       costCenterId,
       // Station R36: the line of a KNET amount carries the tag of the money
       // of the bank, and the writer checks the LOCKED row of its account.
-      paymentTag: data.paymentMethod === 'knet' ? 'knet' : undefined,
+      paymentTag: knetPayment ? 'knet' : undefined,
       remarks: `Payment from customer`,
     })
     const advanceAccountId = config.defaultAdvanceReceivedAccountId
@@ -1167,7 +1181,7 @@ export async function postPaymentToGL(
       costCenterId,
       // Station R36: the line of a KNET amount carries the tag of the money
       // of the bank, and the writer checks the LOCKED row of its account.
-      paymentTag: data.paymentMethod === 'knet' ? 'knet' : undefined,
+      paymentTag: knetPayment ? 'knet' : undefined,
       remarks: `Payment to supplier`,
     })
   }
@@ -1598,7 +1612,7 @@ export async function postGiftCardSaleToGL(
 
   // Resolve payment account from Modes of Payment, then fall back to accounting settings
   let paymentAccountId: string
-  if (data.paymentMethod === 'knet') {
+  if (isKnet(data.paymentMethod)) {
     // Station R36: the money of a KNET amount is money of the bank of the
     // company, never money of the drawer: the account is a bank account of
     // the company, or the posting is refused (nothing is saved).
@@ -1622,10 +1636,21 @@ export async function postGiftCardSaleToGL(
     }
   }
 
-  // When paying with a gift card, both sides hit the same liability account (net zero)
-  // Skip GL posting as it's just a liability transfer with no economic impact
+  // A gift card paid with another gift card: both sides hit the same
+  // liability account (net zero), so no voucher is written.
+  //
+  // The skip belongs to the GIFT CARD tender only (R36, fix round 4, P3). A
+  // KNET tender whose bank account IS the liability of the gift cards is
+  // REFUSED with the typed error of the ledger: the money of a KNET amount is
+  // money of the bank, and a skipped posting would leave the money of the
+  // sale nowhere (the route answers a 400 and nothing is saved).
   if (paymentAccountId === config.defaultGiftCardLiabilityAccountId) {
-    return null
+    if (isKnet(data.paymentMethod)) {
+      throw new GLAccountInvalidError(
+        'The money of a KNET payment cannot be posted to the liability of the gift cards. Go to Settings → Accounting to choose the bank account of the company.',
+      )
+    }
+    if (data.paymentMethod === 'gift_card') return null
   }
 
   const entries: GLEntryInput[] = [
@@ -1635,7 +1660,7 @@ export async function postGiftCardSaleToGL(
       costCenterId,
       // Station R36: the line of a KNET amount carries the tag of the money
       // of the bank, and the writer checks the LOCKED row of its account.
-      paymentTag: data.paymentMethod === 'knet' ? 'knet' : undefined,
+      paymentTag: isKnet(data.paymentMethod) ? 'knet' : undefined,
       remarks: 'Gift card sale - payment received',
     },
     {

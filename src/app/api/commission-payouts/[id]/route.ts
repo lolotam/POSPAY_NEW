@@ -193,7 +193,11 @@ export async function PUT(
       // Station 4.6: a salon statement is never approved, paid or cancelled
       // through the legacy lifecycle (tasks.md T012).
       const existingPayout = await db.query.commissionPayouts.findFirst({
-        where: and(eq(commissionPayouts.id, id), eq(commissionPayouts.origin, 'legacy')),
+        where: and(
+          eq(commissionPayouts.id, id),
+          eq(commissionPayouts.tenantId, session!.user.tenantId),
+          eq(commissionPayouts.origin, 'legacy'),
+        ),
       })
 
       if (!existingPayout) {

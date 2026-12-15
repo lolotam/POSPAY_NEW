@@ -17,8 +17,18 @@
  */
 
 import enErrors from '../../../messages/en/errors.json'
-import { GLAccountInvalidError } from '@/lib/accounting/gl'
+import { GLAccountInvalidError, GLFiscalYearNotFoundError } from '@/lib/accounting/gl'
 import { logError } from '@/lib/ai/error-logger'
+
+/**
+ * The refusal of a fiscal year that is not a fiscal year of the company of
+ * the voucher (R36, fix round 4, P7).
+ *
+ * The class is defined in the module of the ledger, beside the refusal of an
+ * invalid account, and it is re-exported here: the writer of the ledger and
+ * the routes that answer the refusals read the SAME class.
+ */
+export { GLFiscalYearNotFoundError }
 
 /** The code of a posting refused because an account of the company is missing. */
 export const GL_ACCOUNTS_MISSING_CODE = 'GL_ACCOUNTS_MISSING'
@@ -75,6 +85,16 @@ export function glRefusal(error: unknown): GLRefusal | null {
     }
   }
 
+  // The year of a voucher belongs to the company of the voucher: the year of
+  // another company, and a year that does not exist, are refused the same
+  // way (R36, fix round 4, P7).
+  if (isInstanceOf(error, GLFiscalYearNotFoundError)) {
+    return {
+      status: 400,
+      body: { error: (error as Error).message, code: (error as GLFiscalYearNotFoundError).code },
+    }
+  }
+
   return null
 }
 
@@ -123,6 +143,7 @@ const KNOWN_REFUSAL_KINDS = [
   'AccountingPeriodClosedError',
   'GLAccountsMissingError',
   'GLAccountInvalidError',
+  'GLFiscalYearNotFoundError',
   'LayawayPostingAccountsMissingError',
   'LayawayPostingFailedError',
   'Error',

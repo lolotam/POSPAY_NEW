@@ -137,8 +137,13 @@ export async function resolveKnetBankAccount(
         `The bank account of the KNET payments ("${row.name}") cannot carry a voucher. Go to Settings → Accounting to choose another account.`,
       )
     } else {
-      await ensureKnetModeOfPayment(db, tenantId, row.id)
-      return row.id
+      // The money lands on the account the row of the mode of payment of
+      // KNET carries, and NOT on the account this resolver had picked before
+      // the write: another writer may have won the race and named another
+      // bank account of the company (R36, fix round 4, P1).
+      const accountId = await ensureKnetModeOfPayment(db, tenantId, row.id)
+      if (!accountId) throw new GLAccountsMissingError()
+      return accountId
     }
   }
 
@@ -147,16 +152,16 @@ export async function resolveKnetBankAccount(
   // KNET amounts of the company.
   const settingsAccountId = await readBankAccountId(db, tenantId, options.defaultBankAccountId)
   if (settingsAccountId) {
-    await ensureKnetModeOfPayment(db, tenantId, settingsAccountId)
-    return settingsAccountId
+    const accountId = await ensureKnetModeOfPayment(db, tenantId, settingsAccountId)
+    if (accountId) return accountId
   }
 
   // The company has no default bank account: any bank account of its chart of
   // accounts is the account of the money of its KNET amounts (R36, P2-b).
   const bankAccountId = await findAnyBankAccountId(db, tenantId)
   if (bankAccountId) {
-    await ensureKnetModeOfPayment(db, tenantId, bankAccountId)
-    return bankAccountId
+    const accountId = await ensureKnetModeOfPayment(db, tenantId, bankAccountId)
+    if (accountId) return accountId
   }
 
   // No bank account at all: the posting is refused instead of posting the

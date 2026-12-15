@@ -32,15 +32,38 @@ import { createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay
 
 let pglite: PGliteType
 
+/**
+ * The SQL the suite sent to the database, with the values it carried.
+ *
+ * The recorder is the proof of the lock of a row: a lock is a white-box fact
+ * (a SELECT ... FOR UPDATE), and the statement the route sent is what proves
+ * it.
+ */
+const mockRecordedQueries: string[] = []
+
 jest.mock('@/lib/db/pool', () => {
   const makePool = () => {
     const pool = pgliteAsPool(pglite)
+    const connect = async () => {
+      const client = await pool.connect()
+      return {
+        ...client,
+        query: async (
+          q: string | { text: string; values?: unknown[]; rowMode?: 'array' },
+          v?: unknown[],
+        ) => {
+          mockRecordedQueries.push(`${typeof q === 'string' ? q : q.text} :: ${JSON.stringify(v ?? [])}`)
+          return client.query(q, v)
+        },
+      }
+    }
     return {
       ...pool,
+      connect,
       query: async (
         q: string | { text: string; values?: unknown[]; rowMode?: 'array' },
         v?: unknown[],
-      ) => (await pool.connect()).query(q, v),
+      ) => (await connect()).query(q, v),
     }
   }
   return {
@@ -97,15 +120,16 @@ jest.mock('@/lib/ai/calculation-auditor', () => ({
 
 jest.mock('@/lib/audit/realtime-hooks', () => ({
   auditSaleIntegrity: jest.fn(),
+  auditWorkOrderInvoiceIntegrity: jest.fn(),
 }))
 
 import { closeAllPools, db } from '@/lib/db'
 import * as schema from '@/lib/db/schema'
-import { postCustomerCreditToGL, postGiftCardReloadToGL, postPurchaseToGL } from '@/lib/accounting/auto-post'
+import { postCustomerCreditToGL, postGiftCardReloadToGL, postGiftCardSaleToGL, postPurchaseToGL } from '@/lib/accounting/auto-post'
 import { createGLEntries, GLAccountInvalidError } from '@/lib/accounting/gl'
 import { resolveKnetBankAccount } from '@/lib/accounting/knet-bank-account'
 import { ensureKnetModeOfPayment } from '@/lib/accounting/modes-of-payment'
-import { GLAccountsMissingError } from '@/lib/accounting/gl-refusal'
+import { GLAccountsMissingError, GLFiscalYearNotFoundError, glRefusal } from '@/lib/accounting/gl-refusal'
 import { logError } from '@/lib/ai/error-logger'
 import { POST as addSalePayment } from '@/app/api/sales/[id]/payments/route'
 import { POST as createSale } from '@/app/api/sales/route'
@@ -114,6 +138,7 @@ import { PUT as updateCommissionPayout } from '@/app/api/commission-payouts/[id]
 import { POST as addLayawayPayment } from '@/app/api/layaways/[id]/payments/route'
 import { POST as createModeOfPayment } from '@/app/api/accounting/modes-of-payment/route'
 import { PUT as updateModeOfPayment } from '@/app/api/accounting/modes-of-payment/[id]/route'
+import { POST as invoiceWorkOrder } from '@/app/api/work-orders/[id]/invoice/route'
 
 const TENANT_ID = '11111111-1111-4111-8111-1111111111c1'
 const ACTIVITY_ID = '22222222-2222-4222-8222-2222222222c1'
@@ -132,6 +157,9 @@ const PAYOUT_ID = 'a5555555-5555-4555-8555-555555555555'
 const LAYAWAY_ID = 'a6666666-6666-4666-8666-666666666666'
 const LAYAWAY_ITEM_ID = 'a7777777-7777-4777-8777-777777777777'
 const MODE_KNET_ID = 'ab111111-1111-4111-8111-111111111111'
+const MODE_DIRECT_DEPOSIT_ID = 'ab222222-2222-4222-8222-222222222222'
+const WORK_ORDER_ID = 'a8888888-1111-4111-8111-111111111111'
+const OTHER_TENANT_PAYOUT_ID = 'ab333333-3333-4333-8333-333333333333'
 
 // The vouchers of the helpers of the trim: one identifier per voucher, so
 // the rows of one helper are never mixed with the rows of another.
@@ -271,39 +299,134 @@ async function removeBankAccount(): Promise<void> {
 }
 
 /**
+ * A builder whose promise is only handed to the caller after `before` has
+ * finished.
+ *
+ * The builder of Drizzle is a promise that sends its query when it is
+ * awaited. The wrapper runs the write of the other writer FIRST, so the
+ * order of the two writes is the order the case needs, and never the order
+ * of the event loop.
+ *
+ * @param target - The builder of the caller
+ * @param before - The write of the other writer
+ */
+function withBefore<T extends object>(target: T, before: () => Promise<unknown>): T {
+  return new Proxy(target, {
+    get(inner, prop) {
+      if (prop === 'then') {
+        return async (
+          onFulfilled?: (value: unknown) => unknown,
+          onRejected?: (reason: unknown) => unknown,
+        ) => {
+          await before()
+          return (inner as unknown as { then: (a?: unknown, b?: unknown) => unknown })
+            .then(onFulfilled, onRejected)
+        }
+      }
+      const value = (inner as unknown as Record<string, unknown>)[prop as string]
+      return typeof value === 'function' ? value.bind(inner) : value
+    },
+  })
+}
+
+/**
  * A handle of the caller whose write on the mode of payment of KNET runs a
  * mutation first: it is the writer that filled the row of the mode of payment
  * in the meantime (R36, fix round 2, P3).
  *
- * The mutation runs INSIDE the transaction of the caller, so the write of the
- * helper reads a row that carries an account it never wrote.
+ * The mutation runs INSIDE the transaction of the caller, and it runs BEFORE
+ * the write of the caller is sent: the write of the helper reads a row that
+ * carries an account it never wrote.
  */
 function txWithModeFilledInTheMeantime(tx: unknown, accountId: string): unknown {
-  type UpdateBuilder = {
-    set: (values: { defaultAccountId: string }) => {
-      where: (where: unknown) => { then: (a: unknown, c: unknown) => unknown }
-    }
-  }
-  const handle = tx as { update: (table: typeof schema.modesOfPayment) => UpdateBuilder }
+  type SetBuilder = { where: (condition: unknown) => unknown }
+  type UpdateBuilder = { set: (values: unknown) => SetBuilder }
+  const handle = tx as { update: (table: unknown) => UpdateBuilder }
 
   return new Proxy(tx as Record<string, unknown>, {
     get(target, prop) {
       if (prop === 'update') {
-        return (table: typeof schema.modesOfPayment) => {
-          // The other writer fills the row of the mode of payment NOW: its
-          // query is sent to the database before the query of the writer that
-          // follows, so the write of the helper reads a row that carries an
-          // account it never wrote.
-          void handle
-            .update(schema.modesOfPayment)
-            .set({ defaultAccountId: accountId })
-            .where(and(
-              eq(schema.modesOfPayment.tenantId, TENANT_ID),
-              eq(schema.modesOfPayment.methodKey, 'knet'),
-            ))
-            .then(() => undefined, () => undefined)
+        return (table: unknown) => {
+          const builder = handle.update(table)
+          return {
+            set: (values: unknown) => {
+              const afterSet = builder.set(values)
+              return {
+                where: (condition: unknown) => {
+                  const afterWhere = afterSet.where(condition)
+                  return {
+                    returning: (columns?: unknown) => {
+                      const afterReturning = (afterWhere as { returning: (c?: unknown) => unknown })
+                        .returning(columns)
+                      return withBefore(afterReturning, async () => {
+                        // The other writer fills the row of the mode of payment
+                        // NOW: its query is sent to the database before the
+                        // query of the writer that follows.
+                        await handle
+                          .update(schema.modesOfPayment)
+                          .set({ defaultAccountId: accountId })
+                          .where(and(
+                            eq(schema.modesOfPayment.tenantId, TENANT_ID),
+                            eq(schema.modesOfPayment.methodKey, 'knet'),
+                          ))
+                      })
+                    },
+                  }
+                },
+              }
+            },
+          }
+        }
+      }
+      const value = (target as Record<string, unknown>)[prop as string]
+      return typeof value === 'function' ? value.bind(target) : value
+    },
+  })
+}
 
-          return handle.update(table)
+/**
+ * A handle of the caller whose INSERT of the mode of payment of KNET loses
+ * the race (R36, fix round 4, P1).
+ *
+ * The row of the mode of payment does not exist yet when the caller reads
+ * it: the other writer INSERTS it first, so the insert of the caller hits the
+ * unique index of the company and the method, and the row of the company
+ * carries the account of the other writer.
+ */
+function txWithModeInsertedByAnotherWriter(tx: unknown, accountId: string): unknown {
+  type ValuesBuilder = { onConflictDoNothing: (options: unknown) => unknown }
+  type InsertBuilder = { values: (row: unknown) => ValuesBuilder }
+  const handle = tx as { insert: (table: unknown) => InsertBuilder }
+
+  return new Proxy(tx as Record<string, unknown>, {
+    get(target, prop) {
+      if (prop === 'insert') {
+        return (table: unknown) => {
+          const builder = handle.insert(table)
+          return {
+            values: (row: unknown) => {
+              const afterValues = builder.values(row)
+              return {
+                onConflictDoNothing: (options: unknown) => {
+                  const afterConflict = afterValues.onConflictDoNothing(options)
+                  return withBefore(afterConflict, async () => {
+                    // The other writer writes the row FIRST: the insert of the
+                    // caller loses the race and changes nothing.
+                    await handle.insert(schema.modesOfPayment).values({
+                      id: MODE_KNET_ID,
+                      tenantId: TENANT_ID,
+                      name: 'KNET',
+                      type: 'bank',
+                      methodKey: 'knet',
+                      defaultAccountId: accountId,
+                      isEnabled: true,
+                      sortOrder: 5,
+                    })
+                  })
+                },
+              }
+            },
+          }
         }
       }
       const value = (target as Record<string, unknown>)[prop as string]
@@ -332,6 +455,33 @@ async function mapKnetOnCashAccount(): Promise<void> {
     defaultAccountId: ACC_CASH,
     isEnabled: true,
     sortOrder: 5,
+  })
+}
+
+/**
+ * A work order that is ready to be invoiced: one line of labour.
+ */
+async function seedWorkOrder(): Promise<void> {
+  await db.insert(schema.workOrders).values({
+    id: WORK_ORDER_ID,
+    tenantId: TENANT_ID,
+    orderNo: 'WO-R36-000001',
+    branchId: BRANCH_ID,
+    warehouseId: WAREHOUSE_ID,
+    customerId: CUSTOMER_ID,
+    status: 'in_progress',
+    subtotal: TOTAL,
+    taxAmount: '0.000',
+    total: TOTAL,
+    createdBy: USER_ID,
+  })
+  await db.insert(schema.workOrderServices).values({
+    tenantId: TENANT_ID,
+    workOrderId: WORK_ORDER_ID,
+    description: 'R36 Labour',
+    hours: '1.00',
+    rate: TOTAL,
+    amount: TOTAL,
   })
 }
 
@@ -531,6 +681,9 @@ describe('R36: a KNET amount is only ever posted to a bank account (PGlite)', ()
   beforeEach(async () => {
     jest.clearAllMocks()
     mockCompanySession = buildSession()
+    // The recorder of the statements starts empty: every case reads the
+    // statements of its own request.
+    mockRecordedQueries.length = 0
 
     // The cleanup of the fixtures touches the rows of THIS company only.
     await db.delete(schema.glEntries).where(eq(schema.glEntries.tenantId, TENANT_ID))
@@ -546,6 +699,10 @@ describe('R36: a KNET amount is only ever posted to a bank account (PGlite)', ()
     await db.delete(schema.giftCards).where(eq(schema.giftCards.tenantId, TENANT_ID))
     // The refunds of a return point at the sale they answer.
     await db.delete(schema.refunds).where(eq(schema.refunds.tenantId, TENANT_ID))
+    // The work orders point at the sales they were invoiced into, so they go
+    // before the sales.
+    await db.delete(schema.workOrderServices).where(eq(schema.workOrderServices.tenantId, TENANT_ID))
+    await db.delete(schema.workOrders).where(eq(schema.workOrders.tenantId, TENANT_ID))
     await db.delete(schema.sales).where(eq(schema.sales.tenantId, TENANT_ID))
     await db.delete(schema.layawayPayments).where(eq(schema.layawayPayments.tenantId, TENANT_ID))
     await db.delete(schema.layawayItems).where(eq(schema.layawayItems.tenantId, TENANT_ID))
@@ -701,6 +858,45 @@ describe('R36: a KNET amount is only ever posted to a bank account (PGlite)', ()
       expect(payments).toHaveLength(0)
       expect((await glRows()).length).toBe(before)
     })
+
+    // Station R36 (fix round 4, P5): the money of a KNET amount is money of
+    // the bank of the company, never money of the drawer. A company that has
+    // a bank account and NO cash account can still take a KNET payment: the
+    // cash account is only needed by a payment that pays the drawer.
+    it('takes a KNET payment when the company has a bank account and no cash account', async () => {
+      await seedOpenSale()
+      await setSettings({ defaultCashAccountId: null })
+
+      const answer = await pay()
+      expect(answer.status).toBe(200)
+
+      const payments = await db.select().from(schema.payments).where(eq(schema.payments.tenantId, TENANT_ID))
+      expect(payments).toHaveLength(1)
+      const voucher = await voucherRows('payment', payments[0].id)
+      expect(voucher).toContainEqual(expect.objectContaining({ accountId: ACC_BANK, debit: '4.000' }))
+      expect(voucher.some((row) => row.accountId === ACC_CASH)).toBe(false)
+    })
+
+    // Station R36 (fix round 4, P5): every OTHER method keeps the
+    // requirement of the cash account: a payment that pays the drawer
+    // cannot be taken without it.
+    it('refuses a cash payment when the company has no cash account', async () => {
+      await seedOpenSale()
+      await setSettings({ defaultCashAccountId: null })
+
+      const answer = await readAnswer(
+        await addSalePayment(
+          postRequest(`http://localhost/api/sales/${SALE_ID}/payments`, { amount: 4, method: 'cash' }),
+          idParams(SALE_ID),
+        ),
+      )
+      expect(answer.status).toBe(400)
+      expect(codeOf(answer.body)).toBe('GL_ACCOUNTS_MISSING')
+
+      const payments = await db.select().from(schema.payments).where(eq(schema.payments.tenantId, TENANT_ID))
+      expect(payments).toHaveLength(0)
+      expect((await glRows()).length).toBe(0)
+    })
   })
 
   // ─────────────────────────────────────────────────────────────────────
@@ -838,6 +1034,44 @@ describe('R36: a KNET amount is only ever posted to a bank account (PGlite)', ()
 
       const sales = await db.select().from(schema.sales).where(eq(schema.sales.tenantId, TENANT_ID))
       expect(sales).toHaveLength(0)
+      expect((await glRows()).length).toBe(before)
+    })
+
+    // Station R36 (fix round 4, P3): the skip of the posting belongs to the
+    // GIFT CARD tender only. A KNET tender whose bank account IS the
+    // liability of the gift cards is REFUSED with the typed error of the
+    // ledger: the money of a KNET amount is money of the bank, and a skipped
+    // posting would leave the money of the sale nowhere.
+    it('refuses the sale when the bank account of the company is the liability of the gift cards', async () => {
+      await setSettings({ defaultGiftCardLiabilityAccountId: ACC_BANK })
+      const before = (await glRows()).length
+
+      const answer = await sellGiftCard()
+      expect(answer.status).toBe(400)
+      expect(codeOf(answer.body)).toBe('GL_ACCOUNT_INVALID')
+
+      const sales = await db.select().from(schema.sales).where(eq(schema.sales.tenantId, TENANT_ID))
+      expect(sales).toHaveLength(0)
+      expect((await glRows()).length).toBe(before)
+    })
+
+    // Station R36 (fix round 4, P3): a gift card paid with another gift
+    // card writes no voucher at all: both sides hit the same liability
+    // account (net zero), and the money of the sale moves nowhere.
+    it('writes no voucher when a gift card is paid with another gift card', async () => {
+      const before = (await glRows()).length
+
+      const voucherIds = await db.transaction(async (tx) => postGiftCardSaleToGL(tx, TENANT_ID, {
+        saleId: SALE_ID,
+        invoiceNumber: 'INV-R36-GIFT-000001',
+        saleDate: POSTING_DATE,
+        amount: 10,
+        paymentMethod: 'gift_card',
+        customerId: CUSTOMER_ID,
+        costCenterId: null,
+      }))
+
+      expect(voucherIds).toBeNull()
       expect((await glRows()).length).toBe(before)
     })
   })
@@ -1010,9 +1244,9 @@ describe('R36: a KNET amount is only ever posted to a bank account (PGlite)', ()
       }
     })
 
-    // Station R36 (fix round 2, P2): the method of payment is normalised
-    // once, at the edge of the request: a method written KNET is the method
-    // of the bank, whatever the case it was written in.
+    // Station R36 (fix round 4, P2): the method of payment is kept as it was
+    // sent, and ONLY the check of KNET is case-insensitive: a method written
+    // KNET is the method of the bank, whatever the case it was written in.
     it('pays a payout whose method is written KNET on the bank account of the company', async () => {
       await seedApprovedPayout()
 
@@ -1024,9 +1258,76 @@ describe('R36: a KNET amount is only ever posted to a bank account (PGlite)', ()
       expect(voucher).toContainEqual(expect.objectContaining({ accountId: ACC_BANK, credit: '10.000' }))
       expect(voucher.some((row) => row.accountId === ACC_CASH)).toBe(false)
 
-      // The name of the method is normalised before it is written.
+      // The name of the method is kept as it was sent: the key of a mode of
+      // payment belongs to the company.
       const [payout] = await db.select().from(schema.commissionPayouts).where(eq(schema.commissionPayouts.id, PAYOUT_ID))
-      expect(payout.paymentMethod).toBe('knet')
+      expect(payout.paymentMethod).toBe('KNET')
+    })
+
+    // Station R36 (fix round 4, P2): the key of a mode of payment belongs
+    // to the company. A method written "DirectDeposit" is the method of its
+    // OWN mode of payment, and the money of the payout lands on the account
+    // of that mode: the key is never folded into another one.
+    it('pays a payout whose method is DirectDeposit on the account of its own mode of payment', async () => {
+      await seedApprovedPayout()
+      await db.insert(schema.modesOfPayment).values({
+        id: MODE_DIRECT_DEPOSIT_ID,
+        tenantId: TENANT_ID,
+        name: 'Direct Deposit',
+        type: 'bank',
+        methodKey: 'DirectDeposit',
+        defaultAccountId: ACC_BANK_SECOND,
+        isEnabled: true,
+        sortOrder: 7,
+      })
+
+      const answer = await payPayoutWith('DirectDeposit')
+      expect(answer.status).toBe(200)
+
+      const voucher = await voucherRows('commission_payout', PAYOUT_ID)
+      expect(voucher).toHaveLength(2)
+      expect(voucher).toContainEqual(expect.objectContaining({ accountId: ACC_BANK_SECOND, credit: '10.000' }))
+      expect(voucher.some((row) => row.accountId === ACC_CASH)).toBe(false)
+
+      // The method is kept as it was sent.
+      const [payout] = await db.select().from(schema.commissionPayouts).where(eq(schema.commissionPayouts.id, PAYOUT_ID))
+      expect(payout.paymentMethod).toBe('DirectDeposit')
+    })
+
+    // Station R36 (fix round 4, P7): the payout that the request names
+    // belongs to the company of the request: a payout of another company is
+    // answered like a payout that does not exist, and it is never paid.
+    it('never pays a payout of another company', async () => {
+      await db.insert(schema.commissionPayouts).values({
+        id: OTHER_TENANT_PAYOUT_ID,
+        tenantId: OTHER_TENANT_ID,
+        payoutNo: 'PAY-OTHER-000001',
+        userId: OTHER_TENANT_USER_ID,
+        totalAmount: TOTAL,
+        commissionsCount: 1,
+        status: 'approved',
+        origin: 'legacy',
+        createdBy: OTHER_TENANT_USER_ID,
+      })
+
+      const answer = await readAnswer(
+        await updateCommissionPayout(
+          putRequest(`http://localhost/api/commission-payouts/${OTHER_TENANT_PAYOUT_ID}`, {
+            status: 'paid',
+            paymentMethod: 'knet',
+          }),
+          idParams(OTHER_TENANT_PAYOUT_ID),
+        ),
+      )
+
+      expect(answer.status).toBe(404)
+
+      const [payout] = await db
+        .select()
+        .from(schema.commissionPayouts)
+        .where(eq(schema.commissionPayouts.id, OTHER_TENANT_PAYOUT_ID))
+      expect(payout.status).toBe('approved')
+      expect(payout.paymentMethod).toBeNull()
     })
 
     it('refuses a payout whose method is written KNET when the mode of payment of KNET points at the cash account', async () => {
@@ -1240,6 +1541,76 @@ describe('R36: a KNET amount is only ever posted to a bank account (PGlite)', ()
       expect(codeOf(answer.body)).toBe('GL_ACCOUNT_INVALID')
       const [mode] = await db.select().from(schema.modesOfPayment).where(eq(schema.modesOfPayment.id, MODE_KNET_ID))
       expect(mode.defaultAccountId).toBe(ACC_BANK)
+    })
+
+    // Station R36 (fix round 4, P6): the row of the mode of payment is read
+    // FOR UPDATE, filtered by the company of the request, inside the
+    // transaction of the request: the refusal of the mapping is decided on
+    // the LOCKED row, so two requests that change the mode of payment of
+    // KNET wait for each other and never save a mapping to an account that
+    // is not a bank account together.
+    it('reads the row of the mode of payment FOR UPDATE, filtered by the company', async () => {
+      await db.insert(schema.modesOfPayment).values({
+        id: MODE_KNET_ID,
+        tenantId: TENANT_ID,
+        name: 'KNET',
+        type: 'bank',
+        methodKey: 'knet',
+        defaultAccountId: ACC_BANK,
+        isEnabled: true,
+        sortOrder: 5,
+      })
+
+      const answer = await readAnswer(
+        await updateModeOfPayment(
+          putRequest(`http://localhost/api/accounting/modes-of-payment/${MODE_KNET_ID}`, {
+            defaultAccountId: ACC_CASH,
+          }),
+          idParams(MODE_KNET_ID),
+        ),
+      )
+
+      // The refusal of the mapping is the one of the locked row.
+      expect(answer.status).toBe(400)
+      expect(codeOf(answer.body)).toBe('GL_ACCOUNT_INVALID')
+
+      const read = mockRecordedQueries.find((query) =>
+        query.includes('from "modes_of_payment"') && query.includes('for update'),
+      )
+      expect(read).toBeDefined()
+      // The read is filtered by the company of the request.
+      expect(read).toContain('"tenant_id"')
+      expect(read).toContain(TENANT_ID)
+    })
+
+    it('takes the lock of the row before it writes it', async () => {
+      await db.insert(schema.modesOfPayment).values({
+        id: MODE_KNET_ID,
+        tenantId: TENANT_ID,
+        name: 'KNET',
+        type: 'bank',
+        methodKey: 'knet',
+        defaultAccountId: ACC_BANK,
+        isEnabled: true,
+        sortOrder: 5,
+      })
+
+      const answer = await readAnswer(
+        await updateModeOfPayment(
+          putRequest(`http://localhost/api/accounting/modes-of-payment/${MODE_KNET_ID}`, {
+            name: 'KNET (bank)',
+          }),
+          idParams(MODE_KNET_ID),
+        ),
+      )
+      expect(answer.status).toBe(200)
+
+      const readIndex = mockRecordedQueries.findIndex((query) =>
+        query.includes('from "modes_of_payment"') && query.includes('for update'),
+      )
+      const writeIndex = mockRecordedQueries.findIndex((query) => query.includes('update "modes_of_payment"'))
+      expect(readIndex).toBeGreaterThanOrEqual(0)
+      expect(writeIndex).toBeGreaterThan(readIndex)
     })
   })
 
@@ -1826,6 +2197,9 @@ describe('R36: a KNET amount is only ever posted to a bank account (PGlite)', ()
     })
 
     it('refuses the voucher and writes nothing when the fiscal year of the voucher belongs to another company', async () => {
+      // Station R36 (fix round 4, P7): the refusal is TYPED, so the route
+      // answers a 400 with the code of the refusal. The test reads the TYPE
+      // of the error, never its sentence.
       await expect(
         db.transaction(async (tx) => createGLEntries(tx, {
           tenantId: TENANT_ID,
@@ -1839,16 +2213,23 @@ describe('R36: a KNET amount is only ever posted to a bank account (PGlite)', ()
             { accountId: ACC_INCOME, credit: '10.000' },
           ],
         })),
-      ).rejects.toThrow(/Fiscal year not found/)
+      ).rejects.toBeInstanceOf(GLFiscalYearNotFoundError)
 
       expect(await glRows()).toHaveLength(0)
+    })
+
+    it('answers a 400 with the code of the refusal when the fiscal year of the voucher is not one of the company', async () => {
+      const refusal = glRefusal(new GLFiscalYearNotFoundError())
+      expect(refusal?.status).toBe(400)
+      expect(refusal?.body.code).toBe('GL_FISCAL_YEAR_NOT_FOUND')
     })
   })
 
   // ─────────────────────────────────────────────────────────────────────
-  // 15. The mode of payment of KNET that is filled by somebody else (P3).
+  // 15. The mode of payment of KNET that another writer wins the race
+  //     with (P3 of round 2, P1 of round 4).
   // ─────────────────────────────────────────────────────────────────────
-  describe('the mode of payment of KNET that is filled by somebody else', () => {
+  describe('the mode of payment of KNET that another writer wins the race with', () => {
     async function seedEmptyKnetMode(): Promise<void> {
       await db.insert(schema.modesOfPayment).values({
         id: MODE_KNET_ID,
@@ -1860,6 +2241,22 @@ describe('R36: a KNET amount is only ever posted to a bank account (PGlite)', ()
         isEnabled: true,
         sortOrder: 5,
       })
+    }
+
+    /** The voucher of a KNET amount, on the account the resolver returned. */
+    function knetVoucher(accountId: string) {
+      return {
+        tenantId: TENANT_ID,
+        postingDate: POSTING_DATE,
+        voucherType: 'sale',
+        voucherId: SALE_ID,
+        fiscalYearId: FY_ID,
+        currency: CURRENCY,
+        entries: [
+          { accountId, debit: '10.000', paymentTag: 'knet' as const },
+          { accountId: ACC_INCOME, credit: '10.000' },
+        ],
+      }
     }
 
     it('keeps the account the row carries when the row was filled in the meantime', async () => {
@@ -1877,6 +2274,57 @@ describe('R36: a KNET amount is only ever posted to a bank account (PGlite)', ()
       expect(mode.defaultAccountId).toBe(ACC_BANK_SECOND)
     })
 
+    // Station R36 (fix round 4, P1): the money of a KNET amount lands on
+    // the account of the ROW of the mode of payment of KNET, and never on
+    // the account the resolver had picked before the race.
+    it('posts the money of the KNET amount on the account the other writer filled the row with', async () => {
+      await seedEmptyKnetMode()
+
+      const accountId = await db.transaction(async (tx) => {
+        const resolved = await resolveKnetBankAccount(
+          txWithModeFilledInTheMeantime(tx, ACC_BANK_SECOND),
+          TENANT_ID,
+          { defaultBankAccountId: ACC_BANK },
+        )
+        await createGLEntries(tx, knetVoucher(resolved))
+        return resolved
+      })
+
+      expect(accountId).toBe(ACC_BANK_SECOND)
+
+      const voucher = await voucherRows('sale', SALE_ID)
+      expect(voucher).toContainEqual(expect.objectContaining({ accountId: ACC_BANK_SECOND, debit: '10.000' }))
+      expect(voucher.some((row) => row.accountId === ACC_BANK)).toBe(false)
+    })
+
+    // Station R36 (fix round 4, P1): the insert of the row of the mode of
+    // payment may LOSE the race (ON CONFLICT DO NOTHING): the row of the
+    // company then carries the account of the writer that won it, and that
+    // account is the one the money of the KNET amounts lands on.
+    it('posts the money of the KNET amount on the account of the writer that won the insert', async () => {
+      // The row of the mode of payment of KNET does not exist yet: the
+      // resolver picks the bank account of the settings, and the other
+      // writer writes the row first.
+      const accountId = await db.transaction(async (tx) => {
+        const resolved = await resolveKnetBankAccount(
+          txWithModeInsertedByAnotherWriter(tx, ACC_BANK_SECOND),
+          TENANT_ID,
+          { defaultBankAccountId: ACC_BANK },
+        )
+        await createGLEntries(tx, knetVoucher(resolved))
+        return resolved
+      })
+
+      expect(accountId).toBe(ACC_BANK_SECOND)
+
+      const voucher = await voucherRows('sale', SALE_ID)
+      expect(voucher).toContainEqual(expect.objectContaining({ accountId: ACC_BANK_SECOND, debit: '10.000' }))
+      expect(voucher.some((row) => row.accountId === ACC_BANK)).toBe(false)
+
+      const [mode] = await db.select().from(schema.modesOfPayment).where(eq(schema.modesOfPayment.id, MODE_KNET_ID))
+      expect(mode.defaultAccountId).toBe(ACC_BANK_SECOND)
+    })
+
     it('refuses the posting when the account the row carries is not a bank account', async () => {
       await seedEmptyKnetMode()
 
@@ -1889,6 +2337,48 @@ describe('R36: a KNET amount is only ever posted to a bank account (PGlite)', ()
       // The refusal rolls the transaction back: the row keeps no account.
       const [mode] = await db.select().from(schema.modesOfPayment).where(eq(schema.modesOfPayment.id, MODE_KNET_ID))
       expect(mode.defaultAccountId).toBeNull()
+    })
+  })
+
+  // ─────────────────────────────────────────────────────────────────────
+  // 16. The invoice of a work order (P4 of round 4).
+  // ─────────────────────────────────────────────────────────────────────
+  describe('the invoice of a work order', () => {
+    async function invoice(): Promise<RouteAnswer> {
+      return readAnswer(
+        await invoiceWorkOrder(
+          postRequest(`http://localhost/api/work-orders/${WORK_ORDER_ID}/invoice`, {
+            paymentMethod: 'knet',
+            paidAmount: 10,
+          }),
+          idParams(WORK_ORDER_ID),
+        ),
+      )
+    }
+
+    // Station R36 (fix round 4, P4): a refusal of the ledger is a state of
+    // the books, not a fault of the server: the typed refusals answer with a
+    // 400 and the code of the refusal, and the transaction of the invoice
+    // rolls back, so nothing of the invoice is kept.
+    it('answers a 400 with the code of the refusal and keeps nothing when the ledger refuses the posting', async () => {
+      await seedWorkOrder()
+      await removeBankAccount()
+      const before = (await glRows()).length
+
+      const answer = await invoice()
+      expect(answer.status).toBe(400)
+      expect(codeOf(answer.body)).toBe('GL_ACCOUNTS_MISSING')
+
+      const sales = await db.select().from(schema.sales).where(eq(schema.sales.tenantId, TENANT_ID))
+      expect(sales).toHaveLength(0)
+      expect((await glRows()).length).toBe(before)
+
+      const [workOrder] = await db
+        .select()
+        .from(schema.workOrders)
+        .where(eq(schema.workOrders.id, WORK_ORDER_ID))
+      expect(workOrder.saleId).toBeNull()
+      expect(workOrder.status).toBe('in_progress')
     })
   })
 })

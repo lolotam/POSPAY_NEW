@@ -258,7 +258,39 @@ export async function ensureKnetModeOfPayment(
     .limit(1)
 
   if (existing) {
-    if (existing.defaultAccountId) return existing.defaultAccountId
+    if (existing.defaultAccountId) {
+      // The row carries an account: it is kept when it can carry the money of
+      // the bank, and it is validated (the money of a KNET amount is money
+      // of the bank: an account of another company, an account that was
+      // deactivated and a group of accounts never carry it).
+      const usable = await readBankAccountId(db, tenantId, existing.defaultAccountId)
+      if (usable) return usable
+
+      // The row carries an account that cannot carry the money of the bank: it
+      // is replaced with the bank account of the company. The write is a
+      // COMPARE AND SET (the row still carries the account it carried), so a
+      // writer that changed the row in the meantime is never overwritten.
+      const resolvedAccountId = accountId ?? (await resolveBankAccountId(db, tenantId))
+      if (!resolvedAccountId) return null
+
+      const replaced = await db
+        .update(modesOfPayment)
+        .set({ defaultAccountId: resolvedAccountId })
+        .where(and(
+          eq(modesOfPayment.tenantId, tenantId),
+          eq(modesOfPayment.methodKey, KNET_METHOD_KEY),
+          eq(modesOfPayment.defaultAccountId, existing.defaultAccountId),
+        ))
+        .returning({ defaultAccountId: modesOfPayment.defaultAccountId })
+
+      if (replaced.length > 0) {
+        return validatedBankAccountId(db, tenantId, replaced[0].defaultAccountId)
+      }
+
+      // The row was changed by somebody else between the read and the write:
+      // the account it carries is read again, and it is validated.
+      return readValidatedKnetAccount(db, tenantId)
+    }
 
     // The row exists without an account: the company had no bank account when
     // it was written. The account is filled in now, when there is one.
@@ -279,23 +311,15 @@ export async function ensureKnetModeOfPayment(
       ))
       .returning({ defaultAccountId: modesOfPayment.defaultAccountId })
 
-    if (filled.length > 0) return filled[0].defaultAccountId
+    if (filled.length > 0) {
+      return validatedBankAccountId(db, tenantId, filled[0].defaultAccountId)
+    }
 
     // The row was filled by somebody else between the read and the write: the
     // account it carries is read again, and it is kept only when it is a bank
     // account of the company (the money of a KNET amount is money of the
     // bank).
-    const currentAccountId = await readKnetModeAccountId(db, tenantId)
-    if (!currentAccountId) return null
-
-    const bankAccountId = await readBankAccountId(db, tenantId, currentAccountId)
-    if (!bankAccountId) {
-      throw new GLAccountInvalidError(
-        'The mode of payment of KNET points at an account that cannot carry the money of the bank. Go to Settings → Accounting to choose the bank account of the company.',
-      )
-    }
-
-    return bankAccountId
+    return readValidatedKnetAccount(db, tenantId)
   }
 
   const resolvedAccountId = accountId ?? (await resolveBankAccountId(db, tenantId))
@@ -319,5 +343,55 @@ export async function ensureKnetModeOfPayment(
     where: sql`${modesOfPayment.methodKey} IS NOT NULL`,
   })
 
-  return resolvedAccountId
+  // The write may have LOST the race (R36, fix round 4, P1): the row of the
+  // company then carries the account of the writer that won it, and that
+  // account is the one the money of the KNET amounts lands on. The row is
+  // read again here, and the account it carries is validated: the caller
+  // posts to the account of the row, never to the account it had picked
+  // before the race.
+  return readValidatedKnetAccount(db, tenantId)
+}
+
+/**
+ * The account the row of the mode of payment of KNET carries, when that
+ * account can carry the money of the bank.
+ *
+ * The row is read again (the write of the caller may have lost the race), and
+ * the account it carries is kept only when it is an active account of the
+ * company, of the bank type, that is not a group of accounts. Any other
+ * account is refused with the typed error of the ledger.
+ *
+ * @param db - The handle of the caller (a transaction of the company)
+ * @param tenantId - The company of the mode of payment
+ * @returns The identifier of the bank account, or null when the row carries
+ *   no account at all
+ */
+async function readValidatedKnetAccount(db: DbOrTx, tenantId: string): Promise<string | null> {
+  const currentAccountId = await readKnetModeAccountId(db, tenantId)
+  if (!currentAccountId) return null
+
+  return validatedBankAccountId(db, tenantId, currentAccountId)
+}
+
+/**
+ * The account, when it can carry the money of the bank, and the typed refusal
+ * of the ledger when it cannot.
+ *
+ * @param db - The handle of the caller (a transaction of the company)
+ * @param tenantId - The company of the account
+ * @param accountId - The account to validate
+ */
+async function validatedBankAccountId(
+  db: DbOrTx,
+  tenantId: string,
+  accountId: string,
+): Promise<string> {
+  const bankAccountId = await readBankAccountId(db, tenantId, accountId)
+  if (!bankAccountId) {
+    throw new GLAccountInvalidError(
+      'The mode of payment of KNET points at an account that cannot carry the money of the bank. Go to Settings → Accounting to choose the bank account of the company.',
+    )
+  }
+
+  return bankAccountId
 }

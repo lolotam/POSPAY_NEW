@@ -26,6 +26,7 @@ import { LEGACY_HEADER_PRIOR_ROWS_REFERENCE, LEGACY_HEADER_REFERENCE, isLegacyHe
 import { substituteLayawayTenders } from '@/lib/layaways/summary-payment'
 import { errorResponse } from '@/lib/errors/response'
 import { glRefusal, logGLRefusal } from '@/lib/accounting/gl-refusal'
+import { isKnet } from '@/lib/accounting/knet-method'
 import type { ErrorCode } from '@/lib/errors/catalogue'
 import { lockBranchTableBills } from '@/lib/pos/open-table-bills'
 
@@ -477,7 +478,14 @@ export async function POST(
           const quotaError = await requireQuota(session.user.tenantId, 'essential')
           if (quotaError) return quotaError
 
-          const acctError = await requireAccountingConfig(db, session.user.tenantId, 'payment', { readThroughHandle: true })
+          // Station R36 (fix round 4, P5): the money of a KNET amount is money
+          // of the bank of the company, never money of the drawer, so the
+          // cash account of the company is NOT required to take a KNET
+          // payment. Every other method keeps the requirement.
+          const acctError = await requireAccountingConfig(db, session.user.tenantId, 'payment', {
+            readThroughHandle: true,
+            skipAccounts: isKnet(method) ? ['defaultCashAccountId'] : [],
+          })
           if (acctError) return acctError
 
           // The currency of the tenant decides the decimals of the amounts below. The

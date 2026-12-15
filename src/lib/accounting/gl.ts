@@ -198,6 +198,31 @@ export class GLAccountInvalidError extends Error {
 }
 
 /**
+ * The refusal of a fiscal year that is not a fiscal year of the company of
+ * the voucher (R36, fix round 4, P7).
+ *
+ * The year of a voucher belongs to the company of the voucher: the year of
+ * another company, and a year that does not exist, are refused with a TYPED
+ * error, so the route answers a 400 with the code of the refusal instead of
+ * a fault of the server.
+ *
+ * The class lives beside the refusal of the invalid account, and the module
+ * of the refusals (src/lib/accounting/gl-refusal.ts) re-exports it: the
+ * writer of the ledger and the routes that answer the refusals read the same
+ * class.
+ */
+export class GLFiscalYearNotFoundError extends Error {
+  readonly code = 'GL_FISCAL_YEAR_NOT_FOUND'
+
+  constructor(
+    message: string = 'The fiscal year of this voucher is not a fiscal year of this company. Go to Settings → Accounting to choose the fiscal year of the company.',
+  ) {
+    super(message)
+    this.name = 'GLFiscalYearNotFoundError'
+  }
+}
+
+/**
  * The plan of every transaction of the process.
  *
  * The plan is kept for a TRANSACTION only. A handle that is not a
@@ -469,7 +494,11 @@ export async function createGLEntries(
   if (fiscalYearId) {
     const fy = plan.fiscalYears.get(fiscalYearId)
     if (!fy) {
-      throw new Error('Fiscal year not found')
+      // Station R36 (fix round 4, P7): the year of the voucher belongs to the
+      // company of the voucher. The year of another company, and a year that
+      // does not exist, are refused with a TYPED error: the route answers a
+      // 400 with the code of the refusal.
+      throw new GLFiscalYearNotFoundError()
     }
     if (!skipFiscalYearValidation) {
       if (fy.isClosed) {
@@ -570,7 +599,13 @@ export async function createGLEntries(
   await tx
     .select({ id: chartOfAccounts.id })
     .from(chartOfAccounts)
-    .where(inArray(chartOfAccounts.id, [...uniqueAccountIds].sort()))
+    .where(and(
+      inArray(chartOfAccounts.id, [...uniqueAccountIds].sort()),
+      // Station R36 (fix round 4, P7): the accounts of the voucher belong to
+      // the company of the voucher: the lock of this second pass never
+      // reaches the account of another company.
+      eq(chartOfAccounts.tenantId, tenantId),
+    ))
     .orderBy(asc(chartOfAccounts.id))
     .for('no key update')
 
