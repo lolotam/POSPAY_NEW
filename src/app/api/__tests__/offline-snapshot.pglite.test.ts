@@ -35,9 +35,10 @@ it('downloads the register snapshot under a shared opening lock',async()=>{
  const f=await setup()
  try{
    const trace=jest.spyOn(f.pg,'query')
-   await commandsFor(f)
+   const {content}=await commandsFor(f)
    const opening=trace.mock.calls.find(([sql])=>/from "pos_opening_entries".*for /i.test(sql))
    trace.mockRestore()
    expect(opening?.[0]).toMatch(/for share/i)
+   expect(content.shift.entryNumber).toBe('A1-1')
  }finally{await f.pg.close()}
 },120000)

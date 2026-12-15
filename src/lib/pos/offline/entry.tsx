@@ -3,20 +3,41 @@ import {OfflineLock} from '@/components/pos/OfflineLock'
 import {openStore} from './store'
 import {PreparedRegister} from '@/components/pos/PreparedRegister'
 import type {Prepared} from './local'
+import ar from '../../../../messages/ar/errors.json'
+import en from '../../../../messages/en/errors.json'
+
+async function readRegister(){
+  const db=await openStore()
+  try{
+    const selected=JSON.parse(localStorage.getItem('pospay-register-partition') || 'null')
+    const row=selected && await new Promise<Prepared>((resolve,reject)=>{
+      const req=db.transaction('authority').objectStore('authority').get(selected)
+      req.onerror=()=>reject(req.error)
+      req.onsuccess=()=>resolve(req.result)
+    })
+    return {row,selected}
+  }finally{db.close()}
+}
 
 async function launch(){
-  const locale=localStorage.getItem('pospay-register-language')==='ar'?'ar':'en'
-  document.documentElement.lang=locale
-  document.documentElement.dir=locale==='ar'?'rtl':'ltr'
-  const db=await openStore()
-  const selected=JSON.parse(localStorage.getItem('pospay-register-partition') || 'null')
-  const row=selected && await new Promise<Prepared>((resolve,reject)=>{
-    const req=db.transaction('authority').objectStore('authority').get(selected)
-    req.onerror=()=>reject(req.error)
-    req.onsuccess=()=>resolve(req.result)
-  })
-  db.close()
-  const root=createRoot(document.getElementById('register')!)
+  const container=document.getElementById('register')!
+  let locale:'ar'|'en'=navigator.language.startsWith('ar')?'ar':'en'
+  let stored
+  try{
+    locale=localStorage.getItem('pospay-register-language')==='ar'?'ar':'en'
+    stored=await readRegister()
+  }catch{
+    const message=document.createElement('p')
+    message.setAttribute('role','alert')
+    message.textContent=(locale==='ar'?ar:en).codes.OFFLINE_STORAGE
+    container.append(message)
+    return
+  }finally{
+    document.documentElement.lang=locale
+    document.documentElement.dir=locale==='ar'?'rtl':'ltr'
+  }
+  const {row,selected}=stored
+  const root=createRoot(container)
   root.render(row?<PreparedRegister row={row} locale={locale}/>:<>
     <OfflineLock locale={locale} identity={JSON.stringify(selected)} idleMinutes={row?.idleMinutes ?? 5}
       unlock={async()=>{throw Error('Not prepared')}}/>

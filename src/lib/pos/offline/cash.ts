@@ -43,6 +43,7 @@ export function quoteCash(bill:LocalBill,rules:CashRules){
  const cashTendered=exact(rules.cashTendered),change=subMoney(cashTendered,amount,currency)
  if(toMinor(change,currency)<BigInt(0)||toMinor(amount,currency)<=BigInt(0))throw Error('Cash insufficient')
  return {currency,amount,cashRetained:amount,cashTendered,change,request:{subtotal,tax,total:amount,tipAmount,discount,
+    discountType:bill.discountType??undefined,discountReason:bill.discountReason??undefined,
     orderType:bill.orderType,restaurantOrderId:bill.restaurantOrderId,expectedUpdatedAt:bill.confirmedVersion,
     cartItems:entries.map((e,i)=>({...e.row,taxAmount:taxes[i].totalTax})),payments:[{method:'cash',amount:cashTendered}]}}
 }

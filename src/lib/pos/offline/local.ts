@@ -117,7 +117,7 @@ export async function unlockPrepared(row:Prepared){
       register={data:{taxes:data.content.taxes,kitchen:grant.allowedActions.includes('kitchen.send'),currency:company.currency,bills:visible,menu,links,tables},db,q,
         save:(bill,operation,body)=>accept(db,q,bill,operation,body)}
     }
-    return {title:String(data.title),register,check,release:()=>db.close()}
+    return {title:String(data.title),entryNumber:data.content.shift?.entryNumber,register,check,release:()=>db.close()}
   } catch(error){db.close();throw error}
 }
 

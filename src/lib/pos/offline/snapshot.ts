@@ -7,7 +7,7 @@ import { resolveBranch } from '@/lib/branches/operations'
 import { scopeOf } from '@/lib/branches/scope'
 import { requirePermission } from '@/lib/auth/roles'
 import { amount } from '@/lib/pos/restaurant-bill'
-import { items, tenants, warehouses, posProfiles, posProfilePaymentMethods, posProfileItemGroups, customers,
+import { items, tenants, warehouses, posOpeningEntries, posProfiles, posProfilePaymentMethods, posProfileItemGroups, customers,
   modifierGroups, modifiers, modifierGroupItems, taxTemplates, taxTemplateItems, restaurantOrders, restaurantTables,
   posOfflineGrants as grants, posOfflineCredentials as credentials, posOfflineDevices as devices } from '@/lib/db/schema'
 import { projectOrders } from '../restaurant-kitchen'
@@ -38,13 +38,16 @@ async function facts(c:Context,input:z.infer<typeof downloadRequest>){
     .catch(()=>fail(409,'OPEN_SHIFT_REQUIRED'))
   if(shift.kind!=='shift' || shift.branchId!==branchId || shift.posProfileId!==posProfileId ||
     shift.warehouseId!==registered.warehouseId || registered.activityId!==d.activityId)return fail(409,'REGISTER_MISMATCH')
-  const [warehouse]=await db.select({id:warehouses.id}).from(warehouses).where(and(eq(warehouses.tenantId,tenantId),
+  const [warehouse]=await db.select({entryNumber:posOpeningEntries.entryNumber}).from(warehouses)
+    .innerJoin(posOpeningEntries,and(eq(posOpeningEntries.tenantId,tenantId),eq(posOpeningEntries.branchId,branchId),
+      eq(posOpeningEntries.id,shift.openingEntryId),eq(posOpeningEntries.warehouseId,warehouses.id)))
+    .where(and(eq(warehouses.tenantId,tenantId),
     eq(warehouses.id,shift.warehouseId),eq(warehouses.branchId,branchId),eq(warehouses.isActive,true)))
   const [company]=await db.select({name:tenants.name,currency:tenants.currency,dateFormat:tenants.dateFormat,
     timeFormat:tenants.timeFormat,timezone:tenants.timezone,taxRate:tenants.taxRate,taxInclusive:tenants.taxInclusive,
     revision:tenants.posOfflineSettingsRevision}).from(tenants).where(eq(tenants.id,tenantId))
   if(!warehouse || !company || !['KWD','BHD','OMR','SAR','AED','QAR'].includes(company.currency))return fail(409,'SNAPSHOT_INCOMPLETE')
-  return {d,grant,shift,company}
+  return {d,grant,shift:{...shift,entryNumber:warehouse.entryNumber},company}
 }
 
 export async function download(c:Context,input:z.infer<typeof downloadRequest>){
