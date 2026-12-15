@@ -1,6 +1,7 @@
 {
   "offlineTerminal": "دفع الجهاز غير مؤكد",
   "offlineReceipt": {
+    "debt": "مستحق على الحساب",
     "title": "إيصال دون اتصال",
     "copy": "نسخة",
     "subtotal": "المجموع",

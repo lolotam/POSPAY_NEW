@@ -140,3 +140,41 @@ it('submits only explicitly confirmed report coverage and current revisions',asy
    expect(JSON.parse(post[1].body)).toMatchObject({reportReference:'0009',completeCoverageConfirmed:true,entries:[],reviews:[{reviewId:'case',expectedReviewVersion:'2'}]})
  }finally{global.fetch=prior}
 })
+
+it.each([{allocationId:'original'},{terminalId:'K01',terminalReference:'000042',terminalMethod:'knet'}])('submits late non-cash evidence without drawer inputs (%j)',async fields=>{
+ const prior=global.fetch
+ const user=userEvent.setup()
+ const row={...fields,id:'case',actionId:'action',revision:2,chainDigest:'digest',openingId:'shift',closingEntryId:'closing',
+   originalAmount:'4.750',currency:'KWD',decisions:['reconcile_late_sale']}
+ const request=jest.fn().mockResolvedValue({ok:true,json:async()=>({results:[row]})})
+ global.fetch=request
+ try{
+   render(<OfflineReview branchId="branch" locale="en"/>)
+   await user.click(screen.getByText('Review orders'))
+   const button=await screen.findByRole('button',{name:'Reconcile late sale'})
+   expect(screen.queryByLabelText('Cash already counted')).toBeNull()
+   expect(screen.queryByLabelText('Cash received separately')).toBeNull()
+   await user.type(screen.getByLabelText('Reason'),'reviewed')
+   await user.type(screen.getByLabelText('Evidence reference'),'000042')
+   await user.click(button)
+   expect(JSON.parse(request.mock.calls[1][1].body)).toMatchObject({cashAlreadyCounted:'0',cashReceivedSeparately:'0',evidenceReference:'000042'})
+ }finally{global.fetch=prior}
+})
+
+it('searches history by the exact terminal reference and separates cashier, report and decision times',async()=>{
+ const prior=global.fetch
+ const mock=jest.fn(async(url:string)=>({ok:true,json:async()=>({results:url.includes('terminalReference=000042')?[{
+   id:'review',actionId:'action',userId:'cashier',capturedAt:'09:00',receivedAt:'10:00',terminalMatchedAt:'11:00',
+   terminalMatchedBy:'verifier',terminalId:'T1',terminalReference:'000042',terminalMethod:'knet',decisions:[],
+   events:[{eventType:'late_sale_reconciled',actorUserId:'manager',recordedAt:'12:00',autoPostSales:false,details:{tender:'knet'}}]
+ }]:[]})}))
+ global.fetch=mock as unknown as typeof fetch
+ try{
+   render(<OfflineReview branchId="branch" locale="en"/>)
+   fireEvent.click(screen.getByText('Action history'))
+   await userEvent.setup().type(screen.getByRole('textbox',{name:'Terminal reference'}),'000042')
+   expect(await screen.findByText('000042')).toBeVisible()
+   for(const value of ['cashier','manager','verifier','09:00','10:00','11:00','12:00','Automatic posting off'])
+     expect(screen.getByText(value)).toBeVisible()
+ }finally{global.fetch=prior}
+})

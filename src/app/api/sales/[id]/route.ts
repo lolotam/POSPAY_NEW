@@ -760,6 +760,9 @@ export async function PUT(
           throw new Error('NOT_FOUND')
         }
 
+        if (sale.customerId) await tx.select({ id: customers.id }).from(customers)
+          .where(and(eq(customers.tenantId, session.user.tenantId), eq(customers.id, sale.customerId))).for('update')
+
         // Station 1.9, K6: an invoice of another branch is invisible to a
         // scoped person, so it is answered like an invoice that does not
         // exist. The movements of the void carry the branch of the invoice
@@ -954,7 +957,7 @@ export async function PUT(
                   currentStock: sql`${warehouseStock.currentStock} + ${qty}::numeric`,
                   updatedAt: new Date(),
                 })
-                .where(eq(warehouseStock.id, existingStock.id))
+                .where(and(eq(warehouseStock.tenantId, session.user.tenantId), eq(warehouseStock.id, existingStock.id)))
             } else {
               // Create warehouse stock record
               await tx.insert(warehouseStock).values({
@@ -1008,7 +1011,7 @@ export async function PUT(
               balance: toDbAmount(newBalance, currency, { integerDigits: 11 }),
               updatedAt: new Date(),
             })
-            .where(eq(customers.id, sale.customerId))
+            .where(and(eq(customers.tenantId, session.user.tenantId), eq(customers.id, sale.customerId)))
 
           // Create reversal credit transaction record
           if (compareMoney(balanceChange, '0', currency) !== 0) {
@@ -1067,7 +1070,7 @@ export async function PUT(
                 loyaltyPoints: currentPoints,
                 updatedAt: new Date(),
               })
-              .where(eq(customers.id, sale.customerId))
+              .where(and(eq(customers.tenantId, session.user.tenantId), eq(customers.id, sale.customerId)))
           }
         }
 
@@ -1096,7 +1099,7 @@ export async function PUT(
           const [linkedOrder] = await tx
             .select()
             .from(salesOrders)
-            .where(eq(salesOrders.id, sale.salesOrderId))
+            .where(and(eq(salesOrders.tenantId, session.user.tenantId), eq(salesOrders.id, sale.salesOrderId)))
             .for('update')
 
           if (linkedOrder) {
@@ -1104,7 +1107,7 @@ export async function PUT(
             const soItems = await tx
               .select()
               .from(salesOrderItems)
-              .where(eq(salesOrderItems.salesOrderId, sale.salesOrderId))
+              .where(and(eq(salesOrderItems.tenantId, session.user.tenantId), eq(salesOrderItems.salesOrderId, sale.salesOrderId)))
 
             // For each voided sale item, decrement fulfilledQuantity and re-reserve stock
             for (const saleItem of saleItemsList) {
@@ -1128,7 +1131,7 @@ export async function PUT(
                 const newFulfilled = rawNewFulfilled < BigInt(0) ? BigInt(0) : rawNewFulfilled
                 await tx.update(salesOrderItems)
                   .set({ fulfilledQuantity: formatMinorUnits(newFulfilled) })
-                  .where(eq(salesOrderItems.id, soItem.id))
+                  .where(and(eq(salesOrderItems.tenantId, session.user.tenantId), eq(salesOrderItems.id, soItem.id)))
               }
 
               // Re-reserve stock on warehouseStock (cap to currentStock to prevent over-reservation)
@@ -1148,7 +1151,7 @@ export async function PUT(
                       reservedStock: sql`LEAST(${warehouseStock.reservedStock} + ${restoreQty}::numeric, ${warehouseStock.currentStock})`,
                       updatedAt: new Date(),
                     })
-                    .where(eq(warehouseStock.id, stock.id))
+                    .where(and(eq(warehouseStock.tenantId, session.user.tenantId), eq(warehouseStock.id, stock.id)))
                 }
               }
             }
@@ -1157,7 +1160,7 @@ export async function PUT(
             const updatedSoItems = await tx
               .select()
               .from(salesOrderItems)
-              .where(eq(salesOrderItems.salesOrderId, sale.salesOrderId))
+              .where(and(eq(salesOrderItems.tenantId, session.user.tenantId), eq(salesOrderItems.salesOrderId, sale.salesOrderId)))
 
             // A fulfilled quantity is a count, not money.
             const allZero = updatedSoItems.every(item =>
@@ -1178,7 +1181,7 @@ export async function PUT(
 
             await tx.update(salesOrders)
               .set({ status: newStatus, updatedAt: new Date() })
-              .where(eq(salesOrders.id, sale.salesOrderId))
+              .where(and(eq(salesOrders.tenantId, session.user.tenantId), eq(salesOrders.id, sale.salesOrderId)))
 
             restoredSalesOrderId = sale.salesOrderId
           }
@@ -1224,7 +1227,7 @@ export async function PUT(
             voidReason: voidReason || 'Sale voided',
             voidedAt: eventTime,
           })
-          .where(eq(sales.id, id))
+          .where(and(eq(sales.tenantId, session.user.tenantId), eq(sales.id, id)))
           .returning()
 
         // Fix round 3 (MEDIUM): the void of the invoice of a table leaves the

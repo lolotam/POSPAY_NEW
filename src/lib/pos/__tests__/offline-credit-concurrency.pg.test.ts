@@ -143,3 +143,57 @@ describeIf('PostgreSQL allocation archival',()=>{
     })
   }
 })
+
+import { commandsFor } from '@/lib/db/test-support/offline-commands'
+import { PUT as issueCredit } from '@/app/api/pos/offline/devices/[deviceId]/credit/route'
+import { POST as sell } from '@/app/api/sales/route'
+import { errorContractHeaders } from '@/lib/errors/contract'
+
+describeIf('R3-OFFLINE-RESERVATIONS',()=>{
+  it.each([false,true])('serializes A1/A2 reservations, second branch first %s',async reverse=>{
+    const f=fixture
+    const other=await commandsFor({...f,a1:f.a2,openings:[f.openings[2]]},'1.250',f.server)
+    const customerId=crypto.randomUUID()
+    await mockPool.query("insert into customers(tenant_id,id,name,credit_limit) values($1,$2,'Shared',8)",[f.a.tenantId,customerId])
+    const allocate=(deviceId:string)=>()=>call(issueCredit,{currency:'KWD',settingsRevision:'0',reason:'Dinner service',
+      allocations:[{customerId,amount:'5.000'}]},{deviceId})
+    const [first,second]=reverse?[other,f]:[f,other]
+    const lock=/from "customers"[\s\S]*for update/i
+    const replies=await race(lock,allocate(first.deviceId),allocate(second.deviceId),{
+      waiting:lock,verify:async()=>{
+        await expect(mockPool.query('select id from customers where tenant_id=$1 and id=$2 for update nowait',
+          [f.a.tenantId,customerId])).rejects.toMatchObject({code:'55P03'})
+      },
+    })
+    expect(replies.map(r=>r.status)).toEqual([200,409])
+    expect((await mockPool.query('select device_id,assigned_amount from pos_offline_credit_allocations where tenant_id=$1 and customer_id=$2',
+      [f.a.tenantId,customerId])).rows).toEqual([{device_id:first.deviceId,assigned_amount:'5.000'}])
+  },60000)
+  it.each(['sale','allocation'])('serializes a winning %s against the same buyer',async winner=>{
+    const {a,deviceId,line,scope}=fixture
+    const customerId=crypto.randomUUID()
+    await mockPool.query("insert into customers(tenant_id,id,name,credit_limit) values($1,$2,'Buyer',6.249)",[a.tenantId,customerId])
+    await mockPool.query('update items set track_stock=false where tenant_id=$1 and id=$2',[a.tenantId,line.itemId])
+    const sale=()=>sell(new NextRequest(origin+'/api/sales',{method:'POST',headers:{
+      ...errorContractHeaders(),host:new URL(origin).host,'Content-Type':'application/json','Idempotency-Key':crypto.randomUUID(),
+    },body:JSON.stringify({customerId,warehouseId:scope.warehouseId,posOpeningEntryId:scope.openingId,
+      cartItems:[{itemId:line.itemId,name:'Hummus',quantity:1,unitPrice:'1.250',discount:0}],
+      subtotal:'1.250',total:'1.250',discount:0,tax:0,payments:[{method:'credit',amount:'1.250'}]})}))
+    const allocate=()=>call(issueCredit,{currency:'KWD',settingsRevision:'0',reason:'Dinner service',
+      allocations:[{customerId,amount:'5.000'}]},{deviceId})
+    const lock=/from "customers"[\s\S]*for update/i
+    const replies=await race(lock,winner==='sale'?sale:allocate,winner==='sale'?allocate:sale,{
+      waiting:lock,verify:async()=>{
+        await expect(mockPool.query('select id from customers where tenant_id=$1 and id=$2 for update nowait',
+          [a.tenantId,customerId])).rejects.toMatchObject({code:'55P03'})
+      },
+    })
+    expect(replies[0].ok).toBe(true)
+    expect(replies[1].status).toBe(409)
+    expect((await mockPool.query(`select
+      coalesce((select sum(total) from sales where tenant_id=$1 and customer_id=$2),0)
+      + coalesce((select sum(assigned_amount-consumed_amount-released_amount) from pos_offline_credit_allocations
+        where tenant_id=$1 and customer_id=$2),0) as exposure`,[a.tenantId,customerId])).rows)
+      .toEqual([{exposure:winner==='sale'?'1.250':'5.000'}])
+  },60000)
+})

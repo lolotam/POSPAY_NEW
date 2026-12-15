@@ -29,7 +29,7 @@ export function OfflineQueue({actions,locale,retry,refreshFailed}:{actions:Item[
        <td>{row.operation==='payment.verify'?<bdi>
           {(locale==='ar'?arPrint:enPrint).offlineTerminal} {row.actionId} {row.capture?.reference} {row.capture?.amount??(row.body as {amount:string}).amount} {row.capture?.currency??(row.body as {currency:string}).currency}
          </bdi>:row.state==='prepared_uncertain'?(locale==='ar'?arErrors:enErrors).offlineCash.pending:t.states[row.state as keyof typeof t.states]??row.state}
-         {row.operation==='sale.create'&&<bdi className="ms-2">{(row.body as {amount:string}).amount} {(row.body as {currency:string}).currency}</bdi>}</td><td>{offlineReason(locale,row.reason)}</td>
+         {row.operation==='sale.create'&&<bdi className="ms-2">{(row.body as {allocationId?:string}).allocationId&&(locale==='ar'?arPrint:enPrint).offlineReceipt.debt} {(row.body as {amount:string}).amount} {(row.body as {currency:string}).currency}</bdi>}</td><td>{offlineReason(locale,row.reason)}</td>
      </tr>)}</tbody></table>
    </div>}
    {outstanding.some(a=>['queued','unknown','blocked','retry'].includes(a.state))&&<Button className="min-h-[44px] px-3" disabled={busy} onClick={async()=>{

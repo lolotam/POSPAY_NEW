@@ -28,6 +28,7 @@ const TARGET_TABLES: Record<string, { table: string; stamps: string[] }> = {
   appointments: { table: 'appointments', stamps: ['branchId'] },
   dayEndSessions: { table: 'day_end_sessions', stamps: ['branchId'] },
   warehouses: { table: 'warehouses', stamps: ['branchId'] },
+  posOfflineCreditDecisions: { table: 'pos_offline_credit_decisions', stamps: ['branchId'] },
   posOfflineCreditAllocations: { table: 'pos_offline_credit_allocations', stamps: ['branchId'] },
   posOfflineActions: { table: 'pos_offline_actions', stamps: ['branchId'] },
   posOfflineReviews: { table: 'pos_offline_reviews', stamps: ['branchId'] },
@@ -1172,7 +1173,21 @@ describe('branch child-table ratchet (station 1.9b, backlog 8)', () => {
 })
 
 it('keeps offline command writers in the branch policy inventory',()=>{
-  for(const table of ['posOfflineCreditAllocations','posOfflineActions','posOfflineReviews','posOfflineActionEvents']){
+  for(const table of ['posOfflineCreditDecisions','posOfflineCreditAllocations','posOfflineActions','posOfflineReviews','posOfflineActionEvents']){
     expect(fs.readFileSync(path.join(process.cwd(),'src/lib/branches/scope-coverage.ts'),'utf8')).toContain(table)
   }
+})
+
+it('keeps connected debt behind the shared reservation check and direct completions fully paid',()=>{
+  const route=(name:string)=>fs.readFileSync(path.join(REPO_ROOT,'src/app/api',name,'route.ts'),'utf8')
+  const checkout=route('sales')
+  expect(checkout).toContain('await creditCapacity(')
+  expect(checkout).toContain('await consumeReservation(')
+  for(const name of ['work-orders/[id]/invoice','sales-orders/[id]/create-invoice','vehicle-sales']){
+    const source=route(name)
+    const beforeSale=source.slice(0,source.indexOf('tx.insert(sales)'))
+    expect(beforeSale).toContain('await guardReservedInvoice(')
+  }
+  expect(route('restaurant-orders/[id]')).toContain('paidAmount: toDbAmount(totalStr, currency')
+  expect(route('layaways/[id]/complete')).toContain('compareMoney(paidText, totalText, currency) !== 0')
 })

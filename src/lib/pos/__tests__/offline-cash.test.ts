@@ -92,3 +92,13 @@ it('refuses a customer bill before reservation while customer loyalty is unavail
  expect((await restore(db,q)).actions).toEqual([])
  db.close()
 })
+
+it('prepares cash for a buyer included in this signed snapshot',async()=>{
+ const {db,q,bill,quote}=await registerCash()
+ try{
+   const customerId=crypto.randomUUID()
+   const authorized={...q,customerIds:[customerId]}
+   await prepareCash(db,authorized,{...bill,customerId},quote)
+   expect((await restore(db,authorized)).actions[0]).toMatchObject({body:{request:{customerId}}})
+ }finally{db.close()}
+})

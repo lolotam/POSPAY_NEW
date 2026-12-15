@@ -3,6 +3,10 @@
     "blocked": "Resolve offline payments before closing the shift."
   },
   "offlineCash": {
+    "unavailableCredit": "No offline credit available",
+    "charge": "Charge on account",
+    "personal": "Customer remaining",
+    "device": "Device remaining",
     "methods": "Payment",
     "terminalId": "Terminal ID",
     "businessDate": "Terminal business date",

@@ -1,6 +1,7 @@
 {
   "offlineTerminal": "Unverified terminal payment",
   "offlineReceipt": {
+    "debt": "Due on account",
     "title": "OFFLINE RECEIPT",
     "copy": "COPY",
     "subtotal": "Subtotal",

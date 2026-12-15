@@ -1,3 +1,4 @@
+import { guardReservedInvoice } from '@/lib/customers/credit-limit'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
@@ -187,7 +188,7 @@ export async function POST(
       // customer when it uses credit or keeps an overpayment, so the customer
       // is locked FOR UPDATE at its FIRST read. A FOR SHARE followed by the
       // UPDATE of the balance deadlocks two invoices of the same customer.
-      const customerRowChanges = usesCredit || keepOverpayment
+      const customerRowChanges = usesCredit || keepOverpayment || compareMoney(totalAmount, totalPaid, currency) > 0
 
       const consumed: TenantReference[] = []
       if (workOrder.customerId) {
@@ -565,7 +566,7 @@ export async function POST(
         // the customer row.
         //
         // Review round 1, R1-06: the customer is locked at its FIRST read, by the validator,
-        // with the mode this request needs: FOR UPDATE when the balance changes and FOR SHARE
+        // with the mode this request needs: FOR UPDATE for debt or balance changes and FOR SHARE
         // otherwise. The row locked there is the row this invoice reads, so the balance
         // cannot change between the two.
         const lockedCustomer = customerId ? locked.row('customer', customerId) : undefined
@@ -580,6 +581,8 @@ export async function POST(
         // The invoice number comes from the per-tenant counter. It is taken right before the
         // insert, after every check that returns an error, so a refused invoice never burns a
         // number (station 1.10, K8).
+        if (customerId) await guardReservedInvoice(tx as unknown as TenantDb, session.user.tenantId, customerId,
+          totalAmount, totalPaid, currency)
         const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, 'INV')
 
         // The rows of the items are locked AFTER the counter: the sale route
@@ -939,6 +942,10 @@ export async function POST(
     // reference contract, mapped before every other handler.
     const referenceRefusal = referenceErrorResponse(request, error)
     if (referenceRefusal) return referenceRefusal
+
+    if (error instanceof Error && error.message === 'CREDIT_LIMIT_EXCEEDED') {
+      return NextResponse.json({ error: error.message, code: error.message }, { status: 409 })
+    }
 
     // Station 1.9: a refusal of the branch scope is a 403 with a stable
     // reason, never a 500. The mapping is the first statement of the catch.

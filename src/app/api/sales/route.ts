@@ -50,7 +50,8 @@ import {
 } from '@/lib/sales/outstanding'
 import { readSalePaymentMethods } from '@/lib/sales/payment-methods'
 import { earnedPoints as loyaltyEarnedPoints, redemptionValue, reversalTargetPoints } from '@/lib/loyalty/points'
-import { breaksCreditLimit, customerUnpaidBalance } from '@/lib/customers/credit-limit'
+import { consumeReservation } from '@/lib/pos/offline/credit-server'
+import { creditCapacity } from '@/lib/customers/credit-limit'
 import { errorResponse as catalogueErrorResponse } from '@/lib/errors/response'
 import { substituteLayawayTenders } from '@/lib/layaways/summary-payment'
 import { paymentRowsInTenderOrder } from '@/lib/sales/payment-order'
@@ -2335,21 +2336,15 @@ export async function POST(request: NextRequest) {
               // sales of the same customer cannot both pass it: the second one
               // waits for the lock and then reads the debt the first one left.
               // A customer with no limit (NULL) is never refused.
-              if (customerId && createsReceivable && lockedCustomerRow?.creditLimit != null) {
-                const unpaidBalance = await customerUnpaidBalance(
-                  tx as unknown as TenantDb,
-                  session.user.tenantId,
-                  customerId,
-                  currency,
-                )
-                if (
-                  breaksCreditLimit(
-                    unpaidBalance,
-                    onAccountTotalText,
-                    lockedCustomerRow.creditLimit,
-                    currency,
-                  )
-                ) {
+              if (binding?.credit) {
+                if (!customerId || !createsReceivable || !lockedCustomerRow ||
+                    !await consumeReservation(tx as unknown as TenantDb, session.user.tenantId, binding.reviewerId ?? userId,
+                      binding.credit, customerId, onAccountTotalText, currency)) {
+                  return { errorResponse: NextResponse.json({ error: 'CREDIT_MISMATCH' }, { status: 409 }) }
+                }
+              } else if (customerId && createsReceivable && lockedCustomerRow) {
+                if (!await creditCapacity(tx as unknown as TenantDb, session.user.tenantId, customerId,
+                  currency, lockedCustomerRow.creditLimit, onAccountTotalText, 'sale')) {
                   return {
                     errorResponse: catalogueErrorResponse(
                       request,

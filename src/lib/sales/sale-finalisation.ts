@@ -649,6 +649,6 @@ export async function postSaleVoucherToGL(input: {
     costCenterId: input.costCenterId ?? null,
     taxBreakdown: input.taxBreakdown ?? undefined,
   })
-  if(input.late)input.late.result=await postLateSaleToGL(input.tx,input.tenantId,input.late,post)
+  if(input.late)input.late.result=await postLateSaleToGL(input.tx,input.tenantId,{...input.late,saleId:input.sale.id},post)
   else await post()
 }

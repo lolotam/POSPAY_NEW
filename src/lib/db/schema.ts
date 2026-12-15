@@ -8835,6 +8835,26 @@ export const posOfflineCreditAllocations = pgTable('pos_offline_credit_allocatio
   foreignKey({ name: 'offline_credit_user_fk', columns: [table.tenantId, table.assignedBy], foreignColumns: [users.tenantId, users.id] }).onDelete('restrict'),
 ])
 
+export const posOfflineCreditDecisions = pgTable('pos_offline_credit_decisions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull(),
+  branchId: uuid('branch_id').notNull(),
+  deviceId: uuid('device_id').notNull(),
+  allocationId: uuid('allocation_id').notNull(),
+  decisionId: text('decision_id').notNull(),
+  outcome: text('outcome').notNull(),
+  amount: decimal('amount', { precision: 14, scale: 3 }).notNull(),
+  actorId: uuid('actor_id').notNull(),
+  reason: text('reason').notNull(),
+  decidedAt: timestamp('decided_at', { withTimezone: true }).notNull().defaultNow(),
+}, table => [
+  uniqueIndex('offline_credit_decision_identity').on(table.tenantId, table.decisionId),
+  index('offline_credit_decision_owner').on(table.tenantId, table.branchId, table.deviceId, table.allocationId),
+  check('offline_credit_decision_shape', sql`outcome IN ('assigned','consumed','released') AND amount >= 0 AND amount < 'NaN'::numeric AND length(trim(decision_id)) > 0`),
+  foreignKey({ name: 'offline_credit_decision_actor_fk', columns: [table.tenantId, table.actorId], foreignColumns: [users.tenantId, users.id] }).onDelete('restrict'),
+  foreignKey({ name: 'offline_credit_decision_allocation_fk', columns: [table.tenantId, table.branchId, table.deviceId, table.allocationId], foreignColumns: [posOfflineCreditAllocations.tenantId, posOfflineCreditAllocations.branchId, posOfflineCreditAllocations.deviceId, posOfflineCreditAllocations.id] }).onDelete('restrict'),
+])
+
 export const posOfflineActions = pgTable('pos_offline_actions', {
   allocationId: uuid('allocation_id'),
   terminalId: varchar('terminal_id', { length: 100 }),

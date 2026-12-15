@@ -203,7 +203,7 @@ export async function GET(request: NextRequest) {
       )
 
       const body = {
-        lateSales: await lateSales(db,session.user.tenantId,closingEntries.map(entry=>entry.id)),
+        lateSales: await lateSales(db,session,closingEntries.map(entry=>entry.id)),
         ...await restaurantVoidSummary(db,session.user.tenantId,currency,{from:dayStart,until:dayEnd,branchIds:branch.branchIds}),
         date: dateStr,
         totalShifts: closingEntries.length,

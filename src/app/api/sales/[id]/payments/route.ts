@@ -835,8 +835,8 @@ export async function POST(
             // credit of the customer) locks it for update. A payment that
             // touches neither does not lock the row at all, so it cannot
             // block a request that writes the row of the customer.
-            const customerRowChanges = creditUsed > 0 || (overpayment > 0 && addOverpaymentToCredit)
-            const [lockedCustomer] = saleCustomerId && customerRowChanges
+            // Every collection changes posted exposure, including a cash-only collection.
+            const [lockedCustomer] = saleCustomerId
               ? await tx
                   .select()
                   .from(customers)

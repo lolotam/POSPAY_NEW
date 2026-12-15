@@ -16,6 +16,7 @@
     "invoice": "الفاتورة النهائية"
   },
   "offlineReview": {
+    "reportMatch": "مطابقة تقرير الجهاز",
     "reviewReport": "مراجعة تقرير جهاز الدفع",
     "submitReport": "تأكيد التغطية الكاملة",
     "terminalId": "معرّف جهاز الدفع",

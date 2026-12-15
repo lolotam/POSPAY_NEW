@@ -33,7 +33,7 @@ let offline: string[]=[]
 it.each(['0170_salon_qr_attendance','0171_offline_pos_devices','0172_offline_pos_credit'])('deletes only A with populated POS parents at %s',until=>exerciseDeletion(until,false),120000)
 
 it('preserves both tenants when RESTRICT protects consumed and archived allocations',
-  ()=>exerciseDeletion('0172_offline_pos_credit',true),120000)
+  ()=>exerciseDeletion('0174_offline_pos_credit_decisions',true),120000)
 
 async function exerciseDeletion(until:string,withCredit:boolean){
   pg=await createMigratedPglite({until})
@@ -121,7 +121,7 @@ async function exerciseDeletion(until:string,withCredit:boolean){
           select tenant_id,branch_id,id,'late_sale','CLOSED','resolved',2,user_id,now(),'approve','Cash verified',amount,0,currency,sale_id,offline_receipt_no
           from pos_offline_actions where operation='sale.create';
       `)
-      if(until==='0172_offline_pos_credit'){
+      if(withCredit||until==='0172_offline_pos_credit'){
         const report=`insert into pos_offline_action_events(tenant_id,branch_id,event_type,actor_user_id,decision_id,decision_hash,decision_result,details,
           report_reference,report_terminal_id,report_business_date,coverage_from,coverage_to,report_digest)
           select tenant_id,branch_id,'terminal_report',enrolled_by,gen_random_uuid(),repeat('a',64),'{}','{}',
@@ -210,7 +210,7 @@ async function exerciseDeletion(until:string,withCredit:boolean){
         [b.tenantId,a.tenantId])).rejects.toMatchObject({code:'23503'})
     }
     if(withCredit){
-      offline.push('pos_offline_credit_allocations')
+      offline.push('pos_offline_credit_allocations','pos_offline_credit_decisions')
       await pg.transaction(async tx=>{
         await tx.exec(`insert into customers(tenant_id,name)
             select distinct tenant_id,'Offline test account' from pos_offline_devices;
@@ -219,6 +219,9 @@ async function exerciseDeletion(until:string,withCredit:boolean){
             currency,customer_cap,device_cap,assigned_amount,assigned_by)
             select d.tenant_id,d.branch_id,d.id,d.active_generation_id,g.id,c.id,0,'KWD',5,8,5,d.enrolled_by
             from pos_offline_devices d join pos_offline_grants g on g.tenant_id=d.tenant_id and g.device_id=d.id join customers c on c.tenant_id=d.tenant_id and c.name='Offline test account';
+          insert into pos_offline_credit_decisions(tenant_id,branch_id,device_id,allocation_id,decision_id,outcome,actor_id,reason,amount)
+            select tenant_id,branch_id,device_id,id,'assign:'||id::text,'assigned',assigned_by,'Dinner service',assigned_amount
+            from pos_offline_credit_allocations;
           update pos_offline_credit_allocations set consumed_amount=3;
           update pos_offline_credit_allocations set state='released',released_amount=2,reconciled_at=now(),archived_at=now(),archived_by=assigned_by;
           update pos_offline_devices set active_generation_id=null,active_device_cap=null;`)

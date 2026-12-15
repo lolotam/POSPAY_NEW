@@ -1,7 +1,7 @@
 import {lockBranchTableBills} from '../open-table-bills'
 import {chainFor} from './late-chain'
-import {posOpeningEntries} from '@/lib/db/schema'
-import {cashOnly} from './authority'
+import {posOpeningEntries,posOfflineCreditAllocations as allocations} from '@/lib/db/schema'
+import {cashOnly,singleTender} from './authority'
 import {compareMoneyExact} from '@/lib/money'
 import {settlement} from './settlement'
 import {lockTerminal,retainedReport,storeTerminalMatch} from './terminal'
@@ -93,7 +93,17 @@ export async function reserve(c:EvidenceContext,d:Device,command:PreparedCommand
  }
  const terminal=operation==='payment.verify'?terminalBody.parse(command.body):null
  const cash=operation==='sale.create'?cashBody.parse(command.body):null
- if(cash&&!cashOnly(cash.request))return fail(403,'CASH_ONLY')
+ if(cash?.allocationId){
+   const {customerId,payments}=cash.request
+   if(!cash.generationId||typeof customerId!=='string'||!Array.isArray(payments)||!singleTender(cash.request,'credit')||
+     payments[0]?.amount!==cash.amount||command.collection||cash.status!=='received'||
+     [cash.cashRetained,cash.cashTendered,cash.change].some(v=>compareMoneyExact(v,'0')!==0)||
+     compareMoneyExact(cash.amount,'0')<=0)return fail(409,'CREDIT_MISMATCH')
+   const [owner]=await db.select({customerId:allocations.customerId}).from(allocations).where(and(
+     eq(allocations.tenantId,tenantId),eq(allocations.branchId,d.branchId),eq(allocations.deviceId,d.id),
+     eq(allocations.id,cash.allocationId),eq(allocations.generationId,cash.generationId),eq(allocations.currency,cash.currency)))
+   if(owner?.customerId!==customerId)return fail(409,'CREDIT_MISMATCH')
+ }else if(cash&&(cash.generationId||!cashOnly(cash.request)))return fail(403,'CASH_ONLY')
  if(cash&&!cash.offlineReceiptNo.startsWith('OFF-'+d.receiptPrefix+'-'))return fail(409,'INVALID_RECEIPT')
  if(cash){
    if(compareMoneyExact(cash.cashRetained,cash.amount)>0)return fail(409,'CASH_MISMATCH')
@@ -107,7 +117,7 @@ export async function reserve(c:EvidenceContext,d:Device,command:PreparedCommand
  const parsed=cash&&createSaleSchema.safeParse(cash.request)
  const [row]=await db.insert(posOfflineActions).values({id:actionId,tenantId,branchId:d.branchId,deviceId:d.id,grantId,userId:scope.userId,
    membershipId:scope.membershipId,posProfileId:d.posProfileId,posOpeningEntryId:scope.openingId,warehouseId:scope.warehouseId,clientOrderId,
-   offlineReceiptNo:cash?.offlineReceiptNo,amount:terminal?.amount??cash?.amount,cashRetained:terminal?'0':cash?.cashRetained,currency:terminal?.currency??cash?.currency,
+   allocationId:cash?.allocationId,offlineReceiptNo:cash?.offlineReceiptNo,amount:terminal?.amount??cash?.amount,cashRetained:terminal?'0':cash?.cashRetained,currency:terminal?.currency??cash?.currency,
    terminalId:terminal?.terminalId,terminalBusinessDate:terminal?.businessDate,terminalMethod:terminal?.method,
    terminalReference:command.capture?.reference,terminalReferenceNormalized:command.capture?.reference.toUpperCase(),
    terminalMatchState:terminal?'awaiting_report':undefined,
@@ -125,7 +135,7 @@ export async function event(c:EvidenceContext,row:Row,eventType:string,details:o
 export async function hold(c:EvidenceContext,row:Row,reasonCode:string,state='conflict'){
  const [saved]=await c.db.update(posOfflineActions).set({state,reasonCode,updatedAt:new Date()}).where(actionWhere(c,row.id)).returning()
  if(state!=='blocked'){
-   const chainDigest=row.operation==='sale.create'?(await chainFor(c,row)).hash:row.commandDigest
+   const chainDigest=['sale.create','payment.verify'].includes(row.operation)?(await chainFor(c,row)).hash:row.commandDigest
    const terminal=row.operation==='payment.verify'
    const previous=terminal?await retainedReport(c,row):null
    if(previous)previous.state=await storeTerminalMatch(c.db,previous.state,previous.report.id,previous.report.actorUserId!,fields=>

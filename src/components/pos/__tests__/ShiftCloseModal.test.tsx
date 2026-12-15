@@ -6,6 +6,8 @@ import { CompanyContextProvider, type CompanyContext } from '@/components/provid
 import { ShiftCloseModal } from '@/components/pos/ShiftCloseModal'
 import { openBillsVersion } from '@/lib/pos/open-bills-version'
 
+jest.mock('next/navigation', () => ({ useParams: () => ({ slug: 'test-shop' }) }))
+
 jest.mock('@/components/ui/toast', () => ({
   toast: { success: jest.fn(), error: jest.fn() },
 }))
@@ -119,6 +121,13 @@ describe('ShiftCloseModal', () => {
 
   it.each([
     ['zero-balance shift', EMPTY_SHIFT, [{ paymentMethod: 'cash', amount: 0 }]],
+    ['shift with historical KNET and credit', {
+      ...EMPTY_SHIFT,
+      lateSales: ['credit','knet'].map(tender=>({tender,saleId:tender,invoiceNo:'INV-'+tender,branchId:'A',
+        openingEntryId:'shift-1',amount:'2.500',currency:'KWD',cashAlreadyCounted:'0.000',cashReceivedSeparately:'0.000',
+        offlineReceiptNo:null,evidenceReference:'approval',terminalReference:tender==='knet'?'000042':null,
+        historicalCashier:'cashier-1',decidedBy:'manager-1',autoPostSales:true,adjustmentVoucherId:null})),
+    }, [{ paymentMethod: 'cash', amount: 0 }]],
     ['shift with a late KNET collection', {
       ...EMPTY_SHIFT,
       paymentMethodBreakdown: {
@@ -144,6 +153,11 @@ describe('ShiftCloseModal', () => {
       </CompanyContextProvider>,
     )
 
+    if ('lateSales' in shiftDetails) {
+      expect(await screen.findByText('000042')).toBeVisible()
+      expect(screen.getByText('INV-credit')).toBeVisible()
+      expect(screen.getAllByText('manager-1')).toHaveLength(2)
+    }
     const closeButton = await screen.findByRole('button', { name: /close shift/i })
     await waitFor(() => expect(closeButton).toBeEnabled())
     fireEvent.click(closeButton)

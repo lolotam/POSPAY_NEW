@@ -3,7 +3,7 @@
 
 import { createGLEntries, planGLPosting, reverseGLEntries, GLAccountInvalidError, type GLEntryInput } from './gl'
 import {postIfEnabled,PostingRequiredError} from './post-if-enabled'
-import { glEntries, accountingSettings, modesOfPayment } from '@/lib/db/schema'
+import { chartOfAccounts, glEntries, accountingSettings, modesOfPayment } from '@/lib/db/schema'
 import { eq, and } from 'drizzle-orm'
 import { addMoney, compareMoney, mulMoney, subMoney, sumMoney, type MoneyInput } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
@@ -2645,7 +2645,8 @@ export async function postGiftCardBreakageToGL(
 
 /** Post only the counted overage already recognized by the submitted closure. */
 export async function postLateSaleToGL(tx:DbOrTx,tenantId:string,evidence:{
- closingEntryId:string,cashAlreadyCounted:string,previouslyCounted:string,decisionId:string
+ closingEntryId:string,cashAlreadyCounted:string,previouslyCounted:string,decisionId:string,
+ tender?:string|null,amount?:string,saleId?:string
 },postSale:()=>Promise<string[]|null>){
  const [settings]=await tx.select().from(accountingSettings).where(eq(accountingSettings.tenantId,tenantId)).for('share')
  const outcome=await postIfEnabled(settings??null,async()=>{
@@ -2653,6 +2654,21 @@ export async function postLateSaleToGL(tx:DbOrTx,tenantId:string,evidence:{
    if(!vouchers?.length)throw new PostingRequiredError()
    const currency=await getTenantCurrency(tx,tenantId)
    const counted=evidence.cashAlreadyCounted
+   if(evidence.tender&&evidence.tender!=='cash'){
+     if(!evidence.saleId||!evidence.amount||compareMoney(counted,'0',currency)!==0)throw new PostingRequiredError()
+     // Check what the voucher actually debited. The ordinary card fallback to
+     // cash cannot represent a verified electronic payment on a closed drawer.
+     const lines:{accountId:string,kind:string|null,debit:string}[]=await tx.select({
+       accountId:glEntries.accountId,kind:chartOfAccounts.accountType,debit:glEntries.debit,
+     }).from(glEntries).innerJoin(chartOfAccounts,and(eq(chartOfAccounts.tenantId,tenantId),
+       eq(chartOfAccounts.id,glEntries.accountId))).where(and(eq(glEntries.tenantId,tenantId),
+       eq(glEntries.voucherType,'sale'),eq(glEntries.voucherId,evidence.saleId)))
+     const required=lines.filter(line=>evidence.tender==='credit'?
+       line.accountId===settings.defaultReceivableAccountId:line.kind==='bank')
+     if(lines.some(line=>line.accountId===settings.defaultCashAccountId&&compareMoney(line.debit,'0',currency)>0)||
+        compareMoney(sumMoney(required.map(line=>line.debit),currency),evidence.amount,currency)!==0)
+       throw new PostingRequiredError('Missing non-cash settlement debit')
+   }
    if(compareMoney(counted,'0',currency)===0)return {adjustmentVoucherId:null}
    const {defaultCashAccountId:cash,defaultCashOverShortAccountId:variance,currentFiscalYearId:fiscalYearId}=settings
    if(!cash||!variance||!fiscalYearId||cash===variance)throw new PostingRequiredError('Missing adjustment accounts')

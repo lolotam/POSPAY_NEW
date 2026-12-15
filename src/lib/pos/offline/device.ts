@@ -31,10 +31,11 @@ export interface Context {
   origin: string
   access: typeof requireBranchAccess
 }
-export async function authenticated(request: Request, access: typeof requireBranchAccess, work: (c: Context) => Promise<Response>, permission?: Permission) {
+export async function authenticated(request: Request, access: typeof requireBranchAccess, work: (c: Context) => Promise<Response>, permission?: Permission, preflight?: (session:CompanySession)=>void) {
   let response: Response
   try {
     const pending = await withDeferredEffects(()=>withAuthTenantTransaction(async (session, db) => {
+      preflight?.(session)
       const { tenantId, accountId, sessionToken } = session.user
       if (!sessionToken) return fail(401)
       const [actor] = await db.select({ slug: tenants.slug, id: users.id, accountId: users.accountId, version: users.sessionVersion })
@@ -55,6 +56,8 @@ export async function authenticated(request: Request, access: typeof requireBran
     response=pending.value ?? NextResponse.json({error:'UNAUTHORIZED'},{status:401})
   } catch (error) {
     if (error instanceof AbortWrite) response = error.response
+    else if (error instanceof BranchScopeError && error.reason==='COMPANY_SCOPE_REQUIRED')
+      response=NextResponse.json({error:error.message,reason:error.reason},{status:403})
     else if (error instanceof BranchScopeError) response = NextResponse.json({error:'BRANCH_ACCESS_DENIED'},{status:403})
     else if ((error as {cause?:{code?:string}})?.cause?.code === '23505') response = NextResponse.json({error:'CONFLICT'},{status:409})
     else throw error
@@ -207,6 +210,8 @@ export async function list(c:Context,branchId:string){
   c.access(scopeOf(c.session),branchId)
   const rows=await c.db.select({deviceId:devices.id,installationId:devices.installationId,label:devices.label,
     posProfileId:devices.posProfileId,receiptPrefix:devices.receiptPrefix,revokedAt:devices.revokedAt,grantVersion:devices.grantVersion,
+    ...(scopeOf(c.session).mode==='company'&&!requirePermission(c.session,'manageCustomerCredit')?
+      {activeGenerationId:devices.activeGenerationId}:{}),
     storageGap:devices.storageGap,lastSyncAt:devices.lastSyncAt}).from(devices).where(and(eq(devices.tenantId,c.tenantId),eq(devices.branchId,branchId)))
   return NextResponse.json({devices:rows.map(row=>({...row,status:row.revokedAt?'retired':'enrolled'}))})
 }

@@ -2,7 +2,9 @@
 import {useEffect,useRef,useState} from 'react'
 import {Input} from '@ui-sdk/react/input'
 import {Button} from '@ui-sdk/react/button'
-import {prepareTerminal,confirmTerminal,claimReceipt,prepareCash,confirmCash,interruptCash,receipts,type LocalBill,type Receipt} from '@/lib/pos/offline/queue'
+import {compareMoney} from '@/lib/money'
+import type {Allowance} from '@/lib/pos/offline/credit'
+import {availableCredit,chargeAccount,prepareTerminal,confirmTerminal,claimReceipt,prepareCash,confirmCash,interruptCash,receipts,type LocalBill,type Receipt} from '@/lib/pos/offline/queue'
 import {terminalPreparation,type TerminalPreparation} from '@/lib/validation/schemas/offline-pos'
 import {quoteBill,quoteCash} from '@/lib/pos/offline/cash'
 import {terminalAcknowledgement,receiptHtml,receiptLines,printTicket} from '@/lib/pos/offline/documents'
@@ -15,7 +17,7 @@ export function OfflinePayment({bill,register,locale,onSaved}:{bill:LocalBill,re
  const {data,q,db}=register
  const t=(locale==='ar'?ar:en).offlineCash
  const methods=(['card','knet'] as const).filter(method=>q.allowedActions.includes('payment.verify')&&
-   q.allowedActions.includes('order.complete')&&q.terminalMethods?.includes(method)&&!bill.customerId)
+   q.allowedActions.includes('order.complete')&&q.terminalMethods?.includes(method))
  const [terminalId,setTerminalId]=useState('')
  const [businessDate,setBusinessDate]=useState('')
  const [actual,setActual]=useState('')
@@ -29,6 +31,33 @@ export function OfflinePayment({bill,register,locale,onSaved}:{bill:LocalBill,re
  const [busy,setBusy]=useState(false)
  const [error,setError]=useState(false)
  const active=useRef(false)
+ const [balance,setBalance]=useState<Allowance>()
+ useEffect(()=>{
+   let alive=true
+   setBalance(undefined)
+   if(q.credit&&bill.customerId&&!bill.protectedAttempt)void availableCredit(db,q)
+     .then(value=>{if(alive)setBalance(value)}).catch(()=>{if(alive)setError(true)})
+   return ()=>{alive=false}
+ },[db,q,bill])
+ const personal=bill.customerId&&balance?.customers[bill.customerId]
+ let eligible=false
+ if(personal&&balance&&q.allowedActions.includes('sale.create')&&q.allowedActions.includes('order.complete')&&
+    q.credit?.assignments.some(a=>a.customerId===bill.customerId)){
+   try{
+     const {amount}=quoteBill(bill,{...data,taxes:data.taxes??[],taxExempt:data.customers?.find(row=>row.id===bill.customerId)?.taxExempt??false,discount:bill.discountAmount,tipAmount:bill.tipAmount})
+     eligible=compareMoney(amount,personal,data.currency)<=0&&compareMoney(amount,balance.remaining,data.currency)<=0
+   }catch{eligible=false}
+ }
+ async function account(){
+   if(active.current||!eligible)return
+   active.current=true
+   setBusy(true)
+   try{
+     const quote=quoteBill(bill,{...data,taxes:data.taxes??[],taxExempt:data.customers?.find(row=>row.id===bill.customerId)?.taxExempt??false,discount:bill.discountAmount,tipAmount:bill.tipAmount})
+     onSaved(await chargeAccount(db,q,bill,quote))
+     window.dispatchEvent(new Event('offline-saved'))
+   }catch{setError(true)}finally{active.current=false;setBusy(false)}
+ }
  useEffect(()=>{
    let alive=true
    if(bill.protectedAttempt)void receipts(db,q).then(all=>{
@@ -45,7 +74,7 @@ export function OfflinePayment({bill,register,locale,onSaved}:{bill:LocalBill,re
    setError(false)
    try{
      if(!attempt){
-       const quote=quoteBill(bill,{...data,taxes:data.taxes??[],discount:bill.discountAmount,tipAmount:bill.tipAmount})
+       const quote=quoteBill(bill,{...data,taxes:data.taxes??[],taxExempt:data.customers?.find(row=>row.id===bill.customerId)?.taxExempt??false,discount:bill.discountAmount,tipAmount:bill.tipAmount})
        const facts=terminalPreparation.parse({method,terminalId:terminalId.trim().toUpperCase(),businessDate,
          currency:quote.currency,amount:quote.amount})
        const next=await prepareTerminal(db,q,bill,facts,quote.request)
@@ -60,10 +89,10 @@ export function OfflinePayment({bill,register,locale,onSaved}:{bill:LocalBill,re
      window.dispatchEvent(new Event('offline-saved'))
    }catch{setError(true)}finally{active.current=false;setBusy(false)}
  }
- const enabled=q.cashEnabled&&q.allowedActions.includes('sale.create')&&q.allowedActions.includes('order.complete')&&!bill.customerId
+ const enabled=q.cashEnabled&&(!bill.customerId||q.customerIds?.includes(bill.customerId))&&q.allowedActions.includes('sale.create')&&q.allowedActions.includes('order.complete')
  let quote
  try{
-   if(enabled&&!bill.protectedAttempt&&cash)quote=quoteCash(bill,{...data,taxes:data.taxes??[],cashTendered:cash,
+   if(enabled&&!bill.protectedAttempt&&cash)quote=quoteCash(bill,{...data,taxes:data.taxes??[],taxExempt:data.customers?.find(row=>row.id===bill.customerId)?.taxExempt??false,cashTendered:cash,
      discount:bill.discountAmount,tipAmount:bill.tipAmount,allowTip:data.allowTip})
  }catch{quote=undefined}
  const offer=quote
@@ -95,6 +124,10 @@ export function OfflinePayment({bill,register,locale,onSaved}:{bill:LocalBill,re
  const title=methods.length?t.methods:t.title
  return <section aria-label={title} className="min-w-0 space-y-2 break-words rounded border p-3 text-start">
    <h3 className="font-medium">{title}</h3>
+   {bill.customerId&&!bill.protectedAttempt&&<>
+     {personal&&balance&&<p>{t.personal} <bdi>{personal} {data.currency}</bdi> · {t.device} <bdi>{balance.remaining} {data.currency}</bdi></p>}
+     {eligible?<Button type="button" className={control} disabled={busy} onClick={account}>{t.charge}</Button>:<p>{t.unavailableCredit}</p>}
+   </>}
    {error&&<p role="alert">{t.failed}</p>}
    {ack?<p role="status"><bdi>{ack}</bdi></p>:attempt?<div className="grid min-w-0 gap-2">
      <p role="status">{t.useTerminal}</p>

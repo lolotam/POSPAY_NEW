@@ -65,6 +65,7 @@ const sequence=z.string().regex(/^[1-9]\d{0,15}$/).refine(s=>Number.isSafeIntege
 const digest=z.string().regex(/^[a-f0-9]{64}$/)
 const cashAmount=z.string().regex(/^\d{1,11}(\.\d{1,3})?$/)
 export const cashBody=z.object({
+ allocationId:uuid.optional(),generationId:uuid.optional(),
  automatic:submission.optional(),
  request:z.record(z.string(),z.unknown()),currency:z.enum(['KWD','AED','BHD','OMR','QAR','SAR']),
  amount:cashAmount,cashRetained:cashAmount,cashTendered:cashAmount,change:cashAmount,
@@ -83,6 +84,7 @@ const exactTerminalAmount = (facts:z.infer<typeof terminalFields>) =>
   validCap(facts.currency,facts.amount) && /[1-9]/.test(facts.amount)
 export const terminalPreparation = terminalFields.refine(exactTerminalAmount)
 const terminalCheckout = z.object({
+  customerId:uuid.optional(),
   restaurantOrderId:uuid.optional(),expectedUpdatedAt:z.string().datetime().optional(),
   orderType:header.shape.orderType,warehouseId:uuid,posOpeningEntryId:uuid,
   total:cashAmount,subtotal:cashAmount,discount:cashAmount,tax:cashAmount,tipAmount:cashAmount,

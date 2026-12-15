@@ -46,6 +46,7 @@ function GeneralLedgerPageInner() {
   const [accountFilter, setAccountFilter] = useState(searchParams.get('accountId') || '')
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
+  const [voucherId, setVoucherId] = useState(searchParams.get('voucherId') || '')
   const [voucherType, setVoucherType] = useState('')
   // Fetch accounts for filter dropdown - refreshes when accounts change
   const loadAccounts = useCallback(async () => {
@@ -84,10 +85,11 @@ function GeneralLedgerPageInner() {
     if (accountFilter) params.accountId = accountFilter
     if (fromDate) params.fromDate = fromDate
     if (toDate) params.toDate = toDate
+    if (voucherId) params.voucherId = voucherId
     if (voucherType) params.voucherType = voucherType
     if (costCenterId) params.costCenterId = costCenterId
     return params
-  }, [accountFilter, fromDate, toDate, voucherType, costCenterId])
+  }, [accountFilter, fromDate, toDate, voucherType, voucherId, costCenterId])
 
   const {
     data: entries,
@@ -111,9 +113,10 @@ function GeneralLedgerPageInner() {
     setFromDate('')
     setToDate('')
     setVoucherType('')
+    setVoucherId('')
   }
 
-  const hasFilters = !!accountFilter || !!fromDate || !!toDate || !!voucherType || !!costCenterId
+  const hasFilters = !!voucherId || !!accountFilter || !!fromDate || !!toDate || !!voucherType || !!costCenterId
 
   // The stored voucher type code stays untouched; only its display label is translated.
   const voucherTypeLabels: Record<string, string> = {
@@ -221,6 +224,7 @@ function GeneralLedgerPageInner() {
             className="w-auto min-h-[44px] xl:min-h-0"
           />
           {otherSelects}
+          {voucherId && <bdi dir="ltr" className="break-all text-sm">{voucherId}</bdi>}
           {hasFilters && (
             <Button
               type="button"

@@ -425,7 +425,7 @@ export default function SettingsPage() {
           {session?.user.businessType === 'restaurant' && ['owner','manager'].includes(session.user.role) &&
             hasPermission(session.user.role, 'managePOS', session.user.tenantId, session.user.customRoleId) && (
             <SectionCard title={registerText('devices')} icon={<Monitor size={16} />}>
-              <OfflineDeviceSettings key={tenantSlug} tenantId={session.user.tenantId} slug={tenantSlug} locale={offlineLocale}
+              <OfflineDeviceSettings manageCredit={isCompanyScope && hasPermission(session.user.role, 'manageCustomerCredit', session.user.tenantId, session.user.customRoleId)} key={tenantSlug} tenantId={session.user.tenantId} slug={tenantSlug} locale={offlineLocale}
                 manageSales={hasPermission(session.user.role, 'manageSales', session.user.tenantId, session.user.customRoleId)} />
             </SectionCard>
           )}

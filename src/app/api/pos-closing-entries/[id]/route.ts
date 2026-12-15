@@ -103,7 +103,7 @@ export async function GET(
       return NextResponse.json({
         ...visible,
         reconciliation: reconciliationWithVariance,
-        lateSales: await lateSales(db,session.user.tenantId,[visible.id]),
+        lateSales: await lateSales(db,session,[visible.id]),
         totalVariance,
       })
     })

@@ -93,3 +93,70 @@ it.each(['received','prepared_uncertain'])('keeps the entire offline chain uncre
    expect((await f.pg.query('select id from kitchen_orders where tenant_id=$1 and id=$2',[tenantId,batch.batchId])).rows).toHaveLength(1)
  }finally{await f.pg.close()}
 },120000)
+
+import {cashBill} from '@/lib/db/test-support/offline-cash'
+import {canonical} from '@/lib/pos/offline/queue'
+import {POST as report} from '../pos/offline/terminal-reports/route'
+import {ledger} from '@/lib/db/test-support/offline-ledger'
+it.each([['card',true],['card',false],['knet',true],['knet',false]] as const)('requires a matched %s report before historical settlement and preserves the reference (posting %s)',async(method,enabled)=>{
+ const f=await commands()
+ try{
+   const config=await ledger(f,enabled)
+   const bank=crypto.randomUUID()
+   await f.pg.query(`insert into chart_of_accounts(tenant_id,id,name,account_number,root_type,account_type,currency)
+     values($1,$2,'Electronic','1250','asset','bank','KWD')`,[f.a.tenantId,bank])
+   await f.pg.query('update accounting_settings set default_bank_account_id=$2 where tenant_id=$1',[f.a.tenantId,bank])
+   const {tenantId,openingId:id}=f.scope
+   const parent=f.make(1)
+   const line=(parent.body as {items:typeof f.line[]}).items[0]
+   await f.pg.query('update items set track_stock=false where tenant_id=$1 and id=$2',[tenantId,line.itemId])
+   const name=(await f.pg.query<{name:string}>('select name from items where tenant_id=$1 and id=$2',[tenantId,line.itemId])).rows[0].name
+   const {batch}=submitPortions({localRevision:0,orderType:'takeaway',clientOrderId:parent.clientOrderId,items:[{...line,itemName:name}]})
+   const key=await crypto.subtle.importKey('jwk',f.key.privateKey.export({format:'jwk'}),{name:'ECDSA',namedCurve:'P-256'},false,['sign'])
+   const existing=enabled?undefined:await cashBill(f)
+   const common=existing?.common??{clientOrderId:parent.clientOrderId,dependsOn:[parent.actionId]}
+   const request=existing?.request??{orderType:'takeaway',warehouseId:f.scope.warehouseId,posOpeningEntryId:id,
+     cartItems:[{name,itemId:line.itemId,restaurantOrderItemId:line.id,unitPrice:'1.250',quantity:2,total:'2.500',discount:'0.000',taxAmount:'0.000',modifiers:[]}],
+     total:'2.500',subtotal:'2.500',discount:'0.000',tipAmount:'0.000',tax:'0.000'}
+   const closed=await (await close(closeRequest(id,'100.000'),{params:Promise.resolve({id})})).json()
+   const facts={terminalId:'TERM01',businessDate:'2026-12-15',method,currency:'KWD' as const,amount:'2.500'}
+   if(!existing)expect((await submit(parent)).status).toBe(409)
+   const cmd=f.make(2,{...common,origin:existing?'online':'offline',operation:'payment.verify',
+     body:{...facts,request:{...request,payments:[]},automatic:existing?undefined:batch}})
+   if(!existing)cmd.frozen=await freezeBatch(batch,key)
+   const evidence={...facts,reference:'000009',approvalShown:true,approvalCode:'0007',capturedAt:new Date().toISOString()}
+   cmd.capture={...evidence,signature:f.proof(f.hash(canonical({commandDigest:cmd.commandDigest,...evidence})))}
+   expect(await (await submit(cmd)).json()).toMatchObject({reason:'PAYMENT_VERIFICATION_PENDING'})
+   const [review]=(await f.pg.query<{id:string,chain_digest:string}>('select id,chain_digest from pos_offline_reviews where tenant_id=$1 and action_id=$2',[tenantId,cmd.actionId])).rows
+   const reviewId=review.id
+   login(f.colleague,tenantId,'manager')
+   const decision={decisionId:crypto.randomUUID(),chainDigest:review.chain_digest,openingEntryId:id,
+     closingEntryId:closed.closingEntry.id,cashAlreadyCounted:'0.000',cashReceivedSeparately:'0.000',
+     currency:'KWD',evidenceReference:'Signed merchant report',reason:'Confirmed historical sale'}
+   const submitLate=(expectedReviewVersion:string)=>call(reconcile,{...decision,expectedReviewVersion},{reviewId})
+   expect((await submitLate('1')).status).toBe(409)
+   const now=Date.now()
+   expect((await call(report,{decisionId:crypto.randomUUID(),branchId:f.a1.branchId,terminalId:facts.terminalId,
+     businessDate:facts.businessDate,reportReference:'C1',coverageFrom:new Date(now-30000).toISOString(),
+     coverageTo:new Date(now+30000).toISOString(),completeCoverageConfirmed:true,
+     entries:[{method,currency:'KWD',amount:'2.500',reference:'000009',outcome:'approved'}],
+     reviews:[{reviewId,expectedReviewVersion:'1'}],reason:'Reviewed complete report'})).status).toBe(200)
+   expect((await call(reconcile,{...decision,expectedReviewVersion:'2',cashAlreadyCounted:'0.001'},{reviewId})).status).toBe(409)
+   if(!existing)expect((await f.pg.query('select id from restaurant_orders where tenant_id=$1 and client_order_id=$2',[tenantId,parent.clientOrderId])).rows).toEqual([])
+   if(enabled&&method==='card'){
+     await f.pg.query('update accounting_settings set default_bank_account_id=null where tenant_id=$1',[tenantId])
+     expect((await submitLate('2')).ok).toBe(false)
+     expect((await f.pg.query('select id from sales where tenant_id=$1',[tenantId])).rows).toHaveLength(0)
+     await f.pg.query('update accounting_settings set default_bank_account_id=$2 where tenant_id=$1',[tenantId,bank])
+   }
+   const response=await submitLate('2')
+   const result=await response.json()
+   expect([response.status,result]).toEqual([200,expect.objectContaining({saleId:expect.any(String),tender:method})])
+   await f.pg.query('update accounting_settings set auto_post_sales=not auto_post_sales where tenant_id=$1',[tenantId])
+   expect(await (await submitLate('2')).json()).toEqual(result)
+   const debits=await f.pg.query<{account_id:string,debit:string}>('select account_id,debit from gl_entries where tenant_id=$1 and voucher_id=$2 and debit>0',[tenantId,result.saleId])
+   expect(debits.rows.filter(row=>row.account_id===bank||row.account_id===config.accounts.cash)).toEqual(enabled?[{account_id:bank,debit:'2.500'}]:[])
+   expect((await f.pg.query('select method,reference,amount from payments where tenant_id=$1 and sale_id=$2',[tenantId,result.saleId])).rows)
+     .toEqual([{method,reference:'000009',amount:'2.500'}])
+ }finally{await f.pg.close()}
+},120000)

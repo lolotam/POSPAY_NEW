@@ -14,6 +14,7 @@ import ar from '../../../messages/ar/pos.json'
 
 type Product={id:string,name:string,price:string}
 export interface RegisterMenu {
+ customers?:{id:string,name:string,taxExempt?:boolean|null}[]
  allowDiscountChange?:boolean,maxDiscountPercent?:string
  taxes?:import('@/lib/pos/offline/cash').CashRules['taxes'],allowTip?:boolean,kitchen?:boolean,currency:string,menu:Product[],links:(Product & {itemId:string})[],tables:{id:string,name:string,status:string}[],bills:LocalBill[]
 }
@@ -24,6 +25,7 @@ export function OfflineBills({data,locale,save,states,register,liveBills}:{liveB
  const [bills,setBills]=useState(data.bills)
  const [current,select]=useState<string>()
  const [type,setType]=useState<LocalBill['orderType']>('dine_in')
+ const [customerId,setCustomerId]=useState<string>()
  const [table,setTable]=useState<string>()
  const [note,setNote]=useState('')
  const [selected,choose]=useState<string[]>([])
@@ -56,7 +58,7 @@ export function OfflineBills({data,locale,save,states,register,liveBills}:{liveB
    const item={id:crypto.randomUUID(),itemId:product.id,quantity:1,notes:note||null,unitPrice,modifiers:choices.map(m=>({id:m.id}))}
    const local={...item,itemName:product.name,modifiers:choices.map(({id,name})=>({id,name}))}
    if(bill)return commit({...bill,items:[...lines,local]},'line.add',item)
-   const header={orderType:type,tableId:type==='dine_in'?table:undefined,items:[item]}
+   const header={customerId,orderType:type,tableId:type==='dine_in'?table:undefined,items:[item]}
    return commit({...header,items:[local],tableName:type==='dine_in'?data.tables.find(r=>r.id===table)?.name:undefined,clientOrderId:crypto.randomUUID(),localRevision:0},'order.create',header)
  }
  function change(id:string,quantity:number){
@@ -65,7 +67,13 @@ export function OfflineBills({data,locale,save,states,register,liveBills}:{liveB
    return commit({...bill,items},quantity?'line.update':'line.remove',quantity?{id,quantity}:{id})
  }
  return <section data-testid="offline-bills" className="space-y-2 text-start">
-   <p>{t.stale}</p><p>{register?.q.cashEnabled?(locale==='ar'?ar:en).offlineLimits.cash:t.unavailable}</p>
+   <p>{t.stale}</p>
+   {!register?.q.credit&&!register?.q.terminalMethods?.some(m=>m==='card'||m==='knet')&&
+     <p>{register?.q.cashEnabled?(locale==='ar'?ar:en).offlineLimits.cash:t.unavailable}</p>}
+   {!bill&&data.customers?.map(customer=><RegisterChoice key={customer.id} pending={busy} className={control}
+     aria-pressed={customerId===customer.id} onClick={()=>setCustomerId(customerId===customer.id?undefined:customer.id)}>
+     {customer.name}</RegisterChoice>)}
+   {bill?.customerId&&<p>{data.customers?.find(row=>row.id===bill.customerId)?.name}</p>}
    <fieldset className="min-w-0 space-y-2" disabled={!!bill?.protectedAttempt}>
    <div className="flex flex-wrap gap-2">{(['dine_in','takeaway','delivery'] as const).map(v=>
      <RegisterChoice pending={busy} className={control} key={v} aria-pressed={(bill?.orderType??type)===v}
@@ -107,7 +115,7 @@ export function OfflineBills({data,locale,save,states,register,liveBills}:{liveB
      setBills(rows=>rows.map(b=>b.clientOrderId===next.clientOrderId?next:b))
    }}/>}
    {failed&&<p role="alert">{t.failed}</p>}
-   <RegisterChoice pending={busy} className={control} disabled={!bill} onClick={()=>{select(undefined);setTable(undefined);setNote('');choose([])}}>{t.park}</RegisterChoice>
+   <RegisterChoice pending={busy} className={control} disabled={!bill} onClick={()=>{select(undefined);setCustomerId(undefined);setTable(undefined);setNote('');choose([])}}>{t.park}</RegisterChoice>
    {!bill&&bills.map((b,i)=><RegisterChoice pending={busy} className={control} key={b.clientOrderId} onClick={()=>select(b.clientOrderId)}>{t.bill} {i+1}</RegisterChoice>)}
  </section>
 }

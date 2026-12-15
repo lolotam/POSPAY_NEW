@@ -113,3 +113,53 @@ it('does not allocate the same submitted overage to two valid late receipts',asy
    expect((await f.pg.query('select id from sales where tenant_id=$1',[tenant])).rows).toHaveLength(2)
  }finally{await f.pg.close()}
 },120000)
+
+import {prove} from '@/lib/db/test-support/offline-fixture'
+import {closeRequest} from '@/lib/db/test-support/shift-checkout'
+import {PUT as issue} from '@/app/api/pos/offline/devices/[deviceId]/credit/route'
+import {POST as snapshot} from '@/app/api/pos/offline/snapshot/route'
+import {POST as close} from '@/app/api/pos-opening-entries/[id]/close/route'
+import {POST as reconcile} from '@/app/api/pos/offline/reviews/[reviewId]/reconcile-late-sale/route'
+
+it.each([true,false])('consumes late credit once with no drawer effect and only the configured receivable posting (%s)',async enabled=>{
+ const f=await commands()
+ const {pg,deviceId,grantId,scope:{tenantId,openingId:id}}=f
+ try{
+   const config=await ledger(f,enabled)
+   const customerId=crypto.randomUUID()
+   await pg.query("insert into customers(tenant_id,id,name,credit_limit) values($1,$2,'Buyer',2.500)",[tenantId,customerId])
+   const assigned=await (await call(issue,{currency:'KWD',settingsRevision:'0',grantId,reason:'Dinner service',
+     allocations:[{customerId,amount:'2.500'}]},{deviceId})).json()
+   const fresh=await (await call(snapshot,{deviceId,grantId,grant:f.token,openingId:id,
+     ...await prove(f.key,{deviceId,purpose:'prepare'})})).json()
+   const {order,body,common}=await cashBill(f)
+   await pg.query('update restaurant_orders set customer_id=$1 where tenant_id=$2 and id=$3',[customerId,tenantId,order.id])
+   const closed=await (await close(closeRequest(id,'100.000'),{params:Promise.resolve({id})})).json()
+   const cmd=f.make(2,{...common,snapshotId:fresh.snapshotId,evidence:{manifest:fresh.manifest,prices:fresh.content.prices},
+     origin:'online',operation:'sale.create',body:{...body,generationId:assigned.generationId,
+       allocationId:assigned.allocations[0].allocationId,cashRetained:'0.000',cashTendered:'0.000',change:'0.000',
+       request:{...body.request,customerId,payments:[{method:'credit',amount:'2.500'}]}}})
+   expect((await attempt(cmd)).status).toBe(409)
+   const [review]=(await pg.query<{id:string,chain_digest:string}>('select id,chain_digest from pos_offline_reviews where tenant_id=$1 and action_id=$2',[tenantId,cmd.actionId])).rows
+   login(f.colleague,tenantId,'manager')
+   const decision={decisionId:crypto.randomUUID(),expectedReviewVersion:'1',chainDigest:review.chain_digest,
+     openingEntryId:id,closingEntryId:closed.closingEntry.id,cashAlreadyCounted:'0.000',cashReceivedSeparately:'0.000',
+     currency:'KWD',evidenceReference:'Original reservation',reason:'Late invoice'}
+   const approve=()=>call(reconcile,decision,{reviewId:review.id})
+   const consumption=async()=>(await pg.query('select consumed_amount from pos_offline_credit_allocations where tenant_id=$1 and device_id=$2',[tenantId,deviceId])).rows
+   if(enabled){
+     await pg.query('update accounting_settings set default_receivable_account_id=null where tenant_id=$1',[tenantId])
+     expect((await approve()).ok).toBe(false)
+     expect(await consumption()).toEqual([{consumed_amount:'0.000'}])
+     expect((await pg.query('select id from sales where tenant_id=$1 and customer_id=$2',[tenantId,customerId])).rows).toEqual([])
+     await pg.query('update accounting_settings set default_receivable_account_id=$2 where tenant_id=$1',[tenantId,config.accounts.receivable])
+   }
+   const result=await (await approve()).json()
+   expect(result).toMatchObject({tender:'credit',autoPostSales:enabled,saleId:expect.any(String),adjustmentVoucherId:null})
+   expect(await (await approve()).json()).toEqual(result)
+   expect(await consumption()).toEqual([{consumed_amount:'2.500'}])
+   const debit=await pg.query<{account_id:string,debit:string}>('select account_id,debit from gl_entries where tenant_id=$1 and voucher_id=$2 and debit>0',[tenantId,result.saleId])
+   expect(debit.rows.filter(row=>[config.accounts.cash,config.accounts.receivable].includes(String(row.account_id))))
+     .toEqual(enabled?[{account_id:config.accounts.receivable,debit:'2.500'}]:[])
+ }finally{await pg.close()}
+},120000)

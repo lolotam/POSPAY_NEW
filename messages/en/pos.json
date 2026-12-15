@@ -1,5 +1,14 @@
 {
   "lateSales": {
+    "captured": "Captured",
+    "received": "Received",
+    "notPosted": "Automatic posting off",
+    "credit": "Credit",
+    "card": "Card",
+    "knet": "KNET",
+    "terminal": "Terminal reference",
+    "cashier": "Original cashier",
+    "manager": "Approved by",
     "title": "Late sales",
     "counted": "Cash already counted",
     "separate": "Cash received separately",
@@ -44,6 +53,10 @@
     "subtotal": "Subtotal"
   },
   "offlineRegister": {
+    "reconcileCredit": "Freeze credit and reconcile this register",
+    "assign": "Assign credit",
+    "customerId": "Customer ID",
+    "amount": "Amount",
     "reset": "Clear the resolved register partition?",
     "protect": "Keep register data until all decisions are final.",
     "final": "Final decisions verified",

@@ -13,7 +13,8 @@ it('keeps the submitted variance separate from M1 across opening, closing, daily
    const getClose=()=>closing(new NextRequest(origin+'/api/pos-closing-entries/'+closingEntryId),{params:Promise.resolve({id:closingEntryId})})
    expect(await (await getClose()).json()).toMatchObject({totalVariance:4.75,lateSales:[]})
    const result=await (await reconcile()).json()
-   const line={amount:'4.750',saleId:result.saleId,offlineReceiptNo:body.offlineReceiptNo,openingEntryId:f.scope.openingId}
+   login(f.cashier,f.a.tenantId)
+   const line={canViewLedger:true,tender:'cash',historicalCashier:f.cashier,decidedBy:f.colleague,capturedAt:expect.any(String),receivedAt:expect.any(String),decidedAt:expect.any(String),amount:'4.750',saleId:result.saleId,offlineReceiptNo:body.offlineReceiptNo,openingEntryId:f.scope.openingId}
    const after=await (await getClose()).json()
    expect(after).toMatchObject({totalVariance:4.75,lateSales:[line]})
    const id=f.scope.openingId

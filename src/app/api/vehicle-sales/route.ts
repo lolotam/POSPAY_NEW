@@ -1,3 +1,5 @@
+import { guardReservedInvoice } from '@/lib/customers/credit-limit'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
@@ -244,24 +246,21 @@ export async function POST(request: NextRequest) {
         // nextCounterNumber -> the insert of the sale -> the usage row. The row
         // of the customer is locked before the counter, so this sale and a
         // concurrent POS sale of the same customer cannot deadlock.
-        // The lock is only as strong as the request needs: a vehicle sale does
-        // not change the balance of the customer, so it locks the row for key
-        // share. A lock for update here would deadlock with
-        // PUT /api/vehicles/[id], which locks the vehicle and then inserts a
-        // row of ownership history whose foreign key takes a key share lock on
-        // the customer.
+        // NO KEY UPDATE serializes debt writers while allowing ownership FK checks.
+        let lockedLimit: string | null = null
         if (customerId) {
           const [lockedCustomer] = await tx
-            .select({ id: customers.id })
+            .select({ id: customers.id, limit: customers.creditLimit })
             .from(customers)
             .where(and(
               eq(customers.id, customerId),
               eq(customers.tenantId, session.user.tenantId),
             ))
-            .for('key share')
+            .for('no key update')
           if (!lockedCustomer) {
             throw new Error('CUSTOMER_NOT_FOUND')
           }
+          lockedLimit = lockedCustomer.limit
         }
 
         // Validate financing option if provided
@@ -311,6 +310,8 @@ export async function POST(request: NextRequest) {
         // number of the invoice writes the counter (B15).
         requireBranchAccess(scopeOf(session), saleBranchId)
 
+        if (customerId) await guardReservedInvoice(tx as unknown as TenantDb, session.user.tenantId, customerId,
+          String(calculatedTotal), String(downPayment), await getTenantCurrency(tx, session.user.tenantId), lockedLimit)
         const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, 'VS')
 
         // Create the sale record
@@ -399,6 +400,10 @@ export async function POST(request: NextRequest) {
     // Station 1.9b, B14: the mapping comes before anything is logged.
     const hierarchyResponse = hierarchyErrorResponse(error)
     if (hierarchyResponse) return hierarchyResponse
+
+    if (error instanceof Error && error.message === 'CREDIT_LIMIT_EXCEEDED') {
+      return NextResponse.json({ error: error.message, code: error.message }, { status: 409 })
+    }
 
     logError('api/vehicle-sales', error)
     const message = error instanceof Error ? error.message : ''
