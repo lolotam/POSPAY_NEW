@@ -208,7 +208,7 @@ function salesRequest(body: Record<string, unknown>): NextRequest {
 function saleBody(options: {
   unitPrice: number
   total: number
-  payments?: Array<{ method: string; amount: number }>
+  payments?: Array<{ method: string; amount: number; reference?: string }>
   warehouseId?: string
   posOpeningEntryId?: string
   legacy?: boolean
