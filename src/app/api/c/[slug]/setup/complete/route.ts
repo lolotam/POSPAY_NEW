@@ -304,6 +304,14 @@ export async function POST(
     if (message === 'QUOTA_EXCEEDED') {
       return NextResponse.json({ error: 'Storage quota exceeded. Please upgrade your plan.' }, { status: 402 })
     }
+    // The logo of the body is not an address this company stores: the owner
+    // uploads it again, or completes the setup without it.
+    if (message === 'INVALID_LOGO_URL') {
+      return NextResponse.json(
+        { error: 'The logo is not stored by this company. Upload the logo again.', code: 'INVALID_LOGO_URL' },
+        { status: 400 },
+      )
+    }
 
     // A hierarchy conflict (no active default branch, a stock location
     // without a branch) is a 409 with its reason, not a 500: the transaction

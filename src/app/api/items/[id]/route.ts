@@ -165,7 +165,7 @@ export async function PUT(
         const [currentItem] = await tx
           .select()
           .from(items)
-          .where(eq(items.id, id))
+          .where(and(eq(items.id, id), eq(items.tenantId, session!.user.tenantId)))
           .for('update')
 
         if (!currentItem) {
@@ -179,21 +179,22 @@ export async function PUT(
         // An omitted image is unchanged (a client that does not send the field
         // no longer clears the image). null or "" removes it; another url
         // replaces it. The image taken off is released after the commit.
-        const nextImageUrl = imageUrl === undefined ? currentItem.imageUrl : (imageUrl || null)
+        let nextImageUrl = imageUrl === undefined ? currentItem.imageUrl : (imageUrl || null)
 
-        // The image comes from the body, so it has to name an object a row of
-        // this company stores, and every row that names it is locked before the
-        // item is written: a release of that object waits for this commit and
-        // its reference scan then keeps the object. An object of another
-        // company, a URL no row names and an object whose row is being released
-        // never reach the row of the item. The url the item already carries is
-        // named by this very row, which is locked above; null and "" remove the
-        // image and are not a URL.
-        if (imageUrl) {
-          const named = await lockRowsNamingUrl(tx as unknown as TenantDb, session!.user.tenantId, imageUrl)
-          if (!named) {
+        // The image comes from the body, so it has to be an address of the
+        // storage of this deployment that a trusted row of this company names,
+        // and every row that names it is locked before the item is written: a
+        // release of that object waits for this commit and its reference scan
+        // then keeps the object. The URL the item already carries is NOT
+        // checked: the form resends it on every save, nothing is written to
+        // the image, and a row another writer holds must never refuse the
+        // update of the item. null and "" remove the image and are not a URL.
+        if (imageUrl && imageUrl !== currentItem.imageUrl) {
+          const proven = await lockRowsNamingUrl(tx as unknown as TenantDb, session!.user.tenantId, imageUrl)
+          if (!proven) {
             throw new Error('INVALID_IMAGE_URL')
           }
+          nextImageUrl = proven
         }
         // A removal also clears a size an older update left behind on a row
         // without an image (PR #250 review, P2).
@@ -375,7 +376,7 @@ export async function PUT(
             taxTemplateId: taxTemplateId !== undefined ? (taxTemplateId || null) : undefined,
             updatedAt: new Date(),
           })
-          .where(eq(items.id, id))
+          .where(and(eq(items.id, id), eq(items.tenantId, session!.user.tenantId)))
           .returning()
 
         // Log cost change if costPrice was manually adjusted

@@ -105,7 +105,10 @@ export async function POST(
 
       // Get current max sortOrder
       const existingViews = await db.query.vehicleTypeDiagramViews.findMany({
-        where: eq(vehicleTypeDiagramViews.vehicleTypeId, id),
+        where: and(
+          eq(vehicleTypeDiagramViews.vehicleTypeId, id),
+          eq(vehicleTypeDiagramViews.tenantId, session.user.tenantId)
+        ),
       })
       const maxSortOrder = Math.max(...existingViews.map(v => v.sortOrder), -1)
 
@@ -116,21 +119,23 @@ export async function POST(
       // another company, a URL no row names and an object whose row is being
       // released never reach a view of this company. No image at all (null or
       // "") is not a URL and stays allowed.
+      let storedImageUrl: string | null = null
       if (imageUrl) {
-        const named = await lockRowsNamingUrl(db, session.user.tenantId, imageUrl)
-        if (!named) {
+        const proven = await lockRowsNamingUrl(db, session.user.tenantId, imageUrl)
+        if (!proven) {
           return NextResponse.json(
             { error: 'The diagram image is not stored by this company. Upload the diagram again.', code: 'INVALID_IMAGE_URL' },
             { status: 400 },
           )
         }
+        storedImageUrl = proven
       }
 
       const [newView] = await db.insert(vehicleTypeDiagramViews).values({
         tenantId: session.user.tenantId,
         vehicleTypeId: id,
         viewName,
-        imageUrl: imageUrl || null,
+        imageUrl: storedImageUrl,
         imageWidth: imageWidth ?? null,
         imageHeight: imageHeight ?? null,
         sortOrder: sortOrder ?? maxSortOrder + 1,

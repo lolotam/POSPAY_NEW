@@ -40,6 +40,15 @@ jest.mock('@/lib/db/storage-quota', () => ({
 }))
 jest.mock('@/lib/websocket/broadcast', () => ({ logAndBroadcast: jest.fn(), broadcastChange: jest.fn() }))
 jest.mock('@/lib/ai/error-logger', () => ({ logError: jest.fn() }))
+jest.mock('@/lib/files/r2', () => {
+  process.env.R2_PUBLIC_URL = 'https://cdn.example.com'
+  const actual = jest.requireActual('@/lib/files/r2')
+  return {
+    ...actual,
+    uploadToR2: jest.fn(async (key: string) => actual.cdnUrl(key)),
+    deleteFromR2: jest.fn(async () => true),
+  }
+})
 
 import { authWithCompany } from '@/lib/auth'
 import { withoutTenant } from '@/lib/db'
@@ -189,6 +198,22 @@ describe('the image url of a diagram view on create (PGlite)', () => {
     const insert = indexOf(/insert into "vehicle_type_diagram_views"/i)
     expect(lock).toBeGreaterThanOrEqual(0)
     expect(insert).toBeGreaterThan(lock)
+  })
+
+  it('reads the views with the tenant in the predicate', async () => {
+    const response = await post({ imageUrl: OWN_URL })
+
+    expect(response.status).toBe(200)
+    const read = recorded.find((statement) => /from "vehicle_type_diagram_views"/i.test(statement.text))
+    expect(read).toBeDefined()
+    expect(read?.values).toContain(TENANT_ID)
+  })
+
+  it('stores the canonical form of a proven image url', async () => {
+    const response = await post({ imageUrl: OWN_URL + '?v=2#top' })
+
+    expect(response.status).toBe(200)
+    expect(await views()).toEqual([{ imageUrl: OWN_URL }])
   })
 
   it('creates a view without an image when the body names none', async () => {

@@ -42,6 +42,15 @@ jest.mock('@/lib/db/storage-quota', () => ({
 jest.mock('@/lib/websocket/broadcast', () => ({ broadcastChange: jest.fn(), logAndBroadcast: jest.fn() }))
 jest.mock('@/lib/ai/error-logger', () => ({ logError: jest.fn() }))
 jest.mock('@/lib/ai/anomaly-detector', () => ({ checkPriceChangeAnomalies: jest.fn() }))
+jest.mock('@/lib/files/r2', () => {
+  process.env.R2_PUBLIC_URL = 'https://cdn.example.com'
+  const actual = jest.requireActual('@/lib/files/r2')
+  return {
+    ...actual,
+    uploadToR2: jest.fn(async (key: string) => actual.cdnUrl(key)),
+    deleteFromR2: jest.fn(async () => true),
+  }
+})
 jest.mock('@/lib/files/storage-lifecycle', () => ({
   ...jest.requireActual('@/lib/files/storage-lifecycle'),
   deleteObjectIfUnreferenced: jest.fn(async () => {}),
@@ -185,6 +194,29 @@ describe('the image url of an item on update (PGlite)', () => {
     } finally {
       await withoutTenant((tx) => tx.insert(schema.files).values(ownFileRow()))
     }
+  })
+
+  it('does not check or lock when the body names the url the item already carries', async () => {
+    // The form resends the image it loaded: nothing is written to the image,
+    // so the update of the item is never refused by a row another writer holds.
+    const response = await put({ imageUrl: IMAGE })
+
+    expect(response.status).toBe(200)
+    expect(indexOf(/from "files"/i)).toBe(-1)
+    expect(indexOf(/pg_advisory_xact_lock/i)).toBe(-1)
+    expect(await stored()).toEqual({ imageUrl: IMAGE, imageSize: 2048 })
+  })
+
+  it('reads and updates the item with the tenant in the predicate', async () => {
+    const response = await put({ imageUrl: NEXT_URL })
+
+    expect(response.status).toBe(200)
+    const read = recorded.find((statement) => /from "items"/i.test(statement.text) && /for update/i.test(statement.text))
+    expect(read).toBeDefined()
+    expect(read?.values).toContain(TENANT_ID)
+    const update = recorded.find((statement) => /update "items"/i.test(statement.text))
+    expect(update).toBeDefined()
+    expect(update?.values).toContain(TENANT_ID)
   })
 
   it('keeps the image when the body names the url the item already carries', async () => {

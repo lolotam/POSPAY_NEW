@@ -72,7 +72,13 @@ export interface StorageDeletionFailure {
  */
 export function storageKeyOf(url: string | null | undefined): string | null {
   if (!url) return null
-  const value = url.trim()
+  const trimmed = url.trim()
+  if (!trimmed) return null
+  // The query string and the fragment are not part of a key: a row that
+  // carries `?v=2` names the object of the url without it, so the scan and
+  // keyFromUrl resolve the same key for both forms. The case is kept.
+  const cut = trimmed.search(/[?#]/)
+  const value = cut === -1 ? trimmed : trimmed.slice(0, cut)
   if (!value) return null
 
   const fromBucket = keyFromUrl(value)
@@ -81,30 +87,47 @@ export function storageKeyOf(url: string | null | undefined): string | null {
   let path = value
   const absolute = /^[a-z][a-z0-9+.-]*:\/\/[^/]+\/(.*)$/i.exec(path)
   if (absolute) path = absolute[1]
-  if (path.startsWith('/storage/private/')) return `private/${path.slice('/storage/private/'.length)}`
+  // The canonical key, as normalizeObjectKey reads it: slashes collapsed, no
+  // leading slash, case kept. The rule is written here as well so the scan
+  // stays the same for a caller that replaces the bucket module in a test.
+  if (path.startsWith('/storage/private/')) return `private/${canonicalPath(path.slice('/storage/private/'.length))}`
   if (path.startsWith('/uploads/')) path = path.slice('/uploads/'.length)
-  path = path.replace(/^\/+/, '')
+  path = canonicalPath(path)
   return path || null
+}
+
+/** A path in canonical form: slashes collapsed, no leading slash, case kept. */
+function canonicalPath(path: string): string {
+  return path.replace(/\\/g, '/').replace(/\/{2,}/g, '/').replace(/^\/+/, '')
+}
+
+/**
+ * The advisory lock of one key of one company, taken for the rest of the
+ * transaction of the caller.
+ *
+ * A reuse of a key (a writer that names an object a row of the company already
+ * names) and the release of that key (the scan that decides whether the object
+ * may be removed) both take this lock before they read anything. Without it,
+ * the release reads its tables one statement at a time under READ COMMITTED
+ * and can answer "no row names this key" while a writer adds one in between.
+ *
+ * The lock is namespaced (`pospay-storage-key:`) so it never collides with
+ * another advisory lock of the project, and it is keyed by the company and the
+ * canonical key. The order is the same for every caller: the key lock comes
+ * before the row locks a writer takes with SKIP LOCKED, which never wait, so
+ * the two sides cannot deadlock.
+ *
+ * @param db - The transaction of the caller
+ * @param tenantId - The company whose key is locked
+ * @param key - The canonical key of the object
+ */
+export async function lockStorageKey(db: TenantDb, tenantId: string, key: string): Promise<void> {
+  await db.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${'pospay-storage-key:' + tenantId + ':' + key}, 0))`)
 }
 
 /** Escapes the wildcards of a LIKE pattern, so a key is matched literally. */
 function escapeLike(value: string): string {
   return value.replace(/[\\%_]/g, (char) => `\\${char}`)
-}
-
-/**
- * The pattern that finds the rows whose column may hold the key.
- *
- * The pattern matches the tail of the column, so every url form of the
- * object is a candidate: the public url of the deployment, the private path
- * and the legacy upload path. The exact value of the row is compared
- * afterwards, so a row of another object with a similar name is not a
- * reference.
- */
-function keyPattern(key: string): SQL {
-  // The whole pattern is one parameter: a static prefix inside the template
-  // would be inlined into the statement as SQL text.
-  return sql`${'%/' + escapeLike(key)}`
 }
 
 /**
@@ -118,7 +141,12 @@ function keyPattern(key: string): SQL {
  * still named it. The column is compared with the key itself as well.
  */
 function keyMatch(column: SQLWrapper, key: string): SQL {
-  return sql`(${column} = ${key} OR ${column} LIKE ${keyPattern(key)})`
+  // A superset of the rows that can name the key: the exact value, and any
+  // value that CONTAINS the canonical key (a url on the public base, a
+  // private path, a legacy path, a value with a query string). The exact
+  // comparison is made afterwards with the canonical key of the column, so a
+  // row of another object with a similar name is not a reference.
+  return sql`(${column} = ${key} OR ${column} LIKE ${'%' + escapeLike(key) + '%'})`
 }
 
 /** The rows of one table whose columns may hold the key. */
@@ -151,13 +179,6 @@ function collectReferences(
  * @param tenantId - The tenant whose rows are read
  * @param url - The url a row carried
  */
-async function storageKeyReferences(tenantId: string, url: string): Promise<StorageReference[]> {
-  return withTenant(
-    systemTenant(tenantId, 'the storage-key re-scan before an object removal reads every branch'),
-    (db) => scanStorageKeyReferences(db, tenantId, url)
-  )
-}
-
 /**
  * The rows of the tenant that name the key of the object of `url`, read in the
  * transaction of the caller.
@@ -431,16 +452,82 @@ export async function deleteObjectIfUnreferenced(
     return { deleted: false, kept: true, referenceCount: 0, failed: false }
   }
 
-  let referenceCount = 0
+  // The scan and the removal run under the lock of the key: a writer that
+  // reuses the key takes the same lock, so it either commits before the scan
+  // (and the scan sees its row) or waits for this transaction to end.
+  const run = async (db: TenantDb): Promise<StorageDeletionOutcome> => {
+    let referenceCount = 0
+    try {
+      if (key) await lockStorageKey(db, tenantId, key)
+      referenceCount = (await scanStorageKeyReferences(db, tenantId, url)).length
+    } catch (error) {
+      // Spec 007, review round 2 (CX-R2-06): the scan failed after the commit
+      // of the transaction that released the object. The object stays, the
+      // removal is written down as a task that has to be retried, and the
+      // answer of the request is the answer of the delete that committed.
+      logStorageDeletionSkipped({
+        operation,
+        tenantId,
+        tenantSlug,
+        url,
+        key,
+        reason: `the reference scan failed: ${error instanceof Error ? error.message : String(error)}`,
+        retryable: true,
+      })
+      // Station 4.13, P2-8: the scan failed, so the object is NOT unreferenced.
+      // The answer says that the check failed, and the caller keeps the object
+      // eligible for the next sweep.
+      return { deleted: false, kept: true, referenceCount: 0, failed: true }
+    }
+
+    if (referenceCount > 0) {
+      return { deleted: false, kept: true, referenceCount, failed: false }
+    }
+
+    let deleted = false
+    try {
+      deleted = await deleteStoredFile(url, tenantSlug, null, tenantId, options)
+    } catch (error) {
+      logStorageDeletionFailure({
+        operation,
+        tenantId,
+        tenantSlug,
+        url,
+        key: storageKeyOf(url),
+        reason: error instanceof Error ? error.message : String(error),
+      })
+      // The private bucket is not configured: the object is still there and
+      // the removal is owed, so the answer says it failed (never a quiet
+      // "not deleted").
+      const unavailable = error instanceof Error && error.name === 'PrivateStorageUnavailableError'
+      return { deleted: false, kept: false, referenceCount, failed: unavailable }
+    }
+
+    if (!deleted) {
+      logStorageDeletionFailure({
+        operation,
+        tenantId,
+        tenantSlug,
+        url,
+        key: storageKeyOf(url),
+        reason: 'the bucket refused the removal',
+      })
+    }
+
+    return { deleted, kept: false, referenceCount, failed: false }
+  }
+
+  if (options?.db) return run(options.db)
+
   try {
-    referenceCount = (options?.db
-      ? await scanStorageKeyReferences(options.db, tenantId, url)
-      : await storageKeyReferences(tenantId, url)).length
+    return await withTenant(
+      systemTenant(tenantId, 'the storage-key re-scan before an object removal reads every branch'),
+      (db) => run(db)
+    )
   } catch (error) {
-    // Spec 007, review round 2 (CX-R2-06): the scan failed after the commit
-    // of the transaction that released the object. The object stays, the
-    // removal is written down as a task that has to be retried, and the
-    // answer of the request is the answer of the delete that committed.
+    // Station 4.13, P2-8: the transaction of the scan could not be opened at
+    // all, so the scan proved nothing. The object stays in the bucket and the
+    // answer says that the check has to be tried again.
     logStorageDeletionSkipped({
       operation,
       tenantId,
@@ -450,45 +537,6 @@ export async function deleteObjectIfUnreferenced(
       reason: `the reference scan failed: ${error instanceof Error ? error.message : String(error)}`,
       retryable: true,
     })
-    // Station 4.13, P2-8: the scan failed, so the object is NOT unreferenced.
-    // The answer says that the check failed, and the caller keeps the object
-    // eligible for the next sweep.
     return { deleted: false, kept: true, referenceCount: 0, failed: true }
   }
-
-  if (referenceCount > 0) {
-    return { deleted: false, kept: true, referenceCount, failed: false }
-  }
-
-  let deleted = false
-  try {
-    deleted = await deleteStoredFile(url, tenantSlug, null, tenantId, options)
-  } catch (error) {
-    logStorageDeletionFailure({
-      operation,
-      tenantId,
-      tenantSlug,
-      url,
-      key: storageKeyOf(url),
-      reason: error instanceof Error ? error.message : String(error),
-    })
-    // The private bucket is not configured: the object is still there and
-    // the removal is owed, so the answer says it failed (never a quiet
-    // "not deleted").
-    const unavailable = error instanceof Error && error.name === 'PrivateStorageUnavailableError'
-    return { deleted: false, kept: false, referenceCount, failed: unavailable }
-  }
-
-  if (!deleted) {
-    logStorageDeletionFailure({
-      operation,
-      tenantId,
-      tenantSlug,
-      url,
-      key: storageKeyOf(url),
-      reason: 'the bucket refused the removal',
-    })
-  }
-
-  return { deleted, kept: false, referenceCount, failed: false }
 }

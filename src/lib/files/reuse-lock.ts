@@ -24,7 +24,8 @@
 import { and, eq, sql } from 'drizzle-orm'
 import { files } from '@/lib/db/schema'
 import type { TenantDb } from '@/lib/db/tenant-context'
-import { scanStorageKeyReferences, storageKeyOf, type StorageReference } from './storage-lifecycle'
+import { lockStorageKey, scanStorageKeyReferences, storageKeyOf, type StorageReference } from './storage-lifecycle'
+import { canonicalStorageUrlOf } from './url-canonical'
 
 /** The columns of a row that name stored objects. */
 export interface ReusableFileRow {
@@ -157,6 +158,26 @@ async function lockNamingRow(
 }
 
 /**
+ * The tables whose rows PROVE that the company stores an object.
+ *
+ * A row of the files table is the trusted upload record: only an upload route
+ * writes it. The other tables are the ones whose every writer either uploads
+ * the bytes itself (the image of an item, the logo of the company, the diagram
+ * of a vehicle type, a saved version) or proves the URL with this function
+ * before it writes (the items, the vehicle documents, the diagram views, the
+ * logo of the setup). A row of any other table the scan reads is NOT a proof:
+ * a writer this module does not audit must never be able to plant one.
+ */
+const TRUSTED_PROOF_TABLES: ReadonlySet<string> = new Set([
+  'files',
+  'file_versions',
+  'items',
+  'tenants',
+  'vehicle_documents',
+  'vehicle_type_diagram_views',
+])
+
+/**
  * The rows of the tenant that name the object of `url`, locked FOR SHARE
  * inside the transaction of the writer, or false when the url is not a source.
  *
@@ -183,18 +204,27 @@ async function lockNamingRow(
  * @param db - The tenant transaction of the writer
  * @param tenantId - The tenant of the writer
  * @param url - The URL the request body carried
- * @returns True when a row of the tenant names the url and every one of them is locked
+ * @returns The canonical URL to store, or null when the url is not proven
  */
 export async function lockRowsNamingUrl(
   db: TenantDb,
   tenantId: string,
   url: string,
-): Promise<boolean> {
-  const key = storageKeyOf(url)
-  if (!key) return false
+): Promise<string | null> {
+  // The address has to be one of the storage of this deployment, and the row
+  // stores its canonical form.
+  const canonical = canonicalStorageUrlOf(url)
+  if (!canonical) return null
+  const key = canonical.key
 
-  const references = await scanStorageKeyReferences(db, tenantId, url)
-  if (references.length === 0) return false
+  // The reuse and the release of this key serialize on the lock of the key,
+  // so the release cannot answer "no row names it" while this writer adds one.
+  await lockStorageKey(db, tenantId, key)
+
+  const references = await scanStorageKeyReferences(db, tenantId, canonical.url)
+  if (references.length === 0) return null
+  // A proof is a trusted row; every other naming row is still locked below.
+  if (!references.some((reference) => TRUSTED_PROOF_TABLES.has(reference.table))) return null
 
   const ordered = [...references].sort((a, b) => (
     a.table === b.table ? a.id.localeCompare(b.id) : a.table.localeCompare(b.table)
@@ -204,7 +234,7 @@ export async function lockRowsNamingUrl(
     const locked = reference.table === 'files'
       ? await lockFileRowNamingKey(db, tenantId, reference.id, key)
       : await lockNamingRow(db, tenantId, reference, key)
-    if (!locked) return false
+    if (!locked) return null
   }
-  return true
+  return canonical.url
 }

@@ -16,6 +16,8 @@ import { toAmountText } from '@/lib/utils/money-values'
 import { resolveItemKind, isItemKindCheckViolation } from '@/lib/items/item-kind'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { branchFilter, requireBranchAccess, requireCompanyScreen, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
+import type { TenantDb } from '@/lib/db/tenant-context'
+import { lockRowsNamingUrl } from '@/lib/files/reuse-lock'
 
 // GET all items for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -532,6 +534,19 @@ export async function POST(request: NextRequest) {
 
         const finalCategoryId = categoryId || null
 
+        // The image comes from the body, so it is proven before the item is
+        // written: it has to be an address of the storage of this deployment
+        // that a trusted row of this company names, and every row that names
+        // it is locked. The row stores the canonical form of the URL.
+        let storedImageUrl: string | null = null
+        if (imageUrl) {
+          const proven = await lockRowsNamingUrl(tx as unknown as TenantDb, session!.user.tenantId, imageUrl)
+          if (!proven) {
+            throw new Error('INVALID_IMAGE_URL')
+          }
+          storedImageUrl = proven
+        }
+
         const [item] = await tx.insert(items).values({
           tenantId: session!.user.tenantId,
           name,
@@ -560,7 +575,7 @@ export async function POST(request: NextRequest) {
           weight: weight ? String(weight) : null,
           dimensions: dimensions || null,
           warrantyMonths: warrantyMonths || null,
-          imageUrl: imageUrl || null,
+          imageUrl: storedImageUrl,
           supersededBy: supersededBy || null,
           // Restaurant fields
           preparationTime: preparationTime || null,
@@ -633,6 +648,12 @@ export async function POST(request: NextRequest) {
     }
     if (message === 'INVALID_SUPPLIER') {
       return NextResponse.json({ error: 'The supplier was not found in this company' }, { status: 400 })
+    }
+    if (message === 'INVALID_IMAGE_URL') {
+      return NextResponse.json(
+        { error: 'The image is not stored by this company. Upload the image again.', code: 'INVALID_IMAGE_URL' },
+        { status: 400 },
+      )
     }
 
     return NextResponse.json({ error: 'Failed to create item' }, { status: 500 })

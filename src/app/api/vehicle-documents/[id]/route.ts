@@ -12,6 +12,7 @@ import { deleteFromR2, keyFromUrl } from '@/lib/files'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireBranchAccess, scopeOf, warehouseBranchFilter } from '@/lib/branches/scope'
+import { lockRowsNamingUrl } from '@/lib/files/reuse-lock'
 
 // The branch of a vehicle document is the branch of the stock location of
 // its vehicle. A document without a vehicle (a document of an import or of
@@ -139,7 +140,24 @@ export async function PUT(
       if (body.documentType !== undefined) updateData.documentType = body.documentType
       if (body.name !== undefined) updateData.name = body.name
       if (body.description !== undefined) updateData.description = body.description
-      if (body.fileUrl !== undefined) updateData.fileUrl = body.fileUrl
+      // A file URL of the body is proven before it is written: it has to be an
+      // address of the storage of this deployment that a trusted row of this
+      // company names, and every row that names it is locked. The URL the
+      // document already carries is not checked: nothing is written to it.
+      if (body.fileUrl !== undefined) {
+        if (body.fileUrl && body.fileUrl !== existing.fileUrl) {
+          const proven = await lockRowsNamingUrl(db, session.user.tenantId, body.fileUrl)
+          if (!proven) {
+            return NextResponse.json(
+              { error: 'The file is not stored by this company. Upload the file again.', code: 'INVALID_FILE_URL' },
+              { status: 400 },
+            )
+          }
+          updateData.fileUrl = proven
+        } else {
+          updateData.fileUrl = body.fileUrl
+        }
+      }
       if (body.fileType !== undefined) updateData.fileType = body.fileType
       if (body.fileSize !== undefined) updateData.fileSize = body.fileSize ?? null
       if (body.issueDate !== undefined) updateData.issueDate = body.issueDate

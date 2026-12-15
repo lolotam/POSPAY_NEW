@@ -35,6 +35,15 @@ jest.mock('@/lib/db/storage-quota', () => ({
 jest.mock('@/lib/websocket/broadcast', () => ({ broadcastChange: jest.fn(), logAndBroadcast: jest.fn() }))
 jest.mock('@/lib/ai/error-logger', () => ({ logError: jest.fn() }))
 jest.mock('@/lib/ai/anomaly-detector', () => ({ checkPriceChangeAnomalies: jest.fn() }))
+jest.mock('@/lib/files/r2', () => {
+  process.env.R2_PUBLIC_URL = 'https://cdn.example.com'
+  const actual = jest.requireActual('@/lib/files/r2')
+  return {
+    ...actual,
+    uploadToR2: jest.fn(async (key: string) => actual.cdnUrl(key)),
+    deleteFromR2: jest.fn(async () => true),
+  }
+})
 // The real module stays: the route locks the row that names the image of the
 // body through its reference scan, and only the removal is replaced here.
 jest.mock('@/lib/files/storage-lifecycle', () => ({

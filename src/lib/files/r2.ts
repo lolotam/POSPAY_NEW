@@ -410,23 +410,42 @@ export function cdnUrl(key: string): string {
 }
 
 /**
+ * A stored value without its query string and its fragment.
+ *
+ * The key of an object never carries either of them, so every reader of a
+ * stored url resolves the SAME key whether the row carries `?v=2` or not.
+ * The case of the value is kept.
+ */
+export function withoutUrlSuffix(value: string): string {
+  const cut = value.search(/[?#]/)
+  return cut === -1 ? value : value.slice(0, cut)
+}
+
+/** The configured public base of the bucket, without a trailing slash. */
+export function publicBaseUrl(): string {
+  return PUBLIC_URL
+}
+
+/**
  * Extract the R2 object key from a CDN URL or legacy /uploads/ path.
  * Returns null if the URL doesn't match either format.
  */
 export function keyFromUrl(url: string): string | null {
+  const value = withoutUrlSuffix(url.trim())
+
   // CDN URL: https://cdn.retailsmarterp.com/tenantSlug/ab/hash-123.png
-  if (PUBLIC_URL && url.startsWith(PUBLIC_URL + '/')) {
-    return normalizeObjectKey(url.slice(PUBLIC_URL.length + 1))
+  if (PUBLIC_URL && value.startsWith(PUBLIC_URL + '/')) {
+    return normalizeObjectKey(value.slice(PUBLIC_URL.length + 1))
   }
 
   // Legacy local path: /uploads/tenantSlug/ab/hash-123.png
-  if (url.startsWith('/uploads/')) {
-    return normalizeObjectKey(url.slice('/uploads/'.length))
+  if (value.startsWith('/uploads/')) {
+    return normalizeObjectKey(value.slice('/uploads/'.length))
   }
 
   // Legacy private path: /storage/private/tenantSlug/ab/hash-123.png
-  if (url.startsWith('/storage/private/')) {
-    return 'private/' + normalizeObjectKey(url.slice('/storage/private/'.length))
+  if (value.startsWith('/storage/private/')) {
+    return 'private/' + normalizeObjectKey(value.slice('/storage/private/'.length))
   }
 
   return null
