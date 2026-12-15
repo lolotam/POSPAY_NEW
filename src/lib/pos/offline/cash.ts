@@ -38,16 +38,7 @@ export function quoteCash(bill:LocalBill,rules:CashRules){
  })
  const totals=entries.map(e=>e.row.total)
  const subtotal=sumMoney(totals,currency)
- const value=bill.discountValue??'0'
- if(bill.discountType==='percentage'&&(compareMoneyExact(value,'0')<0||compareMoneyExact(value,'100')>0))throw Error('Invalid discount')
- const discount=bill.discountType==='percentage'
-   ?percentOf(subtotal,value,currency)
-   :exact(rules.discount??bill.discountAmount??'0')
- if(compareMoneyExact(discount,subtotal)>0)throw Error('Discount exceeds subtotal')
- if(compareMoneyExact(discount,'0')>0&&(rules.allowDiscountChange===false||
-   (rules.maxDiscountPercent!==undefined&&compareMoneyExact(discount,percentOf(subtotal,rules.maxDiscountPercent,currency))>0))){
-   throw Error('Discount not allowed')
- }
+ const discount=billDiscount(bill,subtotal,rules)
  const shares=allocateDiscount(totals,discount,currency)
  const taxes=entries.map((e,i)=>calculateItemTaxForCurrency(subMoney(e.row.total,shares[i],currency),currency,e.template,!!rules.taxExempt,'exact'))
  const tax=sumMoney(taxes.map(t=>t.totalTax),currency)
@@ -58,4 +49,19 @@ export function quoteCash(bill:LocalBill,rules:CashRules){
     discountType:bill.discountType??undefined,discountReason:bill.discountReason??undefined,
     orderType:bill.orderType,restaurantOrderId:bill.restaurantOrderId,expectedUpdatedAt:bill.confirmedVersion,
     cartItems:entries.map((e,i)=>({...e.row,taxAmount:taxes[i].totalTax})),payments:[{method:'cash',amount:cashTendered}]}}
+}
+
+export function billDiscount(bill:LocalBill,subtotal:string,rules:Pick<CashRules,'currency'|'discount'|'allowDiscountChange'|'maxDiscountPercent'>){
+ const {currency}=rules
+ const value=bill.discountValue??'0'
+ if(bill.discountType==='percentage'&&(compareMoneyExact(value,'0')<0||compareMoneyExact(value,'100')>0))throw Error('Invalid discount')
+ const discount=bill.discountType==='percentage'
+   ?percentOf(subtotal,value,currency)
+   :exactCash(rules.discount??bill.discountAmount??'0',currency)
+ if(compareMoneyExact(discount,subtotal)>0)throw Error('Discount exceeds subtotal')
+ if(compareMoneyExact(discount,'0')>0&&(rules.allowDiscountChange===false||
+   (rules.maxDiscountPercent!==undefined&&compareMoneyExact(discount,percentOf(subtotal,rules.maxDiscountPercent,currency))>0))){
+   throw Error('Discount not allowed')
+ }
+ return discount
 }
