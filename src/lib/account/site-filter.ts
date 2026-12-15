@@ -7,6 +7,8 @@ export interface FilterableSite {
   isOwner: boolean
   /** The tenant status: active, suspended, cancelled or locked. */
   status: string
+  /** The plan end the company login checks (`tenants.planExpiresAt`); null for a trial. */
+  planExpiresAt?: string | null
   subscription: {
     status: string
     trialEndsAt: string | null
@@ -33,15 +35,15 @@ const WORKING_SUBSCRIPTION_STATUSES = new Set(['active', 'trial', 'past_due'])
  *   cannot log in);
  * - a site with no subscription row works;
  * - the subscription is paid, in trial, or past due, and the plan is not past
- *   its end plus the grace period (`isPlanPastGrace`). A trial carries no plan
- *   end, so the check never turns a trial away.
+ *   its end plus the grace period (`isPlanPastGrace` on `tenants.planExpiresAt`,
+ *   the field the login reads). A trial carries no plan end, so the check never
+ *   turns a trial away.
  */
 export function isSiteWorking(site: FilterableSite, now: Date): boolean {
   if (site.status !== 'active') return false
+  if (isPlanPastGrace(site.planExpiresAt, now)) return false
   if (!site.subscription) return true
-  if (!WORKING_SUBSCRIPTION_STATUSES.has(site.subscription.status)) return false
-  if (site.subscription.status === 'trial') return true
-  return !isPlanPastGrace(site.subscription.currentPeriodEnd, now)
+  return WORKING_SUBSCRIPTION_STATUSES.has(site.subscription.status)
 }
 
 export function filterSites<T extends FilterableSite>(

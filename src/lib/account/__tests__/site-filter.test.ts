@@ -14,11 +14,12 @@ const sub = (status: string, currentPeriodEnd: Date | null = null): FilterableSi
 
 // SITES-ACTIVE-FILTER: "active" means the shop is working, not "paid".
 describe('the active filter shows the shops that work', () => {
-  const paid = site('paid', { subscription: sub('active', new Date(NOW.getTime() + 30 * DAY)) })
+  const planEnd = (days: number) => new Date(NOW.getTime() + days * DAY).toISOString()
+  const paid = site('paid', { planExpiresAt: planEnd(30), subscription: sub('active', new Date(NOW.getTime() + 30 * DAY)) })
   const trial = site('trial', { subscription: sub('trial') })
   const none = site('none')
-  const pastDueInGrace = site('grace', { subscription: sub('past_due', new Date(NOW.getTime() - 1 * DAY)) })
-  const expiredPaid = site('expired', { subscription: sub('active', new Date(NOW.getTime() - 10 * DAY)) })
+  const pastDueInGrace = site('grace', { planExpiresAt: planEnd(-1), subscription: sub('past_due', new Date(NOW.getTime() - 1 * DAY)) })
+  const expiredPaid = site('expired', { planExpiresAt: planEnd(-10), subscription: sub('active', new Date(NOW.getTime() - 10 * DAY)) })
   const locked = site('locked', { subscription: sub('locked') })
   const cancelled = site('cancelled', { subscription: sub('cancelled') })
   const inactiveTenant = site('suspended', { status: 'suspended', subscription: sub('active', new Date(NOW.getTime() + 30 * DAY)) })
@@ -35,6 +36,18 @@ describe('the active filter shows the shops that work', () => {
     ['an inactive tenant', inactiveTenant],
   ])('hides %s', (_label, candidate) => {
     expect(isSiteWorking(candidate, NOW)).toBe(false)
+  })
+
+  it('follows the plan end the login checks, not the subscription copy of it', () => {
+    const tenantExpired = site('t', { planExpiresAt: planEnd(-10), subscription: sub('active', new Date(NOW.getTime() + 30 * DAY)) })
+    const subscriptionStale = site('s', { planExpiresAt: planEnd(30), subscription: sub('active', new Date(NOW.getTime() - 10 * DAY)) })
+    expect(isSiteWorking(tenantExpired, NOW)).toBe(false)
+    expect(isSiteWorking(subscriptionStale, NOW)).toBe(true)
+  })
+
+  it('a trial with a past trial end still works until the cron locks it', () => {
+    const t = site('t', { subscription: { status: 'trial', trialEndsAt: planEnd(-3), currentPeriodEnd: null } })
+    expect(isSiteWorking(t, NOW)).toBe(true)
   })
 
   it('keeps the free filter to trial sites only', () => {

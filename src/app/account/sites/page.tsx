@@ -30,6 +30,7 @@ interface Site {
   businessType: string
   logoUrl: string | null
   status: string
+  planExpiresAt?: string | null
   role: string
   isOwner: boolean
   createdAt: string
