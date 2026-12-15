@@ -12,8 +12,7 @@ export function AttendanceDisplay({ branchId, onExit }: { branchId: string; onEx
   const locale = useLocale()
   const container = useRef<HTMLDivElement>(null)
   const [display, setDisplay] = useState<{ branch: Branch; seconds: number }>()
-  const [error, setError] = useState(false)
-  const [retry, setRetry] = useState(0)
+  const [notice, setNotice] = useState<'reconnecting' | 'invalidated' | { retrySeconds: number }>()
 
   useEffect(() => {
     const host = container.current!
@@ -33,7 +32,7 @@ export function AttendanceDisplay({ branchId, onExit }: { branchId: string; onEx
     }
     function retryLater() {
       hide()
-      setError(true)
+      setNotice('reconnecting')
       timer = window.setTimeout(issue, backoff)
       backoff = Math.min(backoff * 2, 30000)
     }
@@ -41,8 +40,7 @@ export function AttendanceDisplay({ branchId, onExit }: { branchId: string; onEx
       // Reconnecting or restoring the tab must not bypass Retry-After.
       const wait = limitedUntil - performance.now()
       if (wait <= 0) return false
-      setError(true)
-      setRetry(Math.ceil(wait / 1000))
+      setNotice({ retrySeconds: Math.ceil(wait / 1000) })
       timer = window.setTimeout(issue, Math.min(Math.ceil(wait), 2147483647))
       return true
     }
@@ -50,8 +48,7 @@ export function AttendanceDisplay({ branchId, onExit }: { branchId: string; onEx
       if (stopped) return
       hide()
       if (document.hidden || waitForLimit()) return
-      setError(false)
-      setRetry(0)
+      setNotice(current => current && 'reconnecting')
       controller = new AbortController()
       const { signal } = controller
       const sent = performance.now()
@@ -62,14 +59,15 @@ export function AttendanceDisplay({ branchId, onExit }: { branchId: string; onEx
         if (signal.aborted) return
         if (!response.ok) {
           if (response.status === 429) {
-            const seconds = Number(response.headers.get('Retry-After'))
+            const header = response.headers.get('Retry-After') ?? ''
+            const seconds = /^\d+$/.test(header) ? Number(header) : 0
             limitedUntil = performance.now() + (Number.isSafeInteger(seconds) && seconds > 0 ? seconds : 60) * 1000
             waitForLimit()
             return
           }
           if (response.status >= 500 && response.status < 600) return retryLater()
           stopped = true
-          setError(true)
+          setNotice('invalidated')
           return
         }
         const data: Challenge = await response.json()
@@ -85,10 +83,12 @@ export function AttendanceDisplay({ branchId, onExit }: { branchId: string; onEx
         // Charge the entire round trip and local rendering against server validity.
         const deadline = sent + remaining
         if (performance.now() >= deadline) {
+          setNotice('reconnecting')
           timer = window.setTimeout(issue, 500)
           return
         }
         backoff = 1000
+        setNotice(undefined)
         host.replaceChildren(canvas)
         function tick() {
           if (signal.aborted) return
@@ -104,7 +104,7 @@ export function AttendanceDisplay({ branchId, onExit }: { branchId: string; onEx
       }
     }
     const visibility = () => { if (document.hidden) hide(); else void issue() }
-    const offline = () => { hide(); setError(true) }
+    const offline = () => { if (!stopped) { hide(); setNotice('reconnecting') } }
     document.addEventListener('visibilitychange', visibility)
     window.addEventListener('pagehide', hide)
     window.addEventListener('pageshow', visibility)
@@ -124,7 +124,7 @@ export function AttendanceDisplay({ branchId, onExit }: { branchId: string; onEx
   return <main className="flex min-h-dvh flex-col items-center justify-center gap-5 break-words bg-white p-5 text-center text-slate-950">
     <h1 className="max-w-full text-2xl font-bold">{display ? branchLabel(display.branch, locale) : t('display')}</h1>
     <div ref={container} data-agent-hidden="" role="img" aria-label={t('display')} />
-    {error ? <p role="alert">{retry ? t('limited', { seconds: String(retry) }) : t('invalidated')}</p>
+    {notice ? <p role="alert">{typeof notice === 'string' ? t(notice) : t('limited', { seconds: String(notice.retrySeconds) })}</p>
       : <p className="text-xl tabular-nums">{display ? t('countdown', { seconds: String(display.seconds) }) : t('loadingQr')}</p>}
     <Button className={button} onClick={onExit}>{t('exit')}</Button>
   </main>

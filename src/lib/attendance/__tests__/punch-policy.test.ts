@@ -35,7 +35,7 @@ beforeEach(() => {
     actor:{ id:actorId,accountId:null,membershipId:null } })
   jest.mocked(coordinateWindow).mockResolvedValue(window)
   jest.mocked(validateWindow).mockResolvedValue(window)
-  jest.mocked(verifyToken).mockReturnValue({ ...window,v:1,purpose:'salon-attendance',kid:'first',branchId,tenantId })
+  jest.mocked(verifyToken).mockReturnValue({ ...window,v:1,purpose:'attendance',kid:'first',branchId,tenantId })
 })
 
 test.each([qr,manual])('independent admission is recorder specific ($source)', async input => {

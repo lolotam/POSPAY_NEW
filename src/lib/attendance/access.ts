@@ -82,11 +82,10 @@ export async function authorizeAttendance(tx: TenantDb, input: AttendanceAccess)
   if (!display) {
     if (manual ? actorId === subjectId : actorId !== subjectId) return refuse(denied, 403)
     if (manual) {
-      // KEY SHARE pins the actor without conflicting with the ordered NO KEY
-      // UPDATE locks below when two managers correct each other. Check before
-      // touching the subject, then recheck after any wait for the stronger locks.
+      // Reject unauthorized actors before touching the subject. Even KEY SHARE
+      // here can invert revoke-sessions' lock order. Recheck after locking both rows.
       const [recorder] = await tx.select(identity).from(users)
-        .where(and(eq(users.tenantId, tenantId), eq(users.id, actorId))).for('key share')
+        .where(and(eq(users.tenantId, tenantId), eq(users.id, actorId)))
       if (!recorder?.active || (await requireFreshPermission(tx, {
         userId: recorder.id, accountId: recorder.accountId, permission: 'manageEmployees',
       })).kind !== 'granted') return refuse(denied, 403)

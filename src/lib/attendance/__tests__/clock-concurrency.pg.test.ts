@@ -3,13 +3,15 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { setTimeout as delay } from 'node:timers/promises'
-import { Pool } from 'pg'
+import { Client, Pool } from 'pg'
+import { NextRequest } from 'next/server'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import * as schema from '@/lib/db/schema'
 import { applyJournaledMigration } from '@/lib/db/test-support/replay-migrations'
 import { signingFixture } from '../test-support/fixtures'
 import { POST as scan } from '@/app/api/attendance/clock/route'
 import { POST as manual } from '@/app/api/attendance/manager-correction/route'
+import { POST as revokeSessions } from '@/app/api/users/[id]/revoke-sessions/route'
 import { POST as display } from '@/app/api/attendance/display-token/route'
 import { PUT as configure } from '@/app/api/attendance/settings/route'
 import { admitAttendance } from '../rate-limit'
@@ -20,6 +22,7 @@ const worker = new AsyncLocalStorage<{ id: string; pool: Pool }>()
 const tenantId = randomUUID()
 const activityId = randomUUID()
 const namespace = 'race_' + tenantId.replaceAll('-', '')
+const sqlStates: string[] = []
 let admin: Pool
 let left: Pool
 let right: Pool
@@ -30,13 +33,14 @@ let branchId: string
 let second: string
 
 jest.mock('server-only', () => ({}), { virtual: true })
-jest.mock('@/lib/db/pool', () => ({ getTenantPool: () => worker.getStore()!.pool }))
+jest.mock('@/lib/db/pool', () => ({ getTenantPool: () => worker.getStore()!.pool, getSharedPool: () => admin }))
+jest.mock('@/lib/websocket/broadcast', () => ({ logAndBroadcast: jest.fn(), notifyUserScopeChanged: jest.fn() }))
+jest.mock('@/lib/ai/error-logger', () => ({ logError: jest.fn() }))
 jest.mock('@/lib/auth', () => ({
   authWithCompany: async () => ({ user: { id: worker.getStore()!.id, tenantId } }),
 }))
 
-async function person(role: 'cashier' | 'manager' = 'cashier') {
-  const id = randomUUID()
+async function person(role: 'cashier' | 'manager' = 'cashier', id: string = randomUUID()) {
   await db.insert(schema.users).values({
     id, tenantId, role, fullName: role, accessMode: 'company',
     email: id + '@example.test', passwordHash: randomUUID(),
@@ -144,6 +148,13 @@ suite('independent attendance writers on disposable local PostgreSQL', () => {
       options: `-c search_path=${namespace},public,pg_catalog -c statement_timeout=20000` }
     left = new Pool(options)
     right = new Pool(options)
+    // Capture SQLSTATE before the handlers translate database errors into HTTP responses.
+    for (const pool of [left, right]) {
+      pool.on('connect', client => {
+        if (!(client instanceof Client)) throw new Error('Expected a PostgreSQL client')
+        client.connection.on('errorMessage', ({ code }: { code: string }) => sqlStates.push(code))
+      })
+    }
     const [a, b] = await Promise.all([left, right].map(pool => pool.query('SELECT pg_backend_pid() AS pid, clock_timestamp() AS now')))
     expect(a.rows[0].pid).not.toBe(b.rows[0].pid)
     expect(a.rows[0].now.toISOString()).toBe(new Date(tick).toISOString())
@@ -340,6 +351,60 @@ suite('independent attendance writers on disposable local PostgreSQL', () => {
     expect(replies.map(reply => reply.status)).toEqual([200, 200, 200, 200])
     expect(replies[0].body.token === replies[1].body.token).toBe(true)
     expect(replies[0].body.window).toEqual(replies[1].body.window)
+    await check(employee, 1, 1, 1)
+  }, 30000)
+
+  test('manager correction and session revocation lock the lower-id employee before the manager', async () => {
+    await advance()
+    const [targetId, actorId] = [randomUUID(), randomUUID()].sort()
+    const employee = await person('cashier', targetId)
+    const actor = await person('manager', actorId)
+    expect(employee < actor).toBe(true)
+    sqlStates.length = 0
+
+    async function waitForLock(blocker: number, mode: 'update' | 'no key update') {
+      const until = Date.now() + 10000
+      while (Date.now() < until) {
+        const waiting = await admin.query<{ pid: number }>(`SELECT pid FROM pg_stat_activity
+          WHERE application_name=$1 AND $2::int=ANY(pg_blocking_pids(pid)) AND query ILIKE $3`,
+        [namespace, blocker, '%users%for ' + mode + '%'])
+        if (waiting.rows.length === 1) return waiting.rows[0].pid
+        await delay(10)
+      }
+      throw new Error('No user lock wait observed for ' + mode)
+    }
+
+    // Queue revoke first on T, then correction behind revoke. Once T is released,
+    // an early KEY SHARE on A would block revoke while correction waits for T.
+    const lock = await admin.connect()
+    let revoke: Promise<Response> | undefined
+    let punch: Promise<Reply> | undefined
+    try {
+      await lock.query('BEGIN')
+      const blocker = await lock.query('SELECT pg_backend_pid() AS pid FROM users WHERE tenant_id=$1 AND id=$2 FOR UPDATE',
+        [tenantId, employee])
+      revoke = worker.run({ id: actor, pool: left }, () => revokeSessions(
+        new NextRequest(`https://example.test/api/users/${employee}/revoke-sessions`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+        }), { params: Promise.resolve({ id: employee }) }))
+      const revoker = await waitForLock(blocker.rows[0].pid, 'update')
+      punch = send(right, actor, manual, correction(employee))
+      await waitForLock(revoker, 'no key update')
+    } finally {
+      await lock.query('ROLLBACK')
+      lock.release()
+      await Promise.all([revoke, punch])
+    }
+    expect(sqlStates).not.toContain('40P01')
+    const response = await revoke
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ success: true })
+    expect(await punch).toMatchObject({ status: 200, body: {
+      employeeUserId: employee, action: 'clock_in', status: 'clocked_in', source: 'manual',
+    } })
+    const versions = await admin.query(`SELECT id, session_version FROM users
+      WHERE tenant_id=$1 AND id IN ($2, $3) ORDER BY id`, [tenantId, employee, actor])
+    expect(versions.rows).toEqual([{ id: employee, session_version: 1 }, { id: actor, session_version: 0 }])
     await check(employee, 1, 1, 1)
   }, 30000)
 

@@ -20,11 +20,10 @@ const person = '/api/my/attendance'
 const correction = '/api/attendance/manager-correction'
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 
-async function loginAndTrackDecoder(page: Page, requireStats = false) {
+async function loginAndTrackDecoder(page: Page) {
   const statsFile = '.next/attendance-stats.json'
   const reason = 'requires the production webpack build with ATTENDANCE_BUNDLE_STATS=1'
   const hasStats = existsSync(statsFile)
-  test.skip(requireStats && !hasStats, reason)
 
   // Capture eager requests during login too, before we can inspect the running server.
   const scripts = new Set<string>()
@@ -38,8 +37,10 @@ async function loginAndTrackDecoder(page: Page, requireStats = false) {
   })
   await loginAsTestUser(page)
   const dev = hotReload || await page.locator('nextjs-portal, script[src*="/_next/static/development/"]').count() > 0
-  test.skip(requireStats && dev, reason)
-  if (!hasStats || dev) return null
+  if (!hasStats || dev) {
+    test.info().annotations.push({ type: 'decoder network assertions skipped', description: reason })
+    return null
+  }
 
   const stats: { chunks: { id: number; files: string[] }[]; modules: {
     name: string; chunks: number[]
@@ -188,7 +189,7 @@ for (const locale of ['en', 'ar'] as const) {
       await button(page, t.present).click()
       await expect(page.locator('[data-agent-hidden] canvas')).toBeVisible()
       const presentation = page.locator('main:has([data-agent-hidden] canvas)')
-      await expect(presentation.locator('nav,aside,textarea')).toHaveCount(0)
+      await expect(page.locator('body :is(nav,aside,textarea):not(nextjs-portal *)')).toHaveCount(0)
       await expect(page.locator('body')).not.toContainText(token)
       await expect(page.locator('body')).not.toContainText(employee.fullName)
       await checkLayout(page, presentation, width, dir)
@@ -200,7 +201,7 @@ for (const locale of ['en', 'ar'] as const) {
 for (const mode of ['native', 'fallback'] as const) {
   test(`${mode} camera, interrupted submission and exact recovery`, async ({ page }) => {
     test.setTimeout(90000)
-    const hits = await loginAndTrackDecoder(page, mode === 'fallback')
+    const hits = await loginAndTrackDecoder(page)
     await page.context().addCookies([{ name: 'pp_locale', value: 'en', url: origin }])
     await camera(page, mode)
     const action = mode === 'fallback' ? 'clock_out' : 'clock_in'

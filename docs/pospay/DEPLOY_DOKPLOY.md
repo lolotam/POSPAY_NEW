@@ -137,8 +137,8 @@ ALTER ROLE pospay_tenant PASSWORD '<كلمة سرية>';
 | `DATABASE_APP_ROLE` | `app_user` | ثابت |
 | `NEXTAUTH_SECRET` | سر الجلسات | `openssl rand -base64 32` |
 | `INTERNAL_API_SECRET` | سر الاتصالات الداخلية، ويجب أن يختلف عن السابق | `openssl rand -hex 32` |
-| `ATTENDANCE_QR_HMAC_KEYS` | Server-only JSON object mapping each key ID (kid, e.g. `att-2026-12`) to a standard base64 key of at least 32 decoded bytes. Required for attendance QR signing and verification. | Generate each key separately with `openssl rand -base64 32` and store it only in the application environment. |
-| `ATTENDANCE_QR_ACTIVE_KID` | Signing kid. Must exactly match a member of `ATTENDANCE_QR_HMAC_KEYS`. | To rotate, add the new kid and key on all instances, switch the active kid everywhere, then remove the old entry after its last signed QR window expires (up to 60 seconds). |
+| `ATTENDANCE_QR_HMAC_KEYS` | كائن JSON على الخادم فقط، يربط كل معرّف مفتاح (`kid`، بحد أقصى 64 حرفًا) بمفتاح بترميز Base64 القياسي لا يقلّ طوله بعد فك الترميز عن 32 بايت. أي إدخال غير صالح، حتى لو كان المفتاح غير نشط، يعطّل توقيع رموز الحضور والتحقّق منها معًا. | ولّد كل مفتاح على حدة باستخدام `openssl rand -base64 32` واحفظه في بيئة التطبيق فقط. |
+| `ATTENDANCE_QR_ACTIVE_KID` | معرّف مفتاح التوقيع النشط. يجب أن يطابق تمامًا أحد المعرّفات في `ATTENDANCE_QR_HMAC_KEYS`. | لتدوير المفاتيح، أضف المفتاح الجديد ومعرّفه إلى كل نسخ التطبيق، ثم فعّل المعرّف الجديد في كل النسخ. احذف المفتاح القديم بعد انتهاء صلاحية آخر رمز وقّعه (حتى 60 ثانية). |
 | `NEXTAUTH_URL` | `https://app.pospay.systems` | ثابت |
 | `NEXT_PUBLIC_BASE_DOMAIN` | `pospay.systems` | ثابت |
 | `NEXT_PUBLIC_APP_DOMAIN` | `app.pospay.systems` | ثابت |

@@ -38,6 +38,7 @@
     "next": "Changes apply from the next QR window.",
     "saved": "Rotation updated.",
     "loadingQr": "Preparing QR code…",
+    "reconnecting": "Reconnecting to refresh the QR code…",
     "operator": "You can change the duration for your assigned branches only.",
     "invalidated": "Presentation stopped. Check your access and connection.",
     "setup": "Choose a branch to display its code or change the rotation time.",
