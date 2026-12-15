@@ -5,7 +5,6 @@ import { getClientIp } from '@/lib/http/client-ip'
 import { candidateHost as resolveHost, tenantSubdomain } from '@/lib/http/tenant-host'
 import {
   DEFAULT_BASE_DOMAIN,
-  RESERVED_SUBDOMAINS,
   THEME_REQUEST_HEADER,
   resolveServerThemeAttribute,
 } from '@/lib/navigation/product-theme'
@@ -20,10 +19,6 @@ const SENSITIVE_PARAMS = ['password', 'pwd', 'pass', 'secret', 'token', 'apikey'
 
 // Routes where we should be extra careful about sensitive data in URLs
 const AUTH_ROUTES = ['/login', '/register', '/reset-password', '/forgot-password']
-
-// Reserved subdomains (cannot be used for tenants). The list lives with the
-// product scope, which decides the same thing for `data-theme`.
-const RESERVED_SUBDOMAIN_SET = new Set(RESERVED_SUBDOMAINS)
 
 /**
  * The parameters that travel with the redirect from the domain of the account
@@ -209,7 +204,7 @@ async function routeRequest(request: NextRequest) {
   const isRealDomain = BASE_DOMAIN && BASE_DOMAIN !== 'localhost'
   const baseDomain = (isRealDomain ? BASE_DOMAIN : 'localhost').toLowerCase()
 
-const subdomain = tenantSubdomain(normalizedHostname, baseDomain)
+  const subdomain = tenantSubdomain(normalizedHostname, baseDomain)
 
   // Determine protocol for redirects (https for real domains, http locally)
   const protocol = isRealDomain ? 'https' : 'http'
