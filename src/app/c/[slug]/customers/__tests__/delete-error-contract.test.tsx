@@ -67,16 +67,26 @@ jest.mock('@/lib/branches/scope', () => {
  * sales.
  */
 let mockDependencyCounts: number[] = []
+let mockArchiveConflict: 'profile' | 'order' | undefined
 
 jest.mock('@/lib/db', () => ({
   db: {},
   withTenant: jest.fn(async (_session: unknown, cb: (tx: unknown) => Promise<unknown>) =>
-    // A customer that is not there: every dependent record is empty and the
-    // delete removes nothing, so the route answers its own not-found.
     cb({
-      select: () => ({
-        from: () => ({
-          where: async () => [{ count: mockDependencyCounts.shift() ?? 0 }],
+      select: (fields: Record<string, unknown>) => ({
+        from: (table: unknown) => ({
+          where: () => {
+            if ('count' in fields) return Promise.resolve([{ count: mockDependencyCounts.shift() ?? 0 }])
+            const { customers, posOfflineDevices, posOfflineCreditAllocations, posProfiles, restaurantOrders } =
+              jest.requireActual('@/lib/db/schema')
+            const match = mockArchiveConflict ? [{ id: MISSING_CUSTOMER_ID }] : []
+            if (table === posOfflineDevices) return { orderBy: () => ({ for: async () => [] }) }
+            if (table === customers) return { for: async () => match }
+            if (table === posOfflineCreditAllocations) return { limit: async () => match }
+            if (table === posProfiles) return { limit: async () => mockArchiveConflict === 'profile' ? match : [] }
+            if (table === restaurantOrders) return { limit: async () => mockArchiveConflict === 'order' ? match : [] }
+            throw new Error('Unexpected customer dependency')
+          },
         }),
       }),
       delete: () => ({
@@ -269,6 +279,7 @@ describe('the customers list and the contract of its errors', () => {
     jest.clearAllMocks()
     deleteRequests = []
     mockDependencyCounts = []
+    mockArchiveConflict = undefined
     ;(authWithCompany as jest.Mock).mockResolvedValue(SESSION)
   })
 
@@ -286,6 +297,19 @@ describe('the customers list and the contract of its errors', () => {
     expect(deleteRequests).toHaveLength(1)
     expect(deleteRequests[0].headers['X-PosPay-Error-Contract']).toBe('1')
     expect(toast.error).toHaveBeenCalledWith(EXPECTED_TOAST.en)
+  })
+
+  it.each([
+    ['profile', 'en', 'Change the default customer on the POS profile before archiving this customer.'],
+    ['order', 'en', 'Complete or cancel the restaurant order before archiving this customer.'],
+    ['profile', 'ar', 'غيّر العميل الافتراضي في ملف نقطة البيع قبل أرشفة هذا العميل.'],
+    ['order', 'ar', 'أكمل طلب المطعم أو ألغِه قبل أرشفة هذا العميل.'],
+  ] as const)('shows the %s archive conflict in %s', async (dependency, locale, message) => {
+    mockArchiveConflict = dependency
+    global.fetch = createFetchMock() as unknown as typeof global.fetch
+    renderPage(locale)
+    await deleteTheFirstCustomer(locale)
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(message))
   })
 
   it('shows the outcome in Arabic', async () => {

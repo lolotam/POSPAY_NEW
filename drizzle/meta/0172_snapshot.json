@@ -1,5 +1,5 @@
 {
-  "id": "153ffb5b-2cb2-4bd6-8bac-a4eecfb74951",
+  "id": "485f5d51-368a-4fa2-b251-543d85e97f48",
   "prevId": "fcba571f-ff26-4e6b-a0e9-6cc3d7b04e80",
   "version": "7",
   "dialect": "postgresql",
@@ -24687,7 +24687,7 @@
             }
           ],
           "isUnique": true,
-          "where": "terminal_match_state='matched_approved'",
+          "where": "terminal_match_state = 'matched_approved'",
           "concurrently": false,
           "method": "btree",
           "with": {}
