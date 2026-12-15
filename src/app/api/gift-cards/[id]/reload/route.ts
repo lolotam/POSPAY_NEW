@@ -115,15 +115,22 @@ export async function POST(
 
         // Post GL entry: Dr Cash/Bank, Cr Gift Card Liability
         //
-        // Station R36: the posting is NOT swallowed. A refusal of the ledger
-        // (a KNET reload without a bank account of the company) leaves the
+        // Station R36 (P2-c): a REFUSAL of the ledger (a KNET reload without
+        // a bank account of the company) is NOT swallowed: it leaves the
         // transaction, the transaction rolls back and nothing of the reload is
-        // kept: the route answers the coded refusal outside the transaction.
-        await postGiftCardReloadToGL(tx, session!.user.tenantId, {
-          giftCardId: id,
-          transactionId: transaction.id,
-          amount: reloadAmount,
-        })
+        // kept, and the route answers the coded refusal outside the
+        // transaction. Any other failure of the posting keeps the behaviour of
+        // main: the reload is saved and the posting is only reported.
+        try {
+          await postGiftCardReloadToGL(tx, session!.user.tenantId, {
+            giftCardId: id,
+            transactionId: transaction.id,
+            amount: reloadAmount,
+          })
+        } catch (glErr) {
+          if (glRefusal(glErr)) throw glErr
+          console.warn('[GL] Failed to post gift card reload GL entry:', glErr instanceof Error ? glErr.name : 'unknown')
+        }
 
         return {
           card: updatedCard,

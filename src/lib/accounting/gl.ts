@@ -29,6 +29,15 @@ export interface GLEntryInput {
   againstVoucherType?: string | null
   againstVoucherId?: string | null
   remarks?: string | null
+  /**
+   * The tag of the money of the line (R36).
+   *
+   * A line of a KNET amount carries the tag 'knet': the writer checks the
+   * LOCKED row of its account and refuses the voucher when the account is
+   * not a bank account of the company, so the money of a KNET amount never
+   * lands in the drawer.
+   */
+  paymentTag?: 'knet'
 }
 
 export interface GLPostingInput {
@@ -140,6 +149,8 @@ interface GLAccountRow {
   id: string
   name: string
   isActive: boolean
+  /** The type of the account (bank, cash, receivable, ...). */
+  accountType: string
   /** The company the account belongs to. */
   tenantId: string
   /** A group of accounts never carries a posting. */
@@ -379,6 +390,10 @@ async function acquireGLLocks(tx: DbOrTx, plan: GLLockPlan): Promise<GLLockPlan>
         tenantId: chartOfAccounts.tenantId,
         isGroup: chartOfAccounts.isGroup,
         rootType: chartOfAccounts.rootType,
+        // Station R36: the type of the account is read on the LOCKED row, so
+        // the check of a KNET line runs on the classification of the account
+        // at the instant of the write.
+        accountType: chartOfAccounts.accountType,
       })
       .from(chartOfAccounts)
       .where(inArray(chartOfAccounts.id, accounts))
@@ -462,6 +477,26 @@ export async function createGLEntries(
   for (const expectation of input.accountChecks ?? []) {
     const account = plan.accounts.get(expectation.accountId) ?? null
     expectation.check?.(account)
+  }
+
+  // Station R36 (P2-d): the money of a KNET amount is money of the bank of
+  // the company. The check runs on the LOCKED row of the account: a change
+  // of the type of the account that waits for the lock is refused until the
+  // transaction commits, so the money never lands in the drawer.
+  for (const entry of entries) {
+    if (entry.paymentTag !== 'knet') continue
+
+    const account = plan.accounts.get(entry.accountId) ?? null
+    if (!account || account.tenantId !== tenantId) {
+      throw new GLAccountInvalidError(
+        'The money of a KNET payment points at an account that is not one of the accounts of this company. Go to Settings → Accounting to choose the bank account of the company.',
+      )
+    }
+    if (account.accountType !== 'bank' || account.isGroup) {
+      throw new GLAccountInvalidError(
+        `The money of a KNET payment cannot be posted to "${account.name}": the money of a KNET amount is money of the bank. Go to Settings → Accounting to choose the bank account of the company.`,
+      )
+    }
   }
 
   // Validate all target accounts are active before posting.
@@ -567,7 +602,12 @@ export async function createGLEntries(
         balance: sql`CAST(CAST(${chartOfAccounts.balance} AS numeric) + ${balanceChange} AS numeric(16,3))`,
         updatedAt: new Date(),
       })
-      .where(eq(chartOfAccounts.id, entry.accountId))
+      // Station R36 (P2-e): the balance is moved on the account of the
+      // company of the voucher, and never on the account of another company.
+      .where(and(
+        eq(chartOfAccounts.id, entry.accountId),
+        eq(chartOfAccounts.tenantId, tenantId),
+      ))
   }
 
   // Broadcast GL entry creation and affected account updates for real-time UI refresh

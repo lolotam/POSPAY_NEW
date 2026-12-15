@@ -13,7 +13,7 @@
  * row that is already there.
  */
 
-import { and, eq, sql } from 'drizzle-orm'
+import { and, asc, eq, sql } from 'drizzle-orm'
 import { accountingSettings, chartOfAccounts, modesOfPayment } from '@/lib/db/schema'
 import { GLAccountInvalidError } from '@/lib/accounting/gl'
 
@@ -35,7 +35,7 @@ export const KNET_MODE_NAME = 'KNET'
  * account, an account that is deactivated and a group of accounts are all
  * refused here.
  */
-async function readBankAccountId(
+export async function readBankAccountId(
   db: DbOrTx,
   tenantId: string,
   accountId: string | null | undefined,
@@ -66,7 +66,7 @@ async function readBankAccountId(
 /**
  * The bank account of the company: the account of the mode of payment of a
  * bank transfer, else the default bank account of its accounting settings,
- * else the bank group of its chart of accounts.
+ * else any bank account of its chart of accounts (R36, P2-b).
  *
  * Every candidate is read as a bank account of the company (R36): the money
  * of a KNET amount is money of the bank, so a row that points at another kind
@@ -94,16 +94,39 @@ async function resolveBankAccountId(db: DbOrTx, tenantId: string): Promise<strin
   const settingsAccountId = await readBankAccountId(db, tenantId, settings?.bankAccountId)
   if (settingsAccountId) return settingsAccountId
 
+  return findAnyBankAccountId(db, tenantId)
+}
+
+/**
+ * Any bank account of the company (R36, P2-b).
+ *
+ * The money of a KNET amount is money of the bank, so the account it lands on
+ * is an active account of the company, of the bank type, that is not a group
+ * of accounts. The company is not required to keep its bank under the number
+ * 1120: that number is the group of the banks of the default chart of
+ * accounts, and a group never carries a voucher.
+ *
+ * The order is fixed (the number of the account, then its identifier), so
+ * two postings of the same company always pick the same bank account.
+ *
+ * @param db - The handle of the caller (a transaction of the company)
+ * @param tenantId - The company whose bank account is looked for
+ * @returns The identifier of a bank account of the company, or null
+ */
+export async function findAnyBankAccountId(db: DbOrTx, tenantId: string): Promise<string | null> {
   const [bankAccount] = await db
     .select({ id: chartOfAccounts.id })
     .from(chartOfAccounts)
     .where(and(
       eq(chartOfAccounts.tenantId, tenantId),
-      eq(chartOfAccounts.accountNumber, '1120'),
+      eq(chartOfAccounts.accountType, 'bank'),
+      eq(chartOfAccounts.isActive, true),
+      eq(chartOfAccounts.isGroup, false),
     ))
+    .orderBy(asc(chartOfAccounts.accountNumber), asc(chartOfAccounts.id))
     .limit(1)
 
-  return readBankAccountId(db, tenantId, bankAccount?.id)
+  return bankAccount?.id ?? null
 }
 
 /**
@@ -185,6 +208,14 @@ export async function knetBankAccountRefusal(
 export async function ensureKnetModeOfPayment(
   db: DbOrTx,
   tenantId: string,
+  /**
+   * The bank account the row must point at, when the caller resolved it.
+   *
+   * The caller that resolved the bank account of the company passes it here,
+   * so the row of the mode of payment names the account the money actually
+   * lands on, and not another bank account of the same company.
+   */
+  accountId?: string | null,
 ): Promise<string | null> {
   const [existing] = await db
     .select({ defaultAccountId: modesOfPayment.defaultAccountId })
@@ -200,28 +231,28 @@ export async function ensureKnetModeOfPayment(
 
     // The row exists without an account: the company had no bank account when
     // it was written. The account is filled in now, when there is one.
-    const accountId = await resolveBankAccountId(db, tenantId)
-    if (!accountId) return null
+    const resolvedAccountId = accountId ?? (await resolveBankAccountId(db, tenantId))
+    if (!resolvedAccountId) return null
 
     await db
       .update(modesOfPayment)
-      .set({ defaultAccountId: accountId })
+      .set({ defaultAccountId: resolvedAccountId })
       .where(and(
         eq(modesOfPayment.tenantId, tenantId),
         eq(modesOfPayment.methodKey, KNET_METHOD_KEY),
       ))
 
-    return accountId
+    return resolvedAccountId
   }
 
-  const accountId = await resolveBankAccountId(db, tenantId)
+  const resolvedAccountId = accountId ?? (await resolveBankAccountId(db, tenantId))
 
   await db.insert(modesOfPayment).values({
     tenantId,
     name: KNET_MODE_NAME,
     type: 'bank',
     methodKey: KNET_METHOD_KEY,
-    defaultAccountId: accountId,
+    defaultAccountId: resolvedAccountId,
     isEnabled: true,
     sortOrder: 5,
   }).onConflictDoNothing({
@@ -235,5 +266,5 @@ export async function ensureKnetModeOfPayment(
     where: sql`${modesOfPayment.methodKey} IS NOT NULL`,
   })
 
-  return accountId
+  return resolvedAccountId
 }

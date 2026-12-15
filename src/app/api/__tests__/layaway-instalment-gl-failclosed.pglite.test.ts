@@ -628,6 +628,16 @@ describe('R34: an instalment whose posting fails is not saved (PGlite)', () => {
         eq(schema.modesOfPayment.tenantId, TENANT_ID),
         eq(schema.modesOfPayment.methodKey, 'knet'),
       ))
+    // Station R36 (P2-b): the bank account of the company is looked for in
+    // the whole chart of accounts, so the company of this case really has NO
+    // active bank account at all.
+    await db
+      .update(schema.chartOfAccounts)
+      .set({ isActive: false })
+      .where(and(
+        eq(schema.chartOfAccounts.tenantId, TENANT_ID),
+        eq(schema.chartOfAccounts.accountType, 'bank'),
+      ))
     const before = (await glRows()).length
     const balancesBefore = await storedBalances([ACC_CASH, ACC_BANK])
 

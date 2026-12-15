@@ -272,6 +272,9 @@ export async function PUT(
         const expectedFrom = status ? payoutStatusesBefore(status) : []
         const conditions = [
           eq(commissionPayouts.id, id),
+          // Station R36 (P2-e): the write is filtered by the company of the
+          // request, and never touches the payout of another company.
+          eq(commissionPayouts.tenantId, session!.user.tenantId),
           // Station 4.6: the legacy lifecycle never writes a salon
           // statement, and the filter of the origin is on the write itself
           // and not only on the read that precedes it (P2 of the fourth

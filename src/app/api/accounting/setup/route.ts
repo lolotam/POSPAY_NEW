@@ -127,7 +127,14 @@ export async function POST(_request: NextRequest) {
           name: mode.name,
           type: mode.type,
           methodKey: mode.methodKey,
-          defaultAccountId: mode.type === 'cash' ? cashAccountId : bankAccountId,
+          // Station R36 (P2-a): the mode of payment of KNET carries NO
+          // account. The number 1120 is the GROUP of the banks of the default
+          // chart of accounts, and a group never carries a voucher: the
+          // account of the money of the KNET amounts is the bank account of
+          // the company, and it is resolved where the money is posted.
+          defaultAccountId: mode.methodKey === 'knet'
+            ? null
+            : mode.type === 'cash' ? cashAccountId : bankAccountId,
           isEnabled: true,
           sortOrder: mode.sortOrder,
         })

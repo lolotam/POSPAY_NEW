@@ -11,7 +11,12 @@
  *
  * - the account of the mode of payment of KNET is used when it is a bank
  *   account of the company (an active account, not a group of accounts);
- * - otherwise the default bank account of the accounting settings is used;
+ * - a mode of payment of KNET that points at a GROUP of accounts is treated
+ *   as if it pointed at no account at all (a group never carries a voucher),
+ *   so the bank account of the company is looked for in the settings and in
+ *   the chart of accounts of the company;
+ * - otherwise the default bank account of the accounting settings is used,
+ *   else any bank account of the company;
  * - otherwise the posting is REFUSED: the money of a KNET amount never falls
  *   back to the cash account of the company.
  *
@@ -26,7 +31,12 @@ import { and, eq } from 'drizzle-orm'
 import { chartOfAccounts, modesOfPayment } from '@/lib/db/schema'
 import { GLAccountInvalidError } from '@/lib/accounting/gl'
 import { GLAccountsMissingError } from '@/lib/accounting/gl-refusal'
-import { ensureKnetModeOfPayment, KNET_METHOD_KEY } from '@/lib/accounting/modes-of-payment'
+import {
+  ensureKnetModeOfPayment,
+  findAnyBankAccountId,
+  KNET_METHOD_KEY,
+  readBankAccountId,
+} from '@/lib/accounting/modes-of-payment'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type DbOrTx = any
@@ -105,11 +115,10 @@ export async function resolveKnetBankAccount(
   tenantId: string,
   options: KnetBankAccountOptions,
 ): Promise<string> {
-  // The company may have no row for KNET yet: it is written here, the first
-  // time a KNET amount is posted, so the money of a KNET amount never lands in
-  // the cash account of the company.
-  const modeAccountId = (await readKnetModeAccountId(db, tenantId))
-    ?? (await ensureKnetModeOfPayment(db, tenantId))
+  // The row of the mode of payment of KNET is READ here, and it is WRITTEN
+  // only after the checks: a refusal never leaves a row behind (P3 of the
+  // fix round 1).
+  const modeAccountId = await readKnetModeAccountId(db, tenantId)
 
   if (modeAccountId) {
     const row = await readAccount(db, tenantId, modeAccountId)
@@ -119,30 +128,48 @@ export async function resolveKnetBankAccount(
         'The mode of payment of KNET points at an account that is not one of the accounts of this company. Go to Settings → Accounting to choose the bank account of the company.',
       )
     }
-    if (row.accountType !== 'bank') {
+
+    if (row.isGroup) {
+      // A GROUP of accounts is not an account: a group never carries a
+      // voucher. The mapping of the mode of payment of KNET is treated as if
+      // it was not there, and the bank account of the company is looked for
+      // below (R36, P2-a).
+    } else if (row.accountType !== 'bank') {
+      // A mapping at an account that is not a bank account (the cash account
+      // of the company, for instance) is refused: the money of a KNET amount
+      // is money of the bank, never money of the drawer.
       throw new GLAccountInvalidError(
         `The mode of payment of KNET points at "${row.name}", which is not a bank account. Go to Settings → Accounting to choose the bank account of the company.`,
       )
-    }
-    if (!row.isActive || row.isGroup) {
+    } else if (!row.isActive) {
       throw new GLAccountInvalidError(
         `The bank account of the KNET payments ("${row.name}") cannot carry a voucher. Go to Settings → Accounting to choose another account.`,
       )
-    }
-
-    return row.id
-  }
-
-  // No mode of payment for KNET: the default bank account of the company is
-  // the account of the money of its KNET amounts.
-  if (options.defaultBankAccountId) {
-    const row = await readAccount(db, tenantId, options.defaultBankAccountId)
-    if (row && row.accountType === 'bank' && row.isActive && !row.isGroup) {
+    } else {
+      await ensureKnetModeOfPayment(db, tenantId, row.id)
       return row.id
     }
   }
 
+  // No usable mapping in the mode of payment of KNET: the default bank
+  // account of the accounting settings is the account of the money of the
+  // KNET amounts of the company.
+  const settingsAccountId = await readBankAccountId(db, tenantId, options.defaultBankAccountId)
+  if (settingsAccountId) {
+    await ensureKnetModeOfPayment(db, tenantId, settingsAccountId)
+    return settingsAccountId
+  }
+
+  // The company has no default bank account: any bank account of its chart of
+  // accounts is the account of the money of its KNET amounts (R36, P2-b).
+  const bankAccountId = await findAnyBankAccountId(db, tenantId)
+  if (bankAccountId) {
+    await ensureKnetModeOfPayment(db, tenantId, bankAccountId)
+    return bankAccountId
+  }
+
   // No bank account at all: the posting is refused instead of posting the
-  // money of the bank to the cash account of the company.
+  // money of the bank to the cash account of the company. The mode of
+  // payment of KNET is NOT written here: a refusal leaves nothing behind.
   throw new GLAccountsMissingError()
 }

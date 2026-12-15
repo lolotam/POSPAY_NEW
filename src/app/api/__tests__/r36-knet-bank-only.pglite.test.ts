@@ -102,7 +102,8 @@ jest.mock('@/lib/audit/realtime-hooks', () => ({
 import { closeAllPools, db } from '@/lib/db'
 import * as schema from '@/lib/db/schema'
 import { postCustomerCreditToGL, postGiftCardReloadToGL, postPurchaseToGL } from '@/lib/accounting/auto-post'
-import { GLAccountInvalidError } from '@/lib/accounting/gl'
+import { createGLEntries, GLAccountInvalidError } from '@/lib/accounting/gl'
+import { resolveKnetBankAccount } from '@/lib/accounting/knet-bank-account'
 import { GLAccountsMissingError } from '@/lib/accounting/gl-refusal'
 import { POST as addSalePayment } from '@/app/api/sales/[id]/payments/route'
 import { POST as createSale } from '@/app/api/sales/route'
@@ -145,6 +146,7 @@ const ACC_STOCK = 'bb777777-7777-4777-8777-777777777777'
 const ACC_TAX = 'bb888888-8888-4888-8888-888888888888'
 const ACC_PAYABLE = 'bb999999-9999-4999-8999-999999999999'
 const ACC_GIFT_LIABILITY = 'bbaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+const ACC_BANK_GROUP = 'bbcccccc-cccc-4ccc-8ccc-cccccccccccc'
 
 const CURRENCY = 'KWD'
 const TOTAL = '10.000'
@@ -243,6 +245,16 @@ async function removeBankAccount(): Promise<void> {
       eq(schema.modesOfPayment.methodKey, 'knet'),
     ))
   await setSettings({ defaultBankAccountId: null })
+  // Station R36 (P2-b): the bank account of the company is looked for in the
+  // whole chart of accounts, so the company of this case really has NO
+  // active bank account at all.
+  await db
+    .update(schema.chartOfAccounts)
+    .set({ isActive: false })
+    .where(and(
+      eq(schema.chartOfAccounts.tenantId, TENANT_ID),
+      eq(schema.chartOfAccounts.accountType, 'bank'),
+    ))
 }
 
 /**
@@ -438,6 +450,8 @@ describe('R36: a KNET amount is only ever posted to a bank account (PGlite)', ()
     await db.delete(schema.saleItems).where(eq(schema.saleItems.tenantId, TENANT_ID))
     // The gift cards of a sale point at the sale, so they go before it.
     await db.delete(schema.giftCards).where(eq(schema.giftCards.tenantId, TENANT_ID))
+    // The refunds of a return point at the sale they answer.
+    await db.delete(schema.refunds).where(eq(schema.refunds.tenantId, TENANT_ID))
     await db.delete(schema.sales).where(eq(schema.sales.tenantId, TENANT_ID))
     await db.delete(schema.layawayPayments).where(eq(schema.layawayPayments.tenantId, TENANT_ID))
     await db.delete(schema.layawayItems).where(eq(schema.layawayItems.tenantId, TENANT_ID))
@@ -457,6 +471,9 @@ describe('R36: a KNET amount is only ever posted to a bank account (PGlite)', ()
     // The mode of payment of KNET is written by the first KNET tender of the
     // company, so the cleanup takes it away before every test.
     await db.delete(schema.modesOfPayment).where(eq(schema.modesOfPayment.tenantId, TENANT_ID))
+    // The group of the banks is a fixture of some cases, and the modes of
+    // payment that name it are gone.
+    await db.delete(schema.chartOfAccounts).where(eq(schema.chartOfAccounts.id, ACC_BANK_GROUP))
     await db
       .update(schema.customers)
       .set({ balance: '0.000' })
@@ -799,6 +816,22 @@ describe('R36: a KNET amount is only ever posted to a bank account (PGlite)', ()
       expect(payout.status).toBe('approved')
       expect((await glRows()).length).toBe(before)
     })
+
+    it('refuses the payout when the company has no expense account, and leaves the payout unpaid', async () => {
+      await seedApprovedPayout()
+      // Station R36 (P1-2): the company cannot carry the voucher of the
+      // payout: the payout is REFUSED, and it is never saved as paid.
+      await setSettings({ defaultCOGSAccountId: null })
+      const before = (await glRows()).length
+
+      const answer = await payPayout()
+      expect(answer.status).toBe(400)
+      expect(codeOf(answer.body)).toBe('GL_ACCOUNTS_MISSING')
+
+      const [payout] = await db.select().from(schema.commissionPayouts).where(eq(schema.commissionPayouts.id, PAYOUT_ID))
+      expect(payout.status).toBe('approved')
+      expect((await glRows()).length).toBe(before)
+    })
   })
 
   // ─────────────────────────────────────────────────────────────────────
@@ -977,8 +1010,8 @@ describe('R36: a KNET amount is only ever posted to a bank account (PGlite)', ()
       voucherId: string
       /** The line of the money of the tender, and where it must land. */
       money: { accountId: string; debit: string; credit: string }
-      /** The posting of the helper. */
-      post: () => Promise<unknown>
+      /** The posting of the helper, on the handle of the caller. */
+      post: (tx: unknown) => Promise<unknown>
     }
 
     const HELPER_CASES: HelperCase[] = [
@@ -987,7 +1020,7 @@ describe('R36: a KNET amount is only ever posted to a bank account (PGlite)', ()
         voucherType: 'purchase',
         voucherId: PURCHASE_ID,
         money: { accountId: ACC_BANK, debit: '0.000', credit: '10.000' },
-        post: () => postPurchaseToGL(db, TENANT_ID, {
+        post: (tx: unknown) => postPurchaseToGL(tx, TENANT_ID, {
           purchaseId: PURCHASE_ID,
           invoiceNumber: 'PUR-R36-000010',
           purchaseDate: POSTING_DATE,
@@ -1006,7 +1039,7 @@ describe('R36: a KNET amount is only ever posted to a bank account (PGlite)', ()
         voucherType: 'gift_card_reload',
         voucherId: HELPER_GIFT_CARD_TX_ID,
         money: { accountId: ACC_BANK, debit: '10.000', credit: '0.000' },
-        post: () => postGiftCardReloadToGL(db, TENANT_ID, {
+        post: (tx: unknown) => postGiftCardReloadToGL(tx, TENANT_ID, {
           giftCardId: 'b3333333-3333-4333-8333-333333333333',
           transactionId: HELPER_GIFT_CARD_TX_ID,
           amount: 10,
@@ -1019,7 +1052,7 @@ describe('R36: a KNET amount is only ever posted to a bank account (PGlite)', ()
         voucherType: 'customer_credit',
         voucherId: HELPER_CREDIT_TX_ID,
         money: { accountId: ACC_BANK, debit: '10.000', credit: '0.000' },
-        post: () => postCustomerCreditToGL(db, TENANT_ID, {
+        post: (tx: unknown) => postCustomerCreditToGL(tx, TENANT_ID, {
           transactionId: HELPER_CREDIT_TX_ID,
           customerId: CUSTOMER_ID,
           type: 'add',
@@ -1035,13 +1068,23 @@ describe('R36: a KNET amount is only ever posted to a bank account (PGlite)', ()
         await removeBankAccount()
         const before = (await glRows()).length
 
-        await expect(helper.post()).rejects.toBeInstanceOf(GLAccountsMissingError)
+        // Station R36 (P3): the case runs inside a transaction, and the
+        // refusal rolls it back: the row of the mode of payment of KNET that
+        // the helper may write is never left behind.
+        await expect(
+          db.transaction(async (tx) => helper.post(tx)),
+        ).rejects.toBeInstanceOf(GLAccountsMissingError)
 
         expect((await glRows()).length).toBe(before)
+        const modes = await db
+          .select()
+          .from(schema.modesOfPayment)
+          .where(eq(schema.modesOfPayment.tenantId, TENANT_ID))
+        expect(modes.some((mode) => mode.methodKey === 'knet')).toBe(false)
       })
 
       it('puts the money of the tender on the bank account of the company and never on its cash account', async () => {
-        await helper.post()
+        await helper.post(db)
 
         const voucher = await voucherRows(helper.voucherType, helper.voucherId)
         expect(voucher).toContainEqual(expect.objectContaining({
@@ -1056,10 +1099,380 @@ describe('R36: a KNET amount is only ever posted to a bank account (PGlite)', ()
         await mapKnetOnCashAccount()
         const before = (await glRows()).length
 
-        await expect(helper.post()).rejects.toBeInstanceOf(GLAccountInvalidError)
+        await expect(
+          db.transaction(async (tx) => helper.post(tx)),
+        ).rejects.toBeInstanceOf(GLAccountInvalidError)
 
         expect((await glRows()).length).toBe(before)
+        // The mapping of the company is never changed by a refusal.
+        const modes = await db
+          .select()
+          .from(schema.modesOfPayment)
+          .where(eq(schema.modesOfPayment.tenantId, TENANT_ID))
+        const knet = modes.find((mode) => mode.methodKey === 'knet')
+        expect(knet?.defaultAccountId).toBe(ACC_CASH)
       })
+    })
+  })
+
+  // ─────────────────────────────────────────────────────────────────────
+  // 8. The sale of a KNET tender (postSaleToGL, the tenders of the sale).
+  // ─────────────────────────────────────────────────────────────────────
+  describe('the sale of a KNET tender', () => {
+    function saleBody(extra: Record<string, unknown> = {}): Record<string, unknown> {
+      return {
+        warehouseId: WAREHOUSE_ID,
+        cartItems: [{
+          itemId: ITEM_ID,
+          name: 'R36 Item',
+          quantity: 1,
+          unitPrice: 10,
+        }],
+        subtotal: 10,
+        discount: 0,
+        tax: 0,
+        total: 10,
+        ...extra,
+      }
+    }
+
+    async function sell(extra: Record<string, unknown> = {}): Promise<RouteAnswer> {
+      return readAnswer(
+        await createSale(postRequest('http://localhost/api/sales', saleBody(extra))),
+      )
+    }
+
+    async function saleRows(): Promise<typeof schema.sales.$inferSelect[]> {
+      return db.select().from(schema.sales).where(eq(schema.sales.tenantId, TENANT_ID))
+    }
+
+    it('refuses the sale and keeps nothing when the company has no bank account', async () => {
+      await removeBankAccount()
+      const before = (await glRows()).length
+
+      const answer = await sell({ paymentMethod: 'knet', amountPaid: 10 })
+      expect(answer.status).toBe(400)
+      expect(codeOf(answer.body)).toBe('GL_ACCOUNTS_MISSING')
+
+      expect(await saleRows()).toHaveLength(0)
+      expect((await glRows()).length).toBe(before)
+    })
+
+    it('refuses the sale when the mode of payment of KNET points at the cash account', async () => {
+      await mapKnetOnCashAccount()
+      const before = (await glRows()).length
+
+      const answer = await sell({ paymentMethod: 'knet', amountPaid: 10 })
+      expect(answer.status).toBe(400)
+      expect(codeOf(answer.body)).toBe('GL_ACCOUNT_INVALID')
+
+      expect(await saleRows()).toHaveLength(0)
+      expect((await glRows()).length).toBe(before)
+    })
+
+    it('posts the money of the tender on the bank account of the company and never on its cash account', async () => {
+      const answer = await sell({ paymentMethod: 'knet', amountPaid: 10 })
+      expect(answer.status).toBe(200)
+
+      const sales = await saleRows()
+      expect(sales).toHaveLength(1)
+      const voucher = await voucherRows('sale', sales[0].id)
+      expect(voucher).toContainEqual(expect.objectContaining({ accountId: ACC_BANK, debit: '10.000' }))
+      expect(voucher.some((row) => row.accountId === ACC_CASH)).toBe(false)
+    })
+
+    it('refuses a split payment that carries a KNET tender when the company has no bank account', async () => {
+      await removeBankAccount()
+      const before = (await glRows()).length
+
+      const answer = await sell({
+        payments: [{ method: 'card', amount: 4 }, { method: 'knet', amount: 6 }],
+      })
+      expect(answer.status).toBe(400)
+      expect(codeOf(answer.body)).toBe('GL_ACCOUNTS_MISSING')
+
+      expect(await saleRows()).toHaveLength(0)
+      expect((await glRows()).length).toBe(before)
+    })
+
+    it('posts the KNET leg of a split payment on the bank account and the cash leg on the cash account', async () => {
+      const answer = await sell({
+        payments: [{ method: 'card', amount: 4 }, { method: 'knet', amount: 6 }],
+      })
+      expect(answer.status).toBe(200)
+
+      const sales = await saleRows()
+      expect(sales).toHaveLength(1)
+      const voucher = await voucherRows('sale', sales[0].id)
+      expect(voucher).toContainEqual(expect.objectContaining({ accountId: ACC_BANK, debit: '6.000' }))
+      expect(voucher.some((row) => row.accountId === ACC_CASH)).toBe(false)
+    })
+  })
+
+  // ─────────────────────────────────────────────────────────────────────
+  // 9. The refund of a sale with KNET.
+  // ─────────────────────────────────────────────────────────────────────
+  describe('the refund of a sale with KNET', () => {
+    /**
+     * The sale is paid with KNET, so the refund of the return is paid out of
+     * the bank account of the company: the payment rows of the sale are the
+     * channels of the refund.
+     */
+    async function seedSalePaidWithKnet(): Promise<string> {
+      const answer = await readAnswer(
+        await createSale(postRequest('http://localhost/api/sales', {
+          customerId: CUSTOMER_ID,
+          warehouseId: WAREHOUSE_ID,
+          cartItems: [{
+            itemId: ITEM_ID,
+            name: 'R36 Item',
+            quantity: 1,
+            unitPrice: 10,
+          }],
+          subtotal: 10,
+          discount: 0,
+          tax: 0,
+          total: 10,
+          paymentMethod: 'knet',
+          amountPaid: 10,
+        })),
+      )
+      expect(answer.status).toBe(200)
+      const [sale] = await db.select().from(schema.sales).where(eq(schema.sales.tenantId, TENANT_ID))
+      return sale.id
+    }
+
+    async function refund(saleId: string): Promise<RouteAnswer> {
+      return readAnswer(
+        await createSale(postRequest('http://localhost/api/sales', {
+          customerId: CUSTOMER_ID,
+          warehouseId: WAREHOUSE_ID,
+          cartItems: [{
+            itemId: ITEM_ID,
+            name: 'R36 Item',
+            quantity: -1,
+            unitPrice: 10,
+          }],
+          subtotal: 10,
+          discount: 0,
+          tax: 0,
+          total: 10,
+          isReturn: true,
+          returnAgainst: saleId,
+          refundAmount: 10,
+          refundMethod: 'knet',
+        })),
+      )
+    }
+
+    async function returnRows(): Promise<typeof schema.sales.$inferSelect[]> {
+      return db.select().from(schema.sales).where(eq(schema.sales.tenantId, TENANT_ID))
+    }
+
+    it('refuses the refund and keeps nothing when the company has no bank account', async () => {
+      const saleId = await seedSalePaidWithKnet()
+      await removeBankAccount()
+      const before = (await glRows()).length
+
+      const answer = await refund(saleId)
+      expect(answer.status).toBe(400)
+      expect(codeOf(answer.body)).toBe('GL_ACCOUNTS_MISSING')
+
+      const sales = await returnRows()
+      expect(sales).toHaveLength(1)
+      expect(sales[0].isReturn).toBe(false)
+      expect((await glRows()).length).toBe(before)
+    })
+
+    it('refuses the refund when the mode of payment of KNET points at the cash account', async () => {
+      const saleId = await seedSalePaidWithKnet()
+      await mapKnetOnCashAccount()
+      const before = (await glRows()).length
+
+      const answer = await refund(saleId)
+      expect(answer.status).toBe(400)
+      expect(codeOf(answer.body)).toBe('GL_ACCOUNT_INVALID')
+
+      const sales = await returnRows()
+      expect(sales).toHaveLength(1)
+      expect(sales[0].isReturn).toBe(false)
+      expect((await glRows()).length).toBe(before)
+    })
+
+    it('pays the refund out of the bank account of the company and never out of its cash account', async () => {
+      const saleId = await seedSalePaidWithKnet()
+
+      const answer = await refund(saleId)
+      expect(answer.status).toBe(200)
+
+      const sales = await returnRows()
+      expect(sales).toHaveLength(2)
+      const returned = sales.find((sale) => sale.isReturn)
+      const voucher = await voucherRows('refund', returned!.id)
+      expect(voucher).toContainEqual(expect.objectContaining({ accountId: ACC_BANK, credit: '10.000' }))
+      expect(voucher.some((row) => row.accountId === ACC_CASH)).toBe(false)
+    })
+  })
+
+  // ─────────────────────────────────────────────────────────────────────
+  // 10. The mode of payment of KNET that points at a group of accounts.
+  // ─────────────────────────────────────────────────────────────────────
+  describe('the mode of payment of KNET that points at a group of accounts', () => {
+    it('is treated as no mapping at all: the money lands on the bank account of the company', async () => {
+      await db.insert(schema.chartOfAccounts).values({
+        id: ACC_BANK_GROUP,
+        tenantId: TENANT_ID,
+        currency: CURRENCY,
+        name: 'Bank Accounts',
+        accountNumber: '1120',
+        rootType: 'asset',
+        accountType: 'bank',
+        isGroup: true,
+      })
+      await db.insert(schema.modesOfPayment).values({
+        id: MODE_KNET_ID,
+        tenantId: TENANT_ID,
+        name: 'KNET',
+        type: 'bank',
+        methodKey: 'knet',
+        defaultAccountId: ACC_BANK_GROUP,
+        isEnabled: true,
+        sortOrder: 5,
+      })
+
+      const answer = await readAnswer(
+        await createSale(postRequest('http://localhost/api/sales', {
+          warehouseId: WAREHOUSE_ID,
+          cartItems: [{
+            itemId: ITEM_ID,
+            name: 'R36 Item',
+            quantity: 1,
+            unitPrice: 10,
+          }],
+          subtotal: 10,
+          discount: 0,
+          tax: 0,
+          total: 10,
+          paymentMethod: 'knet',
+          amountPaid: 10,
+        })),
+      )
+
+      expect(answer.status).toBe(200)
+      const sales = await db.select().from(schema.sales).where(eq(schema.sales.tenantId, TENANT_ID))
+      expect(sales).toHaveLength(1)
+      const voucher = await voucherRows('sale', sales[0].id)
+      expect(voucher).toContainEqual(expect.objectContaining({ accountId: ACC_BANK, debit: '10.000' }))
+      expect(voucher.some((row) => row.accountId === ACC_CASH)).toBe(false)
+    })
+  })
+
+  // ─────────────────────────────────────────────────────────────────────
+  // 11. The bank account of the company is looked for in the whole chart of
+  //     accounts (P2-b).
+  // ─────────────────────────────────────────────────────────────────────
+  describe('the bank account of the company', () => {
+    it('is found in the chart of accounts when the settings do not name one', async () => {
+      // The bank account of the company is under the number 1210, not under
+      // the number 1120 of the group of the banks.
+      await setSettings({ defaultBankAccountId: null })
+
+      const answer = await readAnswer(
+        await createSale(postRequest('http://localhost/api/sales', {
+          warehouseId: WAREHOUSE_ID,
+          cartItems: [{
+            itemId: ITEM_ID,
+            name: 'R36 Item',
+            quantity: 1,
+            unitPrice: 10,
+          }],
+          subtotal: 10,
+          discount: 0,
+          tax: 0,
+          total: 10,
+          paymentMethod: 'knet',
+          amountPaid: 10,
+        })),
+      )
+
+      expect(answer.status).toBe(200)
+      const sales = await db.select().from(schema.sales).where(eq(schema.sales.tenantId, TENANT_ID))
+      const voucher = await voucherRows('sale', sales[0].id)
+      expect(voucher).toContainEqual(expect.objectContaining({ accountId: ACC_BANK, debit: '10.000' }))
+    })
+  })
+
+  // ─────────────────────────────────────────────────────────────────────
+  // 12. The account of a KNET line is checked on the LOCKED row (P2-d).
+  // ─────────────────────────────────────────────────────────────────────
+  describe('the locked row of the account of a KNET line', () => {
+    function knetVoucher(accountId: string) {
+      return {
+        tenantId: TENANT_ID,
+        postingDate: POSTING_DATE,
+        voucherType: 'sale',
+        voucherId: SALE_ID,
+        fiscalYearId: FY_ID,
+        currency: CURRENCY,
+        entries: [
+          { accountId, debit: '10.000', paymentTag: 'knet' as const },
+          { accountId: ACC_INCOME, credit: '10.000' },
+        ],
+      }
+    }
+
+    it('refuses the voucher when the locked row is not a bank account', async () => {
+      await expect(
+        db.transaction(async (tx) => createGLEntries(tx, knetVoucher(ACC_CASH))),
+      ).rejects.toBeInstanceOf(GLAccountInvalidError)
+      expect(await glRows()).toHaveLength(0)
+    })
+
+    it('refuses the voucher when the locked row is a group of accounts', async () => {
+      await db.insert(schema.chartOfAccounts).values({
+        id: ACC_BANK_GROUP,
+        tenantId: TENANT_ID,
+        currency: CURRENCY,
+        name: 'Bank Accounts',
+        accountNumber: '1120',
+        rootType: 'asset',
+        accountType: 'bank',
+        isGroup: true,
+      })
+
+      await expect(
+        db.transaction(async (tx) => createGLEntries(tx, knetVoucher(ACC_BANK_GROUP))),
+      ).rejects.toBeInstanceOf(GLAccountInvalidError)
+      expect(await glRows()).toHaveLength(0)
+    })
+
+    it('posts the voucher when the locked row is a bank account', async () => {
+      await db.transaction(async (tx) => createGLEntries(tx, knetVoucher(ACC_BANK)))
+      const voucher = await voucherRows('sale', SALE_ID)
+      expect(voucher).toContainEqual(expect.objectContaining({ accountId: ACC_BANK, debit: '10.000' }))
+    })
+
+    it('refuses the voucher when the type of the account changed before the lock was taken', async () => {
+      await expect(
+        db.transaction(async (tx) => {
+          // The company points its mode of payment of KNET at its bank
+          // account: the resolver reads it as a bank account.
+          const accountId = await resolveKnetBankAccount(tx, TENANT_ID, {
+            defaultBankAccountId: ACC_BANK,
+          })
+          expect(accountId).toBe(ACC_BANK)
+
+          // The change that waits for the lock wins before the writer takes
+          // it: the account is not a bank account any more.
+          await tx
+            .update(schema.chartOfAccounts)
+            .set({ accountType: 'cash' })
+            .where(eq(schema.chartOfAccounts.id, ACC_BANK))
+
+          await createGLEntries(tx, knetVoucher(accountId))
+        }),
+      ).rejects.toBeInstanceOf(GLAccountInvalidError)
+      expect(await glRows()).toHaveLength(0)
     })
   })
 })
