@@ -182,3 +182,39 @@ it('requires both grant revocation fields even without allocations',async()=>{
     }
   }finally{await f.pg.close()}
 },90000)
+
+import { PUT as issue } from '../pos/offline/devices/[deviceId]/credit/route'
+import { POST as reconcile } from '../pos/offline/devices/[deviceId]/credit/reconcile/route'
+
+it('bounds a generation by cross-branch posted debt, rejects replacement and requires a complete final sequence',async()=>{
+  const {pg,a,a2,deviceId,grantId}=await commands()
+  const customerId=crypto.randomUUID()
+  const tenant=a.tenantId
+  try {
+    await pg.query("insert into customers(id,tenant_id,name,balance) values($1,$2,'Buyer',100)",[customerId,tenant])
+    await pg.query(`with invoice as (insert into sales(tenant_id,branch_id,customer_id,invoice_no,total,subtotal)
+      values($1,$2,$3,'A2-private',15,15) returning id)
+      insert into payments(tenant_id,branch_id,sale_id,amount,method) select $1,$2,id,3,'card' from invoice`,[tenant,a2.branchId,customerId])
+    const allocate=(amount:string,key=crypto.randomUUID(),settingsRevision='0')=>call(issue,{
+      grantId,currency:'KWD',settingsRevision,allocations:[{customerId,amount}],reason:'Dinner service',
+    },{deviceId},key)
+    expect((await allocate('1.000')).status).toBe(409)
+    await pg.query('update customers set credit_limit=20 where tenant_id=$1 and id=$2',[tenant,customerId])
+    expect((await allocate('8.001')).status).toBe(409)
+    expect((await allocate('8.000',crypto.randomUUID(),'1')).status).toBe(409)
+    const key=crypto.randomUUID()
+    const result=await (await allocate('8.000',key)).json()
+    expect(result).toMatchObject({deviceCap:'50.000',allocations:[{customerId,customerCap:'8.000',amount:'8.000'}]})
+    expect(await (await allocate('8.000',key)).json()).toEqual(result)
+    expect((await allocate('1.000')).status).toBe(409)
+    const close=(finalSequence:string,decisionId=crypto.randomUUID())=>call(reconcile,{
+      generationId:result.generationId,expectedState:'active',finalSequence,confirmedActions:[],decisionId,reason:'Unused allowance confirmed',
+    },{deviceId},decisionId)
+    expect((await close('1')).status).toBe(409)
+    const decision=crypto.randomUUID()
+    const closed=await (await close('0',decision)).json()
+    expect(closed).toMatchObject({state:'released',released:'8.000',consumed:'0.000'})
+    expect(await (await close('0',decision)).json()).toEqual(closed)
+    expect((await pg.query('select active_generation_id from pos_offline_devices where tenant_id=$1 and id=$2',[tenant,deviceId])).rows).toEqual([{active_generation_id:null}])
+  }finally{await pg.close()}
+},90000)
