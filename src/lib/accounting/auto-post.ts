@@ -14,6 +14,7 @@ import {
 } from '@/lib/accounting/layaway-posting'
 import { resolveKnetBankAccount } from '@/lib/accounting/knet-bank-account'
 import { GLAccountsMissingError } from '@/lib/accounting/gl-refusal'
+import { isKnet } from '@/lib/accounting/knet-method'
 import type { TaxBreakdownItem } from '@/lib/utils/tax-template'
 
 // Accept any drizzle DB instance (PgTransaction or NodePgDatabase)
@@ -2248,7 +2249,18 @@ export async function postLayawayPaymentToGL(
   } catch (error) {
     // The refusals of this function keep their own code: the caller maps them
     // to the answer of the route.
-    if (error instanceof LayawayPostingAccountsMissingError || error instanceof LayawayPostingFailedError) {
+    //
+    // The refusals of the ledger itself travel out of the function as they
+    // are (R36, fix round 2, P5): a missing account of the company and an
+    // account that cannot carry the voucher are SETTINGS of the company, and
+    // the route answers them with GL_ACCOUNTS_MISSING or GL_ACCOUNT_INVALID
+    // (a 400). Wrapping them would answer a 409 GL_POSTING_FAILED and hide
+    // the setting the person has to fix.
+    if (
+      error instanceof LayawayPostingFailedError ||
+      error instanceof GLAccountsMissingError ||
+      error instanceof GLAccountInvalidError
+    ) {
       throw error
     }
 
@@ -2433,10 +2445,22 @@ export async function postCommissionPayoutToGL(
   tenantId: string,
   data: CommissionPayoutPostingData
 ): Promise<string[] | null> {
+  // The name of the method of payment is normalised ONCE (R36, fix round 2,
+  // P2): a method written "KNET" is the method of the bank, whatever the
+  // case it was written in.
+  const knetPayment = isKnet(data.paymentMethod)
+
   const config = await getAccountingConfig(tx, tenantId)
+  // Station R36 (P1-2): with the posting OFF nothing is posted and nothing
+  // changes: the payout is paid and no voucher is written (the same policy as
+  // the layaway of R34).
   if (!config || !config.autoPostSales) return null
 
   if (!config.currentFiscalYearId) {
+    // A KNET payout is never skipped silently: a company that cannot carry
+    // the voucher is REFUSED with the typed error, the transaction of the
+    // route rolls back and the payout stays unpaid.
+    if (knetPayment) throw new GLAccountsMissingError()
     throw new Error('No active fiscal year configured. Please set a current fiscal year in Accounting Settings.')
   }
 
@@ -2445,7 +2469,7 @@ export async function postCommissionPayoutToGL(
   // voucher are read: a company that cannot carry the money of the payout is
   // REFUSED with the typed error, the transaction of the route rolls back and
   // the payout is never saved as paid.
-  const knetAccountId = data.paymentMethod === 'knet'
+  const knetAccountId = knetPayment
     ? await resolveKnetBankAccount(tx, tenantId, config)
     : null
 
@@ -2455,7 +2479,7 @@ export async function postCommissionPayoutToGL(
     // Station R36 (P1-2): a KNET payout is never skipped silently. A company
     // that cannot carry the voucher is REFUSED with the typed error, the
     // transaction of the route rolls back and the payout stays unpaid.
-    if (knetAccountId) throw new GLAccountsMissingError()
+    if (knetPayment) throw new GLAccountsMissingError()
     return null // Required accounts not configured, skip
   }
 
@@ -2509,7 +2533,7 @@ export async function postCommissionPayoutToGL(
       costCenterId,
       // Station R36: the line of a KNET amount carries the tag of the money
       // of the bank, and the writer checks the LOCKED row of its account.
-      paymentTag: data.paymentMethod === 'knet' ? 'knet' : undefined,
+      paymentTag: knetPayment ? 'knet' : undefined,
       remarks: `Commission paid via ${data.paymentMethod}`,
     },
   ]

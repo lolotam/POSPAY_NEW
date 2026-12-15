@@ -342,7 +342,7 @@ export async function planGLReversals(
  * @param tx - The transaction of the caller
  * @param plan - The plan of the transaction
  */
-async function acquireGLLocks(tx: DbOrTx, plan: GLLockPlan): Promise<GLLockPlan> {
+async function acquireGLLocks(tx: DbOrTx, plan: GLLockPlan, tenantId: string): Promise<GLLockPlan> {
   const years = [...plan.fiscalYearIds]
     .filter((id) => !plan.lockedFiscalYearIds.has(id))
     .sort()
@@ -367,7 +367,13 @@ async function acquireGLLocks(tx: DbOrTx, plan: GLLockPlan): Promise<GLLockPlan>
         isClosed: fiscalYears.isClosed,
       })
       .from(fiscalYears)
-      .where(inArray(fiscalYears.id, years))
+      .where(and(
+        inArray(fiscalYears.id, years),
+        // Station R36 (fix round 2, P6): the year of the voucher belongs to
+        // the company of the voucher: the year of another company is never
+        // the year of this one.
+        eq(fiscalYears.tenantId, tenantId),
+      ))
       .orderBy(asc(fiscalYears.id))
       .for('key share')
 
@@ -396,7 +402,13 @@ async function acquireGLLocks(tx: DbOrTx, plan: GLLockPlan): Promise<GLLockPlan>
         accountType: chartOfAccounts.accountType,
       })
       .from(chartOfAccounts)
-      .where(inArray(chartOfAccounts.id, accounts))
+      .where(and(
+        inArray(chartOfAccounts.id, accounts),
+        // Station R36 (fix round 2, P6): the accounts of the voucher belong
+        // to the company of the voucher: an account of another company is
+        // never an account of this one.
+        eq(chartOfAccounts.tenantId, tenantId),
+      ))
       .orderBy(asc(chartOfAccounts.id))
       .for('no key update')
 
@@ -451,7 +463,7 @@ export async function createGLEntries(
   // this call, because its locks do not outlive the call.
   const plan = glLockPlanOf(tx)
   addToGLLockPlan(plan, { fiscalYearIds: [fiscalYearId], accountIds: uniqueAccountIds })
-  await acquireGLLocks(tx, plan)
+  await acquireGLLocks(tx, plan, tenantId)
 
   // The state of the fiscal year is read on the locked row.
   if (fiscalYearId) {
@@ -497,6 +509,19 @@ export async function createGLEntries(
         `The money of a KNET payment cannot be posted to "${account.name}": the money of a KNET amount is money of the bank. Go to Settings → Accounting to choose the bank account of the company.`,
       )
     }
+  }
+
+  // Station R36 (fix round 2, P6): every account of the voucher belongs to
+  // the company of the voucher. An account of another company is never an
+  // account of this one: the voucher is REFUSED and NOTHING is written.
+  const foreignAccountIds = uniqueAccountIds.filter((id) => {
+    const account = plan.accounts.get(id)
+    return !account || account.tenantId !== tenantId
+  })
+  if (foreignAccountIds.length > 0) {
+    throw new GLAccountInvalidError(
+      'The voucher points at an account that is not one of the accounts of this company. Go to Settings → Accounting to choose the accounts of the company.',
+    )
   }
 
   // Validate all target accounts are active before posting.

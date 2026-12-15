@@ -77,6 +77,8 @@ jest.mock('@/lib/notifications/auto-trigger', () => ({
 import { closeAllPools, db } from '@/lib/db'
 import * as schema from '@/lib/db/schema'
 import { GL_POSTING_FAILED_MESSAGE } from '@/lib/accounting/layaway-posting'
+import { GLAccountInvalidError } from '@/lib/accounting/gl'
+import * as gl from '@/lib/accounting/gl'
 import { POST as addLayawayPayment } from '@/app/api/layaways/[id]/payments/route'
 import { POST as createLayaway } from '@/app/api/layaways/route'
 const TENANT_ID = '11111111-1111-4111-8111-1111111111c1'
@@ -601,6 +603,31 @@ describe('R34: an instalment whose posting fails is not saved (PGlite)', () => {
     expect(receipts[0].amount).toBe('5.000')
   })
 
+  // Station R36 (fix round 2, P5): the refusals of the ledger itself travel
+  // out of the posting of the layaway as they are. A missing account of the
+  // company and an account that cannot carry the voucher are SETTINGS of the
+  // company, so the route answers them with their code (a 400) and never with
+  // the GL_POSTING_FAILED of a state of the books (a 409).
+  it('answers the refusal of the account of the ledger with GL_ACCOUNT_INVALID and keeps nothing', async () => {
+    await seedOpenLayaway()
+    const before = (await glRows()).length
+
+    // The writer of the ledger refuses the voucher: the account of the money
+    // of the KNET payment cannot carry it.
+    const spy = jest.spyOn(gl, 'createGLEntries').mockRejectedValue(
+      new GLAccountInvalidError(
+        'The money of a KNET payment cannot be posted to "Cash": the money of a KNET amount is money of the bank.',
+      ),
+    )
+    try {
+      const answer = await pay('4.000', 'knet')
+      expect(answer.status).toBe(400)
+      expect((answer.body as { code?: string }).code).toBe('GL_ACCOUNT_INVALID')
+      await expectNothingSaved(before)
+    } finally {
+      spy.mockRestore()
+    }
+  })
   // The money of a KNET tender is money of the bank, never money of the
   // drawer (station 3.4, decision D1).
   it('posts a KNET instalment to the bank account of the company and never to its cash account', async () => {

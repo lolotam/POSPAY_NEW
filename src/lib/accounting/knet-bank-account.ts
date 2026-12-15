@@ -11,10 +11,11 @@
  *
  * - the account of the mode of payment of KNET is used when it is a bank
  *   account of the company (an active account, not a group of accounts);
- * - a mode of payment of KNET that points at a GROUP of accounts is treated
- *   as if it pointed at no account at all (a group never carries a voucher),
- *   so the bank account of the company is looked for in the settings and in
- *   the chart of accounts of the company;
+ * - a mode of payment of KNET that points at the GROUP of the BANKS (the
+ *   number 1120 of the default chart of accounts) is treated as if it
+ *   pointed at no account at all (a group never carries a voucher), so the
+ *   bank account of the company is looked for in the settings and in the
+ *   chart of accounts of the company; a group of any other kind is refused;
  * - otherwise the default bank account of the accounting settings is used,
  *   else any bank account of the company;
  * - otherwise the posting is REFUSED: the money of a KNET amount never falls
@@ -28,14 +29,14 @@
  */
 
 import { and, eq } from 'drizzle-orm'
-import { chartOfAccounts, modesOfPayment } from '@/lib/db/schema'
+import { chartOfAccounts } from '@/lib/db/schema'
 import { GLAccountInvalidError } from '@/lib/accounting/gl'
 import { GLAccountsMissingError } from '@/lib/accounting/gl-refusal'
 import {
   ensureKnetModeOfPayment,
   findAnyBankAccountId,
-  KNET_METHOD_KEY,
   readBankAccountId,
+  readKnetModeAccountId,
 } from '@/lib/accounting/modes-of-payment'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -80,26 +81,6 @@ async function readAccount(db: DbOrTx, tenantId: string, accountId: string): Pro
 }
 
 /**
- * The account of the mode of payment of KNET.
- *
- * The row is the declaration of the company of where the money of its KNET
- * amounts goes, so it is read even when it is disabled: the money of a KNET
- * amount always needs a bank account, disabled or not.
- */
-async function readKnetModeAccountId(db: DbOrTx, tenantId: string): Promise<string | null> {
-  const [mode] = await db
-    .select({ defaultAccountId: modesOfPayment.defaultAccountId })
-    .from(modesOfPayment)
-    .where(and(
-      eq(modesOfPayment.tenantId, tenantId),
-      eq(modesOfPayment.methodKey, KNET_METHOD_KEY),
-    ))
-    .limit(1)
-
-  return mode?.defaultAccountId ?? null
-}
-
-/**
  * The bank account of the KNET amounts of the company.
  *
  * @param db - The transaction of the caller
@@ -131,9 +112,19 @@ export async function resolveKnetBankAccount(
 
     if (row.isGroup) {
       // A GROUP of accounts is not an account: a group never carries a
-      // voucher. The mapping of the mode of payment of KNET is treated as if
-      // it was not there, and the bank account of the company is looked for
-      // below (R36, P2-a).
+      // voucher. The GROUP of the BANKS (the number 1120 of the default chart
+      // of accounts) is the one group that means "the banks of this company":
+      // the mapping of the mode of payment of KNET is treated as if it was
+      // not there, and the bank account of the company is looked for below
+      // (R36, P2-a).
+      //
+      // A group of any OTHER kind is not a group of banks: the mapping is
+      // REFUSED (R36, fix round 2, P4).
+      if (row.accountType !== 'bank') {
+        throw new GLAccountInvalidError(
+          `The mode of payment of KNET points at "${row.name}", which is a group of accounts and not a group of bank accounts. Go to Settings → Accounting to choose the bank account of the company.`,
+        )
+      }
     } else if (row.accountType !== 'bank') {
       // A mapping at an account that is not a bank account (the cash account
       // of the company, for instance) is refused: the money of a KNET amount

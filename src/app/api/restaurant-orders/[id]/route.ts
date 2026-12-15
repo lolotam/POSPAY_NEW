@@ -182,11 +182,14 @@ export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  // The company of the request, for the log of a refused posting (R36).
+  let requestTenantId: string | undefined
   try {
     const session = await authWithCompany()
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
+    requestTenantId = session.user.tenantId
 
     const permError = requirePermission(session, 'manageRestaurantOrders')
     if (permError) return permError
@@ -1479,7 +1482,7 @@ export async function PUT(
     // transaction.
     const glRefusalAnswer = glRefusal(error)
     if (glRefusalAnswer) {
-      logGLRefusal('api/restaurant-orders/[id]', error)
+      logGLRefusal('api/restaurant-orders/[id]', error, requestTenantId)
       return NextResponse.json(glRefusalAnswer.body, { status: glRefusalAnswer.status })
     }
 

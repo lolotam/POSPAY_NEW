@@ -115,7 +115,11 @@ export const commissionRateMatrixUpdateSchema = z.object({
 // PUT /api/commission-payouts/[id]
 export const updateCommissionPayoutSchema = z.object({
   status: payoutStatusSchema.optional(),
-  paymentMethod: z.string().max(50).optional(),
+  // Station R36 (fix round 2, P2): the method of payment is NORMALISED
+  // once, at the edge of the request: the spaces are dropped and the letters
+  // are lowercased, so a method written "KNET" is the method of the bank,
+  // whatever the case it was written in.
+  paymentMethod: z.string().trim().toLowerCase().max(50).optional(),
   paymentReference: z.string().max(255).optional(),
   notes: z.string().trim().max(5000).nullish(),
 })

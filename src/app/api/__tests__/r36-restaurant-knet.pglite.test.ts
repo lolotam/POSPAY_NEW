@@ -14,7 +14,14 @@
  * code of the refusal.
  */
 
+jest.mock('@/lib/ai/error-logger', () => ({
+  logError: jest.fn(),
+  logWarning: jest.fn(),
+  logInfo: jest.fn(),
+}))
+
 import { bill, drawer, f, pg } from '@/lib/db/test-support/kitchen-settlement'
+import { logError } from '@/lib/ai/error-logger'
 
 /** The company of the fixture: the fixture is built before the tests run. */
 let TENANT_ID = ''
@@ -119,6 +126,14 @@ describe('R36: the bill of a restaurant that is settled with KNET (PGlite)', () 
     expect(await glRows()).toHaveLength(0)
     // The table is NOT settled: the refusal rolled the settle back.
     expect((await orderOf(orderId)).status).toBe('closed')
+
+    // Station R36 (fix round 2, P7): the log of the refusal carries the
+    // company of the request.
+    expect(logError).toHaveBeenCalledWith(
+      'api/restaurant-orders/[id]',
+      expect.anything(),
+      expect.objectContaining({ tenantId: TENANT_ID }),
+    )
   })
 
   it('refuses the settle when the mode of payment of KNET points at the cash account', async () => {

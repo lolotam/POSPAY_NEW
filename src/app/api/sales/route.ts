@@ -852,11 +852,15 @@ async function pageReturns(
 
 // POST create new sale
 export async function POST(request: NextRequest) {
+  // The company of the request, for the log of a refused posting (R36): the
+  // refusal is logged outside the transaction, where the session is gone.
+  let requestTenantId: string | undefined
   try {
     const session = await authWithCompany()
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
+    requestTenantId = session.user.tenantId
 
     // The idempotency key is read before the body: a malformed key is refused before
     // any write. A missing key is accepted (owner decision C4) and logged once below.
@@ -4566,7 +4570,7 @@ export async function POST(request: NextRequest) {
     // sale is kept: the answer is built here, outside the transaction.
     const glRefusalAnswer = glRefusal(error)
     if (glRefusalAnswer) {
-      logGLRefusal('api/sales', error)
+      logGLRefusal('api/sales', error, requestTenantId)
       return NextResponse.json(glRefusalAnswer.body, { status: glRefusalAnswer.status })
     }
 

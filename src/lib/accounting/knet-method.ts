@@ -1,0 +1,39 @@
+/**
+ * The name of the method of payment of KNET, as the callers write it (R36,
+ * fix round 2).
+ *
+ * The method of payment travels through the request, through the row of the
+ * payout and through the helper of the ledger, and every one of them has to
+ * recognise it. A method written `KNET`, `Knet` or ` knet ` is the SAME
+ * method as `knet`, so the name is normalised ONCE, at the edge of the
+ * request, and every check of the money of the bank reads the normalised
+ * name.
+ *
+ * The helper is a leaf of the tree of the code: it imports nothing, so the
+ * schema of the request may use it without dragging the ledger with it.
+ */
+
+/** The key of the mode of payment of KNET. */
+export const KNET_METHOD_KEY = 'knet'
+
+/**
+ * Normalises the name of a method of payment: the spaces are dropped and the
+ * letters are lowercased, so the same method is always written the same way.
+ *
+ * @param method - The method of payment, as it was written
+ * @returns The normalised name of the method (an empty string when there is
+ *   no method at all)
+ */
+export function normalizePaymentMethod(method: string | null | undefined): string {
+  return typeof method === 'string' ? method.trim().toLowerCase() : ''
+}
+
+/**
+ * True when the method of payment is KNET, whatever the case it was written
+ * in.
+ *
+ * @param method - The method of payment, as it was written
+ */
+export function isKnet(method: string | null | undefined): boolean {
+  return normalizePaymentMethod(method) === KNET_METHOD_KEY
+}

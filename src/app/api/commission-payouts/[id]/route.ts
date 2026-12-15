@@ -304,9 +304,15 @@ export async function PUT(
 
         // Update linked commissions status if payout is paid or cancelled
         if (status === 'paid') {
+          // Station R36 (fix round 2, P6): the write is filtered by the
+          // company of the request, and never touches the commission of
+          // another company.
           await tx.update(commissions)
             .set({ status: 'paid' })
-            .where(eq(commissions.payoutId, id))
+            .where(and(
+              eq(commissions.payoutId, id),
+              eq(commissions.tenantId, session!.user.tenantId),
+            ))
 
           // Post GL: Dr Commission Expense, Cr Cash/Bank
           await postCommissionPayoutToGL(tx, session!.user.tenantId, {
@@ -317,9 +323,13 @@ export async function PUT(
           })
         } else if (status === 'cancelled') {
           // Unlink commissions and reset their payoutId so they can be included in future payouts
+          // (the write is filtered by the company of the request too).
           await tx.update(commissions)
             .set({ payoutId: null })
-            .where(eq(commissions.payoutId, id))
+            .where(and(
+              eq(commissions.payoutId, id),
+              eq(commissions.tenantId, session!.user.tenantId),
+            ))
         }
 
         return updated
