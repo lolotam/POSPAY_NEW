@@ -124,6 +124,21 @@ function decodedOrSame(value: string): string {
 }
 
 /**
+ * One segment of a path without the percent-escapes it may carry, or the
+ * segment itself when it is not a valid escape sequence. `decodeURI` keeps the
+ * escapes of the reserved characters, so an encoded slash (`%2f`) never reads
+ * as a separator, and two segments that differ only in the encoding of the
+ * same characters are equal.
+ */
+function decodedPathSegment(segment: string): string {
+  try {
+    return decodeURI(segment)
+  } catch {
+    return segment
+  }
+}
+
+/**
  * True when a stored url or key names a private object, in every form a row
  * may carry: the current CDN form, a legacy `/uploads/` or
  * `/storage/private/` path (encoded or not), an older CDN host (its path is
@@ -433,9 +448,11 @@ export function publicBaseUrl(): string {
  * The origin is compared after parsing, so the host is read without its case
  * and the default port of the scheme (`:443` of https, `:80` of http) is not
  * part of it: the same object is named by every form of the same origin. The
- * path of the base is removed exactly once, so a key never starts with the
- * path of the base and the address of a key that starts with it keeps one
- * copy of it.
+ * path of the base is compared with the path of the value in one encoding, so
+ * a base that carries characters outside ASCII names the same object whether
+ * it is written raw or percent-encoded. The path of the base is removed
+ * exactly once, so a key never starts with the path of the base and the
+ * address of a key that starts with it keeps one copy of it.
  *
  * @param value - The url a row carried, without its query string
  */
@@ -459,8 +476,19 @@ function keyOfPublicBase(value: string): string | null {
   const path = value.slice(authority[0].length)
   const basePath = base.pathname.replace(/\/+$/, '')
   if (basePath) {
-    if (!path.startsWith(basePath + '/')) return null
-    return normalizeObjectKey(path.slice(basePath.length + 1))
+    // The path of the base and the path of the value are compared in ONE
+    // encoding, segment by segment: the base may be written raw or
+    // percent-encoded, and both name the same object. The segments are
+    // compared and not the whole path, so an encoded slash never stands for a
+    // separator, and the key is read on the raw segments of the value: the
+    // path of the base is removed exactly once.
+    const segments = path.split('/')
+    const baseSegments = basePath.split('/')
+    if (segments.length <= baseSegments.length) return null
+    if (baseSegments.some((segment, index) => decodedPathSegment(segments[index]) !== decodedPathSegment(segment))) {
+      return null
+    }
+    return normalizeObjectKey(segments.slice(baseSegments.length).join('/'))
   }
   if (!path.startsWith('/')) return null
   return normalizeObjectKey(path.slice(1))

@@ -58,6 +58,18 @@ function hasDotSegment(value: string): boolean {
 }
 
 /**
+ * True when a value carries a backslash, in its percent-encoded forms too.
+ *
+ * The canonical key of the bucket reads a backslash as a slash
+ * (`normalizeObjectKey`), so a value that carries one names one object for
+ * the key and another for the address the client fetches. It is refused like
+ * a dot segment, never normalised.
+ */
+function hasBackslash(value: string): boolean {
+  return /\\|%5c/i.test(value)
+}
+
+/**
  * The canonical key and URL of a value a request body carried, or null when
  * the value is not an address of the storage of this deployment.
  *
@@ -67,7 +79,7 @@ export function canonicalStorageUrlOf(value: string | null | undefined): Canonic
   const trimmed = (value ?? '').trim()
   if (!trimmed) return null
   const bare = withoutUrlSuffix(trimmed)
-  if (hasDotSegment(bare)) return null
+  if (hasBackslash(bare) || hasDotSegment(bare)) return null
 
   if (/^https?:\/\//i.test(bare)) {
     let parsed: URL

@@ -15,6 +15,7 @@
 
 interface Loaded {
   keyFromUrl: (url: string) => string | null
+  cdnUrl: (key: string) => string
   storageKeyOf: (url: string | null | undefined) => string | null
   canonicalStorageUrlOf: (value: string | null | undefined) => { key: string; url: string } | null
 }
@@ -26,13 +27,14 @@ function loadWithPublicBase(publicUrl: string): Loaded {
   jest.resetModules()
   process.env.R2_PUBLIC_URL = publicUrl
   // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const r2 = require('@/lib/files/r2') as { keyFromUrl: Loaded['keyFromUrl'] }
+  const r2 = require('@/lib/files/r2') as { keyFromUrl: Loaded['keyFromUrl']; cdnUrl: Loaded['cdnUrl'] }
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const lifecycle = require('@/lib/files/storage-lifecycle') as { storageKeyOf: Loaded['storageKeyOf'] }
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const canonical = require('@/lib/files/url-canonical') as { canonicalStorageUrlOf: Loaded['canonicalStorageUrlOf'] }
   return {
     keyFromUrl: r2.keyFromUrl,
+    cdnUrl: r2.cdnUrl,
     storageKeyOf: lifecycle.storageKeyOf,
     canonicalStorageUrlOf: canonical.canonicalStorageUrlOf,
   }
@@ -156,5 +158,46 @@ describe('a value whose path carries a dot segment is not an address of the stor
     const key = 'alpha-garage/ab/own.v2.png'
 
     expect(loaded.canonicalStorageUrlOf(value)).toEqual({ key, url: 'https://cdn.example.com/' + key })
+  })
+})
+
+describe('a value whose path carries a backslash is not an address of the storage', () => {
+  // The canonical key of the bucket reads a backslash as a slash
+  // (normalizeObjectKey), so a path that carries one names one object for the
+  // key and another for the address the client fetches. Refused, never
+  // normalised, in every form the backslash can be written in.
+  const values = [
+    '/items-image/..\\other-tenant/x.webp',
+    'https://cdn.example.com/items-image/..\\other-tenant/x.webp',
+    'https://cdn.example.com/a%5c..%5cb',
+    'https://cdn.example.com/a%5C..%5Cb',
+  ]
+
+  it.each(values)('refuses %s', (value) => {
+    const loaded = loadWithPublicBase('https://cdn.example.com')
+
+    expect(loaded.canonicalStorageUrlOf(value)).toBeNull()
+  })
+})
+
+describe('the path of a public base that carries characters outside ASCII', () => {
+  it('reads the same key for the base path written raw and percent-encoded', () => {
+    const loaded = loadWithPublicBase('https://cdn.test/café')
+    const key = 'a/b.webp'
+
+    for (const value of ['https://cdn.test/café/a/b.webp', 'https://cdn.test/caf%C3%A9/a/b.webp']) {
+      expect(loaded.keyFromUrl(value)).toBe(key)
+      expect(loaded.storageKeyOf(value)).toBe(key)
+      expect(loaded.canonicalStorageUrlOf(value)).toEqual({ key, url: loaded.cdnUrl(key) })
+      expect(loaded.keyFromUrl(loaded.cdnUrl(key))).toBe(key)
+    }
+  })
+
+  it('strips the path of the base exactly once', () => {
+    const loaded = loadWithPublicBase('https://cdn.test/café')
+    const key = 'café/a/b.webp'
+
+    expect(loaded.keyFromUrl('https://cdn.test/café/café/a/b.webp')).toBe(key)
+    expect(loaded.keyFromUrl(loaded.cdnUrl(key))).toBe(key)
   })
 })
