@@ -126,6 +126,8 @@ export function redemptionValue(
 ): string {
   const rate = parseExactDecimal(redeemRate) ?? { units: ONE, scale: 0 }
   const factor = parseExactDecimal(conversionFactor) ?? { units: ZERO, scale: 0 }
+  // BigInt division truncates toward zero: only non-negative inputs floor.
+  if (points <= 0 || rate.units <= ZERO || factor.units <= ZERO) return fromMinor(ZERO, currency)
   const numerator = BigInt(points) * rate.units * factor.units * pow10(currencyDecimals(currency))
   const denominator = pow10(rate.scale + factor.scale)
   return fromMinor(numerator / denominator, currency)

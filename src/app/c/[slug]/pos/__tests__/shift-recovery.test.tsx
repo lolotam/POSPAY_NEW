@@ -363,7 +363,6 @@ describe('the register answers a refusal it does not know in the words of the sc
   }
   const creditLimitRefusal = {
     code: 'CREDIT_LIMIT_EXCEEDED',
-    issue: { code: 'CREDIT_LIMIT_EXCEEDED' },
     error: 'Raw credit-limit refusal',
   }
   const creditLimitMessage = "This sale would exceed the customer's credit limit."
