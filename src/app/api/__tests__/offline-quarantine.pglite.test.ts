@@ -74,7 +74,14 @@ it.each([false,true])('accepts revoked historical evidence once without restorin
    expect([accepted.status,await accepted.json()]).toEqual([200,expect.objectContaining({result:expect.objectContaining({createdBy:f.cashier})})])
    const final=(await (await call(status,await prepare(receipts,'quarantine_ack'))).json()).results[0]
    expect(final.state).toBe('final_disposition_confirmed')
+   const trace=jest.spyOn(f.pg,'query')
    const done=await call(reset,{acks:[final.ack],userId:f.cashier},{deviceId:f.deviceId})
+   const queries=trace.mock.calls.slice()
+   trace.mockRestore()
+   const cash=queries.findIndex(([sql])=>/pg_advisory_xact_lock\(hashtextextended\(/i.test(sql))
+   expect(cash).toBeGreaterThanOrEqual(0)
+   expect(queries[cash][1]).toContain(tenantId+':offline-cash:'+cmd.clientOrderId)
+   expect(queries.findIndex(([sql])=>/from "pos_offline_devices".*for no key update/i.test(sql))).toBeGreaterThan(cash)
    expect([done.status,await done.json()]).toEqual([200,expect.objectContaining({token:expect.any(String)})])
  }finally{await f.pg.close()}
 },120000)
@@ -132,3 +139,31 @@ it('reviews ten protected cash preparations on a retired device without granting
    expect(pending.results.map((a:{state:string})=>a.state)).toEqual(Array(10).fill('review_pending'))
  }finally{await f.pg.close()}
 },180000)
+
+it('I3 locks distinct intake openings in order before processing the batch',async()=>{
+ const f=await commands()
+ try{
+   const {tenantId,openingId}=f.scope
+   const earlier=crypto.randomUUID()
+   await f.pg.query(`insert into pos_opening_entries(id,tenant_id,branch_id,warehouse_id,user_id,pos_profile_id,entry_number,status)
+     select $3,tenant_id,branch_id,warehouse_id,user_id,pos_profile_id,'archived','closed' from pos_opening_entries where tenant_id=$1 and id=$2`,[tenantId,openingId,earlier])
+   const signingKey=await crypto.subtle.importKey('jwk',f.key.privateKey.export({format:'jwk'}),{name:'ECDSA',namedCurve:'P-256'},false,['sign'])
+   const q={scope:f.scope,grant:f.token,recovery:f.rsa.publicKey.export({format:'jwk'}),recoveryId:'archive',signingKey} as unknown as QueueContext
+   const ids=[openingId,earlier].sort()
+   const items=await Promise.all([ids[1],ids[0],ids[1]].map((id,index)=>sealCommand(q,f.make(index+1,{scope:{...f.scope,openingId:id}}))))
+   const purpose='quarantine_upload',requestDigest=f.hash(canonical(items))
+   const body={grant:f.token,deviceId:f.deviceId}
+   const {challengeId,challenge:value}=await (await call(challenge,{...body,purpose,requestDigest})).json()
+   const trace=jest.spyOn(f.pg,'query')
+   const response=await call(POST,{...body,items,challengeId,challenge:value,deviceProof:f.proof(canonical({challenge:value,purpose,requestDigest}))})
+   const queries=trace.mock.calls.slice()
+   trace.mockRestore()
+   expect(response.status).toBe(202)
+   const locks=queries.filter(([sql])=>/from "pos_opening_entries".*for no key update/i.test(sql))
+   expect(locks).toHaveLength(1)
+   expect(locks[0][0]).toMatch(/order by "pos_opening_entries"."id" asc/i)
+   expect(locks[0][1]?.filter(v=>ids.includes(String(v))).sort()).toEqual(ids)
+   expect(queries.indexOf(locks[0])).toBeLessThan(queries.findIndex(([sql])=>/insert into "pos_offline_reviews"/i.test(sql)))
+   expect((await f.pg.query('select id from pos_offline_reviews where tenant_id=$1',[f.b.tenantId])).rows).toEqual([])
+ }finally{await f.pg.close()}
+},120000)

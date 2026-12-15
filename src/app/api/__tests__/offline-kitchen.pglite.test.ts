@@ -1,4 +1,6 @@
 /** @jest-environment node */
+// Keep fire-and-forget logging off the fixture's single transaction connection.
+jest.mock('@/lib/ai/error-logger',()=>({...jest.requireActual('@/lib/ai/error-logger'),logError:jest.fn()}))
 import {commands,submit} from '@/lib/db/test-support/offline-commands'
 import {freezeBatch,submitPortions,disposition} from '@/lib/pos/offline/queue'
 import {login} from '@/lib/db/test-support/offline-fixture'
@@ -129,10 +131,22 @@ it('rolls automatic preparation and sale back together on wrong quantities or in
      if(i===1)batch.items[0].quantity++
      else await f.pg.exec("alter table sales add constraint force_failure check (invoice_no is null) not valid")
      const pay=f.make(i+1,{...common,operation:'sale.create',body:{...body,automatic:batch}})
-     const result=await attempt({...pay,frozen:await freezeBatch(batch,key)})
-     expect(result.status).toBe(409)
+     const cmd={...pay,frozen:await freezeBatch(batch,key)}
+     if(i===1){
+       expect((await attempt(cmd)).status).toBe(409)
+     }else{
+       await expect(attempt(cmd)).rejects.toThrow('Offline settlement failed with HTTP 500')
+       expect((await f.pg.query('select id from pos_offline_reviews where tenant_id=$1 and action_id=$2',[f.a.tenantId,pay.actionId])).rows).toEqual([])
+       expect((await f.pg.query('select pending_offline_action_id from restaurant_orders where tenant_id=$1 and id=$2',[f.a.tenantId,order.id])).rows).toEqual([{pending_offline_action_id:null}])
+     }
+     for(const tenant of [f.a,f.b])for(const table of ['kitchen_orders','sales','payments'])
+       expect((await f.pg.query('select id from '+table+' where tenant_id=$1',[tenant.tenantId])).rows).toEqual([])
+     if(i===3){
+       await f.pg.exec('alter table sales drop constraint force_failure')
+       expect((await attempt(cmd)).status).toBe(200)
+       for(const table of ['kitchen_orders','sales','payments'])
+         expect((await f.pg.query('select id from '+table+' where tenant_id=$1',[f.a.tenantId])).rows).toHaveLength(1)
+     }
    }
-   for(const tenant of [f.a,f.b])for(const table of ['kitchen_orders','sales','payments'])
-     expect((await f.pg.query('select id from '+table+' where tenant_id=$1',[tenant.tenantId])).rows).toEqual([])
  }finally{await f.pg.close()}
 },120000)

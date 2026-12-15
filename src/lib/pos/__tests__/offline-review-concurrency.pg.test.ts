@@ -71,7 +71,7 @@ describeIf('Restaurant operations serialize (PostgreSQL)',()=>{
       login(f.cashier,tenantId)
       return submit(next)
     }
-    const replies=await race(/from "pos_opening_entries"[\s\S]*for update/i,approve,follower,{
+    const replies=await race(/from "pos_opening_entries"[\s\S]*for no key update/i,approve,follower,{
       verify:()=>expectLocked('pos_opening_entries',tenantId,openingId),
       waiting:/pos_opening_entries/i
     })

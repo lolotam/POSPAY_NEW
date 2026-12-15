@@ -1110,6 +1110,7 @@ export async function POST(request: NextRequest) {
               {
                 kind: 'shift',
                 openingEntryId: effectiveShiftId,
+                openingLock: binding ? 'no key update' : undefined,
                 actorUserId: userId,
                 requestedWarehouseId: providedWarehouseId ?? null,
               }

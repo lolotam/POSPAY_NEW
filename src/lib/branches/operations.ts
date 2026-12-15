@@ -74,6 +74,8 @@ export type BranchSource =
       kind: 'shift'
       /** The shift the operation happens in. */
       openingEntryId: string
+      /** Offline writes serialize on the opening while allowing foreign-key checks. */
+      openingLock?: 'no key update'
       /** The cashier of the request; the shift has to be theirs. */
       actorUserId: string
       /** The stock location the request asked for, if it named one. */
@@ -265,7 +267,7 @@ async function lockWarehouseRow(
 /**
  * The branch of a shift.
  *
- * The shift row is locked FOR SHARE first, then the register, the stock
+ * The shift row is locked FOR SHARE (offline FOR NO KEY UPDATE) first, then the register, the stock
  * location and the assignment of the cashier are read and checked. The
  * checks, in order:
  *
@@ -308,7 +310,7 @@ async function resolveShiftBranch(
       )
     )
     .limit(1)
-    .for('share')
+    .for(source.openingLock ?? 'share')
   const opening = openingRows[0]
   if (!opening) {
     throw new HierarchyConflictError(

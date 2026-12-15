@@ -1,6 +1,6 @@
 import {NextResponse} from 'next/server'
-import {lockCashIdentities} from '@/lib/pos/offline/cash-guard'
-import {and,eq,isNull,gt,inArray} from 'drizzle-orm'
+import {lockCashIdentities,lockBatchOpenings} from '@/lib/pos/offline/cash-guard'
+import {asc,and,eq,isNull,gt,inArray} from 'drizzle-orm'
 import {z} from 'zod'
 import {requireBranchAccess} from '@/lib/branches/scope'
 import {validateBody} from '@/lib/validation/helpers'
@@ -33,12 +33,17 @@ export async function POST(request:Request){
    if(!current||current.id===originalGrantId||current.membershipId!==c.membershipId||current.issuedAt.getTime()<login.issuedAt-999||
       !d.lastSyncAt||d.lastSyncAt<current.issuedAt||d.storageGap)return fail(409)
    await consume(c,parsed.data,'sync',d)
+   // Lock the complete batch before replay can enter the branch or lock a bill.
+   const rows=await db.select().from(actions).where(and(eq(actions.tenantId,tenantId),inArray(actions.id,actionIds),
+     eq(actions.deviceId,d.id),eq(actions.grantId,originalGrantId),eq(actions.userId,userId))).orderBy(asc(actions.id)).for('update')
+   const pending=await db.select().from(reviews).where(and(eq(reviews.tenantId,tenantId),
+     eq(reviews.branchId,d.branchId),inArray(reviews.actionId,actionIds))).orderBy(asc(reviews.actionId)).for('update')
+   await lockBatchOpenings(db,tenantId,d.branchId,rows.map(row=>row.posOpeningEntryId))
    const results=[]
    for(const id of actionIds){
-     const [row]=await db.select().from(actions).where(and(eq(actions.tenantId,tenantId),eq(actions.id,id),
-       eq(actions.deviceId,d.id),eq(actions.grantId,originalGrantId),eq(actions.userId,userId))).for('update')
+     const row=rows.find(r=>r.id===id)
      if(!row||row.membershipId!==c.membershipId||!(current.permissions as string[]).includes(row.operation))return fail()
-     const [review]=await db.select().from(reviews).where(and(eq(reviews.tenantId,tenantId),eq(reviews.actionId,id))).for('update')
+     const review=pending.find(r=>r.actionId===id)
      if(row.state==='confirmed'){results.push({actionId:id,outcome:'already_confirmed'});continue}
      if(row.reasonCode!=='EXPIRED'||review?.state!=='open'){results.push({actionId:id,outcome:'manager_review_required'});continue}
      if(row.operation==='sale.create'||row.operation==='order.complete'){
@@ -48,6 +53,7 @@ export async function POST(request:Request){
      if(result.row.state!=='confirmed')return fail(409)
      await db.update(reviews).set({state:'resolved',revision:review.revision+1,resolvedAt:new Date(),updatedAt:new Date(),
        resolvedBy:userId,resolution:'reauthorized',resolutionReason:'Fresh original register sign-in'}).where(and(eq(reviews.tenantId,tenantId),eq(reviews.id,review.id)))
+     row.state='confirmed'
      await event(c,row,'reauthorized',{originalGrantId,currentGrantId},review.id)
      results.push({actionId:id,outcome:'released'})
    }

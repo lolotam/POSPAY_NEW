@@ -14,6 +14,14 @@ export async function lockCashIdentity(db:TenantDb,tenantId:string,clientOrderId
 export async function lockCashIdentities(db:TenantDb,tenantId:string,ids:string[]){
  for(const id of [...new Set(ids.map(id=>id.toLowerCase()))].sort())await lockCashIdentity(db,tenantId,id)
 }
+// Sort in PostgreSQL so reverse upload order cannot reverse the lock order.
+export async function lockBatchOpenings(db:TenantDb,tenantId:string,branchId:string,ids:string[]){
+ const unique=[...new Set(ids)]
+ if(!unique.length)return
+ await db.select({id:posOpeningEntries.id}).from(posOpeningEntries).where(and(
+   eq(posOpeningEntries.tenantId,tenantId),eq(posOpeningEntries.branchId,branchId),
+   inArray(posOpeningEntries.id,unique))).orderBy(asc(posOpeningEntries.id)).for('no key update')
+}
 // Discover the immutable bill key without taking a row lock. Callers re-read
 // and validate the review revision FOR UPDATE after acquiring the bill lock.
 export async function lockReviewIdentity(db:TenantDb,tenantId:string,reviewId:string){
@@ -35,7 +43,7 @@ export async function bindCashGuard(db:TenantDb,tenantId:string,branchId:string,
  const [opening]=await db.select({branchId:posOpeningEntries.branchId}).from(posOpeningEntries).where(and(
    eq(posOpeningEntries.tenantId,tenantId),eq(posOpeningEntries.branchId,branchId),eq(posOpeningEntries.id,row.posOpeningEntryId),
    eq(posOpeningEntries.posProfileId,row.posProfileId),eq(posOpeningEntries.userId,row.userId),
-   eq(posOpeningEntries.warehouseId,row.warehouseId))).for('update')
+   eq(posOpeningEntries.warehouseId,row.warehouseId))).for('no key update')
  if(!opening)refuse('INVALID_OPENING',409)
  await lockBranchTableBills(db,tenantId,branchId)
  const [order]=await db.select().from(restaurantOrders).where(and(eq(restaurantOrders.tenantId,tenantId),

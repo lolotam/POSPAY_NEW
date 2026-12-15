@@ -46,7 +46,7 @@ async function reconcile(authenticatedReviewer:Context,row:Action,approvedDecisi
  const [opening]=await c.db.select().from(posOpeningEntries).where(and(eq(posOpeningEntries.tenantId,c.tenantId),
    eq(posOpeningEntries.id,row.posOpeningEntryId),eq(posOpeningEntries.branchId,row.branchId),
    eq(posOpeningEntries.userId,historicalCashier),eq(posOpeningEntries.posProfileId,row.posProfileId),
-   eq(posOpeningEntries.warehouseId,row.warehouseId))).for('update')
+   eq(posOpeningEntries.warehouseId,row.warehouseId))).for('no key update')
  if(!opening||opening.status!==(approvedDecision.targetOpeningId?'closed':'open'))return fail(409)
  const register=await profile(c,row.branchId,row.posProfileId)
  if(register.activityId!==cmd.scope.activityId||register.warehouseId!==row.warehouseId)return fail(409)
@@ -192,12 +192,12 @@ export async function decide(c:Context,request:Request,params:Record<string,stri
    if(['keep','transfer','cancel'].includes(choice)){
      if(input.chainDigest!==review.chainDigest||review.reasonCode!=='Shift closed')return fail(409)
      const [original]=await db.select().from(posOpeningEntries).where(and(eq(posOpeningEntries.tenantId,tenantId),
-       eq(posOpeningEntries.branchId,branchId),eq(posOpeningEntries.id,row.posOpeningEntryId))).for('update')
+       eq(posOpeningEntries.branchId,branchId),eq(posOpeningEntries.id,row.posOpeningEntryId))).for('no key update')
      if(!original||original.status!=='closed')return fail(409)
      if(choice==='transfer'){
        if(!input.targetOpeningId)return fail(400)
        const [target]=await db.select().from(posOpeningEntries).where(and(eq(posOpeningEntries.tenantId,tenantId),
-         eq(posOpeningEntries.branchId,branchId),eq(posOpeningEntries.id,input.targetOpeningId),eq(posOpeningEntries.status,'open'))).for('update')
+         eq(posOpeningEntries.branchId,branchId),eq(posOpeningEntries.id,input.targetOpeningId),eq(posOpeningEntries.status,'open'))).for('no key update')
        if(!target||target.posProfileId!==row.posProfileId||target.warehouseId!==row.warehouseId)return fail(409)
      }
      const parent=await parentOf(c,row)
@@ -265,7 +265,7 @@ async function financial(c:Context,review:Review,row:Action,input:MoneyDecision,
  const parent=await parentOf(c,row)
  const [opening]=await db.select().from(posOpeningEntries).where(and(eq(posOpeningEntries.tenantId,tenantId),
    eq(posOpeningEntries.id,row.posOpeningEntryId),eq(posOpeningEntries.branchId,branchId),eq(posOpeningEntries.userId,row.userId),
-   eq(posOpeningEntries.posProfileId,row.posProfileId),eq(posOpeningEntries.warehouseId,row.warehouseId))).for('update')
+   eq(posOpeningEntries.posProfileId,row.posProfileId),eq(posOpeningEntries.warehouseId,row.warehouseId))).for('no key update')
  if(!opening)return fail(409)
  await lockBranchTableBills(db,tenantId,branchId)
  const where=and(eq(restaurantOrders.tenantId,tenantId),eq(restaurantOrders.branchId,branchId),

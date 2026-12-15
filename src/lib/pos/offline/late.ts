@@ -52,7 +52,7 @@ export async function reconcileLate(c:Context,request:Request,params:Record<stri
  if(!grant||grant.membershipId!==row.membershipId)return fail(409)
  const [opening]=await db.select().from(posOpeningEntries).where(and(eq(posOpeningEntries.tenantId,tenantId),
    eq(posOpeningEntries.branchId,branchId),eq(posOpeningEntries.id,openingEntryId),eq(posOpeningEntries.userId,row.userId),
-   eq(posOpeningEntries.posProfileId,row.posProfileId),eq(posOpeningEntries.warehouseId,row.warehouseId))).for('update')
+   eq(posOpeningEntries.posProfileId,row.posProfileId),eq(posOpeningEntries.warehouseId,row.warehouseId))).for('no key update')
  if(opening?.status!=='closed')return fail(409)
  const [closing]=await db.select().from(posClosingEntries).where(and(eq(posClosingEntries.tenantId,tenantId),
    eq(posClosingEntries.branchId,branchId),eq(posClosingEntries.id,closingEntryId),eq(posClosingEntries.openingEntryId,openingEntryId),

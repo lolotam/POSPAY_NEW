@@ -24,7 +24,7 @@ export async function settlement(c:Context,cmd:PreparedCommand,id:string|undefin
  if(!id||!version||cmd.restaurantOrderId&&id!==cmd.restaurantOrderId)refuse('MISSING_PARENT',409)
  requireBranchAccess(scopeOf(c.session),branchId)
  const [opening]=await db.select().from(openings).where(and(eq(openings.tenantId,tenantId),eq(openings.id,openingId),
-   eq(openings.userId,userId),eq(openings.branchId,branchId),eq(openings.posProfileId,posProfileId),eq(openings.warehouseId,warehouseId))).for('update')
+   eq(openings.userId,userId),eq(openings.branchId,branchId),eq(openings.posProfileId,posProfileId),eq(openings.warehouseId,warehouseId))).for('no key update')
  if(!opening)refuse('INVALID_OPENING',409)
  await lockBranchTableBills(db,tenantId,branchId)
  const [order]=await db.select().from(orders).where(and(eq(orders.tenantId,tenantId),eq(orders.branchId,branchId),eq(orders.id,id))).for('update')
@@ -79,6 +79,8 @@ export async function settlement(c:Context,cmd:PreparedCommand,id:string|undefin
  try{
    const result=pay?await (await import('@/app/api/sales/route')).POST(request):
      await (await import('@/app/api/restaurant-orders/[id]/route')).PUT(request,{params:Promise.resolve({id})})
+   // A nested server failure must roll back the reservation as well as the write.
+   if(result.status>=500)throw new Error('Offline settlement failed with HTTP '+result.status)
    if(!payment||!result.ok)return NextResponse.json(await result.json(),{status:result.status})
    const sale=await result.json()
    if(!sale.id||!sale.restaurantOrderUpdatedAt)refuse('UNPROVEN_SALE',409)

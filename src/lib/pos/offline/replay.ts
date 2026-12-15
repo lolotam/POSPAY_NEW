@@ -156,7 +156,7 @@ export async function replay(c:Context,command:PreparedCommand,releaseExpired=fa
  if(command.operation==='sale.create'&&!releaseExpired){
    const [opening]=await db.select({status:posOpeningEntries.status}).from(posOpeningEntries).where(and(
      eq(posOpeningEntries.tenantId,tenantId),eq(posOpeningEntries.branchId,row.branchId),eq(posOpeningEntries.userId,row.userId),
-     eq(posOpeningEntries.id,row.posOpeningEntryId))).for('update')
+     eq(posOpeningEntries.id,row.posOpeningEntryId))).for('no key update')
    if(opening?.status==='closed')return {row:await hold(c,row,'SHIFT_CLOSED'),replayed:false}
  }
  const ids=command.dependsOn

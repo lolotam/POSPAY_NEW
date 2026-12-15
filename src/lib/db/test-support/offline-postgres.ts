@@ -67,7 +67,7 @@ export function migratedTemplate(){
 }
 
 export function postgresRace(){
-  let afterLock:((sql:string,pid:number)=>Promise<void>)|undefined
+  let afterLock:((sql:string,pid:number,client:import("pg").PoolClient)=>Promise<void>)|undefined
   let adminPool: Pool
   let databaseName: string | undefined
 
@@ -90,7 +90,7 @@ export function postgresRace(){
         release:()=>client.release(),
         async query(query:string|QueryConfig,values?:unknown[]){
           const result=await client.query(query,values)
-          if(afterLock)await afterLock(typeof query==='string'?query:query.text,rows[0].pid)
+          if(afterLock)await afterLock(typeof query==='string'?query:query.text,rows[0].pid,client)
           return result
         }
       }
@@ -153,5 +153,33 @@ export function postgresRace(){
     }
   }
 
-  return {setup,teardown,race}
+
+  // Hold each connection immediately after its INSERT, with both FK checks
+  // complete in immediate mode, before either request can try to lock the shared opening.
+  async function togetherAtReservation(immediate:boolean,first:()=>Promise<Response>,second:()=>Promise<Response>){
+    const pids=new Set<number>()
+    let release!:()=>void
+    const gate=new Promise<void>(resolve=>{release=resolve})
+    let timedOut=false
+    const timer=setTimeout(()=>{timedOut=true;release()},10000)
+    afterLock=async(text,pid,client)=>{
+      if(!/insert into "pos_offline_actions"/i.test(text))return
+      // 0169 defers the opening FK. Exercise both the default and an early check.
+      if(immediate)await client.query('SET CONSTRAINTS pos_offline_actions_opening_fk IMMEDIATE')
+      pids.add(pid)
+      if(pids.size===2)release()
+      await gate
+    }
+    try{
+      const results=await Promise.allSettled([first(),second()])
+      for(const result of results)if(result.status==='rejected')throw result.reason
+      expect(timedOut).toBe(false)
+      expect(pids.size).toBe(2)
+      return results.map(result=>result.status==='fulfilled'?result.value.status:undefined)
+    }finally{
+      clearTimeout(timer)
+      afterLock=undefined
+    }
+  }
+  return {setup,teardown,race,togetherAtReservation}
 }

@@ -287,14 +287,46 @@ Final results in command order were 4/4, 9/9, 53/53, 36/36 and 32/32. All 134 te
 
 ### Global lock order for 006
 
-Every 006 write path takes its locks in this one order and never in reverse. It extends the order that main already uses for restaurant bills (`src/lib/pos/open-table-bills.ts:94-99`: opening rows before the branch table-bill advisory), so offline writers interleave with the online writers instead of inverting them.
+This is the acquisition order for shared resources in 006. Skip stages a path does not use. Reading an immutable key to discover the lock set, inserting private rows, and re-reading an already locked row do not acquire a competing writer lock. The branch advisory serializes the bill work for a branch, including multiple bills in a replay batch.
 
-1. Cash-identity advisory locks (`pg_advisory_xact_lock`), sorted by key when a batch carries several identities.
-2. The device row, `FOR NO KEY UPDATE`, so foreign-key checks that reference the device do not conflict with it.
-3. Challenge, action and review rows of that device or bill.
-4. Opening rows (`pos_opening_entries`), the original shift before any target shift.
-5. The branch table-bill advisory (`lockBranchTableBills`).
-6. Order rows (`restaurant_orders`), sorted by id when several are locked.
-7. Table rows.
+1. Take cash-identity advisory locks (`pg_advisory_xact_lock`) in sorted, distinct tenant/bill key order. A manager discovers the key before locking the review. Device reset discovers all relevant keys before locking the register, then rechecks the set and asks for retry if intake introduced another key.
+2. Lock the device with `FOR NO KEY UPDATE`. A historical manager decision uses its own session and can skip the device. Origin-device foreign keys can take `KEY SHARE`.
+3. Lock challenge, action and review rows under the appropriate device and bill locks. Reauthorization locks the batch actions and reviews up front. Intake reserves all actions before processing holds. Updates to the same bill's dependent actions and review records are serialized by the cash key.
+4. Lock opening rows (`pos_opening_entries`) with `FOR NO KEY UPDATE` on first access. This excludes competing writers and remains compatible with FK `KEY SHARE`. Transfer checks the original closed opening then the open target. Reauthorization and intake lock distinct openings in database UUID order before processing the batch. The offline shift resolver requests this mode even for a line or kitchen operation. Other callers keep their existing default.
+5. Late settlement locks the submitted closing row (`pos_closing_entries`), then reads its cash reconciliation row `FOR SHARE`. It does not upgrade that lock.
+6. Take the branch table-bill advisory (`lockBranchTableBills`) before locking existing restaurant orders or inserting a new one. Lock the parent order before mutating its lines or related kitchen work. Batches replay in dependency order under the branch advisory.
+7. For kitchen writes, take the order before the kitchen header and its allocations. For an acknowledgement or reset that only checks delivery, the kitchen row is read `FOR SHARE` and no order lock follows. Dining table changes follow their parent order, with multi-table locks in id order. Completion settles kitchen work before releasing a table.
+8. Financial decisions lock an existing sale or refund reference after the parent order. Checkout settles kitchen work, inserts the sale and locks stock items `FOR UPDATE` before inserting sale lines. Stock finalization reuses the item locks. The offline historical item and modifier lookups are plain reads. They compare current eligibility, tax settings and prices at read time with the signed evidence. The snapshot supplies the accepted historical price. These lookups reserve no stock and hold no catalog row locks across opening or branch acquisition.
 
-Database errors raised while a lock is held (for example `40P01`, `55P03` and `57014`) are rethrown. They are never turned into a "Shift closed" refusal or a durable review.
+A database lock failure (`40P01`, `55P03`, `57014` or `40001`) must abort the transaction. If a nested sales POST or completion PUT reports a server failure, settlement throws before response conversion or durable conflict handling. Business refusals remain eligible for review. This order supersedes the earlier opening `FOR UPDATE` wording in the Delta 6 experiments.
+
+### Delta 7 — retry and lock checks on ffdbb72c
+
+Each negative check temporarily reversed the named change and restored the file byte for byte before further validation. The PostgreSQL suites ran in separate invocations on the local throwaway instance. No migration was changed.
+
+| Finding | Positive proof | Negative result |
+| --- | --- | --- |
+| B1 | `offline-savepoint.pglite.test.ts`, filter `B1`. Both sale.create and order.complete receive a synthetic 503 and four trigger exceptions on the real nested sales insert or order update (40P01, 55P03, 57014, 40001). Each failure leaves no action or review in either tenant and no pending action on the bill. The same command then succeeds. A separate 409 INSUFFICIENT_STOCK case retains its review. | Removing the status check caused both 503 cases to resolve instead of rejecting. The stock case still passed. |
+| I1 | `offline-settlement-concurrency.pg.test.ts`, filter `I1`. At the branch gate an independent connection acquires the item's NO KEY UPDATE lock NOWAIT. The original and duplicate submissions succeed. | Restoring historical FOR SHARE queries failed the stock writer probe on items. The probe exercises the item path. Both item and modifier lookups use plain reads. |
+| I2 | Same suite, filter `I2`. Two distinct backend PIDs pause after inserting different actions on one opening. Both submissions succeed with distinct confirmed orders under default FK timing and with the opening FK set IMMEDIATE in both transactions. | The 0169 opening FK is DEFERRABLE INITIALLY DEFERRED. The default race also passed before the repair. With the early FK check, restoring FOR UPDATE reproduced deadlock detected, both on the original explicit select and on reversing the final resolver mode. |
+| I3 reauthorization | `offline-reauthorization.pglite.test.ts`, filter `I3`. A line add followed by a new bill releases both. SQL tracing shows sorted opening locks before the branch and no opening FOR SHARE. | Omitting the batch lock failed the order assertion. Independently reverting the resolver to its default produced two opening FOR SHARE statements. |
+| I3 intake | `offline-quarantine.pglite.test.ts`, filter `I3`. Three sealed commands carry two openings in reverse order with one duplicate. One ordered lock query covers the two distinct ids before the first hold. | Removing intake pre-locking yielded zero ordered opening locks. |
+| I3 reset | Same suite, filter `accepts revoked`. Both manager assignment variants check the actual cash key and its position before the device lock. | Removing the advisory call failed both cases with a missing lock index of -1. |
+
+The reservation barrier confirms both inserts before releasing either transaction. The immediate constraint setting is test-local. The original deadlock was not observed with the migration defaults.
+
+The first broader PGlite run passed 40 of 41 cases. The old automatic-kitchen rollback test expected a durable 409 for both incorrect quantities and an injected invoice database failure. The quantity case still expects 409. The invoice case now requires the nested HTTP 500 to abort, verifies empty kitchen, sales and payments tables in both tenants, checks for no pin or review, removes the fixture failure and retries the identical request. Exactly one ticket, sale and payment result. The two affected suites passed 12/12 in isolation. Reversing B1 again failed both nested 503 cases and the invoice case while the stock refusal passed. The tests mock asynchronous error logging to avoid sharing the fixture connection with background writes and verify the actual SQLSTATE supplied to the logger.
+
+Final commands ran sequentially with the two PostgreSQL URL variables removed from the child environment for non-PostgreSQL tests.
+
+
+```powershell
+node node_modules/jest/bin/jest.js --ci --maxWorkers=1 --runTestsByPath src/lib/pos/__tests__/offline-review-concurrency.pg.test.ts
+node node_modules/jest/bin/jest.js --ci --maxWorkers=1 --runTestsByPath src/lib/pos/__tests__/offline-settlement-concurrency.pg.test.ts
+node node_modules/jest/bin/jest.js --ci --maxWorkers=1 'tenant-id-only-predicates-ratchet|branch-(scope|writers)-ratchet|delete-tenant-fk-coverage.pglite'
+node node_modules/jest/bin/jest.js --ci --maxWorkers=1 'offline-(review|quarantine|kitchen|reauthorization|limits|savepoint|orders|permanent-command|device|delivery|grant).pglite'
+node node_modules/jest/bin/jest.js --ci --maxWorkers=1 'offline-(sync|pricing|settlement|money-disposition|late-sale|audit|variance|close|money|receipt).pglite'
+node node_modules/jest/bin/jest.js --ci --maxWorkers=1 'lib/branches/__tests__/operations.pglite|branch-scope-operations.pglite'
+```
+
+Final results in command order were 4/4, 12/12, 53/53, 41/41, 32/32 and 49/49. All 191 tests in 30 distinct suites passed, excluding deliberate negative experiments and repeat runs. Targeted TypeScript diagnostics and ESLint passed for 20 TypeScript files. No full Jest or project-wide tsc ran. T044, T051 and T096 remain open for the lead.

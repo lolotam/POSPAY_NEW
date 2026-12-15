@@ -51,3 +51,34 @@ it('protects ten expired payments without creating fresh cash or attributing the
    for(const tenant of [f.a,f.b])expect((await f.pg.query('select id from sales where tenant_id=$1',[tenant.tenantId])).rows).toHaveLength(0)
  }finally{await f.pg.close()}
 },180000)
+
+it('I3 reauthorizes a line before a new bill without upgrading an opening lock',async()=>{
+ const f=await commands()
+ try{
+   const parent=f.make()
+   expect((await submit(parent)).status).toBe(200)
+   const add=f.make(2,{clientOrderId:parent.clientOrderId,dependsOn:[parent.actionId],operation:'line.add',body:f.line})
+   const create=f.make(3)
+   const where=[f.a.tenantId,f.grantId]
+   await f.pg.query("update pos_offline_grants set issued_at=now()-interval '25 hours',expires_at=now()-interval '1 hour' where tenant_id=$1 and id=$2",where)
+   for(const cmd of [add,create])expect((await submit(cmd)).status).toBe(409)
+   login(f.cashier,f.a.tenantId,'owner',{offlineSignIn:{deviceId:f.deviceId,issuedAt:Date.now(),proof:crypto.randomUUID()}})
+   const currentGrantId=crypto.randomUUID()
+   await f.pg.query(`insert into pos_offline_grants(id,tenant_id,branch_id,device_id,user_id,credential_id,credential_version,grant_version,signing_key_id,grant_digest,permissions,idle_minutes,expires_at)
+     select $3,tenant_id,branch_id,device_id,user_id,credential_id,credential_version,grant_version,signing_key_id,$4,permissions,idle_minutes,now()+interval '24 hours'
+     from pos_offline_grants where tenant_id=$1 and id=$2`,[...where,currentGrantId,f.hash(currentGrantId)])
+   await f.pg.query('update pos_offline_devices set last_sync_at=now() where tenant_id=$1 and id=$2',[f.a.tenantId,f.deviceId])
+   const actionIds=[add.actionId,create.actionId]
+   const proof=await prove(f.key,{deviceId:f.deviceId,purpose:'sync'})
+   const trace=jest.spyOn(f.pg,'query')
+   const reply=await call(POST,{deviceId:f.deviceId,originalGrantId:f.grantId,currentGrantId,actionIds,...proof})
+   const sql=trace.mock.calls.map(([query])=>query)
+   trace.mockRestore()
+   expect(await reply.json()).toEqual({results:actionIds.map(actionId=>({actionId,outcome:'released'}))})
+   const first=sql.findIndex(q=>/from "pos_opening_entries".*for /i.test(q))
+   expect(sql[first]).toMatch(/order by "pos_opening_entries"."id" asc for no key update/i)
+   expect(sql.filter(q=>/from "pos_opening_entries".*for share/i.test(q))).toEqual([])
+   expect(first).toBeLessThan(sql.findIndex(q=>q.includes('pos_open_table_bills')))
+   expect((await f.pg.query('select id from pos_offline_actions where tenant_id=$1',[f.b.tenantId])).rows).toEqual([])
+ }finally{await f.pg.close()}
+},120000)

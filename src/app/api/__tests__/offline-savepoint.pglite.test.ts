@@ -1,4 +1,6 @@
 /** @jest-environment node */
+// Keep fire-and-forget logging off the fixture's single transaction connection.
+jest.mock('@/lib/ai/error-logger',()=>({...jest.requireActual('@/lib/ai/error-logger'),logError:jest.fn()}))
 import {commands} from '@/lib/db/test-support/offline-commands'
 import {call} from '@/lib/db/test-support/offline-fixture'
 import {direct} from '@/lib/pos/offline/replay'
@@ -52,4 +54,56 @@ it.each(['order.create','kitchen.send'])('propagates database failures without h
    }
    expect((await submit(cmd)).status).toBe(200)
  }finally{resolve.mockRestore();await f.pg.close()}
+},120000)
+
+import {logError} from '@/lib/ai/error-logger'
+import {cashBill} from '@/lib/db/test-support/offline-cash'
+import * as salesRoute from '../sales/route'
+import * as orderRoute from '../restaurant-orders/[id]/route'
+
+it.each(['sale.create','order.complete'])('B1 retries nested 5xx and lock failures for %s without review or pin',async operation=>{
+ const f=await commands()
+ try{
+   const {order,pay,complete}=await cashBill(f)
+   const selling=operation==='sale.create'
+   const sale=selling?null:await (await submit(pay)).json()
+   const cmd=selling?pay:complete(sale.id,sale.restaurantOrderUpdatedAt)
+   const clean=async()=>{
+     for(const tenant of [f.a,f.b]){
+       const args=[tenant.tenantId,cmd.actionId]
+       expect((await f.pg.query('select id from pos_offline_reviews where tenant_id=$1 and action_id=$2',args)).rows).toEqual([])
+       expect((await f.pg.query('select id from pos_offline_actions where tenant_id=$1 and id=$2',args)).rows).toEqual([])
+     }
+     expect((await f.pg.query('select pending_offline_action_id from restaurant_orders where tenant_id=$1 and id=$2',[f.a.tenantId,order.id])).rows).toEqual([{pending_offline_action_id:null}])
+   }
+   const unavailable=NextResponse.json({error:'Unavailable'},{status:503})
+   const spy=selling?jest.spyOn(salesRoute,'POST').mockResolvedValueOnce(unavailable):jest.spyOn(orderRoute,'PUT').mockResolvedValueOnce(unavailable)
+   try{await expect(submit(cmd)).rejects.toThrow('503')}finally{spy.mockRestore()}
+   await clean()
+   const table=selling?'sales':'restaurant_orders'
+   for(const code of ['40P01','55P03','57014','40001']){
+     await f.pg.exec(`create or replace function fail_nested() returns trigger language plpgsql as $$
+       begin raise exception 'nested lock failure' using errcode='${code}'; end $$;
+       create trigger test_nested before ${selling?'insert':'update'} on ${table} for each row execute function fail_nested()`)
+     jest.mocked(logError).mockClear()
+     await expect(submit(cmd)).rejects.toThrow('Offline settlement failed with HTTP 500')
+     expect(jest.mocked(logError).mock.calls.some(([,error])=>{
+       const failure=error as {code?:string,cause?:{code?:string}}
+       return (failure.cause?.code??failure.code)===code
+     })).toBe(true)
+     await clean()
+     await f.pg.exec(`drop trigger test_nested on ${table}`)
+   }
+   expect((await submit(cmd)).status).toBe(200)
+ }finally{await f.pg.close()}
+},120000)
+
+it('B1 keeps a nested stock refusal in review',async()=>{
+ const f=await commands()
+ try{
+   const {pay}=await cashBill(f)
+   const spy=jest.spyOn(salesRoute,'POST').mockResolvedValueOnce(NextResponse.json({error:'INSUFFICIENT_STOCK'},{status:409}))
+   try{expect((await submit(pay)).status).toBe(409)}finally{spy.mockRestore()}
+   expect((await f.pg.query('select reason_code from pos_offline_reviews where tenant_id=$1 and action_id=$2',[f.a.tenantId,pay.actionId])).rows).toEqual([{reason_code:'INSUFFICIENT_STOCK'}])
+ }finally{await f.pg.close()}
 },120000)

@@ -10,12 +10,12 @@ import {POST as closeShift} from '@/app/api/pos-opening-entries/[id]/close/route
 import {closeRequest} from '@/lib/db/test-support/shift-checkout'
 import {POST} from '@/app/api/sales/route'
 import {DELETE,PUT} from '@/app/api/restaurant-orders/[id]/route'
-const opening=/from "pos_opening_entries"[\s\S]*for (update|share)/i
+const opening=/from "pos_opening_entries"[\s\S]*for (no key update|update|share)/i
 const parent=/from "restaurant_orders"[\s\S]*for update/i
 describeIf('PostgreSQL cash races',()=>{
  migratedTemplate()
  describeIf('prepared settlement contention',()=>{
-  const {setup,teardown,race}=postgresRace()
+  const {setup,teardown,race,togetherAtReservation}=postgresRace()
   beforeAll(setup,120_000)
   afterAll(teardown,120_000)
   it.each([true,false])('recovers one paid bill across installations, original first %s',async first=>{
@@ -37,6 +37,30 @@ describeIf('PostgreSQL cash races',()=>{
     const recovered=await (await attempt(winner)).json()
     expect((await mockPool.query('select id from sales where tenant_id=$1 and restaurant_order_id=$2',[f.a.tenantId,order.id])).rows).toEqual([{id:recovered.id}])
     expect((await mockPool.query('select unresolved_amount from pos_offline_reviews where tenant_id=$1 and action_id=$2',[f.a.tenantId,loser.actionId])).rows).toEqual([{unresolved_amount:'2.500'}])
+  },60000)
+
+  it('I1 leaves catalog rows available to a stock writer at the branch gate',async()=>{
+    const f=fixture
+    const create=f.make(7)
+    const replies=await race(/pg_advisory_xact_lock.*pos_open_table_bills/i,()=>submit(create),()=>submit(create),{
+      verify:async()=>{
+        const probe=await mockPool.query('select id from items where tenant_id=$1 and id=$2 for no key update nowait',[f.a.tenantId,f.line.itemId])
+        expect(probe.rowCount).toBe(1)
+      },
+      waiting:/pg_advisory_xact_lock\(hashtextextended\(/i
+    })
+    expect(replies.map(reply=>reply.status)).toEqual([200,200])
+  },60000)
+
+  it.each([false,true])('I2 creates two bills on one opening after both installations reserve, immediate FK %s',async immediate=>{
+    const f=fixture
+    const other=await commandsFor({...f,pg:mockPool},'1.250',f.server)
+    const left=f.make(immediate?9:8),right=other.make(1)
+    expect(right.scope.openingId).toBe(left.scope.openingId)
+    expect(right.deviceId).not.toBe(left.deviceId)
+    expect(await togetherAtReservation(immediate,()=>submit(left),()=>submit(right))).toEqual([200,200])
+    const saved=await mockPool.query("select distinct restaurant_order_id from pos_offline_actions where tenant_id=$1 and id=any($2::uuid[]) and state='confirmed' and restaurant_order_id is not null",[f.a.tenantId,[left.actionId,right.actionId]])
+    expect(saved.rowCount).toBe(2)
   },60000)
 
   it('F2 settles before a concurrent DELETE of the same order',async()=>{

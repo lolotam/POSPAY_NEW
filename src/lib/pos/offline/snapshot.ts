@@ -34,7 +34,7 @@ async function facts(c:Context,input:z.infer<typeof downloadRequest>){
     eq(credentials.version,grant.credentialVersion),isNull(credentials.revokedAt))).for('share')
   if(!binding)return fail()
   const registered=await profile(c,branchId,posProfileId,true)
-  const shift=await resolveBranch(db,tenantId,{kind:'shift',actorUserId:userId,openingEntryId:input.openingId})
+  const shift=await resolveBranch(db,tenantId,{kind:'shift',openingLock:'no key update',actorUserId:userId,openingEntryId:input.openingId})
     .catch(()=>fail(409,'OPEN_SHIFT_REQUIRED'))
   if(shift.kind!=='shift' || shift.branchId!==branchId || shift.posProfileId!==posProfileId ||
     shift.warehouseId!==registered.warehouseId || registered.activityId!==d.activityId)return fail(409,'REGISTER_MISMATCH')

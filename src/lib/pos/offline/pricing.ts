@@ -22,15 +22,17 @@ export async function historical(c:Context,cmd:PreparedCommand){
   proof.tenantId!==c.tenantId||proof.posProfileId!==cmd.scope.posProfileId||proof.currency!==manifest.currency)invalid()
  const parsed=preparedBody.parse(cmd)
  const lines=parsed.operation==='order.create'?parsed.body.items:parsed.operation==='line.add'?[parsed.body]:[]
+ // The signed snapshot fixes the price. Current catalog values are point-in-time
+ // eligibility checks and audit comparisons. Stock is locked by settlement.
  const changes=[]
  for(const line of lines){
    const prior=proof.prices.find(p=>p.id===line.itemId)
-   const [item]=await c.db.select().from(items).where(and(eq(items.tenantId,c.tenantId),eq(items.id,line.itemId),eq(items.isActive,true))).for('share')
+   const [item]=await c.db.select().from(items).where(and(eq(items.tenantId,c.tenantId),eq(items.id,line.itemId),eq(items.isActive,true)))
    if(!prior||!item||item.taxTemplateId!==prior.taxTemplateId||prior.taxInclusive!==item.taxInclusive)return invalid()
    const selected=[],current=[]
    for(const mod of line.modifiers??[]){
      const old=proof.links.find(m=>m.itemId===line.itemId&&m.id===mod.id)
-     const [now]=await c.db.select().from(modifiers).where(and(eq(modifiers.tenantId,c.tenantId),eq(modifiers.id,mod.id),eq(modifiers.isActive,true))).for('share')
+     const [now]=await c.db.select().from(modifiers).where(and(eq(modifiers.tenantId,c.tenantId),eq(modifiers.id,mod.id),eq(modifiers.isActive,true)))
      if(!old||!now)return invalid()
      selected.push(old.price);current.push(now.price)
    }

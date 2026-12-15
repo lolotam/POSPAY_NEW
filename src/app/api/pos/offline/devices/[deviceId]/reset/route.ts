@@ -1,3 +1,4 @@
+import {lockCashIdentities} from '@/lib/pos/offline/cash-guard'
 import {disposable} from '@/lib/pos/offline/disposal'
 import {and,eq} from 'drizzle-orm'
 import {NextResponse} from 'next/server'
@@ -21,10 +22,17 @@ export async function POST(request:Request,ctx:{params:Promise<{deviceId:string}
    if(!parsed.success)return parsed.response
    const {acks,userId}=parsed.data
    const {deviceId}=path.data
+   const owner=and(eq(actions.tenantId,c.tenantId),eq(actions.deviceId,deviceId),eq(actions.userId,userId))
+   const bills=await c.db.selectDistinct({id:actions.clientOrderId}).from(actions).where(owner)
+   const keys=new Set(bills.map(b=>b.id))
+   await lockCashIdentities(c.db,c.tenantId,[...keys])
    const d=await locked(c,deviceId,true)
    if(!d.revokedAt||d.storageGap)return fail(409)
-   const rows=await c.db.select().from(actions).where(and(eq(actions.tenantId,c.tenantId),eq(actions.deviceId,deviceId),
-     eq(actions.branchId,d.branchId),eq(actions.userId,userId))).for('share')
+   // A concurrent intake may have committed between discovery and the device lock.
+   const scope=and(owner,eq(actions.branchId,d.branchId))
+   const current=await c.db.selectDistinct({id:actions.clientOrderId}).from(actions).where(scope)
+   if(current.some(b=>!keys.has(b.id)))return fail(409)
+   const rows=await c.db.select().from(actions).where(scope).for('share')
    for(const row of rows)if(!await disposable(c.db,row))return fail(409)
    const {publicKeys}=keyRing()
    const confirmed=new Set<string>()

@@ -1,4 +1,4 @@
-import {lockCashIdentities} from './cash-guard'
+import {lockCashIdentities,lockBatchOpenings} from './cash-guard'
 import {disposable} from '@/lib/pos/offline/disposal'
 import {consumeRateLimitAttempt} from '@/lib/auth/rate-limit'
 import {getClientIp} from '@/lib/http/client-ip'
@@ -140,6 +140,12 @@ export async function intake(request:Request,mode:'issue'|'upload'|'ack',access:
      if(!ticket||ticket.expiresAt.getTime()<=Date.now()||ticket.challengeDigest!==digest(input.challenge)||
        canonical(ticket.binding)!==canonical({...routing,requestDigest}))return fail()
      await db.update(challenges).set({consumedAt:new Date()}).where(where)
+     // Claim actions under the device and cash locks before any hold can bind a bill.
+     const reserved=new Map<typeof input.items[number],Awaited<ReturnType<typeof reserve>>>()
+     for(const [item,cmd] of commands){
+       reserved.set(item,await reserve(ctx,current,cmd))
+     }
+     await lockBatchOpenings(db,tenantId,branchId,[...commands.values()].map(cmd=>cmd.scope.openingId))
      const results=[]
      for(const item of input.items){
        if('receipt' in item){
@@ -153,9 +159,9 @@ export async function intake(request:Request,mode:'issue'|'upload'|'ack',access:
            decisionId:logs.sort((x,y)=>(y.reviewRevision??0)-(x.reviewRevision??0)).find(e=>e.decisionId)?.decisionId??(record.result as {decisionId?:string}|null)?.decisionId,at:Date.now()})
          results.push({actionId:item.actionId,state,ack:ack.token})
        }else{
-         const cmd=commands.get(item)
-         if(!cmd)return fail()
-         const {row,replayed}=await reserve(ctx,current,cmd)
+         const entry=reserved.get(item)
+         if(!entry)return fail()
+         const {row,replayed}=entry
          if(!replayed)await hold(ctx,row,'PROTECTED_TRANSFER','quarantined')
          const [previous]=await db.select().from(events).where(and(eq(events.tenantId,tenantId),eq(events.branchId,branchId),
            eq(events.actionId,row.id),eq(events.eventType,'intake')))
