@@ -199,3 +199,58 @@ The single 0169 migration adds 22 nullable columns in this slice. No financial b
 - `pos_offline_actions` adds `offline_receipt_no`, `sale_id`, `currency`, `amount`, `cash_retained`.
 - `pos_offline_reviews` adds `original_amount`, `unresolved_amount`, `currency`, `result_sale_id`, `reconciliation_reference`.
 - `pos_offline_action_events` adds `opening_entry_id`, `closing_entry_id`, `sale_id`, `currency`, `sale_amount`, `cash_retained`, `cash_already_counted`, `cash_received_separately`, `auto_post_sales`, `adjustment_voucher_id`.
+
+### Delta 5 — K2 on local PostgreSQL 18
+
+Only the two files below used DATABASE_URL_TEST. Each command ran separately against disposable databases after the localhost check.
+
+```powershell
+node node_modules/jest/bin/jest.js --ci --maxWorkers=1 --runTestsByPath src/lib/pos/__tests__/offline-settlement-concurrency.pg.test.ts
+node node_modules/jest/bin/jest.js --ci --maxWorkers=1 --runTestsByPath src/lib/pos/__tests__/offline-review-concurrency.pg.test.ts
+```
+
+The initial settlement run failed 5/6. The shared Drizzle instance outlived its first pool, so a later database's challenge limiter reached an ended pool. Resetting the cache between disposable databases restored both closure and both interrupted-collection paths. The original 5-second hook budget also expired during cleanup. Database creation and disposal now have explicit Jest lifecycle hooks and separate 120-second budgets. The blocked-backend observation deadline remains 5 seconds.
+
+The remaining reversed-winner deadlock reproduced even with the cash lock ahead of the profile check. SQL tracing located the winner at the restaurant order update and the other installation waiting for the cash identity while holding its device row. The originating device is a foreign-key parent of the bill. The tenant and client-order advisory lock now precedes device and business row locks. Batch paths acquire unique, sorted identities. No deadlock retry is used.
+
+Real route calls run on two PostgreSQL connections. The second connection first probes the intended row with FOR NO KEY UPDATE NOWAIT (55P03 required), or the advisory key with pg_try_advisory_xact_lock (false required). A separate observer checks pg_blocking_pids before the leader may continue. A temporary test-only change omitted the indicated lock in the SQL sent to PostgreSQL, preserving the synchronization point. All mutations and tracing were removed before the positive runs.
+
+| Suite | Race and leader | Omitted lock | Negative result | Restored |
+| --- | --- | --- | --- | --- |
+| settlement | Same bill, original installation first and second | Tenant + client-order cash advisory lock | Key probe succeeded, both tests failed | 2 passed |
+| settlement | Settlement before close and close before settlement | Original pos_opening_entries row lock | Row probe succeeded, both tests failed | 2 passed |
+| settlement | Interrupted cash versus POS POST and drawer PUT | restaurant_orders parent row lock | Row probe succeeded, both tests failed | 2 passed |
+| review | Direct first and sync first | pos_offline_devices row lock | Row probe succeeded, both tests failed | 2 passed |
+| review | Two managers deciding one revision | pos_offline_reviews row lock | Row probe succeeded, test failed | 1 passed |
+
+T044, T051 and T096 remain unchecked for the lead's independent PostgreSQL 18 rerun.
+
+### Delta 5 — deletion and reviewer policy
+
+This run supersedes the earlier environment and blocker notes. PostgreSQL was available for K2. The PM limited the tenant-deletion fixture to 006 ownership. The original 0169 case failed at chart_of_accounts_tenant_id_fkey before the fixture change. No chart_of_accounts or gl_entries records are seeded by this test now. It still snapshots populated 006 rows for both tenants, verifies rollback, deletes all of A's offline records and checks B and global accounts for equality. This does not prove general ledger deletion. No deletion routine, migration, journal or production FK changed.
+
+`node node_modules/jest/bin/jest.js --ci --maxWorkers=1 'offline-delete-tenant.pglite|offline-migration.pglite'` passed 6/6.
+
+| Task | File and passing case |
+| --- | --- |
+| T091 | src/lib/billing/__tests__/offline-delete-tenant.pglite.test.ts — deletes only A with populated POS parents at 0169_offline_pos_devices (0168_branch_kitchen_output also passed) |
+| T093 | src/lib/db/__tests__/offline-migration.pglite.test.ts — adds nullable cash evidence, scoped receipt uniqueness and deferred money ownership without backfill. Also names each offline SQL check and records it in the schema and snapshot. The T091 case checks the typed late event, posting evidence, duplicate approval and deletion. |
+
+The approving manager uses their own current branch and manageSales authority. There is no live device lookup or assignment check for the reviewer. Device proofs and frozen submission signatures are verified on direct replay and sealed intake before storage. The manager verifies immutable action provenance, opening ownership and frozen evidence consistency. In offline-quarantine.pglite.test.ts the two assignment variants cover a different manager approving with the original cashier deactivated, membership removed and the device revoked. restaurant_orders.created_by stays with the cashier. pos_offline_reviews.resolved_by and pos_offline_action_events.actor_user_id identify the manager. The cash cases verify ten sales and their review owners.
+
+Recovery uses getClientIp with one trusted hop and a second shared counter keyed by verified device and grant. Local memory stores at most 4096 confirmed denials, never positive allowances. Eviction removes the oldest denial and falls back to the database. offline-limits.pglite.test.ts covers forged leftmost values, denial isolation across addresses and devices, a verified grant across addresses, and eviction under capacity pressure.
+
+### Delta 5 — final targeted checks
+
+All 128 tests across 29 distinct suites passed after restoration. This total includes the nine K2 tests and the six migration and tenant deletion tests above. It excludes retries and deliberate negative checks. The remaining commands ran with DATABASE_URL_TEST removed from the child environment.
+
+```powershell
+# 53 passed
+node node_modules/jest/bin/jest.js --ci --maxWorkers=1 'tenant-id-only-predicates-ratchet|branch-(scope|writers)-ratchet|delete-tenant-fk-coverage.pglite'
+# 26 passed
+node node_modules/jest/bin/jest.js --ci --maxWorkers=1 'offline-(review|quarantine|kitchen|reauthorization|limits|orders|permanent-command|origin|delivery).pglite'
+# 34 passed
+node node_modules/jest/bin/jest.js --ci --maxWorkers=1 'offline-(sync|pricing|savepoint|settlement|money-disposition|late-sale|audit|variance|close|money|receipt).pglite'
+```
+
+Targeted TypeScript diagnostics for 17 files returned zero errors. Targeted ESLint passed after renaming the test fixture setup function to configurePostgresFixture. No full Jest or project-wide type check ran. No schema changes were needed in this delta.

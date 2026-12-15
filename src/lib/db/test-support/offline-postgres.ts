@@ -1,13 +1,12 @@
 /** @jest-environment node */
 import {randomUUID} from 'node:crypto'
 import path from 'node:path'
+import {readMigrationFiles} from 'drizzle-orm/migrator'
 import {Pool,type QueryConfig} from 'pg'
 import {commandsFor} from '@/lib/db/test-support/offline-commands'
-import {usePostgres,login} from '@/lib/db/test-support/offline-fixture'
+import {configurePostgresFixture,login} from '@/lib/db/test-support/offline-fixture'
 import {seedRestaurantFixture} from '@/lib/db/test-support/restaurant-fixture'
 export let fixture:Awaited<ReturnType<typeof commandsFor>>
-let afterLock:((sql:string,pid:number)=>Promise<void>)|undefined
-import {readMigrationFiles} from 'drizzle-orm/migrator'
 export let mockPool:Pool
 const testPgUrl = process.env.DATABASE_URL_TEST
 export const describeIf = testPgUrl ? describe : describe.skip
@@ -30,24 +29,61 @@ async function applyMigrations(pool: Pool) {
   }
 }
 
+// Probe with the second connection before starting the follower. NO KEY UPDATE
+// conflicts with FOR UPDATE but not an incidental FK key-share lock.
+export async function expectLocked(table:'pos_opening_entries'|'restaurant_orders'|'pos_offline_devices'|'pos_offline_reviews',tenantId:string,id:string){
+  await expect(mockPool.query(`select id from ${table} where tenant_id=$1 and id=$2 for no key update nowait`,[tenantId,id]))
+    .rejects.toMatchObject({code:'55P03'})
+}
+
+// Settlement runs independent scenarios on fresh clones of one migrated database.
+let templateName:string|undefined
+function localhostUrl(){
+  const url=new URL(testPgUrl!)
+  if (!['localhost','127.0.0.1','[::1]'].includes(url.hostname) || url.search) throw new Error('Local disposable PostgreSQL required')
+  return url
+}
+
+export function migratedTemplate(){
+  let admin:Pool|undefined
+  beforeAll(async()=>{
+    const url=localhostUrl()
+    admin=new Pool({connectionString:url.toString()})
+    const name='qa_offline_'+randomUUID().replaceAll('-','')
+    await admin.query('CREATE DATABASE "' + name + '" TEMPLATE template0')
+    templateName=name
+    url.pathname='/'+name
+    const target=new Pool({connectionString:url.toString(),max:1})
+    try{await applyMigrations(target)}finally{await target.end()}
+  },120_000)
+  afterAll(async()=>{
+    try{
+      if(templateName)await admin?.query('DROP DATABASE "' + templateName + '"')
+    }finally{
+      templateName=undefined
+      await admin?.end()
+    }
+  },120_000)
+}
+
 export function postgresRace(){
+  let afterLock:((sql:string,pid:number)=>Promise<void>)|undefined
   let adminPool: Pool
   let databaseName: string | undefined
 
-  beforeAll(async () => {
-    const url = new URL(testPgUrl!)
-    if (!['localhost','127.0.0.1','[::1]'].includes(url.hostname) || url.search) throw new Error('Local disposable PostgreSQL required')
+  async function setup(){
+    const url = localhostUrl()
     adminPool = new Pool({ connectionString: url.toString() })
     const name = 'qa_commands_' + randomUUID().replaceAll('-', '')
-    await adminPool.query('CREATE DATABASE "' + name + '" TEMPLATE template0')
+    await adminPool.query('CREATE DATABASE "' + name + '" TEMPLATE "' + (templateName ?? 'template0') + '"')
     databaseName = name
 
     url.pathname = '/' + name
     mockPool = new Pool({ connectionString: url.toString(), max: 2, statement_timeout: 20_000 })
-    await applyMigrations(mockPool)
+    if(!templateName)await applyMigrations(mockPool)
     process.env.DATABASE_APP_ROLE='app_user'
     process.env.NEXT_PUBLIC_BASE_DOMAIN='test'
-    usePostgres(mockPool,async()=>{
+    configurePostgresFixture(mockPool,async()=>{
       const client=await mockPool.connect()
       const {rows}=await client.query<{pid:number}>('select pg_backend_pid() pid')
       return {
@@ -62,32 +98,34 @@ export function postgresRace(){
     const seeded=await seedRestaurantFixture(mockPool)
     login(seeded.cashier,seeded.a.tenantId)
     fixture=await commandsFor({...seeded,pg:mockPool})
-  }, 120_000)
+  }
 
-  afterAll(async () => {
+  async function teardown(){
     try {
+      // getDb caches the shared Drizzle instance across describe blocks.
+      const {closeAllPools}=await import('@/lib/db')
+      await closeAllPools()
       await mockPool?.end()
       if (databaseName) await adminPool.query('DROP DATABASE "' + databaseName + '"')
     } finally {
       await adminPool?.end()
     }
-  })
+  }
 
-  async function waitForBlockedBackend(blocker: number) {
+  async function waitForBlockedBackend(blocker: number, waiting?:RegExp) {
     const deadline = Date.now() + 5_000
     while (Date.now() < deadline) {
-      const { rows } = await adminPool.query<{ waiting: boolean }>(
-        'SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = $1 AND $2 = ANY(pg_blocking_pids(pid))) AS waiting',
+      const { rows } = await adminPool.query<{ statement: string }>(
+        'SELECT query as statement FROM pg_stat_activity WHERE datname = $1 AND $2 = ANY(pg_blocking_pids(pid))',
         [databaseName, blocker],
       )
-      if (rows[0].waiting) return
+      if (rows.some(row=>!waiting||waiting.test(row.statement))) return
       await new Promise((resolve) => setTimeout(resolve, 25))
     }
     throw new Error('The second route never waited for ' + blocker)
   }
 
-
-  async function race(lock:RegExp,first:()=>Promise<Response>,second:()=>Promise<Response>){
+  async function race(lock:RegExp,first:()=>Promise<Response>,second:()=>Promise<Response>,proof:{verify:()=>Promise<void>,waiting?:RegExp}){
     let entered!:(pid:number)=>void,release!:()=>void
     const held=new Promise<number>(resolve=>{entered=resolve})
     const gate=new Promise<void>(resolve=>{release=resolve})
@@ -98,13 +136,22 @@ export function postgresRace(){
       await gate
     }
     const leader=first()
+    let follower:Promise<Response>|undefined
     try{
       const blocker=await Promise.race([held,leader.then(async res=>{throw Error('Winner missed lock '+res.status)})])
-      const follower=second()
-      try{await waitForBlockedBackend(blocker)}finally{release()}
-      return await Promise.all([leader,follower])
-    }finally{release();afterLock=undefined}
+      await proof.verify()
+      follower=second()
+      // Observe early failures and always drain both route promises before teardown.
+      const both=Promise.all([leader,follower])
+      void both.catch(()=>{})
+      try{await waitForBlockedBackend(blocker,proof.waiting)}finally{release()}
+      return await both
+    }finally{
+      release()
+      afterLock=undefined
+      await Promise.allSettled([leader,follower])
+    }
   }
 
-  return race
+  return {setup,teardown,race}
 }

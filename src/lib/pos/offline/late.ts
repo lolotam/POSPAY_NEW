@@ -5,17 +5,17 @@ import {requireBranchAccess,scopeOf} from '@/lib/branches/scope'
 import {posOfflineReviews,posOfflineActions,posOfflineActionEvents,posOpeningEntries,posClosingEntries,posClosingReconciliation,
  restaurantOrders,posOfflineGrants} from '@/lib/db/schema'
 import {validateBody,validateParams} from '@/lib/validation/helpers'
-import {lateDecision,reviewParams,type PreparedCommand} from '@/lib/validation/schemas/offline-pos'
+import {lateDecision,reviewParams} from '@/lib/validation/schemas/offline-pos'
 import {toMinor,toDbAmount} from '@/lib/money'
 import {exactCash} from './cash'
 import {canonical} from './queue'
-import {type Context,locked,profile,digest,fail,audit} from './device'
+import {type Context,profile,digest,fail,audit} from './device'
 import {AbortWrite} from '@/lib/idempotency'
-import {verifyOriginal,verifyFreeze,actionWhere,kitchenWrite,event} from './replay'
+import {archivedCommand,actionWhere,kitchenWrite,event} from './replay'
 import {historical} from './pricing'
 import {applyOrder} from './orders'
 import {settlement} from './settlement'
-import {lockCashIdentity} from './cash-guard'
+import {lockReviewIdentity} from './cash-guard'
 import {chainFor} from './late-chain'
 
 export async function reconcileLate(c:Context,request:Request,params:Record<string,string>){
@@ -29,6 +29,7 @@ export async function reconcileLate(c:Context,request:Request,params:Record<stri
  const {db,tenantId,userId}=c
  const {decisionId,openingEntryId,closingEntryId,currency}=input
  const where=and(eq(posOfflineReviews.tenantId,tenantId),eq(posOfflineReviews.id,reviewId))
+ if(!await lockReviewIdentity(db,tenantId,reviewId))return fail(404)
  const [review]=await db.select().from(posOfflineReviews).where(where).for('update')
  if(!review)return fail(404)
  const {branchId,actionId}=review
@@ -41,15 +42,13 @@ export async function reconcileLate(c:Context,request:Request,params:Record<stri
  const [row]=await db.select().from(posOfflineActions).where(actionWhere(c,actionId)).for('update')
  if(!row||row.branchId!==branchId||row.operation!=='sale.create'||row.posOpeningEntryId!==openingEntryId||
     row.currency!==currency||row.saleId||!row.amount||!row.cashRetained||review.unresolvedAmount!==row.amount)return fail(409)
- const device=await locked(c,row.deviceId,true)
- const command=row.requestBody as PreparedCommand
+ const command=archivedCommand(row)
  if(command.body.status!=='received'&&!command.collection&&!(review.confirmedSnapshot as {cashReceived?:boolean})?.cashReceived)return fail(409)
  const original=await profile(c,branchId,row.posProfileId)
- if(original.warehouseId!==row.warehouseId||original.activityId!==device.activityId)return fail(409)
+ if(original.warehouseId!==row.warehouseId||original.activityId!==command.scope.activityId)return fail(409)
  const [grant]=await db.select().from(posOfflineGrants).where(and(eq(posOfflineGrants.tenantId,tenantId),eq(posOfflineGrants.branchId,branchId),
    eq(posOfflineGrants.id,row.grantId),eq(posOfflineGrants.deviceId,row.deviceId),eq(posOfflineGrants.userId,row.userId)))
  if(!grant||grant.membershipId!==row.membershipId)return fail(409)
- await lockCashIdentity(db,tenantId,row.clientOrderId)
  const [opening]=await db.select().from(posOpeningEntries).where(and(eq(posOpeningEntries.tenantId,tenantId),
    eq(posOpeningEntries.branchId,branchId),eq(posOpeningEntries.id,openingEntryId),eq(posOpeningEntries.userId,row.userId),
    eq(posOpeningEntries.posProfileId,row.posProfileId),eq(posOpeningEntries.warehouseId,row.warehouseId))).for('update')
@@ -79,9 +78,7 @@ export async function reconcileLate(c:Context,request:Request,params:Record<stri
  let id:string|undefined,version:string|undefined
  const now=new Date()
  for(const item of chain.rows){
-   const cmd=item.requestBody as PreparedCommand
-   verifyOriginal(device,cmd)
-   if(cmd.frozen)verifyFreeze(device,cmd)
+   const cmd=archivedCommand(item)
    if(cmd.commandDigest!==item.commandDigest||cmd.scope.userId!==row.userId||cmd.scope.membershipId!==row.membershipId||
      cmd.scope.openingId!==openingEntryId||cmd.scope.posProfileId!==row.posProfileId||cmd.scope.warehouseId!==row.warehouseId||
      cmd.scope.branchId!==branchId||!(grant.permissions as string[]).includes(cmd.operation))return fail(409)

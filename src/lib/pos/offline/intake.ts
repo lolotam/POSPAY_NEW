@@ -1,3 +1,4 @@
+import {lockCashIdentities} from './cash-guard'
 import {disposable} from '@/lib/pos/offline/disposal'
 import {consumeRateLimitAttempt} from '@/lib/auth/rate-limit'
 import {getClientIp} from '@/lib/http/client-ip'
@@ -28,10 +29,35 @@ const envelope=routing.extend({keyId:z.string(),wrapped:binary,iv:binary,ciphert
 const receipt=z.object({actionId:uuid,receipt:z.string(),received:z.literal(true)}).strict()
 const upload=routing.extend({...proof.shape,items:z.array(z.union([envelope,receipt])).min(1).max(50)})
 const claims=z.object({tenantId:uuid,userId:uuid,deviceId:uuid,installationId:uuid,branchId:uuid,jti:uuid,deviceKeyThumbprint:z.string()})
-async function throttle(key:string,category:string,maxAttempts:number){
+// Only cache confirmed denials. Eviction always goes back to the shared
+// counter and cannot reset a grant's budget or block an unrelated device.
+const denials=new Map<string,number>()
+const denialCapacity=4096
+function rateLimited(ms:number){
+ return NextResponse.json({error:'RATE_LIMITED'},{status:429,
+   headers:{'Retry-After':String(Math.max(1,Math.ceil(ms/1000))),'Cache-Control':'no-store'}})
+}
+async function throttle(key:string,category:'offline-recovery-ip'|'offline-recovery-grant',maxAttempts:number){
+ const id=category+':'+key
+ const now=Date.now()
+ const until=denials.get(id)
+ if(until!==undefined){
+   if(until>now)return rateLimited(until-now)
+   denials.delete(id)
+ }
  const result=await consumeRateLimitAttempt(key,{category,maxAttempts,windowMs:60000})
- if(result.limited||!result.attempts)return NextResponse.json({error:'RATE_LIMITED'},{status:429,
-   headers:{'Retry-After':String(Math.max(1,Math.ceil((result.retryAfterMs??60000)/1000))),'Cache-Control':'no-store'}})
+ if(!result.attempts)return rateLimited(60000)
+ if(!result.limited)return
+ const retry=result.retryAfterMs??60000
+ if(retry>0){
+   denials.delete(id)
+   if(denials.size>=denialCapacity){
+     const oldest=denials.keys().next()
+     if(!oldest.done)denials.delete(oldest.value)
+   }
+   denials.set(id,now+retry)
+ }
+ return rateLimited(retry)
 }
 function open(item:z.infer<typeof envelope>){
  const pem=process.env.POS_OFFLINE_RECOVERY_KEY
@@ -71,7 +97,8 @@ export async function intake(request:Request,mode:'issue'|'upload'|'ack',access:
    return await withTenantTransaction(systemTenant(tenantId,'Verify and retain sealed register evidence only'),async db=>{
      const [owner]=await db.select({slug:tenants.slug}).from(tenants).where(eq(tenants.id,tenantId))
      if(!owner||registerOrigin(request,owner.slug)!==origin)return fail()
-     const [d]=await db.select().from(devices).where(and(eq(devices.tenantId,tenantId),eq(devices.branchId,branchId),eq(devices.id,deviceId))).for('update')
+     const deviceScope=and(eq(devices.tenantId,tenantId),eq(devices.branchId,branchId),eq(devices.id,deviceId))
+     const [d]=await db.select().from(devices).where(deviceScope)
      const [g]=await db.select().from(grants).where(and(eq(grants.tenantId,tenantId),eq(grants.branchId,branchId),eq(grants.id,jti),
        eq(grants.deviceId,deviceId),eq(grants.userId,userId),eq(grants.grantDigest,grantDigest)))
      if(!g||!d||d.installationId!==installationId||deviceKeyThumbprint!==d.keyThumbprint)return fail()
@@ -88,10 +115,27 @@ export async function intake(request:Request,mode:'issue'|'upload'|'ack',access:
      const requestDigest=digest(canonical(input.items))
      const where=and(eq(challenges.tenantId,tenantId),eq(challenges.branchId,branchId),eq(challenges.deviceId,deviceId),
        eq(challenges.id,input.challengeId),eq(challenges.userId,userId),eq(challenges.purpose,purpose),isNull(challenges.consumedAt))
+     const [issued]=await db.select().from(challenges).where(where)
+     if(!issued||issued.expiresAt.getTime()<=Date.now()||issued.challengeDigest!==digest(input.challenge)||
+       canonical(issued.binding)!==canonical({...routing,requestDigest}))return fail()
+     signature(d,canonical({purpose,requestDigest,challenge:input.challenge}),input.deviceProof)
+     const commands=new Map<typeof input.items[number],ReturnType<typeof open>>()
+     for(const item of input.items){
+       if('receipt' in item)continue
+       if(mode!=='upload'||item.deviceId!==deviceId||item.grant!==input.grant)return fail()
+       const {signature:proof,...box}=item
+       signature(d,digest(canonical(box)),proof)
+       const cmd=open(item)
+       if(cmd.grantId!==jti||cmd.scope.userId!==userId||cmd.scope.membershipId!==g.membershipId)return fail()
+       verifyOriginal(d,cmd)
+       commands.set(item,cmd)
+     }
+     await lockCashIdentities(db,tenantId,[...commands.values()].map(cmd=>cmd.clientOrderId))
+     const [current]=await db.select().from(devices).where(deviceScope).for('update')
+     if(!current||current.installationId!==installationId||current.keyThumbprint!==deviceKeyThumbprint)return fail()
      const [ticket]=await db.select().from(challenges).where(where).for('update')
      if(!ticket||ticket.expiresAt.getTime()<=Date.now()||ticket.challengeDigest!==digest(input.challenge)||
        canonical(ticket.binding)!==canonical({...routing,requestDigest}))return fail()
-     signature(d,canonical({purpose,requestDigest,challenge:input.challenge}),input.deviceProof)
      await db.update(challenges).set({consumedAt:new Date()}).where(where)
      const results=[]
      for(const item of input.items){
@@ -106,13 +150,9 @@ export async function intake(request:Request,mode:'issue'|'upload'|'ack',access:
            decisionId:logs.sort((x,y)=>(y.reviewRevision??0)-(x.reviewRevision??0)).find(e=>e.decisionId)?.decisionId??(record.result as {decisionId?:string}|null)?.decisionId,at:Date.now()})
          results.push({actionId:item.actionId,state,ack:ack.token})
        }else{
-         if(mode!=='upload'||item.deviceId!==deviceId||item.grant!==input.grant)return fail()
-         const {signature:proof,...box}=item
-         signature(d,digest(canonical(box)),proof)
-         const cmd=open(item)
-         if(cmd.grantId!==jti||cmd.scope.userId!==userId||cmd.scope.membershipId!==g.membershipId)return fail()
-         verifyOriginal(d,cmd)
-         const {row,replayed}=await reserve(ctx,d,cmd)
+         const cmd=commands.get(item)
+         if(!cmd)return fail()
+         const {row,replayed}=await reserve(ctx,current,cmd)
          if(!replayed)await hold(ctx,row,'PROTECTED_TRANSFER','quarantined')
          const [previous]=await db.select().from(events).where(and(eq(events.tenantId,tenantId),eq(events.branchId,branchId),
            eq(events.actionId,row.id),eq(events.eventType,'intake')))

@@ -1,6 +1,7 @@
 import {NextResponse} from 'next/server'
 import {requireBranchAccess} from '@/lib/branches/scope'
 import {authenticated,consume,digest,fail,locked} from '@/lib/pos/offline/device'
+import {lockCashIdentity} from '@/lib/pos/offline/cash-guard'
 import {replay,signature,outcome} from '@/lib/pos/offline/replay'
 import {canonical} from '@/lib/pos/offline/queue'
 import {validateBody} from '@/lib/validation/helpers'
@@ -17,6 +18,7 @@ export async function POST(request:Request){
  for(const [index,action] of actions.entries()){
    const res=await authenticated(request,requireBranchAccess,async c=>{
      if(index===0){
+       await lockCashIdentity(c.db,c.tenantId,action.clientOrderId)
        const d=await locked(c,deviceId)
        session=c.sessionDigest
        await consume(c,parsed.data,'sync',d)

@@ -2,13 +2,15 @@
 import {randomUUID} from 'node:crypto'
 import {submit} from '@/lib/db/test-support/offline-commands'
 import {login,prove,call} from '@/lib/db/test-support/offline-fixture'
-import {mockPool,fixture,postgresRace,describeIf} from '@/lib/db/test-support/offline-postgres'
+import {expectLocked,mockPool,fixture,postgresRace,describeIf} from '@/lib/db/test-support/offline-postgres'
 import {boundary} from '../offline/sync'
 import {canonical} from '../offline/queue'
 import {POST as sync} from '@/app/api/pos/offline/sync/route'
 import {POST as reject} from '@/app/api/pos/offline/reviews/[reviewId]/reject/route'
 describeIf('Restaurant operations serialize (PostgreSQL)',()=>{
-  const race=postgresRace()
+  const {setup,teardown,race}=postgresRace()
+  beforeAll(setup,120_000)
+  afterAll(teardown,120_000)
   it.each([true,false])('serializes direct and sync replay, direct first = %s',async directFirst=>{
     const f=fixture
     login(f.cashier,f.a.tenantId)
@@ -20,7 +22,9 @@ describeIf('Restaurant operations serialize (PostgreSQL)',()=>{
     const directCall=()=>submit(cmd)
     const syncCall=()=>call(sync,body)
     const [winner,loser]=await race(/from "pos_offline_devices"[\s\S]*for update/i,
-      directFirst?directCall:syncCall,directFirst?syncCall:directCall)
+      directFirst?directCall:syncCall,directFirst?syncCall:directCall,{
+        verify:()=>expectLocked('pos_offline_devices',f.a.tenantId,f.deviceId)
+      })
     expect([winner.status,loser.status]).toEqual([200,200])
     // Ignore the committed winner's body, then recover after short-lived cache cleanup.
     await mockPool.query('delete from idempotency_keys where tenant_id=$1',[f.a.tenantId])
@@ -43,7 +47,9 @@ describeIf('Restaurant operations serialize (PostgreSQL)',()=>{
       login(manager,f.a.tenantId,'manager')
       return call(reject,{decisionId:randomUUID(),expectedReviewVersion:'1',reason:'Incorrect bill'},{reviewId:review.id})
     }
-    const replies=await race(/from "pos_offline_reviews"[\s\S]*for update/i,()=>decide(f.colleague),()=>decide(f.waiter))
+    const replies=await race(/from "pos_offline_reviews"[\s\S]*for update/i,()=>decide(f.colleague),()=>decide(f.waiter),{
+       verify:()=>expectLocked('pos_offline_reviews',f.a.tenantId,review.id)
+     })
     expect(replies.map(r=>r.status)).toEqual([200,409])
     expect((await mockPool.query('select actor_user_id from pos_offline_action_events where tenant_id=$1 and review_id=$2 and decision_id is not null',[f.a.tenantId,review.id])).rows).toEqual([{actor_user_id:f.colleague}])
   },60000)

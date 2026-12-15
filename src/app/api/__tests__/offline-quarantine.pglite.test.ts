@@ -1,5 +1,6 @@
 /** @jest-environment node */
 import {commands} from '@/lib/db/test-support/offline-commands'
+import * as devices from '@/lib/pos/offline/device'
 import {POST as approve} from '../pos/offline/reviews/[reviewId]/approve/route'
 import {login,call} from '@/lib/db/test-support/offline-fixture'
 import {POST as challenge} from '../pos/offline/quarantine/challenges/route'
@@ -7,13 +8,16 @@ import {POST} from '../pos/offline/quarantine/route'
 import {POST as reset} from '../pos/offline/devices/[deviceId]/reset/route'
 import {POST as status} from '../pos/offline/quarantine/status/route'
 import {sealCommand,canonical,type QueueContext} from '@/lib/pos/offline/queue'
-it('accepts revoked historical evidence once without restoring authority or returning business data',async()=>{
+it.each([false,true])('accepts revoked historical evidence once without restoring authority or returning business data (manager assigned %s)',async assigned=>{
  const f=await commands()
  async function refused(res:Response,status:number,error='REGISTER_UNAVAILABLE'){
    expect([res.status,(await res.json()).error]).toEqual([status,error])
  }
  try{
    const tenantId=f.a.tenantId
+   if(assigned)await f.pg.query('insert into pos_profile_users(tenant_id,pos_profile_id,user_id) values($1,$2,$3)',[tenantId,f.scope.posProfileId,f.colleague])
+   const assignments=await f.pg.query('select user_id from pos_profile_users where tenant_id=$1 and pos_profile_id=$2 and user_id=$3',[tenantId,f.scope.posProfileId,f.colleague])
+   expect(assignments.rows).toHaveLength(assigned?1:0)
    const account=crypto.randomUUID(),membershipId=crypto.randomUUID()
    await f.pg.query("insert into accounts(id,email,full_name,password_hash) values($1,'original@example.test','Original','test')",[account])
    await f.pg.query("insert into account_tenants(id,tenant_id,account_id,is_active) values($1,$2,$3,true)",[membershipId,tenantId,account])
@@ -57,7 +61,16 @@ it('accepts revoked historical evidence once without restoring authority or retu
    const [review]=(await f.pg.query<{id:string,chain_digest:string}>('select id,chain_digest from pos_offline_reviews where tenant_id=$1 and action_id=$2',[tenantId,cmd.actionId])).rows
    const approval={decisionId:crypto.randomUUID(),expectedReviewVersion:'1',reason:'Verified archived bill',chainDigest:review.chain_digest}
    await refused(await call(approve,{...approval,chainDigest:'f'.repeat(64)},{reviewId:review.id}),409)
+   const binding=jest.spyOn(devices,'locked')
    const accepted=await call(approve,approval,{reviewId:review.id})
+   const checks=binding.mock.calls.length
+   binding.mockRestore()
+   expect(checks).toBe(0)
+   const attribution=await f.pg.query(`select o.created_by,r.resolved_by,e.actor_user_id from pos_offline_reviews r
+     join pos_offline_action_events e on e.tenant_id=r.tenant_id and e.review_id=r.id
+     join restaurant_orders o on o.tenant_id=r.tenant_id and o.client_order_id=$3
+     where r.tenant_id=$1 and r.id=$2 and e.decision_id=$4`,[tenantId,review.id,cmd.clientOrderId,approval.decisionId])
+   expect(attribution.rows).toEqual([{created_by:f.cashier,resolved_by:f.colleague,actor_user_id:f.colleague}])
    expect([accepted.status,await accepted.json()]).toEqual([200,expect.objectContaining({result:expect.objectContaining({createdBy:f.cashier})})])
    const final=(await (await call(status,await prepare(receipts,'quarantine_ack'))).json()).results[0]
    expect(final.state).toBe('final_disposition_confirmed')
@@ -74,12 +87,14 @@ it('reviews ten protected cash preparations on a retired device without granting
    const tenantId=f.a.tenantId
    const signingKey=await crypto.subtle.importKey('jwk',f.key.privateKey.export({format:'jwk'}),{name:'ECDSA',namedCurve:'P-256'},false,['sign'])
    const q={scope:f.scope,grant:f.token,recovery:f.rsa.publicKey.export({format:'jwk'}),recoveryId:'archive',signingKey} as unknown as QueueContext
-   const boxes=[]
+   const boxes=[],invalid=[]
    for(let i=1;i<=19;i+=2){
      const {common,body:payment,order}=await cashBill(f,i)
      const {batch}=submitPortions({...order,localRevision:0})
      const cmd=f.make(i+1,{...common,operation:'sale.create',body:{...payment,automatic:batch}})
-     boxes.push(await sealCommand(q,{...cmd,frozen:await freezeBatch(batch,signingKey)}))
+     const frozen=await freezeBatch(batch,signingKey)
+     if(i===1)invalid.push(await sealCommand(q,{...cmd,frozen:{...frozen,deviceSignature:f.proof('unrelated')}}))
+     boxes.push(await sealCommand(q,{...cmd,frozen}))
    }
    await f.pg.query("update users set is_active=false where tenant_id=$1 and id=$2",[tenantId,f.cashier])
    await f.pg.query("update pos_offline_devices set revoked_at=now(),revocation_reason='retired',revoked_by=enrolled_by where tenant_id=$1 and id=$2",[f.scope.tenantId,f.deviceId])
@@ -91,6 +106,8 @@ it('reviews ten protected cash preparations on a retired device without granting
      const {challengeId,challenge:value}=await issue.json()
      return {...body,items,challengeId,challenge:value,deviceProof:f.proof(canonical({challenge:value,purpose,requestDigest}))}
    }
+   const refused=await call(POST,await prepare(invalid))
+   expect([refused.status,await refused.json()]).toEqual([403,{error:'INVALID_PROOF'}])
    const res=await call(POST,await prepare(boxes))
    expect(res.status).toBe(202)
    const {receipts}=await res.json()
@@ -98,12 +115,17 @@ it('reviews ten protected cash preparations on a retired device without granting
    const reviews=await f.pg.query<{id:string,chain_digest:string}>("select id,chain_digest from pos_offline_reviews where tenant_id=$1 and category='quarantine'",[tenantId])
    expect(reviews.rows).toHaveLength(10)
    login(f.colleague,tenantId,'manager')
+   const binding=jest.spyOn(devices,'locked')
    for(const review of reviews.rows){
      const decision={decisionId:crypto.randomUUID(),chainDigest:review.chain_digest,expectedReviewVersion:'1',reason:'Physical collection verified'}
      const response=await call(approve,decision,{reviewId:review.id})
      expect([response.status,(await response.json()).remainingAmount]).toEqual([200,'0.000'])
      expect((await call(approve,{...decision,decisionId:crypto.randomUUID()},{reviewId:review.id})).status).toBe(409)
    }
+   const checks=binding.mock.calls.length
+   binding.mockRestore()
+   expect(checks).toBe(0)
+   expect((await f.pg.query("select id from pos_offline_reviews where tenant_id=$1 and resolved_by=$2 and state='resolved'",[tenantId,f.colleague])).rows).toHaveLength(10)
    expect((await f.pg.query('select id from sales where tenant_id=$1 and created_by=$2',[tenantId,f.cashier])).rows).toHaveLength(10)
    expect((await f.pg.query('select id from sales where tenant_id=$1',[f.b.tenantId])).rows).toHaveLength(0)
    const pending=await (await call(status,await prepare(receipts,'quarantine_ack'))).json()

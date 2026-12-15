@@ -1,16 +1,31 @@
 import {and,eq,inArray,isNull,sql,asc} from 'drizzle-orm'
-import {posOfflineActions,restaurantOrders,posOpeningEntries} from '@/lib/db/schema'
+import {posOfflineActions,posOfflineReviews,restaurantOrders,posOpeningEntries} from '@/lib/db/schema'
 import {requireBranchAccess} from '@/lib/branches/scope'
 import type {TenantDb} from '@/lib/db/tenant-context'
 import type {PreparedCommand} from '@/lib/validation/schemas/offline-pos'
 import {refuse} from '../restaurant-bill'
 
 export async function lockCashIdentity(db:TenantDb,tenantId:string,clientOrderId:string){
- await db.execute(sql`select pg_advisory_xact_lock(hashtextextended(${tenantId+':offline-cash:'+clientOrderId},0))`)
+ await db.execute(sql`select pg_advisory_xact_lock(hashtextextended(${tenantId.toLowerCase()+':offline-cash:'+clientOrderId.toLowerCase()},0))`)
+}
+// Take every affected bill identity in stable order before locking any device
+// or business row. A bill can reference a different originating installation.
+export async function lockCashIdentities(db:TenantDb,tenantId:string,ids:string[]){
+ for(const id of [...new Set(ids.map(id=>id.toLowerCase()))].sort())await lockCashIdentity(db,tenantId,id)
+}
+// Discover the immutable bill key without taking a row lock. Callers re-read
+// and validate the review revision FOR UPDATE after acquiring the bill lock.
+export async function lockReviewIdentity(db:TenantDb,tenantId:string,reviewId:string){
+ const [bill]=await db.select({key:posOfflineActions.clientOrderId}).from(posOfflineReviews)
+   .innerJoin(posOfflineActions,and(eq(posOfflineActions.tenantId,tenantId),
+     eq(posOfflineActions.branchId,posOfflineReviews.branchId),eq(posOfflineActions.id,posOfflineReviews.actionId)))
+   .where(and(eq(posOfflineReviews.tenantId,tenantId),eq(posOfflineReviews.id,reviewId)))
+ if(!bill)return false
+ await lockCashIdentity(db,tenantId,bill.key)
+ return true
 }
 // Caller already authenticated the branch of the installation, including protected intake.
 export async function bindCashGuard(db:TenantDb,tenantId:string,branchId:string,clientOrderId:string){
- await lockCashIdentity(db,tenantId,clientOrderId)
  const [row]=await db.select().from(posOfflineActions).where(and(eq(posOfflineActions.tenantId,tenantId),
    eq(posOfflineActions.branchId,branchId),eq(posOfflineActions.clientOrderId,clientOrderId),eq(posOfflineActions.operation,'sale.create'),
    inArray(posOfflineActions.state,['prepared_uncertain','conflict','quarantined']))).orderBy(asc(posOfflineActions.receivedAt)).limit(1)

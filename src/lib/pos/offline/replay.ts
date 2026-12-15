@@ -46,6 +46,25 @@ export function verifyOriginal(d:Device,command:PreparedCommand){
 }
 type EvidenceContext=Pick<Context,'db'|'userId'|'tenantId'>
 type Row=typeof posOfflineActions.$inferSelect
+// Replay and sealed intake authenticate the submitting key before reserve.
+// The history trigger makes the accepted body immutable. Review uses its
+// tenant-scoped provenance without consulting the register's current state.
+export function archivedCommand(row:Row){
+ const cmd=row.requestBody as PreparedCommand
+ const {commandDigest,deviceProof,frozen,collection,...original}=cmd
+ const {scope}=cmd
+ if(!deviceProof||cmd.actionId!==row.id||cmd.operation!==row.operation||cmd.clientOrderId!==row.clientOrderId||
+    cmd.grantId!==row.grantId||scope.tenantId!==row.tenantId||scope.branchId!==row.branchId||
+    scope.posProfileId!==row.posProfileId||scope.openingId!==row.posOpeningEntryId||scope.warehouseId!==row.warehouseId||
+    scope.userId!==row.userId||scope.membershipId!==row.membershipId||commandDigest!==row.commandDigest||
+    digest(canonical(original))!==commandDigest||collection&&cmd.operation!=='sale.create')return fail(409,'COMMAND_CHANGED')
+ if(cmd.operation==='kitchen.send'||cmd.operation==='sale.create'&&cmd.body.automatic){
+   if(!frozen)return fail(409,'HANDOFF_REQUIRED')
+   frozenEvidence(cmd)
+ }
+ return cmd
+}
+
 export function outcome(row:Row,replayed=false){
  return {actionId:row.id,deviceSequence:String(row.deviceSequence),outcome:replayed&&row.state==='confirmed'?'replayed':row.state,
    restaurantOrderId:row.restaurantOrderId,saleId:row.saleId??undefined,updatedAt:(row.result as {restaurantOrderUpdatedAt?:string}|null)?.restaurantOrderUpdatedAt??(row.result as {updatedAt?:string}|null)?.updatedAt,reason:row.reasonCode}
@@ -54,7 +73,7 @@ export const actionWhere=(c:EvidenceContext,id:string)=>and(eq(posOfflineActions
 
 export async function reserve(c:EvidenceContext,d:Device,command:PreparedCommand){
  const {scope,actionId,idempotencyKey,commandDigest,operation,clientOrderId,baseVersion,capturedAt,snapshotId,origin,grantId,dependsOn}=command
- if(operation==='order.create'||operation==='sale.create')await lockCashIdentity(c.db,c.tenantId,clientOrderId)
+ if(operation==='kitchen.send'||operation==='sale.create'&&command.body.automatic)verifyFreeze(d,command)
  const deviceSequence=Number(command.deviceSequence)
  const {tenantId,db}=c
  const [existing]=await db.select().from(posOfflineActions).where(and(eq(posOfflineActions.tenantId,tenantId),
@@ -113,16 +132,16 @@ export async function resolveDependent(c:EvidenceContext,row:Row,parentId:string
 
 export async function replay(c:Context,command:PreparedCommand,releaseExpired=false){
  const {db,tenantId,userId}=c
- const d=await locked(c,command.deviceId)
  sellingAccess(c)
+ await lockCashIdentity(db,tenantId,command.clientOrderId)
+ const d=await locked(c,command.deviceId)
  requireBranchAccess(scopeOf(c.session),d.branchId)
- await profile(c,d.branchId,d.posProfileId,true)
  verifyOriginal(d,command)
+ await profile(c,d.branchId,d.posProfileId,true)
  if(d.storageGap||userId!==command.scope.userId||command.scope.membershipId!==c.membershipId) return fail()
  const [grant]=await db.select().from(grants).where(and(eq(grants.tenantId,tenantId),eq(grants.id,command.grantId),
    eq(grants.branchId,d.branchId),eq(grants.userId,userId),eq(grants.deviceId,d.id),eq(grants.grantVersion,d.grantVersion),isNull(grants.revokedAt)))
  if(!grant||grant.membershipId!==c.membershipId||!(grant.permissions as string[]).includes(command.operation))return fail()
- if(command.operation==='kitchen.send'||command.operation==='sale.create'&&command.body.automatic)verifyFreeze(d,command)
  const reserved=await reserve(c,d,command)
  if(command.frozen&&reserved.replayed&&canonical((reserved.row.requestBody as PreparedCommand).frozen??null)!==canonical(command.frozen))return fail(409,'COMMAND_CHANGED')
  const {row}=reserved
@@ -216,6 +235,10 @@ export async function isPrepared(request:Request){
 }
 
 export function verifyFreeze(device:Device,command:PreparedCommand){
+ const proof=frozenEvidence(command)
+ signature(device,proof.evidenceDigest,proof.deviceSignature)
+}
+function frozenEvidence(command:PreparedCommand){
  const parsed=preparedBody.parse(command.operation==='sale.create'?{operation:'kitchen.send',body:command.body.automatic}:command)
  const proof=command.frozen
  if(parsed.operation!=='kitchen.send'||!proof)return fail(409,'HANDOFF_REQUIRED')
@@ -227,7 +250,7 @@ export function verifyFreeze(device:Device,command:PreparedCommand){
     proof.frozenRevision!==last.revision||proof.disposition!==last.disposition||
     digest(canonical(proof.history))!==proof.historyDigest||
     digest(canonical({original,historyDigest:proof.historyDigest}))!==proof.evidenceDigest)return fail(409,'HANDOFF_CHANGED')
- signature(device,proof.evidenceDigest,proof.deviceSignature)
+ return proof
 }
 export async function kitchenWrite(c:Context,command:PreparedCommand,row:Row,id?:string|null,version?:string,reviewed?:{historicalCashier:string}){
  const {db,tenantId}=c

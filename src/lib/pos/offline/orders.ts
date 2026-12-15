@@ -20,6 +20,7 @@ export async function writeOrder(c:Context,input:OrderInput,prices?:{id:string,i
  const {db,userId,tenantId}=c
  const {branchId,openingId,posProfileId,deviceId}=input
  sellingAccess(c)
+ await lockCashIdentity(db,tenantId,input.clientOrderId)
  const d=await locked(c,deviceId)
  const scope=scopeOf(c.session)
  requireBranchAccess(scope,branchId)
@@ -40,7 +41,6 @@ export async function applyOrder(c:Context,input:OrderInput,userId:string,prices
  if(!parsed.success)refuse('Invalid order')
  const cmd=parsed.data
  if(cmd.operation==='kitchen.send'||cmd.operation==='kitchen.handoff')refuse('Kitchen operation requires verified evidence',409)
- if(input.operation==='order.create')await lockCashIdentity(db,tenantId,clientOrderId)
  await lockBranchTableBills(db,tenantId,branchId)
  let order:Bill
  if(cmd.operation==='order.create'){

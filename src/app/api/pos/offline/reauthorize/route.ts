@@ -1,5 +1,6 @@
 import {NextResponse} from 'next/server'
-import {and,eq,isNull,gt} from 'drizzle-orm'
+import {lockCashIdentities} from '@/lib/pos/offline/cash-guard'
+import {and,eq,isNull,gt,inArray} from 'drizzle-orm'
 import {z} from 'zod'
 import {requireBranchAccess} from '@/lib/branches/scope'
 import {validateBody} from '@/lib/validation/helpers'
@@ -17,9 +18,14 @@ export async function POST(request:Request){
    if(!parsed.success)return parsed.response
    const {deviceId,originalGrantId,currentGrantId,actionIds}=parsed.data
    const {db,tenantId,userId}=c
+   sellingAccess(c)
+   const bills=await db.select({id:actions.clientOrderId}).from(actions).where(and(
+     eq(actions.tenantId,tenantId),eq(actions.deviceId,deviceId),
+     eq(actions.grantId,originalGrantId),eq(actions.userId,userId),inArray(actions.id,actionIds)))
+   await lockCashIdentities(db,tenantId,bills.map(b=>b.id))
+   if(bills.length!==new Set(actionIds).size)return fail()
    const d=await locked(c,deviceId)
    const login=fresh(c,d)
-   sellingAccess(c)
    await profile(c,d.branchId,d.posProfileId,true)
    const [current]=await db.select().from(grants).where(and(eq(grants.tenantId,tenantId),eq(grants.id,currentGrantId),
      eq(grants.userId,userId),eq(grants.deviceId,deviceId),eq(grants.branchId,d.branchId),eq(grants.grantVersion,d.grantVersion),

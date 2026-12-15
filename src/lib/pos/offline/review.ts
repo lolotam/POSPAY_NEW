@@ -1,5 +1,5 @@
 import {sales,refunds,posClosingEntries} from '@/lib/db/schema'
-import {lockCashIdentity} from './cash-guard'
+import {lockReviewIdentity} from './cash-guard'
 import {settlement} from './settlement'
 import {AbortWrite} from '@/lib/idempotency'
 import {compareMoneyExact,toDbAmount,subMoney} from '@/lib/money'
@@ -11,8 +11,8 @@ import {posOfflineReviews,posOfflineActions,posOfflineActionEvents,posOpeningEnt
 import {validateBody,validateParams,validateSearchParams} from '@/lib/validation/helpers'
 import {reviewParams,reviewQuery,decision,type PreparedCommand} from '@/lib/validation/schemas/offline-pos'
 import {canonical} from './queue'
-import {actionWhere,resolveDependent,kitchenWrite,verifyFreeze,verifyOriginal} from './replay'
-import {audit,digest,fail,locked,profile,type Context} from './device'
+import {actionWhere,resolveDependent,kitchenWrite,archivedCommand} from './replay'
+import {audit,digest,fail,profile,type Context} from './device'
 import {historical} from './pricing'
 import {applyOrder} from './orders'
 import {assertUnpaid,releaseTable,nextBillVersion} from '../restaurant-bill'
@@ -39,11 +39,7 @@ async function reconcile(authenticatedReviewer:Context,row:Action,approvedDecisi
 }){
  const c=authenticatedReviewer
  const historicalCashier=row.userId
- const cmd=row.requestBody as PreparedCommand
- const device=await locked(c,row.deviceId,true)
- verifyOriginal(device,cmd)
- if(cmd.scope.userId!==historicalCashier||cmd.scope.membershipId!==row.membershipId||cmd.scope.openingId!==row.posOpeningEntryId||
-   cmd.grantId!==row.grantId||cmd.commandDigest!==row.commandDigest||cmd.scope.warehouseId!==row.warehouseId)return fail(409)
+ const cmd=archivedCommand(row)
  const parent=await parentOf(c,row)
  if(!parent)return fail(409,'DEPENDENCY')
  const [opening]=await c.db.select().from(posOpeningEntries).where(and(eq(posOpeningEntries.tenantId,c.tenantId),
@@ -52,11 +48,10 @@ async function reconcile(authenticatedReviewer:Context,row:Action,approvedDecisi
    eq(posOpeningEntries.warehouseId,row.warehouseId))).for('update')
  if(!opening||opening.status!==(approvedDecision.targetOpeningId?'closed':'open'))return fail(409)
  const register=await profile(c,row.branchId,row.posProfileId)
- if(register.activityId!==device.activityId||register.warehouseId!==row.warehouseId)return fail(409)
+ if(register.activityId!==cmd.scope.activityId||register.warehouseId!==row.warehouseId)return fail(409)
  const proof=await historical(c,cmd)
  const version=approvedDecision.expectedUpdatedAt??parent.version
  if(cmd.operation==='kitchen.send'||cmd.operation==='kitchen.handoff'){
-   if(cmd.operation==='kitchen.send')verifyFreeze(device,cmd)
    return kitchenWrite(c,cmd,row,parent.id,version,{historicalCashier})
  }
  return applyOrder(c,{...cmd.scope,openingId:approvedDecision.targetOpeningId??opening.id,
@@ -172,6 +167,7 @@ export async function decide(c:Context,request:Request,params:Record<string,stri
  const {reviewId}=path.data
  const {tenantId,db,userId}=c
  const clause=and(eq(reviews.tenantId,tenantId),eq(reviews.id,reviewId))
+ if(!await lockReviewIdentity(db,tenantId,reviewId))return fail(404)
  const [review]=await db.select().from(reviews).where(clause).for('update')
  if(!review)return fail(404)
  const {branchId,actionId}=review
@@ -181,16 +177,11 @@ export async function decide(c:Context,request:Request,params:Record<string,stri
  const [prior]=await db.select().from(events).where(and(eq(events.tenantId,tenantId),eq(events.decisionId,input.decisionId)))
  if(prior)return prior.decisionHash===hash?NextResponse.json(prior.decisionResult):fail(422)
  if((review.state!=='open'&&!(money&&review.state==='awaiting_money_disposition'))||String(review.revision)!==input.expectedReviewVersion)return fail(409)
- // Serialize against incoming dependencies using the same device-first lock as replay.
- const [owner]=await db.select({id:actions.deviceId}).from(actions).where(actionWhere(c,actionId))
- if(!owner)return fail(404)
- await locked(c,owner.id,true)
  const [row]=await db.select().from(actions).where(actionWhere(c,actionId)).for('update')
  if(!row||row.branchId!==branchId)return fail(404)
  if(row.operation==='sale.create'&&(money||choice==='reject'||choice==='approve'))return financial(c,review,row,input,choice as MoneyChoice,hash)
  if(money||row.operation==='sale.create'||row.operation==='order.complete')return fail(409,'FINANCIAL_REVIEW_REQUIRED')
  if(review.reasonCode==='Shift closed'){
-   await lockCashIdentity(db,tenantId,row.clientOrderId)
    if(await hasProtectedCash(c,row))return fail(409,'FINANCIAL_REVIEW_REQUIRED')
  }
  const cmd=row.requestBody as PreparedCommand
@@ -264,13 +255,8 @@ async function financial(c:Context,review:Review,row:Action,input:MoneyDecision,
  const {db,tenantId,userId}=c
  const {id:reviewId,branchId,actionId}=review
  requireBranchAccess(scopeOf(c.session),branchId)
- const cmd=row.requestBody as PreparedCommand
- const device=await locked(c,row.deviceId,true)
- verifyOriginal(device,cmd)
- if(cmd.frozen)verifyFreeze(device,cmd)
- if(row.operation!=='sale.create'||!row.amount||!row.currency||!review.unresolvedAmount||
-    cmd.scope.userId!==row.userId||cmd.scope.membershipId!==row.membershipId||cmd.scope.openingId!==row.posOpeningEntryId||
-    cmd.grantId!==row.grantId||cmd.commandDigest!==row.commandDigest||cmd.scope.warehouseId!==row.warehouseId)return fail(409)
+ const cmd=archivedCommand(row)
+ if(row.operation!=='sale.create'||!row.amount||!row.currency||!review.unresolvedAmount)return fail(409)
  const {currency}=row
  if(choice!=='reject'&&choice!=='approve'&&(input.actionId!==actionId||input.currency!==currency||!input.evidence||!input.amount||
     compareMoneyExact(input.amount,'0')<=0||compareMoneyExact(input.amount,review.unresolvedAmount)>0))return fail(409)

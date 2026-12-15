@@ -20,7 +20,8 @@ it('limits ceremonies per trusted client IP and removes only expired challenges'
  }finally{await f.pg.close()}
 },120000)
 
-import {commands} from '@/lib/db/test-support/offline-commands'
+import * as rateLimit from '@/lib/auth/rate-limit'
+import {commandsFor,commands} from '@/lib/db/test-support/offline-commands'
 import {POST as recovery} from '../pos/offline/quarantine/challenges/route'
 it('charges malformed routing only to the IP and isolates verified recovery identities',async()=>{
  const f=await commands()
@@ -40,3 +41,54 @@ it('charges malformed routing only to the IP and isolates verified recovery iden
    expect((await issue('invalid')).status).toBe(429)
  }finally{await f.pg.close()}
 },120000)
+
+function issueFrom(forwarded:string,deviceId:string,grant:string){
+ return recovery(new Request('https://kitchen-a.test/api/pos/offline/quarantine/challenges',{
+   method:'POST',headers:{host:'kitchen-a.test',origin:'https://kitchen-a.test','Content-Type':'application/json','x-forwarded-for':forwarded},
+   body:JSON.stringify({grant,deviceId,purpose:'quarantine_upload',requestDigest:'a'.repeat(64)})
+ }))
+}
+it('isolates the trusted rightmost IP and retains a verified grant limit across networks',async()=>{
+ const f=await commands()
+ const hops=process.env.TRUSTED_PROXY_HOPS
+ process.env.TRUSTED_PROXY_HOPS='1'
+ try{
+   const other=await commandsFor(f,'1.250',f.server)
+   const a='192.0.2.10', b='192.0.2.20'
+   const send=(ip:string)=>issueFrom(ip,f.deviceId,f.token)
+   expect((await send(b+', '+a)).status).toBe(200)
+   await f.pg.query("update rate_limit_attempts set attempts=599 where category='offline-recovery-ip' and key=$1",[a])
+   expect((await issueFrom('192.0.2.99, '+a,f.deviceId,'invalid')).status).toBe(403)
+   for(let i=1;i<=3;i++){
+     const refused=await issueFrom('198.51.100.'+i+', '+a,f.deviceId,f.token)
+     expect([refused.status,await refused.json()]).toEqual([429,{error:'RATE_LIMITED'}])
+   }
+   const attempts=await f.pg.query("select attempts from rate_limit_attempts where category='offline-recovery-ip' and key=$1",[a])
+   expect(attempts.rows).toEqual([{attempts:601}])
+   expect((await issueFrom(a+', '+b,other.deviceId,other.token)).status).toBe(200)
+   const key=f.hash(f.deviceId+':'+f.grantId)
+   await f.pg.query("update rate_limit_attempts set attempts=120 where category='offline-recovery-grant' and key=$1",[key])
+   expect((await send(b)).status).toBe(429)
+   expect((await send('198.51.100.77')).status).toBe(429)
+   expect((await issueFrom(b,other.deviceId,other.token)).status).toBe(200)
+ }finally{
+   if(hops===undefined)delete process.env.TRUSTED_PROXY_HOPS
+   else process.env.TRUSTED_PROXY_HOPS=hops
+   await f.pg.close()
+ }
+},120000)
+
+it('evicts the oldest denial at 4096 without denying an unrelated address',async()=>{
+ const limit=jest.spyOn(rateLimit,'consumeRateLimitAttempt').mockResolvedValue({limited:true,attempts:601,retryAfterMs:60000})
+ const send=(n:number)=>issueFrom('198.18.'+Math.floor(n/256)+'.'+n%256,'00000000-0000-4000-8000-000000000000','invalid')
+ try{
+   for(let i=0;i<=4096;i++)expect((await send(i)).status).toBe(429)
+   expect(limit).toHaveBeenCalledTimes(4097)
+   expect((await send(4096)).status).toBe(429)
+   expect(limit).toHaveBeenCalledTimes(4097)
+   expect((await send(0)).status).toBe(429)
+   expect(limit).toHaveBeenCalledTimes(4098)
+   limit.mockResolvedValue({limited:false,attempts:1})
+   expect((await send(5000)).status).toBe(403)
+ }finally{limit.mockRestore()}
+},60000)

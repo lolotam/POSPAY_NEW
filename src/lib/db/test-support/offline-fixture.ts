@@ -7,7 +7,7 @@ import { POST as register } from '@/app/api/pos/offline/devices/route'
 
 let mockShared:import('pg').Pool|undefined
 let mockConnect:(()=>Promise<unknown>)|undefined
-export function usePostgres(pool:import('pg').Pool,connect:()=>Promise<unknown>){
+export function configurePostgresFixture(pool:import('pg').Pool,connect:()=>Promise<unknown>){
   mockShared=pool
   mockConnect=connect
 }

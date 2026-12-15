@@ -93,7 +93,9 @@ it.each(['0168_branch_kitchen_output','0169_offline_pos_devices'])('deletes only
         insert into pos_offline_action_events(tenant_id,branch_id,action_id,event_type,actor_user_id,details)
         select tenant_id,branch_id,id,'handoff',user_id,'{"revision":1}' from pos_offline_actions where kitchen_order_id is not null;
       `)
-      offline.push('sales','payments','chart_of_accounts','gl_entries')
+      // Exercise 006's receipt and payment ownership. The independent ledger
+      // lifecycle has its own deletion policy and is outside this fixture.
+      offline.push('sales','payments')
       await pg.exec(`
         insert into pos_offline_actions(id,tenant_id,branch_id,device_id,grant_id,user_id,membership_id,pos_profile_id,pos_opening_entry_id,warehouse_id,
           client_order_id,restaurant_order_id,device_sequence,idempotency_key,operation,origin,command_digest,request_body,depends_on,snapshot_id,captured_at,state,
@@ -108,10 +110,6 @@ it.each(['0168_branch_kitchen_output','0169_offline_pos_devices'])('deletes only
           select tenant_id,branch_id,'INV-'||offline_receipt_no,amount,amount,restaurant_order_id,pos_opening_entry_id,offline_receipt_no from pos_offline_actions where operation='sale.create';
         insert into payments(tenant_id,branch_id,sale_id,pos_opening_entry_id,method,amount)
           select tenant_id,branch_id,id,pos_opening_entry_id,'cash',total from sales where offline_receipt_no is not null;
-        insert into chart_of_accounts(tenant_id,account_number,name,root_type,account_type)
-          select distinct tenant_id,'QA-CASH','Cash','asset'::account_root_type,'cash'::account_type from sales where offline_receipt_no is not null;
-        insert into gl_entries(tenant_id,posting_date,account_id,voucher_type,voucher_id,debit,credit)
-          select s.tenant_id,current_date,c.id,'sale',s.id,1.25,0 from sales s join chart_of_accounts c on c.tenant_id=s.tenant_id and c.account_number='QA-CASH' where s.offline_receipt_no is not null;
         update pos_offline_actions a set sale_id=s.id,state='confirmed',confirmed_at=now() from sales s where a.tenant_id=s.tenant_id and a.offline_receipt_no=s.offline_receipt_no;
         insert into pos_offline_reviews(tenant_id,branch_id,action_id,category,reason_code,state,revision,resolved_by,resolved_at,resolution,resolution_reason,
           original_amount,unresolved_amount,currency,result_sale_id,reconciliation_reference)
