@@ -130,6 +130,7 @@ export const ROLE_PERMISSIONS = {
 
   // HR & Payroll
   manageEmployees: ['owner', 'manager', 'hr_manager'],
+  displayAttendanceQr: ['owner', 'manager', 'hr_manager'],
   // Station 4.13: the staff file of a salon. The owner and the manager of the
   // staff hold it by default; a company may grant it to any other role.
   manageStaffDocuments: ['owner', 'hr_manager'],
@@ -165,7 +166,7 @@ export const PERMISSION_CATEGORIES: Record<string, Permission[]> = {
   'Restaurant': ['manageRestaurantOrders', 'manageTables', 'manageAppointments'],
   'Accounting': ['viewAccounting', 'manageAccounting'],
   'HR & Payroll': [
-    'manageEmployees', 'manageStaffDocuments', 'manageSalaryComponents', 'processPayroll',
+    'manageEmployees', 'displayAttendanceQr', 'manageStaffDocuments', 'manageSalaryComponents', 'processPayroll',
     'viewPayroll', 'viewOwnPaySlips', 'requestAdvance', 'approveAdvances', 'disburseAdvances',
   ],
   'Files & Reports': [
@@ -218,6 +219,7 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   viewAccounting: 'View Accounting',
   manageAccounting: 'Manage Accounting',
   manageEmployees: 'Manage Employees',
+  displayAttendanceQr: 'Display Attendance QR Code',
   manageStaffDocuments: 'Manage Staff Documents',
   manageSalaryComponents: 'Manage Salary Components',
   processPayroll: 'Process Payroll',

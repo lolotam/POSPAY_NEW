@@ -11,7 +11,7 @@ Privileged manager correction is defined separately in [manager-correction.md](.
 
 ## Authorization
 
-Require an authenticated company session, existing active local user, applicable active membership, active employee profile, current branch scope and active salon branch and activity.
+Require an authenticated company session, existing active local user, applicable active membership, active employee profile, current branch scope and an active tenant-owned branch with an active parent activity. Require `isAttendanceEnabledFor(tenant/activity)` (FR-006) for every business type, including replay authorization.
 
 No display, HR-management, cashier or POS assignment permission is required.
 
@@ -167,9 +167,9 @@ Never expose the stored result to another actor.
 2. Resolve the active local actor and applicable membership.
 3. Commit the actor-specific scan allowance.
 4. Start the protected attendance transaction and acquire participating user locks.
-5. Revalidate current identity, employment, branch scope and active salon eligibility.
+5. Revalidate current identity, employment, branch scope, active branch and parent activity, and attendance enablement under FR-006.
 6. Reserve the idempotency key or authorize an existing result.
-7. For a new write, authenticate the challenge.
+7. For a new write, authenticate the challenge and require the exact signed purpose `attendance`.
 8. Verify tenant and intended branch.
 9. Lock branch-window and attendance state in the order defined in `data-model.md` §9.
 10. Obtain current authorized timezone candidates and capture authoritative recording time.

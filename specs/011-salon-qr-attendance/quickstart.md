@@ -1,7 +1,7 @@
 # Quickstart and Verification: Salon 4.7 — QR Attendance
 
 **Station**: 4.7  
-**Migration**: M-47 (number assigned by PM)  
+**Migration**: `0170`  
 **Review tier**: HEAVY  
 **Constitution**: POSPAY_NEW 1.1.1
 
@@ -12,7 +12,7 @@ This document defines implementation verification. No completed execution is cla
 - Existing POSPAY_NEW development environment.
 - Installed project dependencies.
 - Local isolated test environment.
-- Journaled M-47 and schema metadata.
+- Journaled migration `0170` and schema metadata.
 - Ephemeral test signing material generated in memory.
 - Secure browser context and camera-equipped devices.
 - Two independent synthetic tenants.
@@ -41,16 +41,16 @@ Record actual results under `New dependencies` in the implementation PR.
 
 Create tenant A with:
 
-- Active salon and non-salon activities.
+- Active salon and retail activities.
 - Active salon branches A1 and A2.
 - Inactive salon branch.
 - Branch under an inactive activity.
-- Active non-salon branch.
+- Active retail branch A3.
 - Tenant timezone `Asia/Kuwait`.
 - A1 with `branches.timezone = NULL`.
 - A2 with `branches.timezone = 'Asia/Dubai'`.
 
-Create tenant B with independent identities, activities, branches, employees, settings and a distinct valid timezone.
+Create retail tenant B with an active retail activity and branch B1, independent identities, employees, settings and a distinct valid timezone.
 
 | Identity | Configuration |
 |---|---|
@@ -70,7 +70,8 @@ Create tenant B with independent identities, activities, branches, employees, se
 | Employee 8 | Inactive membership |
 | Employee 9 | Active profile without POS assignment |
 | Employee 10 | Active profile and A2 grant only |
-| Tenant B employee | Eligible only in B |
+| Tenant B employee | Active profile, B1 access only, no display permission |
+| Tenant B operator | `displayAttendanceQr` for B1, no employee profile |
 | Tenant B manager | `manageEmployees` only in B |
 
 Include a custom role, explicit grant, explicit denial, ambiguous actor and ambiguous membership.
@@ -86,7 +87,8 @@ Apply the complete journal from an empty PGlite database.
 Verify:
 
 - Four attendance tables.
-- Schema, migration and snapshot agreement.
+- Contiguous journal entries for `0169` (reserved for another station) and `0170`.
+- Agreement between the schema, `drizzle/0170_salon_qr_attendance.sql` and `drizzle/meta/0170_snapshot.json`.
 - Non-null tenant ownership.
 - Composite subject, recorder, branch, attendance and configuration-actor references.
 - ENABLE and FORCE RLS.
@@ -145,8 +147,9 @@ Run schema catalog, index, nullability, application grants, branch-scope and ten
 | Ambiguous identity | Denied without provisioning |
 | Activity grant | Active eligible branches included |
 | Empty scope | No branch actions |
-| Mixed-business tenant | Active salon activity accepted |
-| Non-salon branch | Rejected |
+| Mixed-business tenant A | Employee 3 can use A1, A2 and A3. The salon activity grant for Employee 2 excludes A3. |
+| Retail tenant B | Employee and operator can use B1 within their respective scopes |
+| Inactive branch or parent activity | Excluded even with company scope |
 | Missing cashier assignment | Attendance available |
 | Manager with `manageEmployees` and A1 scope | A1 correction allowed |
 | Manager without profile | Authorized correction allowed |
@@ -157,6 +160,10 @@ Run schema catalog, index, nullability, application grants, branch-scope and ten
 | HR module or permission revoked | Subsequent correction denied |
 
 Verify revocation takes effect in the protected operation after any preceding limiter transaction.
+
+Check that `isAttendanceEnabledFor(tenant/activity)` in `src/lib/attendance/enablement.ts` returns `true` for every business type. Review attendance routes and queries for business-type filters. None are allowed under FR-006.
+
+For every business type, check HR navigation without `salonOnly`. An eligible employee without `displayAttendanceQr` sees personal status only. A display operator without an employee profile sees QR display and configuration only. Verify existing permission overrides and branch scope still apply.
 
 ## 6. Operator Setup and Rotation
 
@@ -215,9 +222,9 @@ Repeat with a manager correction establishing the first window before issuance. 
 
 Test:
 
-- Valid authenticated challenge and exact supported purpose.
+- Valid authenticated challenge with exact purpose `attendance`.
 - Altered tenant, branch, duration and boundaries.
-- Unsupported version or purpose.
+- Unsupported version or purpose, including an otherwise correctly signed B1 `salon-attendance` challenge.
 - Invalid encoding and unexpected fields.
 - Oversized tokens.
 - Unknown and revoked keys.
@@ -262,6 +269,15 @@ Open `/c/<slug>/attendance`.
 6. Verify original start evidence remains unchanged.
 7. Verify the second consumption and QR attribution.
 8. Refresh and verify Clocked Out.
+
+### Retail attendance and two-tenant isolation (PGlite)
+
+1. In retail tenant B, issue a B1 challenge with the authorized operator or seed its issued window for route tests. Clock In as the B employee. Verify one open interval, one QR consumption and the expected ID in personal status.
+2. From tenant A, verify B1 and the B interval are absent from personal status. Attempt to use B1, its QR and its interval ID independently with otherwise valid A requests. Verify A receives no B data. Check that intervals and consumptions in both tenants remain unchanged and the B interval stays open.
+3. In a later window, Clock Out as the B employee with a fresh B1 QR and the expected ID. Verify one closed interval, exactly two QR consumptions and unchanged Clock In evidence. Tenant A sees neither endpoint.
+4. Reverse the tenant roles using A1. Verify the same isolation for branch selection, QR submission and interval closure.
+
+### Additional transition checks
 
 Repeat with different branch, missing ID, stale ID, another employee's ID, no open interval, inaccessible interval, closed branch and revoked grant.
 
@@ -546,7 +562,7 @@ Exercise both sources.
 Run the exact affected paths defined in `tasks.md`.
 
 ```bash
-npx jest --maxWorkers=2 --runTestsByPath src/lib/db/__tests__/attendance-migration.pglite.test.ts src/lib/db/__tests__/attendance-rls.pglite.test.ts
+npx jest --maxWorkers=1 --runTestsByPath src/lib/db/__tests__/attendance-migration.pglite.test.ts src/lib/db/__tests__/attendance-rls.pglite.test.ts
 ```
 
 Repeat for every applicable feature and regression suite before the full run.
@@ -577,7 +593,7 @@ Preserve isolated rerun evidence for load-only failures according to the constit
 | SC-005 | §§9 and 20 recovery |
 | SC-006 | §6 rotation |
 | SC-007 | §§11 and 19 shared timezone and calendar |
-| SC-008 | §§4–5 and 19 isolation |
+| SC-008 | §§4–5, 8 and 19 isolation including retail tenant B |
 | SC-009 | §14 responsive verification |
 | SC-010 | §16 complete deletion |
 | SC-011 | §17 regression |

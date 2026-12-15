@@ -5,6 +5,7 @@ import {
   type CompanyContext,
 } from '@/components/providers/CompanyContextProvider'
 
+let mockPathname = '/c/acme/items'
 const mockUseMyScope = jest.fn()
 const mockHasPermission = jest.fn((permission: string) => mockGrants[permission] === true)
 const mockGrants: Record<string, boolean> = {}
@@ -14,7 +15,7 @@ jest.mock('next/server', () => ({
 }))
 
 jest.mock('next/navigation', () => ({
-  usePathname: () => '/c/acme/items',
+  usePathname: () => mockPathname,
   useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
   useSearchParams: () => new URLSearchParams(),
 }))
@@ -60,6 +61,7 @@ jest.mock('@/hooks/useEffectivePermissions', () => ({
   }),
 }))
 
+import { ModuleSidebar } from '@/components/layout/ModuleSidebar'
 import { Navbar } from '@/components/layout/Navbar'
 
 const COMPANY: CompanyContext = {
@@ -94,6 +96,33 @@ describe('the tab of the staff file in the Navbar (station 4.13, P3-4)', () => {
   function openSwitcher(): void {
     fireEvent.click(screen.getByLabelText('Open app switcher'))
   }
+
+  it('shares one permission lookup between the HR sidebar and tab, and never starts it on inventory', async () => {
+    const original = global.fetch
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true, json: async () => ({ personal: true, display: false, correction: false }),
+    })
+    try {
+      const inventory = renderNavbar()
+      expect(global.fetch).not.toHaveBeenCalled()
+      inventory.unmount()
+      mockPathname = '/c/acme/attendance'
+      renderWithIntl(
+        <CompanyContextProvider value={COMPANY}>
+          <Navbar tenantName="Acme Salon" userEmail="tech@acme.test" companySlug="acme" />
+          <ModuleSidebar companySlug="acme" />
+        </CompanyContextProvider>,
+      )
+      const links = await screen.findAllByText('My Attendance')
+      expect(links[0].closest('a')).toHaveAttribute('href', '/c/acme/attendance')
+      openSwitcher()
+      expect(screen.getByRole('link', { name: 'HR' })).toHaveAttribute('href', '/c/acme/attendance')
+      expect(global.fetch).toHaveBeenCalledTimes(1)
+    } finally {
+      global.fetch = original
+      mockPathname = '/c/acme/items'
+    }
+  })
 
   it('hides the entry of the HR module without the effective permission', () => {
     renderNavbar()

@@ -14,6 +14,7 @@ export function isServiceCapable(businessType?: string): boolean {
 }
 
 export interface SidebarItem {
+  attendance?: keyof AttendanceNavigation
   href: string
   label: string
   icon: string
@@ -174,6 +175,7 @@ const ROUTE_MODULE_MAP: [string, string][] = [
 
   // HR
   ['/hr/employees', 'hr'],
+  ['/attendance', 'hr'],
   // Station 4.13: the staff file of the salon.
   ['/hr/staff-documents', 'hr'],
   ['/hr/salary-components', 'hr'],
@@ -684,6 +686,14 @@ const MODULE_SIDEBARS: Record<string, SidebarSection[]> = {
 
   hr: [
     {
+      title: 'Attendance',
+      items: [
+        { href: '/attendance', label: 'My Attendance', icon: 'Clock', attendance: 'personal' },
+        { href: '/attendance/display', label: 'Attendance QR', icon: 'Calendar', attendance: 'display', permission: 'displayAttendanceQr' },
+        { href: '/attendance/manager-correction', label: 'Attendance Correction', icon: 'CalendarCheck', attendance: 'correction', permission: 'manageEmployees' },
+      ],
+    },
+    {
       title: 'Staff File',
       items: [
         { href: '/hr/staff-documents', label: 'Staff File', icon: 'FolderLock', salonOnly: true, permission: 'manageStaffDocuments' },
@@ -876,6 +886,8 @@ const LABEL_OVERRIDES: Record<string, string> = {
   'Sales Invoices': 'sales',
 }
 
+export type AttendanceNavigation = { personal: boolean; display: boolean; correction: boolean }
+
 /**
  * The branch scope of the person, as the client knows it (station 1.9c, part
  * C, R-C3). `null` and `undefined` mean "not known yet" (still loading, or
@@ -884,7 +896,7 @@ const LABEL_OVERRIDES: Record<string, string> = {
  * unknown, and a caller that does not pass a scope offers nothing company-only
  * either.
  */
-export type NavScope = { mode: 'company' | 'scoped' } | null | undefined
+export type NavScope = { mode: 'company' | 'scoped'; attendance?: AttendanceNavigation } | null | undefined
 
 /**
  * The effective permission of the company, read by the shell.
@@ -936,6 +948,7 @@ export function isModuleTabVisible(
   if (tab.autoServiceOnly && businessType !== 'auto_service') return false
   if (tab.dealershipOnly && businessType !== 'dealership') return false
   if (tab.restaurantOnly && businessType !== 'restaurant') return false
+  if (tab.key === 'hr' && scope?.attendance && Object.values(scope.attendance).some(Boolean)) return true
   if (tab.permission && role && !hasModulePermission(role, tab, effective)) return false
   if (isModuleEnabled && role && !isModuleEnabled(tab.key, role)) return false
 
@@ -1010,6 +1023,11 @@ export function getModuleTabHref(
   // SAME effective permissions as the visibility of the tab.
   effective?: EffectivePermissionResolver
 ): string | null {
+  if (tab.key === 'hr' && scope?.attendance && Object.values(scope.attendance).some(Boolean)) {
+    if (isCompanyScope(scope) && role && hasModulePermission(role, tab, effective) &&
+      (!isModuleEnabled || isModuleEnabled(tab.key, role))) return tab.href
+    return getModuleSidebar(tab.key, businessType, role, isModuleEnabled, scope, effective)[0]?.items[0]?.href ?? null
+  }
   if (isCompanyScope(scope) || !isCompanyOnlyItem(tab.href)) return tab.href
 
   const first = getModuleSidebar(
@@ -1039,7 +1057,8 @@ export function getModuleSidebar(
   effective?: EffectivePermissionResolver
 ): SidebarSection[] {
   // If module access check is provided and module is disabled, return empty
-  if (isModuleEnabled && role && !isModuleEnabled(moduleKey, role)) {
+  const disabled = isModuleEnabled && role && !isModuleEnabled(moduleKey, role)
+  if (disabled && (moduleKey !== 'hr' || !scope?.attendance)) {
     return []
   }
   const sections = MODULE_SIDEBARS[moduleKey]
@@ -1048,6 +1067,8 @@ export function getModuleSidebar(
   // A role that opens the module without its own permission sees a restricted
   // view of it: the entries the opening permission governs, and nothing else.
   const restrictedPermissions = restrictedEntryPermissions(moduleKey, role, effective)
+  const attendanceOnly = moduleKey === 'hr' && scope?.attendance && role &&
+    !hasModulePermission(role, MODULE_TABS.find(tab => tab.key === 'hr')!, effective)
 
   const isAutoServiceCapable = isServiceCapable(businessType)
   const isSupermarket = businessType === 'supermarket'
@@ -1061,6 +1082,10 @@ export function getModuleSidebar(
       ...section,
       items: section.items
         .filter((item) => {
+          // These flags already include current identity, active branches and
+          // independent server permission decisions, including custom roles.
+          if (item.attendance) return !!scope?.attendance?.[item.attendance]
+          if (disabled || attendanceOnly) return false
           if (item.autoServiceOnly && !isAutoServiceCapable) return false
           if (item.supermarketOnly && !isSupermarket) return false
           if (item.restaurantOnly && !isRestaurant) return false

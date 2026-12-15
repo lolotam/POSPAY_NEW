@@ -27,7 +27,7 @@ Require on every request:
 - Active, unambiguous membership for an account-backed recorder.
 - Fresh `manageEmployees` decision using `src/lib/auth/require-fresh-permission.ts`.
 - Successfully resolved station 1.9 scope.
-- Current access to the requested active branch of an active salon activity.
+- Current access to each offered or selected active branch of an active parent activity in the current tenant. Require `isAttendanceEnabledFor(tenant/activity)` (FR-006) for selection, writes and replay across all business types.
 
 Require for every selected employee:
 
@@ -72,7 +72,7 @@ Client-supplied timezone, calendar date and device settings cannot determine aut
 
 | Query | Purpose |
 |---|---|
-| No parameters | Return authorized active salon branches |
+| No parameters | Return authorized active branches with attendance enabled under FR-006 |
 | `branchId` | Return eligible employees for that authorized branch |
 | `branchId` and `employeeUserId` | Return permitted action and applicable expected interval ID |
 
@@ -336,7 +336,7 @@ Cache-Control: private, no-store
 3. Commit the independent recorder-specific correction allowance.
 4. Enter the authenticated tenant transaction.
 5. Lock participating user rows in deterministic order, including the subject.
-6. Revalidate recorder identity, membership, `manageEmployees`, branch scope, employee eligibility and salon hierarchy.
+6. Revalidate recorder identity, membership, `manageEmployees`, branch scope, employee eligibility, active branch and parent activity, and attendance enablement under FR-006.
 7. Reserve the key or authorize a completed result through station 1.10.
 8. For new writes, lock applicable settings and attendance state.
 9. Obtain current authorized branch and tenant timezone candidates.

@@ -65,6 +65,7 @@ const NON_STORAGE_COLUMNS: Record<string, string> = {
   'staff_document_reminders.message_key': 'the key of the translated message, not the key of an object',
   'system_settings.key': 'the key of a setting of the platform',
   'rate_limit_attempts.key': 'the key of the attempt of the rate limit',
+  'attendance_window_consumptions.signing_key_id': 'the kid of the attendance QR signing key, not a key of the bucket',
   'admin_rate_limits.bucket_key': 'the bucket of the rate limit',
   'workspace_configs.workspace_key': 'the key of the workspace',
   'modes_of_payment.method_key': 'the key of the method of payment',

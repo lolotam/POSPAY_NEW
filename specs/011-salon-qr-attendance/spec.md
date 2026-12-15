@@ -3,14 +3,14 @@
 **Feature Branch**: `feat/salon-4-7`  
 **Created**: 2026-12-13  
 **Status**: Clarified, manager correction approved, awaiting implementation  
-**Station**: 4.7 — Salon QR attendance  
-**Migration**: M-47 (number assigned by PM)  
+**Station**: 4.7 — QR attendance for all business types  
+**Migration**: `0170`  
 **Review tier**: HEAVY  
 **Constitution**: POSPAY_NEW 1.1.1
 
 ## Objective
 
-Staff clock in and out by scanning a rotating, signed QR challenge displayed at an authorized salon branch.
+Staff clock in and out by scanning a rotating, signed QR challenge displayed at an authorized branch. Every business type with employees can use attendance.
 
 When scanning is unavailable, an authorized manager can record a missing attendance action for another eligible employee with a mandatory reason.
 
@@ -93,6 +93,18 @@ Apply the resolved timezone consistently to:
 
 Previously persisted endpoint evidence remains immutable when timezone settings subsequently change.
 
+### Session 2026-12-14 — PM migration assignment and punch policy
+
+- The PM assigned `0170` to station 4.7. Migration `0169` is reserved for another station. Never renumber `0170` after merge.
+- QR Clock In, QR Clock Out and manager correction POST must use the same `validatePunch(ctx)` policy. Routes must not repeat its checks.
+- Station 4.8 adds its geofence rule to `validatePunch` without changing routes. FR-054 remains in force throughout 4.7.
+
+### Session 2026-12-14 — owner decision on business types
+
+- Station 4.7 covers every business type with employees, including mixed-business companies. Only `isAttendanceEnabledFor(tenant/activity)` in `src/lib/attendance/enablement.ts` decides enablement. It returns `true` for every business type in 4.7. The future module control station will use this helper for a per-company toggle. Migration `0170` stays unchanged.
+- Put personal status and QR display/configuration under HR for all business types. Neither entry uses `salonOnly`. Existing permissions and employee eligibility still apply.
+- Use the signed purpose `attendance`. No production tokens have been issued, so the B1 purpose `salon-attendance` needs no compatibility period.
+
 ### Implementation choices
 
 | Choice | Selected behavior |
@@ -120,7 +132,7 @@ A correction creates a missing endpoint. It cannot modify or delete an existing 
 
 ## User Scenarios & Testing
 
-### User Story 1 — Clock in at the salon branch (Priority: P1)
+### User Story 1 — Clock in at an authorized branch (Priority: P1)
 
 An eligible employee signs in, opens attendance, confirms an authorized branch, chooses Clock In and scans the displayed QR.
 
@@ -128,13 +140,13 @@ The employee sees the confirmed branch and recorded local date and time.
 
 **Why this priority**: Reliable attendance is the primary purpose of this station.
 
-**Independent Test**: Seed an eligible employee, active salon branch and current issued QR window. Complete Clock In without a POS profile, cashier shift, sale or payroll operation. Verify one open interval and one QR consumption.
+**Independent Test**: Seed an eligible employee, active retail branch with attendance enabled and current issued QR window. Complete Clock In without a POS profile, cashier shift, sale or payroll operation. Verify one open interval and one QR consumption.
 
 **Acceptance Scenarios**
 
 1. Eligible staff without an open interval can scan a current authorized QR and open exactly one interval.
 2. Two eligible employees scanning the same QR receive independent records.
-3. An activity grant covers eligible branches belonging to that active salon activity.
+3. An activity grant covers its eligible branches when the parent activity is active and attendance is enabled, regardless of business type.
 4. A second Clock In leaves an existing open interval unchanged.
 5. Attendance succeeds without a cashier assignment or POS shift.
 6. Native QR detection succeeds without loading `jsqr`.
@@ -164,6 +176,7 @@ The system closes the expected interval once and preserves its original start ev
 7. A QR Clock Out can close a manually opened interval while preserving its original attribution.
 8. A timezone change between endpoints affects only the newly recorded endpoint.
 9. QR validity remains governed by the authenticated submission window across local midnight.
+10. In a retail tenant, the employee clocks in and then clocks out at the same branch in a later window. One closed interval has two QR consumptions. Another tenant cannot see or close it.
 
 ### User Story 3 — Display and configure the rotating branch QR (Priority: P1)
 
@@ -177,7 +190,7 @@ The display shows branch identity, challenge and remaining validity. Configurati
 
 **Acceptance Scenarios**
 
-1. Only active authorized salon branches are offered.
+1. The operator sees authorized branches of any business type, including retail, when the branch and its parent activity are active and attendance is enabled.
 2. Expired challenges disappear before replacements are presented.
 3. Changing branches clears the previous QR and discards stale responses.
 4. Revoked permission, invalid membership, inactive branch or expired session stops subsequent issuance.
@@ -187,6 +200,7 @@ The display shows branch identity, challenge and remaining validity. Configurati
 8. Existing issued windows remain valid after configuration changes.
 9. Concurrent displays receive the same branch window.
 10. Presentation reveals no employee information or unrelated management controls.
+11. In a retail company, an operator with `displayAttendanceQr` can open QR display and configuration from HR without an employee profile. An employee without this permission cannot.
 
 ### User Story 4 — Recover safely from interrupted or repeated scans (Priority: P2)
 
@@ -226,6 +240,7 @@ An employee checks current status and the latest authorized attendance action.
 6. An unresolved scope fails closed.
 7. Historical local evidence survives timezone and presentation preference changes.
 8. A manager-recorded endpoint appears in authorized personal status without exposing manager identity or correction reason.
+9. Eligible employees of any business type can open personal status from HR without display, HR management or payroll permissions.
 
 ### User Story 6 — Record missing attendance for an employee (Priority: P2)
 
@@ -235,7 +250,7 @@ A manager holding `manageEmployees` for the branch selects the eligible employee
 
 **Why this priority**: Camera failure must not cause attendance loss or introduce employee-controlled alternative entry.
 
-**Independent Test**: Seed an eligible employee, authorized manager and active salon branch without starting a QR display. Record a manual Clock In. In a later submission window, record a manual Clock Out. Verify one completed interval, two immutable manual endpoints and two transactional activity-log entries.
+**Independent Test**: Seed an eligible employee, authorized manager and active branch with attendance enabled without starting a QR display. Record a manual Clock In. In a later submission window, record a manual Clock Out. Verify one completed interval, two immutable manual endpoints and two transactional activity-log entries.
 
 **Acceptance Scenarios**
 
@@ -309,12 +324,12 @@ A manager holding `manageEmployees` for the branch selects the eligible employee
 
 ### Eligibility, identity and branch scope
 
-- **FR-001**: Support active salon branches of active salon activities, including mixed-business tenants.
+- **FR-001**: Support attendance for every business type with employees, including mixed-business tenants.
 - **FR-002**: Require an authenticated company session, existing active local user and active membership for account-backed sessions.
 - **FR-003**: Derive personal attendance exclusively from authenticated identity. Only dedicated manager correction may select another subject. Never provision or link employees.
 - **FR-004**: Require an existing active `employee_profiles` row for every attendance subject and personal attendance read.
 - **FR-005**: Apply current station 1.9 company, activity and direct branch scope. Fail closed when authorization cannot be resolved.
-- **FR-006**: Independently verify tenant ownership, active branch, active parent activity and salon business type.
+- **FR-006**: Independently verify tenant ownership, active branch and active parent activity. Check attendance enablement only through `isAttendanceEnabledFor(tenant/activity)` in `src/lib/attendance/enablement.ts` for branch selection, reads, writes and replay authorization. It returns `true` for all business types in 4.7. No attendance route or query may hard-code `businessType = 'salon'` or any business-type filter.
 - **FR-007**: Require fresh `displayAttendanceQr` permission for issuance and configuration. Seed `owner`, `manager` and `hr_manager`. Preserve company and custom-role overrides and owner semantics.
 - **FR-008**: Display access grants no employee-management, payroll or colleague attendance access.
 - **FR-009**: Attendance works independently of POS profiles, warehouse assignments, cashier permissions and POS shifts.
@@ -323,7 +338,7 @@ A manager holding `manageEmployees` for the branch selects the eligible employee
 
 - **FR-010**: An authorized operator can present branch name, branch code, current QR and remaining validity.
 - **FR-011**: Automatically rotate aligned windows using exactly 30, 45 or 60 seconds, default 30. Support tenant defaults and authorized branch overrides. Changes apply to subsequent windows.
-- **FR-012**: Authenticate version, purpose, signing-key identity, tenant, branch, start, end and effective window length.
+- **FR-012**: Authenticate version, exact purpose `attendance`, signing-key identity, tenant, branch, start, end and effective window length.
 - **FR-013**: Use dedicated server-only attendance signing material.
 - **FR-014**: Accept new personal QR actions only for authentic challenges matching the current tenant, confirmed branch and established branch window.
 - **FR-015**: Apply `window_start <= server_now < window_end` without additional grace windows. Device time and local calendar boundaries cannot extend or reset a window.
@@ -358,7 +373,7 @@ A manager holding `manageEmployees` for the branch selects the eligible employee
 
 ### Staff experience and privacy
 
-- **FR-038**: Provide personal status, eligible branches, permitted actions and latest authorized successful action from either source.
+- **FR-038**: Provide personal status, eligible branches, permitted actions and latest authorized successful action from either source. Under HR for every business type, show personal status to eligible employees and QR display/configuration to `displayAttendanceQr` holders within scope. Neither entry uses `salonOnly`.
 - **FR-039**: Confirm action, branch and effective local timestamp. Identify recovered results separately from newly committed actions.
 - **FR-040**: Translate loading, camera, decoder, invalid QR, expiry, branch, access, duplicate attendance, missing attendance, consumed window, throttling, offline, uncertain outcome, assistance, correction validation and service failure states.
 - **FR-041**: Require online confirmation. Never queue attendance actions, backdate employee QR actions or indicate success before confirmation.
@@ -390,7 +405,7 @@ A manager holding `manageEmployees` for the branch selects the eligible employee
 
 ### Manager correction
 
-- **FR-061**: Provide a dedicated manager correction operation and scoped selection interface. Require fresh `manageEmployees` permission and current station 1.9 access to the selected active salon branch for reads, writes and replay disclosure.
+- **FR-061**: Provide a dedicated manager correction operation and scoped selection interface. Require fresh `manageEmployees` permission and current station 1.9 access to the selected active branch with attendance enabled under FR-006 for reads, writes and replay disclosure.
 - **FR-062**: Require another existing active tenant user with an active employee profile, applicable active membership and current authorization to work at the selected branch. Reject self-correction and cross-tenant, unavailable or ambiguous targets.
 - **FR-063**: Require explicit action, branch, employee and trimmed reason of 1–500 Unicode code points. Clock Out additionally requires the expected attendance ID. Reject unknown fields and caller-supplied source, recorder or tenant identity.
 - **FR-064**: Capture authoritative database recording time after blocking locks. Accept an optional effective instant only when it is no later than recording time and belongs to the same Gregorian business date as recording time in the timezone resolved under FR-027. Require append-only chronological order. Reject every earlier business date, including requests delayed across midnight. Do not use a rolling 24-hour allowance.
@@ -403,7 +418,7 @@ A manager holding `manageEmployees` for the branch selects the eligible employee
 
 - **Company user** — existing tenant-local actor or attendance subject.
 - **Employee profile** — existing employment eligibility.
-- **Activity and branch** — existing salon activity and operational site.
+- **Activity and branch** — existing parent activity and operational site of any business type.
 - **Branch scope** — current company, activity or branch authorization.
 - **Attendance record** — one open or completed interval with endpoint evidence.
 - **Personal window consumption** — one immutable QR or manual action with independent attribution and shared submission-window protection.
@@ -423,7 +438,7 @@ A manager holding `manageEmployees` for the branch selects the eligible employee
 | SC-005 | All tested authorized identical retries of retained committed operations recover the original result without another transition. |
 | SC-006 | Twenty consecutive automatic rotations at each supported duration produce no accepted expired challenge or overlapping branch window. |
 | SC-007 | All tested branch overrides, tenant fallbacks, differing branch and tenant dates, midnight boundaries, timezone changes, daylight-saving transitions and incorrect device clocks preserve expected endpoint evidence for both sources. |
-| SC-008 | Two-tenant persistence tests produce zero unauthorized reads, writes, references, replays or deletions. |
+| SC-008 | Two-tenant PGlite tests including a retail tenant produce zero unauthorized reads, writes, references, replays or deletions. |
 | SC-009 | Every changed screen passes all eight viewport and language-direction combinations with translated states. |
 | SC-010 | Complete authorized deletion removes target attendance data with normal triggers enabled and preserves the surviving tenant. |
 | SC-011 | Attendance produces zero changes to cashier shifts, sales, refunds, cash balances, commissions, payroll or leave balances. |
@@ -491,7 +506,7 @@ Apply POSPAY_NEW 1.1.1 Principles I–VII.
 
 - Require two-tenant PGlite persistence coverage.
 - Permit disposable local PostgreSQL only for genuine concurrency races.
-- Apply M-47 with PM-assigned numbering, contiguous journal, increasing `when`, applicable snapshot and clean schema generation.
+- Apply `0170` with PM-assigned numbering, contiguous journal, increasing `when`, applicable snapshot and clean schema generation.
 - Follow ui-sdk and installed Next.js documentation before implementation.
 - Require targeted Jest execution and the complete constitutional gates.
 - Follow HEAVY independent review requirements.

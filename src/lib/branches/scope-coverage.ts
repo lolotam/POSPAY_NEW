@@ -33,6 +33,9 @@
  */
 export const BRANCH_STAMPED_TABLES: readonly string[] = [
   'appointments',
+  'attendanceQrSettings',
+  'attendanceRecords',
+  'attendanceWindowConsumptions',
   'dayEndSessions',
   'heldSales',
   'payments',
@@ -81,6 +84,9 @@ export const RLS_BRANCH_TABLES: readonly string[] = [
  * `RLS_BRANCH_TABLES` they equal `BRANCH_STAMPED_TABLES`.
  */
 export const NON_RLS_BRANCH_TABLES: Readonly<Record<string, string>> = {
+  attendanceQrSettings: 'Tenant defaults are shared. Branch coordination and overrides require fresh branch access.',
+  attendanceRecords: 'Personal history and the single open interval span branches. Corrections check both people at the selected branch.',
+  attendanceWindowConsumptions: 'Personal endpoint history spans branches. New evidence follows the authorized interval and submission window.',
   posProfiles: 'Joined for register names from sales and shifts of in-scope rows after a register moved branch; protected by F and D in part i.',
   stockMovements: 'Ledger whose balance aggregations and cross-branch transfer/return/receive transactions read movements across branches inside one transaction; protected by F in part i (OD-2).',
   warehouses: 'Joined across 39 routes for transfer destinations, purchase receipts and POS profiles; hiding rows would turn joins into NULLs; protected by W and F in part i.',
@@ -295,6 +301,11 @@ export const BRANCH_CHILD_TABLES: readonly string[] = [
  * itself names no `branchFilter`.
  */
 export const SCOPE_AWARE_LIBRARIES: readonly string[] = [
+  '@/lib/attendance/clock',
+  '@/lib/attendance/manager-correction',
+  '@/lib/attendance/settings',
+  '@/lib/attendance/history',
+  '@/lib/attendance/navigation',
   '@/lib/reports/sales',
   '@/lib/reports/inventory',
   '@/lib/reports/business-specific',
@@ -368,6 +379,14 @@ export interface HandlerDisposition {
  * a marker of the kind its disposition requires.
  */
 export const HANDLER_DISPOSITIONS: Readonly<Record<string, HandlerDisposition>> = {
+  'src/app/api/attendance/clock/route.ts#POST': { d: 'B' },
+  'src/app/api/attendance/manager-correction/route.ts#GET': { d: 'F' },
+  'src/app/api/attendance/manager-correction/route.ts#POST': { d: 'B' },
+  'src/app/api/attendance/settings/route.ts#GET': { d: 'F' },
+  'src/app/api/attendance/settings/route.ts#PUT': { d: 'B' },
+  'src/app/api/attendance/display-token/route.ts#POST': { d: 'B' },
+  'src/app/api/my/attendance/route.ts#GET': { d: 'F' },
+  'src/app/api/my/attendance/navigation/route.ts#GET': { d: 'F' },
   'src/app/api/accounting/audit/route.ts#GET': { d: 'C', reason: 'Appendix A has no table row; its closing list and section 3.1 name accounting/audit C (raw SQL over the ledger).' },
   'src/app/api/accounting/dunnings/[id]/route.ts#GET': { d: 'C' },
   'src/app/api/accounting/dunnings/[id]/route.ts#PUT': { d: 'C' },

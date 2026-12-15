@@ -9,6 +9,8 @@
  */
 import { renderToStaticMarkup } from 'react-dom/server'
 import CompanyLayout from '../layout'
+import { attendanceNavigation } from '@/lib/attendance/navigation'
+jest.mock('@/lib/attendance/navigation', () => ({ attendanceNavigation: jest.fn() }))
 import { resolveDateFormat, resolveTimeFormat } from '@/i18n/formatting'
 
 const mockAuth = jest.fn()
@@ -126,6 +128,13 @@ describe('the company layout and the identity of the tenant', () => {
     mockAuth.mockResolvedValue(SESSION)
     loadCompanyTenant.mockResolvedValue(TENANT)
     loadCompanyMembership.mockResolvedValue({ id: 'user-1', role: 'owner' })
+  })
+
+  it.each(['dashboard', 'pos', 'hr', 'attendance'])('renders %s without an attendance lookup', async path => {
+    currentPathname = '/c/acme/' + path
+    await renderCompanyScreen()
+    expect(attendanceNavigation).not.toHaveBeenCalled()
+    expect(companyContextValue).not.toHaveProperty('attendance')
   })
 
   it('reads the tenant of the session and not the slug alone', async () => {

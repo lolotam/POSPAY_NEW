@@ -1,6 +1,6 @@
 # Data Model: Salon 4.7 — QR Attendance
 
-**Migration**: M-47 (number assigned by PM)  
+**Migration**: `0170`  
 **Schema**: `src/lib/db/schema.ts`  
 **Constitution**: POSPAY_NEW 1.1.1
 
@@ -12,7 +12,7 @@
 | `users` | `tenant_id`, `id`, `account_id`, `is_active`, `full_name`, `role`, `custom_role_id`, `access_mode` |
 | `account_tenants` | `id`, `tenant_id`, `account_id`, `is_active` |
 | `employee_profiles` | `tenant_id`, `user_id`, `employment_status` |
-| `activities` | `tenant_id`, `id`, `business_type`, `is_active` |
+| `activities` | `tenant_id`, `id`, `is_active` |
 | `branches` | `tenant_id`, `id`, `activity_id`, `name`, `name_ar`, `code`, `timezone`, `is_active` |
 | `user_scopes` | Existing direct and activity grants |
 | `role_permission_overrides` | Company and custom-role permission overrides |
@@ -23,9 +23,13 @@ The company user is the historical attendance identity.
 
 An active employee profile determines current subject eligibility.
 
+For each tenant-owned active branch and active parent activity, evaluate FR-006 through `isAttendanceEnabledFor(tenant/activity)` in `src/lib/attendance/enablement.ts`. It returns `true` for all business types in 4.7. Never filter attendance by `activities.business_type`. Future module control will supply a per-company toggle through the same helper. This decision adds no stored setting and leaves migration `0170` unchanged.
+
 The authenticated manager is a separate company user and does not require an employee profile to record a correction.
 
 Existing identity, authorization, timezone and audit tables retain their existing schema.
+
+Station 4.7 adds no location columns, fields or request parameters (FR-054). The shared punch policy requires no additional storage.
 
 ### Existing timezone columns
 
@@ -545,7 +549,7 @@ Within `withTenantTransaction`:
 6. Call `runIdempotentWrite`.
 7. For completed reservations, authorize persisted resource, branch and subject before replay.
 8. For a new QR action, authenticate the challenge and validate tenant and intended branch.
-9. Validate active salon hierarchy.
+9. Verify the tenant-owned branch and parent activity are active and attendance is enabled under FR-006.
 10. Lock applicable tenant settings, branch coordination and attendance state.
 11. Obtain current authorized branch and tenant timezone inputs.
 12. Capture authoritative recording time after required blocking locks.
@@ -641,10 +645,10 @@ Exercise the complete flow with normal triggers enabled and mixed-source attenda
 
 ## 11. Migration Verification
 
-- PM assigns the M-47 number.
-- Add a contiguous SQL migration in `drizzle/`.
-- Add its journal entry with increasing `when`.
-- Generate the applicable snapshot.
+- Use PM-assigned `0170`. Migration `0169` is reserved for another station. Never renumber `0170` after merge.
+- Add `drizzle/0170_salon_qr_attendance.sql`.
+- Verify contiguous numbering after `0169` and increasing `when` in `drizzle/meta/_journal.json`.
+- Generate `drizzle/meta/0170_snapshot.json`.
 - Apply from an empty PGlite database.
 - Verify transaction compatibility without migration-local BEGIN or COMMIT.
 - Verify four tables, constraints, indexes, grants and RLS.

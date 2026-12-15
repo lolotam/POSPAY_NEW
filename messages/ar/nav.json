@@ -37,6 +37,10 @@
   "branchFilter": "الفرع",
   "allBranches": "كل الفروع",
   "labels": {
+    "attendance": "الحضور والانصراف",
+    "myAttendance": "حضوري",
+    "attendanceQr": "رمز الحضور والانصراف",
+    "attendanceCorrection": "تصحيح الحضور والانصراف",
     "accounting": "المحاسبة",
     "accountingSettings": "إعدادات المحاسبة",
     "accounts": "الحسابات",

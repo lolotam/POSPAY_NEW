@@ -37,6 +37,10 @@
   "branchFilter": "Branch",
   "allBranches": "All branches",
   "labels": {
+    "attendance": "Attendance",
+    "myAttendance": "My Attendance",
+    "attendanceQr": "Attendance QR",
+    "attendanceCorrection": "Attendance correction",
     "accounting": "Accounting",
     "accountingSettings": "Accounting Settings",
     "accounts": "Accounts",
