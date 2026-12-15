@@ -148,9 +148,10 @@ export async function PUT(
       const updateData: Record<string, any> = {
         updatedAt: new Date(),
       }
-      // The write of a file url is guarded by the url the read returned: a
-      // request that read one file and writes after a concurrent change is
-      // refused instead of rewriting a value it never saw.
+      // The write of a file url and the write of the metadata of a file are
+      // guarded by the url the read returned: a request that read one file and
+      // writes after a concurrent change is refused instead of rewriting a
+      // value it never saw, or describing a file it never saw.
       let guardedByFileUrl = false
 
       if (body.documentType !== undefined) updateData.documentType = body.documentType
@@ -177,6 +178,10 @@ export async function PUT(
       }
       if (body.fileType !== undefined) updateData.fileType = body.fileType
       if (body.fileSize !== undefined) updateData.fileSize = body.fileSize ?? null
+      // The type and the size describe the file the read returned, so a write
+      // of them is guarded like a write of the url (round-3 review of
+      // fix/body-url-lock).
+      const writesFileMetadata = body.fileType !== undefined || body.fileSize !== undefined
       if (body.issueDate !== undefined) updateData.issueDate = body.issueDate
       if (body.expiryDate !== undefined) {
         updateData.expiryDate = body.expiryDate
@@ -192,7 +197,7 @@ export async function PUT(
         eq(vehicleDocuments.id, id),
         eq(vehicleDocuments.tenantId, session.user.tenantId),
       ]
-      if (guardedByFileUrl) {
+      if (guardedByFileUrl || writesFileMetadata) {
         conditions.push(existing.fileUrl === null
           ? isNull(vehicleDocuments.fileUrl)
           : eq(vehicleDocuments.fileUrl, existing.fileUrl))

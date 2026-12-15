@@ -23,6 +23,10 @@
  *   - a private object is named by its own path form
  *     (`/storage/private/...`). A public address never names a private
  *     object: the private bucket has no public access at all.
+ *   - a path that carries a dot segment (`.`, `..`, in their percent-encoded
+ *     forms too) is not an address: the key keeps the segment and the client
+ *     that fetches the address removes it, so the row would name one object
+ *     and point at another. Such a value is refused, never normalised.
  */
 
 import { cdnUrl, isPrivateKey, isR2PublicUrlConfigured, publicBaseUrl, withoutUrlSuffix } from './r2'
@@ -37,6 +41,23 @@ export interface CanonicalStorageUrl {
 }
 
 /**
+ * True when a path of the value carries a dot segment.
+ *
+ * The parser of a URL and the client that fetches an address remove `.` and
+ * `..` from a path, while the key of the bucket keeps them: such an address
+ * names one object and resolves to another, so it is refused instead of being
+ * normalised. A segment is read in every form it can be written in: `.`, `..`,
+ * the percent-encoded forms of the dot (`%2e`, `%2E`, mixed) and a slash that
+ * is encoded (`%2f`).
+ */
+function hasDotSegment(value: string): boolean {
+  return value.split(/\/|%2f/i).some((segment) => {
+    const dots = segment.replace(/%2e/gi, '.')
+    return dots === '.' || dots === '..'
+  })
+}
+
+/**
  * The canonical key and URL of a value a request body carried, or null when
  * the value is not an address of the storage of this deployment.
  *
@@ -46,6 +67,7 @@ export function canonicalStorageUrlOf(value: string | null | undefined): Canonic
   const trimmed = (value ?? '').trim()
   if (!trimmed) return null
   const bare = withoutUrlSuffix(trimmed)
+  if (hasDotSegment(bare)) return null
 
   if (/^https?:\/\//i.test(bare)) {
     let parsed: URL
@@ -62,9 +84,11 @@ export function canonicalStorageUrlOf(value: string | null | undefined): Canonic
     } catch {
       return null
     }
-    // The host decides. A path of this deployment on another host is another
-    // address, so it is refused before anything else is read.
-    if (parsed.protocol !== baseUrl.protocol || parsed.host.toLowerCase() !== baseUrl.host.toLowerCase()) return null
+    // The origin decides, after parsing: the host is read without its case
+    // and the default port of the scheme is not part of it. A path of this
+    // deployment on another origin is another address, so it is refused
+    // before anything else is read.
+    if (parsed.origin !== baseUrl.origin) return null
 
     const key = storageKeyOf(bare)
     // A public address never names a private object.

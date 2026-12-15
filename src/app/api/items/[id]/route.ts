@@ -460,6 +460,12 @@ export async function PUT(
         // The screen is company-only (requireCompanyScreen above), so the
         // session reads every branch of the tenant, as the scan needs.
         await withTenant(session!, async (db) => {
+          // The key of the image this update took off is the FIRST lock of
+          // this transaction, before the row of the item (round-3 review of
+          // fix/body-url-lock): a writer that names that key takes the same
+          // lock before it locks the row, so the two can never wait for each
+          // other. The row is read again under both locks.
+          await lockKeysOfUrls(db, tenantId, [released.url])
           const [row] = await db.select({ imageUrl: items.imageUrl }).from(items)
             .where(and(eq(items.id, id), eq(items.tenantId, tenantId)))
             .for('update')

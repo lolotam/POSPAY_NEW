@@ -26,6 +26,7 @@ import { files, tenants } from '@/lib/db/schema'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { lockStorageKey, lockStorageKeys, scanStorageKeyReferences, storageKeyOf, type StorageReference } from './storage-lifecycle'
 import { storageKeyBelongsToTenant } from './storage'
+import { isReservedKeySpace } from './reserved-key-spaces'
 import { canonicalStorageUrlOf } from './url-canonical'
 
 /** The columns of a row that name stored objects. */
@@ -90,6 +91,14 @@ const NAMING_TABLES: Record<string, { table: string; columns: string[] }> = {
   tenants: { table: 'tenants', columns: ['logo_url'] },
   staff_documents: { table: 'staff_documents', columns: ['object_key'] },
 }
+
+/**
+ * The tables of the staff file: a row of one of them names a confidential
+ * object and is never a proof for a URL a request body carries (round-3
+ * review of fix/body-url-lock). The scan of a release still reads them: an
+ * object a document of the staff file names is never removed.
+ */
+const STAFF_FILE_TABLES: ReadonlySet<string> = new Set(['staff_documents'])
 
 /** The file row that names the key, locked with the lock of this module. */
 async function lockFileRowNamingKey(
@@ -198,6 +207,9 @@ export async function lockKeysOfUrls(
  *     trusted upload record), or the key is under the prefix the company
  *     writes. A row of another table that names the object of another company
  *     proves nothing.
+ *   - the object is not one of the staff file: a row of the staff file names a
+ *     confidential object, and neither the row nor the key is a proof for a
+ *     URL a public body carries.
  *   - every row that names it is locked FOR SHARE, so a release that removes
  *     such a row waits for the commit of this writer, and the scan that
  *     follows sees the new row and keeps the object. That is the lock of
@@ -222,13 +234,24 @@ export async function lockRowsNamingUrl(
   // stores its canonical form.
   const canonical = canonicalStorageUrlOf(url)
   if (!canonical) return null
-  const key = canonical.key
+  // The key of the url the row stores, read by the ONE function every reader
+  // of a stored value uses (round-3 review of fix/body-url-lock): the lock,
+  // the scan and the proof below name the object of the stored address, and a
+  // canonical value whose key is not the key of that address proves nothing.
+  const key = storageKeyOf(canonical.url)
+  if (!key || key !== canonical.key) return null
+
+  // The objects of the staff file are confidential: a body url that names one
+  // is refused, and a row of the staff file is never a row that names the
+  // object of a public body url (round-3 review of fix/body-url-lock).
+  if (isReservedKeySpace(key)) return null
 
   // The reuse and the release of this key serialize on the lock of the key,
   // so the release cannot answer "no row names it" while this writer adds one.
   await lockStorageKey(db, tenantId, key)
 
-  const references = await scanStorageKeyReferences(db, tenantId, canonical.url)
+  const references = (await scanStorageKeyReferences(db, tenantId, canonical.url))
+    .filter((reference) => !STAFF_FILE_TABLES.has(reference.table))
   if (references.length === 0) return null
 
   // A naming row proves the key only when the key belongs to this company

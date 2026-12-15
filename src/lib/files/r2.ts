@@ -427,6 +427,46 @@ export function publicBaseUrl(): string {
 }
 
 /**
+ * The key of the object of an address on the public base of the bucket, or
+ * null when the address is not on that base.
+ *
+ * The origin is compared after parsing, so the host is read without its case
+ * and the default port of the scheme (`:443` of https, `:80` of http) is not
+ * part of it: the same object is named by every form of the same origin. The
+ * path of the base is removed exactly once, so a key never starts with the
+ * path of the base and the address of a key that starts with it keeps one
+ * copy of it.
+ *
+ * @param value - The url a row carried, without its query string
+ */
+function keyOfPublicBase(value: string): string | null {
+  if (!PUBLIC_URL) return null
+  let parsed: URL
+  let base: URL
+  try {
+    parsed = new URL(value)
+    base = new URL(PUBLIC_URL)
+  } catch {
+    return null
+  }
+  if (parsed.origin !== base.origin) return null
+
+  // The path is read on the value itself: the parser removes the dot segments
+  // of a path, and a reader of a stored value resolves the key of the value
+  // it was given, not of the address the parser would normalise it to.
+  const authority = /^[a-z][a-z0-9+.-]*:\/\/[^/]*/i.exec(value)
+  if (!authority) return null
+  const path = value.slice(authority[0].length)
+  const basePath = base.pathname.replace(/\/+$/, '')
+  if (basePath) {
+    if (!path.startsWith(basePath + '/')) return null
+    return normalizeObjectKey(path.slice(basePath.length + 1))
+  }
+  if (!path.startsWith('/')) return null
+  return normalizeObjectKey(path.slice(1))
+}
+
+/**
  * Extract the R2 object key from a CDN URL or legacy /uploads/ path.
  * Returns null if the URL doesn't match either format.
  */
@@ -434,9 +474,8 @@ export function keyFromUrl(url: string): string | null {
   const value = withoutUrlSuffix(url.trim())
 
   // CDN URL: https://cdn.retailsmarterp.com/tenantSlug/ab/hash-123.png
-  if (PUBLIC_URL && value.startsWith(PUBLIC_URL + '/')) {
-    return normalizeObjectKey(value.slice(PUBLIC_URL.length + 1))
-  }
+  const fromBase = keyOfPublicBase(value)
+  if (fromBase !== null) return fromBase
 
   // Legacy local path: /uploads/tenantSlug/ab/hash-123.png
   if (value.startsWith('/uploads/')) {

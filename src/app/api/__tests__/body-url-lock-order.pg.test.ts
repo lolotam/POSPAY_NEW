@@ -8,6 +8,8 @@
  *       (the view takes the lock of the key and then the row of the company
  *       through its foreign key)
  *   G2  two updates of two vehicle documents that swap their files
+ *   G3  the release of the image of an item against an update that names the
+ *       key the release is about to scan
  *   F   the release of a key against a writer that reuses it: the release
  *       waits for the commit of the writer and its scan then keeps the object
  *
@@ -67,6 +69,7 @@ jest.mock('@/lib/websocket/broadcast', () => ({
   broadcastChange: jest.fn(),
 }))
 jest.mock('@/lib/ai/error-logger', () => ({ logError: jest.fn() }))
+jest.mock('@/lib/ai/anomaly-detector', () => ({ checkPriceChangeAnomalies: jest.fn() }))
 jest.mock('@/lib/email/system-email', () => ({
   sendStaffInviteEmail: jest.fn(async () => undefined),
 }))
@@ -87,6 +90,7 @@ import * as schema from '@/lib/db/schema'
 import { deleteFromR2 } from '@/lib/files/r2'
 import { deleteObjectIfUnreferenced } from '@/lib/files/storage-lifecycle'
 import { POST as createItem } from '@/app/api/items/route'
+import { PUT as updateItem } from '@/app/api/items/[id]/route'
 import { POST as createView } from '@/app/api/vehicle-types/[id]/diagram-views/route'
 import { PUT as updateDocument } from '@/app/api/vehicle-documents/[id]/route'
 import { POST as completeSetup } from '@/app/api/c/[slug]/setup/complete/route'
@@ -338,6 +342,48 @@ describeIf('the lock order of the writers of a body url (PostgreSQL)', () => {
     return { tenantId, userId, slug, firstDocumentId, secondDocumentId, firstUrl, secondUrl }
   }
 
+  /** A company with one item whose image is the first of two files of the company. */
+  async function seedItemCompany(): Promise<{
+    tenantId: string
+    userId: string
+    slug: string
+    itemId: string
+    firstUrl: string
+    secondUrl: string
+  }> {
+    const tenantId = randomUUID()
+    const userId = randomUUID()
+    const itemId = randomUUID()
+    const slug = 'item-release-' + tenantId.slice(0, 8)
+    const firstUrl = `https://cdn.example.com/${slug}/ab/first.png`
+    const secondUrl = `https://cdn.example.com/${slug}/cd/second.png`
+
+    await withoutTenant(async (tx) => {
+      await tx.insert(schema.tenants).values({
+        id: tenantId, name: 'Item Release', slug, email: slug + '@example.com', businessType: 'retail', currency: 'KWD',
+      })
+      await tx.insert(schema.users).values({
+        id: userId, tenantId, email: slug + '@example.com', passwordHash: 'hash', fullName: 'Owner',
+        role: 'owner', isActive: true, accessMode: 'company',
+      })
+      await tx.insert(schema.files).values([
+        {
+          tenantId, fileName: 'first.png', fileType: 'image/png', fileSize: 10, isPrivate: false,
+          isFolder: false, fileUrl: firstUrl, contentHash: 'first-hash', uploadedBy: userId,
+        },
+        {
+          tenantId, fileName: 'second.png', fileType: 'image/png', fileSize: 10, isPrivate: false,
+          isFolder: false, fileUrl: secondUrl, contentHash: 'second-hash', uploadedBy: userId,
+        },
+      ])
+      await tx.insert(schema.items).values({
+        id: itemId, tenantId, name: 'Released item', sellingPrice: '1.000', imageUrl: firstUrl, imageSize: 2048,
+      })
+    })
+
+    return { tenantId, userId, slug, itemId, firstUrl, secondUrl }
+  }
+
   function companySession(tenantId: string, userId: string, slug: string) {
     return {
       user: {
@@ -502,6 +548,88 @@ describeIf('the lock order of the writers of a body url (PostgreSQL)', () => {
     }, 300_000)
   })
 
+  describe('G3: the release of the image of an item locks the key before the row', () => {
+    it('an update that releases an image against an update that reuses it', async () => {
+      for (let iteration = 1; iteration <= 10; iteration++) {
+        hooks.clear()
+        pids.clear()
+        mockLogError.mockClear()
+        mockDeleteFromR2.mockClear()
+        const company = await seedItemCompany()
+        mockAuthWithCompany.mockResolvedValue(companySession(company.tenantId, company.userId, company.slug))
+        mockAuth.mockResolvedValue({ user: { id: company.userId, accountId: null, name: 'Owner' } })
+        mockResolveUserIdRequired.mockResolvedValue(company.userId)
+        const deadlocksBefore = await deadlockCount()
+
+        // The request that releases an image stops right before the lock of the
+        // key it releases, in the transaction that runs after its own commit.
+        // With the order of round 2 it holds the row of the item by then and
+        // waits for the key; with the order of this branch it holds nothing and
+        // takes the key first.
+        const releasePaused = Promise.withResolvers<void>()
+        const resumeRelease = Promise.withResolvers<void>()
+        let committed = false
+        hooks.set('releaser', async (text) => {
+          if (/^\s*commit\s*$/i.test(text)) {
+            committed = true
+            return
+          }
+          if (!committed || !/pg_advisory_xact_lock/i.test(text)) return
+          hooks.delete('releaser')
+          releasePaused.resolve()
+          await resumeRelease.promise
+        })
+
+        const releaser = roleStorage.run('releaser', () => updateItem(
+          jsonRequest(`http://localhost/api/items/${company.itemId}`, 'PUT', {
+            name: 'Released item', sellingPrice: '1.000', imageUrl: company.secondUrl,
+          }),
+          { params: Promise.resolve({ id: company.itemId }) },
+        ))
+
+        await Promise.race([
+          releasePaused.promise,
+          releaser.then((response) => {
+            throw new Error('The release answered before it reached the lock of the key: ' + response.status)
+          }),
+        ])
+
+        // The request that names the released key starts while the release
+        // waits: it takes the key first and then the row of the item (the
+        // order of every writer), so with the order of round 2 the two close a
+        // cycle and with the order of this branch the release simply waits for
+        // the key.
+        const writer = roleStorage.run('writer', () => updateItem(
+          jsonRequest(`http://localhost/api/items/${company.itemId}`, 'PUT', {
+            name: 'Released item', sellingPrice: '1.000', imageUrl: company.firstUrl,
+          }),
+          { params: Promise.resolve({ id: company.itemId }) },
+        ))
+
+        try {
+          await Promise.race([
+            writer.then(() => undefined),
+            waitForBlockedBackend(pids.get('releaser')!).catch(() => undefined),
+          ])
+        } finally {
+          hooks.clear()
+          resumeRelease.resolve()
+        }
+
+        const [releaserResponse, writerResponse] = await Promise.all([releaser, writer])
+
+        await expectNoDeadlock(deadlocksBefore)
+        expect(releaserResponse.status).toBe(200)
+        expect(writerResponse.status).toBe(200)
+
+        const [item] = await withoutTenant((tx) => tx.select({ imageUrl: schema.items.imageUrl })
+          .from(schema.items).where(eq(schema.items.id, company.itemId)))
+        expect(item).toEqual({ imageUrl: company.firstUrl })
+        expect(mockDeleteFromR2).not.toHaveBeenCalled()
+      }
+    }, 300_000)
+  })
+
   describe('F: the release of a key waits for the writer that reuses it', () => {
     it('keeps the object the writer named while the release scans', async () => {
       const company = await seedSwapCompany()
@@ -554,7 +682,10 @@ describeIf('the lock order of the writers of a body url (PostgreSQL)', () => {
       // saw the row the writer added: the object stays.
       expect(outcome.failed).toBe(false)
       expect(outcome.kept).toBe(true)
-      expect(outcome.referenceCount).toBeGreaterThanOrEqual(1)
+      // Round-3 review of fix/body-url-lock: the scan sees BOTH rows that name
+      // the key after the commit of the writer, the upload record and the item
+      // it created. A count of one would be a scan that missed the new row.
+      expect(outcome.referenceCount).toBe(2)
       expect(mockDeleteFromR2).not.toHaveBeenCalled()
     }, 120_000)
   })

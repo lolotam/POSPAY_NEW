@@ -80,6 +80,7 @@ const OTHER_ITEM_ID = '55555555-5555-4555-8555-5555555b0002'
 const OWN_FILE_ID = 'b2600000-0000-4000-8000-0000000000a1'
 const DOCUMENT_ID = '77777777-7777-4777-8777-7777777b0001'
 const LEGACY_DOCUMENT_ID = '77777777-7777-4777-8777-7777777b0002'
+const STAFF_DOCUMENT_ID = '88888888-8888-4888-8888-8888888b0001'
 const SLUG = 'trust-chain'
 
 const OWN_URL = 'https://cdn.example.com/trust-chain/ab/own.png'
@@ -132,6 +133,14 @@ async function itemsNamed(name: string) {
 async function documentRow() {
   const [row] = await withoutTenant((tx) => tx.select({ fileUrl: schema.vehicleDocuments.fileUrl })
     .from(schema.vehicleDocuments).where(eq(schema.vehicleDocuments.id, DOCUMENT_ID)))
+  return row
+}
+
+async function documentMetadata() {
+  const [row] = await withoutTenant((tx) => tx.select({
+    fileType: schema.vehicleDocuments.fileType,
+    fileSize: schema.vehicleDocuments.fileSize,
+  }).from(schema.vehicleDocuments).where(eq(schema.vehicleDocuments.id, DOCUMENT_ID)))
   return row
 }
 
@@ -216,7 +225,8 @@ describe('a body url is proven before a row of the company names it (PGlite)', (
     beforeDocumentUpdate = null
     await withoutTenant((tx) => tx.delete(schema.items).where(eq(schema.items.name, 'Created item')))
     await withoutTenant((tx) => tx.update(schema.vehicleDocuments)
-      .set({ fileUrl: DOCUMENT_URL }).where(eq(schema.vehicleDocuments.id, DOCUMENT_ID)))
+      .set({ fileUrl: DOCUMENT_URL, fileType: null, fileSize: null })
+      .where(eq(schema.vehicleDocuments.id, DOCUMENT_ID)))
     await withoutTenant((tx) => tx.update(schema.files)
       .set({ fileUrl: OWN_URL }).where(eq(schema.files.id, OWN_FILE_ID)))
     recorded.length = 0
@@ -269,6 +279,50 @@ describe('a body url is proven before a row of the company names it (PGlite)', (
 
       expect(response.status).toBe(400)
       expect(await itemsNamed('Created item')).toEqual([])
+    })
+
+    it('refuses an image url whose path carries a dot segment', async () => {
+      // Round-3 review of fix/body-url-lock: the key of the bucket keeps `..`
+      // and the client that fetches the address removes it, so a row that
+      // stored it would name one object and point at another. A legacy row of
+      // the company that names such an address does not make it a source.
+      const dotSegmentUrl = 'https://cdn.example.com/trust-chain/ab/../other-co/own.png'
+      await withoutTenant((tx) => tx.insert(schema.vehicleDocuments).values({
+        id: LEGACY_DOCUMENT_ID, tenantId: TENANT_ID, documentType: 'other', name: 'Legacy document',
+        fileUrl: dotSegmentUrl, uploadedBy: USER_ID,
+      }))
+      try {
+        const response = await createItemRequest({ imageUrl: dotSegmentUrl })
+
+        expect(response.status).toBe(400)
+        expect(await itemsNamed('Created item')).toEqual([])
+      } finally {
+        await withoutTenant((tx) => tx.delete(schema.vehicleDocuments)
+          .where(eq(schema.vehicleDocuments.id, LEGACY_DOCUMENT_ID)))
+      }
+    })
+
+    it('refuses an image url that names a document of the staff file', async () => {
+      // Round-3 review of fix/body-url-lock: the objects of the staff file are
+      // confidential. A row of the staff_documents table is not a proof for a
+      // public body url, so the address of a document never reaches an item.
+      const objectKey = `private/staff-documents/${TENANT_ID}/${STAFF_DOCUMENT_ID}.pdf`
+      await withoutTenant((tx) => tx.insert(schema.staffDocuments).values({
+        id: STAFF_DOCUMENT_ID, tenantId: TENANT_ID, userId: USER_ID, documentType: 'residence_permit',
+        expiresOn: '2027-12-13', objectKey, mimeType: 'application/pdf', extension: 'pdf',
+        fileSize: 1024, uploadedBy: USER_ID,
+      }))
+      try {
+        const response = await createItemRequest({
+          imageUrl: `/storage/private/${objectKey.slice('private/'.length)}`,
+        })
+
+        expect(response.status).toBe(400)
+        expect(await itemsNamed('Created item')).toEqual([])
+      } finally {
+        await withoutTenant((tx) => tx.delete(schema.staffDocuments)
+          .where(eq(schema.staffDocuments.id, STAFF_DOCUMENT_ID)))
+      }
     })
 
     it('accepts a proven url and stores its canonical form', async () => {
@@ -399,6 +453,22 @@ describe('a body url is proven before a row of the company names it (PGlite)', (
 
       expect(response.status).toBe(409)
       expect(await documentRow()).toEqual({ fileUrl: OWN_URL })
+    })
+
+    it('refuses with 409 when the file url changed before a metadata update', async () => {
+      // Round-3 review of fix/body-url-lock: the type and the size describe
+      // the file the request read. A request that writes them after a
+      // concurrent change of the file is refused instead of describing a file
+      // it never saw.
+      beforeDocumentUpdate = async (run) => {
+        await run('UPDATE "vehicle_documents" SET "file_url" = $1 WHERE "id" = $2', [OWN_URL, DOCUMENT_ID])
+      }
+
+      const response = await updateDocumentRequest({ fileType: 'application/pdf', fileSize: 4096 })
+
+      expect(response.status).toBe(409)
+      expect(await documentRow()).toEqual({ fileUrl: OWN_URL })
+      expect(await documentMetadata()).toEqual({ fileType: null, fileSize: null })
     })
 
     it('reads and updates the document with the tenant in the predicate', async () => {

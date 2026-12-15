@@ -76,6 +76,41 @@ describe('the key of a url is the same for the writer, the bucket and the releas
     expect(loaded.canonicalStorageUrlOf(value)).toEqual({ key, url: 'https://cdn.example.com/cdn/' + key })
   })
 
+  it('reads the key of an address whose host is written in another case', () => {
+    // Round-3 review of fix/body-url-lock: the host of an address is
+    // case-insensitive, so the same object is named by the two forms. The
+    // path of the public base is read once, never kept in the key.
+    const loaded = loadWithPublicBase('https://cdn.example.com/cdn')
+    const value = 'https://CDN.Example.COM/cdn/alpha-garage/ab/own.png'
+    const key = 'alpha-garage/ab/own.png'
+
+    expect(loaded.keyFromUrl(value)).toBe(key)
+    expect(loaded.storageKeyOf(value)).toBe(key)
+    expect(loaded.canonicalStorageUrlOf(value)).toEqual({ key, url: 'https://cdn.example.com/cdn/' + key })
+  })
+
+  it('reads the key of an address that carries the default port of its scheme', () => {
+    const loaded = loadWithPublicBase('https://cdn.example.com/cdn')
+    const value = 'https://cdn.example.com:443/cdn/alpha-garage/ab/own.png'
+    const key = 'alpha-garage/ab/own.png'
+
+    expect(loaded.keyFromUrl(value)).toBe(key)
+    expect(loaded.storageKeyOf(value)).toBe(key)
+    expect(loaded.canonicalStorageUrlOf(value)).toEqual({ key, url: 'https://cdn.example.com/cdn/' + key })
+  })
+
+  it('strips the path of the public base exactly once', () => {
+    // The key of an object may itself start with the path of the base: the
+    // prefix is removed once, and the url a row stores never carries it twice.
+    const loaded = loadWithPublicBase('https://cdn.example.com/cdn')
+    const value = 'https://cdn.example.com/cdn/cdn/alpha-garage/ab/own.png'
+    const key = 'cdn/alpha-garage/ab/own.png'
+
+    expect(loaded.keyFromUrl(value)).toBe(key)
+    expect(loaded.storageKeyOf(value)).toBe(key)
+    expect(loaded.canonicalStorageUrlOf(value)).toEqual({ key, url: 'https://cdn.example.com/cdn/' + key })
+  })
+
   it('resolves the key of the url a row stores back to the key of the value it was proven from', () => {
     const loaded = loadWithPublicBase('https://cdn.example.com/cdn')
     const values = [
@@ -90,5 +125,36 @@ describe('the key of a url is the same for the writer, the bucket and the releas
       expect(loaded.storageKeyOf(canonical!.url)).toBe(canonical!.key)
       expect(loaded.storageKeyOf(value)).toBe(canonical!.key)
     }
+  })
+})
+
+describe('a value whose path carries a dot segment is not an address of the storage', () => {
+  // Round-3 review of fix/body-url-lock: the parser of a URL and the client
+  // that fetches an address remove `.` and `..` from a path, while the key of
+  // the bucket keeps them. A value that names one object and resolves to
+  // another is refused, in every form of the dot segment.
+  const values = [
+    'https://cdn.example.com/alpha-garage/ab/../other-co/own.png',
+    'https://cdn.example.com/alpha-garage/ab/./own.png',
+    'https://cdn.example.com/alpha-garage/ab/%2e%2e/other-co/own.png',
+    'https://cdn.example.com/alpha-garage/ab/%2E%2E/other-co/own.png',
+    'https://cdn.example.com/alpha-garage/ab/.%2e/other-co/own.png',
+    'https://cdn.example.com/alpha-garage/ab%2f..%2fother-co/own.png',
+    '/uploads/alpha-garage/ab/../other-co/own.png',
+    '/storage/private/alpha-garage/ab/../other-co/own.png',
+  ]
+
+  it.each(values)('refuses %s', (value) => {
+    const loaded = loadWithPublicBase('https://cdn.example.com')
+
+    expect(loaded.canonicalStorageUrlOf(value)).toBeNull()
+  })
+
+  it('keeps a key whose segments merely contain a dot', () => {
+    const loaded = loadWithPublicBase('https://cdn.example.com')
+    const value = 'https://cdn.example.com/alpha-garage/ab/own.v2.png'
+    const key = 'alpha-garage/ab/own.v2.png'
+
+    expect(loaded.canonicalStorageUrlOf(value)).toEqual({ key, url: 'https://cdn.example.com/' + key })
   })
 })
