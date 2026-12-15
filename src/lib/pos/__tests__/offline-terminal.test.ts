@@ -1,7 +1,8 @@
 /** @jest-environment node */
 import 'fake-indexeddb/auto'
 import { localRegister } from '@/lib/db/test-support/offline-local'
-import { prepareTerminal, confirmTerminal, restore, receipts } from '../offline/queue'
+import { prepareTerminal, confirmTerminal, interruptCash, restore, receipts } from '../offline/queue'
+import { record } from '../offline/sync'
 import { quoteBill } from '../offline/cash'
 import { terminalBody } from '@/lib/validation/schemas/offline-pos'
 import { terminalAcknowledgement } from '../offline/documents'
@@ -46,6 +47,83 @@ it('protects a reference-free attempt across reload and never issues a paid docu
     expect(await receipts(db,q)).toEqual([])
   } finally {db.close()}
 })
+it.each(['card','knet'] as const)('commits the reserved automatic kitchen batch only on %s capture',async method=>{
+  const {db,q:base,bill}=await localRegister()
+  const q={...base,terminalMethods:[method],allowedActions:[...base.allowedActions,'payment.verify']}
+  try {
+    const pending=await prepareTerminal(db,q,bill,{...facts,method})
+    const prepared=await restore(db,q)
+    const reserved=terminalBody.parse(prepared.actions[0].body).automatic
+    expect(reserved).toMatchObject({batchId:expect.any(String),items:[{quantity:1}]})
+    expect(prepared.bills[0].batches??[]).toEqual([])
+    expect(prepared.bills[0].items[0].sentQuantity??0).toBe(0)
+    await confirmTerminal(db,q,pending.tail!,{...facts,method,reference:'00042',approvalShown:true,approvalCode:'0123'})
+    const saved=await restore(db,q)
+    expect(saved.bills[0].batches).toEqual([reserved])
+    expect(saved.bills[0].items[0].sentQuantity).toBe(1)
+    expect(saved.actions[0].frozen?.batchId).toBe(reserved!.batchId)
+  } finally {db.close()}
+})
+
+it('keeps unsent portions on interruption or a failed terminal bill write',async()=>{
+  const {db,q:base,bill}=await localRegister()
+  const q={...base,terminalMethods:['knet'],allowedActions:[...base.allowedActions,'payment.verify']}
+  try {
+    const pending=await prepareTerminal(db,q,bill,facts)
+    const capture=()=>confirmTerminal(db,q,pending.tail!,{...facts,reference:'00042',approvalShown:false})
+    const put=IDBObjectStore.prototype.put
+    const failure=jest.spyOn(IDBObjectStore.prototype,'put').mockImplementation(function(this:IDBObjectStore,value,key){
+      if(this.name==='bills')throw Error('QuotaExceeded')
+      return put.call(this,value,key)
+    })
+    try {await expect(capture()).rejects.toThrow()} finally {failure.mockRestore()}
+    interruptCash(q,pending.tail!)
+    await expect(capture()).rejects.toThrow('Unavailable')
+    const saved=await restore(db,q)
+    expect(saved.actions[0].state).toBe('prepared_uncertain')
+    expect(saved.actions[0].capture).toBeUndefined()
+    expect(saved.bills[0]).toEqual(pending)
+  } finally {db.close()}
+})
+
+it('releases only the reserved portions on a resolved terminal decline and keeps prior sends',async()=>{
+  const {db,q:base,bill}=await localRegister()
+  const q={...base,terminalMethods:['knet'],allowedActions:[...base.allowedActions,'payment.verify']}
+  try {
+    const input={...bill,items:[{...bill.items[0],quantity:3,sentQuantity:1}]}
+    const pending=await prepareTerminal(db,q,input,facts)
+    const actionId=pending.tail!
+    await confirmTerminal(db,q,actionId,{...facts,reference:'00042',approvalShown:false})
+    const captured=(await restore(db,q)).bills[0]
+    expect(captured.items[0].sentQuantity).toBe(3)
+    expect(captured.batches?.[0].items[0].quantity).toBe(2)
+    await record(db,q,[{actionId,outcome:'resolved'}])
+    await record(db,q,[{actionId,outcome:'resolved'}])
+    const saved=await restore(db,q)
+    expect(saved.bills[0].items[0].sentQuantity).toBe(1)
+    expect(saved.bills[0].batches??[]).toEqual([])
+    expect(saved.actions[0].frozen?.batchId).toBe(captured.batches![0].batchId)
+  } finally {db.close()}
+})
+
+it('does not undo a server-confirmed terminal ticket on a stale resolution',async()=>{
+  const {db,q:base,bill,id}=await localRegister()
+  const q={...base,terminalMethods:['card'],allowedActions:[...base.allowedActions,'payment.verify']}
+  try {
+    const restaurantOrderId=id()
+    const card={...facts,method:'card' as const}
+    const pending=await prepareTerminal(db,q,{...bill,restaurantOrderId},card)
+    const actionId=pending.tail!
+    const confirmed=await confirmTerminal(db,q,actionId,{...card,reference:'00043',approvalShown:true,approvalCode:'0124'})
+    await record(db,q,[{actionId,outcome:'confirmed',saleId:id(),restaurantOrderId,updatedAt:new Date().toISOString()}])
+    await record(db,q,[{actionId,outcome:'resolved'}])
+    const saved=await restore(db,q)
+    expect(saved.actions[0].state).toBe('confirmed')
+    expect(saved.bills[0].items[0].sentQuantity).toBe(1)
+    expect(saved.bills[0].batches?.map(batch=>batch.batchId)).toEqual([confirmed.frozen!.batchId])
+  } finally {db.close()}
+})
+
 it('signs capture separately, preserves the kitchen batch and prints only an unverified acknowledgement',async()=>{
   const {db,q:base,bill}=await localRegister()
   const q={...base,terminalMethods:['knet']}
