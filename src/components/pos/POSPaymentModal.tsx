@@ -3,7 +3,8 @@ import { Button as StationButton } from '@ui-sdk/react/button'
 
 import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useCallback, useEffect, useRef } from 'react'
-import { addMoney, compareMoney, moneyInputStep, mulMoney, roundMoney, subMoney, sumMoney } from '@/lib/money'
+import { addMoney, compareMoney, moneyInputStep, roundMoney, subMoney, sumMoney } from '@/lib/money'
+import { redemptionValue } from '@/lib/loyalty/points'
 import { displayMoney, moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
 import { Loader2, Wallet, Gift, Banknote, CreditCard, Building2, Smartphone, Search, CheckCircle, AlertTriangle, Plus, X, Landmark } from 'lucide-react'
 import { Modal } from '@/components/ui/modal'
@@ -274,11 +275,7 @@ export function POSPaymentModal({
 
   const loyaltyRedeemValueCalc = loyaltyProgram && loyaltyRedeemPoints > 0
     ? moneyNumber(
-        mulMoney(
-          loyaltyProgram.conversionFactor,
-          mulMoney(String(loyaltyRedeemPoints), toAmountText(tierRedeemRate), currencyCode),
-          currencyCode,
-        ),
+        redemptionValue(loyaltyRedeemPoints, String(tierRedeemRate), loyaltyProgram.conversionFactor, currencyCode),
         currencyCode,
       )
     : 0
@@ -664,11 +661,7 @@ export function POSPaymentModal({
                       if (pts < loyaltyProgram.minRedemptionPoints) {
                         return
                       }
-                      const valueText = mulMoney(
-                        loyaltyProgram.conversionFactor,
-                        mulMoney(String(pts), toAmountText(tierRedeemRate), currencyCode),
-                        currencyCode,
-                      )
+                      const valueText = redemptionValue(pts, String(tierRedeemRate), loyaltyProgram.conversionFactor, currencyCode)
                       if (compareMoney(valueText, toAmountText(total), currencyCode) > 0) {
                         return
                       }

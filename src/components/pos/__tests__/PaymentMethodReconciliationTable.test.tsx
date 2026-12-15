@@ -193,6 +193,18 @@ describe('PaymentMethodReconciliationTable', () => {
     expect(within(tbody).queryByText('Store Credit')).not.toBeInTheDocument()
   })
 
+  it('reconciles KNET when the shift collected a payment but recorded no KNET sale', () => {
+    renderTable({
+      openingBalances: { cash: 0 },
+      salesByMethod: { knet: { sales: 5, returns: 0, netSales: 5, transactionCount: 0 } },
+      expectedAmounts: { cash: 0, knet: 5 },
+      varianceByMethod: { cash: 0, knet: 0 },
+      totalVariance: 0,
+    }, { knet: 5 })
+    const row = screen.getByText('KNET').closest('tr')!
+    expect(within(row).getAllByText(/5\.000/)).toHaveLength(3)
+  })
+
   it('counts the cash in the currency of the company and never in dollars (QA-016)', () => {
     const breakdown: PaymentMethodBreakdown = {
       openingBalances: { cash: 10 },

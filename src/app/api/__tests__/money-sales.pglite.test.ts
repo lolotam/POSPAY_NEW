@@ -761,8 +761,8 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
   })
 
   it.each([
-    { scenario: 'tier redemption rate', factor: '0.3333', rate: '1.50', points: 3, total: '10.739', tier: 'silver' as const, active: true },
-    { scenario: 'half-up rounding of the final product', factor: '0.0001', rate: '1.00', points: 5, total: '12.238', tier: 'silver' as const, active: true },
+    { scenario: 'tier redemption rate', factor: '0.3333', rate: '1.50', points: 3, total: '10.740', tier: 'silver' as const, active: true },
+    { scenario: 'flooring a final product below one fil', factor: '0.0001', rate: '1.00', points: 5, total: '12.239', tier: 'silver' as const, active: true },
     { scenario: 'missing tier defaults to one', factor: '0.1000', rate: '2.00', points: 3, total: '11.939', tier: 'bronze' as const, active: true },
     { scenario: 'inactive tier defaults to one', factor: '0.1000', rate: '2.00', points: 3, total: '11.939', tier: 'silver' as const, active: false },
     { scenario: 'loyalty value exceeds the sale', factor: '1.0000', rate: '2.00', points: 10, total: '0.000', tier: 'silver' as const, active: true },
@@ -794,20 +794,20 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
     const response = await postFilSale({
       customerId: CUSTOMER_ID,
       loyaltyPointsRedeemed: 3,
-      total: 10.739,
-      amountPaid: 10.739,
+      total: 10.740,
+      amountPaid: 10.740,
     })
     expect(response.status).toBe(200)
     const body = (await response.json()) as { id: string; total: string }
-    expect(body.total).toBe('10.739')
+    expect(body.total).toBe('10.740')
 
     const [payment] = await testDb
       .select()
       .from(schema.payments)
       .where(eq(schema.payments.saleId, body.id))
-    expect(payment.amount).toBe('10.739')
+    expect(payment.amount).toBe('10.740')
 
-    // 10.739 * collectionFactor (1) * earnRate (2) = 21.478 -> floor = 21 earned; 100 - 3 + 21 = 118
+    // 10.740 * collectionFactor (1) * earnRate (2) = 21.480 -> floor = 21 earned; 100 - 3 + 21 = 118
     const [customer] = await testDb.select().from(schema.customers).where(eq(schema.customers.id, CUSTOMER_ID))
     expect(customer.loyaltyPoints).toBe(118)
 
@@ -1652,16 +1652,9 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
       expect(await customerBalance()).toBe('5.236')
       const withoutAutoPost = await persistedSaleState()
       if (saleId) {
-        const payment = withoutAutoPost.payments.find(row => row.saleId === saleId)
-        expect(payment).toBeDefined()
-        expect(withoutAutoPost.gl.filter(row => row.voucherType === 'payment' && row.voucherId === payment?.id))
-          .toEqual(expect.arrayContaining([
-            expect.objectContaining({ accountId: accounts.cash, debit: '10.236' }),
-            expect.objectContaining({ accountId: accounts.receivable, credit: '10.236' }),
-          ]))
-      } else {
-        expect(withoutAutoPost.gl).toEqual(before.gl)
+        expect(withoutAutoPost.payments).toContainEqual(expect.objectContaining({ saleId, amount: '10.236' }))
       }
+      expect(withoutAutoPost.gl).toEqual(before.gl)
 
       const configuredSaleId = saleId ? await createCustomerSale(10, { amountPaid: 0 }) : null
       await setAccounting(true, accounts.advance)

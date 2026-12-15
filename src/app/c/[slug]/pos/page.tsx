@@ -14,6 +14,7 @@ import {
   quantityMillsToNumber,
 } from '@/lib/utils/quantity-values'
 import { addMoney, allocate, compareMoney, mulMoney, percentOf, roundMoney, subMoney, sumMoney, type MoneyInput } from '@/lib/money'
+import { redemptionValue } from '@/lib/loyalty/points'
 import {
   cartPricesEqual,
   computePosTotal,
@@ -1178,7 +1179,9 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
         setPendingAttempt(null)
         setRecoveryOpen(false)
         const error = result.json as { error?: string } | null
-        toast.error(localizedCheckoutError(error?.error) || t('posPage.earlierAttemptRejected'))
+        const descriptor = resolveErrorDescriptor(result.json)
+        const mapped = descriptor ? errorDisplay.describe(descriptor) : null
+        toast.error(mapped || localizedCheckoutError(error?.error) || t('posPage.earlierAttemptRejected'))
       }
     } finally {
       setProcessing(false)
@@ -2640,11 +2643,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
   const tierRedeemRate = customerTier ? parseFloat(customerTier.redeemRate) : 1
   const loyaltyRedeemValue = loyaltyProgram && loyaltyRedeemPoints > 0
     ? moneyNumber(
-        mulMoney(
-          loyaltyProgram.conversionFactor,
-          mulMoney(String(loyaltyRedeemPoints), customerTier?.redeemRate ?? '1', currencyCode),
-          currencyCode,
-        ),
+        redemptionValue(loyaltyRedeemPoints, customerTier?.redeemRate ?? '1', loyaltyProgram.conversionFactor, currencyCode),
         currencyCode,
       )
     : 0
@@ -3398,6 +3397,8 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
           // Station 4.3: a refused line of performers has a message of its own, in
           // the language of the cashier and in percent.
           const performersError = performersErrorMessage(result.json)
+          const descriptor = resolveErrorDescriptor(result.json)
+          const mapped = descriptor ? errorDisplay.describe(descriptor) : null
           toast.error(
             performersError
               ? performersError
@@ -3406,9 +3407,9 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
                 // A refusal the screen does not know is answered in the words of the
                 // screen, never with the English sentence of the server (fix round 2,
                 // P2-11).
-                : refusalCode
+                : mapped || (refusalCode
                   ? t('errors.refusalGeneric')
-                  : localizedCheckoutError(error?.error) || t('posPage.failedToCompleteSale')
+                  : localizedCheckoutError(error?.error) || t('posPage.failedToCompleteSale'))
           )
         }
       }

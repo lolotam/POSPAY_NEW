@@ -18,6 +18,7 @@ import { postPosShiftVarianceToGL } from '@/lib/accounting/auto-post'
 import { requireAccountingConfig } from '@/lib/accounting/validate-config'
 import type { PaymentMethod } from '@/lib/db/schema'
 import {
+  activeShiftMethods,
   getPaymentMethodLabel,
   resolveReconciledMethods,
   resolveShiftOpeningBalances,
@@ -423,12 +424,9 @@ export async function POST(
       // opening balance, but the money it took is money the shift has to
       // give back at the close. The cash drawer reconciles when the shift
       // holds cash or took cash.
-      const activityMethods = Object.entries(shiftResult.methodTotals)
-        .filter(([, totals]) => totals.transactionCount > 0)
-        .map(([method]) => method)
       const reconciledPaymentMethods = resolveReconciledMethods(
         openingPaymentMethods,
-        activityMethods,
+        activeShiftMethods(shiftResult.methodTotals),
       ) as PaymentMethod[]
 
       // Check for missing payment methods

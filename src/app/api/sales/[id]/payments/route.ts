@@ -2,13 +2,14 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { sales, payments, customers, customerCreditTransactions, paymentEntryReferences, paymentEntries, journalEntryItems, journalEntries } from '@/lib/db/schema'
+import { accountingSettings, sales, payments, customers, customerCreditTransactions, paymentEntryReferences, paymentEntries, journalEntryItems, journalEntries } from '@/lib/db/schema'
 import { eq, and, isNotNull, getTableColumns } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { DEFAULT_CURRENCY_CODE, addMoney, compareMoney, parseMoneyInput, roundMoney, subMoney, toDbAmount } from '@/lib/money'
 import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { postPaymentToGL, postCreditPaymentToGL } from '@/lib/accounting/auto-post'
+import { postIfEnabled } from '@/lib/accounting/post-if-enabled'
 import { readSalePaymentAllocations, saleOutstanding, wallClockColumn, wallClockDate } from '@/lib/sales/outstanding'
 import { requireAccountingConfig, requireOverpaymentAdvanceAccount } from '@/lib/accounting/validate-config'
 import { logError } from '@/lib/ai/error-logger'
@@ -515,17 +516,17 @@ export async function POST(
           // no open shift, and the money lands in the drawer of the shift that
           // is open now, not in the drawer of the shift of the invoice.
           //
-          // Only cash is gated: a card or a KNET collection is not money of a
-          // drawer, and the store credit of a customer is not money at all.
+          // Only cash requires an open shift. Store credit does not enter the drawer.
           //
           // The shift is the FIRST lock of this write, the same order the sale
           // takes (shift -> sale), so two writers cannot deadlock.
           const collectionMethod = method || 'cash'
-          const takesCash =
-            collectionMethod === 'cash' &&
+          const takesMoney =
+            collectionMethod !== 'credit' &&
             compareMoney(moneyText(cashCardAmount, currency), '0', currency) > 0
+          const takesCash = takesMoney && collectionMethod === 'cash'
           let collectorShiftId: string | null = null
-          if (takesCash) {
+          if (takesMoney) {
             // The branch of the invoice is read before any lock: the shift of
             // the collector is the FIRST lock of this write (shift -> sale) and
             // it has to be a shift of the branch of the invoice (fix round 2,
@@ -545,7 +546,7 @@ export async function POST(
                 userId,
                 invoiceBranch.branchId,
               )
-              if (!openShift) {
+              if (!openShift && takesCash) {
                 // The collector worked in the branch of the invoice and his
                 // shift closed meanwhile: the collection is refused because
                 // that shift is not open any more (fix round 2, P2-10).
@@ -573,7 +574,7 @@ export async function POST(
                   { status: 400 },
                 )
               }
-              collectorShiftId = openShift.id
+              collectorShiftId = openShift?.id ?? null
             }
           }
 
@@ -931,10 +932,13 @@ export async function POST(
                           reference: reference || null,
                           receivedBy: userId,
                           // Owner decision B: the cash of a later collection
-                          // counts in the drawer of the collector. A row that
-                          // is not cash keeps NULL, so it is still read through
-                          // its sale, the way it was before.
-                          posOpeningEntryId: collectionMethod === 'cash' ? collectorShiftId : null,
+                          // counts in the drawer of the collector. R1: the money
+                          // of every other method counts there as well, so the
+                          // report of the method of a collection taken later is
+                          // not short any more. A collection with no open shift
+                          // names no shift, and it is read through the sale it
+                          // belongs to.
+                          posOpeningEntryId: collectorShiftId,
                         }),
                       ]
                     : []),
@@ -1050,8 +1054,14 @@ export async function POST(
 
             // Post payment to GL (account resolved from Modes of Payment in auto-post)
             if (cashCardAmount > 0 && cashCardPaymentId) {
-              await postPaymentToGL(tx, session.user.tenantId, {
-                paymentId: cashCardPaymentId,
+              const [postingSettings] = await tx
+                .select({ autoPostSales: accountingSettings.autoPostSales })
+                .from(accountingSettings)
+                .where(eq(accountingSettings.tenantId, session.user.tenantId))
+                .for('share')
+              const paymentId = cashCardPaymentId
+              await postIfEnabled(postingSettings ?? null, () => postPaymentToGL(tx, session.user.tenantId, {
+                paymentId,
                 paymentDate: new Date().toISOString().split('T')[0],
                 amount: cashCardAmount,
                 overpaymentCredit: cashOverpayment,
@@ -1060,7 +1070,7 @@ export async function POST(
                 partyId: sale.customerId || null, // null for walk-in sales
                 referenceNumber: sale.invoiceNo,
                 costCenterId: sale.costCenterId,
-              })
+              }))
             }
 
             // Post credit portion to GL: Dr Customer Advance, Cr Accounts Receivable

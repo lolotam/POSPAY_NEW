@@ -29,6 +29,7 @@ import { notLayawaySummaryRow } from '@/lib/layaways/summary-payment'
 import {
   computeShiftKeptByMethod,
   groupRefundsBySaleId,
+  activeShiftMethods,
   resolveShiftBreakdownMethods,
   resolveShiftOpeningBalances,
   sumCreditedOverpaymentsBySaleId,
@@ -369,9 +370,7 @@ export async function computeShiftDrawerSummary(input: {
     ...sales.flatMap((sale) => sale.payments.map((payment) => payment.method)),
     ...(entry.extraPayments ?? []).map((payment) => payment.method),
     ...refundRows.flatMap((row) => row.method ? [row.method] : []),
-    ...Object.entries(shiftResult.methodTotals)
-      .filter(([, totals]) => totals.transactionCount > 0)
-      .map(([method]) => method),
+    ...activeShiftMethods(shiftResult.methodTotals),
   ])
 
   const expectedByMethod: Record<string, string> = {}

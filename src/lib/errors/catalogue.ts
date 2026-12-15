@@ -224,6 +224,10 @@ export const ERROR_CATALOGUE = {
   OVERPAYMENT: { params: { remaining: { kind: 'string', maxLength: 64 } } },
   SALE_PAYMENT_AMOUNT_REQUIRED: { params: {} },
   SALE_INSUFFICIENT_CREDIT: { params: {} },
+  // The credit limit of a customer that is set is a rule: a sale that puts an
+  // amount on the account of the customer is refused when the customer would
+  // owe more than the limit (R3, owner decision A of 2026-12-14).
+  CREDIT_LIMIT_EXCEEDED: { params: {} },
   SALE_PAYMENT_FAILED: { params: {} },
   SALE_VOID_FAILED: { params: {} },
 

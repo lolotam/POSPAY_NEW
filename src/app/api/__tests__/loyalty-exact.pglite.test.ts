@@ -1,0 +1,221 @@
+/** @jest-environment node */
+
+import { randomUUID } from 'node:crypto'
+import type { PGlite } from '@electric-sql/pglite'
+import { and, eq } from 'drizzle-orm'
+import { createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
+import { buildSession, saleBody, salesRequest, seedCompany, seedOpenShift } from '@/lib/db/test-support/shift-checkout'
+import { closeAllPools, db } from '@/lib/db'
+import * as schema from '@/lib/db/schema'
+import { POST as createSale } from '@/app/api/sales/route'
+
+let mockPglite: PGlite
+let mockCheckout = Promise.resolve()
+
+jest.mock('@/lib/db/pool', () => {
+  // All pool checkouts share one PGlite connection.
+  const connect = async () => {
+    const previous = mockCheckout
+    let release!: () => void
+    mockCheckout = new Promise<void>((resolve) => { release = resolve })
+    await previous
+    return { ...await pgliteAsPool(mockPglite).connect(), release }
+  }
+  const makePool = () => ({
+    connect,
+    query: async (...args: Parameters<Awaited<ReturnType<typeof connect>>['query']>) => {
+      const client = await connect()
+      try {
+        return await client.query(...args)
+      } finally {
+        client.release()
+      }
+    },
+  })
+  return { getSharedPool: makePool, getTenantPool: makePool, closeSharedPool: jest.fn() }
+})
+
+jest.mock('@/lib/auth', () => ({
+  ...jest.requireActual('@/lib/auth/resolve-user'),
+  authWithCompany: jest.fn(async () => buildSession()),
+}))
+jest.mock('@/lib/db/storage-quota', () => ({ requireQuota: jest.fn(async () => null) }))
+jest.mock('@/lib/ai/anomaly-detector', () => ({
+  checkSaleAnomalies: jest.fn(),
+  checkRefundAnomalies: jest.fn(),
+  checkDuplicateTransaction: jest.fn(),
+}))
+jest.mock('@/lib/ai/calculation-auditor', () => ({ auditSaleCalculation: jest.fn() }))
+jest.mock('@/lib/audit/realtime-hooks', () => ({ auditSaleIntegrity: jest.fn() }))
+jest.mock('@/lib/ai/error-logger', () => ({ logError: jest.fn() }))
+jest.mock('@/lib/websocket/broadcast', () => ({
+  broadcastChange: jest.fn(),
+  broadcastAccountChange: jest.fn(),
+  logAndBroadcast: jest.fn(),
+}))
+
+const tenantId = buildSession().user.tenantId
+const otherTenantId = 'f1000000-0000-4000-8000-000000000001'
+const otherBranchId = 'f1000000-0000-4000-8000-000000000002'
+const otherCustomerId = 'f1000000-0000-4000-8000-000000000003'
+const baseSale = saleBody({ unitPrice: 10, total: 10 })
+const customerId = baseSale.customerId as string
+const customerWhere = and(eq(schema.customers.tenantId, tenantId), eq(schema.customers.id, customerId))
+
+beforeAll(async () => {
+  mockPglite = await createMigratedPglite()
+  await seedCompany(db)
+  await seedOpenShift(db)
+  await db.insert(schema.tenants).values({
+    id: otherTenantId, name: 'Other store', slug: 'other-store', email: 'other@example.com', currency: 'KWD',
+  })
+  await db.insert(schema.activities).values({
+    id: otherBranchId, tenantId: otherTenantId, name: 'Retail', businessType: 'retail',
+  })
+  await db.insert(schema.branches).values({
+    id: otherBranchId, tenantId: otherTenantId, activityId: otherBranchId, name: 'Other', code: 'OTHER',
+  })
+  await db.insert(schema.customers).values({
+    id: otherCustomerId, tenantId: otherTenantId, name: 'Other customer', creditLimit: '0.000',
+  })
+}, 240_000)
+
+afterAll(async () => {
+  await closeAllPools()
+  if (mockPglite) await mockPglite.close()
+})
+
+async function post(body: Record<string, unknown>) {
+  const response = await createSale(salesRequest(body, randomUUID()))
+  return { status: response.status, body: await response.json() }
+}
+
+const loyaltyRows = () => db.select().from(schema.loyaltyTransactions)
+  .where(eq(schema.loyaltyTransactions.tenantId, tenantId))
+
+async function customerPoints() {
+  const [customer] = await db.select({ points: schema.customers.loyaltyPoints }).from(schema.customers).where(customerWhere)
+  return customer.points
+}
+
+async function program(collectionFactor: string, earnRate: string, conversionFactor = '0.0100', redeemRate = '1.00') {
+  await db.insert(schema.loyaltyPrograms).values({
+    tenantId, name: 'Rewards', collectionFactor, conversionFactor, status: 'active',
+  })
+  await db.insert(schema.loyaltyTiers).values({
+    tenantId, tier: 'bronze', name: 'Bronze', minPoints: 0, earnRate, redeemRate, isActive: true,
+  })
+}
+
+beforeEach(async () => {
+  await db.delete(schema.loyaltyTransactions).where(eq(schema.loyaltyTransactions.tenantId, tenantId))
+  await db.delete(schema.loyaltyTiers).where(eq(schema.loyaltyTiers.tenantId, tenantId))
+  await db.delete(schema.loyaltyPrograms).where(eq(schema.loyaltyPrograms.tenantId, tenantId))
+  await db.update(schema.customers).set({ loyaltyPoints: 100, loyaltyTier: 'bronze' }).where(customerWhere)
+})
+
+it.each([
+  ['0.290 × 100', 0.29, '100.0000', '1.00', [29]],
+  ['fractional factors', 10, '0.3333', '1.50', [4]],
+  ['fractional earn rate', 1, '1.0000', '33.33', [33]],
+  ['zero collection factor', 10, '0.0000', '1.50', []],
+  ['zero earn rate', 10, '1.0000', '0.00', []],
+] as const)('earns exact points for %s', async (_label, total, factor, rate, expected) => {
+  await program(factor, rate)
+  expect(await post(saleBody({ unitPrice: total, total }))).toMatchObject({ status: 200 })
+  expect(await loyaltyRows()).toMatchObject(expected.map((points) => ({ type: 'earn', points, balanceAfter: 100 + points })))
+  expect(await customerPoints()).toBe(100 + (expected[0] ?? 0))
+})
+
+it.each([
+  [10, 9.501, '0.3333', '1.50', '9.501'],
+  [1, 0.997, '0.0100', '0.35', '0.997'],
+] as const)('floors redemption once below the next fil on a %s KWD sale', async (unitPrice, total, factor, rate, storedTotal) => {
+  await program('0', '1', factor, rate)
+  expect(await post({
+    ...saleBody({ unitPrice, total }),
+    loyaltyPointsRedeemed: 1,
+  })).toMatchObject({ status: 200, body: { total: storedTotal } })
+  expect(await loyaltyRows()).toMatchObject([{ type: 'redeem', points: -1, balanceAfter: 99 }])
+})
+
+async function sellThree(unitPrice: number) {
+  const body = saleBody({ unitPrice, total: unitPrice * 3 })
+  const cartItems = (body.cartItems as { itemId: string; name: string; unitPrice: number }[])
+    .map((item) => ({ ...item, quantity: 3 }))
+  const result = await post({
+    ...body, cartItems, subtotal: unitPrice * 3,
+    ...(unitPrice === 0 ? { payments: undefined, paymentMethod: 'cash', amountPaid: 0 } : {}),
+  })
+  expect(result).toMatchObject({ status: 200 })
+  return { saleId: result.body.id as string, cartItems }
+}
+
+async function returnUnits(original: Awaited<ReturnType<typeof sellThree>>, quantity: number) {
+  const result = await post({
+    ...baseSale,
+    payments: undefined,
+    paymentMethod: 'cash',
+    cartItems: original.cartItems.map((item) => ({ ...item, quantity: -quantity })),
+    subtotal: -quantity * original.cartItems[0].unitPrice,
+    total: -quantity * original.cartItems[0].unitPrice,
+    amountPaid: 0,
+    isReturn: true,
+    returnAgainst: original.saleId,
+    refundMethod: 'cash',
+  })
+  expect(result).toMatchObject({ status: 200 })
+  return (await loyaltyRows()).find((row) => row.saleId === result.body.id)?.points ?? 0
+}
+
+it('reverses 3 + 3 + 4 points across three equal returns', async () => {
+  await program('3.5', '1')
+  const original = await sellThree(1)
+  expect(await returnUnits(original, 1)).toBe(-3)
+  expect(await returnUnits(original, 1)).toBe(-3)
+  expect(await returnUnits(original, 1)).toBe(-4)
+  expect(await customerPoints()).toBe(100)
+})
+
+it('reverses the full remainder and ignores foreign loyalty rows', async () => {
+  await program('3.5', '1')
+  const original = await sellThree(1)
+  await db.insert(schema.loyaltyTransactions).values({
+    tenantId: otherTenantId, customerId: otherCustomerId, saleId: original.saleId,
+    type: 'earn', points: 50, balanceAfter: 50,
+  })
+  expect(await returnUnits(original, 1)).toBe(-3)
+  expect(await customerPoints()).toBe(107)
+  expect(await returnUnits(original, 2)).toBe(-7)
+  expect(await customerPoints()).toBe(100)
+  expect(await db.select().from(schema.loyaltyTransactions)
+    .where(eq(schema.loyaltyTransactions.tenantId, otherTenantId))).toMatchObject([{ points: 50 }])
+})
+
+it('reverses the full earn in a single return and keeps the customer balance at or above zero', async () => {
+  await program('3.5', '1')
+  const original = await sellThree(1)
+  await db.update(schema.customers).set({ loyaltyPoints: 5 }).where(customerWhere)
+  expect(await returnUnits(original, 3)).toBe(-10)
+  expect(await customerPoints()).toBe(0)
+})
+
+it('never reverses points beyond the original earn after a historical reversal', async () => {
+  await program('3.5', '1')
+  const original = await sellThree(1)
+  expect(await returnUnits(original, 1)).toBe(-3)
+  await db.update(schema.loyaltyTransactions).set({ points: -10 }).where(and(
+    eq(schema.loyaltyTransactions.tenantId, tenantId), eq(schema.loyaltyTransactions.type, 'reversal'),
+  ))
+  expect(await returnUnits(original, 2)).toBe(0)
+})
+
+it('reverses zero points when the original total is zero', async () => {
+  await program('1', '1')
+  const original = await sellThree(0)
+  expect(await loyaltyRows()).toHaveLength(0)
+  await db.insert(schema.loyaltyTransactions).values({
+    tenantId, customerId, saleId: original.saleId, type: 'earn', points: 10, balanceAfter: 110,
+  })
+  expect(await returnUnits(original, 3)).toBe(0)
+})

@@ -151,6 +151,7 @@
     "OVERPAYMENT": "The payment is larger than the remaining balance. Reduce the amount, or let the overpayment go to the store credit.",
     "SALE_PAYMENT_AMOUNT_REQUIRED": "Enter the amount of the payment.",
     "SALE_INSUFFICIENT_CREDIT": "The customer has no store credit for this amount.",
+    "CREDIT_LIMIT_EXCEEDED": "This sale would exceed the customer's credit limit.",
     "SALE_PAYMENT_FAILED": "The payment could not be added. Please try again.",
     "SALE_VOID_FAILED": "The sale could not be voided. Please try again.",
     "LAYAWAY_FULLY_PAID_CANNOT_FORFEIT": "A fully paid layaway cannot be forfeited. Cancel it instead: the amount paid goes back to the credit of the customer.",

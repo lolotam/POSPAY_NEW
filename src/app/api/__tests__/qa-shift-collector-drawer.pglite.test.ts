@@ -13,7 +13,7 @@
  */
 
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { NextRequest } from 'next/server'
 import { createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
 
@@ -88,6 +88,9 @@ jest.mock('@/lib/websocket/broadcast', () => ({
 import { closeAllPools, db } from '@/lib/db'
 import * as schema from '@/lib/db/schema'
 import { POST as addPayment } from '@/app/api/sales/[id]/payments/route'
+import { GET as getShift } from '@/app/api/pos-opening-entries/[id]/route'
+import { POST as closeShift } from '@/app/api/pos-opening-entries/[id]/close/route'
+import { GET as getDailySummary } from '@/app/api/pos-daily-summary/route'
 import { computeShiftDrawerSummary, loadShiftDrawerEntry } from '@/lib/pos/shift-drawer-cash'
 
 const TENANT_ID = '11111111-1111-4111-8111-111111111111'
@@ -186,6 +189,7 @@ async function seedCompany() {
     slug: 'due-store',
     email: 'due@example.com',
     currency: 'KWD',
+    timezone: 'UTC',
   })
   await db.insert(schema.activities).values({
     id: BRANCH_ID,
@@ -262,6 +266,8 @@ async function seedCompany() {
 
 /** The rows of a test are gone before the next one starts. */
 async function clearRows() {
+  await db.delete(schema.posClosingReconciliation).where(eq(schema.posClosingReconciliation.tenantId, TENANT_ID))
+  await db.delete(schema.posClosingEntries).where(eq(schema.posClosingEntries.tenantId, TENANT_ID))
   await db.delete(schema.idempotencyKeys)
   await db.delete(schema.activityLogs)
   await db.delete(schema.documentCounters)
@@ -429,6 +435,236 @@ describe('The drawer of a later collection follows the collector (PGlite)', () =
     })
   }
 
+  async function seedElectronicInvoice() {
+    await db.insert(schema.sales).values({
+      id: SALE_ID,
+      tenantId: TENANT_ID,
+      branchId: BRANCH_ID,
+      invoiceNo: 'INV-ELECTRONIC',
+      subtotal: '10.000',
+      total: '10.000',
+      paidAmount: '0.000',
+      paymentMethod: 'credit',
+      status: 'pending',
+      customerId: CUSTOMER_ID,
+      createdBy: USER_ID,
+      posOpeningEntryId: SHIFT_ORIGINAL_ID,
+    })
+  }
+
+  async function seedInvoiceShift() {
+    await seedShift({
+      id: SHIFT_ORIGINAL_ID,
+      userId: USER_ID,
+      posProfileId: POS_PROFILE_ID,
+      status: 'closed',
+      openingAmount: '10.000',
+    })
+    await seedElectronicInvoice()
+  }
+
+  async function collect(body: Record<string, unknown>) {
+    const response = await addPayment(paymentsRequest(SALE_ID, body), {
+      params: Promise.resolve({ id: SALE_ID }),
+    })
+    expect({ status: response.status, body: await response.json() }).toMatchObject({ status: 200 })
+    return db.select().from(schema.payments).where(and(
+      eq(schema.payments.tenantId, TENANT_ID),
+      eq(schema.payments.saleId, SALE_ID),
+    ))
+  }
+
+  it('returns 400 GL_ACCOUNTS_MISSING without writing a late KNET collection when auto-posting is on and no bank exists', async () => {
+    await seedInvoiceShift()
+    const settings = eq(schema.accountingSettings.tenantId, TENANT_ID)
+    const bank = and(eq(schema.chartOfAccounts.tenantId, TENANT_ID), eq(schema.chartOfAccounts.id, ACCOUNTS.cardBank))
+    await db.update(schema.accountingSettings).set({ autoPostSales: true, defaultBankAccountId: null }).where(settings)
+    await db.update(schema.chartOfAccounts).set({ accountType: 'cash' }).where(bank)
+    try {
+      const response = await addPayment(paymentsRequest(SALE_ID, { amount: 5, method: 'knet' }), {
+        params: Promise.resolve({ id: SALE_ID }),
+      })
+      expect({ status: response.status, body: await response.json() }).toMatchObject({
+        status: 400, body: { code: 'GL_ACCOUNTS_MISSING' },
+      })
+      expect(await db.select().from(schema.payments).where(eq(schema.payments.tenantId, TENANT_ID))).toHaveLength(0)
+      expect(await db.select().from(schema.glEntries).where(eq(schema.glEntries.tenantId, TENANT_ID))).toHaveLength(0)
+      expect(await db.select({ paidAmount: schema.sales.paidAmount }).from(schema.sales).where(and(
+        eq(schema.sales.tenantId, TENANT_ID), eq(schema.sales.id, SALE_ID),
+      ))).toEqual([{ paidAmount: '0.000' }])
+    } finally {
+      await db.update(schema.chartOfAccounts).set({ accountType: 'bank' }).where(bank)
+      await db.update(schema.accountingSettings).set({ defaultBankAccountId: ACCOUNTS.cardBank }).where(settings)
+    }
+  })
+
+  it.each(['card', 'knet', 'bank_transfer'])('counts a later %s collection once in the collector shift', async (method) => {
+    await seedInvoiceShift()
+    await seedShift({
+      id: SHIFT_COLLECTOR_ID,
+      userId: COLLECTOR_ID,
+      posProfileId: COLLECTOR_PROFILE_ID,
+      status: 'open',
+      openingAmount: '3.000',
+    })
+    expect(await collect({ amount: 5, method, reference: 'terminal-1' })).toEqual([
+      expect.objectContaining({ method, amount: '5.000', posOpeningEntryId: SHIFT_COLLECTOR_ID }),
+    ])
+    const collector = await drawerOf(SHIFT_COLLECTOR_ID)
+    const original = await drawerOf(SHIFT_ORIGINAL_ID)
+    // The money of the collection is in the drawer of the collector, and it is
+    // counted once. It is not a transaction of the shift: the invoice belongs
+    // to the drawer of the other shift (fix round 2, P2-8).
+    expect(collector.methodTotals[method]).toMatchObject({ sales: '5.000', netSales: '5.000', transactionCount: 0 })
+    expect(collector.keptByMethod[method]).toBe('5.000')
+    expect(collector.totalSales).toBe('0.000')
+    expect(original.methodTotals[method]?.sales ?? '0.000').toBe('0.000')
+    expect(collector.expectedByMethod[method]).toBe('5.000')
+    expect(original.expectedByMethod[method] ?? '0.000').toBe('0.000')
+    expect(collector.expectedCash).toBe('3.000')
+    expect(original.expectedCash).toBe('10.000')
+  })
+
+  it.each([
+    ['card', 'absent'], ['knet', 'absent'], ['bank_transfer', 'absent'],
+    ['card', 'closed'], ['card', 'other branch'],
+  ] as const)('accepts %s with a collector shift %s', async (method, scenario) => {
+    await seedInvoiceShift()
+    if (scenario !== 'absent') {
+      const otherBranch = scenario === 'other branch'
+      await seedShift({
+        id: SHIFT_COLLECTOR_ID,
+        userId: COLLECTOR_ID,
+        posProfileId: otherBranch ? COLLECTOR_PROFILE_B_ID : COLLECTOR_PROFILE_ID,
+        status: otherBranch ? 'open' : 'closed',
+        openingAmount: '0.000',
+        branchId: otherBranch ? BRANCH_B_ID : BRANCH_ID,
+        warehouseId: otherBranch ? WAREHOUSE_B_ID : WAREHOUSE_ID,
+      })
+    }
+    expect(await collect({ amount: 5, method, reference: 'terminal-2' })).toEqual([
+      expect.objectContaining({ method, posOpeningEntryId: null }),
+    ])
+  })
+
+  it('shows a shift with only a late KNET collection in close reconciliation, shift detail and the daily summary', async () => {
+    await seedInvoiceShift()
+    await seedShift({
+      id: SHIFT_COLLECTOR_ID, userId: COLLECTOR_ID, posProfileId: COLLECTOR_PROFILE_ID,
+      status: 'open', openingAmount: '0.000',
+    })
+    await collect({ amount: 5, method: 'knet' })
+
+    const url = `http://localhost/api/pos-opening-entries/${SHIFT_COLLECTOR_ID}`
+    const params = { params: Promise.resolve({ id: SHIFT_COLLECTOR_ID }) }
+    const response = await closeShift(new NextRequest(`${url}/close`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        actualAmounts: [{ paymentMethod: 'cash', amount: 0 }, { paymentMethod: 'knet', amount: 5 }],
+      }),
+    }), params)
+    const closing = await response.json()
+    expect({ status: response.status, body: closing }).toMatchObject({
+      status: 200,
+      body: {
+        reconciliation: expect.arrayContaining([
+          expect.objectContaining({ paymentMethod: 'knet', expectedAmount: '5.000', actualAmount: '5.000', variance: 0 }),
+        ]),
+        summary: { totalTransactions: 0 },
+        paymentMethodBreakdown: { expectedAmounts: { cash: 0, knet: 5 } },
+      },
+    })
+
+    const detail = await getShift(new NextRequest(url), params)
+    expect({ status: detail.status, body: await detail.json() }).toMatchObject({
+      status: 200,
+      body: {
+        status: 'closed',
+        paymentMethodBreakdown: {
+          expectedAmounts: { cash: 0, knet: 5 },
+          salesByMethod: { knet: { sales: 5, transactionCount: 0 } },
+        },
+      },
+    })
+
+    const date = new Date(closing.closingEntry.closingTime).toISOString().slice(0, 10)
+    const summary = await getDailySummary(new NextRequest(`http://localhost/api/pos-daily-summary?date=${date}`))
+    const expectedKnet = expect.objectContaining({
+      paymentMethod: 'knet', expectedAmount: '5.000', actualAmount: '5.000', variance: '0.000',
+    })
+    expect({ status: summary.status, body: await summary.json() }).toMatchObject({
+      status: 200,
+      body: {
+        totalShifts: 1,
+        paymentMethodBreakdown: expect.arrayContaining([expectedKnet]),
+        shifts: [{ id: closing.closingEntry.id, reconciliation: expect.arrayContaining([expectedKnet]) }],
+      },
+    })
+  })
+
+  it('keeps a late collection without creating a voucher when auto-posting is off', async () => {
+    await seedInvoiceShift()
+    const settings = eq(schema.accountingSettings.tenantId, TENANT_ID)
+    await db.update(schema.accountingSettings).set({ autoPostSales: false }).where(settings)
+    try {
+      expect(await collect({ amount: 5, method: 'knet' })).toHaveLength(1)
+      expect(await db.select().from(schema.glEntries).where(eq(schema.glEntries.tenantId, TENANT_ID)))
+        .toHaveLength(0)
+    } finally {
+      await db.update(schema.accountingSettings).set({ autoPostSales: true }).where(settings)
+    }
+  })
+
+  it('leaves store credit unassigned even with a collector shift', async () => {
+    await seedInvoiceShift()
+    await seedShift({
+      id: SHIFT_COLLECTOR_ID,
+      userId: COLLECTOR_ID,
+      posProfileId: COLLECTOR_PROFILE_ID,
+      status: 'open',
+      openingAmount: '0.000',
+    })
+    await db.update(schema.customers).set({ balance: '5.000' }).where(and(
+      eq(schema.customers.tenantId, TENANT_ID),
+      eq(schema.customers.id, CUSTOMER_ID),
+    ))
+    expect(await collect({ amount: 0, creditAmount: 5, method: 'card' })).toEqual([
+      expect.objectContaining({ method: 'credit', amount: '5.000', posOpeningEntryId: null }),
+    ])
+    expect((await drawerOf(SHIFT_COLLECTOR_ID)).expectedCash).toBe('0.000')
+  })
+
+  it('cannot stamp a collector shift on an invoice from another tenant', async () => {
+    const foreignTenantId = 'f2000000-0000-4000-8000-000000000001'
+    const foreignBranchId = 'f2000000-0000-4000-8000-000000000002'
+    await db.insert(schema.tenants).values({
+      id: foreignTenantId, name: 'Other store', slug: 'foreign-collection', email: 'other@example.com',
+    })
+    await db.insert(schema.activities).values({
+      id: foreignBranchId, tenantId: foreignTenantId, name: 'Retail', businessType: 'retail',
+    })
+    await db.insert(schema.branches).values({
+      id: foreignBranchId, tenantId: foreignTenantId, activityId: foreignBranchId, name: 'Other', code: 'OTHER',
+    })
+    await db.insert(schema.sales).values({
+      id: SALE_ID, tenantId: foreignTenantId, branchId: foreignBranchId, invoiceNo: 'OTHER-001',
+      subtotal: '10.000', total: '10.000', paidAmount: '0.000', status: 'pending',
+    })
+    await seedShift({
+      id: SHIFT_COLLECTOR_ID, userId: COLLECTOR_ID, posProfileId: COLLECTOR_PROFILE_ID,
+      status: 'open', openingAmount: '0.000',
+    })
+    const response = await addPayment(paymentsRequest(SALE_ID, { amount: 5, method: 'card' }), {
+      params: Promise.resolve({ id: SALE_ID }),
+    })
+    expect(response.status).toBe(404)
+    expect(await db.select().from(schema.payments).where(and(
+      eq(schema.payments.tenantId, foreignTenantId), eq(schema.payments.saleId, SALE_ID),
+    ))).toHaveLength(0)
+    expect((await drawerOf(SHIFT_COLLECTOR_ID)).keptByMethod.card ?? '0.000').toBe('0.000')
+  })
+
   it('puts a later cash collection in the drawer of the collector', async () => {
     // The shift that was open when the invoice was made is closed now.
     await seedShift({
@@ -489,18 +725,20 @@ describe('The drawer of a later collection follows the collector (PGlite)', () =
     expect(originalDrawer.expectedCash).toBe('10.000')
   })
 
-  it('refuses a cash collection when the collector has no open shift in the branch of the invoice (fix round 2, P1-6)', async () => {
-    // The shift of the collector is open, but in the SECOND branch: the
-    // invoice belongs to the first one.
-    await seedShift({
-      id: SHIFT_COLLECTOR_ID,
-      userId: COLLECTOR_ID,
-      posProfileId: COLLECTOR_PROFILE_B_ID,
-      status: 'open',
-      openingAmount: '0.000',
-      branchId: BRANCH_B_ID,
-      warehouseId: WAREHOUSE_B_ID,
-    })
+  it.each(['no shift', 'another branch'])('refuses a cash collection when the collector has %s (fix round 2, P1-6)', async (scenario) => {
+    if (scenario === 'another branch') {
+      // The shift of the collector is open, but in the SECOND branch: the
+      // invoice belongs to the first one.
+      await seedShift({
+        id: SHIFT_COLLECTOR_ID,
+        userId: COLLECTOR_ID,
+        posProfileId: COLLECTOR_PROFILE_B_ID,
+        status: 'open',
+        openingAmount: '0.000',
+        branchId: BRANCH_B_ID,
+        warehouseId: WAREHOUSE_B_ID,
+      })
+    }
     await db.insert(schema.sales).values({
       id: SALE_ID,
       tenantId: TENANT_ID,
@@ -528,7 +766,7 @@ describe('The drawer of a later collection follows the collector (PGlite)', () =
     const rows = await db
       .select()
       .from(schema.payments)
-      .where(eq(schema.payments.saleId, SALE_ID))
+      .where(and(eq(schema.payments.tenantId, TENANT_ID), eq(schema.payments.saleId, SALE_ID)))
     expect(rows).toHaveLength(0)
   })
 

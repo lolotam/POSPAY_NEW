@@ -136,7 +136,8 @@ jest.mock('@/lib/accounting/validate-config', () => ({
 jest.mock('@/lib/accounting/auto-post', () => ({
   postSaleToGL: jest.fn(async () => null),
   postGiftCardSaleToGL: jest.fn(async () => null),
-  postPaymentToGL: jest.fn(async () => null),
+  // Enabled collection posting must return a voucher to postIfEnabled.
+  postPaymentToGL: jest.fn(async () => ['voucher-of-the-collection']),
   postCreditPaymentToGL: jest.fn(async () => null),
   reverseGLEntries: jest.fn(async () => null),
 }))
@@ -353,6 +354,10 @@ describe('The money of a legacy sale and the end of a day (PGlite)', () => {
       costPrice: '2.000',
       trackStock: false,
       trackSerialNumbers: false,
+    })
+    await db.insert(schema.accountingSettings).values({
+      tenantId: TENANT_ID,
+      autoPostSales: true,
     })
   }, 240_000)
 

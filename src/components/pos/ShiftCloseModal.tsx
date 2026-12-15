@@ -6,7 +6,7 @@ import {useRealtimeData} from '@/hooks/useRealtimeData'
 import { useState, useEffect, useRef } from 'react'
 import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { displayMoney } from '@/lib/utils/money-values'
-import { resolveReconciledMethods } from '@/lib/utils/pos-calculations'
+import { activeShiftMethods, resolveReconciledMethods } from '@/lib/utils/pos-calculations'
 import { openBillsVersion } from '@/lib/pos/open-bills-version'
 import { useCurrency } from '@/hooks/useCurrency'
 import { useFormatting } from '@/hooks/useFormatting'
@@ -184,15 +184,9 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
             // decision D1). A card or a KNET terminal that starts the shift
             // at zero still has to be counted at the close, and so does the
             // cash drawer when the shift took cash.
-            const salesByMethod = (breakdown.salesByMethod || {}) as Record<
-              string,
-              { transactionCount: number }
-            >
             const reconciledMethods = resolveReconciledMethods(
               Object.keys(breakdown.openingBalances || {}),
-              Object.entries(salesByMethod)
-                .filter(([, totals]) => totals.transactionCount > 0)
-                .map(([method]) => method)
+              activeShiftMethods(breakdown.salesByMethod || {})
             )
             reconciledMethods.forEach(method => {
               initialActualAmounts[method] = 0

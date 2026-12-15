@@ -2,7 +2,7 @@
 import {LateSales,type LateSale} from '@/components/pos/LateSales'
 
 import { displayMoney, moneyText } from '@/lib/utils/money-values'
-import { resolveReconciledMethods } from '@/lib/utils/pos-calculations'
+import { activeShiftMethods, resolveReconciledMethods } from '@/lib/utils/pos-calculations'
 import { isZeroMoney, moneyInputStep, roundMoney, subMoney, sumMoney } from '@/lib/money'
 import { useCurrency } from '@/hooks/useCurrency'
 import { DollarSign, CreditCard, Banknote, Landmark } from 'lucide-react'
@@ -74,9 +74,7 @@ export function PaymentMethodReconciliationTable({
   // shift at zero has no opening balance, but the money it took is money the
   // shift has to give back at the close: the methods the shift was paid with
   // reconcile too, and so does the cash drawer when the shift took cash.
-  const activityMethods = Object.entries(breakdown.salesByMethod || {})
-    .filter(([, totals]) => totals.transactionCount > 0)
-    .map(([method]) => method)
+  const activityMethods = activeShiftMethods(breakdown.salesByMethod || {})
 
   // A tender the shift does not know keeps its raw code as its caption.
   const methodLabel = (method: string) =>
