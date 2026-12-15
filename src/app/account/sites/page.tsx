@@ -21,6 +21,7 @@ import {
 } from 'lucide-react'
 import { toast } from '@/components/ui/toast'
 import { getBusinessTypeLabel, getBusinessTypeIcon } from '@/lib/constants/business-types'
+import { filterSites, type SiteFilter } from '@/lib/account/site-filter'
 
 interface Site {
   id: string
@@ -94,7 +95,7 @@ export default function SitesPage() {
   const [loading, setLoading] = useState(true)
   const [switching, setSwitching] = useState<string | null>(null)
   const [search, setSearch] = useState('')
-  const [filter, setFilter] = useState<string>('all')
+  const [filter, setFilter] = useState<SiteFilter>('all')
   const [menuOpen, setMenuOpen] = useState<string | null>(null)
   const [deleteModal, setDeleteModal] = useState<{ open: boolean; site: Site | null }>({ open: false, site: null })
   const [deletePassword, setDeletePassword] = useState('')
@@ -193,18 +194,7 @@ export default function SitesPage() {
     }
   }
 
-  const filteredSites = sites.filter((site) => {
-    const matchesSearch =
-      site.name.toLowerCase().includes(search.toLowerCase()) ||
-      site.slug.toLowerCase().includes(search.toLowerCase())
-
-    if (filter === 'all') return matchesSearch
-    if (filter === 'active') return matchesSearch && site.subscription?.status === 'active'
-    if (filter === 'free') return matchesSearch && site.subscription?.status === 'trial'
-    if (filter === 'owned') return matchesSearch && site.isOwner
-
-    return matchesSearch
-  })
+  const filteredSites = filterSites(sites, filter, search, new Date())
 
   if (loading) {
     return (
