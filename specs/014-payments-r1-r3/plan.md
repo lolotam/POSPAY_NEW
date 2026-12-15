@@ -12,7 +12,7 @@ In `src/app/api/sales/[id]/payments/route.ts:523–578,917–937`:
 - Assign `collectorShiftId = openShift?.id ?? null` to the money payment row. Leave store-credit rows untouched.
 - Preserve lock order: shift, branch bills, sale, customer.
 - Verify `loadShiftDrawerEntry` and `computeShiftDrawerSummary` in `src/lib/pos/shift-drawer-cash.ts:133–252,268–396`. Existing `extraPayments` handling should suffice.
-- Preserve existing GL calls at `:1051–1068`. Any new posting path uses `src/lib/accounting/post-if-enabled.ts:41`.
+- Use the existing GL writer at `:1051–1068` for money receipts, gated by `postIfEnabled` on the transaction's accounting settings. An enabled posting failure rolls back the collection.
 
 ## 2. R2 — Replace loyalty calculations
 
@@ -44,6 +44,24 @@ In `src/app/api/sales/route.ts:2055–2076,2281–2307`:
   | `messages/en/errors.json` | 153 | This sale would exceed the customer's credit limit. |
   | `messages/ar/errors.json` | 153 | تتجاوز هذه العملية الحد الائتماني للعميل. |
 
+### Lock order
+
+Acquire any shift first, then the branch-bill lock where applicable, then an
+existing source document, then the customer. Gift cards, invoice numbering,
+and posting follow the customer. The R3 outstanding read uses ordinary
+reads of invoices, allocations and returns while holding the customer lock.
+
+| Writer | Locks relevant to the credit-limit check, in acquisition order |
+|---|---|
+| `POST /api/sales` | Shift if available or required, branch-bill lock for restaurant bills, source document if present, customer, gift cards if used, invoice counter, ledger. |
+| `POST /api/sales/[id]/payments` | Collector shift when assigned, branch-bill lock, invoice, customer for store credit or credited overpayment, ledger. |
+| `POST /api/layaways` | Layaway-number lock, customer FK key-share on layaway insert, deposit ledger. The layaway counter uses a separate advisory key from the invoice counter. |
+| `POST /api/layaways/[id]/payments` | Layaway, instalment ledger. No customer or shift lock. |
+| `POST /api/layaways/[id]/complete` | Layaway, customer key-share, invoice counter, settlement ledger. No shift lock. |
+| `POST /api/layaways/[id]/forfeit` | Layaway, accounting-settings share lock, customer update lock for a refund to store credit, forfeiture ledger. The posting plan declares its account locks before the refund and acquires them only when posting. No shift lock. |
+| Gift-card sale, issuance and reload | POS gift-card sales follow the POS sale order, with existing card rows locked after the customer. Standalone issuance takes a customer FK key-share if assigned. Reload locks the card and posts without locking a customer or shift. |
+| Sale returns | Shift when resolved, original invoice for a linked return, customer, any gift cards, return counter, ledger. Unlinked returns omit the original invoice lock. |
+
 ## 4. Targeted regression tests
 
 Use real POST handlers, existing `validateBody()` schemas and synthetic PGlite tenants. Write failing regressions first.
@@ -60,9 +78,9 @@ Run only these suites plus existing `loyalty-redeem-lock.pglite.test.ts` and `qa
 
 For concurrency, issue two distinct real-route requests with `Promise.all`. Assert one success, one `CREDIT_LIMIT_EXCEEDED` and the final outstanding balance. PGlite serializes database execution, so this establishes the outcome without independently proving PostgreSQL lock contention.
 
+The orchestrator runs `npx jest src/__tests__/deadlock/r3-credit-limit-order.pg.test.ts --maxWorkers=1` against a disposable, already migrated PostgreSQL 18 database supplied through `R3_PG_URL`. The suite uses independent connections for ten competing-sale races and an interleaved sale and collection. The negative-control test downgrades the customer lock to `FOR KEY SHARE` in the test pool and holds both sales after their debt reads, before either can acquire the invoice counter.
+
 ## 5. Delivery
 
 Report changed files, targeted test counts and remaining verification limits. No production queries, backfill, migration or offline changes. Full project gates remain with CI.
-
-Planning only. No files edited or tests executed.
 

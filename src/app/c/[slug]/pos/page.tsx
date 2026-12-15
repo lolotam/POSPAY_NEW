@@ -14,6 +14,7 @@ import {
   quantityMillsToNumber,
 } from '@/lib/utils/quantity-values'
 import { addMoney, allocate, compareMoney, mulMoney, percentOf, roundMoney, subMoney, sumMoney, type MoneyInput } from '@/lib/money'
+import { redemptionValue } from '@/lib/loyalty/points'
 import {
   cartPricesEqual,
   computePosTotal,
@@ -2640,11 +2641,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
   const tierRedeemRate = customerTier ? parseFloat(customerTier.redeemRate) : 1
   const loyaltyRedeemValue = loyaltyProgram && loyaltyRedeemPoints > 0
     ? moneyNumber(
-        mulMoney(
-          loyaltyProgram.conversionFactor,
-          mulMoney(String(loyaltyRedeemPoints), customerTier?.redeemRate ?? '1', currencyCode),
-          currencyCode,
-        ),
+        redemptionValue(loyaltyRedeemPoints, customerTier?.redeemRate ?? '1', loyaltyProgram.conversionFactor, currencyCode),
         currencyCode,
       )
     : 0

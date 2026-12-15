@@ -728,11 +728,15 @@ describe('The cash of a sale needs the open shift of the cashier (PGlite)', () =
     expect(cardRow?.posOpeningEntryId).toBeNull()
   })
 
-  it('lets a sale that takes no cash through in no shift', async () => {
+  it.each(['card', 'knet'])('accepts a same-day %s sale without assigning a shift', async (method) => {
     const res = await createSale(
-      salesRequest(saleBody({ unitPrice: 10, total: 10, payments: [{ method: 'card', amount: 10 }] })),
+      salesRequest(saleBody({ unitPrice: 10, total: 10, payments: [{ method, amount: 10, reference: 'terminal-1' }] })),
     )
-
     expect(res.status).toBe(200)
+    const sale = await res.json()
+    expect(sale.posOpeningEntryId).toBeNull()
+    expect(await db.select().from(schema.payments).where(and(
+      eq(schema.payments.tenantId, TENANT_ID), eq(schema.payments.saleId, sale.id),
+    ))).toMatchObject([{ method, posOpeningEntryId: null }])
   })
 })

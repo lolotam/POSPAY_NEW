@@ -15,7 +15,7 @@ import { generateActivityDescription, logActivityTx } from '@/lib/utils/activity
 import { requirePermission } from '@/lib/auth/roles'
 import { sameHoldRevision } from '@/lib/held-sales/revision'
 import { broadcastChange, logAndBroadcast } from '@/lib/websocket/broadcast'
-import { DEFAULT_CURRENCY_CODE, addMoney, allocate, compareMoney, mulMoney, parseMoneyInput, roundMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { DEFAULT_CURRENCY_CODE, absMoney, addMoney, allocate, compareMoney, mulMoney, parseMoneyInput, roundMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { computePosExclusiveTax } from '@/lib/pos/cart-money'
@@ -49,6 +49,9 @@ import {
   type SaleReturnInputRow,
 } from '@/lib/sales/outstanding'
 import { readSalePaymentMethods } from '@/lib/sales/payment-methods'
+import { earnedPoints as loyaltyEarnedPoints, redemptionValue, reversalTargetPoints } from '@/lib/loyalty/points'
+import { breaksCreditLimit, customerUnpaidBalance } from '@/lib/customers/credit-limit'
+import { errorResponse as catalogueErrorResponse } from '@/lib/errors/response'
 import { substituteLayawayTenders } from '@/lib/layaways/summary-payment'
 import { paymentRowsInTenderOrder } from '@/lib/sales/payment-order'
 import { computeReturnAmount, type ExpandedCartItem } from '@/lib/sales/return-amount'
@@ -1819,9 +1822,8 @@ export async function POST(request: NextRequest) {
             const pricedTier = customer.loyaltyTier || 'bronze'
             loyaltyPricedTier = pricedTier
             const redeemRate = tiers.find(t => t.tier === pricedTier)?.redeemRate ?? '1'
-            // Integer points times a two-decimal rate is exact; round the final product once.
-            const pointsAtRate = mulMoney(String(loyaltyPointsRedeemed), redeemRate, currency)
-            loyaltyValue = mulMoney(activeLoyalty.conversionFactor, pointsAtRate, currency)
+            // Floor the exact product at the currency's minor unit.
+            loyaltyValue = redemptionValue(loyaltyPointsRedeemed, redeemRate, activeLoyalty.conversionFactor, currency)
             salonLoyaltyRedeemed = loyaltyValue
           }
           if (customerId && !customer) {
@@ -2094,6 +2096,13 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: 'A customer must be selected for credit sales' }, { status: 400 })
           }
 
+          // Legacy sales can leave a receivable with any payment method.
+          // Both the money paid and any store credit applied reduce that debt.
+          const onAccountTotalText = isReturn
+            ? roundMoney('0', currency)
+            : tenderPlan?.onAccountTotal ?? subMoney(totalAmount, actualPaidAmount, currency)
+          const createsReceivable = compareMoney(onAccountTotalText, '0', currency) > 0
+
           // Store credit can only be used or added against a customer account; without one the
           // payment would be recorded but never debited (or the overpayment would vanish)
           if (!customerId && (creditUsed > 0 || (addOverpaymentToCredit && overpayment > 0))) {
@@ -2285,18 +2294,29 @@ export async function POST(request: NextRequest) {
               // Earning loyalty points writes the row of the customer, so the lock must
               // be the strong one, and it must be taken before the counter (F6).
               !!activeLoyaltyProgram ||
+              // R3: a sale that puts an amount on account reads the credit limit of
+              // the customer and the debt of the customer under the lock of the row,
+              // so the lock must be the strong one (owner decision A, 2026-12-14).
+              createsReceivable ||
               (isReturn && !!customerId && (effectiveRefundMethod === 'credit' || !!returnAgainst))
 
+            // R3: take the customer lock after any shift, branch-bill and source
+            // document locks, and before gift-card, invoice-counter and ledger
+            // locks. Payments and returns take the invoice before the customer.
+            // Layaway create uses the customer FK, instalments only lock the
+            // layaway, and completion/forfeit take the layaway before the customer.
+            // Gift-card reload only locks the card. See the R3 plan lock table.
             const lockCustomerRow = async () => {
-              if (!customerId) return
-              await tx
-                .select({ id: customers.id })
+              if (!customerId) return undefined
+              const [locked] = await tx
+                .select({ id: customers.id, creditLimit: customers.creditLimit })
                 .from(customers)
                 .where(and(
                   eq(customers.id, customerId),
                   eq(customers.tenantId, session.user.tenantId),
                 ))
                 .for(customerRowChanges ? 'update' : 'key share')
+              return locked
             }
 
             // F7: a return that is linked to an original sale locks that sale first and
@@ -2304,7 +2324,44 @@ export async function POST(request: NextRequest) {
             // and the void route do. Every other write locks the customer here.
             const customerLocksAfterOriginalSale = isReturn && !!returnAgainst
             if (!customerLocksAfterOriginalSale) {
-              await lockCustomerRow()
+              const lockedCustomerRow = await lockCustomerRow()
+
+              // R3 (owner decision A of 2026-12-14): the credit limit of a
+              // customer that is set is a rule. A sale that puts an amount on the
+              // account of the customer is refused when the money the customer
+              // would owe after it is more than the limit of the customer.
+              //
+              // The check runs under the lock of the row of the customer, so two
+              // sales of the same customer cannot both pass it: the second one
+              // waits for the lock and then reads the debt the first one left.
+              // A customer with no limit (NULL) is never refused.
+              if (customerId && createsReceivable && lockedCustomerRow?.creditLimit != null) {
+                const unpaidBalance = await customerUnpaidBalance(
+                  tx as unknown as TenantDb,
+                  session.user.tenantId,
+                  customerId,
+                  currency,
+                )
+                if (
+                  breaksCreditLimit(
+                    unpaidBalance,
+                    onAccountTotalText,
+                    lockedCustomerRow.creditLimit,
+                    currency,
+                  )
+                ) {
+                  return {
+                    errorResponse: catalogueErrorResponse(
+                      request,
+                      {
+                        error: "This sale would exceed the customer's credit limit.",
+                        code: 'CREDIT_LIMIT_EXCEEDED',
+                      },
+                      { status: 409, issue: { code: 'CREDIT_LIMIT_EXCEEDED' } },
+                    ),
+                  }
+                }
+              }
 
               // F3: the loyalty discount was priced from a read of the customer that was
               // taken before the lock. The points and the tier are checked again here, under
@@ -2352,6 +2409,8 @@ export async function POST(request: NextRequest) {
             let txOriginalSaleTotal = finalTotal
 
             let originalSaleBranchId: string | null = null
+            let originalLoyaltySaleTotal = '0'
+            let priorLoyaltyReturns: { id: string; total: string }[] = []
             // Station QA (fix round 1, item 4): the method of the original
             // sale. A return that pays nothing back keeps it.
             let originalSalePaymentMethod: string | null = null
@@ -2453,6 +2512,8 @@ export async function POST(request: NextRequest) {
                   eq(sales.isReturn, true),
                   ne(sales.status, 'void'),
                 )))
+              originalLoyaltySaleTotal = originalSale.total
+              priorLoyaltyReturns = existingReturns
 
               // Station QA (fix round 1, item 2): the serial numbers that the
               // returns that were already posted took back. A serial that one
@@ -4094,11 +4155,24 @@ export async function POST(request: NextRequest) {
                   // 2. Calculate and add earned points
                   // Fix #13: Default to 0 if collectionFactor/earnRate are null/undefined to prevent NaN
                   // The factors and the earned points are counts and rates, not money.
-                  const collectionFactor = parseFloat(activeLoyalty.collectionFactor) || 0
+                  //
+                  // R2 (2026-12-14): a point is a count, and a count is never a
+                  // float. The money of the sale is read in the minor units of
+                  // the currency and the factors are read as the exact decimals
+                  // of the database, so the product is one exact rational and
+                  // it is floored once. The float arithmetic lost a point
+                  // whenever the product landed just below an integer
+                  // (`1 × 0.29 × 100` is `28.999999999999996` in binary
+                  // floating point and `29` in decimal).
                   const customerTier = tiers.find(t => t.tier === currentTier)
-                  const earnRate = customerTier ? (parseFloat(customerTier.earnRate) || 1) : 1
-                  const saleAmount = Math.abs(finalTotal)
-                  const earnedPoints = Math.floor(saleAmount * collectionFactor * earnRate)
+                  const earnRate = customerTier ? customerTier.earnRate : '1'
+                  const saleAmount = absMoney(moneyText(finalTotal, currency), currency)
+                  const earnedPoints = loyaltyEarnedPoints(
+                    saleAmount,
+                    activeLoyalty.collectionFactor,
+                    earnRate,
+                    currency,
+                  )
 
                   if (earnedPoints > 0) {
                     currentPoints += earnedPoints
@@ -4155,6 +4229,7 @@ export async function POST(request: NextRequest) {
                 .from(loyaltyTransactions)
                 .where(and(
                   eq(loyaltyTransactions.tenantId, session.user.tenantId),
+                  eq(loyaltyTransactions.customerId, customerId),
                   eq(loyaltyTransactions.saleId, returnAgainst),
                   eq(loyaltyTransactions.type, 'earn')
                 ))
@@ -4163,16 +4238,48 @@ export async function POST(request: NextRequest) {
                 const totalEarnedFromOriginal = originalLoyaltyTxns.reduce((sum, t) => sum + t.points, 0)
                 // Issue #17: Calculate proportional reversal based on return amount vs original sale total
                 // The proportion drives a number of points; it is not a money amount.
-                const [originalSaleData] = await tx
-                  .select({ total: sales.total })
-                  .from(sales)
-                  .where(and(
-                    eq(sales.id, returnAgainst),
-                    eq(sales.tenantId, session.user.tenantId),
-                  ))
-                const originalSaleTotal = originalSaleData ? Math.abs(parseFloat(originalSaleData.total)) : 0
-                const returnProportion = originalSaleTotal > 0 ? Math.abs(txTotal) / originalSaleTotal : 0
-                const pointsToReverse = Math.min(totalEarnedFromOriginal, Math.floor(totalEarnedFromOriginal * returnProportion))
+                //
+                // R2 (2026-12-14): the reversal is CUMULATIVE. The target is the
+                // points the whole of what was returned so far takes back, and
+                // only the part that the earlier returns did not take is taken
+                // now. The float arithmetic reversed every return on its own
+                // and floored every one of them, so three returns of a third
+                // each reversed 3 + 3 + 3 = 9 of the 10 points the sale earned
+                // and the customer kept a point that was never his.
+                // Reuse the non-void returns already read with branch scope lifted.
+                const cumulativeReturnedTotal = sumMoney(
+                  [
+                    ...priorLoyaltyReturns.map((row) => absMoney(row.total, currency)),
+                    absMoney(txRefundAmountText, currency),
+                  ],
+                  currency,
+                )
+
+                // The points the earlier returns already took back. The row of a
+                // reversal names the return it belongs to, so the rows of the
+                // returns against this sale are the ones to read.
+                const returnIds = priorLoyaltyReturns.map((row) => row.id)
+                const alreadyReversed = returnIds.length > 0
+                  ? (await tx
+                      .select({ points: loyaltyTransactions.points })
+                      .from(loyaltyTransactions)
+                      .where(and(
+                        eq(loyaltyTransactions.tenantId, session.user.tenantId),
+                        eq(loyaltyTransactions.customerId, customerId),
+                        eq(loyaltyTransactions.type, 'reversal'),
+                        inArray(loyaltyTransactions.saleId, returnIds),
+                      ))).reduce((sum, row) => sum + Math.abs(row.points), 0)
+                  : 0
+
+                // The target is never more than the points the sale earned, and
+                // only the part that is still owed is taken now.
+                const reversalTarget = reversalTargetPoints(
+                  totalEarnedFromOriginal,
+                  cumulativeReturnedTotal,
+                  absMoney(originalLoyaltySaleTotal, currency),
+                  currency,
+                )
+                const pointsToReverse = Math.max(0, reversalTarget - alreadyReversed)
 
                 if (pointsToReverse > 0) {
                   // The row of the customer was already locked for update after the

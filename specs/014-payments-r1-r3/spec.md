@@ -15,7 +15,8 @@ Correct online late collections, loyalty arithmetic and customer credit-limit en
 - Preserve cash refusals: HTTP 400 `OPEN_SHIFT_REQUIRED` and HTTP 409 `SHIFT_NOT_OPEN`.
 - Store-credit application remains unassigned.
 - A stamped electronic receipt contributes exactly once to the collector’s method total. It never increases `expectedCash` or duplicates the invoice shift’s total.
-- Preserve existing posting and idempotency behavior. Any new late money writer must use `postIfEnabled`.
+- Preserve idempotency and the existing GL voucher contents. Late money receipts use `postIfEnabled` so an enabled posting failure rolls back the collection and a disabled posting leaves the receipt without a voucher.
+- Same-day POS checkout (`POST /api/sales`) already allowed card-only and KNET-only sales without an open shift, provided no shift was explicitly supplied. The sale and its payment row have `posOpeningEntryId = null`. R1 changes shift attribution only for late collections. The cash shift requirement and the validation of an explicitly supplied shift still apply.
 
 ## R2 — Exact loyalty arithmetic
 

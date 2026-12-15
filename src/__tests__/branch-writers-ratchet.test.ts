@@ -941,6 +941,11 @@ describe('branch scope ratchet (station 1.9, spec K6 and K7)', () => {
     // the money lifts the scope: the route reads the balance of the table it
     // shows, and the shared collection reads the balance of the invoice it
     // collects on. Both reads write nothing.
+    //
+    // R3 cross-branch customer debt, PM-approved 2026-12-15.
+    // The tenant-filtered debt read lifts branch scope only to compute the
+    // customer's total. It writes no rows, returns only the sum, and restores
+    // the original scope on success or failure.
     expect(callers.sort()).toEqual([
       'src/app/api/restaurant-orders/[id]/route.ts',
       'src/app/api/sales/[id]/payment-link/route.ts',
@@ -950,6 +955,7 @@ describe('branch scope ratchet (station 1.9, spec K6 and K7)', () => {
       'src/lib/branches/scope.ts',
       'src/lib/commissions/cancellation.ts',
       'src/lib/commissions/reversals.ts',
+      'src/lib/customers/credit-limit.ts',
       'src/lib/payments/gateways/tenant-sale-payment.ts',
       // Fix round 4 (MEDIUM-2): the close of a shift lists the table bills
       // that are still open, and a bill is open by the money it still owes.
