@@ -108,7 +108,6 @@ export async function POST(request: NextRequest) {
           { status: 400, issue: { code: 'IMPORT_FILE_PARSE_FAILED' } }
         )
       }
-      console.error('File parsing error:', error)
       logError('import-parse-headers-file-parse', error, {
         errorSource: 'system',
         context: { fileName, entity: entityName, fileSize: file.size }

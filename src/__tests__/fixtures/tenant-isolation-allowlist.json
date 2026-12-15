@@ -133,7 +133,7 @@
     "src/app/(dashboard)/dashboard/page.tsx": "unreviewed",
     "src/app/(dashboard)/layout.tsx": "unreviewed",
     "src/app/account/layout.tsx": "unreviewed",
-    "src/app/c/[slug]/layout.tsx": "unreviewed",
+    "src/lib/company/require-company-session.ts": "unreviewed",
     "src/app/c/[slug]/locked/page.tsx": "unreviewed",
     "src/app/c/[slug]/setup/page.tsx": "unreviewed",
     "src/app/sys-control/(protected)/page.tsx": "unreviewed",

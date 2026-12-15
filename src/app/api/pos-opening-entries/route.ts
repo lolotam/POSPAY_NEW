@@ -359,7 +359,6 @@ export async function POST(request: NextRequest) {
     if (refusal) return refusal
 
     logError('api/pos-opening-entries', error)
-    console.error('POST /api/pos-opening-entries error:', error)
     return NextResponse.json({ error: 'Failed to start shift' }, { status: 500 })
   }
 }

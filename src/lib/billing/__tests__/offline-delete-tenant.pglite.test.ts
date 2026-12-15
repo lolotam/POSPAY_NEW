@@ -30,7 +30,7 @@ async function snapshot(tenantId:string) {
 }
 
 let offline: string[]=[]
-it.each(['0168_branch_kitchen_output','0169_offline_pos_devices'])('deletes only A with populated POS parents at %s',async until=>{
+it.each(['0170_salon_qr_attendance','0171_offline_pos_devices'])('deletes only A with populated POS parents at %s',async until=>{
   pg=await createMigratedPglite({until})
   try{
     const {a,b,foreign,cashier}=await seedRestaurantFixture(pg)
@@ -48,7 +48,7 @@ it.each(['0168_branch_kitchen_output','0169_offline_pos_devices'])('deletes only
         select tenant_id,id,'cash' from pos_closing_entries;
     `)
     offline=[]
-    if(until==='0169_offline_pos_devices'){
+    if(until==='0171_offline_pos_devices'){
       offline=['pos_offline_devices','pos_offline_credentials','pos_offline_grants','pos_offline_challenges','pos_offline_actions','pos_offline_reviews','pos_offline_action_events']
       await pg.exec(`
         insert into pos_offline_devices(tenant_id,branch_id,pos_profile_id,activity_id,label,receipt_prefix,public_key,key_thumbprint,enrolled_by)

@@ -812,6 +812,7 @@
       "viewAccounting": "View Accounting",
       "manageAccounting": "Manage Accounting",
       "manageEmployees": "Manage Employees",
+      "displayAttendanceQr": "Display Attendance QR Code",
       "manageStaffDocuments": "Manage Staff Documents",
       "manageSalaryComponents": "Manage Salary Components",
       "processPayroll": "Process Payroll",

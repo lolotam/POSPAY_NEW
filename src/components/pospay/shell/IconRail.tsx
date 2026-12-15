@@ -7,6 +7,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip'
 import type { LucideIcon } from 'lucide-react'
 import { Logo } from '@/components/ui/logo'
 import { cn } from '@/lib/utils'
+import { LinkPendingIndicator } from '@/components/layout/LinkPendingIndicator'
 
 export interface RailEntry {
   id: string
@@ -41,7 +42,7 @@ export interface IconRailProps {
 
 /** The icon button of the rail, shared with the menus that live in its footer. */
 export const railIconClass = cn(
-  'flex size-[44px] items-center justify-center rounded-pp-md border border-transparent bg-transparent p-0',
+  'relative flex size-[44px] items-center justify-center rounded-pp-md border border-transparent bg-transparent p-0',
   'xl:size-[36px]',
   'text-pp-fg-soft transition-colors duration-[var(--pp-duration-fast)] ease-[var(--pp-ease)]',
   'hover:bg-pp-surface-2 hover:text-pp-fg',
@@ -97,7 +98,13 @@ export function IconRail({
               {moduleHref ? (
                 <TooltipTrigger
                   // The part renders a button, so the anchor drops the button type.
-                  render={(props) => <Link {...props} type={undefined} href={moduleHref} />}
+                  render={(props) => (
+                    <Link {...props} type={undefined} href={moduleHref}>
+                      {props.children}
+                      {/* Pinned to a corner so the icon stays centred in its square. */}
+                      <LinkPendingIndicator className="absolute end-[4px] top-[4px] ms-0 size-[8px]" />
+                    </Link>
+                  )}
                   className={triggerClass}
                   aria-current={active ? 'page' : undefined}
                   onClick={(event) => onSelect?.(module.id, event)}

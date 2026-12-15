@@ -164,6 +164,7 @@ const PERMISSION_LABEL_KEYS = {
   viewAccounting: 'rolePermissions.permissions.viewAccounting',
   manageAccounting: 'rolePermissions.permissions.manageAccounting',
   manageEmployees: 'rolePermissions.permissions.manageEmployees',
+  displayAttendanceQr: 'rolePermissions.permissions.displayAttendanceQr',
   manageStaffDocuments: 'rolePermissions.permissions.manageStaffDocuments',
   manageSalaryComponents: 'rolePermissions.permissions.manageSalaryComponents',
   processPayroll: 'rolePermissions.permissions.processPayroll',

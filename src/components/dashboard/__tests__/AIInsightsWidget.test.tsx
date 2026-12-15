@@ -1,7 +1,8 @@
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AIInsightsWidget } from '@/components/dashboard/AIInsightsWidget'
-import { renderWithIntl as render } from '@/test-utils/intl'
+import { IntlTestProvider, renderWithIntl as render } from '@/test-utils/intl'
+import { render as renderPlain } from '@testing-library/react'
 
 const ENABLED_INSIGHTS_RESPONSE = {
   enabled: true,
@@ -285,5 +286,35 @@ describe('AIInsightsWidget', () => {
 
     expect(await screen.findByText('لم تُضبط ميزات الذكاء الاصطناعي.')).toBeInTheDocument()
     expect(screen.queryByText('AI provider key is missing')).not.toBeInTheDocument()
+  })
+
+  it('lets each AI sentence take its own direction, so its punctuation stays in place', async () => {
+    ;(global.fetch as jest.Mock).mockResolvedValue({ ok: true, json: async () => ENABLED_INSIGHTS_RESPONSE })
+    render(<AIInsightsWidget />, { locale: 'ar' })
+    expect(await screen.findByText('Revenue Up 18%')).toHaveAttribute('dir', 'auto')
+    expect(screen.getByText('Weekly sales are trending higher than last week.')).toHaveAttribute('dir', 'auto')
+  })
+
+  it('reads the insights again when the language of the screen changes', async () => {
+    ;(global.fetch as jest.Mock).mockResolvedValue({ ok: true, json: async () => ENABLED_INSIGHTS_RESPONSE })
+    const view = renderPlain(<IntlTestProvider locale="ar"><AIInsightsWidget /></IntlTestProvider>)
+    await screen.findByText('Revenue Up 18%')
+    expect(global.fetch).toHaveBeenCalledTimes(1)
+    view.rerender(<IntlTestProvider locale="en"><AIInsightsWidget /></IntlTestProvider>)
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(2))
+  })
+
+  it('keeps the answer of the new language when the answer of the old one arrives later', async () => {
+    const answers: Array<(value: unknown) => void> = []
+    ;(global.fetch as jest.Mock).mockImplementation(() => new Promise(resolve => answers.push(resolve)))
+    const reply = (title: string) => ({ ok: true, json: async () => ({ ...ENABLED_INSIGHTS_RESPONSE, insights: [{ title, description: 'about ' + title, type: 'info' }] }) })
+    const view = renderPlain(<IntlTestProvider locale="ar"><AIInsightsWidget /></IntlTestProvider>)
+    view.rerender(<IntlTestProvider locale="en"><AIInsightsWidget /></IntlTestProvider>)
+    await waitFor(() => expect(answers).toHaveLength(2))
+    await act(async () => { answers[1](reply('English answer')) })
+    await screen.findByText('English answer')
+    await act(async () => { answers[0](reply('جواب عربي')) })
+    expect(screen.getByText('English answer')).toBeInTheDocument()
+    expect(screen.queryByText('جواب عربي')).not.toBeInTheDocument()
   })
 })

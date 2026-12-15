@@ -40,6 +40,9 @@ function CompanyLogo({
         width={size}
         height={size}
         className="rounded-2xl object-contain"
+        // A logo saved before the CDN move may sit on another host; the image
+        // optimizer would refuse it and break the login page.
+        unoptimized
       />
     )
   }

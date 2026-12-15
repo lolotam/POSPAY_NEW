@@ -5,8 +5,8 @@ import { applyJournaledMigration, createMigratedPglite } from '../test-support/r
 import { seedRestaurantFixture } from '../test-support/restaurant-fixture'
 import { entries } from '../../../../drizzle/meta/_journal.json'
 
-const tag = '0169_offline_pos_devices'
-const previous = '0168_branch_kitchen_output'
+const tag = '0171_offline_pos_devices'
+const previous = '0170_salon_qr_attendance'
 const record = (name:string) => [
   createHash('sha256').update(readFileSync('drizzle/'+name+'.sql')).digest('hex'),
   entries.find(e=>e.tag===name)!.when,
@@ -91,7 +91,7 @@ it('names each offline SQL check and records it in the schema and snapshot',()=>
  const migration=readFileSync('drizzle/'+tag+'.sql','utf8').split('\n').filter(line=>!line.includes('WITH CHECK')).join('\n')
  const checks=[...migration.matchAll(/CONSTRAINT (\w+) CHECK \(/g)].map(match=>match[1])
  expect(checks.length).toBe(migration.match(/\bCHECK \(/g)?.length)
- const snapshot=JSON.parse(readFileSync('drizzle/meta/0169_snapshot.json','utf8'))
+ const snapshot=JSON.parse(readFileSync('drizzle/meta/0171_snapshot.json','utf8'))
  const names=Object.values(snapshot.tables as Record<string,{checkConstraints:object}>).flatMap(table=>Object.keys(table.checkConstraints))
  const schema=readFileSync('src/lib/db/schema.ts','utf8')
  for(const name of checks){

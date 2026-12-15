@@ -1,4 +1,5 @@
-import { screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { createAgent } from '@ui-sdk/react/agent'
 import { renderWithIntl } from '@/test-utils/intl'
 import {
   CompanyContextProvider,
@@ -107,6 +108,9 @@ describe('DashboardPage with branch scope', () => {
     global.fetch = jest.fn(async (input: RequestInfo | URL) => {
       const url = typeof input === 'string' ? input : input.toString()
       urls.push(url)
+      if (url === '/api/my/attendance/navigation') {
+        return { ok: true, status: 200, json: async () => ({ personal: true, display: false, correction: false }) } as Response
+      }
       if (url.startsWith('/api/my/scope')) {
         return { ok: true, status: 200, json: async () => scope } as Response
       }
@@ -123,6 +127,20 @@ describe('DashboardPage with branch scope', () => {
 
   afterEach(() => {
     global.fetch = originalFetch
+  })
+
+  it('loads only the authorized links when the attendance section opens', async () => {
+    mockFetch({ mode: 'scoped', branchIds: ['branch-1'] })
+    renderWithIntl(<CompanyContextProvider value={COMPANY}><DashboardPage /></CompanyContextProvider>)
+    const button = await screen.findByRole('button', { name: 'Attendance' })
+    const path = '/api/my/attendance/navigation'
+    expect(createAgent().snapshot().some(control => control.label === 'Attendance')).toBe(true)
+    expect(urls).not.toContain(path)
+    fireEvent.click(button)
+    expect(await screen.findByRole('link', { name: 'My attendance' })).toHaveAttribute('href', '/c/test-shop/attendance')
+    expect(screen.queryByRole('link', { name: 'Attendance QR' })).toBeNull()
+    expect(urls.filter(url => url === path)).toHaveLength(1)
+    expect(global.fetch).toHaveBeenCalledWith(path, { cache: 'no-store' })
   })
 
   it('sends neither the workspace request nor the AI insights request for a scoped user', async () => {

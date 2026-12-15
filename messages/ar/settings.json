@@ -812,6 +812,7 @@
       "viewAccounting": "عرض المحاسبة",
       "manageAccounting": "إدارة المحاسبة",
       "manageEmployees": "إدارة الموظفين",
+      "displayAttendanceQr": "عرض رمز QR للحضور",
       "manageStaffDocuments": "إدارة ملفات الموظفين",
       "manageSalaryComponents": "إدارة مكونات الراتب",
       "processPayroll": "تنفيذ كشف الرواتب",

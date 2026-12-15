@@ -62,3 +62,5 @@ scripts/.private-attachment-copy-log.json
 
 /public/pos-shell.js
 /public/pos-shell-manifest.js
+# Output of scripts/perf/navigation.mjs
+/perf-results

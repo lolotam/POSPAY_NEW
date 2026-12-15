@@ -244,6 +244,7 @@ export const ERROR_CATALOGUE = {
   GL_ACCOUNTS_MISSING: { params: {} },
   GL_ACCOUNT_INVALID: { params: {} },
   LAYAWAY_ADVANCE_MISMATCH: { params: {} },
+  GL_POSTING_FAILED: { params: {} },
   // The tenders of a sale that cannot be proven (the money of a layaway that
   // comes in through its instalments): no money is paid back on it.
   SALE_TENDERS_UNVERIFIED: { params: {} },

@@ -3,7 +3,12 @@ import type { NextRequest } from 'next/server'
 import { edgeDb } from '@/lib/edge-db'
 import { getClientIp } from '@/lib/http/client-ip'
 import { candidateHost as resolveHost, tenantSubdomain } from '@/lib/http/tenant-host'
-import { DEFAULT_BASE_DOMAIN } from '@/lib/navigation/product-theme'
+import {
+  DEFAULT_BASE_DOMAIN,
+  RESERVED_SUBDOMAINS,
+  THEME_REQUEST_HEADER,
+  resolveServerThemeAttribute,
+} from '@/lib/navigation/product-theme'
 
 // Domain configuration from environment
 const BASE_DOMAIN = process.env.NEXT_PUBLIC_BASE_DOMAIN || DEFAULT_BASE_DOMAIN
@@ -18,7 +23,7 @@ const AUTH_ROUTES = ['/login', '/register', '/reset-password', '/forgot-password
 
 // Reserved subdomains (cannot be used for tenants). The list lives with the
 // product scope, which decides the same thing for `data-theme`.
-
+const RESERVED_SUBDOMAIN_SET = new Set(RESERVED_SUBDOMAINS)
 
 /**
  * The parameters that travel with the redirect from the domain of the account
@@ -66,11 +71,13 @@ function addSubdomainCors(response: NextResponse, origin: string): NextResponse 
   return response
 }
 
-export async function middleware(request: NextRequest) {
-  const { pathname, searchParams, hostname } = request.nextUrl
-  if (pathname === '/pos/register') return NextResponse.rewrite(new URL('/pos-register.html', request.url))
-  if (['/pos/manifest.webmanifest','/pos-register.html','/pos-shell.js','/pos-shell.css','/pos-shell-manifest.js'].includes(pathname)) return NextResponse.next()
-  
+/**
+ * The host a request is routed on: the forwarded or Host header when it is on
+ * the allow-list, the trusted request URL host otherwise. The router and the
+ * theme decision both use it, so they cannot disagree.
+ */
+function effectiveHost(request: NextRequest): string {
+  const { hostname } = request.nextUrl
   // Get the actual host from headers (respecting x-forwarded-host and Host header)
   // Try multiple headers in order of preference:
   // 1. x-forwarded-host (standard proxy header)
@@ -108,7 +115,48 @@ export async function middleware(request: NextRequest) {
 
   // If the host is not in the allow-list, fall back to the trusted
   // request.nextUrl.hostname which is derived from the actual request URL
-  const originalHost = isAllowedHost(candidateHost) ? candidateHost : hostname
+  return isAllowedHost(candidateHost) ? candidateHost : hostname
+}
+
+/**
+ * Forwards the product-scope decision for the path the browser asked for to
+ * the server components as a request header, so the root layout can render `data-theme` on the server.
+ *
+ * The override headers are built with the public `NextResponse.next({ request })`
+ * API and copied onto the real response, so every branch of the router gets
+ * the header without being touched. Redirects carry no page, so they are left
+ * alone.
+ */
+function forwardPathname(request: NextRequest, response: NextResponse): NextResponse {
+  if (response.headers.has('location')) return response
+  const forwarded = new Headers(request.headers)
+  forwarded.set(
+    THEME_REQUEST_HEADER,
+    resolveServerThemeAttribute({
+      host: effectiveHost(request),
+      pathname: request.nextUrl.pathname,
+    }) ?? '',
+  )
+  const carrier = NextResponse.next({ request: { headers: forwarded } })
+  carrier.headers.forEach((value, key) => {
+    if (key === 'x-middleware-override-headers' || key.startsWith('x-middleware-request-')) {
+      response.headers.set(key, value)
+    }
+  })
+  return response
+}
+
+export async function middleware(request: NextRequest) {
+  return forwardPathname(request, await routeRequest(request))
+}
+
+async function routeRequest(request: NextRequest) {
+  const { pathname, searchParams } = request.nextUrl
+  if (pathname === '/pos/register') return NextResponse.rewrite(new URL('/pos-register.html', request.url))
+  if (['/pos/manifest.webmanifest','/pos-register.html','/pos-shell.js','/pos-shell.css','/pos-shell-manifest.js'].includes(pathname)) return NextResponse.next()
+  
+  // The host the request is routed on (validated; see effectiveHost).
+  const originalHost = effectiveHost(request)
 
   // Normalize hostname by removing port for consistent comparisons
   const normalizedHostname = originalHost.split(':')[0].toLowerCase()
@@ -161,7 +209,7 @@ export async function middleware(request: NextRequest) {
   const isRealDomain = BASE_DOMAIN && BASE_DOMAIN !== 'localhost'
   const baseDomain = (isRealDomain ? BASE_DOMAIN : 'localhost').toLowerCase()
 
-  const subdomain = tenantSubdomain(normalizedHostname, baseDomain)
+const subdomain = tenantSubdomain(normalizedHostname, baseDomain)
 
   // Determine protocol for redirects (https for real domains, http locally)
   const protocol = isRealDomain ? 'https' : 'http'

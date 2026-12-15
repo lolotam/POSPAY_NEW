@@ -4,9 +4,12 @@ import { withTenant } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
 import { generateText, isAIEnabledForTenant } from '@/lib/ai/gemini'
 import { validateBody } from '@/lib/validation/helpers'
+import { sanitizeErrorMessage, sanitizeUrl } from '@/lib/ai/error-sanitize'
 import { rewriteBugReportSchema } from '@/lib/validation/schemas/ai'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { tenants } from '@/lib/db/schema'
+import { eq } from 'drizzle-orm'
 
 export async function POST(request: Request) {
   const session = await authWithCompany()
@@ -32,6 +35,10 @@ export async function POST(request: Request) {
     const parsed = await validateBody(request, rewriteBugReportSchema)
     if (!parsed.success) return parsed.response
     const { title, description, severity, url } = parsed.data
+    // SEC-AILOG (M5): what the person typed reaches the model only after the
+    // sanitizer has cut its urls, its query text and its Postgres values.
+    const safeTitle = sanitizeErrorMessage(title)
+    const safeDescription = description ? sanitizeErrorMessage(description) : ''
 
     // Determine module from URL
     const urlPath = url ? new URL(url).pathname : ''
@@ -50,10 +57,10 @@ Rules:
 
     const userPrompt = `Rewrite this bug report:
 
-Title: ${title}
-Description: ${description || 'No description provided'}
+Title: ${safeTitle}
+Description: ${safeDescription || 'No description provided'}
 Severity: ${severity}
-Page URL: ${url || 'Unknown'}
+Page URL: ${sanitizeUrl(url) || 'Unknown'}
 Module: ${moduleHint}
 
 Return a JSON object with exactly these fields:
@@ -62,6 +69,27 @@ Return a JSON object with exactly these fields:
   "improvedDescription": "## Steps to Reproduce\\n1. ...\\n\\n## Expected Behavior\\n...\\n\\n## Actual Behavior\\n...\\n\\n## Additional Context\\n...",
   "analysis": "Brief analysis of what might be causing this issue based on the module and description"
 }`
+
+    // SEC-AILOG (M7): the opt-in of the company is read again from the database
+    // right before the model is called, inside a tenant transaction: the flag of
+    // the session may be stale, and a read that fails refuses.
+    let aiEnabledNow = false
+    try {
+      aiEnabledNow = await withTenant(session, async (db) => {
+        const [tenant] = await db
+          .select({ aiEnabled: tenants.aiEnabled })
+          .from(tenants)
+          .where(eq(tenants.id, session.user.tenantId))
+          .limit(1)
+        return tenant?.aiEnabled === true
+      })
+    } catch {
+      aiEnabledNow = false
+    }
+
+    if (!aiEnabledNow) {
+      return NextResponse.json({ error: 'AI features are not enabled for this company.' }, { status: 403 })
+    }
 
     const result = await generateText(userPrompt, {
       systemPrompt,
@@ -82,14 +110,14 @@ Return a JSON object with exactly these fields:
       }
       const aiResult = JSON.parse(jsonText)
       return NextResponse.json({
-        improvedTitle: aiResult.improvedTitle || title,
-        improvedDescription: aiResult.improvedDescription || description,
+        improvedTitle: aiResult.improvedTitle || safeTitle,
+        improvedDescription: aiResult.improvedDescription || safeDescription,
         analysis: aiResult.analysis || '',
       })
     } catch {
       // If JSON parsing fails, return raw text as description improvement
       return NextResponse.json({
-        improvedTitle: title,
+        improvedTitle: safeTitle,
         improvedDescription: result.text,
         analysis: '',
       })

@@ -33,6 +33,32 @@ const FAILED: NavScope = undefined
 
 const MODULE_KEYS = [...new Set(MODULE_TABS.map((tab) => tab.key))]
 
+test('attendance keeps company HR landing and unrelated payroll permissions intact', () => {
+  const scope = { mode: 'company' as const, attendance: { personal: true, display: true, correction: true } }
+  expect(getModuleTabHref(tab('hr'), 'retail', 'owner', undefined, scope)).toBe('/hr')
+  const noBranches = { ...scope, attendance: { personal: true, display: false, correction: false } }
+  const links = hrefsOf(getModuleSidebar('hr', 'retail', 'owner', undefined, noBranches))
+  expect(links).toContain('/hr/employees')
+  expect(links).toContain('/hr/salary-slips')
+  expect(links).not.toContain('/attendance/display')
+  expect(links).not.toContain('/attendance/manager-correction')
+})
+
+test.each(['salon', 'restaurant', 'retail', 'auto_service', 'supermarket', 'dealership'])(
+  'independent HR attendance entries in %s', type => {
+    const hr = tab('hr')
+    for (const entry of ['personal', 'display', 'correction'] as const) {
+      const scope = { mode: 'scoped' as const, attendance: { personal: entry === 'personal', display: entry === 'display', correction: entry === 'correction' } }
+      const expected = { personal: '/attendance', display: '/attendance/display', correction: '/attendance/manager-correction' }[entry]
+      const effective = (permission: string) => entry === 'display' ? permission === 'displayAttendanceQr'
+        : entry === 'correction' && permission === 'manageEmployees'
+      expect(hrefsOf(getModuleSidebar('hr', type, 'cashier', undefined, scope, effective))).toEqual([expected])
+      expect(isModuleTabVisible(hr, type, 'cashier', undefined, scope, effective)).toBe(true)
+      expect(getModuleTabHref(hr, type, 'cashier', undefined, scope, effective)).toBe(expected)
+    }
+    expect(getModuleSidebar('hr', type, 'cashier', undefined, SCOPED, () => false)).toEqual([])
+  })
+
 /**
  * The sidebar of a company person (retail, owner, every module enabled):
  * the href of every item, section by section.

@@ -31,6 +31,8 @@ import {
 } from '@/lib/db/schema'
 import { getChartOfAccountsForBusinessType, SYSTEM_ACCOUNT_DEFAULTS, type AccountTemplate } from '@/lib/accounting/default-coa'
 import type { AppLocale } from '@/i18n/config'
+import type { TenantDb } from '@/lib/db/tenant-context'
+import { lockRowsNamingUrl } from '@/lib/files/reuse-lock'
 import enOnboarding from '../../../messages/en/onboarding.json'
 import arOnboarding from '../../../messages/ar/onboarding.json'
 import {
@@ -49,7 +51,6 @@ import { getDefaultBranch, resolveBranchForNewProfile } from '@/lib/branches'
 import { posProfileInsert, warehouseInsert } from '@/lib/branches/inserts'
 import { COMPANY_SCOPE, requireBranchAccess } from '@/lib/branches/scope'
 import { HierarchyConflictError } from '@/lib/branches/errors'
-import type { TenantDb } from '@/lib/db/tenant-context'
 
 export interface WarehouseInput {
   name: string
@@ -216,7 +217,18 @@ export async function createSeedData(
     setupCompletedAt: new Date(),
     updatedAt: new Date(),
   }
-  if (data.logoUrl) tenantUpdate.logoUrl = data.logoUrl
+  // The logo comes from the request body, so it is proven before the company
+  // stores it: it has to be an address of the storage of this deployment that
+  // a trusted row of this company names, and every row that names it is locked.
+  // A URL no trusted row names is refused, so the setup can no longer plant a
+  // row that later "proves" an object of another company.
+  if (data.logoUrl) {
+    const proven = await lockRowsNamingUrl(tx as unknown as TenantDb, tenantId, data.logoUrl)
+    if (!proven) {
+      throw new Error('INVALID_LOGO_URL')
+    }
+    tenantUpdate.logoUrl = proven
+  }
   if (data.taxRate !== undefined) tenantUpdate.taxRate = String(data.taxRate)
   if (data.taxInclusive !== undefined) tenantUpdate.taxInclusive = data.taxInclusive
   if (data.timezone) tenantUpdate.timezone = data.timezone
@@ -487,6 +499,17 @@ export async function createSeedData(
 
 // ==================== WAREHOUSES ====================
 
+/** The code, or the code with -2, -3... when one equal to it ignoring case is taken. */
+function uniqueCode(code: string, used: Set<string>): string {
+  let candidate = code
+  for (let n = 2; used.has(candidate.toLowerCase()); n++) {
+    const suffix = '-' + n
+    candidate = code.slice(0, 50 - suffix.length) + suffix
+  }
+  used.add(candidate.toLowerCase())
+  return candidate
+}
+
 async function seedWarehouses(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   tx: any,
@@ -500,9 +523,17 @@ async function seedWarehouses(
     let firstCreatedId: string | null = null
     // Ensure only one default
     let defaultFound = false
+    // A code is unique in a company whatever its case (migration 0169). Given
+    // codes are checked by the setup schema; a code made from the name can
+    // repeat ("Warehouse A", "Warehouse B"), so it gets a number.
+    // Given codes are reserved first, so a code made from a name never takes
+    // one a later warehouse asked for.
+    const usedCodes = new Set<string>(
+      data.warehouses.map(wh => (wh.code || '').trim().toLowerCase()).filter(Boolean),
+    )
     for (const wh of data.warehouses) {
       const name = (wh.name || '').trim() || 'Warehouse'
-      const code = (wh.code || '').trim() || name.substring(0, 4).toUpperCase()
+      const code = (wh.code || '').trim() || uniqueCode(name.substring(0, 4).toUpperCase(), usedCodes)
       const isDefault = !defaultFound && wh.isDefault
       if (isDefault) defaultFound = true
 

@@ -19,7 +19,7 @@ Playwright discovery listed 724 existing tests across 15 files. No physical run,
 
 Station 5.0 departure uses leftScreenAt in refreshTicket. Linked completion freezes the legacy projection without another submitHeld. Both writers retain planTenders.
 
-Data change for 0169_offline_pos_devices comprises four tenant-owned history and ceremony tables, zero initial device counters and company revision, and uniqueness for three targeted settings. No historical financial records or grants were created. Idle defaults to five minutes at read time.
+Data change for 0171_offline_pos_devices comprises four tenant-owned history and ceremony tables, zero initial device counters and company revision, and uniqueness for three targeted settings. No historical financial records or grants were created. Idle defaults to five minutes at read time.
 
 Historical exploratory runs predate these review fixes. The previous notes recorded a TypeScript retry with an 8192 MiB heap after three bigint literal corrections. The earlier Jest attempt reported 981 passed suites, 10 failed, 14 skipped, 11223 passed tests, 13 failed, 63 skipped and 2 todo. In the serial rerun, 9 of 10 suites and 52 of 54 tests passed. The remaining two failures were populated tenant deletions. Isolated checks passed for staff search (4/4 after an initial 1/4 under load), commission plans (4/4) and dealers (2/2). No local full-suite or project-wide TypeScript result is accepted as evidence for T028.
 
@@ -233,7 +233,7 @@ This run supersedes the earlier environment and blocker notes. PostgreSQL was av
 
 | Task | File and passing case |
 | --- | --- |
-| T091 | src/lib/billing/__tests__/offline-delete-tenant.pglite.test.ts — deletes only A with populated POS parents at 0169_offline_pos_devices (0168_branch_kitchen_output also passed) |
+| T091 | src/lib/billing/__tests__/offline-delete-tenant.pglite.test.ts — deletes only A with populated POS parents at 0171_offline_pos_devices (0168_branch_kitchen_output also passed) |
 | T093 | src/lib/db/__tests__/offline-migration.pglite.test.ts — adds nullable cash evidence, scoped receipt uniqueness and deferred money ownership without backfill. Also names each offline SQL check and records it in the schema and snapshot. The T091 case checks the typed late event, posting evidence, duplicate approval and deletion. |
 
 The approving manager uses their own current branch and manageSales authority. There is no live device lookup or assignment check for the reviewer. Device proofs and frozen submission signatures are verified on direct replay and sealed intake before storage. The manager verifies immutable action provenance, opening ownership and frozen evidence consistency. In offline-quarantine.pglite.test.ts the two assignment variants cover a different manager approving with the original cashier deactivated, membership removed and the device revoked. restaurant_orders.created_by stays with the cashier. pos_offline_reviews.resolved_by and pos_offline_action_events.actor_user_id identify the manager. The cash cases verify ten sales and their review owners.

@@ -5,7 +5,7 @@ import { tenants, users } from '@/lib/db/schema'
 import { eq, and } from 'drizzle-orm'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 import { generateText, generateJSON, isAIEnabled } from '@/lib/ai/gemini'
-import { SYSTEM_PROMPTS } from '@/lib/ai/prompts'
+import { SYSTEM_PROMPTS, outputLanguageInstruction } from '@/lib/ai/prompts'
 import { getDefaultFiscalYear } from '@/lib/setup/seed-data'
 import { getTaxSuggestionForCountryCode } from '@/lib/setup/country-wise-tax'
 import { validateBody } from '@/lib/validation/helpers'
@@ -58,7 +58,8 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ slug: string }> }
 ) {
-  const strings = productStrings(localeOf(request))
+  const locale = localeOf(request)
+  const strings = productStrings(locale)
 
   try {
     const session = await auth()
@@ -93,6 +94,12 @@ export async function POST(
     const parsed = await validateBody(request, setupAiSuggestSchema)
     if (!parsed.success) return parsed.response
     const { step, context, question } = parsed.data
+    // The generated replies and suggestions follow the language of the wizard.
+    const setupPrompt = SYSTEM_PROMPTS.setupAssistant + '\n' + outputLanguageInstruction(
+      locale,
+      context?.currency || DEFAULT_CURRENCY_CODE,
+      'every reply and every suggested name or note',
+    ) + '\nKeep JSON keys and fixed values (such as "80mm", "cash", "card", "bank_transfer") exactly as given.'
 
     // Free-form question mode (limit question length)
     if (question) {
@@ -112,7 +119,7 @@ Company: ${context?.companyName || 'New Business'}
 User question: ${trimmedQuestion}`
 
       const aiResponse = await generateText(prompt, {
-        systemPrompt: SYSTEM_PROMPTS.setupAssistant,
+        systemPrompt: setupPrompt,
         maxTokens: 300,
         temperature: 0.7,
       })
@@ -154,7 +161,7 @@ User question: ${trimmedQuestion}`
 
 Respond with JSON: { "taxRate": number, "taxInclusive": boolean, "taxNote": "string" }`,
           {
-            systemPrompt: SYSTEM_PROMPTS.setupAssistant,
+            systemPrompt: setupPrompt,
             maxTokens: 150,
             temperature: 0.3,
           }
@@ -185,7 +192,7 @@ Respond with JSON: { "taxRate": number, "taxInclusive": boolean, "taxNote": "str
         `Suggest 8-10 product/item categories for a ${context?.businessType || 'retail'} business in ${context?.countryName || context?.country || 'any country'}.
 Return JSON: { "suggestedCategories": ["Category 1", "Category 2", ...] }`,
         {
-          systemPrompt: SYSTEM_PROMPTS.setupAssistant,
+          systemPrompt: setupPrompt,
           maxTokens: 200,
           temperature: 0.5,
         }
@@ -203,7 +210,7 @@ Return JSON: { "suggestedCategories": ["Category 1", "Category 2", ...] }`,
         `Suggest 3 warehouse names for a ${context?.businessType || 'retail'} business called "${context?.companyName || 'My Business'}".
 Return JSON: { "suggestedNames": ["Name 1", "Name 2", "Name 3"] }`,
         {
-          systemPrompt: SYSTEM_PROMPTS.setupAssistant,
+          systemPrompt: setupPrompt,
           maxTokens: 100,
           temperature: 0.5,
         }
@@ -222,7 +229,7 @@ Return JSON: { "suggestedNames": ["Name 1", "Name 2", "Name 3"] }`,
 Cost centers track expenses by department or location.
 Return JSON: { "suggestedCenters": ["Center 1", "Center 2", ...] }`,
         {
-          systemPrompt: SYSTEM_PROMPTS.setupAssistant,
+          systemPrompt: setupPrompt,
           maxTokens: 150,
           temperature: 0.5,
         }
@@ -263,7 +270,7 @@ Return JSON: { "suggestedCenters": ["Center 1", "Center 2", ...] }`,
 
 Respond with JSON: { ${extraSchema}"suggestedCategories": ["Category 1", "Category 2", ...] }`,
         {
-          systemPrompt: SYSTEM_PROMPTS.setupAssistant,
+          systemPrompt: setupPrompt,
           maxTokens: 250,
           temperature: 0.5,
         }
@@ -297,7 +304,7 @@ Respond with JSON: { ${extraSchema}"suggestedCategories": ["Category 1", "Catego
 
 Respond with JSON: { "receiptFormat": "80mm", "receiptNote": "string", "paymentMethods": ["cash", "card"], "paymentNote": "string" }`,
         {
-          systemPrompt: SYSTEM_PROMPTS.setupAssistant,
+          systemPrompt: setupPrompt,
           maxTokens: 150,
           temperature: 0.3,
         }

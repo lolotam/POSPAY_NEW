@@ -18,6 +18,7 @@ Require:
 - Active membership for account-backed sessions.
 - Active employee profile.
 - Successfully resolved station 1.9 scope.
+- Attendance enabled through `isAttendanceEnabledFor(tenant/activity)` (FR-006) for all business types. Apply the same rule to visible open intervals, latest actions and branch options.
 
 No display, employee-management, payroll or cashier permission is required.
 
@@ -130,7 +131,7 @@ Do not offer another Clock In or an employee-controlled manual attendance operat
 4. Determine current accessibility and operational eligibility.
 5. Return assistance when necessary.
 6. Retrieve the latest authorized action from either source with tenant, user and current eligible branch filters.
-7. Retrieve current active salon branch options.
+7. Retrieve authorized active branches of active parent activities in the current tenant with attendance enabled under FR-006.
 8. Return only fields required by the personal interface.
 
 Use:

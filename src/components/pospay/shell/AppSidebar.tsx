@@ -7,6 +7,7 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@ui-sdk/react
 import { ChevronDown, ChevronRight, PanelLeftClose, Plus } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { LinkPendingIndicator } from '@/components/layout/LinkPendingIndicator'
 
 export interface NavItem {
   href: string
@@ -144,6 +145,7 @@ function NavRow({
         <item.icon aria-hidden="true" className="size-[16px] shrink-0" />
         <span className="flex-1 truncate text-start">{item.label}</span>
         {count}
+        <LinkPendingIndicator />
       </Link>
     </li>
   )

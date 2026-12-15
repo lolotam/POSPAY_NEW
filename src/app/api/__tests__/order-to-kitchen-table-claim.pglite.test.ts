@@ -90,11 +90,37 @@ it.each(['pending','confirmed','cancelled','tomorrow','foreign'])('restores %s r
   const tableId=await table()
   const bill=await (await claim(tableId)).json()
   await pg.query(`insert into reservations(tenant_id,table_id,reservation_date,reservation_time,status)
-    values ($1,$2,current_date + $3::integer,'12:00',$4)`,
+    values ($1,$2,(now() at time zone (select timezone from tenants where id=$1))::date + $3::integer,'12:00',$4)`,
     [status==='foreign'?f.b.tenantId:f.a.tenantId,tableId,status==='tomorrow'?1:0,['tomorrow','foreign'].includes(status)?'confirmed':status])
   expect((await update(bill,{orderType:'takeaway',tableId:null})).status).toBe(200)
   expect((await pg.query('select current_order_id,status from restaurant_tables where id=$1',[tableId])).rows)
     .toEqual([{current_order_id:null,status:['pending','confirmed'].includes(status)?'reserved':'available'}])
+})
+// The route reads the day in the zone of the tenant. Pick a zone whose date
+// differs from the UTC date at the current clock (the late-UTC window that
+// failed CI): today and tomorrow must follow the tenant day, not UTC.
+// PGlite's now() does not follow Jest's fake Date, so the zone is picked from
+// the database clock itself: +14 after 12:00 UTC, -12 before it.
+it.each(['today','tomorrow'])('reads %s in the tenant zone when it differs from UTC',async when=>{
+  const [{hour}]=(await pg.query<{hour:number}>("select extract(hour from now() at time zone 'UTC')::int as hour")).rows
+  const zone=hour>=12?'Pacific/Kiritimati':'Etc/GMT+12'
+  const [{timezone:old}]=(await pg.query<{timezone:string}>('select timezone from tenants where id=$1',[f.a.tenantId])).rows
+  await pg.query('update tenants set timezone=$2 where id=$1',[f.a.tenantId,zone])
+  try {
+    const [{differs}]=(await pg.query<{differs:boolean}>(
+      'select (now() at time zone $1)::date <> (now() at time zone \'UTC\')::date as differs',[zone])).rows
+    expect(differs).toBe(true)
+    const tableId=await table()
+    const bill=await (await claim(tableId)).json()
+    await pg.query(`insert into reservations(tenant_id,table_id,reservation_date,reservation_time,status)
+      values ($1,$2,(now() at time zone $3)::date + $4::integer,'12:00','confirmed')`,
+      [f.a.tenantId,tableId,zone,when==='tomorrow'?1:0])
+    expect((await update(bill,{orderType:'takeaway',tableId:null})).status).toBe(200)
+    expect((await pg.query('select status from restaurant_tables where id=$1',[tableId])).rows)
+      .toEqual([{status:when==='today'?'reserved':'available'}])
+  } finally {
+    await pg.query('update tenants set timezone=$2 where id=$1',[f.a.tenantId,old])
+  }
 })
 it('allows layout only on a claimed table',async()=>{
   const {PUT,DELETE}=await import('../restaurant-tables/[id]/route')

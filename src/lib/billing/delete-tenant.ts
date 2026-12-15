@@ -70,6 +70,10 @@ export interface CascadeDeleteTenantOptions {
  * never listed here.
  */
 export const EARLY_TENANT_TABLES = [
+  'attendance_rate_limits',
+  'attendance_window_consumptions',
+  'attendance_records',
+  'attendance_qr_settings',
   'advance_recovery_records',
   'ai_chat_messages',
   'ai_error_logs',
@@ -238,6 +242,9 @@ export async function cascadeDeleteTenant(
        WHERE f.tenant_id = ${tenantId} AND public.pospay_file_row_has_foreign_dependencies(f.id)
        LIMIT 1`)
     if ((linked as unknown as { rows: unknown[] }).rows.length > 0) throw new CrossTenantFileLinkError(tenantId)
+
+    await tx.execute(sql`DELETE FROM idempotency_keys WHERE tenant_id = ${tenantId}
+      AND scope IN ('attendance.clock.v1', 'attendance.manager-correction.v1')`)
 
     // 0. The rows that name the staff, children before parents. The members of
     // a collection carry no tenant column: they go through their collection.

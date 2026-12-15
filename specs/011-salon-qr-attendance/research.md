@@ -66,9 +66,7 @@ Activity grants expand to their branches. Direct grants cover the authorized bra
 
 Resolved empty scope permits no branch action. Unresolved scope fails closed.
 
-Independently enforce active branch, active parent activity and `activities.business_type = 'salon'`.
-
-Support mixed-business companies.
+Independently enforce tenant ownership, active branch, active parent activity and FR-006. Use only `isAttendanceEnabledFor(tenant/activity)` in `src/lib/attendance/enablement.ts` for attendance enablement. It returns `true` for all business types, including mixed-business companies (owner, 2026-12-14). Future module control will turn this into a per-company toggle. Attendance routes and queries must never filter by business type.
 
 For correction, require current manager branch authorization and current subject eligibility at the selected branch.
 
@@ -156,7 +154,7 @@ Authenticate the prefix and encoded payload together.
 | Claim | Definition |
 |---|---|
 | `v` | Version `1` |
-| `purpose` | `salon-attendance` |
+| `purpose` | `attendance` |
 | `kid` | Non-empty key identifier, maximum 64 characters |
 | `tenantId` | Tenant UUID |
 | `branchId` | Branch UUID |
@@ -166,7 +164,7 @@ Authenticate the prefix and encoded payload together.
 
 Use deterministic canonical serialization, strict encoding and a maximum encoded token length of 2048 characters.
 
-Reject unsupported versions, purposes, malformed claims and unavailable key identities.
+Reject unsupported versions, purposes, malformed claims and unavailable key identities. No production tokens have been issued. Replace the B1 purpose `salon-attendance` outright in both issuance and verification. Keep version `1`.
 
 Use constant-time comparison for valid equal-length signature representations.
 

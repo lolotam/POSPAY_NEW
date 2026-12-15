@@ -14,6 +14,7 @@ import { getDefaultBranch, hierarchyConflictResponse, lockHierarchy } from '@/li
 import { warehouseInsert } from '@/lib/branches/inserts'
 import { branchFilter, requireBranchAccess, requireCompanyScope, requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { warehouseConflictResponse } from '@/lib/warehouses/unique-conflict'
 
 // GET all warehouses for the tenant (with pagination support)
 export async function GET(request: NextRequest) {
@@ -62,8 +63,10 @@ export async function GET(request: NextRequest) {
 
         return NextResponse.json(rows)
       }
-      // Build where conditions (tenantId filter handled by RLS)
-      const conditions = []
+      // RLS scopes the rows to the tenant; the filter is written out as well,
+      // so a login that bypasses RLS (the owner login of a local database)
+      // still lists only this tenant's stock locations.
+      const conditions = [eq(warehouses.tenantId, session.user.tenantId)]
 
       // Station 1.9b: a stock location sits on a branch, so a scoped person
       // only reads the stock locations of their own branches. A company-wide
@@ -201,10 +204,12 @@ export async function POST(request: NextRequest) {
       // location, not even in a branch of their own scope.
       requireCompanyScope(scopeOf(session!))
 
-      // Check for duplicate warehouse code within tenant
+      // Check for duplicate warehouse code within tenant. The comparison is the
+      // one of uq_warehouses_tenant_code_lower: equal ignoring case, with no
+      // wildcard (ILIKE would read % and _ in a code as patterns).
       const existingWarehouse = await db.query.warehouses.findFirst({
         where: and(
-          ilike(warehouses.code, code),
+          sql`lower(${warehouses.code}) = lower(${code})`,
           eq(warehouses.tenantId, session!.user.tenantId),
         ),
       })
@@ -249,6 +254,8 @@ export async function POST(request: NextRequest) {
     // server fault.
     const refusal = hierarchyErrorResponse(error)
     if (refusal) return refusal
+    const conflict = warehouseConflictResponse(error)
+    if (conflict) return conflict
 
     logError('api/warehouses', error)
     return NextResponse.json({ error: 'Failed to create warehouse' }, { status: 500 })

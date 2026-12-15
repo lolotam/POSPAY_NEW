@@ -59,6 +59,7 @@ import {
 } from '@/lib/navigation/module-sidebar'
 import { useModuleAccess } from '@/hooks/useModuleAccess'
 import { useMyScope } from '@/hooks/useMyScope'
+import { useAttendanceNavigation } from '@/components/attendance/navigation'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
 import { useTheme } from '@/components/providers/ThemeProvider'
 import { useChatStore } from '@/lib/stores/chat-store'
@@ -82,6 +83,7 @@ import {
   type NavSection,
 } from '@/components/pospay/shell/AppSidebar'
 import { IconRail, railIconClass } from '@/components/pospay/shell/IconRail'
+import { LinkPendingIndicator } from '@/components/layout/LinkPendingIndicator'
 import { TopBar, type TopBarCrumb } from '@/components/pospay/shell/TopBar'
 import { findActiveSidebarItem, tenantRelativePath } from '@/components/pospay/tenant-nav'
 import { cn } from '@/lib/utils'
@@ -137,7 +139,7 @@ export function TenantShell({
 
   // The branch scope of the person: a branch-limited person is not offered
   // the company-only screens (station 1.9c, part C, R-C3).
-  const { scope } = useMyScope({
+  const { scope: resolvedScope } = useMyScope({
     userId: session?.user?.id,
     tenantId: session?.user?.tenantId,
     tenantSlug: session?.user?.tenantSlug ?? companySlug,
@@ -146,7 +148,7 @@ export function TenantShell({
   // The AI alerts are a company-only read: the bell is mounted only for a
   // person known to be at company level, so nobody starts a request the server
   // refuses (station 1.9c, part C, R-C3).
-  const isCompanyScope = scope?.mode === 'company'
+  const isCompanyScope = resolvedScope?.mode === 'company'
 
   const isMdUp = useBreakpoint('md', 'up')
   const isXlUp = useBreakpoint('xl', 'up')
@@ -201,6 +203,10 @@ export function TenantShell({
     selling: t.sellingModule,
   }
 
+  const currentModule = getModuleFromPathname(pathname, businessType)
+  const attendance = useAttendanceNavigation(company, !!resolvedScope && currentModule === 'hr')
+  const scope = resolvedScope && { ...resolvedScope, attendance: attendance ?? undefined }
+
   // The visible modules, in the order the rail and the drawer show them. A tab
   // whose landing screen is company-only leads to its first allowed item, and
   // is dropped when it has none (station 1.9c, part C, R-C3).
@@ -211,7 +217,6 @@ export function TenantShell({
     return { ...tab, href, label: navLabel(moduleTabLabelOverrides[tab.key] ?? tab.label) }
   }).filter((tab): tab is ModuleTab & { label: string } => tab !== null)
 
-  const currentModule = getModuleFromPathname(pathname, businessType)
 
   // The sidebar only exists where the old one existed.
   const showsModuleSidebar =
@@ -948,6 +953,7 @@ export function TenantShell({
                 >
                   <Icon aria-hidden="true" className="size-[16px] shrink-0" />
                   <span className="truncate">{tab.label}</span>
+                  <LinkPendingIndicator />
                 </Link>
               </li>
             )

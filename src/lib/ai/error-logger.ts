@@ -2,10 +2,12 @@
 import { withoutTenant, withTenant, type TenantDb } from '@/lib/db/tenant-context'
 import { aiErrorLogs, tenants } from '@/lib/db/schema'
 import { generateText, isAIEnabled } from './gemini'
-import { SYSTEM_PROMPTS, formatErrorForPrompt } from './prompts'
+import { SYSTEM_PROMPTS, formatErrorForPrompt, outputLanguageInstruction } from './prompts'
+import { DEFAULT_LOCALE, type AppLocale } from '@/i18n/config'
 import { eq, and, gte, sql, isNull } from 'drizzle-orm'
 import crypto from 'crypto'
 import { systemTenant } from '@/lib/db/system-tenant'
+import { boundedRawError, sanitizeError, sanitizeErrorMessage, sanitizeUrl } from './error-sanitize'
 
 export type ErrorSource = 'system' | 'user_report' | 'frontend'
 
@@ -20,6 +22,13 @@ interface ErrorContext {
   userAgent?: string
   browserInfo?: Record<string, unknown>
   errorSource?: ErrorSource
+  /**
+   * SEC-AILOG: an error with no company is analysed by the AI provider only
+   * when the caller states it is the platform's own (a job or path that
+   * reads no company data). Without a company and without this flag, the
+   * error is stored but never sent out.
+   */
+  platformOnly?: boolean
   // Allow additional debug context properties
   [key: string]: unknown
 }
@@ -34,6 +43,10 @@ export function logError(
   error: unknown,
   context?: ErrorContext
 ): void {
+  // SEC-AILOG: the raw error goes to the server console only (operators read
+  // it in the server logs); the database and the AI provider get the
+  // sanitized text below. One line per call: the routes print nothing more.
+  console.error(`[${source}]`, boundedRawError(error))
   // Fire-and-forget — don't block the API route
   _logErrorAsync(source, error, context).catch(err => {
     console.error('[AI ErrorLogger] Failed to log error:', err)
@@ -67,10 +80,10 @@ async function _logErrorAsync(
   error: unknown,
   context?: ErrorContext
 ): Promise<void> {
-  const message = error instanceof Error ? error.message : String(error)
-  const stack = error instanceof Error ? error.stack : undefined
+  // SEC-AILOG: SQL text and bound values never reach the log or the AI.
+  const { message, stack, identity } = sanitizeError(error)
 
-  await _logAsync('error', source, message, stack, context)
+  await _logAsync('error', source, message, stack, context, identity)
 }
 
 async function _logAsync(
@@ -78,13 +91,18 @@ async function _logAsync(
   source: string,
   message: string,
   stack?: string,
-  context?: ErrorContext
+  context?: ErrorContext,
+  identity?: string
 ): Promise<void> {
+  // A warning or info text built by a caller may quote a query as well.
+  message = sanitizeErrorMessage(message)
+  const key = identity ?? message
+
   // Generate group hash for similar error grouping
-  const groupHash = generateGroupHash(source, message)
+  const groupHash = generateGroupHash(source, key)
 
   // Generate fingerprint for deduplication (more specific than groupHash)
-  const fingerprint = generateFingerprint(source, message, stack)
+  const fingerprint = generateFingerprint(source, key, stack)
 
   // Sanitize context — remove sensitive fields
   const safeContext = context ? sanitizeContext(context) : null
@@ -127,7 +145,7 @@ async function _logAsync(
       errorFingerprint: fingerprint,
       occurrenceCount: 1,
       lastOccurredAt: new Date(),
-      reportedUrl: context?.url || null,
+      reportedUrl: sanitizeUrl(context?.url),
       userAgent: context?.userAgent || null,
       browserInfo: context?.browserInfo || null,
     }).returning()
@@ -156,13 +174,29 @@ async function _logAsync(
           const [t] = await dbInst.select({ aiEnabled: tenants.aiEnabled }).from(tenants).where(eq(tenants.id, tenantId)).limit(1)
           return t?.aiEnabled ?? false
         })
-      : true // System errors (no tenant) still get AI analysis
+      // SEC-AILOG: without a company there is no consent to read; only an
+      // error its caller marks as the platform's own is analysed.
+      : context?.platformOnly === true
 
     if (shouldAnalyze) {
-      analyzeErrorAsync(result.logEntry.id, source, message, stack, context?.method, context?.path, result.logEntry.tenantId).catch(() => {
+      analyzeErrorAsync(result.logEntry.id, source, message, stack, context?.method, sanitizeUrl(context?.path) ?? undefined, result.logEntry.tenantId).catch(() => {
         // Silently ignore AI analysis failures
       })
     }
+  }
+}
+
+/**
+ * The language the analysis is written in: the language cookie of the request
+ * that hit the error, else Arabic. The account is not looked up: an error can
+ * be logged outside any request, and no area's session is known here.
+ */
+async function analysisLocale(): Promise<AppLocale> {
+  try {
+    const { readRequestLocale } = await import('@/i18n/request-locale')
+    return await readRequestLocale({ accountId: null })
+  } catch {
+    return DEFAULT_LOCALE
   }
 }
 
@@ -178,7 +212,11 @@ async function analyzeErrorAsync(
   const prompt = formatErrorForPrompt({ message, stack, source, method, path })
 
   const result = await generateText(prompt, {
-    systemPrompt: SYSTEM_PROMPTS.errorAnalysis,
+    systemPrompt: SYSTEM_PROMPTS.errorAnalysis + '\n' + outputLanguageInstruction(
+      await analysisLocale(),
+      null,
+      'the analysis and the suggestion',
+    ),
     maxTokens: 300,
     temperature: 0.3,
   })
@@ -241,8 +279,10 @@ function sanitizeContext(context: ErrorContext): Record<string, unknown> {
   if (context.userId) safe.userId = context.userId
   if (context.tenantId) safe.tenantId = context.tenantId
   if (context.method) safe.method = context.method
-  if (context.path) safe.path = context.path
-  if (context.params) safe.params = context.params
+  // SEC-AILOG: a path may carry a token in its query string, and params may
+  // carry raw values: the path is kept without its query, the params by name.
+  if (context.path) safe.path = sanitizeUrl(context.path)
+  if (context.params) safe.paramKeys = Object.keys(context.params)
 
   // Don't store request body — may contain passwords/tokens
   return safe

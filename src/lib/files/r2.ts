@@ -124,6 +124,21 @@ function decodedOrSame(value: string): string {
 }
 
 /**
+ * One segment of a path without the percent-escapes it may carry, or the
+ * segment itself when it is not a valid escape sequence. `decodeURI` keeps the
+ * escapes of the reserved characters, so an encoded slash (`%2f`) never reads
+ * as a separator, and two segments that differ only in the encoding of the
+ * same characters are equal.
+ */
+function decodedPathSegment(segment: string): string {
+  try {
+    return decodeURI(segment)
+  } catch {
+    return segment
+  }
+}
+
+/**
  * True when a stored url or key names a private object, in every form a row
  * may carry: the current CDN form, a legacy `/uploads/` or
  * `/storage/private/` path (encoded or not), an older CDN host (its path is
@@ -410,23 +425,94 @@ export function cdnUrl(key: string): string {
 }
 
 /**
+ * A stored value without its query string and its fragment.
+ *
+ * The key of an object never carries either of them, so every reader of a
+ * stored url resolves the SAME key whether the row carries `?v=2` or not.
+ * The case of the value is kept.
+ */
+export function withoutUrlSuffix(value: string): string {
+  const cut = value.search(/[?#]/)
+  return cut === -1 ? value : value.slice(0, cut)
+}
+
+/** The configured public base of the bucket, without a trailing slash. */
+export function publicBaseUrl(): string {
+  return PUBLIC_URL
+}
+
+/**
+ * The key of the object of an address on the public base of the bucket, or
+ * null when the address is not on that base.
+ *
+ * The origin is compared after parsing, so the host is read without its case
+ * and the default port of the scheme (`:443` of https, `:80` of http) is not
+ * part of it: the same object is named by every form of the same origin. The
+ * path of the base is compared with the path of the value in one encoding, so
+ * a base that carries characters outside ASCII names the same object whether
+ * it is written raw or percent-encoded. The path of the base is removed
+ * exactly once, so a key never starts with the path of the base and the
+ * address of a key that starts with it keeps one copy of it.
+ *
+ * @param value - The url a row carried, without its query string
+ */
+function keyOfPublicBase(value: string): string | null {
+  if (!PUBLIC_URL) return null
+  let parsed: URL
+  let base: URL
+  try {
+    parsed = new URL(value)
+    base = new URL(PUBLIC_URL)
+  } catch {
+    return null
+  }
+  if (parsed.origin !== base.origin) return null
+
+  // The path is read on the value itself: the parser removes the dot segments
+  // of a path, and a reader of a stored value resolves the key of the value
+  // it was given, not of the address the parser would normalise it to.
+  const authority = /^[a-z][a-z0-9+.-]*:\/\/[^/]*/i.exec(value)
+  if (!authority) return null
+  const path = value.slice(authority[0].length)
+  const basePath = base.pathname.replace(/\/+$/, '')
+  if (basePath) {
+    // The path of the base and the path of the value are compared in ONE
+    // encoding, segment by segment: the base may be written raw or
+    // percent-encoded, and both name the same object. The segments are
+    // compared and not the whole path, so an encoded slash never stands for a
+    // separator, and the key is read on the raw segments of the value: the
+    // path of the base is removed exactly once.
+    const segments = path.split('/')
+    const baseSegments = basePath.split('/')
+    if (segments.length <= baseSegments.length) return null
+    if (baseSegments.some((segment, index) => decodedPathSegment(segments[index]) !== decodedPathSegment(segment))) {
+      return null
+    }
+    return normalizeObjectKey(segments.slice(baseSegments.length).join('/'))
+  }
+  if (!path.startsWith('/')) return null
+  return normalizeObjectKey(path.slice(1))
+}
+
+/**
  * Extract the R2 object key from a CDN URL or legacy /uploads/ path.
  * Returns null if the URL doesn't match either format.
  */
 export function keyFromUrl(url: string): string | null {
+  const value = withoutUrlSuffix(url.trim())
+
   // CDN URL: https://cdn.retailsmarterp.com/tenantSlug/ab/hash-123.png
-  if (PUBLIC_URL && url.startsWith(PUBLIC_URL + '/')) {
-    return normalizeObjectKey(url.slice(PUBLIC_URL.length + 1))
-  }
+  const fromBase = keyOfPublicBase(value)
+  if (fromBase !== null) return fromBase
 
   // Legacy local path: /uploads/tenantSlug/ab/hash-123.png
-  if (url.startsWith('/uploads/')) {
-    return normalizeObjectKey(url.slice('/uploads/'.length))
+  if (value.startsWith('/uploads/')) {
+    return normalizeObjectKey(value.slice('/uploads/'.length))
   }
 
   // Legacy private path: /storage/private/tenantSlug/ab/hash-123.png
-  if (url.startsWith('/storage/private/')) {
-    return 'private/' + normalizeObjectKey(url.slice('/storage/private/'.length))
+  if (value.startsWith('/storage/private/')) {
+    return 'private/' + normalizeObjectKey(value.slice('/storage/private/'.length))
   }
 
   return null

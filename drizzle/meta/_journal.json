@@ -1188,8 +1188,22 @@
     {
       "idx": 169,
       "version": "7",
-      "when": 1797270002000,
-      "tag": "0169_offline_pos_devices",
+      "when": 1797270003000,
+      "tag": "0169_warehouse_unique_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 170,
+      "version": "7",
+      "when": 1797277632962,
+      "tag": "0170_salon_qr_attendance",
+      "breakpoints": true
+    },
+    {
+      "idx": 171,
+      "version": "7",
+      "when": 1797326209983,
+      "tag": "0171_offline_pos_devices",
       "breakpoints": true
     }
   ]

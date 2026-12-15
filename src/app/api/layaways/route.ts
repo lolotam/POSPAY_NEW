@@ -7,6 +7,7 @@ import { eq, and, ilike, sql, desc, or } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { postLayawayPaymentToGL } from '@/lib/accounting/auto-post'
+import { layawayPostingRefusal, logLayawayPostingRefusal } from '@/lib/accounting/layaway-posting'
 import { addMoney, compareMoney, mulMoney, parseMoneyInput, subMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
@@ -164,7 +165,6 @@ export async function GET(request: NextRequest) {
     if (refusal) return refusal
 
     logError('api/layaways', error)
-    console.error('GET /api/layaways error:', error)
     return NextResponse.json(
       { error: 'Failed to fetch layaways' },
       { status: 500 }
@@ -174,8 +174,12 @@ export async function GET(request: NextRequest) {
 
 // POST create new layaway
 export async function POST(request: NextRequest) {
+  // The company of the request, for the log of a refused posting (R34): the
+  // refusal is logged outside the transaction, where the session is gone.
+  let requestTenantId: string | undefined
   try {
     const result = await withAuthTenantTransaction(async (session, tx) => {
+      requestTenantId = session.user.tenantId
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       try {
@@ -341,19 +345,21 @@ export async function POST(request: NextRequest) {
       })
 
       // Post deposit to GL: Dr Cash, Cr Advance Received
-      try {
-        await postLayawayPaymentToGL(tx, session.user.tenantId, {
-          layawayId: newLayaway.id,
-          layawayNo: newLayaway.layawayNo,
-          paymentDate: new Date().toISOString().split('T')[0],
-          amount: moneyNumber(deposit, currency),
-          paymentMethod: 'cash',
-          customerId,
-          costCenterId: null,
-        })
-      } catch (glErr) {
-        console.warn('[GL] Failed to post layaway deposit GL entry:', glErr)
-      }
+      //
+      // Station R34: with the automatic posting ON the voucher is mandatory.
+      // A refusal of the ledger is not logged and forgotten: it leaves the
+      // transaction, the transaction rolls back and the layaway is never
+      // created (see the catch below). With the posting OFF nothing is posted
+      // and the layaway is created as it was.
+      await postLayawayPaymentToGL(tx, session.user.tenantId, {
+        layawayId: newLayaway.id,
+        layawayNo: newLayaway.layawayNo,
+        paymentDate: new Date().toISOString().split('T')[0],
+        amount: moneyNumber(deposit, currency),
+        paymentMethod: 'cash',
+        customerId,
+        costCenterId: null,
+      })
 
       return { data: newLayaway, tenantId: session.user.tenantId }
     })
@@ -370,13 +376,26 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json(result.data)
   } catch (error) {
+    // Station R34: a refusal of the ledger rolls the transaction back, so no
+    // layaway, no receipt and no ledger row were written. The answer of the
+    // route is built here, outside the transaction: a missing account is a
+    // setting of the company (400), any other refusal is a state of the books
+    // (409).
+    const postingRefusal = layawayPostingRefusal(error)
+    if (postingRefusal) {
+      // The reason of the refusal never leaves the server: the answer of the
+      // route carries the fixed sentence of the code, and the error that
+      // caused the refusal (the cause of the error) goes to the log.
+      logLayawayPostingRefusal('api/layaways', error, requestTenantId)
+      return NextResponse.json(postingRefusal.body, { status: postingRefusal.status })
+    }
+
     // Station 1.9b: a refusal of the branch scope is a 403, not a server
     // fault. The mapping comes before the log (B14).
     const refusal = hierarchyErrorResponse(error)
     if (refusal) return refusal
 
     logError('api/layaways', error)
-    console.error('POST /api/layaways error:', error)
     return NextResponse.json(
       { error: 'Failed to create layaway' },
       { status: 500 }
