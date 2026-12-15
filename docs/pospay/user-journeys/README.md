@@ -17,7 +17,8 @@ docs/pospay/user-journeys/
 │   ├── settings.md               الإعدادات والفروع والمستودعات
 │   ├── users-and-roles.md        الموظفين والأدوار
 │   ├── subscription.md           الاشتراك والفوترة
-│   └── payment-links.md          بوابات الدفع ورابط الدفع أونلاين
+│   ├── payment-links.md          بوابات الدفع ورابط الدفع أونلاين
+│   └── payments-r1-r3.md         الدفع المتأخر والنقاط وحد الائتمان
 ├── retail/                (التجزئة)
 │   └── baseline.md · stock-transfers-and-stocktakes.md
 ├── supermarket/           (السوبرماركت)
