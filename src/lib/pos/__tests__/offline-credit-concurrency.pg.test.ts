@@ -190,6 +190,9 @@ describeIf('R3-OFFLINE-RESERVATIONS',()=>{
     })
     expect(replies[0].ok).toBe(true)
     expect(replies[1].status).toBe(409)
+    expect(await replies[1].json()).toMatchObject(winner==='sale'
+      ? {error:'CREDIT_LIMIT_EXCEEDED'}
+      : {code:'CREDIT_LIMIT_EXCEEDED'})
     expect((await mockPool.query(`select
       coalesce((select sum(total) from sales where tenant_id=$1 and customer_id=$2),0)
       + coalesce((select sum(assigned_amount-consumed_amount-released_amount) from pos_offline_credit_allocations

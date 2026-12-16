@@ -1164,7 +1164,9 @@ export async function POST(request: NextRequest) {
           // K6: the quota and the accounting configuration are mutable rows, so they are
           // read after the reservation: a committed sale replays even when the quota ran
           // out or the configuration changed meanwhile.
-          const quotaError = await requireQuota(session.user.tenantId, 'essential')
+          // A cold quota read must not queue for another pool connection while
+          // this transaction holds the shift and still needs the customer lock.
+          const quotaError = await requireQuota(session.user.tenantId, 'essential', undefined, db)
           if (quotaError) return quotaError
 
           const acctError = await requireAccountingConfig(db, session.user.tenantId, 'sale', { readThroughHandle: true })
