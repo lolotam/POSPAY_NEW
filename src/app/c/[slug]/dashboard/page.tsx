@@ -192,8 +192,14 @@ export default function DashboardPage() {
               {links === undefined ? attendance('loading') : !links ? attendance('service') :
                 !Object.values(links).some(Boolean) && attendance('access')}
               {links?.personal && <Link className={linkClass} href={`/c/${slug}/attendance`}>{attendance('title')}</Link>}
+              {(links?.personalRoster || links?.management) && <>
+                <Link className={linkClass} href={`/c/${slug}/attendance/roster`}>{nav('shiftRoster')}</Link>
+                <Link className={linkClass} href={`/c/${slug}/attendance/results`}>{nav('attendanceResults')}</Link>
+              </>}
               {links?.display && <Link className={linkClass} href={`/c/${slug}/attendance/display`}>{nav('attendanceQr')}</Link>}
+              {links?.settings && <Link className={linkClass} href={`/c/${slug}/attendance/settings`}>{nav('attendanceSettings')}</Link>}
               {links?.correction && <Link className={linkClass} href={`/c/${slug}/attendance/manager-correction`}>{nav('attendanceCorrection')}</Link>}
+              {links?.past && <Link className={linkClass} href={`/c/${slug}/attendance/past-corrections`}>{nav('pastCorrections')}</Link>}
             </div>
           </CollapsiblePanel>
         </Collapsible>

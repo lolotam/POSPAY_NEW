@@ -59,6 +59,26 @@ test.each(['salon', 'restaurant', 'retail', 'auto_service', 'supermarket', 'deal
     expect(getModuleSidebar('hr', type, 'cashier', undefined, SCOPED, () => false)).toEqual([])
   })
 
+test.each(['salon', 'restaurant', 'retail', 'auto_service', 'supermarket', 'dealership'])(
+  'HR shares roster and results destinations without implying other capabilities in %s', type => {
+    const views = ['/attendance/roster', '/attendance/results']
+    const flags = { personal: false, display: false, correction: false }
+    for (const [granted, expected] of [
+      [{ personalRoster: true }, views],
+      [{ management: true }, views],
+      [{ personalRoster: true, management: true }, views],
+      [{ past: true }, ['/attendance/past-corrections']],
+      [{ settings: true }, ['/attendance/settings']],
+    ] as const) {
+      const scope = { mode: 'scoped' as const, attendance: { ...flags, ...granted } }
+      const denyOtherPermissions = () => false
+      expect(hrefsOf(getModuleSidebar('hr', type, 'cashier', undefined, scope, denyOtherPermissions)))
+        .toEqual(expected)
+      expect(getModuleTabHref(tab('hr'), type, 'cashier', undefined, scope, denyOtherPermissions))
+        .toBe(expected[0])
+    }
+  })
+
 /**
  * The sidebar of a company person (retail, owner, every module enabled):
  * the href of every item, section by section.
@@ -354,4 +374,13 @@ describe('Station 1.9c part C: the shortcut catalog', () => {
     expect(hrefs).toContain('/accounting/reports/sales-summary')
     expect(hrefs).not.toContain('/accounting/chart-of-accounts')
   })
+})
+
+test('restaurant company settings are independent of display and manual correction', () => {
+  const attendance = {personal:false,display:false,correction:false,settings:true}
+  const links = (settings:boolean) => hrefsOf(getModuleSidebar('hr','restaurant','manager',undefined,
+    {mode:'company',attendance:{...attendance,settings}}))
+  expect(links(true)).toContain('/attendance/settings')
+  expect(links(false)).not.toContain('/attendance/settings')
+  expect(links(true)).not.toContain('/attendance/display')
 })

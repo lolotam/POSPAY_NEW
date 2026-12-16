@@ -12,14 +12,25 @@ async function click(name: RegExp) {
   const button = await screen.findByRole('button', { name })
   await act(async () => { fireEvent.click(button) })
 }
-async function choose() {
+async function choose(locale: 'en' | 'ar' = 'en') {
   global.fetch = jest.fn().mockResolvedValueOnce(reply(choices)).mockResolvedValueOnce(reply(people)).mockResolvedValueOnce(reply(selected))
-  mount(<Page />)
-  await click(/Shop/)
+  mount(<Page />, locale)
+  await click(locale === 'ar' ? /متجر/ : /Shop/)
   await click(/Alex/)
   await screen.findByText(/Asia\/Dubai/)
-  await click(/^Clock out$/)
+  await click(locale === 'ar' ? /^تسجيل الانصراف$/ : /^Clock out$/)
 }
+
+test.each(['en', 'ar'] as const)('a protected period shows the payroll review message in %s', async locale => {
+  await choose(locale)
+  const reason = screen.getByRole('textbox', { name: locale === 'ar' ? /السبب/ : /Reason/ })
+  await act(async () => { fireEvent.input(reason, { target: { value: 'Missed scan' } }) })
+  jest.mocked(fetch).mockResolvedValueOnce(reply({ code: 'PERIOD_PROTECTED' }, 409)).mockResolvedValueOnce(reply(selected))
+  await click(locale === 'ar' ? /تأكيد التصحيح/ : /Confirm correction/)
+  expect(await screen.findByRole('alert')).toHaveTextContent(locale === 'ar'
+    ? 'الفترة محمية في الرواتب. اطلب مراجعة الرواتب.'
+    : 'Payroll protects this period. Request a payroll review.')
+})
 
 test('DST gap is invalid, repeated wall time has two explicit instants', () => {
   expect(wallInstants('2026-03-08', '02:30', 'America/New_York')).toEqual([])

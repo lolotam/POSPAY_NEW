@@ -39,6 +39,10 @@
   "labels": {
     "attendance": "الحضور والانصراف",
     "myAttendance": "حضوري",
+    "attendanceSettings": "إعدادات الحضور",
+    "shiftRoster": "جدول الورديات",
+    "attendanceResults": "نتائج الحضور",
+    "pastCorrections": "تصحيح الحضور السابق",
     "attendanceQr": "رمز الحضور والانصراف",
     "attendanceCorrection": "تصحيح الحضور والانصراف",
     "accounting": "المحاسبة",

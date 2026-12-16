@@ -7,6 +7,7 @@ import {
 } from '@/lib/db/schema'
 import { eq, and, sql, gt, isNull, desc } from 'drizzle-orm'
 import { Pool } from 'pg'
+import { deleteAttendance } from '@/lib/attendance/cleanup'
 import bcrypt from 'bcryptjs'
 import { getCurrencyByCountry, isGccCountry } from '@/lib/utils/countries'
 import { logError } from '@/lib/ai/error-logger'
@@ -773,6 +774,11 @@ export async function DELETE(request: NextRequest) {
       // already open, and the guard of the individual removal is never called:
       // the erasure of a company is not the removal of a document.
       await setTenantContextOnClient(adminClient, tenantId)
+
+      // Enforce attendance constraints only for this cleanup, then resume the legacy sweep.
+      await adminClient.query("SET LOCAL session_replication_role = 'origin'")
+      await deleteAttendance(adminClient, tenantId)
+      await adminClient.query("SET LOCAL session_replication_role = 'replica'")
 
       const staffRemindersRes = await adminClient.query(
         'SELECT notification_id FROM public.staff_document_reminders WHERE tenant_id = $1',

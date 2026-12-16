@@ -18,9 +18,12 @@ test('navigation resolves personal eligibility and permission grants independent
   const { a, b } = f
   const attendanceNavigation = (session: TenantSessionContext) =>
     withTenantTransaction(session, tx => resolveLinks(tx, session, scopes.scopeOf(session)))
-  expect(await attendanceNavigation(a.session(a.employee))).toEqual({ personal: true, display: false, correction: false })
-  expect(await attendanceNavigation(a.session(a.manager))).toEqual({ personal: false, display: true, correction: true })
-  expect(await attendanceNavigation(a.session(a.suspended))).toEqual({ personal: false, display: false, correction: false })
+  expect(await attendanceNavigation(a.session(a.employee))).toEqual({ personal: true, display: false, correction: false,
+    settings: false, personalRoster: true, management: false, past: false })
+  expect(await attendanceNavigation(a.session(a.manager))).toEqual({ personal: false, display: true, correction: true,
+    settings: true, personalRoster: false, management: true, past: false })
+  expect(await attendanceNavigation(a.session(a.suspended))).toEqual({ personal: false, display: false, correction: false,
+    settings: false, personalRoster: false, management: false, past: false })
   expect(await attendanceNavigation(a.session(b.manager))).toBeUndefined()
   expect(await attendanceNavigation(a.session(a.revoked.id))).toBeUndefined()
 })

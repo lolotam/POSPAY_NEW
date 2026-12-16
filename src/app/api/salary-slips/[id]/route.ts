@@ -1,9 +1,10 @@
+import { lockPayrollPeriods } from '@/lib/attendance/period-protection'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { salarySlips } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
@@ -35,7 +36,7 @@ export async function GET(
       const { id } = paramsParsed.data
 
       const slip = await db.query.salarySlips.findFirst({
-        where: eq(salarySlips.id, id),
+        where: and(eq(salarySlips.tenantId, session.user.tenantId), eq(salarySlips.id, id)),
         with: {
           components: { orderBy: (c, { asc }) => [asc(c.sortOrder)] },
           employeeProfile: { with: { user: { columns: { id: true, fullName: true, email: true, role: true } } } },
@@ -72,6 +73,7 @@ export async function PUT(
     if (permError) return permError
 
     return await withTenant(session, async (db) => {
+      await lockPayrollPeriods(db, session.user.tenantId)
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
@@ -85,7 +87,7 @@ export async function PUT(
       const body = parsed.data
 
       const existing = await db.query.salarySlips.findFirst({
-        where: eq(salarySlips.id, id),
+        where: and(eq(salarySlips.tenantId, session.user.tenantId), eq(salarySlips.id, id)),
       })
 
       if (!existing) {
@@ -105,7 +107,7 @@ export async function PUT(
       const [updated] = await db
         .update(salarySlips)
         .set(updateData)
-        .where(eq(salarySlips.id, id))
+        .where(and(eq(salarySlips.tenantId, session.user.tenantId), eq(salarySlips.id, id)))
         .returning()
 
       logAndBroadcast(session.user.tenantId, 'salary-slip', 'updated', id)

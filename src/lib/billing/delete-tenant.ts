@@ -1,3 +1,4 @@
+import { attendanceAudits, attendanceReceipts, attendanceTables, missingAttendanceControlsTables } from '@/lib/attendance/cleanup'
 // Cascade delete all tenant data in FK-safe order
 // Shared between company DELETE route and enforce-subscriptions cron
 
@@ -70,10 +71,7 @@ export interface CascadeDeleteTenantOptions {
  * never listed here.
  */
 export const EARLY_TENANT_TABLES = [
-  'attendance_rate_limits',
-  'attendance_window_consumptions',
-  'attendance_records',
-  'attendance_qr_settings',
+  ...attendanceTables,
   'advance_recovery_records',
   'ai_chat_messages',
   'ai_error_logs',
@@ -244,12 +242,15 @@ export async function cascadeDeleteTenant(
     if ((linked as unknown as { rows: unknown[] }).rows.length > 0) throw new CrossTenantFileLinkError(tenantId)
 
     await tx.execute(sql`DELETE FROM idempotency_keys WHERE tenant_id = ${tenantId}
-      AND scope IN ('attendance.clock.v1', 'attendance.manager-correction.v1')`)
+      AND scope = ANY(${sql.param(attendanceReceipts)}::text[])`)
+    await tx.execute(sql`DELETE FROM activity_logs WHERE tenant_id = ${tenantId}
+      AND entity_type = ANY(${sql.param(attendanceAudits)}::text[])`)
 
     // 0. The rows that name the staff, children before parents. The members of
     // a collection carry no tenant column: they go through their collection.
     await tx.execute(sql`DELETE FROM collection_files WHERE collection_id IN (SELECT id FROM collections WHERE tenant_id = ${tenantId})`)
-    await deleteTenantRows(tx, EARLY_TENANT_TABLES, tenantId)
+    const missing = await missingAttendanceControlsTables(tx)
+    await deleteTenantRows(tx, EARLY_TENANT_TABLES.filter(table => !missing.has(table)), tenantId)
 
     // 1. Inspection data
     await tx.delete(inspectionPhotos).where(

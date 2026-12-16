@@ -86,7 +86,7 @@ export function ModuleSidebar({ companySlug }: ModuleSidebarProps) {
           <ul>
             {section.items.map((item) => {
               const fullHref = `${basePath}${item.href}`
-              const isActive = pathname === fullHref || pathname.startsWith(fullHref + '/')
+              const isActive = pathname === fullHref || (!item.attendance && pathname.startsWith(fullHref + '/'))
               // Handle query string matching (e.g., /items?filter=low-stock)
               const [itemPath, itemQuery] = item.href.split('?')
               const isActiveWithQuery = itemQuery
@@ -99,7 +99,8 @@ export function ModuleSidebar({ companySlug }: ModuleSidebarProps) {
                 <li key={item.href} className="mb-0.5">
                   <Link
                     href={fullHref}
-                    className="flex items-center gap-2.5 rounded transition-colors duration-100"
+                    aria-current={item.attendance && isActive ? 'page' : undefined}
+                    className={`flex items-center gap-2.5 rounded transition-colors duration-100${item.attendance ? ' max-lg:min-h-11' : ''}`}
                     style={{
                       padding: '8px 12px',
                       fontSize: '14px',

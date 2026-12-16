@@ -108,6 +108,7 @@ export const PERMISSION_MODULE: Partial<Record<Permission, string>> = {
   approveRequisitions: 'buying',
   // HR: the employees, their contracts and their payroll.
   manageEmployees: 'hr',
+  correctPastAttendance: 'hr',
   manageSalaryComponents: 'hr',
   processPayroll: 'hr',
   viewPayroll: 'hr',
@@ -183,6 +184,7 @@ export interface FreshPermissionRequest {
 
 /** The permission is held: the operation may go on. */
 export interface FreshPermissionGranted {
+  roleGranted?: boolean
   kind: 'granted'
   permission: Permission
   /**
@@ -208,6 +210,9 @@ export type FreshPermissionDecision = FreshPermissionGranted | FreshPermissionRe
 
 /** The state of the company, as the single snapshot of the helper sees it. */
 interface FreshSnapshot {
+  personalGrant: boolean
+  validCustomRole: boolean
+  validPastIdentity: boolean
   /** The transaction carries the company of the request. */
   hasTenant: boolean
   /** The ACTIVE rows of the request: the person may be one of them. */
@@ -315,7 +320,7 @@ async function readSnapshot(
       SELECT nullif(current_setting('app.tenant_id', true), '')::uuid AS tenant_id
     ),
     candidates AS (
-      SELECT u.id, u.role::text AS role, u.custom_role_id, u.is_active
+      SELECT u.id, u.role::text AS role, u.custom_role_id, u.is_active, u.account_id
         FROM public.users u
         JOIN ctx ON ctx.tenant_id = u.tenant_id
         JOIN params p ON TRUE
@@ -378,6 +383,25 @@ async function readSnapshot(
       (SELECT count(*)::int FROM role_overrides WHERE NOT is_granted) AS role_denials,
       (SELECT count(*)::int FROM role_overrides WHERE is_granted) AS role_grants,
       (SELECT is_active FROM membership LIMIT 1) AS membership_active,
+      ${request.permission === 'correctPastAttendance' ? sql`
+        EXISTS (
+          SELECT 1 FROM actor a JOIN params p ON TRUE JOIN ctx ON TRUE
+          JOIN public.tenants t ON t.id = ctx.tenant_id AND t.status = 'active'
+          WHERE (p.account_id IS NULL OR a.account_id = p.account_id)
+            AND (a.account_id IS NULL OR (
+              (SELECT count(*) FROM public.users linked WHERE linked.tenant_id = ctx.tenant_id
+                AND linked.account_id = a.account_id) = 1
+              AND (SELECT count(*) = 1 AND bool_and(m.is_active) FROM public.account_tenants m
+                WHERE m.tenant_id = ctx.tenant_id AND m.account_id = a.account_id)
+            ))
+        ) AS valid_past_identity,
+        EXISTS (SELECT 1 FROM public.attendance_past_grants g
+          JOIN ctx ON ctx.tenant_id = g.tenant_id
+          JOIN actor a ON a.id = g.user_id WHERE g.enabled) AS personal_grant,
+        EXISTS (SELECT 1 FROM public.custom_roles cr
+          JOIN ctx ON ctx.tenant_id = cr.tenant_id
+          JOIN actor a ON a.custom_role_id = cr.id WHERE cr.is_active) AS valid_custom_role,
+      ` : sql``}
       (SELECT is_enabled FROM module_state LIMIT 1) AS module_enabled
   `)
 
@@ -385,6 +409,9 @@ async function readSnapshot(
   const row = rows[0] ?? {}
 
   return {
+    personalGrant: row.personal_grant === true,
+    validCustomRole: row.valid_custom_role === true,
+    validPastIdentity: row.valid_past_identity === true,
     hasTenant: Number(row.has_tenant ?? 0) > 0,
     actorCount: Number(row.actor_count ?? 0),
     candidateCount: Number(row.candidate_count ?? 0),
@@ -500,7 +527,13 @@ function decide(
               ? true
               : (ROLE_PERMISSIONS[permission] as readonly string[]).includes(effectiveRole)
 
-  if (!holds) {
+  const past = permission === 'correctPastAttendance'
+  if (past && !snapshot.validPastIdentity) {
+    return refused(permission, 'NO_ACTIVE_ACTOR', 'Active company membership could not be verified.')
+  }
+  const denied = snapshot.customDenials > 0 || (snapshot.customGrants === 0 && snapshot.roleDenials > 0)
+  const personal = past && snapshot.personalGrant && !denied
+  if ((past && customRoleId && !snapshot.validCustomRole) || (!holds && !personal)) {
     return refused(
       permission,
       'PERMISSION_NOT_HELD',
@@ -520,7 +553,7 @@ function decide(
     )
   }
 
-  return { kind: 'granted', permission, role: effectiveRole, customRoleId }
+  return { kind: 'granted', permission, role: effectiveRole, customRoleId, ...(past && { roleGranted: holds }) }
 }
 
 /**

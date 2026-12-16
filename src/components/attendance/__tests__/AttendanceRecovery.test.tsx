@@ -1,5 +1,5 @@
 import { fireEvent, screen } from '@testing-library/react'
-import { camera, mount, branch, reply } from '../test-support'
+import { camera, mount, branch, reply, fix } from '../test-support'
 import Page from '@/app/c/[slug]/attendance/page'
 
 afterEach(() => jest.restoreAllMocks())
@@ -28,7 +28,11 @@ test('lost response only retries identical intent and key, then refreshes authen
   fireEvent.click(screen.getByRole('button', { name: /Retry same/i }))
   await screen.findByText(/recovered/i)
   const calls = jest.mocked(fetch).mock.calls
-  expect(calls[2][1]?.body).toBe(calls[1][1]?.body)
+  expect(navigator.geolocation.watchPosition).toHaveBeenCalledTimes(1)
+  const { reading, ...intent } = JSON.parse(String(calls[1][1]?.body))
+  expect(reading).toEqual(fix)
+  expect(intent).toEqual({ branchId: 'shop', action: 'clock_in', token: 'original' })
+  expect(JSON.parse(String(calls[2][1]?.body))).toEqual(intent)
   expect(calls[2][1]?.headers).toEqual(calls[1][1]?.headers)
   expect(calls[3][0]).toBe('/api/my/attendance')
 })

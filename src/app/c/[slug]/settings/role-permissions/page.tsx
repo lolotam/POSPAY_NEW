@@ -164,6 +164,7 @@ const PERMISSION_LABEL_KEYS = {
   viewAccounting: 'rolePermissions.permissions.viewAccounting',
   manageAccounting: 'rolePermissions.permissions.manageAccounting',
   manageEmployees: 'rolePermissions.permissions.manageEmployees',
+  correctPastAttendance: 'rolePermissions.permissions.correctPastAttendance',
   displayAttendanceQr: 'rolePermissions.permissions.displayAttendanceQr',
   manageStaffDocuments: 'rolePermissions.permissions.manageStaffDocuments',
   manageSalaryComponents: 'rolePermissions.permissions.manageSalaryComponents',
@@ -222,6 +223,7 @@ function RolePermissionsPageInner() {
   const [selectedRole, setSelectedRole] = useState<string>('manager')
   const [isCustomRole, setIsCustomRole] = useState(false)
   const [localOverrides, setLocalOverrides] = useState<Record<string, boolean>>({})
+  const [pastChanged, setPastChanged] = useState(false)
   const [dirty, setDirty] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [showCreateModal, setShowCreateModal] = useState(false)
@@ -287,7 +289,9 @@ function RolePermissionsPageInner() {
             perms[p] = explicit
           } else {
             const defaults = ROLE_PERMISSIONS[p] as readonly string[]
-            perms[p] = defaults.includes(customRole.baseRole)
+            perms[p] = p === 'correctPastAttendance'
+              ? data.builtinOverrides[customRole.baseRole]?.[p] ?? false
+              : defaults.includes(customRole.baseRole)
           }
         }
         setLocalOverrides(perms)
@@ -301,6 +305,7 @@ function RolePermissionsPageInner() {
       }
       setLocalOverrides(perms)
     }
+    setPastChanged(false)
     setDirty(false)
   }, [data, selectedRole, isCustomRole])
 
@@ -308,6 +313,7 @@ function RolePermissionsPageInner() {
     (permKey: string, granted: boolean) => {
       if (selectedRole === 'owner' && !isCustomRole) return // Owner is immutable
       if (OWNER_ONLY_PERMISSIONS.includes(permKey as Permission)) return // Protected permissions
+      if (permKey === 'correctPastAttendance') setPastChanged(true)
       setLocalOverrides(prev => ({ ...prev, [permKey]: granted }))
       setDirty(true)
     },
@@ -316,13 +322,21 @@ function RolePermissionsPageInner() {
 
   const handleSave = useCallback(async () => {
     setSaving(true)
+    // An absent override lets personal grants apply. A deliberate false is a denial.
+    const overrides = { ...localOverrides }
+    if (!pastChanged) {
+      const explicit = isCustomRole
+        ? data?.customRoles.find(r => r.id === selectedRole)?.permissions.correctPastAttendance
+        : data?.builtinOverrides[selectedRole]?.correctPastAttendance
+      if (explicit === undefined) delete overrides.correctPastAttendance
+    }
     try {
       if (isCustomRole) {
         // Save custom role permissions
         const res = await fetch(`/api/custom-roles/${selectedRole}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ permissions: localOverrides }),
+          body: JSON.stringify({ permissions: overrides }),
         })
         if (!res.ok) {
           const body = await res.json().catch(() => null)
@@ -337,7 +351,7 @@ function RolePermissionsPageInner() {
         const res = await fetch('/api/role-permissions', {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ role: selectedRole, overrides: localOverrides }),
+          body: JSON.stringify({ role: selectedRole, overrides }),
         })
         if (!res.ok) {
           const body = await res.json().catch(() => null)
@@ -356,7 +370,7 @@ function RolePermissionsPageInner() {
     } finally {
       setSaving(false)
     }
-  }, [isCustomRole, selectedRole, localOverrides, fetchData, describe, describeStatus, describeNetwork, t])
+  }, [data, pastChanged, isCustomRole, selectedRole, localOverrides, fetchData, describe, describeStatus, describeNetwork, t])
 
   const handleReset = useCallback(async () => {
     if (isCustomRole) return // Custom roles don't have "system defaults"

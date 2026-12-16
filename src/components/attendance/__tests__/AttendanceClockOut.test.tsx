@@ -1,5 +1,5 @@
 import { fireEvent, screen } from '@testing-library/react'
-import { camera, mount, branch, reply } from '../test-support'
+import { camera, mount, branch, reply, fix } from '../test-support'
 import Page from '@/app/c/[slug]/attendance/page'
 
 test('only original branch and explicit clock out can submit, then show server confirmation', async () => {
@@ -21,6 +21,9 @@ test('only original branch and explicit clock out can submit, then show server c
   expect(screen.getByText(/Asia\/Dubai/).textContent).toContain('17')
   const writes = jest.mocked(fetch).mock.calls.filter(([url]) => url === '/api/attendance/clock')
   expect(writes).toHaveLength(1)
-  expect(JSON.parse(String(writes[0][1]?.body))).toEqual({ action: 'clock_out', expectedAttendanceId: 'expected', branchId: 'shop', token: 'end' })
+  expect(navigator.geolocation.watchPosition).toHaveBeenCalledTimes(1)
+  expect(navigator.geolocation.clearWatch).toHaveBeenCalledWith(42)
+  expect(JSON.parse(String(writes[0][1]?.body))).toEqual({ action: 'clock_out', expectedAttendanceId: 'expected',
+    branchId: 'shop', token: 'end', reading: fix })
   jest.restoreAllMocks()
 })

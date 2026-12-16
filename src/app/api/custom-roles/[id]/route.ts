@@ -1,7 +1,8 @@
+import { mayChangePastRole } from '@/lib/attendance/past-grants'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { customRoles, rolePermissionOverrides, users } from '@/lib/db/schema'
+import { userRoleEnum, customRoles, rolePermissionOverrides, users } from '@/lib/db/schema'
 import { eq, and } from 'drizzle-orm'
 import { requirePermission, ROLE_PERMISSIONS, OWNER_ONLY_PERMISSIONS, checkRoleGrant, type Permission } from '@/lib/auth/roles'
 import { resolveActiveActor, grantActorOf, actorPermissionRefusal } from '@/lib/auth/actor'
@@ -47,6 +48,9 @@ export async function PUT(
       const parsed = await validateBody(request, updateCustomRoleSchema)
       if (!parsed.success) return parsed.response
       const { name, baseRole, description, color, isActive, permissions } = parsed.data
+      if (baseRole !== undefined && !(userRoleEnum.enumValues as readonly string[]).includes(baseRole)) {
+        return NextResponse.json({ error: 'Invalid role' }, { status: 400 })
+      }
       if (baseRole === 'owner') {
         return NextResponse.json({ error: 'Cannot base custom roles on owner' }, { status: 400 })
       }
@@ -57,13 +61,16 @@ export async function PUT(
       const [existing] = await db
         .select()
         .from(customRoles)
-        .where(eq(customRoles.id, id))
+        .where(and(eq(customRoles.tenantId, session.user.tenantId), eq(customRoles.id, id)))
         .for('update')
       if (!existing) return { error: 'Custom role not found', status: 404 }
 
       // QA-021: the role the update would leave behind is checked as a whole
       // (base role + the overrides it would carry), before anything is written.
       const resultingBaseRole = baseRole ?? existing.baseRole
+      if (!await mayChangePastRole(db, session, { base: resultingBaseRole, previous: existing.baseRole, id }, permissions)) {
+        return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+      }
       // The overrides the role carries now. The grant check needs the permissions
       // the update would leave behind, and the sessions of the people who hold the
       // role end only when this write really changes them (#6b).
@@ -73,7 +80,7 @@ export async function PUT(
           isGranted: rolePermissionOverrides.isGranted,
         })
         .from(rolePermissionOverrides)
-        .where(eq(rolePermissionOverrides.customRoleId, id))
+        .where(and(eq(rolePermissionOverrides.tenantId, session.user.tenantId), eq(rolePermissionOverrides.customRoleId, id)))
       const currentPermissions: Record<string, boolean> = Object.fromEntries(
         currentOverrides.map((o) => [o.permissionKey, o.isGranted])
       )
@@ -125,7 +132,7 @@ export async function PUT(
 
       const [updated] = await db.update(customRoles)
         .set(updateData)
-        .where(eq(customRoles.id, id))
+        .where(and(eq(customRoles.tenantId, session.user.tenantId), eq(customRoles.id, id)))
         .returning()
 
       // Update permissions if provided. S-18 (round 3): the permissions are
@@ -138,7 +145,7 @@ export async function PUT(
       if (permissions !== undefined) {
         const removed = await db
           .delete(rolePermissionOverrides)
-          .where(and(eq(rolePermissionOverrides.customRoleId, id)))
+          .where(and(eq(rolePermissionOverrides.tenantId, session.user.tenantId), eq(rolePermissionOverrides.customRoleId, id)))
           .returning({
             permissionKey: rolePermissionOverrides.permissionKey,
             isGranted: rolePermissionOverrides.isGranted,
@@ -226,14 +233,17 @@ export async function DELETE(
       requireCompanyScreen(scopeOf(session))
 
       // Check role exists
-      const existing = await db.query.customRoles.findFirst({
-        where: eq(customRoles.id, id),
-      })
+      const [existing] = await db.select({ baseRole: customRoles.baseRole }).from(customRoles)
+        .where(and(eq(customRoles.tenantId, session.user.tenantId), eq(customRoles.id, id))).for('update')
       if (!existing) return { error: 'Custom role not found', status: 404 }
+
+      if (!await mayChangePastRole(db, session, { base: existing.baseRole, id }, undefined)) {
+        return { error: 'Forbidden', status: 403 }
+      }
 
       // Check no users are assigned to this custom role
       const assignedUser = await db.query.users.findFirst({
-        where: eq(users.customRoleId, id),
+        where: and(eq(users.tenantId, session.user.tenantId), eq(users.customRoleId, id)),
         columns: { id: true },
       })
       if (assignedUser) {
@@ -242,11 +252,11 @@ export async function DELETE(
 
       // Delete permission overrides (CASCADE should handle this, but be explicit)
       await db.delete(rolePermissionOverrides).where(
-        eq(rolePermissionOverrides.customRoleId, id)
+        and(eq(rolePermissionOverrides.tenantId, session.user.tenantId), eq(rolePermissionOverrides.customRoleId, id))
       )
 
       // Delete the custom role
-      await db.delete(customRoles).where(eq(customRoles.id, id))
+      await db.delete(customRoles).where(and(eq(customRoles.tenantId, session.user.tenantId), eq(customRoles.id, id)))
 
       return { success: true }
     })

@@ -14,7 +14,7 @@ export function isServiceCapable(businessType?: string): boolean {
 }
 
 export interface SidebarItem {
-  attendance?: keyof AttendanceNavigation
+  attendance?: keyof AttendanceNavigation | readonly (keyof AttendanceNavigation)[]
   href: string
   label: string
   icon: string
@@ -689,8 +689,12 @@ const MODULE_SIDEBARS: Record<string, SidebarSection[]> = {
       title: 'Attendance',
       items: [
         { href: '/attendance', label: 'My Attendance', icon: 'Clock', attendance: 'personal' },
+        { href: '/attendance/roster', label: 'Shift Roster', icon: 'Calendar', attendance: ['personalRoster', 'management'] },
+        { href: '/attendance/results', label: 'Attendance Results', icon: 'CalendarCheck', attendance: ['personalRoster', 'management'] },
+        { href: '/attendance/settings', label: 'Attendance Settings', icon: 'Clock', attendance: 'settings' },
         { href: '/attendance/display', label: 'Attendance QR', icon: 'Calendar', attendance: 'display', permission: 'displayAttendanceQr' },
         { href: '/attendance/manager-correction', label: 'Attendance Correction', icon: 'CalendarCheck', attendance: 'correction', permission: 'manageEmployees' },
+        { href: '/attendance/past-corrections', label: 'Past Corrections', icon: 'CalendarCheck', attendance: 'past' },
       ],
     },
     {
@@ -886,7 +890,8 @@ const LABEL_OVERRIDES: Record<string, string> = {
   'Sales Invoices': 'sales',
 }
 
-export type AttendanceNavigation = { personal: boolean; display: boolean; correction: boolean }
+export type AttendanceNavigation = { personal: boolean; display: boolean; correction: boolean
+  settings?: boolean; personalRoster?: boolean; management?: boolean; past?: boolean }
 
 /**
  * The branch scope of the person, as the client knows it (station 1.9c, part
@@ -1084,7 +1089,10 @@ export function getModuleSidebar(
         .filter((item) => {
           // These flags already include current identity, active branches and
           // independent server permission decisions, including custom roles.
-          if (item.attendance) return !!scope?.attendance?.[item.attendance]
+          if (item.attendance) {
+            const flags = typeof item.attendance === 'string' ? [item.attendance] : item.attendance
+            return flags.some(flag => scope?.attendance?.[flag] === true)
+          }
           if (disabled || attendanceOnly) return false
           if (item.autoServiceOnly && !isAutoServiceCapable) return false
           if (item.supermarketOnly && !isSupermarket) return false

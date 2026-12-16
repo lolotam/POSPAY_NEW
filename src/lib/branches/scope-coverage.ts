@@ -33,6 +33,10 @@
  */
 export const BRANCH_STAMPED_TABLES: readonly string[] = [
   'appointments',
+  'attendanceAreas',
+  'attendanceShiftDefinitions',
+  'attendanceOccurrences',
+  'attendancePastCorrections',
   'attendanceQrSettings',
   'attendanceRecords',
   'attendanceWindowConsumptions',
@@ -102,6 +106,10 @@ export const RLS_BRANCH_TABLES: readonly string[] = [
  * `RLS_BRANCH_TABLES` they equal `BRANCH_STAMPED_TABLES`.
  */
 export const NON_RLS_BRANCH_TABLES: Readonly<Record<string, string>> = {
+  attendanceAreas: 'Managers require the enabled branch. Scans use the selected branch under the settings lock.',
+  attendanceShiftDefinitions: 'Branch management through authorizeControl.',
+  attendanceOccurrences: 'Branch-scoped reads. Period protection checks the subject across working dates.',
+  attendancePastCorrections: 'Branch-scoped corrections with tenant-wide chronology checks.',
   attendanceQrSettings: 'Tenant defaults are shared. Branch coordination and overrides require fresh branch access.',
   attendanceRecords: 'Personal history and the single open interval span branches. Corrections check both people at the selected branch.',
   attendanceWindowConsumptions: 'Personal endpoint history spans branches. New evidence follows the authorized interval and submission window.',
@@ -322,6 +330,11 @@ export const BRANCH_CHILD_TABLES: readonly string[] = [
  * itself names no `branchFilter`.
  */
 export const SCOPE_AWARE_LIBRARIES: readonly string[] = [
+  '@/lib/attendance/area',
+  '@/lib/attendance/past-correction',
+  '@/lib/attendance/roster',
+  '@/lib/attendance/results',
+  '@/lib/attendance/policy',
   '@/lib/attendance/clock',
   '@/lib/attendance/manager-correction',
   '@/lib/attendance/settings',
@@ -400,6 +413,23 @@ export interface HandlerDisposition {
  * a marker of the kind its disposition requires.
  */
 export const HANDLER_DISPOSITIONS: Readonly<Record<string, HandlerDisposition>> = {
+  'src/app/api/attendance/area/route.ts#GET': { d: 'F' },
+  'src/app/api/attendance/past-corrections/route.ts#GET': { d: 'F' },
+  'src/app/api/attendance/past-corrections/route.ts#POST': { d: 'B' },
+  'src/app/api/attendance/past-corrections/preview/route.ts#POST': { d: 'F' },
+  'src/app/api/attendance/shifts/route.ts#GET': { d: 'F' },
+  'src/app/api/attendance/shifts/route.ts#PUT': { d: 'B' },
+  'src/app/api/attendance/roster/preview/route.ts#POST': { d: 'F' },
+  'src/app/api/attendance/roster/route.ts#GET': { d: 'F' },
+  'src/app/api/attendance/roster/route.ts#POST': { d: 'B' },
+  'src/app/api/my/attendance/roster/route.ts#GET': { d: 'F' },
+  'src/app/api/attendance/results/route.ts#GET': { d: 'F' },
+  'src/app/api/my/attendance/results/route.ts#GET': { d: 'F' },
+  'src/app/api/attendance/area/route.ts#PUT': { d: 'B' },
+  'src/app/api/attendance/policy/route.ts#GET': { d: 'C' },
+  'src/app/api/attendance/policy/route.ts#PUT': { d: 'C' },
+  'src/app/api/attendance/past-grants/route.ts#GET': { d: 'C' },
+  'src/app/api/attendance/past-grants/route.ts#PUT': { d: 'C' },
   'src/app/api/attendance/clock/route.ts#POST': { d: 'B' },
   'src/app/api/attendance/manager-correction/route.ts#GET': { d: 'F' },
   'src/app/api/attendance/manager-correction/route.ts#POST': { d: 'B' },

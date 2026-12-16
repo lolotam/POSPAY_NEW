@@ -39,6 +39,10 @@
   "labels": {
     "attendance": "Attendance",
     "myAttendance": "My Attendance",
+    "attendanceSettings": "Attendance settings",
+    "shiftRoster": "Shift roster",
+    "attendanceResults": "Attendance results",
+    "pastCorrections": "Past corrections",
     "attendanceQr": "Attendance QR",
     "attendanceCorrection": "Attendance correction",
     "accounting": "Accounting",

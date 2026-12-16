@@ -4,7 +4,7 @@ import { evidence, interval } from '@/lib/attendance/test-support/fixtures'
 import { attendanceFixture, type Fixture } from '@/lib/attendance/test-support/fixtures'
 
 let f: Fixture
-beforeAll(async () => { f = await attendanceFixture() }, 120000)
+beforeAll(async () => { f = await attendanceFixture('0170_salon_qr_attendance') }, 120000)
 afterAll(async () => { await f?.pg.close() })
 
 test('0170 applies in the startup transaction after the baseline', async () => {

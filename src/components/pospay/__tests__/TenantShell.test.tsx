@@ -3,6 +3,7 @@ import { renderWithIntl } from '@/test-utils/intl'
 import userEvent from '@testing-library/user-event'
 import { TenantShell, type TenantShellProps } from '@/components/pospay/TenantShell'
 import { getModuleSidebar } from '@/lib/navigation/module-sidebar'
+import { CompanyContextProvider } from '@/components/providers/CompanyContextProvider'
 
 const mockUsePathname = jest.fn<string, []>()
 const mockUseSearchParams = jest.fn<URLSearchParams, []>()
@@ -214,6 +215,34 @@ describe('TenantShell', () => {
 
   afterEach(() => {
     jest.restoreAllMocks()
+  })
+
+  it('loads scoped restaurant manager links only inside HR without granting display or past correction', async () => {
+    const original = global.fetch
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true, json: async () => ({ management: true, settings: true, correction: true }),
+    })
+    try {
+      mockUseSession.mockReturnValue({ data: { user: { role: 'manager', businessType: 'restaurant' } } })
+      mockUseMyScope.mockReturnValue({ scope: { mode: 'scoped', branchIds: ['cafe'] } })
+      const shell = () => <CompanyContextProvider value={{
+        tenantId: 'shop', userId: 'manager', tenantName: 'Cafe', tenantSlug: 'acme', businessType: 'restaurant',
+        role: 'manager', currency: 'KWD', dateFormat: 'DD/MM/YYYY', timeFormat: '12h', isOwner: false,
+      }}>
+        <TenantShell {...DEFAULT_PROPS}>Content</TenantShell>
+      </CompanyContextProvider>
+      const { container, rerender } = renderWithIntl(shell())
+      expect(global.fetch).not.toHaveBeenCalled()
+      mockUsePathname.mockReturnValue('/c/acme/attendance/roster')
+      rerender(shell())
+      const link = (path: string) => container.querySelector(`a[href="/c/acme/attendance/${path}"]`)
+      await waitFor(() => expect(link('results')).toHaveTextContent('Attendance results'))
+      for (const path of ['roster', 'settings', 'manager-correction']) expect(link(path)).toBeInTheDocument()
+      for (const path of ['display', 'past-corrections']) expect(link(path)).toBeNull()
+      expect(global.fetch).toHaveBeenCalledWith('/api/my/attendance/navigation', { cache: 'no-store' })
+    } finally {
+      global.fetch = original
+    }
   })
 
   describe('focus mode', () => {

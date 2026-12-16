@@ -124,6 +124,36 @@ describe('the tab of the staff file in the Navbar (station 4.13, P3-4)', () => {
     }
   })
 
+  it('marks only the current attendance destination in the restaurant HR sidebar', async () => {
+    const original = global.fetch
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true, json: async () => ({ personal: true, personalRoster: true, past: true }),
+    })
+    try {
+      mockPathname = '/c/acme/attendance/results'
+      renderWithIntl(
+        <CompanyContextProvider value={{ ...COMPANY, businessType: 'restaurant' }}>
+          <Navbar tenantName="Acme" userEmail="tech@acme.test" companySlug="acme" />
+          <ModuleSidebar companySlug="acme" />
+        </CompanyContextProvider>, { locale: 'ar' },
+      )
+      for (const label of ['جدول الورديات', 'تصحيح الحضور السابق', 'حضوري']) {
+        for (const link of await screen.findAllByRole('link', { name: label })) {
+          expect(link).not.toHaveAttribute('aria-current')
+        }
+      }
+      for (const link of screen.getAllByRole('link', { name: 'نتائج الحضور' })) {
+        expect(link).toHaveAttribute('aria-current', 'page')
+        expect(link).toHaveAttribute('href', mockPathname)
+      }
+      expect(screen.queryByText('إعدادات الحضور')).toBeNull()
+      expect(global.fetch).toHaveBeenCalledTimes(1)
+    } finally {
+      global.fetch = original
+      mockPathname = '/c/acme/items'
+    }
+  })
+
   it('hides the entry of the HR module without the effective permission', () => {
     renderNavbar()
     openSwitcher()

@@ -11,7 +11,9 @@ async function load() {
   const response = await fetch('/api/my/attendance/navigation', { cache: 'no-store' })
   if (!response.ok) return null
   const flags = await response.json()
-  return { personal: flags.personal === true, display: flags.display === true, correction: flags.correction === true }
+  return { personal: flags.personal === true, display: flags.display === true, correction: flags.correction === true,
+    settings: flags.settings === true, personalRoster: flags.personalRoster === true,
+    management: flags.management === true, past: flags.past === true }
 }
 
 export function useAttendanceNavigation(company: CompanyContext | null, visible: boolean) {

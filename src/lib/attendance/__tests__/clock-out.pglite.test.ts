@@ -1,7 +1,9 @@
 /** @jest-environment node */
-import { fixture as f, challenge, login, result, scan } from '../test-support/routes'
+import { fixture as f, challenge, login, result, setupCheckedScans } from '../test-support/routes'
 import { calendar, evidence, interval } from '../test-support/fixtures'
 import { POST } from '@/app/api/attendance/clock/route'
+
+const scan = setupCheckedScans()
 
 test.each([
   [calendar.spring[0], calendar.spring[1], -300, -240],

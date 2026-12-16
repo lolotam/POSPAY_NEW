@@ -3,6 +3,7 @@ import { NextRequest } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { withTenantTransaction } from '@/lib/db/tenant-context'
 import { signToken } from '../token'
+import { reading, seedAreas } from './attendance-controls'
 import { coordinateWindow } from '../windows'
 import { attendanceFixture, signingFixture, type Company, type Fixture } from './fixtures'
 
@@ -33,8 +34,17 @@ export async function challenge(c: Company, branchId = c.branchId) {
   return { branchId, token: signToken({ tenantId: c.tenantId, branchId, ...window }) }
 }
 
-export const scan = (qr: { branchId: string; token: string }, id?: string, key: string = randomUUID()) =>
-  request('POST', id ? { ...qr, action: 'clock_out', expectedAttendanceId: id } : { ...qr, action: 'clock_in' }, key)
+export const scan = (qr: { branchId: string; token: string }, id?: string, key: string = randomUUID(), reading?: unknown) =>
+  request('POST', { ...qr, ...(reading !== undefined && { reading }),
+    ...(id ? { action: 'clock_out', expectedAttendanceId: id } : { action: 'clock_in' }) }, key)
+
+export function setupCheckedScans() {
+  beforeAll(async () => {
+    for (const company of [fixture.a, fixture.b]) await seedAreas(fixture.pg, company)
+  })
+  return (qr: Parameters<typeof scan>[0], id?: string, key?: string) =>
+    scan(qr, id, key, reading(fixture.now()))
+}
 
 export async function result(response: Response, status = 200) {
   expect(response.headers.get('Cache-Control')).toBe('private, no-store')

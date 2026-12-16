@@ -1,3 +1,4 @@
+import { lockPayrollPeriods } from '@/lib/attendance/period-protection'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
@@ -36,7 +37,7 @@ export async function GET(request: NextRequest) {
       if (!parsed.success) return parsed.response
       const { page, pageSize, year, status } = parsed.data
 
-      const conditions = []
+      const conditions = [eq(payrollRuns.tenantId, session.user.tenantId)]
       if (year) conditions.push(eq(payrollRuns.payrollYear, year))
       if (status) conditions.push(eq(payrollRuns.status, status))
       const whereClause = conditions.length > 0 ? and(...conditions) : undefined
@@ -94,6 +95,7 @@ export async function POST(request: NextRequest) {
     if (quotaError) return quotaError
 
     return await withTenantTransaction(session, async (db) => {
+      await lockPayrollPeriods(db, session.user.tenantId)
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
@@ -114,7 +116,7 @@ export async function POST(request: NextRequest) {
       const endDate = new Date(payrollYear, payrollMonth, 0).toISOString().split('T')[0]
 
       // Find eligible employees
-      const conditions = [eq(employeeProfiles.employmentStatus, 'active')]
+      const conditions = [eq(employeeProfiles.tenantId, session.user.tenantId), eq(employeeProfiles.employmentStatus, 'active')]
       if (employmentTypes && employmentTypes.length > 0) {
         conditions.push(inArray(employeeProfiles.employmentType, employmentTypes))
       }
@@ -171,6 +173,7 @@ export async function POST(request: NextRequest) {
         // Skip if slip already exists for this period
         const existingSlip = await db.query.salarySlips.findFirst({
           where: and(
+            eq(salarySlips.tenantId, session.user.tenantId),
             eq(salarySlips.employeeProfileId, profile.id),
             eq(salarySlips.payrollMonth, payrollMonth),
             eq(salarySlips.payrollYear, payrollYear),
@@ -338,7 +341,7 @@ export async function POST(request: NextRequest) {
           totalCommissions: toDbAmount(totalComm, currency, { integerDigits: 13 }),
           updatedAt: new Date(),
         })
-        .where(eq(payrollRuns.id, run.id))
+        .where(and(eq(payrollRuns.tenantId, session.user.tenantId), eq(payrollRuns.id, run.id)))
         .returning()
 
       logAndBroadcast(session.user.tenantId, 'payroll-run', 'created', run.id)

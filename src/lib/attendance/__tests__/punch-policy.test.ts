@@ -1,5 +1,7 @@
 /** @jest-environment node */
 import { validatePunch } from '../punch-policy'
+import { checkLocation, loadArea } from '../location'
+jest.mock('../location')
 import { admitAttendance } from '../rate-limit'
 import { authorizeAttendance, hasRecordedEndpoint } from '../access'
 import { verifyToken } from '../token'
@@ -31,6 +33,8 @@ const onVerified = jest.fn()
 
 beforeEach(() => {
   jest.resetAllMocks()
+  jest.mocked(loadArea).mockResolvedValue({ latitude: 1, longitude: 2, radiusM: 100, version: 9 })
+  jest.mocked(checkLocation).mockReturnValue(null)
   jest.mocked(authorizeAttendance).mockResolvedValue({ ok:true,branchTimeZone:'Asia/Dubai',tenantTimeZone:'Asia/Kuwait',
     actor:{ id:actorId,accountId:null,membershipId:null } })
   jest.mocked(coordinateWindow).mockResolvedValue(window)
@@ -44,6 +48,13 @@ test.each([qr,manual])('independent admission is recorder specific ($source)', a
   expect(await validatePunch({ ...input,stage:'admit' })).toEqual(refusal)
   expect(admitAttendance).toHaveBeenCalledWith(session,input.source === 'qr' ? 'attendance-scan':'attendance-correction')
   expect(authorizeAttendance).not.toHaveBeenCalled()
+  expect(checkLocation).not.toHaveBeenCalled()
+})
+
+test.each([qr,manual])('authorization only checks access ($source)', async input => {
+  expect(await validatePunch({ ...input, tx, stage: 'authorize' })).toEqual({ ok: true })
+  expect(loadArea).not.toHaveBeenCalled()
+  expect(checkLocation).not.toHaveBeenCalled()
 })
 
 test.each([qr,manual])('reauthorize before any window changes ($source)', async input => {
@@ -56,12 +67,21 @@ test.each([qr,manual])('reauthorize before any window changes ($source)', async 
 })
 
 test.each(['clock_in','clock_out'] as const)('new QR %s checks challenge and retained window', async action => {
-  const ctx = { ...qr,tx,action,stage:'write' as const,onVerified }
+  const reading = { latitude: 1, longitude: 2, accuracyM: 30, observedAt: recordedAt.toISOString() }
+  const ctx = { ...qr,tx,action,stage:'write' as const,onVerified,reading }
   expect(await validatePunch(ctx)).toEqual({ ok:true })
   expect(verifyToken).toHaveBeenCalled()
   expect(validateWindow).toHaveBeenCalled()
   expect(coordinateWindow).not.toHaveBeenCalled()
-  expect(onVerified).toHaveBeenCalledWith(expect.objectContaining({ occurredAt:recordedAt, timeZone:'Asia/Dubai' }))
+  expect(jest.mocked(loadArea).mock.invocationCallOrder[0]).toBeGreaterThan(jest.mocked(validateWindow).mock.invocationCallOrder[0])
+  expect(checkLocation).toHaveBeenCalledWith(expect.objectContaining({ version: 9 }), reading, recordedAt)
+  expect(onVerified).toHaveBeenCalledWith({ occurredAt: recordedAt, recordedAt, timeZone: 'Asia/Dubai',
+    windowStart: 0, windowEnd: 30, windowSeconds: 30, signingKeyId: 'first', tokenVersion: 1, areaVersion: 9 })
+  jest.mocked(checkLocation).mockReturnValue('OUTSIDE_AREA')
+  expect(await validatePunch(ctx)).toEqual({ ok: false, code: 'OUTSIDE_AREA', status: 403 })
+  jest.mocked(validateWindow).mockRejectedValueOnce(new Error('QR_EXPIRED'))
+  expect(await validatePunch(ctx)).toMatchObject({ code: 'QR_EXPIRED' })
+  expect(checkLocation).toHaveBeenCalledTimes(2)
   jest.mocked(verifyToken).mockImplementation(() => { throw new Error('INVALID_QR') })
   expect(await validatePunch(ctx)).toEqual({ ok:false,code:'INVALID_QR',status:400 })
   expect(onVerified).toHaveBeenCalledTimes(1)
@@ -81,7 +101,8 @@ test('manual shared window without signing and inclusive local midnight',async (
   expect(await validatePunch({ ...manual,tx,stage:'write',occurredAt,onVerified })).toEqual({ ok:true })
   expect(coordinateWindow).toHaveBeenCalled()
   expect(verifyToken).not.toHaveBeenCalled()
-  expect(onVerified).toHaveBeenCalledWith(expect.objectContaining({ occurredAt, recordedAt }))
+  expect(onVerified).toHaveBeenCalledWith(expect.objectContaining({ occurredAt, recordedAt, areaVersion: null }))
+  expect(checkLocation).not.toHaveBeenCalled()
 })
 
 test.each([qr,manual])('authorized replay checks stored identity without time or signing ($source)',async input => {
@@ -91,6 +112,8 @@ test.each([qr,manual])('authorized replay checks stored identity without time or
   expect(await validatePunch(ctx)).toEqual({ ok:true })
   expect(authorizeAttendance).toHaveBeenCalled()
   expect(hasRecordedEndpoint).toHaveBeenCalledWith(tx,expect.objectContaining({ subjectId:input.subjectId }),stored.attendanceId)
+  expect(loadArea).not.toHaveBeenCalled()
+  expect(checkLocation).not.toHaveBeenCalled()
   jest.mocked(hasRecordedEndpoint).mockResolvedValue(false)
   expect(await validatePunch(ctx)).toEqual({ ok:false,code:'REPLAY_FORBIDDEN',status:403 })
   expect(await validatePunch({ ...ctx,stored:{ ...stored,subjectId:randomUUID() } }))

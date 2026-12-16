@@ -4,6 +4,8 @@
 
 [Shared HTTP rules](settings.md) apply. `GET /api/attendance/results` accepts inclusive `from,to`, optional narrowing `branchId,userId,cursor` for scoped employee managers. `GET /api/my/attendance/results` rejects `userId` and derives the subject. Both are F. Return rows ordered by working date, branch, user and stable ID. Filter before aggregates. Render branch dates and tenant-zone summary labels separately. Personal views omit reasons and recorder identities. No coordinates in either view.
 
+Use `isAttendanceEnabledFor` for every business type, including mixed-company results. Apply the shared branch checks to manager, personal and 013 reads before calculating visible totals or paging. Keep working dates and lateness rules identical across enabled activities.
+
 `src/lib/attendance/results.ts` exports a server-only reader for 013 on the supplied tenant transaction. Require verified caller scope, eligible user, range, optional narrowing branch and a consistent as-of instant. The consumer establishes its own leave or payroll rights. Do not grant general manager access through this interface.
 
 | Field | Meaning |
@@ -14,6 +16,8 @@
 | `scheduledUs, workedUs, gapsUs` | Exact integer microseconds, decimal strings on JSON transport. Null when unavailable. Keep instants at database precision. |
 | `firstIn, lastOut, workedMinutes, lateMinutes, earlyMinutes` | Visible effective endpoints and final whole minutes or null. No guessed open end. |
 | `state, corrected, revision` | Upcoming, in progress, incomplete, missing, complete, without shift, review or cancelled. Correction marker and stable content version. |
+
+For each `attendance_records` row use `clock_in_at` and nullable `clock_out_at` with their stored calendar fields. Join `attendance_window_consumptions` by `tenant_id`, `attendance_id = attendance_records.id`, `user_id`, `branch_id` and the corresponding `action`. Preserve `occurred_at` separately from `recorded_at`. Classify `source = 'manual'` independently of `area_version`. A QR with null version is unchecked. A positive version means checked. Include only `kind = 'visit'` from `attendance_past_corrections` as additional work. Keep `personalStatus` and `openInterval` on live 011 evidence.
 
 ## Projection algorithm
 

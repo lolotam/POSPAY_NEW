@@ -330,6 +330,7 @@ export const PARTLY_COMPANY_SCREENS: readonly string[] = [
   '/accounting/reports/warranty-tracker',
   '/accounting/reports/waste-analysis',
   '/activity-log',
+  '/attendance/settings', // This screen edits company policy and grants shared across branches. Branch managers can edit their own areas.
   '/barcode/label-templates',
   '/barcode/settings',
   '/categories',

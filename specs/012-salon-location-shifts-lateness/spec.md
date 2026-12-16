@@ -1,30 +1,38 @@
-# Feature Specification: Salon 4.8 — Attendance Location, Shifts and Lateness
+# Feature Specification: Station 4.8 — Attendance Location, Shifts and Lateness
 
-**Feature Branch**: `docs/salon-4-8-9-specs`
+> **Decision (owner, 2026-12-16): all business types**
+>
+> Station 4.8 follows 4.7 for every business type, including mixed companies. Use `isAttendanceEnabledFor` as the sole attendance enablement gate for location, shifts, lateness, reports, corrections and configuration. Keep all tenant, employee, permission and branch checks.
+>
+> Every new QR Clock In and Clock Out at an enabled branch requires a passing location check. Show authorised screens under HR through the existing lazy `GET /api/my/attendance/navigation`. Never filter attendance by business type or set `salonOnly`.
+>
+> **Decision (owner, 2026-12-16): reading age -30 to +30 seconds; phone clock up to 30 s ahead tolerated.** The reading age window at authoritative recording time runs from -30 s to +30 s. A phone clock up to 30 s ahead of the server clock is tolerated, so the server refuses only a reading older than 30 s, a reading more than 30 s ahead of the server clock, or a non-finite age. Outside that window the server refuses with `LOCATION_TIME`.
+
+**Feature Branch**: `feat/salon-4-8`
 
 **Created**: 2026-12-14
 
-**Status**: Clarified
+**Status**: Scope confirmed by the owner on 2026-12-16. Q1–Q8 remain in force.
 
 **Input**: User description: "Station 4.8, attendance location (geofence/branch check for the QR punch), shift definitions and staff assignment, lateness/early-leave calculation, and the older-day manager corrections deferred from 4.7."
 
 ## User Scenarios & Testing *(mandatory)*
 
-### User Story 1 - Clock in and out at the right salon (Priority: P1)
+### User Story 1 - Clock in and out at the right branch (Priority: P1)
 
-A stylist confirms the branch and scans its rotating QR. The salon checks a single location reading and tells the stylist whether attendance was recorded. The same check applies on departure. A nearby branch cannot accept the punch on the selected branch’s behalf.
+An employee confirms the branch and scans its rotating QR. The system checks a single location reading and tells the employee whether attendance was recorded. The same check applies on departure. A nearby branch cannot accept the punch on the selected branch’s behalf.
 
-**Why this priority**: Station 4.7 alone cannot distinguish a scan at the salon from a live copy shared elsewhere. The branch needs an additional check without tracking staff throughout the day.
+**Why this priority**: Station 4.7 alone cannot distinguish a scan at the branch from a live copy shared elsewhere. The branch needs an additional check without tracking staff throughout the day.
 
 **Independent Test**: Use a current 4.7 challenge, an eligible employee with no assigned shift and two nearby branches. Control the phone's reading and vary the branch, accuracy and time independently. Check personal status after every attempt.
 
 **Acceptance Scenarios**:
 
 1. **Given** a manager authorised for branch A, **When** they save its centre and permitted radius and reopen the settings, **Then** the same values appear for A and branch B is unchanged.
-2. **Given** a 100 m radius and a fresh accurate reading exactly 100 m from A with accuracy 50 m and age 30 seconds, **When** the employee confirms A and scans its valid QR, **Then** one interval opens at A and the employee sees the recorded branch and local time.
+2. **Given** a 100 m radius and a fresh accurate reading exactly 100 m from A with accuracy 50 m and reading age within -30 to +30 seconds, **When** the employee confirms A and scans its valid QR, **Then** one interval opens at A and the employee sees the recorded branch and local time.
 3. **Given** the same QR but a reading 101 m away inside B, **When** the employee tries again with no open interval, **Then** the refusal explains that they are outside A without exposing its coordinates, changing branches or consuming a punch.
 4. **Given** overlapping areas, **When** the employee selects A but scans B's QR, **Then** the branch mismatch prevents attendance even if the employee may work at both.
-5. **Given** denied, stale, unavailable or imprecise location, **When** a required check fails, **Then** the employee can retry or seek manager assistance. No code entry, upload or unverified employee punch is offered.
+5. **Given** denied, stale, unavailable or imprecise location, **When** the location check fails, **Then** the employee can retry or seek manager assistance. No code entry, upload or unverified employee punch is offered.
 6. **Given** an open interval at A at closing time, **When** the employee scans a valid later QR at A to leave, **Then** only a fresh, accurate in-area reading closes it once. Outside A, a denied reading or a QR at B leaves it open.
 7. **Given** a successful punch whose response was lost, **When** the still-authorised employee retries the same action after expiry, **Then** the original confirmation is recoverable without collecting a second reading or creating another action.
 
@@ -34,9 +42,9 @@ A stylist confirms the branch and scans its rotating QR. The salon checks a sing
 
 A manager names a shift, chooses its branch and hours, and assigns staff for specified dates or weekdays. Each employee can see when and where to work, including a finish on the next date.
 
-**Why this priority**: Employees need a schedule before the salon can distinguish a late arrival from an unscheduled visit.
+**Why this priority**: Employees need a schedule before a manager can distinguish a late arrival from an unscheduled visit.
 
-**Independent Test**: With no attendance records, assign a night shift to a staff member with access to two salons. Open their schedule, try conflicting assignments and change a future occurrence.
+**Independent Test**: With no attendance records, assign a night shift to a staff member with access to two branches. Open their schedule, try conflicting assignments and change a future occurrence.
 
 **Acceptance Scenarios**:
 
@@ -91,9 +99,9 @@ A manager discovers yesterday's missing finish or a missed visit after subsequen
 
 | Case | Required outcome |
 |---|---|
-| Missing branch centre, zero or out-of-range radius | Refuse a required check and direct staff to a manager. Never use a nearby or default branch. |
+| Missing branch centre, zero or out-of-range radius | Refuse the QR punch and direct staff to a manager. Never use a nearby or default branch. |
 | A location check fails while the manager has no QR display | Allow the independently authorised 4.7 assistance path with a mandatory reason. Mark the endpoint manual and never describe it as location-verified. |
-| Q2 reading exactly 30 seconds old and accurate to 50 m | Accept the quality boundary. Reject older, future, invalid or less precise readings. |
+| Q2 reading exactly 30 seconds old and accurate to 50 m | Accept the quality boundary. Reject readings older than 30 s, more than 30 s ahead of the server clock, invalid or less precise readings. |
 | Branch settings changed during a scan | Use the authorised settings at commitment. Never extend the signed window while obtaining a reading. |
 | Active QR shared remotely or phone reports a false location | Treat the reading as device evidence only. Make no guarantee of physical presence. |
 | Overnight shift with a second clock-in after midnight | Associate by actual overlap with the shift. Do not create a second scheduled day. |
@@ -117,8 +125,8 @@ A manager discovers yesterday's missing finish or a missed visit after subsequen
 #### Identity, authority and branch selection
 
 - **FR-001**: The system MUST require an active company, an authenticated active tenant-local user and active `account_tenants` membership for account-backed actors. Resolve the actor from the session and refuse ambiguous identities.
-- **FR-002**: The system MUST independently check that each branch belongs to that tenant, is active and belongs to an active `activities` row of business type `salon`. Support salon activities in mixed companies. A salon company label alone cannot qualify a different activity.
-- **FR-003**: Apply current company, activity and direct branch scope to every selection, detail, aggregate, write and replay. An empty scope returns no branches. An unresolved scope MUST fail closed. A roster does not grant branch access.
+- **FR-002**: Support all business types, including mixed companies. Use `isAttendanceEnabledFor({ tenantId })` for company operations. For each branch verify tenant ownership, active branch and active same-tenant parent activity, then require `isAttendanceEnabledFor({ tenantId, activityId })` with the verified parent ID. Apply this gate to navigation, selections, reads, previews, writes and replay. Fail closed if disabled or unresolved. Never test a company or activity business type.
+- **FR-003**: Apply current company, activity and direct branch scope to every selection, detail, aggregate, write and replay. An empty scope returns no branches. An unresolved scope MUST fail closed. A roster does not grant branch access. Show authorised attendance screens under HR via the existing lazy `GET /api/my/attendance/navigation`. Navigation flags never authorise an API operation.
 - **FR-004**: A punch, assignment or correction subject MUST be an active local user with an active `employee_profiles` record, applicable active membership and current access to the selected branch. Personal operations use the authenticated subject exclusively.
 - **FR-005**: Require fresh `manageEmployees` with HR module access and branch scope for branch areas, shifts and management reports. Apply company and custom-role overrides. The owner and company-scoped managers with employee management and HR access configure company grace. Only the owner sets the company lookback and grants or revokes `correctPastAttendance` (“correct past attendance”) by role or individual. Earlier-day access requires that distinct effective permission, HR and branch scope. `manageEmployees` alone is insufficient. No employee profile is required to manage others.
 - **FR-006**: `displayAttendanceQr` from 011, `manageStaffDocuments`, `viewPayroll` and cashier rights MUST confer no independent location, schedule, report or correction authority. Never expose confidential staff documents, salary fields or unrelated branch details.
@@ -126,10 +134,10 @@ A manager discovers yesterday's missing finish or a missed visit after subsequen
 #### Branch location and QR attendance
 
 - **FR-007**: An authorised manager MUST be able to save, review and replace one branch centre and radius in metres. Default the radius to 100 m on creation. Require finite latitude from −90 to 90, longitude from −180 to 180 and radius 25–500 m inclusive. Audit changes and preserve prior settings on failure.
-- **FR-008**: Require an in-area reading for every new QR Clock In and Clock Out. Require the selected branch, signed branch and, for Clock Out, expected open interval branch to agree independently of location.
-- **FR-009**: Explain why location is needed before a deliberate checked punch. Obtain one current reading per attempt. Stop on success, refusal, cancellation or leaving the screen. Never request staff location for display, personal status, manager entry or replay.
-- **FR-010**: The server MUST validate finite geographic coordinates, positive accuracy ≤50 m and reading age from 0 through 30 seconds at authoritative recording time. Accept the reading centre at unrounded surface distance ≤ the authorised radius. Never expand or shrink it by the accuracy. Refuse a client verdict, malformed evidence or missing settings.
-- **FR-011**: Save the check outcome and applicable setting revision for a successful checked action. Distinguish pre-4.8 QR evidence without a location check from manual corrections. Never retain staff coordinates, precise distances or location histories in attendance, audits, retries, logs, caches or analytics. Restrict stored branch coordinates to authorised configuration.
+- **FR-008**: Require an in-area reading for every new QR Clock In and Clock Out at every enabled branch. Require the selected branch, signed branch and, for Clock Out, expected open interval branch to agree independently of location.
+- **FR-009**: Explain why location is needed before a deliberate QR punch. Obtain one current reading per attempt. Stop on success, refusal, cancellation or leaving the screen. Never request staff location for display, personal status, manager entry or replay.
+- **FR-010**: The server MUST validate finite geographic coordinates, positive accuracy ≤50 m and reading age from -30 through +30 seconds at authoritative recording time, tolerating a phone clock up to 30 s ahead (owner decision 2026-12-16). Accept the reading centre at unrounded surface distance ≤ the authorised radius. Never expand or shrink it by the accuracy. Refuse a client verdict, malformed evidence or missing settings.
+- **FR-011**: Save the check outcome and applicable setting revision for every successful new QR action. Distinguish pre-4.8 QR evidence without a location check from manual corrections. Never retain staff coordinates, precise distances or location histories in attendance, audits, retries, logs, caches or analytics. Restrict stored branch coordinates to authorised configuration.
 - **FR-012**: A failed check MUST leave the open state, personal window and successful retry evidence unchanged. Show translated guidance for permission denial, unavailable or inaccurate readings, outside area, missing settings and expiry. Permit a fresh attempt and direct staff to manager assistance.
 - **FR-013**: Retain 011's online signed QR, deliberate action, current window, subject eligibility, one open interval per tenant and employee, same-branch expected closure, throttling and shared QR/manual window protections. Never extend a token for location acquisition or permit employee-entered attendance.
 - **FR-014**: A retained, authorised, identical committed retry MUST recover its original result without rerunning location or time eligibility. Changing the actor, branch, action, signed challenge or expected interval cannot reuse that result. The transient location sample is never part of a stored retry fingerprint. Do not require a saved position to recover status.
@@ -177,7 +185,7 @@ A manager discovers yesterday's missing finish or a missed visit after subsequen
 ### Key Entities *(include if feature involves data)*
 
 - **Employee and recorder**: Existing tenant `users` identities. The employee's unique tenant/user profile establishes eligibility. The authenticated recorder remains independently attributable.
-- **Salon branch**: Existing `branches` site with its parent `activities` record, timezone and current grants. Its proposed attendance area has a centre, radius and revision.
+- **Attendance branch**: Existing `branches` site with its parent `activities` record, timezone and current grants. Its proposed attendance area has a centre, radius and revision.
 - **Shift definition and assignment**: Reusable branch hours and a specific employee's dated occurrence with preserved calendar evidence. Neither is a cash drawer shift.
 - **Attendance interval and window consumption**: Station 011's `attendance_records` and `attendance_window_consumptions` pair effective instants with separate immutable source, recorder, recording time and submission evidence per endpoint.
 - **Historical correction**: Evidence of a manager-supplied missing action or a separately recorded complete visit, with the effective dates and affected result revisions.
@@ -196,7 +204,7 @@ A manager discovers yesterday's missing finish or a missed visit after subsequen
 - **SC-006**: At least 9 of 10 managers can identify the employee, affected working date and explanation of a late or incomplete result within one minute without inspecting raw records.
 - **SC-007**: Across 50 competing, interrupted and replayed changes there are zero duplicate visits, overlapping assignments, overwritten endpoints or duplicate success audits. Every committed correction has exactly one corresponding audit.
 - **SC-008**: All tests of self-correction, revoked access, earlier-date limits, protected periods and failed audits leave zero unauthorised effects. Every accepted correction reconciles to a revised report and preserves the original evidence.
-- **SC-009**: Two-company tests demonstrate zero cross-company or out-of-scope disclosures or writes. Both permanent deletion flows preserve every surviving company's records.
+- **SC-009**: Two-company tests demonstrate zero cross-company or out-of-scope disclosures or writes. Include a restaurant with enabled and disabled access, lazy HR navigation and a geofenced QR punch. Both permanent deletion flows preserve every surviving company's records.
 - **SC-010**: Every changed screen passes all eight viewport and language combinations. No scenario changes POS shifts, cash, commissions, payroll or leave balances.
 
 ## Assumptions
@@ -205,9 +213,9 @@ A manager discovers yesterday's missing finish or a missed visit after subsequen
 
 - The roadmap is `docs/pospay/specs/salon.md` §§4.7–4.9 and 4.12. The draft walk-through in `docs/pospay/user-journeys/salon/stations/4.8-location-shifts-lateness.md` supplies examples. The owner answers below govern.
 - In this checkout `src/lib/db/schema.ts` defines the branch, scope, employee, document, audit, retry and payroll records. `branches.address` is text. There is no branch fence or employee shift roster. `pos_opening_entries` and `pos_closing_entries` concern POS operations.
-- `specs/011-salon-qr-attendance/spec.md` and `data-model.md` define a dependency. Their attendance tables and `displayAttendanceQr` are not present in this checkout. Verify the integrated 4.7 contract before implementation. This station adds the specific location check excluded by 011 FR-054 and a distinct earlier-day path beyond FR-064.
-- `src/lib/branches/scope.ts`, `src/lib/auth/roles.ts` and `src/lib/auth/require-fresh-permission.ts` define scope, role defaults and fresh authority. `manageEmployees` defaults to `owner`, `manager` and `hr_manager`. The branch/activity check in `src/lib/commissions/posting.ts` illustrates the business dimension.
-- Station 4.13 (`specs/010-salon-staff-file/spec.md`, `src/lib/staff-documents/access.ts`) uses a company-level salon guard and `manageStaffDocuments`. Its user can have a staff file without an employee profile. Document existence or expiry never determines attendance eligibility.
+- Station 4.7 shipped `drizzle/0170_salon_qr_attendance.sql`, the [four attendance tables](data-model.md#shipped-47-tables), `displayAttendanceQr` and the [011 clock](../011-salon-qr-attendance/contracts/clock.md). Both QR actions MUST use the existing `validatePunch(ctx)` in `src/lib/attendance/punch-policy.ts`. The [context extension](contracts/clock.md#single-punch-policy) adds geofencing at QR write only. No second punch entry point. Preserve `authorizeAttendance`, `isAttendanceEnabledFor`, token purpose `'attendance'` and the [lock order](data-model.md#atomic-transitions-and-derived-results) through `lockBranchSettings`. This station adds the location check excluded by 011 FR-054 and a distinct earlier-day workflow beyond FR-064.
+- `src/lib/branches/scope.ts`, `src/lib/auth/roles.ts` and `src/lib/auth/require-fresh-permission.ts` define scope, role defaults and fresh authority. `manageEmployees` defaults to `owner`, `manager` and `hr_manager`.
+- Station 4.13 (`specs/010-salon-staff-file/spec.md`, `src/lib/staff-documents/access.ts`) uses `manageStaffDocuments`. Its user can have a staff file without an employee profile. Document existence or expiry never determines attendance eligibility.
 - `src/i18n/formatting.ts` defines aggregate presentation. The branch calculation always uses preserved occurrence and endpoint evidence.
 
 #### Session 2026-12-13 — inherited from 011
@@ -221,7 +229,8 @@ A manager discovers yesterday's missing finish or a missed visit after subsequen
 ## Clarifications
 
 - Session 2026-12-14 — owner (card), relayed by PM: Q1 Which punches? → B. Both QR Clock In and Clock Out require a reading inside the selected branch area.
-- Session 2026-12-14 — owner (card), relayed by PM: Q2 Which limits? → A. Default 100 m, adjustable 25–500 m inclusive. Age at most 30 seconds, accuracy 50 m or better, reading centre inside or on the boundary.
+- Session 2026-12-14 — owner (card), relayed by PM: Q2 Which limits? → A. Default 100 m, adjustable 25–500 m inclusive. Reading age from -30 through +30 seconds (owner decision 2026-12-16: phone clock up to 30 s ahead tolerated), accuracy 50 m or better, reading centre inside or on the boundary.
+- Session 2026-12-16 — owner (card), relayed by PM: clock skew → reading age -30 to +30 seconds; phone clock up to 30 s ahead tolerated.
 - Session 2026-12-14 — owner (card), relayed by PM: Q3 Who manages areas, schedules and reports? → A. People who can manage employees, within their branch access.
 - Session 2026-12-14 — owner (card), relayed by PM: Q4 Which roster? → A. One continuous shift per employee per working date across the company. Overnight shifts are allowed. Clock out and back in for breaks.
 - Session 2026-12-14 — owner (card), relayed by PM: Q5 How much grace? → CUSTOM. The company owner or managers configure the company grace period. Count only whole minutes beyond it.

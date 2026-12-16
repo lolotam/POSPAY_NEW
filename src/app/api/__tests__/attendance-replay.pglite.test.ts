@@ -1,7 +1,9 @@
 /** @jest-environment node */
 import { randomUUID } from 'node:crypto'
-import { fixture as f, challenge, login, request, result, scan } from '@/lib/attendance/test-support/routes'
+import { fixture as f, challenge, login, request, result, setupCheckedScans, scan as retryWithoutFix } from '@/lib/attendance/test-support/routes'
 import { POST } from '../attendance/clock/route'
+
+const scan = setupCheckedScans()
 
 test('original evidence survives midnight and expiry, cleanup requires a current challenge', async () => {
   const { a, pg } = f
@@ -12,9 +14,9 @@ test('original evidence survives midnight and expiry, cleanup requires a current
   for (const change of [{ token: qr.token + 'x' }, { action: 'clock_out', expectedAttendanceId: first.id }]) {
     expect((await result(await POST(request('POST', { ...qr, action: 'clock_in', ...change }, key)), 422)).code).toBe('IDEMPOTENCY_CONFLICT')
   }
-  await result(await POST(request('POST', { action: 'clock_in', ...qr })), 409)
+  await result(await POST(request('POST', await scan(qr).json())), 409)
   await f.setTime('2026-12-12T21:01:00Z')
-  const retry = () => POST(scan(qr, undefined, key))
+  const retry = () => POST(retryWithoutFix(qr, undefined, key))
   const replay = await retry()
   expect(replay.headers.get('Idempotent-Replay')).toBe('true')
   expect(await result(replay)).toEqual(first)

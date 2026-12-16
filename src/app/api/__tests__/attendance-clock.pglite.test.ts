@@ -1,7 +1,9 @@
 /** @jest-environment node */
 import { randomUUID } from 'node:crypto'
-import { fixture as f, challenge, login, request, result, scan } from '@/lib/attendance/test-support/routes'
+import { fixture as f, challenge, login, request, result, setupCheckedScans } from '@/lib/attendance/test-support/routes'
 import { POST } from '../attendance/clock/route'
+
+const scan = setupCheckedScans()
 
 test('strict clock-in body and UUID key, no correction or client calendar input', async () => {
   login(f.a)
@@ -43,7 +45,8 @@ test('both tenants clock in at retail independently, never with a foreign QR or 
     expect(replay.headers.get('Idempotent-Replay')).toBe('true')
     expect(await result(replay)).toEqual(success)
     login(c, await c.person('cashier', c.shop, 'active'))
-    expect((await result(await POST(request('POST', { ...qr, action: 'clock_in' })))).id).not.toBe(success.id)
+    const body = await scan(qr).json()
+    expect((await result(await POST(request('POST', body)))).id).not.toBe(success.id)
     expect((await f.pg.query('select id from attendance_records where tenant_id=$1 and branch_id=$2', [c.tenantId, c.shop])).rows).toHaveLength(2)
   }
 })

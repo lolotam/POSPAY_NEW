@@ -9,7 +9,15 @@ export function mount(child: React.ReactNode, locale: 'ar' | 'en' = 'en') {
     <div dir={locale === 'ar' ? 'rtl' : 'ltr'}>{child}</div>
   </NextIntlClientProvider>)
 }
+export const fix = { latitude: 1, longitude: 2, accuracyM: 7, observedAt: '2026-12-12T20:05:00.000Z' }
+export const position = { timestamp: Date.parse(fix.observedAt), coords: { latitude: 1, longitude: 2, accuracy: 7 } }
 export function camera() {
+  const watchPosition = jest.fn(success => {
+    queueMicrotask(() => success(position))
+    return 42
+  })
+  const clearWatch = jest.fn()
+  Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { watchPosition, clearWatch } })
   const stop = jest.fn()
   const getUserMedia = jest.fn().mockResolvedValue({ getTracks: () => [{ stop }] })
   Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia } })
@@ -22,6 +30,6 @@ export function camera() {
       detect = detect
     }
   })
-  return { stop, getUserMedia, detect }
+  return { stop, getUserMedia, detect, watchPosition, clearWatch }
 }
 export const reply = (data: unknown, status = 200) => ({ ok: status === 200, status, json: async () => data }) as Response

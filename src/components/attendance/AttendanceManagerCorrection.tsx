@@ -40,7 +40,7 @@ const errors = {
   INVALID_CHRONOLOGY: 'chronology', INVALID_OCCURRED_AT: 'invalidTime', INVALID_REASON: 'reasonLimit',
   IDEMPOTENCY_CONFLICT: 'conflict', WINDOW_ALREADY_USED: 'usedManual', ASSISTANCE_REQUIRED: 'assistance',
   ATTENDANCE_CHANGED: 'changed', NO_OPEN_ATTENDANCE: 'missing', ALREADY_CLOCKED_IN: 'duplicate',
-  BRANCH_MISMATCH: 'mismatch',
+  BRANCH_MISMATCH: 'mismatch', PERIOD_PROTECTED: 'roster.protected',
 } as const
 
 export function AttendanceManagerCorrection() {
