@@ -929,7 +929,7 @@ function FilesPageInner() {
               key={filter}
               type="button"
               onClick={() => handleTypeFilter(filter)}
-              className={`min-h-[44px] xl:min-h-0 px-3 py-1 text-xs font-medium rounded-full transition-colors flex items-center gap-1 ${
+              className={`min-h-[44px] min-w-[44px] justify-center xl:min-h-0 xl:min-w-0 px-3 py-1 text-xs font-medium rounded-full transition-colors flex items-center gap-1 ${
                 typeFilter === filter
                   ? 'bg-pp-accent-soft text-pp-accent-soft-fg'
                   : 'bg-pp-surface-2 text-pp-fg-soft hover:bg-pp-surface-3'

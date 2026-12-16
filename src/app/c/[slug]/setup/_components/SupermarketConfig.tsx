@@ -1,6 +1,7 @@
 'use client'
 
 import { supermarketCategories } from '@/lib/setup/seed-data'
+import { setupLabelKey } from '@/lib/setup/display-labels'
 import type { SetupWizardData } from '@/lib/setup/create-seed-data'
 import { useState, useEffect, useRef } from 'react'
 import { useTranslations } from 'next-intl'
@@ -22,6 +23,11 @@ interface SupermarketConfigProps {
 
 export function SupermarketConfig({ data, onChange, suggestions, suggestionsLoading, dismissed, onDismiss }: SupermarketConfigProps) {
   const t = useTranslations('onboarding')
+  // The default names are stored as they are; only the words on the screen are translated.
+  const categoryLabel = (name: string): string => {
+    const key = `categoryNames.${setupLabelKey(name)}`
+    return t.has(key as never) ? t(key as never) : name
+  }
   const [customCategory, setCustomCategory] = useState('')
 
   const toggleCategory = (name: string) => {
@@ -102,14 +108,14 @@ export function SupermarketConfig({ data, onChange, suggestions, suggestionsLoad
               <Checkbox
                 checked={data.selectedCategories.includes(name)}
                 onCheckedChange={() => toggleCategory(name)}
-                aria-label={name}
+                aria-label={categoryLabel(name)}
                 className={setupStyles.checkbox}
               >
                 <CheckboxIndicator>
                   <Check size={12} className="text-pp-primary-fg" aria-hidden="true" />
                 </CheckboxIndicator>
               </Checkbox>
-              <span className="text-sm">{name}</span>
+              <span className="text-sm">{categoryLabel(name)}</span>
             </label>
           ))}
         </div>

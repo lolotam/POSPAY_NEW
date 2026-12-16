@@ -508,11 +508,11 @@
     "printTitle": "Sales Order {orderNo}"
   },
   "customers": {
-    "loading": "Loading customers...",
+    "loading": "Loading {customers}...",
     "import": "Import",
     "export": "Export",
     "searchPlaceholder": "Name, email, phone...",
-    "listCaption": "List of customers",
+    "listCaption": "List of {customers}",
     "nameColumn": "Name",
     "typeColumn": "Type",
     "phoneColumn": "Phone",
@@ -532,7 +532,7 @@
     "failedToDeleteCustomer": "Failed to delete customer",
     "deleteConfirmTitle": "Delete {customer}",
     "customerSingular": "customer",
-    "deleteConfirmMessage": "Are you sure you want to delete \"{name}\"? This action cannot be undone.",
+    "deleteConfirmMessage": "Delete \"{name}\"? If they have sales or other records, they are archived and their history is kept; otherwise they are removed.",
     "deleteConfirmText": "Delete",
     "contactInformation": "Contact Information",
     "emailLabel": "Email",

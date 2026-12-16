@@ -1,6 +1,7 @@
 'use client'
 
 import { restaurantCategories, defaultTableAreas } from '@/lib/setup/seed-data'
+import { setupLabelKey } from '@/lib/setup/display-labels'
 import type { SetupWizardData } from '@/lib/setup/create-seed-data'
 import { useState, useEffect, useRef } from 'react'
 import { useTranslations } from 'next-intl'
@@ -28,6 +29,11 @@ interface RestaurantConfigProps {
 
 export function RestaurantConfig({ data, onChange, suggestions, suggestionsLoading, dismissed, onDismiss }: RestaurantConfigProps) {
   const t = useTranslations('onboarding')
+  // The default names are stored as they are; only the words on the screen are translated.
+  const categoryLabel = (name: string): string => {
+    const key = `categoryNames.${setupLabelKey(name)}`
+    return t.has(key as never) ? t(key as never) : name
+  }
   const [customCategory, setCustomCategory] = useState('')
   const [newArea, setNewArea] = useState('')
 
@@ -193,14 +199,14 @@ export function RestaurantConfig({ data, onChange, suggestions, suggestionsLoadi
               <Checkbox
                 checked={data.selectedCategories.includes(cat.name)}
                 onCheckedChange={() => toggleCategory(cat.name)}
-                aria-label={cat.name}
+                aria-label={categoryLabel(cat.name)}
                 className={setupStyles.checkbox}
               >
                 <CheckboxIndicator>
                   <Check size={12} className="text-pp-primary-fg" aria-hidden="true" />
                 </CheckboxIndicator>
               </Checkbox>
-              <span className="text-sm">{cat.name}</span>
+              <span className="text-sm">{categoryLabel(cat.name)}</span>
             </label>
           ))}
         </div>

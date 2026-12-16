@@ -508,11 +508,11 @@
     "printTitle": "أمر بيع {orderNo}"
   },
   "customers": {
-    "loading": "جارٍ تحميل العملاء...",
+    "loading": "جارٍ تحميل {customers}...",
     "import": "استيراد",
     "export": "تصدير",
     "searchPlaceholder": "الاسم، البريد الإلكتروني، الهاتف...",
-    "listCaption": "قائمة العملاء",
+    "listCaption": "قائمة {customers}",
     "nameColumn": "الاسم",
     "typeColumn": "النوع",
     "phoneColumn": "الهاتف",
@@ -532,7 +532,7 @@
     "failedToDeleteCustomer": "تعذّر حذف العميل",
     "deleteConfirmTitle": "حذف {customer}",
     "customerSingular": "العميل",
-    "deleteConfirmMessage": "هل أنت متأكد من حذف \"{name}\"؟ لا يمكن التراجع عن هذا الإجراء.",
+    "deleteConfirmMessage": "حذف \"{name}\"؟ إذا كانت لديه مبيعات أو سجلات أخرى فسيتم أرشفته مع الاحتفاظ بسجله، وإلا فسيتم حذفه.",
     "deleteConfirmText": "حذف",
     "contactInformation": "معلومات الاتصال",
     "emailLabel": "البريد الإلكتروني",
