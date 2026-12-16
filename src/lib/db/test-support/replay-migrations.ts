@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import Module from 'node:module'
 import path from 'node:path'
-import type { PGlite as PGliteType } from '@electric-sql/pglite'
+import type { PGlite as PGliteType, PGliteOptions } from '@electric-sql/pglite'
 
 // PGlite's CJS bundle uses dynamic import(), which Jest's VM rejects without
 // --experimental-vm-modules, so it is loaded through Node's own loader.
@@ -20,11 +20,11 @@ const { PGlite } = (
  * with `applyJournaledMigration`.
  */
 export async function createMigratedPglite(
-  options: { until?: string } = {},
+  options: { until?: string; parsers?: PGliteOptions['parsers'] } = {},
 ): Promise<PGliteType> {
   const tags = journalTags()
   const end = options.until === undefined ? tags.length : cutoff(tags, options.until)
-  const pglite = new PGlite()
+  const pglite = new PGlite({ parsers: options.parsers })
   try {
     for (const tag of tags.slice(0, end)) await applyJournaledMigration(pglite, tag)
     return pglite

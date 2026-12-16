@@ -133,6 +133,7 @@ jest.mock('pg', () => ({
 
 import { DELETE as companiesDelete, POST as companiesCreate } from '@/app/api/account/companies/route'
 import { collectTenantFileKeys, deleteTenantFileKeys } from '@/lib/files/storage'
+import { Pool } from 'pg'
 
 function buildCreateRequest(body: Record<string, unknown>): NextRequest {
   return new NextRequest('http://localhost/api/account/companies', {
@@ -285,6 +286,7 @@ describe('DELETE /api/account/companies (AC4: credit written inside the delete t
       status: 200,
       body: { success: true },
     })
+    expect(Pool).toHaveBeenCalledWith(expect.objectContaining({ options: '-c TimeZone=UTC' }))
 
     const creditsAfterFirst = await testDb
       .select()

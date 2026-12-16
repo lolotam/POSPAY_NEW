@@ -4,6 +4,7 @@ import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { accountingSettings, sales, payments, customers, customerCreditTransactions, paymentEntryReferences, paymentEntries, journalEntryItems, journalEntries } from '@/lib/db/schema'
 import { eq, and, isNotNull, getTableColumns } from 'drizzle-orm'
+import { utcStatementTimestamp } from '@/lib/db/statement-time'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { DEFAULT_CURRENCY_CODE, addMoney, compareMoney, parseMoneyInput, roundMoney, subMoney, toDbAmount } from '@/lib/money'
 import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
@@ -874,6 +875,8 @@ export async function POST(
             // them), and the branch of the operation is named in the
             // statement itself.
             let cashCardPaymentId: string | null = null
+            // A writer can wait behind a shift close after BEGIN. Stamp each
+            // new row at its INSERT so a later receipt cannot predate that close.
             if (materialisesLegacy || cashCardAmount > 0) {
               const inserted = await tx
                 .insert(payments)
@@ -939,6 +942,7 @@ export async function POST(
                           // names no shift, and it is read through the sale it
                           // belongs to.
                           posOpeningEntryId: collectorShiftId,
+                          createdAt: utcStatementTimestamp,
                         }),
                       ]
                     : []),
@@ -966,6 +970,7 @@ export async function POST(
                 method: 'credit',
                 reference: null,
                 receivedBy: userId,
+                createdAt: utcStatementTimestamp,
               }))
             }
 
@@ -988,6 +993,7 @@ export async function POST(
                     tenantId: session.user.tenantId,
                     customerId: saleCustomerId,
                     type: 'use',
+                    createdAt: utcStatementTimestamp,
                     amount: toDbAmount(creditUsed, currency, { integerDigits: 11 }),
                     balanceAfter: toDbAmount(newBalance, currency, { integerDigits: 11 }),
                     referenceType: 'sale',
@@ -1004,6 +1010,7 @@ export async function POST(
                     tenantId: session.user.tenantId,
                     customerId: saleCustomerId,
                     type: 'overpayment',
+                    createdAt: utcStatementTimestamp,
                     amount: toDbAmount(overpayment, currency, { integerDigits: 11 }),
                     balanceAfter: toDbAmount(newBalance, currency, { integerDigits: 11 }),
                     referenceType: 'sale',

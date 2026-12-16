@@ -122,6 +122,7 @@ async function runInTransaction<T>(
   callback: (db: TenantDb) => Promise<T>
 ): Promise<T> {
   return drizzle(client, { schema }).transaction(async (tx) => {
+    await client.query("SET LOCAL TIME ZONE 'UTC'")
     await setup(tx as unknown as TenantDb)
     // tx is a NodePgTransaction: same query API as NodePgDatabase, minus
     // $client/$cache, which no caller uses. Cast keeps every TenantDb user compiling.

@@ -1,4 +1,5 @@
 const { Client } = require('pg');
+const { utcPostgresConfig } = require('../src/lib/db/utc-postgres.cjs');
 
 async function run() {
   // Source = DATABASE_URL_ADMIN (the database to copy), target = DATABASE_URL (local copy that gets overwritten).
@@ -9,12 +10,12 @@ async function run() {
     throw new Error('Source and target databases are the same; refusing to clone onto itself.');
   }
   const prod = new Client({
-    connectionString: process.env.DATABASE_URL_ADMIN,
+    ...utcPostgresConfig(process.env.DATABASE_URL_ADMIN),
     ssl: { rejectUnauthorized: false }
   });
 
   const local = new Client({
-    connectionString: process.env.DATABASE_URL
+    ...utcPostgresConfig(process.env.DATABASE_URL),
   });
 
   await prod.connect();

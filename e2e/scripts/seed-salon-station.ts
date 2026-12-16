@@ -26,6 +26,7 @@
 
 import { randomUUID } from 'node:crypto'
 import pg from 'pg'
+import { utcPostgresConfig } from '../../src/lib/db/utc-postgres.cjs'
 import bcrypt from 'bcryptjs'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import * as schema from '@/lib/db/schema'
@@ -81,7 +82,7 @@ const PLAN_BODY = JSON.stringify({
 })
 
 const { Pool } = pg
-const pool = new Pool({ connectionString: databaseUrl })
+const pool = new Pool(utcPostgresConfig(databaseUrl))
 
 /** The database of the fixture: the script never prepares another one. */
 function databaseNameOf(url: string): string {

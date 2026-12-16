@@ -10,6 +10,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import pg from 'pg'
+import { utcPostgresConfig } from '../../src/lib/db/utc-postgres.cjs'
 
 const databaseUrl = process.env.DATABASE_URL
 if (!databaseUrl) {
@@ -24,7 +25,7 @@ const journal = JSON.parse(
 )
 
 const { Pool } = pg
-const pool = new Pool({ connectionString: databaseUrl })
+const pool = new Pool(utcPostgresConfig(databaseUrl))
 
 async function main() {
   await pool.query('CREATE SCHEMA IF NOT EXISTS drizzle')

@@ -16,7 +16,7 @@
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { NextRequest } from 'next/server'
 import * as schema from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import { createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
 
 let pglite: PGliteType
@@ -439,6 +439,21 @@ describe('Station 2.7d: the zone of the authorized branch in the daily summary (
       return rows[0].openingTime.toISOString()
     })
     expect(body.shifts[0].openingTime).toBe(stored)
+  })
+
+  it('includes sub-millisecond closes before tenant midnight and excludes the next day', async () => {
+    await withoutTenant(async (tx) => {
+      await tx.update(schema.posClosingEntries)
+        .set({ closingTime: sql`timestamp '2026-06-15 20:59:59.999999'` })
+        .where(eq(schema.posClosingEntries.id, CLOSE_A))
+      await tx.update(schema.posClosingEntries)
+        .set({ closingTime: sql`timestamp '2026-06-15 21:00:00'` })
+        .where(eq(schema.posClosingEntries.id, CLOSE_A2))
+    })
+
+    const res = await getPosDailySummary(makeRequest(summaryUrl(BRANCH_A)))
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({ totalShifts: 1, shifts: [{ id: CLOSE_A }] })
   })
 
   it('sends no metadata for a branch without a zone', async () => {

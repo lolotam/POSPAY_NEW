@@ -1,6 +1,6 @@
 /** @jest-environment node */
 
-const mockPoolInstances: Array<{ options: { connectionString?: string; max?: number }; end: jest.Mock }> = []
+const mockPoolInstances: Array<{ options: import('pg').PoolConfig; end: jest.Mock }> = []
 jest.mock('pg', () => ({
   Pool: jest.fn().mockImplementation((options) => {
     const instance = { options, end: jest.fn() }
@@ -48,6 +48,16 @@ describe('database pools (WSR-004)', () => {
     expect(mockPoolInstances.reduce((sum, p) => sum + (p.options.max ?? 0), 0)).toBe(20)
   })
 
+  it('pins both the tenant and privileged PostgreSQL sessions to UTC', () => {
+    process.env.DATABASE_URL = TENANT_URL
+    process.env.DATABASE_PRIVILEGED_URL = PRIVILEGED_URL
+
+    getTenantPool()
+    getSharedPool()
+
+    expect(mockPoolInstances.map(({ options }) => options.options)).toEqual(['-c TimeZone=UTC', '-c TimeZone=UTC'])
+  })
+
   it('refuses privileged queries in production when DATABASE_PRIVILEGED_URL is missing', () => {
     process.env = { ...process.env, NODE_ENV: 'production', DATABASE_URL: TENANT_URL }
 
@@ -67,6 +77,6 @@ describe('database pools (WSR-004)', () => {
 
     expect(getSharedPool()).toBe(getTenantPool())
     expect(mockPoolInstances).toHaveLength(1)
-    expect(mockPoolInstances[0].options).toMatchObject({ connectionString: TENANT_URL, max: 20 })
+    expect(mockPoolInstances[0].options).toMatchObject({ connectionString: TENANT_URL, max: 20, options: '-c TimeZone=UTC' })
   })
 })

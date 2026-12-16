@@ -1,11 +1,12 @@
 import 'dotenv/config'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { Pool } from 'pg'
+import { utcPostgresConfig } from '../src/lib/db/utc-postgres.cjs'
 import { sql } from 'drizzle-orm'
 
 async function resetDatabase() {
   const pool = new Pool({
-    connectionString: process.env.DATABASE_PRIVILEGED_URL || process.env.DATABASE_URL,
+    ...utcPostgresConfig(process.env.DATABASE_PRIVILEGED_URL || process.env.DATABASE_URL),
   })
 
   const db = drizzle(pool)

@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import { Client } from 'pg';
+import { utcPostgresConfig } from '../src/lib/db/utc-postgres.cjs';
 
 async function run() {
   const DATABASE_URL = process.env.DATABASE_URL_ADMIN || process.env.DATABASE_PRIVILEGED_URL || process.env.DATABASE_URL;
@@ -8,7 +9,7 @@ async function run() {
   }
 
   console.log('Connecting to database...');
-  const client = new Client({ connectionString: DATABASE_URL });
+  const client = new Client(utcPostgresConfig(DATABASE_URL));
 
   try {
     await client.connect();
