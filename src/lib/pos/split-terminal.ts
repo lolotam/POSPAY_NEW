@@ -12,7 +12,7 @@ import { branchFilter, requireBranchAccess, type BranchScope, COMPANY_SCOPE, wit
 import { readSalePaymentAllocations, saleOutstanding } from '@/lib/sales/outstanding'
 import { hashRequest } from '@/lib/idempotency'
 import { planSplitTenders } from '@/lib/sales/tenders'
-import { type Bill, nextBillVersion, refuse } from './restaurant-bill'
+import { type Bill, nextBillVersion, readSplit, refuse, unsettledSplitParts } from './restaurant-bill'
 
 const money=z.string().regex(/^\d{1,11}(\.\d{1,3})?$/)
 const key=z.string().uuid()
@@ -225,8 +225,10 @@ export function approvedAttempt(raw:unknown,key:string|null|undefined,actor:stri
 // A manager can settle under a separate key. The cashier still owns the original attempt.
 export async function recoveredSettlement(db:TenantDb,tenantId:string,scope:BranchScope,actor:string,
   key:string,intentDigest:string|undefined,target:{orderId?:string;partId?:string;saleId?:string}){
-  const [row]=await db.select({metadata:activityLogs.metadata,branchId:restaurantOrders.branchId,
-    orderId:restaurantOrders.id}).from(activityLogs).innerJoin(restaurantOrders,and(
+  const [row]=await db.select({metadata:activityLogs.metadata,order:{tenantId:restaurantOrders.tenantId,
+    branchId:restaurantOrders.branchId,id:restaurantOrders.id,splitMode:restaurantOrders.splitMode,
+    splitCurrency:restaurantOrders.splitCurrency,splitAllocationDigest:restaurantOrders.splitAllocationDigest}})
+    .from(activityLogs).innerJoin(restaurantOrders,and(
       eq(restaurantOrders.tenantId,tenantId),eq(restaurantOrders.id,activityLogs.entityId),
       branchFilter(scope,restaurantOrders.branchId))).where(and(eq(activityLogs.tenantId,tenantId),
       eq(activityLogs.entityType,'restaurant_order'),sql`${activityLogs.metadata} ? 'attemptKey' and ${activityLogs.metadata}->>'attemptKey'=${key}
@@ -235,10 +237,13 @@ export async function recoveredSettlement(db:TenantDb,tenantId:string,scope:Bran
   const {attempt,closed}=row.metadata as {attempt:Attempt;closed:{state:string;saleId?:string;paymentId?:string}}
   if(attempt.actor!==actor)refuse('Forbidden',403)
   if(attempt.intentDigest!==intentDigest||attempt.terms.saleId!==target.saleId||
-    (!target.saleId&&(row.orderId!==target.orderId||attempt.terms.restaurantBillPartId!==target.partId)))
+    (!target.saleId&&(row.order.id!==target.orderId||attempt.terms.restaurantBillPartId!==target.partId)))
     refuse('SPLIT_TERMS',422)
   if(closed.state!=='applied'||!closed.saleId)refuse('SPLIT_ATTEMPT_CLOSED',409)
-  return {branchId:row.branchId,result:{...closed,id:closed.paymentId??closed.saleId,attemptKey:key}}
+  const result={...closed,id:closed.paymentId??closed.saleId,attemptKey:key}
+  if(target.saleId)return {branchId:row.order.branchId,result}
+  const split=await readSplit(db,row.order)
+  return {branchId:row.order.branchId,result:{...result,unsettledPartCount:unsettledSplitParts(split?.parts??[]).length}}
 }
 
 export async function recordAppliedAttempt(db:TenantDb,order:Bill,attempt:Attempt,actor:string,saleId:string,

@@ -2119,7 +2119,7 @@
               "nulls": "last"
             },
             {
-              "expression": "(metadata->>'attemptKey')",
+              "expression": "(metadata ->> 'attemptKey')",
               "isExpression": true,
               "asc": true,
               "nulls": "last"
@@ -35828,7 +35828,7 @@
             }
           ],
           "isUnique": true,
-          "where": "\"sales\".\"restaurant_bill_part_id\" IS NOT NULL AND \"sales\".\"is_return\" = false",
+          "where": "\"sales\".\"restaurant_bill_part_id\" IS NOT NULL AND (NOT \"sales\".\"is_return\")",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -36010,7 +36010,7 @@
             }
           ],
           "isUnique": true,
-          "where": "\"sales\".\"restaurant_order_id\" IS NOT NULL AND \"sales\".\"restaurant_bill_part_id\" IS NULL AND \"sales\".\"status\" <> 'void'::sale_status AND \"sales\".\"is_return\" = false",
+          "where": "\"sales\".\"restaurant_order_id\" IS NOT NULL AND \"sales\".\"restaurant_bill_part_id\" IS NULL AND \"sales\".\"status\" <> 'void'::sale_status AND (NOT \"sales\".\"is_return\")",
           "concurrently": false,
           "method": "btree",
           "with": {}

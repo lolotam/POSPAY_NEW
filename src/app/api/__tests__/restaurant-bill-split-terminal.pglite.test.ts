@@ -1,5 +1,6 @@
 /** @jest-environment node */
 import { freshSplitScenario } from '@/lib/db/test-support/split-scenario'
+import { authWithCompany } from '@/lib/auth'
 
 // PGlite shares one connection. Background audits can commit the next
 // request's transaction before it creates its savepoint.
@@ -57,4 +58,41 @@ it.each(['checkout', 'collection'])('rejects the same terminal receipt on a seco
   expect(await duplicate.json()).toMatchObject({ code, issue: { code } })
   expect(await rows('select reference from payments where terminal_id=$1', [terminal.terminalId]))
     .toEqual([{ reference }])
+}, 120000)
+
+it('reports no unsettled parts when the cashier retries the final part settled by a manager', async () => {
+  const { f, rows, confirm, sale, partBody, split } = await freshSplitScenario()
+  await rows('update accounting_settings set auto_post_sales=false where tenant_id=$1', [f.a.tenantId])
+  const { body, saved } = await confirm(f.unlimited.id, 2)
+  const first = await sale(body)
+  expect(first.status).toBe(200)
+  const { updatedAt } = await first.json()
+  const last = partBody(saved.split.parts[1], updatedAt, body.allocationDigest, f.unlimited.id)
+  const attemptKey = crypto.randomUUID()
+  const payment = { method: 'knet', amount: last.total }
+  const leg = { ...payment, terminalId: 'TERM-FINAL', businessDate: '2026-12-16' }
+  const protection = await split({ action: 'protect_payment', operation: 'pos_settlement', attemptKey,
+    restaurantBillPartId: last.restaurantBillPartId, expectedUpdatedAt: last.expectedUpdatedAt,
+    posOpeningEntryId: last.posOpeningEntryId, allocationDigest: last.allocationDigest,
+    allocatedTotal: last.total, currency: 'KWD', total: last.total, payments: [leg] })
+  expect(protection.status).toBe(200)
+  const prepared = await protection.json()
+  const reference = '000053'
+
+  const auth = authWithCompany as jest.Mock
+  const cashier = await authWithCompany()
+  auth.mockResolvedValue({ user: { ...cashier!.user, id: f.colleague } })
+  const settlement = await split({ action: 'resolve_terminal_payment', decision: 'verified_approved',
+    attemptKey, decisionId: crypto.randomUUID(), expectedAttemptRevision: prepared.attemptRevision,
+    reason: 'Verified by manager', evidenceReference: 'Z report',
+    terminalResults: [{ ...leg, legIndex: 0, currency: 'KWD', reference, result: 'approved' }] })
+  auth.mockResolvedValue(cashier)
+  expect(settlement.status).toBe(200)
+  const invoice = await settlement.json()
+
+  const retry = await sale({ ...last, paymentMethod: undefined, amountPaid: undefined,
+    attemptKey, intentDigest: prepared.intentDigest, expectedUpdatedAt: prepared.updatedAt,
+    payments: [{ ...payment, reference }] }, attemptKey)
+  expect(retry.status).toBe(200)
+  expect(await retry.json()).toMatchObject({ id: invoice.id, state: 'applied', unsettledPartCount: 0 })
 }, 120000)

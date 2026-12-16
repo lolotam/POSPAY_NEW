@@ -11,7 +11,7 @@ it('rolls back a populated upgrade and preserves ordinary bills on replay', asyn
     await pg.query(`insert into sales(tenant_id,branch_id,invoice_no,restaurant_order_id,total)
       values ($1,$2,'OLD',$3,1.25)`, [a.tenantId, a1.branchId, a1.order.id])
     await expect(pg.transaction(async tx => {
-      await applyJournaledMigration(tx, '0176_restaurant_bill_split')
+      await applyJournaledMigration(tx, '0175_restaurant_bill_split')
       throw new Error('rollback probe')
     })).rejects.toThrow('rollback probe')
     expect((await pg.query("select to_regclass('restaurant_bill_parts') as relation")).rows)

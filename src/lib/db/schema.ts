@@ -2506,7 +2506,7 @@ export const activityLogs = pgTable('activity_logs', {
 }, (table) => [
   index('activity_logs_created_at_idx').on(table.createdAt.desc().nullsFirst()),
   index('activity_logs_entity_idx').on(table.entityType, table.entityId),
-  index('activity_logs_attempt_key_idx').on(table.tenantId, sql`(metadata->>'attemptKey')`)
+  index('activity_logs_attempt_key_idx').on(table.tenantId, sql`(metadata ->> 'attemptKey')`)
     .where(sql`metadata ? 'attemptKey'`),
   index('activity_logs_tenant_id_idx').on(table.tenantId),
   index('idx_activity_logs_tenant_created').on(table.tenantId, table.createdAt),
@@ -2650,9 +2650,9 @@ export const sales = pgTable('sales', {
   index('idx_sales_customer_id').on(table.customerId),
   index('idx_sales_opening_entry').on(table.posOpeningEntryId),
   uniqueIndex('sale_split_original').on(table.tenantId, table.restaurantBillPartId)
-    .where(sql`${table.restaurantBillPartId} IS NOT NULL AND ${table.isReturn} = false`),
+    .where(sql`${table.restaurantBillPartId} IS NOT NULL AND (NOT ${table.isReturn})`),
   uniqueIndex('sale_live_order').on(table.tenantId, table.restaurantOrderId)
-    .where(sql`${table.restaurantOrderId} IS NOT NULL AND ${table.restaurantBillPartId} IS NULL AND ${table.status} <> 'void'::sale_status AND ${table.isReturn} = false`),
+    .where(sql`${table.restaurantOrderId} IS NOT NULL AND ${table.restaurantBillPartId} IS NULL AND ${table.status} <> 'void'::sale_status AND (NOT ${table.isReturn})`),
   check('sales_restaurant_allocated_total_check', sql`restaurant_allocated_total >= 0 AND restaurant_allocated_total < 'Infinity'::numeric`),
   check('sales_restaurant_allocated_tip_check', sql`restaurant_allocated_tip >= 0 AND restaurant_allocated_tip < 'Infinity'::numeric`),
   check('sales_restaurant_added_tip_check', sql`restaurant_added_tip >= 0 AND restaurant_added_tip < 'Infinity'::numeric`),

@@ -26,11 +26,11 @@ FR-038 uses restaurant_orders.total as P and restaurant_bill_parts.total as A. T
 
 The T004 helper extends the migrated restaurant fixture with B2, KWD 20.000 opening cash, T7, the maximum 40 × 50 matrix, inventory, loyalty, limits and selectable posting. Permission combinations and terminal reports are test inputs. They do not grant live access or perform terminal operations.
 
-The base journal ended at 0174. The PM assigned 0176. The SQL and schema include the applied reduction, ancestry keys and checks. Journal index 176 and tag 0176_restaurant_bill_split leave 0175 for salon. The numbered SQL is `drizzle/0176_restaurant_bill_split.sql`. The 0176 snapshot was assembled from 0174 with prevId 87f59c5a-c380-45d7-9f2b-2b1333e02159. A parsed read of the saved file showed 249 tables (247 baseline plus two), all 92 baseline enums, and six existing relations changed before the R1 activity_logs index addition. Snapshot ID `af4c279f-70fe-44f3-b28c-c2389300550b`. This is a static comparison. The lead must check generated metadata for drift and reconcile the chain when salon lands. No database operation was performed.
+The base journal ended at 0174. The PM assigned 0175. The SQL and schema include the applied reduction, ancestry keys and checks. Journal index 175 and tag 0175_restaurant_bill_split leave 0175 for salon. The numbered SQL is `drizzle/0175_restaurant_bill_split.sql`. The 0175 snapshot was assembled from 0174 with prevId 87f59c5a-c380-45d7-9f2b-2b1333e02159. A parsed read of the saved file showed 249 tables (247 baseline plus two), all 92 baseline enums, and six existing relations changed before the R1 activity_logs index addition. Snapshot ID `af4c279f-70fe-44f3-b28c-c2389300550b`. This is a static comparison. The lead must check generated metadata for drift and reconcile the chain when salon lands. No database operation was performed.
 
 ## Data change
 
-0176 adds restaurant_bill_parts and restaurant_bill_part_lines and extends restaurant_orders, restaurant_order_items, kitchen_orders, sales, sale_items and payments. It also indexes activity_logs by tenant and attempt key. Forced tenant isolation, restrictive branch policies, deferred ancestry and issued-history guards protect evidence. All 25 CHECK constraints have explicit SQL names matching schema.ts, including the order, part and invoice mode checks. The migration adds no PostgreSQL enum. Existing unsplit records keep the ordinary path. The tenant erasure list adds the children before their parent. Journal index 176 follows 174 locally. Snapshot 0176 points to 0174 and retains the baseline enums. Populated upgrade, drift generation and deployment are unverified. No migration was applied.
+0175 adds restaurant_bill_parts and restaurant_bill_part_lines and extends restaurant_orders, restaurant_order_items, kitchen_orders, sales, sale_items and payments. It also indexes activity_logs by tenant and attempt key. Forced tenant isolation, restrictive branch policies, deferred ancestry and issued-history guards protect evidence. All 25 CHECK constraints have explicit SQL names matching schema.ts, including the order, part and invoice mode checks. The migration adds no PostgreSQL enum. Existing unsplit records keep the ordinary path. The tenant erasure list adds the children before their parent. Journal index 175 follows 174 locally. Snapshot 0175 points to 0174 and retains the baseline enums. Populated upgrade, drift generation and deployment are unverified. No migration was applied.
 
 ## Implementation record, 2026-12-16
 
@@ -83,9 +83,9 @@ Paths are relative to the worktree. The list reflects the station edits present 
 ### Migration, specifications and messages
 
 ~~~text
-drizzle/0176_restaurant_bill_split.sql
+drizzle/0175_restaurant_bill_split.sql
 drizzle/meta/_journal.json
-drizzle/meta/0176_snapshot.json
+drizzle/meta/0175_snapshot.json
 messages/ar/pos.json
 messages/ar/posCheckout.json
 messages/en/pos.json
