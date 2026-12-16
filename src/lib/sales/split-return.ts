@@ -1,10 +1,13 @@
 import type {saleItems,sales,restaurantBillPartLines} from '@/lib/db/schema'
-import {fromMinor,toMinor,absMoney,mulDivMoney} from '@/lib/money'
+import {fromMinor,toMinor,absMoney} from '@/lib/money'
 import {moneyNumber} from '@/lib/utils/money-values'
 import {aggregateTaxBreakdownForCurrency,type TaxBreakdownItem} from '@/lib/utils/tax-template'
 import {fraction} from '@/lib/pos/restaurant-bill-split'
 import type {ReturnAmount,ReturnCartLine,ReturnLineResult} from './return-amount'
 import type {PerformerShare} from './performers'
+
+// The split return's cost GL entry uses allocatedCost directly; the expanded line carries no unit cost.
+const SPLIT_RETURN_EXPANDED_UNIT_COST = 0
 
 const zero=BigInt(0), one=BigInt(1), two=BigInt(2)
 const rounded=(value:bigint,n:bigint,d:bigint)=>(two*value*n+d)/(two*d)
@@ -99,11 +102,9 @@ export function computeSplitReturn(original:SplitRefundBasis['invoice'],items:It
     if(BigInt(ids.length)!==(serials.length?ticks:zero)||new Set(ids).size!==ids.length||
       ids.some(id=>!serials.includes(id)||prior.some(line=>line.serialNumberIds?.includes(id))))return invalid('SPLIT_RETURN_SERIAL')
     restored.set(item.id,{share:fraction(a,b),cost:source.allocatedCost===null?null:text(take(source.allocatedCost))})
-    // Allocated cost is a line total. Use the bill share, which can carry cost even with zero stock ticks.
-    const costPrice=moneyNumber(mulDivMoney(source.allocatedCost??'0',source.quantityDenominator,source.quantityNumerator,currency),currency)
     lines.push({lineTotalRefund:text(grossPart),lineTaxRefund:text(taxPart),exclusiveLineTaxRefund:text(taxPart-included),
       taxBreakdown:breakdown,expanded:{cartIndex:index,originalSaleItemId:item.id,itemId:item.itemId??'',name:item.itemName,
-        quantity:-Number(ticks)/Number(factor),unitPrice:moneyNumber(item.unitPrice,currency),discount:0,costPrice,
+        quantity:-Number(ticks)/Number(factor),unitPrice:moneyNumber(item.unitPrice,currency),discount:0,costPrice: SPLIT_RETURN_EXPANDED_UNIT_COST,
         total:moneyNumber(text(-grossPart),currency),taxAmount:moneyNumber(text(taxPart),currency),
         taxTemplateId:item.taxTemplateId,taxBreakdown:breakdown,serialNumberIds:ids,performers:performers.get(item.id)}})
   }
