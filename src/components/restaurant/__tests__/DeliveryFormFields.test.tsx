@@ -7,8 +7,8 @@ import { DeliveryFormFields } from '../DeliveryFormFields'
 jest.mock('@/hooks/useCurrency', () => ({ useCurrency: () => ({ currency: 'KWD' }) }))
 
 it.each([
-  { locale: 'ar', restaurant: ar, heading: 'تفاصيل التوصيل' },
-  { locale: 'en', restaurant: en, heading: 'Delivery Details' },
+  { locale: 'ar' as const, restaurant: ar, heading: 'تفاصيل التوصيل' },
+  { locale: 'en' as const, restaurant: en, heading: 'Delivery Details' },
 ])('localizes delivery and driver fields in $locale', ({ locale, restaurant, heading }) => {
   render(
     <NextIntlClientProvider locale={locale} messages={{ restaurant }} timeZone="Asia/Kuwait">
