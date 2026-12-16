@@ -6,6 +6,7 @@ import { requireFreshPermission } from '@/lib/auth/require-fresh-permission'
 import { loadBranchScope, requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { payrollRuns } from '@/lib/db/schema'
 import { withTenantTransaction } from '@/lib/db/tenant-context'
+import { pendingLeaveCount } from '@/lib/leave/decisions'
 import { invalid, leaveResponse, queryInput } from '@/lib/leave/http'
 import { pendingOvertimeCount } from '@/lib/leave/overtime'
 import { forbidden, hidden } from '@/lib/leave/requests'
@@ -29,12 +30,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
         asOf: sql<string>`to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
       }).from(payrollRuns).where(and(eq(payrollRuns.tenantId, tenantId), eq(payrollRuns.id, id.data)))
       if (!range) return hidden()
-      const pending = await tx.execute<{ count: number }>(sql`
-        SELECT count(DISTINCT id)::int AS count FROM leave_requests
-        WHERE tenant_id=${tenantId} AND state='pending' AND start_date<=${range.to} AND end_date>=${range.from}`)
       const facts = await readAttendanceFactsBatch(tx, session, scopeOf(session), range, 'recorded')
       return NextResponse.json({
-        pendingLeaveCount: pending.rows[0].count,
+        pendingLeaveCount: await pendingLeaveCount(tx, tenantId, range),
         pendingOvertimeCount: await pendingOvertimeCount(tx, tenantId, facts)
       })
     }, { readSnapshot: true })

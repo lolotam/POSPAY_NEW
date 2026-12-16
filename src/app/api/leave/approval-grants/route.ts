@@ -13,7 +13,7 @@ export async function GET(request: Request) {
     if (!parsed.success || params.size !== 1 || request.body || request.headers.has('transfer-encoding') ||
       Number(request.headers.get('content-length')) !== 0) return failure('INVALID_REQUEST', 400)
     return readGrant(tx, session, parsed.data.userId)
-  }))
+  }, { readSnapshot: true }))
 }
 
 export async function PUT(request: Request) {

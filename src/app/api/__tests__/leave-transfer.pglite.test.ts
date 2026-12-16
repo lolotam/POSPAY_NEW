@@ -51,7 +51,7 @@ test.each(['approve', 'reject'])('%s by new branch alone, fresh counts, cursor, 
   const key = randomUUID()
   expect((await decide(id, action, key)).status).toBe(200)
   expect((await decide(id, action, key)).headers.get('Idempotent-Replay')).toBe('true')
-  await refused(await decide(id, action === 'approve' ? 'reject' : 'approve', key), 404, 'LEAVE_UNAVAILABLE')
+  await refused(await decide(id, action === 'approve' ? 'reject' : 'approve', key), 422, 'IDEMPOTENCY_CONFLICT')
   const otherApprover = await a.person('manager', a.second)
   await f.grantPerson(otherApprover)
   login(f, otherApprover)
@@ -61,6 +61,9 @@ test.each(['approve', 'reject'])('%s by new branch alone, fresh counts, cursor, 
   expect((await pg.query('select metadata from activity_logs where entity_id=$1 and metadata ? \'decisionBranchId\'', [id])).rows)
     .toMatchObject([{ metadata: { branchId: a.branchId, decisionBranchId: a.second } }])
   expect((await pg.query('select * from leave_movements where request_id=$1', [id])).rows).toHaveLength(action === 'approve' ? 1 : 0)
+  await pg.query(`update idempotency_keys set status='in_progress',response_status=null,response_body=null
+    where tenant_id=$1 and scope='leave.decision.v1' and key=$2`, [a.tenantId, key])
+  await refused(await decide(id, action, key), 503, 'REQUEST_IN_PROGRESS')
   await transfer(f, user, a.shop)
   await refused(await decide(id, action, key), 404)
 })
@@ -118,6 +121,15 @@ test('only the original approver can read and cancel approved coverage after a m
   expect(await (await balances(request(undefined, undefined, '?year=2026&typeId=' + type))).json())
     .toMatchObject({ balances: [{ available: 5 }] })
 })
+
+import { publishNight } from '@/lib/leave/test-support/shifts'
+import { revision } from '@/lib/leave/test-support/leave-overtime'
+import { POST as overtimeDecision } from '../leave/overtime/[occurrenceId]/decision/route'
+import { GET as grant } from '../leave/approval-grants/route'
+import { GET as types } from '../leave/types/route'
+import { POST as preview } from '../my/leave/preview/route'
+import { GET as results } from '../attendance/results/route'
+import { GET as myResults } from '../my/attendance/results/route'
 
 test('request GET handlers start a read-only repeatable-read transaction', async () => {
   const { a } = f
@@ -206,4 +218,47 @@ test('queue and detail agree on ambiguous transfers and inactive membership', as
   await pg.query('update account_tenants set is_active=false where id=$1', [membershipId])
   expect(await list()).toMatchObject({ total: 0 })
   await refused(await detail(request(), path(id)), 404)
+})
+
+test('approval endpoints check authority before reading existing or unknown resources', async () => {
+  const { a } = f
+  const id = await pending(f, intent(f, await opening(f, a.member.id), '2026-12-22'), a.member.id)
+  const occurrenceId = await publishNight(f, '2026-12-24', a.member.id)
+  const actor = await a.person('manager', a.branchId)
+  login(f, actor)
+  const spy = jest.spyOn(await f.pool.connect(), 'query')
+  try {
+    for (const resource of [id, randomUUID()]) {
+      await refused(await detail(request(), path(resource)), 403, 'LEAVE_FORBIDDEN')
+      await refused(await decide(resource), 403, 'LEAVE_FORBIDDEN')
+    }
+    for (const resource of [occurrenceId, randomUUID()]) {
+      await refused(await overtimeDecision(request({ action: 'approve', sourceRevision: revision }),
+        { params: Promise.resolve({ occurrenceId: resource }) }), 403, 'LEAVE_FORBIDDEN')
+    }
+    expect(spy.mock.calls.map(([q]) => typeof q === 'string' ? q : q.text).join('\n'))
+      .not.toMatch(/from "(leave_requests|attendance_occurrences)"/i)
+  } finally { spy.mockRestore() }
+})
+
+test('grant, type, preview and both results readers use a read-only repeatable-read snapshot', async () => {
+  const { a } = f
+  const type = await opening(f)
+  const dates = '?from=2026-12-23&to=2026-12-24'
+  const spy = jest.spyOn(await f.pool.connect(), 'query')
+  try {
+    for (const [actor, read] of [
+      [a.owner, () => grant(request(undefined, undefined, '?userId=' + a.employee))],
+      [a.owner, () => types(request())],
+      [a.employee, () => preview(request(intent(f, type, '2026-12-24')))],
+      [a.owner, () => results(request(undefined, undefined, dates))],
+      [a.employee, () => myResults(request(undefined, undefined, dates))],
+    ] as const) {
+      login(f, actor)
+      spy.mockClear()
+      expect((await read()).status).toBe(200)
+      const [begin] = spy.mock.calls[0]
+      expect(typeof begin === 'string' ? begin : begin.text).toMatch(/isolation level repeatable read read only/i)
+    }
+  } finally { spy.mockRestore() }
 })

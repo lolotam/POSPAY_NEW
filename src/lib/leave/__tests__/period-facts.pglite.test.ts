@@ -1,7 +1,7 @@
 /** @jest-environment node */
 import { randomUUID } from 'node:crypto'
 import { leaveFixture, type LeaveFixture } from '@/lib/leave/test-support/leave-overtime'
-import { login, request, pending, intent, opening } from '@/lib/leave/test-support/routes'
+import { login, request, pending, intent, opening, refused, transfer } from '@/lib/leave/test-support/routes'
 jest.mock('server-only', () => ({}), { virtual: true })
 jest.mock('@/lib/auth', () => ({ authWithCompany: jest.fn() }))
 jest.mock('@/lib/db/pool', () => ({ getTenantPool: () => f.pool }))
@@ -16,7 +16,7 @@ import { POST as rosterPreview } from '@/app/api/attendance/roster/preview/route
 import { POST as roster } from '@/app/api/attendance/roster/route'
 import { GET as review } from '@/app/api/leave/period/route'
 import { controls } from '@/lib/attendance/test-support/attendance-controls'
-import { interval } from '@/lib/attendance/test-support/fixtures'
+import { evidence, interval } from '@/lib/attendance/test-support/fixtures'
 import { protect } from '../test-support/routes'
 import { decide } from '../test-support/decisions'
 import { publishNight } from '../test-support/shifts'
@@ -103,6 +103,7 @@ test('covered dates, unresolved evidence, clear absence and released standalone 
   { disposition: 'covered', units: 1 }, { occurrenceId: null, disposition: 'covered', units: 1, scheduledUs: null }])
   expect(first.totals).toMatchObject({ units: 2, possibleAbsences: 1, approvedMinutes: 0 })
   expect((await decide(id, 'cancel')).status).toBe(200)
+  expect((await read()).rows).toHaveLength(2)
   const next = await read(undefined, undefined, first.rows)
   expect(next.totals).toMatchObject({ units: 0, possibleAbsences: 2 })
   expect(next.rows[1].previousRevision).toBe(first.rows[1].revision)
@@ -116,6 +117,7 @@ test('cancelling a shift retains its identity with no contribution and no absenc
   const body = { action: 'cancel', occurrenceId, branchId: f.a.branchId }
   const plan = await (await rosterPreview(request(body))).json()
   expect((await roster(request({ ...body, previewRevision: plan.previewRevision }))).status).toBe(200)
+  expect((await read(day, day)).rows).toEqual([])
   const after = await read(day, day, before.rows)
   expect(after.rows).toMatchObject([{
     occurrenceId, tombstone: true, scheduledUs: '0', units: 0, approvedMinutes: 0,
@@ -143,6 +145,83 @@ test('a released standalone identity becomes a tombstone alongside its replaceme
   ]))
   expect((await read(day, day)).rows).toMatchObject([{ occurrenceId }])
 })
+
+test('cross-branch pending day suppresses absence and blocks overtime without exposing leave identifiers', async () => {
+  const { a, pg } = f
+  const userId = await a.person('cashier', a.branchId, 'active')
+  const day = '2026-12-25'
+  await f.setTime('2026-12-20T12:00:00Z')
+  const type = await opening(f, userId)
+  const id = await pending(f, intent(f, type, day), userId)
+  await transfer(f, userId, a.second)
+  const occurrenceId = await publishNight(f, day, userId, a.second)
+  await f.setTime('2026-12-27T12:00:00Z')
+  const period = (branchId?: string) => readPayrollPeriod(a.session(a.owner), { userId, from: day, to: day, branchId })
+  const missing = await period()
+  expect(missing.rows).toHaveLength(1)
+  expect(missing.rows[0]).toMatchObject({ occurrenceId, pending: true, disposition: 'unresolved' })
+  expect(missing.totals.possibleAbsences).toBe(0)
+  await workShift(occurrenceId, 1200)
+  const narrow = await period(a.second)
+  expect(narrow.rows).toMatchObject([{ occurrenceId, state: 'complete', workedMinutes: 380, pending: true,
+    leave: null, proposedMinutes: null }])
+  for (const secret of [id, type, a.branchId]) expect(JSON.stringify(narrow)).not.toContain(secret)
+  login(f, a.owner)
+  const sourceRevision = narrow.rows[0].sourceRevision
+  const approve = () => POST(request({ action: 'approve', sourceRevision }), { params: Promise.resolve({ occurrenceId }) })
+  await refused(await approve(), 409, 'SOURCE_CHANGED')
+  expect((await pg.query('select id from overtime_decisions where occurrence_id=$1', [occurrenceId])).rows).toEqual([])
+  expect((await decide(id, 'reject')).status).toBe(200)
+  expect((await period(a.second)).rows).toMatchObject([{ sourceRevision, pending: false, proposedMinutes: 20 }])
+  expect((await approve()).status).toBe(200)
+})
+
+test('approved leave links a same-day unmatched visit only within the visible branches', async () => {
+  const { a, pg } = f
+  const userId = await a.person('cashier', a.branchId, 'active')
+  const day = '2026-12-11'
+  await f.setTime('2026-12-13T20:30:00Z')
+  const id = await pending(f, intent(f, await opening(f, userId), day), userId)
+  login(f, a.owner)
+  expect((await decide(id)).status).toBe(200)
+  await transfer(f, userId, a.second)
+  const branch = { ...a, employee: userId, branchId: a.second }
+  const visit = await interval(pg, branch, true)
+  await evidence(pg, branch, visit, false)
+  await evidence(pg, branch, visit, true)
+  const period = (branchId?: string) => readPayrollPeriod(a.session(a.owner), { userId, from: day, to: day, branchId })
+  const all = await period()
+  expect(all.rows).toMatchObject([{ workedOnLeave: true, unresolvedVisitIds: [all.unresolved[0].id] }])
+  expect(all.unresolved).toMatchObject([{ workedOnLeave: true, leave: null }])
+  const origin = await period(a.branchId)
+  expect(origin.rows).toMatchObject([{ workedOnLeave: false, unresolvedVisitIds: [] }])
+  const destination = await period(a.second)
+  expect(destination.unresolved).toMatchObject([{ workedOnLeave: true, leave: null }])
+  expect(JSON.stringify(destination)).not.toContain(id)
+})
+
+test('period totals sum the whole minutes shown on each shift', async () => {
+  const { a } = f
+  const userId = await a.person('cashier', a.branchId, 'active')
+  await f.setTime('2026-12-20T12:00:00Z')
+  await workShift(await publishNight(f, '2026-12-23', userId), 40)
+  await workShift(await publishNight(f, '2026-12-24', userId), 35)
+  await f.setTime('2026-12-27T12:00:00Z')
+  const result = await readPayrollPeriod(a.session(a.owner), { userId, from: '2026-12-23', to: '2026-12-24' })
+  expect(result.rows.map(row => row.workedMinutes)).toEqual([360, 360])
+  expect(result.totals).toMatchObject({ workedMinutes: 720, scheduledMinutes: 720 })
+})
+
+async function workShift(occurrenceId: string, seconds: number) {
+  await f.pg.query(`insert into attendance_past_corrections
+    (tenant_id,user_id,branch_id,recorded_by,recorded_at,kind,reason,before_results,after_results,
+      start_at,start_timezone,start_local_date,start_local_time,start_offset_minutes,
+      end_at,end_timezone,end_local_date,end_local_time,end_offset_minutes)
+    select tenant_id,user_id,branch_id,published_by,ends_at + interval '1 hour','visit','Test','[]','[]',
+      starts_at,time_zone,working_date,start_time,start_offset_minutes,
+      ends_at + make_interval(secs => $2),time_zone,end_date,end_time + make_interval(secs => $2),end_offset_minutes
+    from attendance_occurrences where id=$1`, [occurrenceId, seconds])
+}
 
 test('unpaid leave-only day retains worked conflict after transfer and deactivation in original scope only', async () => {
   const { a, pg } = f

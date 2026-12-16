@@ -16,6 +16,45 @@ import { failWrite } from '@/lib/attendance/test-support/attendance-controls'
 import { protect, request } from '@/lib/leave/test-support/routes'
 import { GET as balances } from '../my/leave/balances/route'
 
+import { PUT as defineShift } from '../attendance/shifts/route'
+import { POST as previewRoster } from '../attendance/roster/preview/route'
+import { POST as publishRoster } from '../attendance/roster/route'
+
+test('a visit ending at the next month shift start does not protect that leave day', async () => {
+  const { a, pg } = f
+  const user = await a.person('cashier', a.branchId, 'active')
+  await f.setTime('2026-11-29T12:00:00Z')
+  const type = await opening(f, user)
+  const shift = async (date: string, startTime: string, endTime: string) => {
+    login(f, a.owner)
+    const def = await defineShift(request({ branchId: a.branchId, name: date, startTime, endTime, retired: false, expectedVersion: 0 }))
+    expect(def.status).toBe(200)
+    const { definitionId } = await def.json()
+    const body = { action: 'publish', definitionId, definitionVersion: 1, date, userIds: [user], branchId: a.branchId }
+    const plan = await previewRoster(request(body))
+    expect(plan.status).toBe(200)
+    const publish = await publishRoster(request({ ...body, previewRevision: (await plan.json()).previewRevision }))
+    expect(publish.status).toBe(200)
+  }
+  await pg.query('insert into attendance_policies(tenant_id,updated_by,version,grace_minutes) values ($1,$2,1,0) on conflict do nothing',
+    [a.tenantId, a.owner])
+  await shift('2026-11-30', '22:00', '06:00')
+  const day = '2026-12-01'
+  await shift(day, '06:00', '14:00')
+  await pg.query(`insert into attendance_records
+    (tenant_id,user_id,branch_id,clock_in_at,clock_in_timezone,clock_in_local_date,clock_in_local_time,clock_in_offset_minutes,
+      clock_out_at,clock_out_timezone,clock_out_local_date,clock_out_local_time,clock_out_offset_minutes)
+    select tenant_id,user_id,branch_id,starts_at,time_zone,working_date,start_time,start_offset_minutes,
+      ends_at,time_zone,end_date,end_time,end_offset_minutes
+    from attendance_occurrences where tenant_id=$1 and user_id=$2 and working_date='2026-11-30'`, [a.tenantId, user])
+  await f.setTime('2026-12-02T12:00:00Z')
+  await protect(f, 11, 2026, [user])
+  const id = await pending(f, intent(f, type, day), user)
+  login(f, a.owner)
+  expect((await decide(id)).status).toBe(200)
+  expect((await decide(id, 'cancel')).status).toBe(200)
+})
+
 test('prior year credit once, exact audit and no change to entered carryover', async () => {
   const { a, pg } = f
   await f.setTime('2025-12-28T12:00:00Z')

@@ -13,13 +13,13 @@ beforeAll(async () => {
 }, 120000)
 afterAll(async () => { await f?.pg.close() })
 import { interval, evidence } from '@/lib/attendance/test-support/fixtures'
-import { path, refused, transfer } from '@/lib/leave/test-support/routes'
+import { path, protect, refused, transfer } from '@/lib/leave/test-support/routes'
 import { controls, gate } from '@/lib/attendance/test-support/attendance-controls'
 import { GET } from '../payroll-runs/[id]/pending-items/route'
-async function run(month: number) {
+async function run(month: number, year = 2026) {
   const id = randomUUID()
-  await f.pg.query('insert into payroll_runs(tenant_id,id,run_no,payroll_year,payroll_month) values ($1,$2,$3,2026,$4)',
-    [f.a.tenantId, id, randomUUID(), month])
+  await f.pg.query('insert into payroll_runs(tenant_id,id,run_no,payroll_year,payroll_month) values ($1,$2,$3,$5,$4)',
+    [f.a.tenantId, id, randomUUID(), month, year])
   return id
 }
 const get = (id: string) => GET(request(), path(id))
@@ -69,4 +69,31 @@ test('distinct requests, eligible proposals by start month, blocked and no-shift
   await f.setTime('2026-12-14T12:00:00Z')
   expect(await (await get(dec)).json()).toEqual({ pendingLeaveCount: 1, pendingOvertimeCount: 0 })
   expect((await pg.query('select status from payroll_runs where id=$1', [nov])).rows).toEqual([{ status: 'draft' }])
+})
+
+test('leave warning only counts eligible routable employees outside protected months, including the payroll actor', async () => {
+  const { a, pg } = f
+  const id = await run(1, 2027)
+  await f.setTime('2026-12-28T12:00:00Z')
+  const payrollActor = await a.person('cashier', 'company', 'active')
+  const add = async (user: typeof a.employee) => pending(f, intent(f, await opening(f, user, 2027), '2027-01-06'), user)
+  await add(payrollActor)
+  const inactive = await a.linked()
+  await add(inactive.id)
+  await pg.query('update account_tenants set is_active=false where id=$1', [inactive.membershipId])
+  const terminated = await a.person('cashier', a.branchId, 'active')
+  await add(terminated)
+  await pg.query("update employee_profiles set employment_status='terminated' where user_id=$1", [terminated])
+  const disabled = await a.person('cashier', a.branchId, 'active')
+  await add(disabled)
+  await pg.query('update users set is_active=false where id=$1', [disabled])
+  const unroutable = await a.person('cashier', a.branchId, 'active')
+  await add(unroutable)
+  await transfer(f, unroutable, a.shop)
+  await pg.query('update branches set is_active=false where id=$1', [a.shop])
+  const protectedUser = await a.person('cashier', a.branchId, 'active')
+  await add(protectedUser)
+  await protect(f, 1, 2027, [protectedUser])
+  login(f, payrollActor)
+  expect(await (await get(id)).json()).toEqual({ pendingLeaveCount: 1, pendingOvertimeCount: 0 })
 })

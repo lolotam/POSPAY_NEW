@@ -8,6 +8,6 @@ export async function POST(request: Request) {
   return leaveResponse(async session => {
     const parsed = previewSchema.safeParse(await jsonBody(request))
     if (!parsed.success) return invalid(parsed.error)
-    return withTenantTransaction(session, tx => previewLeave(tx, session, scopeOf(session), parsed.data))
+    return withTenantTransaction(session, tx => previewLeave(tx, session, scopeOf(session), parsed.data), { readSnapshot: true })
   })
 }

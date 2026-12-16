@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { and, eq, gte, isNull, lte, sql } from 'drizzle-orm'
+import { and, eq, gte, isNull, lte, ne, sql, type SQL } from 'drizzle-orm'
 import { covers, resolveActor } from '@/lib/attendance/access'
 import { eligibleBranches } from '@/lib/attendance/history'
 import type { readAttendanceFacts } from '@/lib/attendance/results'
@@ -82,17 +82,12 @@ export async function requestQueue(tx: TenantDb, session: TenantSessionContext, 
   // Resolve each subject across all enabled assignments before intersecting with
   // the approver. A scoped manager cannot turn an ambiguous transfer into a match.
   const enabled = await eligibleBranches(tx, tenantId, { mode: 'company' })
-  const destinations = await queueDestinations(tx, tenantId, authority.actor.id, query,
-    enabled.map(b => b.id))
+  const destinations = await queueDestinations(tx, tenantId, query, enabled.map(b => b.id), authority.actor.id)
   const visible = new Set(authority.branches.map(b => b.id))
   const allowed = []
   for (const { row, employeeName, assigned } of destinations) {
-    let branch = row.branchId
-    if (row.state === 'pending' && !assigned.includes(branch)) {
-      if (assigned.length !== 1) continue
-      branch = assigned[0]
-    }
-    if (!visible.has(branch) || (query.branchId && branch !== query.branchId)) continue
+    const branch = routedBranch(row, assigned)
+    if (!branch || !visible.has(branch) || (query.branchId && branch !== query.branchId)) continue
     allowed.push({ id: row.id, row, employeeName, branch })
   }
   const page = paginate(allowed, tenantId, authority.actor.id, 'leave.queue', query)
@@ -103,6 +98,7 @@ export async function requestQueue(tx: TenantDb, session: TenantSessionContext, 
 }
 
 export async function requestDetail(tx: TenantDb, session: TenantSessionContext, scope: BranchScope, id: string) {
+  if (!await approverBranches(tx, session, scope)) return forbidden()
   const [match] = await candidates(tx, session.user.tenantId).where(matchRequest(session.user.tenantId, id))
   if (!match) return hidden()
   const { row, employeeName } = match
@@ -112,6 +108,7 @@ export async function requestDetail(tx: TenantDb, session: TenantSessionContext,
 }
 
 export async function decideLeave(tx: TenantDb, session: TenantSessionContext, scope: BranchScope, id: string, input: Decision, key: string) {
+  if (!await approverBranches(tx, session, scope)) return forbidden()
   const { tenantId } = session.user
   const where = matchRequest(tenantId, id)
   const [row] = await tx.select().from(requests).where(where)
@@ -126,17 +123,21 @@ export async function decideLeave(tx: TenantDb, session: TenantSessionContext, s
   const initial = await leaveAccess(tx, session, target)
   const hasInitialAccess = initial && covers(scope, initial.decisionBranchId)
   if (action !== 'cancel' && row.state !== 'pending') {
-    // A transferred approver can replay their own completed decision in its recorded decision branch.
-    const replay = hasInitialAccess &&
-      (await tx.select({ key: idempotencyKeys.key }).from(idempotencyKeys).where(and(
+    // A transferred approver can reuse their own receipt in its recorded decision branch.
+    const [receipt] = hasInitialAccess
+      ? await tx.select({ requestHash: idempotencyKeys.requestHash, status: idempotencyKeys.status }).from(idempotencyKeys).where(and(
         eq(idempotencyKeys.tenantId, tenantId), eq(idempotencyKeys.scope, operation), eq(idempotencyKeys.key, key),
-        eq(idempotencyKeys.status, 'done'), eq(idempotencyKeys.resourceId, id),
+        eq(idempotencyKeys.resourceId, id),
         eq(idempotencyKeys.branchId, initial.decisionBranchId), eq(idempotencyKeys.userId, initial.actor.id),
         initial.actor.membershipId === null ? isNull(idempotencyKeys.membershipId) :
           eq(idempotencyKeys.membershipId, initial.actor.membershipId),
-        eq(idempotencyKeys.requestHash, hashRequest(operation, { ...resources, userId, branchId }, input))
-      )).limit(1)).length > 0
-    if (!replay) {
+      )).limit(1) : []
+    if (receipt) {
+      if (receipt.requestHash !== hashRequest(operation, { ...resources, userId, branchId }, input))
+        return failure('IDEMPOTENCY_CONFLICT', 422)
+      if (receipt.status === 'in_progress') return failure('REQUEST_IN_PROGRESS', 503)
+    }
+    if (receipt?.status !== 'done') {
       if (!await hasOriginalAccess()) return hidden()
       if (!hasInitialAccess) return stale()
     }
@@ -218,9 +219,27 @@ export async function decideLeave(tx: TenantDb, session: TenantSessionContext, s
   return await approverBranches(tx, session, scope) ? hidden() : forbidden()
 }
 
+function routedBranch(row: LeaveRow, assigned: string[]) {
+  if (row.state !== 'pending' || assigned.includes(row.branchId)) return row.branchId
+  return assigned.length === 1 ? assigned[0] : null
+}
+
+export async function pendingLeaveCount(tx: TenantDb, tenantId: string, range: Pick<QueueQuery, 'from' | 'to'>) {
+  const enabled = await eligibleBranches(tx, tenantId, { mode: 'company' })
+  const destinations = await queueDestinations(tx, tenantId, { ...range, state: 'pending' }, enabled.map(b => b.id), undefined,
+    sql`NOT EXISTS (
+      SELECT 1 FROM salary_slips s
+      JOIN payroll_runs r ON r.tenant_id=s.tenant_id AND r.id=s.payroll_run_id
+      WHERE s.tenant_id=${tenantId} AND s.user_id=${requests.userId} AND r.status IN ('processing','completed')
+        AND r.payroll_year*100+r.payroll_month=to_char(${range.from}::date,'YYYYMM')::int
+    )`)
+  return destinations.filter(({ row, assigned }) => routedBranch(row, assigned)).length
+}
+
 // Mirror eligibleEmployee and loadBranchScope in one set query. EXISTS keeps
 // overlapping activity and branch grants from duplicating queue entries.
-function queueDestinations(tx: TenantDb, tenantId: string, actorId: string, query: QueueQuery, enabled: string[]) {
+function queueDestinations(tx: TenantDb, tenantId: string, query: Pick<QueueQuery, 'from' | 'to' | 'state' | 'userId'>,
+  enabled: string[], actorId?: string, extra?: SQL) {
   const assigned = sql<string[]>`ARRAY(
     SELECT b.id FROM branches b
     WHERE b.tenant_id=${tenantId} AND b.id=ANY(${sql.param(enabled)}::uuid[])
@@ -230,7 +249,7 @@ function queueDestinations(tx: TenantDb, tenantId: string, actorId: string, quer
   )`
   return tx.select({ row: requests, employeeName: users.fullName, assigned }).from(users)
     .innerJoin(requests, and(eq(requests.tenantId, tenantId), eq(requests.userId, users.id)))
-    .where(and(eq(users.tenantId, tenantId), eq(users.isActive, true), sql`${users.id} <> ${actorId}`,
+    .where(and(eq(users.tenantId, tenantId), eq(users.isActive, true), actorId ? ne(users.id, actorId) : undefined,
       sql`EXISTS (SELECT 1 FROM employee_profiles p WHERE p.tenant_id=${tenantId}
         AND p.user_id=${users.id} AND p.employment_status='active')`,
       sql`(${users.accountId} IS NULL OR (
@@ -239,6 +258,6 @@ function queueDestinations(tx: TenantDb, tenantId: string, actorId: string, quer
           WHERE m.tenant_id=${tenantId} AND m.account_id=${users.accountId})))`,
       lte(requests.startDate, query.to), gte(requests.endDate, query.from),
       query.userId ? eq(requests.userId, query.userId) : undefined,
-      query.state ? eq(requests.state, query.state) : undefined))
+      query.state ? eq(requests.state, query.state) : undefined, extra))
     .orderBy(requests.startDate, requests.id)
 }

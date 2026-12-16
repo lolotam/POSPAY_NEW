@@ -20,6 +20,7 @@ type Claim = {
   requestId: string; version: number; typeId: string; paid: boolean
   state: 'pending' | 'approved' | 'rejected' | 'withdrawn' | 'cancelled'; events: OvertimeEvent[]
 }
+type ActiveDay = { workingDate: string; state: 'pending' | 'approved' }
 export type Reference = { id: string; revision: string }
 type Audience = 'review' | 'payroll'
 
@@ -56,7 +57,9 @@ export async function periodOptions(tx: TenantDb, session: TenantSessionContext)
 async function evidence(tx: TenantDb, tenantId: string, ids: string[], query: PeriodQuery, facts: Fact[]) {
   const { from, to, userId } = query
   const scope = sql.param(ids)
-  const result = await tx.execute<{ profile: string; claims: Claim[]; tips: (Tip & { occurrenceId: string; protected: boolean })[] }>(sql`
+  const result = await tx.execute<{
+    profile: string; claims: Claim[]; activeDays: ActiveDay[]; tips: (Tip & { occurrenceId: string; protected: boolean })[]
+  }>(sql`
     WITH claims AS (
       SELECT d.id,d.branch_id AS "branchId",d.day::text AS "workingDate",r.time_zone AS zone,d.active,
         r.id AS "requestId",r.version,d.binding_revision AS "bindingRevision",r.type_id AS "typeId",r.paid,r.state,
@@ -69,6 +72,13 @@ async function evidence(tx: TenantDb, tenantId: string, ids: string[], query: Pe
       WHERE d.tenant_id=${tenantId} AND d.user_id=${userId} AND d.branch_id=ANY(${scope}::uuid[])
         AND d.day BETWEEN ${from} AND ${to}
       GROUP BY d.id,d.branch_id,d.day,d.active,d.binding_revision,r.id,r.time_zone,r.version,r.type_id,r.paid,r.state
+    ), active_days AS (
+      SELECT d.day::text AS "workingDate",r.state
+      FROM leave_dates d
+      JOIN leave_requests r ON r.tenant_id=d.tenant_id AND r.id=d.request_id
+        AND r.user_id=d.user_id AND r.branch_id=d.branch_id
+      WHERE d.tenant_id=${tenantId} AND d.user_id=${userId} AND d.day BETWEEN ${from} AND ${to}
+        AND d.active AND r.state IN ('pending','approved')
     ), tips AS (
       SELECT o.id,o.occurrence_id AS "occurrenceId",o.source_revision AS revision,
         o.decision AS state,o.approved_minutes AS minutes, ${linkedPayroll(tenantId)} AS protected
@@ -81,6 +91,7 @@ async function evidence(tx: TenantDb, tenantId: string, ids: string[], query: Pe
     )
     SELECT p.id AS profile,
       coalesce((SELECT json_agg(c ORDER BY c.id) FROM claims c),'[]') AS claims,
+      coalesce((SELECT json_agg(d ORDER BY d."workingDate") FROM active_days d),'[]') AS "activeDays",
       coalesce((SELECT json_agg(t ORDER BY t.id) FROM tips t),'[]') AS tips
     FROM users u JOIN employee_profiles p ON p.tenant_id=u.tenant_id AND p.user_id=u.id
     WHERE u.tenant_id=${tenantId} AND u.id=${userId}
@@ -93,16 +104,19 @@ async function evidence(tx: TenantDb, tenantId: string, ids: string[], query: Pe
 const dayKey = (row: { branchId: string; workingDate: string }) => row.branchId + '/' + row.workingDate
 const minutes = (us: string | null) => us === null ? null : Number(BigInt(us) / BigInt(60000000))
 
-function totalMinutes(rows: Pick<Fact, 'workedUs' | 'scheduledUs'>[], field: 'workedUs' | 'scheduledUs') {
-  const values = rows.flatMap(row => row[field] === null ? [] : [BigInt(row[field])])
+type MinuteField = 'workedMinutes' | 'scheduledMinutes'
+function totalMinutes(rows: Record<MinuteField, number | null>[], field: MinuteField) {
+  const values = rows.flatMap(row => row[field] === null ? [] : [row[field]])
   if (rows.length && !values.length) return null
-  return minutes(String(values.reduce((sum, value) => sum + value, BigInt(0))))
+  return values.reduce((sum, value) => sum + value, 0)
 }
 
 function reconcile(tenantId: string, userId: string, facts: Fact[], data: NonNullable<Awaited<ReturnType<typeof evidence>>>,
   asOf: string, previous: Reference[]) {
   const known = new Map(previous.map(p => [p.id, p.revision]))
   const days = new Map<string, Claim[]>()
+  const activeDays = new Map(data.activeDays.map(day => [day.workingDate, day.state]))
+  const scopedActiveClaims = new Map(data.claims.filter(claim => claim.active).map(claim => [claim.workingDate, claim]))
   for (const claim of data.claims) {
     const key = dayKey(claim)
     days.set(key, [...days.get(key) ?? [], claim])
@@ -110,7 +124,7 @@ function reconcile(tenantId: string, userId: string, facts: Fact[], data: NonNul
   const unmatched = new Map<string, Fact[]>()
   for (const fact of facts) {
     if (fact.occurrenceId) continue
-    const key = dayKey(fact)
+    const key = fact.workingDate
     unmatched.set(key, [...unmatched.get(key) ?? [], fact])
   }
   const today = new Map<string, string>()
@@ -120,9 +134,11 @@ function reconcile(tenantId: string, userId: string, facts: Fact[], data: NonNul
     const occurrenceId = fact?.occurrenceId ?? null
     const tombstone = fact ? fact.state === 'cancelled' : !standalone!.active
     const claims = standalone ? [standalone] : occurrenceId && !tombstone ? days.get(dayKey(fact!)) ?? [] : []
-    const claim = standalone ?? claims.find(c => c.active)
-    const pending = !!claim?.active && claim.state === 'pending'
-    const covered = !!claim?.active && claim.state === 'approved'
+    const claim = standalone ?? (occurrenceId && !tombstone ? scopedActiveClaims.get(workingDate) : undefined)
+    const dayState = tombstone ? null : activeDays.get(workingDate)
+    const pending = dayState === 'pending'
+    const covered = dayState === 'approved'
+    const coveredDate = covered && !!(occurrenceId || standalone)
     const sourceRevision = fact && occurrenceId ? overtimeDigest(fact.revision, claims.flatMap(c => c.events)) : null
     const tips = occurrenceId ? data.tips.filter(t => t.occurrenceId === occurrenceId) : []
     const tip = tips.find(t => t.revision === sourceRevision)
@@ -134,16 +150,18 @@ function reconcile(tenantId: string, userId: string, facts: Fact[], data: NonNul
         : tips.length ? 'superseded' : null
     const visits = fact?.visits ?? []
     // Keep unmatched visits separate, but carry their conflict and revision to the covered date.
-    const related = standalone?.active ? unmatched.get(dayKey(standalone)) ?? [] : []
-    const unresolvedVisitIds = fact?.unresolvedVisitIds ?? related.map(v => v.id)
+    const related = standalone?.active || (occurrenceId && covered) ? unmatched.get(workingDate) ?? [] : []
+    const unresolvedVisitIds = [...new Set([...(fact?.unresolvedVisitIds ?? []), ...related.map(v => v.id)])]
     const workedOnLeave = covered && (visits.length > 0 || unresolvedVisitIds.length > 0)
     const conflict = workedOnLeave || fact?.state === 'review' || unresolvedVisitIds.length > 0
-    const disposition = tombstone ? 'removed' : covered ? 'covered' : pending || conflict ? 'unresolved'
+    const disposition = tombstone ? 'removed' : coveredDate ? 'covered' : pending || conflict ? 'unresolved'
       : fact?.state === 'complete' ? 'worked' : fact?.state === 'missing' ? 'possible_absence' : 'unresolved'
     if (!today.has(zone)) today.set(zone, new Intl.DateTimeFormat('sv-SE', { timeZone: zone }).format(new Date(asOf)))
     const provisional = !tombstone && (workingDate >= today.get(zone)! ||
       fact?.state === 'in_progress' || fact?.state === 'incomplete' || fact?.state === 'upcoming')
-    const revision = hash([tenantId, userId, data.profile, branchId, id, workingDate, fact?.revision, claims, tips, provisional, related.map(v => v.revision)])
+    const visibleClaims = claim && !claims.includes(claim) ? [...claims, claim] : claims
+    const revision = hash([tenantId, userId, data.profile, branchId, id, workingDate, fact?.revision,
+      visibleClaims, tips, provisional, related.map(v => v.revision), ...(dayState && !claim ? [dayState] : [])])
     const leave = claim ? {
       requestId: claim.requestId, version: claim.version, typeId: claim.typeId,
       paid: claim.paid, state: claim.state, dateId: claim.id
@@ -158,15 +176,15 @@ function reconcile(tenantId: string, userId: string, facts: Fact[], data: NonNul
       lateMinutes: fact?.lateMinutes ?? null, earlyMinutes: fact?.earlyMinutes ?? null,
       complete: fact?.state === 'complete', corrected: fact?.corrected ?? false,
       visits, unresolvedVisitIds, disposition, pending, conflict, provisional,
-      leave, units: covered ? 1 : 0, workedOnLeave, sourceRevision, decisionId: tip?.id ?? null,
+      leave, units: coveredDate ? 1 : 0, workedOnLeave, sourceRevision, decisionId: tip?.id ?? null,
       overtimeStatus, proposedMinutes, approvedMinutes,
     } as const
   }
-  const matched = new Set(facts.filter(f => f.occurrenceId && f.state !== 'cancelled').map(dayKey))
-  const rows = facts.map(f => project(f))
+  const matched = new Set(facts.filter(f => f.occurrenceId && f.state !== 'cancelled').map(f => f.workingDate))
+  const rows = facts.filter(f => f.state !== 'cancelled' || known.has(f.id)).map(f => project(f))
   for (const claim of data.claims) {
     // A newly scheduled date replaces an earlier standalone identity only for readers who saw it.
-    if (matched.has(dayKey(claim)) && (claim.active || !known.has('leave-date:' + claim.id))) continue
+    if (claim.active ? matched.has(claim.workingDate) : !known.has('leave-date:' + claim.id)) continue
     rows.push(project(null, claim))
   }
   return rows.sort((a, b) => a.workingDate.localeCompare(b.workingDate) || a.branchId.localeCompare(b.branchId) ||
@@ -217,8 +235,8 @@ export async function readPeriodFacts(tx: TenantDb, session: TenantSessionContex
     units: all.reduce((n, r) => n + r.units, 0),
     possibleAbsences: current.filter(r => r.disposition === 'possible_absence').length,
     approvedMinutes: current.reduce((n, r) => n + r.approvedMinutes, 0),
-    workedMinutes: totalMinutes(current, 'workedUs'),
-    scheduledMinutes: totalMinutes(current, 'scheduledUs'),
+    workedMinutes: totalMinutes(current, 'workedMinutes'),
+    scheduledMinutes: totalMinutes(current, 'scheduledMinutes'),
   }
   return {
     asOf, aggregateZone, totals, nextCursor, rows: page.filter(r => r.occurrenceId || r.leave),

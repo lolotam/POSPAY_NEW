@@ -10,7 +10,7 @@ export async function GET(request: Request) {
     requireCompanyScreen(scopeOf(session))
     const parsed = page.safeParse(queryInput(request))
     return parsed.success ? catalogue(tx, session, parsed.data) : Promise.resolve(invalid(parsed.error))
-  }))
+  }, { readSnapshot: true }))
 }
 
 export async function POST(request: Request) {

@@ -112,6 +112,7 @@ export async function coverageRanges(tx: TenantDb, c: Coverage, roster: Awaited<
       OR EXISTS (SELECT 1 FROM attendance_occurrences o
         WHERE o.tenant_id=${c.tenantId} AND o.user_id=${c.userId} AND o.branch_id=${c.branchId}
           AND o.id=ANY(${sql.param(roster.occurrences.map(o => o.id))}::uuid[])
-          AND v.arrival<o.ends_at AND coalesce(v.departure,clock_timestamp())>=o.starts_at))`)
+          AND v.arrival<o.ends_at
+          AND (coalesce(v.departure,clock_timestamp())>o.starts_at OR v.arrival=o.starts_at)))`)
   return affectedRanges([rangeOf(c)], roster.occurrences, [...endpoints, ...rows.map(r => r.day)])
 }

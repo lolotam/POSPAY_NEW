@@ -38,12 +38,12 @@ async function evidence(tx: TenantDb, tenantId: string, facts: Fact[]) {
       SELECT coalesce(json_agg(json_build_array(
           e.request_id, e.request_version, e.state, e.id
         ) ORDER BY e.request_id, e.request_version, e.id)
-        FILTER (WHERE e.state IN ('approved','cancelled')), '[]') AS events,
+        FILTER (WHERE d.branch_id=k.branch AND e.state IN ('approved','cancelled')), '[]') AS events,
         coalesce(bool_or(d.active AND r.state='pending'),false) AS pending,
         coalesce(bool_or(d.active AND r.state='approved'),false) AS covered
       FROM leave_dates d JOIN leave_requests r ON r.tenant_id=d.tenant_id AND r.id=d.request_id
       JOIN leave_events e ON e.tenant_id=d.tenant_id AND e.request_id=d.request_id
-      WHERE d.tenant_id=${tenantId} AND d.user_id=k.employee AND d.branch_id=k.branch AND d.day=k.day
+      WHERE d.tenant_id=${tenantId} AND d.user_id=k.employee AND d.day=k.day
     ) claims CROSS JOIN LATERAL (
       SELECT coalesce(json_agg(json_build_object('id',o.id,'revision',o.source_revision,
         'state',o.decision,'minutes',o.approved_minutes) ORDER BY o.id),'[]') AS tips
@@ -67,6 +67,7 @@ export async function overtimeSource(tx: TenantDb, fact: Fact) {
 
 export async function decideOvertime(tx: TenantDb, session: TenantSessionContext, scope: BranchScope,
   occurrenceId: string, input: OvertimeDecision, key: string) {
+  if (!await approverBranches(tx, session, scope)) return forbidden()
   const { tenantId } = session.user
   const [shift] = await tx.select({ userId: shifts.userId, branchId: shifts.branchId,
     workingDate: shifts.workingDate, endDate: shifts.endDate }).from(shifts)
