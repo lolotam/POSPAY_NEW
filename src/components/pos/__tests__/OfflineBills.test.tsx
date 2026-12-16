@@ -1,4 +1,5 @@
-import {render,screen,fireEvent,waitFor} from '@testing-library/react'
+import {renderWithIntl} from '@/test-utils/intl'
+import {screen,fireEvent,waitFor} from '@testing-library/react'
 import {OfflineBills} from '../OfflineBills'
 it.each([
  ['line.update',2,'0.500','10.00',true,'− Tea'],
@@ -11,7 +12,7 @@ it.each([
  const bill={clientOrderId:'order',orderType:'takeaway' as const,localRevision:0,discountType:'fixed' as const,
    discountAmount,discountValue:discountAmount,items:quantity===1?[line,{...line,id:'other',itemId:'b'}]:[line]}
  const data={currency:'KWD',menu:[{id:'a',name:'Tea',price:'2.500'}],links:[],tables:[],bills:[bill],allowDiscountChange,maxDiscountPercent}
- render(<OfflineBills locale="en" data={data} save={save}/>)
+ renderWithIntl(<OfflineBills locale="en" data={data} save={save}/>)
  fireEvent.click(screen.getByText('Bill 1'))
  fireEvent.click(screen.getByText(label))
  expect(save).not.toHaveBeenCalled()
@@ -22,7 +23,7 @@ it.each([
 it('keeps accepted bills through deliberate switching and preserves the previous total after failed storage',async()=>{
  const save=jest.fn(async(b)=>({...b,localRevision:b.localRevision+1}))
  const data={currency:'KWD',menu:[{id:'a',name:'Dinner',price:'4.750'},{id:'b',name:'Tea',price:'0.250'}],links:[],tables:[],bills:[]}
- const page=render(<OfflineBills locale="en" data={data} save={save}/>)
+ const page=renderWithIntl(<OfflineBills locale="en" data={data} save={save}/>)
  const tap=async(label:string)=>{fireEvent.click(screen.getByText(label));await waitFor(()=>expect(screen.getByText('Dinner').closest('button')).not.toBeDisabled())}
  expect(screen.getByText(/Stock and tables/)).toBeVisible()
  for(const label of ['Delivery','Takeaway','Dine in'])await tap(label)
@@ -41,7 +42,7 @@ it('keeps accepted bills through deliberate switching and preserves the previous
  await tap('Bill 1')
  expect(screen.getByText(/4.750 KWD/)).toBeVisible()
  page.unmount()
- render(<OfflineBills locale="en" data={{...data,bills:[last]}} save={save}/>)
+ renderWithIntl(<OfflineBills locale="en" data={{...data,bills:[last]}} save={save}/>)
  await tap('Bill 1')
  save.mockRejectedValueOnce(Error('quota'))
  await tap('Tea')
@@ -55,7 +56,7 @@ it('uses the prepared choices without fetching or accepting changes during a pen
  const save=jest.fn(async b=>{await new Promise<void>(resolve=>{finish=resolve});return b})
  const data={currency:'KWD',menu:[{id:'a',name:'Dinner',price:'4.750'}],
    links:[{id:'m',itemId:'a',name:'Extra',price:'0.250'}],tables:[{id:'t',name:'Table',status:'available'}],bills:[]}
- render(<OfflineBills data={data} locale="en" save={save}/>)
+ renderWithIntl(<OfflineBills data={data} locale="en" save={save}/>)
  const extra=screen.getByRole('button',{name:/Extra/})
  fireEvent.click(extra)
  expect(extra).toHaveAttribute('aria-pressed','true')
@@ -74,7 +75,7 @@ it('reports a handoff from the latest completion revision without reopening a pa
    items:[{id:'line',itemId:'tea',quantity:1,unitPrice:'1.250',sentQuantity:1}],batches:[batch]}
  const data={currency:'KWD',menu:[],links:[],tables:[],bills:[bill],kitchen:true}
  const save=jest.fn(async b=>b)
- const view=render(<OfflineBills data={data} save={save} locale="en"/>)
+ const view=renderWithIntl(<OfflineBills data={data} save={save} locale="en"/>)
  fireEvent.click(screen.getByText('Bill 1'))
  const latest={...bill,localRevision:3,tail:'completion'}
  view.rerender(<OfflineBills data={data} save={save} locale="en" liveBills={[latest]} states={{B:'confirmed'}}/>)

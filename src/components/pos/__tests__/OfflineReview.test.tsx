@@ -1,26 +1,50 @@
 import userEvent from '@testing-library/user-event'
-import {render,screen,fireEvent} from '@testing-library/react'
+import {screen,fireEvent} from '@testing-library/react'
 import {OfflineReview} from '../OfflineReview'
+import {renderWithIntl} from '@/test-utils/intl'
+
+for(const locale of ['ar','en'] as const){
+ it('translates offline history and nested fields in '+locale,async()=>{
+   const prior=global.fetch
+   global.fetch=jest.fn().mockResolvedValue({ok:true,json:async()=>({results:[{
+     id:'case',operation:'order.create',reasonCode:'TABLE_UNAVAILABLE',decisions:[],
+     original:{submittedAt:'2026-12-11T00:00:00Z',orderType:'dine_in',items:[{itemId:'12345678-long-item',quantity:3}]},
+     events:[{eventType:'future_event',details:{operation:'future_operation'}}]
+   }]})})
+   try{
+     const {container}=renderWithIntl(<OfflineReview branchId="branch" locale={locale}/>,{locale})
+     fireEvent.click(screen.getByText(locale==='ar'?'سجل العمليات':'Action history'))
+     expect(await screen.findByText(locale==='ar'?'الطاولة غير متاحة':'Table unavailable')).toBeVisible()
+     for(const label of locale==='ar'?['إنشاء طلب','محلي','الكمية','3']:['Create order','Dine in','Quantity','3'])
+       expect(screen.getByText(label)).toBeVisible()
+     const timestamp='2026-12-11T00:00:00Z'
+     const formatted=new Intl.DateTimeFormat(locale,{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kuwait'}).format(new Date(timestamp))
+     expect(container.textContent).not.toContain(timestamp)
+     expect(screen.getByText(formatted.replace(/\s+/g,' '))).toBeVisible()
+     expect(container.textContent).not.toMatch(/[{}]|"quantity"|order\.create|dine_in|TABLE_UNAVAILABLE|future_|long-item/)
+   }finally{global.fetch=prior}
+ })
+}
 it('shows separate confirmed and captured quantities, requires a reason and conceals unavailable choices',async()=>{
  const prior=global.fetch
  global.fetch=jest.fn().mockResolvedValue({ok:true,json:async()=>({results:[{id:'case',revision:1,reasonCode:'CHANGED',decisions:['reject'],
    original:{items:[{quantity:3}]},confirmed:{items:[{quantity:1}]}}]})})
  try{
-   render(<OfflineReview branchId="branch" locale="en"/>)
+   renderWithIntl(<OfflineReview branchId="branch" locale="en"/>)
    fireEvent.click(screen.getByText('Review orders'))
-   expect(await screen.findByText(/"quantity": 3/)).toBeVisible()
-   expect(screen.getByText(/"quantity": 1/)).toBeVisible()
+   expect(await screen.findByText('3')).toBeVisible()
+   expect(screen.getByText('1')).toBeVisible()
    expect(screen.getByText('Reject').closest('button')).toBeDisabled()
    expect(screen.queryByText('Accept')).toBeNull()
  }finally{global.fetch=prior}
 })
 
-it.each(['ar','en'])('shows an unpaid disposition and price evidence in %s',async locale=>{
+it.each(['ar','en'] as const)('shows an unpaid disposition and price evidence in %s',async locale=>{
  const prior=global.fetch
  global.fetch=jest.fn().mockResolvedValue({ok:true,json:async()=>({results:[{id:'id',revision:2,reasonCode:'Shift closed',
   decisions:['keep'],events:[{eventType:'price',details:{captured:'2.500',current:'2.750',quantity:3}}]}]})})
  try{
-   render(<OfflineReview locale={locale} branchId="branch"/>)
+   renderWithIntl(<OfflineReview locale={locale} branchId="branch"/>,{locale})
    fireEvent.click(screen.getByText(locale==='ar'?'مراجعة الطلبات':'Review orders'))
    expect(await screen.findByText(locale==='ar'?'الوردية الأصلية مغلقة':'Original shift closed')).toBeVisible()
    expect(screen.getByText(locale==='ar'?'إبقاء الفاتورة دون دفع':'Keep unpaid')).toBeVisible()
@@ -35,7 +59,7 @@ it('separates outstanding cash and requires physical evidence for a reviewed rel
   actionId:'cash',offlineReceiptNo:'OFF-CASH-01',decisions:['no_cash','still_uncertain','cash_received'],originalAmount:'4.750',unresolvedAmount:'3.000',currency:'KWD',
   original:{amount:'4.750'},confirmed:{total:'2.500'}}]})})
  try{
-   render(<OfflineReview branchId="branch" locale="en"/>)
+   renderWithIntl(<OfflineReview branchId="branch" locale="en"/>)
    fireEvent.click(screen.getByText('Review orders'))
    expect(await screen.findByText(/3.000 KWD/)).toBeVisible()
    expect(screen.getAllByText('OFF-CASH-01')).toHaveLength(1)
@@ -51,7 +75,7 @@ it('isolates late evidence by review and submits both retained cash portions',as
  const request=jest.fn().mockResolvedValue({ok:true,json:async()=>({results:cases})})
  global.fetch=request
  try{
-   render(<OfflineReview branchId="branch" locale="en"/>)
+   renderWithIntl(<OfflineReview branchId="branch" locale="en"/>)
    await user.click(screen.getByText('Review orders'))
    const buttons=await screen.findAllByRole('button',{name:'Reconcile late sale'})
    await user.type(screen.getAllByLabelText('Reason')[0],'reviewed')
@@ -68,14 +92,14 @@ it('isolates late evidence by review and submits both retained cash portions',as
  }finally{global.fetch=prior}
 })
 
-it.each(['ar','en'])('separates posted and outstanding audit totals by currency and shows both receipt numbers in %s',async locale=>{
+it.each(['ar','en'] as const)('separates posted and outstanding audit totals by currency and shows both receipt numbers in %s',async locale=>{
  const prior=global.fetch
  global.fetch=jest.fn().mockResolvedValue({ok:true,json:async()=>({totals:[
    {currency:'KWD',confirmedAmount:'6.750',unresolvedAmount:'1.500'},
    {currency:'USD',confirmedAmount:'4.00',unresolvedAmount:'0.00'}
  ],results:[{actionId:'sale',outcome:'confirmed',offlineReceiptNo:'LOCAL-10',invoiceNo:'INV-101',currency:'KWD',confirmedAmount:'4.750'}]})})
  try{
-   render(<OfflineReview branchId="branch" locale={locale}/>)
+   renderWithIntl(<OfflineReview branchId="branch" locale={locale}/>,{locale})
    fireEvent.click(screen.getByText(locale==='ar'?'سجل العمليات':'Action history'))
    expect(await screen.findByText('LOCAL-10')).toBeVisible()
    expect(screen.getByText('INV-101')).toBeVisible()
@@ -90,7 +114,7 @@ it('keeps read-only cases visible without offering a reason form',async()=>{
  const prior=global.fetch
  global.fetch=jest.fn().mockResolvedValue({ok:true,json:async()=>({results:[{id:'blocked',reasonCode:'Shift closed',decisions:[]}]})})
  try{
-   render(<OfflineReview branchId="branch" locale="en"/>)
+   renderWithIntl(<OfflineReview branchId="branch" locale="en"/>)
    fireEvent.click(screen.getByText('Review orders'))
    expect(await screen.findByText('Original shift closed')).toBeVisible()
    expect(screen.queryByLabelText('Reason')).toBeNull()
@@ -105,7 +129,7 @@ it('keeps terminal references as text and exposes only a report-backed decline',
    terminalReportEventId:'report',originalAmount:'2.500',currency:'KWD',decisions:['verify_payment']}]})})
  global.fetch=fetcher
  try{
-   render(<OfflineReview branchId="branch" locale="en"/>)
+   renderWithIntl(<OfflineReview branchId="branch" locale="en"/>)
    await user.click(screen.getByText('Review orders'))
    await user.type(await screen.findByRole('textbox',{name:'Terminal reference'}),'000042')
    expect(fetcher.mock.calls.at(-1)[0]).toContain('terminalReference=000042')
@@ -127,7 +151,7 @@ it('submits only explicitly confirmed report coverage and current revisions',asy
    terminalId:'K01',terminalBusinessDate:'2026-12-12',receivedAt:'2026-12-12T15:00:00Z',terminalMatchState:'awaiting_report'}]})})
  global.fetch=fetcher
  try{
-   render(<OfflineReview branchId="branch" locale="en"/>)
+   renderWithIntl(<OfflineReview branchId="branch" locale="en"/>)
    await user.click(screen.getByText('Review orders'))
    await user.click(await screen.findByText('Review terminal report'))
    const submit=screen.getByRole('button',{name:'Confirm complete coverage'})
@@ -149,7 +173,7 @@ it.each([{allocationId:'original'},{terminalId:'K01',terminalReference:'000042',
  const request=jest.fn().mockResolvedValue({ok:true,json:async()=>({results:[row]})})
  global.fetch=request
  try{
-   render(<OfflineReview branchId="branch" locale="en"/>)
+   renderWithIntl(<OfflineReview branchId="branch" locale="en"/>)
    await user.click(screen.getByText('Review orders'))
    const button=await screen.findByRole('button',{name:'Reconcile late sale'})
    expect(screen.queryByLabelText('Cash already counted')).toBeNull()
@@ -170,7 +194,7 @@ it('searches history by the exact terminal reference and separates cashier, repo
  }]:[]})}))
  global.fetch=mock as unknown as typeof fetch
  try{
-   render(<OfflineReview branchId="branch" locale="en"/>)
+   renderWithIntl(<OfflineReview branchId="branch" locale="en"/>)
    fireEvent.click(screen.getByText('Action history'))
    await userEvent.setup().type(screen.getByRole('textbox',{name:'Terminal reference'}),'000042')
    expect(await screen.findByText('000042')).toBeVisible()

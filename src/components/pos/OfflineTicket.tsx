@@ -1,4 +1,6 @@
 'use client'
+import {useOfflineDateTime} from './useOfflineDateTime'
+import {offlineLabels,shortRef} from '@/lib/pos/offline/labels'
 import {useState} from 'react'
 import {Button} from '@ui-sdk/react/button'
 import {ticketHtml,ticketLines,printTicket} from '@/lib/pos/offline/documents'
@@ -12,6 +14,9 @@ export function OfflineTicket({batch,locale,report,tablet,frozen=false,confirmed
  batch:LocalBatch,locale:string,report:(choice:Handoff)=>Promise<void>,tablet?:boolean,frozen?:boolean,confirmed?:boolean,inFlight?:boolean
 }){
  const t=(locale==='ar'?ar:en).offlineKitchen
+ const dateTime=useOfflineDateTime()
+ const displayBatch={...batch,submittedAt:dateTime(batch.submittedAt)??''}
+ const {t:label}=offlineLabels(locale)
  const labels=(locale==='ar'?pa:pe).offlineKitchen
  const [busy,setBusy]=useState(false)
  const [error,setError]=useState(false)
@@ -24,14 +29,15 @@ export function OfflineTicket({batch,locale,report,tablet,frozen=false,confirmed
    setBusy(true);setError(false)
    try{
      if(original)await report('uncertain')
-     await printTicket(target,ticketHtml(batch,locale,!original))
+     await printTicket(target,ticketHtml(displayBatch,locale,!original))
    }catch{target.close();setError(true)}finally{setBusy(false)}
  }
  const control='min-h-[44px] min-w-[44px] rounded border px-3'
  return <section className="space-y-2 break-words border-t p-2" data-testid="offline-ticket">
    <h3>{labels.title} {!original&&labels.copy}</h3>
    <p role="status">{confirmed?t.confirmed:t.saved} · {t[state]}</p>
-   {ticketLines(batch).map((line,i)=><p key={i}><bdi>{line}</bdi></p>)}
+   <small>{label('order')} <bdi>{shortRef(batch.clientOrderId)}</bdi> · {label('batch')} <bdi>{shortRef(batch.batchId)}</bdi></small>
+   {ticketLines(displayBatch,locale).map((line,i)=><p key={i}><bdi>{line}</bdi></p>)}
    {error&&<p role="alert">{labels.failed}</p>}
    <div className="flex flex-wrap gap-2">
      {!screenOnly&&<Button disabled={busy||inFlight} className={control} onClick={print}>{labels.print}</Button>}

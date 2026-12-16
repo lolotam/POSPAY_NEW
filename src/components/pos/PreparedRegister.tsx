@@ -30,12 +30,12 @@ export function PreparedRegister({row,locale}:{row:Prepared,locale:'ar'|'en'}){
     window.addEventListener('online',verify)
     return ()=>{mounted=false;clearInterval(interval);window.removeEventListener('online',verify)}
   },[row])
-  return <main className="mx-auto max-w-lg p-4 text-center">
+  return <section className="mx-auto min-w-0 max-w-lg text-center">
     {blocked&&<OfflineStatus locale={locale}/>}
     <p>{t.last} <bdi>{new Date(row.lastCompleteSync).toISOString()}</bdi></p>
     {blocked?<a href="/login" className="inline-flex min-h-[44px] items-center">{t.recover}</a>:
       <OfflineLock locale={locale} identity={row.snapshotId} idleMinutes={row.idleMinutes} unlock={()=>unlockPrepared(row)}/>}
     {(blocked||Date.now()>=row.issuedAt+86400000)&&<Button className="min-h-[44px] px-3" onClick={recover}>{t.transfer}</Button>}
     {message&&<p role="status">{message}</p>}
-  </main>
+  </section>
 }

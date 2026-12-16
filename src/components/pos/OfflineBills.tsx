@@ -1,4 +1,5 @@
 'use client'
+import {offlineLabels} from '@/lib/pos/offline/labels'
 import {useState} from 'react'
 import {RegisterChoice} from './RegisterChoice'
 import {Input} from '@ui-sdk/react/input'
@@ -87,7 +88,7 @@ export function OfflineBills({data,locale,save,states,register,liveBills}:{liveB
      <RegisterChoice pending={busy} className={control} onClick={()=>add(product)}>{product.name}</RegisterChoice>
    </div>)}</div>
    {lines.map(i=>{
-     const name=data.menu.find(m=>m.id===i.itemId)?.name??i.itemId
+     const name=data.menu.find(m=>m.id===i.itemId)?.name??offlineLabels(locale).t('item')
      return <div key={i.id} className="flex flex-wrap items-center gap-2">
        <RegisterChoice pending={busy} className={control} disabled={i.quantity<=(i.sentQuantity??0)||lines.length===1&&i.quantity===1}
          onClick={()=>change(i.id,i.quantity-1)}>− {name}</RegisterChoice>

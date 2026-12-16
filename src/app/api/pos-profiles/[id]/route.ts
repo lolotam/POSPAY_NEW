@@ -3,8 +3,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { posProfiles, posProfileUsers, posProfilePaymentMethods, posProfileItemGroups, warehouses } from '@/lib/db/schema'
-import { eq, and } from 'drizzle-orm'
+import { customers, posProfiles, posProfileUsers, posProfilePaymentMethods, posProfileItemGroups, warehouses } from '@/lib/db/schema'
+import { eq, and, isNull } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
@@ -153,6 +153,18 @@ export async function PUT(
         userAssignments,
         categoryIds,
       } = parsed.data
+
+      if (defaultCustomerId) {
+        const [customer] = await db.select({ id: customers.id }).from(customers)
+          .where(and(
+            eq(customers.tenantId, session.user.tenantId),
+            eq(customers.id, defaultCustomerId),
+            isNull(customers.archivedAt),
+          )).for('share')
+        if (!customer) {
+          return NextResponse.json({ code: 'CUSTOMER_ARCHIVED' }, { status: 400 })
+        }
+      }
 
       // Changing the stock location of a register is a hierarchy change: the
       // register follows its stock location. A register with an open shift

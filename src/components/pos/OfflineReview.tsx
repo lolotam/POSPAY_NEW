@@ -1,7 +1,9 @@
 'use client'
+import {useOfflineDateTime} from './useOfflineDateTime'
 import {useState,useEffect} from 'react'
 import {Button} from '@ui-sdk/react/button'
 import {Input} from '@ui-sdk/react/input'
+import {offlineLabels,shortRef} from '@/lib/pos/offline/labels'
 import {handoffRecord} from '@/lib/pos/offline/documents'
 import english from '../../../messages/en/restaurant.json'
 import arabic from '../../../messages/ar/restaurant.json'
@@ -20,13 +22,91 @@ interface Row {
  flaggedAt?:string,terminalMatchState?:keyof typeof en.offlineReview.states,
  offlineReceiptNo?:string,invoiceNo?:string,confirmedAmount?:string,
  openingId?:string,closingEntryId?:string,originalAmount?:string,unresolvedAmount?:string,currency?:string,category?:string,
+ operation?:string,clientOrderId?:string,
  id:string,actionId:string,reasonCode:string,original:object,confirmed?:{updatedAt?:string},revision:number,
  decisions:Decision[],chainDigest:string,outcome:string,events?:{eventType:string,actorUserId?:string,recordedAt?:string,autoPostSales?:boolean,saleId?:string,details:{tender?:string,batchId?:string,revision?:number,reportedAt?:string,disposition?:'handed'|'not_handed'|'unspecified'|'uncertain',captured:string,current:string,quantity:number}}[]
 }
+function reviewFields(data:unknown,locale:string,dateTime:ReturnType<typeof useOfflineDateTime>){
+ const {t,order,action,reason}=offlineLabels(locale)
+ if(!data||typeof data!=='object')return null
+ if(Array.isArray(data))return <ul className="space-y-2">{data.map((item,index)=>
+   <li key={index} className="border-s-2 ps-2">{reviewFields(item,locale,dateTime)}</li>)}</ul>
+
+ // Allow only staff-facing fields. Never dump new payload properties or proofs.
+ function field(key:string,value:unknown){
+   const text=typeof value==='string'||typeof value==='number'?String(value):undefined
+   const pair=(label:string,content:React.ReactNode)=><div key={key} className="flex min-w-0 flex-wrap gap-x-2">
+     <dt className="text-sm">{label}</dt><dd className="min-w-0">{content}</dd>
+   </div>
+   const ref=(label:string)=>pair(label,<small><bdi>{shortRef(text)}</bdi></small>)
+   const line=(label:string)=>pair(label,<bdi>{text}</bdi>)
+   if(!text){
+     if(!value||typeof value!=='object'||(Array.isArray(value)&&!value.length))return null
+     switch(key){
+       case 'cartItems':
+       case 'items': return pair(t('items'),reviewFields(value,locale,dateTime))
+       case 'modifiers': return pair(t('modifier'),reviewFields(value,locale,dateTime))
+       case 'automatic':
+       case 'request':
+       case 'details': return pair(t('details'),reviewFields(value,locale,dateTime))
+       default:return null
+     }
+   }
+   switch(key){
+     case 'orderType': return pair(t('orderType'),order(text))
+     case 'operation':
+     case 'eventType': return pair(t('operation'),action(text))
+     case 'state':
+     case 'outcome':
+     case 'status': return pair(t('state'),action(text))
+     case 'method':
+     case 'tender': return pair(t('method'),action(text))
+     case 'reasonCode': return pair(t('reason'),reason(text))
+     case 'id': return ref(t('reference'))
+     case 'itemId':
+     case 'restaurantOrderItemId':return ref(t('item'))
+     case 'restaurantOrderId':
+     case 'clientOrderId':return ref(t('order'))
+     case 'batchId':return ref(t('batch'))
+     case 'tableId':return ref(t('tableId'))
+     case 'customerId':return ref(t('customer'))
+     case 'actorUserId':return ref(t('actor'))
+     case 'itemName':
+     case 'name':return line(t('item'))
+     case 'quantity':return line(t('quantity'))
+     case 'unitPrice':return line(t('unitPrice'))
+     case 'notes':return line(t('notes'))
+     case 'amount':return line(t('amount'))
+     case 'total':return line(t('total'))
+     case 'subtotal':return line(t('subtotal'))
+     case 'tax':return line(t('tax'))
+     case 'tipAmount':return line(t('tip'))
+     case 'discountAmount':
+     case 'discount':return line(t('discount'))
+     case 'cashTendered':return line(t('tendered'))
+     case 'change':return line(t('change'))
+     case 'currency':return line(t('currency'))
+     case 'revision':return line(t('revision'))
+     case 'captured':return line(t('captured'))
+     case 'current':return line(t('current'))
+     case 'reason':return line(t('reason'))
+     case 'reference':
+     case 'offlineReceiptNo':return line(t('reference'))
+     case 'submittedAt':
+     case 'recordedAt':
+     case 'updatedAt':return pair(t('time'),<bdi>{dateTime(text)}</bdi>)
+     default:return null
+   }
+ }
+ return <dl className="min-w-0 break-words">{Object.entries(data).map(([key,value])=>field(key,value))}</dl>
+}
+
 const touch='min-h-[44px] min-w-[44px] rounded border px-3 text-sm'
 export function OfflineReview({branchId,locale}:{branchId:string,locale:string}){
+ const dateTime=useOfflineDateTime()
  const t=(locale==='ar'?ar:en).offlineReview
  const late=(locale==='ar'?posAR:posEN).lateSales
+ const labels=offlineLabels(locale)
  const [authorized,setAuthorized]=useState("")
  const [terminalReference,setTerminalReference]=useState('')
  const [mode,setMode]=useState('')
@@ -61,7 +141,7 @@ export function OfflineReview({branchId,locale}:{branchId:string,locale:string})
    void load()
    return ()=>{controller.abort();window.removeEventListener('focus',load)}
  },[branchId,mode,reload,terminalReference])
- return <div data-testid="offline-review" className="min-w-0 overflow-y-auto max-h-[50dvh]">
+ return <div data-testid="offline-review" className="min-w-0 break-words overflow-y-auto max-h-[50dvh]">
    {['reviews','audit'].map(m=><Button className={touch} key={m} onClick={()=>{show([]);setTotals([]);setMode(m===mode?'':m)}}>{m==='reviews'?t.title:t.audit}</Button>)}
    {mode&&<Input className={touch+' w-full my-2'} value={terminalReference} aria-label={t.terminalReference}
      placeholder={t.terminalReference} maxLength={255} onValueChange={value=>{show([]);setTotals([]);setTerminalReference(value)}}/>}
@@ -73,26 +153,28 @@ export function OfflineReview({branchId,locale}:{branchId:string,locale:string})
      <span>{m.outstanding} <bdi>{total.unresolvedAmount} {total.currency}</bdi></span>
    </div>)}
    {rows.map(row=><section key={row.actionId??row.id} className="space-y-2 border-t p-2">
-     <h3>{row.terminalMatchState?t.states[row.terminalMatchState]:offlineReason(locale,row.reasonCode)??row.outcome}</h3>
+     {row.operation&&<strong>{labels.action(row.operation)}</strong>}
+     {row.clientOrderId&&<small className="ms-2">{labels.t('order')} <bdi>{shortRef(row.clientOrderId)}</bdi></small>}
+     <h3>{(row.terminalMatchState&&t.states[row.terminalMatchState])||offlineReason(locale,row.reasonCode)||labels.action(row.outcome)}</h3>
      {(row.terminalId||row.allocationId)&&<div className="break-all text-sm">
-       {row.allocationId&&<p>{late.credit} <bdi>{row.allocationId}</bdi></p>}
-       {row.userId&&<p>{late.cashier} <bdi>{row.userId}</bdi></p>}
-       {row.capturedAt&&<p>{late.captured} <bdi>{row.capturedAt}</bdi></p>}
-       {row.receivedAt&&<p>{late.received} <bdi>{row.receivedAt}</bdi></p>}
-       {row.terminalMatchedAt&&<p>{t.reportMatch} <bdi>{row.terminalMatchedBy}</bdi> <bdi>{row.terminalMatchedAt}</bdi></p>}
+       {row.allocationId&&<p>{late.credit} <small><bdi>{shortRef(row.allocationId)}</bdi></small></p>}
+       {row.userId&&<p>{late.cashier} <small><bdi>{shortRef(row.userId)}</bdi></small></p>}
+       {row.capturedAt&&<p>{late.captured} <bdi>{dateTime(row.capturedAt)}</bdi></p>}
+       {row.receivedAt&&<p>{late.received} <bdi>{dateTime(row.receivedAt)}</bdi></p>}
+       {row.terminalMatchedAt&&<p>{t.reportMatch} <small><bdi>{shortRef(row.terminalMatchedBy)}</bdi></small> <bdi>{dateTime(row.terminalMatchedAt)}</bdi></p>}
        {row.events?.filter(e=>e.eventType==='late_sale_reconciled').map(e=><div key={e.recordedAt}>
-         <p>{late.manager} <bdi>{e.actorUserId}</bdi> <bdi>{e.recordedAt}</bdi></p>
-         {e.autoPostSales?<p>{late.posting} <bdi>{e.saleId}</bdi></p>:<p>{late.notPosted}</p>}
+         <p>{late.manager} <small><bdi>{shortRef(e.actorUserId)}</bdi></small> <bdi>{dateTime(e.recordedAt)}</bdi></p>
+         {e.autoPostSales?<p>{late.posting} <small><bdi>{shortRef(e.saleId)}</bdi></small></p>:<p>{late.notPosted}</p>}
        </div>)}
      </div>}
      {row.terminalId&&<div className="flex flex-wrap gap-2 break-all">
-       {row.coverage&&<bdi>{row.coverage.reference} {row.coverage.from} - {row.coverage.to}</bdi>}
+       {row.coverage&&<bdi>{row.coverage.reference} {dateTime(row.coverage.from)} - {dateTime(row.coverage.to)}</bdi>}
        {row.flaggedAt&&<strong role="status">{t.flagged}</strong>}
-       <bdi>{row.terminalId}</bdi><bdi>{row.terminalBusinessDate}</bdi><bdi>{row.terminalMethod}</bdi>
+       <small><bdi>{shortRef(row.terminalId)}</bdi></small><bdi>{row.terminalBusinessDate}</bdi>{row.terminalMethod&&<bdi>{labels.action(row.terminalMethod)}</bdi>}
        {row.terminalReference&&<bdi>{row.terminalReference}</bdi>}
      </div>}
      {row.events?.filter(e=>e.eventType==='handoff').map(({details},i)=>
-       <p key={i}><bdi>{handoffRecord(details)}</bdi> {details.disposition&&(locale==='ar'?arabic:english).offlineKitchen[details.disposition]}</p>)}
+       <p key={i}><bdi>{handoffRecord({...details,reportedAt:dateTime(details.reportedAt)})}</bdi> {details.disposition&&(locale==='ar'?arabic:english).offlineKitchen[details.disposition]}</p>)}
      {row.events?.filter(e=>e.eventType==='price').map(({details},index)=>
        <div key={index} className="flex flex-wrap gap-2 text-sm">
          <span>{t.quantity} <bdi>{details.quantity}</bdi></span>
@@ -101,15 +183,15 @@ export function OfflineReview({branchId,locale}:{branchId:string,locale:string})
        </div>)}
 
      <div className="grid gap-2 md:grid-cols-2">
-       <div>{t.local}<pre dir="ltr" className="overflow-x-auto text-xs">{JSON.stringify(row.original,null,2)}</pre></div>
-       <div>{t.confirmed}<pre dir="ltr" className="overflow-x-auto text-xs">{JSON.stringify(row.confirmed,null,2)}</pre></div>
+       <div>{t.local}{reviewFields(row.original,locale,dateTime)}</div>
+       <div>{t.confirmed}{reviewFields(row.confirmed,locale,dateTime)}</div>
      </div>
      {row.offlineReceiptNo&&<p>{m.receipt} <bdi>{row.offlineReceiptNo}</bdi></p>}
      {row.invoiceNo&&<p>{m.invoice} <bdi>{row.invoiceNo}</bdi></p>}
      {row.confirmedAmount&&<p>{m.posted} <bdi>{row.confirmedAmount} {row.currency}</bdi></p>}
      {row.originalAmount&&<p>{m.original} <bdi>{row.originalAmount} {row.currency}</bdi> · {m.remaining} <bdi>{row.unresolvedAmount} {row.currency}</bdi></p>}
      {row.category==='stock'&&<p>{m.stock}</p>}
-     {mode==='audit'?<pre dir="ltr" className="overflow-x-auto text-xs">{JSON.stringify(row.events,null,2)}</pre>:row.decisions.length>0&&<>
+     {mode==='audit'?reviewFields(row.events?.filter(event=>!['late_sale_reconciled','price','handoff'].includes(event.eventType)),locale,dateTime):row.decisions.length>0&&<>
        <ReviewForm key={row.id+'-'+row.revision} row={row} locale={locale}
          onDone={()=>{show([]);refresh(n=>n+1)}} onError={()=>fail(true)}/>
      </>}
@@ -216,7 +298,7 @@ function ReportForm({rows,branchId,locale,done,failed}:{rows:Row[],branchId:stri
  }
  return <>
    <Button className={touch} aria-expanded={open} onClick={()=>toggle(!open)}>{t.reviewReport}</Button>
-   {open&&<fieldset disabled={busy} className="grid gap-2 py-2">
+   {open&&<fieldset disabled={busy} className="grid min-w-0 gap-2 py-2">
      <p>{t.reportHint}</p>
      {reportFields.map(key=><label key={key}>{t[key]}
        <Input className={touch+' w-full'} dir="auto" aria-label={t[key]} value={fields[key]}
