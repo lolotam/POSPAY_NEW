@@ -1,8 +1,11 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import Link from 'next/link'
 import { Button } from '@ui-sdk/react/button'
 import { useLocale, useTranslations } from 'next-intl'
+import { useCompany } from '@/components/providers/CompanyContextProvider'
+import { useAttendanceNavigation } from '@/components/attendance/navigation'
 import { AttendanceScanner } from '@/components/attendance/AttendanceScanner'
 import { branchLabel, button, primary, type Branch } from '@/components/attendance/presentation'
 import { AttendanceStatus, LocalEvidence, type Confirmation, type Status } from '@/components/attendance/AttendanceStatus'
@@ -36,6 +39,28 @@ function errorFor(code: string, status: number): Problem {
   }
 }
 
+function IneligibleNotice() {
+  const t = useTranslations('staff.attendance')
+  const company = useCompany()
+  const flags = useAttendanceNavigation(company, true)
+  // The status endpoint also returns ATTENDANCE_INELIGIBLE for an unresolved actor.
+  if (flags === undefined && company.userId) return <p role="status">{t('loading')}</p>
+  if (flags?.personal !== false) return <p role="alert">{t('access')}</p>
+
+  const base = `/c/${company.tenantSlug}/attendance`
+  const link = button + ' inline-flex items-center'
+  return <>
+    <p role="alert">{t('profileRequired')}</p>
+    {(flags.settings || flags.management) && <nav className="flex flex-wrap gap-2">
+      {flags.settings && <Button className={link} render={<Link href={base + '/settings'} />}>{t('policyTitle')}</Button>}
+      {flags.management && <>
+        <Button className={link} render={<Link href={base + '/roster'} />}>{t('roster.manage')}</Button>
+        <Button className={link} render={<Link href={base + '/results'} />}>{t('results.manage')}</Button>
+      </>}
+    </nav>}
+  </>
+}
+
 export default function AttendancePage() {
   const t = useTranslations('staff.attendance')
   const locale = useLocale()
@@ -46,7 +71,7 @@ export default function AttendancePage() {
   const [intent, setIntent] = useState<{ action: Confirmation['action']; branchId: string; expectedAttendanceId?: string }>()
   const [saving, setSaving] = useState(false)
   const [confirmed, setConfirmed] = useState<Confirmation>()
-  const [problem, setProblem] = useState<Problem>()
+  const [problem, setProblem] = useState<Problem | 'ineligible'>()
   const [seconds, setSeconds] = useState(0)
   const read = useRef<AbortController | null>(null)
   const sending = useRef(false)
@@ -72,7 +97,11 @@ export default function AttendancePage() {
       const data = await response.json()
       if (controller.signal.aborted) return
       if (response.ok) setStatus(data)
-      else { setConfirmed(undefined); setProblem(errorFor(data.code, response.status)) }
+      else {
+        setConfirmed(undefined)
+        setProblem(response.status === 403 && data.code === 'ATTENDANCE_INELIGIBLE'
+          ? 'ineligible' : errorFor(data.code, response.status))
+      }
     } catch {
       if (!controller.signal.aborted) setProblem(navigator.onLine ? 'service' : 'offline')
     }
@@ -168,7 +197,9 @@ export default function AttendancePage() {
       <strong>{t(recovered ? 'recovered' : 'success')} · {t(confirmed.action)}</strong>
       <p>{label(confirmed.branch)}</p><LocalEvidence data={confirmed} />
     </div>}
-    {problem && <p role="alert">{problem === 'limited' ? t('limited', { seconds: String(seconds) }) : t(problem)}</p>}
+    {problem === 'ineligible' ? <IneligibleNotice /> : problem && <p role="alert">
+      {problem === 'limited' ? t('limited', { seconds: String(seconds) }) : t(problem)}
+    </p>}
     {saving ? <p role="status">{t('saving')}</p> : locating ? <>
       <p role="status">{t('locating')}</p>
       <Button className={button} onClick={cancel}>{t('cancel')}</Button>

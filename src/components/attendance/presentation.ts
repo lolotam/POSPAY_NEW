@@ -1,6 +1,8 @@
 import type { AppMessages } from '@/i18n/messages'
 
-export const button = 'min-h-11 min-w-11 rounded-lg border border-slate-500 px-4 py-2 font-medium focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60'
+// The 14px root makes Tailwind's min-h-11 only 38.5px.
+export const touchTarget = 'min-h-[44px] min-w-[44px]'
+export const button = touchTarget + ' rounded-lg border border-slate-500 px-4 py-2 font-medium focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60'
 export const primary = button + ' bg-teal-800 text-white hover:bg-teal-900'
 export type Branch = { id: string; name: string; nameAr: string | null; code: string }
 

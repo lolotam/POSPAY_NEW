@@ -35,6 +35,7 @@
       "unavailable": "Results unavailable. Refresh and try again.",
       "upcoming": "Upcoming",
       "in_progress": "In progress",
+      "latenessHint": "Lateness is final after the shift ends",
       "incomplete": "Incomplete · missing clock-out",
       "missing": "Missing attendance",
       "complete": "Complete",
@@ -215,6 +216,7 @@
     "used": "This code was already used. Wait for the next code.",
     "duplicate": "Already clocked in. Refresh your status.",
     "access": "Attendance access denied. Contact your manager.",
+    "profileRequired": "This page is for employees with an active staff profile.",
     "limited": "Too many attempts. Try again in {seconds} seconds.",
     "service": "Attendance is temporarily unavailable. Try again.",
     "assistance": "Contact your manager about your open attendance."

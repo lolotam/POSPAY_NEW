@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { Button } from '@ui-sdk/react/button'
 import { Input } from '@ui-sdk/react/input'
 import { useTranslations } from 'next-intl'
-import { button, primary, type AttendanceKey } from './presentation'
+import { button, primary, touchTarget, type AttendanceKey } from './presentation'
 import { submission, type Submission } from './submission'
 
 type Policy = {
@@ -105,7 +105,7 @@ export function AttendancePolicy() {
       <p className="text-sm">{t(field === 'graceMinutes' ? 'graceHelp' : 'daysHelp')}</p>
       <div className="flex flex-wrap gap-3">
         <Input id={field} aria-label={label} inputMode="numeric" dir="ltr" value={value}
-          className="w-36 min-h-11 rounded-lg border border-slate-500 px-3" onValueChange={update}
+          className={touchTarget + ' w-36 rounded-lg border border-slate-500 px-3'} onValueChange={update}
           disabled={disabled} placeholder={t('unset')} />
         <Button className={primary} disabled={!valid || disabled} data-agent-confirm={saveLabel}
           onClick={() => save(submission({ expectedVersion: policy?.version, [field]: Number(value) }))}>
