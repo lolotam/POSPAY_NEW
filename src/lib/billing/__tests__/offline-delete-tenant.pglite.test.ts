@@ -33,7 +33,7 @@ let offline: string[]=[]
 it.each(['0170_salon_qr_attendance','0171_offline_pos_devices','0172_offline_pos_credit'])('deletes only A with populated POS parents at %s',until=>exerciseDeletion(until,false),120000)
 
 it('preserves both tenants when RESTRICT protects consumed and archived allocations',
-  ()=>exerciseDeletion('0174_offline_pos_credit_decisions',true),120000)
+  ()=>exerciseDeletion('0173_offline_pos_credit_decisions',true),120000)
 
 async function exerciseDeletion(until:string,withCredit:boolean){
   pg=await createMigratedPglite({until})

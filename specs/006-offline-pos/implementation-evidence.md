@@ -583,7 +583,7 @@ T148 remains unchecked. The lead runs `pos/offline-credit-concurrency.pg.test.ts
 
 #### Migration
 
-`drizzle/0174_offline_pos_credit_decisions.sql` is provisional. Its tenant and decision identity are unique. Allocation and actor references restrict deletion. Forced RLS, the restrictive branch policy and SELECT/INSERT grants protect the evidence. Snapshot generation used a dummy URL offline and retained the handwritten SQL. A second generate reported `No schema changes, nothing to migrate`. The journal follows 0172 at idx 173 with when 1797370830911. `validate:migrations` accepts 174 files with a 0173 gap warning. `src/__tests__/migrations-integrity.test.ts:48` correctly rejects the 0174 prefix at idx 173. The PM must re-slot after the salon migration and recheck the chain. No migration was applied to a real database.
+`drizzle/0173_offline_pos_credit_decisions.sql` holds the credit decision records. Its tenant and decision identity are unique. Allocation and actor references restrict deletion. Forced RLS, the restrictive branch policy and SELECT/INSERT grants protect the evidence. Snapshot generation used a dummy URL offline and retained the handwritten SQL. The journal follows 0172 at idx 173 with when 1797370830911. The migration was first drafted as 0174 while the salon migration was expected to take 0173; it was renamed to 0173 with no SQL change when this slice landed first. No migration was applied to a real database.
 
 #### Local validation result
 

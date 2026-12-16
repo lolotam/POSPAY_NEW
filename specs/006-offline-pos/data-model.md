@@ -1031,12 +1031,12 @@ In migrated PGlite populate both tenants in every available new table. Assert po
 
 ## 7. Migrations
 
-Journaled offline migrations (0174 remains provisional pending the salon migration):
+Journaled offline migrations:
 
 ```text
 drizzle/0171_offline_pos_devices.sql
 drizzle/0172_offline_pos_credit.sql
-drizzle/0174_offline_pos_credit_decisions.sql
+drizzle/0173_offline_pos_credit_decisions.sql
 ```
 
 The PM assigns each number in merge order.

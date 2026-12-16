@@ -185,7 +185,7 @@ it('rolls back 0172 and enforces scoped generation and report constraints',async
       await tx.exec('update pos_offline_devices set active_generation_id=gen_random_uuid(),active_device_cap=8')
       await tx.exec(assign)
     })
-    await applyJournaledMigration(pg,'0174_offline_pos_credit_decisions')
+    await applyJournaledMigration(pg,'0173_offline_pos_credit_decisions')
     const decide=`insert into pos_offline_credit_decisions(tenant_id,branch_id,device_id,allocation_id,decision_id,outcome,actor_id,reason,amount)
       select tenant_id,branch_id,device_id,id,'assign:'||id::text,'assigned',assigned_by,'Dinner',assigned_amount from pos_offline_credit_allocations`
     await pg.exec(decide)
