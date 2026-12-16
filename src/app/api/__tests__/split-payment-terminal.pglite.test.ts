@@ -1,6 +1,6 @@
 /** @jest-environment node */
-import {authWithCompany} from '@/lib/auth'
 import {freshSplitScenario,splitScenario} from '@/lib/db/test-support/split-scenario'
+import {authWithCompany} from '@/lib/auth'
 
 it('split payment terminal',async()=>{
   const {rows,split,confirm}=splitScenario()

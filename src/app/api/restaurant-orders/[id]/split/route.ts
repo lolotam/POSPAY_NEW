@@ -3,7 +3,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { restaurantBillPartInsert, restaurantBillPartLineInsert } from '@/lib/branches/inserts'
-import { branchFilter, requireBranchAccess, scopeOf } from '@/lib/branches/scope'
+import { resolveBranch } from '@/lib/branches/operations'
+import { branchFilter, requireBranchAccess, scopeOf, type BranchScope } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { withTenant } from '@/lib/db'
 import type { TenantDb } from '@/lib/db/tenant-context'
@@ -103,7 +104,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         (!canChangeTableBillAmount(shifts)||!shifts.openShiftId))refuse('Shift closed',409)
       const order=await lockBill(db,tenantId,scope,id,input.action==='protect_payment'?input.expectedUpdatedAt:undefined)
       if(order.branchId!==target.branchId)refuse('SPLIT_CHANGED',409)
-      const result=await updateAttempt(db,order,input,actor,!requirePermission(session,'manageSales'))
+      const result=await updateAttempt(db,scope,order,input,actor,!requirePermission(session,'manageSales'))
       deferIfCollecting(()=>logAndBroadcast(tenantId,'restaurant-order','updated',id,{branchIds:[order.branchId]}))
       return {branchId:order.branchId,result}
     })
@@ -112,10 +113,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (!body.success) return body.response
   const { id } = resource.data
   const { tenantId } = session.user
-  const scope = scopeOf(session)
   try {
     const input = body.data
-    const execute = async (db: TenantDb, userId?: string) => {
+    const execute = async (db: TenantDb, scope: BranchScope, userId?: string) => {
       const [target]=await db.select({branchId:restaurantOrders.branchId}).from(restaurantOrders).where(and(
         eq(restaurantOrders.tenantId,tenantId),eq(restaurantOrders.id,id),branchFilter(scope,restaurantOrders.branchId)))
       if(!target)refuse('Order not found',404)
@@ -218,6 +218,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
             lines:p.lines.map(l=>({...l,allocatedCost:undefined}))})), previewDigest } }
       }
       if (!userId || previewDigest !== input.previewDigest) refuse('SPLIT_PREVIEW_CHANGED', 409)
+      const stamp = await resolveBranch(db, tenantId, { kind: 'parent', table: 'restaurant_orders', id })
+      if (stamp.branchId !== branchId) refuse('SPLIT_CHANGED', 409)
       const [version] = await db.update(restaurantOrders).set({ updatedAt: nextBillVersion })
         .where(parent).returning({ updatedAt: restaurantOrders.updatedAt })
       const allocationDigest = digest('confirmed', version.updatedAt.toISOString())
@@ -227,17 +229,16 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         eq(restaurantBillParts.branchId,branchId),eq(restaurantBillParts.orderId,id),inArray(restaurantBillParts.id,unpaid.map(p=>p.id))))
       const confirmed=parts.map(p=>({...p,id:(!residual&&unpaid.find(old=>old.partNo===p.partNo)?.id)||crypto.randomUUID()}))
       await db.insert(restaurantBillParts).values(confirmed.map(p => restaurantBillPartInsert({
-        tenantId, branchId, orderId: id, id: p.id, partNo: p.partNo, mode: p.mode, createdBy: userId,
+        tenantId, branchId: stamp.branchId, orderId: id, id: p.id, partNo: p.partNo, mode: p.mode, createdBy: userId,
         subtotal: p.subtotal, discountAmount: p.discountAmount, taxAmount: p.taxAmount,
         taxBreakdown: p.lines.flatMap(line => line.taxBreakdown), tipAmount: p.tipAmount, total: p.total,
       })))
-      const rows = confirmed.flatMap(p => p.lines.map(line => restaurantBillPartLineInsert({
-        tenantId, branchId, orderId: id, partId: p.id, restaurantOrderItemId: line.restaurantOrderItemId,
+      const storedLines = await db.insert(restaurantBillPartLines).values(confirmed.flatMap(p => p.lines.map(line => restaurantBillPartLineInsert({
+        tenantId, branchId: stamp.branchId, orderId: id, partId: p.id, restaurantOrderItemId: line.restaurantOrderItemId,
         quantityNumerator: line.quantityNumerator, quantityDenominator: line.quantityDenominator,
         allocatedCost: line.allocatedCost, postingQuantity: line.postingQuantity, grossAmount: line.grossAmount, discountAmount: line.discountAmount,
         taxAmount: line.taxAmount, taxBreakdown: line.taxBreakdown, total: line.total,
-      })))
-      const storedLines=await db.insert(restaurantBillPartLines).values(rows).returning()
+      })))).returning()
       const lineIds=new Map(storedLines.map(row=>[row.partId+':'+row.restaurantOrderItemId,row.id]))
       const result = { ...saved, split: { mode, currency, allocationDigest, parts:confirmed.map(p=>({...p,lines:p.lines.map(l=>({...l,
         id:lineIds.get(p.id+':'+l.restaurantOrderItemId),
@@ -246,11 +247,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       return { branchId, result }
     }
     if (input.action === 'preview') {
-      return NextResponse.json((await withTenant(session, db => execute(db))).result)
+      return NextResponse.json((await withTenant(session, db => execute(db, scopeOf(session)))).result)
     }
     const actor = await resolveUserIdRequired(session)
     return await billCommand(request, session, actor, input.action==='merge_unpaid'?'restaurant.split.merge':input.action==='resplit_unpaid'?'restaurant.split.resplit':
-      input.action==='undo'?'restaurant.split.undo':'restaurant.split.save', { id }, input, db => execute(db, actor))
+      input.action==='undo'?'restaurant.split.undo':'restaurant.split.save', { id }, input, (db, scope) => execute(db, scope, actor))
   } catch (error) {
     if (error instanceof AbortWrite) return error.response
     const refusal = hierarchyErrorResponse(error)

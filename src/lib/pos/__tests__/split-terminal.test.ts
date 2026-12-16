@@ -1,3 +1,6 @@
+/** @jest-environment node */
+jest.mock('@/lib/auth', () => ({ authWithCompany: jest.fn() }))
+
 import {terminalState} from '../split-terminal'
 it('requires matching physical approvals and retains uncertain or partial results',()=>{
   const legs=[{method:'cash',amount:'1'},{method:'knet',amount:'2.500',terminalId:'TERM01',businessDate:'2026-12-12'}]

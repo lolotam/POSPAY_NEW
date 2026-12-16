@@ -1,11 +1,11 @@
 /** @jest-environment node */
+import {splitScenario} from '@/lib/db/test-support/split-scenario'
 import {NextRequest} from 'next/server'
 import {POST as add} from '../restaurant-orders/[id]/items/route'
 import {PUT as edit,DELETE as remove} from '../restaurant-orders/[id]/items/[itemId]/route'
 import {POST as group} from '../restaurant-tables/merge/route'
 import {PUT as progress} from '../kitchen-orders/[id]/route'
 import {createHeldSaleSchema} from '@/lib/validation/schemas/held-sales'
-import {splitScenario} from '@/lib/db/test-support/split-scenario'
 
 it('restaurant bill split guards',async()=>{
   const {f,rows,sale,order,confirm}=splitScenario()

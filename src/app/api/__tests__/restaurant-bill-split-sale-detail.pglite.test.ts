@@ -1,6 +1,6 @@
 /** @jest-environment node */
-import {authWithCompany} from '@/lib/auth'
 import {freshSplitScenario,splitScenario} from '@/lib/db/test-support/split-scenario'
+import {authWithCompany} from '@/lib/auth'
 
 it('restaurant bill split sale detail',async()=>{
   const {f,rows,sale,detail,confirm}=splitScenario()

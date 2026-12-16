@@ -1,6 +1,6 @@
 /** @jest-environment node */
-import {applyTenantSalePayment} from '@/lib/payments/gateways/tenant-sale-payment'
 import {freshSplitScenario,splitScenario} from '@/lib/db/test-support/split-scenario'
+import {applyTenantSalePayment} from '@/lib/payments/gateways/tenant-sale-payment'
 
 it('split payment later',async()=>{
   const {f,rows,sale,detail,collect,confirm,partBody}=splitScenario()

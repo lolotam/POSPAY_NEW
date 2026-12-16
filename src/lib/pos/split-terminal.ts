@@ -5,9 +5,9 @@ import { and, eq, sql } from 'drizzle-orm'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import {priceRedemption} from '@/lib/sales/loyalty-redemption'
 import {invoiceAfterRedemption} from '@/lib/sales/invoice-total'
-import { posOpeningEntries,posClosingEntries,posClosingReconciliation,customers,activityLogs, restaurantBillParts as parts, restaurantOrders, sales } from '@/lib/db/schema'
+import { posOpeningEntries,posClosingEntries,posClosingReconciliation,customers,activityLogs, restaurantBillParts, restaurantOrders, sales } from '@/lib/db/schema'
 import { compareMoneyExact, toMinor, sumMoney } from '@/lib/money'
-import { branchFilter, type BranchScope, COMPANY_SCOPE, withScopeElevated, type ScopeElevationClient } from '@/lib/branches/scope'
+import { branchFilter, requireBranchAccess, type BranchScope, COMPANY_SCOPE, withScopeElevated, type ScopeElevationClient } from '@/lib/branches/scope'
 import { readSalePaymentAllocations, saleOutstanding } from '@/lib/sales/outstanding'
 import { hashRequest } from '@/lib/idempotency'
 import { planSplitTenders } from '@/lib/sales/tenders'
@@ -61,10 +61,11 @@ export function terminalState(legs:{method:string;amount:string}[],results:Recor
   return states.every(s=>s==='approved')?'approved':'review'
 }
 
-export async function updateAttempt(db:TenantDb,order:Bill,input:z.infer<typeof terminalCommand>,actor:string,manager:boolean){
+export async function updateAttempt(db:TenantDb,scope:BranchScope,order:Bill,input:z.infer<typeof terminalCommand>,actor:string,manager:boolean){
   const {tenantId,branchId,id}=order
-  const where=and(eq(parts.tenantId,tenantId),eq(parts.branchId,branchId),eq(parts.orderId,id))
-  const rows=await db.select().from(parts).where(where).orderBy(parts.partNo).for('update')
+  requireBranchAccess(scope, branchId)
+  const where=and(eq(restaurantBillParts.tenantId,tenantId),eq(restaurantBillParts.branchId,branchId),eq(restaurantBillParts.orderId,id))
+  const rows=await db.select().from(restaurantBillParts).where(where).orderBy(restaurantBillParts.partNo).for('update')
   const current=rows.find(p=>p.pendingAttemptKey)
   let attempt:Attempt
   let partId:string
@@ -169,8 +170,8 @@ export async function updateAttempt(db:TenantDb,order:Bill,input:z.infer<typeof 
     eq(restaurantOrders.branchId,branchId),eq(restaurantOrders.id,id))).returning({at:restaurantOrders.updatedAt})
   attempt.version=version.at.toISOString()
   const released=['declined','compensated'].includes(attempt.state)
-  await db.update(parts).set({pendingAttemptKey:released?null:input.attemptKey,pendingAttempt:released?null:attempt})
-    .where(and(where,eq(parts.id,partId)))
+  await db.update(restaurantBillParts).set({pendingAttemptKey:released?null:input.attemptKey,pendingAttempt:released?null:attempt})
+    .where(and(where,eq(restaurantBillParts.id,partId)))
   await db.insert(activityLogs).values({tenantId,userId:actor,entityId:id,entityType:'restaurant_order',action:'update',
     metadata:{attemptKey:input.attemptKey,branchId,command:input,attempt,
       ...(released?{closed:{state:attempt.state,attemptKey:input.attemptKey,attemptRevision:attempt.revision}}:{})}})

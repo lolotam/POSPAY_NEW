@@ -89,6 +89,11 @@ export async function seedSplitFixture(
     const sources = await db.insert(s.restaurantOrderItems).values(rows.map(([item, quantity]) => ({
       tenantId, orderId: order.id, itemId: item.id, itemName: item.name, unitPrice: item.sellingPrice, quantity,
     }))).returning()
+    // The app's pool reads a timestamp without zone as local wall time, while
+    // drizzle-orm/pglite does not. Re-read it the way the app does, so tests send the version back exactly.
+    const stamp = await pg.query<{ u: string }>(
+      `select to_char(updated_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS') as u from restaurant_orders where id = $1`, [order.id])
+    order.updatedAt = new Date(stamp.rows[0].u)
     return { order, sources }
   }
   const small = await bill('T7', '5.250', [[burger, 1], [salad, 1], [tea, 3]])

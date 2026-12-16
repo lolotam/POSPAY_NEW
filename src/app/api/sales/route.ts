@@ -4393,7 +4393,7 @@ export async function POST(request: NextRequest) {
               }
             }
 
-            if(part?.last && restaurant) await finishSplit(tx as unknown as TenantDb,restaurant.order,restaurant.lines,userId)
+            if(part?.last && restaurant) await finishSplit(tx as unknown as TenantDb,scopeOf(session),restaurant.order,restaurant.lines,userId)
             // Auto-post to General Ledger
             {
               // Separate gift card items from regular items for GL posting

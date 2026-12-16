@@ -1,4 +1,4 @@
-import type { BranchScope } from '@/lib/branches/scope'
+import { requireBranchAccess, type BranchScope } from '@/lib/branches/scope'
 import {allocateSerials} from '@/lib/inventory/serial-numbers'
 import { and, eq, inArray, sql } from 'drizzle-orm'
 import type { TenantDb } from '@/lib/db/tenant-context'
@@ -18,8 +18,9 @@ export function splitReturnFields(lines:(typeof saleItems.$inferSelect)[], id:st
 }
 
 // Only the transaction issuing the last original can reach this point under the order lock.
-export async function finishSplit(db:TenantDb,order:Bill,lines:BillLine[],userId:string){
+export async function finishSplit(db:TenantDb,scope:BranchScope,order:Bill,lines:BillLine[],userId:string){
   const {tenantId,branchId}=order
+  requireBranchAccess(scope, branchId)
   for(const line of lines){
     if(!line.itemId)continue
     const recipe=await db.query.recipes.findFirst({where:and(eq(recipes.tenantId,tenantId),

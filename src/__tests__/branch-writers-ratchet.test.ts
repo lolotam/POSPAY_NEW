@@ -73,6 +73,8 @@ const EXPECTED_BRANCH_WRITERS: WriterEntry[] = [
   { file: 'src/app/api/purchases/route.ts', table: 'purchases', inserts: 1 },
   { file: 'src/app/api/restaurant-orders/[id]/route.ts', table: 'sales', inserts: 1 },
   { file: 'src/app/api/restaurant-orders/[id]/route.ts', table: 'stock_movements', inserts: 1 },
+  { file: 'src/app/api/restaurant-orders/[id]/split/route.ts', table: 'restaurant_bill_part_lines', inserts: 1 },
+  { file: 'src/app/api/restaurant-orders/[id]/split/route.ts', table: 'restaurant_bill_parts', inserts: 1 },
   { file: 'src/app/api/restaurant-orders/route.ts', table: 'restaurant_orders', inserts: 1 },
   { file: 'src/app/api/sales-orders/[id]/create-invoice/route.ts', table: 'sales', inserts: 1 },
   { file: 'src/app/api/sales-orders/[id]/create-invoice/route.ts', table: 'stock_movements', inserts: 1 },
@@ -109,6 +111,7 @@ const EXPECTED_BRANCH_WRITERS: WriterEntry[] = [
   { file: 'src/lib/pos/offline/review.ts', table: 'pos_offline_credit_decisions', inserts: 1 },
   { file: 'src/lib/pos/offline/terminal.ts', table: 'pos_offline_action_events', inserts: 2 },
   { file: 'src/lib/pos/restaurant-kitchen.ts', table: 'restaurant_order_item_voids', inserts: 1 },
+  { file: 'src/lib/pos/split-issuance.ts', table: 'stock_movements', inserts: 1 },
   { file: 'src/lib/sales/invoice-collection.ts', table: 'payments', inserts: 1 },
   { file: 'src/lib/sales/sale-finalisation.ts', table: 'payments', inserts: 1 },
   { file: 'src/lib/sales/sale-finalisation.ts', table: 'stock_movements', inserts: 1 },
@@ -181,10 +184,13 @@ const EXPECTED_BRANCH_MUTATIONS: MutationEntry[] = [
   { file: 'src/app/api/restaurant-orders/[id]/items/[itemId]/route.ts', table: 'restaurantOrders', mutations: 1 },
   { file: 'src/app/api/restaurant-orders/[id]/items/route.ts', table: 'restaurantOrders', mutations: 1 },
   { file: 'src/app/api/restaurant-orders/[id]/route.ts', table: 'restaurantOrders', mutations: 6 },
+  { file: 'src/app/api/restaurant-orders/[id]/split/route.ts', table: 'restaurantBillParts', mutations: 2 },
+  { file: 'src/app/api/restaurant-orders/[id]/split/route.ts', table: 'restaurantOrders', mutations: 3 },
   // The recovery of the tip of the invoice of the order writes the row of the
   // order again: the row is locked and checked against the scope of the person
   // before it is written.
   { file: 'src/app/api/restaurant-orders/route.ts', table: 'restaurantOrders', mutations: 1 },
+  { file: 'src/app/api/sales/[id]/payments/route.ts', table: 'restaurantBillParts', mutations: 1 },
   { file: 'src/app/api/sales/[id]/payments/route.ts', table: 'sales', mutations: 1 },
   { file: 'src/app/api/sales/[id]/route.ts', table: 'payments', mutations: 1 },
   // Fix round 3 (MEDIUM): the void of the invoice of a completed table reopens
@@ -192,6 +198,7 @@ const EXPECTED_BRANCH_MUTATIONS: MutationEntry[] = [
   { file: 'src/app/api/sales/[id]/route.ts', table: 'restaurantOrders', mutations: 1 },
   { file: 'src/app/api/sales/[id]/route.ts', table: 'sales', mutations: 1 },
   { file: 'src/app/api/sales/route.ts', table: 'heldSales', mutations: 1 },
+  { file: 'src/app/api/sales/route.ts', table: 'restaurantBillParts', mutations: 1 },
   { file: 'src/app/api/sales/route.ts', table: 'restaurantOrders', mutations: 1 },
   // Station QA (layaway + returns, P3a): the return row that this same
   // transaction just inserted (in the branch the request was authorized for)
@@ -230,6 +237,8 @@ const EXPECTED_BRANCH_MUTATIONS: MutationEntry[] = [
   { file: 'src/lib/pos/offline/terminal.ts', table: 'posOfflineActions', mutations: 1 },
   { file: 'src/lib/pos/offline/terminal.ts', table: 'posOfflineReviews', mutations: 1 },
   { file: 'src/lib/pos/restaurant-kitchen.ts', table: 'restaurantOrders', mutations: 1 },
+  { file: 'src/lib/pos/split-terminal.ts', table: 'restaurantBillParts', mutations: 1 },
+  { file: 'src/lib/pos/split-terminal.ts', table: 'restaurantOrders', mutations: 1 },
   { file: 'src/lib/sales/invoice-collection.ts', table: 'sales', mutations: 1 },
   { file: 'src/lib/setup/create-seed-data.ts', table: 'posProfiles', mutations: 2 },
   { file: 'src/lib/setup/create-seed-data.ts', table: 'warehouses', mutations: 1 },
@@ -345,6 +354,7 @@ const EXPECTED_CHILD_WRITERS: ChildEntry[] = [
   // Fix round 2 moved the stock of a sale into the shared finalisation (B9 P1).
   { file: 'src/lib/pos/restaurant-kitchen.ts', table: 'kitchenOrderItems', count: 1 },
   { file: 'src/lib/pos/restaurant-kitchen.ts', table: 'kitchenOrders', count: 1 },
+  { file: 'src/lib/pos/split-issuance.ts', table: 'warehouseStock', count: 2 },
   { file: 'src/lib/sales/sale-finalisation.ts', table: 'warehouseStock', count: 1 },
 ]
 const EXPECTED_CHILD_MUTATIONS: ChildEntry[] = [
@@ -974,6 +984,8 @@ describe('branch scope ratchet (station 1.9, spec K6 and K7)', () => {
       // reads only.
       'src/lib/pos/open-table-bills.ts',
       'src/lib/pos/shift-drawer-cash.ts',
+      // A later terminal collection checks all payments of the locked, branch-authorized invoice.
+      'src/lib/pos/split-terminal.ts',
       'src/lib/sales/invoice-collection.ts',
       'src/lib/sales/return-replay.ts',
     ])

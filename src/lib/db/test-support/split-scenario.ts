@@ -57,7 +57,7 @@ export async function freshSplitScenario(closed=false){
   await pg.query("insert into restaurant_tables(id,tenant_id,name) values($1,$2,$3)",[tableId,a.tenantId,id])
   const updatedAt=new Date()
   await pg.query(`insert into restaurant_orders(id,tenant_id,branch_id,table_id,order_no,status,order_type,subtotal,total,updated_at)
-    values($1,$2,$3,$4,$5,$6,'dine_in',5.250,5.250,$7)`,[id,a.tenantId,a1.branchId,tableId,id,closed?'closed':'open',updatedAt])
+    values($1,$2,$3,$4,$5,$6,'dine_in',5.250,5.250,$7)`,[id,a.tenantId,a1.branchId,tableId,id,closed?'closed':'open',updatedAt.toISOString()])
   await pg.query("update restaurant_tables set status='occupied',current_order_id=$1 where id=$2",[id,tableId])
   const sources=t7.sources.map(source=>({...source,id:crypto.randomUUID(),orderId:id}))
   for(const line of sources)await pg.query(`insert into restaurant_order_items(id,tenant_id,order_id,item_id,item_name,quantity,unit_price)
