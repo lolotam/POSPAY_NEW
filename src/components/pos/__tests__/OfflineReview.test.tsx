@@ -6,6 +6,22 @@ import {offlineLabels} from '@/lib/pos/offline/labels'
 import enSales from '../../../../messages/en/sales.json'
 import arSales from '../../../../messages/ar/sales.json'
 const enReview=enSales.offlineReview,arReview=arSales.offlineReview
+import enR from '../../../../messages/en/restaurant.json'
+import arR from '../../../../messages/ar/restaurant.json'
+const enKitchen=enR.offlineKitchen,arKitchen=arR.offlineKitchen
+
+it.each(['en','ar'] as const)('shows the held kitchen handoff disposition and report time in %s',async locale=>{
+ const prior=global.fetch
+ global.fetch=jest.fn().mockResolvedValue({ok:true,json:async()=>({results:[{id:'h',revision:1,decisions:['reject'],operation:'kitchen.handoff',outcome:'conflict',
+   original:{batchId:'b',disposition:'not_handed',reportedAt:'2026-12-12T10:00:00Z'}}]})})
+ try{
+   renderWithIntl(<OfflineReview branchId="b" locale={locale} timeZone="UTC"/>,{locale})
+   fireEvent.click(screen.getByText(locale==='ar'?'مراجعة الطلبات':'Review orders'))
+   expect(await screen.findByText(locale==='ar'?arKitchen.not_handed:enKitchen.not_handed)).toBeVisible()
+   expect(screen.queryByText(/2026-12-12T10/)).toBeNull()
+   expect(document.body.textContent).toMatch(/10:00/)
+ }finally{global.fetch=prior}
+})
 
 it.each(['en','ar'] as const)('renders server names, recovery evidence and cash posting in %s',async locale=>{
  const prior=global.fetch

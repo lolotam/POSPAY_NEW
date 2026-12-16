@@ -35,6 +35,8 @@ function reviewFields(data:unknown,locale:string,dateTime:ReturnType<typeof useO
  const {t,order,operation,event,state,tender,reason}=offlineLabels(locale)
  const review=(locale==='ar'?ar:en).offlineReview
  const options=review.options
+ const kitchen=(locale==='ar'?arabic:english).offlineKitchen
+ const dispositions=['handed','not_handed','uncertain','unspecified'] as const
  if(!data||typeof data!=='object')return null
  if(Array.isArray(data))return <ul className="space-y-2">{data.map((item,index)=>
    <li key={index} className="border-s-2 ps-2">{reviewFields(item,locale,dateTime,catalog,section)}</li>)}</ul>
@@ -61,6 +63,7 @@ function reviewFields(data:unknown,locale:string,dateTime:ReturnType<typeof useO
      if(!value||typeof value!=='object'||(Array.isArray(value)&&!value.length))return null
      switch(key){
        case 'payments':return pair(t('payments'),reviewFields(value,locale,dateTime,catalog,key))
+       case 'history':return pair(t('details'),reviewFields(value,locale,dateTime,catalog,key))
        case 'cartItems':
        case 'items': return pair(t('items'),reviewFields(value,locale,dateTime,catalog,key))
        case 'modifiers': return pair(t('modifier'),reviewFields(value,locale,dateTime,catalog,key))
@@ -89,6 +92,8 @@ function reviewFields(data:unknown,locale:string,dateTime:ReturnType<typeof useO
      case 'status': return section==='original'&&key==='status'&&text==='prepared_uncertain'?null:pair(t('state'),state(text))
      case 'method': return section==='original'&&['POST','PUT','PATCH','DELETE','GET'].includes(text)?null:pair(t('method'),tender(text))
      case 'tender': return pair(t('method'),tender(text))
+     // A held kitchen handoff: the manager must see what approval will record.
+     case 'disposition': return pair(t('state'),(dispositions as readonly string[]).includes(text)?kitchen[text as typeof dispositions[number]]:t('unknown'))
      case 'reasonCode': return pair(t('reason'),reason(text))
      case 'modifierId':return named(t('modifier'),'links')
      case 'id': return section==='modifiers'?named(t('modifier'),'links'):ref(t('reference'))
@@ -124,6 +129,7 @@ function reviewFields(data:unknown,locale:string,dateTime:ReturnType<typeof useO
      case 'reason':return line(t('reason'))
      case 'reference':
      case 'offlineReceiptNo':return line(t('reference'))
+     case 'reportedAt':
      case 'submittedAt':
      case 'recordedAt':
      case 'updatedAt':return pair(t('time'),<bdi>{dateTime(text)}</bdi>)
