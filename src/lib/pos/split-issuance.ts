@@ -9,6 +9,8 @@ import { stockMovementInsert } from '@/lib/branches/inserts'
 import { resolveBranch, type ResolvedWarehouseBranch } from '@/lib/branches/operations'
 import { type Bill, type BillLine, refuse, releaseTable } from './restaurant-bill'
 import type {Restored} from '@/lib/sales/split-return'
+import { resolveSaleStockLocation } from '@/lib/sales/sale-finalisation'
+import { loadSaleStockReservations } from '@/lib/sales/stock-reservations'
 
 function stockInBranch(db:TenantDb,tenantId:string,branchId:string,warehouseId:string){
   return and(eq(warehouseStock.tenantId,tenantId),eq(warehouseStock.warehouseId,warehouseId),
@@ -158,29 +160,41 @@ function lockSerials(db: TenantDb, tenantId: string, itemId: string, warehouseId
   )).orderBy(itemSerialNumbers.id).for('update')
 }
 
+function serialStockAvailable(stock: typeof warehouseStock.$inferSelect, otherHolds: number, owned: number, quantity: number) {
+  const reserved = Number(stock.reservedStock)
+  if (!owned) return Number(stock.currentStock) - reserved - otherHolds >= quantity
+  return reserved >= owned && Number(stock.currentStock) - otherHolds >= reserved
+}
+
 // A sale without serial IDs can consume warehouse stock without changing serial status.
-export async function partReservationsAvailable(db: TenantDb, order: Bill, partId: string) {
+export async function partReservationsAvailable(db: TenantDb, order: Bill, partId: string, shiftId?: string) {
   const { tenantId, branchId } = order
   const lines = restaurantBillPartLines
   const sources = restaurantOrderItems
   const movements = serialNumberMovements
   const records = await db.select({
-    sourceId: sources.id, itemId: sources.itemId, warehouseId: movements.toWarehouseId,
-    serialNumberId: movements.serialNumberId, toStatus: movements.toStatus,
+    sourceId: sources.id, itemId: sources.itemId, quantity: sources.quantity,
+    serial: items.trackSerialNumbers, stock: items.trackStock,
+    movement: { serialNumberId: movements.serialNumberId, toStatus: movements.toStatus, warehouseId: movements.toWarehouseId },
   }).from(lines)
     .innerJoin(sources, and(eq(sources.id, lines.restaurantOrderItemId), eq(sources.tenantId, tenantId),
       eq(sources.orderId, order.id)))
-    .innerJoin(movements, and(eq(movements.referenceId, sources.id), eq(movements.tenantId, tenantId),
+    .leftJoin(items, and(eq(items.tenantId, tenantId), eq(items.id, sources.itemId)))
+    .leftJoin(movements, and(eq(movements.referenceId, sources.id), eq(movements.tenantId, tenantId),
       eq(movements.referenceType, 'split_reservation')))
     .where(and(eq(lines.tenantId, tenantId), eq(lines.branchId, branchId),
       eq(lines.orderId, order.id), eq(lines.partId, partId)))
     .orderBy(sources.itemId, sources.id)
 
   for (const sourceId of new Set(records.map(r => r.sourceId))) {
-    const history = records.filter(r => r.sourceId === sourceId)
+    const group = records.filter(r => r.sourceId === sourceId)
+    const { itemId, quantity, serial, stock: tracked } = group[0]
+    const history = group.flatMap(r => r.movement ? [r.movement] : [])
+    if (!history.length && (!serial || !tracked)) continue
     const owned = outstandingSerials(history)
-    if (!owned.length) continue
-    const { itemId, warehouseId } = history[0]
+    if (history.length && !owned.length) continue
+    const warehouseId = history.length ? history[0].warehouseId :
+      (await resolveSaleStockLocation({ tx: db, tenantId, branchId, shiftId }))?.warehouseId
     if (!itemId || !warehouseId) return false
     const [product] = await db.select({ stock: items.trackStock, serial: items.trackSerialNumbers })
       .from(items).innerJoin(warehouses, and(eq(warehouses.tenantId, tenantId),
@@ -190,10 +204,11 @@ export async function partReservationsAvailable(db: TenantDb, order: Bill, partI
     if (product.stock) {
       const [stock] = await db.select().from(warehouseStock).where(and(eq(warehouseStock.tenantId, tenantId),
         eq(warehouseStock.itemId, itemId), eq(warehouseStock.warehouseId, warehouseId))).for('update')
-      if (!stock || Number(stock.reservedStock) < owned.length ||
-        Number(stock.currentStock) < Number(stock.reservedStock)) return false
+      if (!stock) return false
+      const { snapshot } = await loadSaleStockReservations(db, { tenantId, warehouseId })
+      if (!serialStockAvailable(stock, snapshot.get(itemId) ?? 0, owned.length, quantity)) return false
     }
-    if ((await lockSerials(db, tenantId, itemId, warehouseId, owned)).length !== owned.length) return false
+    if (owned.length && (await lockSerials(db, tenantId, itemId, warehouseId, owned)).length !== owned.length) return false
   }
   return true
 }
@@ -214,14 +229,12 @@ export async function reserveSerialShare(db:TenantDb,scope:BranchScope,source:Bi
   const records=await db.select().from(serialNumberMovements).where(and(eq(serialNumberMovements.tenantId,tenantId),
     eq(serialNumberMovements.referenceId,id),eq(serialNumberMovements.referenceType,'split_reservation')))
   const first=!records.length
-  if(first && stock && Number(stock.currentStock)-Number(stock.reservedStock)-otherHolds<source.quantity)refuse('SPLIT_SERIAL_STOCK',409)
   const owned=outstandingSerials(records)
   if(!first&&!owned.length){
     if(quantity||requested.length)refuse('SPLIT_SERIAL_STOCK',409)
     return []
   }
-  if(!first && stock && (Number(stock.reservedStock)<owned.length ||
-    Number(stock.currentStock)-otherHolds<Number(stock.reservedStock)))refuse('SPLIT_SERIAL_STOCK',409)
+  if(stock && !serialStockAvailable(stock,otherHolds,owned.length,source.quantity))refuse('SPLIT_SERIAL_STOCK',409)
   const serials=await lockSerials(db,tenantId,itemId,warehouseId,first?undefined:owned)
   const ids=serials.map(s=>s.id)
   if(ids.length<(first?source.quantity:owned.length)||new Set(requested).size!==requested.length||

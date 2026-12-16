@@ -108,7 +108,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       const order=await lockBill(db,tenantId,scope,id,input.action==='protect_payment'?input.expectedUpdatedAt:undefined)
       if(order.branchId!==target.branchId)refuse('SPLIT_CHANGED',409)
       if (input.action === 'protect_payment' && input.operation !== 'later_collection' &&
-          input.restaurantBillPartId && !await partReservationsAvailable(db, order, input.restaurantBillPartId)) {
+          input.restaurantBillPartId && !await partReservationsAvailable(db, order, input.restaurantBillPartId, input.posOpeningEntryId)) {
         const code = 'SPLIT_SERIAL_UNAVAILABLE'
         throw new AbortWrite(errorResponse(request, {
           code, error: 'A serial-numbered unit reserved for this part is no longer available.',

@@ -1,6 +1,33 @@
 /** @jest-environment node */
 import { freshSplitScenario } from '@/lib/db/test-support/split-scenario'
 
+it('refuses protect_payment before the first reservation when a held sale holds the last serial unit', async () => {
+  const { f, rows, singleProduct, confirm, split } = await freshSplitScenario()
+  await singleProduct(f.serialized)
+  const { body } = await confirm(undefined, 2)
+  const [hold] = await rows(
+    `insert into held_sales (tenant_id, branch_id, warehouse_id, hold_number, cart_items)
+     values ($1, $2, $3, 'GR3-001', $4) returning id`,
+    [f.a.tenantId, f.a1.branchId, body.warehouseId, JSON.stringify([{ itemId: f.serialized.id, quantity: 1 }])])
+  try {
+    const payments = () => rows('select id from payments order by id')
+    const before = await payments()
+    const protection = await split({
+      action: 'protect_payment', operation: 'pos_settlement', attemptKey: crypto.randomUUID(),
+      restaurantBillPartId: body.restaurantBillPartId, expectedUpdatedAt: body.expectedUpdatedAt,
+      posOpeningEntryId: body.posOpeningEntryId, allocationDigest: body.allocationDigest,
+      allocatedTotal: body.total, currency: 'KWD', total: body.total,
+      payments: [{ method: 'knet', amount: body.total, terminalId: 'TERM-1', businessDate: '2026-12-16' }],
+    })
+    expect(protection.status).toBe(409)
+    const code = 'SPLIT_SERIAL_UNAVAILABLE'
+    expect(await protection.json()).toMatchObject({ code, issue: { code } })
+    expect(await payments()).toEqual(before)
+  } finally {
+    await rows('delete from held_sales where id=$1', [hold.id])
+  }
+}, 120000)
+
 it('refuses terminal protection and cash after an ordinary sale consumes reserved stock without serial IDs', async () => {
   const { f, rows, singleProduct, confirm, sale, partBody, split } = await freshSplitScenario()
   await singleProduct(f.serialized)
