@@ -3,7 +3,7 @@
 import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useState, useEffect, useCallback, use } from 'react'
 import { useTranslations } from 'next-intl'
-import { moneyInputStep, mulDivMoney, mulMoney } from '@/lib/money'
+import { compareMoneyExact, moneyInputStep, mulDivMoney, mulMoney } from '@/lib/money'
 import { recipeLineCost, recipeTotalCost } from '@/lib/recipes/cost'
 import { displayAmount, displayMoney, moneyText } from '@/lib/utils/money-values'
 import { useFormatting } from '@/hooks/useFormatting'
@@ -16,7 +16,6 @@ import {
 import { useRealtimeData } from '@/hooks'
 import { Modal, ModalFooter } from '@/components/ui/modal'
 import { Input } from '@ui-sdk/react/input'
-import { Button as MenuButton } from '@ui-sdk/react/button'
 import { Button } from '@/components/ui/button'
 import { FormInput, FormLabel, FormSelect, FormTextarea } from '@/components/ui/form-elements'
 import { toast } from '@/components/ui/toast'
@@ -299,14 +298,17 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
     if (!showEditModal || menuItemId || !menuQuery.trim()) return
     const controller = new AbortController()
     const timer = setTimeout(async () => {
-      const params = new URLSearchParams({ search: menuQuery.trim(), pageSize: '15' })
+      const params = new URLSearchParams({ search: menuQuery.trim(), pageSize: '15', kind: 'product', availableNow: 'true' })
       try {
         const response = await fetch(`/api/items?${params}`, { signal: controller.signal })
         if (!response.ok) throw new Error()
         const result = await response.json()
-        if (!controller.signal.aborted) setMenuMatches(result.data ?? result)
+        const items: (RecipeMenuItem & { isGiftCard: boolean })[] = result.data ?? result
+        if (!controller.signal.aborted) {
+          setMenuMatches(items.filter(item => !item.isGiftCard && item.sellingPrice != null && compareMoneyExact(item.sellingPrice, '0') > 0))
+        }
       } catch {
-        if (!controller.signal.aborted) toast.error(t('recipes.loadFailed'))
+        if (!controller.signal.aborted) toast.error(t('recipes.menuItem.loadFailed'))
       }
     }, 250)
     return () => {
@@ -334,7 +336,7 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
   async function handleSaveRecipe(e: React.FormEvent) {
     e.preventDefault()
     if (menuQuery.trim() && !menuItemId) {
-      toast.error(t('recipes.ingredient.selectItem'))
+      toast.error(t('recipes.menuItem.select'))
       return
     }
     if (!editFormData.name.trim()) {
@@ -789,7 +791,7 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
               {t('recipes.columns.menuItem')}
               <Input
                 className="mt-1 block min-h-[44px] w-full rounded border border-pp-border bg-pp-surface px-3 text-start"
-                placeholder={t('recipes.ingredient.searchPlaceholder')}
+                placeholder={t('recipes.menuItem.search')}
                 value={menuQuery}
                 onValueChange={value => {
                   setMenuQuery(value)
@@ -798,10 +800,10 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
                 }}
               />
             </label>
-            {menuItemId && <p className="mt-1 text-sm">{t('recipes.ingredient.selected', { name: menuQuery })}</p>}
+            {menuItemId && <p className="mt-1 text-sm">{t('recipes.menuItem.selected', { name: menuQuery })}</p>}
             <div className="max-h-44 overflow-y-auto">
               {menuMatches.map(item => (
-                <MenuButton key={item.id} type="button"
+                <Button variant="ghost" key={item.id} type="button"
                   className="block min-h-[44px] w-full px-3 text-start hover:bg-pp-surface-2"
                   onClick={() => {
                     setMenuItemId(item.id)
@@ -810,7 +812,7 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
                   }}
                 >
                   {item.name}
-                </MenuButton>
+                </Button>
               ))}
             </div>
           </div>

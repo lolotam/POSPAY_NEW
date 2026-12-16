@@ -239,6 +239,7 @@ export function isPospayThemeRoute(input: {
  * decision, taken where the host is known, so the layout cannot disagree.
  */
 export const THEME_REQUEST_HEADER = 'x-pp-theme'
+export const LANDING_LOCALE_HEADER = 'x-pp-landing-locale'
 
 /**
  * The `data-theme` value the server renders on `<html>`.

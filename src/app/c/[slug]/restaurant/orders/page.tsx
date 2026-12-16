@@ -1,6 +1,7 @@
 'use client'
 import { Button as StationButton } from '@ui-sdk/react/button'
 import { Input } from '@ui-sdk/react/input'
+import { createRestaurantOrderSchema } from '@/lib/validation/schemas/restaurant'
 import { parseMoneyInput } from '@/lib/money'
 import { RestaurantSelect } from '@/components/restaurant/RestaurantSelect'
 
@@ -130,7 +131,7 @@ function OrdersScreen() {
 
   const [delivery, setDelivery] = useState({ deliveryAddress: '', deliveryPhone: '', deliveryFee: '' })
   const fee = parseMoneyInput(delivery.deliveryFee.trim() || '0', currency)
-  const deliveryFee = fee.ok && /^\d{1,11}(?:\.\d{1,3})?$/.test(fee.value) ? fee.value : null
+  const deliveryFee = fee.ok && createRestaurantOrderSchema.shape.deliveryFee.safeParse(fee.value).success ? fee.value : null
   // Create order form
   const [createForm, setCreateForm] = useState({
     orderType: 'dine_in',
@@ -484,9 +485,13 @@ function OrdersScreen() {
 
           {createForm.orderType === 'delivery' && (
             <div className="grid gap-3 sm:grid-cols-2">
-              {(['deliveryAddress', 'deliveryPhone', 'deliveryFee'] as const).map(field => (
+              {([
+                ['deliveryAddress', t('orders.create.deliveryAddress')],
+                ['deliveryPhone', t('orders.create.deliveryPhone')],
+                ['deliveryFee', t('orders.create.deliveryFee')],
+              ] as const).map(([field, label]) => (
                 <label key={field} className={field === 'deliveryAddress' ? 'sm:col-span-2' : ''}>
-                  {t(`orders.create.${field}`)}
+                  {label}
                   <Input
                     type={field === 'deliveryPhone' ? 'tel' : 'text'}
                     inputMode={field === 'deliveryFee' ? 'decimal' : undefined}

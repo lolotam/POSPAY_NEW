@@ -1,3 +1,4 @@
+import { localeFromPathname } from '@/components/landing/i18n/locale'
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
 import { edgeDb } from '@/lib/edge-db'
@@ -6,6 +7,8 @@ import { candidateHost as resolveHost, tenantSubdomain } from '@/lib/http/tenant
 import {
   DEFAULT_BASE_DOMAIN,
   THEME_REQUEST_HEADER,
+  LANDING_LOCALE_HEADER,
+  isLandingPath,
   resolveServerThemeAttribute,
 } from '@/lib/navigation/product-theme'
 
@@ -125,6 +128,12 @@ function effectiveHost(request: NextRequest): string {
 function forwardPathname(request: NextRequest, response: NextResponse): NextResponse {
   if (response.headers.has('location')) return response
   const forwarded = new Headers(request.headers)
+  const path = request.nextUrl.pathname
+  // A tenant rewrite can share a public URL with a landing page.
+  forwarded.delete(LANDING_LOCALE_HEADER)
+  if (!response.headers.has('x-middleware-rewrite') && isLandingPath(path)) {
+    forwarded.set(LANDING_LOCALE_HEADER, localeFromPathname(path))
+  }
   forwarded.set(
     THEME_REQUEST_HEADER,
     resolveServerThemeAttribute({

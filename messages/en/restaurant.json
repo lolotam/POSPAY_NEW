@@ -95,6 +95,8 @@
     }
   },
   "reservations": {
+    "previousWeek": "Previous week",
+    "nextWeek": "Next week",
     "caption": "List of reservations",
     "dateTime": "Date & Time",
     "customer": "Customer",
@@ -191,6 +193,11 @@
       "markedAs": "Reservation marked as {status}",
       "updated": "Reservation updated",
       "created": "Reservation created",
+      "tableMissing": "Table not found. Choose another table.",
+      "customerMissing": "Customer not found. Choose another customer.",
+      "reservationMissing": "Reservation not found. Refresh the reservation list.",
+      "signInAgain": "Sign out and sign in again.",
+      "invalidDetails": "Check the reservation details and try again.",
       "saveFailed": "Failed to save reservation"
     }
   },
@@ -409,6 +416,12 @@
     "yield": "Yield",
     "totalCost": "Total Recipe Cost",
     "menuPrice": "Menu price:",
+    "menuItem": {
+      "loadFailed": "Failed to load menu items",
+      "search": "Search menu items...",
+      "select": "Select a menu item",
+      "selected": "Selected menu item: {name}"
+    },
     "ingredientsTitle": "Ingredients ({countText})",
     "ingredientsCaption": "Recipe ingredients",
     "minutes": "{count, plural, one {{countText} min} other {{countText} min}}",

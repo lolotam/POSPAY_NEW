@@ -332,12 +332,12 @@ function ReservationsPageInner() {
   function handleOpenCreate() {
     setEditingReservation(null)
     const day = tenantToday()
-    const selected = viewMode === 'list' ? dateFilter
-      : day >= calendarFromDate && day <= calendarToDate ? '' : calendarFromDate
-    setOpenedDay(selected ? '' : day)
+    const selected = viewMode === 'list' ? dateFilter : calendarFromDate
+    const reservationDate = selected > day ? selected : day
+    setOpenedDay(reservationDate === day ? day : '')
     setFormData({
       ...defaultFormState,
-      reservationDate: selected || day,
+      reservationDate,
     })
     setShowCreateModal(true)
   }
@@ -502,6 +502,18 @@ function ReservationsPageInner() {
         if (res.status === 409) {
           toast.error(t('messages.conflict'))
           setShowCreateModal(false)
+          return
+        }
+        if (res.status === 404 || res.status === 400) {
+          const body = await res.json().catch(() => null)
+          if (res.status === 404) {
+            toast.error(body?.error === 'Table not found' ? t('messages.tableMissing')
+              : body?.error === 'Customer not found' ? t('messages.customerMissing')
+              : t('messages.reservationMissing'))
+          } else {
+            toast.error(body?.error === 'User not found for this tenant. Please log out and log in again.'
+              ? t('messages.signInAgain') : t('messages.invalidDetails'))
+          }
           return
         }
         toast.error(t('messages.saveFailed'))
@@ -808,12 +820,14 @@ function ReservationsPageInner() {
             <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-pp-border">
               <div className="flex items-center gap-2">
                 <button
+                  aria-label={t('previousWeek')}
                   onClick={goToPreviousWeek}
                   className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 hover:bg-pp-surface-2 rounded transition-colors"
                 >
                   <ChevronLeft size={18} className="rtl:-scale-x-100" />
                 </button>
                 <button
+                  aria-label={t('nextWeek')}
                   onClick={goToNextWeek}
                   className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 hover:bg-pp-surface-2 rounded transition-colors"
                 >

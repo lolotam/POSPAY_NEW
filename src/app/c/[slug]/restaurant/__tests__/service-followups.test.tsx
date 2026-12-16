@@ -120,6 +120,35 @@ it('shows the recorded date, related item, stored cost and recorder together', a
   expect(row.cells[5]).toHaveTextContent('Noor')
 })
 
+it.each(['filter', 'calendar'])('uses today for a past reservation %s', async source => {
+  show(<ReservationsPage />)
+  if (source === 'calendar') {
+    fireEvent.click(screen.getByRole('button', { name: 'Calendar' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Previous week' }))
+  } else {
+    fireEvent.change(document.querySelector('input[type=date]')!, { target: { value: '2000-01-01' } })
+  }
+  fireEvent.click(screen.getByRole('button', { name: 'New Reservation' }))
+  await screen.findByPlaceholderText('Full name')
+  const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kuwait' }).format(new Date())
+  expect(document.querySelector('[role=dialog] input[type=date]')).toHaveValue(today)
+})
+
+it.each([
+  [404, 'Table not found', 'Table not found. Choose another table.'],
+  [404, 'Customer not found', 'Customer not found. Choose another customer.'],
+  [400, 'Invalid input', 'Check the reservation details and try again.'],
+] as const)('explains reservation error %i %s', async (status, error, message) => {
+  const report = jest.spyOn(toast, 'error').mockImplementation(() => undefined)
+  global.fetch = jest.fn(async () => ({ ok: false, status, json: async () => ({ error }) })) as unknown as typeof fetch
+  show(<ReservationsPage />)
+  fireEvent.click(screen.getByRole('button', { name: 'New Reservation' }))
+  fireEvent.change(await screen.findByPlaceholderText('Full name'), { target: { value: 'Noor' } })
+  fireEvent.change(document.querySelector('input[type=time]')!, { target: { value: '13:00' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Create Reservation' }))
+  await waitFor(() => expect(report).toHaveBeenCalledWith(message))
+})
+
 it('defaults to the filtered day in a new reservation', async () => {
   show(<ReservationsPage />)
   fireEvent.change(document.querySelector('input[type=date]')!, { target: { value: '2031-05-10' } })
@@ -157,15 +186,24 @@ it('shows the held ticket count and formats the date without browser defaults', 
       cartItems:[{ cartLineId:'line', itemId:'i1', name:'Tea', quantity:3, unitPrice:1, total:3 }] }]} />)
   expect(await screen.findByText('Held Sales (1)')).toBeInTheDocument()
   expect(screen.getByText('3 items')).toBeInTheDocument()
-  expect(native).not.toHaveBeenCalledWith()
+  expect(native.mock.calls.filter(args => args.length === 0)).toHaveLength(0)
 })
 
-it('keeps the recorded delivery fee separate from the billed total', async () => {
+it('hides the fee and its explanation for free deliveries', async () => {
+  rows = [{ id:'d1', orderNo:'D-1', deliveryAddress:'Block 2', deliveryFee:'0.000',
+    deliveryStatus:'pending', status:'open', total:'5.000', createdAt:stamp }]
+  show(<DeliveriesPage />)
+  expect(await screen.findByText('Block 2')).toBeInTheDocument()
+  expect(screen.queryByText(/delivery fee/i)).toBeNull()
+})
+
+it('shows the fee and explains its exclusion from the invoice total', async () => {
   rows = [{ id:'d1', orderNo:'D-1', deliveryAddress:'Block 2', deliveryPhone:'00123456',
     deliveryFee:'1.234', deliveryStatus:'pending', status:'open', total:'5.000', createdAt:stamp }]
   show(<DeliveriesPage />)
   expect(await screen.findByText('Block 2')).toBeInTheDocument()
   expect(screen.getByText('00123456')).toBeInTheDocument()
+  expect(screen.getByText(/excluded from the invoice total/)).toBeInTheDocument()
   expect(screen.getByText(/1\.234/)).toBeInTheDocument()
   expect(screen.getByText(/5\.000/)).toBeInTheDocument()
 })

@@ -224,7 +224,7 @@ describe('The close of a shift and the checkout of a cash sale are serialized (P
     expect(await countRows(db)).toEqual({ sales: 1, payments: 1 })
   })
 
-  it('never chooses a closed personal opening for a later withdrawal',async()=>{
+  it('stops selecting the personal opening once it closes',async()=>{
     const {findOpenShiftOfCashier}=await import('@/lib/branches/operations')
     const {withTenant}=await import('@/lib/db')
     await seedOpenShift(db)
@@ -232,6 +232,14 @@ describe('The close of a shift and the checkout of a cash sale are serialized (P
     const [opening]=await db.select().from(schema.posOpeningEntries)
     const choose=()=>withTenant(session,tx=>findOpenShiftOfCashier(tx,session.user.tenantId,session.user.id,opening.branchId))
     expect(await choose()).toMatchObject({id:SHIFT_ID})
+    expect((await closeShift(closeRequest(SHIFT_ID,'0.000'),{params:Promise.resolve({id:SHIFT_ID})})).status).toBe(200)
+    expect(await choose()).toBeNull()
+  })
+
+  it('locks the opening before withdrawing and rejects another withdrawal after close',async()=>{
+    await seedOpenShift(db)
+    const session=buildSession()
+    const [opening]=await db.select().from(schema.posOpeningEntries)
     const { NextRequest } = await import('next/server')
     const { PUT } = await import('../restaurant-orders/[id]/items/[itemId]/route')
     const { tenantId, branchId } = opening
@@ -267,7 +275,6 @@ describe('The close of a shift and the checkout of a cash sale are serialized (P
     const facts = () => db.select().from(schema.restaurantOrderItemVoids)
     expect(await facts()).toMatchObject([{posOpeningEntryId:SHIFT_ID,quantity:1}])
     expect((await closeShift(closeRequest(SHIFT_ID,'0.000'),{params:Promise.resolve({id:SHIFT_ID})})).status).toBe(200)
-    expect(await choose()).toBeNull()
     expect((await withdraw(0,version)).status).toBe(409)
     expect(await facts()).toMatchObject([{posOpeningEntryId:SHIFT_ID,quantity:1}])
     expect(await db.select().from(schema.restaurantOrderItems)).toMatchObject([{id:line.id,quantity:1}])

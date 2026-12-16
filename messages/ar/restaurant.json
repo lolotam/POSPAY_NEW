@@ -95,6 +95,8 @@
     }
   },
   "reservations": {
+    "previousWeek": "الأسبوع السابق",
+    "nextWeek": "الأسبوع التالي",
     "caption": "قائمة الحجوزات",
     "dateTime": "التاريخ والوقت",
     "customer": "العميل",
@@ -191,6 +193,11 @@
       "markedAs": "تم تعليم الحجز كـ {status}",
       "updated": "تم تحديث الحجز",
       "created": "تم إنشاء الحجز",
+      "tableMissing": "الطاولة غير موجودة. اختر طاولة أخرى.",
+      "customerMissing": "العميل غير موجود. اختر عميلاً آخر.",
+      "reservationMissing": "الحجز غير موجود. حدّث قائمة الحجوزات.",
+      "signInAgain": "سجّل الخروج ثم سجّل الدخول مجددًا.",
+      "invalidDetails": "راجع بيانات الحجز وحاول مجددًا.",
       "saveFailed": "تعذّر حفظ الحجز"
     }
   },
@@ -409,6 +416,12 @@
     "yield": "كمية الإنتاج",
     "totalCost": "إجمالي تكلفة الوصفة",
     "menuPrice": "سعر القائمة:",
+    "menuItem": {
+      "loadFailed": "تعذّر تحميل أصناف القائمة",
+      "search": "ابحث عن صنف في القائمة",
+      "select": "اختر صنفًا من القائمة",
+      "selected": "صنف القائمة المحدد: {name}"
+    },
     "ingredientsTitle": "المكوّنات ({countText})",
     "ingredientsCaption": "مكوّنات الوصفة",
     "minutes": "{count, plural, zero {لا دقائق} one {دقيقة واحدة} two {دقيقتان} few {{countText} دقائق} many {{countText} دقيقة} other {{countText} دقيقة}}",

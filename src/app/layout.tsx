@@ -12,6 +12,7 @@ import {
   buildThemeBootScript,
   resolveBaseDomain,
   THEME_REQUEST_HEADER,
+  LANDING_LOCALE_HEADER,
 } from "@/lib/navigation/product-theme"
 import { headers } from "next/headers"
 import "./globals.css"
@@ -101,7 +102,9 @@ export default async function RootLayout({
   // depends on client JavaScript: the font and the link reset both hang on
   // `html[data-theme="pospay"]`. The boot script and ProductThemeScope stay
   // as reconcilers.
-  const [requestHeaders, locale] = await Promise.all([headers(), readRequestLocale()])
+  const requestHeaders = await headers()
+  const landingLocale = requestHeaders.get(LANDING_LOCALE_HEADER)
+  const locale = landingLocale === 'en' || landingLocale === 'ar' ? landingLocale : await readRequestLocale()
   const dataTheme = requestHeaders.get(THEME_REQUEST_HEADER) === 'pospay' ? 'pospay' : undefined
 
   return (

@@ -466,7 +466,7 @@ it('refuses foreign customers and devices during credit issue and reconciliation
   }finally{await pg.close()}
 },90000)
 
-it.each(['archived','missing'])('refuses an %s buyer without allocating any credit',async state=>{
+it.each(['archived','missing'])('intentionally prevents customer enumeration by returning the same conflict for a %s buyer',async state=>{
   const {pg,a,deviceId,grantId,cashier}=await commands()
   try{
     const customerId=crypto.randomUUID()
@@ -476,7 +476,7 @@ it.each(['archived','missing'])('refuses an %s buyer without allocating any cred
     const response=await call(issue,{grantId,currency:'KWD',settingsRevision:'0',
       allocations:[{customerId,amount:'1.000'}],reason:'Dinner service'},{deviceId})
     expect(response.status).toBe(409)
-    expect(await response.json()).toEqual({code:'CUSTOMER_ARCHIVED'})
+    expect(await response.json()).toEqual({error:'CUSTOMER_ARCHIVED'})
     expect((await pg.query('select id from pos_offline_credit_allocations where device_id=$1',[deviceId])).rows).toEqual([])
   }finally{await pg.close()}
 },90000)

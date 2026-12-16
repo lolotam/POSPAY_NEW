@@ -129,7 +129,8 @@ const SECOND_LINE_COST = recipeLineCost(
 
 const ITEMS = [
   { id: FLOUR_ID, name: 'Flour', costPrice: '1.000', unit: 'kg' },
-  { id: BUTTER_ID, name: 'Butter', costPrice: '4.000', unit: 'kg' },
+  { id: BUTTER_ID, name: 'Butter', costPrice: '4.000', sellingPrice: '5.000', unit: 'kg' },
+  { id: 'gift', name: 'Gift card', sellingPrice: '10.000', isGiftCard: true },
 ]
 
 const fetchMock = jest.fn()
@@ -286,7 +287,11 @@ it('links a searched menu item by ID when editing a recipe', async () => {
   await renderRecipe()
   fireEvent.click(screen.getByRole('button', { name: 'Edit Details' }))
   fireEvent.input(await screen.findByLabelText('Menu Item'), { target: { value: 'Butter' } })
-  fireEvent.click(await screen.findByRole('button', { name: 'Butter' }))
+  const match = await screen.findByRole('button', { name: 'Butter' })
+  expect(screen.queryByRole('button', { name: 'Gift card' })).toBeNull()
+  expect(fetchMock.mock.calls.some(([url]) => String(url).includes('kind=product'))).toBe(true)
+  fireEvent.click(match)
+  expect(screen.getByText('Selected menu item: Butter')).toBeVisible()
   fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }))
   await waitFor(() => {
     const put = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT')
