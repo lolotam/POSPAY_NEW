@@ -43,7 +43,7 @@ function CreditCustomer({draft,update,label,t,disabled}:{
         if(!response.ok)throw Error()
         const data=await response.json()
         const customers:{id:string,name:string,phone?:string|null}[]=data.data??data
-        const items=customers.map(({id,name,phone})=>({value:id,label:phone?name+' · '+phone:name}))
+        const items=customers.map(({id,name,phone})=>({value:id,label:phone?name+' · \u2066'+phone+'\u2069':name}))
         if(!controller.signal.aborted)setResults({search,items})
       }catch{
         if(!controller.signal.aborted)setResults({search,items:[],failed:true})

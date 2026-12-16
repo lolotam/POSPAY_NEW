@@ -61,7 +61,7 @@ function OpeningLateSales({rows}:{rows:LateSale[]}){
     <p>{t('opening')} {reference(openingEntryId)}</p>
     {rows.map(row=><div key={row.saleId} className="border-t py-1">
       <a className="inline-flex min-h-[44px] min-w-[44px] items-center underline" href={'/c/'+slug+'/sales/'+row.saleId}><bdi>{row.invoiceNo}</bdi></a>
-      {' '}<bdi>{row.offlineReceiptNo}</bdi> · {labels.tender(row.tender??'cash')} <bdi>{row.amount} {currency}</bdi>
+      {' '}<bdi>{row.offlineReceiptNo}</bdi> · {labels.tender(row.tender||'cash')} <bdi>{row.amount} {currency}</bdi>
       <p>{t('counted')} <bdi>{row.cashAlreadyCounted}</bdi> · {t('separate')} <bdi>{row.cashReceivedSeparately}</bdi></p>
       {row.terminalReference&&<p>{t('terminal')} <bdi>{row.terminalReference}</bdi></p>}
       {row.capturedAt&&<p>{t('captured')} <bdi>{dateTime(row.capturedAt)}</bdi></p>}

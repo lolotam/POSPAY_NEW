@@ -3,6 +3,9 @@ import {screen,fireEvent,within} from '@testing-library/react'
 import {OfflineReview} from '../OfflineReview'
 import {renderWithIntl} from '@/test-utils/intl'
 import {offlineLabels} from '@/lib/pos/offline/labels'
+import enSales from '../../../../messages/en/sales.json'
+import arSales from '../../../../messages/ar/sales.json'
+const enReview=enSales.offlineReview,arReview=arSales.offlineReview
 
 it.each(['en','ar'] as const)('renders server names, recovery evidence and cash posting in %s',async locale=>{
  const prior=global.fetch
@@ -14,7 +17,7 @@ it.each(['en','ar'] as const)('renders server names, recovery evidence and cash 
    events:[{eventType:'late_sale_reconciled',autoPostSales:true,saleId:'12345678-sale',details:{tender:'cash'}}]
  },{
    id:'terminal',operation:'payment.verify',outcome:'conflict',terminalId:'K01',terminalBusinessDate:'2026-12-12',
-   events:[...types.map(eventType=>({eventType})),{eventType:'terminal_recovery',details:{
+   events:[...types.map(eventType=>({eventType})),{eventType:'terminal_match',details:{state:'unmatched'}},{eventType:'terminal_recovery',details:{
      source:'merchant_copy',capture:{reference:'000045',proof:'private'},knownTerminalFacts:{amount:'3.125'}}}]
  }]})})
  try{
@@ -22,7 +25,7 @@ it.each(['en','ar'] as const)('renders server names, recovery evidence and cash 
      catalog={{menu:[{id:'tea',name:'Stale'}]}}/>,{locale})
    fireEvent.click(screen.getByText(locale==='ar'?'سجل العمليات':'Action history'))
    expect(await screen.findByText('Server tea')).toBeVisible()
-   for(const text of ['Fresh mint','000045','3.125',locale==='ar'?'نسخة التاجر':'Merchant copy',...types.map(labels.event)])
+   for(const text of ['Fresh mint','000045','3.125',locale==='ar'?'نسخة التاجر':'Merchant copy',(locale==='ar'?arReview:enReview).states.unmatched,...types.map(labels.event)])
      expect(screen.getByText(text)).toBeVisible()
    expect(screen.getByTitle('12345678-sale')).toHaveTextContent('12345678')
    expect(container.textContent).not.toContain(labels.t('unknown'))

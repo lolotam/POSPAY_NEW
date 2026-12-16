@@ -83,7 +83,8 @@ function reviewFields(data:unknown,locale:string,dateTime:ReturnType<typeof useO
      case 'evidence':return line(t('evidence'))
      case 'historicalCashier':return ref(t('historicalCashier'))
      case 'targetOpeningId':return ref(t('opening'))
-     case 'state':
+     case 'state': if(Object.hasOwn(review.states,text))return pair(t('state'),review.states[text as keyof typeof review.states])
+     // falls through
      case 'outcome':
      case 'status': return section==='original'&&key==='status'&&text==='prepared_uncertain'?null:pair(t('state'),state(text))
      case 'method': return section==='original'&&['POST','PUT','PATCH','DELETE','GET'].includes(text)?null:pair(t('method'),tender(text))

@@ -4,8 +4,6 @@
     "received": "Received",
     "notPosted": "Automatic posting off",
     "credit": "Credit",
-    "card": "Card",
-    "knet": "KNET",
     "terminal": "Terminal reference",
     "cashier": "Original cashier",
     "manager": "Approved by",
@@ -15,8 +13,7 @@
     "reference": "Evidence reference",
     "voucher": "Adjustment voucher",
     "posting": "Sale voucher",
-    "opening": "Opening",
-    "cash": "Cash"
+    "opening": "Opening"
   },
   "offlineLimits": {
     "cash": "Cash only. Other tenders, returns, shift changes and reports require a connection."

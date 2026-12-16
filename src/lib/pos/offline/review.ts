@@ -110,9 +110,11 @@ function catalogRefs(data:unknown){
 async function reviewCatalog({db,tenantId}:Context,rows:{original:unknown,confirmed:unknown,events:unknown}[]){
  const refs=rows.map(row=>catalogRefs([row.original,row.confirmed,row.events]))
  async function names(key:keyof typeof refs[number],table:typeof items|typeof modifiers|typeof customers|typeof restaurantTables){
-   const ids=new Set(refs.flatMap(row=>[...row[key]]))
-   const entries=ids.size?await db.select({id:table.id,name:table.name}).from(table)
-     .where(and(eq(table.tenantId,tenantId),inArray(table.id,[...ids]))):[]
+   const ids=[...new Set(refs.flatMap(row=>[...row[key]]))]
+   // Device-signed bodies are not bounded per line; keep each query under the bind limit.
+   const entries:{id:string,name:string|null}[]=[]
+   for(let i=0;i<ids.length;i+=1000)entries.push(...await db.select({id:table.id,name:table.name}).from(table)
+     .where(and(eq(table.tenantId,tenantId),inArray(table.id,ids.slice(i,i+1000)))))
    return new Map(entries.map(entry=>[entry.id,entry.name]))
  }
  const menu=await names('menu',items),links=await names('links',modifiers)
