@@ -364,6 +364,10 @@ describe('closing a shift with open table bills (PGlite)', () => {
     await seed()
   })
 
+  afterAll(async () => {
+    await pglite?.close()
+  })
+
   beforeEach(async () => {
     mockSqlLog.length = 0
     await db.delete(schema.sales)
@@ -374,6 +378,7 @@ describe('closing a shift with open table bills (PGlite)', () => {
     await db.delete(schema.posOpeningBalances)
     await db.delete(schema.posOpeningEntries)
     await db.delete(schema.rolePermissionOverrides).where(eq(schema.rolePermissionOverrides.tenantId, TENANT_ID))
+    await db.delete(schema.accountTenants).where(eq(schema.accountTenants.accountId, ACCOUNT_ID))
     await db.delete(schema.accounts).where(eq(schema.accounts.id, ACCOUNT_ID))
     await openShift()
   })
@@ -653,11 +658,17 @@ describe('closing a shift with open table bills (PGlite)', () => {
       fullName: 'Disabled Approver',
       isActive: false,
     })
+    await db.insert(schema.accountTenants).values({
+      accountId: ACCOUNT_ID,
+      tenantId: TENANT_ID,
+      role: 'manager',
+    })
     mockCompanySession = sessionOf(MANAGER, ACCOUNT_ID)
 
     const response = await closeShift(closeRequest(), { params: Promise.resolve({ id: SHIFT_ID }) })
 
     expect(response.status).toBe(403)
+    expect(await response.json()).toEqual({ error: 'This account is not active' })
     expect(await shiftStatus()).toBe('open')
   })
 

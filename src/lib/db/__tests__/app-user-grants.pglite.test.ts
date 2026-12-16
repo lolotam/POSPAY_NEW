@@ -3,27 +3,17 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { createMigratedPglite } from '../test-support/replay-migrations'
+import {
+  RLS_EXEMPT_TENANT_TABLES,
+  TENANT_PATH_WRITES,
+  TENANT_TABLES_WITHOUT_APP_USER_UPDATE,
+} from '../test-support/app-user-grant-expectations'
 
 // WSR-005. app_user (and the pospay_tenant login, which inherits it) may write only the
 // tables tenant code writes. Platform tables (no tenant_id) and the five tenant tables
 // exempt from RLS are written by the privileged login or by SECURITY DEFINER functions.
 // 0073 grants writes on every future table by default, so a new table fails here until
 // it is either a tenant table under RLS or added below with the tenant route that writes it.
-
-const RLS_EXEMPT_TENANT_TABLES = [
-  'account_sessions',
-  'account_tenants',
-  'subscription_payments',
-  'subscriptions',
-  'tenant_usage',
-]
-
-/** Table -> writes app_user keeps, each needed by a route running inside withTenant. */
-const TENANT_PATH_WRITES: Record<string, string[]> = {
-  tenants: ['UPDATE'], // api/tenant PUT, api/settings/logo
-  collection_files: ['DELETE', 'INSERT'], // api/collections/[id]/files
-  account_tenants: ['UPDATE'], // api/users/[id] keeps isActive in sync
-}
 
 const WRITES = ['INSERT', 'UPDATE', 'DELETE'] as const
 
@@ -86,6 +76,14 @@ describe('app_user write grants (WSR-005)', () => {
       Object.entries(TENANT_PATH_WRITES).map(([t, w]) => [t, [...w].sort()])
     )
     expect(actual).toEqual(expected)
+  })
+
+  it('gives app_user no table-level or column-level UPDATE on the listed tenant tables', async () => {
+    const res = await pglite.query(`
+      SELECT table_name FROM unnest($1::text[]) AS tables(table_name)
+      WHERE has_any_column_privilege('app_user', format('public.%I', table_name), 'UPDATE')
+    `, [TENANT_TABLES_WITHOUT_APP_USER_UPDATE])
+    expect(res.rows).toEqual([])
   })
 
   it('holds no effective TRUNCATE, TRIGGER or REFERENCES on any table (TRUNCATE ignores RLS)', async () => {

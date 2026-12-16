@@ -221,7 +221,10 @@ export async function POST(request: NextRequest) {
             eq(vehicleInventory.id, vehicleInventoryId),
             eq(vehicleInventory.tenantId, session.user.tenantId),
           ))
-          .for('update')
+          // Lock only the vehicle: app_user cannot UPDATE vehicle_makes or
+          // vehicle_models (0138), and FOR UPDATE cannot reach the nullable
+          // side of an outer join.
+          .for('update', { of: vehicleInventory })
 
         if (!vehicleResult.length) {
           throw new Error('VEHICLE_NOT_FOUND')
