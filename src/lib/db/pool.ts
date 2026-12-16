@@ -20,6 +20,8 @@ let tenantPool: Pool | null = null
 let privilegedPool: Pool | null = null
 
 function createPool(connectionString: string, max: number): Pool {
+  // Use a direct connection or a pooler configured to accept or ignore startup
+  // options. App transactions guarantee UTC with SET LOCAL on the backend.
   return new Pool({ ...utcPostgresConfig(connectionString), max, idleTimeoutMillis: 30000, connectionTimeoutMillis: 10000 })
 }
 

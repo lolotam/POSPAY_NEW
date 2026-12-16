@@ -1,4 +1,4 @@
-import {and,eq,gte,lte,inArray,sql} from 'drizzle-orm'
+import {and,eq,gte,lt,inArray,sql} from 'drizzle-orm'
 import type {TenantDb} from '@/lib/db/tenant-context'
 import {restaurantOrderItemVoids as facts,users,posClosingEntries} from '@/lib/db/schema'
 import {addMoney,sumMoney,roundMoney} from '@/lib/money'
@@ -17,7 +17,7 @@ export async function restaurantVoidSummary(db:TenantDb,tenantId:string,currency
     where ${posClosingEntries.id}=${scope.closingId} and ${posClosingEntries.tenantId}=${tenantId}
       and ${posClosingEntries.openingEntryId}=${scope.openingId}
       and ${posClosingEntries.branchId}=${scope.branchId} and ${posClosingEntries.status}<>'cancelled'
- )` : undefined : lte(facts.voidedAt,scope.until)
+ )` : undefined : lt(facts.voidedAt,scope.until)
  const groups=await db.select({
    userId:facts.voidedBy,userName:users.fullName,value:sql<string>`sum(${facts.value})::text`,
    portions:sql<string>`sum(${facts.quantity})::text`,

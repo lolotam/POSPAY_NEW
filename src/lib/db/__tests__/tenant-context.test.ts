@@ -68,6 +68,7 @@ describe('withTenant role-name validation and transaction lifecycle', () => {
     expect(callback).not.toHaveBeenCalled()
     expect(queries.map((q) => q.sql)).toEqual([
       'begin',
+      "SET LOCAL TIME ZONE 'UTC'",
       "SELECT set_config('app.tenant_id', $1, true)",
       "SELECT set_config('app.branch_ids', $1, true)",
 
@@ -86,6 +87,7 @@ describe('withTenant role-name validation and transaction lifecycle', () => {
     expect(result).toBe('ok')
     expect(queries).toEqual([
       { sql: 'begin', params: [] },
+      { sql: "SET LOCAL TIME ZONE 'UTC'", params: undefined },
       { sql: "SELECT set_config('app.tenant_id', $1, true)", params: ['tenant-abc'] },
       { sql: "SELECT set_config('app.branch_ids', $1, true)", params: ['*'] },
       { sql: 'SET LOCAL ROLE app_user', params: undefined },
@@ -107,6 +109,7 @@ describe('withTenant role-name validation and transaction lifecycle', () => {
 
     expect(queries.map((q) => q.sql)).toEqual([
       'begin',
+      "SET LOCAL TIME ZONE 'UTC'",
       "SELECT set_config('app.tenant_id', $1, true)",
       "SELECT set_config('app.branch_ids', $1, true)",
 
@@ -125,6 +128,7 @@ describe('withTenant role-name validation and transaction lifecycle', () => {
     expect(result).toBe('ok')
     expect(queries).toEqual([
       { sql: 'begin', params: [] },
+      { sql: "SET LOCAL TIME ZONE 'UTC'", params: undefined },
       { sql: "SELECT set_config('app.tenant_id', $1, true)", params: ['tenant-no-role'] },
       { sql: "SELECT set_config('app.branch_ids', $1, true)", params: ['*'] },
       { sql: 'commit', params: [] },
@@ -148,6 +152,7 @@ describe('withTenant role-name validation and transaction lifecycle', () => {
     expect(receivedClient).toBe(client)
     expect(queries).toEqual([
       { sql: 'begin', params: [] },
+      { sql: "SET LOCAL TIME ZONE 'UTC'", params: undefined },
       { sql: "SELECT set_config('app.tenant_id', $1, true)", params: ['tenant-tx'] },
       { sql: "SELECT set_config('app.branch_ids', $1, true)", params: ['*'] },
       { sql: 'SET LOCAL ROLE app_user', params: undefined },
@@ -239,6 +244,7 @@ describe('withTenant and withTenantTransaction production guard', () => {
     expect(pool.connect).toHaveBeenCalledTimes(1)
     expect(queries.map((q) => q.sql)).toEqual([
       'begin',
+      "SET LOCAL TIME ZONE 'UTC'",
       "SELECT set_config('app.tenant_id', $1, true)",
       "SELECT set_config('app.branch_ids', $1, true)",
 
@@ -341,6 +347,7 @@ describe('production DATABASE_APP_ROLE privilege check', () => {
       expect(callback).not.toHaveBeenCalled()
       expect(queries.map((q) => q.sql)).toEqual([
         'begin',
+        "SET LOCAL TIME ZONE 'UTC'",
         "SELECT set_config('app.tenant_id', $1, true)",
         "SELECT set_config('app.branch_ids', $1, true)",
 
@@ -523,8 +530,9 @@ describe('nested db.transaction inside the tenant transaction', () => {
     ).rejects.toThrow('outer boom')
 
     const sent = statements(queries)
-    expect(sent.slice(0, 4)).toEqual([
+    expect(sent.slice(0, 5)).toEqual([
       'begin',
+      "set local time zone 'utc'",
       "select set_config('app.tenant_id', $1, true)",
       "select set_config('app.branch_ids', $1, true)",
 

@@ -34,6 +34,8 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { absMoney, compareMoneyExact, isZeroMoney, parseMoneyInput, roundMoney, subMoney, sumMoney, toDbAmount, toMinor } from '@/lib/money'
 import { toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { getTenantPresentationSettings } from '@/lib/utils/tenant-settings'
+import { resolveTimeZone } from '@/i18n/formatting'
 import { posClosingEntryInsert } from '@/lib/branches/inserts'
 import { canConfirmOpenBills, loadOpenTableBills, lockBranchTableBills } from '@/lib/pos/open-table-bills'
 import { openBillsVersion } from '@/lib/pos/open-bills-version'
@@ -490,7 +492,7 @@ export async function POST(
       // The close may have waited for a writer holding the shift lock. Take the
       // cutoff after that wait and keep database precision for the stored times.
       const { rows: [clock] } = await db.execute<{ wall_time: string }>(
-        sql`select to_char(statement_timestamp(), 'YYYY-MM-DD"T"HH24:MI:SS.US') as wall_time`,
+        sql`select to_char(statement_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') as wall_time`,
       )
       const closeTimestamp = sql`${clock.wall_time}::timestamp`
 
@@ -565,9 +567,14 @@ export async function POST(
       // Post cash over/short to GL if there's a variance
       if (!isZeroMoney(totalVarianceStr, currency)) {
         const absVarianceStr = absMoney(totalVarianceStr, currency)
+        const { timezone } = await getTenantPresentationSettings(db, session.user.tenantId)
+        const postingDate = new Intl.DateTimeFormat('en-CA', {
+          timeZone: resolveTimeZone({ tenantTimeZone: timezone }),
+          year: 'numeric', month: '2-digit', day: '2-digit',
+        }).format(closingEntry.closingTime)
         await postPosShiftVarianceToGL(db, session.user.tenantId, {
           closingEntryId: closingEntry.id,
-          postingDate: closingEntry.closingTime.toISOString().split('T')[0],
+          postingDate,
           totalVariance,
           notes: `POS shift ${entryNumber}: cash ${totalVariance > 0 ? 'overage' : 'shortage'} of ${absVarianceStr}`,
         })

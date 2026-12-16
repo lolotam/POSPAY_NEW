@@ -653,6 +653,7 @@ export async function DELETE(request: NextRequest) {
     const adminClient = await getAdminPool().connect()
     try {
       await adminClient.query('BEGIN')
+      await adminClient.query("SET LOCAL TIME ZONE 'UTC'")
 
       // Bypass ALL FK constraint triggers (superuser only, transaction-scoped)
       await adminClient.query("SET LOCAL session_replication_role = 'replica'")

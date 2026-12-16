@@ -1,4 +1,5 @@
 import { drizzle } from 'drizzle-orm/node-postgres'
+import { sql } from 'drizzle-orm'
 import * as schema from './schema'
 import { getSharedPool } from './pool'
 
@@ -7,7 +8,13 @@ let dbInstance: ReturnType<typeof drizzle<typeof schema>> | null = null
 
 export function getDb() {
   if (!dbInstance) {
-    dbInstance = drizzle(getSharedPool(), { schema })
+    const database = drizzle(getSharedPool(), { schema })
+    const transaction = database.transaction.bind(database)
+    database.transaction = (callback, config) => transaction(async (tx) => {
+      await tx.execute(sql`SET LOCAL TIME ZONE 'UTC'`)
+      return callback(tx)
+    }, config)
+    dbInstance = database
   }
   return dbInstance
 }

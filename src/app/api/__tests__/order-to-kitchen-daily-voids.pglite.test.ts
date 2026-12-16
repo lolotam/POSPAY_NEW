@@ -7,6 +7,7 @@ it('includes both boundaries, even without an opening',async()=>{
  const date='2026-12-12'
  const start=new Date(date+'T00:00:00').getTime()
  for(const delta of [-1,0,1,86399999,86400000])await withdrawal(f.waiter,null,new Date(start+delta),'0.250')
+ await pg.query("update restaurant_order_item_voids set voided_at = voided_at + interval '999 microseconds' where voided_at = $1", [new Date(start+86399999).toISOString()])
  const read=async(id:string)=>GET(new NextRequest('http://localhost/api/pos-daily-summary?date='+date+'&branchId='+id))
  expect(await (await read(f.a1.branchId)).json()).toMatchObject({sentItemVoidCount:3,sentItemVoidValue:'0.750'})
  expect(await (await read(f.a2.branchId)).json()).toMatchObject({sentItemVoidCount:0})
