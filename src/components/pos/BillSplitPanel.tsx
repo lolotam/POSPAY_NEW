@@ -195,7 +195,7 @@ export function BillSplitPanel({orderId,currency,orders=false,invoiceId}:{orderI
             {!equal&&sources.map(line=><div key={line.id} className="flex flex-wrap gap-2">
               <strong className="w-full">{line.itemName} × {line.quantity}</strong>
               {groups.map(i=><label key={i}>{t('part',{n:i+1})} <Input className={control+' w-20'} inputMode="numeric"
-                aria-label={line.itemName+' '+t('part',{n:i+1})} value={moves[line.id]?.[i]??0} onChange={e=>{
+                aria-label={line.itemName+' '+t('part',{n:i+1})} value={String(moves[line.id]?.[i]??0)} onChange={e=>{
                   if(!/^\d{0,9}$/.test(e.target.value))return
                   const next=[...(moves[line.id]??[])]
                   next[i]=Number(e.target.value)

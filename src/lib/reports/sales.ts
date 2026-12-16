@@ -645,7 +645,7 @@ export async function getDailySales(
 export async function getPaymentCollection(
   db: DbInstance,
   tenantId: string,
-  filters: { fromDate: string; toDate: string },
+  filters: { fromDate: string; toDate: string; timeZone?: string },
   currency: string,
   scope: BranchScope
 ) {
