@@ -235,7 +235,9 @@ export default function AppointmentDetailPage() {
     } finally {
       setLoading(false)
     }
-  }, [appointmentId, isCreateMode, t])
+  // `t` is left out on purpose: a new identity of it must not refetch and reset the form.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [appointmentId, isCreateMode])
 
   // Real-time updates (disabled for create mode)
   useRealtimeData(fetchAppointment, { entityType: 'appointment', enabled: !isCreateMode })
