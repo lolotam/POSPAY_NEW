@@ -7,6 +7,7 @@ import {
 } from '@/lib/db/schema'
 import { eq, and, sql, gt, isNull, desc } from 'drizzle-orm'
 import { Pool } from 'pg'
+import { utcPostgresConfig } from '@/lib/db/utc-postgres.cjs'
 import { deleteAttendance } from '@/lib/attendance/cleanup'
 import bcrypt from 'bcryptjs'
 import { getCurrencyByCountry, isGccCountry } from '@/lib/utils/countries'
@@ -51,7 +52,7 @@ function getAdminPool(): Pool {
     const adminUrl = process.env.DATABASE_URL_ADMIN || process.env.DATABASE_PRIVILEGED_URL || process.env.DATABASE_URL
     if (!adminUrl) throw new Error('DATABASE_URL_ADMIN not configured')
     adminPool = new Pool({
-      connectionString: adminUrl,
+      ...utcPostgresConfig(adminUrl),
       max: 2,
       idleTimeoutMillis: 10000, // Close idle connections faster (10s)
       connectionTimeoutMillis: 10000,

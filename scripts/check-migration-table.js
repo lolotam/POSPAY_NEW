@@ -1,4 +1,5 @@
 const { Client } = require('pg');
+const { utcPostgresConfig } = require('../src/lib/db/utc-postgres.cjs');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -17,7 +18,7 @@ async function main() {
     throw new Error('Set DATABASE_URL before running this script.');
   }
   const client = new Client({
-    connectionString: process.env.DATABASE_PRIVILEGED_URL || process.env.DATABASE_URL
+    ...utcPostgresConfig(process.env.DATABASE_PRIVILEGED_URL || process.env.DATABASE_URL),
   });
 
   try {

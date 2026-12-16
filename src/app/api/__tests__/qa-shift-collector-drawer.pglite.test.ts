@@ -394,6 +394,11 @@ describe('The drawer of a later collection follows the collector (PGlite)', () =
     await clearRows()
   })
 
+  afterEach(async () => {
+    jest.useRealTimers()
+    await pglite.exec("SET TIME ZONE 'UTC'")
+  })
+
   /** A shift of a cashier, with the cash it was opened with. */
   async function seedShift(options: {
     id: string
@@ -547,32 +552,63 @@ describe('The drawer of a later collection follows the collector (PGlite)', () =
     ])
   })
 
-  it('shows a shift with only a late KNET collection in close reconciliation, shift detail and the daily summary', async () => {
-    await seedInvoiceShift()
-    await seedShift({
-      id: SHIFT_COLLECTOR_ID, userId: COLLECTOR_ID, posProfileId: COLLECTOR_PROFILE_ID,
-      status: 'open', openingAmount: '0.000',
-    })
-    await collect({ amount: 5, method: 'knet' })
+  const clockScenarios = ['Asia/Kuwait database session', 'app clock 3 minutes behind'] as const
 
+  async function setDatabaseClock(scenario: typeof clockScenarios[number]) {
+    // The PGlite adapter bypasses pg's startup options, so the route must
+    // compare timestamps written by the same DB session even here.
+    await pglite.exec(scenario === 'Asia/Kuwait database session'
+      ? "SET TIME ZONE 'Asia/Kuwait'"
+      : "SET TIME ZONE 'UTC'")
+  }
+
+  async function setAppClock(scenario: typeof clockScenarios[number]) {
+    if (scenario === 'app clock 3 minutes behind') {
+      const realNow = Date.now
+      jest.useFakeTimers({
+        now: realNow() - 180_000,
+        advanceTimers: true,
+        doNotFake: [
+          'hrtime', 'nextTick', 'performance', 'queueMicrotask', 'setImmediate', 'clearImmediate',
+          'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout',
+        ],
+      })
+      // PGlite's WASM host uses Date.now for the database clock.
+      jest.spyOn(Date, 'now').mockImplementation(realNow)
+      const result = await pglite.query<{ db_ms: number }>(
+        'SELECT extract(epoch FROM clock_timestamp())::float8 * 1000 AS db_ms',
+      )
+      expect(result.rows[0].db_ms - new Date().getTime()).toBeGreaterThanOrEqual(179_000)
+    }
+  }
+
+  async function expectCloseAndReports(options: {
+    expectedCash: number
+    knet?: number
+    cashBreakdown?: { sales?: number; returns?: number }
+    transactionCount: number
+  }) {
+    const { expectedCash, knet, transactionCount } = options
+    const amounts = { cash: expectedCash, ...(knet === undefined ? {} : { knet }) }
+    const actualAmounts = Object.entries(amounts).map(([paymentMethod, amount]) => ({ paymentMethod, amount }))
+    const reconciledMethod = knet === undefined ? 'cash' : 'knet'
+    const reconciledAmount = (knet ?? expectedCash).toFixed(3)
     const url = `http://localhost/api/pos-opening-entries/${SHIFT_COLLECTOR_ID}`
     const params = { params: Promise.resolve({ id: SHIFT_COLLECTOR_ID }) }
     const response = await closeShift(new NextRequest(`${url}/close`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        actualAmounts: [{ paymentMethod: 'cash', amount: 0 }, { paymentMethod: 'knet', amount: 5 }],
-      }),
+      body: JSON.stringify({ actualAmounts }),
     }), params)
     const closing = await response.json()
     expect({ status: response.status, body: closing }).toMatchObject({
       status: 200,
       body: {
         reconciliation: expect.arrayContaining([
-          expect.objectContaining({ paymentMethod: 'knet', expectedAmount: '5.000', actualAmount: '5.000', variance: 0 }),
+          expect.objectContaining({ paymentMethod: reconciledMethod, expectedAmount: reconciledAmount, actualAmount: reconciledAmount, variance: 0 }),
         ]),
-        summary: { totalTransactions: 0 },
-        paymentMethodBreakdown: { expectedAmounts: { cash: 0, knet: 5 } },
+        summary: { totalTransactions: transactionCount },
+        paymentMethodBreakdown: { expectedAmounts: amounts },
       },
     })
 
@@ -582,25 +618,88 @@ describe('The drawer of a later collection follows the collector (PGlite)', () =
       body: {
         status: 'closed',
         paymentMethodBreakdown: {
-          expectedAmounts: { cash: 0, knet: 5 },
-          salesByMethod: { knet: { sales: 5, transactionCount: 0 } },
+          expectedAmounts: amounts,
+          salesByMethod: knet === undefined
+            ? { cash: options.cashBreakdown }
+            : { knet: { sales: knet, transactionCount: 0 } },
         },
       },
     })
 
     const date = new Date(closing.closingEntry.closingTime).toISOString().slice(0, 10)
     const summary = await getDailySummary(new NextRequest(`http://localhost/api/pos-daily-summary?date=${date}`))
-    const expectedKnet = expect.objectContaining({
-      paymentMethod: 'knet', expectedAmount: '5.000', actualAmount: '5.000', variance: '0.000',
+    const expectedReconciliation = expect.objectContaining({
+      paymentMethod: reconciledMethod, expectedAmount: reconciledAmount, actualAmount: reconciledAmount, variance: '0.000',
     })
     expect({ status: summary.status, body: await summary.json() }).toMatchObject({
       status: 200,
       body: {
         totalShifts: 1,
-        paymentMethodBreakdown: expect.arrayContaining([expectedKnet]),
-        shifts: [{ id: closing.closingEntry.id, reconciliation: expect.arrayContaining([expectedKnet]) }],
+        paymentMethodBreakdown: expect.arrayContaining([expectedReconciliation]),
+        shifts: [{ id: closing.closingEntry.id, reconciliation: expect.arrayContaining([expectedReconciliation]) }],
       },
     })
+  }
+
+  it.each(clockScenarios)('keeps a late KNET collection in reconciliation, detail and daily summary with %s', async (scenario) => {
+    await setDatabaseClock(scenario)
+    await seedInvoiceShift()
+    await seedShift({
+      id: SHIFT_COLLECTOR_ID, userId: COLLECTOR_ID, posProfileId: COLLECTOR_PROFILE_ID,
+      status: 'open', openingAmount: '0.000',
+    })
+    await collect({ amount: 5, method: 'knet' })
+
+    await setAppClock(scenario)
+    await expectCloseAndReports({ expectedCash: 0, knet: 5, transactionCount: 0 })
+  })
+
+  it.each(clockScenarios)('keeps a late cash refund in reconciliation, detail and daily summary with %s', async (scenario) => {
+    await setDatabaseClock(scenario)
+    await seedShift({
+      id: SHIFT_COLLECTOR_ID, userId: COLLECTOR_ID, posProfileId: COLLECTOR_PROFILE_ID,
+      status: 'open', openingAmount: '10.000',
+    })
+    // Keep the return header before either cutoff so only the refund filter is exercised.
+    await db.insert(schema.sales).values({
+      id: SALE_ID, tenantId: TENANT_ID, branchId: BRANCH_ID, invoiceNo: 'INV-RETURN',
+      subtotal: '-4.000', total: '-4.000', paidAmount: '-4.000', paymentMethod: 'cash',
+      status: 'completed', isReturn: true, createdBy: COLLECTOR_ID,
+      posOpeningEntryId: SHIFT_COLLECTOR_ID, createdAt: new Date('2026-12-01T09:00:00Z'),
+    })
+    await db.insert(schema.refunds).values({
+      tenantId: TENANT_ID, branchId: BRANCH_ID, saleId: SALE_ID, method: 'cash', amount: '4.000',
+    })
+
+    await setAppClock(scenario)
+    await expectCloseAndReports({ expectedCash: 6, cashBreakdown: { returns: 4 }, transactionCount: 1 })
+  })
+
+  it.each(clockScenarios)('keeps a late customer credit in reconciliation, detail and daily summary with %s', async (scenario) => {
+    await setDatabaseClock(scenario)
+    await seedShift({
+      id: SHIFT_COLLECTOR_ID, userId: COLLECTOR_ID, posProfileId: COLLECTOR_PROFILE_ID,
+      status: 'open', openingAmount: '0.000',
+    })
+    const beforeCutoff = new Date('2026-12-01T09:00:00Z')
+    await db.insert(schema.sales).values({
+      id: SALE_ID, tenantId: TENANT_ID, branchId: BRANCH_ID, invoiceNo: 'INV-OVERPAYMENT',
+      subtotal: '10.000', total: '10.000', paidAmount: '10.000', paymentMethod: 'cash',
+      status: 'completed', customerId: CUSTOMER_ID, createdBy: COLLECTOR_ID,
+      posOpeningEntryId: SHIFT_COLLECTOR_ID, createdAt: beforeCutoff,
+    })
+    // Keep the receipt before either cutoff so only the credit filter is exercised.
+    await db.insert(schema.payments).values({
+      tenantId: TENANT_ID, branchId: BRANCH_ID, saleId: SALE_ID, method: 'cash',
+      amount: '12.000', appliedAmount: '10.000', posOpeningEntryId: SHIFT_COLLECTOR_ID, createdAt: beforeCutoff,
+    })
+    await db.insert(schema.customerCreditTransactions).values({
+      tenantId: TENANT_ID, customerId: CUSTOMER_ID, type: 'overpayment', amount: '2.000',
+      balanceAfter: '2.000', referenceType: 'sale', referenceId: SALE_ID, createdBy: COLLECTOR_ID,
+    })
+
+    await setAppClock(scenario)
+    await expectCloseAndReports({ expectedCash: 12, cashBreakdown: { sales: 12 }, transactionCount: 1 })
   })
 
   it('keeps a late collection without creating a voucher when auto-posting is off', async () => {

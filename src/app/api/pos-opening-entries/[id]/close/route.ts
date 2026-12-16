@@ -12,7 +12,7 @@ import {
   users,
   accounts,
 } from '@/lib/db/schema'
-import { eq, and, notInArray } from 'drizzle-orm'
+import { eq, and, notInArray, sql } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { postPosShiftVarianceToGL } from '@/lib/accounting/auto-post'
@@ -487,17 +487,24 @@ export async function POST(
       )
       const totalVariance = Number(totalVarianceStr)
 
+      // The close may have waited for a writer holding the shift lock. Take the
+      // cutoff after that wait and keep database precision for the stored times.
+      const { rows: [clock] } = await db.execute<{ wall_time: string }>(
+        sql`select to_char(statement_timestamp(), 'YYYY-MM-DD"T"HH24:MI:SS.US') as wall_time`,
+      )
+      const closeTimestamp = sql`${clock.wall_time}::timestamp`
+
       // Generate the closing entry number (station 1.9, K5): the number comes from the
       // counter of the day, not from the rows the session can see.
       // (no nested db.transaction(): nested transactions reset SET LOCAL RLS context on commit).
-      const entryNumber = await nextDailyCounterNumber(db, session.user.tenantId, 'CLOSE', new Date())
+      const entryNumber = await nextDailyCounterNumber(db, session.user.tenantId, 'CLOSE', new Date(`${clock.wall_time}Z`))
 
       // Station 1.9, K6: the closing lands in the branch of the shift it
       // closes, so that branch has to be inside the scope of the person.
       requireBranchAccess(scopeOf(session), openingEntry.branchId)
 
       // Create closing entry
-      const [closingEntry] = await db.insert(posClosingEntries).values(posClosingEntryInsert({
+      const closingValues = posClosingEntryInsert({
         tenantId: session.user.tenantId,
         entryNumber,
         openingEntryId: id,
@@ -506,16 +513,19 @@ export async function POST(
         branchId: openingEntry.branchId,
         userId: session.user.id,
         openingTime: openingEntry.openingTime,
-        closingTime: new Date(),
         totalSales: toDbAmount(shiftResult.totalSales, currency, { integerDigits: 13 }),
         totalReturns: toDbAmount(shiftResult.totalReturns, currency, { integerDigits: 13 }),
         netSales: toDbAmount(shiftResult.netSales, currency, { integerDigits: 13 }),
         totalTransactions,
         status: 'submitted', // Use submitted instead of draft for completed closures
-        submittedAt: new Date(),
         submittedBy: session.user.id,
         notes: notes || null,
-      })).returning()
+      })
+      const [closingEntry] = await db.insert(posClosingEntries).values({
+        ...closingValues,
+        closingTime: closeTimestamp,
+        submittedAt: closeTimestamp,
+      }).returning()
 
       // B8: the audit trail of a close that a manager confirmed with open
       // table bills: who approved it and when, and which bills were open.
@@ -533,7 +543,7 @@ export async function POST(
             // The role the approver has NOW, as it was read inside the
             // transaction of the close, not the one of the session.
             approverRole: actorRole,
-            approvedAt: new Date().toISOString(),
+            approvedAt: closingEntry.closingTime.toISOString(),
             openingEntryId: id,
             openBillIds: openBills.map((bill) => bill.id),
             openBillNumbers: openBills.map((bill) => bill.orderNo),
@@ -557,7 +567,7 @@ export async function POST(
         const absVarianceStr = absMoney(totalVarianceStr, currency)
         await postPosShiftVarianceToGL(db, session.user.tenantId, {
           closingEntryId: closingEntry.id,
-          postingDate: new Date().toISOString().split('T')[0],
+          postingDate: closingEntry.closingTime.toISOString().split('T')[0],
           totalVariance,
           notes: `POS shift ${entryNumber}: cash ${totalVariance > 0 ? 'overage' : 'shortage'} of ${absVarianceStr}`,
         })

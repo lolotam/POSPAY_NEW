@@ -6,7 +6,7 @@ import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { resolveBranchFilter } from '@/lib/branches'
 import { posClosingEntries, posClosingReconciliation } from '@/lib/db/schema'
-import { and, eq, gte, inArray, lte } from 'drizzle-orm'
+import { and, eq, gte, inArray, lt } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 import { scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
@@ -76,6 +76,8 @@ export async function GET(request: NextRequest) {
         dateStr,
         resolveTimeZone({ tenantTimeZone: settings.timezone }),
       )
+      // Include the whole final millisecond of this day at PostgreSQL precision.
+      const nextDayStart = new Date(dayEnd.getTime() + 1)
       // Get all closing entries for the date
       const closingEntries = await db.query.posClosingEntries.findMany({
         where: and(
@@ -83,7 +85,7 @@ export async function GET(request: NextRequest) {
           // another company never come out of this route.
           eq(posClosingEntries.tenantId, session.user.tenantId),
           gte(posClosingEntries.closingTime, dayStart),
-          lte(posClosingEntries.closingTime, dayEnd),
+          lt(posClosingEntries.closingTime, nextDayStart),
           // The branch the shift was closed at (station 1.8). The filter
           // is the scope of the person: a scoped person sees the summary of
           // their own branches only.

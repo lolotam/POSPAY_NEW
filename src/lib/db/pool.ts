@@ -1,4 +1,5 @@
 import { Pool } from 'pg'
+import { utcPostgresConfig } from './utc-postgres.cjs'
 
 // Two logins (WSR-004):
 // - DATABASE_URL: the tenant login (pospay_tenant). withTenant / withTenantTransaction only.
@@ -19,7 +20,7 @@ let tenantPool: Pool | null = null
 let privilegedPool: Pool | null = null
 
 function createPool(connectionString: string, max: number): Pool {
-  return new Pool({ connectionString, max, idleTimeoutMillis: 30000, connectionTimeoutMillis: 10000 })
+  return new Pool({ ...utcPostgresConfig(connectionString), max, idleTimeoutMillis: 30000, connectionTimeoutMillis: 10000 })
 }
 
 /** Evaluated at call time: `next build` runs with NODE_ENV=production and no database. */

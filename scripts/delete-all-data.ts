@@ -1,11 +1,12 @@
 import 'dotenv/config';
 import pg from 'pg';
+import { utcPostgresConfig } from '../src/lib/db/utc-postgres.cjs';
 
 const { Pool } = pg;
 
 async function deleteAllData() {
   const pool = new Pool({
-    connectionString: process.env.DATABASE_PRIVILEGED_URL || process.env.DATABASE_URL,
+    ...utcPostgresConfig(process.env.DATABASE_PRIVILEGED_URL || process.env.DATABASE_URL),
   });
 
   console.log('Deleting all data from database...');

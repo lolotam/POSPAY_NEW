@@ -1,4 +1,5 @@
 const { Client } = require('pg');
+const { utcPostgresConfig } = require('./src/lib/db/utc-postgres.cjs');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -20,7 +21,7 @@ async function updateMigrations(connectionString, label, dryRun = true) {
     return;
   }
   const client = new Client({
-    connectionString,
+    ...utcPostgresConfig(connectionString),
     ssl: connectionString.includes('railway') ? { rejectUnauthorized: false } : undefined
   });
 

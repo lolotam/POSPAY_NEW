@@ -1,5 +1,6 @@
 import dotenv from 'dotenv';
 import pg from 'pg';
+import { utcPostgresConfig } from '../src/lib/db/utc-postgres.cjs';
 import bcrypt from 'bcryptjs';
 
 // Load .env.local first, then .env as fallback
@@ -30,7 +31,7 @@ async function createSuperAdmin() {
     process.exit(1);
   }
 
-  const pool = new Pool({ connectionString: databaseUrl });
+  const pool = new Pool(utcPostgresConfig(databaseUrl));
   console.log('Creating super admin...');
 
   try {

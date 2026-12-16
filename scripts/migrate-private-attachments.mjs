@@ -67,6 +67,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Client } from 'pg'
+import { utcPostgresConfig } from '../src/lib/db/utc-postgres.cjs'
 import {
   CopyObjectCommand,
   DeleteObjectCommand,
@@ -910,7 +911,7 @@ async function main() {
     privateBucket,
   })
 
-  const client = new Client({ connectionString: databaseUrl })
+  const client = new Client(utcPostgresConfig(databaseUrl))
   await client.connect()
 
   try {

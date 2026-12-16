@@ -31,6 +31,7 @@
 import 'dotenv/config';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
+import { utcPostgresConfig } from '../../src/lib/db/utc-postgres.cjs';
 import { v4 as uuidv4 } from 'uuid';
 import {
   categories,
@@ -86,7 +87,7 @@ if (!process.env.DATABASE_URL) {
 }
 
 const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
+  ...utcPostgresConfig(process.env.DATABASE_URL),
   max: 10, // Connection pool size
 });
 

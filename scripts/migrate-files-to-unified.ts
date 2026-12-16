@@ -8,6 +8,7 @@
  */
 
 import { Client } from 'pg'
+import { utcPostgresConfig } from '../src/lib/db/utc-postgres.cjs'
 
 const DATABASE_URL = process.env.DATABASE_PRIVILEGED_URL || process.env.DATABASE_URL
 if (!DATABASE_URL) {
@@ -15,7 +16,7 @@ if (!DATABASE_URL) {
 }
 
 async function main() {
-  const client = new Client({ connectionString: DATABASE_URL })
+  const client = new Client(utcPostgresConfig(DATABASE_URL))
   await client.connect()
   console.log('Connected to database')
 
