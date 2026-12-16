@@ -44,6 +44,82 @@ it('settles both equal shares of a discounted serial unit at the register discou
   }
 }, 120000)
 
+describe('equal split discount cap', () => {
+  let scenario: Awaited<ReturnType<typeof freshSplitScenario>>
+  let previousCap: unknown
+
+  beforeEach(async () => {
+    scenario = await freshSplitScenario()
+    const { db, f, rows, singleProduct } = scenario
+    const [item] = await db.insert(items).values({
+      tenantId: f.a.tenantId, name: 'Discounted dish', sellingPrice: '10.000', trackStock: false,
+    }).returning()
+    await singleProduct(item)
+    const profileId = f.openings[0].posProfileId
+    const [profile] = await rows('select max_discount_percent from pos_profiles where id=$1', [profileId])
+    previousCap = profile.max_discount_percent
+    await rows('update pos_profiles set max_discount_percent=10 where id=$1', [profileId])
+  })
+
+  afterEach(async () => {
+    const { f, rows } = scenario
+    await rows('update pos_profiles set max_discount_percent=$1 where id=$2', [previousCap, f.openings[0].posProfileId])
+  })
+
+  async function confirmDiscount(percent: string, discount: string, total: string) {
+    const { rows, t7, confirm } = scenario
+    await rows(`update restaurant_orders set discount_type='percentage', discount_value=$1,
+      discount_amount=$2, total=$3 where id=$4`, [percent, discount, total, t7.order.id])
+    return confirm(undefined, 3)
+  }
+
+  it('settles all three shares of a 1.000 discount on 10.000 at the 10% cap', async () => {
+    const { sale, partBody } = scenario
+    const { saved } = await confirmDiscount('10', '1.000', '9.000')
+    expect(saved.split.parts).toContainEqual(expect.objectContaining({
+      subtotal: '3.334', discountAmount: '0.334',
+      lines: [expect.objectContaining({ grossAmount: '3.334', discountAmount: '0.334' })],
+    }))
+
+    let version = saved.updatedAt
+    for (const [index, part] of saved.split.parts.entries()) {
+      const body = partBody(part, version, saved.split.allocationDigest)
+      const response = await sale({ ...body, discount: part.discountAmount })
+      expect(response.status).toBe(200)
+      const receipt = await response.json()
+      expect(receipt.unsettledPartCount).toBe(2 - index)
+      version = receipt.updatedAt
+    }
+  }, 120000)
+
+  it('refuses changes to the saved part discount', async () => {
+    const { sale } = scenario
+    const { saved, body } = await confirmDiscount('10', '1.000', '9.000')
+    expect(saved.split.parts[0].discountAmount).toBe('0.334')
+
+    const header = await sale({ ...body, discount: '0.335' })
+    expect(header.status).toBe(409)
+    expect(await header.json()).toMatchObject({ error: 'SPLIT_MISMATCH' })
+
+    const line = await sale({
+      ...body, discount: '0.334', cartItems: [{ ...body.cartItems[0], discount: '0.001' }],
+    })
+    expect(line.status).toBe(409)
+    expect(await line.json()).toMatchObject({ error: 'SPLIT_LINE_CHANGED' })
+  }, 120000)
+
+  it('refuses a saved share when the whole bill exceeds the 10% cap', async () => {
+    const { sale, partBody } = scenario
+    const { saved } = await confirmDiscount('10.01', '1.001', '8.999')
+    const part = saved.split.parts[2]
+    expect(part).toMatchObject({ subtotal: '3.332', discountAmount: '0.333' })
+    const body = partBody(part, saved.updatedAt, saved.split.allocationDigest)
+    const response = await sale({ ...body, discount: part.discountAmount })
+    expect(response.status).toBe(400)
+    expect(await response.json()).toMatchObject({ code: 'DISCOUNT_OVER_LIMIT' })
+  }, 120000)
+})
+
 it('restaurant bill split equal',async()=>{
   const {f,rows,confirm,sale,partBody}=splitScenario()
   const {saved}=await confirm(undefined,3)

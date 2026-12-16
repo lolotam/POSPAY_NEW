@@ -167,8 +167,6 @@ function toRules(row: {
 
 /** One line of the cart, as the rules of the register read it. */
 export interface SaleRuleLine {
-  /** Saved gross allocation for a bill part whose posting quantity differs from its priced share. */
-  discountBase?: string
   /** The id of the item of the catalogue, when the line has one. */
   itemId?: string | null
   /** The name of the line, for the message of the refusal. */
@@ -294,14 +292,17 @@ export function checkPosProfileRules(input: {
   // on top of the discounts of the lines is over the cap, and it is
   // refused.
   const maxPercent = rules.maxDiscountPercent
-  const discountBase = (line: SaleRuleLine) =>
-    line.discountBase ?? mulMoney(line.unitPrice, String(Math.abs(line.quantity)), currency)
-  const cartBase = sumMoney(input.lines.map(discountBase), currency)
+  const cartBase = sumMoney(
+    input.lines.map((line) =>
+      mulMoney(line.unitPrice, String(Math.abs(line.quantity)), currency),
+    ),
+    currency,
+  )
   const cartCap = percentOf(cartBase, maxPercent, currency)
 
   let totalLineDiscount = zero
   for (const line of discountedLines) {
-    const lineBase = discountBase(line)
+    const lineBase = mulMoney(line.unitPrice, String(Math.abs(line.quantity)), currency)
     const allowed = percentOf(lineBase, maxPercent, currency)
     if (compareMoney(line.discount, allowed, currency) > 0) {
       return {

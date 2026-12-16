@@ -1942,16 +1942,25 @@ export async function POST(request: NextRequest) {
                 .filter((item) => item.isWeighable === true)
                 .map((item) => item.id),
             )
+            // verifyCheckout already matches the submitted discounts to the saved
+            // split. The cap uses the original bill amounts.
+            const splitBill = part ? restaurant : null
             const refusal = checkPosProfileRules({
               rules: profileRules,
               currency,
-              lines: expandedCartItems.map((item) => ({
+              lines: splitBill ? splitBill.accepted.map((line, index) => ({
+                itemId: splitBill.lines[index].itemId,
+                name: line.itemName,
+                unitPrice: line.unitPrice,
+                discount: line.discount,
+                quantity: Number(line.quantity),
+                cataloguePrice: line.unitPrice,
+              })) : expandedCartItems.map((item) => ({
                 itemId: item.itemId || null,
                 name: item.name,
                 unitPrice: moneyText(item.unitPrice, currency),
                 discount: moneyText(item.discount, currency),
                 quantity: item.quantity,
-                discountBase: part ? restaurant!.ordered[item.cartIndex].fields.total : undefined,
                 cataloguePrice: linePrices.get(item.cartIndex)?.price ?? null,
                 // QA-014: the weight the request carries on the line of the
                 // cart the item was expanded from.
@@ -1959,8 +1968,8 @@ export async function POST(request: NextRequest) {
               })),
               cataloguePrices,
               weighableItemIds,
-              headerDiscount: part?.discountAmount ?? moneyText(finalDiscount, currency),
-              subtotal: part?.subtotal ?? moneyText(finalSubtotal, currency),
+              headerDiscount: splitBill?.header.discountAmount ?? moneyText(finalDiscount, currency),
+              subtotal: splitBill?.header.subtotal ?? moneyText(finalSubtotal, currency),
             })
             if (!refusal.ok) {
               return NextResponse.json(
