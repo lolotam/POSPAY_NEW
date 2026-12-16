@@ -1,8 +1,10 @@
 import { terminalBody, terminalPreparation, terminalCapture, type TerminalPreparation, type TerminalCapture, type CaptureProof } from '@/lib/validation/schemas/offline-pos'
+import {spendAllowance,type Allowance,type CreditSnapshot} from './credit'
+import {sumMoney,roundMoney} from '@/lib/money'
 import {cashOnly} from './authority'
 import {partitionKey,read,seal,type Partition,type Envelope} from './crypto'
 import {encode} from './credential'
-import {openingMarker,checkBudget,requestValue,completed} from './store'
+import {creditScope,openingMarker,checkBudget,requestValue,completed} from './store'
 
 export type LocalLine={itemName?:string,id:string,itemId:string,unitPrice:string,quantity:number,notes?:string|null,modifiers?:{id:string,name?:string}[],sentQuantity?:number}
 export type LocalBill={
@@ -12,7 +14,7 @@ export type LocalBill={
  orderType:'dine_in'|'takeaway'|'delivery',items:LocalLine[],protectedAttempt?:boolean,paymentId?:string,tail?:string,tableId?:string,customerId?:string
 }
 export interface QueueContext {
- receiptPrefix?:string,cashEnabled?:boolean,terminalMethods?:string[],
+ customerIds?:string[],credit?:CreditSnapshot,receiptPrefix?:string,cashEnabled?:boolean,terminalMethods?:string[],
  scope:Partition,installationId:string,grantId:string,snapshotId:string,openingId:string,warehouseId:string,
  membershipId:string|null,grant:string,key:CryptoKey,signingKey:CryptoKey,recovery:JsonWebKey,recoveryId:string,
  evidence:object,check:()=>Promise<number>,allowedActions:string[]
@@ -67,6 +69,41 @@ export async function restore(db:IDBDatabase,q:QueueContext){
  return {actions:actions.sort((x,y)=>Number(x.deviceSequence)-Number(y.deviceSequence)),bills}
 }
 const reservation=Symbol('cash')
+
+// Only the installation owns this key. Cashier vault keys must never reset a generation.
+async function allowance(db:IDBDatabase,q:QueueContext){
+ const credit=q.credit
+ if(!credit)throw Error('Unavailable')
+ const id=[q.scope.tenantId,q.installationId,q.scope.deviceId,credit.generationId]
+ const scope=creditScope(q.scope.tenantId,q.installationId,q.scope.deviceId,credit.generationId)
+ const installed=await requestValue(db.transaction('installation').objectStore('installation').get(id.slice(0,2)))
+ if(installed?.deviceId!==q.scope.deviceId||installed.closedGenerations?.includes(credit.generationId)||installed.creditClosure?.generationId===credit.generationId)
+   throw Error('CREDIT_RECONCILIATION_REQUIRED')
+ const stored=await requestValue(db.transaction('allowances').objectStore('allowances').get(id))
+ if(stored){
+   const {confirmedActions,...balance}:Allowance & {confirmedActions:string[]}=JSON.parse(await read(scope,'allowance',stored.key,stored.record))
+   return {scope,id,key:stored.key as CryptoKey,balance,confirmedActions}
+ }
+ if(installed.debitedGeneration===credit.generationId)throw Error('EXPOSURE_UNRESOLVED')
+ const key=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt'])
+ const balance={remaining:sumMoney(credit.assignments.map(a=>a.amount),credit.currency),
+   customers:Object.fromEntries(credit.assignments.map(a=>[a.customerId,a.amount]))}
+ return {scope,id,key,balance,confirmedActions:[] as string[]}
+}
+export async function availableCredit(db:IDBDatabase,q:QueueContext){
+ return (await allowance(db,q)).balance
+}
+export async function chargeAccount(db:IDBDatabase,q:QueueContext,input:LocalBill,quote:ReturnType<typeof import('./cash').quoteBill>){
+ const assignment=q.credit?.assignments.find(a=>a.customerId===input.customerId)
+ if(!q.credit||!assignment||!input.customerId||quote.currency!==q.credit.currency||!q.receiptPrefix||
+    !q.allowedActions.includes('order.complete')||!input.items.length||input.protectedAttempt)throw Error('Unavailable')
+ const zero=roundMoney('0',quote.currency)
+ const request={...quote.request,customerId:input.customerId,warehouseId:q.warehouseId,posOpeningEntryId:q.openingId,
+    payments:[{method:'credit',amount:quote.amount}]}
+ return accept(db,q,input,'sale.create',{...quote,request,allocationId:assignment.allocationId,generationId:q.credit.generationId,
+   cashRetained:zero,cashTendered:zero,change:zero,automatic:automaticBatch(input),status:'received',method:'POST',
+   endpoint:'/api/sales',startedAt:Date.now(),checkoutId:crypto.randomUUID()},undefined,reservation)
+}
 export async function accept(db:IDBDatabase,q:QueueContext,input:LocalBill,operation:string,body:object,confirmation?:string,token?:typeof reservation){
  const cash=operation==='sale.create'
  const protectedPayment=cash||operation==='payment.verify'
@@ -103,16 +140,24 @@ export async function accept(db:IDBDatabase,q:QueueContext,input:LocalBill,opera
  const commandDigest=await hashRecord(draft)
  const batch=operation==='kitchen.send'?body as LocalBatch:protectedPayment?(body as CashPreparation).automatic:undefined
  const command={...draft,...(batch?{frozen:await freezeBatch(batch,q.signingKey)}:{}),commandDigest,deviceProof:await signRecord(q.signingKey,commandDigest)}
- const next={...input,...(protectedPayment?{paymentId:actionId}:{}),...(linked||protectedPayment?{protectedAttempt:true}:{}),localRevision:input.localRevision+1,tail:actionId}
+ const credit=cash&&'allocationId' in body?await allowance(db,q):undefined
+ const ref=credit?(body as CashPreparation).offlineReceiptNo:undefined
+ const updated=credit?spendAllowance(credit.balance,input.customerId!,(body as CashPreparation).amount,q.credit!.currency):undefined
+ const balance=credit?await seal(credit.scope,'allowance',credit.key,JSON.stringify({...updated,confirmedActions:[...credit.confirmedActions,actionId]})):undefined
+ const document=credit?await seal(q.scope,'receipt:'+ref,q.key,JSON.stringify({...body,actionId,receiptReference:ref,
+   capturedAt:draft.capturedAt,clientOrderId:input.clientOrderId})):undefined
+ const next={...(credit&&batch?withBatch(input,batch):input),...(protectedPayment?{paymentId:actionId}:{}),...(linked||protectedPayment?{protectedAttempt:true}:{}),localRevision:input.localRevision+1,tail:actionId}
  const [record,projection,recoveryEnvelope]=await Promise.all([seal(q.scope,'action:'+actionId,q.key,JSON.stringify(command)),
    seal(q.scope,'bill:'+input.clientOrderId,q.key,JSON.stringify(next)),sealCommand(q,command)])
- const size=record.bytes.byteLength+projection.bytes.byteLength+bytes(JSON.stringify(recoveryEnvelope)).length
+ const size=record.bytes.byteLength+projection.bytes.byteLength+(balance?.bytes.byteLength??0)+(document?.bytes.byteLength??0)+bytes(JSON.stringify(recoveryEnvelope)).length
  const estimate=await globalThis.navigator?.storage?.estimate()
  const free=estimate?Math.floor((estimate.quota??0)-(estimate.usage??0)):Number.MAX_SAFE_INTEGER
  checkBudget(0,(prior.bytes??0)+size,record.bytes.byteLength,free,(prior.count??0)+1)
  if(!await q.check())throw Error('Expired')
  const moneyOpening=protectedPayment?await openingMarker(q.openingId):undefined
- const write=db.transaction(['installation','actions','bills','authority'],'readwrite',{durability:'strict'})
+ const stores=['installation','actions','bills','authority']
+ if(credit)stores.push('allowances','receipts')
+ const write=db.transaction(stores,'readwrite',{durability:'strict'})
  const done=completed(write)
  const current=write.objectStore('installation').get(installation)
  const authority=write.objectStore('authority').get(partition)
@@ -120,10 +165,14 @@ export async function accept(db:IDBDatabase,q:QueueContext,input:LocalBill,opera
    const row=current.result
    if(row?.revision!==prior.revision || row.writerLease?.until>Date.now() || authority.result?.snapshotId!==q.snapshotId || authority.result.suspended)return write.abort()
    try{
+     if(credit&&balance&&document&&ref){
+       write.objectStore('allowances').put({key:credit.key,record:balance},credit.id)
+       write.objectStore('receipts').add({id:ref,record:document,state:'original'},[...partition,ref])
+     }
      if(linked)write.objectStore('actions').put({...dependency,state:'confirmed',settledSnapshot:q.snapshotId},[...partition,confirmation!])
-     write.objectStore('actions').add({record,recoveryEnvelope,moneyOpening,id:actionId,state:protectedPayment?'prepared_uncertain':'queued'},[...partition,actionId])
+     write.objectStore('actions').add({record,recoveryEnvelope,moneyOpening,id:actionId,state:protectedPayment&&!credit?'prepared_uncertain':'queued'},[...partition,actionId])
      write.objectStore('bills').put({record:projection,id:input.clientOrderId,revision:next.localRevision,tail:actionId},billId)
-     write.objectStore('installation').put({...row,revision:row.revision+1,counters:{...row.counters,device:sequence,receipt},bytes:(row.bytes??0)+size,count:(row.count??0)+1},installation)
+     write.objectStore('installation').put({...row,...(credit&&{debitedGeneration:q.credit!.generationId}),revision:row.revision+1,counters:{...row.counters,device:sequence,receipt},bytes:(row.bytes??0)+size,count:(row.count??0)+1},installation)
    }catch{write.abort()}
  }
  await done
@@ -222,10 +271,11 @@ export function automaticBatch(bill:LocalBill){
 }
 export async function prepareTerminal(db:IDBDatabase,q:QueueContext,input:LocalBill,facts:TerminalPreparation,
  checkout?:ReturnType<typeof import('./cash').quoteBill>['request']){
+ if(input.customerId&&!q.customerIds?.includes(input.customerId))throw Error('Unavailable')
  const prepared=terminalPreparation.parse(facts)
- if(!input.items.length||input.customerId||input.protectedAttempt||!q.terminalMethods?.includes(facts.method)||
+ if(!input.items.length||input.protectedAttempt||!q.terminalMethods?.includes(facts.method)||
     !q.allowedActions.includes('order.complete')||!await q.check())throw Error('Unavailable')
- const request=checkout?{...checkout,payments:[],warehouseId:q.warehouseId,posOpeningEntryId:q.openingId}:undefined
+ const request=checkout?{...checkout,customerId:input.customerId??undefined,payments:[],warehouseId:q.warehouseId,posOpeningEntryId:q.openingId}:undefined
  const body=terminalBody.parse({...prepared,request,automatic:automaticBatch(input)})
  if(request&&request.total!==prepared.amount)throw Error('Invalid terminal total')
  const bill=await accept(db,q,input,'payment.verify',body,undefined,reservation)
@@ -254,8 +304,9 @@ export async function confirmTerminal(db:IDBDatabase,q:QueueContext,id:string,in
 }
 
 export async function prepareCash(db:IDBDatabase,q:QueueContext,input:LocalBill,quote:CashQuote){
- if(input.customerId||!q.allowedActions.includes('order.complete')||!cashOnly(quote.request)||!q.receiptPrefix||!q.cashEnabled||!input.items.length||input.protectedAttempt||!await q.check())throw Error('Unavailable')
- const request={...quote.request,warehouseId:q.warehouseId,posOpeningEntryId:q.openingId}
+ if(input.customerId&&!q.customerIds?.includes(input.customerId))throw Error('Unavailable')
+ if(!q.allowedActions.includes('order.complete')||!cashOnly(quote.request)||!q.receiptPrefix||!q.cashEnabled||!input.items.length||input.protectedAttempt||!await q.check())throw Error('Unavailable')
+ const request={...quote.request,customerId:input.customerId??undefined,warehouseId:q.warehouseId,posOpeningEntryId:q.openingId}
  const body={...quote,request,automatic:automaticBatch(input),status:'prepared_uncertain',method:'POST',endpoint:'/api/sales',startedAt:Date.now(),checkoutId:crypto.randomUUID()}
  const bill=await accept(db,q,input,'sale.create',body,undefined,reservation)
  const active=collecting.get(q)??new Set<string>()

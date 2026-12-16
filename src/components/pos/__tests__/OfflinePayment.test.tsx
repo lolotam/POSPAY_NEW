@@ -2,8 +2,8 @@ import userEvent from '@testing-library/user-event'
 import {fireEvent,render,screen} from '@testing-library/react'
 import {OfflinePayment} from '../OfflinePayment'
 import type {Unlocked} from '@/lib/pos/offline/local'
-import {prepareCash,prepareTerminal,confirmTerminal} from '@/lib/pos/offline/queue'
-jest.mock('@/lib/pos/offline/queue',()=>({...jest.requireActual('@/lib/pos/offline/queue'),prepareCash:jest.fn(),prepareTerminal:jest.fn(),confirmTerminal:jest.fn(),receipts:jest.fn(async()=>[])}))
+import {availableCredit,prepareCash,prepareTerminal,confirmTerminal} from '@/lib/pos/offline/queue'
+jest.mock('@/lib/pos/offline/queue',()=>({...jest.requireActual('@/lib/pos/offline/queue'),availableCredit:jest.fn(),prepareCash:jest.fn(),prepareTerminal:jest.fn(),confirmTerminal:jest.fn(),receipts:jest.fn(async()=>[])}))
 const bill={clientOrderId:'bill',localRevision:0,items:[{id:'line',itemId:'tea',itemName:'Tea',quantity:1,unitPrice:'4.750'}],orderType:'takeaway' as const}
 const register={db:{},q:{cashEnabled:true,allowedActions:['sale.create','order.complete']},data:{currency:'KWD',taxes:[],menu:[{id:'tea',price:'4.750'}],links:[]}} as unknown as Unlocked
 it('shows cash alone and no collection prompt before protected storage succeeds',async()=>{
@@ -65,4 +65,19 @@ it('shows only enabled terminal methods, waits for durable preparation and never
  await user.click(screen.getByRole('button',{name:'Record terminal result'}))
  expect(await screen.findByText(/Unverified terminal payment.*000042/)).toBeVisible()
  expect(screen.queryByRole('button',{name:/print|cash|prepare/i})).toBeNull()
+})
+
+it('keeps a buyer bill unpaid when no authorized capacity remains',()=>{
+ render(<OfflinePayment register={register} bill={{...bill,customerId:'buyer'}} locale="en" onSaved={jest.fn()}/>)
+ expect(screen.getByText(/no offline credit available/i)).toBeVisible()
+ expect(screen.queryByRole('button',{name:/on account/i})).toBeNull()
+})
+
+it.each(['4.750','4.749'])('shows both balances and permits only a covered bill with device remaining %s',async remaining=>{
+ jest.mocked(availableCredit).mockResolvedValueOnce({remaining,customers:{buyer:'5.000'}})
+ const q={...register.q,credit:{currency:'KWD',deviceCap:'8.000',generationId:'generation',assignments:[{customerId:'buyer',allocationId:'allocation',amount:'5.000'}]}}
+ render(<OfflinePayment register={{...register,q}} bill={{...bill,customerId:'buyer'}} locale="en" onSaved={jest.fn()}/>)
+ expect(await screen.findByText('5.000 KWD')).toBeVisible()
+ expect(screen.getByText(remaining+' KWD')).toBeVisible()
+ expect(Boolean(screen.queryByRole('button',{name:'Charge on account'}))).toBe(remaining==='4.750')
 })

@@ -14,17 +14,19 @@ import ar from '../../../messages/ar/sales.json'
 type Decision=keyof typeof en.offlineReview.options
 type Totals={currency:string,confirmedAmount:string,unresolvedAmount:string}
 interface Row {
+ userId?:string,capturedAt?:string,terminalMatchedAt?:string,terminalMatchedBy?:string,
  receivedAt:string,coverage?:{reference:string,from:string,to:string},
- terminalId?:string,terminalBusinessDate?:string,terminalMethod?:string,terminalReference?:string,terminalReportEventId?:string,
+ allocationId?:string|null,terminalId?:string,terminalBusinessDate?:string,terminalMethod?:string,terminalReference?:string,terminalReportEventId?:string,
  flaggedAt?:string,terminalMatchState?:keyof typeof en.offlineReview.states,
  offlineReceiptNo?:string,invoiceNo?:string,confirmedAmount?:string,
  openingId?:string,closingEntryId?:string,originalAmount?:string,unresolvedAmount?:string,currency?:string,category?:string,
  id:string,actionId:string,reasonCode:string,original:object,confirmed?:{updatedAt?:string},revision:number,
- decisions:Decision[],chainDigest:string,outcome:string,events?:{eventType:string,details:{batchId?:string,revision?:number,reportedAt?:string,disposition?:'handed'|'not_handed'|'unspecified'|'uncertain',captured:string,current:string,quantity:number}}[]
+ decisions:Decision[],chainDigest:string,outcome:string,events?:{eventType:string,actorUserId?:string,recordedAt?:string,autoPostSales?:boolean,saleId?:string,details:{tender?:string,batchId?:string,revision?:number,reportedAt?:string,disposition?:'handed'|'not_handed'|'unspecified'|'uncertain',captured:string,current:string,quantity:number}}[]
 }
 const touch='min-h-[44px] min-w-[44px] rounded border px-3 text-sm'
 export function OfflineReview({branchId,locale}:{branchId:string,locale:string}){
  const t=(locale==='ar'?ar:en).offlineReview
+ const late=(locale==='ar'?posAR:posEN).lateSales
  const [authorized,setAuthorized]=useState("")
  const [terminalReference,setTerminalReference]=useState('')
  const [mode,setMode]=useState('')
@@ -72,6 +74,17 @@ export function OfflineReview({branchId,locale}:{branchId:string,locale:string})
    </div>)}
    {rows.map(row=><section key={row.actionId??row.id} className="space-y-2 border-t p-2">
      <h3>{row.terminalMatchState?t.states[row.terminalMatchState]:offlineReason(locale,row.reasonCode)??row.outcome}</h3>
+     {(row.terminalId||row.allocationId)&&<div className="break-all text-sm">
+       {row.allocationId&&<p>{late.credit} <bdi>{row.allocationId}</bdi></p>}
+       {row.userId&&<p>{late.cashier} <bdi>{row.userId}</bdi></p>}
+       {row.capturedAt&&<p>{late.captured} <bdi>{row.capturedAt}</bdi></p>}
+       {row.receivedAt&&<p>{late.received} <bdi>{row.receivedAt}</bdi></p>}
+       {row.terminalMatchedAt&&<p>{t.reportMatch} <bdi>{row.terminalMatchedBy}</bdi> <bdi>{row.terminalMatchedAt}</bdi></p>}
+       {row.events?.filter(e=>e.eventType==='late_sale_reconciled').map(e=><div key={e.recordedAt}>
+         <p>{late.manager} <bdi>{e.actorUserId}</bdi> <bdi>{e.recordedAt}</bdi></p>
+         {e.autoPostSales?<p>{late.posting} <bdi>{e.saleId}</bdi></p>:<p>{late.notPosted}</p>}
+       </div>)}
+     </div>}
      {row.terminalId&&<div className="flex flex-wrap gap-2 break-all">
        {row.coverage&&<bdi>{row.coverage.reference} {row.coverage.from} - {row.coverage.to}</bdi>}
        {row.flaggedAt&&<strong role="status">{t.flagged}</strong>}
@@ -131,7 +144,7 @@ function ReviewForm({row,locale,onDone,onError}:{row:Row,locale:string,onDone:()
      terminalCapture:reference&&amount?{reference,method:row.terminalMethod,currency:row.currency,businessDate:row.terminalBusinessDate,terminalId:row.terminalId,
        amount,approvalShown:!!approvalCode,approvalCode:approvalCode||undefined}:undefined}:terminal?{reason,expectedReviewVersion:String(row.revision),reportEventId:row.terminalReportEventId,
      method:row.terminalMethod,reference:row.terminalReference,amount:row.originalAmount,currency:row.currency,outcome:row.terminalMatchState==='matched_approved'?'approved':'declined'}:reconcile?{expectedReviewVersion:String(row.revision),chainDigest:row.chainDigest,reason,openingEntryId:row.openingId,
-     closingEntryId:row.closingEntryId,currency:row.currency,evidenceReference:evidence,cashAlreadyCounted:counted,cashReceivedSeparately:separate}:{...(disposition||preparation?{actionId:row.actionId,amount:disposition?amount:row.unresolvedAmount,currency:row.currency,evidence,referenceId:disposition?reference:undefined}:{}),decision:choice,expectedReviewVersion:String(row.revision),chainDigest:row.chainDigest??undefined,reason,
+     closingEntryId:row.closingEntryId,currency:row.currency,evidenceReference:evidence,cashAlreadyCounted:row.terminalId||row.allocationId?'0':counted,cashReceivedSeparately:row.terminalId||row.allocationId?'0':separate}:{...(disposition||preparation?{actionId:row.actionId,amount:disposition?amount:row.unresolvedAmount,currency:row.currency,evidence,referenceId:disposition?reference:undefined}:{}),decision:choice,expectedReviewVersion:String(row.revision),chainDigest:row.chainDigest??undefined,reason,
      expectedUpdatedAt:row.confirmed?.updatedAt,targetOpeningId:choice==='transfer'?target:undefined,
      association:choice==='correct_association'?{tableId:target}:undefined}
    const body=JSON.stringify([row.id,data])
@@ -147,11 +160,11 @@ function ReviewForm({row,locale,onDone,onError}:{row:Row,locale:string,onDone:()
  return <>
        <Input className={touch} value={reason} onValueChange={setReason} aria-label={t.reason} placeholder={t.reason}/>
        {row.decisions.some(x=>x==='transfer'||x==='correct_association')&&<Input className={touch} value={target} onValueChange={setTarget} aria-label={t.target} placeholder={t.target}/>}
-       {isLate&&<>
+       {isLate&&!row.terminalId&&!row.allocationId&&<>
          <Input className={touch} value={counted} onValueChange={setCounted} aria-label={late.counted} placeholder={late.counted} inputMode="decimal"/>
          <Input className={touch} value={separate} onValueChange={setSeparate} aria-label={late.separate} placeholder={late.separate} inputMode="decimal"/>
        </>}
-       {row.originalAmount&&!row.terminalId&&<Input className={touch} value={evidence} onValueChange={setEvidence} aria-label={isLate?late.reference:m.evidence} placeholder={isLate?late.reference:m.evidence}/>}
+       {row.originalAmount&&(isLate||!row.terminalId)&&<Input className={touch} value={evidence} onValueChange={setEvidence} aria-label={isLate?late.reference:m.evidence} placeholder={isLate?late.reference:m.evidence}/>}
        {row.decisions.includes('terminal_operated')&&<div className="grid gap-2">
          <p>{t.recoveryHint}</p>
          {(['operator','merchant_copy','terminal_log'] as const).map(key=><Button key={key} className={touch} aria-pressed={key===evidence} onClick={()=>setEvidence(key)}>{t[key]}</Button>)}
@@ -165,7 +178,7 @@ function ReviewForm({row,locale,onDone,onError}:{row:Row,locale:string,onDone:()
      </>}
        {row.decisions.map(choice=><Button key={choice} className={touch} disabled={busy||!reason.trim()||
          (choice==='terminal_operated'&&!evidence)||
-         (choice==='reconcile_late_sale'&&(!evidence.trim()||!counted.trim()||!separate.trim()||!row.openingId||!row.closingEntryId))||
+         (choice==='reconcile_late_sale'&&(!evidence.trim()||(!row.terminalId&&!row.allocationId&&(!counted.trim()||!separate.trim()))||!row.openingId||!row.closingEntryId))||
          (['no_cash','cash_received','still_uncertain','refund','original_settlement'].includes(choice)&&!evidence.trim())||
          (['refund','original_settlement'].includes(choice)&&(!reference||!amount))||
          ((choice==='transfer'||choice==='correct_association')&&!target)} onClick={()=>decide(row,choice)}>{choice==='verify_payment'&&row.terminalMatchState==='matched_approved'?t.settleApproved:t.options[choice]}</Button>)}

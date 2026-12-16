@@ -224,7 +224,7 @@ export async function GET(
           branchId:visible.branchId,closingId:closedSnapshot?.id}),
         openTableBills,
         closingEntry: activeClosingEntry ?? null,
-        lateSales: await lateSales(db,session.user.tenantId,closedSnapshot?[closedSnapshot.id]:[]),
+        lateSales: await lateSales(db,session,closedSnapshot?[closedSnapshot.id]:[]),
         calculatedTotals,
         paymentMethodBreakdown: {
           openingBalances,

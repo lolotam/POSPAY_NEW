@@ -1,3 +1,4 @@
+import { lockInvoiceExposure } from '@/lib/customers/credit-limit'
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenantTransaction } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
@@ -43,7 +44,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const currency = await getTenantCurrency(tx, tenantId)
 
     // Fetch entry
-    const [entry] = await tx.select().from(paymentEntries).where(eq(paymentEntries.id, id)).for('update')
+    const [entry] = await tx.select().from(paymentEntries).where(and(eq(paymentEntries.tenantId, tenantId), eq(paymentEntries.id, id))).for('update')
     if (!entry) return NextResponse.json({ error: 'Payment entry not found' }, { status: 404 })
     if (entry.status !== 'draft') {
       return NextResponse.json({ error: 'Only draft entries can be submitted' }, { status: 400 })
@@ -55,8 +56,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     }
 
     // Fetch references and deductions
-    const references = await tx.select().from(paymentEntryReferences).where(eq(paymentEntryReferences.paymentEntryId, id))
-    const deductions = await tx.select().from(paymentEntryDeductions).where(eq(paymentEntryDeductions.paymentEntryId, id))
+    const references = await tx.select().from(paymentEntryReferences).where(and(eq(paymentEntryReferences.tenantId, tenantId), eq(paymentEntryReferences.paymentEntryId, id)))
+    const deductions = await tx.select().from(paymentEntryDeductions).where(and(eq(paymentEntryDeductions.tenantId, tenantId), eq(paymentEntryDeductions.paymentEntryId, id)))
 
     // Fetch accounting config for payment ledger
     const [settings] = await tx.select().from(accountingSettings).where(eq(accountingSettings.tenantId, tenantId)).limit(1)
@@ -135,6 +136,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
       // Every allocation of this entry is summed per sale: one entry may
       // allocate to the same invoice more than once.
+      await lockInvoiceExposure(tx, tenantId, saleReferenceIds)
       const allocatedBySale = new Map<string, string>()
       for (const reference of references) {
         if (reference.referenceType !== 'sale') continue
@@ -206,7 +208,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       submittedAt: new Date(),
       submittedBy: session.user.id,
       updatedAt: new Date(),
-    }).where(eq(paymentEntries.id, id)).returning()
+    }).where(and(eq(paymentEntries.tenantId, tenantId), eq(paymentEntries.id, id))).returning()
 
     logAndBroadcast(tenantId, 'payment-entry', 'updated', id)
     // Also broadcast sale/purchase updates

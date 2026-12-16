@@ -662,6 +662,14 @@ Never include these events in counted variance. Keep unresolved amounts outside 
 
 No separate terminal engine or mutable closure replacement is required.
 
+### 2.13 `pos_offline_credit_decisions`
+
+Append-only evidence records an `id` (UUID primary key), `tenant_id`, `branch_id`, `device_id`, `allocation_id`, `actor_id`, `decision_id`, `outcome`, `amount`, `reason` and `decided_at` (timestamptz). All fields are required. A nonblank decision key is unique on `(tenant_id, decision_id)`. Outcomes are `assigned`, `consumed` and `released`. Amounts are non-negative numeric(14,3) excluding NaN.
+
+A rejected on-account action records a zero release keyed by `reject:<actionId>`. Its review retains the amount and reason. Only reconciliation or archival releases the reservation. Reconciliation matches all local action IDs and sums only confirmed invoices.
+
+Enable and force RLS with tenant isolation and a restrictive branch policy. Grant `app_user` only `SELECT, INSERT`.
+
 ## 3. Browser database
 
 Use one installation database named `pospay-offline`.
@@ -996,6 +1004,7 @@ The following actions cover the new relationships.
 | Actions to device and grant | Tenant-qualified `ON DELETE CASCADE`. |
 | Allocations to tenant, device, issuing grant, customer, authorizer and archiver | `ON DELETE RESTRICT` with scoped parent keys. |
 | Actions to user, membership, profile, opening and warehouse | Tenant-qualified deferred `NO ACTION`. |
+| Credit decisions to actor and allocation | `ON DELETE RESTRICT` on `(tenant_id, actor_id)` and `(tenant_id, branch_id, device_id, allocation_id)`. |
 | Actions to allocation | Tenant, branch and device qualified `ON DELETE RESTRICT`. |
 | Actions to restaurant order, kitchen batch and sale | Tenant-qualified deferred `NO ACTION`. Preserve original business references until authorized lifecycle deletion. |
 | Restaurant order to origin device | Tenant-qualified `ON DELETE SET NULL` for `origin_device_id` only. |
@@ -1018,18 +1027,16 @@ The GL voucher reference is an immutable typed voucher identity. When present, i
 
 Leave `src/lib/billing/delete-tenant.ts` and its privileged transaction unchanged. Preserve existing guards. Non-financial offline rows cascade through their ownership relationships. Under 0172, allocation history never cascades. Its ON DELETE RESTRICT references survive release and archival. Tenant erasure with retained allocations fails closed and rolls back the entire transaction (DT-OFFLINE-CREDIT). Defer non-owning references through commit. Restrict ordinary deletion of history. Deauthorization and reset cannot invoke tenant deletion.
 
-In migrated PGlite populate both tenants in every available new table. Assert positive counts before deletion. Extend the fixture at each slice through all eight tables. Run the existing authorized deletion for A. Without allocations require zero A rows and unchanged B rows and global accounts. With retained allocations verify RESTRICT and atomic rollback for both tenants and global accounts. Report any independent existing constraint failure. Never disable constraints or omit parents to pass.
+In migrated PGlite populate both tenants in every available new table. Assert positive counts before deletion. Extend the fixture at each slice through all nine tables. Run the existing authorized deletion for A. Without allocations require zero A rows and unchanged B rows and global accounts. With retained allocations verify RESTRICT and atomic rollback for both tenants and global accounts. Report any independent existing constraint failure. Never disable constraints or omit parents to pass.
 
 ## 7. Migrations
 
-Proposed journaled migrations:
+Journaled offline migrations:
 
 ```text
-drizzle/NNNN_offline_pos_devices.sql
-drizzle/NNNN_offline_pos_commands.sql
-drizzle/NNNN_offline_pos_kitchen.sql
-drizzle/NNNN_offline_pos_cash.sql
+drizzle/0171_offline_pos_devices.sql
 drizzle/0172_offline_pos_credit.sql
+drizzle/0173_offline_pos_credit_decisions.sql
 ```
 
 The PM assigns each number in merge order.

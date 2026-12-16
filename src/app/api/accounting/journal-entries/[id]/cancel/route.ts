@@ -1,9 +1,10 @@
+import { lockJournalExposure } from '@/lib/customers/credit-limit'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { journalEntries } from '@/lib/db/schema'
-import { eq, sql } from 'drizzle-orm'
+import { eq, and, sql } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { reverseGLEntries } from '@/lib/accounting/gl'
 import { logError } from '@/lib/ai/error-logger'
@@ -44,13 +45,14 @@ export async function POST(
         const [entry] = await tx
           .select()
           .from(journalEntries)
-          .where(eq(journalEntries.id, id))
+          .where(and(eq(journalEntries.tenantId, tenantId), eq(journalEntries.id, id)))
           .for('update')
 
         if (!entry) throw new Error('NOT_FOUND')
         if (entry.status !== 'submitted') throw new Error('INVALID_STATUS')
 
         // Reverse GL entries
+        await lockJournalExposure(tx, tenantId, id)
         await reverseGLEntries(tx, tenantId, 'journal_entry', id)
 
         // Update status to cancelled
@@ -62,7 +64,7 @@ export async function POST(
             cancellationReason: cancellationReason || null,
             updatedAt: new Date(),
           })
-          .where(eq(journalEntries.id, id))
+          .where(and(eq(journalEntries.tenantId, tenantId), eq(journalEntries.id, id)))
           .returning()
 
         return updated

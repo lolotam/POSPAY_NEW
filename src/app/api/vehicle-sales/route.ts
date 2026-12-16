@@ -1,3 +1,7 @@
+import { addMoney, subMoney } from '@/lib/money'
+import { moneyText, toAmountText } from '@/lib/utils/money-values'
+import { guardReservedInvoice } from '@/lib/customers/credit-limit'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
@@ -244,24 +248,21 @@ export async function POST(request: NextRequest) {
         // nextCounterNumber -> the insert of the sale -> the usage row. The row
         // of the customer is locked before the counter, so this sale and a
         // concurrent POS sale of the same customer cannot deadlock.
-        // The lock is only as strong as the request needs: a vehicle sale does
-        // not change the balance of the customer, so it locks the row for key
-        // share. A lock for update here would deadlock with
-        // PUT /api/vehicles/[id], which locks the vehicle and then inserts a
-        // row of ownership history whose foreign key takes a key share lock on
-        // the customer.
+        // NO KEY UPDATE serializes debt writers while allowing ownership FK checks.
+        let lockedLimit: string | null = null
         if (customerId) {
           const [lockedCustomer] = await tx
-            .select({ id: customers.id })
+            .select({ id: customers.id, limit: customers.creditLimit })
             .from(customers)
             .where(and(
               eq(customers.id, customerId),
               eq(customers.tenantId, session.user.tenantId),
             ))
-            .for('key share')
+            .for('no key update')
           if (!lockedCustomer) {
             throw new Error('CUSTOMER_NOT_FOUND')
           }
+          lockedLimit = lockedCustomer.limit
         }
 
         // Validate financing option if provided
@@ -303,7 +304,12 @@ export async function POST(request: NextRequest) {
         }
 
         // Calculate total (Zod already provides numbers)
-        const calculatedTotal = askingPrice - tradeInAllowance + taxAmount
+        const currency = await getTenantCurrency(tx, session.user.tenantId)
+        const subtotal = moneyText(askingPrice, currency)
+        const allowance = moneyText(tradeInAllowance, currency)
+        const tax = moneyText(taxAmount, currency)
+        const paid = moneyText(downPayment, currency)
+        const calculatedTotal = addMoney(subMoney(subtotal, allowance, currency), tax, currency)
 
         // Station 1.9, K6: the sale lands in the branch of its own stock
         // location, so that branch has to be inside the scope of the person.
@@ -311,6 +317,9 @@ export async function POST(request: NextRequest) {
         // number of the invoice writes the counter (B15).
         requireBranchAccess(scopeOf(session), saleBranchId)
 
+        if (customerId) await guardReservedInvoice(tx as unknown as TenantDb, {
+          tenantId: session.user.tenantId, customerId, total: calculatedTotal, paid, currency, lockedLimit,
+        })
         const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, 'VS')
 
         // Create the sale record
@@ -325,13 +334,13 @@ export async function POST(request: NextRequest) {
           warehouseId: saleWarehouseId,
           branchId: saleBranchId,
           vehicleDescription: `${vehicle.year} ${makeName || ''} ${modelName || ''}${vehicle.trim ? ' ' + vehicle.trim : ''}`.trim(),
-          subtotal: String(askingPrice),
-          discountAmount: String(tradeInAllowance),
+          subtotal: subtotal,
+          discountAmount: allowance,
           discountType: tradeInAllowance > 0 ? 'fixed' : null,
           discountReason: tradeInAllowance > 0 ? 'Trade-in allowance' : null,
-          taxAmount: String(taxAmount),
-          total: String(calculatedTotal),
-          paidAmount: String(downPayment),
+          taxAmount: tax,
+          total: calculatedTotal,
+          paidAmount: paid,
           paymentMethod: financingOptionId ? 'bank_transfer' : 'cash',
           status: 'completed',
           notes: notes || null,
@@ -349,19 +358,19 @@ export async function POST(request: NextRequest) {
           tenantId: session.user.tenantId,
           saleId: newSale.id,
           vehicleInventoryId,
-          tradeInAllowance: tradeInAllowance > 0 ? String(tradeInAllowance) : null,
-          downPayment: downPayment > 0 ? String(downPayment) : null,
+          tradeInAllowance: tradeInAllowance > 0 ? allowance : null,
+          downPayment: downPayment > 0 ? paid : null,
           financingOptionId: financingOptionId || null,
-          financeAmount: financeAmount != null ? String(financeAmount) : null,
-          monthlyPayment: monthlyPayment != null ? String(monthlyPayment) : null,
+          financeAmount: financeAmount != null ? moneyText(financeAmount, currency) : null,
+          monthlyPayment: monthlyPayment != null ? moneyText(monthlyPayment, currency) : null,
           loanTermMonths: loanTermMonths ?? null,
-          interestRate: interestRate != null ? String(interestRate) : null,
+          interestRate: interestRate != null ? toAmountText(interestRate) : null,
           salespersonId: salespersonId || session.user.id,
-          commissionAmount: commissionAmount != null ? String(commissionAmount) : null,
+          commissionAmount: commissionAmount != null ? moneyText(commissionAmount, currency) : null,
           warrantyType: warrantyType || null,
           warrantyMonths: warrantyMonths ?? null,
           warrantyMileage: warrantyMileage ?? null,
-          warrantyPrice: warrantyPrice != null ? String(warrantyPrice) : null,
+          warrantyPrice: warrantyPrice != null ? moneyText(warrantyPrice, currency) : null,
           deliveryDate: deliveryDate || null,
           deliveryNotes: deliveryNotes || null,
         }).returning()
@@ -371,7 +380,7 @@ export async function POST(request: NextRequest) {
           .set({
             status: 'sold',
             soldDate: deliveryDate || new Date().toISOString().split('T')[0],
-            soldPrice: String(calculatedTotal),
+            soldPrice: calculatedTotal,
             saleId: newSale.id,
             updatedAt: new Date(),
           })
@@ -399,6 +408,10 @@ export async function POST(request: NextRequest) {
     // Station 1.9b, B14: the mapping comes before anything is logged.
     const hierarchyResponse = hierarchyErrorResponse(error)
     if (hierarchyResponse) return hierarchyResponse
+
+    if (error instanceof Error && error.message === 'CREDIT_LIMIT_EXCEEDED') {
+      return NextResponse.json({ error: error.message, code: error.message }, { status: 409 })
+    }
 
     logError('api/vehicle-sales', error)
     const message = error instanceof Error ? error.message : ''

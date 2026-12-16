@@ -16,6 +16,7 @@
     "invoice": "Final invoice"
   },
   "offlineReview": {
+    "reportMatch": "Report matched by",
     "reviewReport": "Review terminal report",
     "submitReport": "Confirm complete coverage",
     "terminalId": "Terminal ID",

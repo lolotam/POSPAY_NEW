@@ -1,11 +1,12 @@
 import {lockBranchTableBills} from '../open-table-bills'
-import {sales,refunds,posClosingEntries} from '@/lib/db/schema'
+import {sales,refunds,posClosingEntries,posOfflineCreditAllocations as allocations,posOfflineCreditDecisions} from '@/lib/db/schema'
 import {lockReviewIdentity} from './cash-guard'
+import {chainFor} from './late-chain'
 import {settlement} from './settlement'
 import {AbortWrite} from '@/lib/idempotency'
 import {compareMoneyExact,toDbAmount,subMoney} from '@/lib/money'
 import {NextResponse} from 'next/server'
-import {and,eq,inArray,asc,count,sql,gte,lte,getTableColumns} from 'drizzle-orm'
+import {and,eq,inArray,isNull,asc,count,sql,gte,lte,getTableColumns} from 'drizzle-orm'
 import {scopeOf,requireBranchAccess} from '@/lib/branches/scope'
 import {requirePermission} from '@/lib/auth/roles'
 import {posOfflineReviews,posOfflineActions,posOfflineActionEvents,posOpeningEntries,restaurantOrders,restaurantOrderItems} from '@/lib/db/schema'
@@ -69,14 +70,18 @@ async function hasProtectedCash(c:Context,row:Action){
 }
 
 async function comparison(c:Context,row:Action){
- const orderId=row.restaurantOrderId??(await parentOf(c,row))?.id
+ // A cash guard can bind the bill before its dependencies are confirmed.
+ const parent=row.allocationId||!row.restaurantOrderId?await parentOf(c,row):null
+ const orderId=row.restaurantOrderId??parent?.id
  if(!orderId)return null
  const [header]=await c.db.select().from(restaurantOrders).where(and(eq(restaurantOrders.tenantId,c.tenantId),
    eq(restaurantOrders.branchId,row.branchId),eq(restaurantOrders.id,orderId)))
  if(!header)return null
  const items=await c.db.select({id:restaurantOrderItems.id,name:restaurantOrderItems.itemName,quantity:restaurantOrderItems.quantity,
    unitPrice:restaurantOrderItems.unitPrice}).from(restaurantOrderItems).where(and(eq(restaurantOrderItems.tenantId,c.tenantId),eq(restaurantOrderItems.orderId,orderId)))
- return {id:header.id,status:header.status,updatedAt:header.updatedAt,tableId:header.tableId,customerId:header.customerId,items}
+ const ready=parent?.id===header.id&&!!parent?.version&&header.pendingOfflineActionId===row.id
+ return {settled:!!header.saleId,ready,details:{id:header.id,status:header.status,updatedAt:header.updatedAt,
+   tableId:header.tableId,customerId:header.customerId,items}}
 }
 export async function lookup(c:Context,request:Request,history=false,reviewId?:string){
  manager(c)
@@ -123,17 +128,37 @@ export async function lookup(c:Context,request:Request,history=false,reviewId?:s
  const reportIds=visible.flatMap(({action})=>action.terminalReportEventId?[action.terminalReportEventId]:[])
  const reports=reportIds.length?await db.select({id:events.id,reference:events.reportReference,from:events.coverageFrom,to:events.coverageTo})
    .from(events).where(and(eq(events.tenantId,tenantId),eq(events.branchId,branch),inArray(events.id,reportIds))):[]
+ const allocationIds=visible.flatMap(({action})=>action.allocationId?[action.allocationId]:[])
+ const active=allocationIds.length?await db.select({id:allocations.id,deviceId:allocations.deviceId}).from(allocations)
+   .where(and(eq(allocations.tenantId,tenantId),eq(allocations.branchId,branch),
+     inArray(allocations.id,allocationIds),isNull(allocations.reconciledAt))):[]
  const results=[]
  for(const {action,review} of visible){
+   const compared=await comparison(c,action)
    const decisions=['reject']
-   const [closing]=action.operation==='sale.create'?await db.select({id:posClosingEntries.id}).from(posClosingEntries).where(and(
+   const [closing]=['sale.create','payment.verify'].includes(action.operation)?await db.select({id:posClosingEntries.id}).from(posClosingEntries).where(and(
      eq(posClosingEntries.tenantId,tenantId),eq(posClosingEntries.branchId,branch),eq(posClosingEntries.status,'submitted'),
      eq(posClosingEntries.openingEntryId,action.posOpeningEntryId))).limit(1):[]
    if(action.operation==='sale.create'){
      const cmd=action.requestBody as PreparedCommand
      const uncertain=cmd.body.status==='prepared_uncertain'&&!cmd.collection&&!(review?.confirmedSnapshot as {cashReceived?:boolean})?.cashReceived
      if(review?.state!=='open')decisions.length=0
-     if(uncertain)decisions.push('no_cash','still_uncertain','cash_received')
+     if(action.allocationId){
+       decisions.length=0
+       if(review?.state==='open'&&!action.saleId){
+         decisions.push('reject')
+         if(action.reasonCode!=='PARENT_REJECTED'&&!compared?.settled&&
+            active.some(a=>a.id===action.allocationId&&a.deviceId===action.deviceId)){
+           if(closing){
+             // Late settlement can replay a complete unpaid prefix, including
+             // a bill that could not be created before the shift closed.
+             const chain=await chainFor(c,action)
+             if(chain.complete&&chain.hash===review.chainDigest&&chain.rows.every(item=>item.state!=='resolved'))
+               decisions.push('reconcile_late_sale')
+           }else if(compared?.ready)decisions.push('approve')
+         }
+       }
+     }else if(uncertain)decisions.push('no_cash','still_uncertain','cash_received')
      else if(closing)decisions.push('reconcile_late_sale')
      else if(review?.category==='quarantine')decisions.push('approve')
      else if(!requirePermission(c.session,'processReturns'))decisions.push('refund','original_settlement')
@@ -141,7 +166,7 @@ export async function lookup(c:Context,request:Request,history=false,reviewId?:s
      decisions.length=0
      if(!action.terminalReference)decisions.push('terminal_operated')
      if(action.terminalMatchState==='matched_declined'||(action.terminalMatchState==='matched_approved'&&
-        (action.requestBody as PreparedCommand).body.request))decisions.push('verify_payment')
+        (action.requestBody as PreparedCommand).body.request))decisions.push(closing&&action.terminalMatchState==='matched_approved'?'reconcile_late_sale':'verify_payment')
    }else if(action.operation==='order.complete')decisions.length=0
    else if(review?.category==='quarantine')decisions.push('approve')
    else if(review?.reasonCode==='Shift closed'){
@@ -153,7 +178,7 @@ export async function lookup(c:Context,request:Request,history=false,reviewId?:s
    }
    results.push({...review,actionId:action.id,deviceId:action.deviceId,userId:action.userId,openingId:action.posOpeningEntryId,
      clientOrderId:action.clientOrderId,restaurantOrderId:action.restaurantOrderId,operation:action.operation,outcome:action.state,
-     closingEntryId:closing?.id,offlineReceiptNo:action.offlineReceiptNo,invoiceNo:(action.result as {invoiceNo?:string})?.invoiceNo,
+     allocationId:action.allocationId,closingEntryId:closing?.id,offlineReceiptNo:action.offlineReceiptNo,invoiceNo:(action.result as {invoiceNo?:string})?.invoiceNo,
      coverage:reports.find(r=>r.id===action.terminalReportEventId),terminalId:action.terminalId,terminalReference:action.terminalReference,terminalMethod:action.terminalMethod,
      terminalBusinessDate:action.terminalBusinessDate,terminalMatchState:action.terminalMatchState,
      terminalReportEventId:action.terminalReportEventId,terminalMatchedAt:action.terminalMatchedAt,terminalMatchedBy:action.terminalMatchedBy,
@@ -161,7 +186,7 @@ export async function lookup(c:Context,request:Request,history=false,reviewId?:s
      confirmedAmount:['sale.create','payment.verify'].includes(action.operation)&&action.saleId?action.amount:null,
      unresolvedAmount:review?.unresolvedAmount??(action.operation==='sale.create'?(action.saleId?'0.000':action.amount):null),
      receivedAt:action.receivedAt,capturedAt:action.capturedAt,original:(action.requestBody as PreparedCommand).body,
-     confirmed:await comparison(c,action),events:logs.filter(e=>e.actionId===action.id),decisions:review&&review.state!=='resolved'?decisions:[]})
+     confirmed:compared?.details??null,events:logs.filter(e=>e.actionId===action.id),decisions:review&&review.state!=='resolved'?decisions:[]})
  }
  if(reviewId)return results.length?NextResponse.json(results[0]):fail(404)
  return NextResponse.json({results,totals,total:all.total,nextCursor:rows.length>limit?visible[limit-1].action.id:null})
@@ -216,6 +241,8 @@ export async function decide(c:Context,request:Request,params:Record<string,stri
      details:{source:input.evidence,reason:input.reason,knownTerminalFacts,capture:capture??null}})
    return NextResponse.json(output)
  }
+ if(row.allocationId&&(row.operation!=='sale.create'||row.saleId||!['reject','approve'].includes(choice)||
+    review.chainDigest!==input.chainDigest||!input.chainDigest))return fail(409,'FINANCIAL_REVIEW_REQUIRED')
  if(row.operation==='sale.create'&&(money||choice==='reject'||choice==='approve'))return financial(c,review,row,input,choice as MoneyChoice,hash)
  if(money||row.operation==='payment.verify'||row.operation==='sale.create'||row.operation==='order.complete')return fail(409,'FINANCIAL_REVIEW_REQUIRED')
  if(review.reasonCode==='Shift closed'){
@@ -316,9 +343,16 @@ async function financial(c:Context,review:Review,row:Action,input:MoneyDecision,
  let state=choice==='reject'?'awaiting_money_disposition':review.state
  let late=false
  const match=and(where,eq(restaurantOrders.pendingOfflineActionId,row.id))
- if(choice==='approve'||choice==='cash_received'||choice==='still_uncertain'||choice==='no_cash'){
+ if(row.allocationId&&choice==='reject'){
+   // No cash changed hands. Retain the historical debit until the register
+   // reconciles its complete sequence. A revoked grant already released it.
+   await db.insert(posOfflineCreditDecisions).values({tenantId,branchId,deviceId:row.deviceId,
+     allocationId:row.allocationId,actorId:userId,decisionId:'reject:'+row.id,outcome:'released',
+     amount:'0.000',reason:input.reason})
+   remaining='0.000'
+ }else if(choice==='approve'||choice==='cash_received'||choice==='still_uncertain'||choice==='no_cash'){
    if(choice==='approve'){
-     if(uncertain||review.category!=='quarantine'||review.chainDigest!==input.chainDigest)return fail(409)
+     if(uncertain||(!row.allocationId&&review.category!=='quarantine')||review.chainDigest!==input.chainDigest)return fail(409)
    }else if(!uncertain||compareMoneyExact(row.amount,input.amount!)!==0)return fail(409)
    if(choice==='no_cash')remaining='0.000'
    if(choice==='cash_received'||choice==='approve'){
@@ -442,7 +476,7 @@ export async function verifyTerminal(c:Context,request:Request,params:Record<str
   let invoiceNo:string|undefined
   let restaurantOrderUpdatedAt:string|undefined
   if(approved){
-    if(!order||order.saleId||order.customerId||order.id!==parent?.id||order.pendingOfflineActionId!==actionId)return fail(409)
+    if(!order||order.saleId||order.id!==parent?.id||order.pendingOfflineActionId!==actionId)return fail(409)
     await db.update(restaurantOrders).set({pendingOfflineActionId:null}).where(billWhere)
     const response=await settlement(c,cmd,parent.id,parent.version,undefined,{
       historicalCashier:action.userId,decisionId:input.decisionId,verifiedTerminal:action,

@@ -96,7 +96,7 @@ export async function unlockPrepared(row:Prepared){
     if(grant.allowedActions?.includes('order.create')){
       const {tenantId,userId,deviceId,activityId,branchId,posProfileId,installationId,snapshotId,grantId}=row
       const {shift,company,bills,menu,links,tables,prices,rules}=data.content
-      const q:QueueContext={terminalMethods:data.content.payments?.map((p:{method:string})=>p.method),
+      const q:QueueContext={customerIds:data.content.customers?.map((c:{id:string})=>c.id),credit:data.content.credit,terminalMethods:data.content.payments?.map((p:{method:string})=>p.method),
         receiptPrefix:data.content.receiptPrefix,cashEnabled:data.content.payments?.some((p:{method:string})=>p.method==='cash'),scope:{tenantId,userId,deviceId,activityId,branchId,posProfileId},installationId,snapshotId,grantId,
         grant:data.grant,check,key,signingKey:stored,recovery:data.recovery,recoveryId:data.recoveryId,
         evidence:{prices,manifest:data.manifest},openingId:shift.openingEntryId,warehouseId:shift.warehouseId,
@@ -115,7 +115,7 @@ export async function unlockPrepared(row:Prepared){
           if(legacy.some(a=>(a.body as {restaurantOrderId:string}).restaurantOrderId===bill.restaurantOrderId))bill.protectedAttempt=true
         }
       }
-      register={data:{allowDiscountChange:rules?.allowDiscountChange,maxDiscountPercent:rules?.maxDiscountPercent,
+      register={data:{customers:data.content.customers,allowDiscountChange:rules?.allowDiscountChange,maxDiscountPercent:rules?.maxDiscountPercent,
         taxes:data.content.taxes,kitchen:grant.allowedActions.includes('kitchen.send'),currency:company.currency,bills:visible,menu,links,tables},db,q,
         save:(bill,operation,body)=>accept(db,q,bill,operation,body)}
     }

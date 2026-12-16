@@ -1,9 +1,10 @@
+import { lockJournalExposure } from '@/lib/customers/credit-limit'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { journalEntries, journalEntryItems, accountingSettings } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
+import { eq, and } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { createGLEntries, type GLEntryInput } from '@/lib/accounting/gl'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
@@ -42,9 +43,9 @@ export async function POST(
 
       const result = await db.transaction(async (tx) => {
         // Lock journal entry row to prevent double submit
-        const [lockedEntry] = await tx.select().from(journalEntries).where(eq(journalEntries.id, id)).for('update')
+        const [lockedEntry] = await tx.select().from(journalEntries).where(and(eq(journalEntries.tenantId, tenantId), eq(journalEntries.id, id))).for('update')
         // Get items separately
-        const entryItems = await tx.select().from(journalEntryItems).where(eq(journalEntryItems.journalEntryId, id))
+        const entryItems = await tx.select().from(journalEntryItems).where(and(eq(journalEntryItems.tenantId, tenantId), eq(journalEntryItems.journalEntryId, id)))
         const entry = lockedEntry ? { ...lockedEntry, items: entryItems } : null
 
         if (!entry || !lockedEntry) throw new Error('NOT_FOUND')
@@ -68,6 +69,7 @@ export async function POST(
           remarks: item.remarks || entry.remarks || null,
         }))
 
+        await lockJournalExposure(tx, tenantId, id)
         await createGLEntries(tx, {
           tenantId,
           postingDate: entry.postingDate,
@@ -87,7 +89,7 @@ export async function POST(
             submittedBy: session!.user.id,
             updatedAt: new Date(),
           })
-          .where(eq(journalEntries.id, id))
+          .where(and(eq(journalEntries.tenantId, tenantId), eq(journalEntries.id, id)))
           .returning()
 
         return updated

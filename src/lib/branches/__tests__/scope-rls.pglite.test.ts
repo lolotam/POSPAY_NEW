@@ -598,7 +598,7 @@ describe('Station 1.9a: branch scope RLS matrix, catalog policies, and user_scop
         'pos_offline_actions',
         'pos_offline_challenges',
         'pos_offline_credentials',
-        'pos_offline_credit_allocations',
+        'pos_offline_credit_allocations', 'pos_offline_credit_decisions',
         'pos_offline_devices',
         'pos_offline_grants',
         'pos_offline_reviews',

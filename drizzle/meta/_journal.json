@@ -1212,6 +1212,13 @@
       "when": 1797326924155,
       "tag": "0172_offline_pos_credit",
       "breakpoints": true
+    },
+    {
+      "idx": 173,
+      "version": "7",
+      "when": 1797370830911,
+      "tag": "0173_offline_pos_credit_decisions",
+      "breakpoints": true
     }
   ]
 }

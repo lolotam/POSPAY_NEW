@@ -1,3 +1,4 @@
+import { lockInvoiceExposure } from '@/lib/customers/credit-limit'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { withAuthTenantTransaction } from '@/lib/db'
@@ -42,14 +43,14 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
     const tenantId = session.user.tenantId
 
-    const [entry] = await tx.select().from(paymentEntries).where(eq(paymentEntries.id, id)).for('update')
+    const [entry] = await tx.select().from(paymentEntries).where(and(eq(paymentEntries.tenantId, tenantId), eq(paymentEntries.id, id))).for('update')
     if (!entry) return NextResponse.json({ error: 'Payment entry not found' }, { status: 404 })
     if (entry.status !== 'submitted') {
       return NextResponse.json({ error: 'Only submitted entries can be cancelled' }, { status: 400 })
     }
 
     // Fetch references
-    const references = await tx.select().from(paymentEntryReferences).where(eq(paymentEntryReferences.paymentEntryId, id))
+    const references = await tx.select().from(paymentEntryReferences).where(and(eq(paymentEntryReferences.tenantId, tenantId), eq(paymentEntryReferences.paymentEntryId, id)))
 
     // Fix round 3 (R2 HIGH-2): the cancellation of a payment entry changes
     // the payment state of every invoice the entry was allocated to, and the
@@ -100,13 +101,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     // The rows of the invoices are locked before the ledger is touched: the
     // collection of the drawer takes the invoice before the accounts, and
     // the cancellation of a payment entry takes them in the same order.
-    for (const saleRow of [...saleBranchRows].sort((a, b) => a.id.localeCompare(b.id))) {
-      await tx
-        .select({ id: sales.id })
-        .from(sales)
-        .where(and(eq(sales.id, saleRow.id), eq(sales.tenantId, tenantId)))
-        .for('update')
-    }
+    await lockInvoiceExposure(tx, tenantId, saleReferenceIds)
 
     // 1. Reverse GL entries
     await reverseGLEntries(tx, tenantId, 'payment_entry', id, entry.postingDate)
@@ -150,7 +145,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
             WHEN CAST(GREATEST(0, CAST(${sales.paidAmount} AS numeric) - ${Number(ref.allocatedAmount)}) AS numeric(14,3)) < CAST(${sales.total} AS numeric) THEN 'partial'
             ELSE ${sales.status}
           END`,
-        }).where(eq(sales.id, ref.referenceId))
+        }).where(and(eq(sales.tenantId, tenantId), eq(sales.id, ref.referenceId)))
       } else if (ref.referenceType === 'purchase') {
         const [targetPurchase] = await tx
           .select({ id: purchases.id, branchId: purchases.branchId })
@@ -172,7 +167,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
             WHEN CAST(GREATEST(0, CAST(${purchases.paidAmount} AS numeric) - ${Number(ref.allocatedAmount)}) AS numeric(14,3)) < CAST(${purchases.total} AS numeric) THEN 'partial'
             ELSE ${purchases.status}
           END`,
-        }).where(eq(purchases.id, ref.referenceId))
+        }).where(and(eq(purchases.tenantId, tenantId), eq(purchases.id, ref.referenceId)))
       }
 
       // Reverse payment schedule updates
@@ -184,13 +179,14 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
             WHEN CAST(GREATEST(0, CAST(${paymentSchedules.paidAmount} AS numeric) - ${Number(ref.allocatedAmount)}) AS numeric(16,3)) <= 0 THEN 'unpaid'
             ELSE 'partly_paid'
           END`,
-        }).where(eq(paymentSchedules.id, ref.paymentScheduleId))
+        }).where(and(eq(paymentSchedules.tenantId, tenantId), eq(paymentSchedules.id, ref.paymentScheduleId)))
       }
     }
 
     // 3. Delete payment ledger entries for this PE
     await tx.delete(paymentLedger).where(
       and(
+        eq(paymentLedger.tenantId, tenantId),
         eq(paymentLedger.voucherType, 'payment_entry'),
         eq(paymentLedger.voucherId, id),
       )
@@ -203,7 +199,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       cancelledBy: session.user.id,
       cancellationReason,
       updatedAt: new Date(),
-    }).where(eq(paymentEntries.id, id)).returning()
+    }).where(and(eq(paymentEntries.tenantId, tenantId), eq(paymentEntries.id, id))).returning()
 
     logAndBroadcast(tenantId, 'payment-entry', 'updated', id)
     // Station 1.9b, review round 2: the invoice event is published only when

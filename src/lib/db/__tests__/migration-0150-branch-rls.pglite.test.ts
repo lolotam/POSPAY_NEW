@@ -44,7 +44,7 @@ const OPERATIONAL_RLS_TABLES = [
 
 const OFFLINE_RLS_TABLES = [
   'pos_offline_action_events', 'pos_offline_actions', 'pos_offline_challenges',
-  'pos_offline_credit_allocations', 'pos_offline_credentials', 'pos_offline_devices', 'pos_offline_grants', 'pos_offline_reviews',
+  'pos_offline_credit_allocations', 'pos_offline_credit_decisions', 'pos_offline_credentials', 'pos_offline_devices', 'pos_offline_grants', 'pos_offline_reviews',
 ] as const
 
 const MONEY_RLS_TABLES = [

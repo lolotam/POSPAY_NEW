@@ -172,6 +172,7 @@ function routePathOf(key: string): string {
  * is not the name of a table.
  */
 const OWN_SEGMENT_TABLES: Record<string, string> = {
+  devices: 'posOfflineDevices',
   merge: 'restaurantTables',
   'period-closing': 'periodClosingVouchers',
   'recurring-entries': 'recurringJournalTemplates',
@@ -262,6 +263,10 @@ const COMPUTED_VALUE_OVERRIDES: Record<
   string,
   (values: Record<string, unknown>, rowIndex: number) => Record<string, unknown>
 > = {
+  pos_offline_devices: (_, rowIndex) => ({
+    key_thumbprint: (rowIndex ? 'b' : 'a').repeat(64),
+    receipt_prefix: rowIndex ? 'BBBBBBBB' : 'AAAAAAAA',
+  }),
   staff_documents: (values, rowIndex) => {
     const id = typeof values.id === 'string' ? values.id : crypto.randomUUID()
     const tenantId = String(values.tenant_id ?? '')

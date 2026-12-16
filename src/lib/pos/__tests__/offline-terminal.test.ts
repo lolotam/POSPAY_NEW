@@ -147,3 +147,14 @@ it('signs capture separately, preserves the kitchen batch and prints only an unv
     await expect(confirmTerminal(db,q,pending.tail!,capture)).rejects.toThrow()
   } finally {db.close()}
 })
+
+it('requires a signed buyer before terminal preparation',async()=>{
+  const {db,q,bill}=await localRegister()
+  try{
+    const buyer={...bill,customerId:crypto.randomUUID()}
+    const context={...q,terminalMethods:['knet'],allowedActions:[...q.allowedActions,'payment.verify']}
+    await expect(prepareTerminal(db,context,buyer,facts)).rejects.toThrow('Unavailable')
+    expect((await restore(db,context)).actions).toHaveLength(0)
+    await prepareTerminal(db,{...context,customerIds:[buyer.customerId]},buyer,facts)
+  }finally{db.close()}
+})

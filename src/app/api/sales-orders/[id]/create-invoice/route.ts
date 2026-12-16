@@ -1,3 +1,4 @@
+import { guardReservedInvoice } from '@/lib/customers/credit-limit'
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenantTransaction } from '@/lib/db'
 import { salesOrders, salesOrderItems, sales, saleItems, items as itemsTable, warehouseStock, stockMovements, customers, warehouses } from '@/lib/db/schema'
@@ -248,23 +249,17 @@ export async function POST(
     // nextCounterNumber -> the insert of the sale -> the usage row. The row of
     // the customer is locked before the counter, so this invoice and a
     // concurrent POS sale of the same customer cannot deadlock.
-    // The lock is only as strong as the request needs: this invoice does not
-    // change the balance of the customer, so it locks the row for key share.
-    // A lock for update here would deadlock with PUT /api/vehicles/[id],
-    // which locks the vehicle and then inserts a row of ownership history
-    // whose foreign key takes a key share lock on the customer.
+    // Serialize debt writers without blocking independent ownership FK checks.
     if (order.customerId) {
-      await tx
-        .select({ id: customers.id })
-        .from(customers)
-        .where(and(
-          eq(customers.id, order.customerId),
-          eq(customers.tenantId, session.user.tenantId),
-        ))
-        .for('key share')
+      const [buyer] = await tx.select({ limit: customers.creditLimit }).from(customers)
+        .where(and(eq(customers.id, order.customerId), eq(customers.tenantId, session.user.tenantId)))
+        .for('no key update')
+      if (!buyer) throw new Error('CREDIT_LIMIT_EXCEEDED')
+      await guardReservedInvoice(tx as unknown as TenantDb, {
+        tenantId: session.user.tenantId, customerId: order.customerId, total: totalStr, paid: '0', currency, lockedLimit: buyer.limit,
+      })
     }
 
-    // The invoice number comes from the per-tenant counter, taken right before the insert.
     const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, 'INV')
 
     // Create sales invoice (sale record) with salesOrderId
@@ -442,6 +437,10 @@ export async function POST(
     // reason, never a 500.
     const hierarchyResponse = hierarchyErrorResponse(error)
     if (hierarchyResponse) return hierarchyResponse
+
+    if (error instanceof Error && error.message === 'CREDIT_LIMIT_EXCEEDED') {
+      return NextResponse.json({ error: error.message, code: error.message }, { status: 409 })
+    }
 
     const message = error instanceof Error ? error.message : ''
     if (message.startsWith('INSUFFICIENT_STOCK:')) {

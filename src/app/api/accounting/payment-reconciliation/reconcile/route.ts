@@ -1,8 +1,9 @@
+import { lockInvoiceExposure, lockReconciliationJournals } from '@/lib/customers/credit-limit'
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenantTransaction } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
 import { paymentEntries, paymentEntryReferences, sales, purchases, paymentLedger, accountingSettings, journalEntryItems, journalEntries } from '@/lib/db/schema'
-import { eq, and, sql } from 'drizzle-orm'
+import { eq, and, sql, inArray } from 'drizzle-orm'
 import { compareMoney, subMoney, toDbAmount } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { readMoneyAmount } from '@/lib/accounting/gl'
@@ -53,9 +54,20 @@ export async function POST(request: NextRequest) {
 
       const [settings] = await tx.select().from(accountingSettings).where(eq(accountingSettings.tenantId, tenantId)).limit(1)
 
+      const sources = allocations.flatMap(row => row.paymentEntryId ? [row.paymentEntryId] : [])
+      if (sources.length) await tx.select({ id: paymentEntries.id }).from(paymentEntries)
+        .where(and(eq(paymentEntries.tenantId, tenantId), inArray(paymentEntries.id, sources)))
+        .orderBy(paymentEntries.id).for('update')
+      const journals = await lockReconciliationJournals(tx, tenantId, allocations)
+      await lockInvoiceExposure(tx, tenantId, allocations.flatMap(row =>
+        row.referenceType === 'sale' && row.referenceId ? [row.referenceId] : []))
+      let reconciled = 0
       for (const alloc of allocations) {
         const { paymentEntryId, sourceJeItemId, referenceType, referenceId, referenceNumber, allocatedAmount } = alloc
         if ((!paymentEntryId && !sourceJeItemId) || !referenceType || !referenceId || !allocatedAmount) continue
+
+        if (sourceJeItemId && journals.get(sourceJeItemId.toLowerCase())?.status !== 'submitted') continue
+        if (referenceType === 'journal_entry' && journals.get(referenceId.toLowerCase())?.status !== 'submitted') continue
 
         // The invoice the payment is allocated to is read ONCE for this
         // allocation, with the tenant filter. Its branch is checked before
@@ -114,7 +126,7 @@ export async function POST(request: NextRequest) {
 
         if (paymentEntryId) {
           // === Payment Entry-based allocation (existing flow) ===
-          const [pe] = await tx.select().from(paymentEntries).where(eq(paymentEntries.id, paymentEntryId))
+          const [pe] = await tx.select().from(paymentEntries).where(and(eq(paymentEntries.tenantId, tenantId), eq(paymentEntries.id, paymentEntryId)))
           if (!pe || pe.status !== 'submitted') continue
           if (compareMoney(pe.unallocatedAmount, allocatedText, currency) < 0) continue
 
@@ -147,7 +159,7 @@ export async function POST(request: NextRequest) {
             totalAmount = targetPurchase.total
             outstandingAmount = subMoney(targetPurchase.total, targetPurchase.paidAmount, currency)
           } else if (referenceType === 'journal_entry') {
-            const [jeItem] = await tx.select().from(journalEntryItems).where(eq(journalEntryItems.id, referenceId))
+            const [jeItem] = await tx.select().from(journalEntryItems).where(and(eq(journalEntryItems.tenantId, tenantId), eq(journalEntryItems.id, referenceId)))
             if (!jeItem) continue
             const jeAmount = pe.partyType === 'customer' ? jeItem.debit : jeItem.credit
             const [allocatedRow] = await tx.select({
@@ -155,6 +167,7 @@ export async function POST(request: NextRequest) {
             })
               .from(paymentEntryReferences)
               .where(and(
+                eq(paymentEntryReferences.tenantId, tenantId),
                 eq(paymentEntryReferences.referenceType, 'journal_entry'),
                 eq(paymentEntryReferences.referenceId, referenceId),
               ))
@@ -162,6 +175,8 @@ export async function POST(request: NextRequest) {
             totalAmount = jeAmount
             outstandingAmount = subMoney(jeAmount, alreadyAllocated, currency)
           }
+
+          if (referenceType === 'journal_entry' && compareMoney(outstandingAmount, allocatedText, currency) < 0) continue
 
           // Create payment entry reference
           await tx.insert(paymentEntryReferences).values({
@@ -181,7 +196,7 @@ export async function POST(request: NextRequest) {
             totalAllocatedAmount: sql`CAST(CAST(${paymentEntries.totalAllocatedAmount} AS numeric) + ${allocated} AS numeric(16,3))`,
             unallocatedAmount: sql`CAST(CAST(${paymentEntries.unallocatedAmount} AS numeric) - ${allocated} AS numeric(16,3))`,
             updatedAt: new Date(),
-          }).where(eq(paymentEntries.id, paymentEntryId))
+          }).where(and(eq(paymentEntries.tenantId, tenantId), eq(paymentEntries.id, paymentEntryId)))
 
           pendingBroadcasts.push(() => logAndBroadcast(tenantId, 'payment-entry', 'updated', paymentEntryId))
         } else if (sourceJeItemId) {
@@ -198,8 +213,9 @@ export async function POST(request: NextRequest) {
             journalEntryId: journalEntryItems.journalEntryId,
           })
             .from(journalEntryItems)
-            .innerJoin(journalEntries, eq(journalEntryItems.journalEntryId, journalEntries.id))
-            .where(eq(journalEntryItems.id, sourceJeItemId))
+            .innerJoin(journalEntries, and(eq(journalEntries.tenantId, tenantId),
+              eq(journalEntryItems.journalEntryId, journalEntries.id)))
+            .where(and(eq(journalEntryItems.tenantId, tenantId), eq(journalEntryItems.id, sourceJeItemId)))
 
           if (!jeItem || jeItem.jeStatus !== 'submitted') continue
 
@@ -217,7 +233,7 @@ export async function POST(request: NextRequest) {
             total: sql<string>`COALESCE(SUM(CAST(${paymentEntryReferences.allocatedAmount} AS numeric)), 0)`,
           })
             .from(paymentEntryReferences)
-            .where(eq(paymentEntryReferences.sourceJeItemId, sourceJeItemId))
+            .where(and(eq(paymentEntryReferences.tenantId, tenantId), eq(paymentEntryReferences.sourceJeItemId, sourceJeItemId)))
 
           const alreadyAllocated = allocatedRow?.total || '0'
           const remaining = subMoney(jePaymentAmount, alreadyAllocated, currency)
@@ -235,7 +251,7 @@ export async function POST(request: NextRequest) {
             totalAmount = targetPurchase.total
             outstandingAmount = subMoney(targetPurchase.total, targetPurchase.paidAmount, currency)
           } else if (referenceType === 'journal_entry') {
-            const [invJeItem] = await tx.select().from(journalEntryItems).where(eq(journalEntryItems.id, referenceId))
+            const [invJeItem] = await tx.select().from(journalEntryItems).where(and(eq(journalEntryItems.tenantId, tenantId), eq(journalEntryItems.id, referenceId)))
             if (!invJeItem) continue
             const jeAmount = partyType === 'customer' ? invJeItem.debit : invJeItem.credit
             const [invAllocated] = await tx.select({
@@ -243,12 +259,15 @@ export async function POST(request: NextRequest) {
             })
               .from(paymentEntryReferences)
               .where(and(
+                eq(paymentEntryReferences.tenantId, tenantId),
                 eq(paymentEntryReferences.referenceType, 'journal_entry'),
                 eq(paymentEntryReferences.referenceId, referenceId),
               ))
             totalAmount = jeAmount
             outstandingAmount = subMoney(jeAmount, invAllocated?.total || '0', currency)
           }
+
+          if (referenceType === 'journal_entry' && compareMoney(outstandingAmount, allocatedText, currency) < 0) continue
 
           // Create payment entry reference with sourceJeItemId
           await tx.insert(paymentEntryReferences).values({
@@ -268,6 +287,7 @@ export async function POST(request: NextRequest) {
           continue
         }
 
+        reconciled++
         // Update invoice outstanding (same for both PE and JE-based)
         //
         // Station 1.9, K6: the branch of every invoice the payment is
@@ -285,7 +305,7 @@ export async function POST(request: NextRequest) {
               WHEN CAST(CAST(${sales.paidAmount} AS numeric) + ${allocated} AS numeric(14,3)) > 0 THEN 'partial'
               ELSE ${sales.status}
             END`,
-          }).where(eq(sales.id, referenceId))
+          }).where(and(eq(sales.tenantId, tenantId), eq(sales.id, referenceId)))
           // Station 1.9b, review round 2: the invoice event is published only
           // when the branch of the invoice is known, so no event of a
           // branch-bound type is ever sent with an empty branch list (B17).
@@ -301,7 +321,7 @@ export async function POST(request: NextRequest) {
               WHEN CAST(CAST(${purchases.paidAmount} AS numeric) + ${allocated} AS numeric(14,3)) > 0 THEN 'partial'
               ELSE ${purchases.status}
             END`,
-          }).where(eq(purchases.id, referenceId))
+          }).where(and(eq(purchases.tenantId, tenantId), eq(purchases.id, referenceId)))
           const purchaseBranchId = targetPurchase?.branchId ?? null
           if (purchaseBranchId) {
             pendingBroadcasts.push(() => logAndBroadcast(tenantId, 'purchase', 'updated', referenceId, { branchIds: [purchaseBranchId] }))
@@ -336,7 +356,7 @@ export async function POST(request: NextRequest) {
         }
       }
 
-      return NextResponse.json({ success: true, reconciled: allocations.length })
+      return NextResponse.json({ success: true, reconciled })
     })
   } catch (error) {
     // Station 1.9: a branch outside the scope of the person is a 403.

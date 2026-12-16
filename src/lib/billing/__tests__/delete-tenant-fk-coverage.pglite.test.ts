@@ -85,6 +85,8 @@ const UNCOVERED_BASELINE = [
   'pos_offline_credit_allocations.offline_credit_grant_fk->pos_offline_grants',
   'pos_offline_credit_allocations.offline_credit_tenant_fk->tenants',
   'pos_offline_credit_allocations.offline_credit_user_fk->users',
+  // DT-OFFLINE-CREDIT: immutable decisions retain their tenant actor.
+  'pos_offline_credit_decisions.offline_credit_decision_actor_fk->users',
   'print_templates.print_templates_tenant_id_fkey->tenants',
   'recipe_ingredients.recipe_ingredients_ingredient_item_id_fkey->items',
   'recipe_ingredients.recipe_ingredients_tenant_id_fkey->tenants',

@@ -76,7 +76,7 @@ it('replays from empty and isolates branch and tenant references under app_user'
       select tenant_id,branch_id,id,enrolled_by,id::text,'x',-7,'h','test','https://test' from pos_offline_devices`)
     await expect(pg.exec(`insert into pos_offline_grants(tenant_id,branch_id,device_id,user_id,credential_id,credential_version,grant_version,signing_key_id,grant_digest,permissions,idle_minutes,expires_at)
       select tenant_id,branch_id,device_id,user_id,id,1,1,'key',repeat('a',64),'[]',5,now()+interval '25 hours' from pos_offline_credentials`)).rejects.toMatchObject({code:'23514'})
-    expect((await pg.query("select relname from pg_class where relname like 'pos_offline_%' and relrowsecurity and relforcerowsecurity")).rows).toHaveLength(8)
+    expect((await pg.query("select relname from pg_class where relname like 'pos_offline_%' and relrowsecurity and relforcerowsecurity")).rows).toHaveLength(9)
     expect((await pg.query("select id from restaurant_orders where client_order_id is not null or origin_device_id is not null")).rows).toEqual([])
     for(const name of ['offline_client_order','offline_create_once','offline_decision_once']){
       expect((await pg.query("select indexname from pg_indexes where indexname=$1 and indexdef like '%UNIQUE%'",[name])).rows).toHaveLength(1)
@@ -185,6 +185,18 @@ it('rolls back 0172 and enforces scoped generation and report constraints',async
       await tx.exec('update pos_offline_devices set active_generation_id=gen_random_uuid(),active_device_cap=8')
       await tx.exec(assign)
     })
+    await applyJournaledMigration(pg,'0173_offline_pos_credit_decisions')
+    const decide=`insert into pos_offline_credit_decisions(tenant_id,branch_id,device_id,allocation_id,decision_id,outcome,actor_id,reason,amount)
+      select tenant_id,branch_id,device_id,id,'assign:'||id::text,'assigned',assigned_by,'Dinner',assigned_amount from pos_offline_credit_allocations`
+    await pg.exec(decide)
+    await expect(pg.exec(decide)).rejects.toMatchObject({code:'23505',constraint:'offline_credit_decision_identity'})
+    await pg.transaction(async tx=>{
+      await tx.exec('set local role app_user')
+      await tx.query("select set_config('app.tenant_id',$1,true),set_config('app.branch_ids',$2,true)",[f.a.tenantId,f.a1.branchId])
+      expect((await tx.query("select distinct branch_id,tenant_id from pos_offline_credit_decisions")).rows)
+        .toEqual([{branch_id:f.a1.branchId,tenant_id:f.a.tenantId}])
+      expect((await tx.query("select has_table_privilege('pos_offline_credit_decisions','DELETE') as allowed")).rows).toEqual([{allowed:false}])
+    })
     await expect(pg.transaction(async tx=>{
       await tx.exec('set local role app_user')
       await tx.query("select set_config('app.tenant_id',$1,true),set_config('app.branch_ids',$2,true)",[f.a.tenantId,f.a1.branchId])
@@ -210,3 +222,14 @@ it('rolls back 0172 and enforces scoped generation and report constraints',async
     })
   }finally{await pg.close()}
 },90000)
+
+it('documents every journaled offline table and credit decision migration',()=>{
+  const model=readFileSync('specs/006-offline-pos/data-model.md','utf8')
+  for(const {tag} of entries.filter(row=>row.tag.includes('_offline_pos_'))){
+    expect(model).toContain('drizzle/'+tag+'.sql')
+    const ddl=readFileSync('drizzle/'+tag+'.sql','utf8')
+    for(const match of ddl.matchAll(/CREATE TABLE "?([a-z_]+)"? /gi)){
+      if(match[1].startsWith('pos_offline_'))expect(model).toContain('`'+match[1]+'`')
+    }
+  }
+})

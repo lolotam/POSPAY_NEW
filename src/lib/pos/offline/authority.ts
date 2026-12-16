@@ -38,7 +38,12 @@ export function assessAuthority(grant: Authority, previous: Checkpoint | null, n
 const fields=new Set(['restaurantOrderId','expectedUpdatedAt','orderType','warehouseId','posOpeningEntryId','cartItems',
  'total','subtotal','discount','tax','tipAmount','payments','discountType','discountReason'])
 export function cashOnly(request:Record<string,unknown>){
+ return singleTender(request,'cash')
+}
+
+export function singleTender(request:Record<string,unknown>,method:'cash'|'credit'){
+ if(request.customerId!==undefined&&typeof request.customerId!=='string')return false
  const rows=request.payments
- return Object.keys(request).every(k=>fields.has(k))&&Array.isArray(rows)&&rows.length===1&&rows[0]?.method==='cash'&&
+ return Object.keys(request).every(k=>k==='customerId'||fields.has(k))&&Array.isArray(rows)&&rows.length===1&&rows[0]?.method===method&&
    typeof rows[0].amount==='string'&&Object.keys(rows[0]).every(key=>key==='method'||key==='amount')
 }

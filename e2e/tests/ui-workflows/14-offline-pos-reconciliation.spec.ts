@@ -4,9 +4,71 @@ import postcss from 'postcss'
 import tailwind from '@tailwindcss/postcss'
 let css:string
 test.beforeAll(async()=>{
- css=(await postcss([tailwind()]).process('@import "tailwindcss" source(none); @source "./src/components/pos/OfflineReview.tsx";',{from:process.cwd()+'/offline.css'})).css
+ css=(await postcss([tailwind()]).process('@import "tailwindcss" source(none); @source "./src/components/pos/OfflineReview.tsx"; @source "./src/components/pos/OfflinePayment.tsx";',{from:process.cwd()+'/offline.css'})).css
 })
 for(const width of [390,820,1024,1440])for(const locale of ['ar','en']){
+ test('credit balances and zero-cash receipt '+locale+' '+width,async({page})=>{
+   const js=await build({stdin:{loader:'tsx',resolveDir:process.cwd(),contents:`
+     import {createRoot} from 'react-dom/client'
+     import {OfflinePayment} from './src/components/pos/OfflinePayment'
+     import {openStore,completed} from './src/lib/pos/offline/store'
+     import {createVault,installationKey,personalKey,partitionKey} from './src/lib/pos/offline/crypto'
+     async function start(){
+       const id=()=>crypto.randomUUID()
+       const scope={tenantId:id(),userId:id(),branchId:id(),activityId:id(),posProfileId:id(),deviceId:id()}
+       const db=await openStore(),installationId=id(),snapshotId=id()
+       const {key}=await createVault(scope,await personalKey(scope,new Uint8Array(32)))
+       const signing=await installationKey()
+       const recovery=await crypto.subtle.generateKey({name:'RSA-OAEP',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['encrypt','decrypt'])
+       const q={scope,installationId,snapshotId,grantId:id(),openingId:id(),warehouseId:id(),membershipId:null,key,signingKey:signing.privateKey,
+         recovery:await crypto.subtle.exportKey('jwk',recovery.publicKey),recoveryId:'r',grant:'signed',evidence:{},check:async()=>60000,allowedActions:['sale.create','order.complete'],receiptPrefix:'ABCD1234',
+         credit:{generationId:id(),currency:'KWD',deviceCap:'8.000',assignments:[
+           {customerId:'a',allocationId:id(),amount:'5.000'},{customerId:'b',allocationId:id(),amount:'3.000'}]}}
+       const tx=db.transaction(['installation','authority'],'readwrite')
+       tx.objectStore('installation').put({deviceId:scope.deviceId,counters:{device:0,receipt:0},revision:0},[scope.tenantId,installationId])
+       tx.objectStore('authority').put({snapshotId},partitionKey(scope))
+       await completed(tx)
+       const bill={clientOrderId:id(),localRevision:0,customerId:'a',orderType:'takeaway',items:[{id:id(),itemId:'tea',itemName:'Tea',quantity:1,unitPrice:'4.750'}]}
+       const register={db,q,data:{currency:'KWD',taxes:[],menu:[{id:'tea',price:'4.750'}],links:[]}}
+       const root=createRoot(document.getElementById('root'))
+       const show=b=>root.render(<OfflinePayment register={register} bill={b} locale="${locale}" onSaved={show}/>)
+       show(bill)
+     }
+     start()
+   `},jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'},platform:'browser',bundle:true,write:false})
+   await page.setViewportSize({width,height:850})
+   await page.route('https://pos.test/',route=>route.fulfill({contentType:'text/html',body:'<html dir="'+(locale==='ar'?'rtl':'ltr')+'"><div id="root"></div></html>'}))
+   await page.goto('https://pos.test/')
+   await page.addStyleTag({content:css})
+   await page.addScriptTag({content:js.outputFiles[0].text})
+   await expect(page.getByText('5.000 KWD')).toBeVisible()
+   await expect(page.getByText('8.000 KWD')).toBeVisible()
+   await page.getByRole('button',{name:locale==='ar'?'تسجيل على الحساب':'Charge on account'}).click()
+   await expect(page.getByText((locale==='ar'?'مستحق على الحساب':'Due on account')+' 4.750 KWD')).toBeVisible()
+   await expect(page.getByText((locale==='ar'?'النقد المستلم':'Cash received')+' 0.000 KWD')).toBeVisible()
+   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+ })
+ for(const tender of ['credit','knet'] as const)test('late '+tender+' excludes drawer fields '+locale+' '+width,async({page})=>{
+   const js=await build({stdin:{loader:'tsx',resolveDir:process.cwd(),contents:`
+     import {createRoot} from 'react-dom/client'
+     import {OfflineReview} from './src/components/pos/OfflineReview'
+     createRoot(document.getElementById('root')).render(<OfflineReview branchId="b" locale="${locale}"/>)
+   `},jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'},platform:'browser',bundle:true,write:false})
+   await page.setViewportSize({width,height:850})
+   await page.route('https://pos.test/',route=>route.fulfill({contentType:'text/html',body:'<html dir="'+(locale==='ar'?'rtl':'ltr')+'"><div id="root"></div></html>'}))
+   const facts=tender==='credit'?{allocationId:'allocation'}:{terminalId:'K01',terminalReference:'000042',terminalMethod:tender,terminalMatchState:'matched_approved'}
+   await page.route('**/api/pos/offline/reviews?*',route=>route.fulfill({json:{results:[{...facts,id:'case',actionId:'money',revision:1,openingId:'opening',closingEntryId:'closing',chainDigest:'recorded',
+     originalAmount:'4.750',unresolvedAmount:'4.750',currency:'KWD',decisions:['reconcile_late_sale'],original:{},confirmed:{}}]}}))
+   await page.goto('https://pos.test/')
+   await page.addStyleTag({content:css})
+   await page.addScriptTag({content:js.outputFiles[0].text})
+   await page.getByTestId('offline-review').getByRole('button').first().click()
+   const action=page.getByRole('button',{name:locale==='ar'?'تسوية بيع متأخر':'Reconcile late sale'})
+   await expect(action).toBeDisabled()
+   await expect(page.getByRole('textbox',{name:locale==='ar'?'المبلغ المعدود سابقًا':'Cash already counted'})).toHaveCount(0)
+   if(tender==='knet')await expect(page.getByText(/000042/).first()).toBeVisible()
+   expect(await page.evaluate(()=>document.body.scrollWidth<=innerWidth)).toBe(true)
+ })
  test('late cash requires manager evidence '+locale+' '+width,async({page})=>{
    const js=await build({stdin:{loader:'tsx',resolveDir:process.cwd(),contents:`
      import {createRoot} from 'react-dom/client'

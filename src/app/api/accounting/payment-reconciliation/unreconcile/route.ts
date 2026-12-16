@@ -1,8 +1,9 @@
+import { lockInvoiceExposure, lockReconciliationJournals } from '@/lib/customers/credit-limit'
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenantTransaction } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
 import { paymentEntries, paymentEntryReferences, sales, purchases, paymentLedger } from '@/lib/db/schema'
-import { eq, and, sql } from 'drizzle-orm'
+import { eq, and, sql, inArray } from 'drizzle-orm'
 import { toDbAmount } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -33,12 +34,23 @@ export async function POST(request: NextRequest) {
     // The currency of the tenant decides the decimals of every amount.
     const currency = await getTenantCurrency(tx, tenantId)
 
+    const refs = await tx.select().from(paymentEntryReferences).where(and(
+      eq(paymentEntryReferences.tenantId, tenantId), inArray(paymentEntryReferences.id, paymentEntryReferenceIds)))
+    const sources = refs.flatMap(row => row.paymentEntryId ? [row.paymentEntryId] : [])
+    if (sources.length) await tx.select({ id: paymentEntries.id }).from(paymentEntries)
+      .where(and(eq(paymentEntries.tenantId, tenantId), inArray(paymentEntries.id, sources)))
+      .orderBy(paymentEntries.id).for('update')
+    const journals = await lockReconciliationJournals(tx, tenantId, refs)
+    await lockInvoiceExposure(tx, tenantId, refs.filter(row => row.referenceType === 'sale').map(row => row.referenceId))
     let unreconciled = 0
 
     for (const refId of paymentEntryReferenceIds) {
       // Get the reference
-      const [ref] = await tx.select().from(paymentEntryReferences).where(eq(paymentEntryReferences.id, refId))
+      const [ref] = await tx.select().from(paymentEntryReferences).where(and(eq(paymentEntryReferences.tenantId, tenantId), eq(paymentEntryReferences.id, refId)))
       if (!ref) continue
+      const source = ref.sourceJeItemId ? journals.get(ref.sourceJeItemId) : undefined
+      if (ref.sourceJeItemId && !source) continue
+      if (ref.referenceType === 'journal_entry' && !journals.has(ref.referenceId)) continue
 
       // The reversal subtracts exactly the amount that was allocated.
       const allocatedAmount = toDbAmount(ref.allocatedAmount, currency, { integerDigits: 13 })
@@ -49,7 +61,7 @@ export async function POST(request: NextRequest) {
           totalAllocatedAmount: sql`CAST(CAST(${paymentEntries.totalAllocatedAmount} AS numeric) - ${allocatedAmount} AS numeric(16,3))`,
           unallocatedAmount: sql`CAST(CAST(${paymentEntries.unallocatedAmount} AS numeric) + ${allocatedAmount} AS numeric(16,3))`,
           updatedAt: new Date(),
-        }).where(eq(paymentEntries.id, ref.paymentEntryId))
+        }).where(and(eq(paymentEntries.tenantId, tenantId), eq(paymentEntries.id, ref.paymentEntryId)))
       }
       // For JE-based (sourceJeItemId): no PE to update, allocation tracked via references
 
@@ -89,7 +101,7 @@ export async function POST(request: NextRequest) {
             WHEN CAST(GREATEST(CAST(${sales.paidAmount} AS numeric) - ${allocatedAmount}, 0) AS numeric(14,3)) < CAST(${sales.total} AS numeric) THEN 'partial'
             ELSE ${sales.status}
           END`,
-        }).where(eq(sales.id, ref.referenceId))
+        }).where(and(eq(sales.tenantId, tenantId), eq(sales.id, ref.referenceId)))
       } else if (ref.referenceType === 'purchase') {
         const [targetPurchase] = await tx
           .select({ id: purchases.id, branchId: purchases.branchId })
@@ -111,29 +123,33 @@ export async function POST(request: NextRequest) {
             WHEN CAST(GREATEST(CAST(${purchases.paidAmount} AS numeric) - ${allocatedAmount}, 0) AS numeric(14,3)) < CAST(${purchases.total} AS numeric) THEN 'partial'
             ELSE ${purchases.status}
           END`,
-        }).where(eq(purchases.id, ref.referenceId))
+        }).where(and(eq(purchases.tenantId, tenantId), eq(purchases.id, ref.referenceId)))
       }
 
       // Delete payment ledger entries for this allocation
       if (ref.paymentEntryId) {
         await tx.delete(paymentLedger).where(
           and(
+            eq(paymentLedger.tenantId, tenantId),
+            eq(paymentLedger.voucherType, 'payment_entry'),
             eq(paymentLedger.voucherId, ref.paymentEntryId),
             eq(paymentLedger.againstVoucherId, ref.referenceId),
           )
         )
-      } else if (ref.sourceJeItemId) {
+      } else if (source) {
         // For JE-based: voucherId is the journal entry ID (parent of the JE item)
         await tx.delete(paymentLedger).where(
           and(
             eq(paymentLedger.againstVoucherId, ref.referenceId),
+            eq(paymentLedger.tenantId, tenantId),
+            eq(paymentLedger.voucherId, source.id),
             eq(paymentLedger.voucherType, 'journal_entry'),
           )
         )
       }
 
       // Delete the reference
-      await tx.delete(paymentEntryReferences).where(eq(paymentEntryReferences.id, refId))
+      await tx.delete(paymentEntryReferences).where(and(eq(paymentEntryReferences.tenantId, tenantId), eq(paymentEntryReferences.id, refId)))
 
       if (ref.paymentEntryId) {
         logAndBroadcast(tenantId, 'payment-entry', 'updated', ref.paymentEntryId)

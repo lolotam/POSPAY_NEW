@@ -50,7 +50,8 @@ import {
 } from '@/lib/sales/outstanding'
 import { readSalePaymentMethods } from '@/lib/sales/payment-methods'
 import { earnedPoints as loyaltyEarnedPoints, redemptionValue, reversalTargetPoints } from '@/lib/loyalty/points'
-import { breaksCreditLimit, customerUnpaidBalance } from '@/lib/customers/credit-limit'
+import { consumeReservation } from '@/lib/pos/offline/credit-server'
+import { creditCapacity } from '@/lib/customers/credit-limit'
 import { errorResponse as catalogueErrorResponse } from '@/lib/errors/response'
 import { substituteLayawayTenders } from '@/lib/layaways/summary-payment'
 import { paymentRowsInTenderOrder } from '@/lib/sales/payment-order'
@@ -1163,7 +1164,9 @@ export async function POST(request: NextRequest) {
           // K6: the quota and the accounting configuration are mutable rows, so they are
           // read after the reservation: a committed sale replays even when the quota ran
           // out or the configuration changed meanwhile.
-          const quotaError = await requireQuota(session.user.tenantId, 'essential')
+          // A cold quota read must not queue for another pool connection while
+          // this transaction holds the shift and still needs the customer lock.
+          const quotaError = await requireQuota(session.user.tenantId, 'essential', undefined, db)
           if (quotaError) return quotaError
 
           const acctError = await requireAccountingConfig(db, session.user.tenantId, 'sale', { readThroughHandle: true })
@@ -2335,21 +2338,19 @@ export async function POST(request: NextRequest) {
               // sales of the same customer cannot both pass it: the second one
               // waits for the lock and then reads the debt the first one left.
               // A customer with no limit (NULL) is never refused.
-              if (customerId && createsReceivable && lockedCustomerRow?.creditLimit != null) {
-                const unpaidBalance = await customerUnpaidBalance(
-                  tx as unknown as TenantDb,
-                  session.user.tenantId,
-                  customerId,
-                  currency,
-                )
-                if (
-                  breaksCreditLimit(
-                    unpaidBalance,
-                    onAccountTotalText,
-                    lockedCustomerRow.creditLimit,
-                    currency,
-                  )
-                ) {
+              if (binding?.credit) {
+                if (!customerId || !createsReceivable || !lockedCustomerRow ||
+                    !await consumeReservation(tx as unknown as TenantDb, {
+                      tenantId: session.user.tenantId, actorId: binding.reviewerId ?? userId,
+                      credit: binding.credit, customerId, amount: onAccountTotalText, currency,
+                    })) {
+                  return { errorResponse: NextResponse.json({ error: 'CREDIT_MISMATCH' }, { status: 409 }) }
+                }
+              } else if (customerId && createsReceivable && lockedCustomerRow) {
+                if (!await creditCapacity(tx as unknown as TenantDb, {
+                  tenantId: session.user.tenantId, customerId, currency, limit: lockedCustomerRow.creditLimit,
+                  increase: onAccountTotalText, mode: 'sale',
+                })) {
                   return {
                     errorResponse: catalogueErrorResponse(
                       request,

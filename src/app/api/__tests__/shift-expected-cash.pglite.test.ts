@@ -656,6 +656,17 @@ describe('POS shift expected cash scenario (PGlite)', () => {
       .where(eq(schema.customers.id, CUSTOMER_ID))
   })
 
+  it('keeps a fully on-account bill out of the expected drawer',async()=>{
+    await seedOpeningEntry([{paymentMethod:'cash',openingAmount:'20.000'}])
+    const result=await submitSale(buildSalePayload({
+      customerId:CUSTOMER_ID,customerName:'POS Customer',cartItems:[{itemId:ITEM_IDS[0],name:'Item 1',quantity:1,unitPrice:7}],
+      total:7,paymentMethod:'credit',amountPaid:0,
+    }))
+    expect(result.status).toBe(200)
+    expect((await fetchShiftScreen(OPENING_ENTRY_ID)).body.paymentMethodBreakdown.expectedAmounts.cash).toBe(20)
+    expect(await testDb.select({paid:schema.sales.paidAmount}).from(schema.sales)).toEqual([{paid:'0.000'}])
+  })
+
   it('F3 counts the cash retained from forty sales with change once at closure',async()=>{
     await seedOpeningEntry([{paymentMethod:'cash',openingAmount:'20.000'}])
     for(let i=0;i<40;i++){

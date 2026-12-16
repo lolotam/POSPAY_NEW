@@ -174,3 +174,42 @@ export async function hasPendingMoney(openingId:string){
    })
  }finally{db.close()}
 }
+
+/** Freeze this generation before requesting its release. A lost HTTP acknowledgement
+ * leaves the same decision available for retry and cannot reopen spending. */
+export async function freezeCredit(db:IDBDatabase,tenantId:string,installationId:string,deviceId:string,generationId:string,reason:string){
+  const id=[tenantId,installationId]
+  const tx=db.transaction(['installation','allowances'],'readwrite',{durability:'strict'})
+  const done=completed(tx)
+  const installation=tx.objectStore('installation')
+  const current=installation.get(id)
+  const stored=tx.objectStore('allowances').get([...id,deviceId,generationId])
+  stored.onsuccess=()=>{
+    const row=current.result
+    if(!row||row.deviceId!==deviceId||row.writerLease?.until>Date.now()||
+       (row.debitedGeneration===generationId&&!stored.result))return tx.abort()
+    const finalSequence=String(row.counters.device)
+    // Spending stays closed, but cash and order.complete may still append
+    // actions; a retry reports the current sequence so the server can settle.
+    if(row.creditClosure?.generationId===generationId){
+      if(row.creditClosure.finalSequence!==finalSequence)
+        installation.put({...row,creditClosure:{...row.creditClosure,finalSequence},revision:row.revision+1},id)
+      return
+    }
+    const creditClosure={generationId,reason,decisionId:crypto.randomUUID(),expectedState:'active',finalSequence}
+    // A different cashier may still have a valid snapshot from an older generation.
+    const closedGenerations=[...new Set([...(row.closedGenerations??[]),generationId])]
+    installation.put({...row,creditClosure,closedGenerations,revision:row.revision+1},id)
+  }
+  await done
+  const frozen=await requestValue(db.transaction('installation').objectStore('installation').get(id))
+  if(frozen?.creditClosure?.generationId!==generationId)throw Error('Generation changed')
+  const entry=stored.result
+  const confirmedActions=entry?JSON.parse(await read(creditScope(tenantId,installationId,deviceId,generationId),
+    'allowance',entry.key,entry.record)).confirmedActions:[]
+  return {...frozen.creditClosure,confirmedActions}
+}
+
+export function creditScope(tenantId:string,installationId:string,deviceId:string,generationId:string):Partition{
+  return {tenantId,deviceId,branchId:installationId,userId:generationId,activityId:'credit',posProfileId:'shared'}
+}

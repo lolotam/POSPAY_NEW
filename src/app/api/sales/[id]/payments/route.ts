@@ -476,7 +476,7 @@ export async function POST(
           // K6: the quota and the accounting configuration are mutable rows, so they are
           // read after the reservation: a committed payment replays even when the quota
           // ran out or the configuration changed meanwhile.
-          const quotaError = await requireQuota(session.user.tenantId, 'essential')
+          const quotaError = await requireQuota(session.user.tenantId, 'essential', undefined, db)
           if (quotaError) return quotaError
 
           // Station R36 (fix round 4, P5): the money of a KNET amount is money
@@ -835,8 +835,8 @@ export async function POST(
             // credit of the customer) locks it for update. A payment that
             // touches neither does not lock the row at all, so it cannot
             // block a request that writes the row of the customer.
-            const customerRowChanges = creditUsed > 0 || (overpayment > 0 && addOverpaymentToCredit)
-            const [lockedCustomer] = saleCustomerId && customerRowChanges
+            // Every collection changes posted exposure, including a cash-only collection.
+            const [lockedCustomer] = saleCustomerId
               ? await tx
                   .select()
                   .from(customers)

@@ -5,7 +5,7 @@ import { Field, FieldLabel } from '@ui-sdk/react/field'
 import { Input } from '@ui-sdk/react/input'
 import { enrollment, installationProof, post } from '@/lib/pos/offline/prepare'
 import {managerReset} from '@/lib/pos/offline/recovery'
-import { openStore,requestValue } from '@/lib/pos/offline/store'
+import { freezeCredit,openStore,requestValue } from '@/lib/pos/offline/store'
 import en from '../../../messages/en/pos.json'
 import ar from '../../../messages/ar/pos.json'
 
@@ -13,16 +13,18 @@ interface Profile { id:string, branchId:string, name:string, status:string }
 interface Device {
   deviceId:string
   installationId:string
+  activeGenerationId?:string|null
   label:string
   status:string
   receiptPrefix:string
   grantVersion:number
   storageGap?:{gapId:string,server:{device:number,receipt:number},observed:{device:number,receipt:number}}
 }
-interface Props { tenantId:string, slug:string, locale:string, manageSales:boolean }
+interface Props { tenantId:string, slug:string, locale:string, manageSales:boolean, manageCredit?:boolean }
 const control='min-h-[44px] min-w-[44px] rounded border border-pp-border px-3 py-2 text-sm'
-export function OfflineDeviceSettings({tenantId,slug,locale,manageSales}:Props){
+export function OfflineDeviceSettings({tenantId,slug,locale,manageSales,manageCredit}:Props){
   const t=(locale==='ar'?ar:en).offlineRegister
+  const [drafts,setDrafts]=useState<Record<string,{customerId:string,amount:string}>>({})
   const [profiles,setProfiles]=useState<Profile[]>([])
   const [selected,select]=useState<Profile>()
   const [devices,setDevices]=useState<Device[]>([])
@@ -93,7 +95,12 @@ export function OfflineDeviceSettings({tenantId,slug,locale,manageSales}:Props){
       remember(result.deviceId)
     })}>{t.enroll}</Button>
     <Field><FieldLabel>{t.reason}</FieldLabel><Input className={control+' w-full'} value={reason} onValueChange={setReason}/></Field>
-    {devices.map(d=><section key={d.deviceId} className="flex flex-wrap items-center gap-2 border-t border-pp-border pt-3">
+    {devices.map(d=>{
+      const {customerId,amount}=drafts[d.deviceId]??{customerId:'',amount:''}
+      const updateDraft=(patch:Partial<{customerId:string,amount:string}>)=>setDrafts(previous=>({
+        ...previous,[d.deviceId]:{...(previous[d.deviceId]??{customerId:'',amount:''}),...patch},
+      }))
+      return <section key={d.deviceId} className="flex flex-wrap items-center gap-2 border-t border-pp-border pt-3">
       <strong className="w-full break-words">{d.label} · {d.receiptPrefix}</strong>
       {d.status==='retired'?<><span>{t.revoked}</span>
         {manageSales&&<Button className={control} disabled={busy} onClick={()=>run(async()=>{
@@ -116,6 +123,28 @@ export function OfflineDeviceSettings({tenantId,slug,locale,manageSales}:Props){
             className={control} onClick={()=>run(()=>decide(d,choice))}>{t[choice]}</Button>)}
         </>}
       </div>:<>
+        {manageCredit&&d.activeGenerationId&&<Button className={control} disabled={busy||!reason.trim()} onClick={()=>run(async()=>{
+          const db=await openStore()
+          try{
+            const body=await freezeCredit(db,tenantId,d.installationId,d.deviceId,d.activeGenerationId!,reason)
+            await post('devices/'+d.deviceId+'/credit/reconcile',body,body.decisionId)
+          }finally{db.close()}
+        })}>{t.reconcileCredit}</Button>}
+        {manageCredit&&!d.activeGenerationId&&<div className="grid gap-2">
+          <Input className={control} value={customerId} onValueChange={customerId=>updateDraft({customerId})} placeholder={t.customerId} aria-label={t.customerId+' '+d.label}/>
+          <Input className={control} value={amount} onValueChange={amount=>updateDraft({amount})} inputMode="decimal" placeholder={t.amount} aria-label={t.amount+' '+d.label}/>
+          <Button className={control} disabled={busy||!customerId||!amount||!reason.trim()} onClick={()=>run(async()=>{
+            const policy=await fetch('/api/pos/offline/settings',{cache:'no-store'})
+            if(!policy.ok)throw Error()
+            const {revision,currency,credit}=await policy.json()
+            if(!credit)throw Error()
+            const response=await fetch('/api/pos/offline/devices/'+d.deviceId+'/credit',{method:'PUT',
+              headers:{'Content-Type':'application/json','Idempotency-Key':crypto.randomUUID()},
+              body:JSON.stringify({currency,settingsRevision:revision,allocations:[{customerId,amount}],reason})})
+            if(!response.ok)throw Error()
+            updateDraft({customerId:'',amount:''})
+          })}>{t.assign}</Button>
+        </div>}
         <Button className={control} disabled={busy} onClick={()=>remember(d.deviceId)}>{t.verify}</Button>
         <Button className={control} disabled={!reason.trim() || busy} onClick={()=>run(async()=>{
           await post('devices/'+d.deviceId+'/revoke',{expectedGrantVersion:d.grantVersion,reason})
@@ -127,7 +156,7 @@ export function OfflineDeviceSettings({tenantId,slug,locale,manageSales}:Props){
             remember(result.deviceId)
           })}>{t.move} · {p.name}</Button>)}
       </>}
-    </section>)}
+    </section>})}
     <p role="status">{notice}</p>
   </div>
 }

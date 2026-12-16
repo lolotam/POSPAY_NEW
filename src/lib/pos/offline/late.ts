@@ -17,6 +17,8 @@ import {historical} from './pricing'
 import {applyOrder} from './orders'
 import {settlement} from './settlement'
 import {lockReviewIdentity} from './cash-guard'
+import {classifyAttempt} from './terminal'
+import type {TerminalReport} from '@/lib/validation/schemas/offline-pos'
 import {chainFor} from './late-chain'
 
 export async function reconcileLate(c:Context,request:Request,params:Record<string,string>){
@@ -41,10 +43,22 @@ export async function reconcileLate(c:Context,request:Request,params:Record<stri
  if(prior)return prior.decisionHash===decisionHash?NextResponse.json(prior.decisionResult):fail(422)
  if(!['open','awaiting_money_disposition'].includes(review.state)||review.chainDigest!==input.chainDigest||String(review.revision)!==input.expectedReviewVersion)return fail(409)
  const [row]=await db.select().from(posOfflineActions).where(actionWhere(c,actionId)).for('update')
- if(!row||row.branchId!==branchId||row.operation!=='sale.create'||row.posOpeningEntryId!==openingEntryId||
+ if(!row||row.branchId!==branchId||!['sale.create','payment.verify'].includes(row.operation)||row.posOpeningEntryId!==openingEntryId||
     row.currency!==currency||row.saleId||!row.amount||!row.cashRetained||review.unresolvedAmount!==row.amount)return fail(409)
  const command=archivedCommand(row)
- if(command.body.status!=='received'&&!command.collection&&!(review.confirmedSnapshot as {cashReceived?:boolean})?.cashReceived)return fail(409)
+ const electronic=row.operation==='payment.verify'
+ const tender=electronic?row.terminalMethod:row.allocationId?'credit':'cash'
+ if(electronic){
+   if(!row.terminalReportEventId||row.terminalMatchState!=='matched_approved'||!row.terminalReference||
+      !command.body.request||row.state==='quarantined')return fail(409,'FINANCIAL_REVIEW_REQUIRED')
+   const [report]=await db.select().from(posOfflineActionEvents).where(and(eq(posOfflineActionEvents.tenantId,tenantId),
+     eq(posOfflineActionEvents.branchId,branchId),eq(posOfflineActionEvents.id,row.terminalReportEventId),
+     eq(posOfflineActionEvents.eventType,'terminal_report')))
+   if(!report?.coverageFrom||!report.coverageTo||!report.reportBusinessDate||report.reportTerminalId!==row.terminalId||
+     classifyAttempt(row,{entries:(report.details as TerminalReport).entries,businessDate:report.reportBusinessDate,
+       coverageFrom:report.coverageFrom.toISOString(),coverageTo:report.coverageTo.toISOString()},
+       review.confirmedSnapshot)!=='matched_approved')return fail(409,'TERMINAL_MISMATCH')
+ }else if(command.body.status!=='received'&&!command.collection&&!(review.confirmedSnapshot as {cashReceived?:boolean})?.cashReceived)return fail(409)
  const original=await profile(c,branchId,row.posProfileId)
  if(original.warehouseId!==row.warehouseId||original.activityId!==command.scope.activityId)return fail(409)
  const [grant]=await db.select().from(posOfflineGrants).where(and(eq(posOfflineGrants.tenantId,tenantId),eq(posOfflineGrants.branchId,branchId),
@@ -69,6 +83,7 @@ export async function reconcileLate(c:Context,request:Request,params:Record<stri
    cashReceivedSeparately=amount(input.cashReceivedSeparately)
  }catch{return fail(409)}
  const counted=minor(cashAlreadyCounted)
+ if(tender!=='cash'&&(counted!==BigInt(0)||minor(cashReceivedSeparately)!==BigInt(0)||minor(row.cashRetained)!==BigInt(0)))return fail(409)
  if(counted+minor(cashReceivedSeparately)!==minor(row.cashRetained))return fail(409)
  const [previous]=await db.select({used:sql<string>`coalesce(sum(${posOfflineActionEvents.cashAlreadyCounted}),0)::text`}).from(posOfflineActionEvents)
    .where(and(eq(posOfflineActionEvents.tenantId,tenantId),eq(posOfflineActionEvents.branchId,branchId),
@@ -113,15 +128,15 @@ export async function reconcileLate(c:Context,request:Request,params:Record<stri
    await event(c,item,'late_dependency',{decisionId,actionId,openingEntryId})
  }
  if(!id||!version)return fail(409)
- const posting={closingEntryId,cashAlreadyCounted,previouslyCounted:previous.used,decisionId,
+ const posting={tender,amount:row.amount,closingEntryId,cashAlreadyCounted,previouslyCounted:previous.used,decisionId,
    result:undefined as {autoPostSales:boolean,adjustmentVoucherId:string|null}|undefined}
- const response=await settlement(c,command,id,version,undefined,{decisionId,historicalCashier:row.userId,late:posting})
+ const response=await settlement(c,command,id,version,undefined,{decisionId,historicalCashier:row.userId,late:posting,verifiedTerminal:electronic?row:undefined})
  if(!response.ok)throw new AbortWrite(response)
  const result=await response.json()
  if(!posting.result||!result.id)return fail(409,'POSTING_REQUIRED')
  const saleId=result.id
  const revision=review.revision+1
- const output={reviewId,actionId,decisionId,revision,saleId,invoiceNo:result.invoiceNo,openingEntryId,closingEntryId,
+ const output={tender,terminalReference:row.terminalReference,reviewId,actionId,decisionId,revision,saleId,invoiceNo:result.invoiceNo,openingEntryId,closingEntryId,
    cashAlreadyCounted,cashReceivedSeparately,currency,...posting.result}
  await db.update(posOfflineActions).set({state:'confirmed',saleId,restaurantOrderId:id,kitchenOrderId:command.frozen?.batchId,
    result,reasonCode:null,updatedAt:now,confirmedAt:now}).where(actionWhere(c,actionId))
@@ -131,7 +146,7 @@ export async function reconcileLate(c:Context,request:Request,params:Record<stri
  await db.insert(posOfflineActionEvents).values({tenantId,branchId,reviewId,actionId,actorUserId:userId,reviewRevision:revision,
    openingEntryId,closingEntryId,saleId,currency,saleAmount:row.amount,cashRetained:row.cashRetained,cashAlreadyCounted,cashReceivedSeparately,
    eventType:'late_sale_reconciled',decisionId,decisionHash,decisionResult:output,...posting.result,
-   details:{historicalCashier:row.userId,reason:input.reason,evidenceReference:input.evidenceReference,tender:'cash',invoiceNo:result.invoiceNo}})
+   details:{historicalCashier:row.userId,reason:input.reason,evidenceReference:input.evidenceReference,tender,terminalReference:row.terminalReference,reportEventId:row.terminalReportEventId,invoiceNo:result.invoiceNo}})
  await audit(c,row.deviceId,{...output,operation:'late_sale'})
  return NextResponse.json(output)
 }

@@ -4,8 +4,8 @@
  * Owner decision A (2026-12-14): a credit limit that is set is a rule, not a
  * figure on a screen. A sale that puts an amount on the account of a customer
  * is refused when the money the customer would owe after it is more than the
- * limit of the customer. A customer with no limit (NULL) is never refused:
- * there is no ceiling to cross.
+ * limit of the customer. A NULL limit keeps ordinary sales unrestricted unless
+ * there is unresolved reserved exposure. New assignments need a positive limit.
  *
  * The debt of a customer is the money of every invoice of the customer that
  * is not settled yet: the product reads it with the ONE definition of the
@@ -22,9 +22,9 @@
  * company, and every operation is one of the operations of `@/lib/money`.
  */
 
-import { and, eq, ne } from 'drizzle-orm'
-import { sales } from '@/lib/db/schema'
-import { addMoney, compareMoney, roundMoney, sumMoney } from '@/lib/money'
+import { and, eq, ne, isNull, sql, inArray } from 'drizzle-orm'
+import { customers, sales, paymentEntryReferences, journalEntryItems, journalEntries, posOfflineCreditAllocations as assignments } from '@/lib/db/schema'
+import { addMoney, subMoney, compareMoney, roundMoney, sumMoney } from '@/lib/money'
 import { moneyText } from '@/lib/utils/money-values'
 import { COMPANY_SCOPE, withScopeElevated, type ScopeElevationClient } from '@/lib/branches/scope'
 import { readSalePaymentAllocationsBatch, saleOutstanding } from '@/lib/sales/outstanding'
@@ -113,4 +113,97 @@ export function breaksCreditLimit(
   if (creditLimit === null || creditLimit === undefined) return false
   const projected = addMoney(unpaidBalance, saleOnAccount, currency)
   return compareMoney(projected, creditLimit, currency) > 0
+}
+
+type Buyer = { tenantId: string; customerId: string; currency: string }
+
+/** R3-OFFLINE-RESERVATIONS. Writers hold the customer FOR UPDATE or FOR NO KEY UPDATE
+ * through commit. Read-only snapshots hold FOR SHARE while checking eligibility.
+ */
+export async function creditCapacity(db: TenantDb, {
+  tenantId, customerId, currency, limit, increase, mode,
+}: Buyer & { limit: string | null; increase: string; mode: 'sale' | 'allocation' | 'reserved' }) {
+  const reserved = await withScopeElevated(db as unknown as ScopeElevationClient, async () => {
+    const [row] = await db.select({
+      amount: sql<string>`coalesce(sum(${assignments.assignedAmount} - ${assignments.consumedAmount}
+        - ${assignments.releasedAmount}), 0)::text`,
+      consumed: sql<boolean>`bool_or(${assignments.consumedAmount} > 0)`,
+      incompatible: sql<boolean>`bool_or(${assignments.currency} <> ${currency})`,
+    }).from(assignments).where(and(eq(assignments.tenantId, tenantId),
+      eq(assignments.customerId, customerId), isNull(assignments.reconciledAt)))
+    return row
+  })
+  const zero = roundMoney('0', currency)
+  const open = compareMoney(reserved.amount, zero, currency) > 0
+  // Debt already transferred to O cannot fund a fresh assignment before reconciliation.
+  if (mode === 'allocation' && reserved.consumed) return null
+  if (reserved.incompatible || (!limit && (open || mode === 'allocation'))) return null
+  if (!limit || (!open && mode === 'reserved')) return { remaining: zero, reserved: zero }
+  const posted = await customerUnpaidBalance(db, tenantId, customerId, currency)
+  const exposure = addMoney(posted, reserved.amount, currency)
+  if (breaksCreditLimit(exposure, increase, limit, currency)) return null
+  return { remaining: subMoney(limit, exposure, currency), reserved: reserved.amount }
+}
+
+/** Caller holds UPDATE or NO KEY UPDATE on the customer before the invoice counter. */
+export async function guardReservedInvoice(db: TenantDb, {
+  tenantId, customerId, total, paid, currency, lockedLimit,
+}: Buyer & { total: string; paid: string; lockedLimit?: string | null }) {
+  const increase = subMoney(total, paid, currency)
+  if (compareMoney(increase, '0', currency) <= 0) return
+  const [buyer] = lockedLimit === undefined
+    ? await db.select({ limit: customers.creditLimit }).from(customers)
+      .where(and(eq(customers.tenantId, tenantId), eq(customers.id, customerId)))
+    : [{ limit: lockedLimit }]
+  if (!buyer || !await creditCapacity(db, { tenantId, customerId, currency, limit: buyer.limit, increase, mode: 'reserved' })) {
+    throw new Error('CREDIT_LIMIT_EXCEEDED')
+  }
+}
+
+/** Financial writers serialize invoice state first, then all affected buyers in UUID order.
+ * A reversal can put an account over its revised limit. Preserve that evidence and let
+ * the next capacity check read the committed ledger instead of adjusting a second balance.
+ */
+export async function lockInvoiceExposure(db: Pick<TenantDb, 'select'>, tenantId: string, ids: string[]) {
+  if (!ids.length) return
+  const invoices = await db.select({ buyer: sales.customerId }).from(sales)
+    .where(and(eq(sales.tenantId, tenantId), inArray(sales.id, ids))).orderBy(sales.id).for('update')
+  const buyers = [...new Set(invoices.flatMap(row => row.buyer ? [row.buyer] : []))]
+  if (buyers.length) await db.select({ id: customers.id }).from(customers)
+    .where(and(eq(customers.tenantId, tenantId), inArray(customers.id, buyers))).orderBy(customers.id).for('update')
+}
+
+export async function lockJournalExposure(db: Pick<TenantDb, 'select'>, tenantId: string, entryId: string) {
+  const refs = await db.select({ id: paymentEntryReferences.referenceId }).from(paymentEntryReferences)
+    .innerJoin(journalEntryItems, and(eq(journalEntryItems.tenantId, tenantId),
+      eq(journalEntryItems.id, paymentEntryReferences.sourceJeItemId)))
+    .where(and(eq(paymentEntryReferences.tenantId, tenantId), eq(journalEntryItems.journalEntryId, entryId),
+      eq(paymentEntryReferences.referenceType, 'sale')))
+  await lockInvoiceExposure(db, tenantId, refs.map(ref => ref.id))
+}
+
+/** Payment entries precede journal parents, then invoices and their buyers.
+ * Discover immutable item ownership first. Recheck status under the parent lock.
+ */
+export async function lockReconciliationJournals(db: Pick<TenantDb, 'select'>, tenantId: string,
+  rows: Array<{ sourceJeItemId?: string | null; referenceType: string; referenceId: string }>) {
+  const ids = new Set<string>()
+  for (const row of rows) {
+    if (row.sourceJeItemId) ids.add(row.sourceJeItemId)
+    if (row.referenceType === 'journal_entry') ids.add(row.referenceId)
+  }
+  const locked = new Map<string, { id: string; status: string }>()
+  if (!ids.size) return locked
+  const items = await db.select({ id: journalEntryItems.id, parent: journalEntryItems.journalEntryId })
+    .from(journalEntryItems).where(and(eq(journalEntryItems.tenantId, tenantId), inArray(journalEntryItems.id, [...ids])))
+  if (!items.length) return locked
+  const parents = await db.select({ id: journalEntries.id, status: journalEntries.status }).from(journalEntries)
+    .where(and(eq(journalEntries.tenantId, tenantId), inArray(journalEntries.id, items.map(item => item.parent))))
+    .orderBy(journalEntries.id).for('update')
+  const byId = new Map(parents.map(parent => [parent.id, parent]))
+  for (const item of items) {
+    const parent = byId.get(item.parent)
+    if (parent) locked.set(item.id, parent)
+  }
+  return locked
 }

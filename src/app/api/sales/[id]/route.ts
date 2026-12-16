@@ -696,6 +696,7 @@ export async function PUT(
           .select({
             branchId: sales.branchId,
             restaurantOrderId: sales.restaurantOrderId,
+            salesOrderId: sales.salesOrderId,
           })
           .from(sales)
           .where(and(
@@ -703,6 +704,9 @@ export async function PUT(
             eq(sales.tenantId, session.user.tenantId),
           ))
           .limit(1)
+        if (!saleBranch || !visibleRow(scopeOf(session), saleBranch)) {
+          throw new Error('NOT_FOUND')
+        }
         // The branch of the table order of this invoice, when it has one. The
         // void may reopen that order, so its branch is locked as well.
         const voidOrderLinks: SQL[] = []
@@ -746,6 +750,17 @@ export async function PUT(
           ? await lockDiningTables(tx as unknown as TenantDb, session.user.tenantId, [voidLinkedOrder.tableId])
           : []
 
+        // Match create-invoice: lock the sales order before the invoice,
+        // customer and stock. Keep this lock through fulfillment restoration.
+        const [linkedOrder] = saleBranch.salesOrderId
+          ? await tx.select({ id: salesOrders.id }).from(salesOrders)
+              .where(and(
+                eq(salesOrders.tenantId, session.user.tenantId),
+                eq(salesOrders.id, saleBranch.salesOrderId),
+              ))
+              .for('update')
+          : []
+
         // Lock and get current sale (RLS scopes the query)
         const [sale] = await tx
           .select()
@@ -759,6 +774,12 @@ export async function PUT(
         if (!sale) {
           throw new Error('NOT_FOUND')
         }
+        if (sale.salesOrderId !== saleBranch.salesOrderId) {
+          throw new HierarchyConflictError('RESOURCE_BUSY', 'The invoice changed sales orders. Retry the void.')
+        }
+
+        if (sale.customerId) await tx.select({ id: customers.id }).from(customers)
+          .where(and(eq(customers.tenantId, session.user.tenantId), eq(customers.id, sale.customerId))).for('update')
 
         // Station 1.9, K6: an invoice of another branch is invisible to a
         // scoped person, so it is answered like an invoice that does not
@@ -920,7 +941,10 @@ export async function PUT(
 
         // Get sale items to restore stock (RLS scopes the query)
         const saleItemsList = await tx.query.saleItems.findMany({
-          where: eq(saleItems.saleId, id),
+          where: and(
+            eq(saleItems.tenantId, session.user.tenantId),
+            eq(saleItems.saleId, id),
+          ),
           with: {
             item: true,
           },
@@ -942,6 +966,7 @@ export async function PUT(
               .select()
               .from(warehouseStock)
               .where(and(
+                eq(warehouseStock.tenantId, session.user.tenantId),
                 eq(warehouseStock.itemId, saleItem.itemId!),
                 eq(warehouseStock.warehouseId, sale.warehouseId)
               ))
@@ -954,7 +979,7 @@ export async function PUT(
                   currentStock: sql`${warehouseStock.currentStock} + ${qty}::numeric`,
                   updatedAt: new Date(),
                 })
-                .where(eq(warehouseStock.id, existingStock.id))
+                .where(and(eq(warehouseStock.tenantId, session.user.tenantId), eq(warehouseStock.id, existingStock.id)))
             } else {
               // Create warehouse stock record
               await tx.insert(warehouseStock).values({
@@ -1008,7 +1033,7 @@ export async function PUT(
               balance: toDbAmount(newBalance, currency, { integerDigits: 11 }),
               updatedAt: new Date(),
             })
-            .where(eq(customers.id, sale.customerId))
+            .where(and(eq(customers.tenantId, session.user.tenantId), eq(customers.id, sale.customerId)))
 
           // Create reversal credit transaction record
           if (compareMoney(balanceChange, '0', currency) !== 0) {
@@ -1030,6 +1055,7 @@ export async function PUT(
         if (sale.customerId && customer) {
           const loyaltyTxns = await tx.query.loyaltyTransactions.findMany({
             where: and(
+              eq(loyaltyTransactions.tenantId, session.user.tenantId),
               eq(loyaltyTransactions.saleId, id),
               eq(loyaltyTransactions.customerId, sale.customerId)
             ),
@@ -1067,7 +1093,7 @@ export async function PUT(
                 loyaltyPoints: currentPoints,
                 updatedAt: new Date(),
               })
-              .where(eq(customers.id, sale.customerId))
+              .where(and(eq(customers.tenantId, session.user.tenantId), eq(customers.id, sale.customerId)))
           }
         }
 
@@ -1092,19 +1118,12 @@ export async function PUT(
         // Restore SO state when voiding an SO-linked invoice
         let restoredSalesOrderId: string | null = null
         if (sale.salesOrderId) {
-          // Lock the sales order
-          const [linkedOrder] = await tx
-            .select()
-            .from(salesOrders)
-            .where(eq(salesOrders.id, sale.salesOrderId))
-            .for('update')
-
           if (linkedOrder) {
             // Get SO items for matching
             const soItems = await tx
               .select()
               .from(salesOrderItems)
-              .where(eq(salesOrderItems.salesOrderId, sale.salesOrderId))
+              .where(and(eq(salesOrderItems.tenantId, session.user.tenantId), eq(salesOrderItems.salesOrderId, sale.salesOrderId)))
 
             // For each voided sale item, decrement fulfilledQuantity and re-reserve stock
             for (const saleItem of saleItemsList) {
@@ -1128,7 +1147,7 @@ export async function PUT(
                 const newFulfilled = rawNewFulfilled < BigInt(0) ? BigInt(0) : rawNewFulfilled
                 await tx.update(salesOrderItems)
                   .set({ fulfilledQuantity: formatMinorUnits(newFulfilled) })
-                  .where(eq(salesOrderItems.id, soItem.id))
+                  .where(and(eq(salesOrderItems.tenantId, session.user.tenantId), eq(salesOrderItems.id, soItem.id)))
               }
 
               // Re-reserve stock on warehouseStock (cap to currentStock to prevent over-reservation)
@@ -1137,6 +1156,7 @@ export async function PUT(
                   .select()
                   .from(warehouseStock)
                   .where(and(
+                    eq(warehouseStock.tenantId, session.user.tenantId),
                     eq(warehouseStock.itemId, saleItem.itemId),
                     eq(warehouseStock.warehouseId, sale.warehouseId)
                   ))
@@ -1148,7 +1168,7 @@ export async function PUT(
                       reservedStock: sql`LEAST(${warehouseStock.reservedStock} + ${restoreQty}::numeric, ${warehouseStock.currentStock})`,
                       updatedAt: new Date(),
                     })
-                    .where(eq(warehouseStock.id, stock.id))
+                    .where(and(eq(warehouseStock.tenantId, session.user.tenantId), eq(warehouseStock.id, stock.id)))
                 }
               }
             }
@@ -1157,7 +1177,7 @@ export async function PUT(
             const updatedSoItems = await tx
               .select()
               .from(salesOrderItems)
-              .where(eq(salesOrderItems.salesOrderId, sale.salesOrderId))
+              .where(and(eq(salesOrderItems.tenantId, session.user.tenantId), eq(salesOrderItems.salesOrderId, sale.salesOrderId)))
 
             // A fulfilled quantity is a count, not money.
             const allZero = updatedSoItems.every(item =>
@@ -1178,7 +1198,7 @@ export async function PUT(
 
             await tx.update(salesOrders)
               .set({ status: newStatus, updatedAt: new Date() })
-              .where(eq(salesOrders.id, sale.salesOrderId))
+              .where(and(eq(salesOrders.tenantId, session.user.tenantId), eq(salesOrders.id, sale.salesOrderId)))
 
             restoredSalesOrderId = sale.salesOrderId
           }
@@ -1224,7 +1244,7 @@ export async function PUT(
             voidReason: voidReason || 'Sale voided',
             voidedAt: eventTime,
           })
-          .where(eq(sales.id, id))
+          .where(and(eq(sales.tenantId, session.user.tenantId), eq(sales.id, id)))
           .returning()
 
         // Fix round 3 (MEDIUM): the void of the invoice of a table leaves the
