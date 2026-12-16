@@ -1,10 +1,11 @@
+import { lockPayrollPeriods } from '@/lib/attendance/period-protection'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { withTenant } from '@/lib/db'
 import { salarySlips } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { reverseGLEntries } from '@/lib/accounting/gl'
 import { logError } from '@/lib/ai/error-logger'
@@ -39,6 +40,7 @@ export async function POST(
     if (quotaError) return quotaError
 
     return await withTenant(session, async (db) => {
+      await lockPayrollPeriods(db, session.user.tenantId)
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
@@ -52,7 +54,7 @@ export async function POST(
       const { cancellationReason } = parsed.data
 
       const slip = await db.query.salarySlips.findFirst({
-        where: eq(salarySlips.id, id),
+        where: and(eq(salarySlips.tenantId, session.user.tenantId), eq(salarySlips.id, id)),
       })
 
       if (!slip) {
@@ -83,7 +85,7 @@ export async function POST(
           cancellationReason,
           updatedAt: new Date(),
         })
-        .where(eq(salarySlips.id, id))
+        .where(and(eq(salarySlips.tenantId, session.user.tenantId), eq(salarySlips.id, id)))
         .returning()
 
       logAndBroadcast(session.user.tenantId, 'salary-slip', 'updated', id)

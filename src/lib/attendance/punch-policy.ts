@@ -2,12 +2,14 @@ import type { TenantDb } from '@/lib/db/tenant-context'
 import { resolveEffectiveTimeZone } from '@/lib/utils/date-format'
 import { authorizeAttendance, hasRecordedEndpoint, refuse, type AttendanceAccess, type Refusal } from './access'
 import { admitAttendance } from './rate-limit'
+import { checkLocation, loadArea } from './location'
+import type { Reading } from '@/lib/validation/schemas/attendance'
 import { verifyToken } from './token'
 import { coordinateWindow, validateWindow, type AttendanceWindow } from './windows'
 
 type Intent = AttendanceAccess & { action: 'clock_in' | 'clock_out' } & (
   | { source: 'qr'; token: string }
-  | { source: 'manual'; occurredAt?: Date }
+  | { source: 'manual'; occurredAt?: Date; lookbackDays?: number }
 )
 
 type Stored = Pick<Intent, 'actorId' | 'subjectId' | 'branchId' | 'action'> & {
@@ -21,16 +23,27 @@ export type Evidence = AttendanceWindow & {
   recordedAt: Date
   signingKeyId: string | null
   tokenVersion: 1 | null
+  areaVersion: number | null
 }
 
 export type PunchContext = Intent & (
   | { stage: 'admit' }
   | { stage: 'authorize'; tx: TenantDb }
   | { stage: 'replay'; tx: TenantDb; stored: Stored }
-  | { stage: 'write'; tx: TenantDb; onVerified: (evidence: Evidence) => void }
+  | ({ stage: 'write'; tx: TenantDb; onVerified: (evidence: Evidence) => void } &
+    ({ source: 'qr'; reading?: Reading } | { source: 'manual' }))
 )
 
 const success = { ok: true } as const
+
+export function pastBounds(now: Date, timeZone: string, days?: number | null) {
+  const businessDate = new Intl.DateTimeFormat('sv-SE', { timeZone, calendar: 'gregory', numberingSystem: 'latn',
+    year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)
+  const earliestDate = days && days > 0
+    ? new Date(Math.max(Date.parse('0001-01-01'), Date.parse(businessDate) - days * 86400000)).toISOString().slice(0, 10)
+    : null
+  return { businessDate, earliestDate }
+}
 
 function failure(error: unknown): Refusal {
   switch (error instanceof Error ? error.message : '') {
@@ -81,13 +94,27 @@ export async function validatePunch(ctx: PunchContext): Promise<typeof success |
     const { recordedAt, windowStart, windowEnd, windowSeconds } = window
     const timeZone = resolveEffectiveTimeZone(window.zones)
     const occurredAt = ctx.source === 'manual' && ctx.occurredAt ? ctx.occurredAt : recordedAt
-    if (source === 'manual') {
+    let areaVersion: number | null = null
+    if (ctx.source === 'qr') {
+      const area = await loadArea(tx, tenantId, branchId)
+      const code = checkLocation(area, ctx.reading, recordedAt)
+      if (code) return refuse(code, code === 'OUTSIDE_AREA' ? 403
+        : code === 'LOCATION_REQUIRED' || code === 'LOCATION_INVALID' ? 400 : 409)
+      if (!area) return refuse('AREA_UNSET', 409)
+      areaVersion = area.version
+    } else {
       if (!Number.isFinite(occurredAt.getTime())) return refuse('INVALID_OCCURRED_AT', 400)
       if (occurredAt > recordedAt) return refuse('CORRECTION_IN_FUTURE', 422)
-      const date = new Intl.DateTimeFormat('en', { timeZone, calendar: 'gregory', dateStyle: 'medium' })
-      if (date.format(occurredAt) !== date.format(recordedAt)) return refuse('CORRECTION_OUTSIDE_BUSINESS_DAY', 422)
+      if (ctx.correctionMode === 'past') {
+        const { businessDate, earliestDate } = pastBounds(recordedAt, timeZone, ctx.lookbackDays)
+        const day = pastBounds(occurredAt, timeZone).businessDate
+        if (!earliestDate || day < earliestDate || day >= businessDate) return refuse('OUTSIDE_LOOKBACK', 409)
+      } else {
+        const date = new Intl.DateTimeFormat('en', { timeZone, calendar: 'gregory', dateStyle: 'medium' })
+        if (date.format(occurredAt) !== date.format(recordedAt)) return refuse('CORRECTION_OUTSIDE_BUSINESS_DAY', 422)
+      }
     }
-    evidence = { windowStart, windowEnd, windowSeconds, recordedAt, occurredAt, timeZone,
+    evidence = { windowStart, windowEnd, windowSeconds, recordedAt, occurredAt, timeZone, areaVersion,
       signingKeyId: claims?.kid ?? null, tokenVersion: claims?.v ?? null }
   } catch (error) {
     return failure(error)

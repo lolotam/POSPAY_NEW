@@ -23,9 +23,8 @@ export function signingFixture() {
 async function company(pg: PGlite, slug: string, timezone: string) {
   const db = drizzle(pg)
   const tenantId = randomUUID()
-  await db.insert(schema.tenants).values({
-    id: tenantId, slug, name: slug, email: slug + '@example.test', businessType: 'retail', timezone,
-  })
+  await pg.query(`insert into tenants(id,slug,name,email,business_type,timezone)
+    values ($1,$2,$2,$3,'retail',$4)`, [tenantId,slug,slug+'@example.test',timezone])
   const [salon, retail, retired] = await db.insert(schema.activities).values([
     { tenantId, name: 'Salon', businessType: 'salon' },
     { tenantId, name: 'Shop', businessType: 'retail', isDefault: true },
@@ -44,7 +43,7 @@ async function company(pg: PGlite, slug: string, timezone: string) {
   const inactiveBranch = await branch('inactive', salon.id, undefined, false)
   const inactiveParent = await branch('former', retired.id)
 
-  async function person(role: 'manager' | 'cashier' | 'owner', scope: string,
+  async function person(role: 'manager' | 'cashier' | 'owner' | 'hr_manager', scope: string,
     profile?: 'active' | 'suspended', active = true, accountId?: string) {
     const id = randomUUID()
     await db.insert(schema.users).values({
@@ -87,8 +86,8 @@ async function company(pg: PGlite, slug: string, timezone: string) {
   }
 }
 
-export async function attendanceFixture() {
-  const pg = await createMigratedPglite()
+export async function attendanceFixture(until?: string) {
+  const pg = await createMigratedPglite({ until })
   try {
     const a = await company(pg, 'salon-a', 'Asia/Kuwait')
     const b = await company(pg, 'salon-b', 'America/New_York')
@@ -96,10 +95,15 @@ export async function attendanceFixture() {
     await pg.exec(`CREATE FUNCTION public.clock_timestamp() RETURNS timestamptz LANGUAGE sql VOLATILE
       AS $$ SELECT current_setting('fixture.instant')::timestamptz $$;
       SET search_path TO public, pg_catalog`)
-    const setTime = (instant: string) => pg.query("SELECT set_config('fixture.instant',$1,false)", [instant])
+    let instant = calendar.split
+    const setTime = async (value: string) => {
+      const result = await pg.query("SELECT set_config('fixture.instant',$1,false)", [value])
+      instant = value
+      return result
+    }
     await setTime(calendar.split)
     const pool = pgliteAsPool(pg)
-    return { pg, a, b, setTime, pool }
+    return { pg, a, b, setTime, pool, now: () => instant }
   } catch (error) {
     await pg.close()
     throw error

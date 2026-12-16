@@ -1,4 +1,4 @@
-import { customType, pgTable, uuid, varchar, text, timestamp, decimal, integer, boolean, jsonb, date, time, pgEnum, index, uniqueIndex, unique, foreignKey, bigint, real, smallint, check, primaryKey, type AnyPgColumn } from 'drizzle-orm/pg-core'
+import { customType, doublePrecision, pgTable, uuid, varchar, text, timestamp, decimal, integer, boolean, jsonb, date, time, pgEnum, index, uniqueIndex, unique, foreignKey, bigint, real, smallint, check, primaryKey, type AnyPgColumn } from 'drizzle-orm/pg-core'
 import { relations, sql, type SQL } from 'drizzle-orm'
 // The body of a commission plan is the shape the engine validates
 // (src/lib/commissions/engine/plan-wire.ts). The import is type only: the
@@ -9098,7 +9098,9 @@ export const attendanceWindowConsumptions = pgTable('attendance_window_consumpti
   windowSeconds: smallint('window_seconds').notNull(),
   signingKeyId: varchar('signing_key_id', { length: 64 }),
   tokenVersion: smallint('token_version'),
+  areaVersion: integer('area_version'),
 }, t => [
+  check('attendance_consumptions_area', sql`area_version IS NULL OR (source = 'qr' AND area_version > 0)`),
   foreignKey({ name: 'attendance_consumptions_user_id_fk', columns: [t.tenantId, t.userId], foreignColumns: [users.tenantId, users.id] }),
   foreignKey({ name: 'attendance_consumptions_branch_id_fk', columns: [t.tenantId, t.branchId], foreignColumns: [branches.tenantId, branches.id] }),
   foreignKey({ name: 'attendance_consumptions_recorded_by_fk', columns: [t.tenantId, t.recordedBy], foreignColumns: [users.tenantId, users.id] }),
@@ -9168,4 +9170,197 @@ export const attendanceRateLimits = pgTable('attendance_rate_limits', {
   check('attendance_limits_attempts', sql`attempts >= 1`),
   check('attendance_limits_category', sql`category IN ('attendance-issue', 'attendance-scan', 'attendance-settings', 'attendance-correction')`),
 
+])
+
+// Attendance controls (station 4.8)
+
+export const attendancePolicies = pgTable('attendance_policies', {
+  tenantId: uuid('tenant_id').primaryKey().references(() => tenants.id, { onDelete: 'cascade' }),
+  graceMinutes: integer('grace_minutes'),
+  lookbackDays: integer('lookback_days'),
+  version: integer('version').notNull(),
+  updatedBy: uuid('updated_by').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  foreignKey({ name: 'attendance_policies_updated_by_fk', columns: [t.tenantId, t.updatedBy], foreignColumns: [users.tenantId, users.id] }),
+  check('attendance_policies_version', sql`version > 0`),
+  check('attendance_policies_configured', sql`grace_minutes IS NOT NULL OR lookback_days IS NOT NULL`),
+  check('attendance_policies_grace', sql`grace_minutes >= 0`),
+  check('attendance_policies_lookback', sql`lookback_days >= 0`),
+])
+
+export const attendanceAreas = pgTable('attendance_areas', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
+  branchId: uuid('branch_id').notNull(),
+  latitude: doublePrecision('latitude').notNull(),
+  longitude: doublePrecision('longitude').notNull(),
+  radiusM: doublePrecision('radius_m').notNull().default(100),
+  version: integer('version').notNull(),
+  updatedBy: uuid('updated_by').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  unique('attendance_areas_identity').on(t.tenantId, t.id),
+  foreignKey({ name: 'attendance_areas_branch_id_fk', columns: [t.tenantId, t.branchId], foreignColumns: [branches.tenantId, branches.id] }),
+  foreignKey({ name: 'attendance_areas_updated_by_fk', columns: [t.tenantId, t.updatedBy], foreignColumns: [users.tenantId, users.id] }),
+  check('attendance_areas_version', sql`version > 0`),
+  check('attendance_areas_latitude', sql`latitude BETWEEN -90 AND 90`),
+  check('attendance_areas_longitude', sql`longitude BETWEEN -180 AND 180`),
+  check('attendance_areas_radius', sql`radius_m BETWEEN 25 AND 500`),
+  unique('attendance_areas_branch').on(t.tenantId, t.branchId),
+])
+
+export const attendancePastGrants = pgTable('attendance_past_grants', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
+  userId: uuid('user_id').notNull(),
+  enabled: boolean('enabled').notNull(),
+  version: integer('version').notNull(),
+  updatedBy: uuid('updated_by').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  unique('attendance_grants_identity').on(t.tenantId, t.id),
+  foreignKey({ name: 'attendance_grants_user_id_fk', columns: [t.tenantId, t.userId], foreignColumns: [users.tenantId, users.id] }),
+  foreignKey({ name: 'attendance_grants_updated_by_fk', columns: [t.tenantId, t.updatedBy], foreignColumns: [users.tenantId, users.id] }),
+  check('attendance_grants_version', sql`version > 0`),
+  unique('attendance_grants_user').on(t.tenantId, t.userId),
+])
+
+export const attendanceShiftDefinitions = pgTable('attendance_shift_definitions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
+  branchId: uuid('branch_id').notNull(),
+  name: text('name').notNull(),
+  startTime: time('start_time').notNull(),
+  endTime: time('end_time').notNull(),
+  retired: boolean('retired').notNull(),
+  version: integer('version').notNull(),
+  updatedBy: uuid('updated_by').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  unique('attendance_definitions_identity').on(t.tenantId, t.id),
+  foreignKey({ name: 'attendance_definitions_branch_id_fk', columns: [t.tenantId, t.branchId], foreignColumns: [branches.tenantId, branches.id] }),
+  foreignKey({ name: 'attendance_definitions_updated_by_fk', columns: [t.tenantId, t.updatedBy], foreignColumns: [users.tenantId, users.id] }),
+  check('attendance_definitions_version', sql`version > 0`),
+  check('attendance_definitions_name', sql`name <> '' AND name = btrim(name, U&'\\0009\\000A\\000B\\000C\\000D\\0020\\00A0\\1680\\2000\\2001\\2002\\2003\\2004\\2005\\2006\\2007\\2008\\2009\\200A\\2028\\2029\\202F\\205F\\3000\\FEFF')`),
+  check('attendance_definitions_hours', sql`start_time < time '24:00' AND end_time < time '24:00' AND start_time <> end_time`),
+  unique('attendance_definitions_branch').on(t.tenantId, t.id, t.branchId),
+  index('attendance_definitions_list').on(t.tenantId, t.branchId, t.retired, t.name, t.id),
+])
+
+export const attendanceOccurrences = pgTable('attendance_occurrences', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
+  definitionId: uuid('definition_id').notNull(),
+  definitionVersion: integer('definition_version').notNull(),
+  branchId: uuid('branch_id').notNull(),
+  userId: uuid('user_id').notNull(),
+  name: text('name').notNull(),
+  workingDate: date('working_date').notNull(),
+  endDate: date('end_date').notNull(),
+  timeZone: text('time_zone').notNull(),
+  startTime: time('start_time').notNull(),
+  endTime: time('end_time').notNull(),
+  startOffsetMinutes: integer('start_offset_minutes').notNull(),
+  endOffsetMinutes: integer('end_offset_minutes').notNull(),
+  startsAt: timestamp('starts_at', { withTimezone: true }).notNull(),
+  endsAt: timestamp('ends_at', { withTimezone: true }).notNull(),
+  graceMinutes: integer('grace_minutes').notNull(),
+  policyVersion: integer('policy_version').notNull(),
+  publishedBy: uuid('published_by').notNull(),
+  publishedAt: timestamp('published_at', { withTimezone: true }).notNull(),
+  cancelledBy: uuid('cancelled_by'),
+  cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+}, t => [
+  unique('attendance_occurrences_identity').on(t.tenantId, t.id),
+  foreignKey({ name: 'attendance_occurrences_branch_id_fk', columns: [t.tenantId, t.branchId], foreignColumns: [branches.tenantId, branches.id] }),
+  foreignKey({ name: 'attendance_occurrences_user_id_fk', columns: [t.tenantId, t.userId], foreignColumns: [users.tenantId, users.id] }),
+  foreignKey({ name: 'attendance_occurrences_published_by_fk', columns: [t.tenantId, t.publishedBy], foreignColumns: [users.tenantId, users.id] }),
+  foreignKey({ name: 'attendance_occurrences_cancelled_by_fk', columns: [t.tenantId, t.cancelledBy], foreignColumns: [users.tenantId, users.id] }),
+  check('attendance_occurrences_name', sql`name <> '' AND name = btrim(name, U&'\\0009\\000A\\000B\\000C\\000D\\0020\\00A0\\1680\\2000\\2001\\2002\\2003\\2004\\2005\\2006\\2007\\2008\\2009\\200A\\2028\\2029\\202F\\205F\\3000\\FEFF')`),
+  check('attendance_occurrences_hours', sql`start_time < time '24:00' AND end_time < time '24:00' AND start_time <> end_time`),
+  check('attendance_occurrences_zone', sql`btrim(time_zone, U&'\\0009\\000A\\000B\\000C\\000D\\0020\\00A0\\1680\\2000\\2001\\2002\\2003\\2004\\2005\\2006\\2007\\2008\\2009\\200A\\2028\\2029\\202F\\205F\\3000\\FEFF') <> ''`),
+  check('attendance_occurrences_versions', sql`definition_version > 0 AND policy_version > 0`),
+  check('attendance_occurrences_grace', sql`grace_minutes >= 0`),
+  check('attendance_occurrences_offsets', sql`start_offset_minutes BETWEEN -720 AND 840 AND end_offset_minutes BETWEEN -720 AND 840`),
+  check('attendance_occurrences_dates', sql`end_date = working_date + CASE WHEN end_time < start_time THEN 1 ELSE 0 END`),
+  check('attendance_occurrences_interval', sql`ends_at > starts_at`),
+  check('attendance_occurrences_cancellation', sql`(cancelled_at IS NULL AND cancelled_by IS NULL)
+    OR (cancelled_by IS NOT NULL AND cancelled_at IS NOT NULL AND cancelled_at >= published_at)`),
+  foreignKey({ name: 'attendance_occurrences_definition_fk', columns: [t.tenantId, t.definitionId, t.branchId],
+    foreignColumns: [attendanceShiftDefinitions.tenantId, attendanceShiftDefinitions.id, attendanceShiftDefinitions.branchId] }),
+  unique('attendance_occurrences_subject').on(t.tenantId, t.id, t.userId, t.branchId),
+  uniqueIndex('attendance_occurrences_day').on(t.tenantId, t.userId, t.workingDate).where(sql`cancelled_at IS NULL`),
+  index('attendance_occurrences_conflicts').on(t.tenantId, t.userId, t.startsAt, t.endsAt),
+  index('attendance_occurrences_report').on(t.tenantId, t.branchId, t.workingDate, t.userId, t.id),
+])
+
+export const attendancePastCorrections = pgTable('attendance_past_corrections', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
+  userId: uuid('user_id').notNull(),
+  branchId: uuid('branch_id').notNull(),
+  recordedBy: uuid('recorded_by').notNull(),
+  recordedAt: timestamp('recorded_at', { withTimezone: true }).notNull(),
+  reason: text('reason').notNull(),
+  kind: text('kind').$type<'clock_in' | 'clock_out' | 'visit'>().notNull(),
+  beforeResults: jsonb('before_results').notNull(),
+  afterResults: jsonb('after_results').notNull(),
+  attendanceId: uuid('attendance_id'),
+  startAt: timestamp('start_at', { withTimezone: true }),
+  startTimezone: text('start_timezone'),
+  startLocalDate: date('start_local_date'),
+  startLocalTime: time('start_local_time'),
+  startOffsetMinutes: integer('start_offset_minutes'),
+  endAt: timestamp('end_at', { withTimezone: true }),
+  endTimezone: text('end_timezone'),
+  endLocalDate: date('end_local_date'),
+  endLocalTime: time('end_local_time'),
+  endOffsetMinutes: integer('end_offset_minutes'),
+}, t => [
+  unique('attendance_corrections_identity').on(t.tenantId, t.id),
+  foreignKey({ name: 'attendance_corrections_user_id_fk', columns: [t.tenantId, t.userId], foreignColumns: [users.tenantId, users.id] }),
+  foreignKey({ name: 'attendance_corrections_branch_id_fk', columns: [t.tenantId, t.branchId], foreignColumns: [branches.tenantId, branches.id] }),
+  foreignKey({ name: 'attendance_corrections_recorded_by_fk', columns: [t.tenantId, t.recordedBy], foreignColumns: [users.tenantId, users.id] }),
+  check('attendance_corrections_kind', sql`kind IN ('clock_in', 'clock_out', 'visit')`),
+  check('attendance_corrections_recorder', sql`recorded_by <> user_id`),
+  check('attendance_corrections_reason', sql`char_length(reason) BETWEEN 1 AND 500 AND reason = btrim(reason, U&'\\0009\\000A\\000B\\000C\\000D\\0020\\00A0\\1680\\2000\\2001\\2002\\2003\\2004\\2005\\2006\\2007\\2008\\2009\\200A\\2028\\2029\\202F\\205F\\3000\\FEFF')`),
+  check('attendance_corrections_results', sql`jsonb_typeof(before_results) = 'array' AND jsonb_typeof(after_results) = 'array'`),
+  check('attendance_corrections_variant', sql`(
+    kind IN ('clock_in', 'clock_out') AND attendance_id IS NOT NULL AND
+      start_at IS NULL AND
+      start_timezone IS NULL AND
+      start_local_date IS NULL AND
+      start_local_time IS NULL AND
+      start_offset_minutes IS NULL AND
+      end_at IS NULL AND
+      end_timezone IS NULL AND
+      end_local_date IS NULL AND
+      end_local_time IS NULL AND
+      end_offset_minutes IS NULL
+  ) OR (
+    kind = 'visit' AND attendance_id IS NULL AND
+      start_at IS NOT NULL AND
+      start_timezone IS NOT NULL AND
+      start_local_date IS NOT NULL AND
+      start_local_time IS NOT NULL AND
+      start_offset_minutes IS NOT NULL AND
+      end_at IS NOT NULL AND
+      end_timezone IS NOT NULL AND
+      end_local_date IS NOT NULL AND
+      end_local_time IS NOT NULL AND
+      end_offset_minutes IS NOT NULL AND
+      btrim(start_timezone, U&'\\0009\\000A\\000B\\000C\\000D\\0020\\00A0\\1680\\2000\\2001\\2002\\2003\\2004\\2005\\2006\\2007\\2008\\2009\\200A\\2028\\2029\\202F\\205F\\3000\\FEFF') <> '' AND
+      btrim(end_timezone, U&'\\0009\\000A\\000B\\000C\\000D\\0020\\00A0\\1680\\2000\\2001\\2002\\2003\\2004\\2005\\2006\\2007\\2008\\2009\\200A\\2028\\2029\\202F\\205F\\3000\\FEFF') <> '' AND
+      start_offset_minutes BETWEEN -720 AND 840 AND end_offset_minutes BETWEEN -720 AND 840 AND
+      start_at < end_at AND end_at <= recorded_at
+  )`),
+  foreignKey({ name: 'attendance_corrections_endpoint_fk', columns: [t.tenantId, t.attendanceId, t.kind],
+    foreignColumns: [attendanceWindowConsumptions.tenantId, attendanceWindowConsumptions.attendanceId, attendanceWindowConsumptions.action] }),
+  foreignKey({ name: 'attendance_corrections_interval_fk', columns: [t.tenantId, t.attendanceId, t.userId, t.branchId],
+    foreignColumns: [attendanceRecords.tenantId, attendanceRecords.id, attendanceRecords.userId, attendanceRecords.branchId] }),
+  uniqueIndex('attendance_corrections_endpoint').on(t.tenantId, t.attendanceId, t.kind).where(sql`kind <> 'visit'`),
+  uniqueIndex('attendance_corrections_visit').on(t.tenantId, t.userId, t.startAt, t.endAt).where(sql`kind = 'visit'`),
+  index('attendance_corrections_review').on(t.tenantId, t.branchId, t.recordedAt, t.id),
+  index('attendance_corrections_gaps').on(t.tenantId, t.userId, t.startAt, t.endAt),
 ])

@@ -1,11 +1,13 @@
 /** @jest-environment node */
 import { randomUUID } from 'node:crypto'
 import { drizzle } from 'drizzle-orm/pglite'
-import { fixture, challenge, login, request, result, scan } from '../test-support/routes'
+import { fixture, challenge, login, request, result, setupCheckedScans } from '../test-support/routes'
 import type { Company } from '../test-support/fixtures'
 import * as schema from '@/lib/db/schema'
 import { POST as clock } from '@/app/api/attendance/clock/route'
 import { POST as correct } from '@/app/api/attendance/manager-correction/route'
+
+const scan = setupCheckedScans()
 
 async function seed(c: Company) {
   const { pg } = fixture

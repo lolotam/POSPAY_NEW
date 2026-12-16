@@ -14,6 +14,8 @@ import { POST as manual } from '@/app/api/attendance/manager-correction/route'
 import { POST as revokeSessions } from '@/app/api/users/[id]/revoke-sessions/route'
 import { POST as display } from '@/app/api/attendance/display-token/route'
 import { PUT as configure } from '@/app/api/attendance/settings/route'
+import { PUT as saveArea } from '@/app/api/attendance/area/route'
+import { reading } from '../test-support/attendance-controls'
 import { admitAttendance } from '../rate-limit'
 
 const url = process.env.SALON413_PG_URL
@@ -66,7 +68,7 @@ type Handler = (request: Request) => Promise<Response>
 
 async function send(pool: Pool, id: string, handler: Handler, body: object, key: string = randomUUID()) {
   const response = await worker.run({ id, pool }, () => handler(new Request('https://example.test/api/attendance', {
-    method: handler === configure ? 'PUT' : 'POST',
+    method: handler === configure || handler === saveArea ? 'PUT' : 'POST',
     headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
     body: JSON.stringify(body),
   })))
@@ -82,11 +84,24 @@ async function issue(id = branchId, pool = left) {
 
 const action = (expectedAttendanceId?: string) => expectedAttendanceId
   ? { action: 'clock_out', expectedAttendanceId } : { action: 'clock_in' }
-const qr = (token: string, expected?: string, branch = branchId) => ({ branchId: branch, token, ...action(expected) })
+const qr = (token: string, expected?: string, branch = branchId) =>
+  ({ branchId: branch, token, ...action(expected), reading: reading(new Date(tick).toISOString()) })
 const correction = (employeeUserId: string, expected?: string, branch = branchId) =>
   ({ branchId: branch, employeeUserId, reason: 'Missed scan', ...action(expected) })
 
 type Reply = Awaited<ReturnType<typeof send>>
+
+async function waitForWriter(blocker: number, kind: 'branch' | 'subject', until: number, count = 1) {
+  // Use a separate, autocommit observer so each poll sees current lock waits.
+  while (Date.now() < until) {
+    const waiting = await admin.query<{ pid: number }>(`SELECT pid FROM pg_stat_activity
+      WHERE application_name=$1 AND wait_event_type='Lock' AND $2::int=ANY(pg_blocking_pids(pid))
+        AND CASE WHEN $3='branch' THEN wait_event='advisory' ELSE query ILIKE '%users%for no key update%' END`,
+    [namespace, blocker, kind])
+    if (waiting.rows.length === count) return waiting.rows[0].pid
+  }
+  throw new Error(`Expected ${count} ${kind} writer(s) blocked by PID ${blocker}`)
+}
 
 function winner(pair: Reply[]) {
   expect(pair.map(r => r.status).sort()).toEqual([200, 409])
@@ -170,6 +185,9 @@ suite('independent attendance writers on disposable local PostgreSQL', () => {
     second = await branch('Asia/Dubai')
     manager = await person('manager')
     other = await person('manager')
+    await db.insert(schema.attendanceAreas).values([branchId, second].map(id => ({
+      tenantId, branchId: id, latitude: 1, longitude: 2, updatedBy: manager, version: 1,
+    })))
   }, 180000)
 
   afterAll(async () => {
@@ -263,16 +281,38 @@ suite('independent attendance writers on disposable local PostgreSQL', () => {
     const closed = await send(left, manager, manual, correction(employee, start.body.id))
     expect(closed.status).toBe(200)
     await advance()
-    const { token } = await issue()
-    const [stale, replacement] = await Promise.all([
-      source === 'qr' ? send(left, employee, scan, qr(token, start.body.id)) :
-        send(left, manager, manual, correction(employee, start.body.id)),
-      send(right, other, manual, correction(employee)),
-    ])
-    expect(stale.status).toBe(409)
-    expect(['NO_OPEN_ATTENDANCE', 'WINDOW_ALREADY_USED', 'ATTENDANCE_CHANGED']).toContain(stale.body.code)
+    // Display takes the same branch key, so issue before holding it.
+    const token = source === 'qr' ? (await issue()).token : ''
+    const staleClose = (challenge: string) => source === 'qr'
+      ? send(left, employee, scan, qr(challenge, start.body.id))
+      : send(left, manager, manual, correction(employee, start.body.id))
+    const lock = await admin.connect()
+    const pending: Promise<Reply>[] = []
+    let replies: Reply[]
+    try {
+      await lock.query('BEGIN')
+      const blocker = await lock.query('SELECT pg_backend_pid() AS pid, pg_advisory_xact_lock(hashtextextended($1, 0))',
+        [`attendance-window:${tenantId}:${branchId}`])
+      // The replacement holds the employee while waiting for our branch key.
+      // Release only once the stale close is itself blocked by the replacement.
+      const until = Date.now() + 4000
+      pending.push(send(right, other, manual, correction(employee)))
+      const writer = await waitForWriter(blocker.rows[0].pid, 'branch', until)
+      pending.push(staleClose(token))
+      await waitForWriter(writer, 'subject', until)
+    } finally {
+      await lock.query('ROLLBACK')
+      lock.release()
+      replies = await Promise.all(pending)
+    }
+    const [replacement, stale] = replies
     expect(replacement.status).toBe(200)
     expect(replacement.body.id).not.toBe(start.body.id)
+    expect(stale).toMatchObject({ status: 409, body: { code: 'WINDOW_ALREADY_USED' } })
+    // A new window removes the consumption guard and exercises the interval ID check.
+    await advance()
+    const fresh = source === 'qr' ? (await issue()).token : ''
+    expect(await staleClose(fresh)).toMatchObject({ status: 409, body: { code: 'ATTENDANCE_CHANGED' } })
     const open = await admin.query('SELECT id FROM attendance_records WHERE tenant_id=$1 AND user_id=$2 AND clock_out_at IS NULL',
       [tenantId, employee])
     expect(open.rows).toEqual([{ id: replacement.body.id }])
@@ -317,6 +357,7 @@ suite('independent attendance writers on disposable local PostgreSQL', () => {
     const id = await branch()
     const employee = await person()
     const supervisor = await person('manager')
+    const editor = await person('manager')
     const lock = await admin.connect()
     const pending: Promise<Reply>[] = []
     let replies: Reply[]
@@ -329,6 +370,7 @@ suite('independent attendance writers on disposable local PostgreSQL', () => {
         send(right, manager, display, { branchId: id }),
         send(left, other, configure, { scope: 'branch', branchId: id, rotationSeconds: 45 }),
         send(right, supervisor, manual, correction(employee, undefined, id)),
+        send(left, editor, saveArea, { branchId: id, latitude: 1, longitude: 2, expectedVersion: 0 }),
       )
       const until = Date.now() + 10000
       for (;;) {
@@ -343,12 +385,15 @@ suite('independent attendance writers on disposable local PostgreSQL', () => {
       const actor = await lock.query('SELECT id FROM users WHERE tenant_id=$1 AND id=$2 FOR UPDATE SKIP LOCKED',
         [tenantId, other])
       expect(actor.rows).toEqual([])
+      const areaActor = await lock.query('SELECT id FROM users WHERE tenant_id=$1 AND id=$2 FOR UPDATE SKIP LOCKED',
+        [tenantId, editor])
+      expect(areaActor.rows).toEqual([])
     } finally {
       await lock.query('ROLLBACK')
       lock.release()
       replies = await Promise.all(pending)
     }
-    expect(replies.map(reply => reply.status)).toEqual([200, 200, 200, 200])
+    expect(replies.map(reply => reply.status)).toEqual([200, 200, 200, 200, 200])
     expect(replies[0].body.token === replies[1].body.token).toBe(true)
     expect(replies[0].body.window).toEqual(replies[1].body.window)
     await check(employee, 1, 1, 1)
@@ -407,6 +452,55 @@ suite('independent attendance writers on disposable local PostgreSQL', () => {
     expect(versions.rows).toEqual([{ id: employee, session_version: 1 }, { id: actor, session_version: 0 }])
     await check(employee, 1, 1, 1)
   }, 30000)
+
+  test.each(['first', 'replace', 'expire'])('%s area vs both QR actions, in both queue orders', async mode => {
+    for (const closing of [false, true]) for (const saveFirst of [false, true]) {
+      await advance()
+      const id = await branch()
+      const editor = await person('manager')
+      const employee = await person()
+      const start = closing ? await send(left, manager, manual, correction(employee, undefined, id)) : undefined
+      if (start) expect(start.status).toBe(200)
+      await advance()
+      const area = { branchId: id, latitude: 1, longitude: 2, expectedVersion: 0 }
+      if (mode !== 'first') expect((await send(left, editor, saveArea, area)).status).toBe(200)
+      const update = mode === 'first' ? area : { ...area, latitude: 3, radiusM: 25, expectedVersion: 1 }
+      const body = qr((await issue(id)).token, start?.body.id, id)
+      const lock = await admin.connect()
+      const pending: Promise<Reply>[] = []
+      try {
+        await lock.query('BEGIN')
+        const blocker = await lock.query('SELECT pg_backend_pid() AS pid, pg_advisory_xact_lock(hashtextextended($1,0))',
+          [`attendance-window:${tenantId}:${id}`])
+        const save = () => send(left, editor, saveArea, update)
+        const punch = () => send(right, employee, scan, body)
+        for (const launch of saveFirst ? [save, punch] : [punch, save]) {
+          pending.push(launch())
+          await waitForWriter(blocker.rows[0].pid, 'branch', Date.now() + 8000, pending.length)
+        }
+        expect((await lock.query('SELECT id FROM users WHERE tenant_id=$1 AND id IN ($2,$3) FOR UPDATE SKIP LOCKED',
+          [tenantId, employee, editor])).rows).toEqual([])
+        expect((await lock.query('SELECT id FROM attendance_qr_settings WHERE tenant_id=$1 AND branch_id IS NULL FOR UPDATE SKIP LOCKED',
+          [tenantId])).rows).toEqual([])
+        if (closing) expect((await lock.query('SELECT id FROM attendance_records WHERE tenant_id=$1 AND user_id=$2 FOR UPDATE SKIP LOCKED',
+          [tenantId, employee])).rowCount).toBe(1)
+        if (mode === 'expire') await advance()
+      } finally {
+        await lock.query('ROLLBACK')
+        lock.release()
+      }
+      const replies = await Promise.all(pending)
+      const [saved, scanned] = saveFirst ? replies : replies.reverse()
+      expect(saved.status).toBe(200)
+      const refusal = mode === 'expire' ? 'QR_EXPIRED' : mode === 'first'
+        ? (saveFirst ? null : 'AREA_UNSET') : (saveFirst ? 'OUTSIDE_AREA' : null)
+      if (refusal) expect(scanned.body.code).toBe(refusal)
+      else expect(scanned.status).toBe(200)
+      const checked = await admin.query("SELECT area_version FROM attendance_window_consumptions WHERE tenant_id=$1 AND user_id=$2 AND source='qr'",
+        [tenantId, employee])
+      expect(checked.rows).toEqual(refusal ? [] : [{ area_version: 1 }])
+    }
+  }, 120000)
 
   test('overlapping manager and employee identities use a deterministic user lock order', async () => {
     await advance()

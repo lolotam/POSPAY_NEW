@@ -1,10 +1,11 @@
+import { lockPayrollPeriods, payrollRunProtected } from '@/lib/attendance/period-protection'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { withTenant, withTenantTransaction } from '@/lib/db'
 import { payrollRuns, salarySlips } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { planGLReversals, reverseGLEntries } from '@/lib/accounting/gl'
 import { logError } from '@/lib/ai/error-logger'
@@ -39,6 +40,7 @@ export async function POST(
     if (quotaError) return quotaError
 
     const result = await withTenantTransaction(session, async (db) => {
+      await lockPayrollPeriods(db, session.user.tenantId)
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
@@ -52,7 +54,7 @@ export async function POST(
       const { cancellationReason } = parsed.data
 
       const run = await db.query.payrollRuns.findFirst({
-        where: eq(payrollRuns.id, id),
+        where: and(eq(payrollRuns.tenantId, session.user.tenantId), eq(payrollRuns.id, id)),
       })
 
       if (!run) {
@@ -66,8 +68,12 @@ export async function POST(
       // The slips of the run are read BEFORE the first write of the ledger:
       // the plan of the transaction must know every voucher it reverses.
       const slips = await db.query.salarySlips.findMany({
-        where: eq(salarySlips.payrollRunId, id),
+        where: and(eq(salarySlips.tenantId, session.user.tenantId), eq(salarySlips.payrollRunId, id)),
       })
+
+      if (await payrollRunProtected(db, session.user.tenantId, run, slips.map(slip => slip.userId), id)) {
+        return { error: NextResponse.json({ error: 'Period protected', code: 'PERIOD_PROTECTED' }, { status: 409 }) }
+      }
 
       // The ledger writes of this transaction span every fiscal year of the
       // vouchers it reverses: the voucher of the run and the vouchers of the
@@ -122,7 +128,7 @@ export async function POST(
               cancellationReason: `Payroll run cancelled: ${cancellationReason}`,
               updatedAt: new Date(),
             })
-            .where(eq(salarySlips.id, slip.id))
+            .where(and(eq(salarySlips.tenantId, session.user.tenantId), eq(salarySlips.id, slip.id)))
 
           slipIds.push(slip.id)
         }
@@ -137,7 +143,7 @@ export async function POST(
           cancellationReason,
           updatedAt: new Date(),
         })
-        .where(eq(payrollRuns.id, id))
+        .where(and(eq(payrollRuns.tenantId, session.user.tenantId), eq(payrollRuns.id, id)))
         .returning()
 
       return { data: updated, slipIds, id }

@@ -2,6 +2,7 @@
 import { coordinateWindow, validateWindow } from '../windows'
 import { attendanceFixture, calendar, signingFixture, type Fixture } from '@/lib/attendance/test-support/fixtures'
 import { validatePunch } from '../punch-policy'
+import { reading, seedAreas } from '../test-support/attendance-controls'
 import { signToken } from '../token'
 jest.mock('server-only', () => ({}), { virtual: true })
 
@@ -95,11 +96,13 @@ test('real policy uses the tenant fallback across DST, sharing a manual window w
   const token = signToken({ ...window, tenantId, branchId })
   const scan = { session: b.session(), actorId: employee, subjectId: employee, branchId,
     action: 'clock_in' as const, source: 'qr' as const, token }
+  await seedAreas(f.pg, b)
+  const sample = reading(f.now())
   const verify = () => withTenantTransaction(scan.session, tx =>
-    validatePunch({ ...scan, tx, stage: 'write', onVerified }))
+    validatePunch({ ...scan, tx, stage: 'write', reading: sample, onVerified }))
   expect(await verify()).toEqual({ ok: true })
   expect(onVerified).toHaveBeenLastCalledWith(expect.objectContaining({
-    windowStart: window.windowStart, signingKeyId: 'first', tokenVersion: 1,
+    windowStart: window.windowStart, signingKeyId: 'first', tokenVersion: 1, areaVersion: 1,
   }))
   await setTime(new Date(window.windowEnd * 1000).toISOString())
   expect(await verify()).toEqual({ ok: false, status: 409, code: 'QR_EXPIRED' })

@@ -1,8 +1,9 @@
+import { mayChangePastRole } from '@/lib/attendance/past-grants'
 import { NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { rolePermissionOverrides } from '@/lib/db/schema'
-import { eq, and } from 'drizzle-orm'
+import { userRoleEnum, rolePermissionOverrides } from '@/lib/db/schema'
+import { eq, and, sql } from 'drizzle-orm'
 import { requirePermission } from '@/lib/auth/roles'
 import { invalidatePermissionCache } from '@/lib/auth/permission-cache'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -34,14 +35,23 @@ export async function POST(request: Request) {
 
       const { role } = parsed.data
 
+      if (!(userRoleEnum.enumValues as readonly string[]).includes(role)) {
+        return { error: NextResponse.json({ error: 'Invalid role' }, { status: 400 }) }
+      }
       if (role === 'owner') {
         return { error: NextResponse.json({ error: 'Owner permissions cannot be modified' }, { status: 400 }) }
+      }
+
+      await db.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${'role-permissions:' + session.user.tenantId + ':' + role}, 0))`)
+      if (!await mayChangePastRole(db, session, { base: role }, undefined)) {
+        return { error: NextResponse.json({ error: 'Forbidden' }, { status: 403 }) }
       }
 
       const removed = await db
         .delete(rolePermissionOverrides)
         .where(
           and(
+            eq(rolePermissionOverrides.tenantId, session.user.tenantId),
             eq(rolePermissionOverrides.role, role as typeof rolePermissionOverrides.role.enumValues[number]),
           )
         )

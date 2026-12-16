@@ -1,3 +1,4 @@
+import { lockPayrollPeriods } from '@/lib/attendance/period-protection'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
@@ -34,7 +35,7 @@ export async function GET(request: NextRequest) {
       if (!parsed.success) return parsed.response
       const { page, pageSize, search, month, year, status, employeeProfileId, payrollRunId } = parsed.data
 
-      const conditions = []
+      const conditions = [eq(salarySlips.tenantId, session.user.tenantId)]
       if (search) conditions.push(ilike(salarySlips.employeeName, `%${escapeLikePattern(search)}%`))
       if (month) conditions.push(eq(salarySlips.payrollMonth, month))
       if (year) conditions.push(eq(salarySlips.payrollYear, year))
@@ -96,6 +97,7 @@ export async function POST(request: NextRequest) {
     if (quotaError) return quotaError
 
     return await withTenant(session, async (db) => {
+      await lockPayrollPeriods(db, session.user.tenantId)
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
@@ -113,7 +115,7 @@ export async function POST(request: NextRequest) {
 
       // Load employee profile with user
       const profile = await db.query.employeeProfiles.findFirst({
-        where: eq(employeeProfiles.id, employeeProfileId),
+        where: and(eq(employeeProfiles.tenantId, session.user.tenantId), eq(employeeProfiles.id, employeeProfileId)),
         with: { user: { columns: { id: true, fullName: true, email: true, role: true } } },
       })
 
@@ -124,6 +126,7 @@ export async function POST(request: NextRequest) {
       // Check for duplicate slip
       const existingSlip = await db.query.salarySlips.findFirst({
         where: and(
+          eq(salarySlips.tenantId, session.user.tenantId),
           eq(salarySlips.employeeProfileId, employeeProfileId),
           eq(salarySlips.payrollMonth, payrollMonth),
           eq(salarySlips.payrollYear, payrollYear),
@@ -206,7 +209,7 @@ export async function POST(request: NextRequest) {
 
       // Fetch complete slip
       const result = await db.query.salarySlips.findFirst({
-        where: eq(salarySlips.id, slip.id),
+        where: and(eq(salarySlips.tenantId, session.user.tenantId), eq(salarySlips.id, slip.id)),
         with: { components: true },
       })
 

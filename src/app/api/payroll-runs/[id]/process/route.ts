@@ -1,9 +1,10 @@
+import { lockPayrollPeriods, payrollRunProtected } from '@/lib/attendance/period-protection'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenantTransaction } from '@/lib/db'
 import { payrollRuns, salarySlips, accountingSettings } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { createGLEntries, type GLEntryInput } from '@/lib/accounting/gl'
 import { logError } from '@/lib/ai/error-logger'
@@ -33,6 +34,7 @@ export async function POST(
     if (quotaError) return quotaError
 
     return await withTenantTransaction(session, async (db) => {
+      await lockPayrollPeriods(db, session.user.tenantId)
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
@@ -41,7 +43,7 @@ export async function POST(
       const [run] = await db
         .select()
         .from(payrollRuns)
-        .where(eq(payrollRuns.id, id))
+        .where(and(eq(payrollRuns.tenantId, session.user.tenantId), eq(payrollRuns.id, id)))
         .for('update')
 
       if (!run) {
@@ -55,8 +57,12 @@ export async function POST(
 
       // Submit all draft salary slips in this run
       const slips = await db.query.salarySlips.findMany({
-        where: eq(salarySlips.payrollRunId, id),
+        where: and(eq(salarySlips.tenantId, session.user.tenantId), eq(salarySlips.payrollRunId, id)),
       })
+
+      if (await payrollRunProtected(db, session.user.tenantId, run, slips.map(slip => slip.userId))) {
+        return NextResponse.json({ error: 'Period protected', code: 'PERIOD_PROTECTED' }, { status: 409 })
+      }
 
       let submittedCount = 0
       for (const slip of slips) {
@@ -69,7 +75,7 @@ export async function POST(
               submittedBy: session.user.id,
               updatedAt: new Date(),
             })
-            .where(eq(salarySlips.id, slip.id))
+            .where(and(eq(salarySlips.tenantId, session.user.tenantId), eq(salarySlips.id, slip.id)))
           submittedCount++
         }
       }
@@ -168,7 +174,7 @@ export async function POST(
           processedBy: session.user.id,
           updatedAt: new Date(),
         })
-        .where(eq(payrollRuns.id, id))
+        .where(and(eq(payrollRuns.tenantId, session.user.tenantId), eq(payrollRuns.id, id)))
         .returning()
 
       // Broadcast outside transaction scope is fine — these are non-critical notifications

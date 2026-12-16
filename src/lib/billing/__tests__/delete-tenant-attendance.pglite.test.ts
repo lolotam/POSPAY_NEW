@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { controls, controlTables } from '@/lib/attendance/test-support/attendance-controls'
 import { evidence, interval } from '@/lib/attendance/test-support/fixtures'
 import { cascadeDeleteTenant } from '../delete-tenant'
 jest.mock('@/lib/auth', () => ({ authWithCompany:jest.fn() }))
@@ -15,6 +16,7 @@ afterAll(async () => { await f?.pg.close() })
 test('normal triggers erase attendance dependencies before staff, keeping the second company intact', async () => {
   const { a,b,pg } = f
   for (const c of [a,b]) {
+    await controls(pg,c)
     const id = await interval(pg,c,true)
     await evidence(pg,c,id,false)
     await evidence(pg,c,id,true)
@@ -41,7 +43,7 @@ test('normal triggers erase attendance dependencies before staff, keeping the se
     end $$;
     create trigger check_staff before delete on employee_profiles for each row execute function check_attendance_order();
     create trigger check_retry before delete on attendance_window_consumptions for each row execute function check_attendance_order();`)
-  const tables = ['attendance_qr_settings','attendance_rate_limits','attendance_window_consumptions','attendance_records',
+  const tables = [...controlTables,'attendance_qr_settings','attendance_rate_limits','attendance_window_consumptions','attendance_records',
     'activity_logs','idempotency_keys','employee_profiles','users','branches']
   const snapshot = async (tenantId:string) => {
     const result = []

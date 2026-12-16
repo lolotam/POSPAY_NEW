@@ -104,12 +104,12 @@ describe('DashboardPage with branch scope', () => {
   const originalFetch = global.fetch
   let urls: string[] = []
 
-  function mockFetch(scope: unknown): void {
+  function mockFetch(scope: unknown, flags: Record<string, boolean> = { personal: true }): void {
     global.fetch = jest.fn(async (input: RequestInfo | URL) => {
       const url = typeof input === 'string' ? input : input.toString()
       urls.push(url)
       if (url === '/api/my/attendance/navigation') {
-        return { ok: true, status: 200, json: async () => ({ personal: true, display: false, correction: false }) } as Response
+        return { ok: true, status: 200, json: async () => flags } as Response
       }
       if (url.startsWith('/api/my/scope')) {
         return { ok: true, status: 200, json: async () => scope } as Response
@@ -141,6 +141,35 @@ describe('DashboardPage with branch scope', () => {
     expect(screen.queryByRole('link', { name: 'Attendance QR' })).toBeNull()
     expect(urls.filter(url => url === path)).toHaveLength(1)
     expect(global.fetch).toHaveBeenCalledWith(path, { cache: 'no-store' })
+  })
+
+  it('waits for the dashboard panel before exposing company attendance settings', async () => {
+    mockFetch({ mode: 'company' }, { personal: true, settings: true })
+    renderWithIntl(<CompanyContextProvider value={COMPANY}><DashboardPage /></CompanyContextProvider>)
+    const button = await screen.findByRole('button', { name: 'Attendance' })
+    expect(urls).not.toContain('/api/my/attendance/navigation')
+    fireEvent.click(button)
+    expect(await screen.findByRole('link', { name: 'Attendance settings' }))
+      .toHaveAttribute('href', '/c/test-shop/attendance/settings')
+  })
+
+  it.each([
+    ['en', 'Attendance', 'Shift roster', 'Attendance results', 'Past corrections'],
+    ['ar', 'الحضور والانصراف', 'جدول الورديات', 'نتائج الحضور', 'تصحيح الحضور السابق'],
+  ] as const)('loads independent restaurant attendance links on demand in %s', async (locale, title, roster, results, past) => {
+    mockUseSession.mockReturnValue(session('restaurant'))
+    mockFetch({ mode: 'scoped', branchIds: ['branch-1'] }, { personalRoster: true, past: true })
+    renderWithIntl(
+      <CompanyContextProvider value={{ ...COMPANY, businessType: 'restaurant' }}><DashboardPage /></CompanyContextProvider>,
+      { locale },
+    )
+    const trigger = await screen.findByRole('button', { name: title })
+    expect(urls).not.toContain('/api/my/attendance/navigation')
+    fireEvent.click(trigger)
+    expect(await screen.findByRole('link', { name: roster })).toHaveAttribute('href', '/c/test-shop/attendance/roster')
+    expect(screen.getByRole('link', { name: results })).toHaveAttribute('href', '/c/test-shop/attendance/results')
+    expect(screen.getByRole('link', { name: past })).toHaveAttribute('href', '/c/test-shop/attendance/past-corrections')
+    expect(screen.getAllByRole('link')).toHaveLength(3)
   })
 
   it('sends neither the workspace request nor the AI insights request for a scoped user', async () => {

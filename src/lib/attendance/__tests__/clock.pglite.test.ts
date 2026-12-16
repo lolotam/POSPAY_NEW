@@ -1,8 +1,10 @@
 /** @jest-environment node */
-import { fixture as f, challenge, login, result, scan } from '../test-support/routes'
+import { fixture as f, challenge, login, result, setupCheckedScans } from '../test-support/routes'
 import { calendar, evidence, interval } from '../test-support/fixtures'
 import { POST } from '@/app/api/attendance/clock/route'
 import { randomUUID } from 'node:crypto'
+
+const scan = setupCheckedScans()
 
 test.each(['insert', 'close', 'consume', 'finish'])('failure after %s leaves only admission', async stage => {
   const { a, pg } = f

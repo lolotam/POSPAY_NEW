@@ -12,7 +12,12 @@ export async function attendanceNavigation(tx: TenantDb, session: TenantSessionC
   if (!actor) return
   const personal = await activeProfile(tx, tenantId, actor.id)
   const inScope = (await eligibleBranches(tx, tenantId, scope)).length > 0
-  const allowed = async (permission: 'manageEmployees' | 'displayAttendanceQr') => inScope &&
+  const allowed = async (permission: 'manageEmployees' | 'displayAttendanceQr' | 'correctPastAttendance') =>
     (await requireFreshPermission(tx, { permission, userId: actor.id, accountId: actor.accountId })).kind === 'granted'
-  return { personal, display: await allowed('displayAttendanceQr'), correction: await allowed('manageEmployees') }
+  const manager = (inScope || scope.mode === 'company') && await allowed('manageEmployees')
+  return {
+    personal, display: inScope && await allowed('displayAttendanceQr'), correction: inScope && manager,
+    settings: manager, personalRoster: personal && inScope,
+    management: inScope && manager, past: inScope && await allowed('correctPastAttendance'),
+  }
 }

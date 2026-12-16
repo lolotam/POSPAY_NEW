@@ -2,6 +2,8 @@
 
 Use [shared HTTP rules and authority](settings.md). All resources are under `/api/attendance` except personal reads. A definition is reusable. Only an occurrence schedules work.
 
+For every business type apply `isAttendanceEnabledFor` to target branches for definitions, staff selection, previews, publication, replacement, cancellation, personal and manager reads and replay. Continue to detect conflicts company-wide without revealing hidden assignments.
+
 | Route | Strict shape and result |
 |---|---|
 | GET /api/attendance/shifts | `branchId, cursor?`. F. Return authorised definitions and eligible staff selectors. No payroll or document fields. |

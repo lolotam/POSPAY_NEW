@@ -1,8 +1,9 @@
+import { mayChangePastRole } from '@/lib/attendance/past-grants'
 import { NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { customRoles, rolePermissionOverrides } from '@/lib/db/schema'
-import { eq, isNotNull } from 'drizzle-orm'
+import { userRoleEnum, customRoles, rolePermissionOverrides } from '@/lib/db/schema'
+import { and, eq, isNotNull } from 'drizzle-orm'
 import { ROLE_PERMISSIONS, OWNER_ONLY_PERMISSIONS, checkRoleGrant, type Permission } from '@/lib/auth/roles'
 import { resolveActiveActor, grantActorOf, actorPermissionRefusal } from '@/lib/auth/actor'
 import { invalidatePermissionCache } from '@/lib/auth/permission-cache'
@@ -27,11 +28,11 @@ export async function GET() {
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
 
-      const roles = await db.select().from(customRoles)
+      const roles = await db.select().from(customRoles).where(eq(customRoles.tenantId, session.user.tenantId))
 
       // Fetch permissions for each custom role
       const allOverrides = await db.select().from(rolePermissionOverrides).where(
-        isNotNull(rolePermissionOverrides.customRoleId)
+        and(eq(rolePermissionOverrides.tenantId, session.user.tenantId), isNotNull(rolePermissionOverrides.customRoleId))
       )
 
       const permsByRole: Record<string, Record<string, boolean>> = {}
@@ -91,8 +92,15 @@ export async function POST(request: Request) {
       if (!parsed.success) return parsed.response
       const { name, baseRole, description, color, permissions } = parsed.data
       // Cannot base on owner
+      if (baseRole !== undefined && !(userRoleEnum.enumValues as readonly string[]).includes(baseRole)) {
+        return NextResponse.json({ error: 'Invalid role' }, { status: 400 })
+      }
       if (baseRole === 'owner') {
         return NextResponse.json({ error: 'Cannot create custom roles based on owner' }, { status: 400 })
+      }
+
+      if (!await mayChangePastRole(db, session, { base: baseRole }, permissions)) {
+        return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
       }
 
       // QA-021: a custom role may not carry a permission its author does not
@@ -113,7 +121,7 @@ export async function POST(request: Request) {
 
       // Check slug uniqueness (RLS scopes query)
       const existing = await db.query.customRoles.findFirst({
-        where: eq(customRoles.slug, slug),
+        where: and(eq(customRoles.tenantId, session.user.tenantId), eq(customRoles.slug, slug)),
       })
       if (existing) {
         return { error: 'A custom role with this name already exists' }

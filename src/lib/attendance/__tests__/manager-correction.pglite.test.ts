@@ -1,9 +1,11 @@
 /** @jest-environment node */
 import { randomUUID } from 'node:crypto'
-import { fixture as f, login, request, result, challenge, scan } from '../test-support/routes'
+import { fixture as f, login, request, result, challenge, setupCheckedScans } from '../test-support/routes'
 import { calendar, interval, type Company } from '../test-support/fixtures'
 import { POST } from '@/app/api/attendance/manager-correction/route'
 import { POST as clock } from '@/app/api/attendance/clock/route'
+
+const scan = setupCheckedScans()
 
 async function setup(c: Company, branchId = c.branchId) {
   const manager = await c.person('manager', 'company')

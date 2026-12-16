@@ -1,7 +1,8 @@
+import { mayChangePastRole } from '@/lib/attendance/past-grants'
 import { NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { rolePermissionOverrides, customRoles } from '@/lib/db/schema'
+import { userRoleEnum, rolePermissionOverrides, customRoles } from '@/lib/db/schema'
 import { eq, and, isNotNull, sql } from 'drizzle-orm'
 import { requirePermission, ROLE_PERMISSIONS, OWNER_ONLY_PERMISSIONS, type Permission } from '@/lib/auth/roles'
 import { invalidatePermissionCache } from '@/lib/auth/permission-cache'
@@ -31,9 +32,9 @@ export async function GET() {
 
       const [overrides, roles] = await Promise.all([
         db.select().from(rolePermissionOverrides).where(
-          and(isNotNull(rolePermissionOverrides.role))
+          and(eq(rolePermissionOverrides.tenantId, session.user.tenantId), isNotNull(rolePermissionOverrides.role))
         ),
-        db.select().from(customRoles),
+        db.select().from(customRoles).where(eq(customRoles.tenantId, session.user.tenantId)),
       ])
 
       // Group overrides by role
@@ -47,7 +48,7 @@ export async function GET() {
 
       // Get custom role overrides
       const customRoleOverrides = await db.select().from(rolePermissionOverrides).where(
-        and(isNotNull(rolePermissionOverrides.customRoleId))
+        and(eq(rolePermissionOverrides.tenantId, session.user.tenantId), isNotNull(rolePermissionOverrides.customRoleId))
       )
 
       const customRolePerms: Record<string, Record<string, boolean>> = {}
@@ -99,6 +100,9 @@ export async function PUT(request: Request) {
       const { role, overrides } = parsed.data
 
       // Cannot modify owner permissions
+      if (!(userRoleEnum.enumValues as readonly string[]).includes(role)) {
+        return { error: NextResponse.json({ error: 'Invalid role' }, { status: 400 }) }
+      }
       if (role === 'owner') {
         return { error: NextResponse.json({ error: 'Owner permissions cannot be modified' }, { status: 400 }) }
       }
@@ -123,6 +127,10 @@ export async function PUT(request: Request) {
         sql`SELECT pg_advisory_xact_lock(hashtextextended(${`role-permissions:${session.user.tenantId}:${role}`}, 0))`
       )
 
+      if (!await mayChangePastRole(db, session, { base: role }, overrides)) {
+        return { error: NextResponse.json({ error: 'Forbidden' }, { status: 403 }) }
+      }
+
       // Delete existing overrides for this role. S-18 (round 3): the rows the
       // delete really removes are the state this write runs on. The decision of
       // the bump is taken on them and on the rows the insert really writes, never
@@ -133,6 +141,7 @@ export async function PUT(request: Request) {
         .delete(rolePermissionOverrides)
         .where(
           and(
+            eq(rolePermissionOverrides.tenantId, session.user.tenantId),
             eq(rolePermissionOverrides.role, role as typeof rolePermissionOverrides.role.enumValues[number]),
           )
         )
@@ -141,6 +150,7 @@ export async function PUT(request: Request) {
           isGranted: rolePermissionOverrides.isGranted,
         })
 
+      // An explicit past-correction denial also overrides personal access.
       // Insert new overrides (only where they differ from system defaults)
       const systemDefaults = ROLE_PERMISSIONS as Record<string, readonly string[]>
       const toInsert: Array<{
@@ -153,7 +163,7 @@ export async function PUT(request: Request) {
 
       for (const [permKey, granted] of Object.entries(overrides)) {
         const systemDefault = systemDefaults[permKey]?.includes(role) ?? false
-        if (granted !== systemDefault) {
+        if (permKey === 'correctPastAttendance' || granted !== systemDefault) {
           toInsert.push({
             tenantId: session.user.tenantId,
             role: role as typeof rolePermissionOverrides.role.enumValues[number],

@@ -65,6 +65,54 @@ function schemaPublicGuardStatement(): string {
 }
 
 describe('app_user write grants (WSR-005)', () => {
+  const attendanceControls = [
+    ['attendance_policies', ['grace_minutes', 'lookback_days', 'updated_at', 'updated_by', 'version']],
+    ['attendance_areas', ['latitude', 'longitude', 'radius_m', 'updated_at', 'updated_by', 'version']],
+    ['attendance_past_grants', ['enabled', 'updated_at', 'updated_by', 'version']],
+    ['attendance_shift_definitions', ['end_time', 'name', 'retired', 'start_time', 'updated_at', 'updated_by', 'version']],
+    ['attendance_occurrences', ['cancelled_at', 'cancelled_by']],
+    ['attendance_past_corrections', []], // POST past-corrections appends evidence, never locks or edits it.
+  ] as const
+
+  it('accounts for every attendance table after 0173, including append-only evidence', async () => {
+    const { rows } = await pglite.query<{ tablename: string }>(`
+      SELECT tablename FROM pg_tables
+      WHERE schemaname = 'public' AND starts_with(tablename, 'attendance_')
+      ORDER BY tablename`)
+    expect(rows.map(row => row.tablename)).toEqual([
+      'attendance_qr_settings', 'attendance_rate_limits', 'attendance_records', 'attendance_window_consumptions',
+      ...attendanceControls.map(([table]) => table),
+    ].sort())
+  })
+
+  it.each(attendanceControls)('0173 grants only SELECT, INSERT and mutable columns on %s', async (table, columns) => {
+    expect(await appUserWrites(table)).toEqual(['INSERT'])
+    const result = await pglite.query(`SELECT has_table_privilege('app_user',$1,'SELECT') readable,
+      has_table_privilege('app_user',$1,'TRUNCATE,TRIGGER,REFERENCES') administrative,
+      has_any_column_privilege('app_user',$1,'REFERENCES') referenceable,
+      has_any_column_privilege('app_user',$1,'UPDATE') lockable,
+      ARRAY(SELECT attname::text FROM pg_attribute WHERE attrelid=$1::regclass AND attnum>0 AND NOT attisdropped
+        AND has_column_privilege('app_user',attrelid,attnum,'UPDATE') ORDER BY attname) mutable`, [table])
+    expect(result.rows).toEqual([{ readable: true, administrative: false, referenceable: false,
+      mutable: columns, lockable: columns.length > 0 }])
+  })
+
+  it('allows the past correction writer to append but never rewrite manual endpoint evidence', async () => {
+    for (const table of ['attendance_past_corrections', 'attendance_window_consumptions']) {
+      const access = await pglite.query(`SELECT has_table_privilege('app_user',$1,'SELECT') readable,
+        has_table_privilege('app_user',$1,'INSERT') appendable,
+        has_any_column_privilege('app_user',$1,'UPDATE') editable,
+        has_table_privilege('app_user',$1,'DELETE') removable`, [table])
+      expect(access.rows).toEqual([{ readable: true, appendable: true, editable: false, removable: false }])
+    }
+  })
+
+  it.each(['users', 'attendance_qr_settings', 'attendance_records', 'payroll_runs', 'salary_slips'])(
+    'app_user can read and lock %s', async table => {
+      const access = await pglite.query(`SELECT has_table_privilege('app_user',$1,'SELECT') readable,
+        has_any_column_privilege('app_user',$1,'UPDATE') lockable`, [table])
+      expect(access.rows).toEqual([{ readable: true, lockable: true }])
+    })
   it('writes only the platform and RLS-exempt tables that tenant routes need', async () => {
     const actual: Record<string, string[]> = {}
     for (const table of await restrictedTables()) {

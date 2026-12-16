@@ -1,8 +1,10 @@
 /** @jest-environment node */
 import { randomUUID } from 'node:crypto'
-import { fixture as f, challenge, login, request, result, scan } from '@/lib/attendance/test-support/routes'
+import { fixture as f, challenge, login, request, result, setupCheckedScans } from '@/lib/attendance/test-support/routes'
 import { GET } from '../my/attendance/route'
 import { POST } from '../attendance/clock/route'
+
+const scan = setupCheckedScans()
 
 test('clock out needs the expected open interval', async () => {
   login(f.a)

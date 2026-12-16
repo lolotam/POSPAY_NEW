@@ -1,18 +1,18 @@
-# Research: Salon 4.8 — Attendance Location, Shifts and Lateness
+# Research: Station 4.8 — Attendance Location, Shifts and Lateness
 
 **2026-12-14** · Phase 0 · [Owner decisions](spec.md#clarifications) Q1–Q8. These are implementation choices for the recorded behaviour.
 
 ## 1. Integration baseline
 
-**Decision** — Treat [011](../011-salon-qr-attendance/data-model.md) as a merged specification dependency. Check the deployed source contract at dispatch. `src/lib/db/schema.ts` here contains no `attendance_records`, `attendance_window_consumptions`, `attendance_qr_settings` or `attendance_rate_limits`. It does contain tenant-qualified unique keys for users and branches, staff profiles, activity scopes and payroll evidence.
+**Source audit · 2026-12-16** — [011](../011-salon-qr-attendance/data-model.md) shipped in `drizzle/0170_salon_qr_attendance.sql`. Its [four tables](data-model.md#shipped-47-tables) match `src/lib/db/schema.ts`. `clock.ts` uses `validatePunch(ctx)` for admission, authorisation, replay and fresh writes. The [owner decision of 2026-12-16](spec.md) applies 4.8 to all business types, including mixed companies.
 
 **Reason** — 011 preserves separate effective and recording instants, personal windows and a unique open interval. A second scanner or duplicate interval store would split these invariants. A branch address is free text. A POS opening represents a cash drawer.
 
-**Alternative rejected** — Rebuilding 011 or altering its applied migration. Add only the area revision to its consumption and extend the transition service after integration.
+**Alternative rejected** — Rebuilding 011 or altering its applied migration. Add only the area revision to its consumption and extend the existing QR write policy.
 
 ## 2. Site and privacy
 
-**Decision** — Both new QR actions require a one-shot point and current signed challenge. Keep the existing token fingerprint for replay, with the transient sensor sample excluded. Compare the centre by a server great-circle calculation. Store only passing configuration version.
+**Decision** — Both new QR actions require a one-shot point and current signed challenge. Keep `verifyToken` with purpose `'attendance'`. Remove the transient reading before `hashRequest` and from the client's retained `Submission.body`. Only `validatePunch` at QR `write` checks the reading after `validateWindow`. Compare the centre by a server great-circle calculation. Store only passing configuration version.
 
 **Reason** — [011 clock](../011-salon-qr-attendance/contracts/clock.md) rejects coordinates and FR-054 forbids collection in 4.7. This is an intentional 4.8 request change. Requiring the uncertainty circle inside would reject a centre on the boundary. A client verdict cannot enforce the radius. Previously committed requests must still recover without the sensor.
 
@@ -20,9 +20,9 @@
 
 ## 3. Identity and permissions
 
-**Decision** — Reuse `requireFreshPermission`, the HR module mapping, `loadBranchScope` and `checkStaffAllowedInBranch`. Check the active branch/activity join as in `src/lib/commissions/posting.ts`. Use the fresh identity and module pattern in `src/lib/staff-documents/access.ts`.
+**Decision** — Reuse `authorizeAttendance`, `isAttendanceEnabledFor`, `requireFreshPermission`, the HR module mapping, `loadBranchScope` and `checkStaffAllowedInBranch`. Follow the active branch/activity join in `src/lib/attendance/access.ts` and `eligibleBranches` in `history.ts`. Use the existing lazy `GET /api/my/attendance/navigation` for HR links.
 
-**Reason** — 4.13 `isStaffFileAvailable` checks `tenants.businessType`. That excludes a mixed tenant's salon and cannot validate a specific branch. `manageStaffDocuments` and file existence say nothing about active employment. `manageEmployees` defaults to owner, manager and HR manager. `role_permission_overrides` has role/custom role keys, no individual key.
+**Reason** — Only `isAttendanceEnabledFor` determines attendance enablement. A company label cannot establish eligibility for a specific branch. `manageStaffDocuments` and file existence say nothing about active employment. `manageEmployees` defaults to owner, manager and HR manager. `role_permission_overrides` has role/custom role keys, no individual key.
 
 **Alternative rejected** — Broadening employee management or adding a fake role per person. A narrowly scoped direct grant is necessary. Owner manages grants in the existing role editor and a personal grant view. A role denial takes precedence in this design, with the effective result shown explicitly.
 
@@ -36,9 +36,9 @@
 
 ## 5. Historic corrections and locks
 
-**Decision** — Keep FR-064 on the original route. The new permission and earlier-date check run only on the new route. Share the lower-level ordered transition, user locks, 011 manual attribution, real submission window and expected-close predicates. Store a complete gap independently.
+**Decision** — Keep FR-064 on the original route. The new permission and earlier-date check run only on the new route. Extend the manual arm of `validatePunch` for authorised historical singles. Share `transition`, `coordinateWindow`, 011 attribution and expected-close predicates. The [existing lock sequence](data-model.md#atomic-transitions-and-derived-results) uses `lockBranchSettings` before the open record. Store a complete gap independently.
 
-**Reason** — The 011 manual same-day test is enforced by its service. Its SQL allows effective time before recording. A separate route can append a past endpoint without changing that test. Inserting a pair into 011 would break append order or require two consumptions in one window.
+**Reason** — The 011 manual same-day test is enforced by `punch-policy.ts` on the `clock.ts` write path. Its SQL allows effective time before recording. A separate route can append a past endpoint without changing that test. Inserting a pair into 011 would break append order or require two consumptions in one window.
 
 **Alternative rejected** — Updating old evidence, relaxing the 011 input schema for managers or calling two manual punches for a gap. Use one audited adjustment, and include it in every chronology check.
 
@@ -52,7 +52,7 @@
 
 ## 7. Persistence and lifecycle
 
-**Decision** — Use the 011 RLS pattern and 4.13 deletion entry points. Require one PM-assigned migration and a clean schema generation. Verify SQL-only grants and policies separately on PGlite.
+**Decision** — Use the 0170 RLS pattern and extend 4.7 billing cleanup plus the account deletion path. Require `drizzle/0173_salon_attendance_controls.sql` (provisional after 0172) and a clean schema generation. Verify SQL-only grants and policies separately on PGlite.
 
 **Reason** — Billing deletes in dependency order. Account deletion has a replica-mode sweep. Trigger-dependent cascade alone cannot cover both.
 

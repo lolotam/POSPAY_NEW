@@ -1,0 +1,73 @@
+import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { createAgent } from '@ui-sdk/react/agent'
+import Page from '@/app/c/[slug]/attendance/results/page'
+import { branch, mount, reply } from '../test-support'
+import { AttendanceResults } from '../AttendanceResults'
+
+jest.mock('@/components/providers/CompanyContextProvider', () => ({
+  useCompany: () => ({ tenantId: 'shop', userId: 'employee' }),
+  useCompanyOptional: () => ({ dateFormat: 'YYYY-MM-DD', timeFormat: '24h', timezone: 'Asia/Kuwait' }),
+}))
+
+const start = { localDate: '2026-12-31', localTime: '22:00:00', timeZone: 'Asia/Dubai', offsetMinutes: 240 }
+const end = { ...start, localDate: '2027-01-01', localTime: '06:00:00' }
+const firstIn = { ...start, check: 'checked' }
+const lastOut = { ...end, localTime: '05:52:00', check: 'manual' }
+const row = { id: 'one', branch, branchId: branch.id, employeeName: 'Noor', workingDate: start.localDate,
+  name: 'Night', zone: start.timeZone, start, end, graceMinutes: 5, firstIn, lastOut,
+  visits: [{ id: 'record', kind: 'interval', start: firstIn, end: lastOut, reason: 'private', recordedBy: 'recorder' }],
+  corrected: true, state: 'complete', workedMinutes: 472, lateMinutes: 0, earlyMinutes: 3 }
+const data = { rows: [row], branches: [branch], employees: [{ id: 'staff', fullName: 'Noor' }],
+  aggregateZone: 'Asia/Kuwait', asOf: '2027-01-01T06:00:00Z' }
+
+test.each(['en', 'ar'] as const)('personal page preserves local times, states and privacy in %s', async locale => {
+  global.fetch = jest.fn().mockResolvedValueOnce(reply({ personalRoster: true }))
+    .mockResolvedValueOnce(reply(data))
+  mount(<Page />, locale)
+  await screen.findByText('Night')
+  expect(fetch).toHaveBeenLastCalledWith(expect.stringMatching(/^\/api\/my\/attendance\/results\?from=/), expect.anything())
+  const text = document.body.textContent
+  for (const value of ['31', '2027', '05:52', 'Asia/Dubai', '472', 'UTC+04:00',
+    ...(locale === 'ar' ? ['تصحيح', 'يدوي', 'الموقع'] : ['Corrected', 'Manual', 'Location checked'])]) {
+    expect(text).toContain(value)
+  }
+  expect(text).not.toMatch(/private|recorder|Noor/)
+})
+
+test('the results screen explains the day limit in Arabic', async () => {
+  global.fetch = jest.fn().mockResolvedValue(reply({ code: 'ROSTER_DAY_LIMIT' }, 400))
+  mount(<AttendanceResults manager={false} />, 'ar')
+  expect(await screen.findByRole('alert')).toHaveTextContent('اختر فترة لا تتجاوز 366 يومًا.')
+})
+
+test('manager sees the aggregate zone, provisional and review states, paging and denial clear previous results', async () => {
+  const states = ['incomplete', 'in_progress', 'upcoming', 'missing', 'review', 'without_shift']
+  global.fetch = jest.fn().mockResolvedValueOnce(reply({ ...data, nextCursor: 'page2',
+    rows: states.map(state => ({ ...row, id: state, state, workedMinutes: null, earlyMinutes: null, lateMinutes: null })) }))
+    .mockResolvedValueOnce(reply({}, 403))
+  mount(<AttendanceResults manager />)
+  await screen.findByText(/Asia\/Kuwait/)
+  for (const label of ['Noor', 'Incomplete', 'In progress', 'Upcoming', 'Missing attendance', 'Needs review', 'Without shift']) {
+    expect(document.body.textContent).toContain(label)
+  }
+  expect(createAgent().snapshot().map(part => part.label)).toContain('Next page')
+  fireEvent.click(screen.getByRole('button', { name: 'Next page' }))
+  await waitFor(() => expect(document.body.textContent).not.toContain('Noor'))
+  expect(fetch).toHaveBeenLastCalledWith(expect.stringContaining('cursor=page2'), expect.anything())
+  expect(await screen.findByRole('alert')).toBeTruthy()
+})
+
+test('manager narrows by branch and employee, then switches to an unfiltered personal view', async () => {
+  global.fetch = jest.fn().mockResolvedValueOnce(reply({ management: true, personalRoster: true }))
+    .mockImplementation(async () => reply(data))
+  mount(<Page />)
+  fireEvent.click(await screen.findByRole('button', { name: /Shop/ }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Noor' }))
+  await waitFor(() => expect(fetch).toHaveBeenLastCalledWith(
+    expect.stringMatching(/^\/api\/attendance\/results\?.*branchId=shop&userId=staff$/), expect.anything()))
+  fireEvent.click(screen.getByRole('button', { name: 'My attendance results' }))
+  await screen.findByText('Night')
+  expect(fetch).toHaveBeenLastCalledWith(expect.stringMatching(/^\/api\/my\/attendance\/results\?from=[\d-]+&to=[\d-]+$/),
+    expect.anything())
+  expect(document.body.textContent).not.toContain('Noor')
+})

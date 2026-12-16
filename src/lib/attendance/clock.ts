@@ -1,3 +1,4 @@
+import { lockAttendancePeriods, manualPeriodProtected } from './period-protection'
 import { NextResponse } from 'next/server'
 import { and, eq, gt, isNull, lte } from 'drizzle-orm'
 import { loadBranchScope, type BranchScope } from '@/lib/branches/scope'
@@ -7,7 +8,7 @@ import { hashRequest, runIdempotentWrite } from '@/lib/idempotency/server'
 import type { ClockInput, CorrectionInput } from '@/lib/validation/schemas/attendance'
 import { logActivityTx } from '@/lib/utils/activity-log'
 import { refuse, resolveActor, type Identity } from './access'
-import { branchFields, eligibleBranches, openInterval } from './history'
+import { branchFields, eligibleBranches, laterWork, openInterval } from './history'
 import { failure } from './http'
 import { validatePunch, type Evidence } from './punch-policy'
 
@@ -24,7 +25,8 @@ export function calendar({ occurredAt, timeZone }: Pick<Evidence, 'occurredAt' |
   return { localDate, localTime, timeZone, offsetMinutes }
 }
 
-async function transition(tx: TenantDb, tenantId: string, recordedBy: string, input: ClockInput | CorrectionInput, evidence: Evidence) {
+export async function transition(tx: TenantDb, tenantId: string, recordedBy: string, input: ClockInput | CorrectionInput,
+  evidence: Evidence, past?: { attendanceId: string; endpointId: string }) {
   const manual = 'employeeUserId' in input
   const userId = manual ? input.employeeUserId : recordedBy
   const { branchId, action } = input
@@ -52,9 +54,21 @@ async function transition(tx: TenantDb, tenantId: string, recordedBy: string, in
   if (later) return failure(refuse('INVALID_CHRONOLOGY', 409))
 
   const local = calendar(evidence)
+  if (manual) {
+    const start = input.action === 'clock_out' ? open : undefined
+    if (await manualPeriodProtected(tx, tenantId, userId, branchId,
+      start?.clockInAt ?? occurredAt, occurredAt, start?.clockInLocalDate ?? local.localDate, local.localDate)) {
+      return failure(refuse('PERIOD_PROTECTED', 409))
+    }
+  }
+  // Preserve the payroll refusal for a protected manual exit. An open interval
+  // must also be free of intervening completed work across both stores.
+  if (await laterWork(tx, tenantId, userId, open?.clockInAt ?? occurredAt)) {
+    return failure(refuse('INVALID_CHRONOLOGY', 409))
+  }
   const [record] = input.action === 'clock_in'
     ? await tx.insert(records).values({
-      tenantId, userId, branchId, clockInAt: occurredAt, clockInTimezone: local.timeZone,
+      id: past?.attendanceId, tenantId, userId, branchId, clockInAt: occurredAt, clockInTimezone: local.timeZone,
       clockInLocalDate: local.localDate, clockInLocalTime: local.localTime, clockInOffsetMinutes: local.offsetMinutes,
     }).onConflictDoNothing().returning({ id: records.id })
     : await tx.update(records).set({
@@ -65,10 +79,12 @@ async function transition(tx: TenantDb, tenantId: string, recordedBy: string, in
       .returning({ id: records.id })
   if (!record) return failure(refuse(action === 'clock_in' ? 'ALREADY_CLOCKED_IN' : 'ATTENDANCE_CHANGED', 409))
   const [consumed] = await tx.insert(endpoints).values({
-    tenantId, userId, branchId, attendanceId: record.id, action, occurredAt, recordedAt, source: manual ? 'manual' : 'qr', recordedBy,
+    id: past?.endpointId, tenantId, userId, branchId, attendanceId: record.id, action, occurredAt, recordedAt, source: manual ? 'manual' : 'qr', recordedBy,
     reason: manual ? input.reason : null, windowStart, windowEnd, windowSeconds, signingKeyId, tokenVersion,
+    areaVersion: evidence.areaVersion,
   }).onConflictDoNothing().returning({ id: endpoints.id })
   if (!consumed) return failure(refuse('WINDOW_ALREADY_USED', 409))
+  if (manual && past) return NextResponse.json({ id: record.id })
   if (manual) {
     await logActivityTx(tx, {
       tenantId, userId: recordedBy, action: action === 'clock_in' ? 'create' : 'update',
@@ -85,8 +101,9 @@ async function transition(tx: TenantDb, tenantId: string, recordedBy: string, in
 }
 
 export async function clock(session: TenantSessionContext, actor: Identity,
-  scope: BranchScope, input: ClockInput | CorrectionInput, key: string | null) {
+  scope: BranchScope, request: ClockInput | CorrectionInput, key: string | null) {
   const { tenantId } = session.user
+  const { reading, ...input } = 'employeeUserId' in request ? { ...request, reading: undefined } : request
   const { action, branchId } = input
   const manual = 'employeeUserId' in input
   if (manual && !key) return failure(refuse('INVALID_IDEMPOTENCY_KEY', 400))
@@ -99,6 +116,7 @@ export async function clock(session: TenantSessionContext, actor: Identity,
   const admitted = await validatePunch({ ...intent, stage: 'admit' })
   if (!admitted.ok) return failure(admitted)
   return withTenantTransaction(session, async tx => {
+    if (manual) await lockAttendancePeriods(tx, tenantId)
     const access = await validatePunch({ ...intent, tx, stage: 'authorize' })
     if (!access.ok) return failure(access)
     const current = await resolveActor(tx, session)
@@ -113,9 +131,13 @@ export async function clock(session: TenantSessionContext, actor: Identity,
     } : null
     const response = await runIdempotentWrite(tx, reservation, async () => {
       let evidence: Evidence | undefined
-      const check = await validatePunch({ ...intent, tx, stage: 'write', onVerified: value => { evidence = value } })
+      const write = { tx, stage: 'write' as const, onVerified: (value: Evidence) => { evidence = value } }
+      const check = await validatePunch(intent.source === 'qr'
+        ? { ...intent, ...write, reading } : { ...intent, ...write })
       if (!check.ok) return failure(check)
-      if (!evidence) return failure(refuse('CLOCK_UNAVAILABLE', 503))
+      if (!evidence || (!manual && !(evidence.areaVersion && evidence.areaVersion > 0))) {
+        return failure(refuse('CLOCK_UNAVAILABLE', 503))
+      }
       return transition(tx, tenantId, actor.id, input, evidence)
     }, {
       scope, operationBranch: () => branchId,

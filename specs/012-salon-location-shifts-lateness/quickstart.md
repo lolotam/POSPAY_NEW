@@ -1,19 +1,48 @@
-# Quickstart and Verification: Salon 4.8 — Attendance Location, Shifts and Lateness
+# Quickstart and Verification: Station 4.8 — Attendance Location, Shifts and Lateness
 
-**Purpose** — Future implementation evidence for [spec.md](spec.md). No implementation or passing run is claimed. Use [data-model.md](data-model.md) and [plan.md](plan.md) for the schema and access matrix.
+**Purpose** — Reproduction steps and scoped verification evidence for [spec.md](spec.md). Use [data-model.md](data-model.md) and [plan.md](plan.md) for the schema and access matrix.
+
+## Phase 7 local verification
+
+Batch 6 on 2026-12-16 used synthetic tenant data, PGlite and Jest with explicit paths and `--maxWorkers=1`. Each suite counts once, using its final result after changes.
+
+| Check | Local evidence | Outstanding |
+|---|---|---|
+| T056 and T009 | 87 cases passed across the five T009 suites. Verified all six business types, independent grants, disabled activity and tenant, revocation and company switch. The dashboard and both shells use the existing lazy navigation request. | Browser measurements below |
+| T057 | 1,140 tests passed in 138 distinct suites, including 376 tests in 60 attendance suites and 42 tests in 12 billing deletion, offline and account-company suites. These groups overlap. Both deletion paths passed the normal-trigger and rollback cases. All 38 test files named by 26 checked tasks passed. No load-only rerun. | The owner runs the four PostgreSQL suites for period, clock, roster and historical correction races. |
+| T058 | All 71 attendance component cases passed across 14 suites. Arabic and English key sets match for 209 attendance messages, 233 navigation labels and 1,235 settings messages. | No browser, device timing or manager trials in this run. |
+| T059 | One new migration. Journal 172 at `1797326924155` precedes 173 at `1797370846366`. Linked snapshots, no applied-file changes or SQL transaction wrapper. All 27 CHECK names and predicates match the schema and snapshot, including the correction kind set. No enum changes. | None for local schema parity |
+| T060 | Scoped TypeScript and ESLint passed on 12 changed TS/TSX files. `npm run db:generate` reported “No schema changes, nothing to migrate”. `npm run validate:migrations` passed for 174 files from 0000 to 0173. | Full gates in CI, independent review and PM merge checks |
+
+**Role and scope checks.** No new writes, row locks or grants in this batch. The grant inventory covers six 0173 tables and four inherited tables. The upgrade preserves existing table and column grants. The new `area_version` column is insertable and cannot be updated by `app_user`. New `SET ROLE app_user` cases run the actual navigation and results handlers. A recorder without an employee profile sees only past corrections. A scoped result page excludes hidden time, employees and next-page signals. The existing application-role suites exercise policy, direct grants, area saves, QR, manual entry, roster, past corrections and payroll coordination.
+
+**Acceptance limits and findings.** SC-001–010 remain subject to the trials below. No measured viewport combinations (0 of 8), touch dimensions, overflow or column retention are claimed. Jest caught missing links in both languages and missing current-page semantics in the legacy sidebar. Both passed after the fixes. The 4.7 Playwright recovery case in `e2e/tests/attendance/salon-qr-attendance.spec.ts` still lacks a location fixture and expects identical bodies. It needs a single synthetic fix on the initial send and the same intent and key without a reading on retry. Jest excludes that browser suite. The inherited 100 QR and 50 mixed stress cases in `clock-concurrency.pg.test.ts` accept either winner. Do not count them as deterministic interleaving evidence for SC-007.
+
+## Integration evidence
+
+Source review on 2026-12-16 for T001. These are the 4.7 behaviours to preserve. The [owner decision of 2026-12-16](spec.md) covers all business types in 4.8.
+
+- `drizzle/0170_salon_qr_attendance.sql` and `src/lib/db/schema.ts` match the [baseline columns and keys](data-model.md#shipped-47-tables). The local `drizzle/meta/_journal.json` ends at `0171_offline_pos_devices`. Provisional `drizzle/0173_salon_attendance_controls.sql` follows the actual 0172 entry and snapshot.
+- Under `src/app/api/attendance/` the `clock` and `manager-correction` POST handlers call `clock()`. Only the latter requires a key. Its GET uses `correctionOptions`. `display-token` issues an `AQ1` challenge with purpose `'attendance'`. `settings` GET/PUT handles rotation. Under `src/app/api/my/attendance/` the two GET handlers serve `personalStatus` and `attendanceNavigation`.
+- In `src/lib/attendance/` the `validatePunch(ctx)` stages call `admitAttendance`, `authorizeAttendance`, `hasRecordedEndpoint` on replay and `validateWindow` or `coordinateWindow` for a new action. Verify [lock order](data-model.md#atomic-transitions-and-derived-results) and the [QR write delta](contracts/clock.md#single-punch-policy). `isAttendanceEnabledFor` currently admits all activity types. The 4.7 `attendance-access.pglite.test.ts` and `attendance-navigation.pglite.test.ts` exercise all six business types.
+- Reuse `attendanceFixture` and `setTime` from `src/lib/attendance/test-support/fixtures.ts`, `challenge` and `scan` from `src/lib/attendance/test-support/routes.ts`. Both existing tenants are mixed with a retail company label. Extend fixtures for the additional cases below. The existing `clock.pglite.test.ts` exercises rollback at insert, closure, consumption and receipt completion.
 
 ## 1. Independent environment
 
-1. On the assigned implementation branch confirm 011 clock, window, settings, history and manager contracts are present. Check package versions, installed Next.js guides and the local ui-sdk instructions before implementation. No production data, credentials, shared databases or outbound messages.
-2. Build an isolated PGlite instance using `src/lib/db/test-support/replay-migrations.ts`. Replay from empty and from the immediately preceding schema with existing history. Use the real application role and tenant context. Control the database recording clock in test fixtures. Never expose a production clock override.
+1. Recheck the baseline if the implementation branch changes. Check package versions, installed Next.js guides and the local ui-sdk instructions before implementation. No production data, credentials, shared databases or outbound messages.
+2. Build an isolated PGlite instance using `src/lib/db/test-support/replay-migrations.ts`. Replay from empty, then use `createMigratedPglite` with `until` set to the actual 0172 tag. Seed legacy QR, manual rows and 011 receipts before `applyPendingMigrations`. Verify 16 consumption columns before and 17 after, with unchanged historical rows and null `area_version`. Use the real application role and tenant context. Control the database recording clock in test fixtures. Never expose a production clock override.
 3. Write tests before each behaviour. Capture the expected failure and then run the targeted suites. For example after adding the suites run `npx jest --ci --runInBand src/lib/attendance/__tests__ src/lib/db/__tests__/attendance-controls-migration.pglite.test.ts`. Run API, UI and deletion suites separately before the full gates.
 4. Exercise persistence, retries and rollback on PGlite. For a real blocking race that PGlite cannot reproduce use only a local disposable PostgreSQL database and `*.pg.test.ts`. Follow `src/lib/pos/__tests__/shift-cash-concurrency.pg.test.ts`. Hold transaction A after locks, start B, demonstrate waiting, then commit or abort A and verify B against a fresh read. Reverse order and destroy only the test database.
 
 ## 2. Fixtures and isolation
 
-Create active mixed tenant A with salon Kuwait K, Dubai D and a retail branch R, plus salon tenant B. Include inactive branch and activity, owner, company manager, HR, K-only and activity-scoped actors, a person with no grants, an active employee E eligible at K and D, a second employee, an inactive profile, a local-only user and a revoked membership. Include a user with a 4.13 document and no active profile. No real identities or positions.
+Create active mixed tenant A with Kuwait K, Dubai D, retail R and restaurant P. Include an employee and manager scoped to P. Use tenant B with a separate restaurant branch for isolation. Include inactive branch and activity, owner, company manager, HR, K-only and activity-scoped actors, a person with no grants, an active employee E eligible at K and D, a second employee, an inactive profile, a local-only user and a revoked membership. Include a user with a 4.13 document and no active profile. No real identities or positions.
 
-Exercise every method as intended actor, missing session, wrong tenant, hidden branch, foreign ID, disabled HR where required, ambiguous or inactive membership and after grant revocation. Try personal subject substitution, mixed branch references, list totals, cursor reuse and retained success. Expect no foreign details, audit or mutation. Check active salon in mixed A succeeds and retail R fails even under a salon company label. Verify missing tenant context and cross-tenant composite keys directly under RLS. Keep existing permissions, staff file and POS behaviour unchanged.
+Exercise every method as intended actor, missing session, wrong tenant, hidden branch, foreign ID, disabled HR where required, ambiguous or inactive membership and after grant revocation. Try personal subject substitution, mixed branch references, list totals, cursor reuse and retained success. Expect no foreign details, audit or mutation. Verify eligible users succeed at K, D, R and P regardless of the company label. Deny an out-of-scope user. Verify missing tenant context and cross-tenant composite keys directly under RLS. Keep existing permissions, staff file and POS behaviour unchanged.
+
+**Restaurant gate and navigation · T007a, T009.** Exercise `isAttendanceEnabledFor` with tenant A and P's verified parent activity. Use a test-only gate override for denial since the shipped helper currently returns true. Disable P alone and verify R remains eligible, P disappears from branch choices and direct access to P fails. Disable the tenant and verify no attendance links or access. Keep database and permission checks real.
+
+For a restaurant user, verify no navigation request before HR or the dashboard attendance panel becomes visible. Open it and inspect `GET /api/my/attendance/navigation`. Confirm the employee sees personal roster/results and the manager sees authorised settings and management views. Check a separate past-correction grant, denial on revocation, and no stale links after a company switch.
 
 Check branch overrides tenant, invalid branch falls back to a valid tenant, both invalid use Asia/Kuwait. At 2026-12-13T20:30:00Z Kuwait is 13 December and Dubai is 14 December. Change device time and display preferences. Original local evidence and arithmetic must stay fixed.
 
@@ -36,6 +65,12 @@ For each action issue a valid K challenge in an established window. Seed the exp
 Run at least 30 adverse/boundary attempts and 20 eligible trials **per action**. Record elapsed time from scan initiation. Require ≥19/20 within 15 seconds per action. Check camera fallback and display. No prompt on display, history or replay. Inspect redacted test logs, stored responses, cache, URLs, analytics, audits and consumptions for absence of employee coordinates or distance. Old QR rows remain unchecked and manual stays manual.
 
 Drop a successful response. Replay the same 011 key and token without location after expiry. Expect original success once. Change expected ID or token and expect 422. Refresh after losing volatile token. Check the next 011 window and independent rate limits. Use distinct fixture actors or advance test time between runs.
+
+Exercise keyed and unkeyed fresh checks. Compare the keyed request hash to the original reading-free 011 input. Inspect `pending` after an ambiguous network failure. A retry carries the same key, intent and token only. With no committed receipt the missing reading must fail at every enabled branch. Revoke scope before replay and verify no receipt escapes. Race first area creation and replacement against both actions. Hold each lock through a window boundary and verify the waiting scan uses post-lock database time and the committed version or refuses without consuming.
+
+### Restaurant punch
+
+T027 covers this flow. Configure P with a synthetic area and issue its signed challenge. Refuse an outside reading without opening a record or consuming the window. Submit an in-area Clock In with a fresh key. Verify one open `attendance_records` row and one QR consumption with the current positive `area_version`. Replay without location, then disable P and reject the same replay. Re-enable P and close that ID with a fresh fix in a later window. Verify no change in tenant B.
 
 ## 4. Publication · US2 · SC-004
 

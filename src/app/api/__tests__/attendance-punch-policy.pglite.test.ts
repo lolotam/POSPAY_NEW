@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { interval, signingFixture } from '@/lib/attendance/test-support/fixtures'
 import { signToken } from '@/lib/attendance/token'
 import { validatePunch } from '@/lib/attendance/punch-policy'
+import { reading } from '@/lib/attendance/test-support/attendance-controls'
 import { authWithCompany } from '@/lib/auth'
 jest.mock('server-only', () => ({}), { virtual: true })
 
@@ -49,16 +50,23 @@ test.each([
     const expectedAttendanceId = action === 'clock_out' ? await interval(f.pg,c):undefined
     const start = Date.parse('2026-12-12T20:05:00Z') / 1000
     const payload = manual ? { employeeUserId:subjectId,reason:'Forgot to scan' } : {
+      reading: reading(),
       token:signToken({ tenantId:c.tenantId,branchId,windowStart:start,windowEnd:start+30,windowSeconds:30 }),
     }
     const before = await snapshot()
     const refusal = { ok:false as const,code:'BRANCH_FORBIDDEN',status:403 }
-    jest.mocked(validatePunch).mockReset().mockResolvedValue(refusal)
+    jest.mocked(validatePunch).mockReset().mockResolvedValueOnce({ ok: true }).mockResolvedValueOnce({ ok: true })
+      .mockResolvedValue(refusal)
     const response = await POST(new NextRequest('https://example.test/api/attendance/' + path,{
       method:'POST',headers:{ 'Content-Type':'application/json','Idempotency-Key':randomUUID() },
       body:JSON.stringify({ action,branchId,expectedAttendanceId,...payload }),
     }))
     expect(validatePunch).toHaveBeenCalledWith(expect.objectContaining({ actorId,subjectId,branchId,action,source }))
+    const calls = jest.mocked(validatePunch).mock.calls.map(([ctx]) => ctx)
+    expect(calls.map(ctx => ctx.stage)).toEqual(['admit', 'authorize', 'write'])
+    expect(calls.filter(ctx => 'reading' in ctx)).toEqual(manual ? [] : [
+      expect.objectContaining({ source, action, stage: 'write', reading: reading() }),
+    ])
     expect(response.status).toBe(refusal.status)
     expect(await response.json()).toMatchObject({ code:refusal.code })
     expect(await snapshot()).toEqual(before)
