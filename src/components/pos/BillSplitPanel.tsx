@@ -260,13 +260,13 @@ function PartPayment({bill,part,currency,write,orders}:{orders:boolean;bill:Bill
     (terminal&&(!terminalId.trim()||!businessDate))||(method==='gift_card'&&!giftCardId.trim())
   const submit=()=>{
     if(invalid||!paid.ok||!extra.ok||!advance.ok)return
-    if(!part.saleId&&unfinished&&bill.customerId)payments.push({method:'credit',amount:remainder})
+    const legs=!part.saleId&&unfinished&&bill.customerId?[...payments,{method:'credit',amount:remainder}]:payments
     if(needsTerminal)return write('/api/restaurant-orders/'+bill.id+'/split',{
       action:'protect_payment',attemptKey:crypto.randomUUID(),currency,allocationDigest:split.allocationDigest,
       ...(part.saleId?{operation:'later_collection',saleId:part.saleId,expectedOutstanding:part.outstanding}:
         {operation:orders&&bill.status==='closed'?'orders_settlement':'pos_settlement',restaurantBillPartId:part.id,allocatedTotal:part.total,expectedUpdatedAt:bill.updatedAt}),
       total:part.saleId?paid.value:due,additionalTipAmount:extra.value,loyaltyPointsRedeemed:Number(points),
-      creditAmount:advance.value,payments})
+      creditAmount:advance.value,payments:legs})
     if(part.saleId)return write('/api/sales/'+part.saleId+'/payments',{amount:paid.value,creditAmount:advance.value,
       method:compareMoney(paid.value,'0',currency)>0?method:undefined,expectedOutstanding:part.outstanding})
     const cartItems=part.lines.map(l=>{
@@ -278,7 +278,7 @@ function PartPayment({bill,part,currency,write,orders}:{orders:boolean;bill:Bill
     return write('/api/sales',{restaurantOrderId:bill.id,expectedUpdatedAt:bill.updatedAt,orderType:bill.orderType,
       allocationDigest:split.allocationDigest,restaurantBillPartId:part.id,cartItems,customerId:bill.customerId??undefined,
       subtotal:part.subtotal,discount:part.discountAmount,tax:part.taxAmount,total:due,confirmZero:zeroInvoice||undefined,loyaltyPointsRedeemed:Number(points)||undefined,
-      tipAmount:part.tipAmount,additionalTipAmount:extra.value,creditAmount:advance.value,payments:payments.length?payments:undefined})
+      tipAmount:part.tipAmount,additionalTipAmount:extra.value,creditAmount:advance.value,payments:legs.length?legs:undefined})
   }
   return <div className="flex flex-wrap items-center gap-2">
     {legs.map((l,index)=><div className="w-full" key={index}>{t(l.method)} <bdi>{l.amount}</bdi>
