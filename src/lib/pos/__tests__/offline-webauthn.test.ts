@@ -43,11 +43,11 @@ it.each([
   jest.mocked(locked).mockResolvedValue(device as Awaited<ReturnType<typeof locked>>)
   const credential = {
     id: 'binding', credentialId, publicKey, origin, rpId,
-    version: 1, signCount: 1n, userHandle: 'dXNlcg',
+    version: 1, signCount: BigInt(1), userHandle: 'dXNlcg',
   }
   const set = jest.fn().mockReturnValue({
     where: jest.fn().mockReturnValue({
-      returning: jest.fn().mockResolvedValue([{ ...credential, signCount: 2n }]),
+      returning: jest.fn().mockResolvedValue([{ ...credential, signCount: BigInt(2) }]),
     }),
   })
   const db = {
@@ -84,9 +84,9 @@ it.each([
   expect(response.status).toBe(status)
   if (status === 403) {
     expect(await response.json()).toEqual({ error: 'CREDENTIAL_BINDING_INVALID' })
-    expect(set).not.toHaveBeenCalledWith({ signCount: 2n })
+    expect(set).not.toHaveBeenCalledWith({ signCount: BigInt(2) })
     return
   }
-  expect(set).toHaveBeenCalledWith({ signCount: 2n })
+  expect(set).toHaveBeenCalledWith({ signCount: BigInt(2) })
   expect(await response.json()).toMatchObject({ credentialVersion: 1, descriptor: 'signed-descriptor' })
 })
