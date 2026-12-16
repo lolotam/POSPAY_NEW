@@ -37,6 +37,10 @@ export function LateSales({entries}:{entries?:LateSale[]}){
   return <>{Array.from(byOpening,([key,rows])=><OpeningLateSales key={key} rows={rows}/>)}</>
 }
 
+const TENDER_LABELS=['cash','card','knet','credit'] as const
+type TenderLabel=typeof TENDER_LABELS[number]
+const isTenderLabel=(tender:string):tender is TenderLabel=>(TENDER_LABELS as readonly string[]).includes(tender)
+
 function OpeningLateSales({rows}:{rows:LateSale[]}){
   const t=useTranslations('pos.lateSales')
   const {slug}=useParams<{slug:string}>()
@@ -52,7 +56,7 @@ function OpeningLateSales({rows}:{rows:LateSale[]}){
     <p>{t('opening')} <bdi>{openingEntryId}</bdi></p>
     {rows.map(row=><div key={row.saleId} className="border-t py-1">
       <a className="inline-flex min-h-[44px] min-w-[44px] items-center underline" href={'/c/'+slug+'/sales/'+row.saleId}><bdi>{row.invoiceNo}</bdi></a>
-      {' '}<bdi>{row.offlineReceiptNo}</bdi> · {row.tender&&row.tender!=='cash'?t(row.tender):t('cash')} <bdi>{row.amount} {currency}</bdi>
+      {' '}<bdi>{row.offlineReceiptNo}</bdi> · {!row.tender?t('cash'):isTenderLabel(row.tender)?t(row.tender):<bdi>{row.tender}</bdi>} <bdi>{row.amount} {currency}</bdi>
       <p>{t('counted')} <bdi>{row.cashAlreadyCounted}</bdi> · {t('separate')} <bdi>{row.cashReceivedSeparately}</bdi></p>
       {row.terminalReference&&<p>{t('terminal')} <bdi>{row.terminalReference}</bdi></p>}
       {row.capturedAt&&<p>{t('captured')} <bdi>{row.capturedAt}</bdi></p>}
