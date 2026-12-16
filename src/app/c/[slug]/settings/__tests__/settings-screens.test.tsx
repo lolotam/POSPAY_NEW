@@ -248,6 +248,26 @@ describe('the live administration screens of the settings', () => {
     },
   )
 
+  // LOYALTY-SETTINGS-390: the 720px tiers table scrolls inside its own box with
+  // a smaller font, and nothing above it can be stretched by the table.
+  it.each(['en', 'ar'] as const)('keeps the loyalty tiers table inside its own scroll box in %s', async (locale) => {
+    renderWithIntl(<LoyaltyPage />, { locale })
+    await screen.findByDisplayValue('Loyalty Rewards')
+    const table = screen.getAllByRole('table')[0]
+    const box = table.closest('[role="region"]') as HTMLElement
+    expect(box.className).toContain('overflow-x-auto')
+    expect(box.className).toContain('max-w-full')
+    expect(table.className).toContain('min-w-[720px]')
+    expect(table.className).toContain('text-[11px]')
+    // Every ancestor up to the page root may shrink, so the box and not the page scrolls.
+    let node: HTMLElement | null = box.parentElement
+    const root = table.closest('.max-w-4xl') as HTMLElement
+    while (node && node !== root.parentElement) {
+      expect(node === root || node.className.includes('min-w-0') || node.className.includes('w-full')).toBe(true)
+      node = node.parentElement
+    }
+  })
+
   it('shows the module access screen in Arabic', async () => {
     renderWithIntl(<ModuleAccessPage />, { locale: 'ar' })
 
