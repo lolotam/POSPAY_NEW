@@ -25,13 +25,15 @@ export function OfflineQueue({actions,locale,retry,refreshFailed}:{actions:Item[
  const [busy,setBusy]=useState(false)
  const {operation,state,reason}=offlineLabels(locale)
  const outstanding=waiting(actions)
+ const visible=[...outstanding,...actions.filter(a=>a.state==='resolved'&&
+   (a.reason==='HANDOFF_SUPERSEDED'||a.reason==='PARENT_REJECTED'))]
  return <section data-testid="offline-queue">
    <OfflineStatus locale={locale} actions={actions}/>
    {refreshFailed&&<p role="alert">{t.failed}</p>}
-   {outstanding.length>0&&<div className="overflow-x-auto">
+   {visible.length>0&&<div className="overflow-x-auto">
      <table className="w-full table-fixed break-words text-xs md:text-sm"><thead><tr>
        <th>{t.bill}</th><th>{t.time}</th><th>{t.state}</th><th>{t.reason}</th>
-     </tr></thead><tbody>{outstanding.map(row=><tr key={row.actionId}>
+     </tr></thead><tbody>{visible.map(row=><tr key={row.actionId}>
        <td>{row.operation&&<div>{operation(row.operation)}</div>}<small><bdi title={row.clientOrderId}>{shortRef(row.clientOrderId)}</bdi></small></td><td><bdi>{dateTime(row.capturedAt)}</bdi></td>
        <td>{row.operation==='payment.verify'?<bdi title={row.actionId}>
           {(locale==='ar'?arPrint:enPrint).offlineTerminal} {shortRef(row.actionId)} {row.capture?.reference} {row.capture?.amount??paymentField(row.body,'amount')} {row.capture?.currency??paymentField(row.body,'currency')}

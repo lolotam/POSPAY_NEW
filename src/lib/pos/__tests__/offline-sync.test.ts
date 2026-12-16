@@ -10,7 +10,39 @@ it('retains unknown results through 20 interruptions and backs off without dupli
  expect(retryDelay(2,70,0)).toBe(70000)
 })
 
-import {pendingBatch} from '../offline/sync'
+import {pendingBatch,supersededKitchen} from '../offline/sync'
+
+function kitchenChain(state:string){
+ return [
+   {actionId:'send',operation:'kitchen.send',body:{batchId:'B'},state,dependsOn:[]},
+   {actionId:'report',operation:'kitchen.handoff',body:{batchId:'B'},state:'queued',
+     dependsOn:['send'],idempotencyKey:'original'}
+ ] as Parameters<typeof pendingBatch>[0]
+}
+
+it('replays the original handoff after acceptance of the batch',()=>{
+ const rows=kitchenChain('confirmed')
+ expect(supersededKitchen(rows)).toEqual([])
+ expect(pendingBatch(rows)).toEqual([{actionId:'report',operation:'kitchen.handoff',
+   body:{batchId:'B'},dependsOn:['send'],idempotencyKey:'original'}])
+})
+
+it.each(['queued','conflict','blocked'])('holds the handoff while the send is %s',state=>{
+ const rows=kitchenChain(state)
+ expect(supersededKitchen(rows)).toEqual([])
+ expect(pendingBatch(rows).map(a=>a.actionId)).not.toContain('report')
+})
+
+it('supersedes local kitchen descendants of a rejected line in sequence',()=>{
+ const rows=kitchenChain('queued')
+ rows[0].dependsOn=['line']
+ rows.unshift({...rows[0],actionId:'line',operation:'line.add',state:'resolved',dependsOn:[]})
+ expect(supersededKitchen(rows)).toEqual([
+   {actionId:'send',outcome:'resolved',reason:'PARENT_REJECTED'},
+   {actionId:'report',outcome:'resolved',reason:'HANDOFF_SUPERSEDED'}
+ ])
+ expect(pendingBatch(rows)).toEqual([])
+})
 it('blocks descendants only, preserving original IDs after lost replies',()=>{
  const rows=[{actionId:'a',state:'conflict',dependsOn:[]},{actionId:'b',state:'queued',dependsOn:['a']},
  {actionId:'c',state:'uploading',dependsOn:[]}]

@@ -54,6 +54,7 @@ function labels(locale: 'ar' | 'en') {
       case 'Table unavailable':
       case 'TABLE_UNAVAILABLE': return t('table')
       case 'PARENT_REJECTED': return t('parent')
+      case 'HANDOFF_SUPERSEDED': return t('handoffSuperseded')
       case 'INSUFFICIENT_STOCK': return t('stock')
       case 'PAYMENT_VERIFICATION_PENDING': return t('payment')
       default: return creditError(value) ?? t('review')

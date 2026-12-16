@@ -3,6 +3,14 @@ import {OfflineQueue} from '../OfflineQueue'
 import {renderWithIntl} from '@/test-utils/intl'
 
 for(const locale of ['ar','en'] as const){
+ it('shows a superseded handoff without counting it or offering retry in '+locale,()=>{
+   const actions=[{actionId:'report',clientOrderId:'bill',state:'resolved',operation:'kitchen.handoff',
+     capturedAt:'2026-12-11T00:00:00Z',reason:'HANDOFF_SUPERSEDED'}]
+   renderWithIntl(<OfflineQueue locale={locale} actions={actions} retry={jest.fn()}/>,{locale})
+   expect(screen.getByText(locale==='ar'?'عمليات منتظرة 0':'Waiting actions 0')).toBeVisible()
+   expect(screen.getByText(locale==='ar'?'أُلغي تسجيل التسليم لرفض عملية سابقة':'Handoff cancelled because an earlier action was rejected')).toBeVisible()
+   expect(screen.queryByRole('button')).toBeNull()
+ })
  it('labels queued operations and unknown conflicts in '+locale,()=>{
    const actions=[{actionId:'a',clientOrderId:'12345678-long-order',state:'conflict',
      capturedAt:'2026-12-11T00:00:00Z',operation:'line.add',reason:'FUTURE_CODE'}]

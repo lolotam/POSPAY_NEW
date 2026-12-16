@@ -1,10 +1,10 @@
 /** @jest-environment node */
 import 'fake-indexeddb/auto'
-import {syncOnce} from '../offline/sync'
+import {record,syncOnce} from '../offline/sync'
 import { openStore } from '../offline/store'
 import { createVault,installationKey,personalKey,partitionKey } from '../offline/crypto'
-import { accept,restore,sealCommand } from '../offline/queue'
-it('commits the original bill, sequence, encrypted action and recovery proof together across tabs and restarts',async()=>{
+import { accept,restore,sealCommand,submitPortions } from '../offline/queue'
+async function setupQueue(){
  const id=()=>crypto.randomUUID()
  const scope={tenantId:id(),userId:id(),branchId:id(),activityId:id(),posProfileId:id(),deviceId:id()}
  const db=await openStore(),installationId=id(),snapshotId=id()
@@ -17,6 +17,37 @@ it('commits the original bill, sequence, encrypted action and recovery proof tog
  tx.objectStore('installation').put({deviceId:scope.deviceId,counters:{device:0,receipt:0},revision:0},[scope.tenantId,installationId])
  tx.objectStore('authority').put({snapshotId},partitionKey(scope))
  const bill={clientOrderId:id(),localRevision:0,orderType:'takeaway' as const,items:[{id:id(),itemId:id(),quantity:1,unitPrice:'4.750'}]}
+ return {id,scope,db,q,bill,recovery}
+}
+
+it('persists the local handoff decision when only the resolved send exists on the server',async()=>{
+ const {db,q,bill,scope}=await setupQueue()
+ q.allowedActions.push('kitchen.send','kitchen.handoff')
+ const submitted=submitPortions(bill)
+ const sent=await accept(db,q,submitted.bill,'kitchen.send',submitted.batch)
+ const report=await accept(db,q,sent,'kitchen.handoff',{batchId:submitted.batch.batchId,revision:2,disposition:'handed'})
+ await record(db,q,[{actionId:sent.tail,outcome:'conflict'}])
+ const original=global.fetch
+ const local=Object.getOwnPropertyDescriptor(global,'localStorage')
+ Object.defineProperty(global,'localStorage',{configurable:true,value:{getItem:()=>JSON.stringify(partitionKey(scope))}})
+ global.fetch=jest.fn(async url=>url==='/api/auth/session'
+   ?Response.json({user:{id:scope.userId,tenantId:scope.tenantId}})
+   :Response.json({results:[{actionId:sent.tail,outcome:'resolved',reason:'PARENT_REJECTED'}]})) as typeof fetch
+ try{
+   await syncOnce(db,q,new AbortController().signal)
+   expect(global.fetch).toHaveBeenCalledTimes(2)
+   expect((await restore(db,q)).actions[1]).toMatchObject({actionId:report.tail,state:'resolved',
+     reason:'HANDOFF_SUPERSEDED',settledSnapshot:q.snapshotId})
+ }finally{
+   global.fetch=original
+   if(local)Object.defineProperty(global,'localStorage',local)
+   else Reflect.deleteProperty(global,'localStorage')
+   db.close()
+ }
+})
+
+it('commits the original bill, sequence, encrypted action and recovery proof together across tabs and restarts',async()=>{
+ const {id,scope,db,q,bill,recovery}=await setupQueue()
  const start=()=>accept(db,q,bill,'order.create',{items:bill.items,orderType:bill.orderType})
  const results=await Promise.allSettled([start(),start()])
  expect(results.filter(x=>x.status==='fulfilled')).toHaveLength(1)

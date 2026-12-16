@@ -53,6 +53,7 @@
     "table": "Table unavailable",
     "payment": "Payment awaiting verification",
     "parent": "Earlier action rejected",
+    "handoffSuperseded": "Handoff cancelled because an earlier action was rejected",
     "stock": "Insufficient stock",
     "create": "Create order",
     "update": "Update order",
