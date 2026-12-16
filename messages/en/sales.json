@@ -532,7 +532,7 @@
     "failedToDeleteCustomer": "Failed to delete customer",
     "deleteConfirmTitle": "Delete {customer}",
     "customerSingular": "customer",
-    "deleteConfirmMessage": "Delete \"{name}\"? If they have sales or other records, they are archived and their history is kept; otherwise they are removed.",
+    "deleteConfirmMessage": "Delete \"{name}\"? Customers that cannot be removed are archived instead, and their history is kept.",
     "deleteConfirmText": "Delete",
     "contactInformation": "Contact Information",
     "emailLabel": "Email",

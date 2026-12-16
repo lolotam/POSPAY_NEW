@@ -5,6 +5,7 @@ import { motion } from 'framer-motion'
 import { useTranslations } from 'next-intl'
 import { AlertCircle, FolderOpen, Users, Warehouse, Banknote, Calendar, FileText, Tag, Landmark, Info } from 'lucide-react'
 import type { SetupWizardData } from '@/lib/setup/create-seed-data'
+import { defaultCategoryKeys } from '@/lib/setup/display-labels'
 
 interface StepReviewProps {
   data: SetupWizardData
@@ -25,6 +26,10 @@ function businessTypeKeyOf(value: string): BusinessTypeKey | 'generic' {
 
 export function StepReview({ data, companyInfo }: StepReviewProps) {
   const t = useTranslations('onboarding')
+  const categoryLabel = (name: string): string => {
+    const key = defaultCategoryKeys(name).find((candidate) => t.has(candidate as never))
+    return key ? t(key as never) : name
+  }
   const [showDetails, setShowDetails] = useState<Record<string, boolean>>({})
 
   /**
@@ -124,7 +129,7 @@ export function StepReview({ data, companyInfo }: StepReviewProps) {
               <div className="flex flex-wrap gap-1.5">
                 {data.selectedCategories.map((cat) => (
                   <span key={cat} className="px-2 py-1 bg-pp-info-soft text-pp-primary text-xs rounded border border-pp-primary">
-                    {cat}
+                    {categoryLabel(cat)}
                   </span>
                 ))}
               </div>

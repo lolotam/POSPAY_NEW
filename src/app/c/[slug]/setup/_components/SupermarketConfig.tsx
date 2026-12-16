@@ -1,7 +1,7 @@
 'use client'
 
 import { supermarketCategories } from '@/lib/setup/seed-data'
-import { setupLabelKey } from '@/lib/setup/display-labels'
+import { defaultCategoryKeys } from '@/lib/setup/display-labels'
 import type { SetupWizardData } from '@/lib/setup/create-seed-data'
 import { useState, useEffect, useRef } from 'react'
 import { useTranslations } from 'next-intl'
@@ -25,8 +25,8 @@ export function SupermarketConfig({ data, onChange, suggestions, suggestionsLoad
   const t = useTranslations('onboarding')
   // The default names are stored as they are; only the words on the screen are translated.
   const categoryLabel = (name: string): string => {
-    const key = `categoryNames.${setupLabelKey(name)}`
-    return t.has(key as never) ? t(key as never) : name
+    const key = defaultCategoryKeys(name).find((candidate) => t.has(candidate as never))
+    return key ? t(key as never) : name
   }
   const [customCategory, setCustomCategory] = useState('')
 

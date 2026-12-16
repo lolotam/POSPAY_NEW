@@ -532,7 +532,7 @@
     "failedToDeleteCustomer": "تعذّر حذف العميل",
     "deleteConfirmTitle": "حذف {customer}",
     "customerSingular": "العميل",
-    "deleteConfirmMessage": "حذف \"{name}\"؟ إذا كانت لديه مبيعات أو سجلات أخرى فسيتم أرشفته مع الاحتفاظ بسجله، وإلا فسيتم حذفه.",
+    "deleteConfirmMessage": "حذف \"{name}\"؟ العملاء الذين لا يمكن حذفهم يتم أرشفتهم مع الاحتفاظ بسجلهم.",
     "deleteConfirmText": "حذف",
     "contactInformation": "معلومات الاتصال",
     "emailLabel": "البريد الإلكتروني",
