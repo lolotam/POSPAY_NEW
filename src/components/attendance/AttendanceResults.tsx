@@ -7,7 +7,7 @@ import { Input } from '@ui-sdk/react/input'
 import { useFormatting } from '@/hooks/useFormatting'
 import { attendanceLimits, isAttendanceLimit } from '@/lib/attendance/limits'
 import type { Assignment, projectResults } from '@/lib/attendance/results'
-import { branchLabel, button, primary, type Branch } from './presentation'
+import { branchLabel, button, limitKeys, primary, type AttendanceKey, type Branch } from './presentation'
 
 type Row = ReturnType<typeof projectResults>[number] & { branch: Branch; employeeName?: string }
 type Report = {
@@ -20,6 +20,9 @@ type Report = {
 }
 type Filters = { from: string; to: string; branchId?: string; userId?: string; cursor?: string }
 const choice = button + ' break-words aria-pressed:bg-teal-800 aria-pressed:text-white'
+
+/** The date filters of the roster, mapped to their keys under `staff.attendance`. */
+const dateFilters = { from: 'roster.from', to: 'roster.to' } as const satisfies Record<'from' | 'to', AttendanceKey>
 
 function LocalTime({ point }: { point: Assignment['start'] }) {
   const format = useFormatting()
@@ -122,13 +125,13 @@ export function AttendanceResults({ manager }: { manager: boolean }) {
     <h1 className="text-2xl font-semibold">{t(manager ? 'manage' : 'mine')}</h1>
     <div className="grid min-w-0 items-end gap-2 sm:grid-cols-3">
       {(['from', 'to'] as const).map(key => <label className="grid min-w-0 gap-1" key={key}>
-        {common('roster.' + key)}
-        <Input type="date" dir="ltr" className={button + ' w-full'} aria-label={common('roster.' + key)}
+        {common(dateFilters[key])}
+        <Input type="date" dir="ltr" className={button + ' w-full'} aria-label={common(dateFilters[key])}
           value={filters[key]} onValueChange={value => change({ [key]: value })} />
       </label>)}
       <Button className={primary} onClick={() => change({})}>{t('refresh')}</Button>
     </div>
-    {error && <p role="alert">{isAttendanceLimit(error) ? common('limits.' + error, { limit: attendanceLimits[error] })
+    {error && <p role="alert">{isAttendanceLimit(error) ? common(limitKeys[error], { limit: attendanceLimits[error] })
       : error === 'access' ? common('access') : t(error)}</p>}
     {!report && !error && <p role="status">{common('loading')}</p>}
     {(report || filters.branchId) && <div className="flex flex-wrap gap-2">

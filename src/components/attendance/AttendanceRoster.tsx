@@ -7,7 +7,7 @@ import { useLocale, useTranslations } from 'next-intl'
 import { useFormatting } from '@/hooks/useFormatting'
 import { attendanceLimits, isAttendanceLimit } from '@/lib/attendance/limits'
 import type { OffsetChoice } from '@/lib/attendance/roster-time'
-import { branchLabel, button, primary, type Branch } from './presentation'
+import { branchLabel, button, limitKeys, primary, type RosterKey, type Branch } from './presentation'
 import { submission, type Submission } from './submission'
 
 type Shift = { id: string; name: string; startTime: string; endTime: string; retired: boolean; version: number }
@@ -25,11 +25,23 @@ const selected = button + ' break-words aria-pressed:bg-teal-800 aria-pressed:te
 const group = 'flex flex-wrap gap-2'
 const card = 'grid min-w-0 gap-3 rounded-xl border p-4'
 const blank = { id: '', name: '', startTime: '', endTime: '', version: 0, retired: false }
-const errors: Record<string, string> = {
+/** The server codes of a rejected roster write, mapped to their keys under `staff.attendance.roster`. */
+const errors = {
   ROSTER_CONFLICT: 'collision', STALE_PREVIEW: 'stale', STALE_VERSION: 'stale', SHIFT_STARTED: 'started',
   NONEXISTENT_TIME: 'gap', INVALID_OFFSET: 'offsetError', INVALID_INTERVAL: 'offsetError',
   GRACE_REQUIRED: 'grace', PERIOD_PROTECTED: 'protected', INVALID_REQUEST: 'invalid', RATE_LIMITED: 'limit',
   IDEMPOTENCY_CONFLICT: 'stale', INVALID_CURSOR: 'stale',
+} as const satisfies Record<string, RosterKey>
+
+/** The weekdays of the weekly picker, mapped to their keys under `staff.attendance.roster`. */
+const dayKeys = {
+  1: 'day1', 2: 'day2', 3: 'day3', 4: 'day4', 5: 'day5', 6: 'day6', 7: 'day7',
+} as const satisfies Record<1 | 2 | 3 | 4 | 5 | 6 | 7, RosterKey>
+
+/** The key of a server code, or `undefined` when the code is not one of ours. */
+function errorKey(code: string | undefined): RosterKey | undefined {
+  if (!code || !Object.hasOwn(errors, code)) return undefined
+  return errors[code as keyof typeof errors]
 }
 
 function offset(minutes: number) {
@@ -124,11 +136,11 @@ function Schedule({ branch }: { branch?: Branch }) {
   const [conflicts, setConflicts] = useState<Slot[]>([])
   const [busy, setBusy] = useState(false)
   const [pending, setPending] = useState<Pending>()
-  const [message, setMessage] = useState('')
+  const [message, setMessage] = useState<keyof typeof attendanceLimits | RosterKey | ''>('')
   const [version, refresh] = useState(0)
-  const [loadError, setLoadError] = useState('')
-  const notice = (key: string, fallback: typeof t) => isAttendanceLimit(key)
-    ? common('limits.' + key, { limit: attendanceLimits[key] }) : fallback(key)
+  const [loadError, setLoadError] = useState<keyof typeof attendanceLimits | 'access' | 'service' | ''>('')
+  const limitNotice = (code: keyof typeof attendanceLimits) =>
+    common(limitKeys[code], { limit: attendanceLimits[code] })
   const branchId = branch?.id
   const name = (id?: string) => staff.find(p => p.id === id)?.fullName
   const query = new URLSearchParams({ from, to, ...(branchId && { branchId }), ...(filter && { userId: filter }),
@@ -169,7 +181,8 @@ function Schedule({ branch }: { branch?: Branch }) {
       if (controller.signal.aborted) return
       setRows([])
       setNext('')
-      setLoadError(isAttendanceLimit(error.message) || error.message === 'access' ? error.message : 'service')
+      const reason = typeof error?.message === 'string' ? error.message : ''
+      setLoadError(isAttendanceLimit(reason) ? reason : reason === 'access' ? 'access' : 'service')
     })
     return () => controller.abort()
   }, [query, branchId, version, from, to])
@@ -205,11 +218,12 @@ function Schedule({ branch }: { branch?: Branch }) {
         headers: { 'Content-Type': 'application/json', ...(!checking && { 'Idempotency-Key': req.key }) } })
       if (response.status >= 500) throw new Error('Unconfirmed')
       const data = await response.json()
+      const code = typeof data?.code === 'string' ? data.code : undefined
       setPending(undefined)
       if (!response.ok) {
-        if (data.code === 'ROSTER_CONFLICT') setConflicts(data.conflicts ?? [])
-        setMessage(isAttendanceLimit(data.code) ? data.code :
-          errors[data.code] ?? ([401, 403, 404].includes(response.status) ? 'access' : 'service'))
+        if (code === 'ROSTER_CONFLICT') setConflicts(data.conflicts ?? [])
+        setMessage(isAttendanceLimit(code) ? code :
+          errorKey(code) ?? ([401, 403, 404].includes(response.status) ? 'access' : 'service'))
         if ([401, 403, 404, 409].includes(response.status)) {
           reload()
           setShift(undefined)
@@ -287,11 +301,11 @@ function Schedule({ branch }: { branch?: Branch }) {
         {!target && weekly && <>
           <Field label={t('until')} value={until} set={value => { resetPreview(); setUntil(value) }} />
           <div className={group}>
-            {[1, 2, 3, 4, 5, 6, 7].map(day => <Button className={selected} key={day} aria-pressed={days.includes(day)}
+            {([1, 2, 3, 4, 5, 6, 7] as const).map(day => <Button className={selected} key={day} aria-pressed={days.includes(day)}
               onClick={() => {
                 resetPreview()
                 setDays(days.includes(day) ? days.filter(d => d !== day) : [...days, day])
-              }}>{t('day' + day)}</Button>)}
+              }}>{t(dayKeys[day])}</Button>)}
           </div>
         </>}
         {choices.map(choice => <div key={choice.date + choice.endpoint} className={group}>
@@ -311,7 +325,7 @@ function Schedule({ branch }: { branch?: Branch }) {
           onClick={() => send(previewUrl, intent)}>{t('preview')}</Button>
       </div>
     </fieldset>}
-    <p aria-live="polite">{busy ? common('saving') : message && notice(message, t)}</p>
+    <p aria-live="polite">{busy ? common('saving') : message && (isAttendanceLimit(message) ? limitNotice(message) : t(message))}</p>
     {conflicts.map(row => <SlotDetails row={row} key={row.id} employee={name(row.userId)} />)}
     {pending && <Button className={button} disabled={busy} data-agent-confirm={common('retrySame')}
       onClick={() => send(pending.url, {}, pending)}>{common('retrySame')}</Button>}
@@ -342,7 +356,7 @@ function Schedule({ branch }: { branch?: Branch }) {
         </Button>)}
       </div>}
       <Button className={button} onClick={reload}>{common('refresh')}</Button>
-      {!from || !to || from > to ? t('invalid') : !rows ? common('loading') : loadError ? notice(loadError, common)
+      {!from || !to || from > to ? t('invalid') : !rows ? common('loading') : loadError ? (isAttendanceLimit(loadError) ? limitNotice(loadError) : common(loadError))
         : !rows.length ? t('empty') : rows.map(r => <article className="grid gap-2 border-t py-3" key={r.id}>
           <SlotDetails row={r} employee={name(r.userId)} />
           {branch && <div className={group}>

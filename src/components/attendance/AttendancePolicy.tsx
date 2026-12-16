@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { Button } from '@ui-sdk/react/button'
 import { Input } from '@ui-sdk/react/input'
 import { useTranslations } from 'next-intl'
-import { button, primary } from './presentation'
+import { button, primary, type AttendanceKey } from './presentation'
 import { submission, type Submission } from './submission'
 
 type Policy = {
@@ -16,6 +16,16 @@ type Policy = {
 }
 type Grant = { version: number; enabled: boolean; roleGranted: boolean; effective: boolean }
 type Pending = Submission & { userId?: string }
+/** The notices of this screen, each one mapped to a key of `staff.attendance`. */
+const notices = {
+  service: 'service',
+  access: 'access',
+  policySaved: 'policySaved',
+  policyStale: 'policyStale',
+  policyUnconfirmed: 'policyUnconfirmed',
+} as const satisfies Record<string, AttendanceKey>
+type Notice = keyof typeof notices
+
 const policyUrl = '/api/attendance/policy'
 const grantsUrl = '/api/attendance/past-grants'
 
@@ -24,7 +34,7 @@ export function AttendancePolicy() {
   const [policy, setPolicy] = useState<Policy>()
   const [grant, setGrant] = useState<Grant>()
   const [userId, setUserId] = useState('')
-  const [message, setMessage] = useState('')
+  const [message, setMessage] = useState<Notice | ''>('')
   const [busy, setBusy] = useState(false)
   const [pending, setPending] = useState<Pending>()
   const [revision, refresh] = useState(0)
@@ -107,7 +117,7 @@ export function AttendancePolicy() {
 
   return <main className="mx-auto max-w-3xl space-y-4 p-4">
     <h1 className="text-xl font-semibold">{t('policyTitle')}</h1>
-    <p aria-live="polite">{message ? t(message) : !policy ? t('loading') : ''}</p>
+    <p aria-live="polite">{message ? t(notices[message]) : !policy ? t('loading') : ''}</p>
     {pending && <Button className={button} disabled={busy} onClick={() => save(pending)}>{t('retry')}</Button>}
     {policy && <>
       {setting('graceMinutes', grace, setGrace)}

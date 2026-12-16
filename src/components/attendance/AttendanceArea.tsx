@@ -4,13 +4,23 @@ import { useEffect, useState } from 'react'
 import { Button } from '@ui-sdk/react/button'
 import { Input } from '@ui-sdk/react/input'
 import { useLocale, useTranslations } from 'next-intl'
-import { branchLabel, button, primary, type Branch } from './presentation'
+import { branchLabel, button, primary, type AttendanceKey, type Branch } from './presentation'
 import { submission, type Submission } from './submission'
 
 const url = '/api/attendance/area'
 type Fields = { latitude: string; longitude: string; radiusM: string }
 const limits = { latitude: [-90, 90], longitude: [-180, 180], radiusM: [25, 500] } as const
 const names = Object.keys(limits) as (keyof Fields)[]
+
+/** The notices of this screen, each one mapped to a key of `staff.attendance`. */
+const notices = {
+  service: 'service',
+  access: 'access',
+  policySaved: 'policySaved',
+  policyStale: 'policyStale',
+  policyUnconfirmed: 'policyUnconfirmed',
+} as const satisfies Record<string, AttendanceKey>
+type Notice = keyof typeof notices
 
 export function AttendanceArea() {
   const t = useTranslations('staff.attendance')
@@ -19,7 +29,7 @@ export function AttendanceArea() {
   const [branchId, setBranchId] = useState('')
   const [values, setValues] = useState<Fields>()
   const [version, setVersion] = useState(0)
-  const [message, setMessage] = useState('')
+  const [message, setMessage] = useState<Notice | ''>('')
   const [busy, setBusy] = useState(false)
   const [pending, setPending] = useState<Submission>()
   const [revision, refresh] = useState(0)
@@ -88,7 +98,7 @@ export function AttendanceArea() {
           refresh(n => n + 1)
         }}>{branchLabel(branch, locale)}</Button>)}
     </div>
-    <p aria-live="polite">{message ? t(message) : !branches || (branchId && !values) ? t('loading')
+    <p aria-live="polite">{message ? t(notices[message]) : !branches || (branchId && !values) ? t('loading')
       : branches.length === 0 ? t('empty') : ''}</p>
     {pending && <Button className={button} disabled={busy} data-agent-confirm={t('saveArea')}
       onClick={() => save(pending)}>{t('retrySame')}</Button>}
