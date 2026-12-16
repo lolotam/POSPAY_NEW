@@ -21,7 +21,7 @@ export function encode(value:Uint8Array) {
   return btoa(Array.from(value,b=>String.fromCharCode(b)).join('')).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')
 }
 
-function signature(der:Uint8Array) {
+export function p256SignatureToRaw(der:Uint8Array) {
   const raw=new Uint8Array(64)
   if(der[0]!==48 || der[1]!==der.length-2 || der.length>72)throw Error('Invalid signature')
   let offset=2
@@ -55,7 +55,7 @@ export async function verifyLocal(d:Descriptor, assertion:Assertion, challenge:s
   const bytes=new Uint8Array(auth.length+32)
   bytes.set(auth)
   bytes.set(new Uint8Array(await crypto.subtle.digest('SHA-256',client)),auth.length)
-  if(!await crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},key,signature(decode(r.signature)),bytes))throw Error('Invalid signature')
+  if(!await crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},key,p256SignatureToRaw(decode(r.signature)),bytes))throw Error('Invalid signature')
   return count
 }
 
