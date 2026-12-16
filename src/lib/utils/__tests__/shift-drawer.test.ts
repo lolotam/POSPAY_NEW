@@ -422,3 +422,25 @@ describe('resolveReconciledMethods and resolveShiftOpeningBalances', () => {
     expect(resolved.numberMap).toEqual({ cash: 0 })
   })
 })
+
+
+it.each(Array.from({length:20},(_,i)=>i+1))('attributes later receipt %i to the collecting drawer only',n=>{
+  const amount='0.'+String(n).padStart(3,'0')
+  const method=n%2?'cash':'bank_transfer'
+  const result=computeShiftKeptByMethod({currency:'KWD',sales:[],extraPayments:[{method,amount,appliedAmount:amount}]})
+  expect(result.keptByMethod[method]).toBe(amount)
+  expect(result.transactionCount).toBe(0)
+  expect(result.totalSales).toBe('0.000')
+})
+
+describe('split invoice drawer reconciliation',()=>{
+  it.each(Array.from({length:20},(_,i)=>i))('counts only retained cash on part %i',i=>{
+    const cash=i%2?'1.250':'2.000'
+    const sale:ShiftSaleInput={status:'completed',isReturn:false,total:'3.250',paidAmount:'3.250',
+      paymentMethod:'cash',payments:[{method:'cash',amount:cash},{method:'card',amount:i%2?'2.000':'1.250'}]}
+    const summary=computeShiftKeptByMethod({sales:[sale],currency:'KWD'})
+    expect(summary.keptByMethod.cash).toBe(cash)
+    expect(summary.totalSales).toBe('3.250')
+    expect(summary.transactionCount).toBe(1)
+  })
+})

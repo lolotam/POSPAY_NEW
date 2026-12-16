@@ -703,25 +703,7 @@ Record only the selected invoice's receivable. Subsequent payments and returns r
 
 ### D2. Loyalty
 
-Revalidate the applicable program, tier, rates, minimum and protected point balance.
-
-```text
-p = requested whole points
-c = conversion factor coefficient at scale 4
-r = redeem rate coefficient at scale 2
-s = 10 ^ currency minor-unit decimals
-```
-
-Require:
-
-```text
-p >= minRedemptionPoints
-p <= available locked points
-L_i = halfUp(p × c × r × s / 10^6)
-0 <= L_i <= B_i
-```
-
-Apply the same calculation in preview and settlement. Reject excessive redemption before either tip.
+Owner Waleed chose option B on 2026-12-16. Use the ordinary sale path for admission, locked balance and tier checks, and redemption. R2 (PR #281 (R1–R3)) floors the exact product once at currency precision. No enforced minimum or pre-tip cap. Clamp the final invoice at zero after tips. For example, 105 points at 0.0005 and 1.00 redeem KWD 0.052. Store the redemption in invoice receipt evidence.
 
 For earning:
 

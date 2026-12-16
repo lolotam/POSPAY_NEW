@@ -169,8 +169,8 @@ export async function loadShiftDrawerEntry(
   // or, for a row written before the column existed (NULL), when its sale
   // belongs to this shift. A row of a sale of this shift that names ANOTHER
   // shift was collected in that other drawer, so it is left out here.
-  const belongsToThisShift = (payment: { posOpeningEntryId?: string | null }): boolean =>
-    payment.posOpeningEntryId == null || payment.posOpeningEntryId === openingEntryId
+  const belongsToThisShift = (payment: { posOpeningEntryId?: string | null; splitCollectionUnassigned?:boolean }): boolean =>
+    !payment.splitCollectionUnassigned && (payment.posOpeningEntryId == null || payment.posOpeningEntryId === openingEntryId)
 
   // The money that was collected in this shift against a sale of another
   // shift: the drawer holds it, the sale is not a sale of this shift.

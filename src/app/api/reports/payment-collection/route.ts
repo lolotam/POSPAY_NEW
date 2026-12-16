@@ -5,6 +5,8 @@ import { withTenant } from '@/lib/db'
 import { resolveBranchFilter } from '@/lib/branches'
 import { scopeOf } from '@/lib/branches/scope'
 import { scopeForBranchParam } from '@/lib/reports/branch-scope'
+import {getTenantPresentationSettings} from '@/lib/utils/tenant-settings'
+import {resolveTimeZone} from '@/i18n/formatting'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { getPaymentCollection } from '@/lib/reports/sales'
 import { logError } from '@/lib/ai/error-logger'
@@ -40,9 +42,11 @@ export async function GET(request: NextRequest) {
         return NextResponse.json({ error: branch.error, reason: branch.reason }, { status: branch.status ?? 400 })
       }
       const currency = await getTenantCurrency(db, session.user.tenantId)
+      const settings=await getTenantPresentationSettings(db,session.user.tenantId)
       const result = await getPaymentCollection(db, session.user.tenantId, {
         fromDate,
         toDate,
+        timeZone:resolveTimeZone({tenantTimeZone:settings.timezone}),
       }, currency, scopeForBranchParam(scope, branch.branchIds))
       return NextResponse.json(result)
     })

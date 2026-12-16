@@ -136,6 +136,10 @@ it('freezes the uncovered foreign keys of the erasure helper', async () => {
     "insert into tenants(name,slug,email) values ('Guard','guard-erasure','guard@example.test') returning id")).rows[0].id
   const { order, contextAt, firstDeleteAt } = await deleteOrder(tenant)
   expect(order.at(-1)).toBe('tenants')
+  expect(order).toContain('restaurant_bill_part_lines')
+  expect(order).toContain('restaurant_bill_parts')
+  expect(order.indexOf('restaurant_bill_part_lines')).toBeLessThan(order.indexOf('restaurant_bill_parts'))
+  expect(order.indexOf('restaurant_bill_parts')).toBeLessThan(order.indexOf('restaurant_orders'))
   // The context of the company is set inside the transaction before the first delete.
   expect(contextAt).toBeGreaterThanOrEqual(0)
   expect(contextAt).toBeLessThan(firstDeleteAt)

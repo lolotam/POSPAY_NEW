@@ -5,7 +5,8 @@ import { eq, and, sql, gte, lte } from 'drizzle-orm'
 import { zonedDayBounds } from '@/lib/time/zoned-day-bounds'
 import { isValidTimeZone } from '@/lib/branches/timezone'
 import { FALLBACK_TIME_ZONE } from '@/i18n/formatting'
-import { sales, saleItems, payments, refunds, items, glEntries, chartOfAccounts, paymentEntries, paymentEntryReferences } from '@/lib/db/schema'
+import {readSalePaymentAllocationsBatch,saleOutstanding} from '@/lib/sales/outstanding'
+import { restaurantBillParts as parts, restaurantBillPartLines, sales, saleItems, payments, refunds, items, glEntries, chartOfAccounts, paymentEntries, paymentEntryReferences } from '@/lib/db/schema'
 import { branchFilter, type BranchScope } from '@/lib/branches/scope'
 import { addMoney, compareMoney, mulDivMoney, roundMoney, subMoney, sumMoney } from '@/lib/money'
 import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
@@ -187,6 +188,11 @@ export async function getSalesSummary(
 
   // Totals
   const [totals] = await db.select({
+    splitIssued:sql<string>`coalesce(sum(${sales.total}) filter(where not ${sales.isReturn} and ${sales.restaurantBillPartId} is not null),0)`,
+    splitReturned:sql<string>`coalesce(sum(${sales.total}) filter(where ${sales.isReturn} and ${sales.restaurantBillPartId} is not null),0)`,
+    splitAllocated:sql<string>`coalesce(sum(${sales.restaurantAllocatedTotal}) filter(where not ${sales.isReturn}),0)`,
+    splitAddedTips:sql<string>`coalesce(sum(${sales.restaurantAddedTip}) filter(where not ${sales.isReturn}),0)`,
+    splitLoyalty:sql<string>`coalesce(sum(${sales.restaurantLoyaltyReduction}) filter(where not ${sales.isReturn}),0)`,
     totalSales: sql<string>`COALESCE(SUM(CASE WHEN ${sales.isReturn} = false THEN CAST(${sales.total} AS numeric) ELSE 0 END), 0)`,
     totalReturns: sql<string>`COALESCE(SUM(CASE WHEN ${sales.isReturn} = true THEN CAST(${sales.total} AS numeric) ELSE 0 END), 0)`,
     orderCount: sql<number>`COUNT(CASE WHEN ${sales.isReturn} = false THEN 1 END)::int`,
@@ -200,6 +206,27 @@ export async function getSalesSummary(
       sql`${sales.status} != 'void'`,
       branchCondition,
     ))
+
+  // Keep one row per invoice, then read settlements in a separate batch.
+  const invoices:{id:string;total:string;paidAmount:string;status:string;createdAt:Date}[]=await db.select({
+    id:sales.id,total:sales.total,paidAmount:sales.paidAmount,status:sales.status,createdAt:sales.createdAt,
+  }).from(sales).where(and(eq(sales.tenantId,tenantId),branchCondition,eq(sales.isReturn,false),
+    sql`${sales.restaurantBillPartId} is not null and ${sales.status}<>'void'`,
+    gte(sales.createdAt,rangeStart),lte(sales.createdAt,rangeEnd)))
+  const settled=await readSalePaymentAllocationsBatch(scope,db,tenantId,invoices,currency,{asOfDate:toDate})
+  const splitReceivable=sumMoney(invoices.map(row=>saleOutstanding(row.total,settled.get(row.id)!,currency).outstanding),currency)
+  const [open]=await db.select({amount:sql<string>`coalesce(sum(${parts.total}),0)`,count:sql<number>`count(*)::int`})
+    .from(parts).leftJoin(sales,and(eq(sales.tenantId,tenantId),eq(sales.branchId,parts.branchId),
+      eq(sales.restaurantBillPartId,parts.id),eq(sales.isReturn,false),lte(sales.createdAt,rangeEnd)))
+    .where(and(eq(parts.tenantId,tenantId),branchFilter(scope,parts.branchId),gte(parts.createdAt,rangeStart),
+      lte(parts.createdAt,rangeEnd),sql`${sales.id} is null`))
+  const [refunded]=await db.select({amount:sql<string>`coalesce(sum(${refunds.amount}),0)`,count:sql<number>`count(*)::int`})
+    .from(refunds).innerJoin(sales,and(eq(sales.tenantId,tenantId),eq(sales.id,refunds.saleId),branchCondition,
+      eq(sales.isReturn,true),sql`${sales.restaurantBillPartId} is not null and ${sales.status}<>'void'`))
+    .where(and(eq(refunds.tenantId,tenantId),branchFilter(scope,refunds.branchId),
+      gte(refunds.createdAt,rangeStart),lte(refunds.createdAt,rangeEnd)))
+  const splitBalances={splitReceivable,splitUnissued:open.amount,splitUnissuedCount:open.count,
+    splitRefunded:refunded.amount,splitRefundCount:refunded.count}
 
   // Money: the net sales and the average order value are rounded at the tenant's
   // currency decimals.
@@ -313,6 +340,7 @@ export async function getSalesSummary(
         totalReturns,
         netSales,
         avgOrderValue,
+        ...splitBalances,splitIssued:totals.splitIssued,splitReturned:totals.splitReturned,splitAllocated:totals.splitAllocated,splitAddedTips:totals.splitAddedTips,splitLoyalty:totals.splitLoyalty,
         orderCount: totals.orderCount,
         returnCount: totals.returnCount,
       },
@@ -374,7 +402,8 @@ export async function getSalesSummary(
       totalReturns,
       netSales,
       avgOrderValue,
-      orderCount: totals.orderCount,
+      ...splitBalances,splitIssued:totals.splitIssued,splitReturned:totals.splitReturned,splitAllocated:totals.splitAllocated,splitAddedTips:totals.splitAddedTips,splitLoyalty:totals.splitLoyalty,
+        orderCount: totals.orderCount,
       returnCount: totals.returnCount,
     },
     groupLabel,
@@ -387,6 +416,31 @@ export async function getSalesSummary(
       orderCount: row.orderCount,
     })),
   }
+}
+
+// Aggregate financial shares before rounding at the display boundary. The
+// thousandths posted to stock have a different residual distribution.
+function financialQuantity(mills:string,shares:[string,string][]|null,exact:true):string
+function financialQuantity(mills:string,shares:[string,string][]|null):number
+function financialQuantity(mills:string,shares:[string,string][]|null,exact=false){
+  let n=BigInt(mills),d=BigInt(1000)
+  for(const [num,den] of shares??[]){
+    const b=BigInt(den)
+    n=n*b+BigInt(num)*d
+    d*=b
+    let a=n<BigInt(0)?-n:n,r=d
+    while(r)[a,r]=[r,a%r]
+    n/=a
+    d/=a
+  }
+  if(exact){
+    let a=n<BigInt(0)?-n:n,b=d
+    while(b)[a,b]=[b,a%b]
+    return String(n/a)+'/'+String(d/a)
+  }
+  const sign=n<BigInt(0)?-1:1
+  const absolute=n*BigInt(sign)
+  return sign*Number((absolute*BigInt(2000)+d)/(BigInt(2)*d))/1000
 }
 
 export async function getSalesByItem(
@@ -414,13 +468,20 @@ export async function getSalesByItem(
     itemId: saleItems.itemId,
     itemName: saleItems.itemName,
     sku: items.sku,
-    qtySold: sql<string>`SUM(CASE WHEN ${sales.isReturn} = false THEN CAST(${saleItems.quantity} AS numeric) ELSE 0 END)`,
-    qtyReturned: sql<string>`SUM(CASE WHEN ${sales.isReturn} = true THEN CAST(${saleItems.quantity} AS numeric) ELSE 0 END)`,
+    qtySold: sql<string>`sum(case when not ${sales.isReturn} and ${saleItems.restaurantBillPartId} is null then ${saleItems.quantity}*1000 else 0 end)::bigint`,
+    qtyReturned: sql<string>`sum(case when ${sales.isReturn} and ${saleItems.restaurantBillPartId} is null then ${saleItems.quantity}*1000 else 0 end)::bigint`,
+    soldShares:sql`jsonb_agg(jsonb_build_array(${restaurantBillPartLines.quantityNumerator}::text,
+      ${restaurantBillPartLines.quantityDenominator}::text)) filter(where not ${sales.isReturn} and ${restaurantBillPartLines.id} is not null)`,
+    returnedShares:sql`jsonb_agg(jsonb_build_array((-${saleItems.restaurantReturnQuantityNumerator})::text,
+      ${saleItems.restaurantReturnQuantityDenominator}::text)) filter(where ${sales.isReturn} and ${saleItems.restaurantBillPartId} is not null)`,
     revenue: sql<string>`SUM(CASE WHEN ${sales.isReturn} = false THEN CAST(${saleItems.total} AS numeric) ELSE 0 END)`,
     avgPrice: sql<string>`COALESCE(AVG(CASE WHEN ${sales.isReturn} = false THEN CAST(${saleItems.unitPrice} AS numeric) END), 0)`,
   })
     .from(saleItems)
-    .innerJoin(sales, eq(saleItems.saleId, sales.id))
+    .innerJoin(sales, and(eq(sales.tenantId,tenantId),eq(saleItems.saleId, sales.id)))
+    .leftJoin(restaurantBillPartLines,and(eq(restaurantBillPartLines.tenantId,tenantId),
+      eq(restaurantBillPartLines.branchId,sales.branchId),eq(restaurantBillPartLines.partId,sales.restaurantBillPartId),
+      eq(restaurantBillPartLines.orderId,sales.restaurantOrderId),eq(restaurantBillPartLines.id,saleItems.restaurantBillPartLineId)))
     .leftJoin(items, eq(saleItems.itemId, items.id))
     .where(and(...conditions))
     .groupBy(saleItems.itemId, saleItems.itemName, items.sku)
@@ -432,8 +493,10 @@ export async function getSalesByItem(
     itemName: row.itemName,
     sku: row.sku || '-',
     // Quantities, not money: they keep their own scale.
-    qtySold: Math.round(Number(row.qtySold) * 1000) / 1000,
-    qtyReturned: Math.round(Number(row.qtyReturned) * 1000) / 1000,
+    qtySoldExact: financialQuantity(row.qtySold,row.soldShares,true),
+    qtyReturnedExact: financialQuantity(row.qtyReturned,row.returnedShares,true),
+    qtySold: financialQuantity(row.qtySold,row.soldShares),
+    qtyReturned: financialQuantity(row.qtyReturned,row.returnedShares),
     // Money.
     revenue: moneyNumber(row.revenue, currency),
     avgPrice: moneyNumber(row.avgPrice, currency),
@@ -443,7 +506,7 @@ export async function getSalesByItem(
 export async function getSalesByCustomer(
   db: DbInstance,
   tenantId: string,
-  filters: { fromDate: string; toDate: string },
+  filters: { fromDate: string; toDate: string; timeZone?:string },
   currency: string,
   scope: BranchScope
 ) {
@@ -596,6 +659,18 @@ export async function getPaymentCollection(
   const saleBranch = branchFilter(scope, sales.branchId)
   const paymentBranch = branchFilter(scope, payments.branchId)
 
+  // Operational receipt totals are separate from the ledger account breakdown.
+  const {start,end}=zonedDayBounds(filters.fromDate,filters.toDate,filters.timeZone??FALLBACK_TIME_ZONE)
+  const [split]=await db.select({
+    receipts:sql<string>`coalesce(sum(coalesce(${payments.appliedAmount},${payments.amount})) filter(where ${payments.method}<>'credit'),0)`,
+    advances:sql<string>`coalesce(sum(${payments.amount}) filter(where ${payments.method}='credit'),0)`,
+    unassigned:sql<string>`coalesce(sum(${payments.amount}) filter(where ${payments.splitCollectionUnassigned}),0)`,
+    count:sql<number>`count(*)::int`,
+  }).from(payments).innerJoin(sales,and(eq(sales.id,payments.saleId),eq(sales.tenantId,tenantId),saleBranch,
+    eq(sales.isReturn,false),sql`${sales.restaurantBillPartId} is not null and ${sales.status}<>'void'`))
+    .where(and(eq(payments.tenantId,tenantId),paymentBranch,gte(payments.createdAt,start),
+      lte(payments.createdAt,end),sql`${payments.voidedAt} is null`))
+
   // The ledger row itself has no branch, so the branch is taken from the
   // operation behind it: the sale of the voucher, or the sale a payment
   // entry settles. A collection that belongs to no sale of the branch
@@ -736,6 +811,7 @@ export async function getPaymentCollection(
 
   return {
     data,
+    split,
     grandTotal,
   }
 }

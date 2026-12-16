@@ -3,6 +3,7 @@ import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { restaurantTables, tableGroups, tableGroupMembers } from '@/lib/db/schema'
+import { lockDiningTables, hasSplitTable } from '@/lib/pos/restaurant-bill'
 import { eq, and, inArray } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
@@ -38,15 +39,10 @@ export async function POST(request: NextRequest) {
       const { tableIds, name, serverId, notes } = parsed.data
 
       // Fetch all specified tables
-      const tables = await db
-        .select()
-        .from(restaurantTables)
-        .where(
-          and(
-            inArray(restaurantTables.id, tableIds),
-            eq(restaurantTables.isActive, true)
-          )
-        )
+      const tables = (await lockDiningTables(db, session.user.tenantId, tableIds)).filter(t=>t.isActive)
+      if (await hasSplitTable(db,session.user.tenantId,tables)) {
+        return NextResponse.json({error:'SPLIT_ALLOCATION_ACTIVE'},{status:409})
+      }
 
       if (tables.length !== tableIds.length) {
         return NextResponse.json(
@@ -115,7 +111,7 @@ export async function POST(request: NextRequest) {
           ...(serverId ? { serverId } : {}),
           updatedAt: new Date(),
         })
-        .where(inArray(restaurantTables.id, tableIds))
+        .where(and(eq(restaurantTables.tenantId,session.user.tenantId),inArray(restaurantTables.id, tableIds)))
 
       // Broadcast changes
       logAndBroadcast(session.user.tenantId, 'table-group', 'created', newGroup.id)

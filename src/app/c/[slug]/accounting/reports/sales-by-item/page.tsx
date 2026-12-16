@@ -16,6 +16,8 @@ interface ItemRow {
   itemId: string | null
   itemName: string
   sku: string
+  qtySoldExact?:string
+  qtyReturnedExact?:string
   qtySold: number
   qtyReturned: number
   revenue: number
@@ -130,8 +132,8 @@ export default function SalesByItemPage() {
                   <tr key={i} className="border-t border-pp-border">
                     <td className="px-4 py-2.5 text-sm text-pp-fg">{row.itemName}</td>
                     <td className="px-4 py-2.5 text-sm text-pp-fg-muted font-mono"><bdi dir="ltr">{row.sku}</bdi></td>
-                    <td className="px-4 py-2.5 text-sm text-end text-pp-fg">{row.qtySold}</td>
-                    <td className="px-4 py-2.5 text-sm text-end text-pp-danger">{row.qtyReturned || '-'}</td>
+                    <td className="px-4 py-2.5 text-sm text-end text-pp-fg"><bdi>{row.qtySoldExact?.endsWith('/1')===false?row.qtySoldExact:row.qtySold}</bdi></td>
+                    <td className="px-4 py-2.5 text-sm text-end text-pp-danger"><bdi>{row.qtyReturnedExact?.endsWith('/1')===false?row.qtyReturnedExact:row.qtyReturned || '-'}</bdi></td>
                     <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums font-semibold text-pp-fg">{formatCurrency(row.revenue, currency)}</td>
                     <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg-soft">{formatCurrency(row.avgPrice, currency)}</td>
                   </tr>

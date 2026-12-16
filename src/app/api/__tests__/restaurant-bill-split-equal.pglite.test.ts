@@ -1,0 +1,69 @@
+/** @jest-environment node */
+import {freshSplitScenario,splitScenario} from '@/lib/db/test-support/split-scenario'
+
+it('restaurant bill split equal',async()=>{
+  const {f,rows,confirm,sale,partBody}=splitScenario()
+  const {saved}=await confirm(undefined,3)
+  expect(saved.split.parts.map((p:{total:string})=>p.total)).toEqual(['1.750','1.750','1.750'])
+  expect(await rows('select sum(posting_quantity) q from restaurant_bill_part_lines')).toEqual([{q:'5.000'}])
+  expect(await rows('select id from restaurant_bill_part_lines where quantity_denominator=3')).toHaveLength(6)
+  const source=f.t7.sources[0]
+  const allocations=()=>rows(`select l.posting_quantity,l.allocated_cost from restaurant_bill_part_lines l
+    join restaurant_bill_parts p on p.id=l.part_id where l.restaurant_order_item_id=$1 order by p.part_no`,[source.id])
+  const before=await allocations()
+  expect(before.map(l=>l.posting_quantity)).toEqual(['0.333','0.333','0.334'])
+  await rows('update items set cost_price=4 where id=$1',[source.itemId])
+  let version=saved.updatedAt
+  for(const index of [2,1,0]){
+    const payload=partBody(saved.split.parts[index],version,saved.split.allocationDigest)
+    const res=await sale(payload)
+    expect(res.status).toBe(200)
+    version=(await res.json()).restaurantOrderUpdatedAt
+    expect(await allocations()).toEqual(before)
+    expect((await sale(payload)).status).toBe(409)
+  }
+  expect(await rows('select sum(quantity) qty,sum(restaurant_allocated_cost) cost from sale_items where restaurant_order_item_id=$1',[source.id]))
+    .toEqual([{qty:'1.000',cost:'0.025'}])
+},120000)
+
+it('reserves the serial on the first zero tick and issues it only on the physical share',async()=>{
+  const {f,t7,rows,singleProduct,confirm,sale,partBody}=await freshSplitScenario()
+  await singleProduct(f.serialized)
+  const {saved,body}=await confirm(undefined,3)
+  const stock=()=>rows('select current_stock,reserved_stock from warehouse_stock where warehouse_id=$1 and item_id=$2',
+    [f.a1.warehouseId,f.serialized.id])
+  expect(await rows(`select l.posting_quantity from restaurant_bill_part_lines l join restaurant_bill_parts p on p.id=l.part_id
+    where l.order_id=$1 order by p.part_no`,[t7.order.id])).toEqual(['0.000','0.000','1.000'].map(posting_quantity=>({posting_quantity})))
+  const first=await sale(body)
+  expect(first.status).toBe(200)
+  expect(await stock()).toEqual([{current_stock:'1.000',reserved_stock:'1.000'}])
+  expect(await rows('select status from item_serial_numbers where id=$1',[f.serial.id])).toEqual([{status:'reserved'}])
+  const physical=partBody(saved.split.parts[2],(await first.json()).updatedAt,body.allocationDigest)
+  const issued=await sale(physical)
+  expect(issued.status).toBe(200)
+  expect(await stock()).toEqual([{current_stock:'0.000',reserved_stock:'0.000'}])
+  const last=partBody(saved.split.parts[1],(await issued.json()).updatedAt,body.allocationDigest)
+  expect((await sale(last)).status).toBe(200)
+  expect(await rows('select serial_number_ids from sale_items where restaurant_order_id=$1 and quantity>0',[t7.order.id]))
+    .toEqual([{serial_number_ids:[f.serial.id]}])
+},120000)
+
+
+it('issues the physical share first and leaves no phantom reservation after rollback',async()=>{
+  const {f,rows,confirm,singleProduct,sale,partBody}=await freshSplitScenario()
+  const serialId=crypto.randomUUID()
+  await rows("insert into item_serial_numbers(id,tenant_id,item_id,warehouse_id,serial_number) values($1,$2,$3,$4,'PHYSICAL-FIRST')",
+    [serialId,f.a.tenantId,f.serialized.id,f.a1.warehouseId])
+  await rows('update warehouse_stock set current_stock=current_stock+1 where item_id=$1',[f.serialized.id])
+  await singleProduct(f.serialized)
+  const {saved}=await confirm(undefined,3)
+  const body=partBody(saved.split.parts[2],saved.updatedAt,saved.split.allocationDigest)
+  const payload=(id:string)=>({...body,cartItems:body.cartItems.map(l=>({...l,serialNumberIds:[id]}))})
+  const state=()=>rows('select current_stock,reserved_stock from warehouse_stock where item_id=$1',[f.serialized.id])
+  const initial=await state()
+  expect([400,409]).toContain((await sale(payload(crypto.randomUUID()))).status)
+  expect(await state()).toEqual(initial)
+  expect((await sale(payload(serialId))).status).toBe(200)
+  expect(await rows('select status from item_serial_numbers where id=$1',[serialId])).toEqual([{status:'sold'}])
+  expect((await state())[0].reserved_stock).toBe('0.000')
+},120000)

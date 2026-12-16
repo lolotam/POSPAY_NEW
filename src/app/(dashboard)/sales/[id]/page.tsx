@@ -1,6 +1,9 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import {OrderReceipt} from '@/components/restaurant/OrderReceipt'
+import {BillSplitPanel} from '@/components/pos/BillSplitPanel'
+import {displayShare,type ReceiptShares,type ReceiptShareLine} from '@/components/pos/split-payment'
 import { useTranslations } from 'next-intl'
 import { useFormatting } from '@/hooks/useFormatting'
 import { compareMoney, moneyInputStep, mulMoney, roundMoney, subMoney, sumMoney } from '@/lib/money'
@@ -42,7 +45,7 @@ import { returnReceiptSummary } from '@/lib/sales/presentation-total'
  */
 const RETURN_REASON_PATTERN = /^Return (\S+)( against original sale)?$/
 
-interface SaleItemData {
+interface SaleItemData extends ReceiptShareLine {
   id: string
   itemId: string | null
   itemName: string
@@ -69,6 +72,11 @@ interface PaymentData {
 }
 
 interface SaleData {
+  restaurantBillPartId?:string|null
+  restaurantPartNo?:number|null
+  restaurantPartCount?:number|null
+  restaurantOrderId?:string|null
+  restaurantReceiptEvidence?:ReceiptShares|null
   id: string
   invoiceNo: string
   branchTimeZone?: string | null
@@ -99,7 +107,8 @@ interface SaleData {
   items: SaleItemData[]
   payments: PaymentData[]
   /** The returns that are posted against the sale (station 3.4, decision D5). */
-  returns?: { id: string; total: string }[]
+  returnAgainst?:string|null
+  returns?: { id: string; total: string;invoiceNo?:string }[]
   /**
    * Station 1.9c.ii (review round 2) and station QA (shift prefill): what the
    * server answered on the money of the sale. The screen takes the amount
@@ -257,6 +266,7 @@ function invoiceTax(
 
 export default function SalesInvoiceDetailPage() {
   const t = useTranslations('sales')
+  const splitText=useTranslations('pos.billSplit')
   // Station 2.7d: the dates of the invoice are read through the shared
   // formatting layer.
   const formatting = useFormatting()
@@ -1177,7 +1187,7 @@ export default function SalesInvoiceDetailPage() {
 
   const hasBalanceDue = compareMoney(balanceDueText, '0', currency) > 0
   const isVoid = sale.status === 'void'
-  const canPay = !isVoid && !sale.isReturn && hasBalanceDue
+  const canPay = !sale.restaurantBillPartId && !isVoid && !sale.isReturn && hasBalanceDue
   // Station 3.4 (decision D5): a sale that has an active return is not voided
   // (the mistake is corrected with a return, not with a void), so the action
   // is not offered and the reason is told (QA-047).
@@ -1186,7 +1196,7 @@ export default function SalesInvoiceDetailPage() {
   // of such a sale is refused by the server.
   const hasActiveReturn =
     sale.hasActiveReturn ?? (sale.returns?.length ?? 0) > 0
-  const canVoid = !isVoid && !sale.isReturn && !hasActiveReturn
+  const canVoid = !sale.restaurantBillPartId && !isVoid && !sale.isReturn && !hasActiveReturn
   // The caption of a reason that the product knows: the reason that was
   // stored keeps the text of the tenant, a built-in reason is read in the
   // language of the screen (QA-047).
@@ -1259,6 +1269,15 @@ export default function SalesInvoiceDetailPage() {
               {t('salesInvoice.previewReceipt')}
             </Button>
           )}
+          {sale.restaurantBillPartId&&!sale.isReturn&&<OrderReceipt saleId={sale.id} fresh={false}/>}
+          {sale.restaurantBillPartId&&sale.isReturn&&sale.returnAgainst&&
+            <Link data-testid="original-link" className="inline-flex min-h-11 min-w-11 items-center underline" href={(tenantSlug?'/c/'+tenantSlug:'')+'/sales/'+sale.returnAgainst}>{splitText('originalInvoice')}</Link>}
+          {sale.restaurantBillPartId&&!sale.isReturn&&sale.returns?.map(row=>row.invoiceNo&&
+            <Link data-testid="return-link" key={row.id} className="inline-flex min-h-11 min-w-11 items-center underline" href={(tenantSlug?'/c/'+tenantSlug:'')+'/sales/'+row.id}>
+              {splitText('returnInvoice')} <bdi>{row.invoiceNo}</bdi></Link>)}
+          {sale.restaurantPartNo&&<bdi>{splitText('part',{n:sale.restaurantPartNo})}/{sale.restaurantPartCount}</bdi>}
+          {sale.restaurantBillPartId&&sale.restaurantOrderId&&hasBalanceDue&&!sale.isReturn&&
+            <BillSplitPanel invoiceId={sale.id} orderId={sale.restaurantOrderId} currency={currency}/>}
           {canPay && sale.customerId && (
             <button
               onClick={() => router.push(getPaymentEntryUrl())}
@@ -1370,7 +1389,7 @@ export default function SalesInvoiceDetailPage() {
                               </span>
                             )}
                           </td>
-                          <td className="px-4 py-2 text-end">{formatting.formatQuantity(item.quantity)}</td>
+                          <td className="px-4 py-2 text-end"><bdi>{displayShare(item,sale.restaurantReceiptEvidence)??formatting.formatQuantity(item.quantity)}</bdi></td>
                           <td className="px-4 py-2 text-end">{formatting.formatMoney(item.unitPrice, { symbol: true })}</td>
                           <td className="px-4 py-2 text-end font-medium">{formatting.formatMoney(item.total, { symbol: true })}</td>
                         </tr>

@@ -28,6 +28,7 @@ import { sha256Hex } from '@/lib/utils/sha256'
 /** One bill of the list, as the screen shows it. */
 export interface OpenBillVersionEntry {
   id: string
+  splitVersion?: string
   /** The amount the screen shows for the bill. */
   total: string
   /** The status the screen shows for the bill. */
@@ -42,7 +43,7 @@ export interface OpenBillVersionEntry {
  */
 export function openBillsVersion(bills: readonly OpenBillVersionEntry[]): string {
   const canonical = [...bills]
-    .map((bill) => `${bill.id}|${bill.total}|${bill.status ?? ''}`)
+    .map((bill) => `${bill.id}|${bill.total}|${bill.status ?? ''}${bill.splitVersion ? '|'+bill.splitVersion : ''}`)
     .sort()
     .join('\n')
   return sha256Hex(canonical)

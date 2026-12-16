@@ -24,6 +24,8 @@ import {
   purchases,
   refunds,
   restaurantOrders,
+  restaurantBillParts,
+  restaurantBillPartLines,
   sales,
   stockMovements,
   stockTransfers,
@@ -109,6 +111,13 @@ export function purchaseInsert(values: PurchaseInsert): PurchaseInsert {
 
 export type WorkOrderInsert = BranchStamp<typeof workOrders.$inferInsert>
 export function workOrderInsert(values: WorkOrderInsert): WorkOrderInsert {
+  return values
+}
+
+export function restaurantBillPartInsert(values: BranchStamp<typeof restaurantBillParts.$inferInsert>) {
+  return values
+}
+export function restaurantBillPartLineInsert(values: BranchStamp<typeof restaurantBillPartLines.$inferInsert>) {
   return values
 }
 

@@ -12,6 +12,8 @@ const SCAN_ROOTS = ['src', 'scripts']
  * branch stamp.
  */
 const TARGET_TABLES: Record<string, { table: string; stamps: string[] }> = {
+  restaurantBillParts: { table: 'restaurant_bill_parts', stamps: ['branchId'] },
+  restaurantBillPartLines: { table: 'restaurant_bill_part_lines', stamps: ['branchId'] },
   sales: { table: 'sales', stamps: ['branchId'] },
   heldSales: { table: 'held_sales', stamps: ['branchId'] },
   payments: { table: 'payments', stamps: ['branchId'] },

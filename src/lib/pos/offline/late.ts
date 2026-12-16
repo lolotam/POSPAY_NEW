@@ -1,3 +1,4 @@
+import {priorLateCash} from './late-report'
 import {lockBranchTableBills} from '../open-table-bills'
 import {NextResponse} from 'next/server'
 import {and,eq,sql} from 'drizzle-orm'
@@ -85,9 +86,7 @@ export async function reconcileLate(c:Context,request:Request,params:Record<stri
  const counted=minor(cashAlreadyCounted)
  if(tender!=='cash'&&(counted!==BigInt(0)||minor(cashReceivedSeparately)!==BigInt(0)||minor(row.cashRetained)!==BigInt(0)))return fail(409)
  if(counted+minor(cashReceivedSeparately)!==minor(row.cashRetained))return fail(409)
- const [previous]=await db.select({used:sql<string>`coalesce(sum(${posOfflineActionEvents.cashAlreadyCounted}),0)::text`}).from(posOfflineActionEvents)
-   .where(and(eq(posOfflineActionEvents.tenantId,tenantId),eq(posOfflineActionEvents.branchId,branchId),
-     eq(posOfflineActionEvents.closingEntryId,closingEntryId),eq(posOfflineActionEvents.eventType,'late_sale_reconciled')))
+ const previous={used:await priorLateCash(db,tenantId,branchId,closingEntryId,currency)}
  if(counted>BigInt(0)&&counted+minor(previous.used)>minor(drawer.actualAmount)-minor(drawer.expectedAmount))return fail(409,'COUNT_NOT_EVIDENCED')
  const chain=await chainFor(c,row)
  if(!chain.complete||chain.hash!==input.chainDigest)return fail(409,'INCOMPLETE_CHAIN')

@@ -163,3 +163,42 @@ describe('computeReturnAmount with fractional quantities', () => {
     expect(result.amount.lines[0].expanded.quantity).toBe(-0.1)
   })
 })
+
+
+import {computeSplitReturn,remainingShare,type SplitRefundBasis,type Restored} from '../split-return'
+it('exhausts a third exactly after two sixths, independent of the sibling invoice',()=>{
+  const basis:SplitRefundBasis={invoice:{total:'3.333',restaurantAllocatedTotal:'3.333',restaurantAllocatedTip:'0',restaurantReceiptEvidence:null},
+    items:[{id:'line',itemId:ITEM_ID,itemName:'Soup',quantity:'0.333',restaurantBillPartLineId:'part-line',
+      serialNumberIds:null,unitPrice:'10',taxTemplateId:null}],
+    allocations:[{id:'part-line',quantityNumerator:'1',quantityDenominator:'3',total:'3.333',taxAmount:'0',
+      discountAmount:'0',taxBreakdown:[],allocatedCost:null}],history:[]}
+  const sixth={originalSaleItemId:'line',restaurantReturnQuantityNumerator:'1',restaurantReturnQuantityDenominator:'6'}
+  basis.history.push({...sixth,originalSaleItemId:'sibling'},sixth)
+  expect(remainingShare(basis,'line')).toEqual({numerator:'1',denominator:'6'})
+  basis.history.push(sixth)
+  expect(remainingShare(basis,'line')).toBeUndefined()
+})
+
+it('reconstructs two gross fils, one discount fil and a final tip without reversing a posted unit twice',()=>{
+  const invoice={total:'0.002',restaurantAllocatedTotal:'0.002',restaurantAllocatedTip:'0.001',restaurantReceiptEvidence:null}
+  const item={id:'line',itemId:ITEM_ID,itemName:'Tea',quantity:'0.001',restaurantBillPartLineId:'share',
+    serialNumberIds:null,unitPrice:'0.002',taxTemplateId:null}
+  const allocation={id:'share',quantityNumerator:'1',quantityDenominator:'3',total:'0.001',taxAmount:'0',
+    discountAmount:'0.001',taxBreakdown:[],allocatedCost:'0.001'}
+  const history:SplitRefundBasis['history']=[]
+  const returns:{total:string}[]=[]
+  const claims=[1,2,3].map(()=>{
+    const restored=new Map<string,Restored>()
+    const result=computeSplitReturn(invoice,[item],history,returns,[{originalSaleItemId:'line',quantity:0,
+      quantityShare:{numerator:'1',denominator:'9'},unitPrice:item.unitPrice}],[allocation],new Map(),'KWD',restored)
+    if(!result.ok)throw Error(result.error.code)
+    const {total,subtotal,discount,lines}=result.amount
+    returns.push({total})
+    history.push({originalSaleItemId:'line',restaurantReturnQuantityNumerator:'1',restaurantReturnQuantityDenominator:'9'})
+    return [total,subtotal,discount,Math.abs(lines[0].expanded.quantity),restored.get('line')?.cost]
+  })
+  expect(claims).toEqual([
+    ['0.000','0.000','0.000',0,'0.000'],
+    ['0.001','0.002','0.001',0,'0.001'],
+    ['0.001','0.000','0.000',0.001,'0.000']])
+})

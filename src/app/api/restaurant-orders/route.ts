@@ -8,7 +8,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { users, sales, restaurantOrders, restaurantOrderItems, restaurantTables, customers, posOpeningEntries } from '@/lib/db/schema'
+import { users, sales, restaurantBillParts, restaurantOrders, restaurantOrderItems, restaurantTables, customers, posOpeningEntries } from '@/lib/db/schema'
 import { isNull, inArray, ne, eq, and, desc, sql, or, ilike, gte, lte } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -132,10 +132,21 @@ export async function GET(request: NextRequest) {
           or(inArray(sales.restaurantOrderId,orders.map(o=>o.id)),inArray(sales.id,orders.flatMap(o=>o.saleId?[o.saleId]:[]))))):[]
       const servers=await db.select({id:users.id,name:users.fullName}).from(users)
         .where(and(eq(users.tenantId,tenantId),inArray(users.id,orders.flatMap(o=>o.serverId?[o.serverId]:[]))))
+      const splitIds=orders.flatMap(order=>order.splitMode?[order.id]:[])
+      const parts=splitIds.length&&!requirePermission(session,'createSales')?await db.select({
+        orderId:restaurantBillParts.orderId,branchId:restaurantBillParts.branchId,
+        protected:sql<boolean>`${restaurantBillParts.pendingAttemptKey} is not null`
+      }).from(restaurantBillParts).where(and(eq(restaurantBillParts.tenantId,tenantId),
+        inArray(restaurantBillParts.branchId,orders.map(o=>o.branchId)),
+        inArray(restaurantBillParts.orderId,splitIds))):[]
       const result=projected.map(order=>{
+        const current=parts.filter(p=>p.orderId===order.id&&p.branchId===order.branchId)
+        const issued=invoices.filter(i=>i.orderId===order.id&&i.branchId===order.branchId).length
+        const splitSummary=current.length?{protected:current.some(p=>p.protected),partCount:current.length,
+          unsettledPartCount:current.length-issued}:undefined
         const invoice=invoices.find(row=>row.branchId===order.branchId && (row.orderId===order.id ||
           (!row.orderId && row.id===order.saleId)) && (!order.saleId||order.saleId===row.id))
-        return {...order,serverName:servers.find(u=>u.id===order.serverId)?.name??null,paid:!!invoice,saleId:invoice?.id??null}
+        return {...order,splitSummary,serverName:servers.find(u=>u.id===order.serverId)?.name??null,paid:!order.splitMode && !!invoice,saleId:order.splitMode?null:invoice?.id??null}
       })
       if (all) {
         return NextResponse.json(result)

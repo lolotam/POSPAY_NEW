@@ -1,7 +1,7 @@
-import type {commands} from './offline-commands'
+import type { PGlite } from '@electric-sql/pglite'
 import * as schema from '@/lib/db/schema'
 import {drizzle} from 'drizzle-orm/pglite'
-export async function ledger(f:Awaited<ReturnType<typeof commands>>,enabled:boolean){
+export async function ledger(f: { pg: PGlite; a: { tenantId: string } }, enabled: boolean, currency = 'KWD'){
  const testDb=drizzle(f.pg,{schema})
  const TENANT_ID=f.a.tenantId
  const LEDGER={fiscalYearId:crypto.randomUUID(),settingsId:crypto.randomUUID(),accounts:{stock:crypto.randomUUID(),cogs:crypto.randomUUID(),receivable:crypto.randomUUID(),
@@ -29,7 +29,7 @@ export async function ledger(f:Awaited<ReturnType<typeof commands>>,enabled:bool
   ]
   await testDb
     .insert(schema.chartOfAccounts)
-    .values(accounts.map((account) => ({ ...account, tenantId: TENANT_ID, currency: 'KWD' })))
+    .values(accounts.map((account) => ({ ...account, tenantId: TENANT_ID, currency })))
 
   await testDb.insert(schema.accountingSettings).values({
     id: LEDGER.settingsId,

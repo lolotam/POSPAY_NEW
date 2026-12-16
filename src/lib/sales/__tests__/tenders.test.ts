@@ -10,12 +10,38 @@ import {
   computeRefundableTenders,
   computeReturnRefundPlan,
   planTenders,
+  planSplitTenders,
   saleRefundRows,
   splitRefundByTender,
   validateRefundSplit,
 } from '@/lib/sales/tenders'
 
 const KWD = 'KWD'
+
+describe('split collections', () => {
+  const input = { total: '2.000', creditUsed: '0', currency: KWD, customerId: 'customer' }
+  it('uses customer credit admission for a partial collection without inventing a payment',()=>{
+    const partial={currency:'KWD',total:'3.250',creditUsed:'0.250',customerId:'member',tenders:[{method:'cash',amount:'1.000'}]}
+    expect(planSplitTenders(partial,'issue')).toMatchObject({ok:true,plan:{moneyTotal:'1.000',onAccountTotal:'2.000',change:'0.000'}})
+    expect(planSplitTenders({...partial,customerId:null,creditUsed:'0'},'issue')).toMatchObject({ok:false})
+  })
+  it('permits on-account only at issue and keeps change separate', () => {
+    const tenders = [{ method: 'credit', amount: '1' }, { method: 'cash', amount: '1' }]
+    expect(planSplitTenders({ ...input, tenders: [{ method: 'cash', amount: '3' }] }, 'issue'))
+      .toMatchObject({ ok: true, plan: { change: '1.000' } })
+    expect(planSplitTenders({ ...input, tenders }, 'issue')).toMatchObject({ ok: true })
+    expect(planSplitTenders({ ...input, tenders }, 'later')).toMatchObject({ ok: false })
+    expect(planSplitTenders({ ...input, customerId: null, tenders }, 'issue')).toMatchObject({ ok: false })
+  })
+  it('bounds tender count and refuses unsupported later operations', () => {
+    const tenders = Array(20).fill({ method: 'cash', amount: '0.100' })
+    expect(planSplitTenders({ ...input, tenders }, 'issue')).toMatchObject({ ok: true })
+    expect(planSplitTenders({ ...input, tenders: [...tenders, tenders[0]] }, 'issue')).toMatchObject({ ok: false })
+    for (const method of ['gift_card', 'online', 'credit']) {
+      expect(planSplitTenders({ ...input, tenders: [{ method, amount: '2' }] }, 'later')).toMatchObject({ ok: false })
+    }
+  })
+})
 
 describe('the tenders that can still be refunded', () => {
   it('takes the change out of the cash and what was refunded off the method', () => {

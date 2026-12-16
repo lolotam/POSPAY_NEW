@@ -44,7 +44,7 @@
   "reviewDraft": "Review rejected change",
   "reapply": "Apply my change",
   "reapplyWarning": "Compare the current order with your last change. Apply it only if it is still needed.",
-  "service": {
+  "service": {"discountReason":"Discount reason","originalTip":"Original tip","addedTip":"Added tip","part":"Part","redeemed":"Points discount",
     "order": "Order",
     "type": "Service",
     "table": "Table",

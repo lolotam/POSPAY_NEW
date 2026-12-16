@@ -64,6 +64,32 @@ const restaurantLine = z.object({
   performers: z.array(z.object({ userId: uuidSchema, shareBps: z.number().int().positive().max(10000) })).optional(),
 })
 
+const previewVersion = {
+  action: z.enum(['preview', 'confirm','replace','resplit_unpaid']),
+  operation:z.enum(['replace','resplit_unpaid']).optional(), expectedUpdatedAt: z.string().datetime(),
+  previewDigest: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+}
+const allocationRequest = z.discriminatedUnion('mode', [
+  z.object({ ...previewVersion, mode: z.literal('equal'), partCount: z.number().int().min(2).max(50) }).strict(),
+  z.object({
+    ...previewVersion, mode: z.literal('item'),
+    parts: z.array(z.object({
+      partNo: z.number().int().min(1).max(50),
+      lines: z.array(z.object({
+        restaurantOrderItemId: uuidSchema, quantity: z.string().regex(/^[1-9]\d{0,9}$/),
+      }).strict()).min(1).max(200),
+    }).strict()).min(2).max(50),
+  }).strict(),
+])
+
+export const splitOrderSchema = z.union([
+  allocationRequest.refine(v => (v.action !== 'preview') === (v.previewDigest !== undefined) &&
+    (!v.operation || v.action==='preview')),
+  z.object({action:z.literal('preview'),operation:z.literal('merge_unpaid'),expectedUpdatedAt:z.string().datetime()}).strict(),
+  z.object({action:z.literal('merge_unpaid'),previewDigest:z.string().regex(/^[a-f0-9]{64}$/),expectedUpdatedAt:z.string().datetime()}).strict(),
+  z.object({ action: z.literal('undo'), expectedUpdatedAt: z.string().datetime() }).strict(),
+])
+
 export const sendRestaurantOrderSchema = z.object({ expectedUpdatedAt: z.string().datetime() }).strict()
 
 // POST /api/restaurant-orders
@@ -86,6 +112,17 @@ export const createRestaurantOrderSchema = z.object({
   items: z.array(restaurantLine).min(1).max(500),
 }).refine(data => !data.tableId || data.orderType === 'dine_in', { message: 'Invalid table assignment' })
   .refine(data => !!data.discountType === (data.discountValue !== undefined), { message: 'Invalid discount' })
+
+export const issuePartSchema=z.object({
+  confirmZero:z.boolean().optional(),
+  attemptKey:uuidSchema.optional(),intentDigest:z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  status:z.literal('completed'),restaurantBillPartId:uuidSchema,expectedUpdatedAt:z.string().datetime(),
+  allocationDigest:z.string().regex(/^[a-f0-9]{64}$/),posOpeningEntryId:uuidSchema.optional(),
+  total:restaurantMoney,additionalTipAmount:restaurantMoney.optional(),creditAmount:restaurantMoney.optional(),
+  loyaltyPointsRedeemed:z.number().int().nonnegative().optional(),
+  payments:z.array(z.object({method:z.enum(['cash','credit','gift_card','bank_transfer','card','knet']),
+    amount:restaurantMoney,reference:salePaymentReferenceSchema.optional(),giftCardId:uuidSchema.optional()}).strict()).max(20)
+}).strict()
 
 // PUT /api/restaurant-orders/[id]
 export const updateRestaurantOrderSchema = z.object({

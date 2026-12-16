@@ -149,6 +149,7 @@ export async function getTableTurnover(
 ) {
   const data = await db.select({
     tableId: restaurantOrders.tableId,
+    splitOrderCount:sql<number>`count(*) filter(where ${restaurantOrders.splitMode} is not null)::int`,
     tableName: restaurantTables.name,
     tableCapacity: restaurantTables.capacity,
     orderCount: sql<number>`COUNT(*)::int`,
@@ -174,6 +175,7 @@ export async function getTableTurnover(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   return data.map((row: any) => ({
     tableId: row.tableId,
+    splitOrderCount:row.splitOrderCount,
     tableName: row.tableName || 'Unknown',
     capacity: row.tableCapacity || 0,
     orderCount: row.orderCount,

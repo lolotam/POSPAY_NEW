@@ -2,7 +2,10 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { accountingSettings, sales, payments, customers, customerCreditTransactions, paymentEntryReferences, paymentEntries, journalEntryItems, journalEntries } from '@/lib/db/schema'
+import {reviewedShift,approvedAttempt,recoveredSettlement,physical,managerResolutions,recordAppliedAttempt} from '@/lib/pos/split-terminal'
+import {lockBill,refuse,readSplit} from '@/lib/pos/restaurant-bill'
+import type {TenantDb} from '@/lib/db/tenant-context'
+import { restaurantBillParts, accountingSettings, sales, payments, customers, customerCreditTransactions, paymentEntryReferences, paymentEntries, journalEntryItems, journalEntries } from '@/lib/db/schema'
 import { eq, and, isNotNull, getTableColumns } from 'drizzle-orm'
 import { utcStatementTimestamp } from '@/lib/db/statement-time'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -425,6 +428,7 @@ export async function POST(
     if (!paramsParsed.success) return paramsParsed.response
     const { id: saleId } = paramsParsed.data
 
+    const rawPayment=await request.clone().json().catch(()=>null)
     const parsed = await validateBody(request, addSalePaymentSchema)
     if (!parsed.success) return parsed.response
     const { amount, method, reference, creditAmount, addOverpaymentToCredit } = parsed.data
@@ -444,7 +448,8 @@ export async function POST(
     // The scope and the fingerprint of the request: a retry of the same key must carry
     // the same body and the same sale.
     const scope = 'payment.create'
-    const requestHash = hashRequest('POST /api/sales/[id]/payments', { saleId }, parsed.data)
+    const decision=managerResolutions.get(request)
+    const requestHash = hashRequest('POST /api/sales/[id]/payments', { saleId }, decision??parsed.data)
     const routeResources: Record<string, unknown> = { saleId }
 
     // The write and its idempotency key share one transaction: an error rolls both
@@ -474,6 +479,16 @@ export async function POST(
         let operationBranchId: string | null = null
 
         return runIdempotentWrite(db, reservation, async () => {
+          if(!decision&&parsed.data.attemptKey){
+            if(parsed.data.attemptKey!==idempotencyKey)refuse('SPLIT_TERMS',409)
+            if(session.user.accountId&&!membership?.isActive)refuse('Forbidden',403)
+            const recovered=await recoveredSettlement(db,session.user.tenantId,scopeOf(session),userId,
+              parsed.data.attemptKey,parsed.data.intentDigest,{saleId})
+            if(recovered){
+              operationBranchId=recovered.branchId
+              return NextResponse.json(recovered.result)
+            }
+          }
           // K6: the quota and the accounting configuration are mutable rows, so they are
           // read after the reservation: a committed payment replays even when the quota
           // ran out or the configuration changed meanwhile.
@@ -526,8 +541,9 @@ export async function POST(
             collectionMethod !== 'credit' &&
             compareMoney(moneyText(cashCardAmount, currency), '0', currency) > 0
           const takesCash = takesMoney && collectionMethod === 'cash'
-          let collectorShiftId: string | null = null
-          if (takesMoney) {
+          const reviewed=decision?await reviewedShift(db,session.user.tenantId,request):undefined
+          let collectorShiftId: string | null = reviewed?.openingId??null
+          if (takesMoney&&!decision) {
             // The branch of the invoice is read before any lock: the shift of
             // the collector is the FIRST lock of this write (shift -> sale) and
             // it has to be a shift of the branch of the invoice (fix round 2,
@@ -592,7 +608,7 @@ export async function POST(
             const [saleBranch] = await tx
               .select({
                 branchId: sales.branchId,
-                restaurantOrderId: sales.restaurantOrderId,
+                restaurantOrderId: sales.restaurantOrderId,partId:sales.restaurantBillPartId,
               })
               .from(sales)
               .where(and(
@@ -611,6 +627,10 @@ export async function POST(
             if (saleBranch?.branchId) {
               await lockBranchTableBills(tx, session.user.tenantId, saleBranch.branchId)
             }
+
+            const splitOrder=saleBranch?.restaurantOrderId && saleBranch.partId ?
+              await lockBill(tx as unknown as TenantDb,session.user.tenantId,scopeOf(session),saleBranch.restaurantOrderId,undefined):null
+            const allocation=splitOrder?await readSplit(tx as unknown as TenantDb,splitOrder):null
 
             // The lock order of the billing paths is
             //   gateway_transactions -> sales -> customers -> payments
@@ -644,6 +664,13 @@ export async function POST(
             }
 
             requireBranchAccess(scopeOf(session), sale.branchId)
+            if(sale.restaurantBillPartId && (!['cash','card','knet','bank_transfer'].includes(collectionMethod)||
+              !rawPayment||typeof rawPayment.amount!=='string'||(rawPayment.creditAmount!==undefined&&typeof rawPayment.creditAmount!=='string')||
+              (takesMoney?!rawPayment.method:rawPayment.method!==undefined)||
+              Object.keys(rawPayment).some(k=>!['amount','creditAmount','method','reference','expectedOutstanding','attemptKey',
+                'intentDigest','addOverpaymentToCredit'].includes(k)))){
+              throw new Error('SPLIT_UNSUPPORTED_TENDER')
+            }
 
             // A voided sale must never receive payments (would revive it via the status update below)
             if (sale.status === 'void') {
@@ -690,6 +717,22 @@ export async function POST(
               allocations,
               currency,
             )
+
+            const approval=splitOrder && allocation?.pending ?
+              approvedAttempt(allocation.pending.pendingAttempt,decision?.attemptKey??idempotencyKey,userId,parsed.data.intentDigest,splitOrder.updatedAt.toISOString(),decision):null
+            if(sale.restaurantBillPartId){
+              if(!idempotencyKey||!splitOrder||!allocation||(!takesMoney&&creditUsed<=0))refuse('SPLIT_PAYMENT_REQUIRED')
+              if(!parsed.data.expectedOutstanding||compareMoney(parsed.data.expectedOutstanding,outstanding,currency)!==0)
+                refuse('STALE_INVOICE',409)
+              if(approval){
+                if((approval.openingId??null)!==collectorShiftId)refuse('SPLIT_OPENING_CHANGED',409)
+                const terms=approval.terms
+                if(creditUsed>0||terms.operation!=='later_collection'||terms.saleId!==sale.id||terms.attemptKey!==parsed.data.attemptKey||
+                  terms.payments[0].method!==collectionMethod||approval.results[0].reference!==reference||
+                  compareMoney(terms.total,cashCardAmount,currency)!==0||terms.allocationDigest!==splitOrder.splitAllocationDigest||
+                  compareMoney(terms.expectedOutstanding!,outstanding,currency)!==0)refuse('SPLIT_TERMS',409)
+              }else if(physical({method:collectionMethod})||parsed.data.attemptKey)refuse('SPLIT_APPROVAL_REQUIRED',409)
+            }
 
             // Station 3.4, fix round 2 (R2-01): the money that a sale paid
             // before the tenders existed lives on the header of the sale,
@@ -933,7 +976,7 @@ export async function POST(
                           appliedAmount: toDbAmount(appliedCashText, currency, { integerDigits: 11 }),
                           method: collectionMethod,
                           reference: reference || null,
-                          receivedBy: userId,
+                          receivedBy: reviewed?.actor??userId,
                           // Owner decision B: the cash of a later collection
                           // counts in the drawer of the collector. R1: the money
                           // of every other method counts there as well, so the
@@ -943,6 +986,8 @@ export async function POST(
                           // belongs to.
                           posOpeningEntryId: collectorShiftId,
                           createdAt: utcStatementTimestamp,
+                          terminalId:approval?.terms.payments[0].terminalId,terminalBusinessDate:approval?.terms.payments[0].businessDate,
+                          splitCollectionUnassigned: !!sale.restaurantBillPartId && !collectorShiftId && collectionMethod!=='cash',
                         }),
                       ]
                     : []),
@@ -968,6 +1013,7 @@ export async function POST(
                 // settled the invoice.
                 appliedAmount: toDbAmount(appliedCreditText, currency, { integerDigits: 11 }),
                 method: 'credit',
+                splitCollectionUnassigned:!!sale.restaurantBillPartId,
                 reference: null,
                 receivedBy: userId,
                 createdAt: utcStatementTimestamp,
@@ -1051,6 +1097,12 @@ export async function POST(
                 eq(sales.tenantId, session.user.tenantId),
               ))
 
+            if(approval&&splitOrder&&sale.restaurantBillPartId){
+              await tx.update(restaurantBillParts).set({pendingAttemptKey:null,pendingAttempt:null}).where(and(
+                eq(restaurantBillParts.tenantId,session.user.tenantId),eq(restaurantBillParts.branchId,sale.branchId),
+                eq(restaurantBillParts.orderId,splitOrder.id),eq(restaurantBillParts.id,sale.restaurantBillPartId),
+                eq(restaurantBillParts.pendingAttemptKey,approval.terms.attemptKey)))
+            }
             // The excess of every tender: the part of the receipt that did
             // not settle the invoice. It is the money that was credited to
             // the customer. The ledger reads the very same two amounts, so
@@ -1066,6 +1118,7 @@ export async function POST(
                 .from(accountingSettings)
                 .where(eq(accountingSettings.tenantId, session.user.tenantId))
                 .for('share')
+              if(reviewed?.late)reviewed.late.result={autoPostSales:postingSettings?.autoPostSales===true,adjustmentVoucherId:null}
               const paymentId = cashCardPaymentId
               await postIfEnabled(postingSettings ?? null, () => postPaymentToGL(tx, session.user.tenantId, {
                 paymentId,
@@ -1079,6 +1132,9 @@ export async function POST(
                 costCenterId: sale.costCenterId,
               }))
             }
+
+            if(approval&&splitOrder&&sale.restaurantBillPartId)
+              await recordAppliedAttempt(tx as unknown as TenantDb,splitOrder,approval,userId,saleId,decision,cashCardPaymentId,reviewed?.late)
 
             // Post credit portion to GL: Dr Customer Advance, Cr Accounts Receivable
             if (creditUsed > 0 && sale.customerId) {
@@ -1194,6 +1250,7 @@ export async function POST(
         { status: 400, issue: { code: 'TENANT_USER_NOT_FOUND' } }
       )
     }
+    if(message==='SPLIT_UNSUPPORTED_TENDER')return NextResponse.json({error:message},{status:400})
     if (message === 'NOT_FOUND') {
       return errorResponse(
         request,

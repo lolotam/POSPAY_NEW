@@ -2,12 +2,17 @@ import {direct,isPrepared} from '@/lib/pos/offline/replay'
 import {settlementContext} from '@/lib/pos/offline/settlement'
 import {saleFingerprint} from '@/lib/pos/offline/sale-fingerprint'
 import {deferIfCollecting} from '@/lib/effects/scope'
-import { verifyCheckout, nextBillVersion } from '@/lib/pos/restaurant-bill'
+import {computeSplitReturn,type Restored} from '@/lib/sales/split-return'
+import {reviewedShift,managerResolutions,recordAppliedAttempt,recoveredSettlement} from '@/lib/pos/split-terminal'
+import {priceRedemption} from '@/lib/sales/loyalty-redemption'
+import { invoiceAfterRedemption } from '@/lib/sales/invoice-total'
+import { splitReturnFields, finishSplit, reserveSerialShare } from '@/lib/pos/split-issuance'
+import { verifyCheckout, nextBillVersion, lockBill, readSplit, refuse } from '@/lib/pos/restaurant-bill'
 import { settleKitchen } from '@/lib/pos/restaurant-kitchen'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { sales, saleItems, saleItemPerformers, items, payments, customers, customerCreditTransactions, workOrders, vehicles, warehouseStock, warehouses, loyaltyPrograms, loyaltyTiers, loyaltyTransactions, refunds, heldSales, salesOrders, posOpeningEntries, giftCards, giftCardTransactions, restaurantOrders, activities, branches, type PaymentMethod } from '@/lib/db/schema'
+import { sales, saleItems, saleItemPerformers, items, payments, customers, customerCreditTransactions, workOrders, vehicles, warehouseStock, warehouses, loyaltyPrograms, loyaltyTiers, loyaltyTransactions, refunds, heldSales, salesOrders, posOpeningEntries, giftCards, giftCardTransactions, restaurantBillPartLines, restaurantBillParts, restaurantOrders, activities, branches, type PaymentMethod } from '@/lib/db/schema'
 import { nextCounterNumber } from '@/lib/db/document-number'
 import { eq, and, asc, desc, sql, or, ilike, inArray, ne } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
@@ -32,7 +37,7 @@ import { recalculateDocumentTax, type PerItemTaxResult } from '@/lib/utils/tax-r
 import { aggregateTaxBreakdownForCurrency, calculateItemTaxForCurrency, type TaxBreakdownItem, toTaxBreakdownJson } from '@/lib/utils/tax-template'
 import { validateBody, validateSearchParams } from '@/lib/validation'
 import { salesListSchema, createSaleSchema } from '@/lib/validation/schemas/sales'
-import { AbortWrite, parseIdempotencyKey, resolveMembership, runIdempotentWrite, type IdempotencyReservation } from '@/lib/idempotency'
+import { AbortWrite, hashRequest, parseIdempotencyKey, resolveMembership, runIdempotentWrite, type IdempotencyReservation } from '@/lib/idempotency'
 import { branchIdOf, findOpenShiftOfCashier, resolveBranch } from '@/lib/branches/operations'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { branchFilter, COMPANY_SCOPE, isRowInScope, requireBranchAccess, scopeOf, withScopeElevated, type ScopeElevationClient } from '@/lib/branches/scope'
@@ -40,7 +45,7 @@ import type { TenantDb } from '@/lib/db/tenant-context'
 import { BranchScopeError } from '@/lib/branches/errors'
 import { flushEffects, withDeferredEffects } from '@/lib/effects/scope'
 import { paymentInsert, refundInsert, salesInsert, type SalesInsert } from '@/lib/branches/inserts'
-import { computeReturnRefundPlan, computeStoreCreditRefundPlan, computeTenderChannels, planTenders, saleRefundRows, splitRefundByTender, validateRefundSplit, type RefundableTender, type ReturnRefundPlan, type TenderPlan } from '@/lib/sales/tenders'
+import { computeReturnRefundPlan, computeStoreCreditRefundPlan, computeTenderChannels, planSplitTenders, planTenders, saleRefundRows, splitRefundByTender, validateRefundSplit, type RefundableTender, type ReturnRefundPlan, type TenderPlan } from '@/lib/sales/tenders'
 import {
   readSalePaymentAllocations,
   readSalePaymentAllocationsBatch,
@@ -49,7 +54,7 @@ import {
   type SaleReturnInputRow,
 } from '@/lib/sales/outstanding'
 import { readSalePaymentMethods } from '@/lib/sales/payment-methods'
-import { earnedPoints as loyaltyEarnedPoints, redemptionValue, reversalTargetPoints } from '@/lib/loyalty/points'
+import { earnedPoints as loyaltyEarnedPoints, reversalTargetPoints } from '@/lib/loyalty/points'
 import { consumeReservation } from '@/lib/pos/offline/credit-server'
 import { creditCapacity } from '@/lib/customers/credit-limit'
 import { errorResponse as catalogueErrorResponse } from '@/lib/errors/response'
@@ -582,6 +587,7 @@ export async function GET(request: NextRequest) {
           // the moment) stay in the database.
           items: (sale.items ?? []).map((item) => ({
             ...item,
+            restaurantAllocatedCost:undefined,
             performers: publicPerformers(item.performers),
           })),
           // Fix round 2 (R20): the methods the invoice really received. A
@@ -975,7 +981,8 @@ export async function POST(request: NextRequest) {
     // Station 4.3: the fingerprint of the request ignores the order of the
     // performers and an empty list of performers, so the same cart always has
     // the same fingerprint and a retry is never a different write.
-    const requestHash = saleFingerprint(parsed.data)
+    const decision=managerResolutions.get(request)
+    const requestHash = decision ? hashRequest('split.manager.sale',{id:decision.attemptKey},decision) : saleFingerprint(parsed.data)
     const routeResources: Record<string, unknown> = isReturn ? { returnAgainst } : {}
 
     // The anomaly and the audit checks run after the commit, and never on a replay.
@@ -1018,6 +1025,17 @@ export async function POST(request: NextRequest) {
             if (denied) return denied
             if (!restaurantOrderId || !parsed.data.restaurant || heldSaleId || !idempotencyKey) {
               return NextResponse.json({error:'A confirmed restaurant bill is required'}, {status:400})
+            }
+          }
+          const evidence=parsed.data.restaurant
+          if(!decision&&evidence?.attemptKey&&restaurantOrderId){
+            if(evidence.attemptKey!==idempotencyKey)refuse('SPLIT_TERMS',409)
+            if(session.user.accountId&&!membership?.isActive)refuse('Forbidden',403)
+            const recovered=await recoveredSettlement(db,session.user.tenantId,scopeOf(session),userId,
+              evidence.attemptKey,evidence.intentDigest,{orderId:restaurantOrderId,partId:evidence.restaurantBillPartId})
+            if(recovered){
+              operationBranchId=recovered.branchId
+              return NextResponse.json(recovered.result)
             }
           }
           // The currency of the tenant decides the number of decimals of every
@@ -1071,8 +1089,9 @@ export async function POST(request: NextRequest) {
           // rule of the shift used to accept the write after it found an
           // open shift, and the sale was then recorded outside the drawer of
           // every shift.
-          let effectiveShiftId: string | null = posOpeningEntryId ?? null
-          if (!effectiveShiftId) {
+          const reviewed=decision?await reviewedShift(db,session.user.tenantId,request):undefined
+          let effectiveShiftId: string | null = reviewed?.openingId ?? posOpeningEntryId ?? null
+          if (!effectiveShiftId && !decision) {
             // The search takes the lock of the shift FOR UPDATE (fix round 3,
             // P1-NEW-1): the shift is the first lock of this write, and a
             // lock that is taken weakly here and upgraded later deadlocks
@@ -1113,7 +1132,7 @@ export async function POST(request: NextRequest) {
                 .for('update')
             }
 
-            const shift = binding?.approvedShift ?? await resolveBranch(
+            const shift = reviewed ?? binding?.approvedShift ?? await resolveBranch(
               db,
               session.user.tenantId,
               {
@@ -1497,7 +1516,7 @@ export async function POST(request: NextRequest) {
           const cashOfSaleText = isReturn ? '0' : usesTenderList
             ? cashOfTenders(bodyPayments, currency)
             : effectivePaymentMethod === 'cash' ? moneyText(amountPaid ?? 0, currency) : '0'
-          const shiftCheck = binding?.approvedShift?{ok:true as const,shiftId:effectiveShiftId}:await checkOpenShiftForCash({
+          const shiftCheck = (reviewed||binding?.approvedShift)?{ok:true as const,shiftId:effectiveShiftId}:await checkOpenShiftForCash({
             db,
             tenantId: session.user.tenantId,
             validatedOpenShiftId: effectiveShiftId,
@@ -1593,8 +1612,22 @@ export async function POST(request: NextRequest) {
             await lockBranchTableBills(db, session.user.tenantId, orderBranchId)
           }
 
+          if(isReturn && returnAgainst){
+            const [source]=await db.select({order:sales.restaurantOrderId,part:sales.restaurantBillPartId,branch:sales.branchId})
+              .from(sales).where(and(eq(sales.tenantId,session.user.tenantId),eq(sales.id,returnAgainst)))
+            if(source?.part && source.order){
+              if(source.branch!==operationBranchId)refuse('SPLIT_RETURN_BRANCH',409)
+              await lockBranchTableBills(db,session.user.tenantId,source.branch)
+              const parent=await lockBill(db,session.user.tenantId,scopeOf(session),source.order,undefined)
+              if((await readSplit(db,parent))?.protected)refuse('SPLIT_APPROVAL_REQUIRED',409)
+            }
+          }
           const restaurant = restaurantOrderId && !isReturn
-            ? await verifyCheckout(db, session.user.tenantId, scopeOf(session), parsed.data) : null
+            ? await verifyCheckout(db, session.user.tenantId, scopeOf(session), parsed.data,userId,decision?.attemptKey??idempotencyKey,decision) : null
+          const part=restaurant?.part
+          if(decision&&!part?.terminal)refuse('SPLIT_ATTEMPT_CHANGED',409)
+          if(part?.terminal&&(part.terminal.openingId??null)!==effectiveShiftId)refuse('SPLIT_OPENING_CHANGED',409)
+          let automaticBatchId=restaurant?.order.splitAutomaticBatchId
           let restaurantOrderUpdatedAt: Date | undefined
 
           // Resolve denormalized names
@@ -1687,7 +1720,7 @@ export async function POST(request: NextRequest) {
           if (!item && !isReturn) continue
 
           const unitPrice = moneyNumber(cartItem.unitPrice, currency)
-          const quantity = cartItem.quantity
+          const quantity = part ? Number(restaurant!.ordered[cartIndex].fields.quantity) : cartItem.quantity
           const itemDiscount = moneyNumber(cartItem.discount || 0, currency)
 
           // Issue #20: Validate negative prices (only for non-returns)
@@ -1710,7 +1743,7 @@ export async function POST(request: NextRequest) {
             quantity: quantity,
             unitPrice: unitPrice,
             discount: itemDiscount,
-            total: itemTotal,
+            total: part ? moneyNumber(restaurant!.ordered[cartIndex].fields.total,currency) : itemTotal,
             costPrice: item ? moneyNumber(item.costPrice, currency) : 0,
             serialNumberIds: cartItem.serialNumberIds || undefined,
             // Station 4.3: the people who served this line, in their canonical
@@ -1780,7 +1813,7 @@ export async function POST(request: NextRequest) {
             taxExempt: customer?.taxExempt === true,
           })
           perItemTax = serverTaxResult.perItemTax
-          storedBreakdown = serverTaxResult.taxBreakdown
+          storedBreakdown = part ? part.taxBreakdown as TaxBreakdownItem[] : serverTaxResult.taxBreakdown
           // Older checkouts can declare taxes for a sale with no resolved templates.
           // Recompute those taxes on the same discounted bases as template taxes.
           if (!restaurant && customer?.taxExempt !== true && bodyTaxBreakdown?.length &&
@@ -1801,45 +1834,28 @@ export async function POST(request: NextRequest) {
           const exclusiveTax = restaurant?.tax.exclusiveTax ?? computePosExclusiveTax(storedBreakdown ?? [], currency)
           let loyaltyValue = '0'
           if (loyaltyPointsRedeemed && loyaltyPointsRedeemed > 0) {
-            if (!customerId || !customer) {
-              return NextResponse.json({ error: 'A customer is required to redeem loyalty points' }, { status: 400 })
-            }
-            const activeLoyalty = await db.query.loyaltyPrograms.findFirst({
-              where: and(
-                eq(loyaltyPrograms.tenantId, session.user.tenantId),
-                eq(loyaltyPrograms.status, 'active'),
-              ),
-            })
-            if (!activeLoyalty) {
-              return NextResponse.json({ error: 'No active loyalty program' }, { status: 400 })
-            }
-            if ((customer.loyaltyPoints || 0) < loyaltyPointsRedeemed) {
-              return NextResponse.json({ error: 'Insufficient loyalty points' }, { status: 400 })
-            }
-            const tiers = await db.select().from(loyaltyTiers).where(and(
-              eq(loyaltyTiers.tenantId, session.user.tenantId),
-              eq(loyaltyTiers.isActive, true),
-            ))
-            // F3: the tier the discount is priced with is kept, so it can be compared with
-            // the tier of the locked customer row before the sale is written.
-            const pricedTier = customer.loyaltyTier || 'bronze'
-            loyaltyPricedTier = pricedTier
-            const redeemRate = tiers.find(t => t.tier === pricedTier)?.redeemRate ?? '1'
-            // Floor the exact product at the currency's minor unit.
-            loyaltyValue = redemptionValue(loyaltyPointsRedeemed, redeemRate, activeLoyalty.conversionFactor, currency)
+            const quote=await priceRedemption(db,session.user.tenantId,customer,loyaltyPointsRedeemed,currency)
+            if('error' in quote)return NextResponse.json({error:quote.error},{status:400})
+            if(part?.terminal && JSON.stringify(part.terminal.redemption,Object.keys(quote).sort())!==JSON.stringify(quote,Object.keys(quote).sort()))
+              refuse('SPLIT_LOYALTY_CHANGED',409)
+            loyaltyPricedTier=quote.tier
+            loyaltyValue=quote.value
             salonLoyaltyRedeemed = loyaltyValue
           }
           if (customerId && !customer) {
             return NextResponse.json({ error: 'Invalid customer' }, { status: 400 })
           }
-          const tip = toAmountText(tipAmount ?? 0)
+          const tip = part?.tip ?? toAmountText(tipAmount ?? 0)
           saleTipText = moneyText(tip, currency)
-          let serverTotal = addMoney(
-            subMoney(addMoney(subMoney(calculatedSubtotal, finalDiscount, currency), exclusiveTax, currency), loyaltyValue, currency),
-            tip,
-            currency,
-          )
-          if (compareMoney(serverTotal, '0', currency) < 0) serverTotal = roundMoney('0', currency)
+          const serverTotal = invoiceAfterRedemption(moneyText(calculatedSubtotal,currency),moneyText(finalDiscount,currency),
+            moneyText(exclusiveTax,currency),loyaltyValue,tip,currency)
+          // Ordinary redemption can exhaust the invoice. Only the applied amount reconciles it.
+          if(part){
+            const payable=addMoney(part.total,part.addedTip,currency)
+            salonLoyaltyRedeemed=compareMoney(loyaltyValue,payable,currency)>0?payable:loyaltyValue
+            if(compareMoney(addMoney(serverTotal,salonLoyaltyRedeemed,currency),payable,currency)!==0)
+              refuse('SPLIT_TOTAL_CHANGED',409)
+          }
           if (compareMoney(serverTotal, finalTotal, currency) !== 0) {
             // Preserve the salon tax-conflict response when contradictory line
             // evidence also changed the amount the checkout expected to collect.
@@ -2031,12 +2047,13 @@ export async function POST(request: NextRequest) {
               )
             }
 
-            const planned = planTenders({
+            const tenderInput = {
               tenders: bodyPayments!,
               total: moneyText(totalAmount, currency),
               creditUsed: moneyText(creditUsed, currency),
               currency,
-            })
+            }
+            const planned=part ? planSplitTenders({...tenderInput,customerId:customerId??null},'issue') : planTenders(tenderInput)
             if (!planned.ok) {
               return NextResponse.json(
                 { error: planned.error.message, code: planned.error.code },
@@ -2105,6 +2122,9 @@ export async function POST(request: NextRequest) {
             ? roundMoney('0', currency)
             : tenderPlan?.onAccountTotal ?? subMoney(totalAmount, actualPaidAmount, currency)
           const createsReceivable = compareMoney(onAccountTotalText, '0', currency) > 0
+          if(part && createsReceivable && !customerId){
+            return NextResponse.json({error:'SPLIT_CUSTOMER_REQUIRED'},{status:400})
+          }
 
           // Store credit can only be used or added against a customer account; without one the
           // payment would be recorded but never debited (or the overpayment would vanish)
@@ -2258,11 +2278,11 @@ export async function POST(request: NextRequest) {
                 ))
                 .limit(1)
 
-              if (existingOrderSale) {
+              if (existingOrderSale && !part) {
                 return { errorResponse: NextResponse.json({ error: 'Restaurant order already invoiced' }, { status: 409 }) }
               }
 
-              if (restaurant) await settleKitchen(tx as unknown as TenantDb,restaurant.order,false,binding?.automatic)
+              if(restaurant&&!part)await settleKitchen(tx as unknown as TenantDb,restaurant.order,false,binding?.automatic)
               linkedRestaurantOrderId = lockedOrder.id
             }
 
@@ -2410,6 +2430,9 @@ export async function POST(request: NextRequest) {
             let txOriginalSaleTotal = finalTotal
 
             let originalSaleBranchId: string | null = null
+            let returnPart:typeof sales.$inferSelect|undefined
+            const restored=new Map<string,Restored>()
+            let partSources: (typeof saleItems.$inferSelect)[]=[]
             let originalLoyaltySaleTotal = '0'
             let priorLoyaltyReturns: { id: string; total: string }[] = []
             // Station QA (fix round 1, item 4): the method of the original
@@ -2633,6 +2656,13 @@ export async function POST(request: NextRequest) {
                 }
               }
 
+              if(originalSale.restaurantBillPartId){
+                returnPart=originalSale
+                partSources=originalSaleItems
+                if(cartItems.some(c=>!originalSaleItems.some(i=>i.id===c.originalSaleItemId && i.itemId===c.itemId))){
+                  return {errorResponse:NextResponse.json({error:'SPLIT_RETURN_SOURCE'},{status:400})}
+                }
+              }
               const coveredSource = isSalonReversalSource(originalSale)
               if (coveredSource) validateSalonReturnLinks(originalSaleItems, cartItems)
 
@@ -2970,12 +3000,17 @@ export async function POST(request: NextRequest) {
               // returned, and the last return settles the balance that is
               // left of the original sale. The screen of the return runs the
               // same function over the same data, so the two never disagree.
-              const computedReturn = computeReturnAmount({
+              if(!returnPart&&cartItems.some(l=>l.quantityShare))refuse('SPLIT_RETURN_SOURCE')
+              const computedReturn = returnPart ? computeSplitReturn(returnPart,originalSaleItems,existingReturnItems,
+                existingReturns,cartItems,await tx.select().from(restaurantBillPartLines).where(and(
+                  eq(restaurantBillPartLines.tenantId,session.user.tenantId),eq(restaurantBillPartLines.branchId,returnPart.branchId),
+                  eq(restaurantBillPartLines.orderId,returnPart.restaurantOrderId!),eq(restaurantBillPartLines.partId,returnPart.restaurantBillPartId!)
+                )),performersByOriginalLine,currency,restored) : computeReturnAmount({
                 originalTotal: moneyText(originalSale.total, currency),
                 originalSubtotal: moneyText(originalSale.subtotal, currency),
                 originalDiscount: moneyText(originalSale.discountAmount || '0', currency),
                 originalLines: originalSaleItems,
-                exactSourceLinks: coveredSource,
+                exactSourceLinks: coveredSource || !!returnPart,
                 existingReturns: existingReturns.map((returned) => ({
                   total: moneyText(returned.total, currency),
                   discountAmount: returned.discountAmount
@@ -3005,6 +3040,10 @@ export async function POST(request: NextRequest) {
               }
 
               const returnTotalText = computedReturn.amount.total
+              if(returnPart && compareMoney(sumMoney([absMoney(returnTotalText,currency),
+                ...existingReturns.map(r=>absMoney(r.total,currency))],currency),originalSale.total,currency)>0){
+                return {errorResponse:NextResponse.json({error:'SPLIT_RETURN_CAP'},{status:409})}
+              }
 
               txSubtotal = moneyNumber(computedReturn.amount.subtotal, currency)
               txDiscount = moneyNumber(computedReturn.amount.discount, currency)
@@ -3247,10 +3286,15 @@ export async function POST(request: NextRequest) {
             // order / original sale -> customer -> gift card -> counter -> insert -> hold -> usage.
             const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, isReturn ? 'RTN' : 'INV')
 
+            if(restaurant && part && (part.first || part.last)){
+              const batch=await settleKitchen(tx as unknown as TenantDb,restaurant.order,false,binding?.automatic,
+                {last:part.last,keep:automaticBatchId??null})
+              automaticBatchId=batch?.id??automaticBatchId
+            }
             // Create sale
             const saleResult = await tx.insert(sales).values(salesInsert({
               tenantId: session.user.tenantId,
-              createdBy: userId,
+              createdBy: reviewed?.actor??userId,
               customerId: customerId || null,
               vehicleId: vehicleId || null,
               warehouseId: warehouseId,
@@ -3266,8 +3310,8 @@ export async function POST(request: NextRequest) {
               invoiceNo,
               subtotal: toDbAmount(txSubtotal, currency, { integerDigits: 11 }),
               discountAmount: toDbAmount(txDiscount, currency, { integerDigits: 11 }),
-              discountType: discountType || null,
-              discountReason: discountReason || null,
+              discountType: part ? restaurant!.order.discountType : discountType || null,
+              discountReason: part ? restaurant!.order.discountReason : discountReason || null,
               taxAmount: toDbAmount(txTax, currency, { integerDigits: 11 }),
               taxBreakdown: toTaxBreakdownJson(txTaxBreakdown),
               total: toDbAmount(txTotal, currency, { integerDigits: 11 }),
@@ -3299,7 +3343,17 @@ export async function POST(request: NextRequest) {
               returnAgainst: isReturn ? returnAgainst : null,
               costCenterId: costCenterId || null,
               workOrderId: workOrderId || null,
-              restaurantOrderId: restaurantOrderId || null,
+              restaurantOrderId: returnPart?.restaurantOrderId ?? restaurantOrderId ?? null,
+              restaurantBillPartId:part?.id??returnPart?.restaurantBillPartId??null,
+              ...(part && {
+                restaurantPartNo:part.partNo,restaurantPartCount:part.count,restaurantPartMode:part.mode,
+                restaurantAllocatedTotal:part.total,restaurantAllocatedTip:part.tipAmount,restaurantAddedTip:part.addedTip,
+                restaurantLoyaltyReduction:salonLoyaltyRedeemed,
+                restaurantReceiptEvidence:{loyaltyReduction:salonLoyaltyRedeemed,lines:part.lines.map(l=>({
+                  id:l.id,source:l.restaurantOrderItemId,numerator:l.quantityNumerator,denominator:l.quantityDenominator,
+                  gross:l.grossAmount,discount:l.discountAmount,tax:l.taxAmount,total:l.total
+                }))}
+              }),
               ...restaurant?.snapshot,
               // Station 4.5: the marks of the invoice (section 2.2).
               salonPostingEpoch: salonActivation === null ? 0 : 1,
@@ -3390,16 +3444,23 @@ export async function POST(request: NextRequest) {
 
             // F3: the restaurant order points at the sale in the same transaction, so an
             // order and its invoice always commit together.
+            if(part?.terminal){
+              await tx.update(restaurantBillParts).set({pendingAttemptKey:null,pendingAttempt:null}).where(and(
+                eq(restaurantBillParts.tenantId,session.user.tenantId),eq(restaurantBillParts.branchId,newSale.branchId),
+                eq(restaurantBillParts.orderId,restaurant!.order.id),eq(restaurantBillParts.id,part.id),
+                eq(restaurantBillParts.pendingAttemptKey,part.terminal.terms.attemptKey)))
+            }
             if (linkedRestaurantOrderId) {
               const updatedOrders = await tx
                 .update(restaurantOrders)
                 .set({
-                  saleId: newSale.id,
+                  ...(part ? {splitAutomaticBatchId:automaticBatchId,status:part.last?'completed' as const:'closed' as const}
+                    : {saleId:newSale.id}),
                   // The tip of the invoice is stored on the order in the transaction that
                   // writes the sale, so the completion of the order reads it back instead
                   // of deriving it from the totals of the sale. A return settles an earlier
                   // invoice and leaves the tip of the order alone.
-                  ...(isReturn
+                  ...(isReturn || part
                     ? {}
                     : { tipAmount: toDbAmount(saleTipText, currency, { integerDigits: 11 }) }),
                   updatedAt: nextBillVersion,
@@ -3443,11 +3504,15 @@ export async function POST(request: NextRequest) {
           const { nextOrder: tenderOrder, appliedCreditText } = await recordSaleTenders({
             tx,
             tenantId: session.user.tenantId,
-            userId,
+            userId:reviewed?.actor??userId,
             saleId: newSale.id,
             branchId: newSale.branchId,
             currency,
-            tenders: tenderRows,
+            tenders: tenderRows.map((row,i)=>{
+              const leg=part?.terminal?.terms.payments.filter(p=>p.method!=='credit')[i]
+              return leg && (leg.method==='card'||leg.method==='knet') ?
+                {...row,terminalId:leg.terminalId,terminalBusinessDate:leg.businessDate}:row
+            }),
             invoiceTotal: invoiceTotalText,
             change: saleChangeText,
             appliedCredit: moneyText(creditUsed, currency),
@@ -3626,6 +3691,11 @@ export async function POST(request: NextRequest) {
                 .for('update')
             }
 
+            if(part && restaurant && tenantItems.find(i=>i.id===cartItem.itemId)?.trackSerialNumbers){
+              const source=restaurant.lines.find(l=>l.id===restaurant.ordered[cartItem.cartIndex].fields.restaurantOrderItemId)!
+              cartItem.serialNumberIds=await reserveSerialShare(tx as unknown as TenantDb,scopeOf(session),source,
+                warehouseId!,cartItem.quantity,cartItem.serialNumberIds??[],userId,reservedMap.get(cartItem.itemId)??0)
+            }
             // Create sale item
             const [insertedSaleItem] = await tx.insert(saleItems).values({
               tenantId: session.user.tenantId,
@@ -3641,6 +3711,7 @@ export async function POST(request: NextRequest) {
               taxBreakdown: toTaxBreakdownJson(itemTaxBreakdown ?? null),
               total: toDbAmount(cartItem.total, currency, { integerDigits: 11 }), // Negative for returns
               ...restaurant?.ordered[cartItem.cartIndex]?.fields,
+              ...(returnPart && splitReturnFields(partSources,cartItem.originalSaleItemId,restored)),
               serialNumberIds: cartItem.serialNumberIds?.length ? cartItem.serialNumberIds : null,
               // Station 4.3: a return line keeps the line of the original sale
               // it comes from. The next return of the same invoice is matched
@@ -3649,7 +3720,7 @@ export async function POST(request: NextRequest) {
               // Only a return line carries that id. A sold line has no line
               // of an original sale: the id of the request is ignored, so a
               // sold line can never point at another line.
-              originalSaleItemId: Number(cartItem.quantity) < 0
+              originalSaleItemId: returnPart || Number(cartItem.quantity) < 0
                 ? (cartItem.originalSaleItemId ?? null)
                 : null,
             }).returning({ id: saleItems.id })
@@ -3689,7 +3760,7 @@ export async function POST(request: NextRequest) {
               // The stock this line takes out, its serial numbers and the
               // movement that explains it: the shared finalisation of a sale
               // (B9 P1). The drawer settles a bill through the same call.
-              await finaliseSaleLineStock({
+              if((!part&&!returnPart) || cartItem.quantity!==0) await finaliseSaleLineStock({
                 tx,
                 tenantId: session.user.tenantId,
                 userId,
@@ -3864,6 +3935,8 @@ export async function POST(request: NextRequest) {
               // UPDATE before this point (the shift is the first lock of this
               // write), so no sale of the shift can slip in between the
               // reading of the drawer and the writing of the refund.
+              if(returnPart&&!effectiveShiftId&&shares.some(share=>share.method==='cash'&&compareMoney(share.amount,'0',currency)>0))
+                refuse('Shift closed',409)
               if (effectiveShiftId) {
                 const cashShare = sumMoney(
                   shares
@@ -3879,6 +3952,7 @@ export async function POST(request: NextRequest) {
                     effectiveShiftId,
                   )
 
+                  if(returnPart&&!shiftEntry)refuse('Shift closed',409)
                   if (shiftEntry) {
                     const drawer = await computeShiftDrawerSummary({
                       db: tx,
@@ -4319,6 +4393,7 @@ export async function POST(request: NextRequest) {
               }
             }
 
+            if(part?.last && restaurant) await finishSplit(tx as unknown as TenantDb,restaurant.order,restaurant.lines,userId)
             // Auto-post to General Ledger
             {
               // Separate gift card items from regular items for GL posting
@@ -4336,6 +4411,8 @@ export async function POST(request: NextRequest) {
               // on the way (fix round 3, item 9).
               const totalCOGS = sumMoney(txCartItems.map((ci) => {
                 if (giftCardItemIds.has(ci.itemId)) return '0'
+                if(returnPart)return restored.get(ci.originalSaleItemId!)?.cost??'0'
+                if(part)return part.lines.find(l=>l.restaurantOrderItemId===restaurant!.ordered[ci.cartIndex].fields.restaurantOrderItemId)?.allocatedCost??'0'
                 return mulMoney(ci.costPrice, Math.abs(ci.quantity), currency)
               }), currency)
 
@@ -4349,7 +4426,8 @@ export async function POST(request: NextRequest) {
               // and the liability of the gift cards is what the sale creates.
               if (tenderPlan) {
                 await postSaleVoucherToGL({
-                  late:binding?.late,
+                  splitInvoice:Boolean(part||returnPart),
+                  late:reviewed?.late??binding?.late,
                   tx,
                   tenantId: session.user.tenantId,
                   currency,
@@ -4369,7 +4447,7 @@ export async function POST(request: NextRequest) {
                   taxBreakdown: txTaxBreakdown ?? null,
                   isReturn,
                 })
-              } else if (regularTotal > 0 || isReturn) {
+              } else if (regularTotal > 0 || isReturn || (part && compareMoney(totalCOGS,"0",currency)>0)) {
                 // The money of the gift card items is posted by the voucher
                 // of the gift cards, so it is taken off the amount the
                 // tenders settle. It never goes below zero.
@@ -4380,6 +4458,7 @@ export async function POST(request: NextRequest) {
                 )
 
                 await postSaleToGL(tx, session.user.tenantId, {
+                  splitInvoice:Boolean(part||returnPart),
                   saleId: newSale.id,
                   invoiceNumber: newSale.invoiceNo,
                   saleDate: new Date().toISOString().split('T')[0],
@@ -4437,6 +4516,9 @@ export async function POST(request: NextRequest) {
                 })
               }
             }
+
+            if(part?.terminal)await recordAppliedAttempt(tx as unknown as TenantDb,restaurant!.order,
+              part.terminal,userId,newSale.id,decision,null,reviewed?.late)
 
             // Station 4.5 (section 1.6): the reversals of a return are posted
             // inside this transaction, once the return and its lines exist and
@@ -4526,6 +4608,7 @@ export async function POST(request: NextRequest) {
             return txResult.errorResponse
           }
           const result = txResult.sale
+          if(part && restaurant)logAndBroadcast(session.user.tenantId,'restaurant-order','updated',restaurant.order.id,{branchIds:[restaurant.order.branchId]})
 
           // The activity row of the sale is written inside the transaction (R15), so only
           // the broadcast is left here. It waits for the commit of the write.
@@ -4622,7 +4705,10 @@ export async function POST(request: NextRequest) {
             }
 
           }
-          return NextResponse.json(restaurant ? {...result,restaurantOrderUpdatedAt} : result)
+          return NextResponse.json(part ? {...result,restaurantOrderUpdatedAt,updatedAt:restaurantOrderUpdatedAt,partNo:part.partNo,
+            partCount:part.count,allocatedTotal:part.total,remainingTotal:sumMoney(part.remaining,currency),
+            unsettledPartCount:part.remaining.length,completionRequired:false,automaticBatchId} :
+            restaurant ? {...result,restaurantOrderUpdatedAt} : result)
         }, {
           operationBranch: () => operationBranchId,
           scope: scopeOf(session),

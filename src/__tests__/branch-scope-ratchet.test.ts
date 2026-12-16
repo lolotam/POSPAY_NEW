@@ -877,11 +877,19 @@ describe('Station 1.9b: handler manifest ratchet (section 4.5)', () => {
   })
 })
 
+it('registers both allocation levels for stamping and RLS', () => {
+  for (const table of ['restaurantBillParts', 'restaurantBillPartLines']) {
+    expect(BRANCH_STAMPED_TABLES).toContain(table)
+    expect(RLS_BRANCH_TABLES).toContain(table)
+  }
+})
+
 it('registers restaurant withdrawal RLS and all three branch-aware kitchen commands and reads', () => {
   expect(BRANCH_STAMPED_TABLES).toContain('restaurantOrderItemVoids')
   expect(RLS_BRANCH_TABLES).toContain('restaurantOrderItemVoids')
   for (const key of [
     'src/app/api/restaurant-orders/[id]/send/route.ts#POST',
+    'src/app/api/restaurant-orders/[id]/split/route.ts#POST',
     'src/app/api/kitchen-orders/retractions/route.ts#GET',
     'src/app/api/kitchen-orders/retractions/[id]/acknowledge/route.ts#POST',
   ]) {

@@ -1,8 +1,11 @@
 'use client'
 
+import Link from 'next/link'
 import { getCurrencySymbol } from '@/lib/money/currencies'
 import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useState, useMemo } from 'react'
+import {BillSplitPanel} from '@/components/pos/BillSplitPanel'
+import {displayShare,type ReceiptShares,type ReceiptShareLine} from '@/components/pos/split-payment'
 import { useTranslations } from 'next-intl'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip'
 import { absMoney, addMoney, compareMoney, moneyInputStep, roundMoney, subMoney } from '@/lib/money'
@@ -28,7 +31,7 @@ import { useErrorDisplay } from '@/lib/errors/adapter'
 import { Input } from '@/components/ui/input'
 import { PaymentMethodCell } from '@/components/sales/PaymentMethodCell'
 
-interface SaleItem {
+interface SaleItem extends ReceiptShareLine {
   id: string
   quantity: string
   unitPrice: string
@@ -53,6 +56,11 @@ interface Payment {
 }
 
 interface Sale {
+  restaurantBillPartId?:string|null
+  restaurantPartNo?:number|null
+  restaurantPartCount?:number|null
+  restaurantOrderId?:string|null
+  restaurantReceiptEvidence?:ReceiptShares|null
   id: string
   invoiceNo: string
   offlineReceiptNo?: string | null
@@ -144,6 +152,7 @@ function hasBalanceDue(sale: Sale, currency: string): boolean {
 
 export default function SalesPage() {
   const t = useTranslations('sales')
+  const splitText=useTranslations('pos.billSplit')
   const { describe, describeNetwork } = useErrorDisplay()
   const { currency: currencyCode } = useCurrency()
   const moneyLocale = useMoneyLocale()
@@ -459,6 +468,7 @@ export default function SalesPage() {
                     <div>
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className={`font-medium ${sale.isReturn ? 'text-pp-danger' : 'text-pp-primary'}`}><bdi dir="ltr">{sale.invoiceNo}</bdi></span>
+                        {sale.restaurantPartNo&&<bdi>{splitText('part',{n:sale.restaurantPartNo})}/{sale.restaurantPartCount}</bdi>}
                         {sale.offlineReceiptNo && (
                           <span className="break-all text-xs text-pp-fg-soft">
                             {t('offlineReferences.receipt')} <bdi dir="ltr">{sale.offlineReceiptNo}</bdi>
@@ -506,7 +516,8 @@ export default function SalesPage() {
                       {/* Show linked original sale for returns */}
                       {sale.isReturn && sale.originalSale && (
                         <div className="text-xs text-pp-fg-muted mt-1">
-                          {t('salesList.returnFor')} <span className="font-medium text-pp-primary">{sale.originalSale.invoiceNo}</span>
+                          {t('salesList.returnFor')} <Link className="inline-flex min-h-11 min-w-11 items-center font-medium text-pp-primary underline" onClick={event=>event.stopPropagation()}
+                            href={'/c/'+tenantSlug+'/sales/'+sale.originalSale.id}><bdi>{sale.originalSale.invoiceNo}</bdi></Link>
                         </div>
                       )}
                       {/* Show linked returns for original sales */}
@@ -515,7 +526,8 @@ export default function SalesPage() {
                           {t('salesList.returnsPrefix')} {sale.linkedReturns.map((r, idx) => (
                             <span key={r.id}>
                               {idx > 0 && ', '}
-                              <span className="font-medium text-pp-danger">{r.invoiceNo}</span>
+                              <Link className="inline-flex min-h-11 min-w-11 items-center font-medium text-pp-danger underline" onClick={event=>event.stopPropagation()}
+                                href={'/c/'+tenantSlug+'/sales/'+r.id}><bdi>{r.invoiceNo}</bdi></Link>
                             </span>
                           ))}
                         </div>
@@ -546,7 +558,9 @@ export default function SalesPage() {
                         />
                       </div>
                       <div className="flex items-center gap-2">
-                        {!sale.isReturn && sale.status !== 'void' && hasBalanceDue(sale, currencyCode) && (
+                        {sale.restaurantBillPartId&&sale.restaurantOrderId&&!sale.isReturn&&hasBalanceDue(sale,currencyCode)&&
+                          <div onClick={event=>event.stopPropagation()}><BillSplitPanel invoiceId={sale.id} orderId={sale.restaurantOrderId} currency={currencyCode}/></div>}
+                        {!sale.restaurantBillPartId && !sale.isReturn && sale.status !== 'void' && hasBalanceDue(sale, currencyCode) && (
                           <button
                             onClick={(e) => {
                               e.stopPropagation()
@@ -559,7 +573,7 @@ export default function SalesPage() {
                             {t('salesList.addPayment')}
                           </button>
                         )}
-                        {!sale.isReturn && sale.status !== 'void' && !hasActiveReturn(sale) && (
+                        {!sale.restaurantBillPartId && !sale.isReturn && sale.status !== 'void' && !hasActiveReturn(sale) && (
                           <button
                             onClick={(e) => {
                               e.stopPropagation()
@@ -627,7 +641,7 @@ export default function SalesPage() {
                         {sale.items.map((item) => (
                           <tr key={item.id}>
                             <td className="py-1">{item.item ? formatItemLabel(item.item, businessType) : (item.itemName || t('salesList.unknownItem'))}</td>
-                            <td className="text-end">{formatting.formatQuantity(item.quantity, { maximumFractionDigits: 0 })}</td>
+                            <td className="text-end"><bdi>{displayShare(item,sale.restaurantReceiptEvidence)??formatting.formatQuantity(item.quantity, { maximumFractionDigits: 0 })}</bdi></td>
                             <td className="text-end">{displayMoney(item.unitPrice, currencyCode)}</td>
                             <td className="text-end">{displayMoney(item.total, currencyCode)}</td>
                           </tr>

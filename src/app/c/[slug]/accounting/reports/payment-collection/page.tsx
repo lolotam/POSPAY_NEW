@@ -15,6 +15,7 @@ import PieChart from '@/components/workspace/charts/PieChart'
 
 interface PaymentCollectionData {
   data: { method: string; totalAmount: number; transactionCount: number; percentage: number }[]
+  split?:{count:number;receipts:string;advances:string;unassigned:string}
   grandTotal: number
 }
 
@@ -24,6 +25,7 @@ function formatCurrency(amount: number, currency: string): string {
 
 export default function PaymentCollectionPage() {
   const formatting = useFormatting()
+  const split=useTranslations('pos.billSplit')
   const t = useTranslations('reports.paymentCollection')
   const tc = useTranslations('reports.common')
   const { currency } = useCurrency()
@@ -104,7 +106,7 @@ export default function PaymentCollectionPage() {
         </div>
       }
       loading={loading}
-      hasData={!!data && data.data.length > 0}
+      hasData={!!data && (data.data.length > 0||!!data.split?.count)}
       emptyIcon={<Wallet size={40} />}
       emptyMessage={t('messages.empty')}
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -126,6 +128,11 @@ export default function PaymentCollectionPage() {
     >
       {data && (
         <div className="bg-pp-surface rounded border border-pp-border">
+          {!!data.split?.count&&<dl className="grid gap-3 p-4 sm:grid-cols-3">
+            <div><dt>{split('receipts')}</dt><dd><bdi>{data.split.receipts} {currency}</bdi></dd></div>
+            <div><dt>{split('advance')}</dt><dd><bdi>{data.split.advances} {currency}</bdi></dd></div>
+            <div><dt>{split('unassigned')}</dt><dd><bdi>{data.split.unassigned} {currency}</bdi></dd></div>
+          </dl>}
           <div className="overflow-x-auto">
             <table className="w-full">
               <thead className="bg-pp-surface-2">

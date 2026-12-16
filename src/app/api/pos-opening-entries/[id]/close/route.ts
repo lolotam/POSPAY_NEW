@@ -6,13 +6,13 @@ import { lockAccountShared } from '@/lib/db/account-lock'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { nextDailyCounterNumber } from '@/lib/db/document-number'
 import {
-  posOpeningEntries, posOfflineActions,
+  posOpeningEntries, posOfflineActions, restaurantBillParts,
   posClosingEntries,
   posClosingReconciliation,
   users,
   accounts,
 } from '@/lib/db/schema'
-import { eq, and, notInArray, sql } from 'drizzle-orm'
+import { eq, and, notInArray, isNotNull, sql } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { postPosShiftVarianceToGL } from '@/lib/accounting/auto-post'
@@ -277,6 +277,12 @@ export async function POST(
         eq(posOfflineActions.posOpeningEntryId,id),eq(posOfflineActions.operation,'sale.create'),
         notInArray(posOfflineActions.state,['confirmed','resolved']))).limit(1)
       if(pending)return NextResponse.json({error:'Resolve offline payments first',code:'OFFLINE_MONEY_PENDING'},{status:409})
+      const [protectedPart] = await db.select({ id: restaurantBillParts.id }).from(restaurantBillParts)
+        .where(and(eq(restaurantBillParts.tenantId, session.user.tenantId),
+          eq(restaurantBillParts.branchId, openingEntry.branchId), isNotNull(restaurantBillParts.pendingAttemptKey),
+          sql`coalesce(${restaurantBillParts.pendingAttempt}->'terms'->>'posOpeningEntryId' = ${id},
+            ${restaurantBillParts.pendingAttempt}->>'actor' = ${openingEntry.userId})`)).limit(1)
+      if (protectedPart) return NextResponse.json({ error: 'SPLIT_PENDING', code: 'SPLIT_PENDING' }, { status: 409 })
       const openBills = await loadOpenTableBills(db, session.user.tenantId, openingEntry.branchId, currency)
       const openBillsConfirmed = openBills.length === 0 || canConfirmOpenBills({
         // The role of the database, read a few lines above: a session that
@@ -293,6 +299,8 @@ export async function POST(
         orderNo: bill.orderNo,
         tableName: bill.tableName,
         total: bill.total,
+        splitMode: bill.splitMode,
+        splitVersion: bill.splitVersion,
         status: bill.status,
         createdAt: bill.createdAt,
       }))

@@ -21,6 +21,13 @@ import BarChart from '@/components/workspace/charts/BarChart'
 
 interface SalesSummaryData {
   summary: {
+    splitIssued?:string
+    splitUnissued?:string
+    splitUnissuedCount?:number
+    splitReceivable?:string
+    splitRefunded?:string
+    splitAddedTips?:string
+    splitLoyalty?:string
     totalSales: number
     totalReturns: number
     netSales: number
@@ -191,6 +198,7 @@ export default function SalesSummaryPage() {
   const dateLocale = new Intl.Locale(intlLocaleOf(locale), { calendar: 'gregory' }).toString()
   const businessDay = formatting.formatDayNumber(referenceTime)
   const today = businessDay === null ? undefined : new Date(businessDay * 86_400_000).toISOString().slice(0, 10)
+  const split=useTranslations('pos.billSplit')
   const t = useTranslations('reports.salesSummary')
   const tc = useTranslations('reports.common')
   // The branch the reports are read of (station 1.8): the choice of the
@@ -360,6 +368,12 @@ export default function SalesSummaryPage() {
     >
       {data && (
         <div className="bg-pp-surface rounded border border-pp-border">
+          {data.summary.splitIssued!==undefined&&<dl data-testid="split-summary" className="grid grid-cols-2 gap-3 p-4 md:grid-cols-3">
+            {([['issued',data.summary.splitIssued],['unissued',data.summary.splitUnissued],['balance',data.summary.splitReceivable],
+              ['tip',data.summary.splitAddedTips],['reduction',data.summary.splitLoyalty],['refunds',data.summary.splitRefunded]] as const)
+              .map(([label,value])=><div key={label}><dt>{split(label)} {label==='unissued'&&<bdi>({data.summary.splitUnissuedCount})</bdi>}</dt>
+                <dd><bdi>{value}</bdi></dd></div>)}
+          </dl>}
           <div className="overflow-x-auto list-container-xl">
             <table className="w-full">
               <thead className="table-sticky-header bg-pp-surface-2">

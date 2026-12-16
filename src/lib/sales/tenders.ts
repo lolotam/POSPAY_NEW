@@ -17,6 +17,7 @@ import {
   allocate,
   compareMoney,
   mulDivMoney,
+  parseMoneyInput,
   roundMoney,
   subMoney,
   sumMoney,
@@ -94,6 +95,37 @@ export interface TenderError {
 export type TenderPlanResult =
   | { ok: true; plan: TenderPlan }
   | { ok: false; error: TenderError }
+
+/** Coverage only. The writer must still lock and authorize each funding source. */
+export function planSplitTenders(
+  input: Parameters<typeof planTenders>[0] & { customerId: string | null },
+  operation: 'issue' | 'later',
+): TenderPlanResult {
+  const reject = (code: string): TenderPlanResult => ({ ok: false, error: { code, message: code } })
+  if (input.tenders.length > 20) return reject('SPLIT_TENDER_LIMIT')
+  const permitted = new Set(['cash', 'card', 'knet', 'bank_transfer'])
+  if (operation === 'issue') {
+    permitted.add('gift_card')
+    permitted.add(ON_ACCOUNT_TENDER_METHOD)
+  }
+  for (const leg of input.tenders) {
+    if (!permitted.has(leg.method)) return reject('SPLIT_UNSUPPORTED_TENDER')
+    if (leg.method === 'credit' && !input.customerId) return reject('SPLIT_CUSTOMER_REQUIRED')
+    if ((leg.method === 'gift_card') !== Boolean(leg.giftCardId)) return reject('SPLIT_INVALID_CARD')
+  }
+  for (const value of [input.total, input.creditUsed, ...input.tenders.map(t => t.amount)]) {
+    if (typeof value !== 'string' || !parseMoneyInput(value.replace(/(\.\d*?[1-9])0+$|\.0+$/, '$1'), input.currency).ok ||
+      compareMoney(value, '0', input.currency) < 0) return reject('SPLIT_INVALID_AMOUNT')
+  }
+  if (!input.customerId && compareMoney(input.creditUsed, '0', input.currency) > 0) return reject('SPLIT_CUSTOMER_REQUIRED')
+  const plan=planTenders(input)
+  if(plan.ok||plan.error.code!=='TENDERS_DO_NOT_COVER'||operation!=='issue'||!input.customerId||
+    input.tenders.some(t=>t.method===ON_ACCOUNT_TENDER_METHOD)||input.tenders.length>=20)return plan
+  // The unpaid portion of an identified customer's partial collection is
+  // a receivable. Reuse the ordinary planner and credit-limit admission.
+  const amount=subMoney(input.total,sumMoney([input.creditUsed,...input.tenders.map(t=>t.amount)],input.currency),input.currency)
+  return planTenders({...input,tenders:[...input.tenders,{method:ON_ACCOUNT_TENDER_METHOD,amount}]})
+}
 
 /**
  * Reads a list of tenders and plans them against the total of a sale.

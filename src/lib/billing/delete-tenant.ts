@@ -118,6 +118,8 @@ export const EARLY_TENANT_TABLES = [
   'purchase_payments',
   'purchase_requisitions',
   'recurring_journal_templates',
+  'restaurant_bill_part_lines',
+  'restaurant_bill_parts',
   'restaurant_order_item_voids',
   'table_group_members',
   'sales_order_items',
