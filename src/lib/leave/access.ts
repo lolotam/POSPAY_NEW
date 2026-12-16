@@ -166,7 +166,8 @@ export async function prepareDatedChange(tx: TenantDb, session: TenantSessionCon
   const { tenantId } = session.user
   const expected = operation === 'submit' || operation === 'withdraw' ? 'personal'
     : operation === 'approve' || operation === 'reject' ? 'pending' : 'decision'
-  if (target.kind !== expected) return null
+  const replayOnly = expected === 'pending' && target.kind === 'decision'
+  if (target.kind !== expected && !replayOnly) return null
   const before = await leaveAccess(tx, session, target)
   if (!before || !await startLeaveChange(tx, tenantId, [before.actor.id, target.userId], true)) return null
   const verify = async (replayBranchId?: string) => {
@@ -184,6 +185,7 @@ export async function prepareDatedChange(tx: TenantDb, session: TenantSessionCon
       return change.authorizeReplay(stored)
     },
   }, async audit => {
+    if (replayOnly) return failure('REQUEST_STALE', 409)
     const locks = await plan((range, asOf) => readAttendanceFacts(tx, session, current.scope,
       { ...range, userId: target.userId, branchId: target.branchId, asOf }, target.kind === 'decision' ? 'recorded' : 'current'))
     const now = await finishLeaveLocks(tx, tenantId, locks)

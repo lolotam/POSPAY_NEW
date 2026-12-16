@@ -127,12 +127,13 @@ function reconcile(tenantId: string, userId: string, facts: Fact[], data: NonNul
     const key = fact.workingDate
     unmatched.set(key, [...unmatched.get(key) ?? [], fact])
   }
+  const matched = new Set(facts.filter(f => f.occurrenceId && f.state !== 'cancelled').map(f => f.workingDate))
   const today = new Map<string, string>()
   function project(fact: Fact | null, standalone?: Claim) {
     const { branchId, workingDate, zone } = fact ?? standalone!
     const id = fact?.id ?? 'leave-date:' + standalone!.id
     const occurrenceId = fact?.occurrenceId ?? null
-    const tombstone = fact ? fact.state === 'cancelled' : !standalone!.active
+    const tombstone = fact ? fact.state === 'cancelled' : !standalone!.active || matched.has(workingDate)
     const claims = standalone ? [standalone] : occurrenceId && !tombstone ? days.get(dayKey(fact!)) ?? [] : []
     const claim = standalone ?? (occurrenceId && !tombstone ? scopedActiveClaims.get(workingDate) : undefined)
     const dayState = tombstone ? null : activeDays.get(workingDate)
@@ -150,7 +151,7 @@ function reconcile(tenantId: string, userId: string, facts: Fact[], data: NonNul
         : tips.length ? 'superseded' : null
     const visits = fact?.visits ?? []
     // Keep unmatched visits separate, but carry their conflict and revision to the covered date.
-    const related = standalone?.active || (occurrenceId && covered) ? unmatched.get(workingDate) ?? [] : []
+    const related = !tombstone && (standalone?.active || (occurrenceId && covered)) ? unmatched.get(workingDate) ?? [] : []
     const unresolvedVisitIds = [...new Set([...(fact?.unresolvedVisitIds ?? []), ...related.map(v => v.id)])]
     const workedOnLeave = covered && (visits.length > 0 || unresolvedVisitIds.length > 0)
     const conflict = workedOnLeave || fact?.state === 'review' || unresolvedVisitIds.length > 0
@@ -161,7 +162,8 @@ function reconcile(tenantId: string, userId: string, facts: Fact[], data: NonNul
       fact?.state === 'in_progress' || fact?.state === 'incomplete' || fact?.state === 'upcoming')
     const visibleClaims = claim && !claims.includes(claim) ? [...claims, claim] : claims
     const revision = hash([tenantId, userId, data.profile, branchId, id, workingDate, fact?.revision,
-      visibleClaims, tips, provisional, related.map(v => v.revision), ...(dayState && !claim ? [dayState] : [])])
+      visibleClaims, tips, provisional, related.map(v => v.revision), ...(dayState && !claim ? [dayState] : []),
+      ...(tombstone ? [tombstone] : [])])
     const leave = claim ? {
       requestId: claim.requestId, version: claim.version, typeId: claim.typeId,
       paid: claim.paid, state: claim.state, dateId: claim.id
@@ -180,11 +182,10 @@ function reconcile(tenantId: string, userId: string, facts: Fact[], data: NonNul
       overtimeStatus, proposedMinutes, approvedMinutes,
     } as const
   }
-  const matched = new Set(facts.filter(f => f.occurrenceId && f.state !== 'cancelled').map(f => f.workingDate))
   const rows = facts.filter(f => f.state !== 'cancelled' || known.has(f.id)).map(f => project(f))
   for (const claim of data.claims) {
     // A newly scheduled date replaces an earlier standalone identity only for readers who saw it.
-    if (claim.active ? matched.has(claim.workingDate) : !known.has('leave-date:' + claim.id)) continue
+    if ((!claim.active || matched.has(claim.workingDate)) && !known.has('leave-date:' + claim.id)) continue
     rows.push(project(null, claim))
   }
   return rows.sort((a, b) => a.workingDate.localeCompare(b.workingDate) || a.branchId.localeCompare(b.branchId) ||

@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { and, eq, gte, isNull, lte, ne, sql, type SQL } from 'drizzle-orm'
+import { and, eq, gte, inArray, isNull, lte, ne, sql, type SQL } from 'drizzle-orm'
 import { covers, resolveActor } from '@/lib/attendance/access'
 import { eligibleBranches } from '@/lib/attendance/history'
 import type { readAttendanceFacts } from '@/lib/attendance/results'
@@ -117,32 +117,41 @@ export async function decideLeave(tx: TenantDb, session: TenantSessionContext, s
   const { action, expectedVersion } = input
   const operation = 'leave.decision.v1'
   const resources = { requestId: id }
-  const hasOriginalAccess = async () => covers(scope, branchId) &&
-    !!await leaveAccess(tx, session, { kind: 'decision', userId, branchId })
-  const target = { kind: action === 'cancel' ? 'decision' as const : 'pending' as const, userId, branchId }
+  const originalTarget = { kind: 'decision' as const, userId, branchId }
+  const originalAccess = async () => covers(scope, branchId) ? leaveAccess(tx, session, originalTarget) : null
+  let target = action === 'cancel' ? originalTarget : { kind: 'pending' as const, userId, branchId }
   const initial = await leaveAccess(tx, session, target)
-  const hasInitialAccess = initial && covers(scope, initial.decisionBranchId)
+  let access = initial && covers(scope, initial.decisionBranchId) ? initial : null
   if (action !== 'cancel' && row.state !== 'pending') {
-    // A transferred approver can reuse their own receipt in its recorded decision branch.
-    const [receipt] = hasInitialAccess
-      ? await tx.select({ requestHash: idempotencyKeys.requestHash, status: idempotencyKeys.status }).from(idempotencyKeys).where(and(
+    // Origin receipts retain decision access. Transfer receipts follow the live pending route.
+    const origin = await originalAccess()
+    const actor = (access ?? origin)?.actor
+    const replayBranches = [access?.decisionBranchId, origin?.decisionBranchId].filter(id => id !== undefined)
+    const [receipt] = actor
+      ? await tx.select({
+        requestHash: idempotencyKeys.requestHash, status: idempotencyKeys.status, branchId: idempotencyKeys.branchId,
+      }).from(idempotencyKeys).where(and(
         eq(idempotencyKeys.tenantId, tenantId), eq(idempotencyKeys.scope, operation), eq(idempotencyKeys.key, key),
         eq(idempotencyKeys.resourceId, id),
-        eq(idempotencyKeys.branchId, initial.decisionBranchId), eq(idempotencyKeys.userId, initial.actor.id),
-        initial.actor.membershipId === null ? isNull(idempotencyKeys.membershipId) :
-          eq(idempotencyKeys.membershipId, initial.actor.membershipId),
+        inArray(idempotencyKeys.branchId, replayBranches), eq(idempotencyKeys.userId, actor.id),
+        actor.membershipId === null ? isNull(idempotencyKeys.membershipId) :
+          eq(idempotencyKeys.membershipId, actor.membershipId),
       )).limit(1) : []
     if (receipt) {
       if (receipt.requestHash !== hashRequest(operation, { ...resources, userId, branchId }, input))
         return failure('IDEMPOTENCY_CONFLICT', 422)
       if (receipt.status === 'in_progress') return failure('REQUEST_IN_PROGRESS', 503)
     }
-    if (receipt?.status !== 'done') {
-      if (!await hasOriginalAccess()) return hidden()
-      if (!hasInitialAccess) return stale()
+    if (receipt?.status === 'done' && receipt.branchId === branchId && origin) {
+      target = originalTarget
+      access = origin
+    } else if (receipt?.status !== 'done') {
+      if (!origin) return hidden()
+      if (!access) return stale()
     }
   }
-  if (!hasInitialAccess) return hidden()
+  if (!access) return hidden()
+  const { actor: approver, decisionBranchId: replayBranchId } = access
   const required = action === 'cancel' ? 'approved' : 'pending'
   const state = action === 'approve' ? 'approved' : action === 'reject' ? 'rejected' : 'cancelled'
   const version = expectedVersion + 1
@@ -151,7 +160,7 @@ export async function decideLeave(tx: TenantDb, session: TenantSessionContext, s
   let roster: Awaited<ReturnType<typeof rosterEvidence>> | undefined
   const result = await prepareDatedChange(tx, session, target, {
     key, operation, resources, intent: input,
-    authorizeReplay: async stored => stored.resourceId === id && stored.branchId === initial.decisionBranchId ? null : forbidden(),
+    authorizeReplay: async stored => stored.resourceId === id && stored.branchId === replayBranchId ? null : forbidden(),
     write: async ({ actor, decisionBranchId }, now, audit) => {
       if (!covers(scope, decisionBranchId)) return hidden()
       const recordedAt = new Date(now)
@@ -199,12 +208,12 @@ export async function decideLeave(tx: TenantDb, session: TenantSessionContext, s
       facts = await read(rangeOf(row), new Date(clock.rows[0].now).toISOString())
     }
     return {
-      grantUsers: [initial.actor.id], types: [typeId], requests: [id], claimRequests: [id],
+      grantUsers: [approver.id], types: [typeId], requests: [id], claimRequests: [id],
       allowances: action === 'reject' ? [] : allowanceKeys(row)
     }
   }, async () => {
     const [current] = await tx.select().from(requests).where(where)
-    if (action !== 'cancel' && current && current.state !== 'pending' && !await hasOriginalAccess()) {
+    if (action !== 'cancel' && current && current.state !== 'pending' && !await originalAccess()) {
       throw new AbortWrite(hidden())
     }
     if (current?.state !== required || current.version !== expectedVersion) throw new AbortWrite(stale())
@@ -231,7 +240,14 @@ export async function pendingLeaveCount(tx: TenantDb, tenantId: string, range: P
       SELECT 1 FROM salary_slips s
       JOIN payroll_runs r ON r.tenant_id=s.tenant_id AND r.id=s.payroll_run_id
       WHERE s.tenant_id=${tenantId} AND s.user_id=${requests.userId} AND r.status IN ('processing','completed')
-        AND r.payroll_year*100+r.payroll_month=to_char(${range.from}::date,'YYYYMM')::int
+        AND (r.payroll_year*100+r.payroll_month BETWEEN to_char(${requests.startDate},'YYYYMM')::int
+          AND to_char(${requests.endDate},'YYYYMM')::int
+          OR EXISTS (
+            SELECT 1 FROM attendance_occurrences o
+            WHERE o.tenant_id=${tenantId} AND o.user_id=${requests.userId} AND o.branch_id=${requests.branchId}
+              AND o.cancelled_at IS NULL AND o.working_date BETWEEN ${requests.startDate} AND ${requests.endDate}
+              AND r.payroll_year*100+r.payroll_month=to_char(o.end_date,'YYYYMM')::int
+          ))
     )`)
   return destinations.filter(({ row, assigned }) => routedBranch(row, assigned)).length
 }

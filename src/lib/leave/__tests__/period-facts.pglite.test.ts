@@ -146,6 +146,36 @@ test('a released standalone identity becomes a tombstone alongside its replaceme
   expect((await read(day, day)).rows).toMatchObject([{ occurrenceId }])
 })
 
+test('a known active standalone identity becomes a tombstone after shift publication and rebind', async () => {
+  const { a, pg } = f
+  const userId = await a.person('cashier', a.branchId, 'active')
+  const day = '2026-12-11'
+  await f.setTime('2026-12-10T12:00:00Z')
+  const id = await pending(f, intent(f, await opening(f, userId), day), userId)
+  const period = (previous: Reference[] = []) =>
+    readPayrollPeriod(a.session(a.owner), { userId, from: day, to: day }, previous)
+  await f.setTime('2026-12-13T12:00:00Z')
+  const branch = { ...a, employee: userId, branchId: a.second }
+  const visit = await interval(pg, branch, true)
+  await evidence(pg, branch, visit, false)
+  await evidence(pg, branch, visit, true)
+  const [known] = (await period()).rows
+  expect(known.id).toMatch(/^leave-date:/)
+  expect(known).toMatchObject({ pending: true, provisional: false, conflict: true })
+  await f.setTime('2026-12-10T12:00:00Z')
+  const occurrenceId = await publishNight(f, day, userId)
+  await f.setTime('2026-12-13T12:00:00Z')
+  expect((await period()).rows).toMatchObject([{ occurrenceId, pending: true }])
+  const removed = {
+    id: known.id, previousRevision: known.revision, tombstone: true, disposition: 'removed',
+    pending: false, units: 0, workedOnLeave: false, conflict: false, unresolvedVisitIds: [],
+  }
+  expect((await period([known])).rows).toMatchObject([removed, { occurrenceId, pending: true }])
+  login(f, a.owner)
+  expect((await decide(id)).status).toBe(200)
+  expect((await period([known])).rows).toMatchObject([removed, { occurrenceId, disposition: 'covered', units: 1 }])
+})
+
 test('cross-branch pending day suppresses absence and blocks overtime without exposing leave identifiers', async () => {
   const { a, pg } = f
   const userId = await a.person('cashier', a.branchId, 'active')

@@ -109,13 +109,12 @@ export async function previewLeave(tx: TenantDb, session: TenantSessionContext, 
 }
 
 export async function submitLeave(tx: TenantDb, session: TenantSessionContext, scope: BranchScope, body: Submit, key: string) {
-  const actor = await resolveActor(tx, session)
+  const actor = await personal(tx, session, scope)
   if (!actor) return forbidden()
   const { previewRevision, ...input } = body
   const { branchId, typeId, startDate, endDate } = input
-  const { tenantId } = session.user
+  const { tenantId, userId } = actor
   if (!covers(scope, branchId)) return hidden()
-  const userId = actor.id
   const c = { tenantId, userId, branchId, typeId, startDate, endDate }
   let facts: Awaited<ReturnType<typeof readAttendanceFacts>> = []
   return await prepareDatedChange(tx, session, { kind: 'personal', userId, branchId }, {
@@ -163,6 +162,7 @@ export async function releaseClaims(tx: TenantDb, row: LeaveRow) {
 
 export async function withdrawLeave(tx: TenantDb, session: TenantSessionContext, scope: BranchScope, id: string,
   input: { expectedVersion: number }, key: string) {
+  if (!await personal(tx, session, scope)) return forbidden()
   const { tenantId } = session.user
   const [row] = await tx.select().from(requests).where(matchRequest(tenantId, id))
   if (!row || !covers(scope, row.branchId)) return hidden()

@@ -68,6 +68,28 @@ test.each(['approve', 'reject'])('%s by new branch alone, fresh counts, cursor, 
   await refused(await decide(id, action, key), 404)
 })
 
+test.each(['approve', 'reject'])('%s at the original branch replays after transfer', async action => {
+  const { a } = f
+  const user = (await a.linked()).id
+  const origin = await a.person('manager', a.branchId)
+  await f.grantPerson(origin)
+  const type = await opening(f, user)
+  for (const [actor, day] of [[origin, '2026-12-30'], [a.owner, '2026-12-31']] as const) {
+    await transfer(f, user, a.branchId)
+    const id = await pending(f, intent(f, type, day), user)
+    login(f, actor)
+    const key = randomUUID()
+    const first = await decide(id, action, key)
+    expect(first.status).toBe(200)
+    await transfer(f, user, a.second)
+    const replay = await decide(id, action, key)
+    expect(replay.status).toBe(200)
+    expect(replay.headers.get('Idempotent-Replay')).toBe('true')
+    expect(await replay.json()).toEqual(await first.json())
+    await refused(await decide(id, action === 'approve' ? 'reject' : 'approve', key), 422, 'IDEMPOTENCY_CONFLICT')
+  }
+})
+
 test('shared employee retains submitted branch isolation even when eligible in both', async () => {
   const { a } = f
   const type = await opening(f, a.colleague)

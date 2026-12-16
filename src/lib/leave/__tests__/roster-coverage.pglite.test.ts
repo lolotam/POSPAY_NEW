@@ -83,3 +83,29 @@ test('a November overnight visit does not protect December 1 leave on a day off'
     expect((await submit(request(await reviewed(intent(f, type, '2026-12-01'))))).status).toBe(200)
   } finally { await f.setTime(previousTime) }
 })
+
+test.each(['attendance_records', 'attendance_past_corrections'])(
+  'cross-branch overnight %s protects the end month for leave changes', async table => {
+    const { a, pg } = f
+    const user = await a.person('cashier', a.branchId, 'active')
+    const day = '2026-12-31'
+    const input = intent(f, await opening(f, user), day)
+    const id = await pending(f, input, user)
+    if (table === 'attendance_records') {
+      await pg.query(`insert into attendance_records (tenant_id,user_id,branch_id,
+        clock_in_at,clock_in_timezone,clock_in_local_date,clock_in_local_time,clock_in_offset_minutes,
+        clock_out_at,clock_out_timezone,clock_out_local_date,clock_out_local_time,clock_out_offset_minutes)
+        values ($1,$2,$3,'2026-12-31 22:00Z','UTC','2026-12-31','22:00',0,
+          '2027-01-01 02:00Z','UTC','2027-01-01','02:00',0)`, [a.tenantId, user, a.second])
+    } else {
+      await pg.query(`insert into attendance_past_corrections (tenant_id,user_id,branch_id,kind,recorded_by,recorded_at,
+        reason,before_results,after_results,start_at,start_timezone,start_local_date,start_local_time,start_offset_minutes,
+        end_at,end_timezone,end_local_date,end_local_time,end_offset_minutes)
+        values ($1,$2,$3,'visit',$4,'2027-01-01 03:00Z','Overnight','[]','[]',
+          '2026-12-31 22:00Z','UTC','2026-12-31','22:00',0,
+          '2027-01-01 02:00Z','UTC','2027-01-01','02:00',0)`, [a.tenantId, user, a.second, a.owner])
+    }
+    await protect(f, 1, 2027, [user])
+    login(f, a.owner)
+    await refused(await decide(id), 409, 'PERIOD_PROTECTED')
+  })

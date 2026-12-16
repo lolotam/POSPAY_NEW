@@ -16,6 +16,7 @@ import { interval, evidence } from '@/lib/attendance/test-support/fixtures'
 import { path, protect, refused, transfer } from '@/lib/leave/test-support/routes'
 import { controls, gate } from '@/lib/attendance/test-support/attendance-controls'
 import { GET } from '../payroll-runs/[id]/pending-items/route'
+import { publishNight } from '@/lib/leave/test-support/shifts'
 async function run(month: number, year = 2026) {
   const id = randomUUID()
   await f.pg.query('insert into payroll_runs(tenant_id,id,run_no,payroll_year,payroll_month) values ($1,$2,$3,$5,$4)',
@@ -96,4 +97,24 @@ test('leave warning only counts eligible routable employees outside protected mo
   await protect(f, 1, 2027, [protectedUser])
   login(f, payrollActor)
   expect(await (await get(id)).json()).toEqual({ pendingLeaveCount: 1, pendingOvertimeCount: 0 })
+})
+
+test('leave warning checks protected months across requests and overnight shifts', async () => {
+  const { a, pg } = f
+  await f.setTime('2026-09-25T12:00:00Z')
+  const user = await a.person('cashier', a.branchId, 'active')
+  const overnight = await a.person('cashier', a.branchId, 'active')
+  const earlier = await run(9)
+  const later = await run(10)
+  await publishNight(f, '2026-09-30', overnight)
+  await pending(f, intent(f, await opening(f, user), '2026-09-30', '2026-10-01'), user)
+  await pending(f, intent(f, await opening(f, overnight), '2026-09-30'), overnight)
+  login(f, a.owner)
+  expect(await (await get(later)).json()).toMatchObject({ pendingLeaveCount: 1 })
+  expect(await (await get(earlier)).json()).toMatchObject({ pendingLeaveCount: 2 })
+  const protectedEarlier = await protect(f, 9, 2026, [user])
+  const protectedLater = await protect(f, 10, 2026, [overnight])
+  await pg.query("update payroll_runs set status='completed' where id in ($1,$2)", [protectedEarlier, protectedLater])
+  expect(await (await get(later)).json()).toMatchObject({ pendingLeaveCount: 0 })
+  expect(await (await get(earlier)).json()).toMatchObject({ pendingLeaveCount: 0 })
 })

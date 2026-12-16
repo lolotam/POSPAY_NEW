@@ -6,6 +6,7 @@ import { GET, POST } from '../my/leave/route'
 import { GET as balances } from '../my/leave/balances/route'
 import { POST as preview } from '../my/leave/preview/route'
 import { POST as withdraw } from '../my/leave/[id]/withdraw/route'
+import { gate } from '@/lib/attendance/test-support/attendance-controls'
 jest.mock('server-only', () => ({}), { virtual: true })
 jest.mock('@/lib/auth', () => ({ authWithCompany: jest.fn() }))
 jest.mock('@/lib/db/pool', () => ({ getTenantPool: () => f.pool }))
@@ -95,3 +96,31 @@ test('unpaid missing or zero balance prevents the complete submission, 366 funde
   expect((await pg.query('select count(*)::int n from leave_dates where request_id=$1', [id])).rows).toEqual([{ n: 366 }])
   expect((await pg.query('select * from leave_movements where user_id=$1', [user])).rows).toHaveLength(0)
 }, 30000)
+
+test('personal writes require eligibility before reading leave requests', async () => {
+  const { a } = f
+  const user = await a.person('cashier', a.branchId, 'active')
+  const input = intent(f, await opening(f, user))
+  login(f, user)
+  const body = await reviewed(input)
+  const id = await pending(f, input, user)
+  const query = jest.spyOn(await f.pool.connect(), 'query')
+  const verify = async () => {
+    query.mockClear()
+    const responses = [await POST(request(body))]
+    for (const target of [id, randomUUID()]) {
+      responses.push(await withdraw(request({ expectedVersion: 1 }), path(target)))
+    }
+    for (const response of responses) await refused(response, 403, 'LEAVE_FORBIDDEN')
+    expect(query.mock.calls.map(([q]) => typeof q === 'string' ? q : q.text).join('\n')).not.toMatch(/leave_requests/i)
+  }
+  try {
+    login(f, a.manager)
+    await verify()
+    login(f, a.suspended)
+    await verify()
+    login(f, user)
+    const disabled = gate(a.tenantId)
+    try { await verify() } finally { disabled.mockRestore() }
+  } finally { query.mockRestore() }
+})
