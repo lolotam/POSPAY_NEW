@@ -271,6 +271,7 @@ export function automaticBatch(bill:LocalBill){
 }
 export async function prepareTerminal(db:IDBDatabase,q:QueueContext,input:LocalBill,facts:TerminalPreparation,
  checkout?:ReturnType<typeof import('./cash').quoteBill>['request']){
+ if(input.customerId&&!q.customerIds?.includes(input.customerId))throw Error('Unavailable')
  const prepared=terminalPreparation.parse(facts)
  if(!input.items.length||input.protectedAttempt||!q.terminalMethods?.includes(facts.method)||
     !q.allowedActions.includes('order.complete')||!await q.check())throw Error('Unavailable')

@@ -536,6 +536,8 @@ describe('POST /api/sales/[id]/payments and POST /api/gift-cards/[id]/redeem ide
       expect(first.status).toBe(200)
       const firstJson = await first.json()
 
+      expect(mockRequireQuota).toHaveBeenCalledWith(expect.any(String), 'essential', undefined,
+        expect.objectContaining({ select: expect.any(Function) }))
       mockRequireQuota.mockResolvedValue(
         NextResponse.json({ error: 'Storage quota exceeded' }, { status: 403 }),
       )

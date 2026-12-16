@@ -1,3 +1,5 @@
+import { addMoney, subMoney } from '@/lib/money'
+import { moneyText, toAmountText } from '@/lib/utils/money-values'
 import { guardReservedInvoice } from '@/lib/customers/credit-limit'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { NextRequest, NextResponse } from 'next/server'
@@ -302,7 +304,12 @@ export async function POST(request: NextRequest) {
         }
 
         // Calculate total (Zod already provides numbers)
-        const calculatedTotal = askingPrice - tradeInAllowance + taxAmount
+        const currency = await getTenantCurrency(tx, session.user.tenantId)
+        const subtotal = moneyText(askingPrice, currency)
+        const allowance = moneyText(tradeInAllowance, currency)
+        const tax = moneyText(taxAmount, currency)
+        const paid = moneyText(downPayment, currency)
+        const calculatedTotal = addMoney(subMoney(subtotal, allowance, currency), tax, currency)
 
         // Station 1.9, K6: the sale lands in the branch of its own stock
         // location, so that branch has to be inside the scope of the person.
@@ -310,8 +317,9 @@ export async function POST(request: NextRequest) {
         // number of the invoice writes the counter (B15).
         requireBranchAccess(scopeOf(session), saleBranchId)
 
-        if (customerId) await guardReservedInvoice(tx as unknown as TenantDb, session.user.tenantId, customerId,
-          String(calculatedTotal), String(downPayment), await getTenantCurrency(tx, session.user.tenantId), lockedLimit)
+        if (customerId) await guardReservedInvoice(tx as unknown as TenantDb, {
+          tenantId: session.user.tenantId, customerId, total: calculatedTotal, paid, currency, lockedLimit,
+        })
         const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, 'VS')
 
         // Create the sale record
@@ -326,13 +334,13 @@ export async function POST(request: NextRequest) {
           warehouseId: saleWarehouseId,
           branchId: saleBranchId,
           vehicleDescription: `${vehicle.year} ${makeName || ''} ${modelName || ''}${vehicle.trim ? ' ' + vehicle.trim : ''}`.trim(),
-          subtotal: String(askingPrice),
-          discountAmount: String(tradeInAllowance),
+          subtotal: subtotal,
+          discountAmount: allowance,
           discountType: tradeInAllowance > 0 ? 'fixed' : null,
           discountReason: tradeInAllowance > 0 ? 'Trade-in allowance' : null,
-          taxAmount: String(taxAmount),
-          total: String(calculatedTotal),
-          paidAmount: String(downPayment),
+          taxAmount: tax,
+          total: calculatedTotal,
+          paidAmount: paid,
           paymentMethod: financingOptionId ? 'bank_transfer' : 'cash',
           status: 'completed',
           notes: notes || null,
@@ -350,19 +358,19 @@ export async function POST(request: NextRequest) {
           tenantId: session.user.tenantId,
           saleId: newSale.id,
           vehicleInventoryId,
-          tradeInAllowance: tradeInAllowance > 0 ? String(tradeInAllowance) : null,
-          downPayment: downPayment > 0 ? String(downPayment) : null,
+          tradeInAllowance: tradeInAllowance > 0 ? allowance : null,
+          downPayment: downPayment > 0 ? paid : null,
           financingOptionId: financingOptionId || null,
-          financeAmount: financeAmount != null ? String(financeAmount) : null,
-          monthlyPayment: monthlyPayment != null ? String(monthlyPayment) : null,
+          financeAmount: financeAmount != null ? moneyText(financeAmount, currency) : null,
+          monthlyPayment: monthlyPayment != null ? moneyText(monthlyPayment, currency) : null,
           loanTermMonths: loanTermMonths ?? null,
-          interestRate: interestRate != null ? String(interestRate) : null,
+          interestRate: interestRate != null ? toAmountText(interestRate) : null,
           salespersonId: salespersonId || session.user.id,
-          commissionAmount: commissionAmount != null ? String(commissionAmount) : null,
+          commissionAmount: commissionAmount != null ? moneyText(commissionAmount, currency) : null,
           warrantyType: warrantyType || null,
           warrantyMonths: warrantyMonths ?? null,
           warrantyMileage: warrantyMileage ?? null,
-          warrantyPrice: warrantyPrice != null ? String(warrantyPrice) : null,
+          warrantyPrice: warrantyPrice != null ? moneyText(warrantyPrice, currency) : null,
           deliveryDate: deliveryDate || null,
           deliveryNotes: deliveryNotes || null,
         }).returning()
@@ -372,7 +380,7 @@ export async function POST(request: NextRequest) {
           .set({
             status: 'sold',
             soldDate: deliveryDate || new Date().toISOString().split('T')[0],
-            soldPrice: String(calculatedTotal),
+            soldPrice: calculatedTotal,
             saleId: newSale.id,
             updatedAt: new Date(),
           })

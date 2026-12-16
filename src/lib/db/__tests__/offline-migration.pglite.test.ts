@@ -222,3 +222,14 @@ it('rolls back 0172 and enforces scoped generation and report constraints',async
     })
   }finally{await pg.close()}
 },90000)
+
+it('documents every journaled offline table and credit decision migration',()=>{
+  const model=readFileSync('specs/006-offline-pos/data-model.md','utf8')
+  for(const {tag} of entries.filter(row=>row.tag.includes('_offline_pos_'))){
+    expect(model).toContain('drizzle/'+tag+'.sql')
+    const ddl=readFileSync('drizzle/'+tag+'.sql','utf8')
+    for(const match of ddl.matchAll(/CREATE TABLE "?([a-z_]+)"? /gi)){
+      if(match[1].startsWith('pos_offline_'))expect(model).toContain('`'+match[1]+'`')
+    }
+  }
+})

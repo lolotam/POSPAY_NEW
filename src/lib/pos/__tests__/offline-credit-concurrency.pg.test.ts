@@ -8,7 +8,7 @@ import { POST as revoke } from '@/app/api/pos/offline/devices/[deviceId]/revoke/
 import { DELETE as removeCustomer } from '@/app/api/customers/[id]/route'
 import { PUT as changeOrder } from '@/app/api/restaurant-orders/[id]/route'
 
-const {race}=isolatedPostgresRaces()
+const {race,withoutLock}=isolatedPostgresRaces()
 
 async function buyerWithAllocation(){
   const {a,deviceId,grantId}=fixture
@@ -198,5 +198,175 @@ describeIf('R3-OFFLINE-RESERVATIONS',()=>{
       + coalesce((select sum(assigned_amount-consumed_amount-released_amount) from pos_offline_credit_allocations
         where tenant_id=$1 and customer_id=$2),0) as exposure`,[a.tenantId,customerId])).rows)
       .toEqual([{exposure:winner==='sale'?'1.250':'5.000'}])
+  },60000)
+})
+
+import { POST as collectPayment } from '@/app/api/sales/[id]/payments/route'
+import { invalidateStorageCache } from '@/lib/db/storage-quota'
+import { creditReview } from '@/lib/db/test-support/offline-credit-review'
+import { POST as approve } from '@/app/api/pos/offline/reviews/[reviewId]/approve/route'
+import { POST as reject } from '@/app/api/pos/offline/reviews/[reviewId]/reject/route'
+
+describeIf('Credit decisions',()=>{
+  it('exposes the order to a competing writer when the decision lock is removed',async()=>{
+    const {decision,params,order}=await creditReview(fixture,'conflict')
+    const response=await withoutLock(/from "restaurant_orders".*for update$/i,()=>call(reject,decision,params),async()=>{
+      expect((await mockPool.query('select id from restaurant_orders where tenant_id=$1 and id=$2 for update nowait',
+        [fixture.a.tenantId,order.id])).rowCount).toBe(1)
+    })
+    expect(response.status).toBe(200)
+  },60000)
+  it.each([true,false])('serializes competing credit decisions, approval first %s',async approving=>{
+    const {decision,params,restoreBuyer,cmd,order}=await creditReview(fixture,'conflict')
+    await restoreBuyer()
+    const accept=()=>call(approve,decision,params)
+    const decline=()=>call(reject,{...decision,decisionId:crypto.randomUUID()},params)
+    const tenant=fixture.a.tenantId
+    const replies=await race(/from "restaurant_orders".*for update/i,approving?accept:decline,approving?decline:accept,{
+      verify:async()=>{
+        await expectLocked('pos_offline_reviews',tenant,params.reviewId)
+        await expectLocked('restaurant_orders',tenant,order.id)
+      },
+    })
+    expect(replies.map(r=>r.status)).toEqual([200,409])
+    expect((await mockPool.query('select state from pos_offline_actions where tenant_id=$1 and id=$2',[tenant,cmd.actionId])).rows)
+      .toEqual([{state:approving?'confirmed':'resolved'}])
+    expect((await mockPool.query('select consumed_amount from pos_offline_credit_allocations where tenant_id=$1 and device_id=$2',
+      [tenant,fixture.deviceId])).rows).toEqual([{consumed_amount:approving?'2.500':'0.000'}])
+  },60000)
+})
+
+import { POST as reconcile } from '@/app/api/accounting/payment-reconciliation/reconcile/route'
+import { POST as unreconcile } from '@/app/api/accounting/payment-reconciliation/unreconcile/route'
+import { POST as cancelJournal } from '@/app/api/accounting/journal-entries/[id]/cancel/route'
+import { POST as invoiceOrder } from '@/app/api/sales-orders/[id]/create-invoice/route'
+
+function post(path:string,body:object){
+  return new NextRequest(origin+'/api/'+path,{method:'POST',headers:{...errorContractHeaders(),
+    host:new URL(origin).host,'Content-Type':'application/json'},body:JSON.stringify(body)})
+}
+
+async function journalRace(){
+  const {a,a1,cashier}=fixture
+  const tenant=a.tenantId
+  const [account,entry,item,first,second]=Array.from({length:5},()=>crypto.randomUUID())
+  await mockPool.query(`insert into chart_of_accounts(tenant_id,id,name,account_number,root_type,account_type)
+    values($1,$2,'Receivable','1100','asset','receivable')`,[tenant,account])
+  await mockPool.query(`insert into journal_entries(tenant_id,id,entry_number,posting_date,total_debit,total_credit,status,created_by)
+    values($1,$2,'R3-JE',current_date,5,5,'submitted',$3)`,[tenant,entry,cashier])
+  await mockPool.query(`insert into journal_entry_items(tenant_id,id,journal_entry_id,account_id,party_type,credit)
+    values($1,$2,$3,$4,'customer',5)`,[tenant,item,entry,account])
+  await mockPool.query(`insert into sales(tenant_id,branch_id,id,invoice_no,total,subtotal)
+    values($1,$2,$3,'R3-1',5,5),($1,$2,$4,'R3-2',5,5)`,[tenant,a1.branchId,first,second])
+  const target=crypto.randomUUID(),targetItem=crypto.randomUUID()
+  await mockPool.query(`insert into journal_entries(tenant_id,id,entry_number,posting_date,total_debit,total_credit,status,created_by)
+    values($1,$2,'R3-target',current_date,5,5,'submitted',$3)`,[tenant,target,cashier])
+  await mockPool.query(`insert into journal_entry_items(tenant_id,id,journal_entry_id,account_id,party_type,debit)
+    values($1,$2,$3,$4,'customer',5)`,[tenant,targetItem,target,account])
+  const againstJournal=()=>reconcile(post('accounting/payment-reconciliation/reconcile',{
+    allocations:[{referenceType:'journal_entry',referenceId:targetItem,sourceJeItemId:item,allocatedAmount:'5.000'}]}))
+  const cancelTarget=()=>cancelJournal(post('accounting/journal-entries/'+target+'/cancel',{cancellationReason:'Duplicate'}),
+    {params:Promise.resolve({id:target})})
+  const apply=(referenceId:string)=>()=>reconcile(post('accounting/payment-reconciliation/reconcile',{
+    allocations:[{referenceType:'sale',referenceId,sourceJeItemId:item,allocatedAmount:'5.000'}]}))
+  const cancel=()=>cancelJournal(post('accounting/journal-entries/'+entry+'/cancel',{cancellationReason:'Duplicate'}),
+    {params:Promise.resolve({id:entry})})
+  const refs=async()=> (await mockPool.query('select id,reference_id from payment_entry_references where tenant_id=$1 and source_je_item_id=$2',[tenant,item])).rows
+  const undo=async()=>{
+    const [ref]=await refs()
+    return ()=>unreconcile(post('accounting/payment-reconciliation/unreconcile',{paymentEntryReferenceIds:[ref.id]}))
+  }
+  const lock=/from "journal_entries"[\s\S]*for update$/i
+  const probe=()=>mockPool.query('select id from journal_entries where tenant_id=$1 and id=$2 for update nowait',[tenant,entry])
+  const verify=async()=>{await expect(probe()).rejects.toMatchObject({code:'55P03'})}
+  const free=async()=>{expect((await probe()).rowCount).toBe(1)}
+  return {againstJournal,cancelTarget,one:apply(first),two:apply(second),cancel,undo,refs,first,second,lock,verify,free}
+}
+
+describeIf('Journal allocations',()=>{
+  it.each([true,false])('locks the target journal during allocation and reversal, reverse %s',async reverse=>{
+    const j=await journalRace()
+    if(reverse)expect((await j.againstJournal()).ok).toBe(true)
+    const leader=reverse?await j.undo():j.againstJournal
+    const replies=await race(j.lock,leader,j.cancelTarget,{waiting:j.lock,verify:j.verify})
+    expect(replies.map(r=>r.status)).toEqual([200,200])
+    expect(await j.refs()).toHaveLength(reverse?0:1)
+    expect(await (await j.againstJournal()).json()).toMatchObject({reconciled:0})
+  },60000)
+  it.each(['cancel','allocate','reverse'])('serializes %s against another invoice on the same journal',async kind=>{
+    const j=await journalRace()
+    if(kind==='reverse')expect((await j.one()).ok).toBe(true)
+    const leader=kind==='reverse'?await j.undo():kind==='cancel'?j.cancel:j.one
+    const responses=await race(j.lock,leader,j.two,{waiting:j.lock,verify:j.verify})
+    expect(responses.map(r=>r.status)).toEqual([200,200])
+    expect(await responses[1].json()).toMatchObject({reconciled:kind==='reverse'?1:0})
+    expect((await j.refs()).map(r=>r.reference_id)).toEqual(kind==='cancel'?[]:[kind==='reverse'?j.second:j.first])
+  },60000)
+  it('allows the competing journal probe only with the production locks removed',async()=>{
+    const j=await journalRace()
+    expect((await withoutLock(j.lock,j.one,j.free)).ok).toBe(true)
+    expect((await withoutLock(j.lock,await j.undo(),j.free)).ok).toBe(true)
+  },60000)
+})
+
+describeIf('Sales order reservations',()=>{
+  it.each(['order','assignment','unlocked'])('checks NO KEY UPDATE with %s first',async kind=>{
+    const {a,scope,line,deviceId}=fixture
+    const customerId=crypto.randomUUID(),id=crypto.randomUUID()
+    await mockPool.query("insert into customers(tenant_id,id,name,credit_limit) values($1,$2,'Buyer',6.249)",[a.tenantId,customerId])
+    await mockPool.query('update items set track_stock=false where tenant_id=$1 and id=$2',[a.tenantId,line.itemId])
+    await mockPool.query("insert into sales_orders(tenant_id,id,order_no,warehouse_id,customer_id,status) values($1,$2,'R3-SO',$3,$4,'confirmed')",
+      [a.tenantId,id,scope.warehouseId,customerId])
+    await mockPool.query("insert into sales_order_items(tenant_id,sales_order_id,item_id,item_name,quantity,unit_price,total) values($1,$2,$3,'Hummus',1,1.250,1.250)",
+      [a.tenantId,id,line.itemId])
+    const invoice=async()=> (await invoiceOrder(post('sales-orders/'+id+'/create-invoice',{}),{params:Promise.resolve({id})}))!
+    const assign=()=>call(issueCredit,{currency:'KWD',settingsRevision:'0',reason:'Dinner service',allocations:[{customerId,amount:'5.000'}]},{deviceId})
+    const orderLock=/from "customers"[\s\S]*for no key update$/i
+    const buyerLock=/from "customers"[\s\S]*for update$/i
+    const probe=()=>mockPool.query('select id from customers where tenant_id=$1 and id=$2 for no key update nowait',[a.tenantId,customerId])
+    if(kind==='unlocked'){
+      expect((await withoutLock(orderLock,invoice,async()=>{expect((await probe()).rowCount).toBe(1)})).ok).toBe(true)
+      return
+    }
+    const order=kind==='order'
+    const replies=await race(order?orderLock:buyerLock,order?invoice:assign,order?assign:invoice,{
+      waiting:order?buyerLock:orderLock,verify:async()=>{await expect(probe()).rejects.toMatchObject({code:'55P03'})},
+    })
+    expect(replies[0].ok).toBe(true)
+    expect(replies[1].status).toBe(409)
+    expect((await mockPool.query('select total from sales where tenant_id=$1 and customer_id=$2',[a.tenantId,customerId])).rows)
+      .toEqual(order?[{total:'1.250'}]:[])
+  },60000)
+})
+
+describeIf('Payment quota',()=>{
+  it('reads cold quota with both pool connections occupied by issue and collection',async()=>{
+    const {a,a1,deviceId}=fixture
+    const tenant=a.tenantId,customerId=crypto.randomUUID(),id=crypto.randomUUID()
+    await mockPool.query("insert into customers(tenant_id,id,name,credit_limit) values($1,$2,'Buyer',10)",[tenant,customerId])
+    await mockPool.query(`insert into sales(tenant_id,branch_id,id,invoice_no,customer_id,total,subtotal,status)
+      values($1,$2,$3,'R3-collection',$4,5,5,'pending')`,[tenant,a1.branchId,id,customerId])
+    const assign=()=>call(issueCredit,{currency:'KWD',settingsRevision:'0',reason:'Dinner service',
+      allocations:[{customerId,amount:'5.000'}]},{deviceId})
+    const collect=()=>{
+      invalidateStorageCache(tenant)
+      return collectPayment(new NextRequest(origin+'/api/sales/'+id+'/payments',{method:'POST',
+        headers:{host:new URL(origin).host,'Content-Type':'application/json','Idempotency-Key':crypto.randomUUID()},
+        body:JSON.stringify({amount:1,method:'cash'})}),{params:Promise.resolve({id})})
+    }
+    const lock=/from "customers"[\s\S]*for update/i
+    const reads=new Map<string,number>()
+    const replies=await race(lock,assign,collect,{waiting:lock,observeFollower:(text,pid)=>{
+      if(/insert into "idempotency_keys"/i.test(text))reads.set('reservation',pid)
+      if(/from "tenant_usage"/i.test(text))reads.set('quota',pid)
+    },verify:async()=>{
+      await expect(mockPool.query('select id from customers where tenant_id=$1 and id=$2 for update nowait',
+        [tenant,customerId])).rejects.toMatchObject({code:'55P03'})
+    }})
+    expect(replies.map(r=>r.status)).toEqual([200,200])
+    expect(reads.get('reservation')).toEqual(expect.any(Number))
+    expect(reads.get('quota')).toBe(reads.get('reservation'))
+    expect((await mockPool.query('select amount from payments where tenant_id=$1 and sale_id=$2',[tenant,id])).rows)
+      .toEqual([{amount:'1.000'}])
   },60000)
 })

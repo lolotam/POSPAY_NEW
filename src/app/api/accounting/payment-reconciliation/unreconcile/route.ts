@@ -1,4 +1,4 @@
-import { lockInvoiceExposure } from '@/lib/customers/credit-limit'
+import { lockInvoiceExposure, lockReconciliationJournals } from '@/lib/customers/credit-limit'
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenantTransaction } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
@@ -40,6 +40,7 @@ export async function POST(request: NextRequest) {
     if (sources.length) await tx.select({ id: paymentEntries.id }).from(paymentEntries)
       .where(and(eq(paymentEntries.tenantId, tenantId), inArray(paymentEntries.id, sources)))
       .orderBy(paymentEntries.id).for('update')
+    const journals = await lockReconciliationJournals(tx, tenantId, refs)
     await lockInvoiceExposure(tx, tenantId, refs.filter(row => row.referenceType === 'sale').map(row => row.referenceId))
     let unreconciled = 0
 
@@ -47,6 +48,9 @@ export async function POST(request: NextRequest) {
       // Get the reference
       const [ref] = await tx.select().from(paymentEntryReferences).where(and(eq(paymentEntryReferences.tenantId, tenantId), eq(paymentEntryReferences.id, refId)))
       if (!ref) continue
+      const source = ref.sourceJeItemId ? journals.get(ref.sourceJeItemId) : undefined
+      if (ref.sourceJeItemId && !source) continue
+      if (ref.referenceType === 'journal_entry' && !journals.has(ref.referenceId)) continue
 
       // The reversal subtracts exactly the amount that was allocated.
       const allocatedAmount = toDbAmount(ref.allocatedAmount, currency, { integerDigits: 13 })
@@ -126,15 +130,19 @@ export async function POST(request: NextRequest) {
       if (ref.paymentEntryId) {
         await tx.delete(paymentLedger).where(
           and(
+            eq(paymentLedger.tenantId, tenantId),
+            eq(paymentLedger.voucherType, 'payment_entry'),
             eq(paymentLedger.voucherId, ref.paymentEntryId),
             eq(paymentLedger.againstVoucherId, ref.referenceId),
           )
         )
-      } else if (ref.sourceJeItemId) {
+      } else if (source) {
         // For JE-based: voucherId is the journal entry ID (parent of the JE item)
         await tx.delete(paymentLedger).where(
           and(
             eq(paymentLedger.againstVoucherId, ref.referenceId),
+            eq(paymentLedger.tenantId, tenantId),
+            eq(paymentLedger.voucherId, source.id),
             eq(paymentLedger.voucherType, 'journal_entry'),
           )
         )

@@ -87,9 +87,11 @@ export async function download(c:Context,input:z.infer<typeof downloadRequest>){
   const bills=await projectOrders(db,tenantId,orders)
   const tables=scopeOf(c.session).mode==='company' ? await db.select({id:restaurantTables.id,name:restaurantTables.name,status:restaurantTables.status})
     .from(restaurantTables).where(and(eq(restaurantTables.tenantId,tenantId),eq(restaurantTables.isActive,true))) : []
-  const permitted=rules.defaultCustomerId ? await db.select({id:customers.id,name:customers.name,taxExempt:customers.taxExempt})
-    .from(customers).where(and(eq(customers.tenantId,tenantId),eq(customers.id,rules.defaultCustomerId),isNull(customers.archivedAt))) : []
-  if(rules.defaultCustomerId && !permitted.length)return fail(409,'SNAPSHOT_INCOMPLETE')
+  const buyerIds=new Set(orders.flatMap(order=>order.customerId?[order.customerId]:[]))
+  if(rules.defaultCustomerId)buyerIds.add(rules.defaultCustomerId)
+  const permitted=buyerIds.size?await db.select({id:customers.id,name:customers.name,taxExempt:customers.taxExempt})
+    .from(customers).where(and(eq(customers.tenantId,tenantId),inArray(customers.id,[...buyerIds]),isNull(customers.archivedAt))):[]
+  if(rules.defaultCustomerId&&!permitted.some(buyer=>buyer.id===rules.defaultCustomerId))return fail(409,'SNAPSHOT_INCOMPLETE')
   const assigned=d.activeGenerationId?await db.select().from(allocations).where(and(
     eq(allocations.tenantId,tenantId),eq(allocations.branchId,branchId),eq(allocations.deviceId,d.id),
     eq(allocations.generationId,d.activeGenerationId),eq(allocations.currency,company.currency),
@@ -102,7 +104,7 @@ export async function download(c:Context,input:z.infer<typeof downloadRequest>){
   const eligible=new Set<string>()
   for(const {limit,...buyer} of assignedBuyers){
     if(!limit||compareMoney(limit,'0',company.currency)<=0||
-       !await creditCapacity(db,tenantId,buyer.id,company.currency,limit,'0','sale'))continue
+       !await creditCapacity(db,{tenantId,customerId:buyer.id,currency:company.currency,limit,increase:'0',mode:'sale'}))continue
     eligible.add(buyer.id)
     if(!permitted.some(row=>row.id===buyer.id))permitted.push(buyer)
   }

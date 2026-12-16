@@ -186,6 +186,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     // 3. Delete payment ledger entries for this PE
     await tx.delete(paymentLedger).where(
       and(
+        eq(paymentLedger.tenantId, tenantId),
         eq(paymentLedger.voucherType, 'payment_entry'),
         eq(paymentLedger.voucherId, id),
       )

@@ -39,6 +39,17 @@ export async function expectLocked(table:'pos_opening_entries'|'restaurant_order
 
 export function postgresRace(){
   let afterLock:((sql:string,pid:number,client:import("pg").PoolClient)=>Promise<void>)|undefined
+  let negative:{pattern:RegExp,probe:()=>Promise<void>}|undefined
+  // Remove one matching row lock on the production statement only. A second
+  // connection must now be able to take the exact same lock with NOWAIT.
+  async function withoutLock(pattern:RegExp,run:()=>Promise<Response>,probe:()=>Promise<void>){
+    negative={pattern,probe}
+    try{
+      const response=await run()
+      expect(negative).toBeUndefined()
+      return response
+    }finally{negative=undefined}
+  }
   let caseNumber=0
   let unsafeReporter:number|undefined
   let adminPool: Pool
@@ -85,6 +96,15 @@ export function postgresRace(){
           if(unsafeReporter===rows[0].pid && /from "pos_offline_actions" inner join "pos_offline_reviews"[\s\S]*terminal_match_state/i.test(text)){
             unsafeReporter=undefined
             query=typeof query==='string'?text+' for update':{...query,text:text+' for update'}
+          }
+          if(negative?.pattern.test(text)){
+            const {probe}=negative
+            negative=undefined
+            const unlocked=text.replace(/ for (no key )?update$/i,'')
+            expect(unlocked).not.toEqual(text)
+            const result=await client.query(typeof query==='string'?unlocked:{...query,text:unlocked},values)
+            await probe()
+            return result
           }
           const result=await client.query(query,values)
           if(afterLock)await afterLock(typeof query==='string'?query:query.text,rows[0].pid,client)
@@ -195,7 +215,7 @@ export function postgresRace(){
     }
   }
 
-  async function race(lock:RegExp,first:()=>Promise<Response>,second:()=>Promise<Response>,proof:{verify:()=>Promise<void>,waiting?:RegExp}){
+  async function race(lock:RegExp,first:()=>Promise<Response>,second:()=>Promise<Response>,proof:{verify:()=>Promise<void>,waiting?:RegExp,observeFollower?:(text:string,pid:number)=>void}){
     let entered!:(pid:number)=>void,release!:()=>void
     const held=new Promise<number>(resolve=>{entered=resolve})
     const gate=new Promise<void>(resolve=>{release=resolve})
@@ -210,6 +230,8 @@ export function postgresRace(){
     try{
       const blocker=await Promise.race([held,leader.then(async res=>{throw Error('Winner missed lock '+res.status)})])
       await proof.verify()
+      const observe=proof.observeFollower
+      if(observe)afterLock=async(text,pid)=>{if(pid!==blocker)observe(text,pid)}
       follower=second()
       // Observe early failures and always drain both route promises before teardown.
       const both=Promise.all([leader,follower])
@@ -251,18 +273,18 @@ export function postgresRace(){
       afterLock=undefined
     }
   }
-  return {setup,teardown,race,reportDuringRecovery,togetherAtReservation,createDatabase,seedCase,endCase}
+  return {setup,teardown,race,withoutLock,reportDuringRecovery,togetherAtReservation,createDatabase,seedCase,endCase}
 }
 
 // One clean database per Jest file, never reused across invocations. Each
 // scenario has distinct tenant IDs, host names, installations and sessions.
 export function isolatedPostgresRaces(){
-  const {createDatabase,seedCase,endCase,teardown,race,reportDuringRecovery,togetherAtReservation}=postgresRace()
+  const {createDatabase,seedCase,endCase,teardown,race,withoutLock,reportDuringRecovery,togetherAtReservation}=postgresRace()
   if(testPgUrl){
     beforeAll(createDatabase,300_000)
     beforeEach(seedCase,120_000)
     afterEach(endCase,120_000)
     afterAll(teardown,120_000)
   }
-  return {race,reportDuringRecovery,togetherAtReservation}
+  return {race,withoutLock,reportDuringRecovery,togetherAtReservation}
 }

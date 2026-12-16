@@ -203,7 +203,7 @@ it('bounds a generation by cross-branch posted debt, rejects replacement and req
     expect((await allocate('8.001')).status).toBe(409)
     expect((await allocate('8.000',crypto.randomUUID(),'1')).status).toBe(409)
     const key=crypto.randomUUID()
-    const result=await (await allocate('8.000',key)).json()
+    const result=await (await allocate('8.000',key.toUpperCase() as typeof key)).json()
     expect(result).toMatchObject({deviceCap:'50.000',allocations:[{customerId,customerCap:'8.000',amount:'8.000'}]})
     expect(await (await allocate('8.000',key)).json()).toEqual(result)
     expect((await allocate('1.000')).status).toBe(409)
@@ -215,42 +215,11 @@ it('bounds a generation by cross-branch posted debt, rejects replacement and req
     const closed=await (await close('0',decision)).json()
     expect(closed).toMatchObject({state:'released',released:'8.000',consumed:'0.000'})
     expect(await (await close('0',decision)).json()).toEqual(closed)
+    expect((await pg.query('select decision_id,outcome,amount from pos_offline_credit_decisions where tenant_id=$1 order by outcome',[tenant])).rows)
+      .toEqual([{decision_id:'assign:'+key+':'+customerId,outcome:'assigned',amount:'8.000'},
+        {decision_id:'release:'+decision+':'+customerId,outcome:'released',amount:'8.000'}])
     expect((await pg.query('select active_generation_id from pos_offline_devices where tenant_id=$1 and id=$2',[tenant,deviceId])).rows).toEqual([{active_generation_id:null}])
-  }finally{await pg.close()}
-},90000)
-
-import { PUT as issueCredit } from '../pos/offline/devices/[deviceId]/credit/route'
-import { POST as reconcileCredit } from '../pos/offline/devices/[deviceId]/credit/reconcile/route'
-
-it('bounds assignments, refuses replacement and reconciles a final sequence exactly once',async()=>{
-  const {a,deviceId,pg}=await commands()
-  const customerId=crypto.randomUUID()
-  const params={deviceId}
-  const key=crypto.randomUUID()
-  const assign=(amount:string,settingsRevision='0',id=crypto.randomUUID())=>call(issueCredit,{
-    currency:'KWD',settingsRevision,allocations:[{customerId,amount}],reason:'Dinner service',
-  },params,id)
-  try{
-    await pg.query("insert into customers(tenant_id,id,name,balance) values($1,$2,'Buyer',90)",[a.tenantId,customerId])
-    expect((await assign('1.000')).status).toBe(409)
-    await pg.query('update customers set credit_limit=5 where tenant_id=$1 and id=$2',[a.tenantId,customerId])
-    expect((await assign('5.001')).status).toBe(409)
-    expect((await assign('5.000','1')).status).toBe(409)
-    const issued=await assign('5.000','0',key)
-    expect(issued.status).toBe(200)
-    const body=await issued.json()
-    expect(body.allocations[0]).toMatchObject({customerId,customerCap:'5.000'})
-    expect(await (await assign('5.000','0',key)).json()).toEqual(body)
-    expect((await assign('1.000')).status).toBe(409)
-    const decisionId=crypto.randomUUID()
-    const close=(finalSequence:string)=>call(reconcileCredit,{generationId:body.generationId,expectedState:'active',
-      finalSequence,confirmedActions:[],decisionId,reason:'Register checked'},params,decisionId)
-    expect((await close('1')).status).toBe(409)
-    expect((await close('0')).status).toBe(200)
-    expect((await close('0')).status).toBe(200)
-    expect((await pg.query('select outcome,amount from pos_offline_credit_decisions where tenant_id=$1 order by outcome',[a.tenantId])).rows)
-      .toEqual([{outcome:'assigned',amount:'5.000'},{outcome:'released',amount:'5.000'}])
-    expect((await assign('1.000')).status).toBe(200)
+    expect((await allocate('1.000')).status).toBe(200)
   }finally{await pg.close()}
 },90000)
 
@@ -285,7 +254,7 @@ it('replaces the original reservation once with an unpaid invoice at the limit',
       cashRetained:'0.000',cashTendered:'0.000',change:'0.000',
       request:{...body.request,customerId,payments:[{method:'credit',amount:'2.500'}]}}})
     const response=await attempt(cmd)
-    expect([response.status,await response.json()]).toEqual([expect.any(Number),expect.objectContaining({id:expect.any(String)})])
+    expect([response.status,await response.json()]).toEqual([200,expect.objectContaining({id:expect.any(String)})])
     expect((await attempt(cmd)).ok).toBe(true)
     expect((await pg.query('select total,paid_amount from sales where tenant_id=$1 and customer_id=$2',[a.tenantId,customerId])).rows)
       .toEqual([{total:'2.500',paid_amount:'0.000'}])
@@ -293,8 +262,8 @@ it('replaces the original reservation once with an unpaid invoice at the limit',
       .toEqual([{consumed_amount:'2.500'}])
     await withAuthTenantTransaction(async (_session,tx)=>{
       await tx.execute(sql`update customers set credit_limit=10 where tenant_id=${a.tenantId} and id=${customerId}`)
-      expect(await creditCapacity(tx,a.tenantId,customerId,'KWD','10.000','1.000','sale')).toMatchObject({reserved:'0.000'})
-      expect(await creditCapacity(tx,a.tenantId,customerId,'KWD','10.000','1.000','allocation')).toBeNull()
+      expect(await creditCapacity(tx,{tenantId:a.tenantId,customerId,currency:'KWD',limit:'10.000',increase:'1.000',mode:'sale'})).toMatchObject({reserved:'0.000'})
+      expect(await creditCapacity(tx,{tenantId:a.tenantId,customerId,currency:'KWD',limit:'10.000',increase:'1.000',mode:'allocation'})).toBeNull()
     })
     const release=(confirmedActions:string[],decisionId=crypto.randomUUID())=>call(reconcile,{
       generationId:allocation.generationId,expectedState:'active',finalSequence:'2',confirmedActions,decisionId,
@@ -356,5 +325,87 @@ it('holds expired A1 exposure against A2 and requires an authorized successor fo
     expect(await (await release()).json()).toMatchObject({released:'6.000',state:'released'})
     expect((await pg.query("select actor_id from pos_offline_credit_decisions where tenant_id=$1 and device_id=$2 and outcome='released'",[a.tenantId,deviceId])).rows)
       .toEqual([{actor_id:f.colleague}])
+  }finally{await pg.close()}
+},90000)
+
+it('includes active bill buyers only in their own branch without extending credit',async()=>{
+  const f=await commands()
+  const {pg,a,a1,a2,deviceId,grantId}=f
+  try{
+    const ids=[crypto.randomUUID(),crypto.randomUUID()]
+    for(const [i,branch] of [a1,a2].entries()){
+      await pg.query("insert into customers(tenant_id,id,name,tax_exempt) values($1,$2,'Exempt',true)",[a.tenantId,ids[i]])
+      await pg.query('update restaurant_orders set customer_id=$3 where tenant_id=$1 and id=$2',[a.tenantId,branch.order.id,ids[i]])
+    }
+    const {content}=await (await call(snapshot,{deviceId,grantId,grant:f.token,openingId:f.scope.openingId,
+      ...await prove(f.key,{deviceId,purpose:'prepare'})})).json()
+    expect(content.customers).toContainEqual({id:ids[0],name:'Exempt',taxExempt:true})
+    expect(content.customers).not.toContainEqual(expect.objectContaining({id:ids[1]}))
+    expect(content.credit).toBeUndefined()
+  }finally{await pg.close()}
+},90000)
+
+import { closeRequest } from '@/lib/db/test-support/shift-checkout'
+import { POST as closeShift } from '../pos-opening-entries/[id]/close/route'
+import { creditReview } from '@/lib/db/test-support/offline-credit-review'
+import { POST as reject } from '../pos/offline/reviews/[reviewId]/reject/route'
+import { GET as reviews } from '../pos/offline/reviews/route'
+
+it.each(['conflict','device','grant','stock','paid'] as const)('resolves open credit after %s without consuming or releasing twice',async kind=>{
+  const f=await commands()
+  const {pg,deviceId,scope:{tenantId,branchId}}=f
+  try{
+    const {cmd,order,allocation,params,decision,originalSale,resetDevice}=await creditReview(f,kind)
+    const id=f.scope.openingId
+    const finish=()=>closeShift(closeRequest(id,originalSale?'102.500':'100.000'),{params:Promise.resolve({id})})
+    expect(await (await finish()).json()).toMatchObject({code:'OFFLINE_MONEY_PENDING'})
+    const revoked=kind==='device'||kind==='grant'
+    const list=await reviews(new Request('https://kitchen-a.test/api/pos/offline/reviews?branchId='+branchId,{headers:{host:'kitchen-a.test'}}))
+    const [row]=(await list.json()).results
+    expect(row.decisions).toEqual(revoked||originalSale?['reject']:['reject','approve'])
+    expect((await call(reject,{...decision,chainDigest:'0'.repeat(64)},params)).status).toBe(409)
+    const result=await (await call(reject,decision,params)).json()
+    expect(result).toMatchObject({state:'resolved',remainingAmount:'0.000'})
+    expect(await (await call(reject,decision,params)).json()).toEqual(result)
+    expect((await pg.query('select state,sale_id from pos_offline_actions where tenant_id=$1 and id=$2',[tenantId,cmd.actionId])).rows)
+      .toEqual([{state:'resolved',sale_id:null}])
+    expect((await pg.query('select pending_offline_action_id,sale_id from restaurant_orders where tenant_id=$1 and id=$2',[tenantId,order.id])).rows)
+      .toEqual([{pending_offline_action_id:null,sale_id:originalSale}])
+    expect((await pg.query("select amount,reason from pos_offline_credit_decisions where tenant_id=$1 and decision_id=$2",
+      [tenantId,'reject:'+cmd.actionId])).rows).toEqual([{amount:'0.000',reason:decision.reason}])
+    expect((await finish()).status).toBe(200)
+    if(kind==='device')expect((await resetDevice!()).status).toBe(200)
+    if(revoked){
+      const stale=await call(reconcile,{generationId:allocation.generationId,expectedState:'active',
+        finalSequence:cmd.deviceSequence,confirmedActions:[cmd.actionId],decisionId:crypto.randomUUID(),reason:'Already retired'},{deviceId})
+      expect(stale.status).toBe(kind==='device'?403:409)
+    }
+    if(!revoked){
+      const close=(confirmedActions:string[])=>call(reconcile,{generationId:allocation.generationId,expectedState:'active',
+        finalSequence:cmd.deviceSequence,confirmedActions,decisionId:crypto.randomUUID(),reason:'Reviewed register'},{deviceId})
+      expect((await close([])).status).toBe(409)
+      expect(await (await close([cmd.actionId])).json()).toMatchObject({released:'2.500',consumed:'0.000'})
+    }
+    expect((await pg.query('select consumed_amount,released_amount from pos_offline_credit_allocations where tenant_id=$1 and device_id=$2',
+      [tenantId,deviceId])).rows).toEqual([{consumed_amount:'0.000',released_amount:'2.500'}])
+  }finally{await pg.close()}
+},90000)
+
+it('refuses foreign customers and devices during credit issue and reconciliation',async()=>{
+  const {pg,a,b,deviceId,openings}=await commands()
+  const customerId=crypto.randomUUID(),foreignDevice=crypto.randomUUID()
+  try{
+    await pg.query("insert into customers(tenant_id,id,name,credit_limit) values($1,$2,'Foreign',10)",[b.tenantId,customerId])
+    await pg.query(`insert into pos_offline_devices(id,tenant_id,activity_id,branch_id,pos_profile_id,label,receipt_prefix,public_key,key_thumbprint,enrolled_by)
+      select $3,o.tenant_id,b.activity_id,b.id,o.pos_profile_id,'Foreign','DEADBEEF','{}',repeat('a',64),o.user_id
+      from pos_opening_entries o join branches b on b.tenant_id=$1 and b.id=o.branch_id where o.tenant_id=$1 and o.id=$2`,
+      [b.tenantId,openings[3].id,foreignDevice])
+    const assign=(id:string)=>call(issue,{currency:'KWD',settingsRevision:'0',reason:'Dinner service',
+      allocations:[{customerId,amount:'1.000'}]},{deviceId:id})
+    expect((await assign(deviceId)).status).toBe(409)
+    expect((await assign(foreignDevice)).status).toBe(404)
+    expect((await call(reconcile,{generationId:crypto.randomUUID(),expectedState:'active',finalSequence:'0',
+      confirmedActions:[],decisionId:crypto.randomUUID(),reason:'Register checked'},{deviceId:foreignDevice})).status).toBe(404)
+    for(const tenant of [a,b])expect((await pg.query('select id from pos_offline_credit_decisions where tenant_id=$1',[tenant.tenantId])).rows).toEqual([])
   }finally{await pg.close()}
 },90000)

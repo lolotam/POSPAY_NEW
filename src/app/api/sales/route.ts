@@ -2340,13 +2340,17 @@ export async function POST(request: NextRequest) {
               // A customer with no limit (NULL) is never refused.
               if (binding?.credit) {
                 if (!customerId || !createsReceivable || !lockedCustomerRow ||
-                    !await consumeReservation(tx as unknown as TenantDb, session.user.tenantId, binding.reviewerId ?? userId,
-                      binding.credit, customerId, onAccountTotalText, currency)) {
+                    !await consumeReservation(tx as unknown as TenantDb, {
+                      tenantId: session.user.tenantId, actorId: binding.reviewerId ?? userId,
+                      credit: binding.credit, customerId, amount: onAccountTotalText, currency,
+                    })) {
                   return { errorResponse: NextResponse.json({ error: 'CREDIT_MISMATCH' }, { status: 409 }) }
                 }
               } else if (customerId && createsReceivable && lockedCustomerRow) {
-                if (!await creditCapacity(tx as unknown as TenantDb, session.user.tenantId, customerId,
-                  currency, lockedCustomerRow.creditLimit, onAccountTotalText, 'sale')) {
+                if (!await creditCapacity(tx as unknown as TenantDb, {
+                  tenantId: session.user.tenantId, customerId, currency, limit: lockedCustomerRow.creditLimit,
+                  increase: onAccountTotalText, mode: 'sale',
+                })) {
                   return {
                     errorResponse: catalogueErrorResponse(
                       request,

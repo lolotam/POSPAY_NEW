@@ -255,8 +255,9 @@ export async function POST(
         .where(and(eq(customers.id, order.customerId), eq(customers.tenantId, session.user.tenantId)))
         .for('no key update')
       if (!buyer) throw new Error('CREDIT_LIMIT_EXCEEDED')
-      await guardReservedInvoice(tx as unknown as TenantDb, session.user.tenantId, order.customerId,
-        totalStr, '0', currency, buyer.limit)
+      await guardReservedInvoice(tx as unknown as TenantDb, {
+        tenantId: session.user.tenantId, customerId: order.customerId, total: totalStr, paid: '0', currency, lockedLimit: buyer.limit,
+      })
     }
 
     const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, 'INV')

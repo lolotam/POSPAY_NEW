@@ -581,8 +581,9 @@ export async function POST(
         // The invoice number comes from the per-tenant counter. It is taken right before the
         // insert, after every check that returns an error, so a refused invoice never burns a
         // number (station 1.10, K8).
-        if (customerId) await guardReservedInvoice(tx as unknown as TenantDb, session.user.tenantId, customerId,
-          totalAmount, totalPaid, currency)
+        if (customerId) await guardReservedInvoice(tx as unknown as TenantDb, {
+          tenantId: session.user.tenantId, customerId, total: totalAmount, paid: totalPaid, currency,
+        })
         const invoiceNo = await nextCounterNumber(tx, session.user.tenantId, 'INV')
 
         // The rows of the items are locked AFTER the counter: the sale route

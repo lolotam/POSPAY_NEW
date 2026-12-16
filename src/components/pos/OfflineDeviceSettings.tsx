@@ -24,8 +24,7 @@ interface Props { tenantId:string, slug:string, locale:string, manageSales:boole
 const control='min-h-[44px] min-w-[44px] rounded border border-pp-border px-3 py-2 text-sm'
 export function OfflineDeviceSettings({tenantId,slug,locale,manageSales,manageCredit}:Props){
   const t=(locale==='ar'?ar:en).offlineRegister
-  const [customerId,setCustomerId]=useState('')
-  const [amount,setAmount]=useState('')
+  const [drafts,setDrafts]=useState<Record<string,{customerId:string,amount:string}>>({})
   const [profiles,setProfiles]=useState<Profile[]>([])
   const [selected,select]=useState<Profile>()
   const [devices,setDevices]=useState<Device[]>([])
@@ -96,7 +95,12 @@ export function OfflineDeviceSettings({tenantId,slug,locale,manageSales,manageCr
       remember(result.deviceId)
     })}>{t.enroll}</Button>
     <Field><FieldLabel>{t.reason}</FieldLabel><Input className={control+' w-full'} value={reason} onValueChange={setReason}/></Field>
-    {devices.map(d=><section key={d.deviceId} className="flex flex-wrap items-center gap-2 border-t border-pp-border pt-3">
+    {devices.map(d=>{
+      const {customerId,amount}=drafts[d.deviceId]??{customerId:'',amount:''}
+      const updateDraft=(patch:Partial<{customerId:string,amount:string}>)=>setDrafts(previous=>({
+        ...previous,[d.deviceId]:{...(previous[d.deviceId]??{customerId:'',amount:''}),...patch},
+      }))
+      return <section key={d.deviceId} className="flex flex-wrap items-center gap-2 border-t border-pp-border pt-3">
       <strong className="w-full break-words">{d.label} · {d.receiptPrefix}</strong>
       {d.status==='retired'?<><span>{t.revoked}</span>
         {manageSales&&<Button className={control} disabled={busy} onClick={()=>run(async()=>{
@@ -127,8 +131,8 @@ export function OfflineDeviceSettings({tenantId,slug,locale,manageSales,manageCr
           }finally{db.close()}
         })}>{t.reconcileCredit}</Button>}
         {manageCredit&&!d.activeGenerationId&&<div className="grid gap-2">
-          <Input className={control} value={customerId} onValueChange={setCustomerId} placeholder={t.customerId} aria-label={t.customerId}/>
-          <Input className={control} value={amount} onValueChange={setAmount} inputMode="decimal" placeholder={t.amount} aria-label={t.amount}/>
+          <Input className={control} value={customerId} onValueChange={customerId=>updateDraft({customerId})} placeholder={t.customerId} aria-label={t.customerId+' '+d.label}/>
+          <Input className={control} value={amount} onValueChange={amount=>updateDraft({amount})} inputMode="decimal" placeholder={t.amount} aria-label={t.amount+' '+d.label}/>
           <Button className={control} disabled={busy||!customerId||!amount||!reason.trim()} onClick={()=>run(async()=>{
             const policy=await fetch('/api/pos/offline/settings',{cache:'no-store'})
             if(!policy.ok)throw Error()
@@ -138,8 +142,7 @@ export function OfflineDeviceSettings({tenantId,slug,locale,manageSales,manageCr
               headers:{'Content-Type':'application/json','Idempotency-Key':crypto.randomUUID()},
               body:JSON.stringify({currency,settingsRevision:revision,allocations:[{customerId,amount}],reason})})
             if(!response.ok)throw Error()
-            setCustomerId('')
-            setAmount('')
+            updateDraft({customerId:'',amount:''})
           })}>{t.assign}</Button>
         </div>}
         <Button className={control} disabled={busy} onClick={()=>remember(d.deviceId)}>{t.verify}</Button>
@@ -153,7 +156,7 @@ export function OfflineDeviceSettings({tenantId,slug,locale,manageSales,manageCr
             remember(result.deviceId)
           })}>{t.move} · {p.name}</Button>)}
       </>}
-    </section>)}
+    </section>})}
     <p role="status">{notice}</p>
   </div>
 }

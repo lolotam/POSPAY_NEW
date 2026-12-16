@@ -144,12 +144,13 @@ export async function audit(c:Context,id:string,metadata:Record<string,unknown>)
   await logActivityTx(c.db,{tenantId:c.tenantId,userId:c.userId,entityType:'pos_offline_device',entityId:id,action:'update',metadata})
 }
 
-export function retry(c:Context,request:Request,operation:string,branchId:string,body:unknown,write:()=>Promise<NextResponse>){
+export function retry(c:Context,request:Request,operation:string,branchId:string,body:unknown,write:(key:string)=>Promise<NextResponse>){
   const header=parseIdempotencyKey(request)
   if('error' in header || !header.key) return fail(400)
-  return runIdempotentWrite(c.db,{tenantId:c.tenantId,scope:operation,key:header.key,userId:c.userId,
+  const key=header.key
+  return runIdempotentWrite(c.db,{tenantId:c.tenantId,scope:operation,key,userId:c.userId,
     membershipId:c.membershipId,membershipActive:true,routeResources:{},requestHash:hashRequest(operation,{},body)},
-    write,{scope:scopeOf(c.session),operationBranch:()=>branchId})
+    ()=>write(key),{scope:scopeOf(c.session),operationBranch:()=>branchId})
 }
 
 async function insert(c:Context,input:{branchId:string,posProfileId:string,label:string,publicKey:unknown,keyThumbprint:string},source?:Device){

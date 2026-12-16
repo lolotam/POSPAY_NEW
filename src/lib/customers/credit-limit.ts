@@ -23,7 +23,7 @@
  */
 
 import { and, eq, ne, isNull, sql, inArray } from 'drizzle-orm'
-import { customers, sales, paymentEntryReferences, journalEntryItems, posOfflineCreditAllocations as assignments } from '@/lib/db/schema'
+import { customers, sales, paymentEntryReferences, journalEntryItems, journalEntries, posOfflineCreditAllocations as assignments } from '@/lib/db/schema'
 import { addMoney, subMoney, compareMoney, roundMoney, sumMoney } from '@/lib/money'
 import { moneyText } from '@/lib/utils/money-values'
 import { COMPANY_SCOPE, withScopeElevated, type ScopeElevationClient } from '@/lib/branches/scope'
@@ -115,11 +115,14 @@ export function breaksCreditLimit(
   return compareMoney(projected, creditLimit, currency) > 0
 }
 
-/** R3-OFFLINE-RESERVATIONS. Caller holds the customer FOR UPDATE through commit. */
-export async function creditCapacity(
-  db: TenantDb, tenantId: string, customerId: string, currency: string,
-  limit: string | null, increase: string, mode: 'sale' | 'allocation' | 'reserved',
-) {
+type Buyer = { tenantId: string; customerId: string; currency: string }
+
+/** R3-OFFLINE-RESERVATIONS. Writers hold the customer FOR UPDATE or FOR NO KEY UPDATE
+ * through commit. Read-only snapshots hold FOR SHARE while checking eligibility.
+ */
+export async function creditCapacity(db: TenantDb, {
+  tenantId, customerId, currency, limit, increase, mode,
+}: Buyer & { limit: string | null; increase: string; mode: 'sale' | 'allocation' | 'reserved' }) {
   const reserved = await withScopeElevated(db as unknown as ScopeElevationClient, async () => {
     const [row] = await db.select({
       amount: sql<string>`coalesce(sum(${assignments.assignedAmount} - ${assignments.consumedAmount}
@@ -143,15 +146,16 @@ export async function creditCapacity(
 }
 
 /** Caller holds UPDATE or NO KEY UPDATE on the customer before the invoice counter. */
-export async function guardReservedInvoice(db: TenantDb, tenantId: string, customerId: string,
-  total: string, paid: string, currency: string, lockedLimit?: string | null) {
+export async function guardReservedInvoice(db: TenantDb, {
+  tenantId, customerId, total, paid, currency, lockedLimit,
+}: Buyer & { total: string; paid: string; lockedLimit?: string | null }) {
   const increase = subMoney(total, paid, currency)
   if (compareMoney(increase, '0', currency) <= 0) return
   const [buyer] = lockedLimit === undefined
     ? await db.select({ limit: customers.creditLimit }).from(customers)
       .where(and(eq(customers.tenantId, tenantId), eq(customers.id, customerId)))
     : [{ limit: lockedLimit }]
-  if (!buyer || !await creditCapacity(db, tenantId, customerId, currency, buyer.limit, increase, 'reserved')) {
+  if (!buyer || !await creditCapacity(db, { tenantId, customerId, currency, limit: buyer.limit, increase, mode: 'reserved' })) {
     throw new Error('CREDIT_LIMIT_EXCEEDED')
   }
 }
@@ -176,4 +180,30 @@ export async function lockJournalExposure(db: Pick<TenantDb, 'select'>, tenantId
     .where(and(eq(paymentEntryReferences.tenantId, tenantId), eq(journalEntryItems.journalEntryId, entryId),
       eq(paymentEntryReferences.referenceType, 'sale')))
   await lockInvoiceExposure(db, tenantId, refs.map(ref => ref.id))
+}
+
+/** Payment entries precede journal parents, then invoices and their buyers.
+ * Discover immutable item ownership first. Recheck status under the parent lock.
+ */
+export async function lockReconciliationJournals(db: Pick<TenantDb, 'select'>, tenantId: string,
+  rows: Array<{ sourceJeItemId?: string | null; referenceType: string; referenceId: string }>) {
+  const ids = new Set<string>()
+  for (const row of rows) {
+    if (row.sourceJeItemId) ids.add(row.sourceJeItemId)
+    if (row.referenceType === 'journal_entry') ids.add(row.referenceId)
+  }
+  const locked = new Map<string, { id: string; status: string }>()
+  if (!ids.size) return locked
+  const items = await db.select({ id: journalEntryItems.id, parent: journalEntryItems.journalEntryId })
+    .from(journalEntryItems).where(and(eq(journalEntryItems.tenantId, tenantId), inArray(journalEntryItems.id, [...ids])))
+  if (!items.length) return locked
+  const parents = await db.select({ id: journalEntries.id, status: journalEntries.status }).from(journalEntries)
+    .where(and(eq(journalEntries.tenantId, tenantId), inArray(journalEntries.id, items.map(item => item.parent))))
+    .orderBy(journalEntries.id).for('update')
+  const byId = new Map(parents.map(parent => [parent.id, parent]))
+  for (const item of items) {
+    const parent = byId.get(item.parent)
+    if (parent) locked.set(item.id, parent)
+  }
+  return locked
 }

@@ -104,6 +104,7 @@ const EXPECTED_BRANCH_WRITERS: WriterEntry[] = [
   { file: 'src/lib/pos/offline/replay.ts', table: 'pos_offline_actions', inserts: 1 },
   { file: 'src/lib/pos/offline/replay.ts', table: 'pos_offline_reviews', inserts: 1 },
   { file: 'src/lib/pos/offline/review.ts', table: 'pos_offline_action_events', inserts: 4 },
+  { file: 'src/lib/pos/offline/review.ts', table: 'pos_offline_credit_decisions', inserts: 1 },
   { file: 'src/lib/pos/offline/terminal.ts', table: 'pos_offline_action_events', inserts: 2 },
   { file: 'src/lib/pos/restaurant-kitchen.ts', table: 'restaurant_order_item_voids', inserts: 1 },
   { file: 'src/lib/sales/invoice-collection.ts', table: 'payments', inserts: 1 },

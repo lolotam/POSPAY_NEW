@@ -476,7 +476,7 @@ export async function POST(
           // K6: the quota and the accounting configuration are mutable rows, so they are
           // read after the reservation: a committed payment replays even when the quota
           // ran out or the configuration changed meanwhile.
-          const quotaError = await requireQuota(session.user.tenantId, 'essential')
+          const quotaError = await requireQuota(session.user.tenantId, 'essential', undefined, db)
           if (quotaError) return quotaError
 
           // Station R36 (fix round 4, P5): the money of a KNET amount is money

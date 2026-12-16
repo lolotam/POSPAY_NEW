@@ -27,7 +27,7 @@ export async function assign(c:Context,request:Request,deviceId:string,input:z.i
   const {db,tenantId,userId}=c
   const device=await locked(c,deviceId)
   const {branchId}=device
-  return retry(c,request,'offline.credit.assign',branchId,{deviceId,input},async()=>{
+  return retry(c,request,'offline.credit.assign',branchId,{deviceId,input},async key=>{
     if(device.storageGap||device.activeGenerationId)return fail(409,'CREDIT_RECONCILIATION_REQUIRED')
     const {currency,settingsRevision}=input
     const defaults=creditDefaults(currency)
@@ -58,7 +58,7 @@ export async function assign(c:Context,request:Request,deviceId:string,input:z.i
     const rows=[]
     for(const {id,limit} of buyers){
       const amount=amounts.get(id)!
-      const room=await creditCapacity(db,tenantId,id,currency,limit,amount,'allocation')
+      const room=await creditCapacity(db,{tenantId,customerId:id,currency,limit,increase:amount,mode:'allocation'})
       if(!room||compareMoney(addMoney(room.reserved,amount,currency),customerCap,currency)>0)
         return fail(409,'CREDIT_LIMIT_EXCEEDED')
       const available=addMoney(room.remaining,room.reserved,currency)
@@ -70,7 +70,7 @@ export async function assign(c:Context,request:Request,deviceId:string,input:z.i
     const saved=await db.insert(allocations).values(rows).returning({allocationId:allocations.id,
       customerId:allocations.customerId,customerCap:allocations.customerCap,amount:allocations.assignedAmount})
     await db.insert(decisions).values(saved.map(row=>({tenantId,branchId,deviceId,allocationId:row.allocationId,
-      decisionId:'assign:'+request.headers.get('Idempotency-Key')+':'+row.customerId,
+      decisionId:'assign:'+key+':'+row.customerId,
       outcome:'assigned',actorId:userId,amount:row.amount,reason:input.reason})))
     return NextResponse.json({generationId,deviceCap,currency,settingsRevision,grantId:grant.id,
       consumed:roundMoney('0',currency),remaining:total,allocations:saved})
@@ -100,15 +100,20 @@ export async function reconcile(c:Context,request:Request,deviceId:string,input:
       .orderBy(customers.id).for('update')
     const rows=await db.select().from(allocations).where(active).orderBy(allocations.customerId).for('update')
     if(!rows.length)return unresolved()
-    const posted=await db.select({id:actions.id,allocationId:actions.allocationId,amount:actions.amount,saleId:actions.saleId})
-      .from(actions).where(and(eq(actions.tenantId,tenantId),eq(actions.branchId,branchId),eq(actions.deviceId,deviceId),
-        inArray(actions.allocationId,rows.map(row=>row.id)),eq(actions.state,'confirmed')))
+    // The register freezes every local debit, including a manager's subsequent
+    // rejection and any sibling assignment already retired with its grant.
+    const posted=await db.select({id:actions.id,allocationId:actions.allocationId,amount:actions.amount,
+      saleId:actions.saleId,state:actions.state}).from(actions).innerJoin(allocations,and(
+        eq(allocations.tenantId,tenantId),eq(allocations.branchId,branchId),eq(allocations.deviceId,deviceId),
+        eq(allocations.id,actions.allocationId),eq(allocations.generationId,input.generationId)))
+      .where(and(eq(actions.tenantId,tenantId),eq(actions.branchId,branchId),eq(actions.deviceId,deviceId)))
     const ids=new Set(input.confirmedActions)
     if(posted.length!==ids.size||ids.size!==input.confirmedActions.length||
-      posted.some(row=>!row.saleId||!row.amount||!ids.has(row.id)))return unresolved()
+      posted.some(row=>!row.amount||!ids.has(row.id)||
+        !(row.state==='confirmed'&&row.saleId||row.state==='resolved'&&!row.saleId)))return unresolved()
     const currency=rows[0].currency
     const changes=rows.map(row=>{
-      const confirmed=sumMoney(posted.filter(p=>p.allocationId===row.id).map(p=>p.amount!),currency)
+      const confirmed=sumMoney(posted.filter(p=>p.state==='confirmed'&&p.allocationId===row.id).map(p=>p.amount!),currency)
       if(compareMoney(confirmed,row.consumedAmount,currency)!==0)return unresolved()
       return {tenantId,branchId,deviceId,allocationId:row.id,actorId:userId,reason:input.reason,
         decisionId:'release:'+input.decisionId+':'+row.customerId,outcome:'released',
@@ -125,8 +130,9 @@ export async function reconcile(c:Context,request:Request,deviceId:string,input:
 }
 
 /** Called inside the original checkout transaction, after locking the buyer and before INV. */
-export async function consumeReservation(db:Context['db'],tenantId:string,actorId:string,
-  credit:import('./settlement').ReservedCredit,customerId:string,amount:string,currency:string){
+export async function consumeReservation(db:Context['db'],{tenantId,actorId,credit,customerId,amount,currency}:{
+  tenantId:string,actorId:string,credit:import('./settlement').ReservedCredit,customerId:string,amount:string,currency:string
+}){
   if(credit.customerId!==customerId||credit.currency!==currency||!validCap(currency,credit.amount)||
     compareMoney(credit.amount,amount,currency)!==0)return false
   const {branchId,deviceId,generationId,allocationId,actionId}=credit

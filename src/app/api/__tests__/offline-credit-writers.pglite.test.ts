@@ -47,6 +47,10 @@ it('refuses connected debt against an open reservation and permits exact remaini
     await pg.query('insert into vehicle_inventory(tenant_id,id,warehouse_id) values($1,$2,$3)',[tenant,vehicleInventoryId,scope.warehouseId])
     const vehicle=await sellVehicle(post('vehicle-sales',{vehicleInventoryId,customerId,askingPrice:1.250}))
     expect([vehicle?.status,await vehicle?.json()]).toEqual([409,expect.objectContaining({code:'CREDIT_LIMIT_EXCEEDED'})])
+    const exact=await sellVehicle(post('vehicle-sales',{vehicleInventoryId,customerId,
+      askingPrice:100.1,tradeInAllowance:100.2,taxAmount:0.1}))
+    expect(exact?.ok).toBe(true)
+    expect((await exact?.json()).sale.total).toBe('0.000')
     const work=crypto.randomUUID()
     await pg.query(`insert into work_orders(tenant_id,id,order_no,branch_id,warehouse_id,customer_id,status,subtotal,tax_amount,total,created_by)
       values($1,$2,'R3-WO',$3,$4,$5,'in_progress',1.250,0,1.250,$6)`,[tenant,work,scope.branchId,scope.warehouseId,customerId,scope.userId])
@@ -59,11 +63,17 @@ it('refuses connected debt against an open reservation and permits exact remaini
   }finally{await pg.close()}
 },90000)
 
+import { POST as reconcile } from '../accounting/payment-reconciliation/reconcile/route'
+import { POST as unreconcile } from '../accounting/payment-reconciliation/unreconcile/route'
+import { POST as submitPayment } from '../accounting/payment-entries/[id]/submit/route'
+import { POST as submitJournal } from '../accounting/journal-entries/[id]/submit/route'
+import { POST as cancelPayment } from '../accounting/payment-entries/[id]/cancel/route'
+import { POST as cancelJournal } from '../accounting/journal-entries/[id]/cancel/route'
 import { withAuthTenantTransaction } from '@/lib/db/with-auth-tenant'
 import { creditCapacity } from '@/lib/customers/credit-limit'
 import { sql } from 'drizzle-orm'
 import { ledger } from '@/lib/db/test-support/offline-ledger'
-import { call } from '@/lib/db/test-support/offline-fixture'
+import { call, login } from '@/lib/db/test-support/offline-fixture'
 import { PUT as issue } from '../pos/offline/devices/[deviceId]/credit/route'
 
 it('recomputes reservation headroom after entry cancellation, journal reversal and unreconciliation',async()=>{
@@ -76,33 +86,68 @@ it('recomputes reservation headroom after entry cancellation, journal reversal a
     const {accounts}=await ledger(f,false)
     await pg.query("insert into customers(tenant_id,id,name,credit_limit) values($1,$2,'Buyer',10)",[tenant,customer])
     await pg.query(`insert into sales(tenant_id,branch_id,id,invoice_no,customer_id,total,subtotal,paid_amount)
-      values($1,$2,$3,'private-invoice',$4,10,10,10)`,[tenant,a2.branchId,invoice,customer])
-    await pg.query(`insert into payment_entries(tenant_id,id,entry_number,payment_type,posting_date,paid_amount,received_amount,total_allocated_amount,unallocated_amount,status,created_by)
-      values($1,$2,'PE-1','receive',current_date,3,3,3,0,'submitted',$3)`,[tenant,pe,f.cashier])
+      values($1,$2,$3,'private-invoice',$4,10,10,0)`,[tenant,a2.branchId,invoice,customer])
+    await pg.query(`insert into payment_entries(tenant_id,id,entry_number,payment_type,posting_date,paid_amount,received_amount,total_allocated_amount,unallocated_amount,status,created_by,
+      paid_from_account_id,paid_to_account_id,party_type,party_id)
+      values($1,$2,'PE-1','receive',current_date,3,3,0,3,'draft',$3,$4,$5,'customer',$6)`,
+      [tenant,pe,f.cashier,accounts.receivable,accounts.cash,customer])
     await pg.query(`insert into journal_entries(tenant_id,id,entry_number,posting_date,total_debit,total_credit,status,created_by)
-      values($1,$2,'JE-1',current_date,2,2,'submitted',$3)`,[tenant,je,f.cashier])
-    await pg.query(`insert into journal_entry_items(tenant_id,id,journal_entry_id,account_id,debit,credit)
-      values($1,$2,$3,$4,2,0)`,[tenant,item,je,accounts.receivable])
-    await pg.query(`insert into payment_entry_references(tenant_id,payment_entry_id,source_je_item_id,reference_type,reference_id,total_amount,outstanding_amount,allocated_amount)
-      values($1,$2,null,'sale',$4,10,7,3),($1,null,$3,'sale',$4,10,5,2)`,[tenant,pe,item,invoice])
+      values($1,$2,'JE-1',current_date,2,2,'draft',$3)`,[tenant,je,f.cashier])
+    await pg.query(`insert into journal_entry_items(tenant_id,id,journal_entry_id,account_id,debit,credit,party_type,party_id)
+      values($1,$2,$3,$4,0,2,'customer',$5),($1,gen_random_uuid(),$3,$6,2,0,null,null)`,
+      [tenant,item,je,accounts.receivable,customer,accounts.cash])
+    const request=(body:object)=>new NextRequest('https://kitchen-a.test/api/accounting',{
+      method:'POST',headers:{host:'kitchen-a.test','Content-Type':'application/json'},body:JSON.stringify(body)})
+    const invoiceRef={referenceType:'sale',referenceId:invoice}
+    const journal={...invoiceRef,sourceJeItemId:item,allocatedAmount:'2.000'}
+    const payment={...invoiceRef,paymentEntryId:pe,allocatedAmount:'3.000'}
+    const apply=(allocations:object[])=>reconcile(request({allocations}))
+    const reverse=(paymentEntryReferenceIds:string[])=>unreconcile(request({paymentEntryReferenceIds}))
+    const cancel=(handler:typeof cancelJournal|typeof cancelPayment,id:string)=>handler(request({cancellationReason:'Duplicate receipt'}),{params:Promise.resolve({id})})
+    const references=async()=> (await pg.query<{id:string,source_je_item_id:string|null}>(
+      'select id,source_je_item_id from payment_entry_references where tenant_id=$1 and reference_id=$2',[tenant,invoice])).rows
     const allocate=(amount:string)=>call(issue,{currency:'KWD',settingsRevision:'0',reason:'Dinner service',
       allocations:[{customerId:customer,amount}]},{deviceId})
-    await withAuthTenantTransaction(async (_session,tx)=>{
+    expect((await submitJournal(request({}),{params:Promise.resolve({id:je})})).status).toBe(200)
+    expect((await submitPayment(request({}),{params:Promise.resolve({id:pe})})).status).toBe(200)
+    expect((await apply([journal,payment])).status).toBe(200)
+    // A different tenant can have ledger metadata referring to the same
+    // external voucher IDs. Neither reversal nor cancellation owns those rows.
+    const foreignAccount=id()
+    await pg.query(`insert into chart_of_accounts(tenant_id,id,name,account_number,root_type,account_type)
+      values($1,$2,'Foreign','1100','asset','receivable')`,[f.b.tenantId,foreignAccount])
+    await pg.query(`insert into payment_ledger(tenant_id,posting_date,account_type,account_id,party_type,party_id,
+      voucher_type,voucher_id,against_voucher_type,against_voucher_id,amount)
+      values($1,current_date,'receivable',$2,'customer',$3,'journal_entry',$4,'sale',$5,-2),
+            ($1,current_date,'receivable',$2,'customer',$3,'payment_entry',$6,'sale',$5,-3)`,
+      [f.b.tenantId,foreignAccount,id(),je,invoice,pe])
+    const refs=await references()
+    expect(refs).toHaveLength(2)
+    login(f.foreign,f.b.tenantId)
+    expect(await (await reverse(refs.map(r=>r.id))).json()).toMatchObject({unreconciled:0})
+    expect((await cancel(cancelJournal,je)).status).toBe(404)
+    expect((await cancel(cancelPayment,pe)).status).toBe(404)
+    login(f.cashier,tenant)
+    expect(await references()).toHaveLength(2)
+    const capacity=()=>withAuthTenantTransaction(async (_session,tx)=>{
       await tx.execute(sql`select id from customers where tenant_id=${tenant} and id=${customer} for update`)
-      expect(await creditCapacity(tx,tenant,customer,'KWD','10.000','5.001','allocation'))
-        .toEqual({remaining:'10.000',reserved:'0'})
+      return creditCapacity(tx,{tenantId:tenant,customerId:customer,currency:'KWD',limit:'10.000',increase:'0',mode:'allocation'})
     })
-    // The canonical reader treats a positive residual as historical payment.
-    // Use a stale zero header here so only the two submitted sources carry value.
-    await pg.query('update sales set paid_amount=0 where tenant_id=$1 and id=$2',[tenant,invoice])
-    const refused=await allocate('5.001')
-    expect([refused.status,await refused.json()]).toEqual([409,{error:'CREDIT_LIMIT_EXCEEDED'}])
-    await pg.query("update payment_entries set status='cancelled',cancelled_at=now() where tenant_id=$1 and id=$2",[tenant,pe])
+    expect(await capacity()).toMatchObject({remaining:'5.000'})
+    expect((await allocate('5.001')).status).toBe(409)
+    const journalRef=refs.find(r=>r.source_je_item_id===item)!
+    expect(await (await reverse([journalRef.id])).json()).toMatchObject({unreconciled:1})
+    expect(await capacity()).toMatchObject({remaining:'3.000'})
+    expect((await apply([journal])).status).toBe(200)
+    expect((await cancel(cancelPayment,pe)).status).toBe(200)
+    expect(await capacity()).toMatchObject({remaining:'2.000'})
     expect((await allocate('2.001')).status).toBe(409)
-    await pg.query("update journal_entries set status='cancelled',cancelled_at=now() where tenant_id=$1 and id=$2",[tenant,je])
+    expect((await cancel(cancelJournal,je)).status).toBe(200)
     expect((await allocate('0.001')).status).toBe(409)
-    await pg.query("update payment_entries set status='submitted',cancelled_at=null where tenant_id=$1 and id=$2",[tenant,pe])
-    await pg.query('delete from payment_entry_references where tenant_id=$1 and source_je_item_id=$2',[tenant,item])
-    expect((await allocate('3.000')).status).toBe(200)
+    expect(await capacity()).toMatchObject({remaining:'0.000'})
+    expect(await (await apply([journal])).json()).toMatchObject({reconciled:0})
+    expect(await references()).toHaveLength(2)
+    expect((await pg.query('select amount from payment_ledger where tenant_id=$1 and against_voucher_id=$2 order by amount',
+      [f.b.tenantId,invoice])).rows).toEqual([{amount:'-3.000'},{amount:'-2.000'}])
   }finally{await pg.close()}
 },90000)
