@@ -6,13 +6,19 @@ import { getTableColumns, getTableName, is } from 'drizzle-orm'
 import { PgTable } from 'drizzle-orm/pg-core'
 import * as ts from 'typescript'
 import * as schema from '@/lib/db/schema'
-import { RLS_EXEMPT_TENANT_TABLES, TENANT_PATH_WRITES } from '@/lib/db/test-support/app-user-grant-expectations'
+import {
+  RLS_EXEMPT_TENANT_TABLES,
+  TENANT_PATH_WRITES,
+  TENANT_TABLES_WITHOUT_APP_USER_UPDATE,
+} from '@/lib/db/test-support/app-user-grant-expectations'
 
 const srcRoot = path.resolve(__dirname, '..')
 const wrappers = new Set(['withTenant', 'withTenantTransaction', 'withAuthTenant', 'withAuthTenantTransaction'])
 const strengths = new Set(['share', 'update', 'no key update', 'key share'])
+const joinMethods = ['innerJoin', 'leftJoin', 'rightJoin', 'fullJoin', 'crossJoin']
+const tableMethods = new Set(['from', ...joinMethods])
 const tableNames = new Map<string, string>()
-const noUpdate = new Set<string>()
+const noUpdate = new Set<string>(TENANT_TABLES_WITHOUT_APP_USER_UPDATE)
 
 for (const [name, table] of Object.entries(schema)) {
   if (!is(table, PgTable)) continue
@@ -110,10 +116,11 @@ function scan(filename: string, source: string): string[] {
           } else {
             for (let chain = node.expression.expression; ts.isCallExpression(chain);) {
               if (!ts.isPropertyAccessExpression(chain.expression)) break
-              if (chain.expression.name.text === 'from') {
+              const method = chain.expression.name.text
+              if (tableMethods.has(method)) {
                 add(tableNames.get(resolveName(chain.arguments[0])) ?? '', mode.text)
-                break
               }
+              if (method === 'from') break
               chain = chain.expression.expression
             }
           }
@@ -158,6 +165,14 @@ it('ratchets tenant queries that request row locks on tables app_user cannot UPD
     'sample.ts | system_settings | FOR UPDATE',
     'sample.ts | subscriptions | FOR KEY SHARE',
   ])
+
+  // A lock without OF applies to joined tables too.
+  expect(scan('joins.ts', [
+    'withTenant(session, async (db) => {',
+    ...joinMethods.map((method) => "db.select().from(users)." + method + "(accounts, match).for('share')"),
+    "db.select().from(users).innerJoin(accounts, match).for('share', { of: users })",
+    '})',
+  ].join('\n'))).toEqual(joinMethods.map(() => 'joins.ts | accounts | FOR SHARE'))
 
   const files = [
     ...sourceFiles(path.join(srcRoot, 'app', 'api'), /^route\.ts$/),

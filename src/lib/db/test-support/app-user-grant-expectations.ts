@@ -7,6 +7,14 @@ export const RLS_EXEMPT_TENANT_TABLES = [
   'tenant_usage',
 ]
 
+/** Tenant tables whose migrations give app_user no UPDATE privilege. */
+export const TENANT_TABLES_WITHOUT_APP_USER_UPDATE = [
+  'salon_commission_activations', // 0158
+  'salon_commission_entries', // 0158
+  'attendance_window_consumptions', // 0170
+  'pos_offline_action_events', // 0171
+] as const
+
 /** Writes app_user keeps for specific tenant routes. */
 export const TENANT_PATH_WRITES: Record<string, readonly string[]> = {
   tenants: ['UPDATE'], // api/tenant PUT, api/settings/logo
