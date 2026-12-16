@@ -9,7 +9,14 @@ it.each(['ar','en'])('escapes frozen instructions without exposing prices or con
  expect(text).toContain(locale==='ar'?'نسخة':'COPY')
 })
 
-import {receiptReference,receiptHtml} from '../offline/documents'
+import {receiptReference,receiptHtml,receiptLines} from '../offline/documents'
+import {intlLocaleOf} from '@/i18n/config'
+it('keeps the order title even when a damaged timestamp is omitted',()=>{
+ const row={receiptReference:'OFF-1',currency:'KWD',amount:'1',change:'0',cashTendered:'1',capturedAt:'invalid',
+   clientOrderId:'order123-full',request:{cartItems:[]}}
+ expect(receiptLines(row,'en')).toContainEqual({text:'order123',title:row.clientOrderId})
+ expect(receiptHtml(row,'en',true)).not.toMatch(/invalid|Invalid Date|order123-full/)
+})
 it.each(['en','ar'])('preserves original numbering and 30 translated copies in %s',locale=>{
  const refs=Array.from({length:100},(_,i)=>receiptReference('A123BCD4',i+1))
  expect(new Set(refs).size).toBe(100)
@@ -21,7 +28,7 @@ it.each(['en','ar'])('preserves original numbering and 30 translated copies in %
    const timeZone='Asia/Tokyo'
    const html=receiptHtml(row,locale,false,timeZone)
    expect(html).not.toContain(row.capturedAt)
-   expect(html).toContain(new Intl.DateTimeFormat(locale,{dateStyle:'medium',timeStyle:'short',timeZone}).format(new Date(row.capturedAt)))
+   expect(html).toContain(new Intl.DateTimeFormat(intlLocaleOf(locale==='ar'?'ar':'en'),{dateStyle:'medium',timeStyle:'short',timeZone}).format(new Date(row.capturedAt)))
    expect(html).toContain('&lt;Tea&gt;')
    expect(html).toContain(receiptReference)
    expect(html).not.toContain(locale==='ar'?'نسخة':'COPY')

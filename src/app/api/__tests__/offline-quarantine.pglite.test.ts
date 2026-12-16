@@ -1,5 +1,6 @@
 /** @jest-environment node */
 import {commands} from '@/lib/db/test-support/offline-commands'
+import {expectEventLabels} from '@/lib/db/test-support/offline-event-labels'
 import {registerPermissionOverrides,resetPermissionOverrides} from '@/lib/auth/roles'
 import * as devices from '@/lib/pos/offline/device'
 import {POST as approve} from '../pos/offline/reviews/[reviewId]/approve/route'
@@ -47,6 +48,7 @@ it.each([false,true])('accepts revoked historical evidence once without restorin
    expect(response.status).toBe(202)
    const {receipts}=await response.json()
    expect(Object.keys(receipts[0]).sort()).toEqual(['actionId','receipt','received'])
+   await expectEventLabels(f,cmd.actionId,'quarantined','intake')
    await refused(await call(POST,input),403)
    expect((await (await call(POST,await prepare([box]))).json()).receipts).toEqual(receipts)
    await refused(await call(status,await prepare(receipts,'quarantine_upload')),403)

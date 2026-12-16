@@ -1,5 +1,6 @@
 'use client'
 import {useOfflineDateTime} from './useOfflineDateTime'
+import {useFormatter} from 'next-intl'
 import {useState,useEffect} from 'react'
 import {Button} from '@ui-sdk/react/button'
 import {Input} from '@ui-sdk/react/input'
@@ -16,6 +17,7 @@ import ar from '../../../messages/ar/sales.json'
 type Decision=keyof typeof en.offlineReview.options
 type Totals={currency:string,confirmedAmount:string,unresolvedAmount:string}
 interface Row {
+ catalog?:Catalog
  userId?:string,capturedAt?:string,terminalMatchedAt?:string,terminalMatchedBy?:string,
  receivedAt:string,coverage?:{reference:string,from:string,to:string},
  allocationId?:string|null,terminalId?:string,terminalBusinessDate?:string,terminalMethod?:string,terminalReference?:string,terminalReportEventId?:string,
@@ -28,9 +30,11 @@ interface Row {
 }
 type CatalogEntry={id:string,name:string}
 type Catalog=Partial<Record<'menu'|'tables'|'customers'|'links',readonly CatalogEntry[]>>
-function reviewFields(data:unknown,locale:string,dateTime:ReturnType<typeof useOfflineDateTime>,catalog:Catalog,section=''){
+type ReviewCatalog=Catalog&{server?:Catalog}
+function reviewFields(data:unknown,locale:string,dateTime:ReturnType<typeof useOfflineDateTime>,catalog:ReviewCatalog,section=''){
  const {t,order,operation,event,state,tender,reason}=offlineLabels(locale)
- const options=(locale==='ar'?ar:en).offlineReview.options
+ const review=(locale==='ar'?ar:en).offlineReview
+ const options=review.options
  if(!data||typeof data!=='object')return null
  if(Array.isArray(data))return <ul className="space-y-2">{data.map((item,index)=>
    <li key={index} className="border-s-2 ps-2">{reviewFields(item,locale,dateTime,catalog,section)}</li>)}</ul>
@@ -47,9 +51,9 @@ function reviewFields(data:unknown,locale:string,dateTime:ReturnType<typeof useO
      <dt className="text-sm">{label}</dt><dd className="min-w-0">{content}</dd>
    </div>
    const ref=(label:string)=>pair(label,<small><bdi title={text}>{shortRef(text)}</bdi></small>)
-   const named=(label:string,entries?:readonly CatalogEntry[])=>{
+   const named=(label:string,kind:keyof Catalog)=>{
      if(hasName&&text===entityId)return null
-     const name=entries?.find(entry=>entry.id===text)?.name
+     const name=catalog.server?.[kind]?.find(entry=>entry.id===text)?.name??catalog[kind]?.find(entry=>entry.id===text)?.name
      return name?pair(label,<bdi title={text}>{name}</bdi>):ref(label)
    }
    const line=(label:string)=>pair(label,<bdi>{text}</bdi>)
@@ -61,6 +65,8 @@ function reviewFields(data:unknown,locale:string,dateTime:ReturnType<typeof useO
        case 'items': return pair(t('items'),reviewFields(value,locale,dateTime,catalog,key))
        case 'modifiers': return pair(t('modifier'),reviewFields(value,locale,dateTime,catalog,key))
        case 'automatic':
+       case 'capture':
+       case 'knownTerminalFacts':
        case 'request':
        case 'details': return pair(t('details'),reviewFields(value,locale,dateTime,catalog,key))
        default:return null
@@ -70,6 +76,8 @@ function reviewFields(data:unknown,locale:string,dateTime:ReturnType<typeof useO
      case 'orderType': return pair(t('orderType'),order(text))
      case 'operation': return pair(t('operation'),operation(text))
      case 'eventType': return pair(t('operation'),event(text))
+     case 'source': return text==='operator'||text==='merchant_copy'||text==='terminal_log'
+       ?pair(t('evidence'),review[text]):null
      case 'choice': return pair(t('decision'),Object.hasOwn(options,text)?options[text as Decision]:t('unknown'))
      case 'evidenceReference':
      case 'evidence':return line(t('evidence'))
@@ -81,15 +89,15 @@ function reviewFields(data:unknown,locale:string,dateTime:ReturnType<typeof useO
      case 'method': return section==='original'&&['POST','PUT','PATCH','DELETE','GET'].includes(text)?null:pair(t('method'),tender(text))
      case 'tender': return pair(t('method'),tender(text))
      case 'reasonCode': return pair(t('reason'),reason(text))
-     case 'modifierId':return named(t('modifier'),catalog.links)
-     case 'id': return section==='modifiers'?named(t('modifier'),catalog.links):ref(t('reference'))
-     case 'itemId':return named(t('item'),catalog.menu)
+     case 'modifierId':return named(t('modifier'),'links')
+     case 'id': return section==='modifiers'?named(t('modifier'),'links'):ref(t('reference'))
+     case 'itemId':return named(t('item'),'menu')
      case 'restaurantOrderItemId':return ref(t('item'))
      case 'restaurantOrderId':
      case 'clientOrderId':return ref(t('order'))
      case 'batchId':return ref(t('batch'))
-     case 'tableId':return named(t('tableId'),catalog.tables)
-     case 'customerId':return named(t('customer'),catalog.customers)
+     case 'tableId':return named(t('tableId'),'tables')
+     case 'customerId':return named(t('customer'),'customers')
      case 'actorUserId':return ref(t('actor'))
      case 'itemName':
      case 'name':{
@@ -129,6 +137,12 @@ export function OfflineReview({branchId,locale,timeZone,catalog={}}:{
  branchId:string,locale:string,timeZone?:string,catalog?:Catalog
 }){
  const dateTime=useOfflineDateTime(timeZone)
+ const format=useFormatter()
+ function businessDate(value?:string){
+   if(!value)return null
+   const date=new Date(value+'T00:00:00Z')
+   return Number.isFinite(date.getTime())?format.dateTime(date,{dateStyle:'medium',timeZone:'UTC'}):null
+ }
  const t=(locale==='ar'?ar:en).offlineReview
  const late=(locale==='ar'?posAR:posEN).lateSales
  const labels=offlineLabels(locale)
@@ -177,26 +191,30 @@ export function OfflineReview({branchId,locale,timeZone,catalog={}}:{
      <span>{m.posted} <bdi>{total.confirmedAmount} {total.currency}</bdi></span>
      <span>{m.outstanding} <bdi>{total.unresolvedAmount} {total.currency}</bdi></span>
    </div>)}
-   {rows.map(row=><section key={row.actionId??row.id} className="space-y-2 border-t p-2">
+   {rows.map(row=>{
+     const names={...catalog,server:row.catalog}
+     const reconciled=row.events?.filter(e=>e.eventType==='late_sale_reconciled')
+     return <section key={row.actionId??row.id} className="space-y-2 border-t p-2">
      {row.operation&&<strong>{labels.operation(row.operation)}</strong>}
      {row.clientOrderId&&<small className="ms-2">{labels.t('order')} <bdi title={row.clientOrderId}>{shortRef(row.clientOrderId)}</bdi></small>}
      <h3>{(row.terminalMatchState&&t.states[row.terminalMatchState])||offlineReason(locale,row.reasonCode)||labels.state(row.outcome)}</h3>
-     {(row.terminalId||row.allocationId)&&<div className="break-all text-sm">
+     {(row.terminalId||row.allocationId||!!reconciled?.length)&&<div className="break-all text-sm">
        {row.allocationId&&<p>{late.credit} <small><bdi title={row.allocationId}>{shortRef(row.allocationId)}</bdi></small></p>}
        {row.userId&&<p>{late.cashier} <small><bdi title={row.userId}>{shortRef(row.userId)}</bdi></small></p>}
        {row.capturedAt&&<p>{late.captured} <bdi>{dateTime(row.capturedAt)}</bdi></p>}
        {row.receivedAt&&<p>{late.received} <bdi>{dateTime(row.receivedAt)}</bdi></p>}
        {row.terminalMatchedAt&&<p>{t.reportMatch} <small><bdi title={row.terminalMatchedBy}>{shortRef(row.terminalMatchedBy)}</bdi></small> <bdi>{dateTime(row.terminalMatchedAt)}</bdi></p>}
-       {row.events?.filter(e=>e.eventType==='late_sale_reconciled').map(e=><div key={e.recordedAt}>
+       {reconciled?.map(e=><div key={e.saleId??e.recordedAt??row.id}>
+         {mode==='audit'&&<strong>{labels.event(e.eventType)}</strong>}
          <p>{late.manager} <small><bdi title={e.actorUserId}>{shortRef(e.actorUserId)}</bdi></small> <bdi>{dateTime(e.recordedAt)}</bdi></p>
-         {mode==='audit'&&reviewFields(e.details,locale,dateTime,catalog)}
+         {mode==='audit'&&reviewFields(e.details,locale,dateTime,names)}
          {e.autoPostSales?<p>{late.posting} <small><bdi title={e.saleId}>{shortRef(e.saleId)}</bdi></small></p>:<p>{late.notPosted}</p>}
        </div>)}
      </div>}
      {row.terminalId&&<div className="flex flex-wrap gap-2 break-all">
        {row.coverage&&<bdi>{row.coverage.reference} {dateTime(row.coverage.from)} - {dateTime(row.coverage.to)}</bdi>}
        {row.flaggedAt&&<strong role="status">{t.flagged}</strong>}
-       <small><bdi>{row.terminalId}</bdi></small><bdi>{row.terminalBusinessDate}</bdi>{row.terminalMethod&&<bdi>{labels.tender(row.terminalMethod)}</bdi>}
+       <small><bdi>{row.terminalId}</bdi></small><bdi>{businessDate(row.terminalBusinessDate)}</bdi>{row.terminalMethod&&<bdi>{labels.tender(row.terminalMethod)}</bdi>}
        {row.terminalReference&&<bdi>{row.terminalReference}</bdi>}
      </div>}
      {row.events?.filter(e=>e.eventType==='handoff').map(({details},i)=>
@@ -209,20 +227,19 @@ export function OfflineReview({branchId,locale,timeZone,catalog={}}:{
        </div>)}
 
      <div className="grid gap-2 md:grid-cols-2">
-       <div>{t.local}{reviewFields(row.original,locale,dateTime,catalog,'original')}</div>
-       <div>{t.confirmed}{reviewFields(row.confirmed,locale,dateTime,catalog,'confirmed')}</div>
+       <div>{t.local}{reviewFields(row.original,locale,dateTime,names,'original')}</div>
+       <div>{t.confirmed}{reviewFields(row.confirmed,locale,dateTime,names,'confirmed')}</div>
      </div>
      {row.offlineReceiptNo&&<p>{m.receipt} <bdi>{row.offlineReceiptNo}</bdi></p>}
      {row.invoiceNo&&<p>{m.invoice} <bdi>{row.invoiceNo}</bdi></p>}
      {row.confirmedAmount&&<p>{m.posted} <bdi>{row.confirmedAmount} {row.currency}</bdi></p>}
      {row.originalAmount&&<p>{m.original} <bdi>{row.originalAmount} {row.currency}</bdi> · {m.remaining} <bdi>{row.unresolvedAmount} {row.currency}</bdi></p>}
      {row.category==='stock'&&<p>{m.stock}</p>}
-     {mode==='audit'?reviewFields(row.events?.filter(event=>!['price','handoff'].includes(event.eventType)&&
-       (event.eventType!=='late_sale_reconciled'||(!row.terminalId&&!row.allocationId))),locale,dateTime,catalog):row.decisions.length>0&&<>
+     {mode==='audit'?reviewFields(row.events?.filter(event=>!['price','handoff','late_sale_reconciled'].includes(event.eventType)),locale,dateTime,names):row.decisions.length>0&&<>
        <ReviewForm key={row.id+'-'+row.revision} row={row} locale={locale}
          onDone={()=>{show([]);refresh(n=>n+1)}} onError={()=>fail(true)}/>
      </>}
-   </section>)}
+   </section>})}
  </div>
 }
 

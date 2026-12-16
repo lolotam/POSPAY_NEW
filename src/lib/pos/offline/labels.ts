@@ -21,6 +21,12 @@ function labels(locale: 'ar' | 'en') {
     }
   }
 
+  function creditError(value: unknown) {
+    switch (value instanceof Error ? value.message : value) {
+      case 'CREDIT_LIMIT_EXCEEDED': return t('creditLimit')
+      case 'EXPOSURE_UNRESOLVED': return t('exposure')
+    }
+  }
   function reason(value: string) {
     switch (value) {
       case 'SHIFT_CLOSED':
@@ -50,7 +56,7 @@ function labels(locale: 'ar' | 'en') {
       case 'PARENT_REJECTED': return t('parent')
       case 'INSUFFICIENT_STOCK': return t('stock')
       case 'PAYMENT_VERIFICATION_PENDING': return t('payment')
-      default: return t('review')
+      default: return creditError(value) ?? t('review')
     }
   }
 
@@ -64,6 +70,7 @@ function labels(locale: 'ar' | 'en') {
     'kitchen.send':'send', 'kitchen.handoff':'handoff', 'sale.create':'sale', 'payment.verify':'verify',
   }
   const events: Vocabulary = {
+    terminal_approved:'terminalApproved', terminal_declined:'terminalDeclined', reauthorized:'reauthorized', intake:'intake',
     received:'received', price:'price', handoff:'handoff', terminal_match:'match',
     terminal_capture:'capture', late_sale_reconciled:'late', parent_rejected:'parent',
     decision:'decision', financial_decision:'financialDecision', late_sale_pending:'latePending',
@@ -82,9 +89,9 @@ function labels(locale: 'ar' | 'en') {
       return states(value as keyof typeof messages.offlineQueue.states)
     return lookup(statuses,value)
   }
-  return { t, order, reason, state,
+  return { t, order, reason, state, creditError,
     operation:(value:string)=>lookup(operations,value),
-    event:(value:string)=>lookup(events,value),
+    event:(value:string)=>Object.hasOwn(events,value)?lookup(events,value):state(value),
     tender:(value:string)=>value==='knet'?'KNET':lookup(tenders,value),
   }
 }

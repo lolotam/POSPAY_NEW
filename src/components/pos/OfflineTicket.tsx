@@ -3,15 +3,15 @@ import {useOfflineDateTime} from './useOfflineDateTime'
 import {offlineLabels,shortRef} from '@/lib/pos/offline/labels'
 import {useState} from 'react'
 import {Button} from '@ui-sdk/react/button'
-import {ticketHtml,ticketRows,printTicket} from '@/lib/pos/offline/documents'
-import {canPresent,type LocalBatch,type Handoff} from '@/lib/pos/offline/queue'
+import {ticketHtml,ticketRows,printTicket,type DisplayBatch} from '@/lib/pos/offline/documents'
+import {canPresent,type Handoff} from '@/lib/pos/offline/queue'
 import en from '../../../messages/en/restaurant.json'
 import ar from '../../../messages/ar/restaurant.json'
 import pe from '../../../messages/en/print.json'
 import pa from '../../../messages/ar/print.json'
 
 export function OfflineTicket({batch,locale,report,tablet,frozen=false,confirmed=false,inFlight=false}:{
- batch:LocalBatch,locale:string,report:(choice:Handoff)=>Promise<void>,tablet?:boolean,frozen?:boolean,confirmed?:boolean,inFlight?:boolean
+ batch:DisplayBatch,locale:string,report:(choice:Handoff)=>Promise<void>,tablet?:boolean,frozen?:boolean,confirmed?:boolean,inFlight?:boolean
 }){
  const t=(locale==='ar'?ar:en).offlineKitchen
  const dateTime=useOfflineDateTime()

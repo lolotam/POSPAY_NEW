@@ -156,7 +156,8 @@ describe('ShiftCloseModal', () => {
     if ('lateSales' in shiftDetails) {
       expect(await screen.findByText('000042')).toBeVisible()
       expect(screen.getByText('INV-credit')).toBeVisible()
-      expect(screen.getAllByText('manager-1')).toHaveLength(2)
+      expect(screen.getAllByTitle('manager-1')).toHaveLength(2)
+      expect(screen.getAllByText('manager-')).toHaveLength(2)
     }
     const closeButton = await screen.findByRole('button', { name: /close shift/i })
     await waitFor(() => expect(closeButton).toBeEnabled())

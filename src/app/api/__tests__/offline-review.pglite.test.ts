@@ -1,5 +1,6 @@
 /** @jest-environment node */
 import {commands,submit} from '@/lib/db/test-support/offline-commands'
+import {expectEventLabels} from '@/lib/db/test-support/offline-event-labels'
 import {login,call,origin} from '@/lib/db/test-support/offline-fixture'
 import {GET} from '../pos/offline/reviews/route'
 import {POST} from '../pos/offline/reviews/[reviewId]/reject/route'
@@ -45,6 +46,27 @@ async function findReview(f:Awaited<ReturnType<typeof commands>>,actionId:string
  return review
 }
 const decision=()=>({reason:'Verified original bill',decisionId:crypto.randomUUID(),expectedReviewVersion:'1'})
+it('resolves unavailable stock and modifier names and translates events emitted by replay',async()=>{
+ const f=await commands()
+ try{
+   const {tenantId,warehouseId}=f.scope
+   const {common,body}=await cashBill(f)
+   const uncertain=f.make(2,{...common,operation:'sale.create',body:{...body,status:'prepared_uncertain'}})
+   expect((await attempt(uncertain)).status).toBe(409)
+   await f.pg.query("update items set name='Sold out tea',track_stock=true where tenant_id=$1 and id=$2",[tenantId,f.line.itemId])
+   await f.pg.query('insert into warehouse_stock(tenant_id,item_id,warehouse_id,current_stock) values($1,$2,$3,0)',[tenantId,f.line.itemId,warehouseId])
+   const id=crypto.randomUUID()
+   await f.pg.query(`with g as (insert into modifier_groups(tenant_id,name) values($1,'Extras') returning id)
+     insert into modifiers(tenant_id,id,group_id,name) select $1,$2,id,'Fresh mint' from g`,[tenantId,id])
+   // The new modifier was absent from the signed price snapshot.
+   const changed=f.make(3,{body:{orderType:'takeaway',items:[{...f.line,modifiers:[{id}]}]}})
+   expect((await submit(changed)).status).toBe(409)
+   const review=await findReview(f,changed.actionId)
+   expect(review.catalog).toMatchObject({menu:[{id:f.line.itemId,name:'Sold out tea'}],links:[{id,name:'Fresh mint'}]})
+   await expectEventLabels(f,changed.actionId,'conflict')
+   await expectEventLabels(f,uncertain.actionId,'prepared_uncertain')
+ }finally{await f.pg.close()}
+},120000)
 it('reconciles a retired register for a separate manager without its assignment and keeps the original cashier',async()=>{
  const f=await commands()
  try{

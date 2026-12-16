@@ -14,11 +14,14 @@ import { ERROR_CONTRACT_HEADER, ERROR_CONTRACT_VERSION, isErrorContractEnabled, 
 import { errorResponse } from '@/lib/errors/response'
 import { resolveErrorDescriptor } from '@/lib/errors/resolve'
 import { ERROR_MESSAGE_KEYS } from '@/lib/errors/message-keys'
+import ar from '../../../../messages/ar/errors.json'
+import en from '../../../../messages/en/errors.json'
 import { isValidIssue } from '@/lib/errors/catalogue'
 
-it('resolves an archived POS customer',()=>{
-  expect(ERROR_MESSAGE_KEYS.CUSTOMER_ARCHIVED).toBe('codes.CUSTOMER_ARCHIVED')
-  expect(resolveErrorDescriptor({code:'CUSTOMER_ARCHIVED'})).toEqual({code:'CUSTOMER_ARCHIVED'})
+it('resolves an archived POS customer to a nonempty message in both languages',()=>{
+  const issue=resolveErrorDescriptor({error:'CUSTOMER_ARCHIVED'})
+  if(!issue)throw Error('Missing archived customer descriptor')
+  for(const messages of [ar,en])expect(messages).toHaveProperty(ERROR_MESSAGE_KEYS[issue.code],expect.stringMatching(/\S/))
 })
 
 const JSON_HEADERS = { 'content-type': 'application/json' }

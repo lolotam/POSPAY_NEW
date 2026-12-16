@@ -23,6 +23,12 @@
   },
   "openQueue": "Open register queue",
   "offlineLabels": {
+    "terminalApproved": "Terminal payment approved",
+    "terminalDeclined": "Terminal payment declined",
+    "reauthorized": "Register action reauthorized",
+    "intake": "Protected transfer received",
+    "creditLimit": "The amount exceeds the available credit limit.",
+    "exposure": "This register has unresolved credit. Sync and review pending transactions before reconciling.",
     "decision": "Decision",
     "financialDecision": "Financial decision",
     "latePending": "Late sale pending",
@@ -143,7 +149,9 @@
   "offlineRegister": {
     "reconcileCredit": "Freeze credit and reconcile this register",
     "assign": "Assign credit",
-    "customerId": "Customer ID",
+    "customerSearch": "Search customers by name or phone",
+    "noCustomers": "No matching customers",
+    "searchFailed": "Could not load customers",
     "amount": "Amount",
     "reset": "Clear the resolved register partition?",
     "protect": "Keep register data until all decisions are final.",

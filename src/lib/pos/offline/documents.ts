@@ -1,4 +1,5 @@
 import {resolveTimeZone} from '@/i18n/formatting'
+import {intlLocaleOf} from '@/i18n/config'
 import {offlineLabels,shortRef} from './labels'
 import type {LocalBatch} from './queue'
 import en from '../../../../messages/en/print.json'
@@ -6,12 +7,14 @@ import ar from '../../../../messages/ar/print.json'
 
 const escape=(text:string)=>text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
   .replaceAll('"','&quot;').replaceAll("'",'&#39;')
-export function ticketRows(batch:LocalBatch,locale:string){
+export type DisplayBatch=Omit<LocalBatch,'items'>&{items:(LocalBatch['items'][number]&{itemRef?:string})[]}
+type DocumentRow={text:string,title?:string}
+export function ticketRows(batch:DisplayBatch,locale:string){
  const {order,t}=offlineLabels(locale)
- const rows:{text:string,title?:string}[]=[{text:order(batch.orderType)}]
+ const rows:DocumentRow[]=[{text:order(batch.orderType)}]
  for(const text of [batch.tableName,batch.serverName,batch.submittedAt])if(text)rows.push({text})
  for(const item of batch.items){
-   rows.push({text:item.quantity+' × '+item.itemName,title:'itemRef' in item&&typeof item.itemRef==='string'?item.itemRef:undefined})
+   rows.push({text:item.quantity+' × '+item.itemName,title:item.itemRef})
    for(const modifier of item.modifiers){
      rows.push({text:modifier.name||t('modifier')+' '+shortRef(modifier.id),title:modifier.id})
    }
@@ -54,21 +57,27 @@ export function terminalAcknowledgement(command:import('./queue').Command,locale
  const capture=command.capture
  return [label,shortRef(command.actionId),capture?.reference,capture?.amount,capture?.currency].filter(Boolean).join(' - ')
 }
-export function receiptLines(row:PrintedReceipt,locale:string,timeZone?:string){
+export function receiptLines(row:PrintedReceipt,locale:string,timeZone?:string):DocumentRow[]{
  const t=(locale==='ar'?ar:en).offlineReceipt
  const {request,currency}=row
- const capturedAt=new Intl.DateTimeFormat(locale,{dateStyle:'medium',timeStyle:'short',
-   timeZone:resolveTimeZone({tenantTimeZone:timeZone})}).format(new Date(row.capturedAt))
- return [row.receiptReference,capturedAt,shortRef(row.clientOrderId)??"",...request.cartItems.map(item=>{
+ const rows:DocumentRow[]=[{text:row.receiptReference}]
+ const capturedAt=new Date(row.capturedAt)
+ if(Number.isFinite(capturedAt.getTime()))rows.push({text:new Intl.DateTimeFormat(intlLocaleOf(locale==='ar'?'ar':'en'),
+   {dateStyle:'medium',timeStyle:'short',timeZone:resolveTimeZone({tenantTimeZone:timeZone})}).format(capturedAt)})
+ rows.push({text:shortRef(row.clientOrderId)??'',title:row.clientOrderId})
+ for(const item of request.cartItems){
    const line=item as {name:string,quantity:number,unitPrice:string}
-   return line.quantity+' × '+line.name+' · '+line.unitPrice+' '+currency
- }),...[ [t.subtotal,request.subtotal],[t.discount,request.discount],[t.tax,request.tax],[t.tip,request.tipAmount],
-    [t.total,row.amount],...(row.allocationId?[[t.debt,row.amount]]:[]),[t.cash,row.cashTendered],[t.change,row.change]].map(([label,value])=>label+' '+(value??'0')+' '+currency)]
+   rows.push({text:line.quantity+' × '+line.name+' · '+line.unitPrice+' '+currency})
+ }
+ for(const [label,value] of [[t.subtotal,request.subtotal],[t.discount,request.discount],[t.tax,request.tax],[t.tip,request.tipAmount],
+    [t.total,row.amount],...(row.allocationId?[[t.debt,row.amount]]:[]),[t.cash,row.cashTendered],[t.change,row.change]])
+   rows.push({text:label+' '+(value??'0')+' '+currency})
+ return rows
 }
 export function receiptHtml(row:PrintedReceipt,locale:string,copy:boolean,timeZone?:string){
  const t=(locale==='ar'?ar:en).offlineReceipt
  const title=(copy?t.copy+' · ':'')+t.title
  return '<!doctype html><html dir="'+(locale==='ar'?'rtl':'ltr')+'"><head><meta charset="utf-8"><title>'+title+
    '</title><link rel="stylesheet" href="/pos-shell.css"></head><body><h1>'+title+'</h1>'+
-   receiptLines(row,locale,timeZone).map(text=>'<p><bdi>'+escape(text)+'</bdi></p>').join('')+'</body></html>'
+   receiptLines(row,locale,timeZone).map(({text})=>'<p><bdi>'+escape(text)+'</bdi></p>').join('')+'</body></html>'
 }

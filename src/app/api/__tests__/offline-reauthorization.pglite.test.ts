@@ -1,5 +1,6 @@
 /** @jest-environment node */
 import {commands,submit} from '@/lib/db/test-support/offline-commands'
+import {expectEventLabels} from '@/lib/db/test-support/offline-event-labels'
 import {call,prove,login} from '@/lib/db/test-support/offline-fixture'
 import {POST} from '../pos/offline/reauthorize/route'
 it('requires fresh original sign-in and a distinct prepared grant for an expired command',async()=>{
@@ -28,6 +29,7 @@ it('requires fresh original sign-in and a distinct prepared grant for an expired
    expect((await retry()).status).toBe(409)
    await f.pg.query('update pos_offline_devices set last_sync_at=now() where tenant_id=$1 and id=$2',[f.scope.tenantId,f.deviceId])
    expect(await (await retry()).json()).toEqual({results:[{actionId:cmd.actionId,outcome:'released'}]})
+   await expectEventLabels(f,cmd.actionId,'quarantined','reauthorized')
    expect(await (await retry()).json()).toEqual({results:[{actionId:cmd.actionId,outcome:'already_confirmed'}]})
    expect((await f.pg.query('select id from restaurant_orders where tenant_id=$1 and client_order_id=$2',[f.scope.tenantId,cmd.clientOrderId])).rows).toHaveLength(1)
  }finally{await f.pg.close()}

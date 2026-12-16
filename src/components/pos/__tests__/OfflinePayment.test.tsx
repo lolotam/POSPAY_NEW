@@ -2,8 +2,8 @@ import userEvent from '@testing-library/user-event'
 import {fireEvent,render,screen} from '@testing-library/react'
 import {OfflinePayment} from '../OfflinePayment'
 import type {Unlocked} from '@/lib/pos/offline/local'
-import {availableCredit,prepareCash,prepareTerminal,confirmTerminal} from '@/lib/pos/offline/queue'
-jest.mock('@/lib/pos/offline/queue',()=>({...jest.requireActual('@/lib/pos/offline/queue'),availableCredit:jest.fn(),prepareCash:jest.fn(),prepareTerminal:jest.fn(),confirmTerminal:jest.fn(),receipts:jest.fn(async()=>[])}))
+import {availableCredit,chargeAccount,prepareCash,prepareTerminal,confirmTerminal} from '@/lib/pos/offline/queue'
+jest.mock('@/lib/pos/offline/queue',()=>({...jest.requireActual('@/lib/pos/offline/queue'),chargeAccount:jest.fn(),availableCredit:jest.fn(),prepareCash:jest.fn(),prepareTerminal:jest.fn(),confirmTerminal:jest.fn(),receipts:jest.fn(async()=>[])}))
 const bill={clientOrderId:'bill',localRevision:0,items:[{id:'line',itemId:'tea',itemName:'Tea',quantity:1,unitPrice:'4.750'}],orderType:'takeaway' as const}
 const register={db:{},q:{cashEnabled:true,allowedActions:['sale.create','order.complete']},data:{currency:'KWD',taxes:[],menu:[{id:'tea',price:'4.750'}],links:[]}} as unknown as Unlocked
 it('shows cash alone and no collection prompt before protected storage succeeds',async()=>{
@@ -72,6 +72,17 @@ it('keeps a buyer bill unpaid when no authorized capacity remains',()=>{
  render(<OfflinePayment register={register} bill={{...bill,customerId:'buyer'}} locale="en" onSaved={jest.fn()}/>)
  expect(screen.getByText(/no offline credit available/i)).toBeVisible()
  expect(screen.queryByRole('button',{name:/on account/i})).toBeNull()
+})
+
+it.each(['en','ar'])('explains credit refusals in %s',async locale=>{
+ const q={...register.q,credit:{currency:'KWD',deviceCap:'8.000',generationId:'generation',assignments:[{customerId:'buyer',allocationId:'allocation',amount:'5.000'}]}}
+ jest.mocked(availableCredit).mockResolvedValueOnce({remaining:'5.000',customers:{buyer:'5.000'}}).mockRejectedValueOnce(Error('EXPOSURE_UNRESOLVED'))
+ jest.mocked(chargeAccount).mockRejectedValueOnce(Error('CREDIT_LIMIT_EXCEEDED'))
+ const view=render(<OfflinePayment register={{...register,q}} bill={{...bill,customerId:'buyer'}} locale={locale} onSaved={jest.fn()}/>)
+ fireEvent.click(await screen.findByRole('button'))
+ expect(await screen.findByRole('alert')).toHaveTextContent(locale==='ar'?/حد الائتمان/:/available credit limit/i)
+ view.rerender(<OfflinePayment register={{...register,q}} bill={{...bill,customerId:'buyer'}} locale={locale} onSaved={jest.fn()}/>)
+ expect(await screen.findByText(locale==='ar'?/ائتمان غير مسوّى/:/unresolved credit/i)).toBeVisible()
 })
 
 it.each(['4.750','4.749'])('shows both balances and permits only a covered bill with device remaining %s',async remaining=>{

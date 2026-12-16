@@ -7,6 +7,7 @@ import {addMoney,mulMoney,sumMoney} from '@/lib/money'
 import {billDiscount} from '@/lib/pos/offline/cash'
 import {OfflinePayment} from './OfflinePayment'
 import {OfflineTicket} from './OfflineTicket'
+import type {DisplayBatch} from '@/lib/pos/offline/documents'
 import re from '../../../messages/en/restaurant.json'
 import ra from '../../../messages/ar/restaurant.json'
 import {submitPortions,disposition,type LocalBill,type LocalBatch} from '@/lib/pos/offline/queue'
@@ -22,7 +23,7 @@ export interface RegisterMenu {
 }
 export type SaveBill=(bill:LocalBill,operation:string,body:object)=>Promise<LocalBill>
 // Enrich only the presentation copy. Keep saved batches intact for handoff and replay.
-function displayTicket(batch:LocalBatch,bill:LocalBill,data:RegisterMenu,locale:string){
+function displayTicket(batch:LocalBatch,bill:LocalBill,data:RegisterMenu,locale:string):DisplayBatch{
  return {...batch,
    tableName:batch.tableName??(batch.orderType==='dine_in'?data.tables.find(t=>t.id===bill.tableId)?.name:undefined),
    items:batch.items.map(item=>{

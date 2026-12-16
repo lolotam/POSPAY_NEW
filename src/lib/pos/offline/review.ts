@@ -1,4 +1,5 @@
 import {lockBranchTableBills} from '../open-table-bills'
+import {items,modifiers,restaurantTables,customers} from '@/lib/db/schema'
 import {sales,refunds,posClosingEntries,posOfflineCreditAllocations as allocations,posOfflineCreditDecisions} from '@/lib/db/schema'
 import {lockReviewIdentity} from './cash-guard'
 import {chainFor} from './late-chain'
@@ -83,6 +84,49 @@ async function comparison(c:Context,row:Action){
  return {settled:!!header.saleId,ready,details:{id:header.id,status:header.status,updatedAt:header.updatedAt,
    tableId:header.tableId,customerId:header.customerId,items}}
 }
+function catalogRefs(data:unknown){
+ const refs={menu:new Set<string>(),links:new Set<string>(),tables:new Set<string>(),customers:new Set<string>()}
+ function add(ids:Set<string>,value:unknown){
+   if(typeof value==='string'&&/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(value))ids.add(value)
+ }
+ function visit(value:unknown,section?:string){
+   if(!value||typeof value!=='object')return
+   if(Array.isArray(value)){
+     for(const child of value)visit(child,section)
+     return
+   }
+   const row=value as Record<string,unknown>
+   add(refs.menu,row.itemId)
+   add(refs.links,section==='modifiers'?row.id??row.modifierId:row.modifierId)
+   add(refs.tables,row.tableId)
+   add(refs.customers,row.customerId)
+   for(const key of ['request','automatic','items','cartItems','modifiers','details'])visit(row[key],key)
+ }
+ visit(data)
+ return refs
+}
+
+// Fetch each kind once per page, independent of register availability and stock filters.
+async function reviewCatalog({db,tenantId}:Context,rows:{original:unknown,confirmed:unknown,events:unknown}[]){
+ const refs=rows.map(row=>catalogRefs([row.original,row.confirmed,row.events]))
+ async function names(key:keyof typeof refs[number],table:typeof items|typeof modifiers|typeof customers|typeof restaurantTables){
+   const ids=new Set(refs.flatMap(row=>[...row[key]]))
+   const entries=ids.size?await db.select({id:table.id,name:table.name}).from(table)
+     .where(and(eq(table.tenantId,tenantId),inArray(table.id,[...ids]))):[]
+   return new Map(entries.map(entry=>[entry.id,entry.name]))
+ }
+ const menu=await names('menu',items),links=await names('links',modifiers)
+ const tables=await names('tables',restaurantTables),buyers=await names('customers',customers)
+ function select(ids:Set<string>,entries:Map<string,string|null>){
+   return [...ids].flatMap(id=>{
+     const name=entries.get(id)
+     return name?[{id,name}]:[]
+   })
+ }
+ return refs.map(row=>({menu:select(row.menu,menu),links:select(row.links,links),
+   tables:select(row.tables,tables),customers:select(row.customers,buyers)}))
+}
+
 export async function lookup(c:Context,request:Request,history=false,reviewId?:string){
  manager(c)
  const parsed=validateSearchParams(request,reviewQuery)
@@ -188,8 +232,10 @@ export async function lookup(c:Context,request:Request,history=false,reviewId?:s
      receivedAt:action.receivedAt,capturedAt:action.capturedAt,original:(action.requestBody as PreparedCommand).body,
      confirmed:compared?.details??null,events:logs.filter(e=>e.actionId===action.id),decisions:review&&review.state!=='resolved'?decisions:[]})
  }
- if(reviewId)return results.length?NextResponse.json(results[0]):fail(404)
- return NextResponse.json({results,totals,total:all.total,nextCursor:rows.length>limit?visible[limit-1].action.id:null})
+ const catalogs=await reviewCatalog(c,results)
+ const named=results.map((row,index)=>({...row,catalog:catalogs[index]}))
+ if(reviewId)return named.length?NextResponse.json(named[0]):fail(404)
+ return NextResponse.json({results:named,totals,total:all.total,nextCursor:rows.length>limit?visible[limit-1].action.id:null})
 }
 export async function decide(c:Context,request:Request,params:Record<string,string>,kind:'resolve'|'reject'|'approve'|'money-disposition'|'resolve-preparation'){
  manager(c)

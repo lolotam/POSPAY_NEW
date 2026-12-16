@@ -1,5 +1,8 @@
 import {render,screen,fireEvent} from '@testing-library/react'
 import {OfflineDeviceSettings} from '../OfflineDeviceSettings'
+import userEvent from '@testing-library/user-event'
+import {freezeCredit,openStore} from '@/lib/pos/offline/store'
+jest.mock('@/lib/pos/offline/store',()=>({openStore:jest.fn(),freezeCredit:jest.fn()}))
 it('shows the branch gap to an administrator without exposing credentials or unauthorized dispositions',async()=>{
  const original=global.fetch
  global.fetch=jest.fn().mockResolvedValueOnce({ok:true,json:async()=>[{id:'p',branchId:'b',name:'Register',status:'active'}]})
@@ -28,16 +31,46 @@ it('keeps credit drafts separate per device',async()=>{
  const devices=['North','South'].map(label=>({deviceId:label,label,status:'enrolled'}))
  global.fetch=jest.fn().mockResolvedValueOnce({ok:true,json:async()=>[{id:'p',branchId:'b',name:'Register',status:'active'}]})
    .mockResolvedValueOnce({ok:true,json:async()=>({devices})})
+   .mockResolvedValueOnce({ok:true,json:async()=>({data:[{id:'buyer-id',name:'Mona',phone:'555123'}]})})
+   .mockResolvedValueOnce({ok:true,json:async()=>({revision:1,currency:'KWD',credit:true})})
+   .mockResolvedValueOnce({ok:false,json:async()=>({error:'CREDIT_LIMIT_EXCEEDED'})})
  try{
   render(<OfflineDeviceSettings tenantId="t" slug="tenant" locale="en" manageSales={false} manageCredit/>)
-  const north=await screen.findAllByRole('textbox',{name:/North/})
-  const south=screen.getAllByRole('textbox',{name:/South/})
-  expect(north).toHaveLength(2)
-  fireEvent.input(north[0],{target:{value:'buyer'}})
-  fireEvent.input(north[1],{target:{value:'2.500'}})
-  fireEvent.input(south[0],{target:{value:'other'}})
-  expect(north[0]).toHaveValue('buyer')
-  expect(north[1]).toHaveValue('2.500')
-  expect(south[1]).toHaveValue('')
+  const user=userEvent.setup()
+  const north=await screen.findByRole('combobox',{name:/North/})
+  await user.type(screen.getByLabelText('Reason'),'Approved')
+  await user.type(screen.getByRole('textbox',{name:/North/}),'2.500')
+  await user.type(north,'555')
+  const [assign,other]=screen.getAllByRole('button',{name:'Assign credit'})
+  expect(assign).toBeDisabled()
+  await user.click(await screen.findByRole('option',{name:/Mona/}))
+  expect(global.fetch).toHaveBeenCalledWith('/api/customers?search=555&pageSize=10',expect.anything())
+  expect(screen.getByRole('combobox',{name:/South/})).toHaveValue('')
+  expect(screen.getByRole('textbox',{name:/South/})).toHaveValue('')
+  expect(other).toBeDisabled()
+  await user.click(assign)
+  expect(await screen.findByText(/exceeds the available credit limit/i)).toBeVisible()
+  expect(global.fetch).toHaveBeenCalledWith('/api/pos/offline/devices/North/credit',expect.objectContaining({
+    body:expect.stringContaining('"customerId":"buyer-id","amount":"2.500"')}))
+  expect(north).toHaveDisplayValue(/Mona/)
+  await user.clear(north)
+  expect(assign).toBeDisabled()
+ }finally{global.fetch=original}
+})
+
+it('shows unresolved exposure after a refused reconciliation',async()=>{
+ const original=global.fetch
+ const devices=[{deviceId:'d',label:'North',activeGenerationId:'active'}]
+ global.fetch=jest.fn().mockResolvedValueOnce({ok:true,json:async()=>[{id:'p',branchId:'b',name:'Register',status:'active'}]})
+   .mockResolvedValueOnce({ok:true,json:async()=>({devices})})
+   .mockResolvedValueOnce({ok:false,json:async()=>({error:'EXPOSURE_UNRESOLVED'})})
+ jest.mocked(openStore).mockResolvedValueOnce({close:jest.fn()} as unknown as IDBDatabase)
+ jest.mocked(freezeCredit).mockResolvedValueOnce({decisionId:'decision'} as Awaited<ReturnType<typeof freezeCredit>>)
+ try{
+  render(<OfflineDeviceSettings tenantId="t" slug="tenant" locale="en" manageSales={false} manageCredit/>)
+  const button=await screen.findByRole('button',{name:/Freeze credit/})
+  fireEvent.input(screen.getByLabelText('Reason'),{target:{value:'Review'}})
+  fireEvent.click(button)
+  expect(await screen.findByText(/unresolved credit/i)).toBeVisible()
  }finally{global.fetch=original}
 })
