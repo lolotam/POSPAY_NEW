@@ -130,17 +130,19 @@ FR-009–014. Exercise HR setup from an empty catalogue and after branch transfe
 
 ### Tests first
 
-- [ ] T039 [P] [US3] Test company HR versus approver rights, type creation, self-denial, zero, missing, insufficient days for unpaid types, balance history privacy and stale adjustment receipts in `src/app/api/__tests__/leave-allowances.pglite.test.ts`. Include trimmed case-sensitive names, retirement, preserved pending and historic records, opening immutability, carryover and stale adjustments. Verify prior-year cancellation history on HR and personal reads, then prove a separate manual HR adjustment alone changes carryover.
-- [ ] T039a [US3] Add both real balance edit vs approval schedules to `src/lib/leave/__tests__/leave-decisions.pg.test.ts` against T041.
-- [ ] T040 [P] [US3] Test HR creation, adjustment, employee reconciliation and filtered movement display in `src/components/leave/__tests__/LeaveAllowances.test.tsx`. Include retirement workflow. Test the original-year credit entry in Arabic and English here and in `src/components/leave/__tests__/MyLeave.test.tsx`, including before/after values.
+- [x] T039 [P] [US3] Test company HR versus approver rights, type creation, self-denial, zero, missing, insufficient days for unpaid types, balance history privacy and stale adjustment receipts in `src/app/api/__tests__/leave-allowances.pglite.test.ts`. Include trimmed case-sensitive names, retirement, preserved pending and historic records, opening immutability, carryover and stale adjustments. Verify prior-year cancellation history on HR and personal reads, then prove a separate manual HR adjustment alone changes carryover.
+- [x] T039a [US3] Add both real balance edit vs approval schedules to `src/lib/leave/__tests__/leave-decisions.pg.test.ts` against T041.
+- [x] T040 [P] [US3] Test HR creation, adjustment, employee reconciliation and filtered movement display in `src/components/leave/__tests__/LeaveAllowances.test.tsx`. Include retirement workflow. Test the original-year credit entry in Arabic and English here and in `src/components/leave/__tests__/MyLeave.test.tsx`, including before/after values.
 
 ### Delivery
 
-- [ ] T041 [US3] Implement company type creation, retirement and annual opening creation, reasoned adjustment, revision and authorised history with audit in `src/lib/leave/{types,allowances}.ts`. Add strict schemas in `src/lib/validation/schemas/leave.ts`. Expose [original-year credits](contracts/allowances.md#prior-year-cancellation) in both history projections and keep manual carryover changes independent.
-- [ ] T042 [US3] Serve company administration in `src/app/api/leave/{types,types/[id]/retire,allowances,allowances/[id]/adjustments}/route.ts` and verify personal and approver projections use the same balances.
-- [ ] T043 [US3] Build `src/app/c/[slug]/leave/allowances/page.tsx`, `src/components/leave/LeaveAllowances.tsx` and personal explanations in `src/components/leave/MyLeave.tsx` with `messages/{ar,en}/staff.json`. Wire company HR navigation. Render `staff.leave.history.cancellationCredit` in both histories and locales.
+- [x] T041 [US3] Implement company type creation, retirement and annual opening creation, reasoned adjustment, revision and authorised history with audit in `src/lib/leave/{types,allowances}.ts`. Add strict schemas in `src/lib/validation/schemas/leave.ts`. Expose [original-year credits](contracts/allowances.md#prior-year-cancellation) in both history projections and keep manual carryover changes independent.
+- [x] T042 [US3] Serve company administration in `src/app/api/leave/{types,types/[id]/retire,allowances,allowances/[id]/adjustments}/route.ts` and verify personal and approver projections use the same balances.
+- [x] T043 [US3] Build `src/app/c/[slug]/leave/allowances/page.tsx`, `src/components/leave/LeaveAllowances.tsx` and personal explanations in `src/components/leave/MyLeave.tsx` with `messages/{ar,en}/staff.json`. Wire company HR navigation. Render `staff.leave.history.cancellationCredit` in both histories and locales.
 
 **Checkpoint** — Quickstart §3. Quantities reconcile after approval and reversal. Branch access never creates a new annual opening.
+
+**Verification scope.** The owner verified the 21 pre-existing leave schedules ten times on PG18 at the preceding checkpoint and reported that disabling the employee check failed payroll-first approval and cancellation. T039a adds two schedules after that verification. Its negative controls are the post-wait insufficiency refusal in `decisions.ts` and the revision comparison in `allowances.ts`. The new schedules are authored only.
 
 ## Phase 6 — User Story 4 — Approve extra time (P1)
 
@@ -148,19 +150,23 @@ FR-026–033. Exercise corrected 012 input independent of payroll setup.
 
 ### Tests first
 
-- [ ] T044 [P] [US4] Test exact difference, `gapsUs` excluded once, fractional minutes, zero, grace, `without_shift` review only, unmatched and provisional shifts in `src/lib/leave/__tests__/overtime.test.ts`. Pin the v1 serialisation and literal digest in a golden test. Prove pending, rejected and withdrawn events do not change it. Cover approved/cancelled history including inactive claims.
-- [ ] T045 [P] [US4] In `src/app/api/__tests__/leave-overtime.pglite.test.ts` test reduction reason, zero, increases, stale evidence, pending and approved leave, rejection, supersession, reasoned reversal, stale predecessor, late-month protection and frozen decisions. Prove `readAttendanceFactsBatch` parity, scope, signed pages and bounded query count.
-- [ ] T046 [P] [US4] Prove overtime approval vs payroll lock (`lockPayrollPeriods`), correction, rollback, leave cancellation and duplicate decisions in `src/lib/leave/__tests__/overtime.pg.test.ts` using [quickstart §5](quickstart.md#concurrency-protocol). Include 50 correction/approval races. Repeat grant revocation for overtime. Add same-date overtime approval vs leave approval/submission with post-wait `sourceRevision` and eligibility checks.
-- [ ] T047 [P] [US4] Test full, reduced and rejected UI, visible comparison and stale refresh in `src/components/leave/__tests__/Overtime.test.tsx`. Include reasoned replacement, informational no-shift guidance and protected refusal.
+- [x] T044 [P] [US4] Test exact difference, `gapsUs` excluded once, fractional minutes, zero, grace, `without_shift` review only, unmatched and provisional shifts in `src/lib/leave/__tests__/overtime.test.ts`. Pin the v1 serialisation and literal digest in a golden test. Prove pending, rejected and withdrawn events do not change it. Cover approved/cancelled history including inactive claims.
+- [x] T045 [P] [US4] In `src/app/api/__tests__/leave-overtime.pglite.test.ts` test reduction reason, zero, increases, stale evidence, pending and approved leave, rejection, supersession, reasoned reversal, stale predecessor, late-month protection and frozen decisions. Prove `readAttendanceFactsBatch` parity, scope, signed pages and bounded query count.
+- [x] T046 [P] [US4] Prove overtime approval vs payroll lock (`lockPayrollPeriods`), correction, rollback, leave cancellation and duplicate decisions in `src/lib/leave/__tests__/overtime.pg.test.ts` using [quickstart §5](quickstart.md#concurrency-protocol). Include 50 correction/approval races. Repeat grant revocation for overtime. Add same-date overtime approval vs leave approval/submission with post-wait `sourceRevision` and eligibility checks.
+- [x] T047 [P] [US4] Test full, reduced and rejected UI, visible comparison and stale refresh in `src/components/leave/__tests__/Overtime.test.tsx`. Include reasoned replacement, informational no-shift guidance and protected refusal.
 
 ### Delivery
 
-- [ ] T048 [US4] Export `readAttendanceFactsBatch` in `src/lib/attendance/results.ts` over `src/lib/attendance/history.ts` for active scoped subjects. In `src/lib/leave/overtime.ts` use it for queues and `readAttendanceFacts` for one employee. Follow [calculation and v1 digest](contracts/overtime.md#calculation), including exact floor, gaps, informational no-shift review and recomputation on a new 4.8 shift, approved/cancelled events only, independent pending block and protected freeze.
+- [x] T048 [US4] Export `readAttendanceFactsBatch` in `src/lib/attendance/results.ts` over `src/lib/attendance/history.ts` for active scoped subjects. In `src/lib/leave/overtime.ts` use it for queues and `readAttendanceFacts` for one employee. Follow [calculation and v1 digest](contracts/overtime.md#calculation), including exact floor, gaps, informational no-shift review and recomputation on a new 4.8 shift, approved/cancelled events only, independent pending block and protected freeze.
 - [x] T049 [US4] Implement strict full/partial/reject union in `src/lib/validation/schemas/leave.ts`. Use T021, re-evaluate the revision and persist one full, reasoned positive partial or reasoned rejection decision, audit and receipt in `src/lib/leave/overtime.ts`. Implement Q6 immutable supersession with predecessor and reason. Recheck pending separately after waits.
-- [ ] T050 [US4] Expose `src/app/api/leave/overtime/route.ts`, `src/app/api/leave/overtime/[occurrenceId]/decision/route.ts` and `src/app/api/my/leave/overtime/route.ts` with distinct audiences. Use `readAttendanceFactsBatch` for the queue, signed `asOf` and one statement for leave and decisions.
-- [ ] T051 [US4] Build `src/app/c/[slug]/leave/overtime/page.tsx` and `src/components/leave/Overtime.tsx` showing scheduled, worked, gap, proposed and approved minutes separately in `messages/{ar,en}/staff.json`. Include Q5 review, Q6 correction and Q3 guidance. Wire approver navigation.
+- [x] T050 [US4] Expose `src/app/api/leave/overtime/route.ts`, `src/app/api/leave/overtime/[occurrenceId]/decision/route.ts` and `src/app/api/my/leave/overtime/route.ts` with distinct audiences. Use `readAttendanceFactsBatch` for the queue, signed `asOf` and one statement for leave and decisions.
+- [x] T051 [US4] Build `src/app/c/[slug]/leave/overtime/page.tsx` and `src/components/leave/Overtime.tsx` showing scheduled, worked, gap, proposed and approved minutes separately in `messages/{ar,en}/staff.json`. Include Q5 review, Q6 correction and Q3 guidance. Wire approver navigation.
 
 **Checkpoint** — Quickstart §6. Of 20 proposed only the approved 12 contribute after a reduction. Changed evidence requires fresh approval.
+
+**Verification scope.** T046 covers 50 interleaved correction cases and ten other schedules. Guard names are in `overtime.pg.test.ts`. The new PostgreSQL schedules and negative controls have not been executed. T052a and T055a were brought forward to verify the historical attendance reader separately from the live batch. The period projection and period routes remain in Phase 7.
+
+**Implementation evidence (Phases 5 and 6).** The initial tests failed on missing routes, components, navigation, history projections and readers. The targeted Jest gate passed 242 tests in 35 explicit files with `--maxWorkers=1`. The final focused rerun passed 92 tests in ten files after additional scope, snapshot and history checks. Scoped TypeScript and ESLint passed for 40 TypeScript files. These counts exclude real PostgreSQL execution.
 
 ## Phase 7 — User Story 5 — Reconcile period facts (P2)
 
@@ -169,14 +175,14 @@ FR-034–039. Compare authorised period and 4.12 reads without salaries.
 ### Tests first
 
 - [ ] T052 [P] [US5] Test one-statement leave and decisions, same snapshot, overnight month boundary, no-shift leave, uncovered absence, unresolved evidence, revisions, tombstones and replacement in `src/lib/leave/__tests__/period-facts.pglite.test.ts`.
-- [ ] T052a [P] [US5] In `src/lib/attendance/__tests__/historical-facts.pglite.test.ts` cover mid-month termination, A-to-B transfer and inactive branch under both caller authorities. Assert original branch, amounts of time, unchanged live restrictions and no cross-scope disclosure.
+- [x] T052a [P] [US5] In `src/lib/attendance/__tests__/historical-facts.pglite.test.ts` cover mid-month termination, A-to-B transfer and inactive branch under both caller authorities. Assert original branch, amounts of time, unchanged live restrictions and no cross-scope disclosure.
 - [ ] T053 [P] [US5] Test independent authority, narrowing, signed `asOf`, tampering, finished-date stability, provisional refresh, `PERIOD_CHANGED`, privacy and no payroll side effects in `src/app/api/__tests__/leave-period.pglite.test.ts`.
 - [ ] T054 [P] [US5] Test tenant aggregate zone, local row dates and null-versus-zero rendering in `src/components/leave/__tests__/PeriodFacts.test.tsx`.
 - [ ] T054a [P] [US5] Test monthly distinct counts, permission, zero, failure, both locales, pre-confirmation copy and unchanged processing in `src/app/api/__tests__/payroll-pending-items.pglite.test.ts` and `src/components/leave/__tests__/PayrollPendingItems.test.tsx`.
 
 ### Delivery
 
-- [ ] T055a [US5] Export caller-authorised `readHistoricalAttendanceFacts` in `src/lib/attendance/results.ts` with the history-preserving variant in `src/lib/attendance/history.ts` per [period facts](contracts/period-facts.md#callers-and-query). Preserve original subjects and branches under current caller scope.
+- [x] T055a [US5] Export caller-authorised `readHistoricalAttendanceFacts` in `src/lib/attendance/results.ts` with the history-preserving variant in `src/lib/attendance/history.ts` per [period facts](contracts/period-facts.md#callers-and-query). Preserve original subjects and branches under current caller scope.
 - [ ] T055 [US5] Use T055a in `src/lib/leave/period-facts.ts` for both review and 4.12. Use a consistent snapshot, one statement for leave and decisions, signed `asOf`, finished-date stability, dated joins, precedence, exact contributions and replacement semantics.
 - [ ] T056 [US5] Add range and cursor validation in `src/lib/validation/schemas/leave.ts` and scoped review in `src/app/api/leave/period/route.ts`. Exclude private and monetary fields.
 - [ ] T057 [US5] Render `src/app/c/[slug]/leave/period/page.tsx` and `src/components/leave/PeriodFacts.tsx` with dated reconciliation, provisional states, scoped review navigation and translated labels in `messages/{ar,en}/staff.json`.

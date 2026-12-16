@@ -59,3 +59,11 @@ test('Arabic preview explains payroll protection for the employee', async () => 
   await click('معاينة')
   expect(await screen.findByRole('alert')).toHaveTextContent('الشهر بالكامل محمي لهذا الموظف')
 })
+
+test.each(['en','ar'] as const)('original year credit in %s', async locale => {
+  global.fetch = jest.fn(async () => reply({ ...list, balances: [{ type: list.types[0], available: 5, opening: 5, pending: 0,
+    history: [{ id: 'c', kind: 'credit', calendarYear: 2025, daysReturned: 2, balanceBefore: 3, balanceAfter: 5,
+      recordedAt: '2026-01-14T00:00:00Z' }] }] }))
+  mount(<MyLeave />, locale)
+  expect(await screen.findByText(/2025.*3.*5/)).toBeVisible()
+})

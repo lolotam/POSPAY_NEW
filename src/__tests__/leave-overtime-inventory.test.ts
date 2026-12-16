@@ -53,3 +53,17 @@ test('overtime decisions bind the occurrence branch and retirement requires comp
   expect(readFileSync(decision, 'utf8')).toContain('decideOvertime(tx, session, scopeOf(session)')
   expect(readFileSync(retirement, 'utf8')).toContain('requireCompanyScreen(scopeOf(session))')
 })
+
+test.each(['types','allowances','allowances/[id]/adjustments'])('HR %s requires company scope', path => {
+  const file = 'src/app/api/leave/' + path + '/route.ts'
+  for (const method of path.includes('adjustments') ? ['POST'] : ['GET','POST']) {
+    expect(HANDLER_DISPOSITIONS[file + '#' + method]).toMatchObject({ d: 'C' })
+    expect(readFileSync(file, 'utf8').split('function ' + method)[1].split('export async')[0]).toContain('requireCompanyScreen')
+  }
+})
+
+test.each(['leave/overtime','my/leave/overtime'])('%s reads a scoped snapshot', path => {
+  const file = 'src/app/api/' + path + '/route.ts'
+  expect(HANDLER_DISPOSITIONS[file + '#GET']).toMatchObject({ d: 'F' })
+  expect(readFileSync(file, 'utf8')).toContain('overtimeQueue(tx, session, scopeOf(session)')
+})

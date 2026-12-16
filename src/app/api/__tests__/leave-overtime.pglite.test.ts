@@ -14,10 +14,12 @@ import { login, protect, refused, request, opening, pending, intent } from '@/li
 import { decide } from '@/lib/leave/test-support/decisions'
 import { publishNight } from '@/lib/leave/test-support/shifts'
 import { withTenantTransaction } from '@/lib/db/tenant-context'
-import { readAttendanceFacts } from '@/lib/attendance/results'
+import { readAttendanceFactsBatch, readAttendanceFacts } from '@/lib/attendance/results'
 import { overtimeSource } from '@/lib/leave/overtime'
 import { POST as preview } from '../attendance/past-corrections/preview/route'
 import { POST as correct } from '../attendance/past-corrections/route'
+import { GET as queue } from '../leave/overtime/route'
+import { GET as personal } from '../my/leave/overtime/route'
 import { POST } from '../leave/overtime/[occurrenceId]/decision/route'
 
 const day = '2026-12-28'
@@ -57,11 +59,55 @@ test('retroactive shift enables decision, pending blocks independently, reversal
   await f.setTime('2026-12-30T12:00:00Z')
   await pg.query('insert into attendance_policies(tenant_id,updated_by,version,grace_minutes,lookback_days) values ($1,$2,1,0,7)',
     [a.tenantId, a.owner])
+  process.env.NEXTAUTH_SECRET = randomUUID()
   const { id, sourceRevision } = await retroactive(a.employee)
+  const query = '?from=' + day + '&to=' + day
+  const get = (extra = '') => queue(request(undefined, undefined, query + extra))
+  const count = async () => {
+    const spy = jest.spyOn(await f.pool.connect(), 'query')
+    try {
+      const result = await get()
+      expect(result.status).toBe(200)
+      const calls = spy.mock.calls.map(([q]) => typeof q === 'string' ? q : q.text)
+      expect(calls.some(q => /begin isolation level repeatable read read only/i.test(q))).toBe(true)
+      expect(calls.filter(q => q.includes('leave_dates') && q.includes('overtime_decisions'))).toHaveLength(1)
+      return calls.length
+    } finally { spy.mockRestore() }
+  }
+  const one = await count()
   const other = await retroactive(a.member.id)
+  expect(await count()).toBe(one)
+  const session = a.session(a.owner)
+  await withTenantTransaction(session, async tx => {
+    const input = { from: day, to: day, userId: a.employee, asOf: f.now() }
+    const scope = { mode: 'company' } as const
+    expect(await readAttendanceFactsBatch(tx, session, scope, input)).toEqual(await readAttendanceFacts(tx, session, scope, input))
+  })
+  const page = await (await get('&pageSize=1')).json()
+  expect(page.total).toBe(2)
+  const next = '&pageSize=1&cursor=' + page.nextCursor
+  await refused(await get(next + 'x'), 400, 'INVALID_CURSOR')
+  await refused(await get(next + '&state=pending'), 400, 'INVALID_CURSOR')
+  await refused(await get('&pageSize=51'), 400, 'ATTENDANCE_PAGE_SIZE_LIMIT')
+  await f.grantPerson(a.otherBranch)
+  login(f, a.otherBranch)
+  expect(await (await get()).json()).toMatchObject({ total: 0, rows: [] })
+  await refused(await get('&branchId=' + a.branchId), 404)
+  await refused(await get(next), 400, 'INVALID_CURSOR')
+  login(f, a.owner)
+  const secondPage = await (await get(next)).json()
+  expect(secondPage.asOf).toBe(page.asOf)
+  expect(secondPage.rows[0].id).not.toBe(page.rows[0].id)
+  login(f)
+  await refused(await get(), 403)
+  await refused(await personal(request(undefined, undefined, query + '&userId=' + a.member.id)), 400)
+  const own = await (await personal(request(undefined, undefined, query))).json()
+  expect(own.rows).toMatchObject([{ sourceRevision, proposedMinutes: 20 }])
+  expect(JSON.stringify(own)).not.toMatch(/Late close|decidedBy|employeeName/)
   const approve = { action: 'approve', sourceRevision }
   const leave = await pending(f, intent(f, await opening(f), day))
   login(f, a.owner)
+  await refused(await get(next), 409, 'PERIOD_CHANGED')
   expect((await source(a.employee)).sourceRevision).toBe(sourceRevision)
   await refused(await send(id, approve), 409, 'SOURCE_CHANGED')
   expect((await decide(leave, 'reject')).status).toBe(200)
@@ -96,9 +142,31 @@ test('retroactive shift enables decision, pending blocks independently, reversal
     sourceRevision: other.sourceRevision })).json()).toMatchObject({ state: 'partial', approvedMinutes: 12 })
   expect((await pg.query("select entity_id from activity_logs where entity_type='overtime_decision' and entity_id in ($1,$2)",
     [first.id, second.id])).rows).toEqual(expect.arrayContaining([{ entity_id: first.id }, { entity_id: second.id }]))
+  const final = await (await get('&userId=' + a.employee)).json()
+  expect(final.rows).toMatchObject([{ decisionId: second.id, approvedMinutes: 0, state: 'rejected', protected: true }])
   expect((await pg.query(`select id,approved_minutes,supersedes_id,replacement_reason from overtime_decisions
     where occurrence_id=$1 order by supersedes_id nulls first`, [id])).rows).toEqual([
     { id: first.id, approved_minutes: 20, supersedes_id: null, replacement_reason: null },
     { id: second.id, approved_minutes: 0, supersedes_id: first.id, replacement_reason: 'Incorrect approval' },
   ])
 }, 30000)
+
+test('released claims change the digest permanently and approved leave blocks overtime', async () => {
+  const { a } = f
+  await f.setTime('2026-12-30T12:00:00Z')
+  await f.pg.query("update payroll_runs set status='cancelled' where tenant_id=$1", [a.tenantId])
+  await f.pg.query('insert into attendance_policies(tenant_id,updated_by,version,grace_minutes,lookback_days) values ($1,$2,1,0,7) on conflict do nothing',
+    [a.tenantId, a.owner])
+  const { id, sourceRevision } = await retroactive(a.colleague)
+  const leave = await pending(f, intent(f, await opening(f, a.colleague), day), a.colleague)
+  login(f, a.owner)
+  expect((await decide(leave)).status).toBe(200)
+  const covered = await source(a.colleague)
+  expect(covered.sourceRevision).not.toBe(sourceRevision)
+  await refused(await send(id, { action: 'approve', sourceRevision: covered.sourceRevision }), 409, 'SOURCE_CHANGED')
+  expect((await decide(leave, 'cancel')).status).toBe(200)
+  const released = await source(a.colleague)
+  expect(released.sourceRevision).not.toBe(covered.sourceRevision)
+  expect(released.sourceRevision).not.toBe(sourceRevision)
+  expect(released.proposedMinutes).toBe(20)
+})

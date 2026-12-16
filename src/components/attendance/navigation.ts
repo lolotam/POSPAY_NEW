@@ -13,6 +13,7 @@ async function load() {
   const flags = await response.json()
   return { personal: flags.personal === true, display: flags.display === true, correction: flags.correction === true,
     settings: flags.settings === true, personalRoster: flags.personalRoster === true,
+    leaveAllowances: flags.leaveAllowances === true,
     myLeave: flags.myLeave === true,
     leaveRequests: flags.leaveRequests === true,
     management: flags.management === true, past: flags.past === true }

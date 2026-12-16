@@ -1,3 +1,4 @@
+import { companyHR } from '@/lib/leave/access'
 import { requireFreshPermission } from '@/lib/auth/require-fresh-permission'
 import type { BranchScope } from '@/lib/branches/scope'
 import type { TenantDb, TenantSessionContext } from '@/lib/db/tenant-context'
@@ -18,6 +19,7 @@ export async function attendanceNavigation(tx: TenantDb, session: TenantSessionC
   return {
     personal, display: inScope && await allowed('displayAttendanceQr'), correction: inScope && manager,
     settings: manager, personalRoster: personal && inScope,
+    leaveAllowances: scope.mode === 'company' && !!await companyHR(tx, session),
     myLeave: personal && inScope,
     leaveRequests: inScope && await allowed('approveLeaveOvertime'),
     management: inScope && manager, past: inScope && await allowed('correctPastAttendance'),

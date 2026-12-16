@@ -3,12 +3,12 @@ import { and, eq, gte, inArray, lte, sql } from 'drizzle-orm'
 import { covers, resolveActor } from '@/lib/attendance/access'
 import type { readAttendanceFacts } from '@/lib/attendance/results'
 import type { BranchScope } from '@/lib/branches/scope'
-import { leaveDates as dates, leaveEvents, leaveRequests as requests, leaveTypes, leaveMovements } from '@/lib/db/schema'
+import { leaveDates as dates, leaveEvents, leaveRequests as requests, leaveTypes } from '@/lib/db/schema'
 import type { TenantDb, TenantSessionContext } from '@/lib/db/tenant-context'
 import { AbortWrite, hashRequest } from '@/lib/idempotency/server'
 import type { BalanceQuery, PersonalQuery, Preview, Submit } from '@/lib/validation/schemas/leave'
 import { leaveAccess, personalBranches, prepareDatedChange } from './access'
-import { balance, yearSlices } from './allowances'
+import { balance, movementHistory, yearSlices } from './allowances'
 import { branchCalendar, calendarDays, coverageRanges, rangeOf, rosterEvidence, type Coverage } from './calendar'
 import { failure, paginate } from './http'
 import { findLeaveType } from './types'
@@ -78,12 +78,7 @@ export async function myBalances(tx: TenantDb, session: TenantSessionContext, sc
   for (const type of page.items) {
     const key = { userId, typeId: type.id, year: query.year }
     const summary = await balance(tx, tenantId, key)
-    const m = leaveMovements
-    const history = summary.id ? await tx.select({
-      id: m.id, kind: m.kind, deltaDays: m.deltaDays, recordedAt: m.recordedAt,
-      calendarYear: m.calendarYear, reason: m.reason
-    }).from(m).where(and(eq(m.tenantId, tenantId),
-      eq(m.userId, userId), eq(m.allowanceId, summary.id))).orderBy(m.recordedAt, m.id) : []
+    const history = await movementHistory(tx, tenantId, userId, summary.id)
     balances.push({ type, year: query.year, ...summary, history })
   }
   return NextResponse.json({ balances, nextCursor: page.nextCursor })

@@ -34,25 +34,25 @@ test.each(['salon', 'retail', 'restaurant', 'supermarket', 'auto_service', 'deal
     await pg.query('UPDATE activities SET business_type=$1 WHERE tenant_id=$2 AND is_active', [type, a.tenantId])
     login(a)
     expect(await read()).toEqual({ personal: true, display: false, correction: false,
-    settings: false, personalRoster: true, management: false, past: false, myLeave: true, leaveRequests: false })
+    settings: false, personalRoster: true, management: false, past: false, myLeave: true, leaveRequests: false, leaveAllowances: false })
     login(a, a.manager)
     expect(await read()).toEqual({ personal: false, display: true, correction: true,
-    settings: true, personalRoster: false, management: true, past: false, myLeave: false, leaveRequests: false })
+    settings: true, personalRoster: false, management: true, past: false, myLeave: false, leaveRequests: false, leaveAllowances: false })
   })
 
 test('empty branch scope and tenant-specific overrides cannot grant management links', async () => {
   const { a, b, pg } = fixture
   login(a, await a.person('manager', 'empty'))
   expect(await read()).toEqual({ personal: false, display: false, correction: false,
-    settings: false, personalRoster: false, management: false, past: false, myLeave: false, leaveRequests: false })
+    settings: false, personalRoster: false, management: false, past: false, myLeave: false, leaveRequests: false, leaveAllowances: false })
   await pg.query(`INSERT INTO role_permission_overrides(tenant_id,role,permission_key,is_granted)
     VALUES ($1,'manager','manageEmployees',false)`, [a.tenantId])
   login(a, a.manager)
   expect(await read()).toEqual({ personal: false, display: true, correction: false,
-    settings: false, personalRoster: false, management: false, past: false, myLeave: false, leaveRequests: false })
+    settings: false, personalRoster: false, management: false, past: false, myLeave: false, leaveRequests: false, leaveAllowances: false })
   login(b, b.manager)
   expect(await read()).toEqual({ personal: false, display: true, correction: true,
-    settings: true, personalRoster: false, management: true, past: false, myLeave: false, leaveRequests: false })
+    settings: true, personalRoster: false, management: true, past: false, myLeave: false, leaveRequests: false, leaveAllowances: false })
 })
 
 test('restaurant manager, employee, direct grant, revocation and disabled gate', async () => {
@@ -87,7 +87,7 @@ test('app_user navigation separates a restaurant recorder from an employee manag
     login(a, recorder)
     expect(await read()).toEqual({
       personal: false, display: false, correction: false, settings: false,
-      personalRoster: false, management: false, past: true, myLeave: false, leaveRequests: false,
+      personalRoster: false, management: false, past: true, myLeave: false, leaveRequests: false, leaveAllowances: false,
     })
     const disabled = gate(cafe.activityId)
     try {

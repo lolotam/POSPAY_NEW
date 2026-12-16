@@ -14,6 +14,7 @@ import { PUT as transfer } from '@/app/api/users/[id]/scope/route'
 import { previewLeave, submitLeave, withdrawLeave } from '../requests'
 import { decideLeave, requestQueue } from '../decisions'
 import { changeGrant } from '../approval-grants'
+import { balance, adjustAllowance } from '../allowances'
 import { stationPgUrl } from '../test-support/leave-overtime'
 
 let pool: Pool
@@ -60,7 +61,10 @@ async function blocked(observer: Client, holder: number, waiter: number, stateme
   throw Error('Expected lock not observed: ' + statement)
 }
 
+// edit first: remove decisions.ts refusal after insufficient(). Approval must no longer return the slices.
+// approve then edit: remove allowances.ts expectedRevision comparison. The stale edit would reach insufficient days.
 const cases = [
+  ['edit first', 'balance'], ['approve then edit', 'expectedRevision'],
   ['double', 'users'], ['rollback', 'users'], ['overlap', 'users'], ['K first', 'balance'], ['D first', 'balance'],
   ['withdraw first', 'users'], ['approve first', 'users'], ['cancel retry', 'users'], ['reject retry', 'users'],
   ['publish then approve', 'rebind'], ['move then approve', 'branch'], ['approve then publish', 'coverage'],
@@ -73,11 +77,12 @@ const cases = [
 // users         leave/access.ts:82  startLeaveChange .for('no key update')
 // barrier       leave/access.ts:78  if (dated) await lockAttendancePeriods(tx, tenantId)
 // roster users  attendance/roster.ts:338  writeRoster .for('no key update')
+// expectedRevision  leave/allowances.ts:168  if (before.revision !== input.expectedRevision) return stale()
 // balance       leave/decisions.ts:141  if (refusal) return refusal
 // rebind        leave/decisions.ts:158  await rebind(...)
 // branch        leave/decisions.ts:139  if (roster.conflict) return failure(...)
 // coverage      attendance/roster.ts:250  if (covered.length) refusal block
-// preview       leave/requests.ts:137  if (result.previewRevision !== previewRevision) ...
+// preview       leave/requests.ts:132  if (result.previewRevision !== previewRevision) ...
 // authority     leave/access.ts:56  return null on refused fresh approval permission
 // destination   leave/access.ts:176  remove the first post-wait verify() by retaining before.
 // The later verification still refuses stale authority, but 403 loses the required hidden 404.
@@ -173,6 +178,37 @@ test.each(cases)('%s (remove %s)', async (mode, guard) => {
     const publish = (c: Client) => writeRoster(db(c), ownerSession, company, { intent, previewRevision: revision, key: randomUUID() })
     await a.query('commit')
     const aPid = await begin(a), bPid = await begin(b)
+    if (mode === 'edit first' || mode === 'approve then edit') {
+      const editFirst = mode === 'edit first'
+      const start = await balance(db(a), tenantId, { userId: employee, typeId, year: 2099 })
+      expect(start.available).toBe(3)
+      const edit = (client: Client) => adjustAllowance(db(client), ownerSession, start.id!, {
+        deltaDays: -2, expectedRevision: start.revision!, reason: 'Correction',
+      }, randomUUID())
+      const first = await ok(editFirst ? await edit(a) : await decision(a, id))
+      expect(first).toMatchObject(editFirst ? { available: 1 } : { id, state: 'approved', version: 2 })
+      let done = false
+      const waiting = leaveResponse(() => editFirst ? decision(b, id) : edit(b)).finally(() => { done = true })
+      running.push(waiting)
+      await blocked(observer, aPid, bPid, userLock, () => done)
+      await a.query('commit')
+      const reply = await waiting
+      expect(reply.status).toBe(409)
+      expect(await reply.json()).toEqual(editFirst
+        ? { code: 'INSUFFICIENT_DAYS', slices: [{ year: 2099, days: 2, available: 1 }] }
+        : { code: 'STALE_VERSION' })
+      await b.query('rollback')
+      await verify.connect()
+      expect((await verify.query(`select r.state,m.kind,m.delta_days,
+        (select count(*)::int from leave_dates where tenant_id=$1 and active) active,
+        (select count(*)::int from activity_logs where tenant_id=$1) audits,
+        (select count(*)::int from idempotency_keys where tenant_id=$1 and status='done') receipts,
+        (select count(*)::int from leave_decision_notices where tenant_id=$1) notices
+        from leave_requests r join leave_movements m on m.tenant_id=r.tenant_id where r.tenant_id=$1`, [tenantId])).rows)
+        .toEqual([{ state: editFirst ? 'pending' : 'approved', kind: editFirst ? 'adjust' : 'debit',
+          delta_days: -2, active: 2, audits: 2, receipts: 2, notices: editFirst ? 0 : 1 }])
+      return
+    }
     let holder = aPid, waiter = bPid, expected = userLock
     let first: Promise<NextResponse> | undefined, firstDone = false
     const retryKey = randomUUID()

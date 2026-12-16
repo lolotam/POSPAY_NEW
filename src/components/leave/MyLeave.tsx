@@ -1,6 +1,8 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { MovementHistory, type Movement } from './MovementHistory'
+import { Overtime } from './Overtime'
 import { Button } from '@ui-sdk/react/button'
 import { Input } from '@ui-sdk/react/input'
 import { useLocale, useTranslations } from 'next-intl'
@@ -10,7 +12,7 @@ import { card, errorKey, field, group, Projection, read, selected, useLeaveWrite
 
 type Option = { id: string; name: string; paid: boolean }
 type List = { branches: Branch[]; types: Option[]; requests: Item[]; nextCursor?: string }
-type Balances = { balances: { type: Option; opening: number | null; available: number | null; pending: number }[]; nextCursor?: string }
+type Balances = { balances: { type: Option; history?: Movement[]; opening: number | null; available: number | null; pending: number }[]; nextCursor?: string }
 type Preview = { dates: { day: string; occurrenceId: string | null }[]; slices: Slice[]; previewRevision: string; timeZone: string }
 const url = '/api/my/leave'
 
@@ -23,6 +25,7 @@ export function MyLeave() {
   const [end, setEnd] = useState(today)
   const [year, setYear] = useState(today.slice(0, 4))
   const [yearInput, setYearInput] = useState(year)
+  const [overtime, setOvertime] = useState(false)
   const [reason, setReason] = useState('')
   const [branch, setBranch] = useState('')
   const [type, setType] = useState('')
@@ -68,6 +71,8 @@ export function MyLeave() {
   return <main className="mx-auto grid max-w-4xl gap-4 p-3">
     <div className={group}><h1 className="text-xl font-semibold">{t('myLeave')}</h1>
       <Button className={button} disabled={disabled} onClick={() => load()}>{t('refresh')}</Button></div>
+    <Button className={button} aria-expanded={overtime} onClick={() => setOvertime(!overtime)}>{t('overtime')}</Button>
+    {overtime && <Overtime personal />}
     {action.status}
     {error && <p role="alert">{t(error)}</p>}
     {loading && <p>{t('loading')}</p>}
@@ -82,7 +87,8 @@ export function MyLeave() {
         <strong>{b.type.name} · {t(b.type.paid ? 'paid' : 'unpaid')}</strong>
         {b.available === null ? t('unset') : <>
           <span>{t('opening', { value: String(b.opening) })}</span><span>{t('available', { value: String(b.available) })}</span>
-          <span>{t('reserved', { value: String(b.pending) })}</span></>}
+          <span>{t('reserved', { value: String(b.pending) })}</span>
+          <MovementHistory rows={b.history ?? []} /></>}
       </div>)}
       {balances?.nextCursor && <Button className={button} disabled={disabled} onClick={() => load('', balances.nextCursor)}>{t('next')}</Button>}
     </section>

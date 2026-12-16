@@ -40,6 +40,8 @@
     "attendance": "Attendance",
     "myAttendance": "My Attendance",
     "myLeave": "My Leave",
+    "leaveAllowances": "Leave allowances",
+    "overtime": "Overtime",
     "leaveRequests": "Leave requests",
     "attendanceSettings": "Attendance settings",
     "shiftRoster": "Shift roster",

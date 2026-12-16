@@ -7,7 +7,7 @@ import { loadBranchScope, type BranchScope } from '@/lib/branches/scope'
 import { tenants } from '@/lib/db/schema'
 import type { TenantDb, TenantSessionContext } from '@/lib/db/tenant-context'
 import { hashRequest } from '@/lib/idempotency/server'
-import { factsQuery, type ResultsQuery } from '@/lib/validation/schemas/attendance'
+import { factsQuery, resultsQuery, type ResultsQuery } from '@/lib/validation/schemas/attendance'
 import { activeProfile, eligibleEmployee, refuse, resolveActor, type Identity } from './access'
 import { eligibleBranches, resultHistory } from './history'
 import { failure } from './http'
@@ -116,8 +116,8 @@ async function visibleBranches(tx: TenantDb, tenantId: string, actor: Identity, 
   return eligibleBranches(tx, tenantId, await loadBranchScope(tx, tenantId, actor.id), scope)
 }
 
-async function facts(tx: TenantDb, tenantId: string, branchIds: string[], query: ResultsQuery, asOf: string) {
-  const history = await resultHistory(tx, tenantId, branchIds, query, asOf)
+async function facts(tx: TenantDb, tenantId: string, branchIds: string[], query: ResultsQuery, asOf: string, historical = false) {
+  const history = await resultHistory(tx, tenantId, branchIds, query, asOf, historical)
   return history.flatMap(({ assignments, visits, ...subject }) =>
     projectResults(assignments, visits, asOf)
       .filter(row => query.from <= row.workingDate && row.workingDate <= query.to)
@@ -136,6 +136,34 @@ export async function readAttendanceFacts(tx: TenantDb, session: TenantSessionCo
   if (!actor || !await eligibleEmployee(tx, tenantId, query.userId)) throw new Error('ATTENDANCE_INELIGIBLE')
   const branches = await visibleBranches(tx, tenantId, actor, scope)
   return facts(tx, tenantId, branches.filter(b => !query.branchId || b.id === query.branchId).map(b => b.id), query, query.asOf)
+}
+
+type BatchInput = { from: string; to: string; userId?: string; branchId?: string; asOf: string }
+
+export async function readAttendanceFactsBatch(tx: TenantDb, session: TenantSessionContext, scope: BranchScope,
+  input: BatchInput) {
+  const { asOf, ...filters } = input
+  const query = resultsQuery.parse(filters)
+  if (!Number.isFinite(Date.parse(asOf))) throw Error('INVALID_AS_OF')
+  const { tenantId } = session.user
+  const actor = await resolveActor(tx, session)
+  if (!actor) throw Error('ATTENDANCE_INELIGIBLE')
+  const branches = await visibleBranches(tx, tenantId, actor, scope)
+  return facts(tx, tenantId, branches.filter(b => !query.branchId || b.id === query.branchId).map(b => b.id), query, asOf)
+}
+
+export async function readHistoricalAttendanceFacts(tx: TenantDb, session: TenantSessionContext, scope: BranchScope,
+  input: BatchInput & { userId: string }, audience: 'review' | 'payroll') {
+  const query = factsQuery.parse(input)
+  const { tenantId } = session.user
+  const actor = await resolveActor(tx, session)
+  if (!actor || (await requireFreshPermission(tx, {
+    permission: audience === 'review' ? 'approveLeaveOvertime' : 'processPayroll',
+    userId: actor.id, accountId: actor.accountId,
+  })).kind !== 'granted') throw Error('ATTENDANCE_FORBIDDEN')
+  const fresh = await loadBranchScope(tx, tenantId, actor.id)
+  const branches = await eligibleBranches(tx, tenantId, fresh, scope, true)
+  return facts(tx, tenantId, branches.filter(b => !query.branchId || b.id === query.branchId).map(b => b.id), query, query.asOf, true)
 }
 
 export async function readResults(tx: TenantDb, session: TenantSessionContext, scope: BranchScope,

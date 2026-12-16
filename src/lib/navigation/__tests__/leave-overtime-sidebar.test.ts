@@ -46,5 +46,23 @@ test('decision sidebar follows personal approval grants without an employee prof
   expect(await links()).not.toContain('/leave/requests')
   await f.grantPerson(a.manager)
   expect(await links()).toContain('/leave/requests')
+  expect(await links()).toContain('/leave/overtime')
+  expect(await links()).not.toContain('/leave/allowances')
   expect(await links()).not.toContain('/leave')
+})
+
+test('only company HR receives the balance administration link', async () => {
+  const { a } = f
+  async function visible(id: string) {
+    const session = a.session(id)
+    return withTenantTransaction(session, async tx => {
+      const scope = await loadBranchScope(tx, a.tenantId, id)
+      const attendance = await attendanceNavigation(tx, session, scope)
+      return getModuleSidebar('hr', 'retail', 'hr_manager', undefined, { mode: scope.mode, attendance })
+        .flatMap(section => section.items).some(item => item.href === '/leave/allowances')
+    })
+  }
+  expect(await visible(await a.person('hr_manager', 'company'))).toBe(true)
+  expect(await visible(await a.person('hr_manager', a.branchId))).toBe(false)
+  expect(await visible(a.companyUser)).toBe(false)
 })

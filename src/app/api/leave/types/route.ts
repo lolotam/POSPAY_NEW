@@ -1,0 +1,25 @@
+import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { withTenantTransaction } from '@/lib/db/tenant-context'
+import { parseIdempotencyKey } from '@/lib/idempotency/server'
+import { failure, invalid, jsonBody, leaveResponse, queryInput } from '@/lib/leave/http'
+import { catalogue, createType } from '@/lib/leave/types'
+import { page, typeSchema } from '@/lib/validation/schemas/leave'
+
+export async function GET(request: Request) {
+  return leaveResponse(session => withTenantTransaction(session, tx => {
+    requireCompanyScreen(scopeOf(session))
+    const parsed = page.safeParse(queryInput(request))
+    return parsed.success ? catalogue(tx, session, parsed.data) : Promise.resolve(invalid(parsed.error))
+  }))
+}
+
+export async function POST(request: Request) {
+  return leaveResponse(session => withTenantTransaction(session, async tx => {
+    requireCompanyScreen(scopeOf(session))
+    const parsed = typeSchema.safeParse(await jsonBody(request))
+    if (!parsed.success) return invalid(parsed.error)
+    const key = parseIdempotencyKey(request)
+    if ('error' in key || !key.key) return failure('INVALID_IDEMPOTENCY_KEY', 400)
+    return createType(tx, session, parsed.data, key.key)
+  }))
+}

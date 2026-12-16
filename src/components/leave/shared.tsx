@@ -20,6 +20,8 @@ export type Slice = { year: number; days: number; available: number | null; proj
 type Messages = AppMessages['staff']['leave']
 type Key = { [K in keyof Messages]: Messages[K] extends string ? K : never }[keyof Messages]
 const errors: Record<string, Key> = {
+  SOURCE_CHANGED: 'stale', PERIOD_CHANGED: 'stale', ALREADY_DECIDED: 'stale', INVALID_MINUTES: 'invalidMinutes',
+  STALE_VERSION: 'stale', DUPLICATE_TYPE: 'duplicate',
   BALANCE_UNSET: 'unset', INSUFFICIENT_DAYS: 'insufficient', PERIOD_PROTECTED: 'periodProtected',
   REQUEST_STALE: 'stale', INVALID_CURSOR: 'stale', IDEMPOTENCY_CONFLICT: 'stale', ROSTER_CHANGED: 'roster',
   DATE_CONFLICT: 'conflict', DATE_LIMIT: 'lookback', INVALID_REQUEST: 'invalid', ROSTER_DAY_LIMIT: 'limit',
@@ -59,7 +61,7 @@ export function useLeaveWrite(refresh: () => Promise<void>) {
       const data = await response.json()
       if (response.status >= 500 || !data) throw Error()
       setRetry(undefined)
-      setMessage(response.ok ? data.state : errors[data.code] ?? 'error')
+      setMessage(response.ok ? data.state ?? 'saved' : errors[data.code] ?? 'error')
     } catch {
       setMessage('lost')
       setRetry(change)

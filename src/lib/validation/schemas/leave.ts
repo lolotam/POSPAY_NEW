@@ -54,3 +54,24 @@ export const overtimeSchema = z.union([
   approve, partial, reject, approve.extend(replacement), partial.extend(replacement), reject.extend(replacement),
 ])
 export type OvertimeDecision = z.infer<typeof overtimeSchema>
+
+export const typeSchema = z.strictObject({ name: reason, paid: z.boolean() })
+export const allowanceQuery = balanceQuery.extend({ userId: id, typeId: id })
+export const openingSchema = z.strictObject({ userId: id, typeId: id, year: z.int().min(1).max(9999),
+  openingDays: z.int().min(0).max(2147483647) })
+export const adjustmentSchema = z.strictObject({
+  deltaDays: z.int().min(-2147483648).max(2147483647).refine(n => n !== 0),
+  reason, expectedRevision: z.string().regex(/^[a-f0-9]{64}$/),
+})
+export type Adjustment = z.infer<typeof adjustmentSchema>
+export type Opening = z.infer<typeof openingSchema>
+
+const overtimeFilters = page.extend({
+  cursor: z.string().max(2048).regex(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/).optional(),
+  branchId: id.optional(), from: date, to: date,
+})
+export const ownOvertimeQuery = overtimeFilters.refine(q => q.from <= q.to)
+  .refine(q => !exceedsRosterDays(q), 'ROSTER_DAY_LIMIT')
+export const overtimeQuery = ownOvertimeQuery.safeExtend({ userId: id.optional(),
+  state: z.enum(['pending','approved','partial','rejected','review','without_shift','covered','blocked','superseded']).optional() })
+export type OvertimeQuery = z.infer<typeof overtimeQuery>
