@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import { leaveFixture, type LeaveFixture } from '@/lib/leave/test-support/leave-overtime'
-import { login, intent, opening, pending, refused } from '@/lib/leave/test-support/routes'
+import { login, intent, opening, pending, refused, reviewed } from '@/lib/leave/test-support/routes'
 import { decide } from '@/lib/leave/test-support/decisions'
 jest.mock('server-only', () => ({}), { virtual: true })
 jest.mock('@/lib/auth', () => ({ authWithCompany: jest.fn() }))
@@ -15,6 +15,7 @@ import { protect, request } from '../test-support/routes'
 import { shift, publishNight } from '../test-support/shifts'
 import { POST as preview } from '@/app/api/attendance/roster/preview/route'
 import { POST as publish } from '@/app/api/attendance/roster/route'
+import { POST as submit } from '@/app/api/my/leave/route'
 
 test('pending day off accepts a shift, approval rebinds, cancellation frees the roster', async () => {
   const { a, pg } = f
@@ -59,4 +60,26 @@ test('both removed and newly added overnight bindings protect the end month', as
   await publishNight(f, day, a.member.id)
   await protect(f, 1, 2027, [a.employee, a.member.id])
   for (const id of [old, added]) await refused(await decide(id), 409, 'PERIOD_PROTECTED')
+})
+
+test('a November overnight visit does not protect December 1 leave on a day off', async () => {
+  const { a, pg } = f
+  const user = (await a.linked()).id
+  const previousTime = f.now()
+  try {
+    await f.setTime('2026-11-29T12:00:00Z')
+    await publishNight(f, '2026-11-30', user)
+    await f.setTime('2026-12-02T12:00:00Z')
+    await pg.query(`insert into attendance_records (tenant_id,user_id,branch_id,
+      clock_in_at,clock_in_timezone,clock_in_local_date,clock_in_local_time,clock_in_offset_minutes,
+      clock_out_at,clock_out_timezone,clock_out_local_date,clock_out_local_time,clock_out_offset_minutes)
+      values ($1,$2,$3,'2026-11-30 17:00Z','Asia/Kuwait','2026-11-30','20:00',180,
+        '2026-11-30 23:00Z','Asia/Kuwait','2026-12-01','02:00',180)`, [a.tenantId, user, a.branchId])
+    const payroll = await protect(f, 11, 2026, [user])
+    await pg.query("update payroll_runs set status='completed' where id=$1", [payroll])
+    const type = await opening(f, user)
+    login(f, user)
+    await refused(await submit(request(await reviewed(intent(f, type, '2026-11-30')))), 409, 'PERIOD_PROTECTED')
+    expect((await submit(request(await reviewed(intent(f, type, '2026-12-01'))))).status).toBe(200)
+  } finally { await f.setTime(previousTime) }
 })

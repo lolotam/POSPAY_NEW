@@ -213,7 +213,7 @@ export async function readResults(tx: TenantDb, session: TenantSessionContext, s
     branches, ...(!personal && { employees: Array.from(employees, ([id, fullName]) => ({ id, fullName })) }),
     rows: page.map(({ userId, employeeName, employeeProfileId: _profile, tenantId: _company, ...row }) => {
       const leaveCovered = overlay.has([userId, row.branchId, row.workingDate].join('/'))
-      return { ...row, leaveCovered, workedOnLeave: leaveCovered && row.visits.length > 0,
+      return { ...row, leaveCovered, workedOnLeave: leaveCovered && (row.visits.length > 0 || row.unresolvedVisitIds.length > 0),
         branch: allowed.find(b => b.id === row.branchId), ...(!personal && { userId, employeeName }) }
     }),
   })

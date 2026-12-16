@@ -109,10 +109,9 @@ export async function coverageRanges(tx: TenantDb, c: Coverage, roster: Awaited<
     )
     SELECT DISTINCT e.day::text FROM visits v CROSS JOIN LATERAL (VALUES (v.first_day),(v.last_day)) e(day)
     WHERE e.day IS NOT NULL AND (v.first_day BETWEEN ${c.startDate} AND ${c.endDate}
-      OR v.last_day BETWEEN ${c.startDate} AND ${c.endDate}
       OR EXISTS (SELECT 1 FROM attendance_occurrences o
         WHERE o.tenant_id=${c.tenantId} AND o.user_id=${c.userId} AND o.branch_id=${c.branchId}
           AND o.id=ANY(${sql.param(roster.occurrences.map(o => o.id))}::uuid[])
-          AND v.arrival<o.ends_at AND coalesce(v.departure,clock_timestamp())>o.starts_at))`)
+          AND v.arrival<o.ends_at AND coalesce(v.departure,clock_timestamp())>=o.starts_at))`)
   return affectedRanges([rangeOf(c)], roster.occurrences, [...endpoints, ...rows.map(r => r.day)])
 }

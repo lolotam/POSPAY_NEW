@@ -51,6 +51,12 @@ test.each(['approve', 'reject'])('%s by new branch alone, fresh counts, cursor, 
   const key = randomUUID()
   expect((await decide(id, action, key)).status).toBe(200)
   expect((await decide(id, action, key)).headers.get('Idempotent-Replay')).toBe('true')
+  await refused(await decide(id, action === 'approve' ? 'reject' : 'approve', key), 404, 'LEAVE_UNAVAILABLE')
+  const otherApprover = await a.person('manager', a.second)
+  await f.grantPerson(otherApprover)
+  login(f, otherApprover)
+  await refused(await decide(id, action, key), 404, 'LEAVE_UNAVAILABLE')
+  login(f, current)
   expect((await pg.query('select branch_id,version from leave_requests where id=$1', [id])).rows).toEqual([{ branch_id: a.branchId, version: 2 }])
   expect((await pg.query('select metadata from activity_logs where entity_id=$1 and metadata ? \'decisionBranchId\'', [id])).rows)
     .toMatchObject([{ metadata: { branchId: a.branchId, decisionBranchId: a.second } }])
@@ -81,13 +87,26 @@ test('only the original approver can read and cancel approved coverage after a m
   await f.grantPerson(destination)
   const history = () => queue(request(undefined, undefined, range + '&userId=' + user + '&state=approved'))
   login(f, origin)
-  expect((await decide(id)).status).toBe(200)
+  const approvalKey = randomUUID()
+  expect((await decide(id, 'approve', approvalKey)).status).toBe(200)
+  await refused(await decide(id, 'reject', approvalKey), 422, 'IDEMPOTENCY_CONFLICT')
   await transfer(f, user, a.second)
   login(f, destination)
   expect(await (await history()).json()).toMatchObject({ total: 0, requests: [] })
   await refused(await detail(request(), path(id)), 404)
   await refused(await decide(id, 'cancel'), 404)
+  const query = jest.spyOn(await f.pool.connect(), 'query')
+  try {
+    for (const action of ['approve', 'reject']) {
+      await refused(await decide(id, action), 404, 'LEAVE_UNAVAILABLE')
+    }
+    const statements = query.mock.calls.map(([q]) => typeof q === 'string' ? q : q.text).join('\n')
+    expect(statements).not.toMatch(/pg_advisory_xact_lock|for (no key )?update/i)
+  } finally { query.mockRestore() }
   login(f, origin)
+  for (const action of ['approve', 'reject']) {
+    await refused(await decide(id, action), 409, 'REQUEST_STALE')
+  }
   expect(await (await history()).json()).toMatchObject({ total: 1, requests: [{ id, decisionBranchId: a.branchId }] })
   expect((await detail(request(), path(id))).status).toBe(200)
   const key = randomUUID()
@@ -98,6 +117,36 @@ test('only the original approver can read and cancel approved coverage after a m
   login(f, user)
   expect(await (await balances(request(undefined, undefined, '?year=2026&typeId=' + type))).json())
     .toMatchObject({ balances: [{ available: 5 }] })
+})
+
+test('request GET handlers start a read-only repeatable-read transaction', async () => {
+  const { a } = f
+  const id = await pending(f, intent(f, await opening(f, a.member.id)), a.member.id)
+  const query = jest.spyOn(await f.pool.connect(), 'query')
+  try {
+    for (const [actor, read] of [
+      [a.owner, () => queue(request(undefined, undefined, range))],
+      [a.owner, () => detail(request(), path(id))],
+      [a.member.id, () => mine(request(undefined, undefined, range))],
+    ] as const) {
+      login(f, actor)
+      query.mockClear()
+      expect((await read()).status).toBe(200)
+      const [begin] = query.mock.calls[0]
+      expect(typeof begin === 'string' ? begin : begin.text).toMatch(/isolation level repeatable read read only/i)
+    }
+  } finally { query.mockRestore() }
+})
+
+test('history reason comes from the version of the projected request', async () => {
+  const { a, pg } = f
+  const id = await pending(f, intent(f, await opening(f, a.member.id), '2026-12-29'), a.member.id)
+  login(f, a.owner)
+  expect((await decide(id)).status).toBe(200)
+  // Represent an event read ahead of the request version.
+  await pg.query(`insert into leave_events (tenant_id,user_id,branch_id,request_id,actor_id,state,request_version,reason)
+    values ($1,$2,$3,$4,$5,'cancelled',3,'Later reason')`, [a.tenantId, a.member.id, a.branchId, id, a.owner])
+  expect(await (await detail(request(), path(id))).json()).toMatchObject({ state: 'approved', version: 2, reason: null })
 })
 
 test('My Leave retains own dates across branches without granting old-branch withdrawal or picker access', async () => {

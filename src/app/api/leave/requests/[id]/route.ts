@@ -10,6 +10,6 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     if (!id.success) return invalid()
     const parsed = detailQuery.safeParse(queryInput(request))
     if (!parsed.success) return invalid(parsed.error)
-    return withTenantTransaction(session, tx => requestDetail(tx, session, scopeOf(session), id.data))
+    return withTenantTransaction(session, tx => requestDetail(tx, session, scopeOf(session), id.data), { readSnapshot: true })
   })
 }

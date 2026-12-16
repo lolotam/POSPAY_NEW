@@ -42,3 +42,28 @@ test('approved overlay follows authorised personal and management facts without 
   expect((await decide(id, 'cancel')).status).toBe(200)
   expect(await read()).toEqual(before)
 })
+
+test('unresolved visits count as work on an approved leave shift', async () => {
+  const { a, pg } = f
+  const user = (await a.linked()).id
+  const occurrenceId = await publishNight(f, '2026-12-15', user)
+  const id = await pending(f, intent(f, await opening(f, user), '2026-12-15'), user)
+  login(f, a.owner)
+  expect((await decide(id)).status).toBe(200)
+  await pg.query(`insert into attendance_records (tenant_id,user_id,branch_id,
+    clock_in_at,clock_in_timezone,clock_in_local_date,clock_in_local_time,clock_in_offset_minutes,
+    clock_out_at,clock_out_timezone,clock_out_local_date,clock_out_local_time,clock_out_offset_minutes)
+    values ($1,$2,$3,'2026-12-15 17:00Z','Asia/Kuwait','2026-12-15','20:00',180,
+      '2026-12-15 19:00Z','Asia/Kuwait','2026-12-15','22:00',180),
+    ($1,$2,$3,'2026-12-15 18:00Z','Asia/Kuwait','2026-12-15','21:00',180,
+      '2026-12-15 20:00Z','Asia/Kuwait','2026-12-15','23:00',180)`, [a.tenantId, user, a.branchId])
+  const previousTime = f.now()
+  try {
+    await f.setTime('2026-12-16T12:00:00Z')
+    login(f, user)
+    const result = await mine(request(undefined, undefined, '?from=2026-12-15&to=2026-12-15'))
+    expect(result.status).toBe(200)
+    expect((await result.json()).rows.find((row: { occurrenceId: string | null }) => row.occurrenceId === occurrenceId))
+      .toMatchObject({ leaveCovered: true, workedOnLeave: true, visits: [], unresolvedVisitIds: [expect.any(String), expect.any(String)] })
+  } finally { await f.setTime(previousTime) }
+})

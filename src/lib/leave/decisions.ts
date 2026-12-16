@@ -1,13 +1,13 @@
 import { NextResponse } from 'next/server'
-import { and, eq, gte, lte, sql } from 'drizzle-orm'
+import { and, eq, gte, isNull, lte, sql } from 'drizzle-orm'
 import { covers, resolveActor } from '@/lib/attendance/access'
 import { eligibleBranches } from '@/lib/attendance/history'
 import type { readAttendanceFacts } from '@/lib/attendance/results'
 import { requireFreshPermission } from '@/lib/auth/require-fresh-permission'
 import { loadBranchScope, type BranchScope } from '@/lib/branches/scope'
-import { leaveRequests as requests, leaveDates as dates, leaveEvents, leaveMovements, users } from '@/lib/db/schema'
+import { idempotencyKeys, leaveRequests as requests, leaveDates as dates, leaveEvents, leaveMovements, users } from '@/lib/db/schema'
 import type { TenantDb, TenantSessionContext } from '@/lib/db/tenant-context'
-import { AbortWrite } from '@/lib/idempotency/server'
+import { AbortWrite, hashRequest } from '@/lib/idempotency/server'
 import type { Decision, QueueQuery } from '@/lib/validation/schemas/leave'
 import { leaveAccess, prepareDatedChange } from './access'
 import { movementPlan } from './allowances'
@@ -65,7 +65,7 @@ async function project(tx: TenantDb, row: LeaveRow, decisionBranchId: string, em
   }).from(leaveEvents)
     .where(and(eq(leaveEvents.tenantId, tenantId), eq(leaveEvents.requestId, id))).orderBy(leaveEvents.requestVersion)
   return {
-    ...base, slices: years(row), requestReason: row.requestReason, reason: events.at(-1)?.reason,
+    ...base, slices: years(row), requestReason: row.requestReason, reason: events.find(event => event.version === version)?.reason,
     ...(detail && { dates: await claims(tx, row), events })
   }
 }
@@ -118,9 +118,30 @@ export async function decideLeave(tx: TenantDb, session: TenantSessionContext, s
   if (!row) return hidden()
   const { userId, branchId, typeId } = row
   const { action, expectedVersion } = input
+  const operation = 'leave.decision.v1'
+  const resources = { requestId: id }
+  const hasOriginalAccess = async () => covers(scope, branchId) &&
+    !!await leaveAccess(tx, session, { kind: 'decision', userId, branchId })
   const target = { kind: action === 'cancel' ? 'decision' as const : 'pending' as const, userId, branchId }
   const initial = await leaveAccess(tx, session, target)
-  if (!initial || !covers(scope, initial.decisionBranchId)) return hidden()
+  const hasInitialAccess = initial && covers(scope, initial.decisionBranchId)
+  if (action !== 'cancel' && row.state !== 'pending') {
+    // A transferred approver can replay their own completed decision in its recorded decision branch.
+    const replay = hasInitialAccess &&
+      (await tx.select({ key: idempotencyKeys.key }).from(idempotencyKeys).where(and(
+        eq(idempotencyKeys.tenantId, tenantId), eq(idempotencyKeys.scope, operation), eq(idempotencyKeys.key, key),
+        eq(idempotencyKeys.status, 'done'), eq(idempotencyKeys.resourceId, id),
+        eq(idempotencyKeys.branchId, initial.decisionBranchId), eq(idempotencyKeys.userId, initial.actor.id),
+        initial.actor.membershipId === null ? isNull(idempotencyKeys.membershipId) :
+          eq(idempotencyKeys.membershipId, initial.actor.membershipId),
+        eq(idempotencyKeys.requestHash, hashRequest(operation, { ...resources, userId, branchId }, input))
+      )).limit(1)).length > 0
+    if (!replay) {
+      if (!await hasOriginalAccess()) return hidden()
+      if (!hasInitialAccess) return stale()
+    }
+  }
+  if (!hasInitialAccess) return hidden()
   const required = action === 'cancel' ? 'approved' : 'pending'
   const state = action === 'approve' ? 'approved' : action === 'reject' ? 'rejected' : 'cancelled'
   const version = expectedVersion + 1
@@ -128,7 +149,7 @@ export async function decideLeave(tx: TenantDb, session: TenantSessionContext, s
   let original: Awaited<ReturnType<typeof claims>> = []
   let roster: Awaited<ReturnType<typeof rosterEvidence>> | undefined
   const result = await prepareDatedChange(tx, session, target, {
-    key, operation: 'leave.decision.v1', resources: { requestId: id }, intent: input,
+    key, operation, resources, intent: input,
     authorizeReplay: async stored => stored.resourceId === id && stored.branchId === initial.decisionBranchId ? null : forbidden(),
     write: async ({ actor, decisionBranchId }, now, audit) => {
       if (!covers(scope, decisionBranchId)) return hidden()
@@ -182,6 +203,9 @@ export async function decideLeave(tx: TenantDb, session: TenantSessionContext, s
     }
   }, async () => {
     const [current] = await tx.select().from(requests).where(where)
+    if (action !== 'cancel' && current && current.state !== 'pending' && !await hasOriginalAccess()) {
+      throw new AbortWrite(hidden())
+    }
     if (current?.state !== required || current.version !== expectedVersion) throw new AbortWrite(stale())
     original = await claims(tx, row)
     const days = calendarDays(row.startDate, row.endDate)

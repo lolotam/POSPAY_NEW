@@ -8,6 +8,6 @@ export async function GET(request: Request) {
   return leaveResponse(async session => {
     const parsed = queueQuery.safeParse(queryInput(request))
     if (!parsed.success) return invalid(parsed.error)
-    return withTenantTransaction(session, tx => requestQueue(tx, session, scopeOf(session), parsed.data))
+    return withTenantTransaction(session, tx => requestQueue(tx, session, scopeOf(session), parsed.data), { readSnapshot: true })
   })
 }
