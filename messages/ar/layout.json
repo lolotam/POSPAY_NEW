@@ -95,5 +95,83 @@
     "billing": "الفوترة",
     "profile": "الملف الشخصي",
     "logout": "تسجيل الخروج"
+  },
+  "chatHub": {
+    "questions": {
+      "salesToday": "ما إجمالي مبيعات اليوم؟",
+      "lowStock": "ما الأصناف التي أوشك مخزونها على النفاد؟",
+      "topCustomers": "اعرض أفضل العملاء هذا الشهر",
+      "manageInventory": "أين يمكنني إدارة المخزون؟",
+      "ordersToday": "كم عدد الطلبات اليوم؟",
+      "tables": "اعرض الطاولات المتاحة",
+      "reservations": "كيف أدير الحجوزات؟",
+      "pendingWorkOrders": "كم عدد أوامر العمل المعلقة؟",
+      "appointmentsToday": "اعرض مواعيد اليوم",
+      "salesThisWeek": "كم بلغت مبيعات هذا الأسبوع؟",
+      "createWorkOrder": "أين يمكنني إنشاء أمر عمل؟",
+      "itemsRunningLow": "ما الأصناف التي أوشكت على النفاد؟",
+      "bestSellers": "اعرض الأصناف الأكثر مبيعاً",
+      "reorderDashboard": "أين توجد لوحة إعادة الطلب؟",
+      "vehicleCount": "كم عدد المركبات في المخزون؟",
+      "pendingTestDrives": "اعرض تجارب القيادة المعلقة",
+      "salesThisMonth": "كم بلغت مبيعات هذا الشهر؟",
+      "addVehicle": "أين يمكنني إضافة مركبة جديدة؟"
+    },
+    "aiAssistant": "مساعد الذكاء الاصطناعي",
+    "beta": "تجريبي",
+    "askData": "اسأل عن بياناتك",
+    "clear": "مسح المحادثة",
+    "closeAi": "إغلاق مساعد الذكاء الاصطناعي",
+    "greeting": "مرحباً! أنا مساعدك بالذكاء الاصطناعي.",
+    "help": "اسألني عن بياناتك أو ابحث عن الصفحات أو اطلب المساعدة في تنفيذ المهام.",
+    "thinking": "جارٍ التفكير...",
+    "askAnything": "اطرح أي سؤال...",
+    "sendMessage": "إرسال الرسالة",
+    "noResponse": "تعذّرت معالجة طلبك.",
+    "error": "حدث خطأ. يُرجى المحاولة مرة أخرى."
+  },
+  "messageInput": {
+    "placeholder": "اكتب رسالة..."
+  },
+  "newChatModal": {
+    "colors": {
+      "blue": "أزرق",
+      "green": "أخضر",
+      "purple": "أرجواني",
+      "orange": "برتقالي",
+      "pink": "وردي",
+      "teal": "أخضر مزرق",
+      "red": "أحمر",
+      "indigo": "نيلي"
+    },
+    "title": "محادثة جديدة",
+    "direct": "رسالة مباشرة",
+    "group": "محادثة جماعية",
+    "groupName": "اسم المجموعة...",
+    "color": "اللون:",
+    "search": "ابحث عن الموظفين...",
+    "start": "بدء المحادثة",
+    "create": "إنشاء مجموعة",
+    "failed": "تعذّر إنشاء المحادثة",
+    "remove": "إزالة {name}"
+  },
+  "navbar": {
+    "dashboard": "لوحة التحكم",
+    "staffChat": "محادثة الموظفين",
+    "settings": "الإعدادات",
+    "activity": "سجل النشاط",
+    "reportBug": "الإبلاغ عن مشكلة",
+    "help": "مساعدة",
+    "logout": "تسجيل الخروج",
+    "toggle": "إظهار الشريط الجانبي أو إخفاؤه",
+    "switcher": "فتح مبدّل التطبيقات",
+    "dashboardAlt": "لوحة تحكم PosPay",
+    "searchPlaceholder": "ابحث...",
+    "search": "بحث",
+    "reportShortcut": "الإبلاغ عن مشكلة ({shortcut})",
+    "system": "نظام PosPay",
+    "version": "الإصدار {version}",
+    "modules": "الوحدات",
+    "connection": "الاتصال"
   }
 }

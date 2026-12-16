@@ -79,7 +79,7 @@ export function MessageList({
   if (messages.length === 0 && !loading) {
     return (
       <div className="flex-1 flex items-center justify-center text-pp-fg-muted text-sm">
-        No messages yet. Say hello!
+        {t('messageList.empty')}
       </div>
     )
   }
@@ -97,7 +97,7 @@ export function MessageList({
             disabled={loading}
             className="h-auto min-h-[44px] xl:min-h-0 text-xs"
           >
-            {loading ? <Loader2 className="w-4 h-4 animate-spin inline" /> : 'Load older messages'}
+            {loading ? <Loader2 className="w-4 h-4 animate-spin inline" /> : t('messageList.loadOlder')}
           </Button>
         </div>
       )}
@@ -158,14 +158,14 @@ export function MessageList({
                       : 'bg-pp-surface-2 text-pp-fg rounded-es-md'
                   }`}>
                     {msg.isDeleted ? (
-                      <p className="text-xs italic opacity-60">Message deleted</p>
+                      <p className="text-xs italic opacity-60">{t('messageList.deleted')}</p>
                     ) : (
                       <p className="text-sm whitespace-pre-wrap break-words">{msg.content}</p>
                     )}
                     <span className={`text-[10px] float-end ms-2 mt-1 ${
                       isOwn ? 'text-pp-primary-fg/75' : 'text-pp-fg-muted'
                     }`}>
-                      {msg.isEdited && <span className="me-1">edited</span>}
+                      {msg.isEdited && <span className="me-1">{t('messageList.edited')}</span>}
                       {formatTime(msg.createdAt)}
                     </span>
                   </div>

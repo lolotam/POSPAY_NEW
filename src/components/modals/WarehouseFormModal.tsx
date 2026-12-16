@@ -1,5 +1,6 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import { useState, useEffect } from 'react'
 import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
@@ -38,6 +39,7 @@ const initialFormData = {
 }
 
 export function WarehouseFormModal({ isOpen, onClose, onSaved, editWarehouse }: WarehouseFormModalProps) {
+  const t = useTranslations('inventory')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [formData, setFormData] = useState(initialFormData)
@@ -70,11 +72,11 @@ export function WarehouseFormModal({ isOpen, onClose, onSaved, editWarehouse }: 
     e.preventDefault()
 
     if (!formData.name.trim()) {
-      setError('Name is required')
+      setError(t('warehouseFormModal.nameRequired'))
       return
     }
     if (!formData.code.trim()) {
-      setError('Code is required')
+      setError(t('warehouseFormModal.codeRequired'))
       return
     }
 
@@ -99,15 +101,15 @@ export function WarehouseFormModal({ isOpen, onClose, onSaved, editWarehouse }: 
       })
 
       if (res.ok) {
-        toast.success(editWarehouse ? 'Warehouse updated' : 'Warehouse created')
+        toast.success(editWarehouse ? t('warehouseFormModal.updated') : t('warehouseFormModal.created'))
         onSaved()
         handleClose()
       } else {
         const data = await res.json()
-        setError(data.error || 'Failed to save warehouse')
+        setError(data.error || t('warehouseFormModal.saveFailed'))
       }
     } catch {
-      setError('Failed to save warehouse')
+      setError(t('warehouseFormModal.saveFailed'))
     } finally {
       setSaving(false)
     }
@@ -119,7 +121,7 @@ export function WarehouseFormModal({ isOpen, onClose, onSaved, editWarehouse }: 
     <Modal
       isOpen={isOpen}
       onClose={handleClose}
-      title={editWarehouse ? 'Edit Warehouse' : 'Create Warehouse'}
+      title={editWarehouse ? t('warehouseFormModal.editTitle') : t('warehouseFormModal.createTitle')}
       size={isMobile ? 'full' : 'lg'}
     >
       <form onSubmit={handleSubmit} className="space-y-4">
@@ -130,21 +132,21 @@ export function WarehouseFormModal({ isOpen, onClose, onSaved, editWarehouse }: 
         )}
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <FormField label="Name *" required>
+          <FormField label={t('warehouseFormModal.name')} required>
             <FormInput
               type="text"
               value={formData.name}
               onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-              placeholder="e.g., Main Warehouse"
+              placeholder={t('warehouseFormModal.nameExample')}
               required
             />
           </FormField>
-          <FormField label="Code *" required hint="Short code for quick reference">
+          <FormField label={t('warehouseFormModal.code')} required hint={t('warehouseFormModal.codeHint')}>
             <FormInput
               type="text"
               value={formData.code}
               onChange={(e) => setFormData({ ...formData, code: e.target.value.toUpperCase() })}
-              placeholder="e.g., MAIN"
+              placeholder={t('warehouseFormModal.codeExample', { code: 'MAIN' })}
               maxLength={20}
               required
               className="font-mono"
@@ -152,30 +154,30 @@ export function WarehouseFormModal({ isOpen, onClose, onSaved, editWarehouse }: 
           </FormField>
         </div>
 
-        <FormField label="Address">
+        <FormField label={t('warehouseFormModal.address')}>
           <FormTextarea
             value={formData.address}
             onChange={(e) => setFormData({ ...formData, address: e.target.value })}
             rows={2}
-            placeholder="Optional address"
+            placeholder={t('warehouseFormModal.addressPlaceholder')}
           />
         </FormField>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <FormField label="Phone">
+          <FormField label={t('warehouseFormModal.phone')}>
             <FormInput
               type="text"
               value={formData.phone}
               onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-              placeholder="Optional"
+              placeholder={t('warehouseFormModal.optional')}
             />
           </FormField>
-          <FormField label="Email">
+          <FormField label={t('warehouseFormModal.email')}>
             <FormInput
               type="email"
               value={formData.email}
               onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-              placeholder="Optional"
+              placeholder={t('warehouseFormModal.optional')}
             />
           </FormField>
         </div>
@@ -188,7 +190,7 @@ export function WarehouseFormModal({ isOpen, onClose, onSaved, editWarehouse }: 
               onChange={(e) => setFormData({ ...formData, isDefault: e.target.checked })}
               className="rounded border-pp-border text-pp-primary focus:ring-pp-ring touch-target h-5 w-5"
             />
-            <span className="text-sm">Set as default warehouse</span>
+            <span className="text-sm">{t('warehouseFormModal.defaultWarehouse')}</span>
           </div>
         </FormField>
 
@@ -199,7 +201,7 @@ export function WarehouseFormModal({ isOpen, onClose, onSaved, editWarehouse }: 
             onClick={handleClose}
             className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-surface border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
           >
-            Cancel
+            {t('stockAdjustmentModal.cancel')}
           </Button>
           <Button
             type="submit"
@@ -207,7 +209,7 @@ export function WarehouseFormModal({ isOpen, onClose, onSaved, editWarehouse }: 
             className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
           >
             {saving && <Loader2 size={16} className="animate-spin" />}
-            {editWarehouse ? 'Update' : 'Create'}
+            {editWarehouse ? t('stockTransferFormModal.update') : t('warehouseFormModal.create')}
           </Button>
         </div>
       </form>

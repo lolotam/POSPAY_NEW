@@ -1,5 +1,6 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import { useEffect, useState } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
 import { useCurrency } from '@/hooks/useCurrency'
@@ -21,26 +22,21 @@ interface LabelElementProps {
 }
 
 const SAMPLE_DATA: Record<string, string> = {
-  'item.name': 'Sample Item',
   'item.sku': 'SKU-001',
   'item.barcode': '1234567890128',
   'item.sellingPrice': '9.99',
   'item.costPrice': '5.50',
   'item.priceCode': '5.50',
   'item.discountCode': '9.99',
-  'item.brand': 'Brand',
   'item.oemPartNumber': 'OEM-123',
   'item.pluCode': '4011',
-  'item.category': 'Category',
   'item.unit': 'pcs',
   'item.weight': '0.5 kg',
   'item.dimensions': '10x5x3',
-  'tenant.name': 'Company',
-  'custom': 'Custom Text',
 }
 
-function resolveValue(element: { dataField: string; customValue?: string }, item: LabelItemData | null | undefined, codeWord: string | undefined, currency: string): string {
-  if (element.dataField === 'custom') return element.customValue || 'Custom Text'
+function resolveValue(element: { dataField: string; customValue?: string }, item: LabelItemData | null | undefined, codeWord: string | undefined, currency: string, t: ReturnType<typeof useTranslations<'inventory'>>): string {
+  if (element.dataField === 'custom') return element.customValue || t('labelElement.custom')
 
   if (item) {
     if (element.dataField === 'item.priceCode') {
@@ -75,6 +71,10 @@ function resolveValue(element: { dataField: string; customValue?: string }, item
   if (element.dataField === 'item.discountCode') {
     return codeWord?.length === 10 ? encodePriceCode(9.99, codeWord, currency) : SAMPLE_DATA['item.discountCode'] || ''
   }
+  if (element.dataField === 'item.name') return t('labelElement.sampleItem')
+  if (element.dataField === 'item.brand') return t('labelElement.brand')
+  if (element.dataField === 'item.category') return t('labelElement.category')
+  if (element.dataField === 'tenant.name') return t('labelElement.company')
   return SAMPLE_DATA[element.dataField] || ''
 }
 
@@ -153,8 +153,9 @@ export function LabelElementComponent({ element, zoom, selected, onSelect, onDra
 }
 
 function BarcodePreview({ element, currency }: { element: LabelElementType & { type: 'barcode' }; currency: string }) {
+  const t = useTranslations('inventory')
   const [dataUrl, setDataUrl] = useState<string>('')
-  const rawData = resolveValue(element, undefined, undefined, currency)
+  const rawData = resolveValue(element, undefined, undefined, currency, t)
   // Use format-appropriate fallback when data is empty or incompatible with
   // the selected format (e.g. 13-digit EAN-13 sample won't work for UPC-A)
   const data = (rawData && !validateBarcodeData(element.format, rawData))
@@ -170,7 +171,7 @@ function BarcodePreview({ element, currency }: { element: LabelElementType & { t
   return (
     <img
       src={dataUrl}
-      alt="barcode"
+      alt={t('labelElement.barcode')}
       style={{ width: '100%', height: '100%', objectFit: 'contain' }}
       draggable={false}
     />
@@ -178,8 +179,9 @@ function BarcodePreview({ element, currency }: { element: LabelElementType & { t
 }
 
 function TextPreview({ element, zoom, codeWord, currency }: { element: LabelElementType & { type: 'text' }; zoom: number; codeWord: string | undefined; currency: string }) {
+  const t = useTranslations('inventory')
   const textEl = element as TextElement
-  let text = resolveValue(textEl, undefined, codeWord, currency)
+  let text = resolveValue(textEl, undefined, codeWord, currency, t)
   if (element.prefix) text = element.prefix + text
   if (element.suffix) text = text + element.suffix
 
@@ -216,6 +218,7 @@ function TextPreview({ element, zoom, codeWord, currency }: { element: LabelElem
 }
 
 function ImagePreview({ element }: { element: LabelElementType & { type: 'image' } }) {
+  const t = useTranslations('inventory')
   if (element.source === 'custom' && element.customUrl) {
     return <img src={element.customUrl} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain' }} draggable={false} />
   }
@@ -226,7 +229,7 @@ function ImagePreview({ element }: { element: LabelElementType & { type: 'image'
       background: '#f9fafb', border: '1px dashed #d1d5db',
       fontSize: 10, color: '#9ca3af',
     }}>
-      {element.source === 'logo' ? 'Logo' : 'Image'}
+      {element.source === 'logo' ? t('labelElement.logo') : t('labelElement.image')}
     </div>
   )
 }

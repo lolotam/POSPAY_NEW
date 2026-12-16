@@ -1,4 +1,5 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, screen } from '@testing-library/react'
+import { renderWithIntl } from '@/test-utils/intl'
 import { AdminSessionTimer } from '@/components/admin/AdminSessionTimer'
 
 const mockPush = jest.fn()
@@ -59,7 +60,7 @@ describe('AdminSessionTimer', () => {
   })
 
   it('shows the initial 15:00 countdown on mount without opening the warning dialog', () => {
-    render(<AdminSessionTimer />)
+    renderWithIntl(<AdminSessionTimer />)
 
     expect(screen.getByRole('timer')).toHaveTextContent('15:00')
     expect(screen.queryByRole('dialog')).toBeNull()
@@ -67,7 +68,7 @@ describe('AdminSessionTimer', () => {
   })
 
   it('opens the Session Expiring dialog with Stay Logged In after 13 minutes and a few seconds of inactivity', () => {
-    render(<AdminSessionTimer />)
+    renderWithIntl(<AdminSessionTimer />)
 
     act(() => {
       jest.advanceTimersByTime(13 * MINUTE_MS + 5000)
@@ -80,7 +81,7 @@ describe('AdminSessionTimer', () => {
   })
 
   it('hides the dialog and resets remaining time near 15:00 when Stay Logged In is pressed', () => {
-    render(<AdminSessionTimer />)
+    renderWithIntl(<AdminSessionTimer />)
 
     act(() => {
       jest.advanceTimersByTime(13 * MINUTE_MS + 5000)
@@ -101,7 +102,7 @@ describe('AdminSessionTimer', () => {
   })
 
   it('navigates to /sys-control/login?session=expired after 15 minutes of inactivity', () => {
-    render(<AdminSessionTimer />)
+    renderWithIntl(<AdminSessionTimer />)
 
     act(() => {
       jest.advanceTimersByTime(15 * MINUTE_MS)
@@ -111,7 +112,7 @@ describe('AdminSessionTimer', () => {
   })
 
   it('resets the countdown on window user activity before the warning threshold', () => {
-    render(<AdminSessionTimer />)
+    renderWithIntl(<AdminSessionTimer />)
 
     act(() => {
       jest.advanceTimersByTime(10 * MINUTE_MS)

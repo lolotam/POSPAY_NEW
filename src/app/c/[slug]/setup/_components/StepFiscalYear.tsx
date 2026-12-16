@@ -1,5 +1,6 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 
@@ -13,6 +14,7 @@ interface StepFiscalYearProps {
 }
 
 export function StepFiscalYear({ data, onChange, onNext, onBack }: StepFiscalYearProps) {
+  const t = useTranslations('onboarding')
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     onNext()
@@ -26,9 +28,9 @@ export function StepFiscalYear({ data, onChange, onNext, onBack }: StepFiscalYea
   return (
     <div>
       <div className="mb-8">
-        <h2 className="text-2xl font-bold text-pp-fg mb-2">Fiscal Year</h2>
+        <h2 className="text-2xl font-bold text-pp-fg mb-2">{t('stepFiscalYear.title')}</h2>
         <p className="text-pp-fg-soft">
-          Set your fiscal year period. This is used for financial reporting and tax purposes.
+          {t('stepFiscalYear.description')}
         </p>
       </div>
 
@@ -36,7 +38,7 @@ export function StepFiscalYear({ data, onChange, onNext, onBack }: StepFiscalYea
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <div>
             <label htmlFor="fiscalYearStart" className="block text-sm font-medium text-pp-fg-soft mb-1">
-              Fiscal Year Start Date *
+              {t('stepFiscalYear.start')}
             </label>
             <Input
               type="date"
@@ -46,13 +48,13 @@ export function StepFiscalYear({ data, onChange, onNext, onBack }: StepFiscalYea
               required
             />
             <p className="mt-1 text-xs text-pp-fg-muted">
-              Typically January 1st for calendar year businesses
+              {t('stepFiscalYear.startHint')}
             </p>
           </div>
 
           <div>
             <label htmlFor="fiscalYearEnd" className="block text-sm font-medium text-pp-fg-soft mb-1">
-              Fiscal Year End Date *
+              {t('stepFiscalYear.end')}
             </label>
             <Input
               type="date"
@@ -62,32 +64,31 @@ export function StepFiscalYear({ data, onChange, onNext, onBack }: StepFiscalYea
               required
             />
             <p className="mt-1 text-xs text-pp-fg-muted">
-              Typically December 31st for calendar year businesses
+              {t('stepFiscalYear.endHint')}
             </p>
           </div>
         </div>
 
         <div>
           <label htmlFor="fiscalYearName" className="block text-sm font-medium text-pp-fg-soft mb-1">
-            Fiscal Year Name
+            {t('stepFiscalYear.name')}
           </label>
           <Input
             type="text"
             id="fiscalYearName"
             value={data.fiscalYearName || `${currentYear}-${nextYear}`}
             onChange={(e) => onChange({ ...data, fiscalYearName: e.target.value })}
-            placeholder={`e.g., ${currentYear}-${nextYear}`}
+            placeholder={t('stepFiscalYear.nameExample', { startYear: currentYear, endYear: nextYear })}
           />
           <p className="mt-1 text-xs text-pp-fg-muted">
-            A descriptive name for this fiscal year
+            {t('stepFiscalYear.nameHint')}
           </p>
         </div>
 
         <div className="bg-pp-info-soft border border-pp-primary rounded-md p-4">
-          <h3 className="text-sm font-medium text-pp-info mb-2">Fiscal Year Information</h3>
+          <h3 className="text-sm font-medium text-pp-info mb-2">{t('stepFiscalYear.information')}</h3>
           <p className="text-sm text-pp-primary">
-            The fiscal year defines your company&apos;s financial reporting period. All financial statements,
-            tax calculations, and reporting will be based on this period.
+            {t('stepFiscalYear.informationBody')}
           </p>
         </div>
 
@@ -98,13 +99,13 @@ export function StepFiscalYear({ data, onChange, onNext, onBack }: StepFiscalYea
             onClick={onBack}
             className="h-auto min-h-[44px] xl:min-h-0 px-6 py-2.5"
           >
-            Back
+            {t('wizard.back')}
           </Button>
           <Button
             type="submit"
             className="h-auto min-h-[44px] xl:min-h-0 px-6 py-2.5"
           >
-            Save & Continue
+            {t('stepBankAccounts.saveAndContinue')}
           </Button>
         </div>
       </form>

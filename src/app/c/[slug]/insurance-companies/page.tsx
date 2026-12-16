@@ -1,5 +1,6 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import { useState } from 'react'
 import { Plus, Pencil, Trash2, Building2, Phone, Mail, CheckCircle } from 'lucide-react'
 import { usePaginatedData } from '@/hooks'
@@ -33,6 +34,7 @@ interface InsuranceCompany {
 
 
 export default function InsuranceCompaniesPage() {
+  const t = useTranslations('autoService')
   const company = useCompanyOptional()
   const currency = company?.currency ?? DEFAULT_CURRENCY_CODE
   const [showModal, setShowModal] = useState(false)
@@ -60,7 +62,7 @@ export default function InsuranceCompaniesPage() {
     try {
       const allRes = await fetch('/api/insurance-companies?all=true')
       if (!allRes.ok) {
-        toast.error('Failed to check existing companies')
+        toast.error(t('insuranceCompaniesPage.checkFailed'))
         return
       }
       const allCompanies: InsuranceCompany[] = await allRes.json()
@@ -71,7 +73,7 @@ export default function InsuranceCompaniesPage() {
       )
 
       if (toAdd.length === 0) {
-        toast.info('All default GCC insurers already exist')
+        toast.info(t('insuranceCompaniesPage.defaultsExist'))
         return
       }
 
@@ -84,10 +86,10 @@ export default function InsuranceCompaniesPage() {
       }
 
       await fetchCompanies()
-      toast.success(`Added ${toAdd.length} default GCC insurance companies`)
+      toast.success(t('insuranceCompaniesPage.added', { count: toAdd.length }))
     } catch (error) {
       console.error('Error seeding insurers:', error)
-      toast.error('Failed to add insurers')
+      toast.error(t('insuranceCompaniesPage.addFailed'))
     } finally {
       setSeeding(false)
     }
@@ -100,14 +102,14 @@ export default function InsuranceCompaniesPage() {
       const res = await fetch(`/api/insurance-companies/${deleteConfirm.id}`, { method: 'DELETE' })
       if (res.ok) {
         fetchCompanies()
-        toast.success('Insurance company deleted')
+        toast.success(t('insuranceCompaniesPage.deleted'))
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to delete insurance company')
+        toast.error(data.error || t('insuranceCompaniesPage.deleteFailed'))
       }
     } catch (error) {
       console.error('Error deleting insurance company:', error)
-      toast.error('Failed to delete insurance company')
+      toast.error(t('insuranceCompaniesPage.deleteFailed'))
     } finally {
       setDeleteConfirm({ open: false, id: null, name: '' })
     }
@@ -124,14 +126,14 @@ export default function InsuranceCompaniesPage() {
   }
 
   if (loading && companies.length === 0) {
-    return <PageLoading text="Loading insurance companies..." />
+    return <PageLoading text={t('insuranceCompaniesPage.loading')} />
   }
 
   return (
     <ListPageLayout
-      module="Auto Service"
+      module={t('shared.module')}
       moduleHref="/auto-service"
-      title="Insurance Company"
+      title={t('insuranceCompaniesPage.title')}
       actionContent={
         <div className="flex flex-wrap gap-2">
           <Button
@@ -141,34 +143,34 @@ export default function InsuranceCompaniesPage() {
             className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 border border-pp-border-strong bg-pp-surface text-pp-fg shadow-none hover:bg-pp-surface-2 active:bg-pp-surface-3"
           >
             <Building2 size={18} className="me-1" />
-            {seeding ? 'Adding...' : 'Add default GCC insurers'}
+            {seeding ? t('insuranceCompaniesPage.seeding') : t('insuranceCompaniesPage.seed')}
           </Button>
           <Button
             onClick={() => setShowModal(true)}
             className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
           >
             <Plus size={18} className="me-1" />
-            Add Company
+            {t('insuranceCompaniesPage.addCompany')}
           </Button>
         </div>
       }
       search={search}
       setSearch={setSearch}
       onRefresh={fetchCompanies}
-      searchPlaceholder="Search insurance companies..."
+      searchPlaceholder={t('insuranceCompaniesPage.search')}
     >
       <div className="bg-pp-surface rounded border border-pp-border overflow-x-auto list-container-xl">
         <table className="w-full text-xs sm:text-sm">
-          <caption className="sr-only">List of insurance companies</caption>
+          <caption className="sr-only">{t('insuranceCompaniesPage.listCaption')}</caption>
           <thead className="bg-pp-surface-2 table-sticky-header">
             <tr>
-              <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Company</th>
-              <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Contact</th>
-              <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Claim Hotline</th>
-              <th scope="col" className="px-4 py-3 text-center text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Partner</th>
-              <th scope="col" className="px-4 py-3 text-end text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Threshold</th>
-              <th scope="col" className="px-4 py-3 text-center text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Status</th>
-              <th scope="col" className="px-4 py-3 text-end text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Actions</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">{t('insuranceCompaniesPage.company')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">{t('insuranceCompaniesPage.contact')}</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">{t('insuranceCompaniesPage.hotline')}</th>
+              <th scope="col" className="px-4 py-3 text-center text-xs font-medium text-pp-fg-muted uppercase tracking-wider">{t('insuranceCompaniesPage.partner')}</th>
+              <th scope="col" className="px-4 py-3 text-end text-xs font-medium text-pp-fg-muted uppercase tracking-wider">{t('insuranceCompaniesPage.threshold')}</th>
+              <th scope="col" className="px-4 py-3 text-center text-xs font-medium text-pp-fg-muted uppercase tracking-wider">{t('insuranceCompaniesPage.status')}</th>
+              <th scope="col" className="px-4 py-3 text-end text-xs font-medium text-pp-fg-muted uppercase tracking-wider">{t('insuranceCompaniesPage.actions')}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-pp-border">
@@ -177,8 +179,8 @@ export default function InsuranceCompaniesPage() {
                 <td colSpan={7}>
                   <EmptyState
                     icon={<Building2 size={24} />}
-                    title={search ? 'No insurance companies found' : 'No insurance companies yet'}
-                    description={search ? 'Try adjusting your search terms' : 'Add the default GCC insurers or create your own'}
+                    title={search ? t('insuranceCompaniesPage.noResults') : t('insuranceCompaniesPage.empty')}
+                    description={search ? t('insuranceCompaniesPage.searchHint') : t('insuranceCompaniesPage.emptyHint')}
                     action={
                       !search && (
                         <Button
@@ -187,7 +189,7 @@ export default function InsuranceCompaniesPage() {
                           className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
                         >
                           <Plus size={16} className="me-1" />
-                          Add Company
+                          {t('insuranceCompaniesPage.addCompany')}
                         </Button>
                       )
                     }
@@ -248,14 +250,14 @@ export default function InsuranceCompaniesPage() {
                   <td className="px-4 py-3 text-end whitespace-nowrap">
                     <button
                       onClick={() => handleEdit(company)}
-                      aria-label={`Edit ${company.name}`}
+                      aria-label={t('insuranceCompaniesPage.editCompany', { name: company.name })}
                       className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-muted hover:text-pp-accent hover:bg-pp-accent-soft rounded transition-colors"
                     >
                       <Pencil size={16} />
                     </button>
                     <button
                       onClick={() => setDeleteConfirm({ open: true, id: company.id, name: company.name })}
-                      aria-label={`Delete ${company.name}`}
+                      aria-label={t('insuranceCompaniesPage.deleteCompany', { name: company.name })}
                       className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft rounded ms-1 transition-colors"
                     >
                       <Trash2 size={16} />
@@ -291,9 +293,9 @@ export default function InsuranceCompaniesPage() {
         isOpen={deleteConfirm.open}
         onClose={() => setDeleteConfirm({ open: false, id: null, name: '' })}
         onConfirm={handleDelete}
-        title="Delete Insurance Company"
-        message={`Are you sure you want to delete "${deleteConfirm.name}"? This action cannot be undone.`}
-        confirmText="Delete"
+        title={t('insuranceCompaniesPage.deleteTitle')}
+        message={t('insuranceCompaniesPage.deleteMessage', { name: deleteConfirm.name })}
+        confirmText={t('insuranceCompaniesPage.delete')}
         variant="danger"
       />
     </ListPageLayout>

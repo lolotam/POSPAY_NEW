@@ -1,5 +1,6 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import { useState, useEffect } from 'react'
 import { Loader2, AlertCircle, Download } from 'lucide-react'
 import { sanitizeHtml } from '@/lib/utils/sanitize-html'
@@ -11,6 +12,7 @@ interface DocxViewerProps {
 }
 
 export default function DocxViewer({ contentUrl, fileName, fileType }: DocxViewerProps) {
+  const t = useTranslations('ui')
   const [html, setHtml] = useState<string>('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -21,7 +23,7 @@ export default function DocxViewer({ contentUrl, fileName, fileType }: DocxViewe
   useEffect(() => {
     if (isOldDocFormat) {
       setLoading(false)
-      setError('Preview is not available for .doc files. Please download and open in Microsoft Word.')
+      setError(t('docxViewer.oldFormat', { extension: '.doc', app: 'Microsoft Word' }))
       return
     }
 
@@ -32,7 +34,7 @@ export default function DocxViewer({ contentUrl, fileName, fileType }: DocxViewe
       setError(null)
       try {
         const res = await fetch(contentUrl)
-        if (!res.ok) throw new Error(`Failed to load file (${res.status})`)
+        if (!res.ok) throw new Error(t('docxViewer.loadStatus', { status: res.status }))
         const arrayBuffer = await res.arrayBuffer()
 
         const mammoth = await import('mammoth')
@@ -46,9 +48,9 @@ export default function DocxViewer({ contentUrl, fileName, fileType }: DocxViewe
         }
       } catch (err) {
         if (!cancelled) {
-          const message = err instanceof Error ? err.message : 'Failed to load document'
+          const message = err instanceof Error ? err.message : t('docxViewer.loadFailed')
           if (message.includes('password') || message.includes('encrypted')) {
-            setError('This document is password-protected. Please download to open.')
+            setError(t('docxViewer.password'))
           } else {
             setError(message)
           }
@@ -60,13 +62,13 @@ export default function DocxViewer({ contentUrl, fileName, fileType }: DocxViewe
 
     loadDocument()
     return () => { cancelled = true }
-  }, [contentUrl, isOldDocFormat])
+  }, [contentUrl, isOldDocFormat, t])
 
   if (loading) {
     return (
       <div className="flex flex-col items-center justify-center text-pp-fg p-8">
         <Loader2 size={32} className="animate-spin mb-3" />
-        <p className="text-sm text-pp-fg-muted">Loading document...</p>
+        <p className="text-sm text-pp-fg-muted">{t('docxViewer.loading')}</p>
       </div>
     )
   }
@@ -75,7 +77,7 @@ export default function DocxViewer({ contentUrl, fileName, fileType }: DocxViewe
     return (
       <div className="flex flex-col items-center justify-center text-pp-fg p-8">
         <AlertCircle size={48} className="text-pp-warning mb-4" />
-        <p className="text-lg mb-2">Cannot preview document</p>
+        <p className="text-lg mb-2">{t('docxViewer.cannotPreview')}</p>
         <p className="text-sm text-pp-fg-muted mb-4">{error}</p>
         <a
           href={contentUrl}
@@ -83,7 +85,7 @@ export default function DocxViewer({ contentUrl, fileName, fileType }: DocxViewe
           className="min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover rounded transition flex items-center gap-2"
         >
           <Download size={16} />
-          Download {fileName}
+          {t('docxViewer.download', { name: fileName })}
         </a>
       </div>
     )

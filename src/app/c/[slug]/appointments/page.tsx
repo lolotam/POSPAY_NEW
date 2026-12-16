@@ -16,7 +16,7 @@ import { ConfirmModal } from '@/components/ui/confirm-modal'
 import { toast } from '@/components/ui/toast'
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { useFormatting } from '@/hooks/useFormatting'
-import { useLocale } from 'next-intl'
+import { useTranslations, useLocale } from 'next-intl'
 import { intlLocaleOf } from '@/i18n/config'
 
 interface Customer {
@@ -74,15 +74,6 @@ const statusColors: Record<string, string> = {
   no_show: 'bg-pp-surface-2 text-pp-fg-soft',
 }
 
-const statusLabels: Record<string, string> = {
-  scheduled: 'Scheduled',
-  confirmed: 'Confirmed',
-  arrived: 'Arrived',
-  completed: 'Completed',
-  cancelled: 'Cancelled',
-  no_show: 'No Show',
-}
-
 // Valid MANUAL status transitions
 const validStatusTransitions: Record<string, string[]> = {
   scheduled: ['confirmed'],
@@ -100,23 +91,28 @@ const statusButtonColors: Record<string, string> = {
   no_show: 'bg-pp-surface-2 text-pp-fg-soft hover:bg-pp-surface-3',
 }
 
-function formatDuration(minutes: number): string {
-  if (minutes < 60) {
-    return `${minutes} min`
-  }
-  const hours = Math.floor(minutes / 60)
-  const mins = minutes % 60
-  if (mins === 0) {
-    return `${hours}h`
-  }
-  return `${hours}h ${mins}m`
-}
-
 export default function AppointmentsPage() {
+  const t = useTranslations('autoService')
+  const formatDuration = (minutes: number): string => {
+    if (minutes < 60) return t('appointmentDetailPage.minutes', { count: minutes })
+    const hours = Math.floor(minutes / 60)
+    const mins = minutes % 60
+    return mins === 0
+      ? t('appointmentsPage.durationHours', { hours })
+      : t('appointmentsPage.durationHoursMinutes', { hours, minutes: mins })
+  }
   // The formatting of the screen: the day of an appointment is the civil
   // day it names, and the time of an appointment is the wall time it
   // carries, read in the clock of the tenant.
   const formatting = useFormatting()
+  const statusLabels: Record<string, string> = {
+    scheduled: t('appointmentDetailPage.scheduled'),
+    confirmed: t('appointmentDetailPage.confirmed'),
+    arrived: t('appointmentDetailPage.arrived'),
+    completed: t('appointmentDetailPage.completed'),
+    cancelled: t('appointmentDetailPage.cancelled'),
+    no_show: t('appointmentDetailPage.noShow'),
+  }
   const router = useRouter()
   const params = useParams()
   const slug = params.slug as string
@@ -192,15 +188,15 @@ export default function AppointmentsPage() {
         const data = await res.json()
         setCalendarAppointments(data)
       } else {
-        toast.error('Failed to load appointments')
+        toast.error(t('appointmentsPage.loadFailed'))
       }
     } catch (error) {
       console.error('Error fetching appointments:', error)
-      toast.error('Failed to load appointments')
+      toast.error(t('appointmentsPage.loadFailed'))
     } finally {
       setCalendarLoading(false)
     }
-  }, [])
+  }, [t])
 
   useEffect(() => {
     fetchCalendarAppointments()
@@ -230,14 +226,14 @@ export default function AppointmentsPage() {
       const res = await fetch(`/api/appointments/${deleteConfirm.id}`, { method: 'DELETE' })
       if (res.ok) {
         fetchAppointments()
-        toast.success('Appointment deleted')
+        toast.success(t('appointmentsPage.deleted'))
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to delete appointment')
+        toast.error(data.error || t('appointmentsPage.deleteFailed'))
       }
     } catch (error) {
       console.error('Error deleting appointment:', error)
-      toast.error('Failed to delete appointment')
+      toast.error(t('appointmentsPage.deleteFailed'))
     } finally {
       setProcessingAction(false)
       setDeleteConfirm({ open: false, id: null })
@@ -258,17 +254,17 @@ export default function AppointmentsPage() {
       if (res.ok) {
         const data = await res.json()
         fetchAppointments()
-        toast.success('Work order created')
+        toast.success(t('appointmentDetailPage.workOrderCreated'))
         if (data.workOrder) {
           window.location.href = `/c/${slug}/work-orders/${data.workOrder.id}`
         }
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to create work order')
+        toast.error(data.error || t('appointmentDetailPage.workOrderFailed'))
       }
     } catch (error) {
       console.error('Error creating work order:', error)
-      toast.error('Failed to create work order')
+      toast.error(t('appointmentDetailPage.workOrderFailed'))
     } finally {
       setProcessingAction(false)
       setCreateWOConfirm({ open: false, id: null })
@@ -294,14 +290,14 @@ export default function AppointmentsPage() {
         fetchAppointments()
         setShowCancellationModal(false)
         setCancellingAppointmentId(null)
-        toast.success('Status updated')
+        toast.success(t('appointmentsPage.statusUpdated'))
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to update status')
+        toast.error(data.error || t('appointmentDetailPage.statusFailed'))
       }
     } catch (error) {
       console.error('Error updating status:', error)
-      toast.error('Failed to update status')
+      toast.error(t('appointmentDetailPage.statusFailed'))
     } finally {
       setProcessingAction(false)
     }
@@ -334,7 +330,7 @@ export default function AppointmentsPage() {
   }, [groupedAppointments])
 
   if (loading && appointments.length === 0) {
-    return <PageLoading text="Loading appointments..." />
+    return <PageLoading text={t('appointmentsPage.loading')} />
   }
 
   const hasFilters = !!(dateFilter || statusFilter)
@@ -342,9 +338,9 @@ export default function AppointmentsPage() {
   return (
     <>
     <ListPageLayout
-      module="Auto Service"
+      module={t('shared.module')}
       moduleHref="/auto-service"
-      title="Appointment"
+      title={t('appointmentsPage.title')}
       actionContent={
         <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           {/* Export */}
@@ -353,7 +349,7 @@ export default function AppointmentsPage() {
             className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border border-pp-border-strong rounded hover:bg-pp-surface-2"
           >
             <Download size={14} />
-            Export
+            {t('appointmentsPage.export')}
           </button>
           {/* View toggle */}
           <div className="flex items-center border border-pp-border-strong rounded overflow-hidden">
@@ -364,10 +360,10 @@ export default function AppointmentsPage() {
                   ? 'bg-pp-primary text-pp-primary-fg'
                   : 'bg-pp-surface text-pp-fg-soft hover:bg-pp-surface-2'
               }`}
-              aria-label="List view"
+              aria-label={t('appointmentsPage.listView')}
             >
               <List size={16} />
-              List
+              {t('appointmentsPage.list')}
             </button>
             <button
               onClick={() => setViewMode('calendar')}
@@ -376,26 +372,26 @@ export default function AppointmentsPage() {
                   ? 'bg-pp-primary text-pp-primary-fg'
                   : 'bg-pp-surface text-pp-fg-soft hover:bg-pp-surface-2'
               }`}
-              aria-label="Calendar view"
+              aria-label={t('appointmentsPage.calendarView')}
             >
               <CalendarDays size={16} />
-              Calendar
+              {t('appointmentsPage.calendar')}
             </button>
           </div>
           <button
             onClick={() => router.push(`/c/${slug}/appointments/new`)}
             className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
-            aria-label="Create new appointment"
+            aria-label={t('appointmentsPage.newAria')}
           >
             <Plus size={16} aria-hidden="true" />
-            New Appointment
+            {t('appointmentDetailPage.new')}
           </button>
         </div>
       }
       search={search}
       setSearch={setSearch}
       onRefresh={fetchAppointments}
-      searchPlaceholder="Customer, vehicle, service..."
+      searchPlaceholder={t('appointmentsPage.search')}
       filterContent={viewMode === 'list' ? (
         <>
           <select
@@ -403,7 +399,7 @@ export default function AppointmentsPage() {
             onChange={(e) => setStatusFilter(e.target.value)}
             className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border border-pp-border-strong rounded focus:outline-none focus:ring-1 focus:ring-pp-ring bg-pp-surface text-pp-fg"
           >
-            <option value="">All Statuses</option>
+            <option value="">{t('appointmentsPage.allStatuses')}</option>
             {Object.entries(statusLabels).map(([value, label]) => (
               <option key={value} value={value}>{label}</option>
             ))}
@@ -438,7 +434,7 @@ export default function AppointmentsPage() {
         <>
           {sortedDates.length === 0 ? (
             <div className="bg-pp-surface rounded border border-pp-border p-8 text-center text-pp-fg-muted">
-              {search || dateFilter || statusFilter ? 'No appointments match your filters.' : 'No appointments found. Create your first appointment!'}
+              {search || dateFilter || statusFilter ? t('appointmentsPage.noMatches') : t('appointmentsPage.empty')}
             </div>
           ) : (
             <div className="space-y-6 list-container-xl">
@@ -450,7 +446,7 @@ export default function AppointmentsPage() {
                       {formatting.formatCivilDate(date, { style: 'full' })}
                     </span>
                     <span className="text-sm text-pp-fg-muted">
-                      ({groupedAppointments[date].length} appointment{groupedAppointments[date].length !== 1 ? 's' : ''})
+                      {t('appointmentsPage.dateCount', { count: groupedAppointments[date].length })}
                     </span>
                   </div>
                   <div className="divide-y divide-pp-border">
@@ -475,7 +471,7 @@ export default function AppointmentsPage() {
                               </div>
                               <div className="min-w-0 flex-1">
                                 <div className="font-medium text-pp-fg">
-                                  {apt.customer?.name || 'No customer'}
+                                  {apt.customer?.name || t('appointmentsPage.noCustomer')}
                                 </div>
                                 {apt.vehicle && (
                                   <div className="text-sm text-pp-fg-soft flex items-center gap-1 flex-wrap">
@@ -505,7 +501,7 @@ export default function AppointmentsPage() {
                                     onClick={() => handleStatusChange(apt.id, nextStatus)}
                                     disabled={processingAction}
                                     className={`min-h-[44px] xl:min-h-0 px-2.5 py-1 text-xs font-medium rounded-full transition-colors disabled:opacity-50 ${statusButtonColors[nextStatus]}`}
-                                    title={`Mark as ${statusLabels[nextStatus]}`}
+                                    title={t('appointmentsPage.markAs', { status: statusLabels[nextStatus] })}
                                   >
                                     → {statusLabels[nextStatus]}
                                   </button>
@@ -516,7 +512,7 @@ export default function AppointmentsPage() {
                                 <Link
                                   href={`/work-orders/${apt.workOrder.id}`}
                                   className="min-h-[44px] xl:min-h-0 inline-flex items-center gap-1 px-2.5 py-1 bg-pp-info-soft text-pp-info rounded-full text-xs font-medium hover:bg-pp-info/20 transition-colors"
-                                  aria-label={`View work order ${apt.workOrder.orderNo}`}
+                                  aria-label={t('appointmentsPage.viewWorkOrder', { number: apt.workOrder.orderNo })}
                                 >
                                   <Wrench size={12} />
                                   <bdi dir="ltr">{apt.workOrder.orderNo}</bdi>
@@ -526,8 +522,8 @@ export default function AppointmentsPage() {
                                   onClick={() => setCreateWOConfirm({ open: true, id: apt.id })}
                                   disabled={processingAction}
                                   className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-success hover:bg-pp-success-soft rounded disabled:opacity-50"
-                                  title="Create Work Order"
-                                  aria-label="Create work order from this appointment"
+                                  title={t('appointmentDetailPage.createWorkOrder')}
+                                  aria-label={t('appointmentsPage.createWorkOrderAria')}
                                 >
                                   <Wrench size={16} aria-hidden="true" />
                                 </button>
@@ -536,8 +532,8 @@ export default function AppointmentsPage() {
                                 onClick={() => handleEdit(apt)}
                                 disabled={processingAction || ['completed', 'cancelled', 'no_show'].includes(apt.status)}
                                 className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-accent hover:bg-pp-accent-soft rounded disabled:opacity-50 disabled:cursor-not-allowed"
-                                title={['completed', 'cancelled', 'no_show'].includes(apt.status) ? 'Cannot edit terminal appointment' : 'Edit'}
-                                aria-label="Edit appointment"
+                                title={['completed', 'cancelled', 'no_show'].includes(apt.status) ? t('appointmentsPage.cannotEdit') : t('appointmentsPage.edit')}
+                                aria-label={t('appointmentsPage.editAria')}
                               >
                                 <Pencil size={16} aria-hidden="true" />
                               </button>
@@ -547,17 +543,17 @@ export default function AppointmentsPage() {
                                     onClick={() => handleStatusChange(apt.id, 'no_show')}
                                     disabled={processingAction}
                                     className="min-h-[44px] xl:min-h-0 px-2.5 py-1 text-xs font-medium rounded-full bg-pp-surface-2 text-pp-fg-soft hover:bg-pp-surface-3 disabled:opacity-50"
-                                    title="Mark as No Show"
-                                    aria-label="Mark as no show"
+                                    title={t('appointmentsPage.markNoShow')}
+                                    aria-label={t('appointmentsPage.markNoShowAria')}
                                   >
-                                    No Show
+                                    {t('appointmentDetailPage.noShow')}
                                   </button>
                                   <button
                                     onClick={() => handleCancelClick(apt.id)}
                                     disabled={processingAction}
                                     className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-warning hover:bg-pp-warning-soft rounded disabled:opacity-50"
-                                    title="Cancel Appointment"
-                                    aria-label="Cancel this appointment"
+                                    title={t('appointmentDetailPage.cancelAppointment')}
+                                    aria-label={t('appointmentsPage.cancelAria')}
                                   >
                                     <X size={16} aria-hidden="true" />
                                   </button>
@@ -567,15 +563,15 @@ export default function AppointmentsPage() {
                                 onClick={() => setDeleteConfirm({ open: true, id: apt.id })}
                                 disabled={processingAction || apt.status === 'completed'}
                                 className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-danger hover:bg-pp-danger-soft rounded disabled:opacity-50 disabled:cursor-not-allowed"
-                                title={apt.status === 'completed' ? 'Cannot delete completed appointment' : 'Delete'}
-                                aria-label="Delete appointment"
+                                title={apt.status === 'completed' ? t('appointmentsPage.cannotDelete') : t('insuranceCompaniesPage.delete')}
+                                aria-label={t('appointmentsPage.deleteAria')}
                               >
                                 <Trash2 size={16} aria-hidden="true" />
                               </button>
                               </div>
                               {apt.status === 'cancelled' && apt.cancellationReason && (
                                 <p className="text-xs text-pp-danger" title={apt.cancellationReason}>
-                                  Reason: {apt.cancellationReason.length > 40 ? `${apt.cancellationReason.slice(0, 40)}...` : apt.cancellationReason}
+                                  {t('appointmentsPage.reason', { reason: apt.cancellationReason.length > 40 ? `${apt.cancellationReason.slice(0, 40)}...` : apt.cancellationReason })}
                                 </p>
                               )}
                             </div>
@@ -617,8 +613,8 @@ export default function AppointmentsPage() {
           handleStatusChange(cancellingAppointmentId, 'cancelled', reason)
         }
       }}
-      title="Cancel Appointment"
-      itemName={cancellingAppointmentId ? `Appointment on ${appointments.find(a => a.id === cancellingAppointmentId)?.scheduledDate || ''}` : undefined}
+      title={t('appointmentDetailPage.cancelAppointment')}
+      itemName={cancellingAppointmentId ? t('appointmentDetailPage.onDate', { date: appointments.find(a => a.id === cancellingAppointmentId)?.scheduledDate ?? '' }) : undefined}
       processing={processingAction}
       documentType="work_order"
     />
@@ -627,9 +623,9 @@ export default function AppointmentsPage() {
       isOpen={deleteConfirm.open}
       onClose={() => setDeleteConfirm({ open: false, id: null })}
       onConfirm={handleDelete}
-      title="Delete Appointment"
-      message="Are you sure you want to delete this appointment? This action cannot be undone."
-      confirmText="Delete"
+      title={t('appointmentsPage.deleteAppointment')}
+      message={t('appointmentsPage.deleteMessage')}
+      confirmText={t('insuranceCompaniesPage.delete')}
       variant="danger"
     />
 
@@ -637,9 +633,9 @@ export default function AppointmentsPage() {
       isOpen={createWOConfirm.open}
       onClose={() => setCreateWOConfirm({ open: false, id: null })}
       onConfirm={handleCreateWorkOrder}
-      title="Create Work Order"
-      message="Create a work order from this appointment? You will be redirected to the work order page."
-      confirmText="Create"
+      title={t('appointmentDetailPage.createWorkOrder')}
+      message={t('appointmentsPage.createWorkOrderMessage')}
+      confirmText={t('appointmentsPage.create')}
       variant="info"
     />
 

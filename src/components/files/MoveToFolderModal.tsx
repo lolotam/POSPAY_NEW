@@ -1,5 +1,6 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import { useState, useEffect, useCallback } from 'react'
 import { Modal, ModalBody, ModalFooter } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
@@ -21,12 +22,14 @@ interface MoveToFolderModalProps {
 }
 
 export function MoveToFolderModal({ isOpen, onClose, fileIds, onMoved }: MoveToFolderModalProps) {
+  const t = useTranslations('workspace')
+  const home = t('moveToFolderModal.home')
   const [folders, setFolders] = useState<FolderItem[]>([])
   const [loading, setLoading] = useState(false)
   const [moving, setMoving] = useState(false)
   const [currentFolderId, setCurrentFolderId] = useState<string | null>(null)
   const [breadcrumbs, setBreadcrumbs] = useState<{ id: string | null; name: string }[]>([
-    { id: null, name: 'Home' },
+    { id: null, name: '' },
   ])
   const [selectedFolderId, setSelectedFolderId] = useState<string | null | 'root'>('root')
 
@@ -44,16 +47,16 @@ export function MoveToFolderModal({ isOpen, onClose, fileIds, onMoved }: MoveToF
         setFolders(folderList)
       }
     } catch {
-      toast.error('Failed to load folders')
+      toast.error(t('moveToFolderModal.loadFailed'))
     } finally {
       setLoading(false)
     }
-  }, [fileIds])
+  }, [fileIds, t])
 
   useEffect(() => {
     if (isOpen) {
       setCurrentFolderId(null)
-      setBreadcrumbs([{ id: null, name: 'Home' }])
+      setBreadcrumbs([{ id: null, name: '' }])
       setSelectedFolderId('root')
       fetchFolders(null)
     }
@@ -89,25 +92,25 @@ export function MoveToFolderModal({ isOpen, onClose, fileIds, onMoved }: MoveToF
       })
       if (res.ok) {
         const data = await res.json()
-        toast.success(`Moved ${data.affected} file${data.affected !== 1 ? 's' : ''}`)
+        toast.success(t('moveToFolderModal.moved', { count: data.affected }))
         onMoved()
         onClose()
       } else {
         const err = await res.json()
-        toast.error(err.error || 'Failed to move files')
+        toast.error(err.error || t('moveToFolderModal.moveFailed'))
       }
     } catch {
-      toast.error('Failed to move files')
+      toast.error(t('moveToFolderModal.moveFailed'))
     } finally {
       setMoving(false)
     }
   }
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Move To Folder" size="md">
+    <Modal isOpen={isOpen} onClose={onClose} title={t('moveToFolderModal.title')} size="md">
       <ModalBody>
         <p className="text-sm text-pp-fg-muted mb-3">
-          Select destination for {fileIds.length} file{fileIds.length !== 1 ? 's' : ''}
+          {t('moveToFolderModal.destination', { count: fileIds.length })}
         </p>
 
         {/* Breadcrumbs */}
@@ -125,7 +128,7 @@ export function MoveToFolderModal({ isOpen, onClose, fileIds, onMoved }: MoveToF
                 }`}
               >
                 {i === 0 && <Home size={12} />}
-                {crumb.name}
+                {crumb.id === null ? home : crumb.name}
               </button>
             </span>
           ))}
@@ -142,7 +145,7 @@ export function MoveToFolderModal({ isOpen, onClose, fileIds, onMoved }: MoveToF
         >
           <FolderOpen size={16} className="text-pp-warning flex-shrink-0" />
           <span className="text-sm font-medium text-pp-fg">
-            Move here ({breadcrumbs[breadcrumbs.length - 1].name})
+            {t('moveToFolderModal.moveHereNamed', { name: currentFolderId === null ? home : breadcrumbs[breadcrumbs.length - 1].name })}
           </span>
         </div>
 
@@ -151,11 +154,11 @@ export function MoveToFolderModal({ isOpen, onClose, fileIds, onMoved }: MoveToF
           {loading ? (
             <div className="px-4 py-8 text-center text-pp-fg-muted">
               <Loader2 size={20} className="animate-spin mx-auto mb-2" />
-              Loading folders...
+              {t('moveToFolderModal.loading')}
             </div>
           ) : folders.length === 0 ? (
             <div className="px-4 py-6 text-center text-pp-fg-muted text-sm">
-              No subfolders
+              {t('moveToFolderModal.empty')}
             </div>
           ) : (
             folders.map((folder) => (
@@ -180,7 +183,7 @@ export function MoveToFolderModal({ isOpen, onClose, fileIds, onMoved }: MoveToF
                     navigateInto(folder)
                   }}
                   className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-0.5 text-pp-fg-muted hover:text-pp-fg rounded"
-                  title="Open folder"
+                  title={t('moveToFolderModal.openFolder')}
                 >
                   <ChevronRight size={14} className="rtl:-scale-x-100" />
                 </button>
@@ -198,7 +201,7 @@ export function MoveToFolderModal({ isOpen, onClose, fileIds, onMoved }: MoveToF
           disabled={moving}
           className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-fg bg-pp-surface border-pp-border-strong rounded-md hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg dark:border-pp-border-strong dark:hover:bg-pp-surface-2 disabled:opacity-50"
         >
-          Cancel
+          {t('collectionSidebar.cancel')}
         </Button>
         <Button
           type="button"
@@ -207,7 +210,7 @@ export function MoveToFolderModal({ isOpen, onClose, fileIds, onMoved }: MoveToF
           className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-primary-fg bg-pp-primary rounded-md hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
         >
           {moving && <Loader2 size={14} className="animate-spin" />}
-          {moving ? 'Moving...' : 'Move Here'}
+          {moving ? t('moveToFolderModal.moving') : t('moveToFolderModal.moveHere')}
         </Button>
       </ModalFooter>
     </Modal>

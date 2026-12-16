@@ -1,5 +1,6 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import { useState, useEffect } from 'react'
 import { moneyInputStep } from '@/lib/money'
 import { displayMoney, moneyText } from '@/lib/utils/money-values'
@@ -56,12 +57,6 @@ export interface PaymentResult {
   overpaymentAction: 'return' | 'credit'
 }
 
-const paymentMethods: { value: PaymentMethod; label: string; icon: typeof Banknote }[] = [
-  { value: 'cash', label: 'Cash', icon: Banknote },
-  { value: 'card', label: 'Card', icon: CreditCard },
-  { value: 'bank_transfer', label: 'Transfer', icon: Building2 },
-]
-
 export function PaymentModal({
   isOpen,
   onClose,
@@ -69,15 +64,23 @@ export function PaymentModal({
   total,
   paidAmount = 0,
   customerCredit = 0,
-  title = 'Record Payment',
+  title,
   description,
   showCreditOptions = true,
   allowOverpayment = true,
   processing = false,
-  submitText = 'Record Payment',
+  submitText,
   payments = [],
   onVoidPayment,
 }: PaymentModalProps) {
+  const t = useTranslations('sales')
+  const recordPayment = t('paymentModal.record')
+
+  const paymentMethods: { value: PaymentMethod; label: string; icon: typeof Banknote }[] = [
+    { value: 'cash', label: t('paymentModal.cash'), icon: Banknote },
+    { value: 'card', label: t('paymentModal.card'), icon: CreditCard },
+    { value: 'bank_transfer', label: t('paymentModal.transfer'), icon: Building2 },
+  ]
   const { currency } = useCurrency()
   const [method, setMethod] = useState<PaymentMethod>('cash')
   const [amount, setAmount] = useState('')
@@ -140,7 +143,7 @@ export function PaymentModal({
       <div className="bg-pp-surface rounded shadow-xl w-full max-w-md mx-4 max-h-[90dvh] overflow-hidden flex flex-col">
         {/* Header */}
         <div className="flex items-center justify-between p-4 border-b border-pp-border">
-          <h2 className="text-lg font-semibold">{title}</h2>
+          <h2 className="text-lg font-semibold">{title ?? recordPayment}</h2>
           <button
             onClick={onClose}
             className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1 hover:bg-pp-surface-2 rounded"
@@ -155,17 +158,17 @@ export function PaymentModal({
           <div className="bg-pp-surface-2 rounded p-3">
             {description && (
               <div className="flex justify-between text-sm mb-1">
-                <span>Description:</span>
+                <span>{t('paymentModal.description')}</span>
                 <span className="font-medium">{description}</span>
               </div>
             )}
             <div className="flex justify-between text-lg font-bold">
-              <span>{paidAmount > 0 ? 'Balance Due:' : 'Total:'}</span>
+              <span>{paidAmount > 0 ? t('paymentModal.balanceDue') : t('paymentModal.total')}</span>
               <span>{displayMoney(remainingBalance, currency)}</span>
             </div>
             {paidAmount > 0 && (
               <div className="flex justify-between text-sm text-pp-fg-muted">
-                <span>Previously paid:</span>
+                <span>{t('paymentModal.previouslyPaid')}</span>
                 <span>{displayMoney(paidAmount, currency)}</span>
               </div>
             )}
@@ -176,7 +179,7 @@ export function PaymentModal({
             <div>
               <div className="flex items-center gap-2 text-sm font-medium text-pp-fg-soft mb-2">
                 <Clock size={14} />
-                Payment History
+                {t('paymentModal.history')}
               </div>
               <div className="space-y-2 max-h-32 overflow-y-auto">
                 {payments.map((payment) => {
@@ -197,7 +200,7 @@ export function PaymentModal({
                         <div>
                           <div className={`text-sm font-medium ${payment.voided ? 'line-through' : ''}`}>
                             {displayMoney(amt, currency)}
-                            {payment.voided && <span className="ms-2 text-pp-danger text-xs">(Voided)</span>}
+                            {payment.voided && <span className="ms-2 text-pp-danger text-xs">{t('paymentModal.voided')}</span>}
                           </div>
                           <div className="text-xs text-pp-fg-muted">
                             {formatDate(payment.createdAt)}
@@ -209,7 +212,7 @@ export function PaymentModal({
                         <button
                           onClick={() => onVoidPayment(payment.id)}
                           className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1 text-pp-danger hover:bg-pp-danger-soft rounded"
-                          title="Void payment"
+                          title={t('paymentModal.void')}
                         >
                           <Trash2 size={14} />
                         </button>
@@ -227,7 +230,7 @@ export function PaymentModal({
               <div className="flex justify-between items-center">
                 <div>
                   <div className="text-sm font-medium text-pp-success">
-                    Customer Credit Available
+                    {t('paymentModal.creditAvailable')}
                   </div>
                   <div className="text-lg font-bold text-pp-success">
                     {displayMoney(customerCredit, currency)}
@@ -238,13 +241,13 @@ export function PaymentModal({
                   onClick={handleUseCredit}
                   className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center px-3 py-1 text-xs bg-pp-success text-pp-primary-fg rounded hover:brightness-95"
                 >
-                  Use Credit
+                  {t('paymentModal.useCredit')}
                 </button>
               </div>
               {effectiveCredit > 0 && (
                 <div className="mt-2">
                   <label className="block text-sm font-medium mb-1 text-pp-success">
-                    Credit to Use
+                    {t('paymentModal.creditToUse')}
                   </label>
                   <input
                     type="number"
@@ -263,7 +266,7 @@ export function PaymentModal({
           {/* Payment Method */}
           <div>
             <label className="block text-sm font-medium mb-1">
-              Payment Method
+              {t('paymentModal.method')}
             </label>
             <div className="grid grid-cols-3 gap-2">
               {paymentMethods.map(({ value, label, icon: Icon }) => (
@@ -287,7 +290,7 @@ export function PaymentModal({
           {/* Amount */}
           <div>
             <label className="block text-sm font-medium mb-1">
-              Amount
+              {t('paymentModal.amount')}
             </label>
             <input
               type="number"
@@ -303,13 +306,13 @@ export function PaymentModal({
           {method !== 'cash' && (
             <div>
               <label className="block text-sm font-medium mb-1">
-                Reference {method === 'card' ? '(Transaction ID)' : '(Transfer Ref)'}
+                {method === 'card' ? t('paymentModal.cardReference') : t('paymentModal.transferReference')}
               </label>
               <input
                 type="text"
                 value={reference}
                 onChange={(e) => setReference(e.target.value)}
-                placeholder={method === 'card' ? 'Card approval code...' : 'Bank reference...'}
+                placeholder={method === 'card' ? t('paymentModal.cardPlaceholder') : t('paymentModal.transferPlaceholder')}
                 className="w-full px-3 py-2 border border-pp-border-strong rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
               />
             </div>
@@ -319,7 +322,7 @@ export function PaymentModal({
           {method === 'cash' && allowOverpayment && overpayment > 0 && (
             <div className="bg-pp-warning-soft border border-pp-warning rounded p-3">
               <p className="text-pp-warning text-sm font-medium mb-2">
-                Overpayment: {displayMoney(overpayment, currency)}
+                {t('paymentModal.overpayment')} {displayMoney(overpayment, currency)}
               </p>
               <div className="flex gap-3">
                 <label className="flex items-center gap-2 cursor-pointer">
@@ -328,7 +331,7 @@ export function PaymentModal({
                     checked={overpaymentAction === 'return'}
                     onChange={() => setOverpaymentAction('return')}
                   />
-                  <span className="text-sm">Return as change</span>
+                  <span className="text-sm">{t('paymentModal.returnChange')}</span>
                 </label>
                 {showCreditOptions && (
                   <label className="flex items-center gap-2 cursor-pointer">
@@ -337,7 +340,7 @@ export function PaymentModal({
                       checked={overpaymentAction === 'credit'}
                       onChange={() => setOverpaymentAction('credit')}
                     />
-                    <span className="text-sm">Add to credit</span>
+                    <span className="text-sm">{t('paymentModal.addCredit')}</span>
                   </label>
                 )}
               </div>
@@ -347,23 +350,23 @@ export function PaymentModal({
           {/* Payment Summary */}
           <div className="bg-pp-surface-2 rounded p-3 space-y-1">
             <div className="flex justify-between text-sm">
-              <span>Payment:</span>
+              <span>{t('paymentModal.payment')}</span>
               <span>{displayMoney(effectivePayment, currency)}</span>
             </div>
             {effectiveCredit > 0 && (
               <div className="flex justify-between text-sm text-pp-success">
-                <span>Credit Used:</span>
+                <span>{t('paymentModal.creditUsed')}</span>
                 <span>-{displayMoney(effectiveCredit, currency)}</span>
               </div>
             )}
             {overpayment > 0 && (
               <div className="flex justify-between text-sm text-pp-warning">
-                <span>Change:</span>
+                <span>{t('paymentModal.change')}</span>
                 <span>{displayMoney(overpayment, currency)}</span>
               </div>
             )}
             <div className="flex justify-between font-bold pt-1 border-t border-pp-border">
-              <span>{balanceDue > 0 ? 'Remaining Balance:' : 'Fully Paid'}</span>
+              <span>{balanceDue > 0 ? t('paymentModal.remaining') : t('paymentModal.fullyPaid')}</span>
               <span className={balanceDue > 0 ? 'text-pp-danger' : 'text-pp-success'}>
                 {balanceDue > 0 ? displayMoney(balanceDue, currency) : displayMoney(totalPayment, currency)}
               </span>
@@ -377,14 +380,14 @@ export function PaymentModal({
             onClick={onClose}
             className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center px-4 py-2 border border-pp-border rounded hover:bg-pp-surface-2"
           >
-            Cancel
+            {t('paymentModal.cancel')}
           </button>
           <button
             onClick={handleSubmit}
             disabled={processing || (paymentAmount <= 0 && effectiveCredit <= 0)}
             className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center px-4 py-2 bg-pp-success text-pp-primary-fg rounded hover:brightness-95 disabled:opacity-50"
           >
-            {processing ? 'Processing...' : submitText}
+            {processing ? t('paymentModal.processing') : (submitText ?? recordPayment)}
           </button>
         </div>
       </div>

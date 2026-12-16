@@ -1,5 +1,6 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import { useState } from 'react'
 import { Gift, Star, ChevronDown, ChevronUp } from 'lucide-react'
 import type { SetupWizardData } from '@/lib/setup/create-seed-data'
@@ -16,10 +17,10 @@ interface StepLoyaltyProps {
 }
 
 const DEFAULT_TIERS = [
-  { name: 'Bronze', minPoints: 0, earnRate: 1.0, redeemRate: 1.0 },
-  { name: 'Silver', minPoints: 500, earnRate: 1.25, redeemRate: 1.1 },
-  { name: 'Gold', minPoints: 2000, earnRate: 1.5, redeemRate: 1.25 },
-  { name: 'Platinum', minPoints: 5000, earnRate: 2.0, redeemRate: 1.5 },
+  { name: 'Bronze', label: 'stepLoyalty.bronze' as const, minPoints: 0, earnRate: 1.0, redeemRate: 1.0 },
+  { name: 'Silver', label: 'stepLoyalty.silver' as const, minPoints: 500, earnRate: 1.25, redeemRate: 1.1 },
+  { name: 'Gold', label: 'stepLoyalty.gold' as const, minPoints: 2000, earnRate: 1.5, redeemRate: 1.25 },
+  { name: 'Platinum', label: 'stepLoyalty.platinum' as const, minPoints: 5000, earnRate: 2.0, redeemRate: 1.5 },
 ]
 
 const TIER_COLORS: Record<string, string> = {
@@ -30,10 +31,11 @@ const TIER_COLORS: Record<string, string> = {
 }
 
 export function StepLoyalty({ data, companyName, currency, onChange, onNext, onBack }: StepLoyaltyProps) {
+  const t = useTranslations('onboarding')
   const enabled = data.enableLoyalty || false
   const [showTiers, setShowTiers] = useState(false)
 
-  const programName = data.loyaltyProgramName || `${companyName || 'My Business'} Rewards`
+  const programName = data.loyaltyProgramName || t('stepLoyalty.defaultName', { name: companyName || t('stepLoyalty.businessFallback') })
   const collectionFactor = data.loyaltyCollectionFactor ?? 1
   const conversionFactor = data.loyaltyConversionFactor ?? 0.01
   const minRedemption = data.loyaltyMinRedemption ?? 100
@@ -47,10 +49,10 @@ export function StepLoyalty({ data, companyName, currency, onChange, onNext, onB
         <div className="mb-6">
           <h2 className="text-xl font-bold text-pp-fg flex items-center gap-2">
             <Gift size={24} className="text-pp-primary" />
-            Loyalty Program
+            {t('stepLoyalty.title')}
           </h2>
           <p className="text-pp-fg-muted mt-1">
-            Reward your customers with points on every purchase. This step is optional.
+            {t('stepLoyalty.description')}
           </p>
         </div>
 
@@ -62,9 +64,9 @@ export function StepLoyalty({ data, companyName, currency, onChange, onNext, onB
             className="w-5 h-5 rounded border-pp-border text-pp-primary focus:ring-pp-ring"
           />
           <div>
-            <p className="font-medium text-pp-fg">Enable Loyalty Program</p>
+            <p className="font-medium text-pp-fg">{t('stepLoyalty.enable')}</p>
             <p className="text-sm text-pp-fg-muted">
-              Customers earn points on purchases and redeem them for discounts
+              {t('stepLoyalty.enableHint')}
             </p>
           </div>
         </label>
@@ -77,13 +79,13 @@ export function StepLoyalty({ data, companyName, currency, onChange, onNext, onB
             {/* Program Name */}
             <div>
               <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                Program Name
+                {t('stepLoyalty.programName')}
               </label>
               <Input
                 type="text"
                 value={programName}
                 onChange={(e) => onChange({ loyaltyProgramName: e.target.value })}
-                placeholder="e.g. My Store Rewards"
+                placeholder={t('stepLoyalty.nameExample')}
               />
             </div>
 
@@ -91,7 +93,7 @@ export function StepLoyalty({ data, companyName, currency, onChange, onNext, onB
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
                 <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                  Points per {currency} spent
+                  {t('stepLoyalty.pointsPerAmount', { currency })}
                 </label>
                 <Input
                   type="number"
@@ -100,12 +102,12 @@ export function StepLoyalty({ data, companyName, currency, onChange, onNext, onB
                   min="0.01"
                   step="0.1"
                 />
-                <p className="text-xs text-pp-fg-muted mt-1">e.g. 1 = one point per {currency}</p>
+                <p className="text-xs text-pp-fg-muted mt-1">{t('stepLoyalty.earnExample', { currency })}</p>
               </div>
 
               <div>
                 <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                  {currency} per point redeemed
+                  {t('stepLoyalty.amountPerPoint', { currency })}
                 </label>
                 <Input
                   type="number"
@@ -114,12 +116,12 @@ export function StepLoyalty({ data, companyName, currency, onChange, onNext, onB
                   min="0.001"
                   step="0.01"
                 />
-                <p className="text-xs text-pp-fg-muted mt-1">e.g. 0.01 = 100 pts = 1 {currency}</p>
+                <p className="text-xs text-pp-fg-muted mt-1">{t('stepLoyalty.redeemExample', { currency })}</p>
               </div>
 
               <div>
                 <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                  Min. points to redeem
+                  {t('stepLoyalty.minPoints')}
                 </label>
                 <Input
                   type="number"
@@ -140,7 +142,7 @@ export function StepLoyalty({ data, companyName, currency, onChange, onNext, onB
                   onChange={(e) => onChange({ loyaltyExpire: e.target.checked })}
                   className="w-4 h-4 rounded border-pp-border text-pp-primary focus:ring-pp-ring"
                 />
-                <span className="text-sm font-medium text-pp-fg-soft">Points expire after</span>
+                <span className="text-sm font-medium text-pp-fg-soft">{t('stepLoyalty.expiration')}</span>
               </label>
               {pointsExpire && (
                 <div className="flex items-center gap-2">
@@ -152,7 +154,7 @@ export function StepLoyalty({ data, companyName, currency, onChange, onNext, onB
                     max="3650"
                     className="w-24"
                   />
-                  <span className="text-sm text-pp-fg-muted">days</span>
+                  <span className="text-sm text-pp-fg-muted">{t('stepLoyalty.days')}</span>
                 </div>
               )}
             </div>
@@ -166,7 +168,7 @@ export function StepLoyalty({ data, companyName, currency, onChange, onNext, onB
               className="min-h-[44px] xl:min-h-0 flex items-center gap-2 text-sm font-medium text-pp-fg-soft hover:text-pp-primary transition-colors mb-4"
             >
               <Star size={18} className="text-pp-primary" />
-              Loyalty Tiers (Pre-configured)
+              {t('stepLoyalty.tiers')}
               {showTiers ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
             </button>
 
@@ -177,11 +179,11 @@ export function StepLoyalty({ data, companyName, currency, onChange, onNext, onB
                     key={tier.name}
                     className={`p-3 rounded border ${TIER_COLORS[tier.name] || 'border-pp-border'}`}
                   >
-                    <p className="font-semibold text-sm mb-2">{tier.name}</p>
+                    <p className="font-semibold text-sm mb-2">{t(tier.label)}</p>
                     <div className="space-y-1 text-xs">
-                      <p>{tier.minPoints}+ points</p>
-                      <p>{tier.earnRate}x earn rate</p>
-                      <p>{tier.redeemRate}x redeem rate</p>
+                      <p>{t('stepLoyalty.tierMinimum', { points: tier.minPoints })}</p>
+                      <p>{t('stepLoyalty.tierEarnRate', { rate: tier.earnRate })}</p>
+                      <p>{t('stepLoyalty.tierRedeemRate', { rate: tier.redeemRate })}</p>
                     </div>
                   </div>
                 ))}
@@ -190,7 +192,7 @@ export function StepLoyalty({ data, companyName, currency, onChange, onNext, onB
 
             {!showTiers && (
               <p className="text-xs text-pp-fg-muted">
-                Bronze, Silver, Gold, and Platinum tiers will be created with default earn/redeem multipliers.
+                {t('stepLoyalty.tiersHint')}
               </p>
             )}
           </div>
@@ -205,14 +207,14 @@ export function StepLoyalty({ data, companyName, currency, onChange, onNext, onB
           onClick={onBack}
           className="h-auto min-h-[44px] xl:min-h-0 px-6 py-2.5 font-medium"
         >
-          Back
+          {t('wizard.back')}
         </Button>
         <Button
           type="button"
           onClick={onNext}
           className="h-auto min-h-[44px] xl:min-h-0 px-6 py-2.5 font-medium"
         >
-          Continue
+          {t('wizard.continue')}
         </Button>
       </div>
     </div>

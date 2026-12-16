@@ -377,5 +377,13 @@
     "salary_slip": "قسيمة راتب",
     "journal_entry": "قيد يومية",
     "payment_receipt": "إيصال دفع"
+  },
+  "printPreview": {
+    "defaultWatermark": "مسودة"
+  },
+  "letterHeadsPage": {
+    "headerAlt": "رأس الصفحة",
+    "footerAlt": "تذييل الصفحة",
+    "companyFallback": "نشاطي التجاري"
   }
 }

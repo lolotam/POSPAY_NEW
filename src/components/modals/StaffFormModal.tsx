@@ -1,5 +1,6 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import { useState, useEffect, useCallback } from 'react'
 import { Modal } from '@/components/ui/modal'
 import { toast } from '@/components/ui/toast'
@@ -42,6 +43,7 @@ const initialFormData = {
 }
 
 export function StaffFormModal({ isOpen, onClose, onSaved, editUser, currentUserId }: StaffFormModalProps) {
+  const t = useTranslations('staff')
   const company = useCompanyOptional()
   const businessType = company?.businessType
   const [saving, setSaving] = useState(false)
@@ -115,19 +117,19 @@ export function StaffFormModal({ isOpen, onClose, onSaved, editUser, currentUser
     e.preventDefault()
 
     if (!formData.fullName.trim()) {
-      setError('Full name is required')
+      setError(t('staffFormModal.nameRequired'))
       return
     }
     if (!formData.email.trim()) {
-      setError('Email is required')
+      setError(t('staffFormModal.emailRequired'))
       return
     }
     if (!editUser && !formData.password) {
-      setError('Password is required for new users')
+      setError(t('staffFormModal.passwordRequired'))
       return
     }
     if (formData.password && formData.password.length < 8) {
-      setError('Password must be at least 8 characters')
+      setError(t('staffFormModal.passwordTooShort'))
       return
     }
 
@@ -153,7 +155,7 @@ export function StaffFormModal({ isOpen, onClose, onSaved, editUser, currentUser
         })
 
         if (res.status === 409) {
-          setError('User was modified by another user. Please refresh.')
+          setError(t('staffFormModal.conflict'))
           return
         }
 
@@ -165,12 +167,12 @@ export function StaffFormModal({ isOpen, onClose, onSaved, editUser, currentUser
             body: JSON.stringify({ warehouseIds: selectedWarehouseIds }),
           })
 
-          toast.success('Staff member updated')
+          toast.success(t('staffFormModal.updated'))
           onSaved()
           handleClose()
         } else {
           const data = await res.json()
-          setError(data.error || 'Failed to update')
+          setError(data.error || t('staffFormModal.updateFailed'))
         }
       } else {
         const res = await fetch('/api/users', {
@@ -183,16 +185,16 @@ export function StaffFormModal({ isOpen, onClose, onSaved, editUser, currentUser
         })
 
         if (res.ok) {
-          toast.success('Staff member created')
+          toast.success(t('staffFormModal.created'))
           onSaved()
           handleClose()
         } else {
           const data = await res.json()
-          setError(data.error || 'Failed to create')
+          setError(data.error || t('staffFormModal.createFailed'))
         }
       }
     } catch {
-      setError('Error saving staff member')
+      setError(t('staffFormModal.saveFailed'))
     } finally {
       setSaving(false)
     }
@@ -204,7 +206,7 @@ export function StaffFormModal({ isOpen, onClose, onSaved, editUser, currentUser
     <Modal
       isOpen={isOpen}
       onClose={handleClose}
-      title={editUser ? 'Edit Staff Member' : 'Add Staff Member'}
+      title={editUser ? t('staffFormModal.editTitle') : t('staffFormModal.addTitle')}
       size="lg"
     >
       <form onSubmit={handleSubmit} className="space-y-4">
@@ -216,7 +218,7 @@ export function StaffFormModal({ isOpen, onClose, onSaved, editUser, currentUser
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <label className="block text-sm font-medium mb-1">Full Name *</label>
+            <label className="block text-sm font-medium mb-1">{t('staffFormModal.fullName')}</label>
             <input
               type="text"
               value={formData.fullName}
@@ -226,7 +228,7 @@ export function StaffFormModal({ isOpen, onClose, onSaved, editUser, currentUser
             />
           </div>
           <div>
-            <label className="block text-sm font-medium mb-1">Email *</label>
+            <label className="block text-sm font-medium mb-1">{t('staffFormModal.email')}</label>
             <input
               type="email"
               value={formData.email}
@@ -237,7 +239,7 @@ export function StaffFormModal({ isOpen, onClose, onSaved, editUser, currentUser
           </div>
           <div>
             <label className="block text-sm font-medium mb-1">
-              Password {editUser ? '(leave blank to keep current)' : '*'}
+              {t('staffFormModal.password')} {editUser ? t('staffFormModal.passwordEditHint') : '*'}
             </label>
             <input
               type="password"
@@ -246,37 +248,37 @@ export function StaffFormModal({ isOpen, onClose, onSaved, editUser, currentUser
               className="w-full px-3 py-2 border border-pp-border-strong rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
               minLength={8}
               required={!editUser}
-              placeholder={editUser ? 'Leave blank to keep current' : ''}
+              placeholder={editUser ? t('staffFormModal.passwordPlaceholder') : ''}
             />
-            <p className="text-xs text-pp-fg-muted mt-1">Minimum 8 characters</p>
+            <p className="text-xs text-pp-fg-muted mt-1">{t('staffFormModal.passwordMinimum')}</p>
           </div>
           <div>
-            <label className="block text-sm font-medium mb-1">Role *</label>
+            <label className="block text-sm font-medium mb-1">{t('staffFormModal.role')}</label>
             <select
               value={formData.role}
               onChange={(e) => setFormData({ ...formData, role: e.target.value as typeof formData.role })}
               className="w-full px-3 py-2 border border-pp-border-strong rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
               disabled={isOwnAccount}
             >
-              <option value="owner">Owner</option>
-              <option value="manager">Manager</option>
-              <option value="cashier">Cashier</option>
-              {businessType === 'auto_service' && <option value="technician">Technician</option>}
-              {businessType === 'restaurant' && <option value="chef">Chef</option>}
-              {businessType === 'restaurant' && <option value="waiter">Waiter</option>}
-              {!businessType && <option value="technician">Technician</option>}
-              <option value="system_manager">System Manager</option>
-              <option value="accounts_manager">Accounts Manager</option>
-              <option value="sales_manager">Sales Manager</option>
-              <option value="purchase_manager">Purchase Manager</option>
-              <option value="hr_manager">HR Manager</option>
-              <option value="stock_manager">Stock Manager</option>
-              <option value="pos_user">POS User</option>
-              <option value="report_user">Report User</option>
-              <option value="dealer_sales">Dealer Sales</option>
+              <option value="owner">{t('staffFormModal.owner')}</option>
+              <option value="manager">{t('staffFormModal.manager')}</option>
+              <option value="cashier">{t('staffFormModal.cashier')}</option>
+              {businessType === 'auto_service' && <option value="technician">{t('staffFormModal.technician')}</option>}
+              {businessType === 'restaurant' && <option value="chef">{t('staffFormModal.chef')}</option>}
+              {businessType === 'restaurant' && <option value="waiter">{t('staffFormModal.waiter')}</option>}
+              {!businessType && <option value="technician">{t('staffFormModal.technician')}</option>}
+              <option value="system_manager">{t('staffFormModal.systemManager')}</option>
+              <option value="accounts_manager">{t('staffFormModal.accountsManager')}</option>
+              <option value="sales_manager">{t('staffFormModal.salesManager')}</option>
+              <option value="purchase_manager">{t('staffFormModal.purchaseManager')}</option>
+              <option value="hr_manager">{t('staffFormModal.hrManager')}</option>
+              <option value="stock_manager">{t('staffFormModal.stockManager')}</option>
+              <option value="pos_user">{t('staffFormModal.posUser')}</option>
+              <option value="report_user">{t('staffFormModal.reportUser')}</option>
+              <option value="dealer_sales">{t('staffFormModal.dealerSales')}</option>
             </select>
             {isOwnAccount && (
-              <p className="text-xs text-pp-warning mt-1">You cannot change your own role</p>
+              <p className="text-xs text-pp-warning mt-1">{t('staffFormModal.ownRole')}</p>
             )}
           </div>
         </div>
@@ -286,16 +288,16 @@ export function StaffFormModal({ isOpen, onClose, onSaved, editUser, currentUser
           <div>
             <label className="block text-sm font-medium mb-1">
               <Warehouse size={14} className="inline me-1" />
-              Warehouse Access
+              {t('staffFormModal.warehouseAccess')}
             </label>
             {formData.role === 'owner' ? (
               <div className="bg-pp-accent-soft border border-pp-accent rounded p-3">
                 <div className="flex items-center gap-2 text-pp-accent-soft-fg">
                   <Check size={16} />
-                  <span className="font-medium">Full Access</span>
+                  <span className="font-medium">{t('staffFormModal.fullAccess')}</span>
                 </div>
                 <p className="text-xs text-pp-accent-soft-fg mt-1">
-                  Owners automatically have access to all warehouses
+                  {t('staffFormModal.ownerAccess')}
                 </p>
               </div>
             ) : loadingWarehouses ? (
@@ -321,14 +323,14 @@ export function StaffFormModal({ isOpen, onClose, onSaved, editUser, currentUser
                       <span className="text-xs text-pp-fg-muted">{warehouse.code}</span>
                       {warehouse.isDefault && (
                         <span className="text-xs bg-pp-info-soft text-pp-info px-1.5 py-0.5 rounded">
-                          Default
+                          {t('staffFormModal.defaultWarehouse')}
                         </span>
                       )}
                     </label>
                   ))}
                 </div>
                 <p className="text-xs text-pp-fg-muted mt-1">
-                  Select which warehouses this user can access
+                  {t('staffFormModal.selectWarehouses')}
                 </p>
               </>
             )}
@@ -341,7 +343,7 @@ export function StaffFormModal({ isOpen, onClose, onSaved, editUser, currentUser
             onClick={handleClose}
             className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center px-4 py-2 border border-pp-border rounded hover:bg-pp-surface-2"
           >
-            Cancel
+            {t('staffFormModal.cancel')}
           </button>
           <button
             type="submit"
@@ -349,7 +351,7 @@ export function StaffFormModal({ isOpen, onClose, onSaved, editUser, currentUser
             className="min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
           >
             {saving && <Loader2 size={16} className="animate-spin" />}
-            {editUser ? 'Update' : 'Create'}
+            {editUser ? t('staffFormModal.update') : t('staffFormModal.create')}
           </button>
         </div>
       </form>

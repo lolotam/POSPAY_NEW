@@ -181,12 +181,12 @@ export function StepReview({ data, companyInfo }: StepReviewProps) {
       key: 'fiscal',
       title: t('review.sections.fiscal'),
       icon: <Calendar size={18} />,
-      summary: `${data.fiscalYearName || 'FY'} • ${data.fiscalYearStart ? new Date(data.fiscalYearStart).toLocaleDateString() : t('review.company.notSet')} to ${data.fiscalYearEnd ? new Date(data.fiscalYearEnd).toLocaleDateString() : t('review.company.notSet')}`,
+      summary: t('stepReview.fiscalSummary', { name: data.fiscalYearName || t('stepFiscalYear.title'), start: data.fiscalYearStart ? new Date(data.fiscalYearStart).toLocaleDateString() : t('review.company.notSet'), end: data.fiscalYearEnd ? new Date(data.fiscalYearEnd).toLocaleDateString() : t('review.company.notSet') }),
       details: data.fiscalYearStart && data.fiscalYearEnd ? (
         <div className="space-y-2 text-sm">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 sm:gap-2">
             <div className="text-pp-fg-muted">{t('review.fiscal.name')}:</div>
-            <div className="font-medium">{data.fiscalYearName || `FY ${new Date(data.fiscalYearStart).getFullYear()}`}</div>
+            <div className="font-medium">{data.fiscalYearName || t('stepReview.fiscalYearName', { year: new Date(data.fiscalYearStart).getFullYear() })}</div>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 sm:gap-2">
             <div className="text-pp-fg-muted">{t('review.fiscal.startDate')}:</div>

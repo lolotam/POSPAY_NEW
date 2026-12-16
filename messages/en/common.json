@@ -105,5 +105,27 @@
     "improved": "Bug report improved by AI",
     "submitted": "Bug report submitted successfully",
     "submitFailed": "Failed to submit bug report"
+  },
+  "errorCaptureProvider": {
+    "title": "Something went wrong",
+    "unexpected": "An unexpected error occurred",
+    "retry": "Try Again",
+    "reload": "Reload Page"
+  },
+  "contactModal": {
+    "emailBody": "Name: {name}\nEmail: {email}\nPhone: {phone}\n\n{message}",
+    "emailSubject": "Enterprise Plan Inquiry",
+    "title": "Let's Talk",
+    "intro": "Get in touch to discuss Enterprise solutions tailored for your business.",
+    "callUs": "Call Us",
+    "chat": "Chat with us",
+    "messagePrompt": "Or send us a message",
+    "name": "Your name",
+    "email": "Email address",
+    "phone": "Phone number",
+    "message": "Tell us about your business needs...",
+    "sent": "Message sent!",
+    "sending": "Sending...",
+    "send": "Send Message"
   }
 }

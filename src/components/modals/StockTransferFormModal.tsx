@@ -1,5 +1,6 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import { useState, useEffect } from 'react'
 import { useRouter, useParams } from 'next/navigation'
 import { Modal } from '@/components/ui/modal'
@@ -32,6 +33,7 @@ export function StockTransferFormModal({
   onSaved,
   editTransfer,
 }: StockTransferFormModalProps) {
+  const t = useTranslations('inventory')
   const router = useRouter()
   const params = useParams()
   const slug = params?.slug as string
@@ -78,15 +80,15 @@ export function StockTransferFormModal({
   async function handleSubmit(requestApproval: boolean = false) {
     // Validate
     if (!formData.fromWarehouseId) {
-      setError('Please select a source warehouse')
+      setError(t('stockTransferFormModal.sourceRequired'))
       return
     }
     if (!formData.toWarehouseId) {
-      setError('Please select a destination warehouse')
+      setError(t('stockTransferFormModal.destinationRequired'))
       return
     }
     if (formData.fromWarehouseId === formData.toWarehouseId) {
-      setError('Source and destination warehouses must be different')
+      setError(t('stockTransferFormModal.differentWarehousesNoPeriod'))
       return
     }
 
@@ -112,9 +114,9 @@ export function StockTransferFormModal({
       if (!res.ok) {
         const data = await res.json()
         if (res.status === 409 && data.code === 'CONFLICT') {
-          setError('This transfer was modified by another user. Please close and reopen.')
+          setError(t('stockTransferFormModal.conflict'))
         } else {
-          setError(data.error || `Failed to ${isEditMode ? 'update' : 'create'} transfer`)
+          setError(data.error || (isEditMode ? t('stockTransferFormModal.updateFailed') : t('stockTransferFormModal.createFailed')))
         }
         setSaving(false)
         return
@@ -123,16 +125,16 @@ export function StockTransferFormModal({
       const transfer = await res.json()
 
       if (isEditMode) {
-        toast.success(`Transfer ${transfer.transferNo} updated!`)
+        toast.success(t('stockTransferFormModal.updated', { number: transfer.transferNo }))
         onSaved?.(transfer)
         onClose()
       } else {
         // If requesting approval (skip for now since we need items)
         if (requestApproval) {
-          toast.info('Add items on the next page before requesting approval')
+          toast.info(t('stockTransferFormModal.addItemsFirst'))
         }
 
-        toast.success(`Transfer ${transfer.transferNo} created! Add items to complete.`)
+        toast.success(t('stockTransferFormModal.created', { number: transfer.transferNo }))
         onSaved?.(transfer)
         onClose()
 
@@ -141,7 +143,7 @@ export function StockTransferFormModal({
       }
     } catch (err) {
       console.error('Error creating transfer:', err)
-      setError('Failed to create transfer')
+      setError(t('stockTransferFormModal.createFailed'))
     } finally {
       setSaving(false)
     }
@@ -161,7 +163,11 @@ export function StockTransferFormModal({
     <Modal
       isOpen={isOpen}
       onClose={handleClose}
-      title={isEditMode ? `${isViewOnly ? 'View' : 'Edit'} Transfer ${editTransfer?.transferNo}` : 'New Stock Transfer'}
+      title={isEditMode
+        ? (isViewOnly
+          ? t('stockTransferFormModal.viewTitle', { number: editTransfer?.transferNo ?? '' })
+          : t('stockTransferFormModal.editTitle', { number: editTransfer?.transferNo ?? '' }))
+        : t('stockTransferFormModal.newTitle')}
       size="md"
     >
       <div className="space-y-6">
@@ -176,12 +182,12 @@ export function StockTransferFormModal({
         <div className="flex items-center justify-center gap-4 py-4 bg-pp-surface-2 rounded">
           <div className="text-center">
             <Warehouse size={32} className="mx-auto text-pp-primary mb-2" />
-            <span className="text-sm text-pp-fg-soft">Source</span>
+            <span className="text-sm text-pp-fg-soft">{t('stockTransferFormModal.source')}</span>
           </div>
           <ArrowRight size={24} className="text-pp-fg-muted rtl:-scale-x-100" />
           <div className="text-center">
             <Warehouse size={32} className="mx-auto text-pp-success mb-2" />
-            <span className="text-sm text-pp-fg-soft">Destination</span>
+            <span className="text-sm text-pp-fg-soft">{t('stockTransferFormModal.destination')}</span>
           </div>
         </div>
 
@@ -190,26 +196,26 @@ export function StockTransferFormModal({
           <div>
             <label className="block text-sm font-medium mb-2">
               <Warehouse size={14} className="inline me-1 text-pp-primary" />
-              From Warehouse {!isViewOnly && <span className="text-pp-danger">*</span>}
+              {t('stockTransferFormModal.fromWarehouse')} {!isViewOnly && <span className="text-pp-danger">*</span>}
             </label>
             <WarehouseSelector
               value={formData.fromWarehouseId}
               onChange={(id) => setFormData(prev => ({ ...prev, fromWarehouseId: id }))}
               required
-              placeholder="Select source warehouse"
+              placeholder={t('stockTransferFormModal.sourcePlaceholder')}
               disabled={isViewOnly}
             />
           </div>
           <div>
             <label className="block text-sm font-medium mb-2">
               <Warehouse size={14} className="inline me-1 text-pp-success" />
-              To Warehouse {!isViewOnly && <span className="text-pp-danger">*</span>}
+              {t('stockTransferFormModal.toWarehouse')} {!isViewOnly && <span className="text-pp-danger">*</span>}
             </label>
             <WarehouseSelector
               value={formData.toWarehouseId}
               onChange={(id) => setFormData(prev => ({ ...prev, toWarehouseId: id }))}
               required
-              placeholder="Select destination warehouse"
+              placeholder={t('stockTransferFormModal.destinationPlaceholder')}
               disabled={isViewOnly}
               // Station 1.9b, OD-7: the destination of a transfer may sit in
               // another branch, so this picker asks for the names of the
@@ -223,21 +229,21 @@ export function StockTransferFormModal({
         {sameWarehouse && (
           <div className="p-3 bg-pp-warning-soft border border-pp-warning rounded text-sm text-pp-warning flex items-start gap-2">
             <AlertTriangle size={16} className="mt-0.5 flex-shrink-0" />
-            <span>Source and destination warehouses must be different.</span>
+            <span>{t('stockTransferFormModal.differentWarehouses')}</span>
           </div>
         )}
 
         {/* Notes */}
         <div>
           <label className="block text-sm font-medium mb-2">
-            Notes
+            {t('stockTransferDetailModal.notes')}
           </label>
           <textarea
             value={formData.notes}
             onChange={(e) => setFormData(prev => ({ ...prev, notes: e.target.value }))}
             rows={3}
             className="w-full px-3 py-2 border rounded focus:ring-2 focus:ring-pp-ring disabled:bg-pp-surface-2 disabled:cursor-not-allowed"
-            placeholder="Reason for transfer, special instructions, etc..."
+            placeholder={t('stockTransferFormModal.notesPlaceholder')}
             disabled={isViewOnly}
           />
         </div>
@@ -246,7 +252,7 @@ export function StockTransferFormModal({
         {!isEditMode && (
           <div className="p-3 bg-pp-info-soft border border-pp-primary rounded">
             <p className="text-sm text-pp-primary">
-              After creating the transfer, you will be redirected to add items and their quantities.
+              {t('stockTransferFormModal.nextStep')}
             </p>
           </div>
         )}
@@ -259,7 +265,7 @@ export function StockTransferFormModal({
               onClick={handleClose}
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-fg text-pp-primary-fg rounded hover:bg-pp-fg active:bg-pp-fg"
             >
-              Close
+              {t('stockTransferFormModal.close')}
             </Button>
           ) : (
             <>
@@ -270,7 +276,7 @@ export function StockTransferFormModal({
                 disabled={saving}
                 className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-surface border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 disabled:opacity-50 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
               >
-                Cancel
+                {t('stockAdjustmentModal.cancel')}
               </Button>
               <Button
                 type="button"
@@ -279,13 +285,13 @@ export function StockTransferFormModal({
                 className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
               >
                 {saving ? (
-                  isEditMode ? 'Updating...' : 'Creating...'
+                  isEditMode ? t('stockTransferFormModal.updating') : t('stockTransferFormModal.creating')
                 ) : isEditMode ? (
-                  'Update'
+                  t('stockTransferFormModal.update')
                 ) : (
                   <>
                     <ArrowRightLeft size={16} />
-                    Create & Add Items
+                    {t('stockTransferFormModal.createAndAdd')}
                   </>
                 )}
               </Button>

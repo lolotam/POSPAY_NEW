@@ -1,5 +1,6 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import { useState, useRef, useCallback, useEffect } from 'react'
 import { Modal, ModalBody, ModalFooter } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
@@ -23,11 +24,13 @@ interface UploadEntry {
 }
 
 const MAX_FILE_SIZE = 100 * 1024 * 1024 // 100MB
+const MAX_FILE_SIZE_LABEL = '100MB'
 
 function uploadFileWithProgress(
   file: File,
   options: { isPrivate: boolean; folderId?: string | null; category?: string; description?: string },
-  onProgress: (percent: number) => void
+  onProgress: (percent: number) => void,
+  messages: { uploadFailed: string; networkError: string },
 ): Promise<{ ok: boolean; error?: string }> {
   return new Promise((resolve) => {
     const xhr = new XMLHttpRequest()
@@ -49,13 +52,13 @@ function uploadFileWithProgress(
       } else {
         try {
           const err = JSON.parse(xhr.responseText)
-          resolve({ ok: false, error: err.error || 'Upload failed' })
+          resolve({ ok: false, error: err.error || messages.uploadFailed })
         } catch {
-          resolve({ ok: false, error: 'Upload failed' })
+          resolve({ ok: false, error: messages.uploadFailed })
         }
       }
     }
-    xhr.onerror = () => resolve({ ok: false, error: 'Network error' })
+    xhr.onerror = () => resolve({ ok: false, error: messages.networkError })
     xhr.open('POST', '/api/files')
     xhr.send(formData)
   })
@@ -78,6 +81,7 @@ function formatDuration(seconds: number): string {
 }
 
 export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileUploadModalProps) {
+  const t = useTranslations('workspace')
   const [uploadQueue, setUploadQueue] = useState<UploadEntry[]>([])
   const [isPrivate, setIsPrivate] = useState(false)
   const [category, setCategory] = useState('')
@@ -109,11 +113,11 @@ export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileU
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen])
 
-  function handleFiles(fileList: FileList) {
+  const handleFiles = useCallback((fileList: FileList) => {
     const newEntries: UploadEntry[] = []
     for (const file of Array.from(fileList)) {
       if (file.size > MAX_FILE_SIZE) {
-        toast.error(`${file.name} exceeds 100MB limit`)
+        toast.error(t('fileUploadModal.fileTooLarge', { name: file.name, limit: MAX_FILE_SIZE_LABEL }))
       } else {
         newEntries.push({ file, progress: 0, status: 'pending' })
       }
@@ -121,7 +125,7 @@ export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileU
     if (newEntries.length > 0) {
       setUploadQueue(prev => [...prev, ...newEntries])
     }
-  }
+  }, [t])
 
   function removeFile(index: number) {
     setUploadQueue(prev => prev.filter((_, i) => i !== index))
@@ -133,7 +137,7 @@ export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileU
     if (e.dataTransfer.files.length > 0) {
       handleFiles(e.dataTransfer.files)
     }
-  }, [])
+  }, [handleFiles])
 
   // --- Webcam functions (desktop) ---
 
@@ -152,11 +156,11 @@ export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileU
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } catch (err: any) {
       if (err.name === 'NotAllowedError') {
-        toast.error('Camera access denied. Please allow camera in browser settings.')
+        toast.error(t('fileUploadModal.cameraDenied'))
       } else if (err.name === 'NotFoundError') {
-        toast.error('No camera found on this device.')
+        toast.error(t('fileUploadModal.cameraMissing'))
       } else {
-        toast.error('Failed to access camera.')
+        toast.error(t('fileUploadModal.cameraFailed'))
       }
     }
   }
@@ -193,7 +197,7 @@ export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileU
       const timestamp = new Date().toISOString().replace(/[:.]/g, '-')
       const file = new window.File([blob], `photo-${timestamp}.jpg`, { type: 'image/jpeg' })
       handleFiles(createFileList([file]))
-      toast.success('Photo captured')
+      toast.success(t('fileUploadModal.photoCaptured'))
     }, 'image/jpeg', 0.92)
   }
 
@@ -241,7 +245,7 @@ export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileU
         setRecordingSize(totalSize)
         // Auto-stop if approaching 100MB
         if (totalSize >= MAX_FILE_SIZE * 0.95) {
-          toast.warning('Approaching 100MB limit, stopping recording...')
+          toast.warning(t('fileUploadModal.recordingLimit', { limit: MAX_FILE_SIZE_LABEL }))
           stopRecording()
         }
       }
@@ -253,10 +257,10 @@ export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileU
       const timestamp = new Date().toISOString().replace(/[:.]/g, '-')
       const file = new window.File([blob], `video-${timestamp}.${ext}`, { type: mimeType })
       if (file.size > MAX_FILE_SIZE) {
-        toast.error('Video exceeds 100MB limit')
+        toast.error(t('fileUploadModal.videoTooLarge', { limit: MAX_FILE_SIZE_LABEL }))
       } else {
         handleFiles(createFileList([file]))
-        toast.success(`Video recorded (${formatSize(file.size)})`)
+        toast.success(t('fileUploadModal.videoRecorded', { size: formatSize(file.size) }))
       }
       chunksRef.current = []
     }
@@ -312,7 +316,11 @@ export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileU
           setUploadQueue(prev => prev.map((entry, idx) =>
             idx === i ? { ...entry, progress: percent } : entry
           ))
-        }
+        },
+        {
+          uploadFailed: t('fileUploadModal.uploadFailed'),
+          networkError: t('fileUploadModal.networkError'),
+        },
       )
 
       setUploadQueue(prev => prev.map((entry, idx) =>
@@ -327,12 +335,12 @@ export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileU
       if (result.ok) {
         successCount++
       } else {
-        toast.error(`Failed: ${uploadQueue[i].file.name}`)
+        toast.error(t('fileUploadModal.namedFailure', { name: uploadQueue[i].file.name }))
       }
     }
 
     if (successCount > 0) {
-      toast.success(`Uploaded ${successCount} file${successCount !== 1 ? 's' : ''}`)
+      toast.success(t('fileUploadModal.uploadedCount', { count: successCount }))
       onUploaded?.()
       if (successCount === uploadQueue.length) {
         handleClose()
@@ -364,7 +372,7 @@ export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileU
   const errorCount = uploadQueue.filter(e => e.status === 'error').length
 
   return (
-    <Modal isOpen={isOpen} onClose={handleClose} title="Upload Files" size="xl">
+    <Modal isOpen={isOpen} onClose={handleClose} title={t('fileUploadModal.title')} size="xl">
       <ModalBody>
         {/* Drop zone */}
         <div
@@ -382,9 +390,9 @@ export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileU
             <Upload size={24} className="text-pp-accent" />
           </div>
           <p className="text-sm font-medium text-pp-fg-soft">
-            Drag & drop files here or click to browse
+            {t('fileUploadModal.dropPrompt')}
           </p>
-          <p className="text-xs text-pp-fg-muted mt-1">Max 100MB per file</p>
+          <p className="text-xs text-pp-fg-muted mt-1">{t('fileUploadModal.maxSize', { limit: MAX_FILE_SIZE_LABEL })}</p>
           <input
             ref={fileInputRef}
             type="file"
@@ -410,7 +418,7 @@ export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileU
                   className="min-h-[44px] xl:min-h-0 flex-1 flex items-center justify-center gap-2 px-3 py-2.5 text-sm font-medium border border-pp-border-strong rounded text-pp-fg-soft bg-pp-surface hover:bg-pp-surface-2 disabled:opacity-50 transition-colors"
                 >
                   <Camera size={16} />
-                  Take Photo
+                  {t('fileUploadModal.takePhoto')}
                 </button>
                 <button
                   type="button"
@@ -419,8 +427,8 @@ export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileU
                   className="min-h-[44px] xl:min-h-0 flex-1 flex items-center justify-center gap-2 px-3 py-2.5 text-sm font-medium border border-pp-border-strong rounded text-pp-fg-soft bg-pp-surface hover:bg-pp-surface-2 disabled:opacity-50 transition-colors"
                 >
                   <Video size={16} />
-                  Record Video
-                  <span className="text-xs text-pp-fg-muted">(max 100MB)</span>
+                  {t('fileUploadModal.recordVideo')}
+                  <span className="text-xs text-pp-fg-muted">{t('fileUploadModal.maxVideoSize', { limit: MAX_FILE_SIZE_LABEL })}</span>
                 </button>
                 {/* Hidden native camera inputs */}
                 <input
@@ -460,7 +468,7 @@ export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileU
                   className="min-h-[44px] xl:min-h-0 flex-1 flex items-center justify-center gap-2 px-3 py-2.5 text-sm font-medium border border-pp-border-strong rounded text-pp-fg-soft bg-pp-surface hover:bg-pp-surface-2 disabled:opacity-50 transition-colors"
                 >
                   <Camera size={16} />
-                  Take Photo
+                  {t('fileUploadModal.takePhoto')}
                 </button>
                 <button
                   type="button"
@@ -473,8 +481,8 @@ export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileU
                   className="min-h-[44px] xl:min-h-0 flex-1 flex items-center justify-center gap-2 px-3 py-2.5 text-sm font-medium border border-pp-border-strong rounded text-pp-fg-soft bg-pp-surface hover:bg-pp-surface-2 disabled:opacity-50 transition-colors"
                 >
                   <Video size={16} />
-                  Record Video
-                  <span className="text-xs text-pp-fg-muted">(max 100MB)</span>
+                  {t('fileUploadModal.recordVideo')}
+                  <span className="text-xs text-pp-fg-muted">{t('fileUploadModal.maxVideoSize', { limit: MAX_FILE_SIZE_LABEL })}</span>
                 </button>
               </>
             )}
@@ -496,8 +504,8 @@ export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileU
               {isRecording && (
                 <div className="absolute top-3 start-3 flex items-center gap-2 bg-pp-surface/90 text-pp-fg border border-pp-border px-3 py-1.5 rounded-full text-xs">
                   <span className="w-2 h-2 bg-pp-danger rounded-full animate-pulse" />
-                  REC {formatDuration(recordingTime)}
-                  <span className="text-pp-fg-muted">({formatSize(recordingSize)} / 100MB)</span>
+                  {t('fileUploadModal.recordingTime', { duration: formatDuration(recordingTime) })}
+                  <span className="text-pp-fg-muted">({formatSize(recordingSize)} / {MAX_FILE_SIZE_LABEL})</span>
                 </div>
               )}
             </div>
@@ -518,7 +526,7 @@ export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileU
                       : 'text-pp-fg-muted hover:bg-pp-surface-3'
                   }`}
                 >
-                  Photo
+                  {t('fileUploadModal.photo')}
                 </button>
                 <button
                   type="button"
@@ -533,7 +541,7 @@ export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileU
                       : 'text-pp-fg-muted hover:bg-pp-surface-3'
                   }`}
                 >
-                  Video
+                  {t('fileUploadModal.video')}
                 </button>
               </div>
 
@@ -545,7 +553,7 @@ export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileU
                     className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-1.5 text-sm font-medium bg-pp-primary text-pp-primary-fg rounded-md hover:bg-pp-primary-hover transition-colors"
                   >
                     <Circle size={14} />
-                    Capture
+                    {t('fileUploadModal.capture')}
                   </button>
                 ) : isRecording ? (
                   <button
@@ -554,7 +562,7 @@ export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileU
                     className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-1.5 text-sm font-medium bg-pp-danger text-pp-primary-fg rounded-md hover:opacity-90 transition-colors"
                   >
                     <Square size={14} />
-                    Stop
+                    {t('fileUploadModal.stop')}
                   </button>
                 ) : (
                   <button
@@ -563,7 +571,7 @@ export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileU
                     className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-1.5 text-sm font-medium bg-pp-danger text-pp-primary-fg rounded-md hover:opacity-90 transition-colors"
                   >
                     <Circle size={14} className="fill-current" />
-                    Record
+                    {t('fileUploadModal.record')}
                   </button>
                 )}
                 <button
@@ -571,7 +579,7 @@ export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileU
                   onClick={stopWebcam}
                   className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm text-pp-fg-soft hover:text-pp-fg transition-colors"
                 >
-                  Close
+                  {t('fileUploadModal.close')}
                 </button>
               </div>
             </div>
@@ -583,12 +591,13 @@ export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileU
           <div>
             <div className="flex items-center justify-between mb-2">
               <span className="text-sm font-medium text-pp-fg-soft">
-                {uploadQueue.length} file{uploadQueue.length !== 1 ? 's' : ''} ({formatSize(totalSize)})
+                {t('fileUploadModal.queueSize', { count: uploadQueue.length, size: formatSize(totalSize) })}
               </span>
               {uploading && (
                 <span className="text-xs text-pp-fg-muted">
-                  {doneCount}/{uploadQueue.length} completed
-                  {errorCount > 0 && ` (${errorCount} failed)`}
+                  {errorCount > 0
+                    ? t('fileUploadModal.completedWithErrors', { done: doneCount, total: uploadQueue.length, failed: errorCount })
+                    : t('fileUploadModal.completed', { done: doneCount, total: uploadQueue.length })}
                 </span>
               )}
             </div>
@@ -653,7 +662,7 @@ export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileU
                         type="button"
                         onClick={(e) => { e.stopPropagation(); removeFile(i) }}
                         className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-0.5 text-pp-fg-muted hover:text-pp-danger transition-colors"
-                        title="Remove"
+                        title={t('fileUploadModal.remove')}
                       >
                         <X size={16} />
                       </button>
@@ -668,12 +677,12 @@ export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileU
         {/* Options */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label className="block text-xs font-medium text-pp-fg-soft mb-1">Category</label>
+            <label className="block text-xs font-medium text-pp-fg-soft mb-1">{t('fileDetailPanel.category')}</label>
             <Input
               type="text"
               value={category}
               onChange={(e) => setCategory(e.target.value)}
-              placeholder="e.g. damage, document"
+              placeholder={t('fileUploadModal.categoryPlaceholder')}
               className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-1.5 text-sm border-pp-border-strong rounded-md bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
               disabled={uploading}
             />
@@ -687,18 +696,18 @@ export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileU
                 className="rounded border-pp-border-strong accent-pp-accent"
                 disabled={uploading}
               />
-              Private file
+              {t('fileUploadModal.privateFile')}
             </label>
           </div>
         </div>
 
         <div>
-          <label className="block text-xs font-medium text-pp-fg-soft mb-1">Description</label>
+          <label className="block text-xs font-medium text-pp-fg-soft mb-1">{t('fileDetailPanel.description')}</label>
           <Input
             type="text"
             value={description}
             onChange={(e) => setDescription(e.target.value)}
-            placeholder="Optional description"
+            placeholder={t('fileUploadModal.descriptionPlaceholder')}
             className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-1.5 text-sm border-pp-border-strong rounded-md bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
             disabled={uploading}
           />
@@ -708,7 +717,7 @@ export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileU
         {uploading && (
           <div>
             <div className="flex items-center justify-between mb-1">
-              <span className="text-xs font-medium text-pp-fg-soft">Overall Progress</span>
+              <span className="text-xs font-medium text-pp-fg-soft">{t('fileUploadModal.overallProgress')}</span>
               <span className="text-xs text-pp-fg-muted">{overallProgress}%</span>
             </div>
             <div className="w-full bg-pp-surface-3 rounded-full h-2">
@@ -729,7 +738,7 @@ export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileU
           disabled={uploading}
           className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-fg bg-pp-surface border-pp-border-strong rounded-md hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg dark:border-pp-border-strong dark:hover:bg-pp-surface-2 disabled:opacity-50"
         >
-          Cancel
+          {t('collectionSidebar.cancel')}
         </Button>
         <Button
           type="button"
@@ -739,8 +748,10 @@ export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileU
         >
           {uploading && <Loader2 size={14} className="animate-spin" />}
           {uploading
-            ? `Uploading... ${overallProgress}%`
-            : `Upload ${uploadQueue.length > 0 ? `(${uploadQueue.length})` : ''}`
+            ? t('fileUploadModal.uploadingProgress', { progress: overallProgress })
+            : uploadQueue.length > 0
+              ? t('fileUploadModal.uploadCount', { count: uploadQueue.length })
+              : t('fileUploadModal.upload')
           }
         </Button>
       </ModalFooter>

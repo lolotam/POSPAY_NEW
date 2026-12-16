@@ -1082,7 +1082,7 @@ export default function SalesOrderDetailPage() {
                               }}
                               className="inline-flex items-center min-h-[44px] xl:min-h-0 text-xs text-pp-primary hover:text-pp-info hover:underline"
                             >
-                              Use {addr.label}
+                              {t('salesOrderDetailPage.useAddress', { address: addr.label })}
                             </button>
                           ))}
                         </div>

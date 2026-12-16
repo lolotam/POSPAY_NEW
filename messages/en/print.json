@@ -377,5 +377,13 @@
     "salary_slip": "Salary Slip",
     "journal_entry": "Journal Entry",
     "payment_receipt": "Payment Receipt"
+  },
+  "printPreview": {
+    "defaultWatermark": "DRAFT"
+  },
+  "letterHeadsPage": {
+    "headerAlt": "Header",
+    "footerAlt": "Footer",
+    "companyFallback": "My Business"
   }
 }

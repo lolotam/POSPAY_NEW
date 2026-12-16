@@ -171,7 +171,7 @@ function LoyaltySettingsPageInner() {
   const examplePoints = Math.floor(1000 * (parseFloat(collectionFactor) || 1) * exampleRate)
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6">
+    <div className="w-full min-w-0 max-w-4xl mx-auto space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <Link
@@ -298,7 +298,7 @@ function LoyaltySettingsPageInner() {
       </div>
 
       {/* Tiers */}
-      <div className="bg-pp-surface rounded border border-pp-border p-4 sm:p-6">
+      <div className="min-w-0 bg-pp-surface rounded border border-pp-border p-4 sm:p-6">
         <h2 className="text-lg font-semibold text-pp-fg mb-4">{t('loyalty.tiers.title')}</h2>
         <div
           role="region"
@@ -306,7 +306,7 @@ function LoyaltySettingsPageInner() {
           tabIndex={0}
           className={hierarchyStyles.tableContainer}
         >
-          <table className="w-full min-w-[720px] border-collapse text-pp-xs sm:text-pp-sm">
+          <table className="w-full min-w-[720px] border-collapse text-[11px] sm:text-pp-sm">
             <caption className="sr-only">{t('loyalty.tiers.tableCaption')}</caption>
             <thead>
               <tr className="border-b border-pp-border bg-pp-surface-2">

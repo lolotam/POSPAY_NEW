@@ -95,5 +95,83 @@
     "billing": "Billing",
     "profile": "Profile",
     "logout": "Logout"
+  },
+  "chatHub": {
+    "questions": {
+      "salesToday": "What were today's total sales?",
+      "lowStock": "Which items are running low on stock?",
+      "topCustomers": "Show me top customers this month",
+      "manageInventory": "Where can I manage my inventory?",
+      "ordersToday": "How many orders today?",
+      "tables": "Show table availability",
+      "reservations": "How do I manage reservations?",
+      "pendingWorkOrders": "How many work orders are pending?",
+      "appointmentsToday": "Show today's appointments",
+      "salesThisWeek": "What were this week's sales?",
+      "createWorkOrder": "Where do I create a work order?",
+      "itemsRunningLow": "Which items are running low?",
+      "bestSellers": "Show top selling items",
+      "reorderDashboard": "Where is the reorder dashboard?",
+      "vehicleCount": "How many vehicles in inventory?",
+      "pendingTestDrives": "Show pending test drives",
+      "salesThisMonth": "What were this month's sales?",
+      "addVehicle": "Where do I add a new vehicle?"
+    },
+    "aiAssistant": "AI Assistant",
+    "beta": "Beta",
+    "askData": "Ask about your data",
+    "clear": "Clear chat",
+    "closeAi": "Close AI assistant",
+    "greeting": "Hi! I'm your AI assistant.",
+    "help": "Ask me about your data, find pages, or get help with tasks.",
+    "thinking": "Thinking...",
+    "askAnything": "Ask anything...",
+    "sendMessage": "Send message",
+    "noResponse": "Sorry, I couldn't process that.",
+    "error": "An error occurred. Please try again."
+  },
+  "messageInput": {
+    "placeholder": "Type a message..."
+  },
+  "newChatModal": {
+    "colors": {
+      "blue": "Blue",
+      "green": "Green",
+      "purple": "Purple",
+      "orange": "Orange",
+      "pink": "Pink",
+      "teal": "Teal",
+      "red": "Red",
+      "indigo": "Indigo"
+    },
+    "title": "New Chat",
+    "direct": "Direct Message",
+    "group": "Group Chat",
+    "groupName": "Group name...",
+    "color": "Color:",
+    "search": "Search staff...",
+    "start": "Start Conversation",
+    "create": "Create Group",
+    "failed": "Failed to create conversation",
+    "remove": "Remove {name}"
+  },
+  "navbar": {
+    "dashboard": "Dashboard",
+    "staffChat": "Staff Chat",
+    "settings": "Settings",
+    "activity": "Activity Log",
+    "reportBug": "Report Bug",
+    "help": "Help",
+    "logout": "Logout",
+    "toggle": "Toggle sidebar",
+    "switcher": "Open app switcher",
+    "dashboardAlt": "PosPay dashboard",
+    "searchPlaceholder": "Search...",
+    "search": "Search",
+    "reportShortcut": "Report a bug ({shortcut})",
+    "system": "PosPay System",
+    "version": "Version {version}",
+    "modules": "Modules",
+    "connection": "Connection"
   }
 }

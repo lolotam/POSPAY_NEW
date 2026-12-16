@@ -1,5 +1,6 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import { useState, useEffect } from 'react'
 import { X, Loader2, MessageCircle, Users, Search } from 'lucide-react'
 import { Modal } from '@/components/ui/modal'
@@ -22,6 +23,7 @@ interface NewChatModalProps {
 }
 
 export function NewChatModal({ isOpen, onClose, onCreated, currentUserId }: NewChatModalProps) {
+  const t = useTranslations('layout')
   const [type, setType] = useState<'direct' | 'group'>('direct')
   const [staffUsers, setStaffUsers] = useState<StaffUser[]>([])
   const [search, setSearch] = useState('')
@@ -101,10 +103,10 @@ export function NewChatModal({ isOpen, onClose, onCreated, currentUserId }: NewC
         onClose()
       } else {
         const err = await res.json().catch(() => ({}))
-        setError(err.error || 'Failed to create conversation')
+        setError(err.error || t('newChatModal.failed'))
       }
     } catch {
-      setError('Failed to create conversation')
+      setError(t('newChatModal.failed'))
     } finally {
       setCreating(false)
     }
@@ -114,7 +116,7 @@ export function NewChatModal({ isOpen, onClose, onCreated, currentUserId }: NewC
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="New Chat"
+      title={t('newChatModal.title')}
       size="sm"
       closeOnBackdrop={true}
       footer={
@@ -129,7 +131,7 @@ export function NewChatModal({ isOpen, onClose, onCreated, currentUserId }: NewC
             className="w-full h-auto min-h-[44px] xl:min-h-0 gap-2"
           >
             {creating ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
-            {type === 'direct' ? 'Start Conversation' : 'Create Group'}
+            {type === 'direct' ? t('newChatModal.start') : t('newChatModal.create')}
           </Button>
         </div>
       }
@@ -146,7 +148,7 @@ export function NewChatModal({ isOpen, onClose, onCreated, currentUserId }: NewC
                 : 'text-pp-fg-muted hover:bg-pp-surface-2'
             }`}
           >
-            <MessageCircle className="w-4 h-4" /> Direct Message
+            <MessageCircle className="w-4 h-4" /> {t('newChatModal.direct')}
           </button>
           <button
             type="button"
@@ -157,7 +159,7 @@ export function NewChatModal({ isOpen, onClose, onCreated, currentUserId }: NewC
                 : 'text-pp-fg-muted hover:bg-pp-surface-2'
             }`}
           >
-            <Users className="w-4 h-4" /> Group Chat
+            <Users className="w-4 h-4" /> {t('newChatModal.group')}
           </button>
         </div>
 
@@ -168,16 +170,16 @@ export function NewChatModal({ isOpen, onClose, onCreated, currentUserId }: NewC
               type="text"
               value={groupName}
               onChange={e => setGroupName(e.target.value)}
-              placeholder="Group name..."
+              placeholder={t('newChatModal.groupName')}
             />
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-xs text-pp-fg-muted me-1">Color:</span>
+              <span className="text-xs text-pp-fg-muted me-1">{t('newChatModal.color')}</span>
               {GROUP_COLORS.map(c => (
                 <button
                   key={c.value}
                   type="button"
                   onClick={() => setGroupColor(c.value)}
-                  aria-label={c.label}
+                  aria-label={t(`newChatModal.colors.${c.value}`)}
                   className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 flex items-center justify-center rounded-full"
                 >
                   <span
@@ -199,7 +201,7 @@ export function NewChatModal({ isOpen, onClose, onCreated, currentUserId }: NewC
                 <button
                   type="button"
                   onClick={() => toggleUser(u)}
-                  aria-label={`Remove ${u.name}`}
+                  aria-label={t('newChatModal.remove', { name: u.name })}
                   className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center hover:text-pp-info"
                 >
                   <X className="w-3 h-3" />
@@ -216,7 +218,7 @@ export function NewChatModal({ isOpen, onClose, onCreated, currentUserId }: NewC
             type="text"
             value={search}
             onChange={e => setSearch(e.target.value)}
-            placeholder="Search staff..."
+            placeholder={t('newChatModal.search')}
             className="ps-8"
           />
         </div>

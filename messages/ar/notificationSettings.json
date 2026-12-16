@@ -352,5 +352,10 @@
     "send": "إرسال إلى {count} مستلم",
     "sending": "جارٍ الإرسال...",
     "networkFailed": "تعذّر إرسال الرسالة. تحقّق من اتصالك وحاول مرة أخرى."
+  },
+  "templatesPage": {
+    "saveFailed": "تعذّر حفظ القالب",
+    "smsPreview": "رسالة نصية: {content}...",
+    "emailPreview": "البريد الإلكتروني: {subject}"
   }
 }

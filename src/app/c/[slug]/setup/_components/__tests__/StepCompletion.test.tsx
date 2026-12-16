@@ -1,4 +1,5 @@
-import { render, screen } from '@testing-library/react'
+import { screen } from '@testing-library/react'
+import { renderWithIntl } from '@/test-utils/intl'
 import { StepCompletion } from '../StepCompletion'
 import React from 'react'
 
@@ -22,7 +23,7 @@ const mockWizardData = {
 
 describe('StepCompletion', () => {
   it('renders loading state when completing', () => {
-    render(
+    renderWithIntl(
       <StepCompletion
         completing={true}
         completed={false}
@@ -39,7 +40,7 @@ describe('StepCompletion', () => {
   })
 
   it('renders completed state when completed', () => {
-    render(
+    renderWithIntl(
       <StepCompletion
         completing={false}
         completed={true}
@@ -56,7 +57,7 @@ describe('StepCompletion', () => {
   })
 
   it('renders error state when error is provided', () => {
-    render(
+    renderWithIntl(
       <StepCompletion
         completing={false}
         completed={false}
@@ -74,7 +75,7 @@ describe('StepCompletion', () => {
   })
 
   it('shows progress steps for retail business type', () => {
-    render(
+    renderWithIntl(
       <StepCompletion
         completing={true}
         completed={false}
@@ -98,7 +99,7 @@ describe('StepCompletion', () => {
       numberOfTables: 10,
     }
 
-    render(
+    renderWithIntl(
       <StepCompletion
         completing={true}
         completed={false}
@@ -119,7 +120,7 @@ describe('StepCompletion', () => {
       selectedServiceGroups: [{ name: 'Maintenance', description: 'Basic maintenance', services: [] }],
     }
 
-    render(
+    renderWithIntl(
       <StepCompletion
         completing={true}
         completed={false}

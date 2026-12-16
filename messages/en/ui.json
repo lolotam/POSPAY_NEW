@@ -24,7 +24,7 @@
     "browseTitle": "Attachments of other estimates",
     "searchPlaceholder": "Search files...",
     "loading": "Loading...",
-    "empty": "No attachments found in other estimates",
+    "empty": "No attachments",
     "noMatch": "No attachments match your search",
     "cancel": "Cancel",
     "link": "Link selected",
@@ -41,7 +41,6 @@
     "titleWithCount": "Attachments ({count})",
     "uploading": "Uploading...",
     "dropHere": "Drag and drop files here",
-    "empty": "No attachments",
     "fileCount": "{count, plural, one {# file} other {# files}}"
   },
   "badge": {
@@ -232,5 +231,63 @@
     "empty": "No warehouses available",
     "setFailed": "Failed to set warehouse",
     "networkError": "Network error. Please try again."
+  },
+  "smartWarningBanner": {
+    "checking": "Checking for potential issues...",
+    "warnings": "AI Smart Warnings ({count})",
+    "acknowledge": "I acknowledge the risks and want to proceed",
+    "processing": "Processing...",
+    "proceed": "Proceed Anyway",
+    "cancel": "Cancel"
+  },
+  "messageList": {
+    "empty": "No messages yet. Say hello!",
+    "deleted": "Message deleted",
+    "edited": "edited",
+    "loadOlder": "Load older messages"
+  },
+  "documentAttachments": {
+    "uploadedBy": "by {name}"
+  },
+  "docxViewer": {
+    "download": "Download {name}",
+    "loadStatus": "Failed to load file ({status})",
+    "oldFormat": "Preview is not available for {extension} files. Please download and open in {app}.",
+    "password": "This document is password-protected. Please download to open.",
+    "loadFailed": "Failed to load document",
+    "loading": "Loading document...",
+    "cannotPreview": "Cannot preview document"
+  },
+  "excelViewer": {
+    "truncatedRows": "Showing first {shown} of {total} rows",
+    "loadingSpreadsheet": "Loading spreadsheet...",
+    "legacy": "Legacy {oldExtension} preview is not supported — download the file or re-save as {newExtension}",
+    "password": "This spreadsheet is password-protected. Please download to open.",
+    "loadFailed": "Failed to load spreadsheet",
+    "copied": "Copied to clipboard",
+    "copyFailed": "Failed to copy",
+    "cannotPreview": "Cannot preview spreadsheet",
+    "find": "Find in sheet...",
+    "matchCount": "{current} of {count}",
+    "noMatches": "No matches",
+    "previous": "Previous ({shortcut})",
+    "next": "Next ({shortcut})",
+    "close": "Close ({shortcut})",
+    "empty": "(empty)",
+    "findShortcut": "{shortcut} Find",
+    "copyShortcut": "{shortcut} Copy",
+    "navigateShortcut": "Arrow keys Navigate",
+    "rangeShortcut": "{shortcut} Range select"
+  },
+  "textViewer": {
+    "loadFailed": "Failed to load file",
+    "loadingText": "Loading text file...",
+    "download": "Download Instead",
+    "truncatedLines": "Showing first {shown} of {total} lines"
+  },
+  "videoPlayer": {
+    "unsupported": "Video format not supported in browser",
+    "downloadToView": "{format} files cannot be played in the browser. Please download to view.",
+    "fallback": "Your browser does not support this video format."
   }
 }

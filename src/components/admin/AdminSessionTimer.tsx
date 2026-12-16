@@ -1,5 +1,6 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import { useState, useEffect, useCallback } from 'react'
 import { Clock, AlertTriangle } from 'lucide-react'
 import { useRouter } from 'next/navigation'
@@ -21,6 +22,7 @@ export interface AdminSessionTimerProps {
 }
 
 export function AdminSessionTimer({ tone = 'default' }: AdminSessionTimerProps) {
+  const t = useTranslations('auth')
   const router = useRouter()
   const [timeRemaining, setTimeRemaining] = useState(SESSION_TIMEOUT_MS)
   const [lastActivity, setLastActivity] = useState(() => Date.now())
@@ -91,7 +93,7 @@ export function AdminSessionTimer({ tone = 'default' }: AdminSessionTimerProps) 
 
   return (
     <div className="flex items-center gap-2">
-      <div className={chipClass} role="timer" aria-label="Session time remaining">
+      <div className={chipClass} role="timer" aria-label={t('adminSessionTimer.timeRemaining')}>
         {isWarning ? (
           <AlertTriangle aria-hidden="true" className="size-[12px]" />
         ) : (
@@ -118,14 +120,14 @@ export function AdminSessionTimer({ tone = 'default' }: AdminSessionTimerProps) 
               <AlertTriangle aria-hidden="true" className="size-5" />
             </div>
             <div>
-              <DialogTitle className="text-pp-lg text-pp-fg">Session Expiring</DialogTitle>
+              <DialogTitle className="text-pp-lg text-pp-fg">{t('adminSessionTimer.expiring')}</DialogTitle>
               <p className="text-pp-sm text-pp-fg-muted">
-                {formatTime(timeRemaining)} remaining
+                {t('adminSessionTimer.remaining', { time: formatTime(timeRemaining) })}
               </p>
             </div>
           </div>
           <p className="text-pp-sm text-pp-fg-soft">
-            Your admin session will expire due to inactivity. Click anywhere or press any key to stay logged in.
+            {t('adminSessionTimer.inactivity')}
           </p>
           <Button
             type="button"
@@ -133,7 +135,7 @@ export function AdminSessionTimer({ tone = 'default' }: AdminSessionTimerProps) 
             onClick={resetTimer}
             className="w-full justify-center"
           >
-            Stay Logged In
+            {t('adminSessionTimer.stay')}
           </Button>
         </DialogContent>
       </Dialog>

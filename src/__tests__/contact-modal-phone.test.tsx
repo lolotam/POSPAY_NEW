@@ -68,7 +68,7 @@ describe('the contact modal of the platform', () => {
 
     rtl.render(React.createElement(ContactModal, { isOpen: true, onClose: () => {} }))
 
-    expect(rtl.screen.queryByText('Call Us')).toBeNull()
+    expect(rtl.screen.queryByText('contactModal.callUs')).toBeNull()
     expect(rtl.screen.queryByText('WhatsApp')).toBeNull()
   })
 
@@ -78,7 +78,7 @@ describe('the contact modal of the platform', () => {
 
     rtl.render(React.createElement(ContactModal, { isOpen: true, onClose: () => {} }))
 
-    expect(rtl.screen.getByText('Call Us')).toBeInTheDocument()
+    expect(rtl.screen.getByText('contactModal.callUs')).toBeInTheDocument()
 
     // The dialog renders into a portal, so the links live in the document.
     const link = document.body.querySelector('a[href^="tel:"]')

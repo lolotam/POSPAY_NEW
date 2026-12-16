@@ -475,7 +475,7 @@ export default function LetterHeadsPage() {
                 >
                   {form.headerImage && (
                     /* eslint-disable-next-line @next/next/no-img-element */
-                    <img src={form.headerImage} alt="Header" className="max-h-16 inline-block" />
+                    <img src={form.headerImage} alt={t('letterHeadsPage.headerAlt')} className="max-h-16 inline-block" />
                   )}
                   {form.headerHtml && (
                     // eslint-disable-next-line custom-rules/no-raw-palette -- print colour
@@ -495,7 +495,7 @@ export default function LetterHeadsPage() {
                 >
                   {form.footerImage && (
                     /* eslint-disable-next-line @next/next/no-img-element */
-                    <img src={form.footerImage} alt="Footer" className="max-h-12 inline-block" />
+                    <img src={form.footerImage} alt={t('letterHeadsPage.footerAlt')} className="max-h-12 inline-block" />
                   )}
                   {form.footerHtml && (
                     // eslint-disable-next-line custom-rules/no-raw-palette -- print colour
@@ -511,7 +511,7 @@ export default function LetterHeadsPage() {
       {/* AI Designer Modal */}
       <AITemplateDesigner
         mode="letterhead"
-        companyName={tenantName || 'My Business'}
+        companyName={tenantName || t('letterHeadsPage.companyFallback')}
         isOpen={showAIDesigner}
         onClose={() => setShowAIDesigner(false)}
         onApplyLetterhead={(design) => {

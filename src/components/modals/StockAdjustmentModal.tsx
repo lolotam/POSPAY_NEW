@@ -1,5 +1,6 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import { useState, useEffect } from 'react'
 import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
@@ -42,6 +43,7 @@ export function StockAdjustmentModal({
   items,
   processing = false,
 }: StockAdjustmentModalProps) {
+  const t = useTranslations('inventory')
   const [adjustments, setAdjustments] = useState<AdjustmentState>({})
 
   // Initialize adjustments when modal opens
@@ -109,14 +111,14 @@ export function StockAdjustmentModal({
   const itemsToSkip = items.length - itemsToConvert
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Stock Availability Issue" size="lg">
+    <Modal isOpen={isOpen} onClose={onClose} title={t('stockAdjustmentModal.title')} size="lg">
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="flex items-start gap-3 p-4 bg-pp-warning-soft border border-pp-warning rounded">
           <AlertTriangle className="text-pp-warning shrink-0 mt-0.5" size={24} />
           <div>
-            <p className="text-pp-warning font-semibold">Some items have insufficient stock</p>
+            <p className="text-pp-warning font-semibold">{t('stockAdjustmentModal.insufficient')}</p>
             <p className="text-pp-warning text-sm mt-1">
-              Choose how to handle each item below. You can take the available quantity or skip items entirely.
+              {t('stockAdjustmentModal.instructions')}
             </p>
           </div>
         </div>
@@ -134,9 +136,9 @@ export function StockAdjustmentModal({
                     <div>
                       <p className="font-medium">{item.partName}</p>
                       <p className="text-sm text-pp-fg-soft">
-                        Required: <span className="font-medium text-pp-danger">{item.requiredQty}</span>
+                        {t('stockAdjustmentModal.required')} <span className="font-medium text-pp-danger">{item.requiredQty}</span>
                         {' | '}
-                        Available: <span className={`font-medium ${hasStock ? 'text-pp-success' : 'text-pp-danger'}`}>
+                        {t('stockAdjustmentModal.available')} <span className={`font-medium ${hasStock ? 'text-pp-success' : 'text-pp-danger'}`}>
                           {item.availableStock}
                         </span>
                       </p>
@@ -151,8 +153,8 @@ export function StockAdjustmentModal({
                           onChange={(e) => handleActionChange(item.itemId, e.target.value as 'partial' | 'skip', item.availableStock)}
                           className="min-h-[44px] xl:min-h-0 px-3 py-1.5 border rounded text-sm focus:outline-none focus:ring-2 focus:ring-pp-ring"
                         >
-                          <option value="partial">Take partial</option>
-                          <option value="skip">Skip item</option>
+                          <option value="partial">{t('stockAdjustmentModal.partial')}</option>
+                          <option value="skip">{t('stockAdjustmentModal.skip')}</option>
                         </select>
 
                         {adj.action === 'partial' && (
@@ -168,7 +170,7 @@ export function StockAdjustmentModal({
                       </>
                     ) : (
                       <span className="px-3 py-1.5 bg-pp-danger-soft text-pp-danger text-sm rounded">
-                        No stock - will skip
+                        {t('stockAdjustmentModal.noStock')}
                       </span>
                     )}
                   </div>
@@ -180,11 +182,11 @@ export function StockAdjustmentModal({
 
         <div className="p-3 bg-pp-surface-2 rounded">
           <div className="flex justify-between text-sm">
-            <span>Items to convert (partial):</span>
+            <span>{t('stockAdjustmentModal.convertCount')}</span>
             <span className="font-medium text-pp-success">{itemsToConvert}</span>
           </div>
           <div className="flex justify-between text-sm mt-1">
-            <span>Items to skip:</span>
+            <span>{t('stockAdjustmentModal.skipCount')}</span>
             <span className="font-medium text-pp-warning">{itemsToSkip}</span>
           </div>
         </div>
@@ -197,14 +199,14 @@ export function StockAdjustmentModal({
             disabled={processing}
             className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-surface border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 disabled:opacity-50 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
           >
-            Cancel
+            {t('stockAdjustmentModal.cancel')}
           </Button>
           <Button
             type="submit"
             disabled={processing}
             className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50"
           >
-            {processing ? 'Converting...' : 'Continue with Conversion'}
+            {processing ? t('stockAdjustmentModal.converting') : t('stockAdjustmentModal.continue')}
           </Button>
         </div>
       </form>

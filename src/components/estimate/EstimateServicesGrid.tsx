@@ -1,5 +1,6 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import { useState, useCallback, useMemo } from 'react'
 import { useCurrency } from '@/hooks/useCurrency'
 import { currencyDecimals, moneyInputStep } from '@/lib/money'
@@ -64,14 +65,6 @@ const statusColors: Record<string, string> = {
   requires_reinspection: 'bg-pp-warning-soft text-pp-warning border border-pp-warning',
 }
 
-const statusLabels: Record<string, string> = {
-  pending: 'Pending',
-  approved: 'Approved',
-  price_adjusted: 'Adjusted',
-  rejected: 'Rejected',
-  requires_reinspection: 'Re-inspect',
-}
-
 export function EstimateServicesGrid({
   estimateId,
   items,
@@ -85,6 +78,7 @@ export function EstimateServicesGrid({
   expectedUpdatedAt,
   onConflict,
 }: EstimateServicesGridProps) {
+  const t = useTranslations('autoService')
   const [updating, setUpdating] = useState(false)
   const [localData, setLocalData] = useState<ServiceGridRow[]>([])
   const [alertModal, setAlertModal] = useState<{ open: boolean; title: string; message: string; variant: 'info' | 'warning' | 'error' | 'success' }>({
@@ -103,14 +97,14 @@ export function EstimateServicesGrid({
     return serviceItems.map(item => ({
       id: item.id,
       serviceTypeId: item.serviceTypeId || '',
-      serviceName: item.serviceType?.name || item.description || 'Labor',
+      serviceName: item.serviceType?.name || item.description || t('estimateServicesGrid.labor'),
       hours: parseFloat(item.hours || '0') || 0,
       rate: parseFloat(item.rate || '0') || 0,
       originalAmount: parseFloat(item.originalAmount) || 0,
       approvedAmount: item.approvedAmount ? parseFloat(item.approvedAmount) : null,
       status: item.status,
     }))
-  }, [serviceItems])
+  }, [serviceItems, t])
 
   // Use local data if we have pending edits, otherwise use server data
   const gridData = localData.length > 0 ? localData : serverData
@@ -122,17 +116,24 @@ export function EstimateServicesGrid({
 
   // Column definitions
   const columns = useMemo((): ColumnDef<ServiceGridRow>[] => {
+    const statusLabels: Record<string, string> = {
+      pending: t('estimatePartsGrid.pending'),
+      approved: t('estimatePartsGrid.approved'),
+      price_adjusted: t('estimatePartsGrid.adjusted'),
+      rejected: t('estimatePartsGrid.rejected'),
+      requires_reinspection: t('estimatePartsGrid.reinspect'),
+    }
     const cols: ColumnDef<ServiceGridRow>[] = [
       {
         key: 'serviceName',
-        label: 'Service',
+        label: t('estimateServicesGrid.service'),
         type: canEdit ? 'link' : 'readonly',
         width: canReview || isCompleted ? '25%' : '35%',
         editable: canEdit,
         fetchOptions: searchServiceTypes,
         onCreateNew: onCreateServiceType,
-        createLabel: 'Add service type',
-        placeholder: 'Search service types...',
+        createLabel: t('estimateServicesGrid.addServiceType'),
+        placeholder: t('estimateServicesGrid.search'),
         onChange: (value, _row, _index, option) => ({
           serviceTypeId: value as string,
           serviceName: option?.label || '',
@@ -142,7 +143,7 @@ export function EstimateServicesGrid({
       },
       {
         key: 'hours',
-        label: 'Hours',
+        label: t('estimateServicesGrid.hours'),
         type: canEdit ? 'number' : 'readonly',
         width: '10%',
         align: 'right',
@@ -153,7 +154,7 @@ export function EstimateServicesGrid({
       },
       {
         key: 'rate',
-        label: 'Rate',
+        label: t('estimateServicesGrid.rate'),
         type: canEdit ? 'currency' : 'readonly',
         width: '12%',
         align: 'right',
@@ -164,7 +165,7 @@ export function EstimateServicesGrid({
       },
       {
         key: 'originalAmount',
-        label: 'Amount',
+        label: t('estimatePartsGrid.amount'),
         type: 'readonly',
         width: '15%',
         align: 'right',
@@ -180,7 +181,7 @@ export function EstimateServicesGrid({
     if (canReview || isCompleted) {
       cols.push({
         key: 'approvedAmount',
-        label: 'Approved',
+        label: t('estimatePartsGrid.approved'),
         type: canReview ? 'currency' : 'readonly',
         width: '15%',
         align: 'right',
@@ -199,7 +200,7 @@ export function EstimateServicesGrid({
 
       cols.push({
         key: 'status',
-        label: 'Status',
+        label: t('estimatePartsGrid.status'),
         type: 'readonly',
         width: '13%',
         align: 'center',
@@ -215,7 +216,7 @@ export function EstimateServicesGrid({
     }
 
     return cols
-  }, [canEdit, canReview, isCompleted, searchServiceTypes, onCreateServiceType, currency])
+  }, [canEdit, canReview, isCompleted, searchServiceTypes, onCreateServiceType, currency, t])
 
   // Handle batch saving of dirty rows (manual save mode)
   const handleSaveChanges = useCallback(async (
@@ -238,7 +239,7 @@ export function EstimateServicesGrid({
 
           if (!res.ok) {
             const data = await res.json()
-            setAlertModal({ open: true, title: 'Error', message: data.error || 'Failed to delete', variant: 'error' })
+            setAlertModal({ open: true, title: t('estimatePartsGrid.error'), message: data.error || t('estimatePartsGrid.deleteFailed'), variant: 'error' })
             hasErrors = true
             break
           }
@@ -260,7 +261,7 @@ export function EstimateServicesGrid({
             const hours = 'hours' in changes ? (changes.hours as number) : row.hours
             const rate = 'rate' in changes ? (changes.rate as number) : row.rate
             if (hours <= 0) {
-              setAlertModal({ open: true, title: 'Validation Error', message: 'Hours must be greater than zero', variant: 'error' })
+              setAlertModal({ open: true, title: t('estimatePartsGrid.validation'), message: t('estimateServicesGrid.invalidHours'), variant: 'error' })
               hasErrors = true
               break
             }
@@ -285,8 +286,8 @@ export function EstimateServicesGrid({
             onConflict?.()
             setAlertModal({
               open: true,
-              title: 'Conflict',
-              message: 'This estimate was modified by another user. Please refresh.',
+              title: t('estimatePartsGrid.conflictTitle'),
+              message: t('estimatePartsGrid.conflict'),
               variant: 'warning'
             })
             hasErrors = true
@@ -295,7 +296,7 @@ export function EstimateServicesGrid({
 
           if (!res.ok) {
             const data = await res.json()
-            setAlertModal({ open: true, title: 'Error', message: data.error || 'Failed to update', variant: 'error' })
+            setAlertModal({ open: true, title: t('estimatePartsGrid.error'), message: data.error || t('estimatePartsGrid.updateFailed'), variant: 'error' })
             hasErrors = true
             break
           }
@@ -305,7 +306,7 @@ export function EstimateServicesGrid({
       }
 
       if (!hasErrors) {
-        toast.success('Services updated')
+        toast.success(t('estimateServicesGrid.updated'))
         setLocalData([]) // Clear local changes
         onRefresh()
         onSaved?.()
@@ -315,11 +316,11 @@ export function EstimateServicesGrid({
       }
     } catch (error) {
       console.error('Error saving services:', error)
-      setAlertModal({ open: true, title: 'Error', message: 'Failed to save changes', variant: 'error' })
+      setAlertModal({ open: true, title: t('estimatePartsGrid.error'), message: t('estimatePartsGrid.saveFailed'), variant: 'error' })
     } finally {
       setUpdating(false)
     }
-  }, [estimateId, expectedUpdatedAt, onRefresh, onSaved, onConflict])
+  }, [estimateId, expectedUpdatedAt, onRefresh, onSaved, onConflict, t])
 
   // Handle adding new row
   const handleRowAdd = useCallback((): ServiceGridRow => {
@@ -350,15 +351,15 @@ export function EstimateServicesGrid({
         onSaved?.()
       } else {
         const data = await res.json()
-        setAlertModal({ open: true, title: 'Error', message: data.error || 'Failed to delete', variant: 'error' })
+        setAlertModal({ open: true, title: t('estimatePartsGrid.error'), message: data.error || t('estimatePartsGrid.deleteFailed'), variant: 'error' })
       }
     } catch (error) {
       console.error('Error deleting item:', error)
-      setAlertModal({ open: true, title: 'Error', message: 'Failed to delete', variant: 'error' })
+      setAlertModal({ open: true, title: t('estimatePartsGrid.error'), message: t('estimatePartsGrid.deleteFailed'), variant: 'error' })
     } finally {
       setUpdating(false)
     }
-  }, [estimateId, onRefresh, onSaved])
+  }, [estimateId, onRefresh, onSaved, t])
 
   return (
     <>
@@ -373,12 +374,12 @@ export function EstimateServicesGrid({
         showRowNumbers
         showDeleteButton={canEdit}
         showAddButton={canEdit}
-        addButtonLabel="Add Service"
-        emptyMessage="No services added"
+        addButtonLabel={t('estimateServicesGrid.add')}
+        emptyMessage={t('estimateServicesGrid.empty')}
         disabled={!canEdit && !canReview}
         loading={updating}
         footerTotals={[
-          { key: 'serviceName', label: 'Total:' },
+          { key: 'serviceName', label: t('estimatePartsGrid.total') },
           { key: 'originalAmount' },
           ...(canReview || isCompleted ? [{ key: 'approvedAmount' }] : []),
         ]}

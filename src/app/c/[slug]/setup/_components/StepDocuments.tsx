@@ -1,5 +1,6 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import { FileText, Hash, Type, FileSignature, MessageSquare, ChevronDown, ChevronUp } from 'lucide-react'
 import type { SetupWizardData } from '@/lib/setup/create-seed-data'
 import { useStepSuggestions } from './useStepSuggestions'
@@ -57,6 +58,7 @@ export function StepDocuments({
   onNext, 
   onBack 
 }: StepDocumentsProps) {
+  const t = useTranslations('onboarding')
   const [showAdvanced, setShowAdvanced] = useState(false)
   
   const { suggestions, loading, dismissed, dismiss } = useStepSuggestions<DocumentSuggestion>({
@@ -88,10 +90,10 @@ export function StepDocuments({
       <div className="mb-6">
         <h2 className="text-xl font-bold text-pp-fg flex items-center gap-2">
           <FileText size={24} className="text-pp-primary" />
-          Document Settings
+          {t('stepDocuments.title')}
         </h2>
         <p className="text-pp-fg-muted mt-1">
-          Configure default settings for invoices, quotations, and other business documents.
+          {t('stepDocuments.description')}
         </p>
       </div>
 
@@ -101,7 +103,7 @@ export function StepDocuments({
           <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
             <div className="flex-1">
               <p className="text-sm font-medium text-pp-info mb-1">
-                AI Suggestions for Document Settings
+                {t('stepDocuments.suggestions')}
               </p>
               {suggestions.suggestionNote && (
                 <p className="text-xs text-pp-primary mb-2">
@@ -111,12 +113,12 @@ export function StepDocuments({
               <div className="flex flex-wrap gap-2">
                 {suggestions.invoicePrefix && (
                   <span className="text-xs px-2 py-1 bg-pp-info-soft text-pp-primary rounded">
-                    Invoice: <bdi dir="ltr">{suggestions.invoicePrefix}{suggestions.invoiceStartNumber || 'XXXX'}</bdi>
+                    {t('stepDocuments.invoiceLabel')} <bdi dir="ltr">{suggestions.invoicePrefix}{suggestions.invoiceStartNumber || 'XXXX'}</bdi>
                   </span>
                 )}
                 {suggestions.quotationPrefix && (
                   <span className="text-xs px-2 py-1 bg-pp-info-soft text-pp-primary rounded">
-                    Quotation: <bdi dir="ltr">{suggestions.quotationPrefix}{suggestions.quotationStartNumber || 'XXXX'}</bdi>
+                    {t('stepDocuments.quotationLabel')} <bdi dir="ltr">{suggestions.quotationPrefix}{suggestions.quotationStartNumber || 'XXXX'}</bdi>
                   </span>
                 )}
               </div>
@@ -129,7 +131,7 @@ export function StepDocuments({
                 disabled={loading}
                 className="h-auto min-h-[44px] xl:min-h-0 text-xs"
               >
-                Apply All
+                {t('stepDocuments.applyAll')}
               </Button>
               <Button
                 type="button"
@@ -138,7 +140,7 @@ export function StepDocuments({
                 onClick={() => dismiss('documents')}
                 className="h-auto min-h-[44px] xl:min-h-0 text-xs"
               >
-                Dismiss
+                {t('stepDocuments.dismiss')}
               </Button>
             </div>
           </div>
@@ -150,13 +152,13 @@ export function StepDocuments({
         <div className="border border-pp-border rounded p-4">
           <h3 className="text-lg font-semibold text-pp-fg flex items-center gap-2 mb-4">
             <FileSignature size={20} className="text-pp-primary" />
-            Invoice Settings
+            {t('stepDocuments.invoiceSettings')}
           </h3>
           
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                Invoice Prefix
+                {t('stepDocuments.invoicePrefix')}
               </label>
               <div className="relative">
                 <Type className="absolute start-3 top-1/2 -translate-y-1/2 text-pp-fg-muted pointer-events-none" size={18} />
@@ -165,18 +167,18 @@ export function StepDocuments({
                   value={data.invoicePrefix || defaultPrefixes.invoice}
                   onChange={(e) => onChange({ invoicePrefix: e.target.value })}
                   className="ps-10"
-                  placeholder="e.g., INV-"
+                  placeholder={t('stepDocuments.invoiceExample')}
                   maxLength={10}
                 />
               </div>
               <p className="text-xs text-pp-fg-muted mt-1">
-                Prefix for invoice numbers (e.g., INV-2024-001)
+                {t('stepDocuments.invoicePrefixHint')}
               </p>
             </div>
             
             <div>
               <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                Starting Number
+                {t('stepDocuments.startingNumber')}
               </label>
               <div className="relative">
                 <Hash className="absolute start-3 top-1/2 -translate-y-1/2 text-pp-fg-muted pointer-events-none" size={18} />
@@ -190,7 +192,7 @@ export function StepDocuments({
                 />
               </div>
               <p className="text-xs text-pp-fg-muted mt-1">
-                First invoice number (e.g., 1001)
+                {t('stepDocuments.firstInvoice')}
               </p>
             </div>
           </div>
@@ -200,13 +202,13 @@ export function StepDocuments({
         <div className="border border-pp-border rounded p-4">
           <h3 className="text-lg font-semibold text-pp-fg flex items-center gap-2 mb-4">
             <FileText size={20} className="text-pp-primary" />
-            Quotation Settings
+            {t('stepDocuments.quotationSettings')}
           </h3>
           
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                Quotation Prefix
+                {t('stepDocuments.quotationPrefix')}
               </label>
               <div className="relative">
                 <Type className="absolute start-3 top-1/2 -translate-y-1/2 text-pp-fg-muted pointer-events-none" size={18} />
@@ -215,18 +217,18 @@ export function StepDocuments({
                   value={data.quotationPrefix || defaultPrefixes.quotation}
                   onChange={(e) => onChange({ quotationPrefix: e.target.value })}
                   className="ps-10"
-                  placeholder="e.g., QUO-"
+                  placeholder={t('stepDocuments.quotationExample')}
                   maxLength={10}
                 />
               </div>
               <p className="text-xs text-pp-fg-muted mt-1">
-                Prefix for quotation numbers
+                {t('stepDocuments.quotationPrefixHint')}
               </p>
             </div>
             
             <div>
               <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                Starting Number
+                {t('stepDocuments.startingNumber')}
               </label>
               <div className="relative">
                 <Hash className="absolute start-3 top-1/2 -translate-y-1/2 text-pp-fg-muted pointer-events-none" size={18} />
@@ -240,7 +242,7 @@ export function StepDocuments({
                 />
               </div>
               <p className="text-xs text-pp-fg-muted mt-1">
-                First quotation number (e.g., 2001)
+                {t('stepDocuments.firstQuotation')}
               </p>
             </div>
           </div>
@@ -253,7 +255,7 @@ export function StepDocuments({
           className="min-h-[44px] xl:min-h-0 flex items-center gap-2 text-sm font-medium text-pp-fg-soft hover:text-pp-primary transition-colors"
         >
           {showAdvanced ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
-          Advanced Document Settings
+          {t('stepDocuments.advanced')}
         </button>
 
         {showAdvanced && (
@@ -262,34 +264,34 @@ export function StepDocuments({
             <div>
               <label className="block text-sm font-medium text-pp-fg-soft mb-1 flex items-center gap-2">
                 <MessageSquare size={16} className="text-pp-primary" />
-                Default Terms & Conditions
+                {t('stepDocuments.terms')}
               </label>
               <textarea
                 value={data.defaultTerms || ''}
                 onChange={(e) => onChange({ defaultTerms: e.target.value })}
                 rows={4}
                 className="w-full min-h-[44px] xl:min-h-0 px-3 py-2.5 border border-pp-border-strong rounded bg-pp-surface text-[16px] md:text-sm text-pp-fg placeholder:text-pp-fg-muted focus:outline-none focus:ring-2 focus:ring-pp-ring resize-none"
-                placeholder="Enter default terms and conditions that will appear on all documents..."
+                placeholder={t('stepDocuments.termsPlaceholder')}
               />
               <p className="text-xs text-pp-fg-muted mt-1">
-                This text will appear at the bottom of invoices and quotations
+                {t('stepDocuments.termsHint')}
               </p>
             </div>
 
             {/* Default Notes */}
             <div>
               <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-                Default Notes
+                {t('stepDocuments.notes')}
               </label>
               <textarea
                 value={data.defaultNotes || ''}
                 onChange={(e) => onChange({ defaultNotes: e.target.value })}
                 rows={3}
                 className="w-full min-h-[44px] xl:min-h-0 px-3 py-2.5 border border-pp-border-strong rounded bg-pp-surface text-[16px] md:text-sm text-pp-fg placeholder:text-pp-fg-muted focus:outline-none focus:ring-2 focus:ring-pp-ring resize-none"
-                placeholder="Enter default notes that will appear on all documents..."
+                placeholder={t('stepDocuments.notesPlaceholder')}
               />
               <p className="text-xs text-pp-fg-muted mt-1">
-                Additional notes or instructions for customers
+                {t('stepDocuments.notesHint')}
               </p>
             </div>
           </div>
@@ -298,10 +300,10 @@ export function StepDocuments({
         {/* Validation and Tips */}
         <div className="bg-pp-surface-2 border border-pp-border rounded p-4">
           <p className="text-sm text-pp-fg-soft">
-            <strong>Tip:</strong> These settings can be changed later from the Settings → Documents section.
+            <strong>{t('stepDocuments.tip')}</strong> {t('stepDocuments.tipBody')}
           </p>
           <p className="text-xs text-pp-fg-muted mt-1">
-            Document numbers will auto-increment from the starting numbers you set here.
+            {t('stepDocuments.autoIncrement')}
           </p>
         </div>
       </div>
@@ -313,14 +315,14 @@ export function StepDocuments({
           onClick={onBack}
           className="h-auto min-h-[44px] xl:min-h-0 px-6 py-2.5 font-medium"
         >
-          Back
+          {t('wizard.back')}
         </Button>
         <Button
           type="button"
           onClick={onNext}
           className="h-auto min-h-[44px] xl:min-h-0 px-6 py-2.5 font-medium"
         >
-          Continue
+          {t('wizard.continue')}
         </Button>
       </div>
     </div>

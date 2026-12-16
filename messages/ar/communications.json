@@ -76,5 +76,13 @@
       "delivered": "تم التسليم",
       "failed": "فشل"
     }
+  },
+  "chatPage": {
+    "title": "المحادثات",
+    "newChat": "محادثة جديدة",
+    "select": "اختر محادثة",
+    "orStart": "أو ابدأ محادثة جديدة",
+    "members": "{count, plural, other {عدد الأعضاء: {count}} one {عضو واحد}}",
+    "newChatButton": "محادثة جديدة"
   }
 }

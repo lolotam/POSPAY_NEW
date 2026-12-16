@@ -1,4 +1,5 @@
 'use client'
+import { useTranslations } from 'next-intl'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import React, { useState, useCallback, useMemo, useRef, useEffect } from 'react'
@@ -176,6 +177,7 @@ function isPreviewableFile(file: FileRecord): boolean {
 }
 
 function FilesPageInner() {
+  const t = useTranslations('workspace')
   // View state
   const [viewMode, setViewMode] = useState<ViewMode>(() => {
     if (typeof window !== 'undefined') {
@@ -187,7 +189,7 @@ function FilesPageInner() {
 
   // Folder navigation
   const [currentFolderId, setCurrentFolderId] = useState<string | null>(null)
-  const [folderPath, setFolderPath] = useState<FolderBreadcrumb[]>([{ id: null, name: 'Home' }])
+  const [folderPath, setFolderPath] = useState<FolderBreadcrumb[]>([{ id: null, name: '' }])
 
   // Modals
   const [showUploadModal, setShowUploadModal] = useState(false)
@@ -340,7 +342,7 @@ function FilesPageInner() {
     try {
       const res = await fetch(`/api/files/${deletingFile.id}`, { method: 'DELETE' })
       if (res.ok) {
-        toast.success(`${deletingFile.isFolder ? 'Folder' : 'File'} deleted`)
+        toast.success(deletingFile.isFolder ? t('filesPage.folderDeleted') : t('filesPage.fileDeleted'))
         if (detailFile?.id === deletingFile.id) {
           setDetailFile(null)
         }
@@ -353,10 +355,10 @@ function FilesPageInner() {
         refresh()
       } else {
         const err = await res.json()
-        toast.error(err.error || 'Failed to delete')
+        toast.error(err.error || t('filesPage.deleteFailed'))
       }
     } catch {
-      toast.error('Failed to delete')
+      toast.error(t('filesPage.deleteFailed'))
     } finally {
       setDeleting(false)
       setShowDeleteConfirm(false)
@@ -442,12 +444,12 @@ function FilesPageInner() {
       if (res.ok) {
         refresh()
       } else {
-        toast.error('Failed to update star')
+        toast.error(t('filesPage.starFailed'))
       }
     } catch {
-      toast.error('Failed to update star')
+      toast.error(t('filesPage.starFailed'))
     }
-  }, [refresh])
+  }, [refresh, t])
 
   function handleTypeFilter(filter: TypeFilter) {
     setTypeFilter(filter)
@@ -491,15 +493,15 @@ function FilesPageInner() {
     const fileIds = ids || selectedIdsArray
     if (fileIds.length === 0) return
     clipboard.copy(fileIds, currentFolderId)
-    toast.success(`Copied ${fileIds.length} file${fileIds.length !== 1 ? 's' : ''} to clipboard`)
-  }, [selectedIdsArray, currentFolderId, clipboard])
+    toast.success(t('filesPage.copied', { count: fileIds.length }))
+  }, [selectedIdsArray, currentFolderId, clipboard, t])
 
   const handleCut = useCallback((ids?: string[]) => {
     const fileIds = ids || selectedIdsArray
     if (fileIds.length === 0) return
     clipboard.cut(fileIds, currentFolderId)
-    toast.success(`Cut ${fileIds.length} file${fileIds.length !== 1 ? 's' : ''} to clipboard`)
-  }, [selectedIdsArray, currentFolderId, clipboard])
+    toast.success(t('filesPage.cut', { count: fileIds.length }))
+  }, [selectedIdsArray, currentFolderId, clipboard, t])
 
   const handlePaste = useCallback(async () => {
     if (!clipboard.mode || clipboard.fileIds.length === 0) return
@@ -517,12 +519,12 @@ function FilesPageInner() {
           }),
         })
         if (res.ok) {
-          toast.success(`Moved ${clipboard.fileIds.length} file${clipboard.fileIds.length !== 1 ? 's' : ''}`)
+          toast.success(t('filesPage.moved', { count: clipboard.fileIds.length }))
           clipboard.clear()
           refresh()
         } else {
           const err = await res.json()
-          toast.error(err.error || 'Failed to move files')
+          toast.error(err.error || t('filesPage.moveFailed'))
         }
       } else {
         // Copy files
@@ -535,17 +537,17 @@ function FilesPageInner() {
           }),
         })
         if (res.ok) {
-          toast.success(`Pasted ${clipboard.fileIds.length} file${clipboard.fileIds.length !== 1 ? 's' : ''}`)
+          toast.success(t('filesPage.pasted', { count: clipboard.fileIds.length }))
           refresh()
         } else {
           const err = await res.json()
-          toast.error(err.error || 'Failed to copy files')
+          toast.error(err.error || t('filesPage.copyFailed'))
         }
       }
     } catch {
-      toast.error('Paste operation failed')
+      toast.error(t('filesPage.pasteFailed'))
     }
-  }, [clipboard, currentFolderId, refresh])
+  }, [clipboard, currentFolderId, refresh, t])
 
   // =====================================================
   // Inline rename
@@ -569,14 +571,14 @@ function FilesPageInner() {
         body: JSON.stringify({ fileName: renameValue.trim() }),
       })
       if (res.ok) {
-        toast.success('Renamed successfully')
+        toast.success(t('filesPage.renamed'))
         refresh()
       } else {
         const err = await res.json()
-        toast.error(err.error || 'Failed to rename')
+        toast.error(err.error || t('filesPage.renameFailed'))
       }
     } catch {
-      toast.error('Failed to rename')
+      toast.error(t('filesPage.renameFailed'))
     } finally {
       setRenamingFileId(null)
     }
@@ -610,20 +612,20 @@ function FilesPageInner() {
         // Single file actions
         if (file.isFolder) {
           items.push({
-            label: 'Open Folder',
+            label: t('filesPage.openFolder'),
             icon: <Folder size={14} />,
             onClick: () => navigateToFolder(file),
           })
         } else {
           if (isPreviewableFile(file)) {
             items.push({
-              label: 'Preview',
+              label: t('filesPage.preview'),
               icon: <ImageIcon size={14} />,
               onClick: () => handleFileDoubleClick(file),
             })
           }
           items.push({
-            label: 'Download',
+            label: t('filesPage.download'),
             icon: <Download size={14} />,
             onClick: () => {
               const url = file.contentUrl ?? (file.isPrivate ? `/api/files/${file.id}/download` : file.fileUrl)
@@ -635,7 +637,7 @@ function FilesPageInner() {
         items.push({ label: '', onClick: () => {}, divider: true })
 
         items.push({
-          label: 'Rename',
+          label: t('filesPage.rename'),
           icon: <Pencil size={14} />,
           onClick: () => startRename(file),
           shortcut: 'F2',
@@ -645,13 +647,13 @@ function FilesPageInner() {
       // Copy / Cut (single or multi)
       if (!file.isFolder || !multipleSelected) {
         items.push({
-          label: multipleSelected ? `Copy (${targetIds.length})` : 'Copy',
+          label: multipleSelected ? t('filesPage.copyCount', { count: targetIds.length }) : t('filesPage.copy'),
           icon: <Copy size={14} />,
           onClick: () => handleCopy(targetIds),
           shortcut: 'Ctrl+C',
         })
         items.push({
-          label: multipleSelected ? `Cut (${targetIds.length})` : 'Cut',
+          label: multipleSelected ? t('filesPage.cutCount', { count: targetIds.length }) : t('filesPage.cutAction'),
           icon: <Scissors size={14} />,
           onClick: () => handleCut(targetIds),
           shortcut: 'Ctrl+X',
@@ -660,7 +662,7 @@ function FilesPageInner() {
 
       // Move to
       items.push({
-        label: multipleSelected ? `Move To... (${targetIds.length})` : 'Move To...',
+        label: multipleSelected ? t('filesPage.moveCount', { count: targetIds.length }) : t('filesPage.move'),
         icon: <FolderInput size={14} />,
         onClick: () => {
           setMoveFileIds(targetIds)
@@ -673,7 +675,7 @@ function FilesPageInner() {
       // Star / unstar
       if (!file.isFolder) {
         items.push({
-          label: file.isStarred ? 'Unstar' : 'Star',
+          label: file.isStarred ? t('filesPage.unstar') : t('filesPage.star'),
           icon: <Star size={14} />,
           onClick: async () => {
             await fetch(`/api/files/${file.id}/star`, { method: 'POST' })
@@ -685,7 +687,7 @@ function FilesPageInner() {
       // Properties
       if (!multipleSelected && !file.isFolder) {
         items.push({
-          label: 'Properties',
+          label: t('filesPage.properties'),
           icon: <Info size={14} />,
           onClick: () => setDetailFile(file),
         })
@@ -695,7 +697,7 @@ function FilesPageInner() {
 
       // Delete
       items.push({
-        label: multipleSelected ? `Delete (${targetIds.length})` : 'Delete',
+        label: multipleSelected ? t('filesPage.deleteCount', { count: targetIds.length }) : t('filesPage.delete'),
         icon: <Trash2 size={14} />,
         onClick: () => {
           if (multipleSelected) {
@@ -712,7 +714,7 @@ function FilesPageInner() {
       // Empty space context menu
       if (clipboard.mode && clipboard.fileIds.length > 0) {
         items.push({
-          label: `Paste (${clipboard.fileIds.length})`,
+          label: t('filesPage.pasteCount', { count: clipboard.fileIds.length }),
           icon: <ClipboardPaste size={14} />,
           onClick: handlePaste,
           shortcut: 'Ctrl+V',
@@ -721,12 +723,12 @@ function FilesPageInner() {
       }
 
       items.push({
-        label: 'Upload Files',
+        label: t('filesPage.uploadFiles'),
         icon: <Upload size={14} />,
         onClick: () => setShowUploadModal(true),
       })
       items.push({
-        label: 'New Folder',
+        label: t('filesPage.newFolder'),
         icon: <FolderPlus size={14} />,
         onClick: () => setShowFolderModal(true),
       })
@@ -734,13 +736,13 @@ function FilesPageInner() {
       if (selectedFiles.size > 0) {
         items.push({ label: '', onClick: () => {}, divider: true })
         items.push({
-          label: 'Select All',
+          label: t('filesPage.selectAll'),
           icon: <List size={14} />,
           onClick: () => setSelectedFiles(new Set(fileList.map(f => f.id))),
           shortcut: 'Ctrl+A',
         })
         items.push({
-          label: 'Clear Selection',
+          label: t('filesPage.clearSelection'),
           onClick: handleClearSelection,
         })
       }
@@ -748,7 +750,7 @@ function FilesPageInner() {
 
     return items
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [contextMenu, selectedFiles, clipboard, fileList, currentFolderId])
+  }, [contextMenu, selectedFiles, clipboard, fileList, currentFolderId, t])
 
   // =====================================================
   // Keyboard shortcuts
@@ -823,21 +825,25 @@ function FilesPageInner() {
 
   return (
     <ListPageLayout
-      module="Files"
+      module={t('filesPage.module')}
       moduleHref="/files"
-      title="File Manager"
+      title={t('filesPage.title')}
       actionContent={
         <div className="flex flex-wrap items-center gap-2">
           {/* Clipboard indicator */}
           {clipboard.mode && clipboard.fileIds.length > 0 && (
             <div className="flex items-center gap-1.5 px-2 py-1 text-xs bg-pp-warning-soft text-pp-warning border border-pp-warning rounded">
               {clipboard.mode === 'cut' ? <Scissors size={12} /> : <Copy size={12} />}
-              <span>{clipboard.fileIds.length} {clipboard.mode === 'cut' ? 'cut' : 'copied'}</span>
+              <span>
+                {clipboard.mode === 'cut'
+                  ? t('filesPage.clipboardCut', { count: clipboard.fileIds.length })
+                  : t('filesPage.clipboardCopied', { count: clipboard.fileIds.length })}
+              </span>
               <button
                 type="button"
                 onClick={() => clipboard.clear()}
                 className="ms-1 min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center hover:text-pp-fg"
-                title="Clear clipboard"
+                title={t('filesPage.clearClipboard')}
               >
                 ×
               </button>
@@ -853,7 +859,7 @@ function FilesPageInner() {
                 ? 'bg-pp-accent-soft text-pp-accent-soft-fg'
                 : 'text-pp-fg-muted hover:bg-pp-surface-2'
             }`}
-            title={showCollections ? 'Hide collections' : 'Show collections'}
+            title={showCollections ? t('filesPage.hideCollections') : t('filesPage.showCollections')}
           >
             {showCollections ? <PanelRightClose size={16} /> : <PanelRightOpen size={16} />}
           </button>
@@ -868,7 +874,7 @@ function FilesPageInner() {
                   ? 'bg-pp-accent-soft text-pp-accent-soft-fg'
                   : 'text-pp-fg-muted hover:bg-pp-surface-2'
               }`}
-              title="Grid view"
+              title={t('filesPage.gridView')}
             >
               <LayoutGrid size={16} />
             </button>
@@ -880,7 +886,7 @@ function FilesPageInner() {
                   ? 'bg-pp-accent-soft text-pp-accent-soft-fg'
                   : 'text-pp-fg-muted hover:bg-pp-surface-2'
               }`}
-              title="List view"
+              title={t('filesPage.listView')}
             >
               <List size={16} />
             </button>
@@ -890,30 +896,35 @@ function FilesPageInner() {
             type="button"
             variant="outline"
             onClick={() => setShowFolderModal(true)}
-            aria-label="New Folder"
+            aria-label={t('filesPage.newFolder')}
             className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 flex items-center justify-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border-pp-border-strong rounded hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg-soft dark:border-pp-border-strong dark:hover:bg-pp-surface-2 transition-colors"
           >
             <FolderPlus size={16} />
-            <span className="hidden sm:inline">New Folder</span>
+            <span className="hidden sm:inline">{t('filesPage.newFolder')}</span>
           </Button>
           <Button
             type="button"
             onClick={() => setShowUploadModal(true)}
-            aria-label="Upload"
+            aria-label={t('filesPage.upload')}
             className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 flex items-center justify-center gap-1.5 px-3 py-1.5 text-sm text-pp-primary-fg bg-pp-primary rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover transition-colors"
           >
             <Upload size={16} />
-            <span className="hidden sm:inline">Upload</span>
+            <span className="hidden sm:inline">{t('filesPage.upload')}</span>
           </Button>
         </div>
       }
       search={search}
       setSearch={setSearch}
       onRefresh={refresh}
-      searchPlaceholder="Search files..."
+      searchPlaceholder={t('filesPage.search')}
       filterContent={
         <div className="flex flex-wrap items-center gap-1.5">
-          {(['all', 'image', 'document', 'starred'] as TypeFilter[]).map((filter) => (
+          {([
+            { value: 'all', label: t('filesPage.filterAll') },
+            { value: 'image', label: t('filesPage.filterImages') },
+            { value: 'document', label: t('filesPage.filterDocuments') },
+            { value: 'starred', label: t('filesPage.filterStarred') },
+          ] as const).map(({ value: filter, label }) => (
             <button
               key={filter}
               type="button"
@@ -925,7 +936,7 @@ function FilesPageInner() {
               }`}
             >
               {filter === 'starred' && <Star size={10} fill={typeFilter === 'starred' ? 'currentColor' : 'none'} />}
-              {filter === 'all' ? 'All' : filter === 'image' ? 'Images' : filter === 'document' ? 'Documents' : 'Starred'}
+              {label}
             </button>
           ))}
         </div>
@@ -960,7 +971,7 @@ function FilesPageInner() {
                     }`}
                   >
                     {i === 0 && <Home size={14} />}
-                    {crumb.name}
+                    {crumb.id === null ? t('filesPage.home') : crumb.name}
                   </button>
                 </span>
               ))}
@@ -971,14 +982,14 @@ function FilesPageInner() {
           {activeCollectionId && (
             <div className="flex items-center gap-2 px-4 py-2 bg-pp-accent-soft border-b border-pp-border flex-shrink-0">
               <span className="text-xs text-pp-accent-soft-fg font-medium">
-                Filtered by collection
+                {t('filesPage.collectionFilter')}
               </span>
               <button
                 type="button"
                 onClick={() => setActiveCollectionId(null)}
                 className="min-h-[44px] xl:min-h-0 text-xs text-pp-accent hover:text-pp-accent-hover hover:underline"
               >
-                Clear filter
+                {t('filesPage.clearFilter')}
               </button>
             </div>
           )}
@@ -1113,11 +1124,9 @@ function FilesPageInner() {
           setDeletingFile(null)
         }}
         onConfirm={handleDelete}
-        title={`Delete ${deletingFile?.isFolder ? 'Folder' : 'File'}`}
-        message={`Are you sure you want to delete "${deletingFile?.fileName}"?${
-          deletingFile?.isFolder ? ' All files inside will be moved to the root.' : ''
-        }`}
-        confirmText="Delete"
+        title={deletingFile?.isFolder ? t('filesPage.deleteFolder') : t('filesPage.deleteFile')}
+        message={deletingFile?.isFolder ? t('filesPage.confirmDeleteFolder', { name: deletingFile?.fileName ?? '' }) : t('filesPage.confirmDeleteFile', { name: deletingFile?.fileName ?? '' })}
+        confirmText={t('filesPage.delete')}
         processing={deleting}
       />
     </ListPageLayout>
@@ -1165,6 +1174,7 @@ const GridView = React.memo(function GridView({
   onToggleStar,
   onContextMenu,
 }: ViewProps) {
+  const t = useTranslations('workspace')
   // The formatting of the screen: the size and the day of a file are read
   // through the shared layer.
   const formatting = useFormatting()
@@ -1190,8 +1200,8 @@ const GridView = React.memo(function GridView({
     return (
       <div className="bg-pp-surface border border-pp-border px-4 py-16 text-center text-pp-fg-muted">
         <File size={40} className="mx-auto mb-3 text-pp-fg-muted" />
-        <p>{search ? 'No files match your search' : 'This folder is empty'}</p>
-        <p className="text-sm mt-1">Upload files or create a folder to get started</p>
+        <p>{search ? t('filesPage.noMatches') : t('filesPage.empty')}</p>
+        <p className="text-sm mt-1">{t('filesPage.emptyHint')}</p>
       </div>
     )
   }
@@ -1260,6 +1270,7 @@ const FileCard = React.memo(function FileCard({
   onToggleStar: (e: React.MouseEvent) => void
   onContextMenu: (e: React.MouseEvent) => void
 }) {
+  const t = useTranslations('workspace')
   const [imgError, setImgError] = useState(false)
   const showThumbnail = isImageFile(file) && !imgError
   // Prefer pre-generated thumbnail: for public files use CDN URL directly, for private use thumbnail API
@@ -1320,7 +1331,7 @@ const FileCard = React.memo(function FileCard({
                 ? 'bg-pp-accent border-pp-accent text-pp-primary-fg'
                 : 'bg-pp-surface/90 border-pp-border-strong hover:border-pp-accent'
             }`}
-            aria-label={isSelected ? 'Deselect' : 'Select'}
+            aria-label={isSelected ? t('filesPage.deselect') : t('filesPage.select')}
           >
             {isSelected && (
               <svg width="10" height="10" viewBox="0 0 10 10" fill="none">
@@ -1341,7 +1352,7 @@ const FileCard = React.memo(function FileCard({
             className={`absolute top-2 start-9 transition-opacity ${
               file.isStarred ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
             }`}
-            title={file.isStarred ? 'Unstar' : 'Star'}
+            title={file.isStarred ? t('filesPage.unstar') : t('filesPage.star')}
           >
             <Star
               size={14}
@@ -1388,7 +1399,7 @@ const FileCard = React.memo(function FileCard({
             </>
           )}
           {file.isFolder && (
-            <span className="text-xs text-pp-fg-muted">Folder</span>
+            <span className="text-xs text-pp-fg-muted">{t('filesPage.folder')}</span>
           )}
         </div>
       </div>
@@ -1396,7 +1407,7 @@ const FileCard = React.memo(function FileCard({
       {/* Badges & actions overlay */}
       <div className="absolute top-2 end-2 flex items-center gap-1">
         {file.isPrivate && (
-          <span className="p-1 bg-pp-surface/90 border border-pp-border rounded" title="Private">
+          <span className="p-1 bg-pp-surface/90 border border-pp-border rounded" title={t('filesPage.private')}>
             <Lock size={12} className="text-pp-fg" />
           </span>
         )}
@@ -1411,7 +1422,7 @@ const FileCard = React.memo(function FileCard({
             rel="noopener noreferrer"
             onClick={(e) => e.stopPropagation()}
             className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 bg-pp-surface rounded-md shadow-pp-xs border border-pp-border text-pp-fg-soft hover:text-pp-accent transition-colors"
-            title="Download"
+            title={t('filesPage.download')}
           >
             <Download size={14} />
           </a>
@@ -1423,7 +1434,7 @@ const FileCard = React.memo(function FileCard({
             onDelete(e)
           }}
           className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 bg-pp-surface rounded-md shadow-pp-xs border border-pp-border text-pp-fg-soft hover:text-pp-danger transition-colors"
-          title="Delete"
+          title={t('filesPage.delete')}
         >
           <Trash2 size={14} />
         </button>
@@ -1454,23 +1465,24 @@ const ListView = React.memo(function ListView({
   onToggleStar,
   onContextMenu,
 }: ViewProps) {
+  const t = useTranslations('workspace')
   // The formatting of the screen: the size and the day of a file are read
   // through the shared layer.
   const formatting = useFormatting()
   return (
     <div className="bg-pp-surface overflow-x-auto">
       <table className="w-full text-xs sm:text-sm">
-        <caption className="sr-only">List of files</caption>
+        <caption className="sr-only">{t('filesPage.listCaption')}</caption>
         <thead className="table-sticky-header bg-pp-surface-2">
           <tr className="text-start text-xs font-medium text-pp-fg-muted uppercase border-b border-pp-border">
             <th scope="col" className="px-2 py-3 w-10">
               {/* Select all placeholder */}
             </th>
-            <th scope="col" className="px-4 py-3 whitespace-nowrap">Name</th>
-            <th scope="col" className="px-4 py-3 whitespace-nowrap">Type</th>
-            <th scope="col" className="px-4 py-3 whitespace-nowrap">Size</th>
-            <th scope="col" className="px-4 py-3 whitespace-nowrap">Uploaded By</th>
-            <th scope="col" className="px-4 py-3 whitespace-nowrap">Date</th>
+            <th scope="col" className="px-4 py-3 whitespace-nowrap">{t('filesPage.name')}</th>
+            <th scope="col" className="px-4 py-3 whitespace-nowrap">{t('filesPage.type')}</th>
+            <th scope="col" className="px-4 py-3 whitespace-nowrap">{t('filesPage.size')}</th>
+            <th scope="col" className="px-4 py-3 whitespace-nowrap">{t('filesPage.uploadedBy')}</th>
+            <th scope="col" className="px-4 py-3 whitespace-nowrap">{t('filesPage.date')}</th>
             <th scope="col" className="px-4 py-3 w-20"></th>
           </tr>
         </thead>
@@ -1492,7 +1504,7 @@ const ListView = React.memo(function ListView({
           ) : files.length === 0 ? (
             <tr>
               <td colSpan={7} className="px-4 py-12 text-center text-pp-fg-muted">
-                {search ? 'No files match your search' : 'This folder is empty'}
+                {search ? t('filesPage.noMatches') : t('filesPage.empty')}
               </td>
             </tr>
           ) : (
@@ -1528,7 +1540,7 @@ const ListView = React.memo(function ListView({
                           ? 'bg-pp-accent border-pp-accent text-pp-primary-fg'
                           : 'border-pp-border-strong hover:border-pp-accent'
                       }`}
-                      aria-label={isSelected ? 'Deselect' : 'Select'}
+                      aria-label={isSelected ? t('filesPage.deselect') : t('filesPage.select')}
                     >
                       {isSelected && (
                         <svg width="8" height="8" viewBox="0 0 10 10" fill="none">
@@ -1573,7 +1585,7 @@ const ListView = React.memo(function ListView({
                               ? 'text-pp-warning'
                               : 'text-pp-fg-muted hover:text-pp-warning'
                           }`}
-                          title={file.isStarred ? 'Unstar' : 'Star'}
+                          title={file.isStarred ? t('filesPage.unstar') : t('filesPage.star')}
                         >
                           <Star size={12} fill={file.isStarred ? 'currentColor' : 'none'} />
                         </button>
@@ -1599,7 +1611,7 @@ const ListView = React.memo(function ListView({
                     </div>
                   </td>
                   <td className="px-4 py-3 text-xs sm:text-sm text-pp-fg-muted whitespace-nowrap">
-                    {file.isFolder ? 'Folder' : (file.fileType?.split('/')[1] || '-')}
+                    {file.isFolder ? t('filesPage.folder') : (file.fileType?.split('/')[1] || '-')}
                   </td>
                   <td className="px-4 py-3 text-xs sm:text-sm text-pp-fg-muted whitespace-nowrap">
                     {file.isFolder ? '-' : formatSize(file.fileSize, formatting)}
@@ -1618,7 +1630,7 @@ const ListView = React.memo(function ListView({
                           target="_blank"
                           rel="noopener noreferrer"
                           className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-fg-muted hover:text-pp-accent rounded"
-                          title="Download"
+                          title={t('filesPage.download')}
                         >
                           <Download size={14} />
                         </a>
@@ -1627,7 +1639,7 @@ const ListView = React.memo(function ListView({
                         type="button"
                         onClick={(e) => onDelete(file, e)}
                         className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-fg-muted hover:text-pp-danger rounded"
-                        title="Delete"
+                        title={t('filesPage.delete')}
                       >
                         <Trash2 size={14} />
                       </button>

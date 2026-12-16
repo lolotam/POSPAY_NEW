@@ -24,7 +24,7 @@
     "browseTitle": "مرفقات التقديرات الأخرى",
     "searchPlaceholder": "ابحث في الملفات...",
     "loading": "جارٍ التحميل...",
-    "empty": "لا توجد مرفقات في تقديرات أخرى",
+    "empty": "لا توجد مرفقات",
     "noMatch": "لا توجد مرفقات مطابقة للبحث",
     "cancel": "إلغاء",
     "link": "ربط المحدد",
@@ -41,7 +41,6 @@
     "titleWithCount": "المرفقات ({count})",
     "uploading": "جارٍ الرفع...",
     "dropHere": "اسحب الملفات وأفلتها هنا",
-    "empty": "لا توجد مرفقات",
     "fileCount": "{count, plural, zero {لا ملفات} one {ملف واحد} two {ملفان} few {# ملفات} many {# ملفًا} other {# ملف}}"
   },
   "badge": {
@@ -232,5 +231,63 @@
     "empty": "لا توجد مستودعات متاحة",
     "setFailed": "تعذّر تعيين المستودع",
     "networkError": "خطأ في الشبكة. يرجى المحاولة مرة أخرى."
+  },
+  "smartWarningBanner": {
+    "checking": "جارٍ التحقق من المشكلات المحتملة...",
+    "warnings": "تحذيرات الذكاء الاصطناعي ({count})",
+    "acknowledge": "أقرّ بالمخاطر وأرغب في المتابعة",
+    "processing": "جارٍ المعالجة...",
+    "proceed": "المتابعة على أي حال",
+    "cancel": "إلغاء"
+  },
+  "messageList": {
+    "empty": "لا توجد رسائل بعد. ابدأ المحادثة!",
+    "deleted": "تم حذف الرسالة",
+    "edited": "تم التعديل",
+    "loadOlder": "تحميل الرسائل الأقدم"
+  },
+  "documentAttachments": {
+    "uploadedBy": "بواسطة {name}"
+  },
+  "docxViewer": {
+    "download": "تنزيل {name}",
+    "loadStatus": "تعذّر تحميل الملف ({status})",
+    "oldFormat": "معاينة ملفات {extension} غير متاحة. نزّل الملف وافتحه في {app}.",
+    "password": "هذا المستند محمي بكلمة مرور. نزّله لفتحه.",
+    "loadFailed": "تعذّر تحميل المستند",
+    "loading": "جارٍ تحميل المستند...",
+    "cannotPreview": "تعذّرت معاينة المستند"
+  },
+  "excelViewer": {
+    "truncatedRows": "عرض أول {shown} من إجمالي {total} صف",
+    "loadingSpreadsheet": "جارٍ تحميل جدول البيانات...",
+    "legacy": "معاينة ملفات {oldExtension} القديمة غير مدعومة. نزّل الملف أو أعد حفظه بصيغة {newExtension}.",
+    "password": "جدول البيانات محمي بكلمة مرور. نزّله لفتحه.",
+    "loadFailed": "تعذّر تحميل جدول البيانات",
+    "copied": "تم النسخ إلى الحافظة",
+    "copyFailed": "تعذّر النسخ",
+    "cannotPreview": "تعذّرت معاينة جدول البيانات",
+    "find": "ابحث في الورقة...",
+    "matchCount": "{current} من {count}",
+    "noMatches": "لا توجد نتائج",
+    "previous": "السابق ({shortcut})",
+    "next": "التالي ({shortcut})",
+    "close": "إغلاق ({shortcut})",
+    "empty": "(فارغ)",
+    "findShortcut": "{shortcut} بحث",
+    "copyShortcut": "{shortcut} نسخ",
+    "navigateShortcut": "مفاتيح الأسهم للتنقل",
+    "rangeShortcut": "{shortcut} تحديد نطاق"
+  },
+  "textViewer": {
+    "loadFailed": "تعذّر تحميل الملف",
+    "loadingText": "جارٍ تحميل الملف النصي...",
+    "download": "تنزيل الملف بدلاً من ذلك",
+    "truncatedLines": "عرض أول {shown} من إجمالي {total} سطر"
+  },
+  "videoPlayer": {
+    "unsupported": "صيغة الفيديو غير مدعومة في المتصفح",
+    "downloadToView": "لا يمكن تشغيل ملفات {format} في المتصفح. نزّل الملف لمشاهدته.",
+    "fallback": "متصفحك لا يدعم صيغة الفيديو هذه."
   }
 }

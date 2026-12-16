@@ -684,5 +684,32 @@
     "postSuccess": "Opening balances posted successfully",
     "postFailed": "Failed to post opening balances",
     "postError": "Error posting opening balances"
+  },
+  "matchBankTransactionModal": {
+    "referenceNumber": "Ref: {reference}",
+    "payment": "Payment",
+    "journal": "Journal",
+    "sale": "Sale",
+    "purchase": "Purchase",
+    "refund": "Refund",
+    "stockAdjustment": "Stock Adj.",
+    "loadFailed": "Failed to load match candidates",
+    "loadError": "Error loading match candidates",
+    "matched": "Transaction matched successfully",
+    "matchFailed": "Failed to match transaction",
+    "matchError": "Error matching transaction",
+    "title": "Match Bank Transaction",
+    "date": "Date",
+    "description": "Description",
+    "amount": "Amount",
+    "reference": "Reference",
+    "noLinkedAccount": "No linked Chart of Accounts entry",
+    "linkAccount": "Link a COA account to this bank account to see match candidates.",
+    "search": "Search by voucher number or remarks...",
+    "noSearchResults": "No matching GL entries found",
+    "noUnmatchedEntries": "No unmatched GL entries available",
+    "exactMatch": "Exact match",
+    "cancel": "Cancel",
+    "confirm": "Confirm Match"
   }
 }

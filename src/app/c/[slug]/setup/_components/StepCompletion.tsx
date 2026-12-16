@@ -1,5 +1,6 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import { useState, useEffect, useRef } from 'react'
 import { Check, Loader2, PartyPopper, RotateCcw, ArrowLeft } from 'lucide-react'
 import type { SetupWizardData } from '@/lib/setup/create-seed-data'
@@ -22,76 +23,77 @@ interface ProgressStep {
 }
 
 export function StepCompletion({ completing, completed, error, wizardData, businessType, onGoToDashboard, onRetry, onBack }: StepCompletionProps) {
+  const t = useTranslations('onboarding')
   const [progressSteps, setProgressSteps] = useState<ProgressStep[]>([])
   const timersRef = useRef<ReturnType<typeof setTimeout>[]>([])
   const [stepDefinitions, setStepDefinitions] = useState<ProgressStep[]>([])
 
-  // Build step definitions only when wizardData or businessType changes
+  // Build step definitions only when the wizard data, business type, or translations change
   // This prevents recreation during animation
   useEffect(() => {
     const steps: ProgressStep[] = []
 
     // Warehouses
     const warehouseCount = wizardData.warehouses?.length || 1
-    steps.push({ label: `Creating ${warehouseCount > 1 ? `${warehouseCount} warehouses` : 'default warehouse'}...`, done: false })
+    steps.push({ label: t('stepCompletion.warehouses', { count: warehouseCount }), done: false })
 
     // Categories
     if ((wizardData.selectedCategories || []).length > 0) {
-      steps.push({ label: 'Adding categories...', done: false })
+      steps.push({ label: t('stepCompletion.categories'), done: false })
     }
 
     // POS
-    steps.push({ label: 'Setting up POS profile...', done: false })
-    steps.push({ label: 'Configuring payment methods...', done: false })
+    steps.push({ label: t('stepCompletion.pos'), done: false })
+    steps.push({ label: t('stepCompletion.payments'), done: false })
 
     // Business-type specific
     if (businessType === 'restaurant' && wizardData.numberOfTables) {
-      steps.push({ label: 'Creating restaurant tables...', done: false })
+      steps.push({ label: t('stepCompletion.tables'), done: false })
     }
 
     if (businessType === 'auto_service') {
       if (wizardData.selectedServiceGroups?.length) {
-        steps.push({ label: 'Setting up service types...', done: false })
+        steps.push({ label: t('stepCompletion.serviceTypes'), done: false })
       }
-      steps.push({ label: 'Seeding vehicle data...', done: false })
-      steps.push({ label: 'Creating inspection templates...', done: false })
+      steps.push({ label: t('stepCompletion.vehicleData'), done: false })
+      steps.push({ label: t('stepCompletion.inspectionTemplates'), done: false })
     }
 
     if (businessType === 'dealership') {
-      steps.push({ label: 'Seeding vehicle data...', done: false })
+      steps.push({ label: t('stepCompletion.vehicleData'), done: false })
     }
 
     // Accounting
-    steps.push({ label: 'Setting up chart of accounts...', done: false })
+    steps.push({ label: t('stepCompletion.accounts'), done: false })
 
     if (wizardData.fiscalYearStart && wizardData.fiscalYearEnd) {
-      steps.push({ label: 'Creating fiscal year...', done: false })
+      steps.push({ label: t('stepCompletion.fiscalYear'), done: false })
     }
 
     if (wizardData.costCenters && wizardData.costCenters.length > 0) {
-      steps.push({ label: `Creating ${wizardData.costCenters.length} cost center${wizardData.costCenters.length > 1 ? 's' : ''}...`, done: false })
+      steps.push({ label: t('stepCompletion.costCenters', { count: wizardData.costCenters.length }), done: false })
     }
 
     if (wizardData.defaultCostCenter) {
-      steps.push({ label: `Setting default cost center: ${wizardData.defaultCostCenter}...`, done: false })
+      steps.push({ label: t('stepCompletion.defaultCostCenter', { name: wizardData.defaultCostCenter }), done: false })
     }
 
     if (wizardData.bankAccounts && wizardData.bankAccounts.length > 0) {
-      steps.push({ label: `Creating ${wizardData.bankAccounts.length} bank account${wizardData.bankAccounts.length > 1 ? 's' : ''}...`, done: false })
+      steps.push({ label: t('stepCompletion.bankAccounts', { count: wizardData.bankAccounts.length }), done: false })
     }
 
     // Documents
-    steps.push({ label: 'Generating letter head...', done: false })
-    steps.push({ label: 'Creating print templates...', done: false })
+    steps.push({ label: t('stepCompletion.letterHead'), done: false })
+    steps.push({ label: t('stepCompletion.printTemplates'), done: false })
 
     // Always
-    steps.push({ label: 'Configuring cancellation reasons...', done: false })
+    steps.push({ label: t('stepCompletion.cancellationReasons'), done: false })
 
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setStepDefinitions(steps)
     // Initialize progressSteps with all steps not done
     setProgressSteps(steps.map(step => ({ ...step, done: false })))
-  }, [businessType, wizardData])
+  }, [businessType, wizardData, t])
 
   // Separate effect for animating steps when completing or completed changes
   useEffect(() => {
@@ -145,7 +147,7 @@ export function StepCompletion({ completing, completed, error, wizardData, busin
             <RotateCcw size={40} className="text-pp-danger" />
           </div>
           <h2 className="text-xl font-bold text-pp-fg">
-            Setup Failed
+            {t('stepCompletion.failed')}
           </h2>
           <p className="text-pp-fg-muted mt-2">
             {error}
@@ -161,7 +163,7 @@ export function StepCompletion({ completing, completed, error, wizardData, busin
               className="h-auto min-h-[44px] xl:min-h-0 px-6 py-2.5 gap-2 font-medium"
             >
               <ArrowLeft size={16} className="rtl:-scale-x-100" />
-              Go Back
+              {t('stepCompletion.goBack')}
             </Button>
           )}
           {onRetry && (
@@ -171,7 +173,7 @@ export function StepCompletion({ completing, completed, error, wizardData, busin
               className="h-auto min-h-[44px] xl:min-h-0 px-6 py-2.5 gap-2 font-medium"
             >
               <RotateCcw size={16} />
-              Try Again
+              {t('stepCompletion.retry')}
             </Button>
           )}
         </div>
@@ -186,10 +188,10 @@ export function StepCompletion({ completing, completed, error, wizardData, busin
           <div className="mb-8">
             <Loader2 size={48} className="mx-auto text-pp-primary animate-spin mb-4" />
             <h2 className="text-xl font-bold text-pp-fg">
-              Setting up your business...
+              {t('stepCompletion.settingUp')}
             </h2>
             <p className="text-pp-fg-muted mt-1">
-              This will only take a moment.
+              {t('stepCompletion.settingUpHint')}
             </p>
           </div>
 
@@ -222,10 +224,10 @@ export function StepCompletion({ completing, completed, error, wizardData, busin
               <PartyPopper size={40} className="text-pp-success" />
             </div>
             <h2 className="text-2xl font-bold text-pp-fg">
-              You&apos;re all set!
+              {t('stepCompletion.complete')}
             </h2>
             <p className="text-pp-fg-muted mt-2">
-              Your business has been configured and is ready to use.
+              {t('stepCompletion.completeHint')}
             </p>
           </div>
 
@@ -247,7 +249,7 @@ export function StepCompletion({ completing, completed, error, wizardData, busin
             onClick={onGoToDashboard}
             className="h-auto min-h-[44px] xl:min-h-0 px-8 py-3 font-medium text-lg"
           >
-            Go to Dashboard
+            {t('stepCompletion.dashboard')}
           </Button>
         </>
       )}

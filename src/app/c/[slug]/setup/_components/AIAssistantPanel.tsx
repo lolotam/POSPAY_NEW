@@ -139,7 +139,7 @@ export function AIAssistantPanel({ companySlug, stepId, context }: AIAssistantPa
           className="fixed bottom-6 end-6 z-50 min-h-[44px] xl:min-h-0 flex items-center gap-2 px-4 py-2.5 bg-pp-primary text-pp-primary-fg rounded-full shadow-pp-lg hover:bg-pp-primary-hover transition-all"
         >
           <Sparkles size={18} />
-          <span className="text-sm font-medium">AI</span>
+          <span className="text-sm font-medium">{t('aiAssistantPanel.toggleLabel')}</span>
         </button>
       )}
 

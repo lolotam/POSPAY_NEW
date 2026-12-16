@@ -1,5 +1,6 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import { useState, useCallback, useEffect } from 'react'
 import { useSession } from 'next-auth/react'
 import { MessageCircle, Plus, Users } from 'lucide-react'
@@ -11,6 +12,7 @@ import { NewChatModal } from '@/components/chat/NewChatModal'
 import { Button } from '@/components/ui/button'
 
 export default function ChatPage() {
+  const t = useTranslations('communications')
   const { data: session } = useSession()
   const [showNewChat, setShowNewChat] = useState(false)
   const [hasMore, setHasMore] = useState(false)
@@ -68,14 +70,14 @@ export default function ChatPage() {
         <div className="flex items-center justify-between px-4 py-3 border-b border-pp-border shrink-0">
           <div className="flex items-center gap-2">
             <MessageCircle className="w-5 h-5 text-pp-primary" />
-            <h1 className="font-semibold text-pp-fg">Chat</h1>
+            <h1 className="font-semibold text-pp-fg">{t('chatPage.title')}</h1>
           </div>
           <Button
             type="button"
             variant="ghost"
             size="icon"
             onClick={() => setShowNewChat(true)}
-            title="New chat" aria-label="New chat"
+            title={t('chatPage.newChat')} aria-label={t('chatPage.newChat')}
             className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0"
           >
             <Plus className="w-4 h-4 text-pp-fg-soft" />
@@ -112,7 +114,7 @@ export default function ChatPage() {
                   </h2>
                   <p className="text-xs text-pp-fg-muted">
                     {activeConversation.type === 'group'
-                      ? `${activeConversation.participants.length} members`
+                      ? t('chatPage.members', { count: activeConversation.participants.length })
                       : activeConversation.participants.find(p => p.userId !== userId)?.role || ''
                     }
                   </p>
@@ -135,14 +137,14 @@ export default function ChatPage() {
         ) : (
           <div className="flex-1 flex flex-col items-center justify-center text-pp-fg-muted">
             <MessageCircle className="w-12 h-12 mb-3 opacity-50" />
-            <p className="text-sm font-medium">Select a conversation</p>
-            <p className="text-xs mt-1">or start a new chat</p>
+            <p className="text-sm font-medium">{t('chatPage.select')}</p>
+            <p className="text-xs mt-1">{t('chatPage.orStart')}</p>
             <Button
               type="button"
               onClick={() => setShowNewChat(true)}
               className="mt-4 h-auto min-h-[44px] xl:min-h-0 gap-2"
             >
-              <Plus className="w-4 h-4" /> New Chat
+              <Plus className="w-4 h-4" /> {t('chatPage.newChatButton')}
             </Button>
           </div>
         )}

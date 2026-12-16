@@ -76,5 +76,13 @@
       "delivered": "Delivered",
       "failed": "Failed"
     }
+  },
+  "chatPage": {
+    "title": "Chat",
+    "newChat": "New chat",
+    "select": "Select a conversation",
+    "orStart": "or start a new chat",
+    "members": "{count, plural, other {{count} members} one { One member}}",
+    "newChatButton": "New Chat"
   }
 }

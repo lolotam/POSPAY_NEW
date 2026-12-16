@@ -1,5 +1,6 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import { useState, useEffect, useCallback } from 'react'
 import { ArrowRightLeft, Warehouse, ArrowRight, Loader2, Check, X, Truck, Package, FileText, ClipboardList, History } from 'lucide-react'
 import { Timeline, TimelineItemData } from '@/components/ui/timeline'
@@ -55,15 +56,6 @@ const statusColors: Record<string, string> = {
   cancelled: 'bg-pp-danger-soft text-pp-danger',
 }
 
-const statusLabels: Record<string, string> = {
-  draft: 'Draft',
-  pending_approval: 'Pending Approval',
-  approved: 'Approved',
-  in_transit: 'In Transit',
-  completed: 'Completed',
-  cancelled: 'Cancelled',
-}
-
 interface StockTransferDetailModalProps {
   isOpen: boolean
   onClose: () => void
@@ -77,6 +69,16 @@ export function StockTransferDetailModal({
   transferId,
   onUpdated,
 }: StockTransferDetailModalProps) {
+  const t = useTranslations('inventory')
+
+  const statusLabels: Record<string, string> = {
+    draft: t('stockTransferDetailModal.draft'),
+    pending_approval: t('stockTransferDetailModal.pendingApproval'),
+    approved: t('stockTransferDetailModal.approved'),
+    in_transit: t('stockTransferDetailModal.inTransit'),
+    completed: t('stockTransferDetailModal.completed'),
+    cancelled: t('stockTransferDetailModal.cancelled'),
+  }
   const [activeTab, setActiveTab] = useState<TabType>('details')
   const [transfer, setTransfer] = useState<StockTransfer | null>(null)
   const [loading, setLoading] = useState(true)
@@ -93,9 +95,9 @@ export function StockTransferDetailModal({
   const [receivedQuantities, setReceivedQuantities] = useState<Record<string, string>>({})
 
   const tabs: { key: TabType; label: string; icon: React.ReactNode }[] = [
-    { key: 'details', label: 'Details', icon: <FileText size={16} /> },
-    { key: 'items', label: 'Items', icon: <ClipboardList size={16} /> },
-    { key: 'timeline', label: 'Activity', icon: <History size={16} /> },
+    { key: 'details', label: t('stockTransferDetailModal.details'), icon: <FileText size={16} /> },
+    { key: 'items', label: t('stockTransferDetailModal.items'), icon: <ClipboardList size={16} /> },
+    { key: 'timeline', label: t('stockTransferDetailModal.activity'), icon: <History size={16} /> },
   ]
 
   // Generate timeline items
@@ -106,8 +108,8 @@ export function StockTransferDetailModal({
     items.push({
       id: 'created',
       type: 'created',
-      title: 'Transfer Request Created',
-      description: `Transfer ${transfer.transferNo} from ${transfer.fromWarehouse?.name} to ${transfer.toWarehouse?.name}`,
+      title: t('stockTransferDetailModal.requestCreated'),
+      description: t('stockTransferDetailModal.route', { number: transfer.transferNo, source: transfer.fromWarehouse?.name ?? '—', destination: transfer.toWarehouse?.name ?? '—' }),
       timestamp: transfer.createdAt,
       user: transfer.requestedBy?.fullName ? { name: transfer.requestedBy.fullName } : undefined,
     })
@@ -117,7 +119,7 @@ export function StockTransferDetailModal({
       items.push({
         id: 'items-added',
         type: 'document',
-        title: `${transfer.items.length} Item(s) Added`,
+        title: t('stockTransferDetailModal.itemsAdded', { count: transfer.items.length }),
         description: transfer.items.slice(0, 3).map(i => `${i.item?.name} (${parseFloat(i.quantity)})`).join(', ') + (transfer.items.length > 3 ? '...' : ''),
         timestamp: transfer.createdAt,
       })
@@ -128,10 +130,10 @@ export function StockTransferDetailModal({
       items.push({
         id: 'submitted',
         type: 'status_change',
-        title: 'Submitted for Approval',
-        description: 'Transfer submitted for manager review',
+        title: t('stockTransferDetailModal.submitted'),
+        description: t('stockTransferDetailModal.submittedDescription'),
         timestamp: transfer.updatedAt,
-        metadata: { fromStatus: 'Draft', toStatus: 'Pending Approval' },
+        metadata: { fromStatus: t('stockTransferDetailModal.draft'), toStatus: t('stockTransferDetailModal.pendingApproval') },
       })
     }
 
@@ -140,11 +142,11 @@ export function StockTransferDetailModal({
       items.push({
         id: 'approved',
         type: 'status_change',
-        title: 'Transfer Approved',
-        description: 'Transfer approved by manager',
+        title: t('stockTransferDetailModal.transferApproved'),
+        description: t('stockTransferDetailModal.approvedDescription'),
         timestamp: transfer.approvedAt,
         user: transfer.approvedBy?.fullName ? { name: transfer.approvedBy.fullName } : undefined,
-        metadata: { fromStatus: 'Pending Approval', toStatus: 'Approved' },
+        metadata: { fromStatus: t('stockTransferDetailModal.pendingApproval'), toStatus: t('stockTransferDetailModal.approved') },
       })
     }
 
@@ -153,10 +155,10 @@ export function StockTransferDetailModal({
       items.push({
         id: 'shipped',
         type: 'status_change',
-        title: 'Transfer Shipped',
-        description: `Stock deducted from ${transfer.fromWarehouse?.name}`,
+        title: t('stockTransferDetailModal.transferShipped'),
+        description: t('stockTransferDetailModal.shippedDescription', { name: transfer.fromWarehouse?.name ?? '—' }),
         timestamp: transfer.shippedAt,
-        metadata: { fromStatus: 'Approved', toStatus: 'In Transit' },
+        metadata: { fromStatus: t('stockTransferDetailModal.approved'), toStatus: t('stockTransferDetailModal.inTransit') },
       })
     }
 
@@ -165,11 +167,11 @@ export function StockTransferDetailModal({
       items.push({
         id: 'received',
         type: 'status_change',
-        title: 'Transfer Received',
-        description: `Stock added to ${transfer.toWarehouse?.name}`,
+        title: t('stockTransferDetailModal.transferReceived'),
+        description: t('stockTransferDetailModal.receivedDescription', { name: transfer.toWarehouse?.name ?? '—' }),
         timestamp: transfer.receivedAt,
         user: transfer.receivedBy?.fullName ? { name: transfer.receivedBy.fullName } : undefined,
-        metadata: { fromStatus: 'In Transit', toStatus: 'Completed' },
+        metadata: { fromStatus: t('stockTransferDetailModal.inTransit'), toStatus: t('stockTransferDetailModal.completed') },
       })
     }
 
@@ -178,8 +180,8 @@ export function StockTransferDetailModal({
       items.push({
         id: 'cancelled',
         type: 'deleted',
-        title: 'Transfer Cancelled',
-        description: transfer.cancellationReason || 'Transfer was cancelled',
+        title: t('stockTransferDetailModal.transferCancelled'),
+        description: transfer.cancellationReason || t('stockTransferDetailModal.cancelledDescription'),
         timestamp: transfer.cancelledAt,
       })
     }
@@ -202,16 +204,16 @@ export function StockTransferDetailModal({
         })
         setReceivedQuantities(quantities)
       } else if (res.status === 404) {
-        toast.error('Transfer not found')
+        toast.error(t('stockTransferDetailModal.notFound'))
         onClose()
       }
     } catch (error) {
       console.error('Error fetching transfer:', error)
-      toast.error('Failed to load transfer')
+      toast.error(t('stockTransferDetailModal.loadFailed'))
     } finally {
       setLoading(false)
     }
-  }, [transferId, onClose])
+  }, [transferId, onClose, t])
 
   useRealtimeDocument('stock-transfer', transferId || '', fetchTransfer)
 
@@ -238,23 +240,23 @@ export function StockTransferDetailModal({
 
       if (res.ok) {
         const actionMessages: Record<string, string> = {
-          submit_for_approval: 'Submitted for approval',
-          approve: 'Transfer approved',
-          reject: 'Transfer rejected',
-          ship: 'Transfer shipped',
-          receive: 'Transfer received',
-          cancel: 'Transfer cancelled',
+          submit_for_approval: t('stockTransferDetailModal.submitSuccess'),
+          approve: t('stockTransferDetailModal.approveSuccess'),
+          reject: t('stockTransferDetailModal.rejectSuccess'),
+          ship: t('stockTransferDetailModal.shipSuccess'),
+          receive: t('stockTransferDetailModal.receiveSuccess'),
+          cancel: t('stockTransferDetailModal.cancelSuccess'),
         }
-        toast.success(actionMessages[action] || 'Action completed')
+        toast.success(actionMessages[action] || t('stockTransferDetailModal.actionComplete'))
         fetchTransfer()
         onUpdated?.()
       } else {
         const error = await res.json()
-        toast.error(error.error || 'Action failed')
+        toast.error(error.error || t('stockTransferDetailModal.actionFailed'))
       }
     } catch (error) {
       console.error('Error performing action:', error)
-      toast.error('Failed to perform action')
+      toast.error(t('stockTransferDetailModal.performFailed'))
     } finally {
       setProcessing(false)
       setActionType(null)
@@ -311,7 +313,7 @@ export function StockTransferDetailModal({
         title={
           <div className="flex items-center gap-2">
             <ArrowRightLeft size={20} />
-            <span><bdi dir="ltr">{transfer?.transferNo || 'Loading...'}</bdi></span>
+            <span><bdi dir="ltr">{transfer?.transferNo || t('stockTransferDetailModal.loading')}</bdi></span>
             {transfer && (
               <span className={`px-2 py-0.5 rounded text-xs font-medium ${statusColors[transfer.status]}`}>
                 {statusLabels[transfer.status]}
@@ -359,7 +361,7 @@ export function StockTransferDetailModal({
                   {/* Warehouses */}
                   <div className="flex flex-col sm:flex-row sm:items-center gap-4 p-4 bg-pp-surface-2 rounded">
                     <div className="flex-1">
-                      <div className="text-xs text-pp-fg-muted mb-1">From</div>
+                      <div className="text-xs text-pp-fg-muted mb-1">{t('stockTransferDetailModal.from')}</div>
                       <div className="flex items-center gap-2">
                         <Warehouse size={18} className="text-pp-fg-muted" />
                         <div>
@@ -370,7 +372,7 @@ export function StockTransferDetailModal({
                     </div>
                     <ArrowRight size={24} className="text-pp-fg-muted rtl:-scale-x-100 shrink-0" />
                     <div className="flex-1">
-                      <div className="text-xs text-pp-fg-muted mb-1">To</div>
+                      <div className="text-xs text-pp-fg-muted mb-1">{t('stockTransferDetailModal.to')}</div>
                       <div className="flex items-center gap-2">
                         <Warehouse size={18} className="text-pp-fg-muted" />
                         <div>
@@ -383,32 +385,32 @@ export function StockTransferDetailModal({
 
                   {/* Timeline */}
                   <div className="p-4 bg-pp-surface-2 rounded space-y-2 text-sm">
-                    <div className="font-medium mb-2">Timeline</div>
+                    <div className="font-medium mb-2">{t('stockTransferDetailModal.timeline')}</div>
                     <div className="flex justify-between">
-                      <span className="text-pp-fg-muted">Created:</span>
+                      <span className="text-pp-fg-muted">{t('stockTransferDetailModal.created')}</span>
                       <span className="">{formatDate(transfer.createdAt)}</span>
                     </div>
                     {transfer.requestedBy && (
                       <div className="flex justify-between">
-                        <span className="text-pp-fg-muted">Requested by:</span>
+                        <span className="text-pp-fg-muted">{t('stockTransferDetailModal.requestedBy')}</span>
                         <span className="">{transfer.requestedBy.fullName}</span>
                       </div>
                     )}
                     {transfer.approvedBy && (
                       <div className="flex justify-between">
-                        <span className="text-pp-fg-muted">Approved by:</span>
+                        <span className="text-pp-fg-muted">{t('stockTransferDetailModal.approvedBy')}</span>
                         <span className="">{transfer.approvedBy.fullName} ({formatDate(transfer.approvedAt)})</span>
                       </div>
                     )}
                     {transfer.shippedAt && (
                       <div className="flex justify-between">
-                        <span className="text-pp-fg-muted">Shipped:</span>
+                        <span className="text-pp-fg-muted">{t('stockTransferDetailModal.shipped')}</span>
                         <span className="">{formatDate(transfer.shippedAt)}</span>
                       </div>
                     )}
                     {transfer.receivedBy && (
                       <div className="flex justify-between">
-                        <span className="text-pp-fg-muted">Received by:</span>
+                        <span className="text-pp-fg-muted">{t('stockTransferDetailModal.receivedBy')}</span>
                         <span className="">{transfer.receivedBy.fullName} ({formatDate(transfer.receivedAt)})</span>
                       </div>
                     )}
@@ -417,7 +419,7 @@ export function StockTransferDetailModal({
                   {/* Notes */}
                   {transfer.notes && (
                     <div className="p-4 bg-pp-surface-2 rounded">
-                      <div className="text-xs text-pp-fg-muted mb-1">Notes</div>
+                      <div className="text-xs text-pp-fg-muted mb-1">{t('stockTransferDetailModal.notes')}</div>
                       <div className="text-sm">{transfer.notes}</div>
                     </div>
                   )}
@@ -425,7 +427,7 @@ export function StockTransferDetailModal({
                   {/* Cancellation Reason */}
                   {transfer.cancellationReason && (
                     <div className="p-4 bg-pp-danger-soft rounded border border-pp-danger">
-                      <div className="text-xs text-pp-danger mb-1">Cancellation Reason</div>
+                      <div className="text-xs text-pp-danger mb-1">{t('stockTransferDetailModal.cancelReason')}</div>
                       <div className="text-sm text-pp-danger">{transfer.cancellationReason}</div>
                     </div>
                   )}
@@ -439,10 +441,10 @@ export function StockTransferDetailModal({
                   <table className="w-full text-xs md:text-sm">
                     <thead className="bg-pp-surface-2">
                       <tr>
-                        <th className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Item</th>
-                        <th className="px-4 py-3 text-end text-xs md:text-sm font-medium text-pp-fg-soft">Quantity</th>
+                        <th className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">{t('stockTransferDetailModal.item')}</th>
+                        <th className="px-4 py-3 text-end text-xs md:text-sm font-medium text-pp-fg-soft">{t('stockTransferDetailModal.quantity')}</th>
                         {transfer.status === 'completed' && (
-                          <th className="px-4 py-3 text-end text-xs md:text-sm font-medium text-pp-fg-soft">Received</th>
+                          <th className="px-4 py-3 text-end text-xs md:text-sm font-medium text-pp-fg-soft">{t('stockTransferDetailModal.received')}</th>
                         )}
                       </tr>
                     </thead>
@@ -450,7 +452,7 @@ export function StockTransferDetailModal({
                       {transfer.items?.length === 0 ? (
                         <tr>
                           <td colSpan={transfer.status === 'completed' ? 3 : 2} className="px-4 py-8 text-center text-pp-fg-muted">
-                            No items in this transfer
+                            {t('stockTransferDetailModal.noItems')}
                           </td>
                         </tr>
                       ) : (
@@ -458,7 +460,7 @@ export function StockTransferDetailModal({
                           <tr key={item.id}>
                             <td className="px-4 py-3">
                               <div className="font-medium">{item.item?.name}</div>
-                              <div className="text-sm text-pp-fg-muted">{item.item?.sku ? <bdi dir="ltr">{item.item.sku}</bdi> : 'No SKU'}</div>
+                              <div className="text-sm text-pp-fg-muted">{item.item?.sku ? <bdi dir="ltr">{item.item.sku}</bdi> : t('stockTransferDetailModal.noSku')}</div>
                             </td>
                             <td className="px-4 py-3 text-end font-medium">
                               {parseFloat(item.quantity).toFixed(0)}
@@ -486,7 +488,7 @@ export function StockTransferDetailModal({
                     <Timeline items={timelineItems} />
                   ) : (
                     <div className="text-center py-8 text-pp-fg-muted">
-                      No activity recorded yet.
+                      {t('stockTransferDetailModal.noActivity')}
                     </div>
                   )}
                 </div>
@@ -503,18 +505,18 @@ export function StockTransferDetailModal({
                     disabled={processing}
                     className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-surface border-pp-danger text-pp-danger rounded hover:bg-pp-danger-soft hover:text-pp-danger disabled:opacity-50 dark:bg-transparent dark:border-pp-danger dark:text-pp-danger dark:hover:bg-pp-danger-soft active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
                   >
-                    Cancel Transfer
+                    {t('stockTransferDetailModal.cancelTransfer')}
                   </Button>
                 )}
 
                 {canSubmitForApproval && (
                   <Button
-                    onClick={() => openConfirmModal('submit_for_approval', 'Submit for Approval', 'This will submit the transfer for manager/owner approval.')}
+                    onClick={() => openConfirmModal('submit_for_approval', t('stockTransferDetailModal.submit'), t('stockTransferDetailModal.submitMessage'))}
                     disabled={processing}
                     className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
                   >
                     {processing && actionType === 'submit_for_approval' && <Loader2 size={16} className="animate-spin" />}
-                    Submit for Approval
+                    {t('stockTransferDetailModal.submit')}
                   </Button>
                 )}
 
@@ -522,35 +524,35 @@ export function StockTransferDetailModal({
                   <>
                     <Button
                       variant="outline"
-                      onClick={() => openConfirmModal('reject', 'Reject Transfer', 'Are you sure you want to reject this transfer request?')}
+                      onClick={() => openConfirmModal('reject', t('stockTransferDetailModal.rejectTransfer'), t('stockTransferDetailModal.rejectMessage'))}
                       disabled={processing}
                       className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-surface border-pp-danger text-pp-danger rounded hover:bg-pp-danger-soft hover:text-pp-danger disabled:opacity-50 flex items-center gap-2 dark:bg-transparent dark:border-pp-danger dark:text-pp-danger dark:hover:bg-pp-danger-soft active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
                     >
                       {processing && actionType === 'reject' && <Loader2 size={16} className="animate-spin" />}
                       <X size={16} />
-                      Reject
+                      {t('stockTransferDetailModal.reject')}
                     </Button>
                     <Button
-                      onClick={() => openConfirmModal('approve', 'Approve Transfer', 'Approve this transfer request? It can then be shipped.')}
+                      onClick={() => openConfirmModal('approve', t('stockTransferDetailModal.approveTransfer'), t('stockTransferDetailModal.approveMessage'))}
                       disabled={processing}
                       className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-success text-pp-primary-fg rounded hover:bg-pp-success active:bg-pp-success disabled:opacity-50 flex items-center gap-2"
                     >
                       {processing && actionType === 'approve' && <Loader2 size={16} className="animate-spin" />}
                       <Check size={16} />
-                      Approve
+                      {t('stockTransferDetailModal.approve')}
                     </Button>
                   </>
                 )}
 
                 {canShip && (
                   <Button
-                    onClick={() => openConfirmModal('ship', 'Ship Transfer', 'Mark this transfer as shipped? Stock will be deducted from the source warehouse.')}
+                    onClick={() => openConfirmModal('ship', t('stockTransferDetailModal.shipTransfer'), t('stockTransferDetailModal.shipMessage'))}
                     disabled={processing}
                     className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-accent text-pp-primary-fg rounded hover:bg-pp-accent active:bg-pp-accent disabled:opacity-50 flex items-center gap-2"
                   >
                     {processing && actionType === 'ship' && <Loader2 size={16} className="animate-spin" />}
                     <Truck size={16} />
-                    Ship
+                    {t('stockTransferDetailModal.ship')}
                   </Button>
                 )}
 
@@ -562,7 +564,7 @@ export function StockTransferDetailModal({
                   >
                     {processing && actionType === 'receive' && <Loader2 size={16} className="animate-spin" />}
                     <Package size={16} />
-                    Receive
+                    {t('stockTransferDetailModal.receive')}
                   </Button>
                 )}
               </div>
@@ -581,7 +583,7 @@ export function StockTransferDetailModal({
         onConfirm={() => confirmAction && performAction(confirmAction.action)}
         title={confirmAction?.title || ''}
         message={confirmAction?.message || ''}
-        confirmText="Confirm"
+        confirmText={t('stockTransferDetailModal.confirm')}
         processing={processing}
       />
 
@@ -593,8 +595,8 @@ export function StockTransferDetailModal({
           performAction('cancel', { cancellationReason: reason })
           setShowCancelModal(false)
         }}
-        title="Cancel Transfer"
-        itemName={`Transfer ${transfer?.transferNo}`}
+        title={t('stockTransferDetailModal.cancelTransfer')}
+        itemName={t('stockTransferDetailModal.transferName', { number: transfer?.transferNo ?? '' })}
         processing={processing}
         documentType="purchase_order"
       />
@@ -603,17 +605,17 @@ export function StockTransferDetailModal({
       <Modal
         isOpen={showReceiveModal}
         onClose={() => setShowReceiveModal(false)}
-        title="Receive Transfer"
+        title={t('stockTransferDetailModal.receiveTitle')}
         size="lg"
       >
-        <p className="text-sm text-pp-fg-muted mb-4">Confirm the quantities received</p>
+        <p className="text-sm text-pp-fg-muted mb-4">{t('stockTransferDetailModal.receiveMessage')}</p>
         <div className="overflow-x-auto overflow-y-auto max-h-[50dvh]">
           <table className="w-full text-xs md:text-sm">
             <thead className="bg-pp-surface-2">
               <tr>
-                <th className="px-3 py-2 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Item</th>
-                <th className="px-3 py-2 text-end text-xs md:text-sm font-medium text-pp-fg-soft">Expected</th>
-                <th className="px-3 py-2 text-center text-xs md:text-sm font-medium text-pp-fg-soft w-32">Received</th>
+                <th className="px-3 py-2 text-start text-xs md:text-sm font-medium text-pp-fg-soft">{t('stockTransferDetailModal.item')}</th>
+                <th className="px-3 py-2 text-end text-xs md:text-sm font-medium text-pp-fg-soft">{t('stockTransferDetailModal.expected')}</th>
+                <th className="px-3 py-2 text-center text-xs md:text-sm font-medium text-pp-fg-soft w-32">{t('stockTransferDetailModal.received')}</th>
               </tr>
             </thead>
             <tbody className="divide-y">
@@ -635,7 +637,7 @@ export function StockTransferDetailModal({
                       })}
                       min={0}
                       max={parseFloat(item.quantity)}
-                      aria-label={`Received quantity for ${item.item?.name || 'item'}`}
+                      aria-label={t('stockTransferDetailModal.receivedFor', { name: item.item?.name || t('stockTransferDetailModal.item') })}
                       className="h-auto min-h-[44px] xl:min-h-0 w-full px-2 py-1 text-center border-pp-border bg-pp-surface text-pp-fg rounded focus-visible:ring-pp-ring focus-visible:border-pp-primary text-[16px] sm:text-[16px] md:text-sm dark:bg-pp-surface placeholder:text-pp-fg-muted"
                     />
                   </td>
@@ -650,7 +652,7 @@ export function StockTransferDetailModal({
             onClick={() => setShowReceiveModal(false)}
             className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-surface border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
           >
-            Cancel
+            {t('stockAdjustmentModal.cancel')}
           </Button>
           <Button
             onClick={() => { if (showReceiveModal) handleReceive() }}
@@ -658,7 +660,7 @@ export function StockTransferDetailModal({
             className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-success text-pp-primary-fg rounded hover:bg-pp-success active:bg-pp-success disabled:opacity-50 flex items-center gap-2"
           >
             {processing && <Loader2 size={16} className="animate-spin" />}
-            Confirm Receipt
+            {t('stockTransferDetailModal.confirmReceipt')}
           </Button>
         </div>
       </Modal>

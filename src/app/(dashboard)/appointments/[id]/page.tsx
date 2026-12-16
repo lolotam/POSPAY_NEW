@@ -1,5 +1,6 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useRouter, useParams } from 'next/navigation'
 import Link from 'next/link'
@@ -87,15 +88,6 @@ const statusColors: Record<string, string> = {
   no_show: 'bg-pp-surface-2 text-pp-fg-soft',
 }
 
-const statusLabels: Record<string, string> = {
-  scheduled: 'Scheduled',
-  confirmed: 'Confirmed',
-  arrived: 'Arrived',
-  completed: 'Completed',
-  cancelled: 'Cancelled',
-  no_show: 'No Show',
-}
-
 const initialFormData = {
   customerId: '',
   vehicleId: '',
@@ -109,10 +101,19 @@ const initialFormData = {
 }
 
 export default function AppointmentDetailPage() {
+  const t = useTranslations('autoService')
   // The formatting of the screen: the day of an appointment is the civil
   // day it names, and the time of an appointment is the wall time it
   // carries, read in the clock of the tenant.
   const formatting = useFormatting()
+  const statusLabels: Record<string, string> = {
+    scheduled: t('appointmentDetailPage.scheduled'),
+    confirmed: t('appointmentDetailPage.confirmed'),
+    arrived: t('appointmentDetailPage.arrived'),
+    completed: t('appointmentDetailPage.completed'),
+    cancelled: t('appointmentDetailPage.cancelled'),
+    no_show: t('appointmentDetailPage.noShow'),
+  }
   const router = useRouter()
   const params = useParams()
   const appointmentId = params.id as string
@@ -230,10 +231,12 @@ export default function AppointmentDetailPage() {
       setIsDirty(false)
     } catch (error) {
       console.error('Error fetching appointment:', error)
-      toast.error('Failed to load appointment')
+      toast.error(t('appointmentDetailPage.loadFailed'))
     } finally {
       setLoading(false)
     }
+  // `t` is left out on purpose: a new identity of it must not refetch and reset the form.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [appointmentId, isCreateMode])
 
   // Real-time updates (disabled for create mode)
@@ -319,7 +322,7 @@ export default function AppointmentDetailPage() {
         body: JSON.stringify({ notes, expectedUpdatedAt: appointment.updatedAt }),
       })
       if (res.status === 409) {
-        toast.error('This appointment was modified by another user. Refreshing...')
+        toast.error(t('appointmentDetailPage.concurrentEdit'))
         fetchAppointment()
         return
       }
@@ -327,10 +330,10 @@ export default function AppointmentDetailPage() {
       const updated = await res.json()
       setAppointment(updated)
       setIsDirty(false)
-      toast.success('Appointment updated')
+      toast.success(t('appointmentDetailPage.updated'))
     } catch (error) {
       console.error('Error saving:', error)
-      toast.error('Failed to save')
+      toast.error(t('appointmentDetailPage.saveFailed'))
     } finally {
       setSaving(false)
     }
@@ -346,17 +349,17 @@ export default function AppointmentDetailPage() {
         body: JSON.stringify({ status: newStatus, expectedUpdatedAt: appointment.updatedAt }),
       })
       if (res.status === 409) {
-        toast.error('This appointment was modified by another user. Refreshing...')
+        toast.error(t('appointmentDetailPage.concurrentEdit'))
         fetchAppointment()
         return
       }
       if (!res.ok) throw new Error('Failed to update status')
       const updated = await res.json()
       setAppointment(updated)
-      toast.success(`Status changed to ${statusLabels[newStatus]}`)
+      toast.success(t('appointmentDetailPage.statusChanged', { status: statusLabels[newStatus] ?? newStatus }))
     } catch (error) {
       console.error('Error updating status:', error)
-      toast.error('Failed to update status')
+      toast.error(t('appointmentDetailPage.statusFailed'))
     } finally {
       setSaving(false)
     }
@@ -372,7 +375,7 @@ export default function AppointmentDetailPage() {
         body: JSON.stringify({ status: 'cancelled', cancellationReason: reason, expectedUpdatedAt: appointment.updatedAt }),
       })
       if (res.status === 409) {
-        toast.error('This appointment was modified by another user. Refreshing...')
+        toast.error(t('appointmentDetailPage.concurrentEdit'))
         fetchAppointment()
         return
       }
@@ -380,10 +383,10 @@ export default function AppointmentDetailPage() {
       const updated = await res.json()
       setAppointment(updated)
       setShowCancelModal(false)
-      toast.success('Appointment cancelled')
+      toast.success(t('appointmentDetailPage.cancelledToast'))
     } catch (error) {
       console.error('Error cancelling:', error)
-      toast.error('Failed to cancel appointment')
+      toast.error(t('appointmentDetailPage.cancelFailed'))
     } finally {
       setSaving(false)
     }
@@ -412,7 +415,7 @@ export default function AppointmentDetailPage() {
   const handleCreateWorkOrder = async () => {
     if (!appointment) return
     if (!selectedWarehouseId && warehouses.length > 0) {
-      toast.error('Please select a warehouse')
+      toast.error(t('appointmentDetailPage.warehouseRequired'))
       return
     }
     setSaving(true)
@@ -424,11 +427,11 @@ export default function AppointmentDetailPage() {
       })
       if (!res.ok) {
         const err = await res.json()
-        throw new Error(err.error || 'Failed to create work order')
+        throw new Error(err.error || t('appointmentDetailPage.workOrderFailed'))
       }
       const data = await res.json()
       setShowCreateWorkOrderModal(false)
-      toast.success('Work order created')
+      toast.success(t('appointmentDetailPage.workOrderCreated'))
       if (data.workOrder) {
         const workOrderPath = tenantSlug ? `/c/${tenantSlug}/work-orders/${data.workOrder.id}` : `/work-orders/${data.workOrder.id}`
         router.push(workOrderPath)
@@ -437,7 +440,7 @@ export default function AppointmentDetailPage() {
       }
     } catch (error) {
       console.error('Error creating work order:', error)
-      toast.error(error instanceof Error ? error.message : 'Failed to create work order')
+      toast.error(error instanceof Error ? error.message : t('appointmentDetailPage.workOrderFailed'))
     } finally {
       setSaving(false)
     }
@@ -447,7 +450,7 @@ export default function AppointmentDetailPage() {
     e.preventDefault()
 
     if (!formData.scheduledDate || !formData.scheduledTime) {
-      setCreateError('Date and time are required')
+      setCreateError(t('appointmentDetailPage.dateTimeRequired'))
       return
     }
 
@@ -471,9 +474,9 @@ export default function AppointmentDetailPage() {
       if (res.ok) {
         const data = await res.json()
         if (data.totalCreated && data.totalCreated > 1) {
-          toast.success(`Created ${data.totalCreated} recurring appointments`)
+          toast.success(t('appointmentDetailPage.recurringCreated', { count: data.totalCreated }))
         } else {
-          toast.success('Appointment created')
+          toast.success(t('appointmentDetailPage.created'))
         }
         // The route answers the parent appointment under `appointment`, so the
         // id of the new appointment is read from there and not from the root
@@ -481,16 +484,16 @@ export default function AppointmentDetailPage() {
         // the address of an appointment that does not exist.
         const createdId = readCreatedAppointmentId(data)
         if (!createdId) {
-          setCreateError('Failed to create appointment')
+          setCreateError(t('appointmentDetailPage.createFailed'))
           return
         }
         router.replace(appointmentDetailPath(tenantSlug, createdId))
       } else {
         const data = await res.json()
-        setCreateError(data.error || 'Failed to create appointment')
+        setCreateError(data.error || t('appointmentDetailPage.createFailed'))
       }
     } catch {
-      setCreateError('Failed to create appointment')
+      setCreateError(t('appointmentDetailPage.createFailed'))
     } finally {
       setCreating(false)
     }
@@ -509,8 +512,8 @@ export default function AppointmentDetailPage() {
             <ArrowLeft size={20} className="rtl:-scale-x-100" />
           </Link>
           <div>
-            <h1 className="text-2xl font-bold text-pp-fg">New Appointment</h1>
-            <p className="text-pp-fg-muted">Schedule a new appointment</p>
+            <h1 className="text-2xl font-bold text-pp-fg">{t('appointmentDetailPage.new')}</h1>
+            <p className="text-pp-fg-muted">{t('appointmentDetailPage.schedule')}</p>
           </div>
         </div>
 
@@ -525,12 +528,17 @@ export default function AppointmentDetailPage() {
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
-              <FormLabel>Vehicle</FormLabel>
+              <FormLabel>{t('appointmentDetailPage.vehicle')}</FormLabel>
               <CreatableSelect
-                options={filteredVehicles.map(v => ({
-                  value: v.id,
-                  label: `${v.licensePlate ? `[${v.licensePlate}] ` : ''}${v.year ? `${v.year} ` : ''}${v.make} ${v.model}${formData.customerId && v.customerId !== formData.customerId ? ' (Other Owner)' : ''}`
-                }))}
+                options={filteredVehicles.map(v => {
+                  const vehicle = `${v.licensePlate ? `[${v.licensePlate}] ` : ''}${v.year ? `${v.year} ` : ''}${v.make} ${v.model}`
+                  return {
+                    value: v.id,
+                    label: formData.customerId && v.customerId !== formData.customerId
+                      ? t('appointmentDetailPage.otherOwner', { vehicle })
+                      : vehicle,
+                  }
+                })}
                 value={formData.vehicleId}
                 onChange={(value) => {
                   const vehicle = vehicles.find(v => v.id === value)
@@ -541,17 +549,17 @@ export default function AppointmentDetailPage() {
                   })
                 }}
                 onCreateNew={() => setShowVehicleModal(true)}
-                placeholder="Select Vehicle"
-                createLabel="Add vehicle"
+                placeholder={t('appointmentDetailPage.selectVehicle')}
+                createLabel={t('appointmentDetailPage.addVehicle')}
               />
             </div>
             <div>
-              <FormLabel required>Customer</FormLabel>
+              <FormLabel required>{t('appointmentDetailPage.customer')}</FormLabel>
               <CreatableSelect
                 options={filteredCustomers.map(c => {
                   const selectedVehicle = vehicles.find(v => v.id === formData.vehicleId)
                   const isNotOwner = formData.vehicleId && selectedVehicle?.customerId && selectedVehicle.customerId !== c.id
-                  return { value: c.id, label: `${c.name}${isNotOwner ? ' (Not Owner)' : ''}` }
+                  return { value: c.id, label: isNotOwner ? t('appointmentDetailPage.notOwner', { name: c.name }) : c.name }
                 })}
                 value={formData.customerId}
                 onChange={(value) => setFormData({ ...formData, customerId: value })}
@@ -559,12 +567,12 @@ export default function AppointmentDetailPage() {
                   setPendingNewName(name)
                   setShowCustomerModal(true)
                 }}
-                placeholder="Select Customer"
-                createLabel="Add customer"
+                placeholder={t('appointmentDetailPage.selectCustomer')}
+                createLabel={t('appointmentDetailPage.addCustomer')}
               />
             </div>
             <div>
-              <FormLabel>Service Type</FormLabel>
+              <FormLabel>{t('appointmentDetailPage.serviceType')}</FormLabel>
               <CreatableSelect
                 options={serviceTypes.map(st => ({ value: st.id, label: st.name }))}
                 value={formData.serviceTypeId}
@@ -573,12 +581,12 @@ export default function AppointmentDetailPage() {
                   setPendingNewName(name)
                   setShowServiceTypeModal(true)
                 }}
-                placeholder="Select Service"
-                createLabel="Add service type"
+                placeholder={t('appointmentDetailPage.selectService')}
+                createLabel={t('appointmentDetailPage.addService')}
               />
             </div>
             <div>
-              <FormLabel required>Date</FormLabel>
+              <FormLabel required>{t('appointmentDetailPage.date')}</FormLabel>
               <FormInput
                 type="date"
                 value={formData.scheduledDate}
@@ -587,7 +595,7 @@ export default function AppointmentDetailPage() {
               />
             </div>
             <div>
-              <FormLabel required>Time</FormLabel>
+              <FormLabel required>{t('appointmentDetailPage.time')}</FormLabel>
               <FormInput
                 type="time"
                 value={formData.scheduledTime}
@@ -596,37 +604,37 @@ export default function AppointmentDetailPage() {
               />
             </div>
             <div>
-              <FormLabel>Duration</FormLabel>
+              <FormLabel>{t('appointmentDetailPage.duration')}</FormLabel>
               <FormSelect
                 value={formData.durationMinutes}
                 onChange={(e) => setFormData({ ...formData, durationMinutes: e.target.value })}
               >
-                <option value="30">30 minutes</option>
-                <option value="60">1 hour</option>
-                <option value="90">1.5 hours</option>
-                <option value="120">2 hours</option>
-                <option value="180">3 hours</option>
-                <option value="240">4 hours</option>
+                <option value="30">{t('appointmentDetailPage.thirtyMinutes')}</option>
+                <option value="60">{t('appointmentDetailPage.oneHour')}</option>
+                <option value="90">{t('appointmentDetailPage.oneAndHalfHours')}</option>
+                <option value="120">{t('appointmentDetailPage.twoHours')}</option>
+                <option value="180">{t('appointmentDetailPage.threeHours')}</option>
+                <option value="240">{t('appointmentDetailPage.fourHours')}</option>
               </FormSelect>
             </div>
 
             {/* Recurring appointment fields */}
             <div>
-              <FormLabel>Repeat</FormLabel>
+              <FormLabel>{t('appointmentDetailPage.repeat')}</FormLabel>
               <FormSelect
                 value={formData.recurrencePattern}
                 onChange={(e) => setFormData({ ...formData, recurrencePattern: e.target.value })}
               >
-                <option value="none">Does not repeat</option>
-                <option value="daily">Daily</option>
-                <option value="weekly">Weekly</option>
-                <option value="biweekly">Every 2 weeks</option>
-                <option value="monthly">Monthly</option>
+                <option value="none">{t('appointmentDetailPage.noRepeat')}</option>
+                <option value="daily">{t('appointmentDetailPage.daily')}</option>
+                <option value="weekly">{t('appointmentDetailPage.weekly')}</option>
+                <option value="biweekly">{t('appointmentDetailPage.biweekly')}</option>
+                <option value="monthly">{t('appointmentDetailPage.monthly')}</option>
               </FormSelect>
             </div>
             {formData.recurrencePattern !== 'none' && (
               <div>
-                <FormLabel required>Repeat Until</FormLabel>
+                <FormLabel required>{t('appointmentDetailPage.repeatUntil')}</FormLabel>
                 <FormInput
                   type="date"
                   value={formData.recurrenceEndDate}
@@ -638,7 +646,7 @@ export default function AppointmentDetailPage() {
             )}
 
             <div className="md:col-span-3">
-              <FormLabel>Notes</FormLabel>
+              <FormLabel>{t('appointmentDetailPage.notes')}</FormLabel>
               <FormTextarea
                 value={formData.notes}
                 onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
@@ -650,10 +658,10 @@ export default function AppointmentDetailPage() {
             {conflicts.length > 0 && (
               <div className="md:col-span-3 p-3 bg-pp-warning-soft border border-pp-warning rounded">
                 <p className="text-sm font-medium text-pp-warning mb-2">
-                  Time Slot Conflict Detected
+                  {t('appointmentDetailPage.conflictTitle')}
                 </p>
                 <p className="text-sm text-pp-warning mb-2">
-                  The selected time overlaps with {conflicts.length} existing appointment{conflicts.length > 1 ? 's' : ''}:
+                  {t('appointmentDetailPage.conflicts', { count: conflicts.length })}
                 </p>
                 <ul className="text-sm text-pp-warning space-y-1">
                   {conflicts.map((c) => (
@@ -667,13 +675,13 @@ export default function AppointmentDetailPage() {
                   ))}
                 </ul>
                 <p className="text-xs text-pp-warning mt-2">
-                  You can still create this appointment, but consider adjusting the time.
+                  {t('appointmentDetailPage.conflictHint')}
                 </p>
               </div>
             )}
             {checkingConflicts && (
               <div className="md:col-span-3 text-sm text-pp-fg-muted">
-                Checking for conflicts...
+                {t('appointmentDetailPage.checkingConflicts')}
               </div>
             )}
           </div>
@@ -683,7 +691,7 @@ export default function AppointmentDetailPage() {
               href={appointmentsPath}
               className="min-h-[44px] xl:min-h-0 inline-flex items-center justify-center px-4 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg-soft rounded hover:bg-pp-surface-2"
             >
-              Cancel
+              {t('appointmentDetailPage.cancel')}
             </Link>
             <button
               type="submit"
@@ -691,7 +699,7 @@ export default function AppointmentDetailPage() {
               className="min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
             >
               {creating && <Loader2 className="animate-spin" size={16} />}
-              Create Appointment
+              {t('appointmentDetailPage.create')}
             </button>
           </div>
         </form>
@@ -742,15 +750,15 @@ export default function AppointmentDetailPage() {
 
   // Loading state for existing appointment
   if (loading) {
-    return <PageLoading text="Loading appointment..." />
+    return <PageLoading text={t('appointmentDetailPage.loading')} />
   }
 
   if (!appointment) {
     return (
       <div className="text-center py-12">
-        <p className="text-pp-fg-muted">Appointment not found</p>
+        <p className="text-pp-fg-muted">{t('appointmentDetailPage.notFound')}</p>
         <Link href={appointmentsPath} className="text-pp-accent hover:text-pp-accent-hover hover:underline mt-2 inline-block">
-          Back to Appointments
+          {t('appointmentDetailPage.back')}
         </Link>
       </div>
     )
@@ -771,7 +779,7 @@ export default function AppointmentDetailPage() {
             <ArrowLeft size={20} className="rtl:-scale-x-100" />
           </Link>
           <div>
-            <h1 className="text-2xl font-bold text-pp-fg">Appointment Details</h1>
+            <h1 className="text-2xl font-bold text-pp-fg">{t('appointmentDetailPage.title')}</h1>
             <p className="text-pp-fg-muted">
               {formatting.formatCivilDate(appointment.scheduledDate, { style: 'full' })}
             </p>
@@ -791,7 +799,7 @@ export default function AppointmentDetailPage() {
               <Calendar className="text-pp-info" size={20} />
             </div>
             <div>
-              <p className="text-sm text-pp-fg-muted">Date</p>
+              <p className="text-sm text-pp-fg-muted">{t('appointmentDetailPage.date')}</p>
               <p className="font-medium text-pp-fg">
                 {formatting.formatCivilDate(appointment.scheduledDate)}
               </p>
@@ -802,7 +810,7 @@ export default function AppointmentDetailPage() {
               <Clock className="text-pp-success" size={20} />
             </div>
             <div>
-              <p className="text-sm text-pp-fg-muted">Time</p>
+              <p className="text-sm text-pp-fg-muted">{t('appointmentDetailPage.time')}</p>
               <p className="font-medium text-pp-fg">{formatting.formatWallTime(appointment.scheduledTime)}</p>
             </div>
           </div>
@@ -811,8 +819,8 @@ export default function AppointmentDetailPage() {
               <Clock className="text-pp-info" size={20} />
             </div>
             <div>
-              <p className="text-sm text-pp-fg-muted">Duration</p>
-              <p className="font-medium text-pp-fg">{appointment.durationMinutes} minutes</p>
+              <p className="text-sm text-pp-fg-muted">{t('appointmentDetailPage.duration')}</p>
+              <p className="font-medium text-pp-fg">{t('appointmentDetailPage.minutes', { count: appointment.durationMinutes })}</p>
             </div>
           </div>
         </div>
@@ -824,7 +832,7 @@ export default function AppointmentDetailPage() {
               <User className="text-pp-fg-muted" size={20} />
             </div>
             <div>
-              <p className="text-sm text-pp-fg-muted">Customer</p>
+              <p className="text-sm text-pp-fg-muted">{t('appointmentDetailPage.customer')}</p>
               {appointment.customer ? (
                 <>
                   <p className="font-medium text-pp-fg">{appointment.customer.name}</p>
@@ -842,7 +850,7 @@ export default function AppointmentDetailPage() {
               <Car className="text-pp-fg-muted" size={20} />
             </div>
             <div>
-              <p className="text-sm text-pp-fg-muted">Vehicle</p>
+              <p className="text-sm text-pp-fg-muted">{t('appointmentDetailPage.vehicle')}</p>
               {appointment.vehicle ? (
                 <>
                   <p className="font-medium text-pp-fg">
@@ -866,7 +874,7 @@ export default function AppointmentDetailPage() {
               <Wrench className="text-pp-fg-muted" size={20} />
             </div>
             <div>
-              <p className="text-sm text-pp-fg-muted">Service Type</p>
+              <p className="text-sm text-pp-fg-muted">{t('appointmentDetailPage.serviceType')}</p>
               <p className="font-medium text-pp-fg">
                 {appointment.serviceType?.name || '-'}
               </p>
@@ -877,7 +885,7 @@ export default function AppointmentDetailPage() {
               <FileText className="text-pp-fg-muted" size={20} />
             </div>
             <div>
-              <p className="text-sm text-pp-fg-muted">Work Order</p>
+              <p className="text-sm text-pp-fg-muted">{t('appointmentDetailPage.workOrder')}</p>
               {appointment.workOrder ? (
                 <Link
                   href={tenantSlug ? `/c/${tenantSlug}/work-orders/${appointment.workOrder.id}` : `/work-orders/${appointment.workOrder.id}`}
@@ -895,7 +903,7 @@ export default function AppointmentDetailPage() {
         {/* Notes */}
         <div className="pt-4 border-t border-pp-border">
           <label className="block text-sm font-medium text-pp-fg-soft mb-2">
-            Notes
+            {t('appointmentDetailPage.notes')}
           </label>
           <textarea
             value={notes}
@@ -903,14 +911,14 @@ export default function AppointmentDetailPage() {
             disabled={!canModify}
             rows={3}
             className="w-full px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-2 focus:ring-pp-ring disabled:opacity-50 disabled:cursor-not-allowed"
-            placeholder="Add notes..."
+            placeholder={t('appointmentDetailPage.notesPlaceholder')}
           />
         </div>
 
         {/* Cancellation Reason */}
         {appointment.status === 'cancelled' && appointment.cancellationReason && (
           <div className="p-4 bg-pp-danger-soft border border-pp-danger rounded">
-            <p className="text-sm font-medium text-pp-danger">Cancellation Reason:</p>
+            <p className="text-sm font-medium text-pp-danger">{t('appointmentDetailPage.reason')}</p>
             <p className="text-pp-danger">{appointment.cancellationReason}</p>
           </div>
         )}
@@ -925,7 +933,7 @@ export default function AppointmentDetailPage() {
                 className="min-h-[44px] xl:min-h-0 flex items-center gap-2 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50"
               >
                 {saving ? <Loader2 className="animate-spin" size={16} /> : <Save size={16} />}
-                Save Changes
+                {t('appointmentDetailPage.save')}
               </button>
             )}
 
@@ -936,7 +944,7 @@ export default function AppointmentDetailPage() {
                 className="min-h-[44px] xl:min-h-0 flex items-center gap-2 px-4 py-2 bg-pp-success text-pp-primary-fg rounded hover:bg-pp-success/90 disabled:opacity-50"
               >
                 <CheckCircle size={16} />
-                Confirm
+                {t('appointmentDetailPage.confirm')}
               </button>
             )}
 
@@ -947,7 +955,7 @@ export default function AppointmentDetailPage() {
                 className="min-h-[44px] xl:min-h-0 flex items-center gap-2 px-4 py-2 bg-pp-warning text-pp-primary-fg rounded hover:bg-pp-warning/90 disabled:opacity-50"
               >
                 <CheckCircle size={16} />
-                Mark Arrived
+                {t('appointmentDetailPage.arrivedAction')}
               </button>
             )}
 
@@ -958,7 +966,7 @@ export default function AppointmentDetailPage() {
                 className="min-h-[44px] xl:min-h-0 flex items-center gap-2 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50"
               >
                 <FileText size={16} />
-                Create Work Order
+                {t('appointmentDetailPage.createWorkOrder')}
               </button>
             )}
 
@@ -968,7 +976,7 @@ export default function AppointmentDetailPage() {
               className="min-h-[44px] xl:min-h-0 flex items-center gap-2 px-4 py-2 border border-pp-danger text-pp-danger rounded hover:bg-pp-danger-soft disabled:opacity-50"
             >
               <XCircle size={16} />
-              Cancel Appointment
+              {t('appointmentDetailPage.cancelAppointment')}
             </button>
           </div>
         )}
@@ -986,9 +994,9 @@ export default function AppointmentDetailPage() {
         isOpen={!!showStatusConfirm}
         onClose={() => setShowStatusConfirm(null)}
         onConfirm={() => { const s = showStatusConfirm; setShowStatusConfirm(null); if (s) handleStatusChange(s) }}
-        title={`${showStatusConfirm === 'confirmed' ? 'Confirm' : showStatusConfirm === 'arrived' ? 'Mark Arrived' : statusLabels[showStatusConfirm || ''] || 'Update'} Appointment`}
-        message={`Are you sure you want to ${showStatusConfirm === 'confirmed' ? 'confirm' : showStatusConfirm === 'arrived' ? 'mark as arrived' : `change the status to "${statusLabels[showStatusConfirm || ''] || showStatusConfirm}"`} this appointment?`}
-        confirmText={showStatusConfirm === 'confirmed' ? 'Confirm' : showStatusConfirm === 'arrived' ? 'Mark Arrived' : 'Confirm'}
+        title={showStatusConfirm === 'confirmed' ? t('appointmentDetailPage.confirmTitle') : showStatusConfirm === 'arrived' ? t('appointmentDetailPage.arrivedTitle') : t('appointmentDetailPage.updateTitle')}
+        message={showStatusConfirm === 'confirmed' ? t('appointmentDetailPage.confirmMessage') : showStatusConfirm === 'arrived' ? t('appointmentDetailPage.arrivedMessage') : t('appointmentDetailPage.statusMessage', { status: showStatusConfirm ? statusLabels[showStatusConfirm] ?? showStatusConfirm : '' })}
+        confirmText={showStatusConfirm === 'confirmed' ? t('appointmentDetailPage.confirm') : showStatusConfirm === 'arrived' ? t('appointmentDetailPage.arrivedAction') : t('appointmentDetailPage.confirm')}
         variant="info"
         processing={saving}
       />
@@ -997,8 +1005,8 @@ export default function AppointmentDetailPage() {
         isOpen={showCancelModal}
         onClose={() => setShowCancelModal(false)}
         onConfirm={handleCancel}
-        title="Cancel Appointment"
-        itemName={`Appointment on ${formatting.formatCivilDate(appointment.scheduledDate)}`}
+        title={t('appointmentDetailPage.cancelAppointment')}
+        itemName={t('appointmentDetailPage.onDate', { date: formatting.formatCivilDate(appointment.scheduledDate) })}
         processing={saving}
         documentType="work_order"
       />
@@ -1007,7 +1015,7 @@ export default function AppointmentDetailPage() {
       <Modal
         isOpen={showCreateWorkOrderModal}
         onClose={() => { if (!saving) setShowCreateWorkOrderModal(false) }}
-        title="Create Work Order"
+        title={t('appointmentDetailPage.createWorkOrder')}
         size="sm"
         footer={
           <div className="flex justify-end gap-3">
@@ -1018,7 +1026,7 @@ export default function AppointmentDetailPage() {
               disabled={saving}
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm border border-pp-border-strong bg-pp-surface text-pp-fg-soft shadow-none hover:bg-pp-surface-2 active:bg-pp-surface-3"
             >
-              Cancel
+              {t('appointmentDetailPage.cancel')}
             </Button>
             <Button
               type="button"
@@ -1026,23 +1034,23 @@ export default function AppointmentDetailPage() {
               disabled={saving || (warehouses.length > 1 && !selectedWarehouseId)}
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50"
             >
-              {saving ? 'Creating...' : 'Create Work Order'}
+              {saving ? t('appointmentDetailPage.creating') : t('appointmentDetailPage.createWorkOrder')}
             </Button>
           </div>
         }
       >
         <p className="text-sm text-pp-fg-soft mb-4">
-          This will create a new work order for this appointment and link them together.
+          {t('appointmentDetailPage.workOrderHint')}
         </p>
         {warehouses.length > 1 && (
           <div>
-            <label className="block text-sm font-medium text-pp-fg-soft mb-1">Warehouse</label>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('appointmentDetailPage.warehouse')}</label>
             <select
               value={selectedWarehouseId}
               onChange={(e) => setSelectedWarehouseId(e.target.value)}
               className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded text-sm focus:outline-none focus:ring-2 focus:ring-pp-ring"
             >
-              <option value="">Select warehouse...</option>
+              <option value="">{t('appointmentDetailPage.selectWarehouse')}</option>
               {warehouses.map((w) => (
                 <option key={w.id} value={w.id}>{w.name}</option>
               ))}
