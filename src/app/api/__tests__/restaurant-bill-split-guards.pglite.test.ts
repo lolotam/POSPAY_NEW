@@ -29,7 +29,10 @@ it('restaurant bill split guards',async()=>{
   for(const change of [{customerId:f.member.id},{discountAmount:'1.000'},{tableId:crypto.randomUUID()},
     {orderType:'takeaway'},{status:'completed'},{items:[]}]){
     const result=await order({...change,expectedUpdatedAt:saved.updatedAt})
-    expect([400,409]).toContain(result.status)
+    const malformed='discountAmount' in change || 'items' in change
+    expect(result.status).toBe(malformed?400:409)
+    expect(await result.json()).toMatchObject(malformed
+      ? {issue:{code:'VALIDATION_FAILED'}} : {error:'SPLIT_ALLOCATION_ACTIVE'})
   }
   expect(await rows('select customer_id,table_id,total,status from restaurant_orders where id=$1',[f.t7.order.id]))
     .toEqual([{customer_id:null,table_id:f.t7.order.tableId,total:'5.250',status:'open'}])

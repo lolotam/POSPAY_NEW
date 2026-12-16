@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { errorContractHeaders } from '@/lib/errors/contract'
 import type { PGlite } from '@electric-sql/pglite'
 import * as schema from '@/lib/db/schema'
 import {drizzle} from 'drizzle-orm/pglite'
@@ -81,7 +82,7 @@ export function splitScenario(t7=f.t7){
   const params=Promise.resolve({id:t7.order.id})
   const rows=async(sql:string,args:unknown[]=[])=> (await pg.query<Record<string,unknown>>(sql,args)).rows
   const request=(body:object,key=crypto.randomUUID(),method='POST')=>new NextRequest('http://localhost/api/sales',{
-    method,headers:{'Content-Type':'application/json','Idempotency-Key':key},body:JSON.stringify(body)})
+    method,headers:{...errorContractHeaders(),'Content-Type':'application/json','Idempotency-Key':key},body:JSON.stringify(body)})
   const split=(data:object,key=crypto.randomUUID())=>allocate(request(data,key),{params})
   const sale=(data:object,key=crypto.randomUUID())=>checkout(request(data,key))
   const order=(data:object)=>change(request(data,crypto.randomUUID(),'PUT'),{params})

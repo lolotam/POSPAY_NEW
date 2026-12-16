@@ -144,7 +144,7 @@ export async function finaliseSaleLineStock(input: {
     ? await tx.select().from(items).where(and(eq(items.tenantId, input.tenantId), eq(items.id, line.itemId))).for('update')
     : [undefined]
 
-  let lockedStock: { id: string; currentStock: string; reservedStock:string } | undefined
+  let lockedStock: { id: string; currentStock: string } | undefined
   if (lockedItem?.trackStock) {
     const [row] = await tx
       .select()
@@ -170,7 +170,7 @@ export async function finaliseSaleLineStock(input: {
         (input.reservations?.snapshot?.get(lockedItem.id) || 0) -
         (input.reservations?.heldSnapshot?.get(lockedItem.id) || 0) +
         (freshHeldReservations.get(lockedItem.id) || 0)
-      const availableStock = currentStock - reserved - (lockedItem.trackSerialNumbers ? Number(lockedStock?.reservedStock??0) : 0)
+      const availableStock = currentStock - reserved
       if (availableStock < line.quantity) {
         throw new Error(`INSUFFICIENT_STOCK:${line.name} (need: ${line.quantity}, have: ${availableStock})`)
       }

@@ -74,7 +74,7 @@ export async function updateAttempt(db:TenantDb,scope:BranchScope,order:Bill,inp
     if(current || input.currency!==order.splitCurrency || order.splitAllocationDigest!==input.allocationDigest ||
       !input.payments.some(physical)||input.payments.some(l=>physical(l)&&(!l.terminalId||!l.businessDate)))refuse('SPLIT_TERMS',409)
     const [used]=await db.select({id:activityLogs.id}).from(activityLogs).where(and(eq(activityLogs.tenantId,tenantId),
-      eq(activityLogs.entityType,'restaurant_order'),sql`${activityLogs.metadata}->>'attemptKey'=${input.attemptKey}`)).limit(1)
+      eq(activityLogs.entityType,'restaurant_order'),sql`${activityLogs.metadata} ? 'attemptKey' and ${activityLogs.metadata}->>'attemptKey'=${input.attemptKey}`)).limit(1)
     if(used)refuse('SPLIT_KEY_USED',409)
     const invoices=await db.select().from(sales).where(and(eq(sales.tenantId,tenantId),eq(sales.branchId,branchId),
       eq(sales.restaurantOrderId,id),eq(sales.isReturn,false)))
@@ -212,7 +212,7 @@ export async function recoveredSettlement(db:TenantDb,tenantId:string,scope:Bran
     orderId:restaurantOrders.id}).from(activityLogs).innerJoin(restaurantOrders,and(
       eq(restaurantOrders.tenantId,tenantId),eq(restaurantOrders.id,activityLogs.entityId),
       branchFilter(scope,restaurantOrders.branchId))).where(and(eq(activityLogs.tenantId,tenantId),
-      eq(activityLogs.entityType,'restaurant_order'),sql`${activityLogs.metadata}->>'attemptKey'=${key}
+      eq(activityLogs.entityType,'restaurant_order'),sql`${activityLogs.metadata} ? 'attemptKey' and ${activityLogs.metadata}->>'attemptKey'=${key}
         and ${activityLogs.metadata} ? 'closed'`)).limit(1)
   if(!row)return null
   const {attempt,closed}=row.metadata as {attempt:Attempt;closed:{state:string;saleId?:string;paymentId?:string}}

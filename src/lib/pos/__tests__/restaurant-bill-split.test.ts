@@ -88,6 +88,7 @@ it.each(['KWD', 'BHD', 'OMR', 'SAR', 'AED', 'QAR'])('conserves every remainder i
 it.each([
   [false,false,['0.333','0.333','0.334']],
   [true,false,['0.333','0.333','0.334']],
+  [false,true,['0.000','0.000','1.000']],
   [true,true,['0.000','0.000','1.000']],
 ] as const)('uses stock %s and serial %s flags independently of catalogue units', (trackStock,trackSerialNumbers,expected)=>{
   for(const isWeighable of [true,false])for(const unit of ['kg','piece']){

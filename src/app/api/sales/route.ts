@@ -2020,6 +2020,7 @@ export async function POST(request: NextRequest) {
           if (insufficientStockItems.length > 0) {
             return NextResponse.json({
               error: `Insufficient stock for: ${insufficientStockItems.join(', ')}`,
+              code: 'INSUFFICIENT_STOCK',
               insufficientStockItems,
             }, { status: 400 })
           }
@@ -4807,8 +4808,14 @@ export async function POST(request: NextRequest) {
       )
     }
 
+    // A concurrent reservation can win after checkout reads the cart.
+    if (message.startsWith('Serial numbers not available:') && message.includes('(status: reserved')) {
+      return NextResponse.json({ error: 'Serial unavailable', code: 'SERIAL_UNAVAILABLE' }, { status: 409 })
+    }
+
     if (message.startsWith('INSUFFICIENT_STOCK:')) {
       return NextResponse.json({
+        code: 'INSUFFICIENT_STOCK',
         error: `Insufficient stock: ${message.replace('INSUFFICIENT_STOCK:', '')}`,
       }, { status: 400 })
     }

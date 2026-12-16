@@ -15,7 +15,8 @@ it('split payment later',async()=>{
   expect((await sale(sibling)).status).toBe(200)
   for(const method of ['card','knet','gift_card']){
     const rejected=await collect(invoice.id,'0.100',crypto.randomUUID(),'2.000',{method})
-    expect([400,409]).toContain(rejected.status)
+    expect(rejected.status).toBe(method==='gift_card'?400:409)
+    expect(await rejected.json()).toMatchObject({error:method==='gift_card'?'SPLIT_UNSUPPORTED_TENDER':'SPLIT_APPROVAL_REQUIRED'})
   }
   await rows("update pos_opening_entries set status='closed' where id=$1",[f.openings[0].id])
   expect((await collect(invoice.id,'2.000',crypto.randomUUID(),'2.000',{method:'bank_transfer',reference:'WIRE'})).status).toBe(200)
@@ -36,7 +37,11 @@ it.each(['card','knet'])('protects a later %s receipt from the provider and reco
     posOpeningEntryId:f.openings[0].id,payments:[{method,...leg,amount:'2.250'}]}
   for(const change of [{saleId:crypto.randomUUID()},{expectedOutstanding:'3.250'},{additionalTipAmount:'0.100'},
     {loyaltyPointsRedeemed:1},{restaurantBillPartId:body.restaurantBillPartId}]){
-    expect([400,409]).toContain((await split({...terms,...change})).status)
+    const rejected=await split({...terms,...change})
+    const stale='saleId' in change || 'expectedOutstanding' in change
+    expect(rejected.status).toBe(stale?409:400)
+    expect(await rejected.json()).toMatchObject({error:stale?'SPLIT_CHANGED':
+      'SPLIT_TERMS'})
   }
   const prepared=await (await split(terms)).json()
   expect(prepared.attemptRevision).toBe(1)
@@ -60,6 +65,10 @@ it.each(['card','knet'])('protects a later %s receipt from the provider and reco
   expect((await pay()).status).toBe(200)
   expect(await rows('select reference,amount from payments where sale_id=$1 and method=$2',[invoice.id,method]))
     .toEqual([{reference,amount:'2.250'}])
+  await expect(rows(`insert into payments(tenant_id,branch_id,sale_id,amount,method,reference,terminal_id,terminal_business_date)
+    select tenant_id,branch_id,sale_id,amount,method,reference,'OTHER',terminal_business_date
+    from payments where sale_id=$1 and method=$2`,[invoice.id,method]))
+    .rejects.toMatchObject({code:'23505',constraint:'split_terminal_assignment'})
   expect(await rows('select count(*)::int n from sales where restaurant_order_id=$1',[t7.order.id])).toEqual([{n:1}])
 },120000)
 

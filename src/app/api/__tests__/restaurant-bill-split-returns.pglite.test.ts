@@ -1,6 +1,11 @@
 /** @jest-environment node */
 import {freshSplitScenario,splitScenario} from '@/lib/db/test-support/split-scenario'
 
+async function refused(response:Response,status:number,body:object){
+  expect(response.status).toBe(status)
+  expect(await response.json()).toMatchObject(body)
+}
+
 it('restaurant bill split returns',async()=>{
   const {f,rows,sale,detail,confirm}=splitScenario()
   const {body}=await confirm()
@@ -17,7 +22,10 @@ it('restaurant bill split returns',async()=>{
     {quantityShare:{numerator:'-1',denominator:'20'}},{quantityShare:{numerator:'2',denominator:'40'}},
     {originalSaleItemId:crypto.randomUUID()}]){
     const result=await sale({...share,cartItems:[{...share.cartItems[0],...change}]})
-    expect([400,409]).toContain(result.status)
+    if ('originalSaleItemId' in change) await refused(result,400,{error:'SPLIT_RETURN_SOURCE'})
+    else if (change.quantity!==undefined || change.quantityShare?.numerator==='-1')
+      await refused(result,400,{issue:{code:'VALIDATION_FAILED'}})
+    else await refused(result,400,{code:'SPLIT_RETURN_QUANTITY'})
   }
   expect(await rows('select current_stock,reserved_stock from warehouse_stock where item_id=$1',[line.itemId])).toEqual(before)
   expect(await rows('select id from refunds where original_sale_id=$1',[invoice.id])).toEqual([])
@@ -27,8 +35,8 @@ it('restaurant bill split returns',async()=>{
     expect(response.status).toBe(200)
     expect((await sale(share,key)).status).toBe(200)
   }
-  expect((await sale(refund)).status).toBe(400)
-  expect((await sale(share)).status).toBe(400)
+  await refused(await sale(refund),400,{code:'RETURN_ITEM_OVER_QUANTITY'})
+  await refused(await sale(share),400,{code:'RETURN_ITEM_OVER_QUANTITY'})
   expect(await rows('select restaurant_bill_part_id,sum(total) amount from sales where is_return group by restaurant_bill_part_id'))
     .toEqual([{restaurant_bill_part_id:body.restaurantBillPartId,amount:'3.000'}])
   expect(await rows('select sum(amount) amount from refunds where original_sale_id=$1',[invoice.id])).toEqual([{amount:'3.000'}])
@@ -55,9 +63,9 @@ it('returns the zero tick without releasing a reserved serial or allowing a seco
     cartItems:[{itemId:f.serialized.id,name:f.serialized.name,unitPrice:'1.000',originalSaleItemId:line.id,
       quantityShare:{numerator:'1',denominator:'3'}}]}
   const invalid=await sale({...refund,cartItems:[{...refund.cartItems[0],serialNumberIds:[f.serial.id]}]})
-  expect([400,409]).toContain(invalid.status)
+  await refused(invalid,400,{code:'SPLIT_RETURN_SERIAL'})
   expect((await sale(refund)).status).toBe(200)
-  expect([400,409]).toContain((await sale(refund)).status)
+  await refused(await sale(refund),400,{code:'RETURN_ITEM_OVER_QUANTITY'})
   expect(await rows('select status from item_serial_numbers where id=$1',[f.serial.id])).toEqual([{status:'reserved'}])
   expect(await rows('select current_stock,reserved_stock from warehouse_stock where item_id=$1',[f.serialized.id]))
     .toEqual([{current_stock:'1.000',reserved_stock:'1.000'}])
@@ -71,12 +79,13 @@ it('separates store credit and later cash, rejects a closed drawer and refunds e
   const refund={warehouseId:f.a1.warehouseId,posOpeningEntryId:f.openings[0].id,isReturn:true,customerId:f.unlimited.id,
     returnAgainst:invoice.id,subtotal:'-3.000',total:'-3.000',refundMethod:'cash',refundAmount:'3.000',
     cartItems:[{itemId:line.item_id,name:'Burger',originalSaleItemId:line.id,unitPrice:'3.000',quantityShare:{numerator:'1',denominator:'1'}}]}
-  expect([400,409]).toContain((await sale(refund)).status)
+  await refused(await sale(refund),400,{code:'REFUND_SPLIT_UNKNOWN_METHOD'})
   expect((await collect(invoice.id,'3.250')).status).toBe(200)
   await rows("update pos_opening_entries set status='closed' where id=$1",[f.openings[0].id])
   try{
-    expect([400,409]).toContain((await sale(refund)).status)
-    expect([400,409]).toContain((await sale({...refund,posOpeningEntryId:undefined})).status)
+    await refused(await sale(refund),409,{reason:'SHIFT_NOT_OPEN'})
+    // Without an explicit opening the cashier's other open shift is in A2.
+    await refused(await sale({...refund,posOpeningEntryId:undefined}),409,{reason:'WAREHOUSE_MISMATCH'})
   }finally{await rows("update pos_opening_entries set status='open' where id=$1",[f.openings[0].id])}
   expect(await rows('select id from refunds where original_sale_id=$1',[invoice.id])).toEqual([])
   expect((await sale({...refund,refundMethod:'credit'})).status).toBe(200)
@@ -95,6 +104,9 @@ it('uses the invoice tax share and refuses a cash refund larger than the new dra
   await rows('update items set tax_template_id=$1 where id=$2',[template,source.itemId])
   await rows('update restaurant_orders set tax_amount=0.300,total=5.550 where id=$1',[t7.order.id])
   const {body}=await confirm()
+  expect(await rows(`select jsonb_array_length(tax_breakdown) as components,
+    (tax_breakdown->0->>'amount')::numeric(14,3) as amount from restaurant_bill_parts where id=$1`,
+    [body.restaurantBillPartId])).toEqual([{components:1,amount:'0.300'}])
   const invoice=await (await sale({...body,tax:'0.300'})).json()
   expect(invoice.total).toBe('3.550')
   const [line]=await rows('select id from sale_items where sale_id=$1 and item_id=$2',[invoice.id,source.itemId])
@@ -105,7 +117,7 @@ it('uses the invoice tax share and refuses a cash refund larger than the new dra
     subtotal:'-3.000',tax:'0.300',total:'-3.300',refundMethod:'cash',refundAmount:'3.300',
     cartItems:[{itemId:source.itemId,name:source.itemName,originalSaleItemId:line.id,unitPrice:'3.000',
       quantityShare:{numerator:'1',denominator:'1'}}]}
-  expect([400,409]).toContain((await sale(refund)).status)
+  await refused(await sale(refund),400,{code:'REFUND_CASH_EXCEEDS_DRAWER'})
   expect(await rows('select id from refunds where original_sale_id=$1',[invoice.id])).toEqual([])
   await rows('update pos_opening_balances set opening_amount=3.300 where opening_entry_id=$1',[newer.id])
   const accepted=await sale(refund)

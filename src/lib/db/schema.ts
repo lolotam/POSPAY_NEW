@@ -2506,6 +2506,8 @@ export const activityLogs = pgTable('activity_logs', {
 }, (table) => [
   index('activity_logs_created_at_idx').on(table.createdAt.desc().nullsFirst()),
   index('activity_logs_entity_idx').on(table.entityType, table.entityId),
+  index('activity_logs_attempt_key_idx').on(table.tenantId, sql`(metadata->>'attemptKey')`)
+    .where(sql`metadata ? 'attemptKey'`),
   index('activity_logs_tenant_id_idx').on(table.tenantId),
   index('idx_activity_logs_tenant_created').on(table.tenantId, table.createdAt),
   index('idx_activity_logs_user_id').on(table.userId),
@@ -2923,7 +2925,7 @@ export const payments = pgTable('payments', {
   }),
   check('payments_check', sql`NOT split_collection_unassigned OR (pos_opening_entry_id IS NULL AND method<>'cash')`),
   check('payments_check1', sql`(terminal_id IS NULL AND terminal_business_date IS NULL) OR (terminal_id IS NOT NULL AND btrim(terminal_id)<>'' AND terminal_business_date IS NOT NULL AND reference IS NOT NULL AND btrim(reference)<>'' AND method IN ('card','knet'))`),
-  uniqueIndex('split_terminal_assignment').on(table.tenantId, table.branchId, table.terminalId,
+  uniqueIndex('split_terminal_assignment').on(table.tenantId, table.branchId,
     table.terminalBusinessDate, table.method, table.reference).where(sql`${table.terminalId} IS NOT NULL`),
   index('idx_payments_tenant_branch_created').on(table.tenantId, table.branchId, table.createdAt),
   // The read path of the drawer (owner decision B): the rows that name a

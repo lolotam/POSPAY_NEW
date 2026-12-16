@@ -1,3 +1,4 @@
+import { deductOrderRecipes } from '@/lib/pos/split-issuance'
 import {settlementContext} from '@/lib/pos/offline/settlement'
 import {direct,isPrepared} from '@/lib/pos/offline/replay'
 import {tableConflict, unavailable} from '@/lib/pos/restaurant-table-conflict'
@@ -12,7 +13,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { loyaltyPrograms, loyaltyTiers, users, restaurantOrders, restaurantOrderItems, kitchenOrders, restaurantTables, sales, saleItems, recipes, warehouseStock, stockMovements, customers, warehouses, items } from '@/lib/db/schema'
+import { loyaltyPrograms, loyaltyTiers, users, restaurantOrders, restaurantOrderItems, kitchenOrders, restaurantTables, sales, saleItems, customers, items } from '@/lib/db/schema'
 import { nextCounterNumber } from '@/lib/db/document-number'
 import { invoiceMarksFor } from '@/lib/commissions/ownership'
 import type { TenantDb } from '@/lib/db/tenant-context'
@@ -30,7 +31,7 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { assertRowFoundInScope, requireCompanyScreen, requireBranchAccess, scopeOf, visibleRow, COMPANY_SCOPE, withScopeElevated, type ScopeElevationClient } from '@/lib/branches/scope'
 import { BranchScopeError, HierarchyConflictError } from '@/lib/branches/errors'
-import { salesInsert, stockMovementInsert } from '@/lib/branches/inserts'
+import { salesInsert } from '@/lib/branches/inserts'
 import { cashOfTenders, checkOpenShiftForCash, findOpenShiftOfBranch, type OpenShiftCheck } from '@/lib/pos/open-shift'
 import {
   canChangeTableBillAmount,
@@ -1326,120 +1327,8 @@ export async function PUT(
             // Set table back to available (WSR-012)
             await releaseTable(tx as unknown as TenantDb, currentOrder)
 
-            // Deduct recipe ingredient stock for completed order
-            //
-            // The ingredients of an order are deducted ONCE (fix round 4, item
-            // 5): the void of the invoice of a table reopens the order, and
-            // the settlement of the table again must not take the ingredients
-            // out of the stock a second time. The movements of the order are
-            // the record of the deduction, and they are read before the stock
-            // is touched.
-            const ingredientDeductions = await tx
-              .select({ id: stockMovements.id })
-              .from(stockMovements)
-              .where(and(
-                eq(stockMovements.tenantId, session.user.tenantId),
-                eq(stockMovements.referenceType, 'restaurant_order'),
-                eq(stockMovements.referenceId, id),
-              ))
-              .limit(1)
-
-            // The order is settled once: the ingredients of an order that
-            // were already deducted are not deducted again.
-            const orderItemsToDeduct = ingredientDeductions.length > 0 ? [] : orderItems
-
             try {
-              for (const orderItem of orderItemsToDeduct) {
-                if (!orderItem.itemId) continue
-
-                const recipe = await tx.query.recipes.findFirst({
-                  where: and(
-                    eq(recipes.itemId, orderItem.itemId),
-                    eq(recipes.isActive, true),
-                    // WSR-012: the tenant is filtered explicitly.
-                    eq(recipes.tenantId, session.user.tenantId),
-                  ),
-                  with: { ingredients: { where: (ingredient, { eq }) => eq(ingredient.tenantId, session.user.tenantId) } },
-                })
-
-                if (!recipe || !recipe.ingredients || recipe.ingredients.length === 0) continue
-
-                for (const ingredient of recipe.ingredients) {
-                  const deductQty = parseFloat(String(ingredient.quantity)) * orderItem.quantity
-
-                  // Station 1.8: the stock row of the ingredient is FILTERED
-                  // by the branch of the order BEFORE a row is chosen, so the
-                  // goods are taken from the site of the order and never from
-                  // another one. The join brings the branch of the stock
-                  // location the movement moves the goods from.
-                  const [stockRow] = await tx
-                    .select({
-                      stock: warehouseStock,
-                      warehouseBranchId: warehouses.branchId,
-                    })
-                    .from(warehouseStock)
-                    .innerJoin(warehouses, eq(warehouseStock.warehouseId, warehouses.id))
-                    .where(and(
-                      eq(warehouseStock.itemId, ingredient.ingredientItemId),
-                      // WSR-012: the tenant is filtered explicitly.
-                      eq(warehouseStock.tenantId, session.user.tenantId),
-                      eq(warehouses.tenantId, session.user.tenantId),
-                      // The stock has to sit on the branch of the order. An
-                      // order without a branch (a company whose hierarchy was
-                      // never set up) keeps the old behaviour.
-                      orderBranchId ? eq(warehouses.branchId, orderBranchId) : undefined,
-                    ))
-                    .for('update', { of: warehouseStock })
-
-                  if (!stockRow) {
-                    if (orderBranchId) {
-                      // The ingredient is not in the stock of the branch of
-                      // the order: the completion cannot happen on another
-                      // site, so the whole completion rolls back.
-                      throw new HierarchyConflictError(
-                        'BRANCH_MISMATCH',
-                        `The stock of an ingredient of this order is not in the branch of the order.`
-                      )
-                    }
-                    continue
-                  }
-
-                  const stockRecord = stockRow.stock
-
-                  // Station 1.9, K6: the movement lands in the branch of its
-                  // own stock location, so that branch has to be inside the
-                  // scope of the person. The check runs BEFORE the stock is
-                  // deducted: a refusal after the write would leave the
-                  // stock of another branch changed without its movement
-                  // (station 1.9, fix round 2, item 4).
-                  requireBranchAccess(scopeOf(session), stockRow.warehouseBranchId)
-
-                  const newStock = Math.max(0, parseFloat(String(stockRecord.currentStock)) - deductQty)
-                  await tx.update(warehouseStock)
-                    .set({ currentStock: String(newStock), updatedAt: new Date() })
-                    .where(and(
-                      eq(warehouseStock.id, stockRecord.id),
-                      eq(warehouseStock.tenantId, session.user.tenantId),
-                    ))
-
-                  await tx.insert(stockMovements).values(stockMovementInsert({
-                    tenantId: session.user.tenantId,
-                    warehouseId: stockRecord.warehouseId,
-                    // Station 1.8: the movement carries the branch of its own
-                    // stock location.
-                    branchId: stockRow.warehouseBranchId,
-                    itemId: ingredient.ingredientItemId,
-                    type: 'out',
-                    quantity: String(deductQty),
-                    referenceType: 'restaurant_order',
-                    referenceId: id,
-                    notes: `Auto-deducted for order ${currentOrder.orderNo} (recipe: ${recipe.name})`,
-                    createdBy: userId,
-                  }))
-
-                  logAndBroadcast(session.user.tenantId, 'item', 'updated', ingredient.ingredientItemId, { branchIds: [orderBranchId] })
-                }
-              }
+              await deductOrderRecipes(tx as unknown as TenantDb, scopeOf(session), currentOrder, orderItems, userId)
             } catch (stockError) {
               // Station 1.8: a site conflict is not a soft failure. The whole
               // completion rolls back, so the order is never completed against

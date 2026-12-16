@@ -21,7 +21,10 @@ it('split payment terminal',async()=>{
   const evidence={action:'record_terminal_evidence',attemptKey,legIndex:0,...leg,expectedAttemptRevision:1,reference:'000042',
     capturedAt:'2026-12-16T15:10:30+03:00',actualAmount:'1.500',currency:'KWD',outcome:'approved'}
   for(const invalid of [{expectedAttemptRevision:2},{legIndex:4},{terminalId:'T2'}]){
-    expect([400,409]).toContain((await split({...evidence,...invalid})).status)
+    const rejected=await split({...evidence,...invalid})
+    const stale='expectedAttemptRevision' in invalid
+    expect(rejected.status).toBe(stale?409:400)
+    expect(await rejected.json()).toMatchObject({error:stale?'SPLIT_REVISION':'SPLIT_LEG'})
   }
   expect(await (await split(evidence)).json()).toMatchObject({state:'review',attemptRevision:2})
   expect((await split(evidence)).status).toBe(409)

@@ -212,10 +212,10 @@ export function BillSplitPanel({orderId,currency,orders=false,invoiceId}:{orderI
             <h3 className="font-bold">{t('part',{n:p.partNo})} · <bdi>{p.total} {currency}</bdi></h3>
             {p.lines.map(l=><p data-testid="split-share" key={l.restaurantOrderItemId}>{sources.find(s=>s.id===l.restaurantOrderItemId)?.itemName} × {sources.find(s=>s.id===l.restaurantOrderItemId)?.quantity}
               {' · '}<bdi>{l.quantityNumerator}/{l.quantityDenominator}</bdi> · <bdi>{l.grossAmount}</bdi></p>)}
-            <p>{t('discount')} {p.discountAmount} · {t('tax')} {p.taxAmount} · {t('originalTip')} {p.tipAmount}</p>
-            {p.saleId&&<p>{t('tip')} {p.addedTip} · {t('reduction')} {p.loyaltyReduction} · {t('issued')} {p.invoiceTotal}</p>}
+            <p>{t('discount')} <bdi>{p.discountAmount}</bdi> · {t('tax')} <bdi>{p.taxAmount}</bdi> · {t('originalTip')} <bdi>{p.tipAmount}</bdi></p>
+            {p.saleId&&<p>{t('tip')} <bdi>{p.addedTip}</bdi> · {t('reduction')} <bdi>{p.loyaltyReduction}</bdi> · {t('issued')} <bdi>{p.invoiceTotal}</bdi></p>}
             {p.saleId&&<><bdi>{p.invoiceNo}</bdi><OrderReceipt saleId={p.saleId} fresh={fresh===p.saleId}/>
-              <p>{t('balance')} {p.outstanding}</p></>}
+              <p>{t('balance')} <bdi>{p.outstanding}</bdi></p></>}
             {bill.split&&!edit&&!bill.split.protected&&(!p.saleId||compareMoney(p.outstanding??'0','0',currency)>0)&&
               (selected===p.id?<PartPayment orders={orders} key={p.id+bill.updatedAt} bill={bill} part={p} currency={currency} write={write}/>:
               <Button className={primary} data-testid="split-pay" onClick={()=>select(p.id)}>{t(p.saleId?'collect':'pay')}</Button>)}
@@ -336,7 +336,7 @@ function TerminalRecovery({bill,pending,write}:{bill:Bill;pending:Pending;
       additionalTipAmount:terms.additionalTipAmount,creditAmount:terms.creditAmount,posOpeningEntryId:terms.posOpeningEntryId,payments},false,attemptKey)
   }
   return <section className="flex flex-wrap gap-2 rounded-lg border p-3">
-    <p className="w-full"><bdi>{leg.terminalId} · {leg.method} · {leg.amount} {bill.split!.currency}</bdi></p>
+    <p className="w-full"><bdi>{leg.terminalId} · {t(leg.method)} · {leg.amount} {bill.split!.currency}</bdi></p>
     {pending.canResolve&&pending.state==='approved'&&<ManagerDecision key={attemptKey+pending.revision} pending={pending}
       submit={data=>write('/api/restaurant-orders/'+bill.id+'/split',data)}/>}
     {pending.state==='approved'?<Button className={primary} onClick={finalize}>{t('finish')}</Button>:<>

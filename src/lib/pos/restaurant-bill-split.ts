@@ -136,7 +136,7 @@ export function allocateBill(currency: string, sources: SplitSource[], tip: stri
     })
     requireSplit(source.cost === null || /^\d{1,13}(\.\d{1,12})?$/.test(source.cost))
     const costs = source.cost === null ? null : distribute(toMinor(source.cost, currency), weights)
-    const indivisible = source.trackStock && source.trackSerialNumbers
+    const indivisible = source.trackSerialNumbers
     const ticks = source.residual ? source.residual.mills/BigInt(indivisible?1000:1) : q * BigInt(indivisible ? 1 : 1000)
     let cumulative = zero
     return indices.map(i => {

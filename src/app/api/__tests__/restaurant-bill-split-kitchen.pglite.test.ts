@@ -64,3 +64,61 @@ it('consumes recipe ingredients once at final issuance and preserves table reuse
   }
   expect(await movements()).toEqual([{quantity:'2.000'}])
 },120000)
+it('collects the last part and clamps short recipe stock to zero',async()=>{
+  const {f,t7,rows,singleProduct,confirm,sale,partBody}=await freshSplitScenario()
+  await singleProduct(f.shared)
+  const {saved,body}=await confirm(undefined,2)
+  const first=await sale(body)
+  expect(first.status).toBe(200)
+  const ingredient=await rows(`update warehouse_stock set current_stock=1 where warehouse_id=$1
+    and item_id in (select ingredient_item_id from recipe_ingredients where recipe_id=$2) returning id`,
+    [f.a1.warehouseId,f.recipe.id])
+  expect(ingredient).toHaveLength(1)
+  const last=await sale(partBody(saved.split.parts[1],(await first.json()).updatedAt,body.allocationDigest))
+  expect(last.status).toBe(200)
+  expect(await rows('select amount from payments where sale_id=$1',[(await last.json()).id]))
+    .toEqual([{amount:saved.split.parts[1].total}])
+  expect(await rows('select current_stock from warehouse_stock where id=$1',[ingredient[0].id]))
+    .toEqual([{current_stock:'0.000'}])
+  expect(await rows('select status from restaurant_orders where id=$1',[t7.order.id])).toEqual([{status:'completed'}])
+  expect(await rows('select current_order_id from restaurant_tables where id=$1',[t7.order.tableId]))
+    .toEqual([{current_order_id:null}])
+},120000)
+
+it('collects the last part after KNET approval and clamps short recipe stock to zero',async()=>{
+  const {f,t7,rows,singleProduct,confirm,sale,partBody,split}=await freshSplitScenario()
+  await singleProduct(f.shared)
+  const {saved,body}=await confirm(undefined,2)
+  const first=await sale(body)
+  expect(first.status).toBe(200)
+  const part=saved.split.parts[1]
+  const last=partBody(part,(await first.json()).updatedAt,body.allocationDigest)
+  const attemptKey=crypto.randomUUID()
+  const terminal={terminalId:'TERM01',businessDate:'2026-12-16'}
+  const payment={method:'knet',amount:part.total}
+  const protection=await split({action:'protect_payment',operation:'pos_settlement',attemptKey,
+    restaurantBillPartId:part.id,expectedUpdatedAt:last.expectedUpdatedAt,posOpeningEntryId:last.posOpeningEntryId,
+    allocationDigest:last.allocationDigest,allocatedTotal:part.total,currency:'KWD',total:part.total,
+    payments:[{...payment,...terminal}]})
+  expect(protection.status).toBe(200)
+  const reference='000051'
+  const evidence=await split({action:'record_terminal_evidence',attemptKey,legIndex:0,...terminal,
+    expectedAttemptRevision:(await protection.json()).attemptRevision,reference,actualAmount:part.total,
+    currency:'KWD',outcome:'approved',capturedAt:'2026-12-16T10:00:00Z'})
+  expect(evidence.status).toBe(200)
+  const receipt=await evidence.json()
+  const ingredient=await rows(`update warehouse_stock set current_stock=1 where warehouse_id=$1
+    and item_id in (select ingredient_item_id from recipe_ingredients where recipe_id=$2) returning id`,
+    [f.a1.warehouseId,f.recipe.id])
+  expect(ingredient).toHaveLength(1)
+  const collected=await sale({...last,paymentMethod:undefined,amountPaid:undefined,attemptKey,
+    intentDigest:receipt.intentDigest,expectedUpdatedAt:receipt.updatedAt,payments:[{...payment,reference}]},attemptKey)
+  expect(collected.status).toBe(200)
+  expect(await rows('select method,amount from payments where sale_id=$1',[(await collected.json()).id]))
+    .toEqual([{method:'knet',amount:part.total}])
+  expect(await rows('select current_stock from warehouse_stock where id=$1',[ingredient[0].id]))
+    .toEqual([{current_stock:'0.000'}])
+  expect(await rows('select status from restaurant_orders where id=$1',[t7.order.id])).toEqual([{status:'completed'}])
+  expect(await rows('select current_order_id from restaurant_tables where id=$1',[t7.order.tableId]))
+    .toEqual([{current_order_id:null}])
+},120000)

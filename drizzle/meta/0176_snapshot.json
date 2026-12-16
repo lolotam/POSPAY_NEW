@@ -2109,6 +2109,28 @@
           "method": "btree",
           "with": {}
         },
+        "activity_logs_attempt_key_idx": {
+          "name": "activity_logs_attempt_key_idx",
+          "columns": [
+            {
+              "expression": "tenant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "(metadata->>'attemptKey')",
+              "isExpression": true,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "metadata ? 'attemptKey'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "activity_logs_tenant_id_idx": {
           "name": "activity_logs_tenant_id_idx",
           "columns": [
@@ -23157,12 +23179,6 @@
             },
             {
               "expression": "branch_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "terminal_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"

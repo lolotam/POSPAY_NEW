@@ -153,6 +153,22 @@ describeIf('Selected part issuance serializes (PostgreSQL)', () => {
         quantityShare:{numerator:'1',denominator:'2'},unitPrice:'1.250',total:'0.625'}]}))
   }
 
+  it('previews an allocation without waiting for the order or table row lock',async()=>{
+    const writer=await mockPool.connect()
+    const id=fixture.a1.order.id
+    try{
+      await writer.query('begin')
+      await writer.query(`select o.id from restaurant_orders o join restaurant_tables t on t.id=o.table_id
+        where o.id=$1 for update of o,t`,[id])
+      const preview=await allocate(request({action:'preview',operation:'replace',mode:'equal',
+        partCount:3,expectedUpdatedAt:saved.updatedAt}),{params:Promise.resolve({id})})
+      expect(preview.status).toBe(200)
+    }finally{
+      await writer.query('rollback')
+      writer.release()
+    }
+  },30000)
+
   it('negative control removes the production parent lock and a second connection can acquire it',async()=>{
     mockRemoveLock=true
     const probe=jest.fn(async()=>{
@@ -182,7 +198,8 @@ describeIf('Selected part issuance serializes (PostgreSQL)', () => {
       await closer.query('commit')
       const result=await attempt
       expect(blocked).toBe(true)
-      expect([400,409]).toContain(result.status)
+      expect(result.status).toBe(409)
+      expect(await result.json()).toMatchObject({reason:'SHIFT_NOT_OPEN'})
     }finally{
       await closer.query('rollback')
       await closer.query("update pos_opening_entries set status='open' where id=$1",[id])
@@ -227,6 +244,32 @@ describeIf('Selected part issuance serializes (PostgreSQL)', () => {
     saved.updatedAt=(await winner.json()).updatedAt
   },45000)
 
+  it('commits a gateway payment while settlement owns the order and waits for the sale',async()=>{
+    const settlement=await mockPool.connect()
+    const gateway=await mockPool.connect()
+    try{
+      await settlement.query('begin')
+      await gateway.query('begin')
+      const orderId=fixture.a1.order.id
+      await settlement.query("update restaurant_orders set status='closed' where id=$1",[orderId])
+      // Model the provider advancing a partial payment on the existing invoice.
+      await gateway.query("update sales set paid_amount=0.100,status='partial' where restaurant_bill_part_id=$1",
+        [saved.split.parts[0].id])
+      const updated=await gateway.query(`update sales set paid_amount=total,status='completed'
+        where restaurant_bill_part_id=$1 returning id`,[saved.split.parts[0].id])
+      expect(updated.rowCount).toBe(1)
+      // The gateway already owns the sale. The old deferred trigger would
+      // wait for the parent at commit and complete the deadlock cycle.
+      const lock=settlement.query('select id from sales where id=$1 for update',[updated.rows[0].id])
+      const [sale]=await Promise.all([lock,gateway.query('commit')])
+      expect(sale.rowCount).toBe(1)
+      await settlement.query('commit')
+    }finally{
+      await Promise.all([settlement.query('rollback'),gateway.query('rollback')])
+      settlement.release()
+      gateway.release()
+    }
+  },45000)
   it('POS and Orders compete for the last part without duplicating kitchen or stock',async()=>{
     const {a1,openings}=fixture
     await mockPool.query("update restaurant_orders set status='closed' where id=$1",[a1.order.id])
@@ -271,7 +314,9 @@ describeIf('Selected part issuance serializes (PostgreSQL)', () => {
     }finally{await blocker.query('rollback');blocker.release()}
     const results=await Promise.all(attempts)
     expect(results.filter(r=>r.status===200)).toHaveLength(1)
-    expect(results.filter(r=>[400,409].includes(r.status))).toHaveLength(1)
+    const rejected=results.find(r=>!r.ok)!
+    expect(rejected.status).toBe(400)
+    expect(await rejected.json()).toMatchObject({code:'RETURN_ITEM_OVER_QUANTITY'})
     expect((await mockPool.query('select amount,method from refunds where original_sale_id=$1',[line.sale_id])).rows)
       .toEqual([{amount:'0.625',method:'cash'}])
     expect((await mockPool.query('select restaurant_allocated_cost from sale_items where original_sale_item_id=$1',[line.id])).rows)
@@ -413,7 +458,15 @@ describeIf('Selected part issuance serializes (PostgreSQL)', () => {
     const ordinary=await competingBill(item,0,serialId)
     const [part,whole]=await simultaneous(()=>createSale(request(split.payload())),()=>createSale(request(ordinary.payload())))
     expect([part,whole].filter(r=>r.ok)).toHaveLength(1)
-    expect([400,409]).toContain(part.ok?whole.status:part.status)
+    const loser=part.ok?whole:part
+    if(serial){
+      expect(loser.status).toBe(409)
+      expect(await loser.json()).toMatchObject(part.ok
+        ? {code:'SERIAL_UNAVAILABLE'} : {error:'SPLIT_SERIAL_STOCK'})
+    }else{
+      expect(loser.status).toBe(400)
+      expect(await loser.json()).toMatchObject({code:'INSUFFICIENT_STOCK'})
+    }
     const winner=part.ok?split.id:ordinary.id
     const ids=[[split.id,ordinary.id]]
     expect((await mockPool.query('select restaurant_order_id from sales where restaurant_order_id=any($1::uuid[])',ids)).rows)

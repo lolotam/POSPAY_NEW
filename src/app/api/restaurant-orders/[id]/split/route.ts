@@ -1,3 +1,4 @@
+import { aggregateTaxBreakdownForCurrency, type TaxBreakdownJson } from '@/lib/utils/tax-template'
 import { and, eq, inArray, sql } from 'drizzle-orm'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
@@ -13,7 +14,7 @@ import { deferIfCollecting } from '@/lib/effects/scope'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { AbortWrite, hashRequest,resolveMembership } from '@/lib/idempotency'
 import { mulMoney, MoneyRangeError, MoneyScaleError, sumMoney, toDbAmount } from '@/lib/money'
-import { readSplit, assertUnpaid, billCommand, lockBill, nextBillVersion, priceBill, refuse } from '@/lib/pos/restaurant-bill'
+import { readSplit, assertUnpaid, billCommand, lockBill, readBill, nextBillVersion, priceBill, refuse } from '@/lib/pos/restaurant-bill'
 import { residualSources, allocateBill, SplitError } from '@/lib/pos/restaurant-bill-split'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
@@ -51,7 +52,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         if(scope.mode!=='company'&&!scope.branchIds.includes(order.branchId))return
         const [previous]=await db.select({metadata:activityLogs.metadata}).from(activityLogs).where(and(
           eq(activityLogs.tenantId,tenantId),eq(activityLogs.entityId,id),eq(activityLogs.entityType,'restaurant_order'),
-          sql`${activityLogs.metadata}->>'attemptKey'=${input.attemptKey} and ${activityLogs.metadata} ? 'closed'`)).limit(1)
+          sql`${activityLogs.metadata} ? 'attemptKey' and ${activityLogs.metadata}->>'attemptKey'=${input.attemptKey} and ${activityLogs.metadata} ? 'closed'`)).limit(1)
         if(previous)return {closed:(previous.metadata as {closed:object}).closed}
         const allocation=await readSplit(db,order)
         const part=allocation?.pending
@@ -120,16 +121,17 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         eq(restaurantOrders.tenantId,tenantId),eq(restaurantOrders.id,id),branchFilter(scope,restaurantOrders.branchId)))
       if(!target)refuse('Order not found',404)
       if(userId)await lockBranchTableBills(db,tenantId,target.branchId)
-      const order = await lockBill(db, tenantId, scope, id, input.expectedUpdatedAt)
+      const order = await readBill(db, tenantId, scope, id, input.expectedUpdatedAt, input.action !== 'preview')
       if(order.branchId!==target.branchId)refuse('SPLIT_CHANGED',409)
       requireBranchAccess(scope, order.branchId)
       if (!order.tableId || order.orderType !== 'dine_in' || !['open', 'closed'].includes(order.status)) {
         refuse('SPLIT_INELIGIBLE', 409)
       }
-      const [table] = await db.select({ id: restaurantTables.id }).from(restaurantTables).where(and(
+      const tableQuery = db.select({ id: restaurantTables.id }).from(restaurantTables).where(and(
         eq(restaurantTables.tenantId, tenantId), eq(restaurantTables.id, order.tableId),
         eq(restaurantTables.currentOrderId, id),eq(restaurantTables.isActive,true),
-      )).for('update')
+      ))
+      const [table] = await (input.action === 'preview' ? tableQuery : tableQuery.for('update'))
       if (!table) refuse('SPLIT_TABLE_CHANGED', 409)
       const branchId = order.branchId
       const parent = and(eq(restaurantOrders.tenantId, tenantId), eq(restaurantOrders.branchId, branchId),
@@ -231,7 +233,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       await db.insert(restaurantBillParts).values(confirmed.map(p => restaurantBillPartInsert({
         tenantId, branchId: stamp.branchId, orderId: id, id: p.id, partNo: p.partNo, mode: p.mode, createdBy: userId,
         subtotal: p.subtotal, discountAmount: p.discountAmount, taxAmount: p.taxAmount,
-        taxBreakdown: p.lines.flatMap(line => line.taxBreakdown), tipAmount: p.tipAmount, total: p.total,
+        taxBreakdown: aggregateTaxBreakdownForCurrency(
+          p.lines.map(line => line.taxBreakdown as unknown as TaxBreakdownJson[]), currency, 'exact'),
+        tipAmount: p.tipAmount, total: p.total,
       })))
       const storedLines = await db.insert(restaurantBillPartLines).values(confirmed.flatMap(p => p.lines.map(line => restaurantBillPartLineInsert({
         tenantId, branchId: stamp.branchId, orderId: id, partId: p.id, restaurantOrderItemId: line.restaurantOrderItemId,

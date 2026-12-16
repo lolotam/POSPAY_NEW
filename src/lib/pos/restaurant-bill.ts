@@ -156,10 +156,15 @@ export async function priceBill(db: TenantDb, order: Bill, profile?: PosProfileR
 export const nextBillVersion = sql`greatest(date_trunc('milliseconds', clock_timestamp()::timestamp),
   date_trunc('milliseconds', ${restaurantOrders.updatedAt}) + interval '1 millisecond')`
 
-export async function lockBill(db: TenantDb, tenantId: string, scope: BranchScope, id: string, version: string|undefined, checkout=false) {
-  const [order] = await db.select().from(restaurantOrders).where(and(
+export function lockBill(db: TenantDb, tenantId: string, scope: BranchScope, id: string, version: string|undefined, checkout=false) {
+  return readBill(db, tenantId, scope, id, version, true, checkout)
+}
+
+export async function readBill(db: TenantDb, tenantId: string, scope: BranchScope, id: string, version: string|undefined, lock=false, checkout=false) {
+  const query = db.select().from(restaurantOrders).where(and(
     eq(restaurantOrders.tenantId, tenantId), eq(restaurantOrders.id, id), branchFilter(scope, restaurantOrders.branchId),
-  )).for('update')
+  ))
+  const [order] = await (lock ? query.for('update') : query)
   if (!order) refuse('Restaurant order not found', 404)
   requireBranchAccess(scope, order.branchId)
   if(order.pendingOfflineActionId)refuse('PAYMENT_VERIFICATION_PENDING',409)

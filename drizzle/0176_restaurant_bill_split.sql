@@ -16,7 +16,7 @@ ALTER TABLE restaurant_orders
   ADD COLUMN split_allocation_digest char(64),
   ADD CONSTRAINT split_order_batch FOREIGN KEY(tenant_id,id,split_automatic_batch_id)
     REFERENCES kitchen_orders(tenant_id,restaurant_order_id,id) DEFERRABLE INITIALLY DEFERRED,
-  ADD CHECK (CASE WHEN split_mode IS NULL THEN
+  ADD CONSTRAINT restaurant_orders_check CHECK (CASE WHEN split_mode IS NULL THEN
     num_nonnulls(split_currency,split_allocation_digest,split_automatic_batch_id)=0
     ELSE split_mode IN ('item','equal','remaining') AND order_type='dine_in'
       AND sale_id IS NULL AND table_id IS NOT NULL AND split_currency IS NOT NULL
@@ -30,12 +30,12 @@ CREATE TABLE restaurant_bill_parts (
   order_id uuid NOT NULL,
   part_no integer NOT NULL,
   mode text NOT NULL,
-  subtotal numeric(14,3) NOT NULL CHECK (subtotal >= 0 AND subtotal < 'Infinity'::numeric),
-  discount_amount numeric(14,3) NOT NULL CHECK (discount_amount >= 0 AND discount_amount < 'Infinity'::numeric),
-  tax_amount numeric(14,3) NOT NULL CHECK (tax_amount >= 0 AND tax_amount < 'Infinity'::numeric),
+  subtotal numeric(14,3) NOT NULL CONSTRAINT restaurant_bill_parts_subtotal_check CHECK (subtotal >= 0 AND subtotal < 'Infinity'::numeric),
+  discount_amount numeric(14,3) NOT NULL CONSTRAINT restaurant_bill_parts_discount_amount_check CHECK (discount_amount >= 0 AND discount_amount < 'Infinity'::numeric),
+  tax_amount numeric(14,3) NOT NULL CONSTRAINT restaurant_bill_parts_tax_amount_check CHECK (tax_amount >= 0 AND tax_amount < 'Infinity'::numeric),
   tax_breakdown jsonb NOT NULL,
-  tip_amount numeric(14,3) NOT NULL CHECK (tip_amount >= 0 AND tip_amount < 'Infinity'::numeric),
-  total numeric(14,3) NOT NULL CHECK (total >= 0 AND total < 'Infinity'::numeric),
+  tip_amount numeric(14,3) NOT NULL CONSTRAINT restaurant_bill_parts_tip_amount_check CHECK (tip_amount >= 0 AND tip_amount < 'Infinity'::numeric),
+  total numeric(14,3) NOT NULL CONSTRAINT restaurant_bill_parts_total_check CHECK (total >= 0 AND total < 'Infinity'::numeric),
   pending_attempt_key uuid,
   pending_attempt jsonb,
   created_by uuid NOT NULL,
@@ -45,7 +45,7 @@ CREATE TABLE restaurant_bill_parts (
   CONSTRAINT rbp_number UNIQUE(tenant_id,order_id,part_no),
   CONSTRAINT rbp_number_positive CHECK (part_no>0),
   CONSTRAINT rbp_pending CHECK ((pending_attempt_key IS NULL)=(pending_attempt IS NULL)),
-  CHECK (mode IN ('item','equal','remaining') AND discount_amount<=subtotal),
+  CONSTRAINT restaurant_bill_parts_check CHECK (mode IN ('item','equal','remaining') AND discount_amount<=subtotal),
   FOREIGN KEY(tenant_id,branch_id,order_id) REFERENCES restaurant_orders(tenant_id,branch_id,id) ON DELETE CASCADE,
   FOREIGN KEY(tenant_id,created_by) REFERENCES users(tenant_id,id)
 );
@@ -65,17 +65,17 @@ CREATE TABLE restaurant_bill_part_lines (
   restaurant_order_item_id uuid NOT NULL,
   quantity_numerator numeric NOT NULL,
   quantity_denominator numeric NOT NULL,
-  posting_quantity numeric(12,3) NOT NULL CHECK (posting_quantity >= 0 AND posting_quantity < 'Infinity'::numeric),
-  gross_amount numeric(14,3) NOT NULL CHECK (gross_amount >= 0 AND gross_amount < 'Infinity'::numeric),
-  discount_amount numeric(14,3) NOT NULL CHECK (discount_amount >= 0 AND discount_amount < 'Infinity'::numeric),
-  tax_amount numeric(16,3) NOT NULL CHECK (tax_amount >= 0 AND tax_amount < 'Infinity'::numeric),
+  posting_quantity numeric(12,3) NOT NULL CONSTRAINT restaurant_bill_part_lines_posting_quantity_check CHECK (posting_quantity >= 0 AND posting_quantity < 'Infinity'::numeric),
+  gross_amount numeric(14,3) NOT NULL CONSTRAINT restaurant_bill_part_lines_gross_amount_check CHECK (gross_amount >= 0 AND gross_amount < 'Infinity'::numeric),
+  discount_amount numeric(14,3) NOT NULL CONSTRAINT restaurant_bill_part_lines_discount_amount_check CHECK (discount_amount >= 0 AND discount_amount < 'Infinity'::numeric),
+  tax_amount numeric(16,3) NOT NULL CONSTRAINT restaurant_bill_part_lines_tax_amount_check CHECK (tax_amount >= 0 AND tax_amount < 'Infinity'::numeric),
   tax_breakdown jsonb NOT NULL,
-  total numeric(14,3) NOT NULL CHECK (total >= 0 AND total < 'Infinity'::numeric),
-  allocated_cost numeric(16,3) CHECK (allocated_cost >= 0 AND allocated_cost < 'Infinity'::numeric),
+  total numeric(14,3) NOT NULL CONSTRAINT restaurant_bill_part_lines_total_check CHECK (total >= 0 AND total < 'Infinity'::numeric),
+  allocated_cost numeric(16,3) CONSTRAINT restaurant_bill_part_lines_allocated_cost_check CHECK (allocated_cost >= 0 AND allocated_cost < 'Infinity'::numeric),
   CONSTRAINT rbpl_owner UNIQUE(tenant_id,id),
   CONSTRAINT rbpl_source UNIQUE(tenant_id,part_id,restaurant_order_item_id),
   CONSTRAINT rbpl_order UNIQUE(tenant_id,branch_id,order_id,part_id,id,restaurant_order_item_id),
-  CHECK (split_fraction_valid(quantity_numerator,quantity_denominator) AND discount_amount<=gross_amount),
+  CONSTRAINT restaurant_bill_part_lines_check CHECK (split_fraction_valid(quantity_numerator,quantity_denominator) AND discount_amount<=gross_amount),
   FOREIGN KEY(tenant_id,branch_id,order_id,part_id)
     REFERENCES restaurant_bill_parts(tenant_id,branch_id,order_id,id) ON DELETE CASCADE,
   FOREIGN KEY(tenant_id,order_id,restaurant_order_item_id)
@@ -89,17 +89,17 @@ ALTER TABLE sales
   ADD COLUMN restaurant_part_no integer,
   ADD COLUMN restaurant_part_count integer,
   ADD COLUMN restaurant_part_mode text,
-  ADD COLUMN restaurant_allocated_total numeric(14,3) CHECK (restaurant_allocated_total >= 0 AND restaurant_allocated_total < 'Infinity'::numeric),
-  ADD COLUMN restaurant_allocated_tip numeric(14,3) CHECK (restaurant_allocated_tip >= 0 AND restaurant_allocated_tip < 'Infinity'::numeric),
-  ADD COLUMN restaurant_added_tip numeric(14,3) CHECK (restaurant_added_tip >= 0 AND restaurant_added_tip < 'Infinity'::numeric),
-  ADD COLUMN restaurant_loyalty_reduction numeric(14,3) CHECK (restaurant_loyalty_reduction >= 0 AND restaurant_loyalty_reduction < 'Infinity'::numeric),
+  ADD COLUMN restaurant_allocated_total numeric(14,3) CONSTRAINT sales_restaurant_allocated_total_check CHECK (restaurant_allocated_total >= 0 AND restaurant_allocated_total < 'Infinity'::numeric),
+  ADD COLUMN restaurant_allocated_tip numeric(14,3) CONSTRAINT sales_restaurant_allocated_tip_check CHECK (restaurant_allocated_tip >= 0 AND restaurant_allocated_tip < 'Infinity'::numeric),
+  ADD COLUMN restaurant_added_tip numeric(14,3) CONSTRAINT sales_restaurant_added_tip_check CHECK (restaurant_added_tip >= 0 AND restaurant_added_tip < 'Infinity'::numeric),
+  ADD COLUMN restaurant_loyalty_reduction numeric(14,3) CONSTRAINT sales_restaurant_loyalty_reduction_check CHECK (restaurant_loyalty_reduction >= 0 AND restaurant_loyalty_reduction < 'Infinity'::numeric),
   ADD COLUMN restaurant_receipt_evidence jsonb,
   ADD CONSTRAINT split_invoice_key UNIQUE(tenant_id,branch_id,id,restaurant_order_id,restaurant_bill_part_id),
   ADD CONSTRAINT split_sale_part FOREIGN KEY(tenant_id,branch_id,restaurant_order_id,restaurant_bill_part_id)
     REFERENCES restaurant_bill_parts(tenant_id,branch_id,order_id,id) DEFERRABLE INITIALLY DEFERRED,
   ADD CONSTRAINT split_return_invoice FOREIGN KEY(tenant_id,branch_id,return_against,restaurant_order_id,restaurant_bill_part_id)
     REFERENCES sales(tenant_id,branch_id,id,restaurant_order_id,restaurant_bill_part_id) DEFERRABLE INITIALLY DEFERRED,
-  ADD CHECK (CASE WHEN restaurant_bill_part_id IS NULL THEN
+  ADD CONSTRAINT sales_check CHECK (CASE WHEN restaurant_bill_part_id IS NULL THEN
     num_nonnulls(restaurant_part_no,restaurant_part_count,restaurant_part_mode,restaurant_allocated_total,
       restaurant_allocated_tip,restaurant_added_tip,restaurant_loyalty_reduction,restaurant_receipt_evidence)=0
     ELSE restaurant_order_id IS NOT NULL AND status<>'void' AND is_return=(return_against IS NOT NULL)
@@ -124,12 +124,12 @@ ALTER TABLE sale_items
   ADD COLUMN restaurant_branch_id uuid,
   ADD COLUMN restaurant_return_quantity_numerator numeric,
   ADD COLUMN restaurant_return_quantity_denominator numeric,
-  ADD COLUMN restaurant_allocated_cost numeric(16,3) CHECK (restaurant_allocated_cost >= 0 AND restaurant_allocated_cost < 'Infinity'::numeric),
+  ADD COLUMN restaurant_allocated_cost numeric(16,3) CONSTRAINT sale_items_restaurant_allocated_cost_check CHECK (restaurant_allocated_cost >= 0 AND restaurant_allocated_cost < 'Infinity'::numeric),
   ADD CONSTRAINT split_item_sale FOREIGN KEY(tenant_id,restaurant_branch_id,sale_id,restaurant_order_id,restaurant_bill_part_id)
     REFERENCES sales(tenant_id,branch_id,id,restaurant_order_id,restaurant_bill_part_id) DEFERRABLE INITIALLY DEFERRED,
   ADD CONSTRAINT split_item_line FOREIGN KEY(tenant_id,restaurant_branch_id,restaurant_order_id,restaurant_bill_part_id,restaurant_bill_part_line_id,restaurant_order_item_id)
     REFERENCES restaurant_bill_part_lines(tenant_id,branch_id,order_id,part_id,id,restaurant_order_item_id) DEFERRABLE INITIALLY DEFERRED,
-  ADD CHECK (CASE WHEN restaurant_bill_part_id IS NULL THEN
+  ADD CONSTRAINT sale_items_check CHECK (CASE WHEN restaurant_bill_part_id IS NULL THEN
     num_nonnulls(restaurant_branch_id,restaurant_order_id,restaurant_bill_part_line_id,restaurant_return_quantity_numerator,
       restaurant_return_quantity_denominator,restaurant_allocated_cost)=0
     ELSE num_nonnulls(restaurant_branch_id,restaurant_order_id,restaurant_bill_part_line_id,restaurant_order_item_id)=4
@@ -146,12 +146,12 @@ ALTER TABLE payments
   ADD COLUMN split_collection_unassigned boolean DEFAULT false NOT NULL,
   ADD COLUMN terminal_id text,
   ADD COLUMN terminal_business_date date,
-  ADD CHECK (NOT split_collection_unassigned OR (pos_opening_entry_id IS NULL AND method<>'cash')),
-  ADD CHECK ((terminal_id IS NULL AND terminal_business_date IS NULL) OR
+  ADD CONSTRAINT payments_check CHECK (NOT split_collection_unassigned OR (pos_opening_entry_id IS NULL AND method<>'cash')),
+  ADD CONSTRAINT payments_check1 CHECK ((terminal_id IS NULL AND terminal_business_date IS NULL) OR
     (terminal_id IS NOT NULL AND btrim(terminal_id)<>'' AND terminal_business_date IS NOT NULL
       AND reference IS NOT NULL AND btrim(reference)<>'' AND method IN ('card','knet')));
 --> statement-breakpoint
-CREATE UNIQUE INDEX split_terminal_assignment ON payments(tenant_id,branch_id,terminal_id,terminal_business_date,method,reference)
+CREATE UNIQUE INDEX split_terminal_assignment ON payments(tenant_id,branch_id,terminal_business_date,method,reference)
   WHERE terminal_id IS NOT NULL;
 
 -- Recheck final relationships after coordinated edits and tenant deletion.
@@ -182,9 +182,27 @@ CREATE CONSTRAINT TRIGGER split_order_check AFTER INSERT OR UPDATE ON restaurant
 CREATE CONSTRAINT TRIGGER split_order_check AFTER INSERT OR UPDATE OR DELETE ON restaurant_bill_parts
   DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION split_order_guard();
 --> statement-breakpoint
-CREATE CONSTRAINT TRIGGER split_order_check AFTER INSERT OR UPDATE ON sales
-  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION split_order_guard();
-
+-- Ordinary restaurant invoices still need the mixed-billing check. Payment
+-- progress only matters here when it changes membership in the live set.
+CREATE CONSTRAINT TRIGGER split_order_check AFTER INSERT ON sales
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+  WHEN (NEW.restaurant_bill_part_id IS NOT NULL OR
+    (NEW.restaurant_order_id IS NOT NULL AND NOT NEW.is_return AND NEW.status <> 'void'))
+  EXECUTE FUNCTION split_order_guard();
+--> statement-breakpoint
+CREATE CONSTRAINT TRIGGER split_order_update_check
+  AFTER UPDATE OF restaurant_order_id, restaurant_bill_part_id, status, is_return ON sales
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+  WHEN (NEW.restaurant_order_id IS NOT NULL AND (
+    OLD.restaurant_order_id IS DISTINCT FROM NEW.restaurant_order_id OR
+    OLD.restaurant_bill_part_id IS DISTINCT FROM NEW.restaurant_bill_part_id OR
+    OLD.is_return IS DISTINCT FROM NEW.is_return OR
+    (OLD.status = 'void') IS DISTINCT FROM (NEW.status = 'void')))
+  EXECUTE FUNCTION split_order_guard();
+--> statement-breakpoint
+CREATE INDEX activity_logs_attempt_key_idx ON activity_logs (tenant_id, (metadata->>'attemptKey'))
+  WHERE metadata ? 'attemptKey';
+--> statement-breakpoint
 CREATE FUNCTION split_invoice_guard() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
   invoice sales%ROWTYPE;
