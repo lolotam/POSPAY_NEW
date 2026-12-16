@@ -86,6 +86,7 @@ export async function GET() {
             businessType: tenants.businessType,
             logoUrl: tenants.logoUrl,
             status: tenants.status,
+            planExpiresAt: tenants.planExpiresAt,
             phone: tenants.phone,
             address: tenants.address,
             email: tenants.email,
@@ -163,6 +164,8 @@ export async function GET() {
         businessType: m.tenant.businessType,
         logoUrl: m.tenant.logoUrl,
         status: m.tenant.status,
+        // The plan end the company login checks; the site list filters on it.
+        planExpiresAt: m.tenant.planExpiresAt,
         phone: m.tenant.phone,
         address: m.tenant.address,
         email: m.tenant.email,
