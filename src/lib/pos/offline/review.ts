@@ -1,6 +1,7 @@
 import {lockBranchTableBills} from '../open-table-bills'
 import {sales,refunds,posClosingEntries,posOfflineCreditAllocations as allocations,posOfflineCreditDecisions} from '@/lib/db/schema'
 import {lockReviewIdentity} from './cash-guard'
+import {chainFor} from './late-chain'
 import {settlement} from './settlement'
 import {AbortWrite} from '@/lib/idempotency'
 import {compareMoneyExact,toDbAmount,subMoney} from '@/lib/money'
@@ -69,14 +70,17 @@ async function hasProtectedCash(c:Context,row:Action){
 }
 
 async function comparison(c:Context,row:Action){
- const orderId=row.restaurantOrderId??(await parentOf(c,row))?.id
+ // A cash guard can bind the bill before its dependencies are confirmed.
+ const parent=row.allocationId||!row.restaurantOrderId?await parentOf(c,row):null
+ const orderId=row.restaurantOrderId??parent?.id
  if(!orderId)return null
  const [header]=await c.db.select().from(restaurantOrders).where(and(eq(restaurantOrders.tenantId,c.tenantId),
    eq(restaurantOrders.branchId,row.branchId),eq(restaurantOrders.id,orderId)))
  if(!header)return null
  const items=await c.db.select({id:restaurantOrderItems.id,name:restaurantOrderItems.itemName,quantity:restaurantOrderItems.quantity,
    unitPrice:restaurantOrderItems.unitPrice}).from(restaurantOrderItems).where(and(eq(restaurantOrderItems.tenantId,c.tenantId),eq(restaurantOrderItems.orderId,orderId)))
- return {settled:!!header.saleId,details:{id:header.id,status:header.status,updatedAt:header.updatedAt,
+ const ready=parent?.id===header.id&&!!parent?.version&&header.pendingOfflineActionId===row.id
+ return {settled:!!header.saleId,ready,details:{id:header.id,status:header.status,updatedAt:header.updatedAt,
    tableId:header.tableId,customerId:header.customerId,items}}
 }
 export async function lookup(c:Context,request:Request,history=false,reviewId?:string){
@@ -143,8 +147,16 @@ export async function lookup(c:Context,request:Request,history=false,reviewId?:s
        decisions.length=0
        if(review?.state==='open'&&!action.saleId){
          decisions.push('reject')
-         if(!compared?.settled&&active.some(a=>a.id===action.allocationId&&a.deviceId===action.deviceId))
-           decisions.push(closing?'reconcile_late_sale':'approve')
+         if(action.reasonCode!=='PARENT_REJECTED'&&!compared?.settled&&
+            active.some(a=>a.id===action.allocationId&&a.deviceId===action.deviceId)){
+           if(closing){
+             // Late settlement can replay a complete unpaid prefix, including
+             // a bill that could not be created before the shift closed.
+             const chain=await chainFor(c,action)
+             if(chain.complete&&chain.hash===review.chainDigest&&chain.rows.every(item=>item.state!=='resolved'))
+               decisions.push('reconcile_late_sale')
+           }else if(compared?.ready)decisions.push('approve')
+         }
        }
      }else if(uncertain)decisions.push('no_cash','still_uncertain','cash_received')
      else if(closing)decisions.push('reconcile_late_sale')

@@ -350,6 +350,59 @@ import { POST as closeShift } from '../pos-opening-entries/[id]/close/route'
 import { creditReview } from '@/lib/db/test-support/offline-credit-review'
 import { POST as reject } from '../pos/offline/reviews/[reviewId]/reject/route'
 import { GET as reviews } from '../pos/offline/reviews/route'
+import { POST as approve } from '../pos/offline/reviews/[reviewId]/approve/route'
+
+it('consumes a restored credit sale once through open conflict approval and reconciliation',async()=>{
+  const f=await commands()
+  const {pg,deviceId,scope:{tenantId,openingId}}=f
+  try{
+    const {cmd,allocation,restoreBuyer,params,decision}=await creditReview(f,'conflict')
+    const allocationId=allocation.allocations[0].allocationId
+    expect(allocationId).toEqual(expect.any(String))
+    await restoreBuyer()
+    const response=await call(approve,decision,params)
+    expect(response.status).toBe(200)
+    expect(await (await call(approve,decision,params)).json()).toEqual(await response.json())
+    expect((await pg.query('select state,sale_id,allocation_id from pos_offline_actions where tenant_id=$1 and id=$2',
+      [tenantId,cmd.actionId])).rows).toEqual([{state:'confirmed',sale_id:expect.any(String),allocation_id:allocationId}])
+    expect((await pg.query('select decision_id,amount from pos_offline_credit_decisions where tenant_id=$1 and allocation_id=$2 and decision_id=$3',
+      [tenantId,allocationId,'consume:'+cmd.actionId])).rows).toEqual([{decision_id:'consume:'+cmd.actionId,amount:'2.500'}])
+    expect((await closeShift(closeRequest(openingId,'100.000'),{params:Promise.resolve({id:openingId})})).status).toBe(200)
+    const closed=await call(reconcile,{generationId:allocation.generationId,expectedState:'active',
+      finalSequence:cmd.deviceSequence,confirmedActions:[cmd.actionId],decisionId:crypto.randomUUID(),reason:'Verified credit sale'},{deviceId})
+    expect(closed.status).toBe(200)
+    expect(await closed.json()).toMatchObject({consumed:'2.500',released:'0.000'})
+  }finally{await pg.close()}
+},90000)
+
+it.each(['conflict','missing-parent'] as const)('offers only rejection before and after closing for %s with rejected or missing parent',async kind=>{
+  const f=await commands()
+  const {pg,scope:{tenantId,branchId,openingId}}=f
+  try{
+    const {cmd,order}=await creditReview(f,kind)
+    const lookup=async()=>{
+      const response=await reviews(new Request('https://kitchen-a.test/api/pos/offline/reviews?branchId='+branchId,{headers:{host:'kitchen-a.test'}}))
+      const [row]=(await response.json()).results
+      expect(row.actionId).toBe(cmd.actionId)
+      return row
+    }
+    if(kind==='conflict'){
+      await pg.query('update restaurant_orders set pending_offline_action_id=null where tenant_id=$1 and id=$2',[tenantId,order.id])
+      expect((await lookup()).decisions).toEqual(['reject'])
+      await pg.query('update restaurant_orders set pending_offline_action_id=$3 where tenant_id=$1 and id=$2',[tenantId,order.id,cmd.actionId])
+      await pg.query("update pos_offline_actions set reason_code='PARENT_REJECTED' where tenant_id=$1 and id=$2",[tenantId,cmd.actionId])
+    }
+    expect(await lookup()).toMatchObject({restaurantOrderId:order.id,decisions:['reject']})
+    await pg.query(`insert into pos_closing_entries(tenant_id,branch_id,opening_entry_id,entry_number,pos_profile_id,user_id,opening_time,status)
+      select tenant_id,branch_id,id,'Late credit',pos_profile_id,user_id,opening_time,'submitted'
+      from pos_opening_entries where tenant_id=$1 and id=$2`,[tenantId,openingId])
+    expect(await lookup()).toMatchObject({closingEntryId:expect.any(String),decisions:['reject']})
+    if(kind==='conflict'){
+      await pg.query("update pos_offline_actions set reason_code='SHIFT_CLOSED' where tenant_id=$1 and id=$2",[tenantId,cmd.actionId])
+      expect((await lookup()).decisions).toEqual(['reject','reconcile_late_sale'])
+    }
+  }finally{await pg.close()}
+},90000)
 
 it.each(['conflict','device','grant','stock','paid'] as const)('resolves open credit after %s without consuming or releasing twice',async kind=>{
   const f=await commands()

@@ -10,7 +10,7 @@ import { POST as status } from '@/app/api/pos/offline/quarantine/status/route'
 import { POST as reset } from '@/app/api/pos/offline/devices/[deviceId]/reset/route'
 import { POST as upload } from '@/app/api/pos/offline/quarantine/route'
 
-export async function creditReview(f:Awaited<ReturnType<typeof commandsFor>>,kind:'conflict'|'device'|'grant'|'stock'|'paid'){
+export async function creditReview(f:Awaited<ReturnType<typeof commandsFor>>,kind:'conflict'|'device'|'grant'|'stock'|'paid'|'missing-parent'){
   const {pg,deviceId,grantId,scope:{tenantId}}=f
   const query=(text:string,args:string[])=>'exec' in pg?pg.query(text,args):pg.query(text,args)
   const customerId=crypto.randomUUID()
@@ -28,6 +28,12 @@ export async function creditReview(f:Awaited<ReturnType<typeof commandsFor>>,kin
     originalSale=(await original.json()).id
     body.offlineReceiptNo=body.offlineReceiptNo.slice(0,-1)+'2'
   }
+  if(kind==='missing-parent'){
+    // Expiry holds the sale before dependency replay, even when the bill exists.
+    common.dependsOn=[crypto.randomUUID()]
+    await query("update pos_offline_grants set issued_at=now()-interval '25 hours',expires_at=now()-interval '1 hour' where tenant_id=$1 and id=$2",
+      [tenantId,grantId])
+  }
   const cmd=f.make(kind==='paid'?3:2,{...common,snapshotId:fresh.snapshotId,evidence:{manifest:fresh.manifest,prices:fresh.content.prices},
     origin:'online',operation:'sale.create',body:{...body,generationId:allocation.generationId,
       allocationId:allocation.allocations[0].allocationId,cashRetained:'0.000',cashTendered:'0.000',change:'0.000',
@@ -39,7 +45,7 @@ export async function creditReview(f:Awaited<ReturnType<typeof commandsFor>>,kin
     await query('insert into warehouse_stock(tenant_id,item_id,warehouse_id,current_stock) values($1,$2,$3,1)',
       [tenantId,f.line.itemId,f.scope.warehouseId])
     expect((await attempt(cmd)).status).toBe(409)
-  }else if(kind==='conflict'||kind==='paid'){
+  }else if(kind==='conflict'||kind==='paid'||kind==='missing-parent'){
     // The online order lost its buyer or was paid before the signed receipt arrived.
     expect((await attempt(cmd)).status).toBe(409)
   }else{
@@ -67,7 +73,7 @@ export async function creditReview(f:Awaited<ReturnType<typeof commandsFor>>,kin
   }
   const review=(await query('select id,chain_digest,category from pos_offline_reviews where tenant_id=$1 and action_id=$2',
     [tenantId,cmd.actionId])).rows[0] as {id:string,chain_digest:string,category:string}
-  expect(review.category).toBe(kind==='device'||kind==='grant'?'quarantine':kind==='stock'?'stock':'conflict')
+  expect(review.category).toBe(kind==='device'||kind==='grant'||kind==='missing-parent'?'quarantine':kind==='stock'?'stock':'conflict')
   return {cmd,order,allocation,restoreBuyer,originalSale,resetDevice,params:{reviewId:review.id},
     decision:{decisionId:crypto.randomUUID(),expectedReviewVersion:'1',chainDigest:review.chain_digest,reason:'Verified receipt'}}
 }

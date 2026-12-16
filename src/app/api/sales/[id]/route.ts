@@ -696,6 +696,7 @@ export async function PUT(
           .select({
             branchId: sales.branchId,
             restaurantOrderId: sales.restaurantOrderId,
+            salesOrderId: sales.salesOrderId,
           })
           .from(sales)
           .where(and(
@@ -703,6 +704,9 @@ export async function PUT(
             eq(sales.tenantId, session.user.tenantId),
           ))
           .limit(1)
+        if (!saleBranch || !visibleRow(scopeOf(session), saleBranch)) {
+          throw new Error('NOT_FOUND')
+        }
         // The branch of the table order of this invoice, when it has one. The
         // void may reopen that order, so its branch is locked as well.
         const voidOrderLinks: SQL[] = []
@@ -746,6 +750,17 @@ export async function PUT(
           ? await lockDiningTables(tx as unknown as TenantDb, session.user.tenantId, [voidLinkedOrder.tableId])
           : []
 
+        // Match create-invoice: lock the sales order before the invoice,
+        // customer and stock. Keep this lock through fulfillment restoration.
+        const [linkedOrder] = saleBranch.salesOrderId
+          ? await tx.select({ id: salesOrders.id }).from(salesOrders)
+              .where(and(
+                eq(salesOrders.tenantId, session.user.tenantId),
+                eq(salesOrders.id, saleBranch.salesOrderId),
+              ))
+              .for('update')
+          : []
+
         // Lock and get current sale (RLS scopes the query)
         const [sale] = await tx
           .select()
@@ -758,6 +773,9 @@ export async function PUT(
 
         if (!sale) {
           throw new Error('NOT_FOUND')
+        }
+        if (sale.salesOrderId !== saleBranch.salesOrderId) {
+          throw new HierarchyConflictError('RESOURCE_BUSY', 'The invoice changed sales orders. Retry the void.')
         }
 
         if (sale.customerId) await tx.select({ id: customers.id }).from(customers)
@@ -923,7 +941,10 @@ export async function PUT(
 
         // Get sale items to restore stock (RLS scopes the query)
         const saleItemsList = await tx.query.saleItems.findMany({
-          where: eq(saleItems.saleId, id),
+          where: and(
+            eq(saleItems.tenantId, session.user.tenantId),
+            eq(saleItems.saleId, id),
+          ),
           with: {
             item: true,
           },
@@ -945,6 +966,7 @@ export async function PUT(
               .select()
               .from(warehouseStock)
               .where(and(
+                eq(warehouseStock.tenantId, session.user.tenantId),
                 eq(warehouseStock.itemId, saleItem.itemId!),
                 eq(warehouseStock.warehouseId, sale.warehouseId)
               ))
@@ -1033,6 +1055,7 @@ export async function PUT(
         if (sale.customerId && customer) {
           const loyaltyTxns = await tx.query.loyaltyTransactions.findMany({
             where: and(
+              eq(loyaltyTransactions.tenantId, session.user.tenantId),
               eq(loyaltyTransactions.saleId, id),
               eq(loyaltyTransactions.customerId, sale.customerId)
             ),
@@ -1095,13 +1118,6 @@ export async function PUT(
         // Restore SO state when voiding an SO-linked invoice
         let restoredSalesOrderId: string | null = null
         if (sale.salesOrderId) {
-          // Lock the sales order
-          const [linkedOrder] = await tx
-            .select()
-            .from(salesOrders)
-            .where(and(eq(salesOrders.tenantId, session.user.tenantId), eq(salesOrders.id, sale.salesOrderId)))
-            .for('update')
-
           if (linkedOrder) {
             // Get SO items for matching
             const soItems = await tx
@@ -1140,6 +1156,7 @@ export async function PUT(
                   .select()
                   .from(warehouseStock)
                   .where(and(
+                    eq(warehouseStock.tenantId, session.user.tenantId),
                     eq(warehouseStock.itemId, saleItem.itemId),
                     eq(warehouseStock.warehouseId, sale.warehouseId)
                   ))

@@ -91,6 +91,23 @@ describe('T105: id-only predicates on tenant tables only go down', () => {
   if (updating) fs.writeFileSync(BASELINE_PATH, JSON.stringify(current, null, 2) + '\n')
   const baseline = updating ? current : stored
 
+  it('scopes void lines, loyalty and both stock locks even with compound predicates', () => {
+    const file = 'app/api/sales/[id]/route.ts'
+    expect(stored[file]).toBeUndefined()
+    const put = withoutComments(fs.readFileSync(path.join(ROOT, file), 'utf8')).split('export async function PUT')[1]
+    const source = put.replace(/\s/g, '')
+    for (const table of ['saleItems', 'loyaltyTransactions', 'warehouseStock']) {
+      const stock = table === 'warehouseStock'
+      const marker = stock ? '.from(warehouseStock).where(' : `query.${table}.findMany({where:`
+      const reads = source.split(marker).slice(1)
+      expect(reads).toHaveLength(stock ? 2 : 1)
+      for (const read of reads) {
+        const predicate = read.split(stock ? '.for(' : /,with:|\}\)/)[0]
+        expect(predicate).toContain(`eq(${table}.tenantId,session.user.tenantId)`)
+      }
+    }
+  })
+
   it('sees the tenant tables of the schema', () => {
     expect(TENANT_TABLES.has('items')).toBe(true)
     expect(TENANT_TABLES.has('tenants')).toBe(false)

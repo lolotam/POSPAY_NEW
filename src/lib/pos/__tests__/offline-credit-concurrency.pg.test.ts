@@ -240,6 +240,7 @@ import { POST as reconcile } from '@/app/api/accounting/payment-reconciliation/r
 import { POST as unreconcile } from '@/app/api/accounting/payment-reconciliation/unreconcile/route'
 import { POST as cancelJournal } from '@/app/api/accounting/journal-entries/[id]/cancel/route'
 import { POST as invoiceOrder } from '@/app/api/sales-orders/[id]/create-invoice/route'
+import { PUT as voidSale } from '@/app/api/sales/[id]/route'
 
 function post(path:string,body:object){
   return new NextRequest(origin+'/api/'+path,{method:'POST',headers:{...errorContractHeaders(),
@@ -310,6 +311,43 @@ describeIf('Journal allocations',()=>{
 })
 
 describeIf('Sales order reservations',()=>{
+  it.each(['invoice','void'])('serializes partial invoice and void on the order, %s first',async first=>{
+    const {a,scope,line}=fixture
+    const tenant=a.tenantId,customer=crypto.randomUUID(),id=crypto.randomUUID(),item=crypto.randomUUID()
+    await mockPool.query("insert into customers(tenant_id,id,name,credit_limit) values($1,$2,'Buyer',5)",[tenant,customer])
+    await mockPool.query('update items set track_stock=false where tenant_id=$1 and id=$2',[tenant,line.itemId])
+    await mockPool.query("insert into sales_orders(tenant_id,id,order_no,warehouse_id,customer_id,status) values($1,$2,'Partial',$3,$4,'confirmed')",
+      [tenant,id,scope.warehouseId,customer])
+    await mockPool.query("insert into sales_order_items(tenant_id,id,sales_order_id,item_id,item_name,quantity,unit_price,total) values($1,$2,$3,$4,'Hummus',2,1.250,2.500)",
+      [tenant,item,id,line.itemId])
+    const invoice=async()=> (await invoiceOrder(post('sales-orders/'+id+'/create-invoice',{fulfilledQuantities:{[item]:1}}),
+      {params:Promise.resolve({id})}))!
+    const partial=await invoice()
+    expect(partial.status).toBe(200)
+    const {sale}=await partial.json()
+    const cancel=()=>voidSale(new NextRequest(origin+'/api/sales/'+sale.id,{
+      method:'PUT',headers:{host:new URL(origin).host,'Content-Type':'application/json'},
+      body:JSON.stringify({voidReason:'Duplicate invoice'}),
+    }),{params:Promise.resolve({id:sale.id})})
+
+    // Pause after the first contested lock. With the old void order the
+    // follower holds the other row when it blocks, so release triggers 40P01.
+    const contested=/from "(sales_orders|customers)"[\s\S]*for (no key )?update$/i
+    let orderLocked=false
+    const replies=await race(contested,first==='invoice'?invoice:cancel,first==='invoice'?cancel:invoice,{
+      waiting:contested,
+      verify:async()=>{
+        const probe=await mockPool.query('select id from sales_orders where tenant_id=$1 and id=$2 for update skip locked',[tenant,id])
+        orderLocked=probe.rowCount===0
+      },
+    })
+    expect(replies.map(r=>r.status)).toEqual([200,200])
+    expect(orderLocked).toBe(true)
+    expect((await mockPool.query(`select o.status,i.fulfilled_quantity::numeric as fulfilled
+      from sales_orders o join sales_order_items i on i.tenant_id=o.tenant_id and i.sales_order_id=o.id
+      where o.tenant_id=$1 and o.id=$2`,[tenant,id])).rows)
+      .toEqual([{status:'partially_fulfilled',fulfilled:'1.000'}])
+  },60000)
   it.each(['order','assignment','unlocked'])('checks NO KEY UPDATE with %s first',async kind=>{
     const {a,scope,line,deviceId}=fixture
     const customerId=crypto.randomUUID(),id=crypto.randomUUID()
