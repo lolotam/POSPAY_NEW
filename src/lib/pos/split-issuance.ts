@@ -4,8 +4,15 @@ import { and, eq, inArray, sql } from 'drizzle-orm'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { itemSerialNumbers, serialNumberMovements, items, recipes, saleItems, stockMovements, warehouses, warehouseStock } from '@/lib/db/schema'
 import { stockMovementInsert } from '@/lib/branches/inserts'
+import { resolveBranch, type ResolvedWarehouseBranch } from '@/lib/branches/operations'
 import { type Bill, type BillLine, refuse, releaseTable } from './restaurant-bill'
 import type {Restored} from '@/lib/sales/split-return'
+
+function stockInBranch(db:TenantDb,tenantId:string,branchId:string,warehouseId:string){
+  return and(eq(warehouseStock.tenantId,tenantId),eq(warehouseStock.warehouseId,warehouseId),
+    inArray(warehouseStock.warehouseId,db.select({id:warehouses.id}).from(warehouses)
+      .where(and(eq(warehouses.tenantId,tenantId),eq(warehouses.branchId,branchId)))))
+}
 
 export function splitReturnFields(lines:(typeof saleItems.$inferSelect)[], id:string|null|undefined, restored:Map<string,Restored>){
   const source=lines.find(l=>l.id===id)
@@ -19,7 +26,9 @@ export function splitReturnFields(lines:(typeof saleItems.$inferSelect)[], id:st
 
 // Only the transaction issuing the last original can reach this point under the order lock.
 export async function finishSplit(db:TenantDb,scope:BranchScope,order:Bill,lines:BillLine[],userId:string){
-  const {tenantId,branchId}=order
+  const {tenantId}=order
+  const {branchId}=await resolveBranch(db,tenantId,{kind:'parent',table:'restaurant_orders',id:order.id})
+  if(branchId!==order.branchId)refuse('SPLIT_CHANGED',409)
   requireBranchAccess(scope, branchId)
   for(const line of lines){
     if(!line.itemId)continue
@@ -36,7 +45,7 @@ export async function finishSplit(db:TenantDb,scope:BranchScope,order:Bill,lines
       if(!stock)refuse('SPLIT_RECIPE_STOCK',409)
       const [changed]=await db.update(warehouseStock).set({
         currentStock:sql`${warehouseStock.currentStock}-${stock.quantity}::numeric`,updatedAt:new Date()
-      }).where(and(eq(warehouseStock.tenantId,tenantId),eq(warehouseStock.id,stock.id),
+      }).where(and(stockInBranch(db,tenantId,branchId,stock.warehouseId),eq(warehouseStock.id,stock.id),
         sql`${warehouseStock.currentStock}-coalesce(${warehouseStock.reservedStock},0)>=${stock.quantity}::numeric`)).returning({id:warehouseStock.id})
       if(!changed)refuse('SPLIT_RECIPE_STOCK',409)
       await db.insert(stockMovements).values(stockMovementInsert({tenantId,branchId,warehouseId:stock.warehouseId,
@@ -49,9 +58,11 @@ export async function finishSplit(db:TenantDb,scope:BranchScope,order:Bill,lines
 
 // Movements identify the owner even after an unpaid part is replaced. Only
 // the physical share is released to the ordinary stock finaliser.
-export async function reserveSerialShare(db:TenantDb,scope:BranchScope,source:BillLine,warehouseId:string,
+export async function reserveSerialShare(db:TenantDb,scope:BranchScope,source:BillLine,warehouse:ResolvedWarehouseBranch,
   quantity:number,requested:string[],userId:string,otherHolds:number){
   const {tenantId,itemId,id}=source
+  const {warehouseId,branchId}=warehouse
+  requireBranchAccess(scope,branchId)
   if(!itemId||!Number.isInteger(quantity))refuse('SPLIT_SERIAL_QUANTITY',409)
   const [product]=await db.select().from(items).where(and(eq(items.tenantId,tenantId),eq(items.id,itemId))).for('update')
   if(!product?.trackStock||!product.trackSerialNumbers)refuse('SPLIT_SERIAL_CHANGED',409)
@@ -83,7 +94,8 @@ export async function reserveSerialShare(db:TenantDb,scope:BranchScope,source:Bi
   if(issued.length)await allocateSerials(scope,db,{...movement,serialNumberIds:issued,newStatus:'available'})
   const reserved=Number(stock.reservedStock)+(first?source.quantity:0)-quantity
   if(reserved<0)refuse('SPLIT_SERIAL_STOCK',409)
-  await db.update(warehouseStock).set({reservedStock:String(reserved)}).where(and(
-    eq(warehouseStock.tenantId,tenantId),eq(warehouseStock.id,stock.id)))
+  const [changed]=await db.update(warehouseStock).set({reservedStock:String(reserved)}).where(and(
+    stockInBranch(db,tenantId,branchId,warehouseId),eq(warehouseStock.id,stock.id))).returning({id:warehouseStock.id})
+  if(!changed)refuse('SPLIT_SERIAL_STOCK',409)
   return issued
 }

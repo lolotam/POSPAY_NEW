@@ -8,7 +8,7 @@ import {PUT as progress} from '../kitchen-orders/[id]/route'
 import {createHeldSaleSchema} from '@/lib/validation/schemas/held-sales'
 
 it('restaurant bill split guards',async()=>{
-  const {f,rows,sale,order,confirm}=splitScenario()
+  const {f,rows,sale,order,confirm,partBody}=splitScenario()
   const {saved,body}=await confirm()
   const cartItems=body.cartItems.map(l=>({...l,quantity:1}))
   expect(createHeldSaleSchema.safeParse({cartItems,restaurantOrderId:f.t7.order.id}).success).toBe(false)
@@ -34,7 +34,15 @@ it('restaurant bill split guards',async()=>{
   expect(await rows('select customer_id,table_id,total,status from restaurant_orders where id=$1',[f.t7.order.id]))
     .toEqual([{customer_id:null,table_id:f.t7.order.tableId,total:'5.250',status:'open'}])
   expect(await rows('select id from sales')).toHaveLength(0)
-  const first=await (await sale(body)).json()
-  expect((await progress(request('PUT',{action:'bump'}),{params:Promise.resolve({id:first.automaticBatchId})})).status).toBe(200)
+  const issued=await sale(body)
+  expect(issued.status).toBe(200)
+  const first=await issued.json()
+  const advance=(action:string)=>progress(request('PUT',{action}),{params:Promise.resolve({id:first.automaticBatchId})})
+  expect((await advance('all_ready')).status).toBe(200)
+  const premature=await advance('bump')
+  expect(premature.status).toBe(409)
+  expect(await premature.json()).toMatchObject({error:'Paid ticket required'})
   expect(await rows('select id from sales where restaurant_order_id=$1',[f.t7.order.id])).toEqual([{id:first.id}])
+  expect((await sale(partBody(saved.split.parts[1],first.restaurantOrderUpdatedAt,body.allocationDigest))).status).toBe(200)
+  expect((await advance('bump')).status).toBe(200)
 },120000)

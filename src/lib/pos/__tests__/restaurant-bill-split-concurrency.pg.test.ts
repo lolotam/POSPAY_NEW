@@ -6,7 +6,7 @@ import { readMigrationFiles } from 'drizzle-orm/migrator'
 import { NextRequest } from 'next/server'
 import { Pool, type QueryConfig } from 'pg'
 import { authWithCompany } from '@/lib/auth'
-import { PUT as updateOrder } from '@/app/api/restaurant-orders/[id]/route'
+import { GET as readOrder, PUT as updateOrder } from '@/app/api/restaurant-orders/[id]/route'
 import {POST as collect} from '@/app/api/sales/[id]/payments/route'
 import {applyTenantSalePayment} from '@/lib/payments/gateways/tenant-sale-payment'
 import { POST as createSale } from '@/app/api/sales/route'
@@ -73,6 +73,15 @@ jest.mock('@/lib/websocket/broadcast', () => ({
 const testPgUrl = process.env.TEST_PG_URL
 const describeIf = testPgUrl ? describe : describe.skip
 
+async function orderVersion(id:string):Promise<string>{
+  const response=await readOrder(new NextRequest('http://localhost/api/restaurant-orders/'+id),
+    {params:Promise.resolve({id})})
+  expect(response.status).toBe(200)
+  const {updatedAt}=await response.json()
+  expect(updatedAt).toEqual(expect.any(String))
+  return updatedAt
+}
+
 async function applyMigrations(pool: Pool) {
   const migrations = readMigrationFiles({ migrationsFolder: path.join(process.cwd(), 'drizzle') })
   // Apply the journaled SQL as written. Breakpoints allow enum changes to
@@ -111,9 +120,9 @@ describeIf('Selected part issuance serializes (PostgreSQL)', () => {
       role:'owner',mode:'company',isOwner:true,businessType:'restaurant'}})
     await mockPool.query('insert into warehouse_stock(tenant_id,warehouse_id,item_id,current_stock) values ($1,$2,$3,10)',[a.tenantId,a1.warehouseId,a1.line.itemId])
     const table=await mockPool.query("insert into restaurant_tables(tenant_id,name,current_order_id,status) values($1,'T7',$2,'occupied') returning id",[a.tenantId,a1.order.id])
-    const order=await mockPool.query("update restaurant_orders set order_type='dine_in',table_id=$1,updated_at=date_trunc('milliseconds',now()) where id=$2 returning updated_at",[table.rows[0].id,a1.order.id])
+    await mockPool.query("update restaurant_orders set order_type='dine_in',table_id=$1,updated_at=date_trunc('milliseconds',now()) where id=$2",[table.rows[0].id,a1.order.id])
     const params=Promise.resolve({id:a1.order.id})
-    const draft={mode:'equal',partCount:2,expectedUpdatedAt:order.rows[0].updated_at.toISOString()}
+    const draft={mode:'equal',partCount:2,expectedUpdatedAt:await orderVersion(a1.order.id)}
     const preview=await allocate(request({...draft,action:'preview'}),{params})
     expect(preview.status).toBe(200)
     const response=await allocate(request({...draft,action:'confirm',previewDigest:(await preview.json()).previewDigest}),{params})
@@ -278,14 +287,14 @@ describeIf('Selected part issuance serializes (PostgreSQL)', () => {
     const id=randomUUID(),table=randomUUID(),customer=randomUUID(),line=randomUUID()
     await mockPool.query("insert into customers(id,tenant_id,name) values($1,$2,'Later')",[customer,a.tenantId])
     await mockPool.query("insert into restaurant_tables(id,tenant_id,name) values($1,$2,'Later')",[table,a.tenantId])
-    const order=await mockPool.query(`insert into restaurant_orders(id,tenant_id,branch_id,table_id,customer_id,order_no,status,order_type,subtotal,total,updated_at)
-      values($1,$2,$3,$4,$5,'Later','open','dine_in',5,5,date_trunc('milliseconds',now())) returning updated_at`,
+    await mockPool.query(`insert into restaurant_orders(id,tenant_id,branch_id,table_id,customer_id,order_no,status,order_type,subtotal,total,updated_at)
+      values($1,$2,$3,$4,$5,'Later','open','dine_in',5,5,date_trunc('milliseconds',now()))`,
       [id,a.tenantId,a1.branchId,table,customer])
     await mockPool.query("update restaurant_tables set current_order_id=$1,status='occupied' where id=$2",[id,table])
     await mockPool.query(`insert into restaurant_order_items(id,tenant_id,order_id,item_id,item_name,quantity,unit_price)
       values($1,$2,$3,$4,$5,4,1.250)`,[line,a.tenantId,id,a1.line.itemId,a1.line.itemName])
     const split=(data:object)=>allocate(request(data),{params:Promise.resolve({id})})
-    const draft={mode:'equal',partCount:2,expectedUpdatedAt:order.rows[0].updated_at.toISOString()}
+    const draft={mode:'equal',partCount:2,expectedUpdatedAt:await orderVersion(id)}
     const preview=await (await split({...draft,action:'preview'})).json()
     const bill=await (await split({...draft,action:'confirm',previewDigest:preview.previewDigest})).json()
     const allocationDigest=bill.split.allocationDigest
@@ -346,15 +355,15 @@ describeIf('Selected part issuance serializes (PostgreSQL)', () => {
     const {a,a1,openings}=fixture
     const id=randomUUID(),table=randomUUID(),line=randomUUID()
     await mockPool.query("insert into restaurant_tables(id,tenant_id,name) values($1,$2,$3)",[table,a.tenantId,id])
-    const order=await mockPool.query(`insert into restaurant_orders(id,tenant_id,branch_id,table_id,order_no,status,order_type,subtotal,total,updated_at)
-      values($1,$2,$3,$4,$5,'open','dine_in',1.250,1.250,date_trunc('milliseconds',now())) returning updated_at`,
+    await mockPool.query(`insert into restaurant_orders(id,tenant_id,branch_id,table_id,order_no,status,order_type,subtotal,total,updated_at)
+      values($1,$2,$3,$4,$5,'open','dine_in',1.250,1.250,date_trunc('milliseconds',now()))`,
       [id,a.tenantId,a1.branchId,table,id])
     await mockPool.query(`update restaurant_tables set current_order_id=$1,status='occupied' where id=$2`,[id,table])
     await mockPool.query(`insert into restaurant_order_items(id,tenant_id,order_id,item_id,item_name,quantity,unit_price)
       values($1,$2,$3,$4,'Hummus',1,1.250)`,[line,a.tenantId,id,itemId])
     const params=Promise.resolve({id})
     const command=(data:object)=>allocate(request(data),{params})
-    const draft={mode:'equal',partCount:splitCount,expectedUpdatedAt:order.rows[0].updated_at.toISOString()}
+    const draft={mode:'equal',partCount:splitCount,expectedUpdatedAt:await orderVersion(id)}
     const preview=splitCount?await (await command({...draft,action:'preview'})).json():undefined
     const bill=splitCount?await (await command({...draft,action:'confirm',previewDigest:preview.previewDigest})).json():undefined
     if(splitCount)expect(bill.split.parts).toHaveLength(splitCount)

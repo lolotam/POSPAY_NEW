@@ -1,6 +1,6 @@
 /** @jest-environment node */
-import * as gl from '@/lib/accounting/gl'
 import {freshSplitScenario,splitScenario} from '@/lib/db/test-support/split-scenario'
+import * as gl from '@/lib/accounting/gl'
 
 it('restaurant bill split accounting',async()=>{
   const {f,rows,sale,confirm}=splitScenario()

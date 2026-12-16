@@ -403,6 +403,8 @@ export async function recordSaleTenders(input: {
   appliedCredit?: string
   /** The shift whose drawer holds the cash of this sale. */
   shiftId: string | null
+  /** Original opening verified during review of a late split terminal payment. */
+  lateTerminalOpeningId?: string
   /** The order the first row carries. */
   startingOrder?: number
   /** A return: the row carries the amount that is refunded, nothing is applied. */
@@ -466,7 +468,9 @@ export async function recordSaleTenders(input: {
       // the drawer of the shift of the sale. Only cash is money of a drawer: a
       // row of another method names no shift and is read through its sale
       // (fix round 2, P2-9).
-      posOpeningEntryId: tender.method === 'cash' ? (input.shiftId ?? null) : null,
+      // Late terminal receipts retain the reviewed opening for reconciliation.
+      posOpeningEntryId: tender.method === 'cash' ? input.shiftId
+        : tender.terminalId ? input.lateTerminalOpeningId ?? null : null,
       amount: toDbAmount(amount, currency, { integerDigits: 11 }),
       appliedAmount: toDbAmount(appliedOfTender(amount, tender.method), currency, { integerDigits: 11 }),
       method: tender.method as PaymentMethod,

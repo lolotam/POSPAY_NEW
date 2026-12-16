@@ -236,7 +236,11 @@ BEGIN
     END IF;
   ELSIF TG_TABLE_NAME='payments' THEN
     IF (invoice.restaurant_bill_part_id IS NULL AND (NEW.split_collection_unassigned OR NEW.terminal_id IS NOT NULL))
-      OR (invoice.restaurant_bill_part_id IS NOT NULL AND (invoice.is_return OR invoice.branch_id<>NEW.branch_id)) THEN
+      -- The existing refund path records money out as a negative payment on the return.
+      OR (invoice.restaurant_bill_part_id IS NOT NULL AND (
+        invoice.branch_id IS DISTINCT FROM NEW.branch_id OR
+        (invoice.is_return AND (NEW.amount >= 0 OR NEW.split_collection_unassigned OR NEW.terminal_id IS NOT NULL))
+      )) THEN
       RAISE EXCEPTION 'SPLIT_PAYMENT_MISMATCH' USING ERRCODE='23503';
     END IF;
   ELSIF invoice.restaurant_bill_part_id IS NOT NULL AND

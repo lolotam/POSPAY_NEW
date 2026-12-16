@@ -354,7 +354,6 @@ const EXPECTED_CHILD_WRITERS: ChildEntry[] = [
   // Fix round 2 moved the stock of a sale into the shared finalisation (B9 P1).
   { file: 'src/lib/pos/restaurant-kitchen.ts', table: 'kitchenOrderItems', count: 1 },
   { file: 'src/lib/pos/restaurant-kitchen.ts', table: 'kitchenOrders', count: 1 },
-  { file: 'src/lib/pos/split-issuance.ts', table: 'warehouseStock', count: 2 },
   { file: 'src/lib/sales/sale-finalisation.ts', table: 'warehouseStock', count: 1 },
 ]
 const EXPECTED_CHILD_MUTATIONS: ChildEntry[] = [
@@ -477,6 +476,7 @@ const EXPECTED_CHILD_MUTATIONS: ChildEntry[] = [
   { file: 'src/lib/pos/offline/replay.ts', table: 'kitchenOrders', count: 1 },
   { file: 'src/lib/pos/restaurant-kitchen.ts', table: 'kitchenOrderItems', count: 4 },
   { file: 'src/lib/pos/restaurant-kitchen.ts', table: 'kitchenOrders', count: 3 },
+  { file: 'src/lib/pos/split-issuance.ts', table: 'warehouseStock', count: 2 },
   { file: 'src/lib/sales/sale-finalisation.ts', table: 'warehouseStock', count: 1 },
 ]
 /* CHILD-MANIFEST-END */

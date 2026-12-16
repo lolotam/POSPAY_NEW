@@ -14,6 +14,7 @@ interface SaleAuditData {
   discountAmount: number
   taxAmount: number
   totalAmount: number
+  splitSettlement?: { tip: string; loyaltyReduction: string }
   items: Array<{
     itemName: string
     quantity: number
@@ -87,7 +88,7 @@ function verifySaleCalculation(sale: SaleAuditData, currency: string): AuditResu
     const expectedItemTotal = Number(expectedItemTotalStr)
     calculatedSubtotal = addMoney(calculatedSubtotal, expectedItemTotalStr, currency)
 
-    const diff = Math.abs(expectedItemTotal - item.total)
+    const diff = Math.abs(Number(subMoney(expectedItemTotalStr, item.total, currency)))
     if (diff > 0.01) {
       discrepancies.push({
         field: `Item "${item.itemName}" total`,
@@ -100,7 +101,7 @@ function verifySaleCalculation(sale: SaleAuditData, currency: string): AuditResu
 
   // Check subtotal
   const calculatedSubtotalNum = Number(calculatedSubtotal)
-  const subtotalDiff = Math.abs(calculatedSubtotalNum - sale.subtotal)
+  const subtotalDiff = Math.abs(Number(subMoney(calculatedSubtotal, sale.subtotal, currency)))
   if (subtotalDiff > 0.01) {
     discrepancies.push({
       field: 'Subtotal',
@@ -111,14 +112,18 @@ function verifySaleCalculation(sale: SaleAuditData, currency: string): AuditResu
   }
 
   // Check grand total: subtotal - discount + tax
-  const expectedTotal = Number(
+  const beforeSettlement =
     addMoney(
       subMoney(toAmountText(sale.subtotal), toAmountText(sale.discountAmount), currency),
       toAmountText(sale.taxAmount),
       currency,
-    ),
-  )
-  const totalDiff = Math.abs(expectedTotal - sale.totalAmount)
+    )
+  const settlement = sale.splitSettlement
+  const expectedTotalText = settlement
+    ? subMoney(addMoney(beforeSettlement, settlement.tip, currency), settlement.loyaltyReduction, currency)
+    : beforeSettlement
+  const expectedTotal = Number(expectedTotalText)
+  const totalDiff = Math.abs(Number(subMoney(expectedTotalText, sale.totalAmount, currency)))
   if (totalDiff > 0.01) {
     discrepancies.push({
       field: 'Grand total',

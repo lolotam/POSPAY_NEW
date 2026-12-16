@@ -26,7 +26,7 @@ it('attributes twenty collections to one opening while keeping the sale on its o
   expect(summary.keptByMethod.bank_transfer).toBe('1.250')
   expect(await rows(`select method,count(*)::int n,sum(amount) amount from payments
     where sale_id=any($1::uuid[]) and pos_opening_entry_id=$2 and not split_collection_unassigned
-    group by method order by method`,[ids,f.openings[0].id])).toEqual([
+    group by method order by method::text`,[ids,f.openings[0].id])).toEqual([
     {method:'bank_transfer',n:10,amount:'1.250'},{method:'cash',n:10,amount:'1.250'}])
 },360000)
 

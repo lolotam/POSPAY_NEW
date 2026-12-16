@@ -1501,7 +1501,7 @@ export async function POST(request: NextRequest) {
           )
           const warehouseBranchId = branchIdOf(saleWarehouse)
 
-          if (warehouseBranchId !== resolvedBranchId) {
+          if (saleWarehouse.kind !== 'warehouse' || warehouseBranchId !== resolvedBranchId) {
             return NextResponse.json(
               {
                 error: 'The stock location of this sale belongs to another branch.',
@@ -3468,6 +3468,7 @@ export async function POST(request: NextRequest) {
                 .where(and(
                   eq(restaurantOrders.id, linkedRestaurantOrderId),
                   eq(restaurantOrders.tenantId, session.user.tenantId),
+                  eq(restaurantOrders.branchId, newSale.branchId),
                 ))
                 .returning({ id: restaurantOrders.id,updatedAt:restaurantOrders.updatedAt })
               restaurantOrderUpdatedAt = updatedOrders[0]?.updatedAt
@@ -3517,6 +3518,7 @@ export async function POST(request: NextRequest) {
             change: saleChangeText,
             appliedCredit: moneyText(creditUsed, currency),
             shiftId: effectiveShiftId ?? null,
+            lateTerminalOpeningId: reviewed?.late ? reviewed.openingId : undefined,
             isReturn,
             scope: scopeOf(session),
           })
@@ -3694,7 +3696,7 @@ export async function POST(request: NextRequest) {
             if(part && restaurant && tenantItems.find(i=>i.id===cartItem.itemId)?.trackSerialNumbers){
               const source=restaurant.lines.find(l=>l.id===restaurant.ordered[cartItem.cartIndex].fields.restaurantOrderItemId)!
               cartItem.serialNumberIds=await reserveSerialShare(tx as unknown as TenantDb,scopeOf(session),source,
-                warehouseId!,cartItem.quantity,cartItem.serialNumberIds??[],userId,reservedMap.get(cartItem.itemId)??0)
+                saleWarehouse,cartItem.quantity,cartItem.serialNumberIds??[],userId,reservedMap.get(cartItem.itemId)??0)
             }
             // Create sale item
             const [insertedSaleItem] = await tx.insert(saleItems).values({
@@ -3859,6 +3861,12 @@ export async function POST(request: NextRequest) {
             const sharesByMethod = new Map<string, string>()
             if (isReturn && compareMoney(txRefundAmountText, '0', currency) > 0) {
               let shares: { method: string; amount: string }[] = []
+              // An explicit single-method split refund must meet the same receipt
+              // cap as a tender list, even when the entire invoice is unpaid.
+              const requestedShares = bodyRefundTenders?.length ? bodyRefundTenders
+                : returnPart && refundMethod && refundMethod !== 'credit' && refundAmount !== undefined
+                  ? [{ method: refundMethod, amount: refundAmount }]
+                  : undefined
 
               if (effectiveRefundMethod === 'credit') {
                 // The classic path (decision D3): the whole refund goes to the
@@ -3869,9 +3877,9 @@ export async function POST(request: NextRequest) {
                 shares = storeCreditPlan?.classic
                   ? [{ method: 'credit', amount: txRefundAmountText }]
                   : []
-              } else if (bodyRefundTenders && bodyRefundTenders.length > 0) {
+              } else if (requestedShares) {
                 const checked = validateRefundSplit({
-                  shares: bodyRefundTenders.map((share) => ({
+                  shares: requestedShares.map((share) => ({
                     method: share.method,
                     amount: moneyText(share.amount, currency),
                   })),
@@ -4668,7 +4676,8 @@ export async function POST(request: NextRequest) {
                 tenantId: session.user.tenantId,
                 subtotal: finalSubtotal,
                 discountAmount: finalDiscount,
-                taxAmount: finalTax,
+                taxAmount: part && restaurant ? moneyNumber(restaurant.tax.exclusiveTax, currency) : finalTax,
+                ...(part && {splitSettlement:{tip:saleTipText,loyaltyReduction:salonLoyaltyRedeemed}}),
                 totalAmount: finalTotal,
                 items: expandedCartItems.map(i => ({
                   itemName: i.name,

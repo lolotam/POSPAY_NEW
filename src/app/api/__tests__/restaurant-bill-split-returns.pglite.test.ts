@@ -32,6 +32,12 @@ it('restaurant bill split returns',async()=>{
   expect(await rows('select restaurant_bill_part_id,sum(total) amount from sales where is_return group by restaurant_bill_part_id'))
     .toEqual([{restaurant_bill_part_id:body.restaurantBillPartId,amount:'3.000'}])
   expect(await rows('select sum(amount) amount from refunds where original_sale_id=$1',[invoice.id])).toEqual([{amount:'3.000'}])
+  expect(await rows(`select count(*)::int n,sum(p.amount) amount from payments p
+    join sales s on s.id=p.sale_id and s.tenant_id=p.tenant_id and s.branch_id=p.branch_id
+    where s.return_against=$1 and p.method='cash' and p.amount<0`,[invoice.id]))
+    .toEqual([{n:20,amount:'-3.000'}])
+  await expect(rows(`update payments set amount=1 where sale_id in
+    (select id from sales where return_against=$1)`,[invoice.id])).rejects.toMatchObject({code:'23503'})
   expect(await rows('select sum(quantity) q,sum(restaurant_allocated_cost) cost from sale_items where original_sale_item_id=$1',[line.id]))
     .toEqual([{q:'-1.000',cost:'0.025'}])
 },120000)

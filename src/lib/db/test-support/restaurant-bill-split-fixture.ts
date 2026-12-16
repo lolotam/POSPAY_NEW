@@ -33,6 +33,13 @@ export function terminalFixture(attemptKey: string) {
   } as const
 }
 
+// The app pool interprets a timestamp without zone as local wall time.
+export async function storedOrderVersion(pg: PGlite, id: string) {
+  const stamp = await pg.query<{ u: string }>(
+    `select to_char(updated_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS') as u from restaurant_orders where id = $1`, [id])
+  return new Date(stamp.rows[0].u)
+}
+
 export async function seedSplitFixture(
   pg: PGlite, currency: typeof splitCurrencies[number] = 'KWD', autoPostSales = true,
 ) {
@@ -51,6 +58,10 @@ export async function seedSplitFixture(
     tenantId,posProfileId:f.openings[0].posProfileId,paymentMethod,
   })))
   const accounts = await ledger({ pg, a: f.a }, autoPostSales, currency)
+  // KNET posting requires a tenant bank account even when cash and card already work.
+  await db.insert(s.chartOfAccounts).values({
+    tenantId, currency, name: 'KNET Bank', accountNumber: '1220', rootType: 'asset', accountType: 'bank',
+  })
   const [unlimited, limited, member] = await db.insert(s.customers).values([
     { tenantId, name: 'Unlimited', creditLimit: null },
     { tenantId, name: 'Limited', creditLimit: '2.000' },
@@ -91,9 +102,7 @@ export async function seedSplitFixture(
     }))).returning()
     // The app's pool reads a timestamp without zone as local wall time, while
     // drizzle-orm/pglite does not. Re-read it the way the app does, so tests send the version back exactly.
-    const stamp = await pg.query<{ u: string }>(
-      `select to_char(updated_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS') as u from restaurant_orders where id = $1`, [order.id])
-    order.updatedAt = new Date(stamp.rows[0].u)
+    order.updatedAt = await storedOrderVersion(pg, order.id)
     return { order, sources }
   }
   const small = await bill('T7', '5.250', [[burger, 1], [salad, 1], [tea, 3]])
