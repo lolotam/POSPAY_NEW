@@ -5,6 +5,8 @@
 > Station 4.8 follows 4.7 for every business type, including mixed companies. Use `isAttendanceEnabledFor` as the sole attendance enablement gate for location, shifts, lateness, reports, corrections and configuration. Keep all tenant, employee, permission and branch checks.
 >
 > Every new QR Clock In and Clock Out at an enabled branch requires a passing location check. Show authorised screens under HR through the existing lazy `GET /api/my/attendance/navigation`. Never filter attendance by business type or set `salonOnly`.
+>
+> **Decision (owner, 2026-12-16): reading age -30 to +30 seconds; phone clock up to 30 s ahead tolerated.** The reading age window at authoritative recording time runs from -30 s to +30 s. A phone clock up to 30 s ahead of the server clock is tolerated, so the server refuses only a reading older than 30 s, a reading more than 30 s ahead of the server clock, or a non-finite age. Outside that window the server refuses with `LOCATION_TIME`.
 
 **Feature Branch**: `feat/salon-4-8`
 
@@ -27,7 +29,7 @@ An employee confirms the branch and scans its rotating QR. The system checks a s
 **Acceptance Scenarios**:
 
 1. **Given** a manager authorised for branch A, **When** they save its centre and permitted radius and reopen the settings, **Then** the same values appear for A and branch B is unchanged.
-2. **Given** a 100 m radius and a fresh accurate reading exactly 100 m from A with accuracy 50 m and age 30 seconds, **When** the employee confirms A and scans its valid QR, **Then** one interval opens at A and the employee sees the recorded branch and local time.
+2. **Given** a 100 m radius and a fresh accurate reading exactly 100 m from A with accuracy 50 m and reading age within -30 to +30 seconds, **When** the employee confirms A and scans its valid QR, **Then** one interval opens at A and the employee sees the recorded branch and local time.
 3. **Given** the same QR but a reading 101 m away inside B, **When** the employee tries again with no open interval, **Then** the refusal explains that they are outside A without exposing its coordinates, changing branches or consuming a punch.
 4. **Given** overlapping areas, **When** the employee selects A but scans B's QR, **Then** the branch mismatch prevents attendance even if the employee may work at both.
 5. **Given** denied, stale, unavailable or imprecise location, **When** the location check fails, **Then** the employee can retry or seek manager assistance. No code entry, upload or unverified employee punch is offered.
@@ -99,7 +101,7 @@ A manager discovers yesterday's missing finish or a missed visit after subsequen
 |---|---|
 | Missing branch centre, zero or out-of-range radius | Refuse the QR punch and direct staff to a manager. Never use a nearby or default branch. |
 | A location check fails while the manager has no QR display | Allow the independently authorised 4.7 assistance path with a mandatory reason. Mark the endpoint manual and never describe it as location-verified. |
-| Q2 reading exactly 30 seconds old and accurate to 50 m | Accept the quality boundary. Reject older, future, invalid or less precise readings. |
+| Q2 reading exactly 30 seconds old and accurate to 50 m | Accept the quality boundary. Reject readings older than 30 s, more than 30 s ahead of the server clock, invalid or less precise readings. |
 | Branch settings changed during a scan | Use the authorised settings at commitment. Never extend the signed window while obtaining a reading. |
 | Active QR shared remotely or phone reports a false location | Treat the reading as device evidence only. Make no guarantee of physical presence. |
 | Overnight shift with a second clock-in after midnight | Associate by actual overlap with the shift. Do not create a second scheduled day. |
@@ -134,7 +136,7 @@ A manager discovers yesterday's missing finish or a missed visit after subsequen
 - **FR-007**: An authorised manager MUST be able to save, review and replace one branch centre and radius in metres. Default the radius to 100 m on creation. Require finite latitude from −90 to 90, longitude from −180 to 180 and radius 25–500 m inclusive. Audit changes and preserve prior settings on failure.
 - **FR-008**: Require an in-area reading for every new QR Clock In and Clock Out at every enabled branch. Require the selected branch, signed branch and, for Clock Out, expected open interval branch to agree independently of location.
 - **FR-009**: Explain why location is needed before a deliberate QR punch. Obtain one current reading per attempt. Stop on success, refusal, cancellation or leaving the screen. Never request staff location for display, personal status, manager entry or replay.
-- **FR-010**: The server MUST validate finite geographic coordinates, positive accuracy ≤50 m and reading age from 0 through 30 seconds at authoritative recording time. Accept the reading centre at unrounded surface distance ≤ the authorised radius. Never expand or shrink it by the accuracy. Refuse a client verdict, malformed evidence or missing settings.
+- **FR-010**: The server MUST validate finite geographic coordinates, positive accuracy ≤50 m and reading age from -30 through +30 seconds at authoritative recording time, tolerating a phone clock up to 30 s ahead (owner decision 2026-12-16). Accept the reading centre at unrounded surface distance ≤ the authorised radius. Never expand or shrink it by the accuracy. Refuse a client verdict, malformed evidence or missing settings.
 - **FR-011**: Save the check outcome and applicable setting revision for every successful new QR action. Distinguish pre-4.8 QR evidence without a location check from manual corrections. Never retain staff coordinates, precise distances or location histories in attendance, audits, retries, logs, caches or analytics. Restrict stored branch coordinates to authorised configuration.
 - **FR-012**: A failed check MUST leave the open state, personal window and successful retry evidence unchanged. Show translated guidance for permission denial, unavailable or inaccurate readings, outside area, missing settings and expiry. Permit a fresh attempt and direct staff to manager assistance.
 - **FR-013**: Retain 011's online signed QR, deliberate action, current window, subject eligibility, one open interval per tenant and employee, same-branch expected closure, throttling and shared QR/manual window protections. Never extend a token for location acquisition or permit employee-entered attendance.
@@ -227,7 +229,8 @@ A manager discovers yesterday's missing finish or a missed visit after subsequen
 ## Clarifications
 
 - Session 2026-12-14 — owner (card), relayed by PM: Q1 Which punches? → B. Both QR Clock In and Clock Out require a reading inside the selected branch area.
-- Session 2026-12-14 — owner (card), relayed by PM: Q2 Which limits? → A. Default 100 m, adjustable 25–500 m inclusive. Age at most 30 seconds, accuracy 50 m or better, reading centre inside or on the boundary.
+- Session 2026-12-14 — owner (card), relayed by PM: Q2 Which limits? → A. Default 100 m, adjustable 25–500 m inclusive. Reading age from -30 through +30 seconds (owner decision 2026-12-16: phone clock up to 30 s ahead tolerated), accuracy 50 m or better, reading centre inside or on the boundary.
+- Session 2026-12-16 — owner (card), relayed by PM: clock skew → reading age -30 to +30 seconds; phone clock up to 30 s ahead tolerated.
 - Session 2026-12-14 — owner (card), relayed by PM: Q3 Who manages areas, schedules and reports? → A. People who can manage employees, within their branch access.
 - Session 2026-12-14 — owner (card), relayed by PM: Q4 Which roster? → A. One continuous shift per employee per working date across the company. Overnight shifts are allowed. Clock out and back in for breaks.
 - Session 2026-12-14 — owner (card), relayed by PM: Q5 How much grace? → CUSTOM. The company owner or managers configure the company grace period. Count only whole minutes beyond it.

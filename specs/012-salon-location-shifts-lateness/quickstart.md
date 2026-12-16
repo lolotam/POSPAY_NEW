@@ -54,10 +54,10 @@ For each action issue a valid K challenge in an established window. Seed the exp
 
 | Input | Expected |
 |---|---|
-| Centre at 100 m, accuracy 50 m, age 30 seconds, radius 100 m | Pass. One QR consumption with current positive area version. |
+| Centre at 100 m, accuracy 50 m, reading age 30 seconds, radius 100 m | Pass. One QR consumption with current positive area version. |
 | 100.001 m, accuracy 1 m | Outside even if D includes the reading. |
 | 99 m with 50 m uncertainty | Pass on centre alone. |
-| Age 30.001 seconds, future reading, accuracy 0 or 50.001 m | Refuse. No interval, closure or consumption change. |
+| Reading age 30.001 seconds or -30.001 seconds, accuracy 0 or 50.001 m | Refuse. No interval, closure or consumption change. |
 | Valid centre, wrong QR branch or stale open ID | Refuse independently of the location. |
 | Area narrowed while waiting or window expires | Validate new bounds and current time. Never extend window. |
 | Location denied, no fix, user leaves screen | Stop collection and offer retry or independent manager assistance. |

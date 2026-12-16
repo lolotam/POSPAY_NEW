@@ -19,10 +19,17 @@ test.each([
   [{ accuracyM: 0 }, 'LOCATION_ACCURACY'], [{ accuracyM: 50.001 }, 'LOCATION_ACCURACY'],
   [{ accuracyM: -1 }, 'LOCATION_ACCURACY'], [{ accuracyM: Infinity }, 'LOCATION_INVALID'],
   [{ observedAt: '2026-12-12T20:04:29.999Z' }, 'LOCATION_TIME'],
-  [{ observedAt: '2026-12-12T20:05:00.001Z' }, 'LOCATION_TIME'],
+  [{ observedAt: '2026-12-12T20:05:30.001Z' }, 'LOCATION_TIME'],
   [{ observedAt: '2026-12-12T20:05:00' }, 'LOCATION_INVALID'],
 ] as const)('rejects %j', (change, code) => {
   expect(checkLocation(area, { ...sample, ...change }, now)).toBe(code)
+})
+test('reading age tolerates a phone clock up to 30 s ahead and refuses a wider skew', () => {
+  // Owner decision 2026-12-16: reading age -30 to +30 seconds around the server clock.
+  expect(checkLocation(area, { ...sample, observedAt: '2026-12-12T20:05:29.000Z' }, now)).toBeNull()
+  expect(checkLocation(area, { ...sample, observedAt: '2026-12-12T20:04:31.000Z' }, now)).toBeNull()
+  expect(checkLocation(area, { ...sample, observedAt: '2026-12-12T20:05:31.000Z' }, now)).toBe('LOCATION_TIME')
+  expect(checkLocation(area, { ...sample, observedAt: '2026-12-12T20:04:29.000Z' }, now)).toBe('LOCATION_TIME')
 })
 test('no fallback for missing reading, missing area or invalid configuration', () => {
   expect(checkLocation(area, undefined, now)).toBe('LOCATION_REQUIRED')

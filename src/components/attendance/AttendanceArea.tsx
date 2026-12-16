@@ -14,6 +14,7 @@ const names = Object.keys(limits) as (keyof Fields)[]
 
 /** The notices of this screen, each one mapped to a key of `staff.attendance`. */
 const notices = {
+  areaMissing: 'areaMissing',
   service: 'service',
   access: 'access',
   policySaved: 'policySaved',
@@ -98,6 +99,8 @@ export function AttendanceArea() {
           refresh(n => n + 1)
         }}>{branchLabel(branch, locale)}</Button>)}
     </div>
+    {values && version === 0 && <p role="alert"
+      className="rounded-xl border border-amber-300 bg-amber-50 p-3 font-medium text-amber-900">{t(notices.areaMissing)}</p>}
     <p aria-live="polite">{message ? t(notices[message]) : !branches || (branchId && !values) ? t('loading')
       : branches.length === 0 ? t('empty') : ''}</p>
     {pending && <Button className={button} disabled={busy} data-agent-confirm={t('saveArea')}

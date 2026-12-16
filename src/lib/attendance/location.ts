@@ -3,6 +3,7 @@ import { branchFilter, type BranchScope } from '@/lib/branches/scope'
 import { attendanceAreas as areas } from '@/lib/db/schema'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { readingSchema, type Reading } from '@/lib/validation/schemas/attendance'
+import { LOCATION_MAX_CLOCK_AHEAD_MS, LOCATION_MAX_READING_AGE_MS } from '@/lib/attendance/limits'
 
 type Area = Pick<typeof areas.$inferSelect, 'latitude' | 'longitude' | 'radiusM' | 'version'>
 
@@ -21,7 +22,9 @@ export function checkLocation(area: Area | undefined, reading: Reading | undefin
   if (!readingSchema.safeParse(reading).success) return 'LOCATION_INVALID'
   if (reading.accuracyM <= 0 || reading.accuracyM > 50) return 'LOCATION_ACCURACY'
   const age = recordedAt.getTime() - Date.parse(reading.observedAt)
-  if (!Number.isFinite(age) || age < 0 || age > 30000) return 'LOCATION_TIME'
+  if (!Number.isFinite(age) || age < -LOCATION_MAX_CLOCK_AHEAD_MS || age > LOCATION_MAX_READING_AGE_MS) {
+    return 'LOCATION_TIME'
+  }
   if (!area || !Number.isInteger(area.version) || area.version <= 0 ||
     !(Math.abs(area.latitude) <= 90 && Math.abs(area.longitude) <= 180 && area.radiusM >= 25 && area.radiusM <= 500)) {
     return 'AREA_UNSET'
