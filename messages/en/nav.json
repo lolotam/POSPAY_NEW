@@ -270,5 +270,8 @@
     "wasteAnalysis": "Waste Analysis",
     "wasteLog": "Waste Log",
     "workOrders": "Work Orders"
+  },
+  "moduleSidebar": {
+    "close": "Close menu"
   }
 }

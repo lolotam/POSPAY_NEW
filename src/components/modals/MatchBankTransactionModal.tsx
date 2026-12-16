@@ -1,5 +1,6 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useState, useEffect, useCallback } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
@@ -38,15 +39,6 @@ interface MatchBankTransactionModalProps {
   hasLinkedAccount: boolean
 }
 
-const voucherTypeLabels: Record<string, string> = {
-  payment_entry: 'Payment',
-  journal_entry: 'Journal',
-  sale: 'Sale',
-  purchase: 'Purchase',
-  refund: 'Refund',
-  stock_adjustment: 'Stock Adj.',
-}
-
 export function MatchBankTransactionModal({
   isOpen,
   onClose,
@@ -55,6 +47,16 @@ export function MatchBankTransactionModal({
   transaction,
   hasLinkedAccount,
 }: MatchBankTransactionModalProps) {
+  const t = useTranslations('accounting')
+
+  const voucherTypeLabels: Record<string, string> = {
+    payment_entry: t('matchBankTransactionModal.payment'),
+    journal_entry: t('matchBankTransactionModal.journal'),
+    sale: t('matchBankTransactionModal.sale'),
+    purchase: t('matchBankTransactionModal.purchase'),
+    refund: t('matchBankTransactionModal.refund'),
+    stock_adjustment: t('matchBankTransactionModal.stockAdjustment'),
+  }
   const moneyLocale = useMoneyLocale()
   const { currency } = useCurrency()
   const [search, setSearch] = useState('')
@@ -68,7 +70,6 @@ export function MatchBankTransactionModal({
     ? Math.abs(parseFloat(transaction.debit || '0') - parseFloat(transaction.credit || '0'))
     : 0
   const txnDebit = parseFloat(transaction?.debit || '0')
-  const txnCredit = parseFloat(transaction?.credit || '0')
 
   const fetchCandidates = useCallback(async () => {
     if (!isOpen || !transaction || !hasLinkedAccount) return
@@ -85,14 +86,14 @@ export function MatchBankTransactionModal({
         const data = await res.json()
         setCandidates(data.data || [])
       } else {
-        toast.error('Failed to load match candidates')
+        toast.error(t('matchBankTransactionModal.loadFailed'))
       }
     } catch {
-      toast.error('Error loading match candidates')
+      toast.error(t('matchBankTransactionModal.loadError'))
     } finally {
       setLoading(false)
     }
-  }, [isOpen, transaction, hasLinkedAccount, bankAccountId, debouncedSearch])
+  }, [isOpen, transaction, hasLinkedAccount, bankAccountId, debouncedSearch, t])
 
   useEffect(() => {
     if (isOpen) {
@@ -126,15 +127,15 @@ export function MatchBankTransactionModal({
       )
 
       if (res.ok) {
-        toast.success('Transaction matched successfully')
+        toast.success(t('matchBankTransactionModal.matched'))
         onMatched()
         onClose()
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to match transaction')
+        toast.error(data.error || t('matchBankTransactionModal.matchFailed'))
       }
     } catch {
-      toast.error('Error matching transaction')
+      toast.error(t('matchBankTransactionModal.matchError'))
     } finally {
       setMatching(false)
     }
@@ -152,7 +153,7 @@ export function MatchBankTransactionModal({
         {/* Header */}
         <div className="flex items-center justify-between p-4 border-b border-pp-border">
           <h2 className="text-lg font-semibold text-pp-fg">
-            Match Bank Transaction
+            {t('matchBankTransactionModal.title')}
           </h2>
           <button
             onClick={onClose}
@@ -166,26 +167,26 @@ export function MatchBankTransactionModal({
         <div className="p-4 bg-pp-surface-2 border-b border-pp-border">
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
             <div>
-              <span className="text-pp-fg-muted text-xs">Date</span>
+              <span className="text-pp-fg-muted text-xs">{t('matchBankTransactionModal.date')}</span>
               <p className="font-medium text-pp-fg">
                 {new Date(transaction.transactionDate).toLocaleDateString()}
               </p>
             </div>
             <div className="col-span-2 md:col-span-1">
-              <span className="text-pp-fg-muted text-xs">Description</span>
+              <span className="text-pp-fg-muted text-xs">{t('matchBankTransactionModal.description')}</span>
               <p className="font-medium text-pp-fg truncate" title={transaction.description}>
                 {transaction.description}
               </p>
             </div>
             <div>
-              <span className="text-pp-fg-muted text-xs">Amount</span>
+              <span className="text-pp-fg-muted text-xs">{t('matchBankTransactionModal.amount')}</span>
               <p className={`font-semibold font-mono ${txnDebit > 0 ? 'text-pp-danger' : 'text-pp-success'}`}>
                 {txnDebit > 0 ? '-' : '+'}{displayMoney(txnAmount, currency, { symbol: true, locale: moneyLocale })}
               </p>
             </div>
             {transaction.referenceNumber && (
               <div>
-                <span className="text-pp-fg-muted text-xs">Reference</span>
+                <span className="text-pp-fg-muted text-xs">{t('matchBankTransactionModal.reference')}</span>
                 <p className="font-medium text-pp-fg font-mono text-xs">
                   {transaction.referenceNumber}
                 </p>
@@ -201,10 +202,10 @@ export function MatchBankTransactionModal({
               <div>
                 <Link2 size={40} className="mx-auto mb-3 text-pp-fg-muted" />
                 <p className="text-pp-fg-muted font-medium">
-                  No linked Chart of Accounts entry
+                  {t('matchBankTransactionModal.noLinkedAccount')}
                 </p>
                 <p className="text-sm text-pp-fg-muted mt-1">
-                  Link a COA account to this bank account to see match candidates.
+                  {t('matchBankTransactionModal.linkAccount')}
                 </p>
               </div>
             </div>
@@ -217,7 +218,7 @@ export function MatchBankTransactionModal({
                   type="text"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search by voucher number or remarks..."
+                  placeholder={t('matchBankTransactionModal.search')}
                   className="w-full ps-9 pe-3 py-2 text-sm border border-pp-border-strong rounded bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring focus:border-pp-primary"
                 />
               </div>
@@ -232,7 +233,7 @@ export function MatchBankTransactionModal({
                   <div className="flex items-center justify-center py-12 text-center">
                     <div>
                       <p className="text-pp-fg-muted text-sm">
-                        {debouncedSearch ? 'No matching GL entries found' : 'No unmatched GL entries available'}
+                        {debouncedSearch ? t('matchBankTransactionModal.noSearchResults') : t('matchBankTransactionModal.noUnmatchedEntries')}
                       </p>
                     </div>
                   </div>
@@ -264,14 +265,14 @@ export function MatchBankTransactionModal({
                                 {exact && (
                                   <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-xs rounded-full bg-pp-success-soft text-pp-success font-medium">
                                     <CheckCircle2 size={10} />
-                                    Exact match
+                                    {t('matchBankTransactionModal.exactMatch')}
                                   </span>
                                 )}
                               </div>
                               <div className="flex items-center gap-3 text-xs text-pp-fg-muted">
                                 <span>{new Date(c.postingDate).toLocaleDateString()}</span>
                                 {c.partyName && <span>{c.partyName}</span>}
-                                {c.referenceNo && <span className="font-mono">Ref: {c.referenceNo}</span>}
+                                {c.referenceNo && <span className="font-mono">{t('matchBankTransactionModal.referenceNumber', { reference: c.referenceNo })}</span>}
                               </div>
                               {c.remarks && (
                                 <p className="text-xs text-pp-fg-muted mt-1 truncate">
@@ -306,7 +307,7 @@ export function MatchBankTransactionModal({
             onClick={onClose}
             className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
           >
-            Cancel
+            {t('matchBankTransactionModal.cancel')}
           </button>
           <button
             type="button"
@@ -319,7 +320,7 @@ export function MatchBankTransactionModal({
             ) : (
               <Link2 size={14} />
             )}
-            Confirm Match
+            {t('matchBankTransactionModal.confirm')}
           </button>
         </div>
       </div>

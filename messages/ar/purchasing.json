@@ -755,5 +755,8 @@
     "processing": "جارٍ المعالجة...",
     "receiveItems": "{count, plural, zero {استلام لا أصناف} one {استلام صنف واحد} two {استلام صنفين} few {استلام {countText} أصناف} many {استلام {countText} صنفًا} other {استلام {countText} صنف}}",
     "overallNotesPlaceholder": "أضف ملاحظات حول عملية التسليم هذه..."
+  },
+  "purchaseDetailPage": {
+    "journalEntryMarker": "(قيد يومية)"
   }
 }

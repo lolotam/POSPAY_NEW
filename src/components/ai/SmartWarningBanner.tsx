@@ -1,5 +1,6 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import { useState } from 'react'
 import { AlertTriangle, AlertCircle, Info, Sparkles, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -47,17 +48,18 @@ export function SmartWarningBanner({
   loading,
   onProceed,
   onCancel,
-  proceedText = 'Proceed Anyway',
-  cancelText = 'Cancel',
+  proceedText,
+  cancelText,
   processing,
 }: SmartWarningBannerProps) {
+  const t = useTranslations('ui')
   const [acknowledged, setAcknowledged] = useState(false)
 
   if (loading) {
     return (
       <div className="border border-pp-border rounded p-4 flex items-center gap-2 text-sm text-pp-fg-muted">
         <Loader2 size={16} className="animate-spin" />
-        Checking for potential issues...
+        {t('smartWarningBanner.checking')}
       </div>
     )
   }
@@ -73,7 +75,7 @@ export function SmartWarningBanner({
       <div className="flex items-center gap-2 px-4 py-2.5 bg-pp-warning-soft border-b border-pp-warning">
         <Sparkles size={16} className="text-pp-warning" />
         <span className="text-sm font-medium text-pp-warning">
-          AI Smart Warnings ({warnings.length})
+          {t('smartWarningBanner.warnings', { count: warnings.length })}
         </span>
       </div>
 
@@ -111,7 +113,7 @@ export function SmartWarningBanner({
               className="rounded border-pp-danger text-pp-danger focus:ring-pp-ring"
             />
             <span className="text-pp-danger">
-              I acknowledge the risks and want to proceed
+              {t('smartWarningBanner.acknowledge')}
             </span>
           </label>
         </div>
@@ -126,7 +128,7 @@ export function SmartWarningBanner({
           disabled={processing}
           className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm font-medium text-pp-fg-soft bg-pp-surface border-pp-border rounded-md hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
         >
-          {cancelText}
+          {cancelText ?? t('smartWarningBanner.cancel')}
         </Button>
         <Button
           type="button"
@@ -138,10 +140,10 @@ export function SmartWarningBanner({
           {processing ? (
             <span className="flex items-center gap-1.5">
               <Loader2 size={14} className="animate-spin" />
-              Processing...
+              {t('smartWarningBanner.processing')}
             </span>
           ) : (
-            proceedText
+            proceedText ?? t('smartWarningBanner.proceed')
           )}
         </Button>
       </div>

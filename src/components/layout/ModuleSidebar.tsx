@@ -169,7 +169,7 @@ export function ModuleSidebar({ companySlug }: ModuleSidebarProps) {
           onClick={() => setMobileOpen(false)}
           className="absolute top-2 right-2 p-1 rounded-md transition-colors"
           style={{ color: 'var(--sidebar-text-muted)' }}
-          aria-label="Close menu"
+          aria-label={tNav('moduleSidebar.close')}
         >
           <X size={18} />
         </button>

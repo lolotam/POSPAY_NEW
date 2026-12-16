@@ -352,5 +352,10 @@
     "send": "Send to {count} recipient(s)",
     "sending": "Sending...",
     "networkFailed": "The message could not be sent. Check your connection and try again."
+  },
+  "templatesPage": {
+    "saveFailed": "Failed to save template",
+    "smsPreview": "SMS: {content}...",
+    "emailPreview": "Email: {subject}"
   }
 }

@@ -588,7 +588,7 @@ function PrintPreviewDialog({
                       checked={!!settings.watermark?.text}
                       onChange={(e) => {
                         if (e.target.checked) {
-                          updateSettings({ watermark: { text: 'DRAFT', opacity: 0.08, rotation: -45 } })
+                          updateSettings({ watermark: { text: t('printPreview.defaultWatermark'), opacity: 0.08, rotation: -45 } })
                         } else {
                           updateSettings({ watermark: null })
                         }
@@ -613,7 +613,7 @@ function PrintPreviewDialog({
                           }}
                           className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 w-full px-2 py-1 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
                           maxLength={20}
-                          placeholder="DRAFT"
+                          placeholder={t('printPreview.defaultWatermark')}
                         />
                       </div>
                       <div>

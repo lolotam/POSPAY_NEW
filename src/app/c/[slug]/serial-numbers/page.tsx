@@ -412,7 +412,7 @@ export default function SerialNumbersPage() {
                             type="button"
                             variant="ghost"
                             size="icon"
-                            aria-label={`${t('serialNumbers.movementHistory')} ${serial.serialNumber}`}
+                            aria-label={t('serialNumbersPage.movementForSerial', { serial: serial.serialNumber })}
                             aria-expanded={expandedId === serial.id}
                             onClick={(event) => {
                               event.stopPropagation()
@@ -436,7 +436,7 @@ export default function SerialNumbersPage() {
                           </div>
                           {serial.itemSku && (
                             <div className="text-xs text-pp-fg-muted">
-                              SKU: <bdi dir="ltr">{serial.itemSku}</bdi>
+                              {t('common.skuLabel')} <bdi dir="ltr">{serial.itemSku}</bdi>
                             </div>
                           )}
                         </td>

@@ -1,5 +1,6 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { FolderHeart, Plus, MoreVertical, Loader2, X, Pencil, Trash2, Check } from 'lucide-react'
 import { toast } from '@/components/ui/toast'
@@ -31,6 +32,7 @@ const PRESET_COLORS = [
 ]
 
 export function CollectionSidebar({ activeCollectionId, onSelectCollection, onRefresh }: CollectionSidebarProps) {
+  const t = useTranslations('workspace')
   const [collections, setCollections] = useState<Collection[]>([])
   const [loading, setLoading] = useState(true)
   const [creating, setCreating] = useState(false)
@@ -107,7 +109,7 @@ export function CollectionSidebar({ activeCollectionId, onSelectCollection, onRe
         body: JSON.stringify({ name: newName.trim(), color: newColor }),
       })
       if (res.ok) {
-        toast.success('Collection created')
+        toast.success(t('collectionSidebar.created'))
         setCreating(false)
         setNewName('')
         setNewColor(PRESET_COLORS[0])
@@ -115,14 +117,14 @@ export function CollectionSidebar({ activeCollectionId, onSelectCollection, onRe
         onRefresh?.()
       } else {
         const err = await res.json()
-        toast.error(err.error || 'Failed to create collection')
+        toast.error(err.error || t('collectionSidebar.createFailed'))
       }
     } catch {
-      toast.error('Failed to create collection')
+      toast.error(t('collectionSidebar.createFailed'))
     } finally {
       setSavingNew(false)
     }
-  }, [newName, newColor, fetchCollections, onRefresh])
+  }, [newName, newColor, fetchCollections, onRefresh, t])
 
   const handleRenameCollection = useCallback(async (id: string) => {
     if (!editName.trim()) {
@@ -136,19 +138,19 @@ export function CollectionSidebar({ activeCollectionId, onSelectCollection, onRe
         body: JSON.stringify({ name: editName.trim() }),
       })
       if (res.ok) {
-        toast.success('Collection renamed')
+        toast.success(t('collectionSidebar.renamed'))
         fetchCollections()
       } else {
         const err = await res.json()
-        toast.error(err.error || 'Failed to rename')
+        toast.error(err.error || t('collectionSidebar.renameFailedShort'))
       }
     } catch {
-      toast.error('Failed to rename collection')
+      toast.error(t('collectionSidebar.renameFailed'))
     } finally {
       setEditingId(null)
       setEditName('')
     }
-  }, [editName, fetchCollections])
+  }, [editName, fetchCollections, t])
 
   const handleDeleteCollection = useCallback(async (id: string) => {
     setDeletingId(id)
@@ -157,7 +159,7 @@ export function CollectionSidebar({ activeCollectionId, onSelectCollection, onRe
         method: 'DELETE',
       })
       if (res.ok) {
-        toast.success('Collection deleted')
+        toast.success(t('collectionSidebar.deleted'))
         if (activeCollectionId === id) {
           onSelectCollection(null)
         }
@@ -165,15 +167,15 @@ export function CollectionSidebar({ activeCollectionId, onSelectCollection, onRe
         onRefresh?.()
       } else {
         const err = await res.json()
-        toast.error(err.error || 'Failed to delete')
+        toast.error(err.error || t('collectionSidebar.deleteFailedShort'))
       }
     } catch {
-      toast.error('Failed to delete collection')
+      toast.error(t('collectionSidebar.deleteFailed'))
     } finally {
       setDeletingId(null)
       setMenuOpenId(null)
     }
-  }, [activeCollectionId, onSelectCollection, fetchCollections, onRefresh])
+  }, [activeCollectionId, onSelectCollection, fetchCollections, onRefresh, t])
 
   return (
     <div className="w-full max-h-48 md:max-h-none md:w-56 border-b md:border-b-0 md:border-e border-pp-border bg-pp-surface flex flex-col md:h-full overflow-hidden flex-shrink-0">
@@ -182,7 +184,7 @@ export function CollectionSidebar({ activeCollectionId, onSelectCollection, onRe
         <div className="flex items-center gap-1.5">
           <FolderHeart size={14} className="text-pp-fg-muted" />
           <span className="text-xs font-semibold text-pp-fg-soft uppercase tracking-wide">
-            Collections
+            {t('collectionSidebar.title')}
           </span>
         </div>
         <button
@@ -192,8 +194,8 @@ export function CollectionSidebar({ activeCollectionId, onSelectCollection, onRe
             setNewName('')
           }}
           className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-fg-muted hover:text-pp-accent hover:bg-pp-surface-2 rounded transition-colors"
-          title="New collection"
-          aria-label="Create new collection"
+          title={t('collectionSidebar.newCollection')}
+          aria-label={t('collectionSidebar.createCollection')}
         >
           <Plus size={14} />
         </button>
@@ -212,7 +214,7 @@ export function CollectionSidebar({ activeCollectionId, onSelectCollection, onRe
           }`}
         >
           <div className="w-2.5 h-2.5 rounded-full bg-pp-surface-3 flex-shrink-0" />
-          <span className="truncate">All Files</span>
+          <span className="truncate">{t('collectionSidebar.allFiles')}</span>
         </button>
 
         {/* New collection input */}
@@ -230,7 +232,7 @@ export function CollectionSidebar({ activeCollectionId, onSelectCollection, onRe
                   setNewName('')
                 }
               }}
-              placeholder="Collection name..."
+              placeholder={t('collectionSidebar.namePlaceholder')}
               className="w-full px-2 py-1 text-xs border border-pp-border-strong rounded bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus:outline-none focus:ring-1 focus:ring-pp-ring"
               disabled={savingNew}
             />
@@ -260,7 +262,7 @@ export function CollectionSidebar({ activeCollectionId, onSelectCollection, onRe
                 }}
                 className="min-h-[44px] xl:min-h-0 px-2 py-0.5 text-xs text-pp-fg-soft hover:bg-pp-surface-2 rounded transition-colors"
               >
-                Cancel
+                {t('collectionSidebar.cancel')}
               </button>
               <button
                 type="button"
@@ -269,7 +271,7 @@ export function CollectionSidebar({ activeCollectionId, onSelectCollection, onRe
                 className="min-h-[44px] xl:min-h-0 px-2 py-0.5 text-xs text-pp-primary-fg bg-pp-primary hover:bg-pp-primary-hover rounded transition-colors disabled:opacity-50 flex items-center gap-1"
               >
                 {savingNew && <Loader2 size={10} className="animate-spin" />}
-                Create
+                {t('collectionSidebar.create')}
               </button>
             </div>
           </div>
@@ -349,7 +351,7 @@ export function CollectionSidebar({ activeCollectionId, onSelectCollection, onRe
                       setMenuOpenId(menuOpenId === collection.id ? null : collection.id)
                     }}
                     className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 -my-2 xl:my-0 inline-flex items-center justify-center p-0.5 text-pp-fg-muted hover:text-pp-fg rounded transition-colors"
-                    aria-label="Collection options"
+                    aria-label={t('collectionSidebar.options')}
                   >
                     <MoreVertical size={12} />
                   </button>
@@ -371,7 +373,7 @@ export function CollectionSidebar({ activeCollectionId, onSelectCollection, onRe
                         className="min-h-[44px] xl:min-h-0 w-full flex items-center gap-2 px-3 py-1.5 text-xs text-pp-fg-soft hover:bg-pp-surface-2 transition-colors"
                       >
                         <Pencil size={12} />
-                        Rename
+                        {t('collectionSidebar.rename')}
                       </button>
                       <button
                         type="button"
@@ -387,7 +389,7 @@ export function CollectionSidebar({ activeCollectionId, onSelectCollection, onRe
                         ) : (
                           <Trash2 size={12} />
                         )}
-                        Delete
+                        {t('bulkActionsBar.delete')}
                       </button>
                     </div>
                   )}
@@ -401,13 +403,13 @@ export function CollectionSidebar({ activeCollectionId, onSelectCollection, onRe
         {!loading && collections.length === 0 && !creating && (
           <div className="px-3 py-6 text-center">
             <FolderHeart size={24} className="mx-auto mb-2 text-pp-fg-muted" />
-            <p className="text-xs text-pp-fg-muted">No collections yet</p>
+            <p className="text-xs text-pp-fg-muted">{t('collectionSidebar.empty')}</p>
             <button
               type="button"
               onClick={() => setCreating(true)}
               className="min-h-[44px] xl:min-h-0 mt-2 text-xs text-pp-accent hover:text-pp-accent-hover hover:underline"
             >
-              Create one
+              {t('collectionSidebar.createFirst')}
             </button>
           </div>
         )}

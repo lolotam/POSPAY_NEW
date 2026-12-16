@@ -1,5 +1,6 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import { useState, useCallback, useMemo } from 'react'
 import { useCurrency } from '@/hooks/useCurrency'
 import { currencyDecimals, moneyInputStep } from '@/lib/money'
@@ -66,14 +67,6 @@ const statusColors: Record<string, string> = {
   requires_reinspection: 'bg-pp-warning-soft text-pp-warning border border-pp-warning',
 }
 
-const statusLabels: Record<string, string> = {
-  pending: 'Pending',
-  approved: 'Approved',
-  price_adjusted: 'Adjusted',
-  rejected: 'Rejected',
-  requires_reinspection: 'Re-inspect',
-}
-
 export function EstimatePartsGrid({
   estimateId,
   items,
@@ -88,6 +81,7 @@ export function EstimatePartsGrid({
   onConflict,
   businessType,
 }: EstimatePartsGridProps) {
+  const t = useTranslations('autoService')
   const [updating, setUpdating] = useState(false)
   const [localData, setLocalData] = useState<PartGridRow[]>([])
   const [alertModal, setAlertModal] = useState<{ open: boolean; title: string; message: string; variant: 'info' | 'warning' | 'error' | 'success' }>({
@@ -104,14 +98,14 @@ export function EstimatePartsGrid({
     return partItems.map(item => ({
       id: item.id,
       itemId: item.itemId || '',
-      itemName: item.item ? formatItemLabel(item.item as { name: string; barcode?: string; sku?: string; oemPartNumber?: string }, businessType) : (item.partName || 'Unknown Item'),
+      itemName: item.item ? formatItemLabel(item.item as { name: string; barcode?: string; sku?: string; oemPartNumber?: string }, businessType) : (item.partName || t('estimatePartsGrid.unknown')),
       quantity: parseFloat(item.quantity || '0') || 0,
       unitPrice: parseFloat(item.unitPrice || '0') || 0,
       originalAmount: parseFloat(item.originalAmount) || 0,
       approvedAmount: item.approvedAmount ? parseFloat(item.approvedAmount) : null,
       status: item.status,
     }))
-  }, [items, businessType])
+  }, [items, businessType, t])
 
   // Use local data if we have pending edits, otherwise use server data
   const gridData = localData.length > 0 ? localData : serverData
@@ -123,17 +117,24 @@ export function EstimatePartsGrid({
 
   // Column definitions
   const columns = useMemo((): ColumnDef<PartGridRow>[] => {
+    const statusLabels: Record<string, string> = {
+      pending: t('estimatePartsGrid.pending'),
+      approved: t('estimatePartsGrid.approved'),
+      price_adjusted: t('estimatePartsGrid.adjusted'),
+      rejected: t('estimatePartsGrid.rejected'),
+      requires_reinspection: t('estimatePartsGrid.reinspect'),
+    }
     const cols: ColumnDef<PartGridRow>[] = [
       {
         key: 'itemName',
-        label: 'Part',
+        label: t('estimatePartsGrid.part'),
         type: canEdit ? 'link' : 'readonly',
         width: canReview || isCompleted ? '25%' : '35%',
         editable: canEdit,
         fetchOptions: searchItems,
         onCreateNew: onCreateItem,
-        createLabel: 'Add item',
-        placeholder: 'Search parts...',
+        createLabel: t('estimatePartsGrid.addItem'),
+        placeholder: t('estimatePartsGrid.search'),
         onChange: (value, _row, _index, option) => ({
           itemId: value as string,
           itemName: option?.data?.name as string || option?.label || '',
@@ -142,7 +143,7 @@ export function EstimatePartsGrid({
       },
       {
         key: 'quantity',
-        label: 'Qty',
+        label: t('estimatePartsGrid.qty'),
         type: canEdit ? 'number' : 'readonly',
         width: '8%',
         align: 'right',
@@ -153,7 +154,7 @@ export function EstimatePartsGrid({
       },
       {
         key: 'unitPrice',
-        label: 'Unit Price',
+        label: t('estimatePartsGrid.unitPrice'),
         type: canEdit ? 'currency' : 'readonly',
         width: '12%',
         align: 'right',
@@ -164,7 +165,7 @@ export function EstimatePartsGrid({
       },
       {
         key: 'originalAmount',
-        label: 'Amount',
+        label: t('estimatePartsGrid.amount'),
         type: 'readonly',
         width: '13%',
         align: 'right',
@@ -180,7 +181,7 @@ export function EstimatePartsGrid({
     if (canReview || isCompleted) {
       cols.push({
         key: 'approvedAmount',
-        label: 'Approved',
+        label: t('estimatePartsGrid.approved'),
         type: canReview ? 'currency' : 'readonly',
         width: '13%',
         align: 'right',
@@ -199,7 +200,7 @@ export function EstimatePartsGrid({
 
       cols.push({
         key: 'status',
-        label: 'Status',
+        label: t('estimatePartsGrid.status'),
         type: 'readonly',
         width: '12%',
         align: 'center',
@@ -215,7 +216,7 @@ export function EstimatePartsGrid({
     }
 
     return cols
-  }, [canEdit, canReview, isCompleted, searchItems, onCreateItem, currency])
+  }, [canEdit, canReview, isCompleted, searchItems, onCreateItem, currency, t])
 
   // Handle batch saving of dirty rows (manual save mode)
   const handleSaveChanges = useCallback(async (
@@ -238,7 +239,7 @@ export function EstimatePartsGrid({
 
           if (!res.ok) {
             const data = await res.json()
-            setAlertModal({ open: true, title: 'Error', message: data.error || 'Failed to delete', variant: 'error' })
+            setAlertModal({ open: true, title: t('estimatePartsGrid.error'), message: data.error || t('estimatePartsGrid.deleteFailed'), variant: 'error' })
             hasErrors = true
             break
           }
@@ -260,7 +261,7 @@ export function EstimatePartsGrid({
             const quantity = 'quantity' in changes ? (changes.quantity as number) : row.quantity
             const unitPrice = 'unitPrice' in changes ? (changes.unitPrice as number) : row.unitPrice
             if (quantity <= 0) {
-              setAlertModal({ open: true, title: 'Validation Error', message: 'Quantity must be greater than zero', variant: 'error' })
+              setAlertModal({ open: true, title: t('estimatePartsGrid.validation'), message: t('estimatePartsGrid.invalidQuantity'), variant: 'error' })
               hasErrors = true
               break
             }
@@ -285,8 +286,8 @@ export function EstimatePartsGrid({
             onConflict?.()
             setAlertModal({
               open: true,
-              title: 'Conflict',
-              message: 'This estimate was modified by another user. Please refresh.',
+              title: t('estimatePartsGrid.conflictTitle'),
+              message: t('estimatePartsGrid.conflict'),
               variant: 'warning'
             })
             hasErrors = true
@@ -295,7 +296,7 @@ export function EstimatePartsGrid({
 
           if (!res.ok) {
             const data = await res.json()
-            setAlertModal({ open: true, title: 'Error', message: data.error || 'Failed to update', variant: 'error' })
+            setAlertModal({ open: true, title: t('estimatePartsGrid.error'), message: data.error || t('estimatePartsGrid.updateFailed'), variant: 'error' })
             hasErrors = true
             break
           }
@@ -305,7 +306,7 @@ export function EstimatePartsGrid({
       }
 
       if (!hasErrors) {
-        toast.success('Parts updated')
+        toast.success(t('estimatePartsGrid.updated'))
         setLocalData([]) // Clear local changes
         onRefresh()
         onSaved?.()
@@ -315,11 +316,11 @@ export function EstimatePartsGrid({
       }
     } catch (error) {
       console.error('Error saving parts:', error)
-      setAlertModal({ open: true, title: 'Error', message: 'Failed to save changes', variant: 'error' })
+      setAlertModal({ open: true, title: t('estimatePartsGrid.error'), message: t('estimatePartsGrid.saveFailed'), variant: 'error' })
     } finally {
       setUpdating(false)
     }
-  }, [estimateId, expectedUpdatedAt, onRefresh, onSaved, onConflict])
+  }, [estimateId, expectedUpdatedAt, onRefresh, onSaved, onConflict, t])
 
   // Handle adding new row
   const handleRowAdd = useCallback((): PartGridRow => {
@@ -350,15 +351,15 @@ export function EstimatePartsGrid({
         onSaved?.()
       } else {
         const data = await res.json()
-        setAlertModal({ open: true, title: 'Error', message: data.error || 'Failed to delete', variant: 'error' })
+        setAlertModal({ open: true, title: t('estimatePartsGrid.error'), message: data.error || t('estimatePartsGrid.deleteFailed'), variant: 'error' })
       }
     } catch (error) {
       console.error('Error deleting item:', error)
-      setAlertModal({ open: true, title: 'Error', message: 'Failed to delete', variant: 'error' })
+      setAlertModal({ open: true, title: t('estimatePartsGrid.error'), message: t('estimatePartsGrid.deleteFailed'), variant: 'error' })
     } finally {
       setUpdating(false)
     }
-  }, [estimateId, onRefresh, onSaved])
+  }, [estimateId, onRefresh, onSaved, t])
 
   return (
     <>
@@ -373,12 +374,12 @@ export function EstimatePartsGrid({
         showRowNumbers
         showDeleteButton={canEdit}
         showAddButton={canEdit}
-        addButtonLabel="Add Part"
-        emptyMessage="No parts added"
+        addButtonLabel={t('estimatePartsGrid.add')}
+        emptyMessage={t('estimatePartsGrid.empty')}
         disabled={!canEdit && !canReview}
         loading={updating}
         footerTotals={[
-          { key: 'itemName', label: 'Total:' },
+          { key: 'itemName', label: t('estimatePartsGrid.total') },
           { key: 'originalAmount' },
           ...(canReview || isCompleted ? [{ key: 'approvedAmount' }] : []),
         ]}

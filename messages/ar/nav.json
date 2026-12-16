@@ -270,5 +270,8 @@
     "wasteAnalysis": "تحليل الهدر",
     "wasteLog": "سجل الهدر",
     "workOrders": "أوامر العمل"
+  },
+  "moduleSidebar": {
+    "close": "إغلاق القائمة"
   }
 }

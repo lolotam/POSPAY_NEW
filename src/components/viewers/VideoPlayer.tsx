@@ -1,5 +1,6 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import { useState } from 'react'
 import { Download, AlertCircle } from 'lucide-react'
 
@@ -10,6 +11,7 @@ interface VideoPlayerProps {
 }
 
 export default function VideoPlayer({ contentUrl, fileName, fileType }: VideoPlayerProps) {
+  const t = useTranslations('ui')
   const [error, setError] = useState(false)
 
   // Some formats have no browser support
@@ -21,9 +23,9 @@ export default function VideoPlayer({ contentUrl, fileName, fileType }: VideoPla
     return (
       <div className="flex flex-col items-center justify-center text-pp-fg p-8">
         <AlertCircle size={48} className="text-pp-warning mb-4" />
-        <p className="text-lg mb-2">Video format not supported in browser</p>
+        <p className="text-lg mb-2">{t('videoPlayer.unsupported')}</p>
         <p className="text-sm text-pp-fg-muted mb-4">
-          {fileType || fileName.split('.').pop()?.toUpperCase()} files cannot be played in the browser. Please download to view.
+          {t('videoPlayer.downloadToView', { format: fileType || fileName.split('.').pop()?.toUpperCase() || '' })}
         </p>
         <a
           href={contentUrl}
@@ -31,7 +33,7 @@ export default function VideoPlayer({ contentUrl, fileName, fileType }: VideoPla
           className="min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover rounded transition flex items-center gap-2"
         >
           <Download size={16} />
-          Download {fileName}
+          {t('docxViewer.download', { name: fileName })}
         </a>
       </div>
     )
@@ -46,7 +48,7 @@ export default function VideoPlayer({ contentUrl, fileName, fileType }: VideoPla
         className="max-w-full max-h-[calc(100dvh-10rem)] rounded shadow-pp-lg bg-pp-bg"
         onError={() => setError(true)}
       >
-        Your browser does not support this video format.
+        {t('videoPlayer.fallback')}
       </video>
     </div>
   )

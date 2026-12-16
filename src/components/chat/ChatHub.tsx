@@ -97,38 +97,38 @@ function renderAiMarkdown(text: string, slugPrefix: string): React.ReactNode[] {
 
 // ─── AI Suggested Questions ──────────────────────────────────────────
 
-const AI_SUGGESTED_QUESTIONS: Record<string, string[]> = {
+const AI_SUGGESTED_QUESTIONS = {
   retail: [
-    "What were today's total sales?",
-    "Which items are running low on stock?",
-    "Show me top customers this month",
-    "Where can I manage my inventory?",
+    'chatHub.questions.salesToday',
+    'chatHub.questions.lowStock',
+    'chatHub.questions.topCustomers',
+    'chatHub.questions.manageInventory',
   ],
   restaurant: [
-    "What were today's total sales?",
-    "How many orders today?",
-    "Show table availability",
-    "How do I manage reservations?",
+    'chatHub.questions.salesToday',
+    'chatHub.questions.ordersToday',
+    'chatHub.questions.tables',
+    'chatHub.questions.reservations',
   ],
   auto_service: [
-    "How many work orders are pending?",
-    "Show today's appointments",
-    "What were this week's sales?",
-    "Where do I create a work order?",
+    'chatHub.questions.pendingWorkOrders',
+    'chatHub.questions.appointmentsToday',
+    'chatHub.questions.salesThisWeek',
+    'chatHub.questions.createWorkOrder',
   ],
   supermarket: [
-    "What were today's total sales?",
-    "Which items are running low?",
-    "Show top selling items",
-    "Where is the reorder dashboard?",
+    'chatHub.questions.salesToday',
+    'chatHub.questions.itemsRunningLow',
+    'chatHub.questions.bestSellers',
+    'chatHub.questions.reorderDashboard',
   ],
   dealership: [
-    "How many vehicles in inventory?",
-    "Show pending test drives",
-    "What were this month's sales?",
-    "Where do I add a new vehicle?",
+    'chatHub.questions.vehicleCount',
+    'chatHub.questions.pendingTestDrives',
+    'chatHub.questions.salesThisMonth',
+    'chatHub.questions.addVehicle',
   ],
-}
+} as const satisfies Record<string, readonly string[]>
 
 // ─── Types ───────────────────────────────────────────────────────────
 
@@ -156,6 +156,7 @@ export function isChatHubHiddenRoute(pathname: string | null | undefined): boole
 // ─── ChatHub Component ──────────────────────────────────────────────
 
 export function ChatHub() {
+  const t = useTranslations('layout')
   // Session & routing
   const { data: session } = useSession()
   const pathname = usePathname()
@@ -196,8 +197,11 @@ export function ChatHub() {
   const isChatPage = pathname?.includes('/chat')
 
   const suggestedQuestions = useMemo(() => {
-    return AI_SUGGESTED_QUESTIONS[businessType] || AI_SUGGESTED_QUESTIONS.retail
-  }, [businessType])
+    const questions = Object.prototype.hasOwnProperty.call(AI_SUGGESTED_QUESTIONS, businessType)
+      ? AI_SUGGESTED_QUESTIONS[businessType as keyof typeof AI_SUGGESTED_QUESTIONS]
+      : AI_SUGGESTED_QUESTIONS.retail
+    return questions.map((key) => t(key))
+  }, [businessType, t])
 
   // ─── Effects ─────────────────────────────────────────────────────
 
@@ -350,20 +354,20 @@ export function ChatHub() {
       setAiMessages(prev => [...prev, {
         id: crypto.randomUUID(),
         role: 'assistant',
-        content: data.response || 'Sorry, I couldn\'t process that.',
+        content: data.response || t('chatHub.noResponse'),
         timestamp: new Date(),
       }])
     } catch {
       setAiMessages(prev => [...prev, {
         id: crypto.randomUUID(),
         role: 'assistant',
-        content: 'An error occurred. Please try again.',
+        content: t('chatHub.error'),
         timestamp: new Date(),
       }])
     } finally {
       setAiLoading(false)
     }
-  }, [aiInput, aiLoading, pathname])
+  }, [aiInput, aiLoading, pathname, t])
 
   // ─── Render ──────────────────────────────────────────────────────
 
@@ -387,10 +391,10 @@ export function ChatHub() {
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
-                  <span className="text-sm font-medium text-pp-fg">AI Assistant</span>
-                  <span className="text-[10px] bg-pp-accent-soft text-pp-accent-soft-fg px-1.5 py-0.5 rounded-full font-medium">Beta</span>
+                  <span className="text-sm font-medium text-pp-fg">{t('chatHub.aiAssistant')}</span>
+                  <span className="text-[10px] bg-pp-accent-soft text-pp-accent-soft-fg px-1.5 py-0.5 rounded-full font-medium">{t('chatHub.beta')}</span>
                 </div>
-                <p className="text-xs text-pp-fg-muted">Ask about your data</p>
+                <p className="text-xs text-pp-fg-muted">{t('chatHub.askData')}</p>
               </div>
             </button>
             {/* Team Chat (bottom, closer to FAB) */}
@@ -555,7 +559,7 @@ export function ChatHub() {
               <div className="flex items-center gap-2">
                 <Bot size={18} />
                 <span className="font-medium text-sm">PosPay AI</span>
-                <span className="text-[10px] bg-pp-accent-fg/15 px-1.5 py-0.5 rounded-full">Beta</span>
+                <span className="text-[10px] bg-pp-accent-fg/15 px-1.5 py-0.5 rounded-full">{t('chatHub.beta')}</span>
               </div>
               <div className="flex items-center gap-1">
                 {/* Switch to Team Chat */}
@@ -578,7 +582,7 @@ export function ChatHub() {
                     variant="ghost"
                     size="icon"
                     onClick={clearAiChat}
-                    title="Clear chat" aria-label="Clear chat"
+                    title={t('chatHub.clear')} aria-label={t('chatHub.clear')}
                     className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 text-pp-accent-fg hover:bg-pp-accent-hover hover:text-pp-accent-fg"
                   >
                     <Trash2 size={14} />
@@ -589,7 +593,7 @@ export function ChatHub() {
                   variant="ghost"
                   size="icon"
                   onClick={() => setView('closed')}
-                  aria-label="Close AI assistant"
+                  aria-label={t('chatHub.closeAi')}
                   className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 text-pp-accent-fg hover:bg-pp-accent-hover hover:text-pp-accent-fg"
                 >
                   <X size={16} />
@@ -603,10 +607,10 @@ export function ChatHub() {
                 <div className="text-center py-8">
                   <Sparkles size={32} className="mx-auto text-pp-accent mb-3" />
                   <p className="text-sm font-medium text-pp-fg-soft">
-                    Hi! I&apos;m your AI assistant.
+                    {t('chatHub.greeting')}
                   </p>
                   <p className="text-xs text-pp-fg-muted mt-1">
-                    Ask me about your data, find pages, or get help with tasks.
+                    {t('chatHub.help')}
                   </p>
                   <div className="mt-4 space-y-1.5">
                     {suggestedQuestions.map((q) => (
@@ -649,7 +653,7 @@ export function ChatHub() {
                 <div className="flex justify-start">
                   <div className="bg-pp-surface-2 rounded px-3 py-2 flex items-center gap-2">
                     <Loader2 size={14} className="animate-spin text-pp-accent" />
-                    <span className="text-xs text-pp-fg-muted">Thinking...</span>
+                    <span className="text-xs text-pp-fg-muted">{t('chatHub.thinking')}</span>
                   </div>
                 </div>
               )}
@@ -666,7 +670,7 @@ export function ChatHub() {
                   value={aiInput}
                   onChange={e => setAiInput(e.target.value)}
                   onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendAiMessage() } }}
-                  placeholder="Ask anything..."
+                  placeholder={t('chatHub.askAnything')}
                   className="flex-1"
                   disabled={aiLoading}
                   maxLength={2000}
@@ -677,7 +681,7 @@ export function ChatHub() {
                   size="icon"
                   onClick={() => sendAiMessage()}
                   disabled={!aiInput.trim() || aiLoading}
-                  aria-label="Send message"
+                  aria-label={t('chatHub.sendMessage')}
                   className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 shrink-0"
                 >
                   <Send size={16} />

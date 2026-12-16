@@ -1,5 +1,6 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import { useState, useEffect } from 'react'
 import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
@@ -43,6 +44,7 @@ const initialFormData = {
 }
 
 export function FinancingOptionFormModal({ isOpen, onClose, onSuccess, editItem }: FinancingOptionFormModalProps) {
+  const t = useTranslations('dealership')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [formData, setFormData] = useState(initialFormData)
@@ -83,7 +85,7 @@ export function FinancingOptionFormModal({ isOpen, onClose, onSuccess, editItem 
     e.preventDefault()
 
     if (!formData.lenderName.trim()) {
-      setError('Lender name is required')
+      setError(t('financingOptionFormModal.lenderRequired'))
       return
     }
 
@@ -114,15 +116,15 @@ export function FinancingOptionFormModal({ isOpen, onClose, onSuccess, editItem 
       })
 
       if (res.ok) {
-        toast.success(isEdit ? 'Financing option updated' : 'Financing option added')
+        toast.success(isEdit ? t('financingOptionFormModal.updated') : t('financingOptionFormModal.added'))
         onSuccess()
         handleClose()
       } else {
         const data = await res.json()
-        setError(data.error || 'Failed to save financing option')
+        setError(data.error || t('financingOptionFormModal.saveFailed'))
       }
     } catch {
-      setError('Failed to save financing option')
+      setError(t('financingOptionFormModal.saveFailed'))
     } finally {
       setSaving(false)
     }
@@ -132,7 +134,7 @@ export function FinancingOptionFormModal({ isOpen, onClose, onSuccess, editItem 
     <Modal
       isOpen={isOpen}
       onClose={handleClose}
-      title={editItem ? 'Edit Financing Option' : 'Add Financing Option'}
+      title={editItem ? t('financingOptionFormModal.editTitle') : t('financingOptionFormModal.addTitle')}
       size="lg"
       footer={
         <div className="flex items-center justify-end gap-3">
@@ -142,7 +144,7 @@ export function FinancingOptionFormModal({ isOpen, onClose, onSuccess, editItem 
             onClick={handleClose}
             className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-fg-soft bg-pp-surface border border-pp-border-strong rounded hover:bg-pp-surface-2 active:bg-pp-surface-3 shadow-none"
           >
-            Cancel
+            {t('financingOptionFormModal.cancel')}
           </Button>
           <Button
             type="submit"
@@ -151,7 +153,7 @@ export function FinancingOptionFormModal({ isOpen, onClose, onSuccess, editItem 
             disabled={saving}
             className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover"
           >
-            {saving ? 'Saving...' : editItem ? 'Update' : 'Add Lender'}
+            {saving ? t('financingOptionFormModal.saving') : editItem ? t('financingOptionFormModal.update') : t('financingOptionFormModal.addLender')}
           </Button>
         </div>
       }
@@ -166,66 +168,66 @@ export function FinancingOptionFormModal({ isOpen, onClose, onSuccess, editItem 
         {/* Lender Info */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <FormLabel htmlFor="lenderName">Lender Name *</FormLabel>
+            <FormLabel htmlFor="lenderName">{t('financingOptionFormModal.lender')}</FormLabel>
             <FormInput
               id="lenderName"
               value={formData.lenderName}
               onChange={(e) => setFormData(prev => ({ ...prev, lenderName: e.target.value }))}
-              placeholder="e.g., First National Bank"
+              placeholder={t('financingOptionFormModal.lenderExample')}
               required
             />
           </div>
           <div>
-            <FormLabel htmlFor="loanType">Loan Type</FormLabel>
+            <FormLabel htmlFor="loanType">{t('financingOptionFormModal.loanType')}</FormLabel>
             <FormSelect
               id="loanType"
               value={formData.loanType}
               onChange={(e) => setFormData(prev => ({ ...prev, loanType: e.target.value }))}
             >
-              <option value="new_vehicle">New Vehicle</option>
-              <option value="used_vehicle">Used Vehicle</option>
-              <option value="refinance">Refinance</option>
-              <option value="lease">Lease</option>
-              <option value="balloon">Balloon</option>
+              <option value="new_vehicle">{t('financingOptionFormModal.newVehicle')}</option>
+              <option value="used_vehicle">{t('financingOptionFormModal.usedVehicle')}</option>
+              <option value="refinance">{t('financingOptionFormModal.refinance')}</option>
+              <option value="lease">{t('financingOptionFormModal.lease')}</option>
+              <option value="balloon">{t('financingOptionFormModal.balloon')}</option>
             </FormSelect>
           </div>
         </div>
 
         <div>
-          <FormLabel htmlFor="contactInfo">Contact Information</FormLabel>
+          <FormLabel htmlFor="contactInfo">{t('financingOptionFormModal.contact')}</FormLabel>
           <FormInput
             id="contactInfo"
             value={formData.contactInfo}
             onChange={(e) => setFormData(prev => ({ ...prev, contactInfo: e.target.value }))}
-            placeholder="Phone, email, or contact person"
+            placeholder={t('financingOptionFormModal.contactPlaceholder')}
           />
         </div>
 
         {/* Rate Range */}
         <div className="border-t border-pp-border pt-4">
-          <h3 className="text-sm font-semibold text-pp-fg mb-3">Interest Rate</h3>
+          <h3 className="text-sm font-semibold text-pp-fg mb-3">{t('financingOptionFormModal.rate')}</h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <FormLabel htmlFor="interestRateMin">Min Rate (%)</FormLabel>
+              <FormLabel htmlFor="interestRateMin">{t('financingOptionFormModal.minRate')}</FormLabel>
               <FormInput
                 id="interestRateMin"
                 type="number"
                 value={formData.interestRateMin}
                 onChange={(e) => setFormData(prev => ({ ...prev, interestRateMin: e.target.value }))}
-                placeholder="e.g., 3.5"
+                placeholder={t('financingOptionFormModal.example', { value: '3.5' })}
                 min="0"
                 max="100"
                 step="0.01"
               />
             </div>
             <div>
-              <FormLabel htmlFor="interestRateMax">Max Rate (%)</FormLabel>
+              <FormLabel htmlFor="interestRateMax">{t('financingOptionFormModal.maxRate')}</FormLabel>
               <FormInput
                 id="interestRateMax"
                 type="number"
                 value={formData.interestRateMax}
                 onChange={(e) => setFormData(prev => ({ ...prev, interestRateMax: e.target.value }))}
-                placeholder="e.g., 8.0"
+                placeholder={t('financingOptionFormModal.example', { value: '8.0' })}
                 min="0"
                 max="100"
                 step="0.01"
@@ -236,27 +238,27 @@ export function FinancingOptionFormModal({ isOpen, onClose, onSuccess, editItem 
 
         {/* Term Range */}
         <div className="border-t border-pp-border pt-4">
-          <h3 className="text-sm font-semibold text-pp-fg mb-3">Loan Terms</h3>
+          <h3 className="text-sm font-semibold text-pp-fg mb-3">{t('financingOptionFormModal.loanTerms')}</h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <FormLabel htmlFor="minTermMonths">Min Term (months)</FormLabel>
+              <FormLabel htmlFor="minTermMonths">{t('financingOptionFormModal.minTerm')}</FormLabel>
               <FormInput
                 id="minTermMonths"
                 type="number"
                 value={formData.minTermMonths}
                 onChange={(e) => setFormData(prev => ({ ...prev, minTermMonths: e.target.value }))}
-                placeholder="e.g., 12"
+                placeholder={t('financingOptionFormModal.example', { value: '12' })}
                 min="1"
               />
             </div>
             <div>
-              <FormLabel htmlFor="maxTermMonths">Max Term (months)</FormLabel>
+              <FormLabel htmlFor="maxTermMonths">{t('financingOptionFormModal.maxTerm')}</FormLabel>
               <FormInput
                 id="maxTermMonths"
                 type="number"
                 value={formData.maxTermMonths}
                 onChange={(e) => setFormData(prev => ({ ...prev, maxTermMonths: e.target.value }))}
-                placeholder="e.g., 84"
+                placeholder={t('financingOptionFormModal.example', { value: '84' })}
                 min="1"
               />
             </div>
@@ -265,28 +267,28 @@ export function FinancingOptionFormModal({ isOpen, onClose, onSuccess, editItem 
 
         {/* Amount Range */}
         <div className="border-t border-pp-border pt-4">
-          <h3 className="text-sm font-semibold text-pp-fg mb-3">Loan Amount</h3>
+          <h3 className="text-sm font-semibold text-pp-fg mb-3">{t('financingOptionFormModal.amount')}</h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <FormLabel htmlFor="minAmount">Min Amount</FormLabel>
+              <FormLabel htmlFor="minAmount">{t('financingOptionFormModal.minAmount')}</FormLabel>
               <FormInput
                 id="minAmount"
                 type="number"
                 value={formData.minAmount}
                 onChange={(e) => setFormData(prev => ({ ...prev, minAmount: e.target.value }))}
-                placeholder="e.g., 5000"
+                placeholder={t('financingOptionFormModal.example', { value: '5000' })}
                 min="0"
                 step="0.01"
               />
             </div>
             <div>
-              <FormLabel htmlFor="maxAmount">Max Amount</FormLabel>
+              <FormLabel htmlFor="maxAmount">{t('financingOptionFormModal.maxAmount')}</FormLabel>
               <FormInput
                 id="maxAmount"
                 type="number"
                 value={formData.maxAmount}
                 onChange={(e) => setFormData(prev => ({ ...prev, maxAmount: e.target.value }))}
-                placeholder="e.g., 100000"
+                placeholder={t('financingOptionFormModal.example', { value: '100000' })}
                 min="0"
                 step="0.01"
               />
@@ -304,16 +306,16 @@ export function FinancingOptionFormModal({ isOpen, onClose, onSuccess, editItem 
               onChange={(e) => setFormData(prev => ({ ...prev, isActive: e.target.checked }))}
               className="w-4 h-4 rounded border-pp-border-strong text-pp-accent focus:ring-pp-ring"
             />
-            <FormLabel htmlFor="isActive" className="mb-0">Active</FormLabel>
+            <FormLabel htmlFor="isActive" className="mb-0">{t('financingOptionFormModal.active')}</FormLabel>
           </div>
 
           <div>
-            <FormLabel htmlFor="financingNotes">Notes</FormLabel>
+            <FormLabel htmlFor="financingNotes">{t('financingOptionFormModal.notes')}</FormLabel>
             <textarea
               id="financingNotes"
               value={formData.notes}
               onChange={(e) => setFormData(prev => ({ ...prev, notes: e.target.value }))}
-              placeholder="Additional details about this financing option..."
+              placeholder={t('financingOptionFormModal.notesPlaceholder')}
               rows={3}
               className="w-full rounded-md border border-pp-border-strong bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-ring"
             />

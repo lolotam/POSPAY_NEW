@@ -1,5 +1,6 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
 
 interface StepChartOfAccountsProps {
@@ -12,24 +13,25 @@ interface StepChartOfAccountsProps {
 }
 
 export function StepChartOfAccounts({ data, onChange, onNext, onBack }: StepChartOfAccountsProps) {
+  const t = useTranslations('onboarding')
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     onNext()
   }
 
   const coaTemplates = [
-    { id: 'standard', name: 'Standard', description: 'General purpose chart of accounts for most businesses' },
-    { id: 'manufacturing', name: 'Manufacturing', description: 'Includes work-in-progress, finished goods, and production accounts' },
-    { id: 'retail', name: 'Retail', description: 'Optimized for retail businesses with inventory tracking' },
-    { id: 'service', name: 'Service', description: 'Simplified for service-based businesses without inventory' },
+    { id: 'standard', name: t('stepChartOfAccounts.standard'), description: t('stepChartOfAccounts.standardDescription') },
+    { id: 'manufacturing', name: t('stepChartOfAccounts.manufacturing'), description: t('stepChartOfAccounts.manufacturingDescription') },
+    { id: 'retail', name: t('stepChartOfAccounts.retail'), description: t('stepChartOfAccounts.retailDescription') },
+    { id: 'service', name: t('stepChartOfAccounts.service'), description: t('stepChartOfAccounts.serviceDescription') },
   ]
 
   return (
     <div>
       <div className="mb-8">
-        <h2 className="text-2xl font-bold text-pp-fg mb-2">Chart of Accounts</h2>
+        <h2 className="text-2xl font-bold text-pp-fg mb-2">{t('stepChartOfAccounts.title')}</h2>
         <p className="text-pp-fg-soft">
-          Select a chart of accounts template that matches your business type.
+          {t('stepChartOfAccounts.description')}
         </p>
       </div>
 
@@ -77,13 +79,13 @@ export function StepChartOfAccounts({ data, onChange, onNext, onBack }: StepChar
             onClick={onBack}
             className="h-auto min-h-[44px] xl:min-h-0 px-6 py-2.5"
           >
-            Back
+            {t('wizard.back')}
           </Button>
           <Button
             type="submit"
             className="h-auto min-h-[44px] xl:min-h-0 px-6 py-2.5"
           >
-            Save & Continue
+            {t('stepBankAccounts.saveAndContinue')}
           </Button>
         </div>
       </form>

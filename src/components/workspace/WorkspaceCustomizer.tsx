@@ -560,7 +560,7 @@ function AddBlockPanel({ onAdd, onClose }: AddBlockPanelProps) {
   const listOptions = getQuickListKeys()
 
   const colorOptions = ['blue', 'green', 'red', 'purple', 'amber', 'violet', 'emerald', 'slate']
-  const iconOptions = ['Package', 'ShoppingCart', 'Users', 'Wrench', 'Calendar', 'FileText', 'Receipt', 'Truck', 'Warehouse', 'AlertTriangle', 'Clock', 'Car', 'DollarSign', 'TrendingUp', 'Star']
+  const iconOptions = ['Package', 'ShoppingCart', 'Users', 'Wrench', 'Calendar', 'FileText', 'Receipt', 'Truck', 'Warehouse', 'AlertTriangle', 'Clock', 'Car', 'DollarSign', 'TrendingUp', 'Star'] as const
 
   return (
     <div className="bg-pp-surface border border-pp-border rounded-md p-4 space-y-4">
@@ -619,7 +619,7 @@ function AddBlockPanel({ onAdd, onClose }: AddBlockPanelProps) {
                 <div>
                   <label className="block text-xs font-medium text-pp-fg-soft mb-1">{t('customizer.addPanel.icon')}</label>
                   <select value={icon} onChange={(e) => setIcon(e.target.value)} className="w-full px-2 py-2 border border-pp-border-strong rounded text-sm">
-                    {iconOptions.map((i) => <option key={i} value={i}>{i}</option>)}
+                    {iconOptions.map((i) => <option key={i} value={i}>{t(`workspaceCustomizer.icons.${i}`)}</option>)}
                   </select>
                 </div>
                 <div>

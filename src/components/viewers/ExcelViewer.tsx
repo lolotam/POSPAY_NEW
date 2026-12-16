@@ -1,5 +1,6 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { Loader2, AlertCircle, Download, Search, X, ChevronUp, ChevronDown } from 'lucide-react'
 import { toast } from '@/components/ui/toast'
@@ -28,8 +29,6 @@ const MIN_COL_WIDTH = 60
 const MAX_COL_WIDTH = 300
 const DEFAULT_COL_WIDTH = 100
 
-const LEGACY_XLS_MESSAGE = 'Legacy .xls preview is not supported — download the file or re-save as .xlsx'
-const PASSWORD_MESSAGE = 'This spreadsheet is password-protected. Please download to open.'
 
 function pad2(n: number): string {
   return String(n).padStart(2, '0')
@@ -126,6 +125,7 @@ function isCellInRange(row: number, col: number, range: SelectionRange | null): 
 }
 
 export default function ExcelViewer({ contentUrl, fileName }: ExcelViewerProps) {
+  const t = useTranslations('ui')
   // Core state
   const [workbook, setWorkbook] = useState<Workbook | null>(null)
   const [activeSheet, setActiveSheet] = useState<string>('')
@@ -165,13 +165,15 @@ export default function ExcelViewer({ contentUrl, fileName }: ExcelViewerProps) 
           import('exceljs'),
         ])
 
-        if (!response.ok) throw new Error(`Failed to load file (${response.status})`)
+        if (!response.ok) throw new Error(t('docxViewer.loadStatus', { status: response.status }))
         const arrayBuffer = await response.arrayBuffer()
 
         // OLE2 container signature: legacy .xls (BIFF) or an encrypted/password-protected .xlsx
         const signature = new Uint8Array(arrayBuffer.slice(0, 4))
         if (signature[0] === 0xd0 && signature[1] === 0xcf && signature[2] === 0x11 && signature[3] === 0xe0) {
-          throw new Error(fileName.toLowerCase().endsWith('.xls') ? LEGACY_XLS_MESSAGE : PASSWORD_MESSAGE)
+          throw new Error(fileName.toLowerCase().endsWith('.xls')
+            ? t('excelViewer.legacy', { oldExtension: '.xls', newExtension: '.xlsx' })
+            : t('excelViewer.password'))
         }
 
         const wb = new (ExcelJS.default ?? ExcelJS).Workbook()
@@ -186,9 +188,9 @@ export default function ExcelViewer({ contentUrl, fileName }: ExcelViewerProps) 
         }
       } catch (err) {
         if (!cancelled) {
-          const message = err instanceof Error ? err.message : 'Failed to load spreadsheet'
+          const message = err instanceof Error ? err.message : t('excelViewer.loadFailed')
           if (message.includes('password') || message.includes('encrypt')) {
-            setError('This spreadsheet is password-protected. Please download to open.')
+            setError(t('excelViewer.password'))
           } else {
             setError(message)
           }
@@ -200,7 +202,7 @@ export default function ExcelViewer({ contentUrl, fileName }: ExcelViewerProps) 
 
     loadFile()
     return () => { cancelled = true }
-  }, [contentUrl, fileName])
+  }, [contentUrl, fileName, t])
 
   // Parse active sheet into 2D array
   useEffect(() => {
@@ -305,12 +307,12 @@ export default function ExcelViewer({ contentUrl, fileName }: ExcelViewerProps) 
 
     if (text) {
       navigator.clipboard.writeText(text.trimEnd()).then(() => {
-        toast.success('Copied to clipboard')
+        toast.success(t('excelViewer.copied'))
       }).catch(() => {
-        toast.error('Failed to copy')
+        toast.error(t('excelViewer.copyFailed'))
       })
     }
-  }, [selectionRange, selectedCell, sheetData])
+  }, [selectionRange, selectedCell, sheetData, t])
 
   // Keyboard handler
   useEffect(() => {
@@ -437,7 +439,7 @@ export default function ExcelViewer({ contentUrl, fileName }: ExcelViewerProps) 
     return (
       <div className="flex flex-col items-center justify-center text-pp-fg p-8">
         <Loader2 size={32} className="animate-spin mb-3" />
-        <p className="text-sm text-pp-fg-muted">Loading spreadsheet...</p>
+        <p className="text-sm text-pp-fg-muted">{t('excelViewer.loadingSpreadsheet')}</p>
       </div>
     )
   }
@@ -446,7 +448,7 @@ export default function ExcelViewer({ contentUrl, fileName }: ExcelViewerProps) 
     return (
       <div className="flex flex-col items-center justify-center text-pp-fg p-8">
         <AlertCircle size={48} className="text-pp-warning mb-4" />
-        <p className="text-lg mb-2">Cannot preview spreadsheet</p>
+        <p className="text-lg mb-2">{t('excelViewer.cannotPreview')}</p>
         <p className="text-sm text-pp-fg-muted mb-4">{error}</p>
         <a
           href={contentUrl}
@@ -454,7 +456,7 @@ export default function ExcelViewer({ contentUrl, fileName }: ExcelViewerProps) 
           className="min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover rounded transition flex items-center gap-2"
         >
           <Download size={16} />
-          Download {fileName}
+          {t('docxViewer.download', { name: fileName })}
         </a>
       </div>
     )
@@ -473,24 +475,24 @@ export default function ExcelViewer({ contentUrl, fileName }: ExcelViewerProps) 
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Find in sheet..."
+            placeholder={t('excelViewer.find')}
             className="flex-1 min-w-0 bg-pp-surface text-pp-fg text-sm px-2 py-1 rounded border border-pp-border-strong placeholder:text-pp-fg-muted focus:outline-none focus:ring-1 focus:ring-pp-ring max-w-xs"
             autoFocus
           />
           {searchMatches.length > 0 && (
             <span className="text-xs text-pp-fg-muted whitespace-nowrap">
-              {currentMatchIndex + 1} of {searchMatches.length}
+              {t('excelViewer.matchCount', { current: currentMatchIndex + 1, count: searchMatches.length })}
             </span>
           )}
           {searchQuery && searchMatches.length === 0 && (
-            <span className="text-xs text-pp-fg-muted">No matches</span>
+            <span className="text-xs text-pp-fg-muted">{t('excelViewer.noMatches')}</span>
           )}
           <button
             type="button"
             onClick={() => setCurrentMatchIndex(prev => (prev - 1 + searchMatches.length) % searchMatches.length)}
             disabled={searchMatches.length === 0}
             className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-fg-muted hover:text-pp-fg disabled:opacity-30 rounded"
-            title="Previous (Shift+Enter)"
+            title={t('excelViewer.previous', { shortcut: 'Shift+Enter' })}
           >
             <ChevronUp size={14} />
           </button>
@@ -499,7 +501,7 @@ export default function ExcelViewer({ contentUrl, fileName }: ExcelViewerProps) 
             onClick={() => setCurrentMatchIndex(prev => (prev + 1) % searchMatches.length)}
             disabled={searchMatches.length === 0}
             className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-fg-muted hover:text-pp-fg disabled:opacity-30 rounded"
-            title="Next (Enter)"
+            title={t('excelViewer.next', { shortcut: 'Enter' })}
           >
             <ChevronDown size={14} />
           </button>
@@ -511,7 +513,7 @@ export default function ExcelViewer({ contentUrl, fileName }: ExcelViewerProps) 
               setSearchMatches([])
             }}
             className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-fg-muted hover:text-pp-fg rounded"
-            title="Close (Esc)"
+            title={t('excelViewer.close', { shortcut: 'Esc' })}
           >
             <X size={14} />
           </button>
@@ -521,7 +523,7 @@ export default function ExcelViewer({ contentUrl, fileName }: ExcelViewerProps) 
       {/* Truncation warning */}
       {truncated && (
         <div className="px-3 py-1.5 bg-pp-warning-soft text-pp-warning text-xs flex-shrink-0">
-          Showing first {MAX_ROWS.toLocaleString()} of {totalRows.toLocaleString()} rows
+          {t('excelViewer.truncatedRows', { shown: MAX_ROWS.toLocaleString(), total: totalRows.toLocaleString() })}
         </div>
       )}
 
@@ -533,7 +535,7 @@ export default function ExcelViewer({ contentUrl, fileName }: ExcelViewerProps) 
           </span>
           <span className="text-pp-border-strong">|</span>
           <span className="truncate max-w-md">
-            {sheetData[selectedCell.row]?.[selectedCell.col] || '(empty)'}
+            {sheetData[selectedCell.row]?.[selectedCell.col] || t('excelViewer.empty')}
           </span>
         </div>
       )}
@@ -637,10 +639,10 @@ export default function ExcelViewer({ contentUrl, fileName }: ExcelViewerProps) 
 
       {/* Keyboard hints */}
       <div className="flex flex-wrap items-center gap-4 px-3 py-1 bg-pp-surface-2 border-t border-pp-border text-[10px] text-pp-fg-muted flex-shrink-0">
-        <span>Ctrl+F Find</span>
-        <span>Ctrl+C Copy</span>
-        <span>Arrow keys Navigate</span>
-        <span>Shift+Click Range select</span>
+        <span>{t('excelViewer.findShortcut', { shortcut: 'Ctrl+F' })}</span>
+        <span>{t('excelViewer.copyShortcut', { shortcut: 'Ctrl+C' })}</span>
+        <span>{t('excelViewer.navigateShortcut')}</span>
+        <span>{t('excelViewer.rangeShortcut', { shortcut: 'Shift+Click' })}</span>
       </div>
     </div>
   )

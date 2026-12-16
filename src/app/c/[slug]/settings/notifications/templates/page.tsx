@@ -91,7 +91,7 @@ export default function TemplatesPage() {
     )
 
     if (!res.ok) {
-      throw new Error('Failed to save template')
+      throw new Error(t('templatesPage.saveFailed'))
     }
 
     refresh()
@@ -193,12 +193,12 @@ export default function TemplatesPage() {
                     <div className="mt-1 text-sm text-pp-fg-muted">
                       {template.smsContent && (
                         <p className="truncate max-w-lg">
-                          SMS: {template.smsContent.substring(0, 60)}...
+                          {t('templatesPage.smsPreview', { content: template.smsContent.substring(0, 60) })}
                         </p>
                       )}
                       {template.emailSubject && (
                         <p className="truncate max-w-lg">
-                          Email: {template.emailSubject}
+                          {t('templatesPage.emailPreview', { subject: template.emailSubject })}
                         </p>
                       )}
                     </div>

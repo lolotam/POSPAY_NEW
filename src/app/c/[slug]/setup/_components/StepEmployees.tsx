@@ -1,5 +1,6 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import { useState } from 'react'
 import { Building2, Users, Calendar, Banknote } from 'lucide-react'
 import type { SetupWizardData } from '@/lib/setup/create-seed-data'
@@ -30,6 +31,7 @@ export function StepEmployees({
   onNext,
   onBack,
 }: StepEmployeesProps) {
+  const t = useTranslations('onboarding')
   const [employeeStructure, setEmployeeStructure] = useState(data.employeeStructure || 'basic')
   const [payrollCycle, setPayrollCycle] = useState(data.payrollCycle || 'monthly')
   const [leavePolicy, setLeavePolicy] = useState(data.leavePolicy || 'standard')
@@ -70,9 +72,9 @@ export function StepEmployees({
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-2xl font-bold text-pp-fg">Employees & HR Setup</h2>
+        <h2 className="text-2xl font-bold text-pp-fg">{t('stepEmployees.title')}</h2>
         <p className="text-pp-fg-soft mt-2">
-          Configure your employee structure, payroll, and leave policies.
+          {t('stepEmployees.description')}
         </p>
       </div>
 
@@ -81,7 +83,7 @@ export function StepEmployees({
           <div className="bg-pp-surface-2 p-4 rounded border">
             <div className="flex items-center gap-3 mb-3">
               <Building2 className="h-5 w-5 text-pp-primary" />
-              <h3 className="font-semibold text-pp-fg">Employee Structure</h3>
+              <h3 className="font-semibold text-pp-fg">{t('stepEmployees.structure')}</h3>
             </div>
             <div className="space-y-3">
               <label className="flex items-center gap-3 min-h-[44px] xl:min-h-0 cursor-pointer">
@@ -94,9 +96,9 @@ export function StepEmployees({
                   className="h-4 w-4 text-pp-primary"
                 />
                 <div>
-                  <div className="font-medium">Basic</div>
+                  <div className="font-medium">{t('stepEmployees.basic')}</div>
                   <div className="text-sm text-pp-fg-muted">
-                    Simple hierarchy with Admin, Manager, and Staff roles
+                    {t('stepEmployees.basicHint')}
                   </div>
                 </div>
               </label>
@@ -110,9 +112,9 @@ export function StepEmployees({
                   className="h-4 w-4 text-pp-primary"
                 />
                 <div>
-                  <div className="font-medium">Advanced</div>
+                  <div className="font-medium">{t('stepEmployees.advanced')}</div>
                   <div className="text-sm text-pp-fg-muted">
-                    Multiple departments, custom roles, and permissions
+                    {t('stepEmployees.advancedHint')}
                   </div>
                 </div>
               </label>
@@ -126,9 +128,9 @@ export function StepEmployees({
                   className="h-4 w-4 text-pp-primary"
                 />
                 <div>
-                  <div className="font-medium">Skip for now</div>
+                  <div className="font-medium">{t('stepEmployees.skip')}</div>
                   <div className="text-sm text-pp-fg-muted">
-                    Set up employees later
+                    {t('stepEmployees.skipHint')}
                   </div>
                 </div>
               </label>
@@ -138,7 +140,7 @@ export function StepEmployees({
           <div className="bg-pp-surface-2 p-4 rounded border">
             <div className="flex items-center gap-3 mb-3">
               <Banknote className="h-5 w-5 text-pp-success" />
-              <h3 className="font-semibold text-pp-fg">Salary Structure</h3>
+              <h3 className="font-semibold text-pp-fg">{t('stepEmployees.salaryStructure')}</h3>
             </div>
             <select
               value={salaryStructure}
@@ -146,9 +148,9 @@ export function StepEmployees({
               onChange={(e) => setSalaryStructure(e.target.value as any)}
               className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 text-[16px] md:text-sm text-pp-fg border border-pp-border-strong rounded bg-pp-surface focus:outline-none focus:ring-1 focus:ring-pp-ring"
             >
-              <option value="fixed">Fixed Salary Only</option>
-              <option value="commission">Commission Only</option>
-              <option value="hybrid">Fixed + Commission</option>
+              <option value="fixed">{t('stepEmployees.fixedSalary')}</option>
+              <option value="commission">{t('stepEmployees.commission')}</option>
+              <option value="hybrid">{t('stepEmployees.fixedAndCommission')}</option>
             </select>
           </div>
         </div>
@@ -157,10 +159,14 @@ export function StepEmployees({
           <div className="bg-pp-surface-2 p-4 rounded border">
             <div className="flex items-center gap-3 mb-3">
               <Calendar className="h-5 w-5 text-pp-accent" />
-              <h3 className="font-semibold text-pp-fg">Payroll Cycle</h3>
+              <h3 className="font-semibold text-pp-fg">{t('stepEmployees.payrollCycle')}</h3>
             </div>
             <div className="space-y-3">
-              {['weekly', 'biweekly', 'monthly'].map((cycle) => (
+              {[
+                { value: 'weekly', label: t('stepEmployees.weekly') },
+                { value: 'biweekly', label: t('stepEmployees.biweekly') },
+                { value: 'monthly', label: t('stepEmployees.monthly') },
+              ].map(({ value: cycle, label }) => (
                 <label key={cycle} className="flex items-center gap-3 min-h-[44px] xl:min-h-0 cursor-pointer">
                   <input
                     type="radio"
@@ -172,7 +178,7 @@ export function StepEmployees({
                     className="h-4 w-4 text-pp-primary"
                   />
                   <div>
-                    <div className="font-medium capitalize">{cycle}</div>
+                    <div className="font-medium">{label}</div>
                   </div>
                 </label>
               ))}
@@ -182,7 +188,7 @@ export function StepEmployees({
           <div className="bg-pp-surface-2 p-4 rounded border">
             <div className="flex items-center gap-3 mb-3">
               <Users className="h-5 w-5 text-pp-warning" />
-              <h3 className="font-semibold text-pp-fg">Leave Policy</h3>
+              <h3 className="font-semibold text-pp-fg">{t('stepEmployees.leavePolicy')}</h3>
             </div>
             <select
               value={leavePolicy}
@@ -190,9 +196,9 @@ export function StepEmployees({
               onChange={(e) => setLeavePolicy(e.target.value as any)}
               className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 text-[16px] md:text-sm text-pp-fg border border-pp-border-strong rounded bg-pp-surface focus:outline-none focus:ring-1 focus:ring-pp-ring"
             >
-              <option value="minimal">Minimal (10 days/year)</option>
-              <option value="standard">Standard (20 days/year)</option>
-              <option value="generous">Generous (30 days/year)</option>
+              <option value="minimal">{t('stepEmployees.minimal')}</option>
+              <option value="standard">{t('stepEmployees.standard')}</option>
+              <option value="generous">{t('stepEmployees.generous')}</option>
             </select>
           </div>
         </div>
@@ -205,14 +211,14 @@ export function StepEmployees({
           onClick={onBack}
           className="h-auto min-h-[44px] xl:min-h-0 px-6 py-2.5"
         >
-          Back
+          {t('wizard.back')}
         </Button>
         <Button
           type="button"
           onClick={handleNext}
           className="h-auto min-h-[44px] xl:min-h-0 px-6 py-2.5"
         >
-          Next: Sales Commissions
+          {t('stepEmployees.next')}
         </Button>
       </div>
     </div>

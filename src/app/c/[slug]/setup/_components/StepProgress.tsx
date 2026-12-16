@@ -1,5 +1,6 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import { Check } from 'lucide-react'
 
 interface Step {
@@ -15,6 +16,7 @@ interface StepProgressProps {
 }
 
 export function StepProgress({ steps, currentStep, onStepClick }: StepProgressProps) {
+  const t = useTranslations('onboarding')
   return (
     <div className="mb-8">
       {/* Desktop progress bar */}
@@ -31,7 +33,7 @@ export function StepProgress({ steps, currentStep, onStepClick }: StepProgressPr
                   type="button"
                   onClick={() => isClickable && onStepClick(index)}
                   disabled={!isClickable}
-                  aria-label={`Step ${index + 1}: ${step.label}`}
+                  aria-label={t('stepProgress.stepLabel', { step: index + 1, label: step.label })}
                   className={`min-w-[44px] min-h-[44px] xl:min-w-0 xl:min-h-0 xl:w-10 xl:h-10 rounded-full flex items-center justify-center text-sm font-medium transition-all ${
                     isCompleted
                       ? 'bg-pp-success text-pp-primary-fg hover:brightness-95'
@@ -70,7 +72,7 @@ export function StepProgress({ steps, currentStep, onStepClick }: StepProgressPr
         <div className="flex items-center justify-between mb-2">
           <div>
             <span className="text-sm font-medium text-pp-fg-muted">
-              Step {currentStep + 1} of {steps.length}
+              {t('stepProgress.position', { step: currentStep + 1, total: steps.length })}
             </span>
             <h3 className="text-lg font-semibold text-pp-fg">
               {steps[currentStep]?.title}
@@ -95,7 +97,7 @@ export function StepProgress({ steps, currentStep, onStepClick }: StepProgressPr
               type="button"
               onClick={() => index <= currentStep + 1 && onStepClick(index)}
               disabled={index > currentStep + 1}
-              aria-label={`Step ${index + 1}: ${step.label}`}
+              aria-label={t('stepProgress.stepLabel', { step: index + 1, label: step.label })}
               className={`min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 flex items-center justify-center px-1 ${index <= currentStep + 1 ? 'cursor-pointer' : 'cursor-not-allowed'}`}
             >
               {index + 1}

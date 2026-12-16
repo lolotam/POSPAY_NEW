@@ -1,5 +1,6 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import { useState, useCallback } from 'react'
 import { Trash2, Star, StarOff, Tag, X, Loader2, Copy, Scissors, FolderInput } from 'lucide-react'
 import { toast } from '@/components/ui/toast'
@@ -18,6 +19,7 @@ interface BulkActionsBarProps {
 type BulkAction = 'star' | 'unstar' | 'delete' | 'addTags'
 
 export function BulkActionsBar({ selectedIds, onClear, onComplete, onCopy, onCut, onMove }: BulkActionsBarProps) {
+  const t = useTranslations('workspace')
   const [processing, setProcessing] = useState(false)
   const [currentAction, setCurrentAction] = useState<BulkAction | null>(null)
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
@@ -41,20 +43,20 @@ export function BulkActionsBar({ selectedIds, onClear, onComplete, onCopy, onCut
       })
       if (res.ok) {
         const data = await res.json()
-        toast.success(data.message || `Action completed on ${count} files`)
+        toast.success(data.message || t('bulkActionsBar.completed', { count }))
         onComplete()
         onClear()
       } else {
         const err = await res.json()
-        toast.error(err.error || 'Bulk action failed')
+        toast.error(err.error || t('bulkActionsBar.failed'))
       }
     } catch {
-      toast.error('Bulk action failed')
+      toast.error(t('bulkActionsBar.failed'))
     } finally {
       setProcessing(false)
       setCurrentAction(null)
     }
-  }, [selectedIds, count, onComplete, onClear])
+  }, [selectedIds, count, onComplete, onClear, t])
 
   const handleStar = useCallback(() => executeBulkAction('star'), [executeBulkAction])
   const handleUnstar = useCallback(() => executeBulkAction('unstar'), [executeBulkAction])
@@ -84,11 +86,11 @@ export function BulkActionsBar({ selectedIds, onClear, onComplete, onCopy, onCut
       <div
         className="fixed bottom-4 inset-x-0 mx-auto w-fit max-w-[calc(100dvw-1rem)] z-40 bg-pp-surface text-pp-fg border border-pp-border rounded-pp-md shadow-pp-lg px-3 sm:px-4 py-2 sm:py-3 flex flex-wrap items-center justify-center gap-2 sm:gap-3 animate-in slide-in-from-bottom-2"
         role="toolbar"
-        aria-label="Bulk file actions"
+        aria-label={t('bulkActionsBar.toolbar')}
       >
         {/* Count */}
         <span className="text-sm font-medium whitespace-nowrap">
-          {count} selected
+          {t('bulkActionsBar.selected', { count })}
         </span>
 
         {/* Divider */}
@@ -101,10 +103,10 @@ export function BulkActionsBar({ selectedIds, onClear, onComplete, onCopy, onCut
             onClick={() => onCopy(selectedIds)}
             disabled={processing}
             className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 flex items-center justify-center gap-1.5 px-2 py-1.5 text-xs rounded text-pp-fg-soft hover:bg-pp-surface-2 transition-colors disabled:opacity-50"
-            title="Copy (Ctrl+C)"
+            title={t('bulkActionsBar.copyShortcut', { shortcut: 'Ctrl+C' })}
           >
             <Copy size={14} />
-            <span className="hidden sm:inline">Copy</span>
+            <span className="hidden sm:inline">{t('bulkActionsBar.copy')}</span>
           </button>
         )}
 
@@ -114,10 +116,10 @@ export function BulkActionsBar({ selectedIds, onClear, onComplete, onCopy, onCut
             onClick={() => onCut(selectedIds)}
             disabled={processing}
             className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 flex items-center justify-center gap-1.5 px-2 py-1.5 text-xs rounded text-pp-fg-soft hover:bg-pp-surface-2 transition-colors disabled:opacity-50"
-            title="Cut (Ctrl+X)"
+            title={t('bulkActionsBar.cutShortcut', { shortcut: 'Ctrl+X' })}
           >
             <Scissors size={14} />
-            <span className="hidden sm:inline">Cut</span>
+            <span className="hidden sm:inline">{t('bulkActionsBar.cut')}</span>
           </button>
         )}
 
@@ -127,10 +129,10 @@ export function BulkActionsBar({ selectedIds, onClear, onComplete, onCopy, onCut
             onClick={onMove}
             disabled={processing}
             className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 flex items-center justify-center gap-1.5 px-2 py-1.5 text-xs rounded text-pp-fg-soft hover:bg-pp-surface-2 transition-colors disabled:opacity-50"
-            title="Move to folder"
+            title={t('bulkActionsBar.moveToFolder')}
           >
             <FolderInput size={14} />
-            <span className="hidden sm:inline">Move</span>
+            <span className="hidden sm:inline">{t('bulkActionsBar.move')}</span>
           </button>
         )}
 
@@ -145,14 +147,14 @@ export function BulkActionsBar({ selectedIds, onClear, onComplete, onCopy, onCut
             onClick={handleStar}
             disabled={processing}
             className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 flex items-center justify-center gap-1.5 px-2 py-1.5 text-xs rounded text-pp-fg-soft hover:bg-pp-surface-2 transition-colors disabled:opacity-50"
-            title="Star selected"
+            title={t('bulkActionsBar.starSelected')}
           >
             {processing && currentAction === 'star' ? (
               <Loader2 size={14} className="animate-spin" />
             ) : (
               <Star size={14} />
             )}
-            <span className="hidden sm:inline">Star</span>
+            <span className="hidden sm:inline">{t('bulkActionsBar.star')}</span>
           </button>
 
           <button
@@ -160,14 +162,14 @@ export function BulkActionsBar({ selectedIds, onClear, onComplete, onCopy, onCut
             onClick={handleUnstar}
             disabled={processing}
             className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 flex items-center justify-center gap-1.5 px-2 py-1.5 text-xs rounded text-pp-fg-soft hover:bg-pp-surface-2 transition-colors disabled:opacity-50"
-            title="Unstar selected"
+            title={t('bulkActionsBar.unstarSelected')}
           >
             {processing && currentAction === 'unstar' ? (
               <Loader2 size={14} className="animate-spin" />
             ) : (
               <StarOff size={14} />
             )}
-            <span className="hidden sm:inline">Unstar</span>
+            <span className="hidden sm:inline">{t('bulkActionsBar.unstar')}</span>
           </button>
 
           {/* Tag input */}
@@ -184,7 +186,7 @@ export function BulkActionsBar({ selectedIds, onClear, onComplete, onCopy, onCut
                     setTagValue('')
                   }
                 }}
-                placeholder="tag1, tag2..."
+                placeholder={t('bulkActionsBar.tagExample')}
                 className="w-32 px-2 py-1 text-xs bg-pp-surface border border-pp-border-strong rounded text-pp-fg placeholder:text-pp-fg-muted focus:outline-none focus:ring-1 focus:ring-pp-ring"
                 autoFocus
               />
@@ -194,7 +196,7 @@ export function BulkActionsBar({ selectedIds, onClear, onComplete, onCopy, onCut
                 disabled={processing || !tagValue.trim()}
                 className="min-h-[44px] xl:min-h-0 px-2 py-1 text-xs bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover rounded transition-colors disabled:opacity-50"
               >
-                Add
+                {t('bulkActionsBar.add')}
               </button>
               <button
                 type="button"
@@ -213,14 +215,14 @@ export function BulkActionsBar({ selectedIds, onClear, onComplete, onCopy, onCut
               onClick={() => setShowTagInput(true)}
               disabled={processing}
               className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 flex items-center justify-center gap-1.5 px-2 py-1.5 text-xs rounded text-pp-fg-soft hover:bg-pp-surface-2 transition-colors disabled:opacity-50"
-              title="Add tags"
+              title={t('bulkActionsBar.addTags')}
             >
               {processing && currentAction === 'addTags' ? (
                 <Loader2 size={14} className="animate-spin" />
               ) : (
                 <Tag size={14} />
               )}
-              <span className="hidden sm:inline">Tags</span>
+              <span className="hidden sm:inline">{t('bulkActionsBar.tags')}</span>
             </button>
           )}
 
@@ -232,14 +234,14 @@ export function BulkActionsBar({ selectedIds, onClear, onComplete, onCopy, onCut
             onClick={handleDelete}
             disabled={processing}
             className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 flex items-center justify-center gap-1.5 px-2 py-1.5 text-xs text-pp-danger hover:bg-pp-danger-soft rounded transition-colors disabled:opacity-50"
-            title="Delete selected"
+            title={t('bulkActionsBar.deleteSelected')}
           >
             {processing && currentAction === 'delete' ? (
               <Loader2 size={14} className="animate-spin" />
             ) : (
               <Trash2 size={14} />
             )}
-            <span className="hidden sm:inline">Delete</span>
+            <span className="hidden sm:inline">{t('bulkActionsBar.delete')}</span>
           </button>
         </div>
 
@@ -252,8 +254,8 @@ export function BulkActionsBar({ selectedIds, onClear, onComplete, onCopy, onCut
           onClick={onClear}
           disabled={processing}
           className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-fg-muted hover:text-pp-fg transition-colors disabled:opacity-50"
-          title="Clear selection"
-          aria-label="Clear selection"
+          title={t('bulkActionsBar.clearSelection')}
+          aria-label={t('bulkActionsBar.clearSelection')}
         >
           <X size={16} />
         </button>
@@ -264,9 +266,9 @@ export function BulkActionsBar({ selectedIds, onClear, onComplete, onCopy, onCut
         isOpen={showDeleteConfirm}
         onClose={() => setShowDeleteConfirm(false)}
         onConfirm={confirmDelete}
-        title="Delete Files"
-        message={`Are you sure you want to delete ${count} selected file${count !== 1 ? 's' : ''}? This action cannot be undone.`}
-        confirmText="Delete"
+        title={t('bulkActionsBar.deleteTitle')}
+        message={t('bulkActionsBar.deleteMessage', { count })}
+        confirmText={t('bulkActionsBar.delete')}
         variant="danger"
         processing={processing}
       />

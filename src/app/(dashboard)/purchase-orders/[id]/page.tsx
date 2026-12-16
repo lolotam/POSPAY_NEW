@@ -1142,7 +1142,7 @@ export default function PurchaseOrderDetailPage() {
                     disabled={saving}
                     className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-4 py-1.5 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
                   >
-                    Cancel
+                    {tCommon('cancel')}
                   </Button>
                 </>
               )}

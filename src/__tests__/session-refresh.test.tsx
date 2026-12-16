@@ -13,7 +13,8 @@
  */
 
 import * as React from 'react'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
+import { renderWithIntl } from '@/test-utils/intl'
 import { SessionProvider, useSession } from 'next-auth/react'
 import type { Session } from 'next-auth'
 import { SessionValidator } from '@/components/auth/SessionValidator'
@@ -237,7 +238,7 @@ function SessionSwitcher() {
 function renderShop(options: { session?: Session | null; reader?: boolean } = {}) {
   updateSession = null
 
-  return render(
+  return renderWithIntl(
     <SessionProvider
       session={options.session === undefined ? sessionOf('u-1') : options.session}
       refetchInterval={0}
@@ -268,7 +269,7 @@ function SessionReader() {
  * has no session.
  */
 function renderShopWithGuard() {
-  return render(
+  return renderWithIntl(
     <SessionProvider
       session={sessionOf('u-1')}
       refetchInterval={0}

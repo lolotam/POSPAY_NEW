@@ -284,7 +284,7 @@ export function InsuranceCompanyFormModal({
                   value={formData.phone}
                   onChange={(e) => setFormData(prev => ({ ...prev, phone: e.target.value }))}
                   className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg rounded focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-accent placeholder:text-pp-fg-muted"
-                  placeholder="+965 XXXX XXXX"
+                  placeholder={t('insuranceCompanyFormModal.contactExample', { example: '+965 XXXX XXXX' })}
                 />
               </div>
 
@@ -298,7 +298,7 @@ export function InsuranceCompanyFormModal({
                   value={formData.email}
                   onChange={(e) => setFormData(prev => ({ ...prev, email: e.target.value }))}
                   className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg rounded focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-accent placeholder:text-pp-fg-muted"
-                  placeholder="claims@insurance.com"
+                  placeholder={t('insuranceCompanyFormModal.contactExample', { example: 'claims@insurance.com' })}
                 />
               </div>
 

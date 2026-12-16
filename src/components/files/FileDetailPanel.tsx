@@ -1,5 +1,6 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import { useState, useEffect, useCallback, useRef } from 'react'
 import {
   X,
@@ -125,15 +126,6 @@ function formatDateTime(dateStr: string, formatting: Formatting): string {
   return formatting.formatDateTime(dateStr)
 }
 
-function getFileTypeLabel(fileType: string | null): string {
-  if (!fileType) return 'Unknown'
-  if (fileType.startsWith('image/')) return 'Image'
-  if (fileType === 'application/pdf') return 'PDF'
-  if (fileType.includes('spreadsheet') || fileType.includes('excel') || fileType.includes('csv')) return 'Spreadsheet'
-  if (fileType.includes('word') || fileType.includes('document')) return 'Document'
-  return fileType.split('/')[1]?.toUpperCase() || 'File'
-}
-
 function getFileIcon(fileType: string | null, size = 18) {
   if (!fileType) return <File size={size} className="text-pp-fg-muted" />
   if (fileType.startsWith('image/')) return <ImageIcon size={size} className="text-pp-info" />
@@ -143,25 +135,35 @@ function getFileIcon(fileType: string | null, size = 18) {
   return <File size={size} className="text-pp-fg-muted" />
 }
 
-function getAuditActionLabel(action: string): string {
-  const labels: Record<string, string> = {
-    viewed: 'Viewed',
-    downloaded: 'Downloaded',
-    uploaded: 'Uploaded',
-    deleted: 'Deleted',
-    renamed: 'Renamed',
-    moved: 'Moved',
-    shared: 'Shared',
-    version_created: 'New version',
-    restored: 'Restored',
-    starred: 'Starred',
-    unstarred: 'Unstarred',
-    tagged: 'Tags updated',
-  }
-  return labels[action] || action
-}
-
 export function FileDetailPanel({ file, onClose, onRefresh, onDelete }: FileDetailPanelProps) {
+  const t = useTranslations('workspace')
+
+  function getFileTypeLabel(fileType: string | null): string {
+    if (!fileType) return t('fileDetailPanel.unknown')
+    if (fileType.startsWith('image/')) return t('fileDetailPanel.image')
+    if (fileType === 'application/pdf') return 'PDF'
+    if (fileType.includes('spreadsheet') || fileType.includes('excel') || fileType.includes('csv')) return t('fileDetailPanel.spreadsheet')
+    if (fileType.includes('word') || fileType.includes('document')) return t('fileDetailPanel.document')
+    return fileType.split('/')[1]?.toUpperCase() || t('fileDetailPanel.file')
+  }
+
+  function getAuditActionLabel(action: string): string {
+    const labels: Record<string, string> = {
+      viewed: t('fileDetailPanel.viewed'),
+      downloaded: t('fileDetailPanel.downloaded'),
+      uploaded: t('fileDetailPanel.uploaded'),
+      deleted: t('fileDetailPanel.deleted'),
+      renamed: t('fileDetailPanel.renamed'),
+      moved: t('fileDetailPanel.moved'),
+      shared: t('fileDetailPanel.shared'),
+      version_created: t('fileDetailPanel.newVersion'),
+      restored: t('fileDetailPanel.restored'),
+      starred: t('fileDetailPanel.starred'),
+      unstarred: t('fileDetailPanel.unstarred'),
+      tagged: t('fileDetailPanel.tagsUpdated'),
+    }
+    return labels[action] || action
+  }
   // The formatting of the screen: the sizes and the timestamps of the panel
   // are read through the shared layer.
   const formatting = useFormatting()
@@ -269,19 +271,19 @@ export function FileDetailPanel({ file, onClose, onRefresh, onDelete }: FileDeta
         body: JSON.stringify({ fileName: editName.trim() }),
       })
       if (res.ok) {
-        toast.success('File renamed')
+        toast.success(t('fileDetailPanel.renameSuccess'))
         onRefresh()
       } else {
         const err = await res.json()
-        toast.error(err.error || 'Failed to rename')
+        toast.error(err.error || t('collectionSidebar.renameFailedShort'))
       }
     } catch {
-      toast.error('Failed to rename file')
+      toast.error(t('fileDetailPanel.renameFailed'))
     } finally {
       setSaving(false)
       setEditingName(false)
     }
-  }, [file, editName, onRefresh])
+  }, [file, editName, onRefresh, t])
 
   const handleSaveDescription = useCallback(async () => {
     if (!file) return
@@ -297,19 +299,19 @@ export function FileDetailPanel({ file, onClose, onRefresh, onDelete }: FileDeta
         body: JSON.stringify({ description: editDescription || null }),
       })
       if (res.ok) {
-        toast.success('Description updated')
+        toast.success(t('fileDetailPanel.descriptionUpdated'))
         onRefresh()
       } else {
         const err = await res.json()
-        toast.error(err.error || 'Failed to update description')
+        toast.error(err.error || t('fileDetailPanel.descriptionFailed'))
       }
     } catch {
-      toast.error('Failed to update description')
+      toast.error(t('fileDetailPanel.descriptionFailed'))
     } finally {
       setSaving(false)
       setEditingDescription(false)
     }
-  }, [file, editDescription, onRefresh])
+  }, [file, editDescription, onRefresh, t])
 
   const handleTagsChange = useCallback(async (newTags: string[]) => {
     if (!file) return
@@ -323,12 +325,12 @@ export function FileDetailPanel({ file, onClose, onRefresh, onDelete }: FileDeta
         onRefresh()
       } else {
         const err = await res.json()
-        toast.error(err.error || 'Failed to update tags')
+        toast.error(err.error || t('fileDetailPanel.tagsFailed'))
       }
     } catch {
-      toast.error('Failed to update tags')
+      toast.error(t('fileDetailPanel.tagsFailed'))
     }
-  }, [file, onRefresh])
+  }, [file, onRefresh, t])
 
   const handleToggleStar = useCallback(async () => {
     if (!file || togglingStarred) return
@@ -340,14 +342,14 @@ export function FileDetailPanel({ file, onClose, onRefresh, onDelete }: FileDeta
       if (res.ok) {
         onRefresh()
       } else {
-        toast.error('Failed to update star')
+        toast.error(t('fileDetailPanel.starFailed'))
       }
     } catch {
-      toast.error('Failed to update star')
+      toast.error(t('fileDetailPanel.starFailed'))
     } finally {
       setTogglingStarred(false)
     }
-  }, [file, togglingStarred, onRefresh])
+  }, [file, togglingStarred, onRefresh, t])
 
   const handleUploadVersion = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (!file || !e.target.files || e.target.files.length === 0) return
@@ -362,15 +364,15 @@ export function FileDetailPanel({ file, onClose, onRefresh, onDelete }: FileDeta
         body: formData,
       })
       if (res.ok) {
-        toast.success('New version uploaded')
+        toast.success(t('fileDetailPanel.versionUploaded'))
         onRefresh()
         fetchVersions()
       } else {
         const err = await res.json()
-        toast.error(err.error || 'Failed to upload version')
+        toast.error(err.error || t('fileDetailPanel.versionFailed'))
       }
     } catch {
-      toast.error('Failed to upload version')
+      toast.error(t('fileDetailPanel.versionFailed'))
     } finally {
       setUploadingVersion(false)
       // Reset file input
@@ -378,7 +380,7 @@ export function FileDetailPanel({ file, onClose, onRefresh, onDelete }: FileDeta
         versionInputRef.current.value = ''
       }
     }
-  }, [file, onRefresh, fetchVersions])
+  }, [file, onRefresh, fetchVersions, t])
 
   const handleDownload = useCallback(() => {
     if (!file) return
@@ -406,13 +408,13 @@ export function FileDetailPanel({ file, onClose, onRefresh, onDelete }: FileDeta
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 border-b border-pp-border flex-shrink-0">
         <h3 className="text-sm font-semibold text-pp-fg truncate">
-          File Details
+          {t('fileDetailPanel.title')}
         </h3>
         <button
           type="button"
           onClick={onClose}
           className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-fg-muted hover:text-pp-fg hover:bg-pp-surface-2 rounded transition-colors"
-          aria-label="Close details panel"
+          aria-label={t('fileDetailPanel.close')}
         >
           <X size={16} />
         </button>
@@ -461,7 +463,7 @@ export function FileDetailPanel({ file, onClose, onRefresh, onDelete }: FileDeta
                 onClick={handleSaveName}
                 disabled={saving}
                 className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-success hover:bg-pp-success-soft rounded transition-colors"
-                aria-label="Save name"
+                aria-label={t('fileDetailPanel.saveName')}
               >
                 {saving ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
               </button>
@@ -472,7 +474,7 @@ export function FileDetailPanel({ file, onClose, onRefresh, onDelete }: FileDeta
                   setEditName(file.fileName)
                 }}
                 className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-fg-muted hover:bg-pp-surface-2 rounded transition-colors"
-                aria-label="Cancel rename"
+                aria-label={t('fileDetailPanel.cancelRename')}
               >
                 <X size={14} />
               </button>
@@ -490,7 +492,7 @@ export function FileDetailPanel({ file, onClose, onRefresh, onDelete }: FileDeta
                     setEditingName(true)
                   }}
                   className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-fg-muted opacity-100 md:opacity-0 md:group-hover:opacity-100 hover:text-pp-fg transition-all"
-                  aria-label="Rename file"
+                  aria-label={t('fileDetailPanel.renameFile')}
                 >
                   <Edit2 size={12} />
                 </button>
@@ -511,29 +513,29 @@ export function FileDetailPanel({ file, onClose, onRefresh, onDelete }: FileDeta
                   ? 'text-pp-warning bg-pp-warning-soft'
                   : 'text-pp-fg-muted hover:bg-pp-surface-2'
               }`}
-              title={file.isStarred ? 'Unstar' : 'Star'}
+              title={file.isStarred ? t('bulkActionsBar.unstar') : t('bulkActionsBar.star')}
             >
               <Star size={14} fill={file.isStarred ? 'currentColor' : 'none'} />
-              {file.isStarred ? 'Starred' : 'Star'}
+              {file.isStarred ? t('fileDetailPanel.starred') : t('bulkActionsBar.star')}
             </button>
             <button
               type="button"
               onClick={handleDownload}
               className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-2 py-1 text-xs text-pp-fg-muted hover:bg-pp-surface-2 rounded transition-colors"
-              title="Download"
+              title={t('fileDetailPanel.download')}
             >
               <Download size={14} />
-              Download
+              {t('fileDetailPanel.download')}
             </button>
             {onDelete && (
               <button
                 type="button"
                 onClick={() => onDelete(file)}
                 className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-2 py-1 text-xs text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
-                title="Delete"
+                title={t('bulkActionsBar.delete')}
               >
                 <Trash2 size={14} />
-                Delete
+                {t('bulkActionsBar.delete')}
               </button>
             )}
           </div>
@@ -542,39 +544,39 @@ export function FileDetailPanel({ file, onClose, onRefresh, onDelete }: FileDeta
         {/* Metadata */}
         <div className="px-4 py-3 space-y-2 border-b border-pp-border">
           <div className="flex items-center gap-2 text-xs">
-            <span className="text-pp-fg-muted w-20 flex-shrink-0">Type</span>
+            <span className="text-pp-fg-muted w-20 flex-shrink-0">{t('fileDetailPanel.type')}</span>
             <span className="text-pp-fg flex items-center gap-1">
               {getFileIcon(file.fileType, 12)}
-              {file.isFolder ? 'Folder' : getFileTypeLabel(file.fileType)}
+              {file.isFolder ? t('fileDetailPanel.folder') : getFileTypeLabel(file.fileType)}
             </span>
           </div>
           {!file.isFolder && (
             <div className="flex items-center gap-2 text-xs">
-              <span className="text-pp-fg-muted w-20 flex-shrink-0">Size</span>
+              <span className="text-pp-fg-muted w-20 flex-shrink-0">{t('fileDetailPanel.size')}</span>
               <span className="text-pp-fg">{formatSize(file.fileSize, formatting)}</span>
             </div>
           )}
           {file.versionNumber && file.versionNumber > 0 && (
             <div className="flex items-center gap-2 text-xs">
-              <span className="text-pp-fg-muted w-20 flex-shrink-0">Version</span>
-              <span className="text-pp-fg">v{file.versionNumber}</span>
+              <span className="text-pp-fg-muted w-20 flex-shrink-0">{t('fileDetailPanel.version')}</span>
+              <span className="text-pp-fg">{t('fileDetailPanel.versionCompact', { number: file.versionNumber })}</span>
             </div>
           )}
           <div className="flex items-center gap-2 text-xs">
-            <span className="text-pp-fg-muted w-20 flex-shrink-0">Uploaded by</span>
+            <span className="text-pp-fg-muted w-20 flex-shrink-0">{t('fileDetailPanel.uploadedBy')}</span>
             <span className="text-pp-fg">{file.uploadedByUser?.fullName || '-'}</span>
           </div>
           <div className="flex items-center gap-2 text-xs">
-            <span className="text-pp-fg-muted w-20 flex-shrink-0">Created</span>
+            <span className="text-pp-fg-muted w-20 flex-shrink-0">{t('fileDetailPanel.created')}</span>
             <span className="text-pp-fg">{formatDateTime(file.createdAt, formatting)}</span>
           </div>
           <div className="flex items-center gap-2 text-xs">
-            <span className="text-pp-fg-muted w-20 flex-shrink-0">Updated</span>
+            <span className="text-pp-fg-muted w-20 flex-shrink-0">{t('fileDetailPanel.updated')}</span>
             <span className="text-pp-fg">{formatDateTime(file.updatedAt, formatting)}</span>
           </div>
           {file.category && (
             <div className="flex items-center gap-2 text-xs">
-              <span className="text-pp-fg-muted w-20 flex-shrink-0">Category</span>
+              <span className="text-pp-fg-muted w-20 flex-shrink-0">{t('fileDetailPanel.category')}</span>
               <span className="px-1.5 py-0.5 bg-pp-surface-2 text-pp-fg-soft rounded text-xs">
                 {file.category}
               </span>
@@ -586,7 +588,7 @@ export function FileDetailPanel({ file, onClose, onRefresh, onDelete }: FileDeta
         {!file.isFolder && (
           <div className="px-4 py-3 border-b border-pp-border">
             <div className="flex items-center justify-between mb-1.5">
-              <span className="text-xs font-medium text-pp-fg-muted">Description</span>
+              <span className="text-xs font-medium text-pp-fg-muted">{t('fileDetailPanel.description')}</span>
               {!editingDescription && (
                 <button
                   type="button"
@@ -595,7 +597,7 @@ export function FileDetailPanel({ file, onClose, onRefresh, onDelete }: FileDeta
                     setEditingDescription(true)
                   }}
                   className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-0.5 text-pp-fg-muted hover:text-pp-fg transition-colors"
-                  aria-label="Edit description"
+                  aria-label={t('fileDetailPanel.editDescription')}
                 >
                   <Edit2 size={11} />
                 </button>
@@ -608,7 +610,7 @@ export function FileDetailPanel({ file, onClose, onRefresh, onDelete }: FileDeta
                   onChange={(e) => setEditDescription(e.target.value)}
                   rows={3}
                   className="w-full text-xs text-pp-fg bg-pp-surface border border-pp-border-strong rounded px-2 py-1.5 placeholder:text-pp-fg-muted focus:outline-none focus:ring-1 focus:ring-pp-ring resize-none"
-                  placeholder="Add a description..."
+                  placeholder={t('fileDetailPanel.descriptionPlaceholder')}
                   disabled={saving}
                 />
                 <div className="flex items-center gap-1 justify-end">
@@ -620,7 +622,7 @@ export function FileDetailPanel({ file, onClose, onRefresh, onDelete }: FileDeta
                     }}
                     className="min-h-[44px] xl:min-h-0 px-2 py-0.5 text-xs text-pp-fg-soft hover:bg-pp-surface-2 rounded transition-colors"
                   >
-                    Cancel
+                    {t('collectionSidebar.cancel')}
                   </button>
                   <button
                     type="button"
@@ -629,13 +631,13 @@ export function FileDetailPanel({ file, onClose, onRefresh, onDelete }: FileDeta
                     className="min-h-[44px] xl:min-h-0 px-2 py-0.5 text-xs text-pp-primary-fg bg-pp-primary hover:bg-pp-primary-hover rounded transition-colors disabled:opacity-50 flex items-center gap-1"
                   >
                     {saving && <Loader2 size={10} className="animate-spin" />}
-                    Save
+                    {t('fileDetailPanel.save')}
                   </button>
                 </div>
               </div>
             ) : (
               <p className="text-xs text-pp-fg-soft">
-                {file.description || <span className="text-pp-fg-muted italic">No description</span>}
+                {file.description || <span className="text-pp-fg-muted italic">{t('fileDetailPanel.noDescription')}</span>}
               </p>
             )}
           </div>
@@ -646,7 +648,7 @@ export function FileDetailPanel({ file, onClose, onRefresh, onDelete }: FileDeta
           <div className="px-4 py-3 border-b border-pp-border">
             <div className="flex items-center gap-1.5 mb-1.5">
               <Tag size={12} className="text-pp-fg-muted" />
-              <span className="text-xs font-medium text-pp-fg-muted">Tags</span>
+              <span className="text-xs font-medium text-pp-fg-muted">{t('bulkActionsBar.tags')}</span>
             </div>
             <FileTagInput
               tags={file.tags || []}
@@ -665,7 +667,7 @@ export function FileDetailPanel({ file, onClose, onRefresh, onDelete }: FileDeta
             >
               <div className="flex items-center gap-1.5">
                 <History size={12} />
-                Version History
+                {t('fileDetailPanel.versionHistory')}
               </div>
               {versionsExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} className="rtl:-scale-x-100" />}
             </button>
@@ -683,7 +685,7 @@ export function FileDetailPanel({ file, onClose, onRefresh, onDelete }: FileDeta
                   ) : (
                     <Upload size={12} />
                   )}
-                  {uploadingVersion ? 'Uploading...' : 'Upload New Version'}
+                  {uploadingVersion ? t('fileDetailPanel.uploading') : t('fileDetailPanel.uploadVersion')}
                 </button>
                 <input
                   ref={versionInputRef}
@@ -697,20 +699,20 @@ export function FileDetailPanel({ file, onClose, onRefresh, onDelete }: FileDeta
                     <Loader2 size={16} className="animate-spin text-pp-fg-muted" />
                   </div>
                 ) : versions.length === 0 ? (
-                  <p className="text-xs text-pp-fg-muted text-center py-2">No version history</p>
+                  <p className="text-xs text-pp-fg-muted text-center py-2">{t('fileDetailPanel.noVersions')}</p>
                 ) : (
                   <div className="space-y-1.5 max-h-40 overflow-y-auto">
                     {versions.map((v) => (
                       <div key={v.id} className="flex items-start gap-2 text-xs p-1.5 rounded hover:bg-pp-surface-2">
                         <div className="w-5 h-5 rounded-full bg-pp-surface-2 flex items-center justify-center flex-shrink-0 mt-0.5">
-                          <span className="text-[10px] font-medium text-pp-fg-soft">v{v.versionNumber}</span>
+                          <span className="text-[10px] font-medium text-pp-fg-soft">{t('fileDetailPanel.versionCompact', { number: v.versionNumber })}</span>
                         </div>
                         <div className="flex-1 min-w-0">
                           <p className="text-pp-fg">
-                            {v.changeDescription || `Version ${v.versionNumber}`}
+                            {v.changeDescription || t('fileDetailPanel.versionNumber', { number: v.versionNumber })}
                           </p>
                           <p className="text-pp-fg-muted">
-                            {v.uploadedByUser?.fullName || 'Unknown'} &middot; {formatDate(v.createdAt, formatting)}
+                            {v.uploadedByUser?.fullName || t('fileDetailPanel.unknown')} &middot; {formatDate(v.createdAt, formatting)}
                             {v.fileSize ? ` · ${formatSize(v.fileSize, formatting)}` : ''}
                           </p>
                         </div>
@@ -733,7 +735,7 @@ export function FileDetailPanel({ file, onClose, onRefresh, onDelete }: FileDeta
             >
               <div className="flex items-center gap-1.5">
                 <Shield size={12} />
-                Activity Log
+                {t('fileDetailPanel.activityLog')}
               </div>
               {auditExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} className="rtl:-scale-x-100" />}
             </button>
@@ -744,7 +746,7 @@ export function FileDetailPanel({ file, onClose, onRefresh, onDelete }: FileDeta
                     <Loader2 size={16} className="animate-spin text-pp-fg-muted" />
                   </div>
                 ) : auditLogs.length === 0 ? (
-                  <p className="text-xs text-pp-fg-muted text-center py-2">No activity recorded</p>
+                  <p className="text-xs text-pp-fg-muted text-center py-2">{t('fileDetailPanel.noActivity')}</p>
                 ) : (
                   <div className="space-y-1.5 max-h-40 overflow-y-auto">
                     {auditLogs.map((log) => (
@@ -754,7 +756,7 @@ export function FileDetailPanel({ file, onClose, onRefresh, onDelete }: FileDeta
                           <p className="text-pp-fg">
                             <span className="font-medium">{getAuditActionLabel(log.action)}</span>
                             {log.user && (
-                              <span className="text-pp-fg-muted"> by {log.user.fullName}</span>
+                              <span className="text-pp-fg-muted">{' '}{t('fileDetailPanel.activityBy', { name: log.user.fullName })}</span>
                             )}
                           </p>
                           <p className="text-pp-fg-muted">

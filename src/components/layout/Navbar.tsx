@@ -1,5 +1,6 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import { useState, useEffect, useRef, useCallback } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
@@ -44,6 +45,7 @@ interface NavbarProps {
 }
 
 export function Navbar({ tenantName, userEmail, appVersion, companySlug }: NavbarProps) {
+  const t = useTranslations('layout')
   const pathname = usePathname()
   const { data: session } = useSession()
   const company = useCompanyOptional()
@@ -73,7 +75,7 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
   const isCompact = !isDesktop
 
   const businessType = company?.businessType || session?.user?.businessType
-  const t = getTerms(businessType)
+  const terms = getTerms(businessType)
   const basePath = `/c/${companySlug}`
 
   const currentModule = getModuleFromPathname(pathname, businessType)
@@ -156,8 +158,8 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
 
   // Module tab label overrides based on business type
   const moduleTabLabelOverrides: Record<string, string> = {
-    stock: t.stockModule,
-    selling: t.sellingModule,
+    stock: terms.stockModule,
+    selling: terms.sellingModule,
   }
 
   const userRole = session?.user?.role
@@ -191,7 +193,7 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
   }).filter((tab): tab is ModuleTab & { label: string } => tab !== null)
 
   // Current module label for the navbar
-  const currentModuleLabel = visibleTabs.find(t => t.key === currentModule)?.label || 'Dashboard'
+  const currentModuleLabel = visibleTabs.find(t => t.key === currentModule)?.label || t('navbar.dashboard')
 
   // Mobile menu items
   interface MobileMenuItemBase {
@@ -213,13 +215,13 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
   type MobileMenuItem = MobileMenuItemWithHref | MobileMenuItemWithOnClick
 
   const mobileMenuItems: MobileMenuItem[] = [
-    { label: 'Dashboard', href: `${basePath}/dashboard`, icon: Home },
-    { label: 'Staff Chat', onClick: () => chatStore.toggleWidget(), icon: MessageCircle },
-    { label: 'Settings', href: `${basePath}/settings`, icon: Settings },
-    { label: 'Activity Log', href: `${basePath}/activity-log`, icon: User },
-    { label: 'Report Bug', onClick: () => setBugReportOpen(true), icon: Bug },
-    { label: 'Help', onClick: () => setHelpMenuOpen(true), icon: HelpCircle },
-    { label: 'Logout', onClick: async () => {
+    { label: t('navbar.dashboard'), href: `${basePath}/dashboard`, icon: Home },
+    { label: t('navbar.staffChat'), onClick: () => chatStore.toggleWidget(), icon: MessageCircle },
+    { label: t('navbar.settings'), href: `${basePath}/settings`, icon: Settings },
+    { label: t('navbar.activity'), href: `${basePath}/activity-log`, icon: User },
+    { label: t('navbar.reportBug'), onClick: () => setBugReportOpen(true), icon: Bug },
+    { label: t('navbar.help'), onClick: () => setHelpMenuOpen(true), icon: HelpCircle },
+    { label: t('navbar.logout'), onClick: async () => {
       broadcastAuthEvent('logout', 'company')
       await signOut({ redirect: false })
       window.location.href = `${basePath}/login?logout=true`
@@ -244,7 +246,7 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
           style={{ color: 'var(--navbar-text-muted)' }}
           onMouseEnter={e => e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.1)'}
           onMouseLeave={e => e.currentTarget.style.backgroundColor = 'transparent'}
-          aria-label="Toggle sidebar"
+          aria-label={t('navbar.toggle')}
         >
           <Menu size={18} />
         </button>
@@ -258,7 +260,7 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
             style={{ color: 'var(--navbar-text-muted)' }}
             onMouseEnter={e => e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.1)'}
             onMouseLeave={e => e.currentTarget.style.backgroundColor = 'transparent'}
-            aria-label="Open app switcher"
+            aria-label={t('navbar.switcher')}
           >
             <Grid3X3 size={18} />
           </button>
@@ -293,7 +295,7 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
         </div>
 
         {/* Logo */}
-        <Link href={`${basePath}/dashboard`} className="shrink-0" aria-label="PosPay dashboard">
+        <Link href={`${basePath}/dashboard`} className="shrink-0" aria-label={t('navbar.dashboardAlt')}>
           <Logo variant="icon" size={28} onDark />
         </Link>
 
@@ -328,7 +330,7 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
               <input
                 ref={searchInputRef}
                 type="text"
-                placeholder="Search..."
+                placeholder={t('navbar.searchPlaceholder')}
                 className="w-full pl-10 pr-10 py-2 text-sm bg-white/10 border border-white/20 rounded text-white placeholder-white/50 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
                 onBlur={() => setSearchExpanded(false)}
               />
@@ -357,7 +359,7 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
                 style={{ color: 'var(--navbar-text-muted)' }}
                 onMouseEnter={e => e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.1)'}
                 onMouseLeave={e => e.currentTarget.style.backgroundColor = 'transparent'}
-                aria-label="Search"
+                aria-label={t('navbar.search')}
               >
                 <Search size={18} />
               </button>
@@ -378,7 +380,7 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
           style={{ color: 'var(--navbar-text-muted)' }}
           onMouseEnter={e => e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.1)'}
           onMouseLeave={e => e.currentTarget.style.backgroundColor = 'transparent'}
-          title="Staff Chat"
+          title={t('navbar.staffChat')}
         >
           <MessageCircle size={18} />
           {chatStore.totalUnreadCount > 0 && (
@@ -406,7 +408,7 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
           style={{ color: 'var(--navbar-text-muted)' }}
           onMouseEnter={e => e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.1)'}
           onMouseLeave={e => e.currentTarget.style.backgroundColor = 'transparent'}
-          title="Report a bug (Ctrl+Shift+B)"
+          title={t('navbar.reportShortcut', { shortcut: 'Ctrl+Shift+B' })}
         >
           <Bug size={16} />
         </button>
@@ -427,9 +429,9 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
           {helpMenuOpen && (
             <div className="absolute right-0 top-full mt-1 w-56 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded shadow-lg z-50 py-1 animate-dropdown">
               <div className="px-3 py-2 border-b border-gray-100 dark:border-gray-700">
-                <p className="text-xs font-medium text-gray-500 dark:text-gray-400">PosPay System</p>
+                <p className="text-xs font-medium text-gray-500 dark:text-gray-400">{t('navbar.system')}</p>
                 {appVersion && (
-                  <p className="text-xs text-gray-400 dark:text-gray-500">Version {appVersion}</p>
+                  <p className="text-xs text-gray-400 dark:text-gray-500">{t('navbar.version', { version: appVersion })}</p>
                 )}
               </div>
               <button
@@ -441,7 +443,7 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
                 className="w-full flex items-center gap-2 px-3 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
               >
                 <Keyboard size={14} className="text-gray-400" />
-                Search
+                {t('navbar.search')}
                 <span className="ml-auto text-xs text-gray-400 font-mono">Ctrl+K</span>
               </button>
             </div>
@@ -504,7 +506,7 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
                   className="flex items-center gap-2 px-3 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
                 >
                   <Settings size={14} className="text-gray-400" />
-                  Settings
+                  {t('navbar.settings')}
                 </Link>
                 <Link
                   href={`${basePath}/activity-log`}
@@ -512,7 +514,7 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
                   className="flex items-center gap-2 px-3 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
                 >
                   <User size={14} className="text-gray-400" />
-                  Activity Log
+                  {t('navbar.activity')}
                 </Link>
               </div>
               {/* Logout */}
@@ -528,7 +530,7 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
                   className="w-full flex items-center gap-2 px-3 py-2 text-sm text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
                 >
                   <LogOut size={14} />
-                  Logout
+                  {t('navbar.logout')}
                 </button>
               </div>
             </div>
@@ -588,7 +590,7 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
 
                 {/* App Switcher grid for mobile */}
                 <div className="px-3 py-2 border-b border-gray-100 dark:border-gray-700">
-                  <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Modules</p>
+                  <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">{t('navbar.modules')}</p>
                   <div className="grid grid-cols-4 gap-1">
                     {visibleTabs.slice(0, 8).map((tab) => {
                       const isActive = currentModule === tab.key
@@ -617,7 +619,7 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
                 <div className="px-3 py-2 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <ConnectionDot />
-                    <span className="text-xs text-gray-600 dark:text-gray-300">Connection</span>
+                    <span className="text-xs text-gray-600 dark:text-gray-300">{t('navbar.connection')}</span>
                   </div>
                   <div>
                     <ThemeToggle onThemeChange={handleThemeChange} />
@@ -675,7 +677,7 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
                 {/* App version */}
                 {appVersion && (
                   <div className="px-3 py-2 border-t border-gray-100 dark:border-gray-700">
-                    <p className="text-xs text-gray-500 dark:text-gray-400">Version {appVersion}</p>
+                    <p className="text-xs text-gray-500 dark:text-gray-400">{t('navbar.version', { version: appVersion })}</p>
                   </div>
                 )}
               </div>

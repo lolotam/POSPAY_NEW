@@ -1,5 +1,6 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import { Users, Plus, Trash2, SkipForward } from 'lucide-react'
 import type { SetupWizardData } from '@/lib/setup/create-seed-data'
 import { useStepSuggestions } from './useStepSuggestions'
@@ -16,31 +17,32 @@ interface StepInviteTeamProps {
   onBack: () => void
 }
 
-function getRolesForBusinessType(businessType: string) {
+function getRolesForBusinessType(businessType: string, t: ReturnType<typeof useTranslations<'onboarding'>>) {
   switch (businessType) {
     case 'restaurant':
       return [
-        { value: 'manager', label: 'Manager' },
-        { value: 'cashier', label: 'Cashier' },
-        { value: 'chef', label: 'Chef' },
-        { value: 'waiter', label: 'Waiter' },
+        { value: 'manager', label: t('stepInviteTeam.manager') },
+        { value: 'cashier', label: t('stepInviteTeam.cashier') },
+        { value: 'chef', label: t('stepInviteTeam.chef') },
+        { value: 'waiter', label: t('stepInviteTeam.waiter') },
       ]
     case 'auto_service':
       return [
-        { value: 'manager', label: 'Manager' },
-        { value: 'cashier', label: 'Cashier' },
-        { value: 'technician', label: 'Technician' },
+        { value: 'manager', label: t('stepInviteTeam.manager') },
+        { value: 'cashier', label: t('stepInviteTeam.cashier') },
+        { value: 'technician', label: t('stepInviteTeam.technician') },
       ]
     default:
       return [
-        { value: 'manager', label: 'Manager' },
-        { value: 'cashier', label: 'Cashier' },
+        { value: 'manager', label: t('stepInviteTeam.manager') },
+        { value: 'cashier', label: t('stepInviteTeam.cashier') },
       ]
   }
 }
 
 export function StepInviteTeam({ data, businessType, companySlug, onChange, onNext, onBack }: StepInviteTeamProps) {
-  const roles = getRolesForBusinessType(businessType)
+  const t = useTranslations('onboarding')
+  const roles = getRolesForBusinessType(businessType, t)
   const invites = data.teamInvites || []
 
   const { suggestions, loading } = useStepSuggestions<{ suggestedRoles: string[]; tip: string }>({
@@ -73,10 +75,10 @@ export function StepInviteTeam({ data, businessType, companySlug, onChange, onNe
       <div className="mb-6">
         <h2 className="text-xl font-bold text-pp-fg flex items-center gap-2">
           <Users size={24} className="text-pp-primary" />
-          Invite Your Team
+          {t('stepInviteTeam.title')}
         </h2>
         <p className="text-pp-fg-muted mt-1">
-          Add team members to get started together. You can always invite more later.
+          {t('stepInviteTeam.description')}
         </p>
       </div>
 
@@ -97,7 +99,7 @@ export function StepInviteTeam({ data, businessType, companySlug, onChange, onNe
               <select
                 value={invite.role}
                 onChange={(e) => updateInvite(index, 'role', e.target.value)}
-                aria-label="Role"
+                aria-label={t('stepInviteTeam.role')}
                 className="flex-1 sm:flex-none min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border-strong rounded bg-pp-surface text-[16px] md:text-sm text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring"
               >
                 {roles.map((role) => (
@@ -111,7 +113,7 @@ export function StepInviteTeam({ data, businessType, companySlug, onChange, onNe
                 variant="ghost"
                 size="icon"
                 onClick={() => removeInvite(index)}
-                aria-label="Remove team member"
+                aria-label={t('stepInviteTeam.remove')}
                 className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 text-pp-fg-muted hover:text-pp-danger shrink-0"
               >
                 <Trash2 size={18} />
@@ -128,15 +130,15 @@ export function StepInviteTeam({ data, businessType, companySlug, onChange, onNe
             className="w-full h-auto min-h-[44px] xl:min-h-0 py-2.5 gap-2 border-dashed text-pp-fg-soft hover:border-pp-primary hover:text-pp-primary"
           >
             <Plus size={18} />
-            Add team member
+            {t('stepInviteTeam.add')}
           </Button>
         )}
 
         {invites.length === 0 && (
           <div className="text-center py-8 text-pp-fg-muted">
             <Users size={40} className="mx-auto mb-3 opacity-30" />
-            <p className="text-sm">No team members added yet.</p>
-            <p className="text-xs mt-1">You can skip this step and invite people later.</p>
+            <p className="text-sm">{t('stepInviteTeam.empty')}</p>
+            <p className="text-xs mt-1">{t('stepInviteTeam.emptyHint')}</p>
           </div>
         )}
       </div>
@@ -148,7 +150,7 @@ export function StepInviteTeam({ data, businessType, companySlug, onChange, onNe
           onClick={onBack}
           className="h-auto min-h-[44px] xl:min-h-0 px-6 py-2.5 font-medium"
         >
-          Back
+          {t('wizard.back')}
         </Button>
         <div className="flex flex-wrap gap-3">
           {!hasValidInvites && (
@@ -159,7 +161,7 @@ export function StepInviteTeam({ data, businessType, companySlug, onChange, onNe
               className="h-auto min-h-[44px] xl:min-h-0 px-6 py-2.5 gap-2 font-medium"
             >
               <SkipForward size={18} className="rtl:-scale-x-100" />
-              Skip
+              {t('stepInviteTeam.skip')}
             </Button>
           )}
           <Button
@@ -167,7 +169,7 @@ export function StepInviteTeam({ data, businessType, companySlug, onChange, onNe
             onClick={onNext}
             className="h-auto min-h-[44px] xl:min-h-0 px-6 py-2.5 font-medium"
           >
-            {hasValidInvites ? 'Complete Setup' : 'Skip & Complete'}
+            {hasValidInvites ? t('stepInviteTeam.complete') : t('stepInviteTeam.skipAndComplete')}
           </Button>
         </div>
       </div>

@@ -1524,7 +1524,7 @@ export default function PurchaseDetailPage() {
                       className="flex items-center gap-1.5 text-xs text-pp-accent"
                     >
                       <CreditCard size={12} />
-                      <bdi dir="ltr">{je.entryNumber}</bdi> (JE)
+                      <bdi dir="ltr">{je.entryNumber}</bdi> {t('purchaseDetailPage.journalEntryMarker')}
                     </div>
                   ))}
                 </div>

@@ -1,5 +1,6 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import { useState, useRef } from 'react'
 import { Modal } from '@/components/ui/modal'
 import { Button } from '@ui-sdk/react/button'
@@ -14,6 +15,7 @@ interface ContactModalProps {
 }
 
 export function ContactModal({ isOpen, onClose }: ContactModalProps) {
+  const t = useTranslations('common')
   const [form, setForm] = useState({ name: '', email: '', phone: '', message: '' })
   const [sending, setSending] = useState(false)
   const [sent, setSent] = useState(false)
@@ -28,9 +30,9 @@ export function ContactModal({ isOpen, onClose }: ContactModalProps) {
     setSending(true)
 
     // MVP: open mailto link
-    const subject = encodeURIComponent('Enterprise Plan Inquiry')
+    const subject = encodeURIComponent(t('contactModal.emailSubject'))
     const body = encodeURIComponent(
-      `Name: ${form.name}\nEmail: ${form.email}\nPhone: ${form.phone}\n\n${form.message}`
+      t('contactModal.emailBody', { name: form.name, email: form.email, phone: form.phone, message: form.message })
     )
     window.open(`mailto:${CONTACT_EMAILS.hello}?subject=${subject}&body=${body}`, '_blank')
 
@@ -54,11 +56,11 @@ export function ContactModal({ isOpen, onClose }: ContactModalProps) {
   }
 
   return (
-    <Modal isOpen={isOpen} onClose={handleClose} title="Let's Talk" size="md" closeOnBackdrop>
+    <Modal isOpen={isOpen} onClose={handleClose} title={t('contactModal.title')} size="md" closeOnBackdrop>
       <div className="space-y-6">
         {/* Subtitle */}
         <p className="text-pp-fg-muted">
-          Get in touch to discuss Enterprise solutions tailored for your business.
+          {t('contactModal.intro')}
         </p>
 
         {/* Contact Options: shown only when a phone number is configured */}
@@ -72,7 +74,7 @@ export function ContactModal({ isOpen, onClose }: ContactModalProps) {
                 <Phone className="w-5 h-5 text-pp-primary" />
               </div>
               <div>
-                <p className="text-sm font-medium text-pp-fg">Call Us</p>
+                <p className="text-sm font-medium text-pp-fg">{t('contactModal.callUs')}</p>
                 <p className="text-xs text-pp-fg-muted">{CONTACT_PHONE}</p>
               </div>
             </Button>
@@ -87,7 +89,7 @@ export function ContactModal({ isOpen, onClose }: ContactModalProps) {
                 </div>
                 <div>
                   <p className="text-sm font-medium text-pp-fg">WhatsApp</p>
-                  <p className="text-xs text-pp-fg-muted">Chat with us</p>
+                  <p className="text-xs text-pp-fg-muted">{t('contactModal.chat')}</p>
                 </div>
               </Button>
             )}
@@ -101,7 +103,7 @@ export function ContactModal({ isOpen, onClose }: ContactModalProps) {
           </div>
           <div className="relative flex justify-center">
             <span className="bg-pp-surface px-3 text-xs text-pp-fg-muted uppercase tracking-wider">
-              Or send us a message
+              {t('contactModal.messagePrompt')}
             </span>
           </div>
         </div>
@@ -112,7 +114,7 @@ export function ContactModal({ isOpen, onClose }: ContactModalProps) {
             <Input
               type="text"
               name="name"
-              placeholder="Your name"
+              placeholder={t('contactModal.name')}
               required
               value={form.name}
               onChange={handleChange}
@@ -123,7 +125,7 @@ export function ContactModal({ isOpen, onClose }: ContactModalProps) {
             <Input
               type="email"
               name="email"
-              placeholder="Email address"
+              placeholder={t('contactModal.email')}
               required
               value={form.email}
               onChange={handleChange}
@@ -134,7 +136,7 @@ export function ContactModal({ isOpen, onClose }: ContactModalProps) {
             <Input
               type="tel"
               name="phone"
-              placeholder="Phone number"
+              placeholder={t('contactModal.phone')}
               value={form.phone}
               onChange={handleChange}
               className="w-full h-auto px-3 py-2 text-sm rounded-pp-sm border border-pp-border bg-pp-surface text-pp-fg placeholder-pp-fg-muted focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-transparent"
@@ -143,7 +145,7 @@ export function ContactModal({ isOpen, onClose }: ContactModalProps) {
           <div>
             <Textarea
               name="message"
-              placeholder="Tell us about your business needs..."
+              placeholder={t('contactModal.message')}
               rows={3}
               required
               value={form.message}
@@ -157,16 +159,16 @@ export function ContactModal({ isOpen, onClose }: ContactModalProps) {
             className="w-full h-auto flex items-center justify-center gap-2 px-4 py-2.5 border-0 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded-pp-sm hover:bg-pp-primary-hover disabled:opacity-50 transition-colors"
           >
             {sent ? (
-              'Message sent!'
+              t('contactModal.sent')
             ) : sending ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin" />
-                Sending...
+                {t('contactModal.sending')}
               </>
             ) : (
               <>
                 <Send className="w-4 h-4" />
-                Send Message
+                {t('contactModal.send')}
               </>
             )}
           </Button>

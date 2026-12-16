@@ -755,5 +755,8 @@
     "processing": "Processing...",
     "receiveItems": "{count, plural, one {Receive {countText} Item} other {Receive {countText} Items}}",
     "overallNotesPlaceholder": "Add notes about this delivery..."
+  },
+  "purchaseDetailPage": {
+    "journalEntryMarker": "(JE)"
   }
 }

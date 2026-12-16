@@ -1,5 +1,6 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
 import { useState, useEffect, useMemo } from 'react'
 import { Loader2, AlertCircle, Download } from 'lucide-react'
 
@@ -24,6 +25,7 @@ function getColumnLabel(index: number): string {
 }
 
 export default function TextViewer({ contentUrl, fileName, fileType, mode: modeProp }: TextViewerProps) {
+  const t = useTranslations('ui')
   const [content, setContent] = useState<string>('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -39,11 +41,11 @@ export default function TextViewer({ contentUrl, fileName, fileType, mode: modeP
       setError(null)
       try {
         const res = await fetch(contentUrl)
-        if (!res.ok) throw new Error(`Failed to load file (${res.status})`)
+        if (!res.ok) throw new Error(t('docxViewer.loadStatus', { status: res.status }))
         const text = await res.text()
         if (!cancelled) setContent(text)
       } catch (err) {
-        if (!cancelled) setError(err instanceof Error ? err.message : 'Failed to load file')
+        if (!cancelled) setError(err instanceof Error ? err.message : t('textViewer.loadFailed'))
       } finally {
         if (!cancelled) setLoading(false)
       }
@@ -51,7 +53,7 @@ export default function TextViewer({ contentUrl, fileName, fileType, mode: modeP
 
     loadFile()
     return () => { cancelled = true }
-  }, [contentUrl])
+  }, [contentUrl, t])
 
   // Parse CSV into rows
   const csvData = useMemo(() => {
@@ -103,7 +105,7 @@ export default function TextViewer({ contentUrl, fileName, fileType, mode: modeP
     return (
       <div className="flex flex-col items-center justify-center text-pp-fg p-8">
         <Loader2 size={32} className="animate-spin mb-3" />
-        <p className="text-sm text-pp-fg-muted">Loading {mode === 'csv' ? 'spreadsheet' : 'text file'}...</p>
+        <p className="text-sm text-pp-fg-muted">{mode === 'csv' ? t('excelViewer.loadingSpreadsheet') : t('textViewer.loadingText')}</p>
       </div>
     )
   }
@@ -112,7 +114,7 @@ export default function TextViewer({ contentUrl, fileName, fileType, mode: modeP
     return (
       <div className="flex flex-col items-center justify-center text-pp-fg p-8">
         <AlertCircle size={48} className="text-pp-danger mb-4" />
-        <p className="text-lg mb-2">Failed to load file</p>
+        <p className="text-lg mb-2">{t('textViewer.loadFailed')}</p>
         <p className="text-sm text-pp-fg-muted mb-4">{error}</p>
         <a
           href={contentUrl}
@@ -120,7 +122,7 @@ export default function TextViewer({ contentUrl, fileName, fileType, mode: modeP
           className="min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover rounded transition flex items-center gap-2"
         >
           <Download size={16} />
-          Download Instead
+          {t('textViewer.download')}
         </a>
       </div>
     )
@@ -134,7 +136,7 @@ export default function TextViewer({ contentUrl, fileName, fileType, mode: modeP
       <div className="w-full max-w-6xl mx-auto p-4">
         {csvData.truncated && (
           <div className="mb-2 px-3 py-1.5 bg-pp-warning-soft text-pp-warning text-xs rounded">
-            Showing first {MAX_CSV_ROWS.toLocaleString()} of {csvData.totalLines.toLocaleString()} rows
+            {t('excelViewer.truncatedRows', { shown: MAX_CSV_ROWS.toLocaleString(), total: csvData.totalLines.toLocaleString() })}
           </div>
         )}
         <div className="bg-pp-surface border border-pp-border rounded shadow-pp-md overflow-auto" style={{ maxHeight: 'calc(100dvh - 10rem)' }}>
@@ -177,7 +179,7 @@ export default function TextViewer({ contentUrl, fileName, fileType, mode: modeP
       <div className="w-full max-w-5xl mx-auto p-4">
         {textLines.truncated && (
           <div className="mb-2 px-3 py-1.5 bg-pp-warning-soft text-pp-warning text-xs rounded">
-            Showing first {MAX_LINES.toLocaleString()} of {textLines.totalLines.toLocaleString()} lines
+            {t('textViewer.truncatedLines', { shown: MAX_LINES.toLocaleString(), total: textLines.totalLines.toLocaleString() })}
           </div>
         )}
         <div className="bg-pp-surface border border-pp-border rounded shadow-pp-md overflow-auto" style={{ maxHeight: 'calc(100dvh - 10rem)' }}>

@@ -45,7 +45,7 @@ function formatFileSize(bytes: number | null) {
 }
 
 export function DocumentAttachments({ entityType: _entityType, entityId: _entityId, apiBasePath, permission = true, onCountChange }: DocumentAttachmentsProps) {
-  const t = useTranslations('ui.attachments')
+  const t = useTranslations('ui')
   const [attachments, setAttachments] = useState<Attachment[]>([])
   const [loading, setLoading] = useState(true)
   const [uploading, setUploading] = useState(false)
@@ -85,30 +85,30 @@ export function DocumentAttachments({ entityType: _entityType, entityId: _entity
 
       if (!res.ok) {
         const err = await res.json()
-        throw new Error(err.error || 'Upload failed')
+        throw new Error(err.error || t('attachments.uploadFailed'))
       }
 
-      toast.success(t('uploaded'))
+      toast.success(t('attachments.uploaded'))
       fetchAttachments()
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : t('uploadFailed'))
+      toast.error(e instanceof Error ? e.message : t('attachments.uploadFailed'))
     } finally {
       setUploading(false)
     }
   }
 
   async function handleDelete(attachmentId: string) {
-    if (!confirm(t('deleteConfirm'))) return
+    if (!confirm(t('attachments.deleteConfirm'))) return
     setDeleting(attachmentId)
     try {
       const res = await fetch(`${apiBasePath}?attachmentId=${attachmentId}`, {
         method: 'DELETE',
       })
       if (!res.ok) throw new Error('Failed')
-      toast.success(t('deleted'))
+      toast.success(t('attachments.deleted'))
       fetchAttachments()
     } catch {
-      toast.error(t('deleteFailed'))
+      toast.error(t('attachments.deleteFailed'))
     } finally {
       setDeleting(null)
     }
@@ -133,7 +133,7 @@ export function DocumentAttachments({ entityType: _entityType, entityId: _entity
         <div className="flex items-center gap-2 min-w-0">
           <Paperclip className="h-4 w-4 text-pp-fg-muted flex-shrink-0" />
           <h3 className="text-sm font-medium text-pp-fg truncate">
-            {t('titleWithCount', { count: attachments.length })}
+            {t('attachments.titleWithCount', { count: attachments.length })}
           </h3>
         </div>
         {permission && (
@@ -145,7 +145,7 @@ export function DocumentAttachments({ entityType: _entityType, entityId: _entity
               className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50"
             >
               {uploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
-              {t('upload')}
+              {t('attachments.upload')}
             </Button>
             <input
               ref={fileInputRef}
@@ -169,7 +169,7 @@ export function DocumentAttachments({ entityType: _entityType, entityId: _entity
           }`}
         >
           <p className="text-xs text-pp-fg-muted">
-            {uploading ? t('uploading') : t('dropHere')}
+            {uploading ? t('attachments.uploading') : t('attachments.dropHere')}
           </p>
         </div>
       )}
@@ -181,7 +181,7 @@ export function DocumentAttachments({ entityType: _entityType, entityId: _entity
             <Loader2 className="h-4 w-4 animate-spin mx-auto" />
           </div>
         ) : attachments.length === 0 ? (
-          <p className="text-center py-4 text-sm text-pp-fg-muted">{t('empty')}</p>
+          <p className="text-center py-4 text-sm text-pp-fg-muted">{t('attachments.empty')}</p>
         ) : (
           <div className="space-y-2">
             {attachments.map(att => (
@@ -200,7 +200,7 @@ export function DocumentAttachments({ entityType: _entityType, entityId: _entity
                     <div className="flex flex-wrap items-center gap-2 text-xs text-pp-fg-muted">
                       <span>{formatFileSize(att.fileSize)}</span>
                       <span>{formatDate(att.createdAt)}</span>
-                      {att.uploadedByUser?.fullName && <span>by {att.uploadedByUser.fullName}</span>}
+                      {att.uploadedByUser?.fullName && <span>{t('documentAttachments.uploadedBy', { name: att.uploadedByUser.fullName })}</span>}
                     </div>
                   </div>
                 </div>
