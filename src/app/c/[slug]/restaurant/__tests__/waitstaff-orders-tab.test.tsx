@@ -98,3 +98,12 @@ describe('the tab of the orders of the waiter', () => {
     expect(await screen.findByText('Open')).toBeInTheDocument()
   })
 })
+
+it('counts assigned tables across the manager view, excluding unassigned seats', async () => {
+  global.fetch = jest.fn(async (url: string) => ({ ok:true, json:async () =>
+    url.includes('restaurant-tables') ? ['user-1','user-2',null].map((serverId,i) => ({
+      id:String(i), name:'Table '+i, capacity:4, status:'available', serverId,
+    })) : [] })) as unknown as typeof fetch
+  renderWaitstaff('en')
+  expect(await screen.findByText(/2 assigned tables/)).toBeInTheDocument()
+})

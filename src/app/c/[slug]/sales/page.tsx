@@ -136,6 +136,7 @@ function dueOf(sale: Sale): number {
  * collected.
  */
 function hasBalanceDue(sale: Sale, currency: string): boolean {
+  if (sale.status === 'void') return false
   return sale.balanceDue !== undefined
     ? compareMoney(sale.balanceDue, '0', currency) > 0
     : dueOf(sale) > 0

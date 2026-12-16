@@ -356,12 +356,14 @@ export function buildThemeBootScript(config: {
 
     // The app's language and direction before the first paint. The landing
     // site and the design-system preview set their own; every other page
-    // reads the pp_locale cookie, the default language when it is missing.
+    // prefers the cookie, then the language resolved by the server.
     var isDesignSystem = pathname === '/design-system' || pathname.indexOf('/design-system/') === 0;
     var isLanding = isLandingHost || (isLandingPath(pathname) && !isTenant);
     if (!isDesignSystem && !isLanding) {
       var match = document.cookie.match(/(?:^|;\\s*)pp_locale=([^;]*)/);
-      var locale = match && (match[1] === 'en' || match[1] === 'ar') ? match[1] : config.defaultLocale;
+      var serverLanguage = document.documentElement.lang;
+      var fallback = serverLanguage === 'ar' || serverLanguage === 'en' ? serverLanguage : config.defaultLocale;
+      var locale = match && (match[1] === 'en' || match[1] === 'ar') ? match[1] : fallback;
       document.documentElement.lang = locale;
       document.documentElement.dir = locale === 'ar' ? 'rtl' : 'ltr';
     }

@@ -51,7 +51,7 @@ const PLAIN_SALE = {
 
 jest.mock('@/hooks', () => ({
   usePaginatedData: () => ({
-    data: [RETURNED_SALE, PLAIN_SALE],
+    data: [RETURNED_SALE, PLAIN_SALE, { ...PLAIN_SALE, id: 'void', invoiceNo: 'V-123', status: 'void', balanceDue: '12.000' }],
     pagination: { page: 1, pageSize: 20, total: 2, totalPages: 1 },
     loading: false,
     search: '',
@@ -210,4 +210,10 @@ describe('The list of the sales (RTL)', () => {
     // The button stays in the tab order, so the reason reaches the keyboard.
     expect(blockedVoid).toHaveAttribute('aria-disabled', 'true')
   })
+})
+
+it('hides the stale balance on a void invoice', async () => {
+  renderWithIntl(<SalesPage />)
+  await screen.findAllByText('V-123')
+  expect(screen.queryAllByText(/المستحق:|Due:/i)).toHaveLength(0)
 })

@@ -1,5 +1,7 @@
 'use client'
 import { Button as StationButton } from '@ui-sdk/react/button'
+import { Input } from '@ui-sdk/react/input'
+import { parseMoneyInput } from '@/lib/money'
 import { RestaurantSelect } from '@/components/restaurant/RestaurantSelect'
 
 import { FirstOrderItem, type InitialLine } from '@/components/restaurant/FirstOrderItem'
@@ -126,6 +128,9 @@ function OrdersScreen() {
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null)
   const [tables, setTables] = useState<Table[]>([])
 
+  const [delivery, setDelivery] = useState({ deliveryAddress: '', deliveryPhone: '', deliveryFee: '' })
+  const fee = parseMoneyInput(delivery.deliveryFee.trim() || '0', currency)
+  const deliveryFee = fee.ok && /^\d{1,11}(?:\.\d{1,3})?$/.test(fee.value) ? fee.value : null
   // Create order form
   const [createForm, setCreateForm] = useState({
     orderType: 'dine_in',
@@ -187,6 +192,16 @@ function OrdersScreen() {
   async function handleCreateOrder() {
     if (!firstItem) return
 
+    let deliveryFields
+    if (createForm.orderType === 'delivery') {
+      if (deliveryFee === null) return
+      deliveryFields = {
+        deliveryAddress: delivery.deliveryAddress.trim() || null,
+        deliveryPhone: delivery.deliveryPhone.trim() || null,
+        deliveryFee,
+      }
+    }
+
     setCreating(true)
     try {
       const res = await fetch('/api/restaurant-orders', {
@@ -194,6 +209,7 @@ function OrdersScreen() {
         headers: { 'Idempotency-Key': crypto.randomUUID(), 'Content-Type': 'application/json' },
         body: JSON.stringify({
           items: [firstItem],
+          ...deliveryFields,
           orderType: createForm.orderType,
           tableId: createForm.tableId || null,
           customerId: createForm.customerId || null,
@@ -229,6 +245,7 @@ function OrdersScreen() {
   // Reset form when modal opens
   useEffect(() => {
     if (showCreateModal) {
+      setDelivery({ deliveryAddress: '', deliveryPhone: '', deliveryFee: '' })
       setCreateForm({
         orderType: 'dine_in',
         tableId: '',
@@ -320,7 +337,7 @@ function OrdersScreen() {
         }
       >
         <div className="bg-pp-surface rounded border border-pp-border overflow-x-auto">
-          <table className="w-full text-[12px] md:text-sm">
+          <table className="w-full whitespace-nowrap text-[12px] md:text-sm">
             <caption className="sr-only">{t('orders.caption')}</caption>
             <thead className="bg-pp-surface-2">
               <tr>
@@ -375,7 +392,7 @@ function OrdersScreen() {
                     <td className="px-4 py-3 text-center">
                       <div className="flex items-center justify-center gap-1 text-pp-fg-soft">
                         <Users size={14} />
-                        <span>{order.customerCount}</span>
+                        <span>{formatting.formatCount(order.customerCount)}</span>
                       </div>
                     </td>
                     <td className="px-4 py-3 text-end font-medium text-pp-fg tabular-nums">
@@ -465,6 +482,32 @@ function OrdersScreen() {
             </FormSelect>
           </div>
 
+          {createForm.orderType === 'delivery' && (
+            <div className="grid gap-3 sm:grid-cols-2">
+              {(['deliveryAddress', 'deliveryPhone', 'deliveryFee'] as const).map(field => (
+                <label key={field} className={field === 'deliveryAddress' ? 'sm:col-span-2' : ''}>
+                  {t(`orders.create.${field}`)}
+                  <Input
+                    type={field === 'deliveryPhone' ? 'tel' : 'text'}
+                    inputMode={field === 'deliveryFee' ? 'decimal' : undefined}
+                    aria-invalid={field === 'deliveryFee' && deliveryFee === null}
+                    aria-describedby={field === 'deliveryFee' && deliveryFee === null ? 'delivery-fee-error' : undefined}
+                    maxLength={field === 'deliveryAddress' ? 500 : 20}
+                    value={delivery[field]}
+                    onValueChange={value => setDelivery(prev => ({ ...prev, [field]: value }))}
+                    className="mt-1 block min-h-[44px] w-full rounded border border-pp-border bg-pp-surface px-3 text-start"
+                  />
+                </label>
+              ))}
+              {deliveryFee === null && (
+                <p id="delivery-fee-error" role="alert" className="text-sm text-pp-danger sm:col-span-2">
+                  {t('orders.create.invalidFee')}
+                </p>
+              )}
+              <p className="text-sm text-pp-fg-muted sm:col-span-2">{t('orders.create.feeSeparate')}</p>
+            </div>
+          )}
+
           {/* Table (required for dine_in) */}
           {createForm.orderType === 'dine_in' && (
             <div>
@@ -476,7 +519,7 @@ function OrdersScreen() {
                 <option value="">{t('orders.create.selectTable')}</option>
                 {availableTables.map((table) => (
                   <option key={table.id} value={table.id}>
-                    {table.name}{table.area ? ` (${table.area})` : ''} - {t('orders.create.seats', { count: table.capacity, countText: String(table.capacity) })}
+                    {table.name}{table.area ? ` (${table.area})` : ''} - {t('orders.create.seats', { count: table.capacity, countText: formatting.formatCount(table.capacity) })}
                   </option>
                 ))}
               </FormSelect>

@@ -6,8 +6,9 @@ import { DEFAULT_LOCALE, dirOf } from '../config'
 
 const LANDING_HOST = 'pospay.systems'
 
-function runBoot({ hostname, pathname, cookie = '' }: { hostname: string; pathname: string; cookie?: string }) {
+function runBoot({ hostname, pathname, cookie = '', lang }: { hostname: string; pathname: string; cookie?: string; lang?: string }) {
   const documentElement: { lang?: string; dir?: string; dataset: Record<string, string>; classList: { add: () => void } } = {
+    lang,
     dataset: {},
     classList: { add: () => undefined },
   }
@@ -71,4 +72,9 @@ describe('boot script: language and direction before the first paint', () => {
     const root = runBoot({ hostname: 'acme.pospay.systems', pathname: '/pricing', cookie: 'pp_locale=en' })
     expect(root.lang).toBe('en')
   })
+})
+
+it.each(['', 'pp_locale=invalid'])('keeps the account language in the document for %s', cookie => {
+  expect(runBoot({hostname:'acme.pospay.systems', pathname:'/dashboard', lang:'en', cookie}))
+    .toMatchObject({lang:'en', dir:'ltr'})
 })

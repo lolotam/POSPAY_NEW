@@ -5,7 +5,7 @@ import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
 import { resolveEffectiveTimeZone } from '@/lib/utils/date-format'
 
-import { useState, useCallback, useEffect, useMemo } from 'react'
+import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import {
   Calendar, Clock, Users, Phone, Mail, Plus, X,
   Edit, Ban, ChevronLeft, ChevronRight, Eye, List, CalendarDays,
@@ -295,7 +295,9 @@ function ReservationsPageInner() {
   const calendarFromDate = useMemo(() => dateToString(weekDays[0]), [weekDays])
   const calendarToDate = useMemo(() => dateToString(weekDays[6]), [weekDays])
 
+  const calendarRequest = useRef(0)
   const fetchCalendarData = useCallback(async () => {
+    const request = ++calendarRequest.current
     if (viewMode !== 'calendar') return
     setLoadingCalendar(true)
     try {
@@ -309,12 +311,12 @@ function ReservationsPageInner() {
       const res = await fetch(`/api/reservations?${params}`)
       if (res.ok) {
         const data = await res.json()
-        setCalendarReservations(data)
+        if (request === calendarRequest.current) setCalendarReservations(data)
       }
     } catch (error) {
       console.error('Error fetching calendar reservations:', error)
     } finally {
-      setLoadingCalendar(false)
+      if (request === calendarRequest.current) setLoadingCalendar(false)
     }
   }, [viewMode, calendarFromDate, calendarToDate, statusFilter])
 
@@ -323,17 +325,19 @@ function ReservationsPageInner() {
   }, [fetchCalendarData])
 
   // Subscribe to realtime updates for calendar too
-  useRealtimeData(fetchCalendarData, { entityType: 'reservation', enabled: viewMode === 'calendar' })
+  useRealtimeData(fetchCalendarData, { entityType: 'reservation', enabled: viewMode === 'calendar', refreshOnMount: false })
 
   // ==================== Handlers ====================
 
   function handleOpenCreate() {
     setEditingReservation(null)
     const day = tenantToday()
-    setOpenedDay(day)
+    const selected = viewMode === 'list' ? dateFilter
+      : day >= calendarFromDate && day <= calendarToDate ? '' : calendarFromDate
+    setOpenedDay(selected ? '' : day)
     setFormData({
       ...defaultFormState,
-      reservationDate: day,
+      reservationDate: selected || day,
     })
     setShowCreateModal(true)
   }
@@ -393,6 +397,8 @@ function ReservationsPageInner() {
       }
 
       toast.success(t('messages.cancelled'))
+      refresh()
+      void fetchCalendarData()
       setShowCancellationModal(false)
       setCancellingId(null)
       setCancellingName('')
@@ -425,6 +431,8 @@ function ReservationsPageInner() {
 
       const updated = await res.json()
       toast.success(t('messages.markedAs', { status: statusLabel(newStatus) }))
+      refresh()
+      void fetchCalendarData()
 
       // Update detail modal if open
       if (detailReservation?.id === reservationId) {
@@ -443,7 +451,7 @@ function ReservationsPageInner() {
     // the new day, unless the person chose another day.
     const today = tenantToday()
     const reservationDate =
-      !editingReservation && formData.reservationDate === openedDay ? today : formData.reservationDate
+      !editingReservation && openedDay && formData.reservationDate === openedDay ? today : formData.reservationDate
 
     // Validate required fields
     if (!formData.customerName.trim()) {
@@ -491,20 +499,22 @@ function ReservationsPageInner() {
       })
 
       if (!res.ok) {
-        const error = await res.json()
         if (res.status === 409) {
           toast.error(t('messages.conflict'))
           setShowCreateModal(false)
           return
         }
-        throw new Error(error.error || t('messages.saveFailed'))
+        toast.error(t('messages.saveFailed'))
+        return
       }
 
       toast.success(editingReservation ? t('messages.updated') : t('messages.created'))
+      refresh()
+      void fetchCalendarData()
       setShowCreateModal(false)
       setEditingReservation(null)
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : t('messages.saveFailed'))
+    } catch {
+      toast.error(t('messages.saveFailed'))
     } finally {
       setSaving(false)
     }
@@ -892,7 +902,7 @@ function ReservationsPageInner() {
                                 })}
                               >
                                 <span className="font-medium">{res.customerName || t('unknown')}</span>
-                                <span className="ms-1 opacity-75">({res.partySize})</span>
+                                <span className="ms-1 opacity-75">({formatting.formatCount(res.partySize)})</span>
                               </button>
                             ))}
                           </div>

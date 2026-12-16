@@ -232,7 +232,44 @@ describe('The close of a shift and the checkout of a cash sale are serialized (P
     const [opening]=await db.select().from(schema.posOpeningEntries)
     const choose=()=>withTenant(session,tx=>findOpenShiftOfCashier(tx,session.user.tenantId,session.user.id,opening.branchId))
     expect(await choose()).toMatchObject({id:SHIFT_ID})
+    const { NextRequest } = await import('next/server')
+    const { PUT } = await import('../restaurant-orders/[id]/items/[itemId]/route')
+    const { tenantId, branchId } = opening
+    const [item] = await db.select().from(schema.items)
+    const [order] = await db.insert(schema.restaurantOrders).values({
+      tenantId, branchId, orderNo:'WITHDRAW-SHIFT', orderType:'takeaway', status:'open',
+      subtotal:'20.000', total:'20.000', createdBy:session.user.id,
+    }).returning()
+    const [line] = await db.insert(schema.restaurantOrderItems).values({
+      tenantId, orderId:order.id, itemId:item.id, itemName:item.name, quantity:2, unitPrice:'10.000',
+    }).returning()
+    const [batch] = await db.insert(schema.kitchenOrders).values({
+      tenantId, restaurantOrderId:order.id, batchNo:1,
+    }).returning()
+    await db.insert(schema.kitchenOrderItems).values({
+      tenantId, kitchenOrderId:batch.id, restaurantOrderItemId:line.id, submittedQuantity:2,
+    })
+    const withdraw = (quantity:number, expectedUpdatedAt:string) => PUT(new NextRequest(
+      'http://localhost/api/restaurant-orders/'+order.id+'/items/'+line.id, {
+        method:'PUT', headers:{'content-type':'application/json','Idempotency-Key':crypto.randomUUID()},
+        body:JSON.stringify({quantity,expectedUpdatedAt,cancellationReason:'Wrong order'}),
+      }), {params:Promise.resolve({id:order.id,itemId:line.id})})
+    const queries = jest.spyOn(pglite, 'query')
+    const first = await withdraw(1,order.updatedAt.toISOString())
+    const statements = queries.mock.calls.map(([statement]) => String(statement))
+    queries.mockRestore()
+    const openingLock = statements.findIndex(sql => /from "pos_opening_entries"[\s\S]*for share/i.test(sql))
+    const orderLock = statements.findIndex(sql => /from "restaurant_orders"[\s\S]*for update/i.test(sql))
+    expect(openingLock).toBeGreaterThanOrEqual(0)
+    expect(orderLock).toBeGreaterThan(openingLock)
+    expect(first.status).toBe(200)
+    const version = (await first.json()).updatedAt
+    const facts = () => db.select().from(schema.restaurantOrderItemVoids)
+    expect(await facts()).toMatchObject([{posOpeningEntryId:SHIFT_ID,quantity:1}])
     expect((await closeShift(closeRequest(SHIFT_ID,'0.000'),{params:Promise.resolve({id:SHIFT_ID})})).status).toBe(200)
     expect(await choose()).toBeNull()
+    expect((await withdraw(0,version)).status).toBe(409)
+    expect(await facts()).toMatchObject([{posOpeningEntryId:SHIFT_ID,quantity:1}])
+    expect(await db.select().from(schema.restaurantOrderItems)).toMatchObject([{id:line.id,quantity:1}])
   })
 })

@@ -176,3 +176,32 @@ describe.each(['ar','en'] as const)('order creation errors in %s', locale=>{
     } finally {report.mockRestore()}
   })
 })
+
+it('validates the fee in tenant currency before sending the delivery details', async () => {
+  const post = jest.fn()
+  global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
+    if (init?.method === 'POST') {
+      post(JSON.parse(String(init.body)))
+      return { ok: false, json: async () => ({}) }
+    }
+    return { ok: true, json: async () => url.includes('/api/items') ? [{ id:'item', name:'Hummus', sellingPrice:'1.250' }] : [] }
+  }) as unknown as typeof fetch
+  renderPage('en')
+  fireEvent.click(await screen.findByRole('button', { name: 'New Order' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Hummus' }))
+  const select = screen.getAllByRole('option', { name: 'Delivery' }).find(el => el.closest('select'))!
+  fireEvent.change(select.closest('select')!, { target: { value: 'delivery' } })
+  const fill = (label: string, value: string) => fireEvent.input(screen.getByLabelText(label), { target: { value } })
+  fill('Delivery address', 'Block 2')
+  fill('Delivery phone', '00123456')
+  fill('Delivery fee', '1.2345')
+  fireEvent.click(screen.getByRole('button', { name: 'Create Order' }))
+  expect(post).not.toHaveBeenCalled()
+  expect(screen.getByText('Enter a valid delivery fee')).toBeInTheDocument()
+  fill('Delivery fee', '1.234')
+  expect(screen.queryByText('Enter a valid delivery fee')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Create Order' }))
+  await waitFor(() => expect(post).toHaveBeenCalledWith(expect.objectContaining({
+    orderType: 'delivery', deliveryAddress: 'Block 2', deliveryPhone: '00123456', deliveryFee: '1.234',
+  })))
+})

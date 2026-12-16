@@ -513,8 +513,24 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
     const saleId=(await sale.json()).id
     const legacy={status:'completed',skipSaleCreation:true,saleId}
     const ctx={params:Promise.resolve({id:order.id})}
-    for(const extra of [{tipAmount:'1.000'},{driverName:'Other'},{expectedUpdatedAt:order.updatedAt.toISOString()}]){
-      expect([400,409]).toContain((await updateRestaurantOrder(putOrderRequest(order.id,{...legacy,...extra}),ctx)).status)
+    const readOrder = () => db.select().from(schema.restaurantOrders).where(eq(schema.restaurantOrders.id,order.id))
+    const original = await readOrder()
+    const former = buildSession(TENANT_A)
+    former.user.role = 'cashier'
+    former.user.isOwner = false
+    mockAuthWithCompany.mockResolvedValueOnce(former)
+    expect((await updateRestaurantOrder(putOrderRequest(order.id,legacy),ctx)).status).toBe(403)
+    expect(await readOrder()).toEqual(original)
+    const keyOnly = putOrderRequest(order.id,legacy)
+    keyOnly.headers.set('Idempotency-Key', KEY_2)
+    expect((await updateRestaurantOrder(keyOnly,ctx)).status).toBe(400)
+    for (const [extra, status] of [
+      [{tipAmount:'1.000'},409],
+      [{driverName:'Other'},400],
+      [{expectedUpdatedAt:order.updatedAt.toISOString()},400],
+    ] as const) {
+      expect((await updateRestaurantOrder(putOrderRequest(order.id,{...legacy,...extra}),ctx)).status).toBe(status)
+      expect(await readOrder()).toEqual(original)
     }
     expect((await updateRestaurantOrder(putOrderRequest(order.id,{...legacy,tipAmount:'0.000'}),ctx)).status).toBe(200)
     expect((await createSale(saleRequest(body,KEY_1))).headers.get('Idempotent-Replay')).toBe('true')

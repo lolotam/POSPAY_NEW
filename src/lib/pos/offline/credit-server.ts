@@ -1,3 +1,4 @@
+import {AbortWrite} from '@/lib/idempotency'
 import {randomUUID} from 'node:crypto'
 import {NextResponse} from 'next/server'
 import {z} from 'zod'
@@ -53,7 +54,7 @@ export async function assign(c:Context,request:Request,deviceId:string,input:z.i
     const buyers=await db.select({id:customers.id,limit:customers.creditLimit}).from(customers)
       .where(and(eq(customers.tenantId,tenantId),inArray(customers.id,[...amounts.keys()]),isNull(customers.archivedAt)))
       .orderBy(customers.id).for('update')
-    if(buyers.length!==amounts.size)return fail(409,'CREDIT_LIMIT_EXCEEDED')
+    if(buyers.length!==amounts.size)throw new AbortWrite(NextResponse.json({code:'CUSTOMER_ARCHIVED'},{status:409}))
     const generationId=randomUUID()
     const rows=[]
     for(const {id,limit} of buyers){

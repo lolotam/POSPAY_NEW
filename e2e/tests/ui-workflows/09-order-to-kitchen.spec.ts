@@ -1,4 +1,4 @@
-﻿import ar from '../../../messages/ar/pos.json'
+import ar from '../../../messages/ar/pos.json'
 import en from '../../../messages/en/pos.json'
 import { expect, test, type Page } from '@playwright/test'
 import { loginViaAPI, navigateTo, posClickItem, setLocaleCookie } from './ui-helpers'
@@ -124,7 +124,13 @@ for (const locale of ['ar', 'en'] as const) {
         expect((await started.json()).item.status).toBe('preparing')
         await checkLayout(kitchen,width)
         await navigateTo(pos,slug,'restaurant/orders')
-        await pos.getByText(order.orderNo,{exact:true}).first().click()
+        const number = pos.getByText(order.orderNo,{exact:true}).first()
+        await expect(number).toBeVisible()
+        const row = number.locator('xpath=ancestor::tr')
+        await expect(row.getByRole('cell')).toHaveCount(8)
+        await expect(row.getByRole('cell').nth(4)).toContainText(order.total)
+        await checkLayout(pos,width)
+        await number.click()
         await pos.getByRole('button',{name:/Open in POS|فتح في نقطة البيع/i}).click()
         await expect(pos).toHaveURL(new RegExp('restaurantOrderId='+order.id))
         await expect(pos.getByText('Hummus').first()).toBeVisible()
@@ -153,6 +159,7 @@ for (const locale of ['ar', 'en'] as const) {
           await expect(output.nth(before)).toContainText(order.orderNo)
           await expect(output.nth(before)).toContainText(note)
           await expect(output.nth(before)).toContainText('Hummus')
+          await expect(output.nth(before)).toContainText(order.total)
         }
         await navigateTo(pos,slug,'pos/daily-summary')
         await expect(pos.getByText(/Sent items withdrawn|الأصناف المسحوبة بعد الإرسال/)).toBeVisible()

@@ -5,6 +5,8 @@ import { resolveLandingOrigin } from '@/components/landing/i18n/metadata'
 import { DEFAULT_LOCALE } from '@/components/landing/i18n/types'
 import { LandingShell } from '@/components/landing/shell/LandingShell'
 
+export const dynamic = 'force-static'
+
 /** The picture the social cards of the landing site show. */
 const SOCIAL_IMAGE = '/landing/hero-counter-1600.webp'
 

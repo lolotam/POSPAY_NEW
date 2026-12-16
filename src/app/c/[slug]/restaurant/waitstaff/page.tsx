@@ -12,6 +12,7 @@ import { useFormatting } from '@/hooks/useFormatting'
 import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useCurrency } from '@/hooks/useCurrency'
 import { useParams } from 'next/navigation'
+import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
 import { useSession } from 'next-auth/react'
 import {
   Users, Clock, Plus, ChevronRight, ChevronDown, ChevronUp,
@@ -101,7 +102,10 @@ export default function WaitstaffPage() {
   const params = useParams()
   void params.slug
   const { data: session } = useSession()
-  const userId = session?.user?.id
+  const company = useCompanyOptional()
+  const userId = company?.userId ?? session?.user?.id
+  const role = company?.role ?? session?.user?.role
+  const isManager = role === 'owner' || role === 'manager' || role === 'system_manager'
 
   const [loading, setLoading] = useState(true)
   const [tables, setTables] = useState<TableInfo[]>([])
@@ -146,8 +150,6 @@ export default function WaitstaffPage() {
         const tablesData = await tablesRes.json()
         const allTables = Array.isArray(tablesData) ? tablesData : (tablesData.data || [])
         // Filter to show tables assigned to current server, or all tables for managers
-        const role = session?.user?.role
-        const isManager = role === 'owner' || role === 'manager' || role === 'system_manager'
         const myTables = isManager
           ? allTables.filter((t: TableInfo) => t.status !== 'unavailable')
           : allTables.filter((t: TableInfo) => t.serverId === userId || !t.serverId)
@@ -164,10 +166,10 @@ export default function WaitstaffPage() {
     } finally {
       setLoading(false)
     }
-  }, [userId, session?.user?.role])
+  }, [userId, isManager])
 
   const { isRealtime } = useRealtimeData(fetchData, {
-    entityType: ['restaurant-order', 'table', 'kitchen-order'],
+    entityType: ['restaurant-order', 'table', 'kitchen-order'], refreshOnMount: false,
   })
 
   useEffect(() => {
@@ -378,7 +380,7 @@ export default function WaitstaffPage() {
 
   if (loading) return <PageLoading />
 
-  const myAssignedTables = tables.filter(t => t.serverId === userId)
+  const assignedTables = tables.filter(t => isManager ? !!t.serverId : t.serverId === userId)
   const occupiedTables = tables.filter(t => t.status === 'occupied')
   const availableTables = tables.filter(t => t.status === 'available' || t.status === 'reserved')
   const myOrders = activeOrders.filter(o => o.status === 'open')
@@ -392,7 +394,7 @@ export default function WaitstaffPage() {
             <div>
               <h1 className="text-lg font-bold text-pp-fg">{tNav('labels.waitstaff')}</h1>
               <p className="text-xs text-pp-fg-muted">
-                {t('waitstaff.summary', { tables: formatting.formatCount(myAssignedTables.length), orders: formatting.formatCount(myOrders.length) })}
+                {t('waitstaff.summary', { tables: formatting.formatCount(assignedTables.length), orders: formatting.formatCount(myOrders.length) })}
                 {isRealtime && <span className="ms-1 text-pp-success">&#9679;</span>}
               </p>
             </div>

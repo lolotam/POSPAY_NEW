@@ -1,3 +1,5 @@
+import { readRequestLocale } from '@/i18n/request-locale'
+import { dirOf } from '@/i18n/config'
 import type { Metadata } from "next"
 import { Inter } from "next/font/google"
 import { ThemeProvider } from "@/components/providers/ThemeProvider"
@@ -99,11 +101,11 @@ export default async function RootLayout({
   // depends on client JavaScript: the font and the link reset both hang on
   // `html[data-theme="pospay"]`. The boot script and ProductThemeScope stay
   // as reconcilers.
-  const requestHeaders = await headers()
+  const [requestHeaders, locale] = await Promise.all([headers(), readRequestLocale()])
   const dataTheme = requestHeaders.get(THEME_REQUEST_HEADER) === 'pospay' ? 'pospay' : undefined
 
   return (
-    <html lang="en" className={inter.variable} data-theme={dataTheme} suppressHydrationWarning>
+    <html lang={locale} dir={dirOf(locale)} className={inter.variable} data-theme={dataTheme} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>

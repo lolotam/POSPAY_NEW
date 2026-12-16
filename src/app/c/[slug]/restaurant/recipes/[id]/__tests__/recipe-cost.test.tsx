@@ -281,3 +281,15 @@ describe('The cost of a recipe on its screen (review round 1, P2-6)', () => {
     expect(body.wastePercentage).toBe(10)
   })
 })
+
+it('links a searched menu item by ID when editing a recipe', async () => {
+  await renderRecipe()
+  fireEvent.click(screen.getByRole('button', { name: 'Edit Details' }))
+  fireEvent.input(await screen.findByLabelText('Menu Item'), { target: { value: 'Butter' } })
+  fireEvent.click(await screen.findByRole('button', { name: 'Butter' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }))
+  await waitFor(() => {
+    const put = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT')
+    expect(JSON.parse(put?.[1].body ?? '{}')).toMatchObject({ itemId: BUTTER_ID })
+  })
+})
