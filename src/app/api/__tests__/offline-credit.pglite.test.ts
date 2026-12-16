@@ -211,7 +211,10 @@ it('bounds a generation by cross-branch posted debt, rejects replacement and req
       generationId:result.generationId,expectedState:'active',finalSequence,confirmedActions:[],decisionId,reason:'Unused allowance confirmed',
     },{deviceId},decisionId)
     expect((await close('1')).status).toBe(409)
+    // The register retries one decision under one Idempotency-Key (its decisionId)
+    // with a refreshed finalSequence; the stored 409 must not be replayed.
     const decision=crypto.randomUUID()
+    expect((await close('1',decision)).status).toBe(409)
     const closed=await (await close('0',decision)).json()
     expect(closed).toMatchObject({state:'released',released:'8.000',consumed:'0.000'})
     expect(await (await close('0',decision)).json()).toEqual(closed)
