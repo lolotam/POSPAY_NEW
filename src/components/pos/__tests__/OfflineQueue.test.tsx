@@ -10,6 +10,7 @@ for(const locale of ['ar','en'] as const){
    expect(screen.getByText(locale==='ar'?'إضافة صنف':'Add item')).toBeVisible()
    expect(screen.getByText(locale==='ar'?'يحتاج مراجعة':'Needs review')).toBeVisible()
    expect(screen.getByText('12345678').tagName).toBe('BDI')
+   expect(screen.getByTitle(actions[0].clientOrderId)).toHaveTextContent('12345678')
    const timestamp=actions[0].capturedAt
    const formatted=new Intl.DateTimeFormat(locale,{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kuwait'}).format(new Date(timestamp))
    expect(container.textContent).not.toContain(timestamp)

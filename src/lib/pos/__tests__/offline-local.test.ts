@@ -49,11 +49,12 @@ it('unlocks only the active signed snapshot with the original installation and a
  const db=await openStore()
  try{
    await commitSnapshot(db,{scope,installationId:'inst',signingKey:installation.privateKey,key,wrappedDataKey,
-     text:JSON.stringify({grant,publicKeys:row.publicKeys,descriptor,content:{rules:{allowDiscountChange:false,maxDiscountPercent:'5.000'},shift:{entryNumber:'A1-1',openingEntryId:'o',warehouseId:'w'},company:{currency:'KWD'},bills:[],menu:[],links:[],tables:[]},title:'Private',snapshotId:'s',lastCompleteSync:row.lastCompleteSync}),snapshotId:'s',revision:0,writer:'a',counters:{device:0,receipt:0},free:10000000})
+     text:JSON.stringify({grant,publicKeys:row.publicKeys,descriptor,content:{rules:{allowDiscountChange:false,maxDiscountPercent:'5.000'},shift:{entryNumber:'A1-1',openingEntryId:'o',warehouseId:'w'},company:{currency:'KWD',timezone:'Asia/Tokyo'},bills:[],menu:[],links:[],tables:[]},title:'Private',snapshotId:'s',lastCompleteSync:row.lastCompleteSync}),snapshotId:'s',revision:0,writer:'a',counters:{device:0,receipt:0},free:10000000})
    db.transaction('authority','readwrite').objectStore('authority').put({...row,elapsedCheckpoints:{...clock(),elapsed:1000}},partitionKey(scope))
    await expect(unlockPrepared({...row,publicKeys:{...row.publicKeys,extra:row.publicKeys.test}})).rejects.toThrow('Register trust changed')
    const view=await unlockPrepared(row)
    expect(view.title).toBe('Private')
+   expect(view.register?.data.timeZone).toBe('Asia/Tokyo')
    expect(view.register?.data.currency).toBe('KWD')
    expect(view.entryNumber).toBe('A1-1')
    expect(view.register?.data).toMatchObject({allowDiscountChange:false,maxDiscountPercent:'5.000'})

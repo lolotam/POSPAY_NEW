@@ -68,6 +68,24 @@ it('uses the prepared choices without fetching or accepting changes during a pen
  await waitFor(()=>expect(screen.getByText('Dinner')).toBeEnabled())
 })
 
+it('uses prepared names on restored tickets and labels missing references',()=>{
+ const batch={batchId:'B',clientOrderId:'O',submittedAt:'2026-12-14T00:00:00Z',orderType:'dine_in',
+   items:[{restaurantOrderItemId:'line',itemName:'tea',quantity:1,modifiers:[{id:'mint'}]},{restaurantOrderItemId:'line2',itemName:'missing1-long',quantity:1,modifiers:[]}],
+   history:[{revision:1,reportedAt:'2026-12-14T00:00:00Z',disposition:'unspecified' as const}]}
+ const bill={clientOrderId:'O',orderType:'dine_in' as const,localRevision:1,tableId:'t',customerId:'customer-unavailable',
+   items:[{id:'line',itemId:'tea',quantity:1,unitPrice:'1.250',sentQuantity:1},{id:'line2',itemId:'missing1-long',quantity:1,unitPrice:'1.250',sentQuantity:1}],batches:[batch]}
+ const data={currency:'KWD',menu:[{id:'tea',name:'Tea',price:'1.250'}],
+   links:[{itemId:'tea',id:'mint',name:'Mint',price:'0.000'}],tables:[{id:'t',name:'Patio',status:'available'}],bills:[bill],kitchen:true}
+ renderWithIntl(<OfflineBills data={data} locale="en" save={jest.fn()}/>)
+ fireEvent.click(screen.getByText('Bill 1'))
+ expect(screen.getByTestId('offline-ticket')).toHaveTextContent('Patio')
+ expect(screen.getByTestId('offline-ticket')).toHaveTextContent('1 × Tea')
+ expect(screen.getByTestId('offline-ticket')).toHaveTextContent('Mint')
+ expect(screen.getByTestId('offline-ticket')).toHaveTextContent('Item missing1')
+ expect(screen.getByTestId('offline-ticket')).not.toHaveTextContent('missing1-long')
+ expect(screen.getByTitle('customer-unavailable')).toHaveTextContent('customer')
+})
+
 it('reports a handoff from the latest completion revision without reopening a paid bill',async()=>{
  const batch={batchId:'B',clientOrderId:'O',submittedAt:'2026-12-14T00:00:00Z',orderType:'takeaway',items:[],
    history:[{revision:1,reportedAt:'2026-12-14T00:00:00Z',disposition:'unspecified' as const}]}

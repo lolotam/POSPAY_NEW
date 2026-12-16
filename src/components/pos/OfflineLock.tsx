@@ -6,6 +6,8 @@ import en from '../../../messages/en/pos.json'
 import ar from '../../../messages/ar/pos.json'
 
 import {OfflineStatus} from './OfflineStatus'
+import {NextIntlClientProvider} from 'next-intl'
+import {resolveTimeZone} from '@/i18n/formatting'
 import {RegisterQueue} from './OfflineQueue'
 import {OfflineBills} from './OfflineBills'
 import type {Unlocked} from '@/lib/pos/offline/local'
@@ -94,8 +96,10 @@ function LockedPartition({locale,idleMinutes,unlock}:Props){
     {view?.entryNumber && <p>{(locale==='ar'?ar:en).lateSales.opening} <bdi>{view.entryNumber}</bdi></p>}
     {view && remaining!==undefined && <p>{remaining<=60 && t.warning} {t.remaining} {remaining}</p>}
     <Button className="min-h-[44px] min-w-[44px] rounded px-4" disabled={busy} onClick={view?lock:resume}>{view?t.lock:t.unlock}</Button>
-    {view?.register && <RegisterQueue onBills={publish} onBatches={update} register={view.register} locale={locale}/>}
-    {view?.register && <OfflineBills liveBills={liveBills} register={view.register} states={states} data={view.register.data} save={view.register.save} locale={locale}/>}
+    {view?.register && <NextIntlClientProvider locale={locale} timeZone={resolveTimeZone({tenantTimeZone:view.register.data.timeZone})}>
+      <RegisterQueue onBills={publish} onBatches={update} register={view.register} locale={locale}/>
+      <OfflineBills liveBills={liveBills} register={view.register} states={states} data={view.register.data} save={view.register.save} locale={locale}/>
+    </NextIntlClientProvider>}
     {error && <p role="alert">{t.failed}</p>}
     {!view && <a className="block min-h-[44px]" href="/login">{t.recover}</a>}
   </section>

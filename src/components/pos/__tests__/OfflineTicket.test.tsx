@@ -8,9 +8,12 @@ for(const locale of ['ar','en'] as const){
    ['future_type','Other order','طلب آخر'],
  ])('labels %s on the '+locale+' ticket',(orderType,en,ar)=>{
    const batch={batchId:'12345678-long-batch',clientOrderId:'abcdefgh-long-order',orderType,
-     submittedAt:'2026-12-11T00:00:00Z',items:[],history:[{revision:1,disposition:'unspecified' as const,reportedAt:'2026-12-11T00:00:00Z'}]}
+     submittedAt:'2026-12-11T00:00:00Z',items:[{restaurantOrderItemId:'line',itemName:'Tea',quantity:1,modifiers:[{id:'mod12345-extra'}]}],history:[{revision:1,disposition:'unspecified' as const,reportedAt:'2026-12-11T00:00:00Z'}]}
    const {container}=renderWithIntl(<OfflineTicket batch={batch} locale={locale} report={async()=>{}} tablet/>,{locale})
    expect(screen.getByText(locale==='ar'?ar:en)).toBeVisible()
+   expect(screen.getByTitle('mod12345-extra')).toHaveTextContent('mod12345')
+   expect(screen.getByTitle(batch.batchId)).toHaveTextContent('12345678')
+   expect(screen.getByTitle(batch.clientOrderId)).toHaveTextContent('abcdefgh')
    const timestamp=batch.submittedAt
    const formatted=new Intl.DateTimeFormat(locale,{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kuwait'}).format(new Date(timestamp))
    expect(container.textContent).not.toContain(timestamp)

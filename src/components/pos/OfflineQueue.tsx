@@ -23,7 +23,7 @@ export function OfflineQueue({actions,locale,retry,refreshFailed}:{actions:Item[
  const t=(locale==='ar'?ar:en).offlineQueue
  const dateTime=useOfflineDateTime()
  const [busy,setBusy]=useState(false)
- const {action,reason}=offlineLabels(locale)
+ const {operation,state,reason}=offlineLabels(locale)
  const outstanding=waiting(actions)
  return <section data-testid="offline-queue">
    <OfflineStatus locale={locale} actions={actions}/>
@@ -32,10 +32,10 @@ export function OfflineQueue({actions,locale,retry,refreshFailed}:{actions:Item[
      <table className="w-full table-fixed break-words text-xs md:text-sm"><thead><tr>
        <th>{t.bill}</th><th>{t.time}</th><th>{t.state}</th><th>{t.reason}</th>
      </tr></thead><tbody>{outstanding.map(row=><tr key={row.actionId}>
-       <td>{row.operation&&<div>{action(row.operation)}</div>}<small><bdi>{shortRef(row.clientOrderId)}</bdi></small></td><td><bdi>{dateTime(row.capturedAt)}</bdi></td>
-       <td>{row.operation==='payment.verify'?<bdi>
+       <td>{row.operation&&<div>{operation(row.operation)}</div>}<small><bdi title={row.clientOrderId}>{shortRef(row.clientOrderId)}</bdi></small></td><td><bdi>{dateTime(row.capturedAt)}</bdi></td>
+       <td>{row.operation==='payment.verify'?<bdi title={row.actionId}>
           {(locale==='ar'?arPrint:enPrint).offlineTerminal} {shortRef(row.actionId)} {row.capture?.reference} {row.capture?.amount??paymentField(row.body,'amount')} {row.capture?.currency??paymentField(row.body,'currency')}
-         </bdi>:row.state==='prepared_uncertain'?(locale==='ar'?arErrors:enErrors).offlineCash.pending:action(row.state)}
+         </bdi>:row.state==='prepared_uncertain'?(locale==='ar'?arErrors:enErrors).offlineCash.pending:state(row.state)}
          {row.operation==='sale.create'&&<bdi className="ms-2">{paymentField(row.body,'allocationId')&&(locale==='ar'?arPrint:enPrint).offlineReceipt.debt} {paymentField(row.body,'amount')} {paymentField(row.body,'currency')}</bdi>}</td><td>{row.reason&&reason(row.reason)}</td>
      </tr>)}</tbody></table>
    </div>}

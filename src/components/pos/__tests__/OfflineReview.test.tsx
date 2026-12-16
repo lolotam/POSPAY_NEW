@@ -1,7 +1,37 @@
 import userEvent from '@testing-library/user-event'
-import {screen,fireEvent} from '@testing-library/react'
+import {screen,fireEvent,within} from '@testing-library/react'
 import {OfflineReview} from '../OfflineReview'
 import {renderWithIntl} from '@/test-utils/intl'
+
+it('shows sale and audit facts in the business zone with catalog names and labeled references',async()=>{
+ const prior=global.fetch
+ const submittedAt='2026-12-11T00:00:00Z'
+ const timeZone='America/New_York'
+ const catalog={menu:[{id:'tea',name:'Tea'}],tables:[{id:'t',name:'Garden'}],
+   customers:[{id:'c',name:'Mona'}],links:[{id:'m',name:'Mint'}]}
+ global.fetch=jest.fn().mockResolvedValue({ok:true,json:async()=>({results:[{
+   id:'case',operation:'sale.create',reasonCode:'CHANGED',decisions:[],
+   original:{method:'POST',endpoint:'/api/sales',status:'prepared_uncertain',request:{
+     submittedAt,tableId:'t',customerId:'c',cartItems:[{itemId:'tea',name:'tea',modifiers:[{id:'m'},{id:'unknown1-long'}]},{itemId:'missing1-long',name:'missing1-long'}],
+     payments:[{method:'cash',amount:'2.750'},{method:'credit',amount:'1.250'}]}},
+   confirmed:{status:'closed',items:[{status:'completed'}]},
+   events:['decision','financial_decision','late_sale_pending','terminal_recovery','terminal_report','retry','recovered','late_dependency','late_sale_reconciled']
+     .map(eventType=>({eventType,details:eventType==='decision'?{choice:'transfer',evidence:'Slip 19',historicalCashier:'cashier1-long',targetOpeningId:'opening1-long'}:{}}))
+ },{id:'other',terminalId:'COUNTER NORTH 012345',reasonCode:'CHANGED',decisions:[]}]})})
+ try{
+   const {container}=renderWithIntl(<OfflineReview branchId="branch" locale="en" catalog={catalog} timeZone={timeZone}/>)
+   fireEvent.click(screen.getByText('Action history'))
+   expect(await screen.findByText('COUNTER NORTH 012345')).toBeVisible()
+   for(const value of ['Tea','Garden','Mona','Mint','Cash','On account','2.750','1.250','Closed','Completed',
+     'Transfer','Slip 19','Late sale reconciled','Financial decision','Terminal report','Retry attempt'])
+     expect(screen.getByText(value)).toBeVisible()
+   for(const id of ['missing1-long','unknown1-long','cashier1-long','opening1-long'])
+     expect(screen.getByTitle(id)).toHaveTextContent(id.slice(0,8))
+   expect(container.textContent).not.toMatch(/missing1-long|POST|api\/sales|Other activity|Payment awaiting verification|prepared_uncertain/)
+   const formatted=new Intl.DateTimeFormat('en',{dateStyle:'medium',timeStyle:'short',timeZone}).format(new Date(submittedAt))
+   expect(screen.getByText(formatted.replace(/\s+/g,' '))).toBeVisible()
+ }finally{global.fetch=prior}
+})
 
 for(const locale of ['ar','en'] as const){
  it('translates offline history and nested fields in '+locale,async()=>{
@@ -32,8 +62,8 @@ it('shows separate confirmed and captured quantities, requires a reason and conc
  try{
    renderWithIntl(<OfflineReview branchId="branch" locale="en"/>)
    fireEvent.click(screen.getByText('Review orders'))
-   expect(await screen.findByText('3')).toBeVisible()
-   expect(screen.getByText('1')).toBeVisible()
+   expect(within(await screen.findByText('Captured')).getByText('3')).toBeVisible()
+   expect(within(screen.getByText('Confirmed')).getByText('1')).toBeVisible()
    expect(screen.getByText('Reject').closest('button')).toBeDisabled()
    expect(screen.queryByText('Accept')).toBeNull()
  }finally{global.fetch=prior}

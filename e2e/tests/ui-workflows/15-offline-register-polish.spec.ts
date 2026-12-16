@@ -95,9 +95,10 @@ for (const locale of ['ar', 'en'] as const) {
       await page.route(origin + '/api/pos/offline/reviews?*', route => route.fulfill({
         json: { results: [{
           id: 'review-1', actionId: 'action-1', revision: 1, receivedAt: capturedAt,
-          operation: 'line.update', reasonCode: 'ORDER_CONFLICT', outcome: 'conflict',
+          operation: 'sale.create', reasonCode: 'ORDER_CONFLICT', outcome: 'conflict',
           decisions: ['accept_valid_action', 'reject'],
-          original: { request: { orderType: 'dine_in', cartItems: [
+          original: { method: 'POST', endpoint: '/api/sales', status: 'prepared_uncertain',
+            request: { payments: [{ method: 'cash', amount: '4.750' }], orderType: 'dine_in', cartItems: [
             { name: 'Tea', quantity: 2, modifiers: [{ name: modifier }] },
           ] } },
           confirmed: { updatedAt: capturedAt, items: [{ name: 'Tea', quantity: 1 }] },
@@ -117,6 +118,9 @@ for (const locale of ['ar', 'en'] as const) {
       await expect(page.getByTestId('offline-queue').locator('tbody tr')).toHaveCount(3)
       const review = page.getByTestId('offline-review')
       await review.getByRole('button', { name: reviewTitle, exact: true }).click()
+      await expect(review.getByText((locale === 'ar' ? ar : en).offlineLabels.cash, { exact: true })).toBeVisible()
+      await expect(review.getByText('4.750', { exact: true })).toBeVisible()
+      await expect(review).not.toContainText((locale === 'ar' ? ar : en).offlineLabels.unknown)
       await expect(review.getByText(modifier, { exact: true })).toBeVisible()
       await page.evaluate(async () => { await document.fonts.ready })
       await page.screenshot({

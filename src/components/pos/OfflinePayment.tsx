@@ -24,7 +24,7 @@ export function OfflinePayment({bill,register,locale,onSaved}:{bill:LocalBill,re
  const [approval,setApproval]=useState('')
  const [reference,setReference]=useState('')
  const [attempt,setAttempt]=useState<{id:string,facts:TerminalPreparation}>()
- const [ack,setAck]=useState('')
+ const [ack,setAck]=useState<{text:string,id:string}>()
  const [cash,setCash]=useState('')
  const [prompt,setPrompt]=useState<{id:string,quote:ReturnType<typeof quoteCash>}>()
  const [receipt,setReceipt]=useState<Receipt>()
@@ -83,7 +83,7 @@ export function OfflinePayment({bill,register,locale,onSaved}:{bill:LocalBill,re
      }else{
        const confirmed=await confirmTerminal(db,q,attempt.id,{...attempt.facts,reference:reference.trim(),amount:actual.trim(),
          approvalShown:!!approval.trim(),approvalCode:approval.trim()||undefined})
-       setAck(terminalAcknowledgement(confirmed,locale))
+       setAck({text:terminalAcknowledgement(confirmed,locale),id:confirmed.actionId})
        setAttempt(undefined)
      }
      window.dispatchEvent(new Event('offline-saved'))
@@ -118,7 +118,7 @@ export function OfflinePayment({bill,register,locale,onSaved}:{bill:LocalBill,re
    try{
      const ownership=await claimReceipt(db,q,row.receiptReference)
      setReceipt({...row,printOwnership:'copy'})
-     await printTicket(target,receiptHtml(row,locale,ownership==='copy'))
+     await printTicket(target,receiptHtml(row,locale,ownership==='copy',data.timeZone))
    }catch{target.close();setError(true)}
  }
  const title=methods.length?t.methods:t.title
@@ -129,7 +129,7 @@ export function OfflinePayment({bill,register,locale,onSaved}:{bill:LocalBill,re
      {eligible?<Button type="button" className={control} disabled={busy} onClick={account}>{t.charge}</Button>:<p>{t.unavailableCredit}</p>}
    </>}
    {error&&<p role="alert">{t.failed}</p>}
-   {ack?<p role="status"><bdi>{ack}</bdi></p>:attempt?<div className="grid min-w-0 gap-2">
+   {ack?<p role="status"><bdi title={ack.id}>{ack.text}</bdi></p>:attempt?<div className="grid min-w-0 gap-2">
      <p role="status">{t.useTerminal}</p>
      <bdi>{attempt.facts.method.toUpperCase()} {attempt.facts.amount} {attempt.facts.currency}</bdi>
      <p>{t.manual}</p>
@@ -142,7 +142,7 @@ export function OfflinePayment({bill,register,locale,onSaved}:{bill:LocalBill,re
      }}>{t.unknown}</Button>
    </div>:receipt?<div>
      <p>{t.receipt}</p>
-     {receiptLines(receipt,locale).map((line,i)=><p key={i}><bdi>{line}</bdi></p>)}
+     {receiptLines(receipt,locale,data.timeZone).map((line,i)=><p key={i}><bdi title={i===2?receipt.clientOrderId:undefined}>{line}</bdi></p>)}
      {navigator.maxTouchPoints<=1||!navigator.maxTouchPoints?<Button type="button" className={control} onClick={()=>print(receipt)}>
        {receipt.printOwnership==='original'?t.print:t.copy}</Button>:null}
    </div>:prompt?<div className="flex flex-wrap gap-2">

@@ -89,6 +89,7 @@ export const ERROR_CATALOGUE = {
   UNRECOGNIZED_KEYS: { params: { keys: { kind: 'string', maxLength: 200 } } },
 
   // The customers.
+  CUSTOMER_ARCHIVED: { params: {} },
   CUSTOMER_NOT_FOUND: { params: {} },
   CUSTOMER_POS_DEFAULT: { params: {} },
   CUSTOMER_OPEN_ORDER: { params: {} },

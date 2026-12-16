@@ -46,6 +46,7 @@
     "UNRECOGNIZED_KEYS": "This request contains fields that are not known.",
     "CUSTOMER_POS_DEFAULT": "Change the default customer on the POS profile before archiving this customer.",
     "CUSTOMER_OPEN_ORDER": "Complete or cancel the restaurant order before archiving this customer.",
+    "CUSTOMER_ARCHIVED": "This customer is archived. Select an active customer.",
     "CUSTOMER_NOT_FOUND": "Customer not found",
     "CUSTOMER_HAS_DEPENDENCIES": "This customer still has records that depend on it. Remove or reassign them first.",
     "CUSTOMER_PHONE_EXISTS": "A customer with this phone number already exists.",

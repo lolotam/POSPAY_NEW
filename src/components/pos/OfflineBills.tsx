@@ -1,5 +1,5 @@
 'use client'
-import {offlineLabels} from '@/lib/pos/offline/labels'
+import {offlineLabels,shortRef} from '@/lib/pos/offline/labels'
 import {useState} from 'react'
 import {RegisterChoice} from './RegisterChoice'
 import {Input} from '@ui-sdk/react/input'
@@ -9,17 +9,30 @@ import {OfflinePayment} from './OfflinePayment'
 import {OfflineTicket} from './OfflineTicket'
 import re from '../../../messages/en/restaurant.json'
 import ra from '../../../messages/ar/restaurant.json'
-import {submitPortions,disposition,type LocalBill} from '@/lib/pos/offline/queue'
+import {submitPortions,disposition,type LocalBill,type LocalBatch} from '@/lib/pos/offline/queue'
 import en from '../../../messages/en/pos.json'
 import ar from '../../../messages/ar/pos.json'
 
 type Product={id:string,name:string,price:string}
 export interface RegisterMenu {
+ timeZone?:string
  customers?:{id:string,name:string,taxExempt?:boolean|null}[]
  allowDiscountChange?:boolean,maxDiscountPercent?:string
  taxes?:import('@/lib/pos/offline/cash').CashRules['taxes'],allowTip?:boolean,kitchen?:boolean,currency:string,menu:Product[],links:(Product & {itemId:string})[],tables:{id:string,name:string,status:string}[],bills:LocalBill[]
 }
 export type SaveBill=(bill:LocalBill,operation:string,body:object)=>Promise<LocalBill>
+// Enrich only the presentation copy. Keep saved batches intact for handoff and replay.
+function displayTicket(batch:LocalBatch,bill:LocalBill,data:RegisterMenu,locale:string){
+ return {...batch,
+   tableName:batch.tableName??(batch.orderType==='dine_in'?data.tables.find(t=>t.id===bill.tableId)?.name:undefined),
+   items:batch.items.map(item=>{
+     const line=bill.items.find(row=>row.id===item.restaurantOrderItemId)
+     const product=line&&data.menu.find(row=>row.id===line.itemId)
+     const itemRef=line&&item.itemName===line.itemId?line.itemId:undefined
+     return {...item,itemRef,itemName:itemRef?product?.name??(offlineLabels(locale).t('item')+' '+shortRef(itemRef)):item.itemName,
+       modifiers:item.modifiers.map(m=>({...m,name:m.name??data.links.find(link=>link.id===m.id)?.name}))}
+   })}
+}
 const control='min-h-[44px] min-w-[44px] rounded border border-pp-border px-3 py-2'
 export function OfflineBills({data,locale,save,states,register,liveBills}:{liveBills?:LocalBill[],register?:import('@/lib/pos/offline/local').Unlocked,states?:import('@/lib/pos/offline/sync').Presentations,data:RegisterMenu,locale:string,save:SaveBill}){
  const t=(locale==='ar'?ar:en).offlineBills
@@ -74,7 +87,8 @@ export function OfflineBills({data,locale,save,states,register,liveBills}:{liveB
    {!bill&&data.customers?.map(customer=><RegisterChoice key={customer.id} pending={busy} className={control}
      aria-pressed={customerId===customer.id} onClick={()=>setCustomerId(customerId===customer.id?undefined:customer.id)}>
      {customer.name}</RegisterChoice>)}
-   {bill?.customerId&&<p>{data.customers?.find(row=>row.id===bill.customerId)?.name}</p>}
+   {bill?.customerId&&<p>{data.customers?.find(row=>row.id===bill.customerId)?.name??
+     <span>{offlineLabels(locale).t('customer')} <bdi title={bill.customerId}>{shortRef(bill.customerId)}</bdi></span>}</p>}
    <fieldset className="min-w-0 space-y-2" disabled={!!bill?.protectedAttempt}>
    <div className="flex flex-wrap gap-2">{(['dine_in','takeaway','delivery'] as const).map(v=>
      <RegisterChoice pending={busy} className={control} key={v} aria-pressed={(bill?.orderType??type)===v}
@@ -88,7 +102,8 @@ export function OfflineBills({data,locale,save,states,register,liveBills}:{liveB
      <RegisterChoice pending={busy} className={control} onClick={()=>add(product)}>{product.name}</RegisterChoice>
    </div>)}</div>
    {lines.map(i=>{
-     const name=data.menu.find(m=>m.id===i.itemId)?.name??offlineLabels(locale).t('item')
+     const name=(i.itemName===i.itemId?undefined:i.itemName)??data.menu.find(m=>m.id===i.itemId)?.name??
+       <span>{offlineLabels(locale).t('item')} <bdi title={i.itemId}>{shortRef(i.itemId)}</bdi></span>
      return <div key={i.id} className="flex flex-wrap items-center gap-2">
        <RegisterChoice pending={busy} className={control} disabled={i.quantity<=(i.sentQuantity??0)||lines.length===1&&i.quantity===1}
          onClick={()=>change(i.id,i.quantity-1)}>− {name}</RegisterChoice>
@@ -103,7 +118,7 @@ export function OfflineBills({data,locale,save,states,register,liveBills}:{liveB
          const next=submitPortions(bill)
          void commit(next.bill,'kitchen.send',next.batch)
        }}>{(locale==='ar'?ra:re).offlineKitchen.send}</RegisterChoice>
-     {bill.batches?.map(batch=><OfflineTicket key={batch.batchId} batch={batch} locale={locale} inFlight={busy||!!states&&(!states[batch.batchId]||states[batch.batchId]==='uploading')}
+     {bill.batches?.map(batch=><OfflineTicket key={batch.batchId} batch={displayTicket(batch,bill,data,locale)} locale={locale} inFlight={busy||!!states&&(!states[batch.batchId]||states[batch.batchId]==='uploading')}
        confirmed={states?.[batch.batchId]==='confirmed'} frozen={states?.[batch.batchId]==='copy'} report={async state=>{
        const next=disposition(batch,state)
        const batches=bill.batches!.map(b=>b.batchId===batch.batchId?next:b)

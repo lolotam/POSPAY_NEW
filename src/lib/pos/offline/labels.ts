@@ -54,51 +54,39 @@ function labels(locale: 'ar' | 'en') {
     }
   }
 
-  function action(value?: string) {
-    switch (value) {
-      case 'order.create': return t('create')
-      case 'order.update': return t('update')
-      case 'order.complete': return t('complete')
-      case 'line.add': return t('add')
-      case 'line.update': return t('edit')
-      case 'line.remove': return t('remove')
-      case 'kitchen.send': return t('send')
-      case 'kitchen.handoff':
-      case 'handoff': return t('handoff')
-      case 'sale.create': return t('sale')
-      case 'payment.verify': return t('verify')
-      case 'received': return t('received')
-      case 'price': return t('price')
-      case 'terminal_match': return t('match')
-      case 'terminal_capture': return t('capture')
-      case 'late_sale_reconciled': return t('late')
-      case 'parent_rejected': return t('parent')
-      case 'resolved': return t('resolved')
-      case 'confirmed': return t('confirmed')
-      case 'queued': return states('queued')
-      case 'uploading': return states('uploading')
-      case 'unknown': return states('unknown')
-      case 'blocked': return states('blocked')
-      case 'rejected': return states('rejected')
-      case 'conflict': return states('conflict')
-      case 'quarantined': return states('quarantined')
-      case 'retry': return states('retry')
-      case 'prepared_uncertain': return t('payment')
-      case 'approved': return t('approved')
-      case 'declined': return t('declined')
-      case 'open': return t('active')
-      case 'paid': return t('paid')
-      case 'cancelled': return t('cancelled')
-      case 'preparing': return t('preparing')
-      case 'ready': return t('ready')
-      case 'served': return t('served')
-      case 'cash': return t('cash')
-      case 'card': return t('card')
-      case 'knet': return 'KNET'
-      default: return t('unknown')
-    }
+  type Vocabulary = Record<string, keyof typeof en.offlineLabels>
+  function lookup(map: Vocabulary, value?: string) {
+    return value && Object.hasOwn(map,value) ? t(map[value]) : t('unknown')
   }
-  return { t, order, reason, action }
+  const operations: Vocabulary = {
+    'order.create':'create', 'order.update':'update', 'order.complete':'complete',
+    'line.add':'add', 'line.update':'edit', 'line.remove':'remove',
+    'kitchen.send':'send', 'kitchen.handoff':'handoff', 'sale.create':'sale', 'payment.verify':'verify',
+  }
+  const events: Vocabulary = {
+    received:'received', price:'price', handoff:'handoff', terminal_match:'match',
+    terminal_capture:'capture', late_sale_reconciled:'late', parent_rejected:'parent',
+    decision:'decision', financial_decision:'financialDecision', late_sale_pending:'latePending',
+    terminal_recovery:'terminalRecovery', terminal_report:'terminalReport', retry:'retryAttempt',
+    recovered:'recovered', late_dependency:'lateDependency', resolved:'resolved', confirmed:'confirmed',
+  }
+  const statuses: Vocabulary = {
+    resolved:'resolved', confirmed:'confirmed', prepared_uncertain:'payment', parent_rejected:'parent',
+    approved:'approved', declined:'declined', open:'active', paid:'paid', cancelled:'cancelled',
+    preparing:'preparing', ready:'ready', served:'served', closed:'closed', completed:'completed',
+    received:'received',
+  }
+  const tenders: Vocabulary = {cash:'cash',card:'card',credit:'credit'}
+  function state(value?: string) {
+    if(value && Object.hasOwn(messages.offlineQueue.states,value))
+      return states(value as keyof typeof messages.offlineQueue.states)
+    return lookup(statuses,value)
+  }
+  return { t, order, reason, state,
+    operation:(value:string)=>lookup(operations,value),
+    event:(value:string)=>lookup(events,value),
+    tender:(value:string)=>value==='knet'?'KNET':lookup(tenders,value),
+  }
 }
 
 const translations = { ar: labels('ar'), en: labels('en') }

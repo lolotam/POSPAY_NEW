@@ -26,11 +26,19 @@ interface Row {
  id:string,actionId:string,reasonCode:string,original:object,confirmed?:{updatedAt?:string},revision:number,
  decisions:Decision[],chainDigest:string,outcome:string,events?:{eventType:string,actorUserId?:string,recordedAt?:string,autoPostSales?:boolean,saleId?:string,details:{tender?:string,batchId?:string,revision?:number,reportedAt?:string,disposition?:'handed'|'not_handed'|'unspecified'|'uncertain',captured:string,current:string,quantity:number}}[]
 }
-function reviewFields(data:unknown,locale:string,dateTime:ReturnType<typeof useOfflineDateTime>){
- const {t,order,action,reason}=offlineLabels(locale)
+type CatalogEntry={id:string,name:string}
+type Catalog=Partial<Record<'menu'|'tables'|'customers'|'links',readonly CatalogEntry[]>>
+function reviewFields(data:unknown,locale:string,dateTime:ReturnType<typeof useOfflineDateTime>,catalog:Catalog,section=''){
+ const {t,order,operation,event,state,tender,reason}=offlineLabels(locale)
+ const options=(locale==='ar'?ar:en).offlineReview.options
  if(!data||typeof data!=='object')return null
  if(Array.isArray(data))return <ul className="space-y-2">{data.map((item,index)=>
-   <li key={index} className="border-s-2 ps-2">{reviewFields(item,locale,dateTime)}</li>)}</ul>
+   <li key={index} className="border-s-2 ps-2">{reviewFields(item,locale,dateTime,catalog,section)}</li>)}</ul>
+
+ const record=data as Record<string,unknown>
+ const entityId=section==='modifiers'?record.id??record.modifierId:record.itemId
+ const capturedName=record.itemName||record.name
+ const hasName=typeof capturedName==='string'&&!!capturedName&&capturedName!==entityId
 
  // Allow only staff-facing fields. Never dump new payload properties or proofs.
  function field(key:string,value:unknown){
@@ -38,41 +46,56 @@ function reviewFields(data:unknown,locale:string,dateTime:ReturnType<typeof useO
    const pair=(label:string,content:React.ReactNode)=><div key={key} className="flex min-w-0 flex-wrap gap-x-2">
      <dt className="text-sm">{label}</dt><dd className="min-w-0">{content}</dd>
    </div>
-   const ref=(label:string)=>pair(label,<small><bdi>{shortRef(text)}</bdi></small>)
+   const ref=(label:string)=>pair(label,<small><bdi title={text}>{shortRef(text)}</bdi></small>)
+   const named=(label:string,entries?:readonly CatalogEntry[])=>{
+     if(hasName&&text===entityId)return null
+     const name=entries?.find(entry=>entry.id===text)?.name
+     return name?pair(label,<bdi title={text}>{name}</bdi>):ref(label)
+   }
    const line=(label:string)=>pair(label,<bdi>{text}</bdi>)
    if(!text){
      if(!value||typeof value!=='object'||(Array.isArray(value)&&!value.length))return null
      switch(key){
+       case 'payments':return pair(t('payments'),reviewFields(value,locale,dateTime,catalog,key))
        case 'cartItems':
-       case 'items': return pair(t('items'),reviewFields(value,locale,dateTime))
-       case 'modifiers': return pair(t('modifier'),reviewFields(value,locale,dateTime))
+       case 'items': return pair(t('items'),reviewFields(value,locale,dateTime,catalog,key))
+       case 'modifiers': return pair(t('modifier'),reviewFields(value,locale,dateTime,catalog,key))
        case 'automatic':
        case 'request':
-       case 'details': return pair(t('details'),reviewFields(value,locale,dateTime))
+       case 'details': return pair(t('details'),reviewFields(value,locale,dateTime,catalog,key))
        default:return null
      }
    }
    switch(key){
      case 'orderType': return pair(t('orderType'),order(text))
-     case 'operation':
-     case 'eventType': return pair(t('operation'),action(text))
+     case 'operation': return pair(t('operation'),operation(text))
+     case 'eventType': return pair(t('operation'),event(text))
+     case 'choice': return pair(t('decision'),Object.hasOwn(options,text)?options[text as Decision]:t('unknown'))
+     case 'evidenceReference':
+     case 'evidence':return line(t('evidence'))
+     case 'historicalCashier':return ref(t('historicalCashier'))
+     case 'targetOpeningId':return ref(t('opening'))
      case 'state':
      case 'outcome':
-     case 'status': return pair(t('state'),action(text))
-     case 'method':
-     case 'tender': return pair(t('method'),action(text))
+     case 'status': return section==='original'&&key==='status'&&text==='prepared_uncertain'?null:pair(t('state'),state(text))
+     case 'method': return section==='original'&&['POST','PUT','PATCH','DELETE','GET'].includes(text)?null:pair(t('method'),tender(text))
+     case 'tender': return pair(t('method'),tender(text))
      case 'reasonCode': return pair(t('reason'),reason(text))
-     case 'id': return ref(t('reference'))
-     case 'itemId':
+     case 'modifierId':return named(t('modifier'),catalog.links)
+     case 'id': return section==='modifiers'?named(t('modifier'),catalog.links):ref(t('reference'))
+     case 'itemId':return named(t('item'),catalog.menu)
      case 'restaurantOrderItemId':return ref(t('item'))
      case 'restaurantOrderId':
      case 'clientOrderId':return ref(t('order'))
      case 'batchId':return ref(t('batch'))
-     case 'tableId':return ref(t('tableId'))
-     case 'customerId':return ref(t('customer'))
+     case 'tableId':return named(t('tableId'),catalog.tables)
+     case 'customerId':return named(t('customer'),catalog.customers)
      case 'actorUserId':return ref(t('actor'))
      case 'itemName':
-     case 'name':return line(t('item'))
+     case 'name':{
+       if(text===entityId)return null
+       return pair(section==='modifiers'?t('modifier'):t('item'),<bdi title={typeof entityId==='string'?entityId:undefined}>{text}</bdi>)
+     }
      case 'quantity':return line(t('quantity'))
      case 'unitPrice':return line(t('unitPrice'))
      case 'notes':return line(t('notes'))
@@ -102,8 +125,10 @@ function reviewFields(data:unknown,locale:string,dateTime:ReturnType<typeof useO
 }
 
 const touch='min-h-[44px] min-w-[44px] rounded border px-3 text-sm'
-export function OfflineReview({branchId,locale}:{branchId:string,locale:string}){
- const dateTime=useOfflineDateTime()
+export function OfflineReview({branchId,locale,timeZone,catalog={}}:{
+ branchId:string,locale:string,timeZone?:string,catalog?:Catalog
+}){
+ const dateTime=useOfflineDateTime(timeZone)
  const t=(locale==='ar'?ar:en).offlineReview
  const late=(locale==='ar'?posAR:posEN).lateSales
  const labels=offlineLabels(locale)
@@ -153,28 +178,29 @@ export function OfflineReview({branchId,locale}:{branchId:string,locale:string})
      <span>{m.outstanding} <bdi>{total.unresolvedAmount} {total.currency}</bdi></span>
    </div>)}
    {rows.map(row=><section key={row.actionId??row.id} className="space-y-2 border-t p-2">
-     {row.operation&&<strong>{labels.action(row.operation)}</strong>}
-     {row.clientOrderId&&<small className="ms-2">{labels.t('order')} <bdi>{shortRef(row.clientOrderId)}</bdi></small>}
-     <h3>{(row.terminalMatchState&&t.states[row.terminalMatchState])||offlineReason(locale,row.reasonCode)||labels.action(row.outcome)}</h3>
+     {row.operation&&<strong>{labels.operation(row.operation)}</strong>}
+     {row.clientOrderId&&<small className="ms-2">{labels.t('order')} <bdi title={row.clientOrderId}>{shortRef(row.clientOrderId)}</bdi></small>}
+     <h3>{(row.terminalMatchState&&t.states[row.terminalMatchState])||offlineReason(locale,row.reasonCode)||labels.state(row.outcome)}</h3>
      {(row.terminalId||row.allocationId)&&<div className="break-all text-sm">
-       {row.allocationId&&<p>{late.credit} <small><bdi>{shortRef(row.allocationId)}</bdi></small></p>}
-       {row.userId&&<p>{late.cashier} <small><bdi>{shortRef(row.userId)}</bdi></small></p>}
+       {row.allocationId&&<p>{late.credit} <small><bdi title={row.allocationId}>{shortRef(row.allocationId)}</bdi></small></p>}
+       {row.userId&&<p>{late.cashier} <small><bdi title={row.userId}>{shortRef(row.userId)}</bdi></small></p>}
        {row.capturedAt&&<p>{late.captured} <bdi>{dateTime(row.capturedAt)}</bdi></p>}
        {row.receivedAt&&<p>{late.received} <bdi>{dateTime(row.receivedAt)}</bdi></p>}
-       {row.terminalMatchedAt&&<p>{t.reportMatch} <small><bdi>{shortRef(row.terminalMatchedBy)}</bdi></small> <bdi>{dateTime(row.terminalMatchedAt)}</bdi></p>}
+       {row.terminalMatchedAt&&<p>{t.reportMatch} <small><bdi title={row.terminalMatchedBy}>{shortRef(row.terminalMatchedBy)}</bdi></small> <bdi>{dateTime(row.terminalMatchedAt)}</bdi></p>}
        {row.events?.filter(e=>e.eventType==='late_sale_reconciled').map(e=><div key={e.recordedAt}>
-         <p>{late.manager} <small><bdi>{shortRef(e.actorUserId)}</bdi></small> <bdi>{dateTime(e.recordedAt)}</bdi></p>
-         {e.autoPostSales?<p>{late.posting} <small><bdi>{shortRef(e.saleId)}</bdi></small></p>:<p>{late.notPosted}</p>}
+         <p>{late.manager} <small><bdi title={e.actorUserId}>{shortRef(e.actorUserId)}</bdi></small> <bdi>{dateTime(e.recordedAt)}</bdi></p>
+         {mode==='audit'&&reviewFields(e.details,locale,dateTime,catalog)}
+         {e.autoPostSales?<p>{late.posting} <small><bdi title={e.saleId}>{shortRef(e.saleId)}</bdi></small></p>:<p>{late.notPosted}</p>}
        </div>)}
      </div>}
      {row.terminalId&&<div className="flex flex-wrap gap-2 break-all">
        {row.coverage&&<bdi>{row.coverage.reference} {dateTime(row.coverage.from)} - {dateTime(row.coverage.to)}</bdi>}
        {row.flaggedAt&&<strong role="status">{t.flagged}</strong>}
-       <small><bdi>{shortRef(row.terminalId)}</bdi></small><bdi>{row.terminalBusinessDate}</bdi>{row.terminalMethod&&<bdi>{labels.action(row.terminalMethod)}</bdi>}
+       <small><bdi>{row.terminalId}</bdi></small><bdi>{row.terminalBusinessDate}</bdi>{row.terminalMethod&&<bdi>{labels.tender(row.terminalMethod)}</bdi>}
        {row.terminalReference&&<bdi>{row.terminalReference}</bdi>}
      </div>}
      {row.events?.filter(e=>e.eventType==='handoff').map(({details},i)=>
-       <p key={i}><bdi>{handoffRecord({...details,reportedAt:dateTime(details.reportedAt)})}</bdi> {details.disposition&&(locale==='ar'?arabic:english).offlineKitchen[details.disposition]}</p>)}
+       <p key={i}><bdi title={details.batchId}>{handoffRecord({...details,reportedAt:dateTime(details.reportedAt)})}</bdi> {details.disposition&&(locale==='ar'?arabic:english).offlineKitchen[details.disposition]}</p>)}
      {row.events?.filter(e=>e.eventType==='price').map(({details},index)=>
        <div key={index} className="flex flex-wrap gap-2 text-sm">
          <span>{t.quantity} <bdi>{details.quantity}</bdi></span>
@@ -183,15 +209,16 @@ export function OfflineReview({branchId,locale}:{branchId:string,locale:string})
        </div>)}
 
      <div className="grid gap-2 md:grid-cols-2">
-       <div>{t.local}{reviewFields(row.original,locale,dateTime)}</div>
-       <div>{t.confirmed}{reviewFields(row.confirmed,locale,dateTime)}</div>
+       <div>{t.local}{reviewFields(row.original,locale,dateTime,catalog,'original')}</div>
+       <div>{t.confirmed}{reviewFields(row.confirmed,locale,dateTime,catalog,'confirmed')}</div>
      </div>
      {row.offlineReceiptNo&&<p>{m.receipt} <bdi>{row.offlineReceiptNo}</bdi></p>}
      {row.invoiceNo&&<p>{m.invoice} <bdi>{row.invoiceNo}</bdi></p>}
      {row.confirmedAmount&&<p>{m.posted} <bdi>{row.confirmedAmount} {row.currency}</bdi></p>}
      {row.originalAmount&&<p>{m.original} <bdi>{row.originalAmount} {row.currency}</bdi> · {m.remaining} <bdi>{row.unresolvedAmount} {row.currency}</bdi></p>}
      {row.category==='stock'&&<p>{m.stock}</p>}
-     {mode==='audit'?reviewFields(row.events?.filter(event=>!['late_sale_reconciled','price','handoff'].includes(event.eventType)),locale,dateTime):row.decisions.length>0&&<>
+     {mode==='audit'?reviewFields(row.events?.filter(event=>!['price','handoff'].includes(event.eventType)&&
+       (event.eventType!=='late_sale_reconciled'||(!row.terminalId&&!row.allocationId))),locale,dateTime,catalog):row.decisions.length>0&&<>
        <ReviewForm key={row.id+'-'+row.revision} row={row} locale={locale}
          onDone={()=>{show([]);refresh(n=>n+1)}} onError={()=>fail(true)}/>
      </>}

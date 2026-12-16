@@ -1,4 +1,6 @@
 'use client'
+import {useOfflineDateTime} from './useOfflineDateTime'
+import {resolveTimeZone} from '@/i18n/formatting'
 import {useEffect,useState} from 'react'
 import {unlockPrepared,verifyContinuity,type Prepared} from '@/lib/pos/offline/local'
 import {openStore} from '@/lib/pos/offline/store'
@@ -10,6 +12,7 @@ import ar from '../../../messages/ar/pos.json'
 import en from '../../../messages/en/pos.json'
 
 export function PreparedRegister({row,locale}:{row:Prepared,locale:'ar'|'en'}){
+  const dateTime=useOfflineDateTime(resolveTimeZone({tenantTimeZone:row.timeZone}))
   const t=(locale==='ar'?ar:en).offlineRegister
   const [message,notice]=useState('')
   async function recover(){
@@ -32,7 +35,7 @@ export function PreparedRegister({row,locale}:{row:Prepared,locale:'ar'|'en'}){
   },[row])
   return <section className="mx-auto min-w-0 max-w-lg text-center">
     {blocked&&<OfflineStatus locale={locale}/>}
-    <p>{t.last} <bdi>{new Date(row.lastCompleteSync).toISOString()}</bdi></p>
+    <p>{t.last} <bdi>{dateTime(row.lastCompleteSync)}</bdi></p>
     {blocked?<a href="/login" className="inline-flex min-h-[44px] items-center">{t.recover}</a>:
       <OfflineLock locale={locale} identity={row.snapshotId} idleMinutes={row.idleMinutes} unlock={()=>unlockPrepared(row)}/>}
     {(blocked||Date.now()>=row.issuedAt+86400000)&&<Button className="min-h-[44px] px-3" onClick={recover}>{t.transfer}</Button>}

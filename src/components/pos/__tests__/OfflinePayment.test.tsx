@@ -46,7 +46,7 @@ it('shows only enabled terminal methods, waits for durable preparation and never
  const onSaved=jest.fn()
  const next={...bill,tail:'payment',protectedAttempt:true}
  jest.mocked(prepareTerminal).mockRejectedValueOnce(Error('Quota')).mockResolvedValueOnce(next)
- jest.mocked(confirmTerminal).mockResolvedValueOnce({actionId:'payment',operation:'payment.verify',
+ jest.mocked(confirmTerminal).mockResolvedValueOnce({actionId:'payment-long-id',operation:'payment.verify',
    capture:{reference:'000042',amount:'4.750',currency:'KWD'}} as Awaited<ReturnType<typeof confirmTerminal>>)
  const view=render(<OfflinePayment register={profile} bill={bill} locale="en" onSaved={onSaved}/>)
  const user=userEvent.setup()
@@ -64,6 +64,7 @@ it('shows only enabled terminal methods, waits for durable preparation and never
  await user.type(screen.getByRole('textbox',{name:'Actual amount'}),'4.750')
  await user.click(screen.getByRole('button',{name:'Record terminal result'}))
  expect(await screen.findByText(/Unverified terminal payment.*000042/)).toBeVisible()
+ expect(screen.getByTitle('payment-long-id')).toHaveTextContent('payment-')
  expect(screen.queryByRole('button',{name:/print|cash|prepare/i})).toBeNull()
 })
 

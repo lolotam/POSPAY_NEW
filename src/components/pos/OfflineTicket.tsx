@@ -3,7 +3,7 @@ import {useOfflineDateTime} from './useOfflineDateTime'
 import {offlineLabels,shortRef} from '@/lib/pos/offline/labels'
 import {useState} from 'react'
 import {Button} from '@ui-sdk/react/button'
-import {ticketHtml,ticketLines,printTicket} from '@/lib/pos/offline/documents'
+import {ticketHtml,ticketRows,printTicket} from '@/lib/pos/offline/documents'
 import {canPresent,type LocalBatch,type Handoff} from '@/lib/pos/offline/queue'
 import en from '../../../messages/en/restaurant.json'
 import ar from '../../../messages/ar/restaurant.json'
@@ -36,8 +36,8 @@ export function OfflineTicket({batch,locale,report,tablet,frozen=false,confirmed
  return <section className="space-y-2 break-words border-t p-2" data-testid="offline-ticket">
    <h3>{labels.title} {!original&&labels.copy}</h3>
    <p role="status">{confirmed?t.confirmed:t.saved} · {t[state]}</p>
-   <small>{label('order')} <bdi>{shortRef(batch.clientOrderId)}</bdi> · {label('batch')} <bdi>{shortRef(batch.batchId)}</bdi></small>
-   {ticketLines(displayBatch,locale).map((line,i)=><p key={i}><bdi>{line}</bdi></p>)}
+   <small>{label('order')} <bdi title={batch.clientOrderId}>{shortRef(batch.clientOrderId)}</bdi> · {label('batch')} <bdi title={batch.batchId}>{shortRef(batch.batchId)}</bdi></small>
+   {ticketRows(displayBatch,locale).map(({text,title},i)=><p key={i}><bdi title={title}>{text}</bdi></p>)}
    {error&&<p role="alert">{labels.failed}</p>}
    <div className="flex flex-wrap gap-2">
      {!screenOnly&&<Button disabled={busy||inFlight} className={control} onClick={print}>{labels.print}</Button>}

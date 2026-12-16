@@ -13,7 +13,13 @@ import { validateBody, validateParams, validateSearchParams } from '@/lib/valida
 import { ERROR_CONTRACT_HEADER, ERROR_CONTRACT_VERSION, isErrorContractEnabled, withErrorContract } from '@/lib/errors/contract'
 import { errorResponse } from '@/lib/errors/response'
 import { resolveErrorDescriptor } from '@/lib/errors/resolve'
+import { ERROR_MESSAGE_KEYS } from '@/lib/errors/message-keys'
 import { isValidIssue } from '@/lib/errors/catalogue'
+
+it('resolves an archived POS customer',()=>{
+  expect(ERROR_MESSAGE_KEYS.CUSTOMER_ARCHIVED).toBe('codes.CUSTOMER_ARCHIVED')
+  expect(resolveErrorDescriptor({code:'CUSTOMER_ARCHIVED'})).toEqual({code:'CUSTOMER_ARCHIVED'})
+})
 
 const JSON_HEADERS = { 'content-type': 'application/json' }
 

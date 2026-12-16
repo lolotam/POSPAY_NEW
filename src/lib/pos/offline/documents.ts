@@ -1,3 +1,4 @@
+import {resolveTimeZone} from '@/i18n/formatting'
 import {offlineLabels,shortRef} from './labels'
 import type {LocalBatch} from './queue'
 import en from '../../../../messages/en/print.json'
@@ -5,11 +6,21 @@ import ar from '../../../../messages/ar/print.json'
 
 const escape=(text:string)=>text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
   .replaceAll('"','&quot;').replaceAll("'",'&#39;')
-export function ticketLines(batch:LocalBatch,locale:string){
+export function ticketRows(batch:LocalBatch,locale:string){
  const {order,t}=offlineLabels(locale)
- return [order(batch.orderType),batch.tableName,batch.serverName,batch.submittedAt,
-   ...batch.items.flatMap(item=>[item.quantity+' × '+item.itemName,...item.modifiers.map(m=>m.name||t('modifier')+' '+shortRef(m.id)),item.notes])
- ].filter((value):value is string=>!!value)
+ const rows:{text:string,title?:string}[]=[{text:order(batch.orderType)}]
+ for(const text of [batch.tableName,batch.serverName,batch.submittedAt])if(text)rows.push({text})
+ for(const item of batch.items){
+   rows.push({text:item.quantity+' × '+item.itemName,title:'itemRef' in item&&typeof item.itemRef==='string'?item.itemRef:undefined})
+   for(const modifier of item.modifiers){
+     rows.push({text:modifier.name||t('modifier')+' '+shortRef(modifier.id),title:modifier.id})
+   }
+   if(item.notes)rows.push({text:item.notes})
+ }
+ return rows
+}
+export function ticketLines(batch:LocalBatch,locale:string){
+ return ticketRows(batch,locale).map(row=>row.text)
 }
 export function ticketHtml(batch:LocalBatch,locale:string,copy:boolean){
  const t=(locale==='ar'?ar:en).offlineKitchen
@@ -43,19 +54,21 @@ export function terminalAcknowledgement(command:import('./queue').Command,locale
  const capture=command.capture
  return [label,shortRef(command.actionId),capture?.reference,capture?.amount,capture?.currency].filter(Boolean).join(' - ')
 }
-export function receiptLines(row:PrintedReceipt,locale:string){
+export function receiptLines(row:PrintedReceipt,locale:string,timeZone?:string){
  const t=(locale==='ar'?ar:en).offlineReceipt
  const {request,currency}=row
- return [row.receiptReference,row.capturedAt,shortRef(row.clientOrderId)??"",...request.cartItems.map(item=>{
+ const capturedAt=new Intl.DateTimeFormat(locale,{dateStyle:'medium',timeStyle:'short',
+   timeZone:resolveTimeZone({tenantTimeZone:timeZone})}).format(new Date(row.capturedAt))
+ return [row.receiptReference,capturedAt,shortRef(row.clientOrderId)??"",...request.cartItems.map(item=>{
    const line=item as {name:string,quantity:number,unitPrice:string}
    return line.quantity+' × '+line.name+' · '+line.unitPrice+' '+currency
  }),...[ [t.subtotal,request.subtotal],[t.discount,request.discount],[t.tax,request.tax],[t.tip,request.tipAmount],
     [t.total,row.amount],...(row.allocationId?[[t.debt,row.amount]]:[]),[t.cash,row.cashTendered],[t.change,row.change]].map(([label,value])=>label+' '+(value??'0')+' '+currency)]
 }
-export function receiptHtml(row:PrintedReceipt,locale:string,copy:boolean){
+export function receiptHtml(row:PrintedReceipt,locale:string,copy:boolean,timeZone?:string){
  const t=(locale==='ar'?ar:en).offlineReceipt
  const title=(copy?t.copy+' · ':'')+t.title
  return '<!doctype html><html dir="'+(locale==='ar'?'rtl':'ltr')+'"><head><meta charset="utf-8"><title>'+title+
    '</title><link rel="stylesheet" href="/pos-shell.css"></head><body><h1>'+title+'</h1>'+
-   receiptLines(row,locale).map(text=>'<p><bdi>'+escape(text)+'</bdi></p>').join('')+'</body></html>'
+   receiptLines(row,locale,timeZone).map(text=>'<p><bdi>'+escape(text)+'</bdi></p>').join('')+'</body></html>'
 }

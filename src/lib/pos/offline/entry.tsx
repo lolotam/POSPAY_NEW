@@ -1,3 +1,4 @@
+import {resolveTimeZone} from '@/i18n/formatting'
 import {createRoot} from 'react-dom/client'
 import {NextIntlClientProvider} from 'next-intl'
 import {OfflineLock} from '@/components/pos/OfflineLock'
@@ -40,7 +41,7 @@ async function launch(){
   }
   const {row,selected}=stored
   const root=createRoot(container)
-  root.render(<NextIntlClientProvider locale={locale} messages={{}} timeZone="Asia/Kuwait">
+  root.render(<NextIntlClientProvider locale={locale} messages={{}} timeZone={resolveTimeZone({tenantTimeZone:row?.timeZone})}>
     {row?<PreparedRegister row={row} locale={locale}/>:
     <OfflineLock locale={locale} identity={JSON.stringify(selected)} idleMinutes={row?.idleMinutes ?? 5}
       unlock={async()=>{throw Error('Not prepared')}}/>
