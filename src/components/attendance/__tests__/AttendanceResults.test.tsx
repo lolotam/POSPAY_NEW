@@ -34,6 +34,19 @@ test.each(['en', 'ar'] as const)('personal page preserves local times, states an
   expect(text).not.toMatch(/private|recorder|Noor/)
 })
 
+test.each([
+  ['ar', 'التأخير يُحسب نهائيًا بعد انتهاء الوردية'],
+  ['en', 'Lateness is final after the shift ends'],
+] as const)('only in-progress shifts explain when lateness is final in %s', async (locale, hint) => {
+  global.fetch = jest.fn().mockResolvedValue(reply({ ...data, rows: [
+    row, { ...row, id: 'two', state: 'in_progress', lateMinutes: null },
+  ] }))
+  mount(<AttendanceResults manager={false} />, locale)
+  const [complete, inProgress] = await screen.findAllByRole('article')
+  expect(complete).not.toHaveTextContent(hint)
+  expect(inProgress).toHaveTextContent(hint)
+})
+
 test('the results screen explains the day limit in Arabic', async () => {
   global.fetch = jest.fn().mockResolvedValue(reply({ code: 'ROSTER_DAY_LIMIT' }, 400))
   mount(<AttendanceResults manager={false} />, 'ar')

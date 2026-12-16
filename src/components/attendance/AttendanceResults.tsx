@@ -49,6 +49,7 @@ function Result({ row, manager }: { row: Row; manager: boolean }) {
         <strong>{t(row.state)}</strong>
         {row.corrected && <p>{t('corrected')}</p>}
         {provisional && <p>{t('provisional')}</p>}
+        {row.state === 'in_progress' && <p className="text-sm">{t('latenessHint')}</p>}
       </div>
     </header>
     <dl className="grid grid-cols-2 gap-2 rounded-lg bg-slate-50 p-3 text-slate-900 sm:grid-cols-4">

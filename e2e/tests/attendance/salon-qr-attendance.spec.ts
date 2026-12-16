@@ -225,10 +225,15 @@ for (const mode of ['native', 'fallback'] as const) {
     await expect(page.getByText(en.attendance.recovered, { exact: false })).toBeVisible()
     expect(writes).toHaveLength(2)
     expect(writes[0].key).toBeTruthy()
-    expect(writes[1]).toEqual(writes[0])
-    expect(JSON.parse(writes[0].body!)).toEqual({
+    expect(writes[1].key).toBe(writes[0].key)
+    const { reading, ...intent } = JSON.parse(writes[0].body!)
+    const replay = JSON.parse(writes[1].body!)
+    expect(reading).toEqual(expect.any(Object))
+    expect(intent).toEqual({
       token, branchId: branch.id, action, ...(action === 'clock_out' && { expectedAttendanceId: 'open' }),
     })
+    expect(replay).not.toHaveProperty('reading')
+    expect(replay).toEqual(intent)
     if (hits) expect(hits().length > 0).toBe(mode === 'fallback')
   })
 }

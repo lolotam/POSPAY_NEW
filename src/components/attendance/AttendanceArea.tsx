@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { Button } from '@ui-sdk/react/button'
 import { Input } from '@ui-sdk/react/input'
 import { useLocale, useTranslations } from 'next-intl'
-import { branchLabel, button, primary, type AttendanceKey, type Branch } from './presentation'
+import { branchLabel, button, primary, touchTarget, type AttendanceKey, type Branch } from './presentation'
 import { submission, type Submission } from './submission'
 
 const url = '/api/attendance/area'
@@ -109,7 +109,7 @@ export function AttendanceArea() {
       {names.map(name => <label key={name} className="grid min-w-0 gap-1">
         {t(name)}
         <Input dir="ltr" aria-label={t(name)} inputMode={name === 'radiusM' ? 'decimal' : 'text'}
-          className="min-h-11 min-w-0 rounded-lg border border-slate-500 px-3" disabled={disabled}
+          className={touchTarget + ' rounded-lg border border-slate-500 px-3'} disabled={disabled}
           value={values[name]} onValueChange={value => setValues({ ...values, [name]: value })} />
       </label>)}
       <Button className={primary} disabled={disabled || !valid} data-agent-confirm={t('saveArea')}
