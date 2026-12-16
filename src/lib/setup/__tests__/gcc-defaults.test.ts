@@ -87,7 +87,8 @@ describe('the screen of the insurance companies', () => {
 
     expect(source).not.toMatch(/sri\s*lank/i)
     expect(source).not.toMatch(/011-/)
-    expect(source).toContain('Add default GCC insurers')
+    // The label lives in the catalog since the text sweep; the page reads it from there.
+    expect(readSource('messages/en/autoService.json')).toContain('Add default GCC insurers')
     expect(source).toContain('defaultGccInsurers')
   })
 })
