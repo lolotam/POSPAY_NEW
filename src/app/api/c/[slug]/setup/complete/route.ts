@@ -125,7 +125,7 @@ export async function POST(
       }
 
       // Check storage quota before creating seed data
-      const quotaError = await requireQuota(tenant.id, 'essential')
+      const quotaError = await requireQuota(tenant.id, 'essential', undefined, tx as unknown as TenantDb)
       if (quotaError) throw new Error('QUOTA_EXCEEDED')
 
       // Build wizard data from the validated body. The schema bounds every

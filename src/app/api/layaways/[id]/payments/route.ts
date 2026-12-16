@@ -140,7 +140,7 @@ export async function POST(
 
     const { amount, paymentMethod, reference } = parsed.data
 
-    const quotaError = await requireQuota(session.user.tenantId, 'essential')
+    const quotaError = await requireQuota(session.user.tenantId, 'essential', undefined, tx)
     if (quotaError) return { error: quotaError }
 
     // Get layaway with lock to prevent concurrent payment race conditions (RLS filters by tenant)

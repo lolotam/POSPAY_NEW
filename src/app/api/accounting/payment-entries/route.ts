@@ -99,7 +99,7 @@ export async function POST(request: NextRequest) {
       const denied = requirePermission(session, 'manageAccounting')
       if (denied) return denied
 
-      const quotaError = await requireQuota(session.user.tenantId, 'standard')
+      const quotaError = await requireQuota(session.user.tenantId, 'standard', undefined, tx)
       if (quotaError) return quotaError
 
       const parsed = await validateBody(request, createPaymentEntrySchema)
