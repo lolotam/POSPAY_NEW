@@ -11,6 +11,7 @@
 //
 // A transfer has two ends, so its payload has to name BOTH of them.
 
+import type { SQL } from 'drizzle-orm'
 import {
   appointments,
   dayEndSessions,
@@ -51,7 +52,10 @@ export function heldSaleInsert(values: HeldSaleInsert): HeldSaleInsert {
   return values
 }
 
-export type PaymentInsert = BranchStamp<typeof payments.$inferInsert>
+type PaymentRow = typeof payments.$inferInsert
+export type PaymentInsert = BranchStamp<Omit<PaymentRow, 'createdAt'>> & {
+  createdAt?: PaymentRow['createdAt'] | SQL
+}
 export function paymentInsert(values: PaymentInsert): PaymentInsert {
   return values
 }
@@ -68,7 +72,11 @@ export function posOpeningEntryInsert(values: PosOpeningEntryInsert): PosOpening
   return values
 }
 
-export type PosClosingEntryInsert = BranchStamp<typeof posClosingEntries.$inferInsert>
+type PosClosingEntryRow = typeof posClosingEntries.$inferInsert
+export type PosClosingEntryInsert = BranchStamp<Omit<PosClosingEntryRow, 'closingTime' | 'submittedAt'>> & {
+  closingTime?: PosClosingEntryRow['closingTime'] | SQL
+  submittedAt?: PosClosingEntryRow['submittedAt'] | SQL
+}
 export function posClosingEntryInsert(values: PosClosingEntryInsert): PosClosingEntryInsert {
   return values
 }

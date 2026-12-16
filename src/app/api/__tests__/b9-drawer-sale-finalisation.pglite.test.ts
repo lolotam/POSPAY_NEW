@@ -20,6 +20,7 @@ import { NextRequest } from 'next/server'
 import { createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
 
 let pglite: PGliteType
+let mockBeforePaymentInsert: (() => Promise<void>) | undefined
 
 /**
  * Every statement a route ran, in order. The order of the statements is the
@@ -53,6 +54,11 @@ jest.mock('@/lib/db/pool', () => {
             v?: unknown[],
           ) => {
             record(q)
+            if (mockBeforePaymentInsert && typeof q !== 'string' && q.text.startsWith('insert into "payments"')) {
+              const capture = mockBeforePaymentInsert
+              mockBeforePaymentInsert = undefined
+              await capture()
+            }
             return client.query(q, v)
           },
           release: () => {},
@@ -122,6 +128,7 @@ import { POST as cancelPaymentEntry } from '@/app/api/accounting/payment-entries
 import { loadOpenTableBills } from '@/lib/pos/open-table-bills'
 import { LEGACY_HEADER_REFERENCE } from '@/lib/utils/pos-calculations'
 import { computeShiftDrawerSummary, loadShiftDrawerEntry } from '@/lib/pos/shift-drawer-cash'
+import { GET as getShift } from '@/app/api/pos-opening-entries/[id]/route'
 
 const TENANT_ID = '11111111-1111-4111-8111-111111111111'
 const BRANCH_ID = 'b0000000-0000-4000-8000-000000000001'
@@ -408,6 +415,7 @@ async function resetSales() {
 
   // The shift of the cashier is opened again, and the second shift of the
   // tests is gone: every test starts with one open shift.
+  await db.delete(schema.posClosingEntries).where(eq(schema.posClosingEntries.tenantId, TENANT_ID))
   await db.delete(schema.posOpeningBalances).where(eq(schema.posOpeningBalances.tenantId, TENANT_ID))
   await db.delete(schema.posOpeningEntries).where(eq(schema.posOpeningEntries.tenantId, TENANT_ID))
   await db.insert(schema.posOpeningEntries).values({
@@ -576,6 +584,7 @@ describe('the finalisation of a bill settled in the Orders drawer (PGlite)', () 
 
   afterAll(async () => {
     await closeAllPools()
+    await pglite?.close()
   })
 
   beforeEach(async () => {
@@ -1104,6 +1113,42 @@ describe('the finalisation of a bill settled in the Orders drawer (PGlite)', () 
 
     // The table is settled only now.
     expect(await openBillIds()).not.toContain(ORDER_ID)
+  })
+
+  it('keeps linked-invoice KNET collected after the closing cutoff out of shift detail', async () => {
+    await insertTableOrder()
+    const invoice = await invoiceTableAtPos([])
+    await db.update(schema.posOpeningEntries).set({ status: 'closed' }).where(eq(schema.posOpeningEntries.id, SHIFT_ID))
+
+    let cutoff: string | undefined
+    // On PGlite's single connection, capture the cutoff between BEGIN and
+    // the receipt INSERT. Persist it in the closed shift before reading detail.
+    mockBeforePaymentInsert = async () => {
+      const result = await pglite.query<{ cutoff: string }>("select (statement_timestamp() AT TIME ZONE 'UTC')::text as cutoff")
+      cutoff = result.rows[0].cutoff
+      await pglite.query('select pg_sleep(0.01)')
+    }
+    try {
+      const response = await settleLinkedTableInDrawer(invoice.id, [{ method: 'knet', amount: TOTAL }])
+      expect({ status: response.status, body: await response.json() }).toMatchObject({ status: 200 })
+    } finally {
+      mockBeforePaymentInsert = undefined
+    }
+    expect(cutoff).toBeDefined()
+    await pglite.query(`insert into pos_closing_entries
+      (tenant_id, branch_id, opening_entry_id, pos_profile_id, user_id, entry_number, opening_time, closing_time, status)
+      select tenant_id, branch_id, id, pos_profile_id, user_id, 'CLOSE-B9-KNET', opening_time, $2::timestamp, 'submitted'
+      from pos_opening_entries where id = $1`, [SHIFT_ID, cutoff])
+
+    const detail = await getShift(new NextRequest(`http://localhost/api/pos-opening-entries/${SHIFT_ID}`), {
+      params: Promise.resolve({ id: SHIFT_ID }),
+    })
+    expect(detail.status).toBe(200)
+    const { paymentMethodBreakdown } = await detail.json()
+    expect(paymentMethodBreakdown.salesByMethod.knet?.sales ?? 0).toBe(0)
+    expect((await pglite.query(`select pos_opening_entry_id, created_at > $2::timestamp as after_close
+      from payments where sale_id = $1 and method = 'knet'`, [invoice.id, cutoff])).rows)
+      .toEqual([{ pos_opening_entry_id: null, after_close: true }])
   })
 
   it('refuses to settle a table whose invoice still owes when the settle takes no payment', async () => {

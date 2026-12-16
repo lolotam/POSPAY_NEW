@@ -22,6 +22,7 @@
 
 import crypto from 'crypto'
 import { and, eq, ne, sql } from 'drizzle-orm'
+import { utcStatementTimestamp } from '@/lib/db/statement-time'
 import {
   giftCards,
   heldSales,
@@ -470,6 +471,7 @@ export async function recordSaleTenders(input: {
       reference: tender.reference ?? null,
       receivedBy: input.userId,
       sortOrder: tenderOrder,
+      createdAt: utcStatementTimestamp,
     })).returning({
       id: payments.id,
       method: payments.method,

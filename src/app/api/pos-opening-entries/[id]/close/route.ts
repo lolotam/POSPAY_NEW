@@ -506,7 +506,7 @@ export async function POST(
       requireBranchAccess(scopeOf(session), openingEntry.branchId)
 
       // Create closing entry
-      const closingValues = posClosingEntryInsert({
+      const [closingEntry] = await db.insert(posClosingEntries).values(posClosingEntryInsert({
         tenantId: session.user.tenantId,
         entryNumber,
         openingEntryId: id,
@@ -515,19 +515,16 @@ export async function POST(
         branchId: openingEntry.branchId,
         userId: session.user.id,
         openingTime: openingEntry.openingTime,
+        closingTime: closeTimestamp,
         totalSales: toDbAmount(shiftResult.totalSales, currency, { integerDigits: 13 }),
         totalReturns: toDbAmount(shiftResult.totalReturns, currency, { integerDigits: 13 }),
         netSales: toDbAmount(shiftResult.netSales, currency, { integerDigits: 13 }),
         totalTransactions,
         status: 'submitted', // Use submitted instead of draft for completed closures
+        submittedAt: closeTimestamp,
         submittedBy: session.user.id,
         notes: notes || null,
-      })
-      const [closingEntry] = await db.insert(posClosingEntries).values({
-        ...closingValues,
-        closingTime: closeTimestamp,
-        submittedAt: closeTimestamp,
-      }).returning()
+      })).returning()
 
       // B8: the audit trail of a close that a manager confirmed with open
       // table bills: who approved it and when, and which bills were open.
