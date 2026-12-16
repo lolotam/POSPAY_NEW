@@ -2,7 +2,7 @@
 import 'fake-indexeddb/auto'
 import { openStore,completed,freezeCredit } from '../offline/store'
 import { createVault,installationKey,personalKey,partitionKey } from '../offline/crypto'
-import { chargeAccount,availableCredit,receipts,restore } from '../offline/queue'
+import { accept,chargeAccount,availableCredit,receipts,restore } from '../offline/queue'
 import { spendAllowance } from '../offline/credit'
 
 it('shares KWD 8 across bills and refuses even one excess fils',()=>{
@@ -77,6 +77,12 @@ it('rolls back the receipt and bill on allowance failure and shares consumption 
  expect(frozen.finalSequence).toBe('2')
  expect(frozen.confirmedActions).toHaveLength(2)
  expect(await freeze()).toEqual(frozen)
+ // A failed settlement leaves the device open to non-credit actions; the retry
+ // must report the current device sequence, or the server refuses it forever.
+ await accept(reopened,next,{...bill,clientOrderId:id()},'order.complete',{status:'completed'})
+ const retried=await freeze()
+ expect(retried).toEqual({...frozen,finalSequence:'3'})
+ await expect(chargeAccount(reopened,next,other,quote('0.001'))).rejects.toThrow()
  await expect(availableCredit(reopened,next)).rejects.toThrow('CREDIT_RECONCILIATION_REQUIRED')
  await freezeCredit(reopened,scope.tenantId,installationId,scope.deviceId,id(),'Later generation')
  await expect(availableCredit(reopened,q)).rejects.toThrow('CREDIT_RECONCILIATION_REQUIRED')

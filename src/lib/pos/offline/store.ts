@@ -188,8 +188,15 @@ export async function freezeCredit(db:IDBDatabase,tenantId:string,installationId
     const row=current.result
     if(!row||row.deviceId!==deviceId||row.writerLease?.until>Date.now()||
        (row.debitedGeneration===generationId&&!stored.result))return tx.abort()
-    if(row.creditClosure?.generationId===generationId)return
-    const creditClosure={generationId,reason,decisionId:crypto.randomUUID(),expectedState:'active',finalSequence:String(row.counters.device)}
+    const finalSequence=String(row.counters.device)
+    // Spending stays closed, but cash and order.complete may still append
+    // actions; a retry reports the current sequence so the server can settle.
+    if(row.creditClosure?.generationId===generationId){
+      if(row.creditClosure.finalSequence!==finalSequence)
+        installation.put({...row,creditClosure:{...row.creditClosure,finalSequence},revision:row.revision+1},id)
+      return
+    }
+    const creditClosure={generationId,reason,decisionId:crypto.randomUUID(),expectedState:'active',finalSequence}
     // A different cashier may still have a valid snapshot from an older generation.
     const closedGenerations=[...new Set([...(row.closedGenerations??[]),generationId])]
     installation.put({...row,creditClosure,closedGenerations,revision:row.revision+1},id)
