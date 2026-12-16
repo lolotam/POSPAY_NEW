@@ -29,7 +29,7 @@ export async function POST(request: NextRequest) {
       const permError = requirePermission(session, 'manageItems')
       if (permError) return { error: permError }
 
-      const quotaError = await requireQuota(session.user.tenantId, 'standard')
+      const quotaError = await requireQuota(session.user.tenantId, 'standard', undefined, tx)
     if (quotaError) return { error: quotaError }
 
     // The currency of the tenant decides the number of decimals of every price below.

@@ -215,7 +215,7 @@ export async function POST(request: NextRequest) {
       // (400), and after every refusal that can be decided without a write:
       // a request that is refused for a reason of its own never reaches the
       // quota of the plan.
-      const quotaError = await requireQuota(session!.user.tenantId, 'standard')
+      const quotaError = await requireQuota(session!.user.tenantId, 'standard', undefined, db)
       if (quotaError) return quotaError
 
       const [newRate] = await db.insert(commissionRates).values({

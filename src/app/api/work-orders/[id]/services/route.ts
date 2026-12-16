@@ -31,7 +31,7 @@ export async function POST(
     const permError = requirePermission(session, 'manageWorkOrders')
     if (permError) return { error: permError }
 
-    const quotaError = await requireQuota(session.user.tenantId, 'standard')
+    const quotaError = await requireQuota(session.user.tenantId, 'standard', undefined, db)
     if (quotaError) return { error: quotaError }
 
     // Lock work order with FOR UPDATE to prevent concurrent service additions from producing incorrect totals

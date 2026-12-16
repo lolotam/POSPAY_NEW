@@ -41,7 +41,7 @@ export async function POST(request: NextRequest) {
 
       // The quota is checked against the uploaded file's own size, so a file bigger than the
       // remaining space is refused before anything is stored.
-      const quotaError = await requireQuota(session.user.tenantId, 'file', file.size)
+      const quotaError = await requireQuota(session.user.tenantId, 'file', file.size, db)
       if (quotaError) return quotaError
 
       // The real type comes from the bytes, never from the MIME type the client sent.

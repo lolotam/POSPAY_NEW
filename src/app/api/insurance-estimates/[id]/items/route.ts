@@ -309,7 +309,7 @@ export async function POST(
       }
     }
 
-    const quotaError = await requireQuota(session.user.tenantId, 'standard')
+    const quotaError = await requireQuota(session.user.tenantId, 'standard', undefined, db)
     if (quotaError) return { error: quotaError }
 
     // The currency of the tenant decides the number of decimals of every amount below.

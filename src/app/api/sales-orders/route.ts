@@ -188,7 +188,7 @@ export async function POST(request: NextRequest) {
     const permError = requirePermission(session, 'createSales')
     if (permError) return { error: permError }
 
-    const quotaError = await requireQuota(session.user.tenantId, 'standard')
+    const quotaError = await requireQuota(session.user.tenantId, 'standard', undefined, tx)
     if (quotaError) return { error: quotaError }
 
     const currency = await getTenantCurrency(tx, session.user.tenantId)

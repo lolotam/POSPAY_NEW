@@ -29,7 +29,7 @@ export async function POST(
     const permError = requirePermission(session, 'createRequisitions')
     if (permError) return { error: permError }
 
-    const quotaError = await requireQuota(session.user.tenantId, 'standard')
+    const quotaError = await requireQuota(session.user.tenantId, 'standard', undefined, tx)
     if (quotaError) return { error: quotaError }
 
     const [requisition] = await tx.select()

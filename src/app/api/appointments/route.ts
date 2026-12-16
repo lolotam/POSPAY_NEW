@@ -365,7 +365,7 @@ export async function POST(request: NextRequest) {
     // request that is refused for a reason of its own never reaches the
     // quota of the plan, and the quota is asked before the first write, so
     // a refused request writes nothing.
-    const quotaError = await requireQuota(session.user.tenantId, 'standard')
+    const quotaError = await requireQuota(session.user.tenantId, 'standard', undefined, tx)
     if (quotaError) return { error: quotaError }
 
     // Create the first (parent) appointment
