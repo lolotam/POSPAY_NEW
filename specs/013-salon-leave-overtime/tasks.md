@@ -2,7 +2,7 @@
 
 **Input** [spec](spec.md), [plan](plan.md), [research](research.md), [model](data-model.md), [quickstart](quickstart.md) and [contracts](contracts/). Constitution 1.1.1. This is an implementation backlog, not completed work.
 
-**Order** — Work top to bottom. In each phase capture failing tests before corresponding implementation. Run them again after each change. No mocked persistence, weakening, skipping or deletion. [P] denotes independent files within a ready test batch only. Expand path braces into the indicated sibling files. Keep one station migration.
+**Order** — During foundation deliver T018 and T021 helpers after T017 and before wiring grant and allowance writes in T016 and T020. Start the shared reader in T045 after T015 and complete that part before T016–T017. Follow story order thereafter. In each phase capture failing tests before corresponding implementation. Run them again after each change. No mocked persistence, weakening, skipping or deletion. [P] denotes independent files within a ready test batch only. Expand path braces into the indicated sibling files. Keep one station migration. Every station `*.pg.test.ts` follows [the concurrency protocol](quickstart.md#concurrency-protocol) without exception.
 
 ## Phase 1 — Setup
 
@@ -10,9 +10,9 @@ Confirm the implementation baseline and isolate fixtures.
 
 ### Delivery
 
-- [ ] T001 Compare `src/lib/db/schema.ts` and `src/lib/attendance/access.ts` against `specs/011-salon-qr-attendance/data-model.md` and `specs/012-salon-location-shifts-lateness/contracts/results.md`. Verify `src/lib/attendance/{results,roster,period-protection}.ts`. Record integration evidence in `specs/013-salon-leave-overtime/quickstart.md`. Stop dependent implementation if prerequisites are missing.
-- [ ] T002 Verify `package.json`, `node_modules/next/dist/docs/`, `.agents/skills/ui-sdk/SKILL.md` and `node_modules/@ui-sdk/react/docs/{llms.txt,core.md,rendering.md}` for touched routes and components. Obtain the single PM prefix for `drizzle/<PM-number>_salon_leave_overtime.sql`.
-- [ ] T003 Build tenant A/B, authority, branch, controlled time and rollback fixtures from quickstart §§1–2 in `src/lib/leave/test-support/leave-overtime.ts` using `src/lib/db/test-support/replay-migrations.ts`.
+- [ ] T001 Map the merged 4.7/4.8 baseline in `src/lib/db/schema.ts` and `src/lib/attendance/{access,enablement,history,limits,past-grants,roster,results,windows,period-protection}.ts` to the [contracts](contracts/). Use `writeRoster`, `readAttendanceFacts` and `projectResults`. Retain the actual caller and transaction.
+- [ ] T002 Verify `package.json`, `node_modules/next/dist/docs/`, `.agents/skills/ui-sdk/SKILL.md` and `node_modules/@ui-sdk/react/docs/{llms.txt,core.md,rendering.md}` for touched routes and components. Keep the PM-reserved `drizzle/0177_salon_leave_overtime.sql`. Coordinate the 0175/0176 metadata dependency before final generation and replay.
+- [ ] T003 Build tenant A/B, all-business-type, role/person grant, branch, controlled time and rollback fixtures from quickstart §§1–2 in `src/lib/leave/test-support/leave-overtime.ts` using `src/lib/db/test-support/replay-migrations.ts`.
 
 **Checkpoint** — Reproduce existing behaviour without real employee data or shared databases.
 
@@ -23,27 +23,27 @@ Block all stories until the data, identity and lock boundaries are proved.
 ### Tests first
 
 - [ ] T004 [P] Write failing replay, upgraded history, table, FK, CHECK, null variant, enum, index and grant tests in `src/lib/db/__tests__/leave-overtime-migration.pglite.test.ts` covering every field constraint in the model.
-- [ ] T005 [P] Prove two-tenant reads/writes, missing context, composite foreign IDs, forced policies and unchanged platform grants in `src/lib/db/__tests__/leave-overtime-rls.pglite.test.ts`.
-- [ ] T006 [P] Cover current owner, base/custom overrides, module closure, revocation, reset and non-owner grant refusal in `src/lib/auth/__tests__/leave-overtime-permission.pglite.test.ts` for `approveLeaveOvertime`.
-- [ ] T007 [P] Write identity, active profile, membership, document-only user, mixed business, branch grants, inactive parents, hidden totals and replay failures in `src/lib/leave/__tests__/access-leave-overtime.pglite.test.ts`.
+- [ ] T005 [P] Prove two-tenant reads/writes, missing context, composite foreign IDs, forced policies and unchanged existing and global table/column grants in `src/lib/db/__tests__/leave-overtime-rls.pglite.test.ts`.
+- [ ] T006 [P] Cover current owner, base/custom overrides, module closure, revocation, reset and non-owner grant refusal in `src/lib/auth/__tests__/leave-overtime-permission.pglite.test.ts` for `approveLeaveOvertime`. Test role-only, person-only, explicit denial over a personal grant, disabled personal grant with a valid role, stale version and independence from `correctPastAttendance`.
+- [ ] T007 [P] Write identity, active profile, membership, document-only user, all business types, mixed tenants, disabled `isAttendanceEnabledFor` at both levels, branch grants, inactive parents, hidden totals and replay failures in `src/lib/leave/__tests__/access-leave-overtime.pglite.test.ts`.
 - [ ] T008 [P] Prove both deletion entry points with normal triggers for feature cleanup, legacy replica sweep, rollback, retained history and surviving tenant in `src/lib/billing/__tests__/delete-tenant-leave-overtime.pglite.test.ts` and `src/app/api/account/companies/__tests__/delete-leave-overtime.pglite.test.ts`.
 - [ ] T009 [P] Write handler, branch table, tenant inventory and sidebar visibility regressions in `src/__tests__/leave-overtime-inventory.test.ts` and `src/lib/navigation/__tests__/leave-overtime-sidebar.test.ts`.
-- [ ] T010 [P] Test limited/unlimited and paid/unpaid independence, immutable openings, year splits, sum, stale adjustments, carryover and company-level isolation in `src/lib/leave/__tests__/allowances.pglite.test.ts`.
+- [ ] T010 [P] Test HR-entered openings for every paid and unpaid type, unset versus zero, refusal beyond remaining balance, immutable openings, year splits, sum, stale adjustments, carryover and company-level isolation in `src/lib/leave/__tests__/allowances.pglite.test.ts`.
 - [ ] T011 [P] Test verified event-only publication, inbox privileges, unrelated account, rollback and dismissal in `src/lib/leave/__tests__/notices.pglite.test.ts` before adding the migration trigger.
-- [ ] T012 [P] Test 012 guard integration for every state, affected dates across months and shared actor/subject locks in `src/lib/leave/__tests__/period-protection.pglite.test.ts`.
+- [ ] T012 [P] Test `lockAttendancePeriods` and `periodsProtected` integration for all dated writes, `PERIOD_PROTECTED`, missing settings, days off, overnight endpoints across months, post-wait rechecks and shared actor/subject locks in `src/lib/leave/__tests__/period-protection.pglite.test.ts`.
 
 ### Delivery
 
-- [ ] T013 Declare every model column, CHECK, enum, composite reference, partial unique key and index in `src/lib/db/schema.ts`. Include conditional null checks. Use the field matrix in `specs/013-salon-leave-overtime/data-model.md`.
-- [ ] T014 Create ONE `drizzle/<PM-number>_salon_leave_overtime.sql` with policies, least grants, the restricted notice publication trigger, execution revocations and transactional DDL. Update `drizzle/meta/_journal.json` with increasing when and `drizzle/meta/<PM-number>_snapshot.json`. Replay from empty and upgrade. Require `npm run db:generate` to report no changes.
-- [ ] T015 Add `approveLeaveOvertime` defaults, HR group, label and fresh HR mapping in `src/lib/auth/{roles,require-fresh-permission}.ts`. Preserve owner behaviour and existing permission keys.
-- [ ] T016 Enforce owner-controlled changes for the grant in `src/app/api/{role-permissions,role-permissions/reset,custom-roles,custom-roles/[id]}/route.ts`. Preserve grant validation, invalidation and session refresh. Expose the effective role in `src/app/c/[slug]/settings/role-permissions/page.tsx` with `messages/{ar,en}/settings.json`.
-- [ ] T017 Implement fresh tenant/actor, profile, active salon join, employee and branch scope, self-action rules and replay checks in `src/lib/leave/access.ts`. Reuse `src/lib/branches/{scope,staff}.ts` and `src/lib/auth/require-fresh-permission.ts`.
-- [ ] T018 Add strict shared validators and no-store error shapes in `src/lib/validation/schemas/leave.ts` and `src/lib/leave/http.ts`. Bind authenticated receipts through `src/lib/idempotency/server.ts` and audits through `src/lib/utils/activity-log.ts`.
-- [ ] T019 Verify event, tenant and account checks and direct execution revocations on the publication trigger in `drizzle/<PM-number>_salon_leave_overtime.sql`. Verify the platform grants and 4.13 reminder trigger remain intact.
-- [ ] T020 Implement company HR and employee access projections, immutable company type/opening lookup, signed movement aggregation, allowance locks and credit/debit invariants in `src/lib/leave/{types,allowances}.ts`.
-- [ ] T021 Connect `src/lib/leave/access.ts` to the 012 transaction barrier and date-set guard in `src/lib/attendance/period-protection.ts`. Take the shared payroll barrier before ascending user locks. Recheck the branch day, scope and protected date union after waits.
-- [ ] T022 Implement ordered target-only cleanup from the model in `src/lib/leave/cleanup.ts`, `src/lib/billing/delete-tenant.ts` and `src/app/api/account/companies/route.ts`. Preserve billing, staff files, unrelated notices and legacy sweep behaviour.
+- [ ] T013 Declare every model column, CHECK, enum, composite reference, partial unique key and index in `src/lib/db/schema.ts`. Include conditional null checks, `leaveApprovalGrants`, company-wide `(tenant_id,user_id,type_id,calendar_year)` uniqueness, active employee/date uniqueness and `attendance_occurrences_subject` references. Use the field matrix in `specs/013-salon-leave-overtime/data-model.md`.
+- [ ] T014 Create ONE `drizzle/0177_salon_leave_overtime.sql` with forced tenant policies, minimum `app_user` grants on new tables only, the restricted notice publication trigger, execution revocations and transactional DDL. Update `drizzle/meta/_journal.json` with increasing when and `drizzle/meta/0177_snapshot.json`. Never grant UPDATE or any other privilege on existing or global tables. Replay from empty and upgrade from integrated 0176. Require `npm run db:generate` to report no changes.
+- [ ] T015 Register `approveLeaveOvertime` with built-in owner access only by default, HR group, label and `PERMISSION_MODULE` HR mapping in `src/lib/auth/{roles,require-fresh-permission}.ts`. No implicit HR or branch-manager grant. Start the T045 shared reader here.
+- [ ] T016 Enforce actual owner control for role, bulk edit, reset, custom-role creation and base/override changes in `src/app/api/{role-permissions,role-permissions/reset,custom-roles,custom-roles/[id]}/route.ts` following `mayChangePastRole`. Preserve invalidation and session refresh. Implement owner-only GET/PUT `src/app/api/leave/approval-grants/route.ts` and `src/lib/leave/approval-grants.ts` with version, audit, receipt and effective access via T045. Show role and person controls in `src/app/c/[slug]/settings/role-permissions/page.tsx` with typed `messages/{ar,en}/settings.json`.
+- [ ] T017 Implement fresh tenant/actor, profile, active tenant-qualified branch/activity join, `isAttendanceEnabledFor` for company and verified activity across all business types, employee and branch scope, self-action rules and replay checks in `src/lib/leave/access.ts`. Reuse `src/lib/branches/{scope,staff}.ts` and `src/lib/auth/require-fresh-permission.ts`.
+- [ ] T018 Add strict shared validators, `MAX_ATTENDANCE_PAGE_SIZE` pages, `exceedsRosterDays` bounds on `factsQuery` and no-store error shapes in `src/lib/validation/schemas/leave.ts` and `src/lib/leave/http.ts`. Bind authenticated receipts through `src/lib/idempotency/server.ts` and audits through `src/lib/utils/activity-log.ts`.
+- [ ] T019 Verify event, tenant and account checks and direct execution revocations on the publication trigger in `drizzle/0177_salon_leave_overtime.sql`. Verify the platform grants and 4.13 reminder trigger remain intact.
+- [ ] T020 Implement company HR and employee access projections, immutable company type/opening lookup, signed movement aggregation, ordered advisory allowance locks, refusal of borrowing and credit/debit invariants in `src/lib/leave/{types,allowances}.ts`.
+- [ ] T021 Enforce [atomic transition order](data-model.md#atomic-transition-order) in `src/lib/leave/access.ts`. Take `lockAttendancePeriods` in its own statement before ascending users, tenant settings row, advisory `attendance-window` then branch settings per ordered branch, attendance records, personal grants, types, requests, dates, allowances by employee/type/year and overtime decision keys. Use advisory xact locks or rows `app_user` can already update. After waits recheck scope, day and `periodsProtected` across the full range union. Return 409 `PERIOD_PROTECTED`.
+- [ ] T022 Implement ordered target-only cleanup from the model in `src/lib/leave/cleanup.ts`, `src/lib/billing/delete-tenant.ts` and `src/app/api/account/companies/route.ts`. Delete personal grants and all dependent 4.9 rows before `attendanceTables` and `deleteAttendance` with normal triggers. Preserve pre-0177 fixtures, billing, staff files, unrelated notices and legacy sweep behaviour.
 
 **Checkpoint** — FR-001–014 and FR-038–044 foundations are available for seeded story tests. No payroll write or unscoped account access.
 
@@ -55,14 +55,14 @@ FR-007–008, FR-012–020. Use seeded types and annual openings without a decis
 
 - [ ] T023 [P] [US1] Test all-day inclusive expansion, days off, leap year, overnight, cross-year splits, different zones, seven-date cut-off and DST in `src/lib/leave/__tests__/calendar.test.ts`.
 - [ ] T024 [P] [US1] Test personal scope, foreign references, pending overlap, withdrawal replay, no debit, approval-independent history and payroll protection in `src/app/api/__tests__/leave-personal.pglite.test.ts`.
-- [ ] T025 [P] [US1] Test type choices, all dates, projected quantity, unset and unlimited, private reason, withdrawal and lost-response recovery in `src/components/leave/__tests__/MyLeave.test.tsx`.
+- [ ] T025 [P] [US1] Test type choices, all dates, projected quantity, unset, zero and insufficient balances, private reason, withdrawal and lost-response recovery in `src/components/leave/__tests__/MyLeave.test.tsx`.
 
 ### Delivery
 
-- [ ] T026 [US1] Implement resolver-based calendar arithmetic, binding revision and explicit date rows in `src/lib/leave/calendar.ts`. Define strict personal/preview inputs in `src/lib/validation/schemas/leave.ts`.
-- [ ] T027 [US1] Implement scoped preview, subject locks, separate branch ranges, all-year checks, pending claims, withdrawal, transactional events, audit and receipts in `src/lib/leave/requests.ts`.
+- [ ] T026 [US1] Implement resolver-based calendar arithmetic for today, future and at most seven previous branch dates, binding revision and explicit date rows in `src/lib/leave/calendar.ts`. Define strict personal/preview inputs in `src/lib/validation/schemas/leave.ts`.
+- [ ] T027 [US1] Implement scoped preview, subject locks, separate branch ranges, per-year sufficiency at submission for every type, pending claims, withdrawal, transactional events, audit and receipts in `src/lib/leave/requests.ts`.
 - [ ] T028 [US1] Serve `src/app/api/my/leave/route.ts`, `src/app/api/my/leave/preview/route.ts`, `src/app/api/my/leave/[id]/withdraw/route.ts` and `src/app/api/my/leave/balances/route.ts` with scoped lists and replays.
-- [ ] T029 [US1] Build `src/app/c/[slug]/leave/page.tsx` and `src/components/leave/MyLeave.tsx` including preview, pending history, availability and recovery in `messages/{ar,en}/staff.json`.
+- [ ] T029 [US1] Extract `touchTarget` from `button` in `src/components/attendance/presentation.ts` and reuse both throughout all touched screens including T016. Use typed `ar`/`en` i18n keys for all controls, outcomes, limits and errors. Build `src/app/c/[slug]/leave/page.tsx` and `src/components/leave/MyLeave.tsx` including preview, pending history, availability and recovery in `messages/{ar,en}/staff.json`.
 
 **Checkpoint** — Quickstart §4. A four-calendar-day request against five available projects one, preserves five until approval and can be withdrawn once.
 
@@ -74,7 +74,7 @@ FR-017–025, FR-031–033. Exercise two branches against one balance and a shar
 
 - [ ] T030 [P] [US2] Test approval, rejection, cancellation, self-action, hidden dates, overdraw rollback, cross-year credits, audit failure and stale key handling in `src/app/api/__tests__/leave-decisions.pglite.test.ts`.
 - [ ] T031 [P] [US2] Test coverage preventing roster changes, changed pending bindings, days off and reassessment after cancellation in `src/lib/leave/__tests__/roster-coverage.pglite.test.ts`.
-- [ ] T032 [P] [US2] Race two branches, withdrawal, cancellation, adjustments and payroll processing in `src/lib/leave/__tests__/leave-decisions.pg.test.ts`. Use quickstart §5 counts.
+- [ ] T032 [P] [US2] In `src/lib/leave/__tests__/leave-decisions.pg.test.ts` cover double approval, approval vs balance edit and two overlapping requests per [quickstart §5](quickstart.md#concurrency-protocol). Also fix the order for two branches spending one balance, withdrawal, cancellation/retry and payroll processing. Assert exact responses and side effects.
 - [ ] T033 [P] [US2] Test generic recipient locale, notice destination and client type reservation in `src/app/api/__tests__/leave-notifications.pglite.test.ts` and queue permissions in `src/components/leave/__tests__/LeaveDecisions.test.tsx`.
 
 ### Delivery
@@ -93,7 +93,7 @@ FR-009–014. Exercise HR setup from an empty catalogue and after branch transfe
 
 ### Tests first
 
-- [ ] T039 [P] [US3] Test company HR versus approver rights, type creation, self-denial, zero, missing, unlimited, balance history privacy and stale adjustment receipts in `src/app/api/__tests__/leave-allowances.pglite.test.ts`.
+- [ ] T039 [P] [US3] Test company HR versus approver rights, type creation, self-denial, zero, missing, insufficient days for unpaid types, balance history privacy and stale adjustment receipts in `src/app/api/__tests__/leave-allowances.pglite.test.ts`.
 - [ ] T040 [P] [US3] Test HR creation, adjustment, employee reconciliation and filtered movement display in `src/components/leave/__tests__/LeaveAllowances.test.tsx`.
 
 ### Delivery
@@ -110,15 +110,15 @@ FR-026–033. Exercise corrected 012 input independent of payroll setup.
 
 ### Tests first
 
-- [ ] T044 [P] [US4] Test exact difference, gaps, partial minutes, zero, grace, unmatched and provisional shifts in `src/lib/leave/__tests__/overtime.test.ts`.
-- [ ] T045 [P] [US4] Test decisions, reduction reason, zero and increases, current evidence, pending and approved leave, rejected and superseded results in `src/app/api/__tests__/leave-overtime.pglite.test.ts`.
-- [ ] T046 [P] [US4] Race decision against 012 correction, rollback, leave cancellation and duplicate decisions in `src/lib/leave/__tests__/overtime.pg.test.ts`. Exercise 50 races.
+- [ ] T044 [P] [US4] Test exact difference, `gapsUs` excluded once, fractional minutes, zero, grace, `without_shift` review only, unmatched and provisional shifts in `src/lib/leave/__tests__/overtime.test.ts`.
+- [ ] T045 [Foundation + US4] **Fold in 4.8 T018a here.** After T006 and T015, extend `requireFreshPermission` in `src/lib/auth/require-fresh-permission.ts` as one shared permission reader used by attendance (`correctPastAttendance`) and leave/overtime (`approveLeaveOvertime`). Preserve one fresh snapshot, independent personal grant sources, effective deny over grant, module, scope and stored-resource replay checks through `src/lib/attendance/{access,past-grants}.ts` and `src/lib/leave/access.ts`. Prove parity and separation in T006 before T016–T017. In US4 retain decision tests in `src/app/api/__tests__/leave-overtime.pglite.test.ts` for mandatory reduction reason, zero and increases, stale evidence, pending and approved leave, rejected and superseded results.
+- [ ] T046 [P] [US4] Prove overtime approval vs payroll lock (`lockPayrollPeriods`), correction, rollback, leave cancellation and duplicate decisions in `src/lib/leave/__tests__/overtime.pg.test.ts` using [quickstart §5](quickstart.md#concurrency-protocol). Include 50 correction/approval races.
 - [ ] T047 [P] [US4] Test full, reduced and rejected UI, visible comparison and stale refresh in `src/components/leave/__tests__/Overtime.test.tsx`.
 
 ### Delivery
 
-- [ ] T048 [US4] Use `src/lib/attendance/results.ts` in `src/lib/leave/overtime.ts`. Compute exact excess, eligibility, combined leave/source revision including released claims and terminal events, supersession and current contribution. Verify cancellation cannot revive prior approvals.
-- [ ] T049 [US4] Implement strict full/partial/reject union in `src/lib/validation/schemas/leave.ts`. Lock, re-evaluate and persist one decision, audit and receipt in `src/lib/leave/overtime.ts`.
+- [ ] T048 [US4] Use `readAttendanceFacts` from `src/lib/attendance/results.ts` in `src/lib/leave/overtime.ts`. Require `complete` with `occurrenceId`. Calculate `floor(max(0, workedUs − scheduledUs) / 60000000)` with exact integers. Combine `revision` with leave history including released claims and terminal events. Supersede stale decisions and prevent cancellation from reviving an approval.
+- [ ] T049 [US4] Implement strict full/partial/reject union in `src/lib/validation/schemas/leave.ts`. Use T021, re-evaluate the revision and persist one full, reasoned positive partial or reasoned rejection decision, audit and receipt in `src/lib/leave/overtime.ts`.
 - [ ] T050 [US4] Expose `src/app/api/leave/overtime/route.ts`, `src/app/api/leave/overtime/[occurrenceId]/decision/route.ts` and `src/app/api/my/leave/overtime/route.ts` with distinct audiences.
 - [ ] T051 [US4] Build `src/app/c/[slug]/leave/overtime/page.tsx` and `src/components/leave/Overtime.tsx` showing scheduled, worked, gap, proposed and approved minutes separately in `messages/{ar,en}/staff.json`.
 
@@ -136,7 +136,7 @@ FR-034–039. Compare authorised period and 4.12 reads without salaries.
 
 ### Delivery
 
-- [ ] T055 [US5] Implement the transaction-bound 4.12 reader, dated join, conflict precedence, snapshot-bound cursor, exact contributions and replacement semantics in `src/lib/leave/period-facts.ts`.
+- [ ] T055 [US5] Implement the transaction-bound 4.12 reader using `readAttendanceFacts` with verified caller scope and one `asOf`, dated join, conflict precedence, snapshot-bound cursor, exact contributions and replacement semantics in `src/lib/leave/period-facts.ts`.
 - [ ] T056 [US5] Add range and cursor validation in `src/lib/validation/schemas/leave.ts` and scoped review in `src/app/api/leave/period/route.ts`. Exclude private and monetary fields.
 - [ ] T057 [US5] Render `src/app/c/[slug]/leave/period/page.tsx` and `src/components/leave/PeriodFacts.tsx` with dated reconciliation, provisional states and translated labels in `messages/{ar,en}/staff.json`.
 
@@ -149,9 +149,9 @@ Run every story together. Reuse foundational tests without weakening them.
 ### Delivery
 
 - [ ] T058 Complete handler dispositions, branch/child inventories and enforcement markers in `src/lib/branches/scope-coverage.ts` and scoped navigation in `src/lib/navigation/module-sidebar.ts` and `src/app/c/[slug]/layout.tsx` with `messages/{ar,en}/nav.json`. Run `src/__tests__/leave-overtime-inventory.test.ts`. No exemption growth.
-- [ ] T059 Run all two-tenant route, permission, audience, retry, race and deletion cases in `src/lib/leave/__tests__/`, `src/app/api/__tests__/` and `src/lib/billing/__tests__/delete-tenant-leave-overtime.pglite.test.ts`. Use only local throwaway Postgres for genuine races PGlite cannot reproduce. Record anonymised counts in `specs/013-salon-leave-overtime/quickstart.md`.
-- [ ] T060 Verify every touched `src/app/c/[slug]/` screen and `src/components/leave/` component using quickstart SC-001–010, both languages, 390/820/1024/1440 px, ≥44 px touch below 1024, table columns, no page overflow, translations and ui-sdk parity. Record measurements and failures in `specs/013-salon-leave-overtime/quickstart.md`.
-- [ ] T061 Compare `src/lib/db/schema.ts`, `drizzle/<PM-number>_salon_leave_overtime.sql`, `drizzle/meta/_journal.json` and matching snapshot. Verify one contiguous migration, no transaction wrapper and exact CHECK/enum parity. Run `npm run db:generate` and require no changes.
+- [ ] T059 Run two-tenant route, audience, grant, retry, race and deletion cases. Exercise **every application write and lock path under `SET ROLE app_user`**, including absent rows, failed writes and trigger publication. For every `*.pg.test.ts` use local disposable Postgres, real production code, unique tenant/user/branch per case, observed `pg_stat_activity` and `pg_blocking_pids` interleaves, no sleeps or accept-either-outcome. Remove the tested guard to prove failure, restore it and require 10/10 cold runs per case. Record evidence in [quickstart](quickstart.md#concurrency-protocol).
+- [ ] T060 Verify every touched `src/app/c/[slug]/` screen and `src/components/leave/` component using quickstart SC-001–010, Arabic RTL and English LTR at 390, 820, 1024 and 1440 px, ≥44 × 44 px touch at every width, table columns, no page overflow, typed `ar`/`en` i18n keys and ui-sdk parity. Record measurements and failures in `specs/013-salon-leave-overtime/quickstart.md`.
+- [ ] T061 Compare `src/lib/db/schema.ts`, `drizzle/0177_salon_leave_overtime.sql`, `drizzle/meta/_journal.json` and `drizzle/meta/0177_snapshot.json`. Verify 0175 and 0176 precede the one contiguous migration, no transaction wrapper and exact CHECK/enum parity. Run `npm run db:generate` and require no changes. Fail on any drift or extra migration.
 - [ ] T062 Run `npx tsc --noEmit --incremental false -p .`, `npx eslint .` (0 errors), `npm run validate:migrations` and `npx jest --ci` from `package.json` project root. Document any load-only isolated rerun. Follow `docs/pospay/PIPELINE.md` heavy cross-family review and PM merge gates.
 
 **Checkpoint** — Retain acceptance evidence, review disposition and read-only ops handoff. No production action or implementer commit.
@@ -178,7 +178,7 @@ T004 and T005 exercise separate suites using isolated databases. Within each sto
 | Cross-cutting verification and release | T058–T062 | 5 |
 | **Total** | T001–T062 | **62** |
 
-## Cross-artifact verification · 2026-12-14
+## Cross-artifact verification · 2026-12-16
 
 | Requirements | Contract and implementation evidence | Acceptance |
 |---|---|---|
@@ -189,6 +189,8 @@ T004 and T005 exercise separate suites using isolated databases. Within each sto
 | FR-026–033 | [Overtime](contracts/overtime.md), T031–T035, T044–T051 | SC-006–007 |
 | FR-034–039 | [Period facts](contracts/period-facts.md), T012, T021, T032, T052–T057 | SC-008 |
 | FR-040–044 | [Model](data-model.md), T004–T022, T027, T034, T041, T049, T058–T061 | SC-004–005, SC-009 |
+| FR-047 | [Shared reader](contracts/leave.md#access), T006–T007, T015–T017, T045 | SC-009 |
+| FR-048 | [Storage](data-model.md), T004–T005, T013–T014, T021, T059, T061 | SC-009 |
 | FR-045–046 | T025, T029, T033, T038, T040, T043, T047, T051, T054, T057–T060 | SC-010 |
 
-The design review reconciled days without shifts, cross-year reversal, the fixed leave window versus the attendance setting, terminal event revisions and both notification cleanup paths. No FR or story lacks a test path. Apply [Constitution Check](plan.md#constitution-check) I–VII through T001–T022 and T058–T062. Confirm actual 012 interfaces in T001 before implementation. Release verification remains pending.
+The design review reconciled days without shifts, cross-year reversal, the fixed leave window versus the attendance setting, terminal event revisions and both notification cleanup paths. No FR or story lacks a test path. Apply [Constitution Check](plan.md#constitution-check) I–VII through T001–T022 and T058–T062. T045 is counted once under US4 and supplies the shared reader during foundation. Release verification remains pending.
