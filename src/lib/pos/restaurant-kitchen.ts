@@ -201,7 +201,9 @@ export async function withdraw(db: TenantDb, order: Projection, line: Projection
         tenantId, branchId, restaurantOrderId: order.id, restaurantOrderItemId: line.id,
         correctionId: context.correctionId, kitchenOrderItemId: allocation.id, quantity: take,
         reason, unitPrice: line.unitPrice, value: mulMoney(line.unitPrice, String(take), currency),
-        voidedAt: context.at, voidedBy: context.userId, posOpeningEntryId: context.openingId,
+        // The shift close cuts off on the DB clock, so the void is stamped on
+        // that clock too (statement time, after the item and order locks).
+        voidedAt: sql`statement_timestamp()`, voidedBy: context.userId, posOpeningEntryId: context.openingId,
       }).returning()
       ids.push(row.id)
       quantity -= take
