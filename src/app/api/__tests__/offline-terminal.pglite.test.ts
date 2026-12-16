@@ -1,5 +1,6 @@
 /** @jest-environment node */
 import { commands,commandsFor,submit } from '@/lib/db/test-support/offline-commands'
+import {expectEventLabels} from '@/lib/db/test-support/offline-event-labels'
 import { cashBill,paymentRequest } from '@/lib/db/test-support/offline-cash'
 import { call,login } from '@/lib/db/test-support/offline-fixture'
 import { POST as report } from '../pos/offline/terminal-reports/route'
@@ -63,6 +64,7 @@ it('flags a delayed upload after a finalized date and refuses both competing col
     expect((await call(verify,{...decision,reference:'42'},{reviewId})).status).toBe(409)
     const released=await call(verify,decision,{reviewId})
     expect(released.status).toBe(200)
+    await expectEventLabels(f,cmd.actionId,'terminal_declined')
     expect(await (await call(verify,decision,{reviewId})).json()).toEqual(await released.json())
     expect((await f.pg.query('select pending_offline_action_id from restaurant_orders where tenant_id=$1 and id=$2',[f.a.tenantId,order.id])).rows)
       .toEqual([{pending_offline_action_id:null}])
@@ -128,6 +130,7 @@ it.each([
    const res=await call(verify,decision,{reviewId})
    const result=await res.json()
    expect(result).toMatchObject({outcome:'approved',saleId:expect.any(String)})
+   await expectEventLabels(f,cmd.actionId,'terminal_approved')
    expect(await (await call(verify,decision,{reviewId})).json()).toEqual(result)
    if(batch)login(f.cashier,f.a.tenantId)
    expect(await (await submit(cmd)).json()).toMatchObject({saleId:result.saleId,outcome:'approved'})

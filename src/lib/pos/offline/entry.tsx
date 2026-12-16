@@ -1,4 +1,6 @@
+import {resolveTimeZone} from '@/i18n/formatting'
 import {createRoot} from 'react-dom/client'
+import {NextIntlClientProvider} from 'next-intl'
 import {OfflineLock} from '@/components/pos/OfflineLock'
 import {openStore} from './store'
 import {PreparedRegister} from '@/components/pos/PreparedRegister'
@@ -39,10 +41,12 @@ async function launch(){
   }
   const {row,selected}=stored
   const root=createRoot(container)
-  root.render(row?<PreparedRegister row={row} locale={locale}/>:<>
+  root.render(<NextIntlClientProvider locale={locale} messages={{}} timeZone={resolveTimeZone({tenantTimeZone:row?.timeZone})}>
+    {row?<PreparedRegister row={row} locale={locale}/>:
     <OfflineLock locale={locale} identity={JSON.stringify(selected)} idleMinutes={row?.idleMinutes ?? 5}
       unlock={async()=>{throw Error('Not prepared')}}/>
-  </>)
+    }
+  </NextIntlClientProvider>)
   if('serviceWorker' in navigator){
     await navigator.serviceWorker.register('/sw.js',{scope:'/',updateViaCache:'none'})
     navigator.serviceWorker.controller?.postMessage({type:'register-started',format:1})

@@ -51,8 +51,9 @@ for(const width of [390,820,1024,1440])for(const locale of ['ar','en']){
  for(const tender of ['credit','knet'] as const)test('late '+tender+' excludes drawer fields '+locale+' '+width,async({page})=>{
    const js=await build({stdin:{loader:'tsx',resolveDir:process.cwd(),contents:`
      import {createRoot} from 'react-dom/client'
+     import {NextIntlClientProvider} from 'next-intl'
      import {OfflineReview} from './src/components/pos/OfflineReview'
-     createRoot(document.getElementById('root')).render(<OfflineReview branchId="b" locale="${locale}"/>)
+     createRoot(document.getElementById('root')).render(<NextIntlClientProvider locale="${locale}" messages={{}} timeZone="Asia/Kuwait"><OfflineReview branchId="b" locale="${locale}"/></NextIntlClientProvider>)
    `},jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'},platform:'browser',bundle:true,write:false})
    await page.setViewportSize({width,height:850})
    await page.route('https://pos.test/',route=>route.fulfill({contentType:'text/html',body:'<html dir="'+(locale==='ar'?'rtl':'ltr')+'"><div id="root"></div></html>'}))
@@ -62,6 +63,7 @@ for(const width of [390,820,1024,1440])for(const locale of ['ar','en']){
    await page.goto('https://pos.test/')
    await page.addStyleTag({content:css})
    await page.addScriptTag({content:js.outputFiles[0].text})
+   await expect(page.getByTestId('offline-review')).toBeVisible()
    await page.getByTestId('offline-review').getByRole('button').first().click()
    const action=page.getByRole('button',{name:locale==='ar'?'تسوية بيع متأخر':'Reconcile late sale'})
    await expect(action).toBeDisabled()
@@ -72,8 +74,9 @@ for(const width of [390,820,1024,1440])for(const locale of ['ar','en']){
  test('late cash requires manager evidence '+locale+' '+width,async({page})=>{
    const js=await build({stdin:{loader:'tsx',resolveDir:process.cwd(),contents:`
      import {createRoot} from 'react-dom/client'
+     import {NextIntlClientProvider} from 'next-intl'
      import {OfflineReview} from './src/components/pos/OfflineReview'
-     createRoot(document.getElementById('root')).render(<OfflineReview branchId="b" locale="${locale}"/>)
+     createRoot(document.getElementById('root')).render(<NextIntlClientProvider locale="${locale}" messages={{}} timeZone="Asia/Kuwait"><OfflineReview branchId="b" locale="${locale}"/></NextIntlClientProvider>)
    `},jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'},platform:'browser',bundle:true,write:false})
    await page.setViewportSize({width,height:850})
    await page.route('https://pos.test/',route=>route.fulfill({contentType:'text/html',body:'<html dir="'+(locale==='ar'?'rtl':'ltr')+'"><div id="root"></div></html>'}))
@@ -87,6 +90,7 @@ for(const width of [390,820,1024,1440])for(const locale of ['ar','en']){
      return route.fulfill({status:403,json:{error:'REGISTER_UNAVAILABLE'}})
    })
    await page.addScriptTag({content:js.outputFiles[0].text})
+   await expect(page.getByTestId('offline-review')).toBeVisible()
    await page.getByTestId('offline-review').getByRole('button').first().click()
    const action=page.getByRole('button',{name:locale==='ar'?'تسوية بيع متأخر':'Reconcile late sale'})
    await expect(action).toBeDisabled()
@@ -116,8 +120,9 @@ for(const width of [390,820,1024,1440])for(const locale of ['ar','en']){
 test('twenty unverified card and KNET attempts survive reload until a supplementary report and explicit decline',async({page})=>{
  const js=await build({stdin:{loader:'tsx',resolveDir:process.cwd(),contents:`
    import {createRoot} from 'react-dom/client'
+   import {NextIntlClientProvider} from 'next-intl'
    import {OfflineReview} from './src/components/pos/OfflineReview'
-   createRoot(document.getElementById('root')).render(<OfflineReview branchId="b" locale="en"/>)
+   createRoot(document.getElementById('root')).render(<NextIntlClientProvider locale="en" messages={{}} timeZone="Asia/Kuwait"><OfflineReview branchId="b" locale="en"/></NextIntlClientProvider>)
  `},jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'},platform:'browser',bundle:true,write:false})
  const rows=Array.from({length:20},(_,i)=>({
    id:'case'+i,actionId:'action'+i,revision:1,terminalId:'T01',terminalMethod:i%2?'knet':'card',terminalBusinessDate:'2026-12-12',

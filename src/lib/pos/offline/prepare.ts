@@ -176,7 +176,7 @@ export async function prepare(tenantId:string,userId:string,openingId:string,loc
       checks:{secure:true,shell:true,storage:true,credential:true}})
     if(!confirmed.ready || confirmed.snapshotId!==data.snapshotId)throw Error('Not ready')
     const prepared:Prepared={...scope,installationId,grantId:result.grantId,installationPublicKey:await crypto.subtle.exportKey('jwk',publicKey),issuedAt:grant.iat*1000,grantVersion:grant.grantVersion,wrappedDataKey,descriptor:verified.descriptor,publicKeys:result.publicKeys,
-      idleMinutes:grant.idleMinutes,snapshotId:data.snapshotId,lastCompleteSync:Date.parse(confirmed.lastSyncAt)}
+      timeZone:data.content.company.timezone,idleMinutes:grant.idleMinutes,snapshotId:data.snapshotId,lastCompleteSync:Date.parse(confirmed.lastSyncAt)}
     await new Promise<void>((resolve,reject)=>{
       const tx=db.transaction(['installation','authority'],'readwrite',{durability:'strict'})
       const store=tx.objectStore('installation')

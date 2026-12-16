@@ -1,0 +1,106 @@
+import { createTranslator } from 'next-intl'
+import en from '../../../../messages/en/pos.json'
+import ar from '../../../../messages/ar/pos.json'
+import errorsEn from '../../../../messages/en/errors.json'
+import errorsAr from '../../../../messages/ar/errors.json'
+
+// The standalone register and printed documents run outside NextIntlClientProvider.
+function labels(locale: 'ar' | 'en') {
+  const messages = locale === 'ar' ? ar : en
+  const t = createTranslator({ locale, messages: messages.offlineLabels })
+  const bill = createTranslator({ locale, messages: messages.offlineBills })
+  const states = createTranslator({ locale, messages: messages.offlineQueue.states })
+  const errors = createTranslator({ locale, messages: (locale === 'ar' ? errorsAr : errorsEn).codes })
+
+  function order(value: string) {
+    switch (value) {
+      case 'dine_in': return bill('dine_in')
+      case 'takeaway': return bill('takeaway')
+      case 'delivery': return bill('delivery')
+      default: return t('other')
+    }
+  }
+
+  function creditError(value: unknown) {
+    switch (value instanceof Error ? value.message : value) {
+      case 'CREDIT_LIMIT_EXCEEDED': return t('creditLimit')
+      case 'EXPOSURE_UNRESOLVED': return t('exposure')
+    }
+  }
+  function reason(value: string) {
+    switch (value) {
+      case 'SHIFT_CLOSED':
+      case 'Shift closed': return errors('OFFLINE_SHIFT_CLOSED')
+      case 'PRICE_UNPROVEN': return errors('OFFLINE_PRICE_UNPROVEN')
+      case 'Order changed':
+      case 'Order has changed':
+      case 'Order conflict':
+      case 'Bill mismatch':
+      case 'Line mismatch':
+      case 'CHANGED':
+      case 'ORDER_CONFLICT': return errors('OFFLINE_ORDER_CONFLICT')
+      case 'EXPIRED': return errors('OFFLINE_EXPIRED')
+      case 'DEPENDENCY': return errors('OFFLINE_DEPENDENCY')
+      case 'Customer not found':
+      case 'Invalid customer':
+      case 'CUSTOMER_ARCHIVED': return t('customerMissing')
+      case 'Item not found': return t('itemMissing')
+      case 'Restaurant order already invoiced':
+      case 'Order already invoiced': return t('invoiced')
+      case 'REGISTER_MISMATCH':
+      case 'Register mismatch': return t('registerChanged')
+      case 'Table required': return t('tableRequired')
+      case 'Submitted portion protected': return t('protectedLine')
+      case 'Table unavailable':
+      case 'TABLE_UNAVAILABLE': return t('table')
+      case 'PARENT_REJECTED': return t('parent')
+      case 'INSUFFICIENT_STOCK': return t('stock')
+      case 'PAYMENT_VERIFICATION_PENDING': return t('payment')
+      default: return creditError(value) ?? t('review')
+    }
+  }
+
+  type Vocabulary = Record<string, keyof typeof en.offlineLabels>
+  function lookup(map: Vocabulary, value?: string) {
+    return value && Object.hasOwn(map,value) ? t(map[value]) : t('unknown')
+  }
+  const operations: Vocabulary = {
+    'order.create':'create', 'order.update':'update', 'order.complete':'complete',
+    'line.add':'add', 'line.update':'edit', 'line.remove':'remove',
+    'kitchen.send':'send', 'kitchen.handoff':'handoff', 'sale.create':'sale', 'payment.verify':'verify',
+  }
+  const events: Vocabulary = {
+    terminal_approved:'terminalApproved', terminal_declined:'terminalDeclined', reauthorized:'reauthorized', intake:'intake',
+    received:'received', price:'price', handoff:'handoff', terminal_match:'match',
+    terminal_capture:'capture', late_sale_reconciled:'late', parent_rejected:'parent',
+    decision:'decision', financial_decision:'financialDecision', late_sale_pending:'latePending',
+    terminal_recovery:'terminalRecovery', terminal_report:'terminalReport', retry:'retryAttempt',
+    recovered:'recovered', late_dependency:'lateDependency', resolved:'resolved', confirmed:'confirmed',
+  }
+  const statuses: Vocabulary = {
+    resolved:'resolved', confirmed:'confirmed', prepared_uncertain:'payment', parent_rejected:'parent',
+    approved:'approved', declined:'declined', open:'active', paid:'paid', cancelled:'cancelled',
+    preparing:'preparing', ready:'ready', served:'served', closed:'closed', completed:'completed',
+    received:'received',
+  }
+  const tenders: Vocabulary = {cash:'cash',card:'card',credit:'credit'}
+  function state(value?: string) {
+    if(value && Object.hasOwn(messages.offlineQueue.states,value))
+      return states(value as keyof typeof messages.offlineQueue.states)
+    return lookup(statuses,value)
+  }
+  return { t, order, reason, state, creditError,
+    operation:(value:string)=>lookup(operations,value),
+    event:(value:string)=>Object.hasOwn(events,value)?lookup(events,value):state(value),
+    tender:(value:string)=>value==='knet'?'KNET':lookup(tenders,value),
+  }
+}
+
+const translations = { ar: labels('ar'), en: labels('en') }
+export function offlineLabels(locale: string) {
+  return locale === 'ar' ? translations.ar : translations.en
+}
+
+export function shortRef(id?: string) {
+  return id?.slice(0, 8)
+}

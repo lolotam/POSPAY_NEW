@@ -3,6 +3,8 @@ import { useEffect, useState } from 'react'
 import { Button } from '@ui-sdk/react/button'
 import { Field, FieldLabel } from '@ui-sdk/react/field'
 import { Input } from '@ui-sdk/react/input'
+import { Combobox, ComboboxContent, ComboboxInput, ComboboxItem, ComboboxList } from '@ui-sdk/react/combobox'
+import { offlineLabels } from '@/lib/pos/offline/labels'
 import { enrollment, installationProof, post } from '@/lib/pos/offline/prepare'
 import {managerReset} from '@/lib/pos/offline/recovery'
 import { freezeCredit,openStore,requestValue } from '@/lib/pos/offline/store'
@@ -22,9 +24,54 @@ interface Device {
 }
 interface Props { tenantId:string, slug:string, locale:string, manageSales:boolean, manageCredit?:boolean }
 const control='min-h-[44px] min-w-[44px] rounded border border-pp-border px-3 py-2 text-sm'
+type Draft={customerId:string,query:string,amount:string}
+const emptyDraft:Draft={customerId:'',query:'',amount:''}
+type CustomerOption={value:string,label:string}
+function CreditCustomer({draft,update,label,t,disabled}:{
+  draft:Draft,update:(patch:Partial<Draft>)=>void,label:string,t:typeof en.offlineRegister,disabled:boolean
+}){
+  const {query,customerId}=draft
+  const [results,setResults]=useState<{search:string,items:CustomerOption[],failed?:boolean}>()
+  const search=customerId?'':query.trim()
+  useEffect(()=>{
+    if(!search)return
+    const controller=new AbortController()
+    const timer=setTimeout(async()=>{
+      try{
+        const response=await fetch('/api/customers?search='+encodeURIComponent(search)+'&pageSize=10',
+          {signal:controller.signal,cache:'no-store'})
+        if(!response.ok)throw Error()
+        const data=await response.json()
+        const customers:{id:string,name:string,phone?:string|null}[]=data.data??data
+        const items=customers.map(({id,name,phone})=>({value:id,label:phone?name+' · \u2066'+phone+'\u2069':name}))
+        if(!controller.signal.aborted)setResults({search,items})
+      }catch{
+        if(!controller.signal.aborted)setResults({search,items:[],failed:true})
+      }
+    },250)
+    return ()=>{clearTimeout(timer);controller.abort()}
+  },[search])
+  const current=results?.search===search?results:undefined
+  const items=customerId?[{value:customerId,label:query}]:current?.items??[]
+  return <Combobox items={items} filter={false} disabled={disabled} query={query} value={customerId||null}
+    onQueryChange={(text,details)=>{
+      if(details.reason==='input-change'||details.reason==='clear-press')update({query:text,customerId:''})
+    }}
+    onValueChange={value=>{
+      const selected=items.find(item=>item.value===value)
+      if(selected)update({customerId:selected.value,query:selected.label})
+    }}>
+    <ComboboxInput className={control+' w-full'} aria-label={t.customerSearch+' '+label} placeholder={t.customerSearch}/>
+    <ComboboxContent className="max-h-64 overflow-auto rounded border border-pp-border bg-pp-surface p-1">
+      {current&&!items.length&&<p role="status">{current.failed?t.searchFailed:t.noCustomers}</p>}
+      <ComboboxList>{items.map(item=><ComboboxItem key={item.value} value={item.value} label={item.label}
+        className={control+' cursor-pointer data-highlighted:underline'}>{item.label}</ComboboxItem>)}</ComboboxList>
+    </ComboboxContent>
+  </Combobox>
+}
 export function OfflineDeviceSettings({tenantId,slug,locale,manageSales,manageCredit}:Props){
   const t=(locale==='ar'?ar:en).offlineRegister
-  const [drafts,setDrafts]=useState<Record<string,{customerId:string,amount:string}>>({})
+  const [drafts,setDrafts]=useState<Record<string,Draft>>({})
   const [profiles,setProfiles]=useState<Profile[]>([])
   const [selected,select]=useState<Profile>()
   const [devices,setDevices]=useState<Device[]>([])
@@ -67,7 +114,7 @@ export function OfflineDeviceSettings({tenantId,slug,locale,manageSales,manageCr
       setReason('')
       setEvidence('')
       reload(n=>n+1)
-    }catch{setNotice(t.unavailable)}
+    }catch(error){setNotice(offlineLabels(locale).creditError(error)??t.unavailable)}
     finally{setBusy(false)}
   }
   async function decide(d:Device,decision:'retire'|'restore'){
@@ -96,9 +143,10 @@ export function OfflineDeviceSettings({tenantId,slug,locale,manageSales,manageCr
     })}>{t.enroll}</Button>
     <Field><FieldLabel>{t.reason}</FieldLabel><Input className={control+' w-full'} value={reason} onValueChange={setReason}/></Field>
     {devices.map(d=>{
-      const {customerId,amount}=drafts[d.deviceId]??{customerId:'',amount:''}
-      const updateDraft=(patch:Partial<{customerId:string,amount:string}>)=>setDrafts(previous=>({
-        ...previous,[d.deviceId]:{...(previous[d.deviceId]??{customerId:'',amount:''}),...patch},
+      const draft=drafts[d.deviceId]??emptyDraft
+      const {customerId,amount}=draft
+      const updateDraft=(patch:Partial<Draft>)=>setDrafts(previous=>({
+        ...previous,[d.deviceId]:{...(previous[d.deviceId]??emptyDraft),...patch},
       }))
       return <section key={d.deviceId} className="flex flex-wrap items-center gap-2 border-t border-pp-border pt-3">
       <strong className="w-full break-words">{d.label} · {d.receiptPrefix}</strong>
@@ -131,8 +179,8 @@ export function OfflineDeviceSettings({tenantId,slug,locale,manageSales,manageCr
           }finally{db.close()}
         })}>{t.reconcileCredit}</Button>}
         {manageCredit&&!d.activeGenerationId&&<div className="grid gap-2">
-          <Input className={control} value={customerId} onValueChange={customerId=>updateDraft({customerId})} placeholder={t.customerId} aria-label={t.customerId+' '+d.label}/>
-          <Input className={control} value={amount} onValueChange={amount=>updateDraft({amount})} inputMode="decimal" placeholder={t.amount} aria-label={t.amount+' '+d.label}/>
+          <CreditCustomer draft={draft} update={updateDraft} label={d.label} t={t} disabled={busy}/>
+          <Input className={control} disabled={busy} value={amount} onValueChange={amount=>updateDraft({amount})} inputMode="decimal" placeholder={t.amount} aria-label={t.amount+' '+d.label}/>
           <Button className={control} disabled={busy||!customerId||!amount||!reason.trim()} onClick={()=>run(async()=>{
             const policy=await fetch('/api/pos/offline/settings',{cache:'no-store'})
             if(!policy.ok)throw Error()
@@ -141,8 +189,8 @@ export function OfflineDeviceSettings({tenantId,slug,locale,manageSales,manageCr
             const response=await fetch('/api/pos/offline/devices/'+d.deviceId+'/credit',{method:'PUT',
               headers:{'Content-Type':'application/json','Idempotency-Key':crypto.randomUUID()},
               body:JSON.stringify({currency,settingsRevision:revision,allocations:[{customerId,amount}],reason})})
-            if(!response.ok)throw Error()
-            updateDraft({customerId:'',amount:''})
+            if(!response.ok)throw Error((await response.json()).error)
+            updateDraft(emptyDraft)
           })}>{t.assign}</Button>
         </div>}
         <Button className={control} disabled={busy} onClick={()=>remember(d.deviceId)}>{t.verify}</Button>

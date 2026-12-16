@@ -1,17 +1,22 @@
 'use client'
+import {useOfflineDateTime} from './useOfflineDateTime'
+import {offlineLabels,shortRef} from '@/lib/pos/offline/labels'
 import {useState} from 'react'
 import {Button} from '@ui-sdk/react/button'
-import {ticketHtml,ticketLines,printTicket} from '@/lib/pos/offline/documents'
-import {canPresent,type LocalBatch,type Handoff} from '@/lib/pos/offline/queue'
+import {ticketHtml,ticketRows,printTicket,type DisplayBatch} from '@/lib/pos/offline/documents'
+import {canPresent,type Handoff} from '@/lib/pos/offline/queue'
 import en from '../../../messages/en/restaurant.json'
 import ar from '../../../messages/ar/restaurant.json'
 import pe from '../../../messages/en/print.json'
 import pa from '../../../messages/ar/print.json'
 
 export function OfflineTicket({batch,locale,report,tablet,frozen=false,confirmed=false,inFlight=false}:{
- batch:LocalBatch,locale:string,report:(choice:Handoff)=>Promise<void>,tablet?:boolean,frozen?:boolean,confirmed?:boolean,inFlight?:boolean
+ batch:DisplayBatch,locale:string,report:(choice:Handoff)=>Promise<void>,tablet?:boolean,frozen?:boolean,confirmed?:boolean,inFlight?:boolean
 }){
  const t=(locale==='ar'?ar:en).offlineKitchen
+ const dateTime=useOfflineDateTime()
+ const displayBatch={...batch,submittedAt:dateTime(batch.submittedAt)??''}
+ const {t:label}=offlineLabels(locale)
  const labels=(locale==='ar'?pa:pe).offlineKitchen
  const [busy,setBusy]=useState(false)
  const [error,setError]=useState(false)
@@ -24,14 +29,15 @@ export function OfflineTicket({batch,locale,report,tablet,frozen=false,confirmed
    setBusy(true);setError(false)
    try{
      if(original)await report('uncertain')
-     await printTicket(target,ticketHtml(batch,locale,!original))
+     await printTicket(target,ticketHtml(displayBatch,locale,!original))
    }catch{target.close();setError(true)}finally{setBusy(false)}
  }
  const control='min-h-[44px] min-w-[44px] rounded border px-3'
  return <section className="space-y-2 break-words border-t p-2" data-testid="offline-ticket">
    <h3>{labels.title} {!original&&labels.copy}</h3>
    <p role="status">{confirmed?t.confirmed:t.saved} · {t[state]}</p>
-   {ticketLines(batch).map((line,i)=><p key={i}><bdi>{line}</bdi></p>)}
+   <small>{label('order')} <bdi title={batch.clientOrderId}>{shortRef(batch.clientOrderId)}</bdi> · {label('batch')} <bdi title={batch.batchId}>{shortRef(batch.batchId)}</bdi></small>
+   {ticketRows(displayBatch,locale).map(({text,title},i)=><p key={i}><bdi title={title}>{text}</bdi></p>)}
    {error&&<p role="alert">{labels.failed}</p>}
    <div className="flex flex-wrap gap-2">
      {!screenOnly&&<Button disabled={busy||inFlight} className={control} onClick={print}>{labels.print}</Button>}
