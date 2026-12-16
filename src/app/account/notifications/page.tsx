@@ -1,6 +1,9 @@
 'use client'
 
 import { useState, useCallback } from 'react'
+import { Button } from '@ui-sdk/react/button'
+import Link from 'next/link'
+import { button, touchTarget } from '@/components/attendance/presentation'
 import { useRealtimeData } from '@/hooks'
 import { useTranslations } from 'next-intl'
 import {
@@ -20,7 +23,7 @@ import {
 
 interface Notification {
   id: string
-  type: 'info' | 'warning' | 'success' | 'billing' | 'team' | 'security' | 'payment' | 'subscription'
+  type: 'info' | 'warning' | 'success' | 'billing' | 'team' | 'security' | 'payment' | 'subscription' | 'salon_leave_decision'
   title: string
   message: string
   isRead: boolean
@@ -173,43 +176,43 @@ export default function NotificationsPage() {
         </div>
         <div className="flex items-center gap-3">
           {unreadCount > 0 && (
-            <button
+            <Button
               onClick={markAllAsRead}
-              className="inline-flex items-center gap-2 px-4 py-2 min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-sm font-medium text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-700 rounded-md transition-colors"
+              className={button + " inline-flex items-center gap-2 text-sm font-medium text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-700 rounded-md transition-colors"}
             >
               <CheckCheck className="w-4 h-4" />
               {t('notifications.list.markAllAsRead')}
-            </button>
+            </Button>
           )}
-          <button className="inline-flex items-center gap-2 px-4 py-2 min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-sm font-medium text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-700 rounded-md transition-colors">
+          <Button className={button + " inline-flex items-center gap-2 text-sm font-medium text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-700 rounded-md transition-colors"}>
             <Settings className="w-4 h-4" />
             {t('header.settings')}
-          </button>
+          </Button>
         </div>
       </div>
 
       {/* Filters */}
       <div className="flex flex-wrap gap-2">
-        <button
+        <Button
           onClick={() => setFilter('all')}
-          className={`px-4 py-2 min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-sm font-medium rounded-md transition-all ${
+          className={`${button} text-sm font-medium rounded-md transition-all ${
             filter === 'all'
               ? 'bg-gray-900 dark:bg-white text-white dark:text-gray-900 shadow-lg'
               : 'bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-700'
           }`}
         >
           {t('notifications.list.filters.all')}
-        </button>
-        <button
+        </Button>
+        <Button
           onClick={() => setFilter('unread')}
-          className={`px-4 py-2 min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-sm font-medium rounded-md transition-all ${
+          className={`${button} text-sm font-medium rounded-md transition-all ${
             filter === 'unread'
               ? 'bg-gray-900 dark:bg-white text-white dark:text-gray-900 shadow-lg'
               : 'bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-700'
           }`}
         >
           {t('notifications.list.filters.unread')} {unreadCount > 0 && `(${unreadCount})`}
-        </button>
+        </Button>
       </div>
 
       {/* Notifications List */}
@@ -254,11 +257,15 @@ export default function NotificationsPage() {
                     <Icon className={`w-6 h-6 ${colors.icon}`} />
                   </div>
                   <div className="flex-1 min-w-0">
-                    <div className="flex items-start justify-between gap-4">
+                    <div className="flex flex-wrap items-start justify-between gap-4">
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
                           <p className={`font-medium ${!notification.isRead ? 'text-gray-900 dark:text-white' : 'text-gray-700 dark:text-gray-300'}`}>
-                            {notification.title}
+                            {notification.type === 'salon_leave_decision' && notification.link &&
+                              /^\/c\/[a-z0-9-]+\/leave$/i.test(notification.link)
+                              ? <Link className={touchTarget + ' inline-flex items-center underline'} href={notification.link}>
+                                {notification.title}
+                              </Link> : notification.title}
                           </p>
                           {!notification.isRead && (
                             <span className="w-2 h-2 bg-blue-500 rounded-full flex-shrink-0"></span>
@@ -270,23 +277,23 @@ export default function NotificationsPage() {
                         <span className="text-sm text-gray-400 dark:text-gray-500">{formatDate(notification.createdAt)}</span>
                         <div className="flex items-center">
                           {!notification.isRead && (
-                            <button
+                            <Button
                               onClick={() => markAsRead(notification.id)}
-                              className="p-2 min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
+                              className={touchTarget + " p-2 inline-flex items-center justify-center text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"}
                               title={t('notifications.list.markAsReadTitle')}
                               aria-label={t('notifications.list.markAsReadTitle')}
                             >
                               <Check className="w-4 h-4" />
-                            </button>
+                            </Button>
                           )}
-                          <button
+                          <Button
                             onClick={() => deleteNotification(notification.id)}
-                            className="p-2 min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center text-gray-400 dark:text-gray-500 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/30 rounded transition-colors"
+                            className={touchTarget + " p-2 inline-flex items-center justify-center text-gray-400 dark:text-gray-500 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/30 rounded transition-colors"}
                             title={tCommon('delete')}
                             aria-label={tCommon('delete')}
                           >
                             <Trash2 className="w-4 h-4" />
-                          </button>
+                          </Button>
                         </div>
                       </div>
                     </div>

@@ -20,3 +20,26 @@ const bounded = (v: z.infer<typeof intent>) => !exceedsRosterDays({ from: v.star
 export const previewSchema = intent.refine(ordered).refine(bounded, 'ROSTER_DAY_LIMIT')
 export const submissionSchema = intent.extend({ previewRevision: z.string().regex(/^[a-f0-9]{64}$/) })
   .refine(ordered).refine(bounded, 'ROSTER_DAY_LIMIT')
+
+export const personalQuery = page.extend({ from:date, to:date, branchId:id.optional() })
+  .refine(q=>q.from<=q.to)
+export const balanceQuery = page.extend({ year:z.string().regex(/^(?!0000)\d{4}$/).transform(Number), typeId:id.optional() })
+export const withdrawSchema = z.strictObject({ expectedVersion:z.int().positive() })
+export const requestId = id
+export type Preview = z.infer<typeof previewSchema>
+export type Submit = z.infer<typeof submissionSchema>
+export type PersonalQuery = z.infer<typeof personalQuery>
+export type BalanceQuery = z.infer<typeof balanceQuery>
+
+export const detailQuery = z.strictObject({})
+export const queueQuery = page.extend({
+  from:date, to:date, branchId:id.optional(), userId:id.optional(),
+  state:z.enum(['pending','approved','rejected','withdrawn','cancelled']).optional(),
+}).refine(q=>q.from<=q.to)
+export const decisionSchema = z.discriminatedUnion('action',[
+  withdrawSchema.extend({action:z.literal('approve')}),
+  withdrawSchema.extend({action:z.literal('reject'),reason}),
+  withdrawSchema.extend({action:z.literal('cancel'),reason}),
+])
+export type Decision = z.infer<typeof decisionSchema>
+export type QueueQuery = z.infer<typeof queueQuery>

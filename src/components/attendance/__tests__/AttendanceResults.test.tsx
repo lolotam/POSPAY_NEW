@@ -34,6 +34,16 @@ test.each(['en', 'ar'] as const)('personal page preserves local times, states an
   expect(text).not.toMatch(/private|recorder|Noor/)
 })
 
+test('approved leave replaces missing and flags work without hiding punches',async()=>{
+  global.fetch=jest.fn().mockResolvedValue(reply({...data,rows:[
+    {...row,state:'missing',visits:[],leaveCovered:true},{...row,id:'two',leaveCovered:true,workedOnLeave:true}]}))
+  mount(<AttendanceResults manager={false}/>)
+  await screen.findByText('Approved leave')
+  expect(screen.queryByText('Missing attendance')).toBeNull()
+  expect(screen.getByText('Worked during leave')).toBeTruthy()
+  expect(document.body.textContent).toContain('05:52')
+})
+
 test.each([
   ['ar', 'التأخير يُحسب نهائيًا بعد انتهاء الوردية'],
   ['en', 'Lateness is final after the shift ends'],

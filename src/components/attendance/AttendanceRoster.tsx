@@ -27,6 +27,7 @@ const card = 'grid min-w-0 gap-3 rounded-xl border p-4'
 const blank = { id: '', name: '', startTime: '', endTime: '', version: 0, retired: false }
 /** The server codes of a rejected roster write, mapped to their keys under `staff.attendance.roster`. */
 const errors = {
+  LEAVE_COVERED: 'leaveCovered',
   ROSTER_CONFLICT: 'collision', STALE_PREVIEW: 'stale', STALE_VERSION: 'stale', SHIFT_STARTED: 'started',
   NONEXISTENT_TIME: 'gap', INVALID_OFFSET: 'offsetError', INVALID_INTERVAL: 'offsetError',
   GRACE_REQUIRED: 'grace', PERIOD_PROTECTED: 'protected', INVALID_REQUEST: 'invalid', RATE_LIMITED: 'limit',
@@ -134,6 +135,7 @@ function Schedule({ branch }: { branch?: Branch }) {
   const [offsets, setOffsets] = useState<Offset[]>([])
   const [preview, setPreview] = useState<Preview>()
   const [conflicts, setConflicts] = useState<Slot[]>([])
+  const [covered, setCovered] = useState<{userId:string; workingDate:string}[]>([])
   const [busy, setBusy] = useState(false)
   const [pending, setPending] = useState<Pending>()
   const [message, setMessage] = useState<keyof typeof attendanceLimits | RosterKey | ''>('')
@@ -190,6 +192,7 @@ function Schedule({ branch }: { branch?: Branch }) {
   function resetPreview() {
     setPreview(undefined)
     setConflicts([])
+    setCovered([])
     setOffsets([])
     setChoices([])
     setMessage('')
@@ -213,6 +216,7 @@ function Schedule({ branch }: { branch?: Branch }) {
     setMessage('')
     setPreview(undefined)
     setConflicts([])
+    setCovered([])
     try {
       const response = await fetch(url, { method: url === shiftsUrl ? 'PUT' : 'POST', cache: 'no-store', body: req.body,
         headers: { 'Content-Type': 'application/json', ...(!checking && { 'Idempotency-Key': req.key }) } })
@@ -222,6 +226,7 @@ function Schedule({ branch }: { branch?: Branch }) {
       setPending(undefined)
       if (!response.ok) {
         if (code === 'ROSTER_CONFLICT') setConflicts(data.conflicts ?? [])
+        if (code === 'LEAVE_COVERED') setCovered(data.conflicts ?? [])
         setMessage(isAttendanceLimit(code) ? code :
           errorKey(code) ?? ([401, 403, 404].includes(response.status) ? 'access' : 'service'))
         if ([401, 403, 404, 409].includes(response.status)) {
@@ -327,6 +332,9 @@ function Schedule({ branch }: { branch?: Branch }) {
     </fieldset>}
     <p aria-live="polite">{busy ? common('saving') : message && (isAttendanceLimit(message) ? limitNotice(message) : t(message))}</p>
     {conflicts.map(row => <SlotDetails row={row} key={row.id} employee={name(row.userId)} />)}
+    {covered.map(row => name(row.userId) && <p key={row.userId + row.workingDate}>
+      {t('leaveCoveredDate', { employee: name(row.userId)!, date: format.formatCivilDate(row.workingDate) })}
+    </p>)}
     {pending && <Button className={button} disabled={busy} data-agent-confirm={common('retrySame')}
       onClick={() => send(pending.url, {}, pending)}>{common('retrySame')}</Button>}
     {preview && <div className={card}>
@@ -355,7 +363,7 @@ function Schedule({ branch }: { branch?: Branch }) {
           {t('filter')} · {p.fullName}
         </Button>)}
       </div>}
-      <Button className={button} onClick={reload}>{common('refresh')}</Button>
+      <Button className={button} onClick={() => { resetPreview(); reload() }}>{common('refresh')}</Button>
       {!from || !to || from > to ? t('invalid') : !rows ? common('loading') : loadError ? (isAttendanceLimit(loadError) ? limitNotice(loadError) : common(loadError))
         : !rows.length ? t('empty') : rows.map(r => <article className="grid gap-2 border-t py-3" key={r.id}>
           <SlotDetails row={r} employee={name(r.userId)} />

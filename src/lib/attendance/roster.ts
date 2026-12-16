@@ -13,6 +13,7 @@ import { eligibleBranches } from './history'
 import { failure } from './http'
 import { MAX_ATTENDANCE_PAGE_SIZE } from './limits'
 import { lockAttendancePeriods, periodsProtected } from './period-protection'
+import { approvedCoverage } from '@/lib/leave/calendar'
 import { expandDates, resolveShift, ShiftTimeError, type OffsetChoice } from './roster-time'
 
 type Occurrence = typeof occurrences.$inferSelect
@@ -243,10 +244,26 @@ async function evaluate(tx: TenantDb, session: TenantSessionContext, requestScop
       if (error instanceof ShiftTimeError) return revision ? stale() : failure(refuse(error.message, 400))
       throw error
     }
+  }
+  const affected = target ? [target, ...rows] : rows
+  const covered = await approvedCoverage(tx, tenantId, affected)
+  if (covered.length) {
+    const allowed = await eligibleBranches(tx, tenantId, access.scope, requestScope)
+    const visible = []
+    for (const branch of allowed) {
+      const pairs = covered.filter(row => row.branchId === branch.id)
+      if (!pairs.length) continue
+      const staff = await checkStaffAllowedInBranch(tx, tenantId, branch.id, pairs.map(row => row.userId))
+      for (const { userId, workingDate } of pairs) {
+        if (staff.allowed.includes(userId)) visible.push({ userId, workingDate })
+      }
+    }
+    return NextResponse.json({ code: 'LEAVE_COVERED', conflicts: visible }, { status: 409 })
+  }
+  if (rows.length) {
     const conflict = await conflicts(tx, tenantId, requestScope, access.scope, rows, target?.id)
     if (conflict) return conflict
   }
-  const affected = target ? [target, ...rows] : rows
   for (const id of ids) {
     const ranges = affected.filter(row => row.userId === id).map(row => ({ from: row.workingDate, to: row.endDate }))
     if (await periodsProtected(tx, tenantId, id, ranges)) return failure(refuse('PERIOD_PROTECTED', 409))

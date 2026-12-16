@@ -22,3 +22,25 @@ test.each(['GET','PUT'])('company-only grant %s',method=>{
   expect(HANDLER_DISPOSITIONS[file+'#'+method]).toMatchObject({d:'C'})
   expect(readFileSync(file,'utf8').split('function '+method)[1].split('export async')[0]).toContain('requireCompanyScreen')
 })
+
+test.each([
+  ['my/leave', 'GET', 'F'],
+  ['my/leave', 'POST', 'B'],
+  ['my/leave/preview', 'POST', 'F'],
+  ['my/leave/[id]/withdraw', 'POST', 'B'],
+  ['my/leave/balances', 'GET', 'F'],
+])('%s %s enforces leave scope', (path, method, d) => {
+  const file = 'src/app/api/' + path + '/route.ts'
+  expect(HANDLER_DISPOSITIONS[file + '#' + method]).toMatchObject({ d })
+  expect(readFileSync(file, 'utf8')).toMatch(/@\/lib\/leave\/(requests|decisions)/)
+})
+
+test.each([
+  ['leave/requests', 'GET', 'F'],
+  ['leave/requests/[id]', 'GET', 'F'],
+  ['leave/requests/[id]/decision', 'POST', 'B'],
+])('%s %s enforces leave scope', (path, method, d) => {
+  const file = 'src/app/api/' + path + '/route.ts'
+  expect(HANDLER_DISPOSITIONS[file + '#' + method]).toMatchObject({ d })
+  expect(readFileSync(file, 'utf8')).toMatch(/@\/lib\/leave\/(requests|decisions)/)
+})

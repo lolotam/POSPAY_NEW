@@ -350,6 +350,7 @@ const EXPECTED_CHILD_WRITERS: ChildEntry[] = [
   { file: 'src/app/api/work-orders/route.ts', table: 'workOrderParts', count: 1 },
   { file: 'src/app/api/work-orders/route.ts', table: 'workOrderServices', count: 1 },
   { file: 'src/lib/inventory/serial-numbers.ts', table: 'serialNumberMovements', count: 3 },
+  { file: 'src/lib/leave/notices.ts', table: 'leaveDecisionNotices', count: 1 },
   // Fix round 2 moved the stock of a sale into the shared finalisation (B9 P1).
   { file: 'src/lib/pos/restaurant-kitchen.ts', table: 'kitchenOrderItems', count: 1 },
   { file: 'src/lib/pos/restaurant-kitchen.ts', table: 'kitchenOrders', count: 1 },

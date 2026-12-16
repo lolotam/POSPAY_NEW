@@ -39,6 +39,8 @@
   "labels": {
     "attendance": "Attendance",
     "myAttendance": "My Attendance",
+    "myLeave": "My Leave",
+    "leaveRequests": "Leave requests",
     "attendanceSettings": "Attendance settings",
     "shiftRoster": "Shift roster",
     "attendanceResults": "Attendance results",

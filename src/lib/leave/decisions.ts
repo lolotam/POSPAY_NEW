@@ -1,0 +1,195 @@
+import { NextResponse } from 'next/server'
+import { and, eq, gte, lte, sql } from 'drizzle-orm'
+import { covers, resolveActor } from '@/lib/attendance/access'
+import { eligibleBranches } from '@/lib/attendance/history'
+import type { readAttendanceFacts } from '@/lib/attendance/results'
+import { requireFreshPermission } from '@/lib/auth/require-fresh-permission'
+import { loadBranchScope, type BranchScope } from '@/lib/branches/scope'
+import { leaveRequests as requests, leaveDates as dates, leaveEvents, leaveMovements, users } from '@/lib/db/schema'
+import type { TenantDb, TenantSessionContext } from '@/lib/db/tenant-context'
+import { AbortWrite } from '@/lib/idempotency/server'
+import type { Decision, QueueQuery } from '@/lib/validation/schemas/leave'
+import { leaveAccess, prepareDatedChange } from './access'
+import { movementPlan } from './allowances'
+import { calendarDays, coverageRanges, rangeOf, rosterEvidence } from './calendar'
+import { failure, paginate } from './http'
+import { publishDecision } from './notices'
+import {
+  allowanceKeys, forbidden, hidden, insufficient, matchRequest, quantities, releaseClaims, stale,
+  years, type LeaveRow
+} from './requests'
+
+export async function approverBranches(tx: TenantDb, session: TenantSessionContext, scope: BranchScope) {
+  const actor = await resolveActor(tx, session)
+  if (!actor) return null
+  const right = await requireFreshPermission(tx, { permission: 'approveLeaveOvertime', userId: actor.id, accountId: actor.accountId })
+  if (right.kind === 'refused') {
+    if (right.code === 'PERMISSION_UNREADABLE') throw Error(right.code)
+    return null
+  }
+  const { tenantId } = session.user
+  const branches = await eligibleBranches(tx, tenantId, await loadBranchScope(tx, tenantId, actor.id), scope)
+  return branches.length ? { actor, branches } : null
+}
+
+async function claims(tx: TenantDb, row: LeaveRow) {
+  return tx.select({ day: dates.day, occurrenceId: dates.occurrenceId, bindingRevision: dates.bindingRevision, active: dates.active })
+    .from(dates).where(and(eq(dates.tenantId, row.tenantId), eq(dates.requestId, row.id))).orderBy(dates.day)
+}
+
+async function rebind(tx: TenantDb, tenantId: string, id: string, original: Awaited<ReturnType<typeof claims>>,
+  roster: Awaited<ReturnType<typeof rosterEvidence>>) {
+  for (const [index, binding] of roster.dates.entries()) {
+    if (original[index].bindingRevision === binding.bindingRevision && original[index].occurrenceId === binding.occurrenceId) continue
+    const changed = await tx.update(dates).set({ occurrenceId: binding.occurrenceId, bindingRevision: binding.bindingRevision })
+      .where(and(eq(dates.tenantId, tenantId), eq(dates.requestId, id), eq(dates.day, binding.day), eq(dates.active, true)))
+      .returning({ id: dates.id })
+    if (changed.length !== 1) throw new AbortWrite(stale())
+  }
+}
+
+async function project(tx: TenantDb, row: LeaveRow, decisionBranchId: string, employeeName: string, detail: boolean) {
+  const { tenantId, id, userId, state, version, typeId, typeName, paid, startDate, endDate } = row
+  const base = { id, userId, employeeName, decisionBranchId, state, version, typeId, typeName, paid, startDate, endDate }
+  if (state === 'pending') {
+    const slices = (await quantities(tx, row)).map(({ year, days, available, projected }) => ({ year, days, available, projected }))
+    const { conflict } = await rosterEvidence(tx, row, [], id)
+    return {
+      ...base, slices, conflict, ...(detail && { dates: calendarDays(startDate, endDate) }),
+      ...(decisionBranchId === row.branchId && { requestReason: row.requestReason })
+    }
+  }
+  const events = await tx.select({
+    state: leaveEvents.state, reason: leaveEvents.reason, recordedAt: leaveEvents.recordedAt,
+    version: leaveEvents.requestVersion, actorId: leaveEvents.actorId
+  }).from(leaveEvents)
+    .where(and(eq(leaveEvents.tenantId, tenantId), eq(leaveEvents.requestId, id))).orderBy(leaveEvents.requestVersion)
+  return {
+    ...base, slices: years(row), requestReason: row.requestReason, reason: events.at(-1)?.reason,
+    ...(detail && { dates: await claims(tx, row), events })
+  }
+}
+
+function candidates(tx: TenantDb, tenantId: string) {
+  return tx.select({ row: requests, employeeName: users.fullName }).from(requests).innerJoin(users,
+    and(eq(users.tenantId, tenantId), eq(users.id, requests.userId)))
+}
+
+export async function requestQueue(tx: TenantDb, session: TenantSessionContext, scope: BranchScope, query: QueueQuery) {
+  const authority = await approverBranches(tx, session, scope)
+  if (!authority) return forbidden()
+  const { tenantId } = session.user
+  const rows = await candidates(tx, tenantId).where(and(eq(requests.tenantId, tenantId), lte(requests.startDate, query.to),
+    gte(requests.endDate, query.from), query.userId ? eq(requests.userId, query.userId) : undefined,
+    query.state ? eq(requests.state, query.state) : undefined)).orderBy(requests.startDate, requests.id)
+  const allowed = []
+  const destinations = new Map<string, string | null>()
+  for (const { row, employeeName } of rows) {
+    const kind = row.state === 'pending' ? 'pending' : 'decision'
+    const key = [kind, row.userId, row.branchId].join('/')
+    if (!destinations.has(key)) {
+      const access = await leaveAccess(tx, session, { kind, userId: row.userId, branchId: row.branchId })
+      destinations.set(key, access?.decisionBranchId ?? null)
+    }
+    const branch = destinations.get(key)
+    if (branch && covers(scope, branch) && (!query.branchId || branch === query.branchId))
+      allowed.push({ id: row.id, row, employeeName, branch })
+  }
+  const page = paginate(allowed, tenantId, authority.actor.id, 'leave.queue', query)
+  if (!page) return failure('INVALID_CURSOR', 400)
+  const items = []
+  for (const item of page.items) items.push(await project(tx, item.row, item.branch, item.employeeName, false))
+  return NextResponse.json({ requests: items, branches: authority.branches, total: page.total, nextCursor: page.nextCursor })
+}
+
+export async function requestDetail(tx: TenantDb, session: TenantSessionContext, scope: BranchScope, id: string) {
+  const [match] = await candidates(tx, session.user.tenantId).where(matchRequest(session.user.tenantId, id))
+  if (!match) return hidden()
+  const { row, employeeName } = match
+  const access = await leaveAccess(tx, session, { kind: row.state === 'pending' ? 'pending' : 'decision', userId: row.userId, branchId: row.branchId })
+  if (!access || !covers(scope, access.decisionBranchId)) return hidden()
+  return NextResponse.json(await project(tx, row, access.decisionBranchId, employeeName, true))
+}
+
+export async function decideLeave(tx: TenantDb, session: TenantSessionContext, scope: BranchScope, id: string, input: Decision, key: string) {
+  const { tenantId } = session.user
+  const where = matchRequest(tenantId, id)
+  const [row] = await tx.select().from(requests).where(where)
+  if (!row) return hidden()
+  const { userId, branchId, typeId } = row
+  const { action, expectedVersion } = input
+  const target = { kind: action === 'cancel' ? 'decision' as const : 'pending' as const, userId, branchId }
+  const initial = await leaveAccess(tx, session, target)
+  if (!initial || !covers(scope, initial.decisionBranchId)) return hidden()
+  const required = action === 'cancel' ? 'approved' : 'pending'
+  const state = action === 'approve' ? 'approved' : action === 'reject' ? 'rejected' : 'cancelled'
+  const version = expectedVersion + 1
+  let facts: Awaited<ReturnType<typeof readAttendanceFacts>> = []
+  let original: Awaited<ReturnType<typeof claims>> = []
+  let roster: Awaited<ReturnType<typeof rosterEvidence>> | undefined
+  const result = await prepareDatedChange(tx, session, target, {
+    key, operation: 'leave.decision.v1', resources: { requestId: id }, intent: input,
+    authorizeReplay: async stored => stored.resourceId === id && stored.branchId === initial.decisionBranchId ? null : forbidden(),
+    write: async ({ actor, decisionBranchId }, now, audit) => {
+      if (!covers(scope, decisionBranchId)) return hidden()
+      const recordedAt = new Date(now)
+      const movements = []
+      if (action === 'approve') {
+        if (!roster) throw Error('MISSING_EVIDENCE')
+        if (roster.conflict) return failure(roster.conflict, 409)
+        const refusal = insufficient(await quantities(tx, row))
+        if (refusal) return refusal
+      }
+      if (action !== 'reject') {
+        const kind = action === 'approve' ? 'debit' : 'credit'
+        for (const { year, days } of years(row)) {
+          const plan = await movementPlan(tx, tenantId, { userId, typeId, year }, id, kind === 'debit' ? { kind, days } : { kind })
+          if (!plan || Math.abs(plan.deltaDays) !== days) return stale()
+          const [movement] = await tx.insert(leaveMovements).values({
+            tenantId, userId, typeId, actorId: actor.id, kind, recordedAt,
+            requestId: id, calendarYear: year, deltaDays: plan.deltaDays, allowanceId: plan.allowanceId
+          }).returning({ id: leaveMovements.id })
+          movements.push({ ...plan, movementId: movement.id, ...(kind === 'credit' && { daysReturned: plan.deltaDays }) })
+        }
+      }
+      const [updated] = await tx.update(requests).set({ version, state }).where(and(where, eq(requests.state, required),
+        eq(requests.version, expectedVersion))).returning()
+      if (!updated) return stale()
+      if (action === 'approve' && roster) await rebind(tx, tenantId, id, original, roster)
+      if (action !== 'approve') await releaseClaims(tx, row)
+      const [event] = await tx.insert(leaveEvents).values({
+        tenantId, userId, branchId, requestId: id, actorId: actor.id,
+        recordedAt, state, requestVersion: version, reason: action === 'approve' ? null : input.reason
+      }).returning({ id: leaveEvents.id })
+      await publishDecision(tx, tenantId, userId, event.id, scope, decisionBranchId)
+      await audit({
+        action: 'update', entityType: 'leave_request', entityId: id, createdAt: recordedAt,
+        metadata: {
+          userId, branchId, decisionBranchId, typeId, paid: row.paid, previousState: required, state, version, eventId: event.id,
+          quantity: original.length, movements, previousBindings: original, bindings: action === 'approve' ? roster?.dates : original
+        }
+      })
+      return NextResponse.json({ id, state, version, quantities: movements.map(m => ({ year: m.calendarYear, deltaDays: m.deltaDays })) })
+    },
+  }, async read => {
+    if (action !== 'reject') {
+      const clock = await tx.execute<{ now: string }>(sql`select clock_timestamp()::text as now`)
+      facts = await read(rangeOf(row), new Date(clock.rows[0].now).toISOString())
+    }
+    return {
+      grantUsers: [initial.actor.id], types: [typeId], requests: [id], claimRequests: [id],
+      allowances: action === 'reject' ? [] : allowanceKeys(row)
+    }
+  }, async () => {
+    const [current] = await tx.select().from(requests).where(where)
+    if (current?.state !== required || current.version !== expectedVersion) throw new AbortWrite(stale())
+    original = await claims(tx, row)
+    const days = calendarDays(row.startDate, row.endDate)
+    if (days.length !== original.length || original.some((d, i) => !d.active || d.day !== days[i])) throw new AbortWrite(stale())
+    if (action === 'reject') return []
+    roster = await rosterEvidence(tx, row, original.flatMap(d => d.occurrenceId ? [d.occurrenceId] : []), id)
+    return coverageRanges(tx, row, roster, facts)
+  }, action)
+  if (result) return result
+  return await approverBranches(tx, session, scope) ? hidden() : forbidden()
+}

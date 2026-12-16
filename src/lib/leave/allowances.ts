@@ -22,7 +22,7 @@ function quantity(value: string) {
 
 // One snapshot for the opening, movement revision and pending claims. No
 // pending claim enters the signed ledger. Never coerce an unset opening to zero.
-async function balance(tx: TenantDb, tenantId: string, { userId, typeId, year }: AnnualKey) {
+export async function balance(tx: TenantDb, tenantId: string, { userId, typeId, year }: AnnualKey) {
   const { rows: [row] } = await tx.execute<{
     id: string | null; opening: number | null; available: string | null; movements: string; pending: string
   }>(sql`

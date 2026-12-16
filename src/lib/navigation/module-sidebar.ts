@@ -176,6 +176,7 @@ const ROUTE_MODULE_MAP: [string, string][] = [
   // HR
   ['/hr/employees', 'hr'],
   ['/attendance', 'hr'],
+  ['/leave', 'hr'],
   // Station 4.13: the staff file of the salon.
   ['/hr/staff-documents', 'hr'],
   ['/hr/salary-components', 'hr'],
@@ -689,6 +690,8 @@ const MODULE_SIDEBARS: Record<string, SidebarSection[]> = {
       title: 'Attendance',
       items: [
         { href: '/attendance', label: 'My Attendance', icon: 'Clock', attendance: 'personal' },
+        { href: '/leave', label: 'My Leave', icon: 'Calendar', attendance: 'myLeave' },
+        { href: '/leave/requests', label: 'Leave Requests', icon: 'CalendarCheck', attendance: 'leaveRequests' },
         { href: '/attendance/roster', label: 'Shift Roster', icon: 'Calendar', attendance: ['personalRoster', 'management'] },
         { href: '/attendance/results', label: 'Attendance Results', icon: 'CalendarCheck', attendance: ['personalRoster', 'management'] },
         { href: '/attendance/settings', label: 'Attendance Settings', icon: 'Clock', attendance: 'settings' },
@@ -891,6 +894,8 @@ const LABEL_OVERRIDES: Record<string, string> = {
 }
 
 export type AttendanceNavigation = { personal: boolean; display: boolean; correction: boolean
+  myLeave?: boolean
+  leaveRequests?: boolean
   settings?: boolean; personalRoster?: boolean; management?: boolean; past?: boolean }
 
 /**

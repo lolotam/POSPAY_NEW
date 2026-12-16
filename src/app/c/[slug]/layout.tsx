@@ -186,7 +186,7 @@ async function CompanyLayoutContent({
         refetchInterval={0}
         refetchOnWindowFocus={false}
       >
-      <CompanyContextProvider value={companyContext}>
+      <CompanyContextProvider key={tenant.id + ':' + session.user.id} value={companyContext}>
         <SessionValidator scope="company" tenantSlug={slug}>
           <ActivityTracker scope="company" tenantSlug={slug} />
           <ClientProviders>

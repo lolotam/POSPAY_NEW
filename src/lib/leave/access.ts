@@ -138,11 +138,7 @@ export async function finishLeaveLocks(tx: TenantDb, tenantId: string, resources
 }
 
 type Range = { from: string; to: string }
-export function affectedRanges(days: Range[], occurrences: { workingDate: string; endDate: string }[], endpoints: string[]) {
-  const ranges = [...days, ...occurrences.map(o => ({ from: o.workingDate, to: o.endDate })),
-    ...endpoints.map(day => ({ from: day, to: day }))]
-  return Array.from(new Map(ranges.map(r => [r.from + '/' + r.to, r])).values())
-}
+export { affectedRanges } from './calendar'
 
 type Operation = 'submit' | 'approve' | 'cancel' | 'overtime' | 'withdraw' | 'reject'
 export async function protectedChange(tx: TenantDb, tenantId: string, userId: string, op: Operation, ranges: Range[]) {

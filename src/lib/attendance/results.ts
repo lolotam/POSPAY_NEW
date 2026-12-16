@@ -12,6 +12,7 @@ import { activeProfile, eligibleEmployee, refuse, resolveActor, type Identity } 
 import { eligibleBranches, resultHistory } from './history'
 import { failure } from './http'
 import { MAX_ATTENDANCE_PAGE_SIZE } from './limits'
+import { approvedCoverage } from '@/lib/leave/calendar'
 
 type Point = { at: string; localDate: string; localTime: string; timeZone: string; offsetMinutes: number }
 type Punch = Point & {
@@ -164,13 +165,17 @@ export async function readResults(tx: TenantDb, session: TenantSessionContext, s
   const offset = cursor ? rows.findIndex(r => encode(r) === cursor) + 1 : 0
   if (cursor && !offset) return failure(refuse('INVALID_CURSOR', 400))
   const page = rows.slice(offset, offset + pageSize)
+  const coverage = await approvedCoverage(tx, tenantId, page)
+  const overlay = new Set(coverage.map(row => [row.userId, row.branchId, row.workingDate].join('/')))
   const employees = new Map(rows.map(r => [r.userId, r.employeeName]))
   return NextResponse.json({
     aggregateZone: resolveTimeZone({ aggregate: true, tenantTimeZone: context.zone }), asOf: context.asOf,
     nextCursor: rows.length > offset + pageSize ? encode(page[pageSize - 1]) : null,
     branches, ...(!personal && { employees: Array.from(employees, ([id, fullName]) => ({ id, fullName })) }),
-    rows: page.map(({ userId, employeeName, employeeProfileId: _profile, tenantId: _company, ...row }) => ({
-      ...row, branch: allowed.find(b => b.id === row.branchId), ...(!personal && { userId, employeeName }),
-    })),
+    rows: page.map(({ userId, employeeName, employeeProfileId: _profile, tenantId: _company, ...row }) => {
+      const leaveCovered = overlay.has([userId, row.branchId, row.workingDate].join('/'))
+      return { ...row, leaveCovered, workedOnLeave: leaveCovered && row.visits.length > 0,
+        branch: allowed.find(b => b.id === row.branchId), ...(!personal && { userId, employeeName }) }
+    }),
   })
 }

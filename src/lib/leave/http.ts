@@ -7,6 +7,31 @@ import { AbortWrite, hashRequest, runIdempotentWrite, type IdempotentWriteOption
 import { logActivityTx } from '@/lib/utils/activity-log'
 
 export { jsonBody } from '@/lib/attendance/http'
+import { MAX_ATTENDANCE_PAGE_SIZE } from '@/lib/attendance/limits'
+
+export function queryInput(request: Request) {
+  const params = new URL(request.url).searchParams
+  const values = Object.fromEntries(params)
+  if (params.size !== Object.keys(values).length || request.body || request.headers.has('transfer-encoding') ||
+    Number(request.headers.get('content-length')) !== 0) return null
+  return values
+}
+
+export function invalid(error?: { issues: { message:string }[] }) {
+  const code = error?.issues.find(issue => ['ROSTER_DAY_LIMIT','ATTENDANCE_PAGE_SIZE_LIMIT'].includes(issue.message))
+  return failure(code?.message ?? 'INVALID_REQUEST',400)
+}
+
+export function paginate<T extends {id:string}>(rows:T[],tenantId:string,actor:string,kind:string,
+  query:{cursor?:string;pageSize?:number}) {
+  const {cursor,...filters}=query
+  const size=filters.pageSize??MAX_ATTENDANCE_PAGE_SIZE
+  const encode=(row:T)=>hashRequest(kind,{tenantId,actor,filters},row.id)
+  const offset=cursor?rows.findIndex(row=>encode(row)===cursor)+1:0
+  if(cursor&&!offset) return null
+  const items=rows.slice(offset,offset+size)
+  return {items,total:rows.length,nextCursor:offset+size<rows.length?encode(items[size-1]):null}
+}
 
 export function failure(code: string, status: number) {
   return NextResponse.json({ code }, { status })

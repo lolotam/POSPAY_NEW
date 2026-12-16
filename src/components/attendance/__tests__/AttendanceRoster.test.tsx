@@ -44,6 +44,18 @@ test('a rejected preview shows the employee cap in the selected language', async
   expect(await screen.findByText('Select at most 100 employees per batch.')).toBeTruthy()
 })
 
+test.each([true,false])('leave coverage refusal shows only scoped pairs (%s)',async visible=>{
+  global.fetch=jest.fn(async(url,init)=>{
+    if(init?.method==='POST') return reply({code:'LEAVE_COVERED',conflicts:visible?[{userId:'one',workingDate:'2026-12-29'}]:[]},409)
+    if(String(url).includes('manager-correction')) return reply({branches:[branch]})
+    return reply(String(url).includes('shifts')?options:{occurrences:[]})
+  })
+  mount(<AttendanceRoster manager/>)
+  for(const name of [/Shop/,/^Night/,'Noor','Preview']) await click(name)
+  await screen.findByText(/Resolve approved leave/)
+  expect(document.body.textContent?.includes('Noor · 2026-12-29')).toBe(visible)
+})
+
 test('the roster page uses the current capabilities and never loads manager data for employees', async () => {
   global.fetch = jest.fn().mockResolvedValueOnce(reply({ personalRoster: true, management: false }))
     .mockResolvedValueOnce(reply({ occurrences: [row] }))

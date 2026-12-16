@@ -341,6 +341,8 @@ export const BRANCH_CHILD_TABLES: readonly string[] = [
  */
 export const SCOPE_AWARE_LIBRARIES: readonly string[] = [
   '@/lib/leave/access',
+  '@/lib/leave/decisions',
+  '@/lib/leave/requests',
   '@/lib/attendance/area',
   '@/lib/attendance/past-correction',
   '@/lib/attendance/roster',
@@ -439,6 +441,14 @@ export const HANDLER_DISPOSITIONS: Readonly<Record<string, HandlerDisposition>> 
   'src/app/api/attendance/area/route.ts#PUT': { d: 'B' },
   'src/app/api/attendance/policy/route.ts#GET': { d: 'C' },
   'src/app/api/attendance/policy/route.ts#PUT': { d: 'C' },
+  'src/app/api/my/leave/route.ts#GET': { d: 'F' },
+  'src/app/api/my/leave/route.ts#POST': { d: 'B' },
+  'src/app/api/my/leave/preview/route.ts#POST': { d: 'F' },
+  'src/app/api/my/leave/[id]/withdraw/route.ts#POST': { d: 'B' },
+  'src/app/api/my/leave/balances/route.ts#GET': { d: 'F' },
+  'src/app/api/leave/requests/route.ts#GET': { d: 'F' },
+  'src/app/api/leave/requests/[id]/route.ts#GET': { d: 'F' },
+  'src/app/api/leave/requests/[id]/decision/route.ts#POST': { d: 'B' },
   'src/app/api/leave/approval-grants/route.ts#GET': { d: 'C' },
   'src/app/api/leave/approval-grants/route.ts#PUT': { d: 'C' },
   'src/app/api/attendance/past-grants/route.ts#GET': { d: 'C' },
