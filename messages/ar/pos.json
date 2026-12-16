@@ -25,6 +25,8 @@
     "recover": "استرجع نتيجة العملية السابقة",
     "report": "مرجع تقرير الجهاز",
     "reason": "سبب القرار",
+    "verifiedAmount": "المبلغ المحصّل بعد التحقق",
+    "invalidVerifiedAmount": "أدخل مبلغًا أكبر من صفر ولا يتجاوز {max} {currency}.",
     "reversal": "مرجع الإلغاء المؤكد",
     "reversedAt": "وقت الإلغاء",
     "returned": "النقد المرتجع",

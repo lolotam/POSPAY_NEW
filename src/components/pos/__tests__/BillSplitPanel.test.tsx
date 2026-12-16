@@ -113,3 +113,89 @@ it.each(['ar','en'] as const)('selects the sparse unpaid part and protects the t
       total:'1.500',payments:[{method:'knet',terminalId:'TERM',amount:'1.500'}]})
   }finally{global.fetch=original;global.CSS=css}
 })
+
+it.each([
+  { outcome: 'partial', amount: '3.000', valid: true },
+  { outcome: 'unknown', amount: '3.000', valid: true },
+  { outcome: 'partial', amount: '0', valid: false },
+  { outcome: 'unknown', amount: '5.001', valid: false },
+])('reviews a $outcome terminal result with verified amount $amount on a 5 KWD request', async ({ outcome, amount, valid }) => {
+  const originalFetch = global.fetch
+  const originalCss = global.CSS
+  global.CSS = { ...originalCss, supports: () => false } as typeof CSS
+  const part = { id: 'part-1', partNo: 1, total: '5.000', discountAmount: '0', taxAmount: '0', tipAmount: '0', lines: [] }
+  const attemptKey = '550e8400-e29b-41d4-a716-446655440000'
+  const leg = { method: 'knet', amount: '5.000', terminalId: 'TERM', businessDate: '2026-12-16' }
+  const bill = {
+    id: 'terminal-review', tenantId: 'company', splitActor: 'manager', orderType: 'dine_in', tableId: 'T7',
+    total: '5.000', items: [], updatedAt: 'v1',
+    split: {
+      currency: 'KWD', protected: true, parts: [part],
+      pending: {
+        attemptKey, revision: 2, state: 'review', canResolve: true, canFinish: false,
+        terms: { currency: 'KWD', restaurantBillPartId: part.id, payments: [leg] },
+        results: { 0: { outcome, actualAmount: outcome === 'partial' ? '3.000' : '5.000', reference: 'unverified' } },
+      },
+    },
+  }
+  const writes: { url: string; body: unknown }[] = []
+  global.fetch = jest.fn(async (url: string, options?: RequestInit) => {
+    if (options?.method === 'POST') {
+      writes.push({ url, body: JSON.parse(String(options.body)) })
+      return { ok: true, json: async () => ({ state: 'compensated' }) }
+    }
+    return { ok: true, json: async () => writes.length ? {
+      ...bill, updatedAt: 'v2', split: { ...bill.split, protected: false, pending: undefined },
+    } : bill }
+  }) as unknown as typeof fetch
+  try {
+    renderWithIntl(<BillSplitPanel orderId={bill.id} currency="KWD" />, { locale: 'en' })
+    fireEvent.click(screen.getByTestId('bill-split'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Approved' }))
+    for (const [name, value] of [
+      ['Terminal report reference', 'report-1'],
+      ['Reason for decision', 'Verified against the terminal report'],
+      ['Terminal reference', 'collection-1'],
+      ['Confirmed reversal reference', 'reversal-1'],
+      ['Reversal time', '2026-12-16T12:30'],
+    ]) {
+      fireEvent.change(screen.getByLabelText(name), { target: { value } })
+    }
+    const confirm = screen.getByRole('button', { name: 'Confirm full external restitution' })
+    expect(confirm).toBeDisabled()
+    const verifiedAmount = screen.getByRole('textbox', { name: 'Verified amount collected' })
+    fireEvent.input(verifiedAmount, { target: { value: amount } })
+    expect(verifiedAmount).toHaveValue(amount)
+    expect(screen.queryByRole('button', { name: 'Post verified payments' })).toBeNull()
+    if (!valid) {
+      const message = 'Enter an amount greater than zero and no more than 5.000 KWD.'
+      expect(confirm).toBeDisabled()
+      expect(screen.getByText(message)).toBeVisible()
+      expect(verifiedAmount).toHaveAttribute('aria-invalid', 'true')
+      expect(verifiedAmount).toHaveAccessibleDescription(message)
+      fireEvent.click(confirm)
+      expect(writes).toHaveLength(0)
+      return
+    }
+    expect(confirm).toBeEnabled()
+    fireEvent.click(confirm)
+    expect(await screen.findByText('Restitution recorded. Payment hold released.')).toBeVisible()
+    expect(writes).toEqual([{
+      url: '/api/restaurant-orders/terminal-review/split',
+      body: expect.objectContaining({
+        action: 'resolve_terminal_payment', decision: 'verified_compensated', attemptKey, expectedAttemptRevision: 2,
+        reason: 'Verified against the terminal report', evidenceReference: 'report-1',
+        terminalResults: [{
+          ...leg, legIndex: 0, currency: 'KWD', result: 'approved', reference: 'collection-1', amount: '3.000',
+          compensation: {
+            kind: 'reversal', status: 'confirmed', reference: 'reversal-1', originalReference: 'collection-1',
+            currency: 'KWD', amount: '3.000', completedAt: new Date('2026-12-16T12:30').toISOString(),
+          },
+        }],
+      }),
+    }])
+  } finally {
+    global.fetch = originalFetch
+    global.CSS = originalCss
+  }
+})

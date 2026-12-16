@@ -25,6 +25,8 @@
     "recover": "Recover previous operation",
     "report": "Terminal report reference",
     "reason": "Reason for decision",
+    "verifiedAmount": "Verified amount collected",
+    "invalidVerifiedAmount": "Enter an amount greater than zero and no more than {max} {currency}.",
     "reversal": "Confirmed reversal reference",
     "reversedAt": "Reversal time",
     "returned": "Cash returned",
