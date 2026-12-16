@@ -1,9 +1,10 @@
 import {direct,isPrepared} from '@/lib/pos/offline/replay'
+import { hasReservedSerialConflict } from '@/lib/inventory/serial-numbers'
 import {settlementContext} from '@/lib/pos/offline/settlement'
 import {saleFingerprint} from '@/lib/pos/offline/sale-fingerprint'
 import {deferIfCollecting} from '@/lib/effects/scope'
 import {computeSplitReturn,type Restored} from '@/lib/sales/split-return'
-import {reviewedShift,managerResolutions,recordAppliedAttempt,recoveredSettlement} from '@/lib/pos/split-terminal'
+import {terminalReferenceConflict,reviewedShift,managerResolutions,recordAppliedAttempt,recoveredSettlement} from '@/lib/pos/split-terminal'
 import {priceRedemption} from '@/lib/sales/loyalty-redemption'
 import { invoiceAfterRedemption } from '@/lib/sales/invoice-total'
 import { splitReturnFields, finishSplit, reserveSerialShare } from '@/lib/pos/split-issuance'
@@ -4759,6 +4760,8 @@ export async function POST(request: NextRequest) {
 
     return response
   } catch (error) {
+    const conflict = terminalReferenceConflict(request, error)
+    if (conflict) return conflict
     if(settlementContext(request)?.late)throw error
     // The write was refused on purpose: the transaction is rolled back and the answer
     // of the route is the one the write produced.
@@ -4809,7 +4812,7 @@ export async function POST(request: NextRequest) {
     }
 
     // A concurrent reservation can win after checkout reads the cart.
-    if (message.startsWith('Serial numbers not available:') && message.includes('(status: reserved')) {
+    if (hasReservedSerialConflict(message)) {
       return NextResponse.json({ error: 'Serial unavailable', code: 'SERIAL_UNAVAILABLE' }, { status: 409 })
     }
 

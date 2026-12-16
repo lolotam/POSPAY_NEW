@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import {reviewedShift,approvedAttempt,recoveredSettlement,physical,managerResolutions,recordAppliedAttempt} from '@/lib/pos/split-terminal'
+import {terminalReferenceConflict,reviewedShift,approvedAttempt,recoveredSettlement,physical,managerResolutions,recordAppliedAttempt} from '@/lib/pos/split-terminal'
 import {lockBill,refuse,readSplit} from '@/lib/pos/restaurant-bill'
 import type {TenantDb} from '@/lib/db/tenant-context'
 import { restaurantBillParts, accountingSettings, sales, payments, customers, customerCreditTransactions, paymentEntryReferences, paymentEntries, journalEntryItems, journalEntries } from '@/lib/db/schema'
@@ -1217,6 +1217,8 @@ export async function POST(
   } catch (error) {
     // The write was refused on purpose: the transaction is rolled back and the answer
     // of the route is the one the write produced.
+    const conflict = terminalReferenceConflict(request, error)
+    if (conflict) return conflict
     if (error instanceof AbortWrite) return error.response
 
     // Station R36: the ledger refused the posting of the money (a KNET amount

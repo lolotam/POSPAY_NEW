@@ -11,6 +11,8 @@ import { withTenant } from '@/lib/db'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { users, activityLogs, items, restaurantBillPartLines, restaurantBillParts, restaurantOrders, restaurantTables, sales } from '@/lib/db/schema'
 import { deferIfCollecting } from '@/lib/effects/scope'
+import { errorResponse } from '@/lib/errors/response'
+import { partReservationsAvailable } from '@/lib/pos/split-issuance'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { AbortWrite, hashRequest,resolveMembership } from '@/lib/idempotency'
 import { mulMoney, MoneyRangeError, MoneyScaleError, sumMoney, toDbAmount } from '@/lib/money'
@@ -105,6 +107,13 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         (!canChangeTableBillAmount(shifts)||!shifts.openShiftId))refuse('Shift closed',409)
       const order=await lockBill(db,tenantId,scope,id,input.action==='protect_payment'?input.expectedUpdatedAt:undefined)
       if(order.branchId!==target.branchId)refuse('SPLIT_CHANGED',409)
+      if (input.action === 'protect_payment' && input.operation !== 'later_collection' &&
+          input.restaurantBillPartId && !await partReservationsAvailable(db, order, input.restaurantBillPartId)) {
+        const code = 'SPLIT_SERIAL_UNAVAILABLE'
+        throw new AbortWrite(errorResponse(request, {
+          code, error: 'A serial-numbered unit reserved for this part is no longer available.',
+        }, { status: 409, issue: { code } }))
+      }
       const result=await updateAttempt(db,scope,order,input,actor,!requirePermission(session,'manageSales'))
       deferIfCollecting(()=>logAndBroadcast(tenantId,'restaurant-order','updated',id,{branchIds:[order.branchId]}))
       return {branchId:order.branchId,result}

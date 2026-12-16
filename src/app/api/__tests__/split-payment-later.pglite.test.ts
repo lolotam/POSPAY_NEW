@@ -67,8 +67,8 @@ it.each(['card','knet'])('protects a later %s receipt from the provider and reco
     .toEqual([{reference,amount:'2.250'}])
   await expect(rows(`insert into payments(tenant_id,branch_id,sale_id,amount,method,reference,terminal_id,terminal_business_date)
     select tenant_id,branch_id,sale_id,amount,method,reference,'OTHER',terminal_business_date
-    from payments where sale_id=$1 and method=$2`,[invoice.id,method]))
-    .rejects.toMatchObject({code:'23505',constraint:'split_terminal_assignment'})
+    from payments where sale_id=$1 and method=$2 returning terminal_id`,[invoice.id,method]))
+    .resolves.toEqual([{terminal_id:'OTHER'}])
   expect(await rows('select count(*)::int n from sales where restaurant_order_id=$1',[t7.order.id])).toEqual([{n:1}])
 },120000)
 

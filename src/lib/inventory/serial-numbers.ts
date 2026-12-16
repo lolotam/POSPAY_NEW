@@ -8,6 +8,12 @@ type TenantDb = PgDatabase<any, any, any>
 
 type SerialNumberStatus = 'available' | 'reserved' | 'sold' | 'returned' | 'defective' | 'scrapped' | 'lost'
 
+export function hasReservedSerialConflict(message: string): boolean {
+  if (!message.startsWith('Serial numbers not available:')) return false
+  const statuses = /\(status: ([^()]*)\)$/.exec(message)?.[1]
+  return statuses?.split(',').some(status => status.trim() === 'reserved') ?? false
+}
+
 interface CreateMovementParams {
   tenantId: string
   serialNumberId: string

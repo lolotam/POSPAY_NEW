@@ -151,7 +151,7 @@ ALTER TABLE payments
     (terminal_id IS NOT NULL AND btrim(terminal_id)<>'' AND terminal_business_date IS NOT NULL
       AND reference IS NOT NULL AND btrim(reference)<>'' AND method IN ('card','knet')));
 --> statement-breakpoint
-CREATE UNIQUE INDEX split_terminal_assignment ON payments(tenant_id,branch_id,terminal_business_date,method,reference)
+CREATE UNIQUE INDEX split_terminal_assignment ON payments(tenant_id,branch_id,terminal_id,terminal_business_date,method,reference)
   WHERE terminal_id IS NOT NULL;
 
 -- Recheck final relationships after coordinated edits and tenant deletion.

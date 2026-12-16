@@ -23184,6 +23184,12 @@
               "nulls": "last"
             },
             {
+              "expression": "terminal_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
               "expression": "terminal_business_date",
               "isExpression": false,
               "asc": true,

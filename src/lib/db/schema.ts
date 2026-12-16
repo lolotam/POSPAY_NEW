@@ -2925,7 +2925,7 @@ export const payments = pgTable('payments', {
   }),
   check('payments_check', sql`NOT split_collection_unassigned OR (pos_opening_entry_id IS NULL AND method<>'cash')`),
   check('payments_check1', sql`(terminal_id IS NULL AND terminal_business_date IS NULL) OR (terminal_id IS NOT NULL AND btrim(terminal_id)<>'' AND terminal_business_date IS NOT NULL AND reference IS NOT NULL AND btrim(reference)<>'' AND method IN ('card','knet'))`),
-  uniqueIndex('split_terminal_assignment').on(table.tenantId, table.branchId,
+  uniqueIndex('split_terminal_assignment').on(table.tenantId, table.branchId, table.terminalId,
     table.terminalBusinessDate, table.method, table.reference).where(sql`${table.terminalId} IS NOT NULL`),
   index('idx_payments_tenant_branch_created').on(table.tenantId, table.branchId, table.createdAt),
   // The read path of the drawer (owner decision B): the rows that name a

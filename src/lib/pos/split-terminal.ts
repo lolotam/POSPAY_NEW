@@ -1,3 +1,4 @@
+import { errorResponse } from '@/lib/errors/response'
 import {priorLateCash} from './offline/late-report'
 import type {LatePosting} from './offline/settlement'
 import { z } from 'zod'
@@ -40,6 +41,22 @@ export const terminalCommand=z.union([protection,
     }).strict()).max(20)}).strict()
 ])
 type Terms=z.infer<typeof protection>
+export function terminalReferenceConflict(request: Request, error: unknown) {
+  // Drizzle wraps the driver error in cause.
+  const seen = new Set<unknown>()
+  while (error && typeof error === 'object' && !seen.has(error)) {
+    seen.add(error)
+    const pg = error as { code?: string; constraint?: string; cause?: unknown }
+    if (pg.code === '23505' && pg.constraint === 'split_terminal_assignment') {
+      const code = 'SPLIT_TERMINAL_REFERENCE_USED'
+      return errorResponse(request, { code, error: 'This payment reference has already been used on this terminal.' },
+        { status: 409, issue: { code } })
+    }
+    error = pg.cause
+  }
+  return null
+}
+
 type Evidence={outcome:string;reference:string;actualAmount:string;currency:string}
 export type Resolution=Extract<z.infer<typeof terminalCommand>,{action:'resolve_terminal_payment'}>
 // Only an authenticated internal dispatch can bind a manager decision.

@@ -187,6 +187,8 @@
     "OPENING_BALANCE_LOAD_FAILED": "The opening balances could not be loaded. Please try again.",
     "OPENING_BALANCE_CREATE_FAILED": "The opening balances could not be posted. Please try again.",
     "TABLE_NOT_FOUND": "Table not found.",
+    "SPLIT_SERIAL_UNAVAILABLE": "A serial-numbered unit reserved for this part is no longer available.",
+    "SPLIT_TERMINAL_REFERENCE_USED": "This payment reference has already been used on this terminal.",
     "TENANT_USER_NOT_FOUND": "Your user account was not found for this company. Sign out and sign in again."
   },
   "codesWithParams": {
