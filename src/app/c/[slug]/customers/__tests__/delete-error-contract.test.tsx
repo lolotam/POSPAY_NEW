@@ -327,6 +327,22 @@ describe('the customers list and the contract of its errors', () => {
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith(message))
   })
 
+  // QA of #298: the Type column showed the raw value, and the confirmation said the customer is gone for good.
+  it.each([
+    ['en', 'Retail', 'archived'],
+    ['ar', 'تجزئة', 'أرشفتهم'],
+  ] as const)('shows the translated customer type and the archive wording in %s', async (locale, typeLabel, wording) => {
+    global.fetch = createFetchMock({ deleteAnswer: { success: true } }) as unknown as typeof global.fetch
+    renderPage(locale)
+    const table = await screen.findByRole('table')
+    expect(within(table).getByText(typeLabel)).toBeInTheDocument()
+    expect(within(table).queryByText('retail')).toBeNull()
+    const row = within(table).getAllByRole('row')[1]
+    const buttons = within(row).getAllByRole('button')
+    await userEvent.click(buttons[buttons.length - 1])
+    expect((await screen.findByRole('dialog')).textContent).toContain(wording)
+  })
+
   it('titles the confirmation customer, whatever the business type calls the customer', async () => {
     global.fetch = createFetchMock({ deleteAnswer: { success: true } }) as unknown as typeof global.fetch
     renderPage('en')

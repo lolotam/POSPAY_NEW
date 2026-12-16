@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { Building2, DollarSign, BookOpen, Calendar, ChevronRight, ChevronDown, Folder, FolderOpen, FileText, Check } from 'lucide-react'
 import type { SetupWizardData } from '@/lib/setup/create-seed-data'
+import { setupLabelKey } from '@/lib/setup/display-labels'
 import { getChartOfAccountsForBusinessType, type AccountTemplate } from '@/lib/accounting/default-coa'
 import { useStepSuggestions } from './useStepSuggestions'
 // AI suggestions are used for fiscal year pre-fill only (tax moved to settings)
@@ -48,12 +49,16 @@ function countAccounts(templates: AccountTemplate[]): number {
 }
 
 function CoATreeNode({ account, numbered, depth = 0 }: { account: AccountTemplate; numbered: boolean; depth?: number }) {
+  const t = useTranslations('onboarding')
+  // The template names are the stored data; only the preview is translated.
+  const coaKey = `coaNames.${setupLabelKey(account.name)}`
+  const name = t.has(coaKey as never) ? t(coaKey as never) : account.name
   const [expanded, setExpanded] = useState(depth < 1)
   const hasChildren = account.isGroup && account.children && account.children.length > 0
 
   const label = numbered && account.accountNumber
-    ? `${account.accountNumber} - ${account.name}`
-    : account.name
+    ? `${account.accountNumber} - ${name}`
+    : name
 
   if (!hasChildren) {
     return (

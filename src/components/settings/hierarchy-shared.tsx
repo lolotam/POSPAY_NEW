@@ -156,7 +156,7 @@ export const hierarchyStyles = {
   dialogContent:
     'fixed inset-0 z-50 m-auto flex h-fit max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-[480px] flex-col gap-4 overflow-x-hidden overflow-y-auto rounded-[var(--pp-radius-xl)] border border-pp-border bg-pp-surface p-4 text-pp-fg shadow-[var(--pp-shadow-lg)] sm:p-6',
   tableContainer:
-    'w-full max-w-full overflow-x-auto rounded-[var(--pp-radius-lg)] border border-pp-border bg-pp-surface shadow-[var(--pp-shadow-xs)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pp-ring',
+    'relative w-full max-w-full overflow-x-auto rounded-[var(--pp-radius-lg)] border border-pp-border bg-pp-surface shadow-[var(--pp-shadow-xs)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pp-ring',
 } as const
 
 export function HierarchyAccessDenied({

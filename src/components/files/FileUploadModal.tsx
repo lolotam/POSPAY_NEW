@@ -693,7 +693,7 @@ export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileU
                 type="checkbox"
                 checked={isPrivate}
                 onChange={(e) => setIsPrivate(e.target.checked)}
-                className="rounded border-pp-border-strong accent-pp-accent"
+                className="max-xl:size-5 rounded border-pp-border-strong accent-pp-accent"
                 disabled={uploading}
               />
               {t('fileUploadModal.privateFile')}

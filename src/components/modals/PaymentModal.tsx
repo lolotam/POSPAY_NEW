@@ -239,7 +239,7 @@ export function PaymentModal({
                 <button
                   type="button"
                   onClick={handleUseCredit}
-                  className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center px-3 py-1 text-xs bg-pp-success text-pp-primary-fg rounded hover:brightness-95"
+                  className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center px-3 py-1 text-xs bg-pp-success text-pp-primary-fg rounded hover:brightness-95"
                 >
                   {t('paymentModal.useCredit')}
                 </button>
@@ -256,7 +256,7 @@ export function PaymentModal({
                     max={Math.min(customerCredit, remainingBalance)}
                     value={creditAmount}
                     onChange={(e) => setCreditAmount(e.target.value)}
-                    className="w-full px-3 py-2 border border-pp-success rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
+                    className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-success rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
                   />
                 </div>
               )}

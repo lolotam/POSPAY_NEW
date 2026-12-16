@@ -155,6 +155,8 @@ export default function CustomersPage() {
             : t('business.retail.sellingModule'))
   // The English contract lowercases the plural term; Arabic has no case.
   const customersLabel = locale === 'ar' ? customersTerm : customersTerm.toLowerCase()
+  const customerTypeLabel = (type?: Customer['customerType']) =>
+    t(type === 'wholesale' ? 'customers.customerTypeWholesale' : type === 'vip' ? 'customers.customerTypeVip' : 'customers.customerTypeRetail')
   // Station 2.7d: the dates of the customer are read through the shared
   // formatting layer.
   const formatting = useFormatting()
@@ -273,7 +275,7 @@ export default function CustomersPage() {
   }
 
   if (loading && customers.length === 0) {
-    return <PageLoading text={t('customers.loading')} />
+    return <PageLoading text={t('customers.loading', { customers: customersLabel })} />
   }
 
   return (
@@ -317,7 +319,7 @@ export default function CustomersPage() {
         <div className="bg-pp-surface rounded-pp-sm border border-pp-border flex-1 overflow-hidden flex flex-col">
           <div className="overflow-x-auto flex-1">
             <table className="w-full text-[12px] md:text-[13px]">
-              <caption className="sr-only">{t('customers.listCaption')}</caption>
+              <caption className="sr-only">{t('customers.listCaption', { customers: customersLabel })}</caption>
               <thead className="bg-pp-surface-2 table-sticky-header">
                 <tr>
                   <th scope="col" className="px-4 py-3 text-start text-[11px] md:text-xs font-medium text-pp-fg-muted uppercase tracking-wider">{t('customers.nameColumn')}</th>
@@ -357,7 +359,7 @@ export default function CustomersPage() {
                       </td>
                       <td className="px-4 py-3">
                         <LabelBadge color={customerTypeColors[customer.customerType || 'retail']}>
-                          {customer.customerType || 'retail'}
+                          {customerTypeLabel(customer.customerType)}
                         </LabelBadge>
                       </td>
                       <td className="px-4 py-3 text-[12px] md:text-sm text-pp-fg-soft">
@@ -408,7 +410,7 @@ export default function CustomersPage() {
               <div className="flex items-center gap-3">
                 <h2 className="text-lg font-semibold text-pp-fg">{selectedCustomer.name}</h2>
                 <LabelBadge color={customerTypeColors[selectedCustomer.customerType || 'retail']}>
-                  {selectedCustomer.customerType || 'retail'}
+                  {customerTypeLabel(selectedCustomer.customerType)}
                 </LabelBadge>
               </div>
               <div className="mt-1 text-sm text-pp-fg-muted">
