@@ -1,0 +1,24 @@
+/** @jest-environment node */
+import { readFileSync } from 'node:fs'
+import { BRANCH_CHILD_TABLES, BRANCH_STAMPED_TABLES, NON_RLS_BRANCH_TABLES, HANDLER_DISPOSITIONS,
+  UNFILTERED_READ_ALLOWLIST, SYSTEM_PATH_ALLOWLIST, PRIVILEGED_DB_REASONS } from '@/lib/branches/scope-coverage'
+import exemptions from './fixtures/tenant-isolation-allowlist.json'
+import * as schema from '@/lib/db/schema'
+
+test('all nine tenant tables, scoped evidence and no exemptions',()=>{
+  for(const name of ['leaveRequests','leaveDates','leaveEvents','overtimeDecisions']){
+    expect(BRANCH_STAMPED_TABLES).toContain(name)
+    expect(NON_RLS_BRANCH_TABLES[name]).toBeTruthy()
+  }
+  expect(BRANCH_CHILD_TABLES).toContain('leaveDecisionNotices')
+  const tables=Object.entries(schema).filter(([name])=>/^(leave|overtime)/.test(name))
+  expect(tables).toHaveLength(9)
+  for(const [,table] of tables) expect(table).toHaveProperty('tenantId')
+  expect(UNFILTERED_READ_ALLOWLIST).toEqual([])
+  expect(JSON.stringify([exemptions,SYSTEM_PATH_ALLOWLIST,PRIVILEGED_DB_REASONS])).not.toMatch(/leave_overtime|leave\/approval-grants/)
+})
+test.each(['GET','PUT'])('company-only grant %s',method=>{
+  const file='src/app/api/leave/approval-grants/route.ts'
+  expect(HANDLER_DISPOSITIONS[file+'#'+method]).toMatchObject({d:'C'})
+  expect(readFileSync(file,'utf8').split('function '+method)[1].split('export async')[0]).toContain('requireCompanyScreen')
+})

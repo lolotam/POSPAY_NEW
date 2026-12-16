@@ -131,6 +131,8 @@ export const ROLE_PERMISSIONS = {
   // HR & Payroll
   manageEmployees: ['owner', 'manager', 'hr_manager'],
   correctPastAttendance: ['owner'],
+  approveLeaveOvertime: ['owner'],
+  manageLeaveBalances: [],
   displayAttendanceQr: ['owner', 'manager', 'hr_manager'],
   // Station 4.13: the staff file of a salon. The owner and the manager of the
   // staff hold it by default; a company may grant it to any other role.
@@ -167,7 +169,7 @@ export const PERMISSION_CATEGORIES: Record<string, Permission[]> = {
   'Restaurant': ['manageRestaurantOrders', 'manageTables', 'manageAppointments'],
   'Accounting': ['viewAccounting', 'manageAccounting'],
   'HR & Payroll': [
-    'manageEmployees', 'displayAttendanceQr', 'correctPastAttendance', 'manageStaffDocuments', 'manageSalaryComponents', 'processPayroll',
+    'manageEmployees', 'displayAttendanceQr', 'correctPastAttendance', 'approveLeaveOvertime', 'manageLeaveBalances', 'manageStaffDocuments', 'manageSalaryComponents', 'processPayroll',
     'viewPayroll', 'viewOwnPaySlips', 'requestAdvance', 'approveAdvances', 'disburseAdvances',
   ],
   'Files & Reports': [
@@ -221,6 +223,8 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   manageAccounting: 'Manage Accounting',
   manageEmployees: 'Manage Employees',
   correctPastAttendance: 'Correct past attendance',
+  approveLeaveOvertime: 'Approve leave and overtime',
+  manageLeaveBalances: 'Manage leave balances',
   displayAttendanceQr: 'Display Attendance QR Code',
   manageStaffDocuments: 'Manage Staff Documents',
   manageSalaryComponents: 'Manage Salary Components',

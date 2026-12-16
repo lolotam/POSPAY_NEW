@@ -8,6 +8,7 @@ import {
 import { eq, and, sql, gt, isNull, desc } from 'drizzle-orm'
 import { Pool } from 'pg'
 import { utcPostgresConfig } from '@/lib/db/utc-postgres.cjs'
+import { deleteLeave } from '@/lib/leave/cleanup'
 import { deleteAttendance } from '@/lib/attendance/cleanup'
 import bcrypt from 'bcryptjs'
 import { getCurrencyByCountry, isGccCountry } from '@/lib/utils/countries'
@@ -764,11 +765,7 @@ export async function DELETE(request: NextRequest) {
         await detachBillingHistory(adminClient, subscriptionRow.id)
       }
 
-      // ── Step 2: Remove account-tenant memberships and subscriptions ──
-      await adminClient.query('DELETE FROM account_tenants WHERE tenant_id = $1', [tenantId])
-      await adminClient.query('DELETE FROM subscriptions WHERE tenant_id = $1', [tenantId])
-
-      // ── Step 2b: The staff file of the company (station 4.13, T073) ──
+      // ── Step 2: The staff file of the company (station 4.13, T073) ──
       //
       // The rows of the staff file are removed here, before the generic sweep,
       // and the inbox records of their reminders are removed with them: the
@@ -782,8 +779,13 @@ export async function DELETE(request: NextRequest) {
 
       // Enforce attendance constraints only for this cleanup, then resume the legacy sweep.
       await adminClient.query("SET LOCAL session_replication_role = 'origin'")
+      await deleteLeave(adminClient, tenantId)
       await deleteAttendance(adminClient, tenantId)
       await adminClient.query("SET LOCAL session_replication_role = 'replica'")
+
+      // ── Step 2b: Remove account-tenant memberships and subscriptions ──
+      await adminClient.query('DELETE FROM account_tenants WHERE tenant_id = $1', [tenantId])
+      await adminClient.query('DELETE FROM subscriptions WHERE tenant_id = $1', [tenantId])
 
       const staffRemindersRes = await adminClient.query(
         'SELECT notification_id FROM public.staff_document_reminders WHERE tenant_id = $1',

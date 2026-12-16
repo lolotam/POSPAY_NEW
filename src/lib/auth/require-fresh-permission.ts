@@ -109,6 +109,8 @@ export const PERMISSION_MODULE: Partial<Record<Permission, string>> = {
   // HR: the employees, their contracts and their payroll.
   manageEmployees: 'hr',
   correctPastAttendance: 'hr',
+  approveLeaveOvertime: 'hr',
+  manageLeaveBalances: 'hr',
   manageSalaryComponents: 'hr',
   processPayroll: 'hr',
   viewPayroll: 'hr',
@@ -159,6 +161,17 @@ export type FreshPermissionRefusalCode =
   | 'PERMISSION_NOT_HELD'
   | 'MODULE_DISABLED'
   | 'PERMISSION_UNREADABLE'
+
+function staffPermission(permission: Permission) {
+  return permission === 'correctPastAttendance' || permission === 'approveLeaveOvertime' || permission === 'manageLeaveBalances'
+}
+
+// The caller enforces company scope. Check both HR paths in one module and membership snapshot.
+export function freshBalanceAuthority(tx: TenantDb, actor: { id: string; accountId: string | null }) {
+  return serialize(tx, () => readPermission(tx, {
+    userId: actor.id, accountId: actor.accountId, permission: 'manageLeaveBalances',
+  }, true))
+}
 
 /** What the caller asks the helper. */
 export interface FreshPermissionRequest {
@@ -212,7 +225,7 @@ export type FreshPermissionDecision = FreshPermissionGranted | FreshPermissionRe
 interface FreshSnapshot {
   personalGrant: boolean
   validCustomRole: boolean
-  validPastIdentity: boolean
+  validStaffIdentity: boolean
   /** The transaction carries the company of the request. */
   hasTenant: boolean
   /** The ACTIVE rows of the request: the person may be one of them. */
@@ -383,7 +396,7 @@ async function readSnapshot(
       (SELECT count(*)::int FROM role_overrides WHERE NOT is_granted) AS role_denials,
       (SELECT count(*)::int FROM role_overrides WHERE is_granted) AS role_grants,
       (SELECT is_active FROM membership LIMIT 1) AS membership_active,
-      ${request.permission === 'correctPastAttendance' ? sql`
+      ${staffPermission(request.permission) ? sql`
         EXISTS (
           SELECT 1 FROM actor a JOIN params p ON TRUE JOIN ctx ON TRUE
           JOIN public.tenants t ON t.id = ctx.tenant_id AND t.status = 'active'
@@ -394,10 +407,12 @@ async function readSnapshot(
               AND (SELECT count(*) = 1 AND bool_and(m.is_active) FROM public.account_tenants m
                 WHERE m.tenant_id = ctx.tenant_id AND m.account_id = a.account_id)
             ))
-        ) AS valid_past_identity,
-        EXISTS (SELECT 1 FROM public.attendance_past_grants g
+        ) AS valid_staff_identity,
+        ${request.permission === 'manageLeaveBalances' ? sql`false` : sql`EXISTS (
+          SELECT 1 FROM ${request.permission === 'correctPastAttendance'
+            ? sql`public.attendance_past_grants` : sql`public.leave_approval_grants`} g
           JOIN ctx ON ctx.tenant_id = g.tenant_id
-          JOIN actor a ON a.id = g.user_id WHERE g.enabled) AS personal_grant,
+          JOIN actor a ON a.id = g.user_id WHERE g.enabled)`} AS personal_grant,
         EXISTS (SELECT 1 FROM public.custom_roles cr
           JOIN ctx ON ctx.tenant_id = cr.tenant_id
           JOIN actor a ON a.custom_role_id = cr.id WHERE cr.is_active) AS valid_custom_role,
@@ -411,7 +426,7 @@ async function readSnapshot(
   return {
     personalGrant: row.personal_grant === true,
     validCustomRole: row.valid_custom_role === true,
-    validPastIdentity: row.valid_past_identity === true,
+    validStaffIdentity: row.valid_staff_identity === true,
     hasTenant: Number(row.has_tenant ?? 0) > 0,
     actorCount: Number(row.actor_count ?? 0),
     candidateCount: Number(row.candidate_count ?? 0),
@@ -440,6 +455,7 @@ function decide(
   snapshot: FreshSnapshot,
   permission: Permission,
   request: FreshPermissionRequest,
+  allowHRRole: boolean,
 ): FreshPermissionDecision {
   if (!snapshot.hasTenant) {
     return refused(
@@ -527,13 +543,16 @@ function decide(
               ? true
               : (ROLE_PERMISSIONS[permission] as readonly string[]).includes(effectiveRole)
 
-  const past = permission === 'correctPastAttendance'
-  if (past && !snapshot.validPastIdentity) {
+  const staff = staffPermission(permission)
+  const hasPersonalSource = staff && permission !== 'manageLeaveBalances'
+  if (staff && !snapshot.validStaffIdentity) {
     return refused(permission, 'NO_ACTIVE_ACTOR', 'Active company membership could not be verified.')
   }
   const denied = snapshot.customDenials > 0 || (snapshot.customGrants === 0 && snapshot.roleDenials > 0)
-  const personal = past && snapshot.personalGrant && !denied
-  if ((past && customRoleId && !snapshot.validCustomRole) || (!holds && !personal)) {
+  const personal = hasPersonalSource && snapshot.personalGrant && !denied
+  const companyHR = allowHRRole && permission === 'manageLeaveBalances' &&
+    (effectiveRole === 'hr_manager' || effectiveRole === 'owner')
+  if ((staff && customRoleId && !snapshot.validCustomRole) || (!holds && !personal && !companyHR)) {
     return refused(
       permission,
       'PERMISSION_NOT_HELD',
@@ -553,7 +572,7 @@ function decide(
     )
   }
 
-  return { kind: 'granted', permission, role: effectiveRole, customRoleId, ...(past && { roleGranted: holds }) }
+  return { kind: 'granted', permission, role: effectiveRole, customRoleId, ...(hasPersonalSource && { roleGranted: holds }) }
 }
 
 /**
@@ -577,6 +596,7 @@ export async function requireFreshPermission(
 async function readPermission(
   tx: TenantDb,
   request: FreshPermissionRequest,
+  allowHRRole = false,
 ): Promise<FreshPermissionDecision> {
   const permission = request.permission
   const moduleKey = PERMISSION_MODULE[permission] ?? null
@@ -597,7 +617,7 @@ async function readPermission(
 
   try {
     const snapshot = await readSnapshot(tx, request, moduleKey)
-    const decision = decide(snapshot, permission, request)
+    const decision = decide(snapshot, permission, request, allowHRRole)
     await tx.execute(sql`RELEASE SAVEPOINT ${sql.raw(savepoint)}`)
     return decision
   } catch {

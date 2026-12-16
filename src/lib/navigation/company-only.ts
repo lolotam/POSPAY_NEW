@@ -173,6 +173,7 @@ export const COMPANY_ONLY_API: readonly string[] = [
   'src/app/api/activities/route.ts',
   'src/app/api/ai/alerts/route.ts',
   'src/app/api/ai/error-logs/route.ts',
+  'src/app/api/attendance/policy/route.ts', // Grace and lookback use one tenant-wide version for all branches.
   'src/app/api/audit/route.ts',
   'src/app/api/collections/[id]/route.ts',
   'src/app/api/collections/route.ts',
@@ -224,6 +225,7 @@ export const COMPANY_ONLY_API: readonly string[] = [
   'src/app/api/layaways/[id]/payments/route.ts',
   'src/app/api/layaways/[id]/route.ts',
   'src/app/api/layaways/route.ts',
+  'src/app/api/leave/approval-grants/route.ts',
   'src/app/api/loyalty-programs/route.ts',
   'src/app/api/module-access/route.ts',
   'src/app/api/notification-logs/route.ts',

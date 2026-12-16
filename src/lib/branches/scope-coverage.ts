@@ -33,6 +33,7 @@
  */
 export const BRANCH_STAMPED_TABLES: readonly string[] = [
   'appointments',
+  'leaveRequests', 'leaveDates', 'leaveEvents', 'overtimeDecisions',
   'attendanceAreas',
   'attendanceShiftDefinitions',
   'attendanceOccurrences',
@@ -110,6 +111,10 @@ export const RLS_BRANCH_TABLES: readonly string[] = [
  * `RLS_BRANCH_TABLES` they equal `BRANCH_STAMPED_TABLES`.
  */
 export const NON_RLS_BRANCH_TABLES: Readonly<Record<string, string>> = {
+  leaveRequests: 'leaveAccess verifies the subject and current decision branch separately from the submitted branch.',
+  leaveDates: 'Claims inherit the request branch. Conflict checks span branches without disclosing schedules.',
+  leaveEvents: 'Historical events preserve the submitted branch and employee.',
+  overtimeDecisions: 'leaveAccess checks the occurrence branch for management and employee reads.',
   attendanceAreas: 'Managers require the enabled branch. Scans use the selected branch under the settings lock.',
   attendanceShiftDefinitions: 'Branch management through authorizeControl.',
   attendanceOccurrences: 'Branch-scoped reads. Period protection checks the subject across working dates.',
@@ -268,6 +273,7 @@ export const SCOPED_MODE_AVAILABLE = true
  * needs a disposition in `HANDLER_DISPOSITIONS`.
  */
 export const BRANCH_CHILD_TABLES: readonly string[] = [
+  'leaveDecisionNotices',
   // Through a warehouse.
   'userWarehouses',
   'warehouseStock',
@@ -334,6 +340,7 @@ export const BRANCH_CHILD_TABLES: readonly string[] = [
  * itself names no `branchFilter`.
  */
 export const SCOPE_AWARE_LIBRARIES: readonly string[] = [
+  '@/lib/leave/access',
   '@/lib/attendance/area',
   '@/lib/attendance/past-correction',
   '@/lib/attendance/roster',
@@ -432,6 +439,8 @@ export const HANDLER_DISPOSITIONS: Readonly<Record<string, HandlerDisposition>> 
   'src/app/api/attendance/area/route.ts#PUT': { d: 'B' },
   'src/app/api/attendance/policy/route.ts#GET': { d: 'C' },
   'src/app/api/attendance/policy/route.ts#PUT': { d: 'C' },
+  'src/app/api/leave/approval-grants/route.ts#GET': { d: 'C' },
+  'src/app/api/leave/approval-grants/route.ts#PUT': { d: 'C' },
   'src/app/api/attendance/past-grants/route.ts#GET': { d: 'C' },
   'src/app/api/attendance/past-grants/route.ts#PUT': { d: 'C' },
   'src/app/api/attendance/clock/route.ts#POST': { d: 'B' },
