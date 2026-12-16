@@ -2,21 +2,24 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { Pool } from 'pg'
+import { Pool, type PoolClient } from 'pg'
+import { NextRequest } from 'next/server'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import * as schema from '@/lib/db/schema'
+import * as tenantContext from '@/lib/db/tenant-context'
 import { applyJournaledMigration } from '@/lib/db/test-support/replay-migrations'
 import { signingFixture } from '../test-support/fixtures'
 import { POST as scan } from '@/app/api/attendance/clock/route'
 import { POST as preview } from '@/app/api/attendance/past-corrections/preview/route'
 import { POST as confirm } from '@/app/api/attendance/past-corrections/route'
+import { POST as submitSlip } from '@/app/api/salary-slips/[id]/submit/route'
 import { PUT as grant } from '@/app/api/attendance/past-grants/route'
 import { POST as display } from '@/app/api/attendance/display-token/route'
 import { reading } from '../test-support/attendance-controls'
 
 const url = process.env.SALON413_PG_URL
 const suite = url ? describe : describe.skip
-const worker = new AsyncLocalStorage<{ id: string; pool: Pool }>()
+const worker = new AsyncLocalStorage<{ id: string; pool: Pool; role?: 'owner' }>()
 const tenantId = randomUUID()
 const activityId = randomUUID()
 const namespace = 'race_' + tenantId.replaceAll('-', '')
@@ -32,8 +35,9 @@ jest.mock('server-only', () => ({}), { virtual: true })
 jest.mock('@/lib/db/pool', () => ({ getTenantPool: () => worker.getStore()!.pool, getSharedPool: () => admin }))
 jest.mock('@/lib/websocket/broadcast', () => ({ logAndBroadcast: jest.fn(), notifyUserScopeChanged: jest.fn() }))
 jest.mock('@/lib/ai/error-logger', () => ({ logError: jest.fn() }))
+jest.mock('@/lib/db/storage-quota', () => ({ requireQuota: async () => null }))
 jest.mock('@/lib/auth', () => ({
-  authWithCompany: async () => ({ user: { id: worker.getStore()!.id, tenantId } }),
+  authWithCompany: async () => ({ user: { id: worker.getStore()!.id, tenantId, role: worker.getStore()!.role } }),
 }))
 
 async function person(role: 'cashier' | 'manager' | 'owner' = 'cashier', id: string = randomUUID()) {
@@ -85,6 +89,26 @@ async function waitForWriter(blocker: number, kind: 'branch' | 'subject' | 'poli
   }
   throw new Error(`Expected one ${kind} writer blocked by PID ${blocker}`)
 }
+
+async function waitForPeriodLock(blocker: number, mode: 'ShareLock' | 'ExclusiveLock', contender: Promise<unknown>) {
+  // A writer that finishes before we release its blocker bypassed the barrier.
+  let finished = false
+  const done = () => { finished = true }
+  void contender.then(done, done)
+  const until = Date.now() + 10000
+  while (!finished && Date.now() < until) {
+    const waiting = await admin.query(`SELECT a.pid FROM pg_stat_activity a
+      JOIN pg_locks l ON l.pid=a.pid
+      WHERE a.application_name=$1 AND a.wait_event_type='Lock' AND a.wait_event='advisory'
+        AND $2::int=ANY(pg_blocking_pids(a.pid)) AND NOT l.granted AND l.mode=$3
+        AND l.locktype='advisory' AND l.objsubid=1
+        AND (l.classid::bigint << 32 | l.objid::bigint)=hashtextextended($4,0)`,
+    [namespace, blocker, mode, 'attendance-payroll:' + tenantId])
+    if (waiting.rowCount === 1) return true
+  }
+  return false
+}
+
 suite('independent attendance writers on disposable local PostgreSQL', () => {
   beforeAll(async () => {
     if (!URL.canParse(url!)) throw new Error('Invalid disposable PostgreSQL connection')
@@ -150,18 +174,94 @@ suite('independent attendance writers on disposable local PostgreSQL', () => {
     return { ...body, previewRevision: response.body.previewRevision }
   }
 
-  async function holdWindow(run: (pid: number) => Promise<void>) {
+  async function holdWindow<T>(run: (pid: number) => Promise<T>) {
     const blocker = await admin.connect()
     try {
       await blocker.query('BEGIN')
       const lock = await blocker.query('SELECT pg_backend_pid() pid, pg_advisory_xact_lock(hashtextextended($1,0))',
         ['attendance-window:' + tenantId + ':' + branchId])
-      await run(lock.rows[0].pid)
+      return await run(lock.rows[0].pid)
     } finally {
       await blocker.query('ROLLBACK')
       blocker.release()
     }
   }
+
+  async function payrollRace() {
+    await advance()
+    const owner = await person('owner'), userId = await person(), id = randomUUID()
+    const profile = await admin.query('SELECT id FROM employee_profiles WHERE tenant_id=$1 AND user_id=$2',
+      [tenantId, userId])
+    await db.insert(schema.salarySlips).values({
+      id, tenantId, userId, employeeProfileId: profile.rows[0].id, slipNo: id, employeeName: 'Employee',
+      payrollYear: 2026, payrollMonth: 12, startDate: '2026-12-01', endDate: '2026-12-31',
+      baseSalary: '500.000', grossPay: '500.000', netPay: '500.000', status: 'draft',
+    })
+    const draft = await ready(manager, base(userId))
+    const correct = () => send(left, manager, confirm, draft)
+    async function submit(beforeCommit: (client: PoolClient) => Promise<void>) {
+      // Observe the real submit transaction after its UPDATE and before Drizzle commits.
+      // Both routes acquire their own locks. The observer never takes the period lock.
+      const transact = tenantContext.withTenantTransaction
+      const spy = jest.spyOn(tenantContext, 'withTenantTransaction').mockImplementationOnce((ctx, run) =>
+        transact(ctx, async (tx, client) => {
+          const result = await run(tx, client)
+          await beforeCommit(client)
+          return result
+        }))
+      try {
+        const request = new NextRequest(`https://example.test/api/salary-slips/${id}/submit`, { method: 'POST' })
+        const response = await worker.run({ id: owner, pool: right, role: 'owner' },
+          () => submitSlip(request, { params: Promise.resolve({ id }) }))
+        return { status: response.status, body: await response.json() }
+      } finally {
+        spy.mockRestore()
+      }
+    }
+    return { correct, submit, userId, id }
+  }
+
+  test('past correction first: salary submission waits and sees the committed correction in its transaction', async () => {
+    const { correct, submit, id, userId } = await payrollRace()
+    let visible: { id: string }[] = []
+    const { past, payroll, blocked } = await holdWindow(async pid => {
+      const past = correct()
+      const writer = await waitForWriter(pid, 'branch', Date.now() + 10000)
+      const payroll = submit(async client => {
+        visible = (await client.query<{ id: string }>(`SELECT c.id FROM salary_slips s
+          JOIN attendance_past_corrections c ON c.tenant_id=s.tenant_id AND c.user_id=s.user_id
+          JOIN attendance_records r ON r.tenant_id=c.tenant_id AND r.id=c.attendance_id
+          WHERE s.tenant_id=$1 AND s.id=$2 AND s.status='submitted'
+            AND r.clock_in_local_date BETWEEN s.start_date AND s.end_date`, [tenantId, id])).rows
+      })
+      const blocked = await waitForPeriodLock(writer, 'ExclusiveLock', payroll)
+      return { past, payroll, blocked }
+    })
+    const [correction, slip] = await Promise.all([past, payroll])
+    expect(blocked).toBe(true)
+    expect(correction).toMatchObject({ status: 200 })
+    expect(slip).toMatchObject({ status: 200, body: { id, userId, status: 'submitted' } })
+    expect(visible).toEqual([{ id: correction.body.id }])
+  }, 45000)
+
+  test('salary submission first: past correction waits for commit and refuses the protected period', async () => {
+    const { correct, submit, id, userId } = await payrollRace()
+    let past: ReturnType<typeof correct> | undefined
+    let blocked = false
+    const payroll = await submit(async client => {
+      const { rows: [writer] } = await client.query('SELECT pg_backend_pid() AS pid')
+      past = correct()
+      blocked = await waitForPeriodLock(writer.pid, 'ShareLock', past)
+    })
+    const correction = await past
+    expect(blocked).toBe(true)
+    expect(payroll).toMatchObject({ status: 200, body: { id, userId, status: 'submitted' } })
+    expect(correction).toMatchObject({ status: 409, body: { code: 'PERIOD_PROTECTED' } })
+    for (const table of ['attendance_past_corrections', 'attendance_records']) {
+      expect((await admin.query(`SELECT id FROM ${table} WHERE tenant_id=$1 AND user_id=$2`,
+        [tenantId, userId])).rows).toEqual([])
+    }
+  }, 45000)
 
   test('first recorder closes, second waits for subject then sees a stale interval', async () => {
     await advance()

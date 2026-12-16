@@ -1,4 +1,4 @@
-import { attendanceAudits, attendanceReceipts, attendanceTables, missingAttendance0173Tables } from '@/lib/attendance/cleanup'
+import { attendanceAudits, attendanceReceipts, attendanceTables, missingAttendanceControlsTables } from '@/lib/attendance/cleanup'
 // Cascade delete all tenant data in FK-safe order
 // Shared between company DELETE route and enforce-subscriptions cron
 
@@ -249,7 +249,7 @@ export async function cascadeDeleteTenant(
     // 0. The rows that name the staff, children before parents. The members of
     // a collection carry no tenant column: they go through their collection.
     await tx.execute(sql`DELETE FROM collection_files WHERE collection_id IN (SELECT id FROM collections WHERE tenant_id = ${tenantId})`)
-    const missing = await missingAttendance0173Tables(tx)
+    const missing = await missingAttendanceControlsTables(tx)
     await deleteTenantRows(tx, EARLY_TENANT_TABLES.filter(table => !missing.has(table)), tenantId)
 
     // 1. Inspection data

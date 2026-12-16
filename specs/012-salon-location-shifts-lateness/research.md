@@ -52,7 +52,7 @@
 
 ## 7. Persistence and lifecycle
 
-**Decision** — Use the 0170 RLS pattern and extend 4.7 billing cleanup plus the account deletion path. Require `drizzle/0173_salon_attendance_controls.sql` (provisional after 0172) and a clean schema generation. Verify SQL-only grants and policies separately on PGlite.
+**Decision** — Use the 0170 RLS pattern and extend 4.7 billing cleanup plus the account deletion path. Require `drizzle/0174_salon_attendance_controls.sql` (after `0173_offline_pos_credit_decisions`) and a clean schema generation. Verify SQL-only grants and policies separately on PGlite.
 
 **Reason** — Billing deletes in dependency order. Account deletion has a replica-mode sweep. Trigger-dependent cascade alone cannot cover both.
 

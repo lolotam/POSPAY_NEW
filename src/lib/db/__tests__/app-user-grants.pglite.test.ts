@@ -74,7 +74,7 @@ describe('app_user write grants (WSR-005)', () => {
     ['attendance_past_corrections', []], // POST past-corrections appends evidence, never locks or edits it.
   ] as const
 
-  it('accounts for every attendance table after 0173, including append-only evidence', async () => {
+  it('accounts for every attendance table after 0174, including append-only evidence', async () => {
     const { rows } = await pglite.query<{ tablename: string }>(`
       SELECT tablename FROM pg_tables
       WHERE schemaname = 'public' AND starts_with(tablename, 'attendance_')
@@ -85,7 +85,7 @@ describe('app_user write grants (WSR-005)', () => {
     ].sort())
   })
 
-  it.each(attendanceControls)('0173 grants only SELECT, INSERT and mutable columns on %s', async (table, columns) => {
+  it.each(attendanceControls)('0174 grants only SELECT, INSERT and mutable columns on %s', async (table, columns) => {
     expect(await appUserWrites(table)).toEqual(['INSERT'])
     const result = await pglite.query(`SELECT has_table_privilege('app_user',$1,'SELECT') readable,
       has_table_privilege('app_user',$1,'TRUNCATE,TRIGGER,REFERENCES') administrative,

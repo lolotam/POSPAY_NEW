@@ -2,7 +2,7 @@
 
 **Branch** `feat/salon-4-8` | **Date** 2026-12-14 | **Source audit** 2026-12-16 | **Spec** [spec.md](spec.md)
 
-**Input** `specs/012-salon-location-shifts-lateness/spec.md` · **Migration** `drizzle/0173_salon_attendance_controls.sql` (provisional, contiguous after 0172).
+**Input** `specs/012-salon-location-shifts-lateness/spec.md` · **Migration** `drizzle/0174_salon_attendance_controls.sql` (immediately after `0173_offline_pos_credit_decisions`).
 
 ## Summary
 
@@ -28,7 +28,7 @@ Extend the 011 scanner with branch checks for both punches. Publish one dated co
 | I. Tenant isolation | Tenant-owned HR facts, including audit and replay | Authenticated tenant context, explicit tenant predicates, verified composite references, branch filters, forced RLS and two-tenant PGlite for every persistence path. No privileged tenant read by bare ID. |
 | II. Money | No monetary quantities | Elapsed time and calendar units only. No salary, cash, ledger, commission, exchange or rounding changes. Payroll status reads never post anything. |
 | III. Tests | Tests first, real persistence | Fail on the old behaviour. Use PGlite by default. Only genuinely concurrent races PGlite cannot reproduce may use `*.pg.test.ts` on local disposable PostgreSQL. No shared DB, skips, weakened tests or mocked persistence. Run all gates below. |
-| IV. Migration | ONE migration for this station | PM confirms 0173 after 0172. The inspected journal ends at 0171. Increasing journal `when`, matching snapshot, transaction-compatible DDL, no local BEGIN/COMMIT, no applied-file edits, no loose SQL. No backfill planned. Any existing-data change must be idempotent and declared with scope under “Data change”. |
+| IV. Migration | ONE migration for this station | 0174 follows `0173_offline_pos_credit_decisions`. Increasing journal `when`, matching snapshot, transaction-compatible DDL, no local BEGIN/COMMIT, no applied-file edits, no loose SQL. No backfill planned. Any existing-data change must be idempotent and declared with scope under “Data change”. |
 | V. Arabic-first UI | All screens and states | Arabic RTL and English LTR resources, Latin digits, Gregorian dates, tenant date/clock formats, branch day and tenant aggregate zone. At 390/820/1024/1440 px in both directions, no page overflow. Below 1024 px use ≥44 × 44 px targets. Phone tables retain every column, smaller type and internal scrolling. Migrate touched primitives to ui-sdk preserving props/exports. Use it for new ones where available. |
 | VI. Production | Local fixtures only | No secrets or production writes. Only `pospay` for authorised pushes. Exclude `.env*` and `graphify-out/`. No bare stash. Owner approval at the time for production changes. Ops verifies container, migrations, logs, `/api/health` and `/login` read-only after merge. |
 | VII. Delivery | Answers recorded in [spec.md](spec.md) | Separate station delivery. Follow [PIPELINE.md](../../docs/pospay/PIPELINE.md), Spec Kit clarify, plan, tasks, analyze, then implement. Lead commits, implementers never commit. PM numbers and merges. No unneeded features. |
@@ -108,7 +108,7 @@ src/lib/navigation/module-sidebar.ts
 src/lib/billing/delete-tenant.ts
 src/app/api/account/companies/route.ts
 messages/{ar,en}/{staff,settings,nav}.json
-drizzle/meta/{_journal.json,0173_snapshot.json}
+drizzle/meta/{_journal.json,0174_snapshot.json}
 ```
 
 Keep business operations in the domain services. Routes validate strict input and format responses. UI consumes scoped DTOs. Read the installed Next.js guides and ui-sdk skill and local docs before future implementation.

@@ -1,10 +1,10 @@
 # Data Model: Station 4.8 — Attendance Location, Shifts and Lateness
 
-**Migration** `drizzle/0173_salon_attendance_controls.sql` (provisional). Append index 173 with tag `0173_salon_attendance_controls` and a strictly later `when` immediately after 0172 in `drizzle/meta/_journal.json`. Generate `drizzle/meta/0173_snapshot.json` from that chain. The inspected journal ends at 0171. Wait for the actual 0172 entry and snapshot. Never fabricate a predecessor, skip a slot or edit 0170.
+**Migration** `drizzle/0174_salon_attendance_controls.sql`. Append index 174 with tag `0174_salon_attendance_controls` and a strictly later `when` immediately after `0173_offline_pos_credit_decisions` in `drizzle/meta/_journal.json`. Generate `drizzle/meta/0174_snapshot.json` with `prevId` pointing to the ID in `drizzle/meta/0173_snapshot.json`. Never fabricate a predecessor, skip a slot or edit 0170.
 
 ## Storage conventions and enforcement
 
-Use `src/lib/db/schema.ts` as the source of truth. Confirm the single provisional slot with the PM in merge order. All CHECKs and enum sets below belong in both the schema and that migration with identical names and predicates. Use Drizzle `check(...)` on text discriminators. No untracked SQL enum or second migration. Verify catalog definitions, not only generated types. Refresh the snapshot, journal and require `npm run db:generate` to report no changes.
+Use `src/lib/db/schema.ts` as the source of truth. Keep attendance controls in slot 0174. All CHECKs and enum sets below belong in both the schema and that migration with identical names and predicates. Use Drizzle `check(...)` on text discriminators. No untracked SQL enum or second migration. Verify catalog definitions, not only generated types. Refresh the snapshot, journal and require `npm run db:generate` to report no changes.
 
 Unless stated otherwise, new 4.8 rows have generated UUID `id` primary key, `UNIQUE (tenant_id,id)` and non-null fields. Every table has `tenant_id uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE`. All IDs are UUIDs. Prefix every unique key, index and reference below with `tenant_id` even when omitted for readability. User, subject, recorder and updater reference `users(tenant_id,id)`, branch references `branches(tenant_id,id)`. Tenant-qualified dependent FKs use NO ACTION. Actor and subject identity is always a local user. Look up profile separately by tenant/user. Use `timestamptz` for instants, `date` for local dates, `time` for wall clocks, `integer` for counts and positive monotonic versions. Update mutable rows by tenant, ID and expected version, increment once and require exactly one affected row.
 
@@ -41,7 +41,7 @@ Role permission keys are existing varchar values. Add `correctPastAttendance` to
 
 ## Proof of checked QR action
 
-Extend `attendance_window_consumptions` with nullable `area_version integer` (Drizzle `areaVersion`) in 0173. CHECK it is null or positive with `source = 'qr'`. A positive version means the reading passed. A legacy QR has null and is labelled unchecked. Manual rows must have null. Existing rows remain unchanged, including their signing evidence, reason and endpoint keys. For every new QR action at every enabled branch the existing `clock.ts` writer requires a positive version from `validatePunch(ctx)` even though null remains legal for legacy data. No employee position, accuracy, distance, observed time, trace or reading digest is stored. No update of prior consumptions.
+Extend `attendance_window_consumptions` with nullable `area_version integer` (Drizzle `areaVersion`) in 0174. CHECK it is null or positive with `source = 'qr'`. A positive version means the reading passed. A legacy QR has null and is labelled unchecked. Manual rows must have null. Existing rows remain unchanged, including their signing evidence, reason and endpoint keys. For every new QR action at every enabled branch the existing `clock.ts` writer requires a positive version from `validatePunch(ctx)` even though null remains legal for legacy data. No employee position, accuracy, distance, observed time, trace or reading digest is stored. No update of prior consumptions.
 
 ## Definitions and dated roster
 
