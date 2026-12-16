@@ -1112,7 +1112,7 @@
     "otherOwner": "{vehicle} (مالك آخر)",
     "notOwner": "{name} (ليس المالك)",
     "conflicts": "{count, plural, other {الوقت المحدد يتعارض مع مواعيد قائمة عددها {count}:} one {الوقت المحدد يتعارض مع موعد قائم واحد ({count}):}}",
-    "minutes": "{count, plural, other {{count} دقيقة} one {{count} دقيقة}}",
+    "minutes": "{count, plural, one {دقيقة واحدة} two {دقيقتان} few {{count} دقائق} many {{count} دقيقة} other {{count} دقيقة}}",
     "confirmTitle": "تأكيد الموعد",
     "arrivedTitle": "تسجيل وصول الموعد",
     "updateTitle": "تحديث الموعد",
@@ -1185,7 +1185,9 @@
     "createWorkOrderMessage": "هل تريد إنشاء أمر عمل من هذا الموعد؟ ستنتقل إلى صفحة أمر العمل.",
     "create": "إنشاء",
     "dateCount": "{count, plural, other {(عدد المواعيد: {count})} one {({count} موعد)}}",
-    "reason": "السبب: {reason}"
+    "reason": "السبب: {reason}",
+    "durationHours": "{hours} س",
+    "durationHoursMinutes": "{hours} س {minutes} د"
   },
   "insuranceCompanyFormModal": {
     "contactExample": "مثال: {example}"

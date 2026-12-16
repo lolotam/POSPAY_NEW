@@ -825,7 +825,7 @@ function FilesPageInner() {
 
   return (
     <ListPageLayout
-      module="Files"
+      module={t('filesPage.module')}
       moduleHref="/files"
       title={t('filesPage.title')}
       actionContent={

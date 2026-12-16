@@ -22,7 +22,7 @@ const BASELINE_FILE = path.join(__dirname, '../__fixtures__/hardcoded-strings-ba
 
 const LEFT_ALONE: Array<[RegExp, string]> = [
   [/^src\/app\/\(dashboard\)\//, 'legacy route tree, unreachable (F15d); pages that `c/[slug]` re-exports are scanned'],
-  [/^src\/app\/sys-control\//, 'platform super-admin area has no message provider yet'],
+  [/^src\/app\/sys-control\//, 'platform super-admin area: no useTranslations yet, ticket SYS-CONTROL-I18N'],
   [/^src\/components\/landing\/mockups\//, 'decorative product mock-ups of the landing page'],
 ]
 const LIVE_DASHBOARD = [
@@ -30,6 +30,7 @@ const LIVE_DASHBOARD = [
   /^src\/app\/\(dashboard\)\/purchase-orders\//,
   /^src\/app\/\(dashboard\)\/purchases\/\[id\]\//,
   /^src\/app\/\(dashboard\)\/sales-orders\//,
+  /^src\/app\/\(dashboard\)\/sales\/\[id\]\//,
 ]
 
 const ATTRIBUTES = new Set(['placeholder', 'aria-label', 'title', 'alt', 'label'])

@@ -91,20 +91,16 @@ const statusButtonColors: Record<string, string> = {
   no_show: 'bg-pp-surface-2 text-pp-fg-soft hover:bg-pp-surface-3',
 }
 
-function formatDuration(minutes: number): string {
-  if (minutes < 60) {
-    return `${minutes} min`
-  }
-  const hours = Math.floor(minutes / 60)
-  const mins = minutes % 60
-  if (mins === 0) {
-    return `${hours}h`
-  }
-  return `${hours}h ${mins}m`
-}
-
 export default function AppointmentsPage() {
   const t = useTranslations('autoService')
+  const formatDuration = (minutes: number): string => {
+    if (minutes < 60) return t('appointmentDetailPage.minutes', { count: minutes })
+    const hours = Math.floor(minutes / 60)
+    const mins = minutes % 60
+    return mins === 0
+      ? t('appointmentsPage.durationHours', { hours })
+      : t('appointmentsPage.durationHoursMinutes', { hours, minutes: mins })
+  }
   // The formatting of the screen: the day of an appointment is the civil
   // day it names, and the time of an appointment is the wall time it
   // carries, read in the clock of the tenant.
@@ -342,7 +338,7 @@ export default function AppointmentsPage() {
   return (
     <>
     <ListPageLayout
-      module="Auto Service"
+      module={t('shared.module')}
       moduleHref="/auto-service"
       title={t('appointmentsPage.title')}
       actionContent={

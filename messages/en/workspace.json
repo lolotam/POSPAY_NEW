@@ -429,7 +429,8 @@
     "filterAll": "All",
     "filterImages": "Images",
     "filterDocuments": "Documents",
-    "filterStarred": "Starred"
+    "filterStarred": "Starred",
+    "module": "Files"
   },
   "bulkActionsBar": {
     "completed": "Action completed on {count, plural, other {# files} one {# file}}",

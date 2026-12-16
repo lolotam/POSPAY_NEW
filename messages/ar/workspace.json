@@ -429,7 +429,8 @@
     "filterAll": "الكل",
     "filterImages": "الصور",
     "filterDocuments": "المستندات",
-    "filterStarred": "المميزة"
+    "filterStarred": "المميزة",
+    "module": "الملفات"
   },
   "bulkActionsBar": {
     "completed": "اكتمل الإجراء على {count, plural, other {# ملفًا} one {ملف واحد} two {ملفين} few {# ملفات}}",

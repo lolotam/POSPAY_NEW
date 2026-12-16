@@ -131,7 +131,7 @@ export default function InsuranceCompaniesPage() {
 
   return (
     <ListPageLayout
-      module="Auto Service"
+      module={t('shared.module')}
       moduleHref="/auto-service"
       title={t('insuranceCompaniesPage.title')}
       actionContent={

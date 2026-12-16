@@ -1185,7 +1185,9 @@
     "createWorkOrderMessage": "Create a work order from this appointment? You will be redirected to the work order page.",
     "create": "Create",
     "dateCount": "{count, plural, other {({count} appointments)} one {({count} appointment)}}",
-    "reason": "Reason: {reason}"
+    "reason": "Reason: {reason}",
+    "durationHours": "{hours}h",
+    "durationHoursMinutes": "{hours}h {minutes}m"
   },
   "insuranceCompanyFormModal": {
     "contactExample": "{example}"
