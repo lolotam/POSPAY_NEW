@@ -242,7 +242,9 @@ export default function CustomersPage() {
         if (selectedCustomer?.id === deleteConfirm.id) {
           setSelectedCustomer(null)
         }
-        toast.success(t('customers.customerDeleted'))
+        // A customer with history is archived and not removed: say which.
+        const result = await res.json().catch(() => null)
+        toast.success(t(result?.archived === true ? 'customers.customerArchived' : 'customers.customerDeleted'))
       } else {
         const body = await res.json().catch(() => null)
         const descriptor = resolveErrorDescriptor(body)
@@ -621,7 +623,7 @@ export default function CustomersPage() {
         isOpen={deleteConfirm.open}
         onClose={() => setDeleteConfirm({ open: false, id: null, name: '' })}
         onConfirm={handleDelete}
-        title={t('customers.deleteConfirmTitle', { customer: customerTerm })}
+        title={t('customers.deleteConfirmTitle')}
         message={t('customers.deleteConfirmMessage', { name: deleteConfirm.name })}
         confirmText={t('customers.deleteConfirmText')}
         variant="danger"

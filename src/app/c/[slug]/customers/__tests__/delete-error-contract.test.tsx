@@ -216,7 +216,7 @@ let deleteRequests: Array<{ headers: Record<string, string> }> = []
  * The transport: the list of the customers, and the delete that goes to the
  * real handler of the route.
  */
-function createFetchMock(options: { legacyBody?: boolean } = {}) {
+function createFetchMock(options: { legacyBody?: boolean; deleteAnswer?: Record<string, unknown> } = {}) {
   return jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input.toString()
 
@@ -229,6 +229,8 @@ function createFetchMock(options: { legacyBody?: boolean } = {}) {
 
     if (url.startsWith('/api/customers/') && init?.method === 'DELETE') {
       deleteRequests.push({ headers: (init.headers ?? {}) as Record<string, string> })
+
+      if (options.deleteAnswer) return jsonResponse(options.deleteAnswer)
 
       if (options.legacyBody) {
         // An old server: the body of the old contract, with no descriptor.
@@ -310,6 +312,29 @@ describe('the customers list and the contract of its errors', () => {
     renderPage(locale)
     await deleteTheFirstCustomer(locale)
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith(message))
+  })
+
+  // CUSTOMER-ARCHIVE-COPY: a customer with history is archived, and the toast says so.
+  it.each([
+    ['en', { success: true, archived: true }, 'Customer archived. Their history is kept.'],
+    ['en', { success: true }, 'Customer deleted'],
+    ['ar', { success: true, archived: true }, 'تمت أرشفة العميل. سجله محفوظ.'],
+    ['ar', { success: true }, 'تم حذف العميل'],
+  ] as const)('says %s what happened to the customer: %j', async (locale, answer, message) => {
+    global.fetch = createFetchMock({ deleteAnswer: answer }) as unknown as typeof global.fetch
+    renderPage(locale)
+    await deleteTheFirstCustomer(locale)
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith(message))
+  })
+
+  it('titles the confirmation customer, whatever the business type calls the customer', async () => {
+    global.fetch = createFetchMock({ deleteAnswer: { success: true } }) as unknown as typeof global.fetch
+    renderPage('en')
+    const table = await screen.findByRole('table')
+    const row = within(table).getAllByRole('row')[1]
+    const buttons = within(row).getAllByRole('button')
+    await userEvent.click(buttons[buttons.length - 1])
+    expect(await screen.findByText('Delete customer')).toBeInTheDocument()
   })
 
   it('shows the outcome in Arabic', async () => {
