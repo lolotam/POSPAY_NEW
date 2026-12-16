@@ -1,5 +1,5 @@
 import {AbortWrite} from '@/lib/idempotency'
-import { randomBytes } from 'node:crypto'
+import { createHash, createPublicKey, randomBytes, verify } from 'node:crypto'
 import { verifyRegistrationResponse, verifyAuthenticationResponse } from '@simplewebauthn/server'
 import { decodeCredentialPublicKey } from '@simplewebauthn/server/helpers'
 import { and,eq,isNull,gte,sql } from 'drizzle-orm'
@@ -7,6 +7,7 @@ import { NextResponse } from 'next/server'
 import type { z } from 'zod'
 import { posOfflineCredentials as credentials,posOfflineChallenges as challenges,posOfflineGrants as grants } from '@/lib/db/schema'
 import type { personal } from '@/lib/validation/schemas/offline-pos'
+import { decode, p256SignatureToRaw } from './credential'
 import { type Context, type Device, consume, digest, fail, locked, profile, sellingAccess } from './device'
 import { signed } from './signing'
 
@@ -54,6 +55,36 @@ function publicDescriptor(row:typeof credentials.$inferSelect){
     rpId:row.rpId,origin:row.origin,publicKey:{kty:'EC',crv:'P-256',x:coordinate(-2),y:coordinate(-3)}}
 }
 
+type AssertionOptions = Parameters<typeof verifyAuthenticationResponse>[0]
+
+async function verifyES256Assertion(
+  config: Omit<AssertionOptions, 'response' | 'authenticator'>,
+  response: AssertionOptions['response'],
+  credential: typeof credentials.$inferSelect,
+) {
+  const assertion = response.response
+  const rawSignature = p256SignatureToRaw(decode(assertion.signature))
+  const result = await verifyAuthenticationResponse({
+    ...config,
+    response,
+    authenticator: {
+      credentialID: Buffer.from(credential.credentialId, 'base64url'),
+      credentialPublicKey: new Uint8Array(credential.publicKey),
+      counter: Number(credential.signCount),
+    },
+  })
+
+  // v9 returns verified:false only for signature failure, after the ceremony checks.
+  // Retry short ES256 components with their full width until we can upgrade past v9.
+  // https://github.com/MasterKale/SimpleWebAuthn/pull/594
+  if (result.verified || (rawSignature[0] !== 0 && rawSignature[32] !== 0)) return result
+
+  const clientHash = createHash('sha256').update(decode(assertion.clientDataJSON)).digest()
+  const signedBytes = Buffer.concat([decode(assertion.authenticatorData), clientHash])
+  const key = createPublicKey({ key: publicDescriptor(credential).publicKey, format: 'jwk' })
+  return { ...result, verified: verify('sha256', signedBytes, { key, dsaEncoding: 'ieee-p1363' }, rawSignature) }
+}
+
 export async function person(c:Context,input:z.infer<typeof personal>,id?:string){
   const d=await locked(c,input.deviceId)
   const auth=fresh(c,d)
@@ -88,8 +119,7 @@ export async function person(c:Context,input:z.infer<typeof personal>,id?:string
   }
   if(!old || old.id!==id || !input.wrapVerified || old.credentialId!==response.id || old.origin!==c.origin ||
     old.rpId!==config.expectedRPID || (response.response.userHandle!=null && old.userHandle!==response.response.userHandle))return fail(403,'CREDENTIAL_BINDING_INVALID')
-  const result=await verifyAuthenticationResponse({...config,response:response as Parameters<typeof verifyAuthenticationResponse>[0]['response'],
-    authenticator:{credentialID:Buffer.from(old.credentialId,'base64url'),credentialPublicKey:new Uint8Array(old.publicKey),counter:Number(old.signCount)}}).catch(()=>null)
+  const result=await verifyES256Assertion(config,response as AssertionOptions['response'],old).catch(()=>null)
   if(!result?.verified)return fail(403,'CREDENTIAL_BINDING_INVALID')
   const [row]=await c.db.update(credentials).set({signCount:BigInt(result.authenticationInfo.newCounter)})
     .where(and(where,eq(credentials.id,id))).returning()
