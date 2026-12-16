@@ -57,9 +57,9 @@ export async function leaveAccess(tx: TenantDb, session: TenantSessionContext, t
     }
   }
   if (!await eligibleEmployee(tx, tenantId, target.userId)) return null
-  const assigned = await eligibleBranches(tx, tenantId, await loadBranchScope(tx, tenantId, target.userId))
+  const assigned = target.kind === 'decision' ? null : await eligibleBranches(tx, tenantId, await loadBranchScope(tx, tenantId, target.userId))
   let decisionBranchId = target.branchId
-  if (!assigned.some(b => b.id === target.branchId)) {
+  if (assigned && !assigned.some(b => b.id === target.branchId)) {
     if (target.kind !== 'pending' || assigned.length !== 1) return null
     const [origin] = await tx.select({ id: branches.id }).from(branches)
       .where(and(eq(branches.tenantId, tenantId), eq(branches.id, target.branchId)))
@@ -69,7 +69,7 @@ export async function leaveAccess(tx: TenantDb, session: TenantSessionContext, t
   if (target.replayBranchId !== undefined && target.replayBranchId !== decisionBranchId) return null
   const scope = await loadBranchScope(tx, tenantId, actor.id)
   if (!(await eligibleBranches(tx, tenantId, scope)).some(b => b.id === decisionBranchId)) return null
-  if (!(await checkStaffAllowedInBranch(tx, tenantId, decisionBranchId, [target.userId])).ok) return null
+  if (assigned && !(await checkStaffAllowedInBranch(tx, tenantId, decisionBranchId, [target.userId])).ok) return null
   return { actor, scope, decisionBranchId }
 }
 
@@ -185,7 +185,7 @@ export async function prepareDatedChange(tx: TenantDb, session: TenantSessionCon
     },
   }, async audit => {
     const locks = await plan((range, asOf) => readAttendanceFacts(tx, session, current.scope,
-      { ...range, userId: target.userId, branchId: target.branchId, asOf }))
+      { ...range, userId: target.userId, branchId: target.branchId, asOf }, target.kind === 'decision' ? 'recorded' : 'current'))
     const now = await finishLeaveLocks(tx, tenantId, locks)
     const access = await verify(current.decisionBranchId)
     if (!access) return failure('LEAVE_FORBIDDEN', 403)

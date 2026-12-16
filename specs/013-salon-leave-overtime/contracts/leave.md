@@ -24,7 +24,7 @@ Use the same current-branch rule for the pending list, filters, counts, paginati
 
 For employees concurrently serving several branches, preserve existing isolation where the submitted branch remains a current assignment. If it has been removed, use the verified new current assignment. Never guess a destination from the approver’s own scope or from row order. If no current assignment can be established, keep pending and fail closed.
 
-After lock waits re-resolve both scopes before approving or rejecting. On retry require the same actor, stored decision branch and current authority over that branch. A further transfer removes the former approver’s access. Keep the submitted branch for the dated claim, roster validation and period evidence. Transfer alone is never `ROSTER_CHANGED`. Actual conflicting scheduled work still blocks approval under FR-021. Non-pending history and cancellation retain their own access checks.
+After lock waits re-resolve both scopes before approving or rejecting. On retry require the same actor, stored decision branch and current authority over that branch. A further transfer removes the former approver’s access. Keep the submitted branch for the dated claim, roster validation and period evidence. Transfer alone is never `ROSTER_CHANGED`. Actual conflicting scheduled work still blocks approval under FR-021. For non-pending history and approved cancellation require the eligible employee and current approver scope over the recorded branch. The employee need not remain assigned there. B-only access after a move from A cannot disclose A's history.
 
 ## Grant administration
 
@@ -39,7 +39,7 @@ Only the actual owner with company scope may change effective grants, including 
 
 | Method and route | Accepted inputs | Returned facts |
 |---|---|---|
-| GET /api/my/leave | `from,to,branchId?,cursor?` | F. Authorised enabled branches, type options, own requested ranges, per-year quantities, current state/version, applicable reasons and outcome. |
+| GET /api/my/leave | `from,to,branchId?,cursor?` | F. Current enabled branches for the picker and optional filter, type options, own requested ranges across transfers, per-year quantities, current state/version, applicable reasons and outcome. |
 | POST /api/my/leave/preview | `branchId,typeId,startDate,endDate,reason?` | Read only. All dates and optional shift references, year slices, available and projected quantities or unset, zone and preview digest. |
 | POST /api/my/leave | Preview intent plus `previewRevision` | B, `leave.submit.v1`. Pending request ID and version 1. No debit. |
 | POST /api/my/leave/[id]/withdraw | `expectedVersion` | B, `leave.withdraw.v1`. Withdraw pending only while still eligible in the submitted branch. A transferred request awaits its current approver. |

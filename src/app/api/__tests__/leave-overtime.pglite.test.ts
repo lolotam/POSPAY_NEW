@@ -10,6 +10,8 @@ beforeAll(async () => {
   f = await leaveFixture()
 }, 120000)
 afterAll(async () => { await f?.pg.close() })
+import { readPayrollPeriod } from '@/lib/leave/period-facts'
+import { transfer } from '@/lib/leave/test-support/routes'
 import { login, protect, refused, request, opening, pending, intent } from '@/lib/leave/test-support/routes'
 import { decide } from '@/lib/leave/test-support/decisions'
 import { publishNight } from '@/lib/leave/test-support/shifts'
@@ -169,4 +171,46 @@ test('released claims change the digest permanently and approved leave blocks ov
   expect(released.sourceRevision).not.toBe(covered.sourceRevision)
   expect(released.sourceRevision).not.toBe(sourceRevision)
   expect(released.proposedMinutes).toBe(20)
+})
+
+test('transferred overtime stays with the working branch for queue, decision, protection and payroll', async () => {
+  const { a, pg } = f
+  await f.setTime('2026-12-30T12:00:00Z')
+  await pg.query('insert into attendance_policies(tenant_id,updated_by,version,grace_minutes,lookback_days) values ($1,$2,1,0,7) on conflict do nothing',
+    [a.tenantId, a.owner])
+  const userId = (await a.linked()).id
+  const { id, sourceRevision } = await retroactive(userId)
+  const origin = await a.person('manager', a.branchId)
+  const destination = await a.person('manager', a.second)
+  await f.grantPerson(origin)
+  await f.grantPerson(destination)
+  await transfer(f, userId, a.second)
+  const query = '?from=' + day + '&to=' + day
+  const list = (filter = '') => queue(request(undefined, undefined, query + filter))
+  const approve = { action: 'approve', sourceRevision }
+  login(f, destination)
+  expect(await (await list()).json()).toMatchObject({ total: 0 })
+  await refused(await send(id, approve), 404)
+  login(f, origin)
+  for (const filter of ['', '&userId=' + userId]) {
+    const { rows } = await (await list(filter)).json()
+    expect(rows).toContainEqual(expect.objectContaining({ occurrenceId: id, branchId: a.branchId, sourceRevision, canDecide: true }))
+  }
+  const session = a.session(a.owner)
+  const live = await withTenantTransaction(session, tx => readAttendanceFactsBatch(tx, session, { mode: 'company' },
+    { from: day, to: day, userId, asOf: f.now() }))
+  expect(live).toEqual([])
+  const result = await send(id, approve)
+  expect(result.status).toBe(200)
+  const decision = await result.json()
+  const facts = await readPayrollPeriod(a.session(a.owner), { userId, from: day, to: day })
+  expect(facts.rows).toMatchObject([{ occurrenceId: id, branchId: a.branchId, approvedMinutes: 20, decisionId: decision.id }])
+  expect(facts.totals.approvedMinutes).toBe(20)
+  await protect(f, 12, 2026, [userId])
+  await refused(await send(id, { action: 'reject', reason: 'Error', sourceRevision, supersedesId: decision.id,
+    replacementReason: 'Changed' }), 409, 'PERIOD_PROTECTED')
+  await pg.query("update employee_profiles set employment_status='terminated' where user_id=$1", [userId])
+  expect(await (await list('&userId=' + userId)).json()).toMatchObject({ total: 0 })
+  await refused(await send(id, approve), 404)
+  expect((await readPayrollPeriod(a.session(a.owner), { userId, from: day, to: day })).totals.approvedMinutes).toBe(20)
 })

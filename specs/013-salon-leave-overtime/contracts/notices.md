@@ -2,7 +2,7 @@
 
 ## Producer
 
-In the [leave decision transaction](leave.md) produce exactly one claim for each approved, rejected or cancelled event if the subject has a verified active account link. No notice on previews, submission, withdrawal, replay or overtime. A local-only employee reads the decision in My Leave. Never guess an account. An inactive membership fails eligibility.
+In the [leave decision transaction](leave.md) produce exactly one claim for each approved, rejected or cancelled event if the subject has a verified active account link. No notice on previews, submission, withdrawal, replay or overtime. A local-only employee reads the decision in My Leave. Never guess an account. An inactive membership fails eligibility. If the global account is disabled, skip the claim and inbox publication while retaining the decision and the employee's My Leave history.
 
 Follow `drizzle/0165_salon_staff_documents.sql` and `src/lib/staff-documents/notification-copy.ts` without reusing their document-specific trigger or policy. `account_notifications` is account-wide and restricted by `drizzle/0138_tenant_login_and_app_user_grants.sql`. Never add any grant on this or another existing or global table. Use a dedicated AFTER INSERT publication trigger on `leave_decision_notices` in `drizzle/0175_salon_leave_overtime.sql`. Exercise the publishing write under `SET ROLE app_user`.
 

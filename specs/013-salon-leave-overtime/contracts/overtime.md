@@ -8,6 +8,12 @@ Use [shared HTTP rules and approval authority](leave.md). Use the same projectio
 | GET /api/my/leave/overtime | `from,to,branchId?,cursor?` | F. Own current proposal, decision and outcome. No colleague, approver identity or private attendance reason. |
 | POST /api/leave/overtime/[occurrenceId]/decision | Strict union below | B. `leave.overtime.v1`. Return decision ID, state, revision, proposed and approved minutes. |
 
+## Original branch after a transfer
+
+Owner card, 2026-12-16. For work recorded at A before a move to B, use A for management queue visibility, filters, totals, decision, replacement and replay. A distinct approver with current `approveLeaveOvertime` and scope on A can decide. B-only callers see no A rows and receive 404 for an A occurrence. Q2 routes pending leave only.
+
+Use recorded-branch mode in both attendance readers for management overtime and the monthly payroll advisory. Keep current employee, membership, profile, caller scope and active branch/activity checks. Skip only the subject's current assignment to the working branch. Recheck under the existing locks. A transfer alone leaves `sourceRevision` unchanged. Apply Q3 protection to the employee across all affected months. The effective tip contributes once to 4.12 facts on A's original working date.
+
 ## Calculation
 
 Export `readAttendanceFactsBatch` from `src/lib/attendance/results.ts` for the queue. Accept the verified transaction, real session, intersected branch scope, bounded dates, optional user/branch filters and server `asOf`. Resolve active subjects and visible branches in bulk, reuse `resultHistory` and `projectResults`, filter before counts and paging, and match `readAttendanceFacts` for single-subject reads. No per-employee calls. Require `state === 'complete'`, a non-null `occurrenceId` and known durations. `without_shift` may have a positive `workedUs` but always goes to review with no proposal and no decision route. `review`, `incomplete`, unresolved evidence and pending leave block approval. Exclude `upcoming`, `in_progress`, `missing` and `cancelled`. Approved leave excludes both overtime and absence, with conflicting work flagged.

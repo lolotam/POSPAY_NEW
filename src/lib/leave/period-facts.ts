@@ -165,7 +165,8 @@ function reconcile(tenantId: string, userId: string, facts: Fact[], data: NonNul
   const matched = new Set(facts.filter(f => f.occurrenceId && f.state !== 'cancelled').map(dayKey))
   const rows = facts.map(f => project(f))
   for (const claim of data.claims) {
-    if (matched.has(dayKey(claim))) continue
+    // A newly scheduled date replaces an earlier standalone identity only for readers who saw it.
+    if (matched.has(dayKey(claim)) && (claim.active || !known.has('leave-date:' + claim.id))) continue
     rows.push(project(null, claim))
   }
   return rows.sort((a, b) => a.workingDate.localeCompare(b.workingDate) || a.branchId.localeCompare(b.branchId) ||

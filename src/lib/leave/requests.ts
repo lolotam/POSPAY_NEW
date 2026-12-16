@@ -47,7 +47,7 @@ export async function myRequests(tx: TenantDb, session: TenantSessionContext, sc
   const ids = branches.map(b => b.id)
   if (query.branchId && !ids.includes(query.branchId)) return hidden()
   const rows = await tx.select().from(requests).where(and(eq(requests.tenantId, tenantId), eq(requests.userId, userId),
-    inArray(requests.branchId, query.branchId ? [query.branchId] : ids), lte(requests.startDate, query.to), gte(requests.endDate, query.from)))
+    query.branchId ? eq(requests.branchId, query.branchId) : undefined, lte(requests.startDate, query.to), gte(requests.endDate, query.from)))
     .orderBy(requests.startDate, requests.id)
   const page = paginate(rows, tenantId, userId, 'my.leave', query)
   if (!page) return failure('INVALID_CURSOR', 400)
@@ -59,7 +59,7 @@ export async function myRequests(tx: TenantDb, session: TenantSessionContext, sc
     branches, types, total: page.total, nextCursor: page.nextCursor,
     requests: page.items.map(({ tenantId: _tenant, userId: _user, ...row }) => ({
       ...row, slices: years(row),
-      reason: events.find(e => e.requestId === row.id && e.requestVersion === row.version)?.reason, canWithdraw: row.state === 'pending'
+      reason: events.find(e => e.requestId === row.id && e.requestVersion === row.version)?.reason, canWithdraw: row.state === 'pending' && ids.includes(row.branchId)
     }))
   })
 }

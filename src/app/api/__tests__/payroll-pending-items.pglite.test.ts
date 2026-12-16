@@ -13,7 +13,7 @@ beforeAll(async () => {
 }, 120000)
 afterAll(async () => { await f?.pg.close() })
 import { interval, evidence } from '@/lib/attendance/test-support/fixtures'
-import { path, refused } from '@/lib/leave/test-support/routes'
+import { path, refused, transfer } from '@/lib/leave/test-support/routes'
 import { controls, gate } from '@/lib/attendance/test-support/attendance-controls'
 import { GET } from '../payroll-runs/[id]/pending-items/route'
 async function run(month: number) {
@@ -59,6 +59,9 @@ test('distinct requests, eligible proposals by start month, blocked and no-shift
   await f.setTime('2026-12-02T12:00:00Z')
   expect(await (await get(nov)).json()).toEqual({ pendingLeaveCount: 1, pendingOvertimeCount: 1 })
   expect(await (await get(dec)).json()).toEqual({ pendingLeaveCount: 0, pendingOvertimeCount: 0 })
+  await transfer(f, a.employee, a.second)
+  expect(await (await get(nov)).json()).toEqual({ pendingLeaveCount: 1, pendingOvertimeCount: 1 })
+  await transfer(f, a.employee, a.branchId)
   await pending(f, intent(f, type, '2026-11-30', '2026-12-01'))
   login(f, a.owner)
   expect(await (await get(nov)).json()).toEqual({ pendingLeaveCount: 2, pendingOvertimeCount: 0 })

@@ -41,3 +41,15 @@ test('generic private recipient copy, routed company destination and no client f
   expect((await decide(id, 'reject', key)).headers.get('Idempotent-Replay')).toBe('true')
   expect((await pg.query('select * from account_notifications')).rows).toEqual([])
 })
+
+test('disabled account skips publication without rolling back the decision', async () => {
+  const { a, pg } = f
+  const { id: user, accountId } = await a.linked()
+  const id = await pending(f, intent(f, await opening(f, user)), user)
+  await pg.query('update accounts set is_active=false where id=$1', [accountId])
+  login(f, a.owner)
+  expect((await decide(id)).status).toBe(200)
+  expect((await pg.query('select state from leave_requests where id=$1', [id])).rows).toEqual([{ state: 'approved' }])
+  expect((await pg.query('select id from leave_decision_notices where user_id=$1', [user])).rows).toEqual([])
+  expect((await pg.query('select id from account_notifications where account_id=$1', [accountId])).rows).toEqual([])
+})

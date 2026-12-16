@@ -79,21 +79,21 @@ export async function requestQueue(tx: TenantDb, session: TenantSessionContext, 
   const authority = await approverBranches(tx, session, scope)
   if (!authority) return forbidden()
   const { tenantId } = session.user
-  const rows = await candidates(tx, tenantId).where(and(eq(requests.tenantId, tenantId), lte(requests.startDate, query.to),
-    gte(requests.endDate, query.from), query.userId ? eq(requests.userId, query.userId) : undefined,
-    query.state ? eq(requests.state, query.state) : undefined)).orderBy(requests.startDate, requests.id)
+  // Resolve each subject across all enabled assignments before intersecting with
+  // the approver. A scoped manager cannot turn an ambiguous transfer into a match.
+  const enabled = await eligibleBranches(tx, tenantId, { mode: 'company' })
+  const destinations = await queueDestinations(tx, tenantId, authority.actor.id, query,
+    enabled.map(b => b.id))
+  const visible = new Set(authority.branches.map(b => b.id))
   const allowed = []
-  const destinations = new Map<string, string | null>()
-  for (const { row, employeeName } of rows) {
-    const kind = row.state === 'pending' ? 'pending' : 'decision'
-    const key = [kind, row.userId, row.branchId].join('/')
-    if (!destinations.has(key)) {
-      const access = await leaveAccess(tx, session, { kind, userId: row.userId, branchId: row.branchId })
-      destinations.set(key, access?.decisionBranchId ?? null)
+  for (const { row, employeeName, assigned } of destinations) {
+    let branch = row.branchId
+    if (row.state === 'pending' && !assigned.includes(branch)) {
+      if (assigned.length !== 1) continue
+      branch = assigned[0]
     }
-    const branch = destinations.get(key)
-    if (branch && covers(scope, branch) && (!query.branchId || branch === query.branchId))
-      allowed.push({ id: row.id, row, employeeName, branch })
+    if (!visible.has(branch) || (query.branchId && branch !== query.branchId)) continue
+    allowed.push({ id: row.id, row, employeeName, branch })
   }
   const page = paginate(allowed, tenantId, authority.actor.id, 'leave.queue', query)
   if (!page) return failure('INVALID_CURSOR', 400)
@@ -192,4 +192,29 @@ export async function decideLeave(tx: TenantDb, session: TenantSessionContext, s
   }, action)
   if (result) return result
   return await approverBranches(tx, session, scope) ? hidden() : forbidden()
+}
+
+// Mirror eligibleEmployee and loadBranchScope in one set query. EXISTS keeps
+// overlapping activity and branch grants from duplicating queue entries.
+function queueDestinations(tx: TenantDb, tenantId: string, actorId: string, query: QueueQuery, enabled: string[]) {
+  const assigned = sql<string[]>`ARRAY(
+    SELECT b.id FROM branches b
+    WHERE b.tenant_id=${tenantId} AND b.id=ANY(${sql.param(enabled)}::uuid[])
+      AND (${users.role}='owner' OR ${users.accessMode}='company' OR EXISTS (
+        SELECT 1 FROM user_scopes s WHERE s.tenant_id=${tenantId} AND s.user_id=${users.id}
+          AND (s.branch_id=b.id OR s.activity_id=b.activity_id)))
+  )`
+  return tx.select({ row: requests, employeeName: users.fullName, assigned }).from(users)
+    .innerJoin(requests, and(eq(requests.tenantId, tenantId), eq(requests.userId, users.id)))
+    .where(and(eq(users.tenantId, tenantId), eq(users.isActive, true), sql`${users.id} <> ${actorId}`,
+      sql`EXISTS (SELECT 1 FROM employee_profiles p WHERE p.tenant_id=${tenantId}
+        AND p.user_id=${users.id} AND p.employment_status='active')`,
+      sql`(${users.accountId} IS NULL OR (
+        (SELECT count(*) FROM users l WHERE l.tenant_id=${tenantId} AND l.account_id=${users.accountId})=1
+        AND (SELECT count(*)=1 AND bool_and(m.is_active) FROM account_tenants m
+          WHERE m.tenant_id=${tenantId} AND m.account_id=${users.accountId})))`,
+      lte(requests.startDate, query.to), gte(requests.endDate, query.from),
+      query.userId ? eq(requests.userId, query.userId) : undefined,
+      query.state ? eq(requests.state, query.state) : undefined))
+    .orderBy(requests.startDate, requests.id)
 }

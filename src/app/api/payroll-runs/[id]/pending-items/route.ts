@@ -13,10 +13,10 @@ import { detailQuery, requestId } from '@/lib/validation/schemas/leave'
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   return leaveResponse(async session => {
-    const id = requestId.safeParse((await params).id)
-    if (!id.success || !detailQuery.safeParse(queryInput(request)).success) return invalid()
     return withTenantTransaction(session, async tx => {
       requireCompanyScreen(scopeOf(session))
+      const id = requestId.safeParse((await params).id)
+      if (!id.success || !detailQuery.safeParse(queryInput(request)).success) return invalid()
       const actor = await resolveActor(tx, session)
       if (!actor || (await requireFreshPermission(tx, {
         userId: actor.id, accountId: actor.accountId, permission: 'processPayroll',
@@ -32,7 +32,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       const pending = await tx.execute<{ count: number }>(sql`
         SELECT count(DISTINCT id)::int AS count FROM leave_requests
         WHERE tenant_id=${tenantId} AND state='pending' AND start_date<=${range.to} AND end_date>=${range.from}`)
-      const facts = await readAttendanceFactsBatch(tx, session, scopeOf(session), range)
+      const facts = await readAttendanceFactsBatch(tx, session, scopeOf(session), range, 'recorded')
       return NextResponse.json({
         pendingLeaveCount: pending.rows[0].count,
         pendingOvertimeCount: await pendingOvertimeCount(tx, tenantId, facts)

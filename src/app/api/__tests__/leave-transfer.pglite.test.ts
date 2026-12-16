@@ -13,6 +13,8 @@ beforeAll(async () => {
 afterAll(async () => { await f?.pg.close() })
 import { randomUUID } from 'node:crypto'
 import { request, range, path, transfer } from '@/lib/leave/test-support/routes'
+import { GET as mine } from '../my/leave/route'
+import { GET as balances } from '../my/leave/balances/route'
 import { GET as queue } from '../leave/requests/route'
 import { GET as detail } from '../leave/requests/[id]/route'
 
@@ -66,4 +68,93 @@ test('shared employee retains submitted branch isolation even when eligible in b
   await refused(await detail(request(), path(id)), 404)
   await refused(await decide(id), 404)
   expect(await (await queue(request(undefined, undefined, range + '&userId=' + a.colleague))).json()).toMatchObject({ requests: [], total: 0 })
+})
+
+test('only the original approver can read and cancel approved coverage after a move, restoring days once', async () => {
+  const { a } = f
+  const user = (await a.linked()).id
+  const type = await opening(f, user)
+  const id = await pending(f, intent(f, type, '2026-12-17', '2026-12-18'), user)
+  const origin = await a.person('manager', a.branchId)
+  const destination = await a.person('manager', a.second)
+  await f.grantPerson(origin)
+  await f.grantPerson(destination)
+  const history = () => queue(request(undefined, undefined, range + '&userId=' + user + '&state=approved'))
+  login(f, origin)
+  expect((await decide(id)).status).toBe(200)
+  await transfer(f, user, a.second)
+  login(f, destination)
+  expect(await (await history()).json()).toMatchObject({ total: 0, requests: [] })
+  await refused(await detail(request(), path(id)), 404)
+  await refused(await decide(id, 'cancel'), 404)
+  login(f, origin)
+  expect(await (await history()).json()).toMatchObject({ total: 1, requests: [{ id, decisionBranchId: a.branchId }] })
+  expect((await detail(request(), path(id))).status).toBe(200)
+  const key = randomUUID()
+  const result = await decide(id, 'cancel', key)
+  expect(result.status).toBe(200)
+  expect(await result.json()).toMatchObject({ quantities: [{ year: 2026, deltaDays: 2 }] })
+  expect((await decide(id, 'cancel', key)).headers.get('Idempotent-Replay')).toBe('true')
+  login(f, user)
+  expect(await (await balances(request(undefined, undefined, '?year=2026&typeId=' + type))).json())
+    .toMatchObject({ balances: [{ available: 5 }] })
+})
+
+test('My Leave retains own dates across branches without granting old-branch withdrawal or picker access', async () => {
+  const { a } = f
+  const user = (await a.linked()).id
+  const type = await opening(f, user)
+  const old = await pending(f, intent(f, type, '2026-12-15'), user)
+  await transfer(f, user, a.second)
+  const current = await pending(f, intent(f, type, '2026-12-16', undefined, a.second), user)
+  const list = (extra = '') => mine(request(undefined, undefined, range + extra))
+  expect(await (await list()).json()).toMatchObject({ total: 2, branches: [{ id: a.second }], requests: [
+    { id: old, branchId: a.branchId, canWithdraw: false }, { id: current, canWithdraw: true },
+  ] })
+  expect(await (await list('&branchId=' + a.second)).json()).toMatchObject({ total: 1, requests: [{ id: current }] })
+  await refused(await list('&branchId=' + a.branchId), 404)
+})
+
+test('queue query count is independent of candidate employees before paging', async () => {
+  const { a, pg } = f
+  const add = async () => {
+    const user = (await a.linked()).id
+    await pending(f, intent(f, await opening(f, user), '2026-12-23'), user)
+    await transfer(f, user, a.second)
+  }
+  const reviewer = await a.person('manager', a.second)
+  await f.grantPerson(reviewer)
+  const count = async (total: number) => {
+    login(f, reviewer)
+    const spy = jest.spyOn(pg, 'query')
+    try {
+      const res = await queue(request(undefined, undefined, '?from=2026-12-23&to=2026-12-23&state=pending&pageSize=1'))
+      expect(await res.json()).toMatchObject({ total, requests: [{ decisionBranchId: a.second }] })
+      return spy.mock.calls.length
+    } finally { spy.mockRestore() }
+  }
+  await add()
+  const one = await count(1)
+  await add()
+  await add()
+  expect(await count(3)).toBe(one)
+})
+
+test('queue and detail agree on ambiguous transfers and inactive membership', async () => {
+  const { a, pg } = f
+  const { id: user, membershipId } = await a.linked()
+  const id = await pending(f, intent(f, await opening(f, user)), user)
+  const reviewer = await a.person('manager', a.second)
+  await f.grantPerson(reviewer)
+  await transfer(f, user, a.second)
+  await pg.query('insert into user_scopes (tenant_id,user_id,branch_id) values ($1,$2,$3)', [a.tenantId, user, a.shop])
+  login(f, reviewer)
+  const list = async () => (await queue(request(undefined, undefined, range + '&userId=' + user))).json()
+  expect(await list()).toMatchObject({ total: 0 })
+  await refused(await detail(request(), path(id)), 404)
+  await pg.query('delete from user_scopes where tenant_id=$1 and user_id=$2 and branch_id=$3', [a.tenantId, user, a.shop])
+  expect(await list()).toMatchObject({ total: 1, requests: [{ id }] })
+  await pg.query('update account_tenants set is_active=false where id=$1', [membershipId])
+  expect(await list()).toMatchObject({ total: 0 })
+  await refused(await detail(request(), path(id)), 404)
 })

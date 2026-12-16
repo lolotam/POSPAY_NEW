@@ -124,6 +124,26 @@ test('cancelling a shift retains its identity with no contribution and no absenc
   expect(after.totals.possibleAbsences).toBe(0)
 })
 
+test('a released standalone identity becomes a tombstone alongside its replacement shift', async () => {
+  const day = '2026-12-29'
+  const { a } = f
+  const id = await pending(f, intent(f, await opening(f), day))
+  login(f, a.owner)
+  expect((await decide(id)).status).toBe(200)
+  const before = await read(day, day)
+  expect(before.rows[0].id).toMatch(/^leave-date:/)
+  expect((await decide(id, 'cancel')).status).toBe(200)
+  const occurrenceId = await publishNight(f, day)
+  const after = await read(day, day, before.rows)
+  expect(after.rows).toHaveLength(2)
+  expect(after.rows).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id: before.rows[0].id, previousRevision: before.rows[0].revision,
+      tombstone: true, units: 0, approvedMinutes: 0 }),
+    expect.objectContaining({ occurrenceId, tombstone: false, units: 0 }),
+  ]))
+  expect((await read(day, day)).rows).toMatchObject([{ occurrenceId }])
+})
+
 test('unpaid leave-only day retains worked conflict after transfer and deactivation in original scope only', async () => {
   const { a, pg } = f
   const day = '2026-12-11'

@@ -44,7 +44,8 @@ export async function leaveResponse(handle: (session: TenantSessionContext) => P
     response = session ? await handle(session) : failure('UNAUTHENTICATED', 401)
   } catch (error) {
     if (error instanceof AbortWrite) response = error.response
-    else if (error instanceof BranchScopeError) response = failure(error.reason, 403)
+    else if (error instanceof BranchScopeError) response = NextResponse.json(
+      { code: error.reason, reason: error.reason }, { status: 403 })
     else if (error instanceof Error && error.message === 'PERIOD_PROTECTED') response = failure(error.message, 409)
     else if (error instanceof Error && error.message === 'REPLAY_FORBIDDEN') response = failure(error.message, 403)
     else response = failure('SERVICE_UNAVAILABLE', 503)

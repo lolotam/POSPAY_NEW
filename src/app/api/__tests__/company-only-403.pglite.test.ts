@@ -46,6 +46,7 @@ function getTestPool() {
   return testPool
 }
 
+jest.mock('server-only', () => ({}), { virtual: true })
 jest.mock('@/lib/db/pool', () => ({
   getSharedPool: () => getTestPool(),
   getTenantPool: () => getTestPool(),
@@ -172,6 +173,8 @@ function routePathOf(key: string): string {
  * is not the name of a table.
  */
 const OWN_SEGMENT_TABLES: Record<string, string> = {
+  allowances: 'leaveAllowances',
+  types: 'leaveTypes',
   devices: 'posOfflineDevices',
   merge: 'restaurantTables',
   'period-closing': 'periodClosingVouchers',
@@ -244,6 +247,7 @@ const EMPTY_COMMISSION_PLAN = JSON.stringify({
 })
 
 const COLUMN_VALUE_OVERRIDES: Record<string, Record<string, unknown>> = {
+  leave_allowances: { calendar_year: 2026, opening_days: 5 },
   files: { is_folder: true },
   commission_plans: { plan: EMPTY_COMMISSION_PLAN },
   commission_plan_versions: { version: 1, plan: EMPTY_COMMISSION_PLAN },

@@ -118,7 +118,7 @@ export async function decideOvertime(tx: TenantDb, session: TenantSessionContext
   }, async () => ({
     grantUsers: [initial.actor.id], decisions: [{ occurrenceId, revision: sourceRevision }],
   }), async asOf => {
-    const facts = await readAttendanceFacts(tx, session, scope, { ...range, userId, branchId, asOf })
+    const facts = await readAttendanceFacts(tx, session, scope, { ...range, userId, branchId, asOf }, 'recorded')
     const fact = facts.find(row => row.occurrenceId === occurrenceId)
     if (!fact) throw new AbortWrite(failure('SOURCE_CHANGED', 409))
     const current = await overtimeSource(tx, fact)
@@ -149,11 +149,11 @@ export async function overtimeQueue(tx: TenantDb, session: TenantSessionContext,
   const userId = personal ? actor.id : filters.userId
   const range = { from, to, branchId, asOf }
   const facts = userId
-    ? await readAttendanceFacts(tx, session, scope, { ...range, userId }).catch(error => {
+    ? await readAttendanceFacts(tx, session, scope, { ...range, userId }, personal ? 'current' : 'recorded').catch(error => {
       if (error.message === 'ATTENDANCE_INELIGIBLE') return []
       throw error
     })
-    : await readAttendanceFactsBatch(tx, session, scope, range)
+    : await readAttendanceFactsBatch(tx, session, scope, range, 'recorded')
   const records = await evidence(tx, tenantId, facts)
   const excluded = new Set(['upcoming', 'in_progress', 'missing', 'cancelled'])
   const rows = facts.flatMap((fact, index) => {
