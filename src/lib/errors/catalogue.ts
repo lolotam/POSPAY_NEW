@@ -297,6 +297,7 @@ export const ERROR_CATALOGUE = {
   // The person whose session writes: the session names a user the company of
   // the session does not have.
   TENANT_USER_NOT_FOUND: { params: {} },
+  TABLE_NOT_FOUND: { params: {} },
 } as const satisfies Record<string, ErrorCodeSpec>
 
 /** The name of a public error code. */

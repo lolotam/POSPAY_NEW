@@ -176,7 +176,16 @@ export function CancellationReasonModal({
     onConfirm(reason.trim())
   }
 
-  const modalTitle = title ?? t('cancellation.defaultTitle')
+  const withdrawal = isRestaurantOrder && listedOnly
+  const modalTitle = title ?? (withdrawal ? t('cancellation.withdrawal.title') : t('cancellation.defaultTitle'))
+  const labels = withdrawal ? {
+    confirmTitle: t('cancellation.withdrawal.question'),
+    body: t('cancellation.withdrawal.body'),
+    keep: t('cancellation.withdrawal.keep'),
+    confirm: t('cancellation.withdrawal.confirm'),
+    processing: t('cancellation.withdrawal.processing'),
+    ...captions,
+  } : captions
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} title={modalTitle} size="md">
@@ -184,11 +193,11 @@ export function CancellationReasonModal({
         <div className="flex items-start gap-3 p-4 bg-pp-danger-soft border border-pp-danger rounded-pp-sm">
           <AlertTriangle className="text-pp-danger shrink-0 mt-0.5" size={24} />
           <div>
-            <p className="text-pp-danger font-semibold text-lg">{captions?.confirmTitle ?? t('cancellation.confirmTitle')}</p>
+            <p className="text-pp-danger font-semibold text-lg">{labels?.confirmTitle ?? t('cancellation.confirmTitle')}</p>
             {itemName && (
               <p className="text-pp-danger font-medium mt-1">{itemName}</p>
             )}
-            <p className="text-pp-danger text-sm mt-2">{captions?.body ?? t('cancellation.body')}</p>
+            <p className="text-pp-danger text-sm mt-2">{labels?.body ?? t('cancellation.body')}</p>
           </div>
         </div>
 
@@ -207,7 +216,7 @@ export function CancellationReasonModal({
         {children}
 
         <div>
-          <label className="block text-sm font-medium mb-2">{captions?.reasonLabel ?? t(listedOnly ? 'cancellation.withdrawalReason' : 'cancellation.reasonLabel')}</label>
+          <label className="block text-sm font-medium mb-2">{labels?.reasonLabel ?? t(listedOnly ? 'cancellation.withdrawalReason' : 'cancellation.reasonLabel')}</label>
           {loadingReasons ? (
             <div className="grid grid-cols-2 gap-2 mb-3">
               {Array.from({ length: 6 }).map((_, i) => (
@@ -255,14 +264,14 @@ export function CancellationReasonModal({
             disabled={processing}
             className="max-lg:min-h-[44px] max-lg:min-w-[44px] px-4 py-2 border rounded-pp-sm hover:bg-pp-surface-2 disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {captions?.keep ?? t('cancellation.keep')}
+            {labels?.keep ?? t('cancellation.keep')}
           </StationButton>
           <StationButton
             type="submit"
             disabled={!reason.trim() || processing || confirmDisabled}
             className="max-lg:min-h-[44px] max-lg:min-w-[44px] px-4 py-2 bg-pp-danger text-pp-primary-fg rounded-pp-sm hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {processing ? (captions?.processing ?? t('cancellation.cancelling')) : (captions?.confirm ?? t('cancellation.cancel'))}
+            {processing ? (labels?.processing ?? t('cancellation.cancelling')) : (labels?.confirm ?? t('cancellation.cancel'))}
           </StationButton>
         </div>
       </form>

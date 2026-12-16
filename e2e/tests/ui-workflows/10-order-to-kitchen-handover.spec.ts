@@ -26,6 +26,8 @@ for(const locale of ['ar','en'] as const)for(const width of [390,820,1024,1440])
       })
     }
     await navigateTo(page,slug,'pos')
+    await expect(page.locator('html')).toHaveAttribute('lang',locale)
+    await expect(page.locator('html')).toHaveAttribute('dir',locale==='ar'?'rtl':'ltr')
     return {page,context}
   }))
   try{
@@ -108,6 +110,13 @@ for(const locale of ['ar','en'] as const)for(const width of [390,820,1024,1440])
        completion=await api.put(endpoint,{headers:key(),data:{status:'completed',expectedUpdatedAt:reviewed.updatedAt,payments}})
      }
      expect(completion.ok()).toBe(true)
+     const completed = await completion.json()
+     expect(completed.status).toBe('completed')
+     expect(completed.saleId).toBeTruthy()
+     for (const {context} of devices) {
+       const read = await context.request.get(endpoint)
+       expect(await read.json()).toMatchObject({status:'completed',saleId:completed.saleId})
+     }
      expect(await current(target)).toMatchObject({status:writer==='drawer'?'reserved':'available',currentOrderId:null})
    }
   }finally{await Promise.all(devices.map(d=>d.context.close()))}

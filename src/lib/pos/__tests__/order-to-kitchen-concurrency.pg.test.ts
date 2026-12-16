@@ -296,6 +296,36 @@ async function pay(body:object){return POST(request('sales','POST',body))}
    expect((await mockPool.query('select delivery_status from restaurant_orders where id=$1',[id])).rows).toEqual([{delivery_status:'dispatched'}])
  },60000)
 
+ it('recovers a late commit behind a page boundary even when the first retry is lost',async()=>{
+   const {GET}=await import('@/app/api/kitchen-orders/route')
+   const {restaurantOrderId:id}=await open()
+   const since=Date.now()+15000
+   const url='http://localhost/api/kitchen-orders?pageSize=1&updatedSince='+encodeURIComponent(new Date(since+30000).toISOString())
+   const read=async(tail='')=>(await GET(new NextRequest(url+tail))).json()
+   const insert=`insert into kitchen_orders(id,tenant_id,restaurant_order_id,batch_no,left_screen_at,updated_at)
+     values ($1,$2,$3,$4,$5,$5)`
+   const ids=[randomUUID(),randomUUID(),randomUUID()]
+   for(const i of [1,2]){
+     await mockPool.query(insert,[ids[i],f.a.tenantId,id,i+1,new Date(since+i).toISOString()])
+   }
+   const client=await mockPool.connect()
+   try{
+     await client.query('begin')
+     await client.query(insert,[ids[0],f.a.tenantId,id,1,new Date(since).toISOString()])
+     const first=await read()
+     expect(first.cursor.id).toBe(ids[1])
+     await client.query('commit')
+     const tail='&afterId='+first.cursor.id+'&afterUpdatedAt='+encodeURIComponent(first.cursor.updatedAt)
+     expect((await read(tail)).cursor.id).toBe(ids[2])
+     await read()
+     expect((await read()).data).toMatchObject([{id:ids[0],active:false}])
+   }finally{
+     await client.query('rollback')
+     client.release()
+     await mockPool.query('delete from kitchen_orders where restaurant_order_id=$1',[id])
+   }
+ },60000)
+
  it('recovers older-than-overlap commits after an empty page, including a 9m30 departure',async()=>{
    const {GET}=await import('@/app/api/kitchen-orders/route')
    const query=async(q:string)=>GET(new NextRequest('http://localhost/api/kitchen-orders?'+q))
@@ -349,14 +379,17 @@ async function pay(body:object){return POST(request('sales','POST',body))}
  it.each(['withdraw','close'])('serializes a withdrawal and closing with %s first',async first=>{
    const {POST:close}=await import('@/app/api/pos-opening-entries/[id]/close/route')
    const {closeRequest}=await import('@/lib/db/test-support/shift-checkout')
-   const shift=await f.a1.open(f.cashier,first+'-first')
+   const cashier=await f.a.actor('shift-'+first)
+   const shift=await f.a1.open(cashier,first+'-first')
    const body=await open(),id=body.restaurantOrderId,itemId=body.cartItems[0].restaurantOrderItemId
    const {order}=await (await send(request('restaurant-orders/'+id+'/send','POST',{expectedUpdatedAt:body.expectedUpdatedAt}),ctx(id))).json()
+   const actor={user:{id:cashier,tenantId:f.a.tenantId,tenantSlug:'kitchen-a',role:'owner',isOwner:true,mode:'company',businessType:'restaurant'}}
+   ;(authWithCompany as jest.Mock).mockResolvedValueOnce(actor).mockResolvedValueOnce(actor)
    const withdraw=()=>change(request('restaurant-orders/'+id+'/items/'+itemId,'PUT',{expectedUpdatedAt:order.updatedAt,quantity:0,cancellationReason:'Wrong order'}),{params:Promise.resolve({id,itemId})})
    const finish=()=>close(closeRequest(shift.id,'100.000'),ctx(shift.id))
    const responses=await runWithContendedLock(shiftLock, first==='withdraw'?withdraw:finish,first==='withdraw'?finish:withdraw)
    expect(responses.map(r=>r.status)).toEqual([200,200])
-   const facts=await mockPool.query('select id from restaurant_order_item_voids where restaurant_order_id=$1 and pos_opening_entry_id=$2',[id,shift.id])
-   expect(facts.rows).toHaveLength(first==='withdraw'?1:0)
+   const facts=await mockPool.query('select pos_opening_entry_id from restaurant_order_item_voids where restaurant_order_id=$1',[id])
+   expect(facts.rows).toEqual([{pos_opening_entry_id:first==='withdraw'?shift.id:null}])
  },60000)
 })

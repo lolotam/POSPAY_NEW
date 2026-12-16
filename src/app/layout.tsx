@@ -1,3 +1,5 @@
+import { readRequestLocale } from '@/i18n/request-locale'
+import { dirOf } from '@/i18n/config'
 import type { Metadata } from "next"
 import { Inter } from "next/font/google"
 import { ThemeProvider } from "@/components/providers/ThemeProvider"
@@ -10,6 +12,7 @@ import {
   buildThemeBootScript,
   resolveBaseDomain,
   THEME_REQUEST_HEADER,
+  LANDING_LOCALE_HEADER,
 } from "@/lib/navigation/product-theme"
 import { headers } from "next/headers"
 import "./globals.css"
@@ -100,10 +103,12 @@ export default async function RootLayout({
   // `html[data-theme="pospay"]`. The boot script and ProductThemeScope stay
   // as reconcilers.
   const requestHeaders = await headers()
+  const landingLocale = requestHeaders.get(LANDING_LOCALE_HEADER)
+  const locale = landingLocale === 'en' || landingLocale === 'ar' ? landingLocale : await readRequestLocale()
   const dataTheme = requestHeaders.get(THEME_REQUEST_HEADER) === 'pospay' ? 'pospay' : undefined
 
   return (
-    <html lang="en" className={inter.variable} data-theme={dataTheme} suppressHydrationWarning>
+    <html lang={locale} dir={dirOf(locale)} className={inter.variable} data-theme={dataTheme} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>

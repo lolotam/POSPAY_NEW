@@ -550,3 +550,12 @@ describe('sales namespace — restaurant cancellation reasons (T011)', () => {
     expect(onConfirm).toHaveBeenCalledWith('Kitchen issue')
   })
 })
+
+it.each(['ar','en'] as const)('uses withdrawal wording for a listed kitchen correction in %s', async locale => {
+  renderInCompany(<CancellationReasonModal isOpen listedOnly restaurantCaptions documentType="sales_order"
+    onClose={jest.fn()} onConfirm={jest.fn()} />, locale, 'restaurant')
+  const ar = locale === 'ar'
+  expect(await screen.findByRole('button', { name: ar ? 'تأكيد السحب' : 'Confirm withdrawal' })).toBeDisabled()
+  expect(screen.getByText(ar ? 'إبقاء الأصناف' : 'Keep items')).toBeInTheDocument()
+  expect(screen.getByText(ar ? 'سحب أصناف من المطبخ' : 'Withdraw kitchen items')).toBeInTheDocument()
+})

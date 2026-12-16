@@ -23,6 +23,7 @@ function labels(locale: 'ar' | 'en') {
 
   function creditError(value: unknown) {
     switch (value instanceof Error ? value.message : value) {
+      case 'CUSTOMER_ARCHIVED': return t('customerMissing')
       case 'CREDIT_LIMIT_EXCEEDED': return t('creditLimit')
       case 'EXPOSURE_UNRESOLVED': return t('exposure')
     }
@@ -42,8 +43,7 @@ function labels(locale: 'ar' | 'en') {
       case 'EXPIRED': return errors('OFFLINE_EXPIRED')
       case 'DEPENDENCY': return errors('OFFLINE_DEPENDENCY')
       case 'Customer not found':
-      case 'Invalid customer':
-      case 'CUSTOMER_ARCHIVED': return t('customerMissing')
+      case 'Invalid customer': return t('customerMissing')
       case 'Item not found': return t('itemMissing')
       case 'Restaurant order already invoiced':
       case 'Order already invoiced': return t('invoiced')
@@ -54,6 +54,7 @@ function labels(locale: 'ar' | 'en') {
       case 'Table unavailable':
       case 'TABLE_UNAVAILABLE': return t('table')
       case 'PARENT_REJECTED': return t('parent')
+      case 'HANDOFF_SUPERSEDED': return t('handoffSuperseded')
       case 'INSUFFICIENT_STOCK': return t('stock')
       case 'PAYMENT_VERIFICATION_PENDING': return t('payment')
       default: return creditError(value) ?? t('review')

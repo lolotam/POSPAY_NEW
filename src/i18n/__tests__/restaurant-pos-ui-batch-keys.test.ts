@@ -36,6 +36,12 @@ interface PlannedKey {
 }
 
 const PLANNED_KEYS: PlannedKey[] = [
+  ...['title','question','body','keep','confirm','processing'].map(field => ({
+    namespace: 'sales', path: 'cancellation.withdrawal.' + field,
+  })),
+  ...['deliveryAddress', 'deliveryPhone', 'deliveryFee', 'invalidFee', 'feeSeparate'].map(field => ({
+    namespace: 'restaurant', path: 'orders.create.' + field,
+  })),
   // The cart inputs of the register (T003).
   { namespace: 'pos', path: 'cart.quantityLabel' },
   { namespace: 'pos', path: 'cart.unitPriceLabel' },

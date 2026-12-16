@@ -3,7 +3,7 @@
 import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useState, useEffect, useCallback, use } from 'react'
 import { useTranslations } from 'next-intl'
-import { moneyInputStep, mulDivMoney, mulMoney } from '@/lib/money'
+import { compareMoneyExact, moneyInputStep, mulDivMoney, mulMoney } from '@/lib/money'
 import { recipeLineCost, recipeTotalCost } from '@/lib/recipes/cost'
 import { displayAmount, displayMoney, moneyText } from '@/lib/utils/money-values'
 import { useFormatting } from '@/hooks/useFormatting'
@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import { useRealtimeData } from '@/hooks'
 import { Modal, ModalFooter } from '@/components/ui/modal'
+import { Input } from '@ui-sdk/react/input'
 import { Button } from '@/components/ui/button'
 import { FormInput, FormLabel, FormSelect, FormTextarea } from '@/components/ui/form-elements'
 import { toast } from '@/components/ui/toast'
@@ -289,8 +290,38 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
   // EDIT RECIPE HANDLERS
   // ============================================
 
+  const [menuItemId, setMenuItemId] = useState<string | null>(null)
+  const [menuQuery, setMenuQuery] = useState('')
+  const [menuMatches, setMenuMatches] = useState<{ id: string; name: string }[]>([])
+
+  useEffect(() => {
+    if (!showEditModal || menuItemId || !menuQuery.trim()) return
+    const controller = new AbortController()
+    const timer = setTimeout(async () => {
+      const params = new URLSearchParams({ search: menuQuery.trim(), pageSize: '200', kind: 'product' })
+      try {
+        const response = await fetch(`/api/items?${params}`, { signal: controller.signal })
+        if (!response.ok) throw new Error()
+        const result = await response.json()
+        const items: (RecipeMenuItem & { isGiftCard: boolean })[] = result.data ?? result
+        if (!controller.signal.aborted) {
+          setMenuMatches(items.filter(item => !item.isGiftCard && item.sellingPrice != null && compareMoneyExact(item.sellingPrice, '0') > 0))
+        }
+      } catch {
+        if (!controller.signal.aborted) toast.error(t('recipes.menuItem.loadFailed'))
+      }
+    }, 250)
+    return () => {
+      clearTimeout(timer)
+      controller.abort()
+    }
+  }, [showEditModal, menuItemId, menuQuery, t])
+
   function handleOpenEdit() {
     if (!recipe) return
+    setMenuItemId(recipe.itemId)
+    setMenuQuery(recipe.item?.name ?? '')
+    setMenuMatches([])
     setEditFormData({
       name: recipe.name,
       description: recipe.description || '',
@@ -304,6 +335,10 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
 
   async function handleSaveRecipe(e: React.FormEvent) {
     e.preventDefault()
+    if (menuQuery.trim() && !menuItemId) {
+      toast.error(t('recipes.menuItem.select'))
+      return
+    }
     if (!editFormData.name.trim()) {
       toast.error(t('recipes.nameRequired'))
       return
@@ -316,6 +351,7 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name: editFormData.name.trim(),
+          itemId: menuItemId,
           description: editFormData.description.trim() || null,
           yieldQuantity: parseFloat(editFormData.yieldQuantity) || 1,
           yieldUnit: editFormData.yieldUnit,
@@ -740,7 +776,7 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
               type="button"
               variant="default"
               onClick={handleSaveRecipe}
-              disabled={saving || !editFormData.name.trim()}
+              disabled={saving || !editFormData.name.trim() || (!!menuQuery.trim() && !menuItemId)}
               className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 text-sm font-medium bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
             >
               <Save size={14} />
@@ -750,6 +786,36 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
         }
       >
         <form onSubmit={handleSaveRecipe} className="space-y-4">
+          <div>
+            <label>
+              {t('recipes.columns.menuItem')}
+              <Input
+                className="mt-1 block min-h-[44px] w-full rounded border border-pp-border bg-pp-surface px-3 text-start"
+                placeholder={t('recipes.menuItem.search')}
+                value={menuQuery}
+                onValueChange={value => {
+                  setMenuQuery(value)
+                  setMenuItemId(null)
+                  setMenuMatches([])
+                }}
+              />
+            </label>
+            {menuItemId && <p className="mt-1 text-sm">{t('recipes.menuItem.selected', { name: menuQuery })}</p>}
+            <div className="max-h-44 overflow-y-auto">
+              {menuMatches.map(item => (
+                <Button variant="ghost" key={item.id} type="button"
+                  className="block min-h-[44px] w-full px-3 text-start hover:bg-pp-surface-2"
+                  onClick={() => {
+                    setMenuItemId(item.id)
+                    setMenuQuery(item.name)
+                    setMenuMatches([])
+                  }}
+                >
+                  {item.name}
+                </Button>
+              ))}
+            </div>
+          </div>
           <div>
             <FormLabel required>{t('recipes.form.name')}</FormLabel>
             <FormInput

@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl'
 import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useFormatting } from '@/hooks/useFormatting'
 import { useState } from 'react'
+import { compareMoneyExact } from '@/lib/money'
 import { displayMoney } from '@/lib/utils/money-values'
 import { useCurrency } from '@/hooks/useCurrency'
 import { useParams } from 'next/navigation'
@@ -200,10 +201,17 @@ export default function DeliveriesPage() {
                   </div>
                 </div>
 
+                {order.deliveryFee != null && compareMoneyExact(order.deliveryFee, '0') > 0 && (
+                  <div className="mb-2 text-sm text-pp-fg-soft">
+                    {tOrders('create.deliveryFee')}{' '}
+                    <bdi>{displayMoney(order.deliveryFee, currency, { symbol: true, locale: moneyLocale })}</bdi>
+                    <p className="text-xs text-pp-fg-muted">{tOrders('create.feeSeparate')}</p>
+                  </div>
+                )}
                 {order.deliveryAddress && (
                   <div className="flex items-start gap-2 text-sm text-pp-fg-soft mb-2">
                     <MapPin aria-hidden="true" size={14} className="mt-0.5 shrink-0" />
-                    <span>{order.deliveryAddress}</span>
+                    <bdi className="min-w-0 break-words">{order.deliveryAddress}</bdi>
                   </div>
                 )}
                 {order.deliveryPhone && (

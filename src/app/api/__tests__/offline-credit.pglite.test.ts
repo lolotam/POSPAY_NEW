@@ -1,4 +1,4 @@
-﻿/** @jest-environment node */
+/** @jest-environment node */
 import { NextRequest } from 'next/server'
 import { commands,commandsFor } from '@/lib/db/test-support/offline-commands'
 import { POST as createOrder } from '../restaurant-orders/route'
@@ -463,5 +463,20 @@ it('refuses foreign customers and devices during credit issue and reconciliation
     expect((await call(reconcile,{generationId:crypto.randomUUID(),expectedState:'active',finalSequence:'0',
       confirmedActions:[],decisionId:crypto.randomUUID(),reason:'Register checked'},{deviceId:foreignDevice})).status).toBe(404)
     for(const tenant of [a,b])expect((await pg.query('select id from pos_offline_credit_decisions where tenant_id=$1',[tenant.tenantId])).rows).toEqual([])
+  }finally{await pg.close()}
+},90000)
+
+it.each(['archived','missing'])('intentionally prevents customer enumeration by returning the same conflict for a %s buyer',async state=>{
+  const {pg,a,deviceId,grantId,cashier}=await commands()
+  try{
+    const customerId=crypto.randomUUID()
+    if(state==='archived'){
+      await pg.query("insert into customers(tenant_id,id,name,credit_limit,archived_at,archived_by) values($1,$2,'Former buyer',100,now(),$3)",[a.tenantId,customerId,cashier])
+    }
+    const response=await call(issue,{grantId,currency:'KWD',settingsRevision:'0',
+      allocations:[{customerId,amount:'1.000'}],reason:'Dinner service'},{deviceId})
+    expect(response.status).toBe(409)
+    expect(await response.json()).toEqual({error:'CUSTOMER_ARCHIVED'})
+    expect((await pg.query('select id from pos_offline_credit_allocations where device_id=$1',[deviceId])).rows).toEqual([])
   }finally{await pg.close()}
 },90000)

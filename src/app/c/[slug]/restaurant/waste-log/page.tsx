@@ -26,15 +26,15 @@ import { ExportDialog } from '@/components/import-export/ExportDialog'
 interface WasteEntry {
   id: string
   itemId: string
-  itemName: string
+  item: { name: string } | null
   quantity: string
   unit: string
   reason: string
   notes: string | null
-  cost: string
-  recordedBy: string
-  recordedByName: string
-  createdAt: string
+  costAmount: string | null
+  recordedBy: string | null
+  recordedByUser: { fullName: string | null } | null
+  recordedAt: string
 }
 
 interface WasteSummary {
@@ -529,10 +529,10 @@ export default function WasteLogPage() {
                 wasteEntries.map((entry) => (
                   <tr key={entry.id} className="hover:bg-pp-surface-2">
                     <td className="px-4 py-3 text-sm text-pp-fg-soft whitespace-nowrap">
-                      {formatting.formatInstant(entry.createdAt)}
+                      {formatting.formatInstant(entry.recordedAt)}
                     </td>
                     <td className="px-4 py-3">
-                      <div className="text-sm font-medium text-pp-fg">{entry.itemName}</div>
+                      <div className="text-sm font-medium text-pp-fg">{entry.item?.name || t('recipeIngredient.unknownItem')}</div>
                       {entry.notes && (
                         <div className="text-xs text-pp-fg-muted truncate max-w-xs">
                           {entry.notes}
@@ -548,10 +548,10 @@ export default function WasteLogPage() {
                       </span>
                     </td>
                     <td className="px-4 py-3 text-sm font-medium text-pp-danger text-end whitespace-nowrap tabular-nums">
-                      {displayMoney(entry.cost, currency, { symbol: true, locale: moneyLocale })}
+                      {entry.costAmount == null ? '—' : displayMoney(entry.costAmount, currency, { symbol: true, locale: moneyLocale })}
                     </td>
                     <td className="px-4 py-3 text-sm text-pp-fg-soft">
-                      {entry.recordedByName}
+                      {entry.recordedByUser?.fullName || '—'}
                     </td>
                   </tr>
                 ))

@@ -3,8 +3,8 @@ import 'fake-indexeddb/auto'
 import {syncOnce} from '../offline/sync'
 import { openStore } from '../offline/store'
 import { createVault,installationKey,personalKey,partitionKey } from '../offline/crypto'
-import { accept,restore,sealCommand } from '../offline/queue'
-it('commits the original bill, sequence, encrypted action and recovery proof together across tabs and restarts',async()=>{
+import { prepareCash,confirmCash,disposition,accept,restore,sealCommand,submitPortions } from '../offline/queue'
+async function setupQueue(){
  const id=()=>crypto.randomUUID()
  const scope={tenantId:id(),userId:id(),branchId:id(),activityId:id(),posProfileId:id(),deviceId:id()}
  const db=await openStore(),installationId=id(),snapshotId=id()
@@ -17,6 +17,66 @@ it('commits the original bill, sequence, encrypted action and recovery proof tog
  tx.objectStore('installation').put({deviceId:scope.deviceId,counters:{device:0,receipt:0},revision:0},[scope.tenantId,installationId])
  tx.objectStore('authority').put({snapshotId},partitionKey(scope))
  const bill={clientOrderId:id(),localRevision:0,orderType:'takeaway' as const,items:[{id:id(),itemId:id(),quantity:1,unitPrice:'4.750'}]}
+ return {id,scope,db,q,bill,recovery}
+}
+
+it.each([false,true])('uploads every accepted sequence through cash review after rejection (intervening line: %s)',async intervening=>{
+ const {db,q,bill,scope,id}=await setupQueue()
+ q.allowedActions.push('kitchen.send','kitchen.handoff','sale.create','order.complete')
+ const context={...q,cashEnabled:true,receiptPrefix:'ABCDE123'}
+ const order=await accept(db,context,bill,'order.create',{items:bill.items,orderType:bill.orderType})
+ const uploaded:import('../offline/queue').Command[]=[]
+ const results=new Map<string,{actionId:string,outcome:string,reason?:string}>()
+ const original=global.fetch
+ const local=Object.getOwnPropertyDescriptor(global,'localStorage')
+ Object.defineProperty(global,'localStorage',{configurable:true,value:{getItem:()=>JSON.stringify(partitionKey(scope))}})
+ global.fetch=jest.fn(async(url,init)=>{
+   if(url==='/api/auth/session')return Response.json({user:{id:scope.userId,tenantId:scope.tenantId}})
+   if(String(url).endsWith('/challenges'))return Response.json({challenge:'hello',challengeId:id()})
+   if(String(url).endsWith('/sync')){
+     const actions:typeof uploaded=JSON.parse(String(init?.body)).actions
+     uploaded.push(...actions)
+     for(const {actionId,operation} of actions){
+       results.set(actionId,actionId===order.tail?{actionId,outcome:'conflict'}:
+         {actionId,outcome:operation==='sale.create'?'conflict':'resolved',reason:'PARENT_REJECTED'})
+     }
+   }
+   return Response.json({results:[...results.values()]})
+ }) as typeof fetch
+ try{
+   const run=()=>syncOnce(db,context,new AbortController().signal)
+   await run()
+   const input=intervening?await accept(db,context,order,'line.update',{id:bill.items[0].id,quantity:1}):order
+   const submitted=submitPortions(input)
+   const sent=await accept(db,context,submitted.bill,'kitchen.send',submitted.batch)
+   const batch=disposition(submitted.batch,'handed')
+   const report=await accept(db,context,{...sent,batches:[batch]},'kitchen.handoff',{batchId:batch.batchId,...batch.history[1]})
+   const cash=await prepareCash(db,context,report,{request:{cartItems:[],payments:[{method:'cash',amount:'5.000'}],total:'4.750'},
+     currency:'KWD',cashTendered:'5.000',change:'0.250',cashRetained:'4.750',amount:'4.750'})
+   await confirmCash(db,context,cash.tail)
+   const accepted=(await restore(db,context)).actions
+   await run()
+   expect(uploaded.map(a=>a.actionId)).toEqual([order.tail])
+   results.set(order.tail,{actionId:order.tail,outcome:'resolved'})
+   await run() // Refresh the rejected order.
+   await run() // Upload the line (if present) and send.
+   expect(uploaded.at(-1)?.actionId).toBe(sent.tail)
+   await run() // Upload the handoff and cash sale.
+   const identity=({actionId,deviceSequence,idempotencyKey}:typeof uploaded[number])=>({actionId,deviceSequence,idempotencyKey})
+   expect(uploaded.map(identity)).toEqual(accepted.map(identity))
+   const saved=(await restore(db,context)).actions
+   expect(saved.map(a=>a.state)).toEqual(accepted.map(a=>a.operation==='sale.create'?'conflict':'resolved'))
+   expect(saved.at(-1)).toMatchObject({actionId:cash.tail,reason:'PARENT_REJECTED'})
+ }finally{
+   global.fetch=original
+   if(local)Object.defineProperty(global,'localStorage',local)
+   else Reflect.deleteProperty(global,'localStorage')
+   db.close()
+ }
+})
+
+it('commits the original bill, sequence, encrypted action and recovery proof together across tabs and restarts',async()=>{
+ const {id,scope,db,q,bill,recovery}=await setupQueue()
  const start=()=>accept(db,q,bill,'order.create',{items:bill.items,orderType:bill.orderType})
  const results=await Promise.allSettled([start(),start()])
  expect(results.filter(x=>x.status==='fulfilled')).toHaveLength(1)

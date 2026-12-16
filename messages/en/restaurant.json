@@ -67,6 +67,22 @@
     "all": "All branches",
     "disabled": "Kitchen display is disabled for this branch."
   },
+  "deliveryForm": {
+    "title": "Delivery Details",
+    "address": "Delivery Address *",
+    "addressPlaceholder": "Enter delivery address",
+    "addressRequired": "Enter a delivery address.",
+    "phone": "Phone",
+    "phonePlaceholder": "Contact phone",
+    "fee": "Delivery Fee",
+    "invalidFee": "Enter a valid delivery fee of zero or more.",
+    "notes": "Delivery Notes",
+    "notesPlaceholder": "Special instructions...",
+    "driverInfo": "Driver Info",
+    "driverNamePlaceholder": "Driver name",
+    "driverPhonePlaceholder": "Driver phone",
+    "invalidTime": "Enter a valid delivery date and time."
+  },
   "deliveries": {
     "dispatch": "Dispatch",
     "markInTransit": "Mark In Transit",
@@ -95,6 +111,8 @@
     }
   },
   "reservations": {
+    "previousWeek": "Previous week",
+    "nextWeek": "Next week",
     "caption": "List of reservations",
     "dateTime": "Date & Time",
     "customer": "Customer",
@@ -191,6 +209,11 @@
       "markedAs": "Reservation marked as {status}",
       "updated": "Reservation updated",
       "created": "Reservation created",
+      "tableMissing": "Table not found. Choose another table.",
+      "customerMissing": "Customer not found. Choose another customer.",
+      "reservationMissing": "Reservation not found. Refresh the reservation list.",
+      "signInAgain": "Sign out and sign in again.",
+      "invalidDetails": "Check the reservation details and try again.",
       "saveFailed": "Failed to save reservation"
     }
   },
@@ -296,6 +319,11 @@
       "table": "Table",
       "selectTable": "Select a table...",
       "seats": "{count, plural, one {{countText} seats} other {{countText} seats}}",
+      "deliveryAddress": "Delivery address",
+      "deliveryPhone": "Delivery phone",
+      "deliveryFee": "Delivery fee",
+      "feeSeparate": "The delivery fee is recorded separately and excluded from the invoice total.",
+      "invalidFee": "Enter a valid delivery fee",
       "guests": "Number of Guests",
       "noTables": "No tables available. All tables are currently occupied.",
       "create": "Create Order",
@@ -404,6 +432,12 @@
     "yield": "Yield",
     "totalCost": "Total Recipe Cost",
     "menuPrice": "Menu price:",
+    "menuItem": {
+      "loadFailed": "Failed to load menu items",
+      "search": "Search menu items...",
+      "select": "Select a menu item",
+      "selected": "Selected menu item: {name}"
+    },
     "ingredientsTitle": "Ingredients ({countText})",
     "ingredientsCaption": "Recipe ingredients",
     "minutes": "{count, plural, one {{countText} min} other {{countText} min}}",

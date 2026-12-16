@@ -6,7 +6,10 @@ import { NextRequest } from 'next/server'
 import { THEME_REQUEST_HEADER, resolveServerThemeAttribute } from '../product-theme'
 
 const mockHeaders = jest.fn()
-jest.mock('next/headers', () => ({ headers: async () => mockHeaders() }))
+jest.mock('next/headers', () => ({
+  headers: async () => mockHeaders(),
+  cookies: async () => ({ get: () => undefined }),
+}))
 jest.mock('next/font/google', () => ({ Inter: () => ({ variable: 'inter-var' }) }))
 jest.mock('@/lib/edge-db', () => ({
   edgeDb: { getTenantBySlug: jest.fn(async () => ({ slug: 'demo' })) },

@@ -4,6 +4,7 @@ import { useTranslations } from 'next-intl'
 import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { useFormatting } from '@/hooks/useFormatting'
 import { useState } from 'react'
+import { compareMoney, mulDivMoney } from '@/lib/money'
 import { displayMoney } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
 import { Plus, ChefHat, Clock } from 'lucide-react'
@@ -29,12 +30,9 @@ interface Recipe {
   yieldUnit: string
   preparationTime: number | null
   instructions: string | null
-  menuItemId: string | null
-  menuItemName: string | null
-  menuItemPrice: string | null
-  ingredientCount: number
+  item: { name: string; sellingPrice: string | null } | null
+  ingredients: { id: string }[]
   totalCost: string
-  foodCostPercent: string | null
   createdAt: string
 }
 
@@ -105,7 +103,7 @@ export default function RecipesPage() {
   const [saving, setSaving] = useState(false)
 
   const {
-    data: recipes,
+    data: recipeRows,
     pagination,
     loading,
     search,
@@ -117,6 +115,13 @@ export default function RecipesPage() {
     endpoint: '/api/recipes',
     entityType: 'recipe',
     storageKey: 'recipes-page-size',
+  })
+  const recipes = recipeRows.map(recipe => {
+    const price = recipe.item?.sellingPrice
+    const foodCostPercent = price && compareMoney(price, '0', currency) > 0
+      ? mulDivMoney(recipe.totalCost, '100', price, currency)
+      : null
+    return { ...recipe, foodCostPercent }
   })
 
   // ============================================
@@ -270,10 +275,10 @@ export default function RecipesPage() {
                       </div>
                     </td>
                     <td className="px-4 py-3 text-sm text-pp-fg-soft">
-                      {recipe.menuItemName || <span className="text-pp-fg-muted">{t('recipes.notLinked')}</span>}
+                      {recipe.item?.name || <span className="text-pp-fg-muted">{t('recipes.notLinked')}</span>}
                     </td>
                     <td className="px-4 py-3 text-center text-sm text-pp-fg-soft tabular-nums">
-                      {formatting.formatCount(recipe.ingredientCount)}
+                      {formatting.formatCount(recipe.ingredients.length)}
                     </td>
                     <td className="px-4 py-3 text-end">
                       <span className="text-sm font-medium text-pp-fg tabular-nums">

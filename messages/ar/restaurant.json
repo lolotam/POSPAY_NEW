@@ -67,6 +67,22 @@
     "all": "كل الفروع",
     "disabled": "شاشة المطبخ معطلة لهذا الفرع."
   },
+  "deliveryForm": {
+    "title": "تفاصيل التوصيل",
+    "address": "عنوان التوصيل *",
+    "addressPlaceholder": "أدخل عنوان التوصيل",
+    "addressRequired": "أدخل عنوان التوصيل.",
+    "phone": "الهاتف",
+    "phonePlaceholder": "رقم الهاتف للتواصل",
+    "fee": "رسوم التوصيل",
+    "invalidFee": "أدخل رسوم توصيل صحيحة تساوي صفرًا أو أكثر.",
+    "notes": "ملاحظات التوصيل",
+    "notesPlaceholder": "تعليمات خاصة...",
+    "driverInfo": "بيانات السائق",
+    "driverNamePlaceholder": "أدخل اسم السائق",
+    "driverPhonePlaceholder": "أدخل رقم هاتف السائق",
+    "invalidTime": "أدخل تاريخ ووقت التوصيل بشكل صحيح."
+  },
   "deliveries": {
     "dispatch": "إرسال للتوصيل",
     "markInTransit": "تحديد كقيد التوصيل",
@@ -95,6 +111,8 @@
     }
   },
   "reservations": {
+    "previousWeek": "الأسبوع السابق",
+    "nextWeek": "الأسبوع التالي",
     "caption": "قائمة الحجوزات",
     "dateTime": "التاريخ والوقت",
     "customer": "العميل",
@@ -191,6 +209,11 @@
       "markedAs": "تم تعليم الحجز كـ {status}",
       "updated": "تم تحديث الحجز",
       "created": "تم إنشاء الحجز",
+      "tableMissing": "الطاولة غير موجودة. اختر طاولة أخرى.",
+      "customerMissing": "العميل غير موجود. اختر عميلاً آخر.",
+      "reservationMissing": "الحجز غير موجود. حدّث قائمة الحجوزات.",
+      "signInAgain": "سجّل الخروج ثم سجّل الدخول مجددًا.",
+      "invalidDetails": "راجع بيانات الحجز وحاول مجددًا.",
       "saveFailed": "تعذّر حفظ الحجز"
     }
   },
@@ -296,6 +319,11 @@
       "table": "الطاولة",
       "selectTable": "اختر طاولة...",
       "seats": "{count, plural, zero {لا مقاعد} one {مقعد واحد} two {مقعدان} few {{countText} مقاعد} many {{countText} مقعداً} other {{countText} مقعد}}",
+      "deliveryAddress": "عنوان التوصيل",
+      "deliveryPhone": "هاتف التوصيل",
+      "deliveryFee": "رسوم التوصيل",
+      "feeSeparate": "رسوم التوصيل مسجّلة بشكل منفصل وغير مشمولة في إجمالي الفاتورة.",
+      "invalidFee": "أدخل رسوم توصيل صحيحة",
       "guests": "عدد الضيوف",
       "noTables": "لا توجد طاولات متاحة. جميع الطاولات مشغولة حالياً.",
       "create": "إنشاء الطلب",
@@ -404,6 +432,12 @@
     "yield": "كمية الإنتاج",
     "totalCost": "إجمالي تكلفة الوصفة",
     "menuPrice": "سعر القائمة:",
+    "menuItem": {
+      "loadFailed": "تعذّر تحميل أصناف القائمة",
+      "search": "ابحث عن صنف في القائمة",
+      "select": "اختر صنفًا من القائمة",
+      "selected": "صنف القائمة المحدد: {name}"
+    },
     "ingredientsTitle": "المكوّنات ({countText})",
     "ingredientsCaption": "مكوّنات الوصفة",
     "minutes": "{count, plural, zero {لا دقائق} one {دقيقة واحدة} two {دقيقتان} few {{countText} دقائق} many {{countText} دقيقة} other {{countText} دقيقة}}",

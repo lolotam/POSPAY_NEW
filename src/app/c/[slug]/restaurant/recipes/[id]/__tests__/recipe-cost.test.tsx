@@ -129,7 +129,8 @@ const SECOND_LINE_COST = recipeLineCost(
 
 const ITEMS = [
   { id: FLOUR_ID, name: 'Flour', costPrice: '1.000', unit: 'kg' },
-  { id: BUTTER_ID, name: 'Butter', costPrice: '4.000', unit: 'kg' },
+  { id: BUTTER_ID, name: 'Butter', costPrice: '4.000', sellingPrice: '5.000', unit: 'kg' },
+  { id: 'gift', name: 'Gift card', sellingPrice: '10.000', isGiftCard: true },
 ]
 
 const fetchMock = jest.fn()
@@ -279,5 +280,23 @@ describe('The cost of a recipe on its screen (review round 1, P2-6)', () => {
     expect(parsed.success).toBe(true)
     expect(body.ingredientItemId).toBe(SCREEN_RECIPE_IDS.ingredientItemId)
     expect(body.wastePercentage).toBe(10)
+  })
+})
+
+it('links a searched menu item by ID when editing a recipe', async () => {
+  await renderRecipe()
+  fireEvent.click(screen.getByRole('button', { name: 'Edit Details' }))
+  fireEvent.input(await screen.findByLabelText('Menu Item'), { target: { value: 'Butter' } })
+  const match = await screen.findByRole('button', { name: 'Butter' })
+  expect(screen.queryByRole('button', { name: 'Gift card' })).toBeNull()
+  const search = fetchMock.mock.calls.find(([url]) => String(url).includes('kind=product'))
+  expect(String(search?.[0])).toContain('pageSize=200')
+  expect(String(search?.[0])).not.toContain('availableNow')
+  fireEvent.click(match)
+  expect(screen.getByText('Selected menu item: Butter')).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }))
+  await waitFor(() => {
+    const put = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT')
+    expect(JSON.parse(put?.[1].body ?? '{}')).toMatchObject({ itemId: BUTTER_ID })
   })
 })

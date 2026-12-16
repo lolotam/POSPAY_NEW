@@ -57,13 +57,18 @@ import {completed} from './store'
 
 type Pending=Command & {settledSnapshot?:string,manifest?:string,state:string,reason?:string}
 type Result={saleId?:string,restaurantOrderId?:string,updatedAt?:string,actionId:string,outcome:string,reason?:string}
+const retryable=new Set(['queued','uploading','unknown','retry','blocked'])
+
 export function pendingBatch(actions:Pending[]){
  const blocked=new Set<string>()
+ const settled=new Set(actions.filter(a=>a.state==='confirmed'||a.state==='resolved').map(a=>a.actionId))
  const ready:Command[]=[]
  let size=0
  for(const row of actions){
-   if(row.state==='confirmed')continue
-   if(!['queued','uploading','unknown','retry','blocked'].includes(row.state)||row.dependsOn.some(id=>blocked.has(id))){
+   // A rejected parent still needs its descendants uploaded for server review.
+   if(settled.has(row.actionId))continue
+   if(!retryable.has(row.state)||row.dependsOn.some(id=>blocked.has(id)||
+      (row.operation==='kitchen.handoff'&&!settled.has(id)))){
      blocked.add(row.actionId);continue
    }
    const item:Partial<Pending>={...row}
@@ -161,7 +166,8 @@ export async function syncOnce(db:IDBDatabase,q:QueueContext,signal:AbortSignal,
    }while(cursor)
    if(!matches()||!await q.check())throw Error('Register changed')
    const pending=new Set(saved.actions.filter(a=>!['confirmed','resolved'].includes(a.state)).map(a=>a.actionId))
-   await record(db,q,outcomes.filter(row=>pending.has(row.actionId)))
+   const updates=outcomes.filter(row=>pending.has(row.actionId))
+   await record(db,q,updates)
  }
  if(!ready.length){
    if(saved.actions.some(a=>!['resolved','confirmed'].includes(a.state)))await refresh()

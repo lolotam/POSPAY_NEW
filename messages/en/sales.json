@@ -658,6 +658,14 @@
     "defaultTitle": "Cancel Item",
     "confirmTitle": "Confirm Cancellation",
     "body": "This action cannot be undone. The document will be permanently marked as cancelled.",
+    "withdrawal": {
+      "title": "Withdraw kitchen items",
+      "question": "Withdraw the selected quantity?",
+      "body": "The kitchen will be notified. Withdrawing the last item cancels the order.",
+      "keep": "Keep items",
+      "confirm": "Confirm withdrawal",
+      "processing": "Withdrawing…"
+    },
     "withdrawalReason": "Withdrawal reason",
     "reasonLabel": "Reason for cancellation *",
     "specify": "Please specify",

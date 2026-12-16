@@ -166,7 +166,7 @@ export async function POST(request: NextRequest) {
           where: eq(restaurantTables.id, tableId),
         })
         if (!table) {
-          return NextResponse.json({ error: 'Table not found' }, { status: 404 })
+          return NextResponse.json({ code: 'TABLE_NOT_FOUND', error: 'Table not found' }, { status: 404 })
         }
       }
 
@@ -176,7 +176,7 @@ export async function POST(request: NextRequest) {
           where: eq(customers.id, customerId),
         })
         if (!customer) {
-          return NextResponse.json({ error: 'Customer not found' }, { status: 404 })
+          return NextResponse.json({ code: 'CUSTOMER_NOT_FOUND', error: 'Customer not found' }, { status: 404 })
         }
       }
 
@@ -227,7 +227,7 @@ export async function POST(request: NextRequest) {
 
     const message = error instanceof Error ? error.message : ''
     if (message === 'USER_NOT_FOUND') {
-      return NextResponse.json({ error: 'User not found for this tenant. Please log out and log in again.' }, { status: 400 })
+      return NextResponse.json({ code: 'TENANT_USER_NOT_FOUND', error: 'User not found for this tenant. Please log out and log in again.' }, { status: 400 })
     }
     logError('api/reservations', error)
     return NextResponse.json({ error: 'Failed to create reservation' }, { status: 500 })
