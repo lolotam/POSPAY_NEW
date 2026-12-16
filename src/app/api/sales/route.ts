@@ -8,7 +8,7 @@ import {terminalReferenceConflict,reviewedShift,managerResolutions,recordApplied
 import {priceRedemption} from '@/lib/sales/loyalty-redemption'
 import { invoiceAfterRedemption } from '@/lib/sales/invoice-total'
 import { splitReturnFields, finishSplit, reserveSerialShare } from '@/lib/pos/split-issuance'
-import { verifyCheckout, nextBillVersion, lockBill, readSplit, refuse } from '@/lib/pos/restaurant-bill'
+import { verifyCheckout, nextBillVersion, lockBill, readSplit, refuse, splitSettlementResult } from '@/lib/pos/restaurant-bill'
 import { settleKitchen } from '@/lib/pos/restaurant-kitchen'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
@@ -4728,7 +4728,7 @@ export async function POST(request: NextRequest) {
           }
           return NextResponse.json(part ? {...result,restaurantOrderUpdatedAt,updatedAt:restaurantOrderUpdatedAt,partNo:part.partNo,
             partCount:part.count,allocatedTotal:part.total,remainingTotal:sumMoney(part.remaining,currency),
-            unsettledPartCount:part.remaining.length,completionRequired:false,automaticBatchId} :
+            ...splitSettlementResult(result.id, part.remaining),completionRequired:false,automaticBatchId} :
             restaurant ? {...result,restaurantOrderUpdatedAt} : result)
         }, {
           operationBranch: () => operationBranchId,

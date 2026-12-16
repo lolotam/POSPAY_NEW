@@ -1,4 +1,4 @@
-import {approvedAttempt,physical,type Resolution} from './split-terminal'
+import {approvedAttempt,physical,type ClosedAttempt,type Resolution} from './split-terminal'
 import {checkKitchenDuration} from './kitchen-duration'
 import { and, asc, eq, gt, inArray, isNull, sql } from 'drizzle-orm'
 import { NextResponse } from 'next/server'
@@ -29,6 +29,10 @@ export type BillLine = typeof restaurantOrderItems.$inferSelect
 
 export function unsettledSplitParts<T extends {id:string;saleId?:string}>(parts:T[], settlingPartId?:string) {
   return parts.filter(p=>p.id!==settlingPartId&&!p.saleId)
+}
+
+export function splitSettlementResult(id: string, remaining: readonly unknown[], closed?: ClosedAttempt) {
+  return { ...closed, id, unsettledPartCount: remaining.length }
 }
 
 export function refuse(message: string, status = 400): never {

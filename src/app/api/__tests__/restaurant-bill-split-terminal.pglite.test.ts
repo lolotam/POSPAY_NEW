@@ -60,7 +60,25 @@ it.each(['checkout', 'collection'])('rejects the same terminal receipt on a seco
     .toEqual([{ reference }])
 }, 120000)
 
-it('reports no unsettled parts when the cashier retries the final part settled by a manager', async () => {
+it.each(['first response', 'idempotent replay'])('reports the final split invoice on checkout %s', async path => {
+  const { f, rows, confirm, sale, partBody } = await freshSplitScenario()
+  const { body, saved } = await confirm(f.unlimited.id, 2)
+  const first = await sale(body)
+  expect(first.status).toBe(200)
+  const { updatedAt } = await first.json()
+  const last = partBody(saved.split.parts[1], updatedAt, body.allocationDigest, f.unlimited.id)
+  const key = crypto.randomUUID()
+  const settlement = await sale(last, key)
+  expect(settlement.status).toBe(200)
+  const [invoice] = await rows('select id from sales where restaurant_bill_part_id=$1 and not is_return',
+    [last.restaurantBillPartId])
+  const response = path === 'idempotent replay' ? await sale(last, key) : settlement
+  expect(response.status).toBe(200)
+  if (path === 'idempotent replay') expect(response.headers.get('Idempotent-Replay')).toBe('true')
+  expect(await response.json()).toMatchObject({ id: invoice.id, unsettledPartCount: 0 })
+}, 120000)
+
+it.each(['manager decision', 'manager replay', 'cashier recovery'])('reports the final split invoice on %s', async path => {
   const { f, rows, confirm, sale, partBody, split } = await freshSplitScenario()
   await rows('update accounting_settings set auto_post_sales=false where tenant_id=$1', [f.a.tenantId])
   const { body, saved } = await confirm(f.unlimited.id, 2)
@@ -70,7 +88,7 @@ it('reports no unsettled parts when the cashier retries the final part settled b
   const last = partBody(saved.split.parts[1], updatedAt, body.allocationDigest, f.unlimited.id)
   const attemptKey = crypto.randomUUID()
   const payment = { method: 'knet', amount: last.total }
-  const leg = { ...payment, terminalId: 'TERM-FINAL', businessDate: '2026-12-16' }
+  const leg = { ...payment, terminalId: `TERM-FINAL-${attemptKey}`, businessDate: '2026-12-16' }
   const protection = await split({ action: 'protect_payment', operation: 'pos_settlement', attemptKey,
     restaurantBillPartId: last.restaurantBillPartId, expectedUpdatedAt: last.expectedUpdatedAt,
     posOpeningEntryId: last.posOpeningEntryId, allocationDigest: last.allocationDigest,
@@ -81,18 +99,61 @@ it('reports no unsettled parts when the cashier retries the final part settled b
 
   const auth = authWithCompany as jest.Mock
   const cashier = await authWithCompany()
-  auth.mockResolvedValue({ user: { ...cashier!.user, id: f.colleague } })
-  const settlement = await split({ action: 'resolve_terminal_payment', decision: 'verified_approved',
+  const decisionKey = crypto.randomUUID()
+  const decision = { action: 'resolve_terminal_payment', decision: 'verified_approved',
     attemptKey, decisionId: crypto.randomUUID(), expectedAttemptRevision: prepared.attemptRevision,
     reason: 'Verified by manager', evidenceReference: 'Z report',
-    terminalResults: [{ ...leg, legIndex: 0, currency: 'KWD', reference, result: 'approved' }] })
-  auth.mockResolvedValue(cashier)
-  expect(settlement.status).toBe(200)
-  const invoice = await settlement.json()
+    terminalResults: [{ ...leg, legIndex: 0, currency: 'KWD', reference, result: 'approved' }] }
+  auth.mockResolvedValue({ user: { ...cashier!.user, id: f.colleague } })
+  let response: Awaited<ReturnType<typeof split>>
+  try {
+    const settlement = await split(decision, decisionKey)
+    expect(settlement.status).toBe(200)
+    response = path === 'manager replay' ? await split(decision, decisionKey) : settlement
+  } finally {
+    auth.mockResolvedValue(cashier)
+  }
 
-  const retry = await sale({ ...last, paymentMethod: undefined, amountPaid: undefined,
-    attemptKey, intentDigest: prepared.intentDigest, expectedUpdatedAt: prepared.updatedAt,
-    payments: [{ ...payment, reference }] }, attemptKey)
-  expect(retry.status).toBe(200)
-  expect(await retry.json()).toMatchObject({ id: invoice.id, state: 'applied', unsettledPartCount: 0 })
+  if (path === 'cashier recovery') {
+    response = await sale({ ...last, paymentMethod: undefined, amountPaid: undefined,
+      attemptKey, intentDigest: prepared.intentDigest, expectedUpdatedAt: prepared.updatedAt,
+      payments: [{ ...payment, reference }] }, attemptKey)
+  }
+  const [invoice] = await rows('select id from sales where restaurant_bill_part_id=$1 and not is_return',
+    [last.restaurantBillPartId])
+  expect(response.status).toBe(200)
+  const result = await response.json()
+  expect(result).toMatchObject({ id: invoice.id, unsettledPartCount: 0 })
+  if (path !== 'manager decision') expect(result).toMatchObject({ state: 'applied', attemptKey })
+}, 120000)
+
+it('returns the split settlement contract for later collection and its saved replay', async () => {
+  const { f, confirm, sale, collect, partBody } = await freshSplitScenario()
+  const { body, saved } = await confirm(f.unlimited.id, 2)
+  const issuance = await sale({ ...body, paymentMethod: 'credit', amountPaid: '0.000' })
+  expect(issuance.status).toBe(200)
+  const { id, updatedAt } = await issuance.json()
+  const key = crypto.randomUUID()
+  const collection = await collect(id, body.total, key, body.total)
+  expect(collection.status).toBe(200)
+  const result = await collection.json()
+  expect(result).toMatchObject({ id, unsettledPartCount: 1 })
+
+  const last = partBody(saved.split.parts[1], updatedAt, body.allocationDigest, f.unlimited.id)
+  const lastIssuance = await sale({ ...last, paymentMethod: 'credit', amountPaid: '0.000' })
+  expect(lastIssuance.status).toBe(200)
+  const finalInvoice = await lastIssuance.json()
+  const finalKey = crypto.randomUUID()
+  const finalCollection = await collect(finalInvoice.id, last.total, finalKey, last.total)
+  expect(finalCollection.status).toBe(200)
+  const finalResult = await finalCollection.json()
+  expect(finalResult).toMatchObject({ id: finalInvoice.id, unsettledPartCount: 0 })
+
+  const finalReplay = await collect(finalInvoice.id, last.total, finalKey, last.total)
+  expect(finalReplay.headers.get('Idempotent-Replay')).toBe('true')
+  expect(await finalReplay.json()).toEqual(finalResult)
+
+  const replay = await collect(id, body.total, key, body.total)
+  expect(replay.headers.get('Idempotent-Replay')).toBe('true')
+  expect(await replay.json()).toEqual(result)
 }, 120000)

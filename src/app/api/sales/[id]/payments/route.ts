@@ -3,7 +3,7 @@ import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import {terminalReferenceConflict,reviewedShift,approvedAttempt,recoveredSettlement,physical,managerResolutions,recordAppliedAttempt} from '@/lib/pos/split-terminal'
-import {lockBill,refuse,readSplit} from '@/lib/pos/restaurant-bill'
+import {lockBill,refuse,readSplit,splitSettlementResult,unsettledSplitParts} from '@/lib/pos/restaurant-bill'
 import type {TenantDb} from '@/lib/db/tenant-context'
 import { restaurantBillParts, accountingSettings, sales, payments, customers, customerCreditTransactions, paymentEntryReferences, paymentEntries, journalEntryItems, journalEntries } from '@/lib/db/schema'
 import { eq, and, isNotNull, getTableColumns } from 'drizzle-orm'
@@ -1155,6 +1155,9 @@ export async function POST(
             // that money: it carries the money of their own branches, the same
             // way the reads of the sale do.
             const personScope = scopeOf(session)
+            const splitSettlement = allocation && sale.restaurantBillPartId
+              ? splitSettlementResult(saleId, unsettledSplitParts(allocation.parts))
+              : undefined
             if (personScope.mode !== 'company') {
               const inScopeAllocations = await readSalePaymentAllocations(
                 { elevated: false },
@@ -1171,6 +1174,7 @@ export async function POST(
               )
 
               return {
+                ...splitSettlement,
                 totalPaid: moneyNumber(paidInScope, currency),
                 paidAmountInScope: moneyNumber(inScopeAllocations.directPaid, currency),
                 balanceDue: moneyNumber(newOutstanding, currency),
@@ -1181,6 +1185,7 @@ export async function POST(
             }
 
             return {
+              ...splitSettlement,
               totalPaid: newTotalPaid,
               // The amount that is still due, as the definition of the sale
               // reads it: the returns that already took the receivable down

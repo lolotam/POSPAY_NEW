@@ -21,7 +21,7 @@ import { residualSources, allocateBill, SplitError } from '@/lib/pos/restaurant-
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { lockBranchTableBills, lockTableBillWrites, canChangeTableBillAmount } from '@/lib/pos/open-table-bills'
-import { managerResolutions,reviewOrigins,type Attempt,terminalCommand,updateAttempt } from '@/lib/pos/split-terminal'
+import { appliedSettlementResult,managerResolutions,reviewOrigins,type Attempt,type ClosedAttempt,terminalCommand,updateAttempt } from '@/lib/pos/split-terminal'
 import { splitOrderSchema } from '@/lib/validation/schemas/restaurant'
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -55,7 +55,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         const [previous]=await db.select({metadata:activityLogs.metadata}).from(activityLogs).where(and(
           eq(activityLogs.tenantId,tenantId),eq(activityLogs.entityId,id),eq(activityLogs.entityType,'restaurant_order'),
           sql`${activityLogs.metadata} ? 'attemptKey' and ${activityLogs.metadata}->>'attemptKey'=${input.attemptKey} and ${activityLogs.metadata} ? 'closed'`)).limit(1)
-        if(previous)return {closed:(previous.metadata as {closed:object}).closed}
+        if(previous){
+          const {closed}=previous.metadata as {closed:ClosedAttempt}
+          return {closed:await appliedSettlementResult(db,order,closed)}
+        }
         const allocation=await readSplit(db,order)
         const part=allocation?.pending
         if(!part || part.pendingAttemptKey!==input.attemptKey)return
