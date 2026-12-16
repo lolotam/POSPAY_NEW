@@ -1,9 +1,9 @@
 /** @jest-environment node */
 import 'fake-indexeddb/auto'
-import {record,syncOnce} from '../offline/sync'
+import {syncOnce} from '../offline/sync'
 import { openStore } from '../offline/store'
 import { createVault,installationKey,personalKey,partitionKey } from '../offline/crypto'
-import { accept,restore,sealCommand,submitPortions } from '../offline/queue'
+import { prepareCash,confirmCash,disposition,accept,restore,sealCommand,submitPortions } from '../offline/queue'
 async function setupQueue(){
  const id=()=>crypto.randomUUID()
  const scope={tenantId:id(),userId:id(),branchId:id(),activityId:id(),posProfileId:id(),deviceId:id()}
@@ -20,24 +20,53 @@ async function setupQueue(){
  return {id,scope,db,q,bill,recovery}
 }
 
-it('persists the local handoff decision when only the resolved send exists on the server',async()=>{
- const {db,q,bill,scope}=await setupQueue()
- q.allowedActions.push('kitchen.send','kitchen.handoff')
- const submitted=submitPortions(bill)
- const sent=await accept(db,q,submitted.bill,'kitchen.send',submitted.batch)
- const report=await accept(db,q,sent,'kitchen.handoff',{batchId:submitted.batch.batchId,revision:2,disposition:'handed'})
- await record(db,q,[{actionId:sent.tail,outcome:'conflict'}])
+it.each([false,true])('uploads every accepted sequence through cash review after rejection (intervening line: %s)',async intervening=>{
+ const {db,q,bill,scope,id}=await setupQueue()
+ q.allowedActions.push('kitchen.send','kitchen.handoff','sale.create','order.complete')
+ const context={...q,cashEnabled:true,receiptPrefix:'ABCDE123'}
+ const order=await accept(db,context,bill,'order.create',{items:bill.items,orderType:bill.orderType})
+ const uploaded:import('../offline/queue').Command[]=[]
+ const results=new Map<string,{actionId:string,outcome:string,reason?:string}>()
  const original=global.fetch
  const local=Object.getOwnPropertyDescriptor(global,'localStorage')
  Object.defineProperty(global,'localStorage',{configurable:true,value:{getItem:()=>JSON.stringify(partitionKey(scope))}})
- global.fetch=jest.fn(async url=>url==='/api/auth/session'
-   ?Response.json({user:{id:scope.userId,tenantId:scope.tenantId}})
-   :Response.json({results:[{actionId:sent.tail,outcome:'resolved',reason:'PARENT_REJECTED'}]})) as typeof fetch
+ global.fetch=jest.fn(async(url,init)=>{
+   if(url==='/api/auth/session')return Response.json({user:{id:scope.userId,tenantId:scope.tenantId}})
+   if(String(url).endsWith('/challenges'))return Response.json({challenge:'hello',challengeId:id()})
+   if(String(url).endsWith('/sync')){
+     const actions:typeof uploaded=JSON.parse(String(init?.body)).actions
+     uploaded.push(...actions)
+     for(const {actionId,operation} of actions){
+       results.set(actionId,actionId===order.tail?{actionId,outcome:'conflict'}:
+         {actionId,outcome:operation==='sale.create'?'conflict':'resolved',reason:'PARENT_REJECTED'})
+     }
+   }
+   return Response.json({results:[...results.values()]})
+ }) as typeof fetch
  try{
-   await syncOnce(db,q,new AbortController().signal)
-   expect(global.fetch).toHaveBeenCalledTimes(2)
-   expect((await restore(db,q)).actions[1]).toMatchObject({actionId:report.tail,state:'resolved',
-     reason:'HANDOFF_SUPERSEDED',settledSnapshot:q.snapshotId})
+   const run=()=>syncOnce(db,context,new AbortController().signal)
+   await run()
+   const input=intervening?await accept(db,context,order,'line.update',{id:bill.items[0].id,quantity:1}):order
+   const submitted=submitPortions(input)
+   const sent=await accept(db,context,submitted.bill,'kitchen.send',submitted.batch)
+   const batch=disposition(submitted.batch,'handed')
+   const report=await accept(db,context,{...sent,batches:[batch]},'kitchen.handoff',{batchId:batch.batchId,...batch.history[1]})
+   const cash=await prepareCash(db,context,report,{request:{cartItems:[],payments:[{method:'cash',amount:'5.000'}],total:'4.750'},
+     currency:'KWD',cashTendered:'5.000',change:'0.250',cashRetained:'4.750',amount:'4.750'})
+   await confirmCash(db,context,cash.tail)
+   const accepted=(await restore(db,context)).actions
+   await run()
+   expect(uploaded.map(a=>a.actionId)).toEqual([order.tail])
+   results.set(order.tail,{actionId:order.tail,outcome:'resolved'})
+   await run() // Refresh the rejected order.
+   await run() // Upload the line (if present) and send.
+   expect(uploaded.at(-1)?.actionId).toBe(sent.tail)
+   await run() // Upload the handoff and cash sale.
+   const identity=({actionId,deviceSequence,idempotencyKey}:typeof uploaded[number])=>({actionId,deviceSequence,idempotencyKey})
+   expect(uploaded.map(identity)).toEqual(accepted.map(identity))
+   const saved=(await restore(db,context)).actions
+   expect(saved.map(a=>a.state)).toEqual(accepted.map(a=>a.operation==='sale.create'?'conflict':'resolved'))
+   expect(saved.at(-1)).toMatchObject({actionId:cash.tail,reason:'PARENT_REJECTED'})
  }finally{
    global.fetch=original
    if(local)Object.defineProperty(global,'localStorage',local)

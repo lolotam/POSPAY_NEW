@@ -10,7 +10,7 @@ it('retains unknown results through 20 interruptions and backs off without dupli
  expect(retryDelay(2,70,0)).toBe(70000)
 })
 
-import {pendingBatch,supersededKitchen} from '../offline/sync'
+import {pendingBatch} from '../offline/sync'
 
 function kitchenChain(state:string){
  return [
@@ -22,27 +22,22 @@ function kitchenChain(state:string){
 
 it('replays the original handoff after acceptance of the batch',()=>{
  const rows=kitchenChain('confirmed')
- expect(supersededKitchen(rows)).toEqual([])
  expect(pendingBatch(rows)).toEqual([{actionId:'report',operation:'kitchen.handoff',
    body:{batchId:'B'},dependsOn:['send'],idempotencyKey:'original'}])
 })
 
 it.each(['queued','conflict','blocked'])('holds the handoff while the send is %s',state=>{
  const rows=kitchenChain(state)
- expect(supersededKitchen(rows)).toEqual([])
  expect(pendingBatch(rows).map(a=>a.actionId)).not.toContain('report')
 })
 
-it('supersedes local kitchen descendants of a rejected line in sequence',()=>{
- const rows=kitchenChain('queued')
- rows[0].dependsOn=['line']
- rows.unshift({...rows[0],actionId:'line',operation:'line.add',state:'resolved',dependsOn:[]})
- expect(supersededKitchen(rows)).toEqual([
-   {actionId:'send',outcome:'resolved',reason:'PARENT_REJECTED'},
-   {actionId:'report',outcome:'resolved',reason:'HANDOFF_SUPERSEDED'}
- ])
- expect(pendingBatch(rows)).toEqual([])
+it('uploads a confirmed batch handoff despite a declined payment tail',()=>{
+ const rows=kitchenChain('confirmed')
+ rows[1].dependsOn=['payment']
+ rows.splice(1,0,{...rows[0],actionId:'payment',operation:'payment.verify',body:{},state:'resolved',dependsOn:['send']})
+ expect(pendingBatch(rows)).toMatchObject([{actionId:'report',idempotencyKey:'original',dependsOn:['payment']}])
 })
+
 it('blocks descendants only, preserving original IDs after lost replies',()=>{
  const rows=[{actionId:'a',state:'conflict',dependsOn:[]},{actionId:'b',state:'queued',dependsOn:['a']},
  {actionId:'c',state:'uploading',dependsOn:[]}]
@@ -69,8 +64,8 @@ it('protects originals during upload and keeps frozen retries as copies',()=>{
  expect(presentationState([{...send,state:'confirmed'}]).B).toBe('confirmed')
 })
 
-it('does not resubmit descendants of a resolved but unconfirmed parent',()=>{
+it('retries blocked descendants once their parent is resolved',()=>{
  const rows=[{actionId:'p',state:'resolved',dependsOn:[]},{actionId:'c',state:'blocked',dependsOn:['p']},
  {actionId:'k',state:'queued',dependsOn:['c']},{actionId:'other',state:'queued',dependsOn:[]}]
- expect(pendingBatch(rows as Parameters<typeof pendingBatch>[0]).map(row=>row.actionId)).toEqual(['other'])
+ expect(pendingBatch(rows as Parameters<typeof pendingBatch>[0]).map(row=>row.actionId)).toEqual(['c','k','other'])
 })

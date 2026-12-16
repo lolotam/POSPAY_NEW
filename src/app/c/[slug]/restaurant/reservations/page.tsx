@@ -1,4 +1,5 @@
 'use client'
+import { resolveErrorDescriptor } from '@/lib/errors/resolve'
 import { useTranslations } from 'next-intl'
 import { useFormatting } from '@/hooks/useFormatting'
 import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
@@ -505,13 +506,13 @@ function ReservationsPageInner() {
           return
         }
         if (res.status === 404 || res.status === 400) {
-          const body = await res.json().catch(() => null)
+          const code = resolveErrorDescriptor(await res.json().catch(() => null))?.code
           if (res.status === 404) {
-            toast.error(body?.error === 'Table not found' ? t('messages.tableMissing')
-              : body?.error === 'Customer not found' ? t('messages.customerMissing')
+            toast.error(code === 'TABLE_NOT_FOUND' ? t('messages.tableMissing')
+              : code === 'CUSTOMER_NOT_FOUND' ? t('messages.customerMissing')
               : t('messages.reservationMissing'))
           } else {
-            toast.error(body?.error === 'User not found for this tenant. Please log out and log in again.'
+            toast.error(code === 'TENANT_USER_NOT_FOUND'
               ? t('messages.signInAgain') : t('messages.invalidDetails'))
           }
           return

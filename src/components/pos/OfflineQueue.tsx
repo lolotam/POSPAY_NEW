@@ -24,8 +24,9 @@ export function OfflineQueue({actions,locale,retry,refreshFailed}:{actions:Item[
  const dateTime=useOfflineDateTime()
  const [busy,setBusy]=useState(false)
  const {operation,state,reason}=offlineLabels(locale)
+ const [dismissed,setDismissed]=useState<Set<string>>(()=>new Set())
  const outstanding=waiting(actions)
- const visible=[...outstanding,...actions.filter(a=>a.state==='resolved'&&
+ const visible=[...outstanding,...actions.filter(a=>a.state==='resolved'&&!dismissed.has(a.actionId)&&
    (a.reason==='HANDOFF_SUPERSEDED'||a.reason==='PARENT_REJECTED'))]
  return <section data-testid="offline-queue">
    <OfflineStatus locale={locale} actions={actions}/>
@@ -38,7 +39,9 @@ export function OfflineQueue({actions,locale,retry,refreshFailed}:{actions:Item[
        <td>{row.operation==='payment.verify'?<bdi title={row.actionId}>
           {(locale==='ar'?arPrint:enPrint).offlineTerminal} {shortRef(row.actionId)} {row.capture?.reference} {row.capture?.amount??paymentField(row.body,'amount')} {row.capture?.currency??paymentField(row.body,'currency')}
          </bdi>:row.state==='prepared_uncertain'?(locale==='ar'?arErrors:enErrors).offlineCash.pending:state(row.state)}
-         {row.operation==='sale.create'&&<bdi className="ms-2">{paymentField(row.body,'allocationId')&&(locale==='ar'?arPrint:enPrint).offlineReceipt.debt} {paymentField(row.body,'amount')} {paymentField(row.body,'currency')}</bdi>}</td><td>{row.reason&&reason(row.reason)}</td>
+         {row.operation==='sale.create'&&<bdi className="ms-2">{paymentField(row.body,'allocationId')&&(locale==='ar'?arPrint:enPrint).offlineReceipt.debt} {paymentField(row.body,'amount')} {paymentField(row.body,'currency')}</bdi>}</td><td>{row.reason&&reason(row.reason)}
+         {row.state==='resolved'&&<Button type="button" className="block min-h-[44px] min-w-[44px] underline"
+           onClick={()=>setDismissed(ids=>new Set(ids).add(row.actionId))}>{t.dismiss}</Button>}</td>
      </tr>)}</tbody></table>
    </div>}
    {outstanding.some(a=>['queued','unknown','blocked','retry'].includes(a.state))&&<Button className="min-h-[44px] px-3" disabled={busy} onClick={async()=>{

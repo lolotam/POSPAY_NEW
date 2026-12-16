@@ -73,7 +73,7 @@ it('reconciles 30 explicit batches from persisted reads after duplicate sends an
  }finally{await f.pg.close()}
 },180000)
 
-it('verifies frozen handoff history before accepting the next revision',async()=>{
+it.each([false,true])('verifies frozen handoff history before accepting the next revision (declined payment tail: %s)',async declined=>{
  const f=await commands()
  try{
    const parent=f.make()
@@ -83,15 +83,22 @@ it('verifies frozen handoff history before accepting the next revision',async()=
    const original=disposition(batch,'uncertain')
    const send={...f.make(2,{operation:'kitchen.send',body:batch,clientOrderId:parent.clientOrderId,dependsOn:[parent.actionId]}),frozen:await freezeBatch(original,key)}
    expect((await submit(send)).status).toBe(200)
-   function change(n:number,revision:number,state:string){
+   function change(n:number,revision:number,state:string,dependency=send.actionId){
      return f.make(n,{operation:'kitchen.handoff',body:{...original.history[1],revision,disposition:state,batchId:batch.batchId},
-       clientOrderId:parent.clientOrderId,dependsOn:[send.actionId]})
+       clientOrderId:parent.clientOrderId,dependsOn:[dependency]})
    }
    for(const [cmd,reason] of [[change(3,2,'handed'),'Revision changed'],[change(4,3,'not_handed'),'Manager verification required']] as const){
      const response=await submit(cmd)
      expect([response.status,await response.json()]).toEqual([409,expect.objectContaining({outcome:'conflict',reason})])
    }
-   const accepted=change(5,3,'handed')
+   let accepted=change(5,3,'handed')
+   if(declined){
+     const payment=f.make(5,{operation:'payment.verify',clientOrderId:parent.clientOrderId,dependsOn:[send.actionId],
+       body:{terminalId:'TERM1',businessDate:'2026-01-01',method:'card',currency:'KWD',amount:'2.500'}})
+     expect(await (await submit(payment)).json()).toMatchObject({reason:'PAYMENT_VERIFICATION_PENDING'})
+     await f.pg.query("update pos_offline_actions set state='resolved' where tenant_id=$1 and id=$2",[f.scope.tenantId,payment.actionId])
+     accepted=change(6,3,'handed',payment.actionId)
+   }
    const ok=await submit(accepted)
    expect([ok.status,await ok.json()]).toEqual([200,expect.objectContaining({batchId:batch.batchId,revision:3})])
    expect((await submit(accepted)).status).toBe(200)

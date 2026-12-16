@@ -115,6 +115,7 @@
     "tip": "Tip"
   },
   "offlineQueue": {
+    "dismiss": "Dismiss",
     "bill": "Bill",
     "time": "Captured",
     "state": "State",

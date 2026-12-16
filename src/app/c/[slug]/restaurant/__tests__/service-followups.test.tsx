@@ -135,12 +135,12 @@ it.each(['filter', 'calendar'])('uses today for a past reservation %s', async so
 })
 
 it.each([
-  [404, 'Table not found', 'Table not found. Choose another table.'],
-  [404, 'Customer not found', 'Customer not found. Choose another customer.'],
-  [400, 'Invalid input', 'Check the reservation details and try again.'],
-] as const)('explains reservation error %i %s', async (status, error, message) => {
+  [404, 'TABLE_NOT_FOUND', 'Table not found. Choose another table.'],
+  [404, 'CUSTOMER_NOT_FOUND', 'Customer not found. Choose another customer.'],
+  [400, 'VALIDATION_FAILED', 'Check the reservation details and try again.'],
+] as const)('explains reservation error %i %s', async (status, code, message) => {
   const report = jest.spyOn(toast, 'error').mockImplementation(() => undefined)
-  global.fetch = jest.fn(async () => ({ ok: false, status, json: async () => ({ error }) })) as unknown as typeof fetch
+  global.fetch = jest.fn(async () => ({ ok: false, status, json: async () => ({ code, error: 'Changed wording' }) })) as unknown as typeof fetch
   show(<ReservationsPage />)
   fireEvent.click(screen.getByRole('button', { name: 'New Reservation' }))
   fireEvent.change(await screen.findByPlaceholderText('Full name'), { target: { value: 'Noor' } })

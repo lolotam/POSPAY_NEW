@@ -186,6 +186,7 @@
     "OPENING_BALANCE_NO_EQUITY_ACCOUNT": "No equity account was found to balance the opening entries. Create one first.",
     "OPENING_BALANCE_LOAD_FAILED": "The opening balances could not be loaded. Please try again.",
     "OPENING_BALANCE_CREATE_FAILED": "The opening balances could not be posted. Please try again.",
+    "TABLE_NOT_FOUND": "Table not found.",
     "TENANT_USER_NOT_FOUND": "Your user account was not found for this company. Sign out and sign in again."
   },
   "codesWithParams": {

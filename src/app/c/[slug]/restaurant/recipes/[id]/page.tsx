@@ -298,7 +298,7 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
     if (!showEditModal || menuItemId || !menuQuery.trim()) return
     const controller = new AbortController()
     const timer = setTimeout(async () => {
-      const params = new URLSearchParams({ search: menuQuery.trim(), pageSize: '15', kind: 'product', availableNow: 'true' })
+      const params = new URLSearchParams({ search: menuQuery.trim(), pageSize: '200', kind: 'product' })
       try {
         const response = await fetch(`/api/items?${params}`, { signal: controller.signal })
         if (!response.ok) throw new Error()

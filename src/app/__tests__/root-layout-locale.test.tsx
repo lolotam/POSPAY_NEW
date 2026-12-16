@@ -26,7 +26,7 @@ it.each([
   [undefined,null,'ar','rtl'], [undefined,'en','en','ltr'],
 ] as const)('renders cookie %p and account %p as %s/%s', async (cookie, account, lang, dir) => {
   jest.mocked(headers).mockResolvedValue(new Headers())
-  ;(cookies as jest.Mock).mockResolvedValue({ get: () => cookie ? { value: cookie } : undefined })
+  ;(cookies as jest.Mock).mockResolvedValue({ get: (key: string) => key === 'pp_locale' && cookie ? { value: cookie } : undefined })
   ;(getSignedInAccountLanguage as jest.Mock).mockResolvedValue(account)
   const tag = await documentTag()
   expect(tag).toContain(`lang="${lang}"`)
@@ -46,7 +46,7 @@ it.each([
     if (key.startsWith(prefix)) forwarded.set(key.slice(prefix.length), value)
   })
   jest.mocked(headers).mockResolvedValue(forwarded)
-  ;(cookies as jest.Mock).mockResolvedValue({ get: () => ({ value: cookie }) })
+  ;(cookies as jest.Mock).mockResolvedValue({ get: (key: string) => key === 'pp_locale' ? { value: cookie } : undefined })
   const tag = await documentTag()
   expect(tag).toContain(`lang="${lang}"`)
   expect(tag).toContain(`dir="${dir}"`)

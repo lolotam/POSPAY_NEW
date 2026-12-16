@@ -26,40 +26,52 @@ it.each([true,false])('limits allocation controls to the authorized manager (%s)
  }finally{global.fetch=original}
 })
 
+async function selectBuyer(locale:'ar'|'en',error:string){
+ const ar=locale==='ar'
+ const devices=['North','South'].map(label=>({deviceId:label,label,status:'enrolled'}))
+ global.fetch=jest.fn().mockResolvedValueOnce({ok:true,json:async()=>[{id:'p',branchId:'b',name:'Register',status:'active'}]})
+  .mockResolvedValueOnce({ok:true,json:async()=>({devices})})
+  .mockResolvedValueOnce({ok:true,json:async()=>({data:[{id:'buyer-id',name:'Mona',phone:'555123'}]})})
+  .mockResolvedValueOnce({ok:true,json:async()=>({revision:1,currency:'KWD',credit:true})})
+  .mockResolvedValueOnce({ok:false,status:409,json:async()=>({error})})
+ render(<OfflineDeviceSettings tenantId="t" slug="tenant" locale={locale} manageSales={false} manageCredit/>)
+ const user=userEvent.setup()
+ const north=await screen.findByRole('combobox',{name:/North/})
+ await user.type(screen.getByLabelText(ar?'السبب':'Reason'),'Approved')
+ await user.type(screen.getByRole('textbox',{name:/North/}),'2.500')
+ await user.type(north,'555')
+ const [assign,other]=screen.getAllByRole('button',{name:ar?'تخصيص ائتمان':'Assign credit'})
+ expect(assign).toBeDisabled()
+ await user.click(await screen.findByRole('option',{name:/Mona/}))
+ expect(global.fetch).toHaveBeenCalledWith('/api/customers?search=555&pageSize=10',expect.anything())
+ return {north,assign,other,user}
+}
+
+it('keeps buyer and amount drafts separate between devices',async()=>{
+ const original=global.fetch
+ try{
+  const {north,assign,other,user}=await selectBuyer('en','CUSTOMER_ARCHIVED')
+  expect(screen.getByRole('combobox',{name:/South/})).toHaveValue('')
+  expect(screen.getByRole('textbox',{name:/South/})).toHaveValue('')
+  expect(other).toBeDisabled()
+  await user.clear(north)
+  expect(assign).toBeDisabled()
+ }finally{global.fetch=original}
+})
+
 it.each([
  ['en','CREDIT_LIMIT_EXCEEDED',/exceeds the available credit limit/i],
  ['en','CUSTOMER_ARCHIVED',/Customer unavailable/],
  ['ar','CUSTOMER_ARCHIVED',/العميل غير متاح/],
-] as const)('keeps device drafts separate and localizes %s credit errors (%s)',async(locale,error,message)=>{
- const ar=locale==='ar'
+] as const)('localizes %s credit errors (%s)',async(locale,error,message)=>{
  const original=global.fetch
- const devices=['North','South'].map(label=>({deviceId:label,label,status:'enrolled'}))
- global.fetch=jest.fn().mockResolvedValueOnce({ok:true,json:async()=>[{id:'p',branchId:'b',name:'Register',status:'active'}]})
-   .mockResolvedValueOnce({ok:true,json:async()=>({devices})})
-   .mockResolvedValueOnce({ok:true,json:async()=>({data:[{id:'buyer-id',name:'Mona',phone:'555123'}]})})
-   .mockResolvedValueOnce({ok:true,json:async()=>({revision:1,currency:'KWD',credit:true})})
-   .mockResolvedValueOnce({ok:false,status:409,json:async()=>({error})})
  try{
-  render(<OfflineDeviceSettings tenantId="t" slug="tenant" locale={locale} manageSales={false} manageCredit/>)
-  const user=userEvent.setup()
-  const north=await screen.findByRole('combobox',{name:/North/})
-  await user.type(screen.getByLabelText(ar?'السبب':'Reason'),'Approved')
-  await user.type(screen.getByRole('textbox',{name:/North/}),'2.500')
-  await user.type(north,'555')
-  const [assign,other]=screen.getAllByRole('button',{name:ar?'تخصيص ائتمان':'Assign credit'})
-  expect(assign).toBeDisabled()
-  await user.click(await screen.findByRole('option',{name:/Mona/}))
-  expect(global.fetch).toHaveBeenCalledWith('/api/customers?search=555&pageSize=10',expect.anything())
-  expect(screen.getByRole('combobox',{name:/South/})).toHaveValue('')
-  expect(screen.getByRole('textbox',{name:/South/})).toHaveValue('')
-  expect(other).toBeDisabled()
+  const {north,assign,user}=await selectBuyer(locale,error)
   await user.click(assign)
   expect(await screen.findByText(message)).toBeVisible()
   expect(global.fetch).toHaveBeenCalledWith('/api/pos/offline/devices/North/credit',expect.objectContaining({
     body:expect.stringContaining('"customerId":"buyer-id","amount":"2.500"')}))
   expect(north).toHaveDisplayValue(/Mona/)
-  await user.clear(north)
-  expect(assign).toBeDisabled()
  }finally{global.fetch=original}
 })
 
