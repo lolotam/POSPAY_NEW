@@ -2,8 +2,10 @@
 // Keep fire-and-forget logging off the fixture's single transaction connection.
 jest.mock('@/lib/ai/error-logger',()=>({...jest.requireActual('@/lib/ai/error-logger'),logError:jest.fn()}))
 import {commands,submit} from '@/lib/db/test-support/offline-commands'
-import {freezeBatch,submitPortions,disposition} from '@/lib/pos/offline/queue'
-import {login} from '@/lib/db/test-support/offline-fixture'
+import {canonical,freezeBatch,submitPortions,disposition} from '@/lib/pos/offline/queue'
+import {call,login} from '@/lib/db/test-support/offline-fixture'
+import {POST as report} from '../pos/offline/terminal-reports/route'
+import {POST as verify} from '../pos/offline/reviews/[reviewId]/verify-payment/route'
 it('preserves the first offline kitchen allocation and actor across retries and tenant changes',async()=>{
  const f=await commands()
  try{
@@ -73,7 +75,36 @@ it('reconciles 30 explicit batches from persisted reads after duplicate sends an
  }finally{await f.pg.close()}
 },180000)
 
-it.each([false,true])('verifies frozen handoff history before accepting the next revision (declined payment tail: %s)',async declined=>{
+async function declinePayment(f:Awaited<ReturnType<typeof commands>>,clientOrderId:string,sendId:string){
+ const {tenantId,branchId}=f.scope
+ const now=Date.now()
+ const terminalId='TERM1',businessDate=new Date(now).toISOString().slice(0,10)
+ const tender={method:'card',currency:'KWD',amount:'2.500'} as const
+ const body={terminalId,businessDate,...tender}
+ const payment=f.make(3,{operation:'payment.verify',clientOrderId,dependsOn:[sendId],body})
+ const capture={...body,reference:'00042',approvalShown:false,capturedAt:new Date(now).toISOString()}
+ payment.capture={...capture,signature:f.proof(f.hash(canonical({commandDigest:payment.commandDigest,...capture})))}
+ const pending=await submit(payment)
+ expect([pending.status,await pending.json()]).toEqual([409,expect.objectContaining({reason:'PAYMENT_VERIFICATION_PENDING'})])
+
+ login(f.colleague,tenantId,'manager')
+ const [{id:reviewId}]=(await f.pg.query<{id:string}>(
+   'select id from pos_offline_reviews where tenant_id=$1 and action_id=$2',[tenantId,payment.actionId])).rows
+ const entry={...tender,reference:capture.reference,outcome:'declined'}
+ const result=await call(report,{decisionId:crypto.randomUUID(),branchId,terminalId,businessDate,
+   reportReference:'R1',coverageFrom:new Date(now-60000).toISOString(),coverageTo:new Date(now+60000).toISOString(),
+   completeCoverageConfirmed:true,reviews:[{reviewId,expectedReviewVersion:'1'}],entries:[entry],reason:'Verified terminal report'})
+ expect([result.status,await result.json()]).toEqual([200,expect.objectContaining({matchedDeclined:1})])
+ const [{terminal_report_event_id:reportEventId}]=(await f.pg.query<{terminal_report_event_id:string}>(
+   'select terminal_report_event_id from pos_offline_actions where tenant_id=$1 and id=$2',[tenantId,payment.actionId])).rows
+ const decision=await call(verify,{...entry,decisionId:crypto.randomUUID(),expectedReviewVersion:'2',
+   reportEventId,reason:'Confirmed explicit decline'},{reviewId})
+ expect([decision.status,await decision.json()]).toEqual([200,expect.objectContaining({reviewId,actionId:payment.actionId,outcome:'declined'})])
+ login(f.cashier,tenantId)
+ return {payment,reviewId}
+}
+
+it.each([false,true])('verifies frozen handoff history and settles the next revision (declined payment tail: %s)',async declined=>{
  const f=await commands()
  try{
    const parent=f.make()
@@ -87,18 +118,37 @@ it.each([false,true])('verifies frozen handoff history before accepting the next
      return f.make(n,{operation:'kitchen.handoff',body:{...original.history[1],revision,disposition:state,batchId:batch.batchId},
        clientOrderId:parent.clientOrderId,dependsOn:[dependency]})
    }
+   if(declined){
+     const {tenantId,deviceId}=f.scope
+     const {payment,reviewId}=await declinePayment(f,parent.clientOrderId,send.actionId)
+     const handoff=change(4,3,'handed',payment.actionId)
+     for(let attempt=0;attempt<2;attempt++){
+       const response=await submit(handoff)
+       expect([response.status,await response.json()]).toEqual([409,expect.objectContaining({
+         actionId:handoff.actionId,outcome:'resolved',reason:'PARENT_REJECTED'})])
+     }
+     expect((await f.pg.query(`select offline_handoff,offline_handoff_revision,offline_delivery_required
+       from kitchen_orders where tenant_id=$1 and id=$2`,[tenantId,batch.batchId])).rows)
+       .toEqual([{offline_handoff:'uncertain',offline_handoff_revision:2,offline_delivery_required:true}])
+     // The decline review belongs to the payment. The handoff audit event points back to it.
+     expect((await f.pg.query(`select r.action_id,r.resolved_by,r.resolution,e.action_id as handoff_id
+       from pos_offline_reviews r join pos_offline_action_events e
+         on e.tenant_id=r.tenant_id and e.details->>'parentId'=r.action_id::text
+       where r.tenant_id=$1 and r.id=$2 and r.state='resolved' and e.event_type='parent_rejected'`,
+       [tenantId,reviewId])).rows).toEqual([{action_id:payment.actionId,resolved_by:f.colleague,
+         resolution:'terminal_declined',handoff_id:handoff.actionId}])
+     expect((await f.pg.query(`select id,state from pos_offline_actions
+       where tenant_id=$1 and device_id=$2 and client_order_id=$3 order by device_sequence`,
+       [tenantId,deviceId,parent.clientOrderId])).rows).toEqual([
+       {id:parent.actionId,state:'confirmed'},{id:send.actionId,state:'confirmed'},
+       {id:payment.actionId,state:'resolved'},{id:handoff.actionId,state:'resolved'}])
+     return
+   }
    for(const [cmd,reason] of [[change(3,2,'handed'),'Revision changed'],[change(4,3,'not_handed'),'Manager verification required']] as const){
      const response=await submit(cmd)
      expect([response.status,await response.json()]).toEqual([409,expect.objectContaining({outcome:'conflict',reason})])
    }
-   let accepted=change(5,3,'handed')
-   if(declined){
-     const payment=f.make(5,{operation:'payment.verify',clientOrderId:parent.clientOrderId,dependsOn:[send.actionId],
-       body:{terminalId:'TERM1',businessDate:'2026-01-01',method:'card',currency:'KWD',amount:'2.500'}})
-     expect(await (await submit(payment)).json()).toMatchObject({reason:'PAYMENT_VERIFICATION_PENDING'})
-     await f.pg.query("update pos_offline_actions set state='resolved' where tenant_id=$1 and id=$2",[f.scope.tenantId,payment.actionId])
-     accepted=change(6,3,'handed',payment.actionId)
-   }
+   const accepted=change(5,3,'handed')
    const ok=await submit(accepted)
    expect([ok.status,await ok.json()]).toEqual([200,expect.objectContaining({batchId:batch.batchId,revision:3})])
    expect((await submit(accepted)).status).toBe(200)
@@ -107,7 +157,6 @@ it.each([false,true])('verifies frozen handoff history before accepting the next
 },120000)
 
 import {POST as approve} from '../pos/offline/reviews/[reviewId]/approve/route'
-import {call} from '@/lib/db/test-support/offline-fixture'
 it('approves frozen kitchen work from a confirmed offline parent without substituting the reviewer',async()=>{
  const f=await commands()
  try{

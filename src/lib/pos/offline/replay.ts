@@ -9,12 +9,12 @@ import {cashBody,terminalBody} from '@/lib/validation/schemas/offline-pos'
 import {bindCashGuard,lockCashIdentity} from './cash-guard'
 import {createSaleSchema} from '@/lib/validation/schemas/sales'
 import {saleFingerprint} from './sale-fingerprint'
-import {kitchenOrders,restaurantOrders} from '@/lib/db/schema'
+import {kitchenOrders} from '@/lib/db/schema'
 import {assertUnpaid,lockBill,refuse} from '../restaurant-bill'
 import {submitHeld,kitchenProjection} from '../restaurant-kitchen'
 import {z} from 'zod'
 import {createPublicKey,verify} from 'node:crypto'
-import {and,eq,or,inArray,notInArray,isNull,sql,lt} from 'drizzle-orm'
+import {and,eq,or,inArray,isNull,sql,lt} from 'drizzle-orm'
 import {NextResponse} from 'next/server'
 import {posOfflineActions,posOfflineActionEvents,posOfflineReviews,posOfflineGrants as grants,posOfflineDevices as devices} from '@/lib/db/schema'
 import {AbortWrite,hashRequest,runIdempotentWrite} from '@/lib/idempotency'
@@ -199,30 +199,11 @@ export async function replay(c:Context,command:PreparedCommand,releaseExpired=fa
  const ids=command.dependsOn
  const previous=ids.length?await db.select().from(posOfflineActions).where(and(eq(posOfflineActions.tenantId,tenantId),eq(posOfflineActions.deviceId,d.id),
    eq(posOfflineActions.userId,userId),eq(posOfflineActions.clientOrderId,command.clientOrderId),inArray(posOfflineActions.id,ids))):[]
- let settledPaymentId:string|undefined
- // A declined terminal attempt can be the bill tail without owning this batch.
- // Keep the signed dependency intact and use the confirmed send for its order version.
- if(command.operation==='kitchen.handoff'&&ids.length===1&&previous[0]?.operation==='payment.verify'&&
-    previous[0].branchId===row.branchId&&['resolved','rejected'].includes(previous[0].state)&&previous[0].deviceSequence<row.deviceSequence){
-   const parsed=preparedBody.parse(command)
-   if(parsed.operation==='kitchen.handoff'){
-     const [send]=await db.select().from(posOfflineActions).where(and(
-       eq(posOfflineActions.tenantId,tenantId),eq(posOfflineActions.branchId,row.branchId),
-       eq(posOfflineActions.deviceId,d.id),eq(posOfflineActions.userId,userId),
-       eq(posOfflineActions.clientOrderId,row.clientOrderId),eq(posOfflineActions.kitchenOrderId,parsed.body.batchId),
-       eq(posOfflineActions.operation,'kitchen.send'),eq(posOfflineActions.state,'confirmed'),
-       lt(posOfflineActions.deviceSequence,previous[0].deviceSequence)))
-     if(send){
-       settledPaymentId=previous[0].id
-       previous[0]=send
-     }
-   }
- }
  const terminal=previous.find(p=>p.state==='resolved'&&p.deviceSequence<row.deviceSequence)
  if(terminal)return {row:await resolveDependent(c,row,terminal.id,(terminal.result as {decisionId?:string})?.decisionId),replayed:false}
  if(previous.length!==ids.length||previous.some(p=>p.state!=='confirmed'||p.deviceSequence>=row.deviceSequence))
    return {row:await hold(c,row,'DEPENDENCY','blocked'),replayed:false}
- const parent=ids.length===1?previous[0]:previous.find(p=>p.id===ids.at(-1))
+ const parent=previous.find(p=>p.id===ids.at(-1))
  const version=(parent?.result as {restaurantOrderUpdatedAt?:string})?.restaurantOrderUpdatedAt??(parent?.result as {updatedAt?:string})?.updatedAt??command.baseVersion
  const restaurantOrderId=parent?.restaurantOrderId??command.restaurantOrderId
  const scope=scopeOf(c.session)
@@ -236,7 +217,7 @@ export async function replay(c:Context,command:PreparedCommand,releaseExpired=fa
          const proof=await historical(c,command)
          for(const change of proof.changes)await event(c,row,'price',change)
          if(command.operation==='kitchen.send'||command.operation==='kitchen.handoff'){
-           const result=await kitchenWrite(c,command,row,restaurantOrderId,version,undefined,settledPaymentId)
+           const result=await kitchenWrite(c,command,row,restaurantOrderId,version)
            const action=command.operation==='kitchen.send'&&command.frozen?.disposition==='not_handed'?'created':'updated'
            deferIfCollecting(()=>logAndBroadcast(tenantId,'kitchen-order',action,result.batchId,
              {branchIds:[d.branchId]},{restaurantOrderId:result.id}))
@@ -312,26 +293,7 @@ function frozenEvidence(command:PreparedCommand){
     digest(canonical({original,historyDigest:proof.historyDigest}))!==proof.evidenceDigest)return fail(409,'HANDOFF_CHANGED')
  return proof
 }
-// A settled payment can still occupy the bill guard. Ignore only that exact
-// pointer for this handoff, without releasing the guard for financial writes.
-async function lockHandoffBill(c:Context,row:Row,id:string,version:string,settledPaymentId:string){
- const {db,tenantId}=c
- requireBranchAccess(scopeOf(c.session),row.branchId)
- const [order]=await db.select().from(restaurantOrders).where(and(
-   eq(restaurantOrders.tenantId,tenantId),eq(restaurantOrders.branchId,row.branchId),
-   eq(restaurantOrders.id,id),eq(restaurantOrders.pendingOfflineActionId,settledPaymentId)
- )).for('update')
- if(!order)return lockBill(db,tenantId,scopeOf(c.session),id,version)
- const [pending]=await db.select({id:posOfflineActions.id}).from(posOfflineActions).where(and(
-   eq(posOfflineActions.tenantId,tenantId),eq(posOfflineActions.branchId,row.branchId),
-   eq(posOfflineActions.clientOrderId,row.clientOrderId),inArray(posOfflineActions.operation,['sale.create','payment.verify']),
-   notInArray(posOfflineActions.state,['confirmed','resolved','rejected'])
- )).limit(1)
- if(pending)refuse('PAYMENT_VERIFICATION_PENDING',409)
- if(order.updatedAt.getTime()!==Date.parse(version))refuse('Order has changed',409)
- return order
-}
-export async function kitchenWrite(c:Context,command:PreparedCommand,row:Row,id?:string|null,version?:string,reviewed?:{historicalCashier:string},settledPaymentId?:string){
+export async function kitchenWrite(c:Context,command:PreparedCommand,row:Row,id?:string|null,version?:string,reviewed?:{historicalCashier:string}){
  const {db,tenantId}=c
  const userId=reviewed?.historicalCashier??c.userId
  const {branchId,openingId,posProfileId,warehouseId}=command.scope
@@ -342,9 +304,7 @@ export async function kitchenWrite(c:Context,command:PreparedCommand,row:Row,id?
  if(shift.kind!=='shift'||shift.branchId!==branchId||shift.posProfileId!==posProfileId||shift.warehouseId!==warehouseId)refuse('Register mismatch',409)
  }
  await lockBranchTableBills(db,tenantId,branchId)
- const order=parsed.operation==='kitchen.handoff'&&settledPaymentId
-   ?await lockHandoffBill(c,row,id,version,settledPaymentId)
-   :await lockBill(db,tenantId,scopeOf(c.session),id,version)
+ const order=await lockBill(db,tenantId,scopeOf(c.session),id,version)
  if(order.branchId!==branchId||(order.clientOrderId??order.id)!==command.clientOrderId)refuse('Order conflict',409)
  if(parsed.operation==='kitchen.handoff'){
    const change=parsed.body
