@@ -50,7 +50,7 @@ export async function POST(request: NextRequest) {
       const permError = requirePermission(session, 'manageSettings')
       if (permError) return { _response: permError }
 
-      const quotaError = await requireQuota(session.user.tenantId, 'standard')
+      const quotaError = await requireQuota(session.user.tenantId, 'standard', undefined, db)
       if (quotaError) return { _response: quotaError }
 
       // If setting as default, clear existing default

@@ -106,7 +106,7 @@ export async function POST(
 
           // K6: the quota is a mutable row, so it is read after the reservation: a
           // committed redemption replays even when the quota ran out meanwhile.
-          const quotaError = await requireQuota(session.user.tenantId, 'essential')
+          const quotaError = await requireQuota(session.user.tenantId, 'essential', undefined, db)
           if (quotaError) return quotaError
 
           // K6: the accounting configuration is read through the tenant handle, after

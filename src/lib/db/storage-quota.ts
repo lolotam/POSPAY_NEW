@@ -130,7 +130,7 @@ export async function checkCanWrite(
  * **Usage Pattern A** — Inside `withAuthTenant` callback (wrap in `{ error: ... }`):
  * ```ts
  * const result = await withAuthTenant(async (session, db) => {
- *   const quotaError = await requireQuota(session.user.tenantId, 'standard')
+ *   const quotaError = await requireQuota(session.user.tenantId, 'standard', undefined, db)
  *   if (quotaError) return { error: quotaError }
  *   // ...
  * })

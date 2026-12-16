@@ -91,7 +91,7 @@ export async function POST(request: NextRequest) {
       const document = await documentBranches(db, documentType, documentId)
       assertDocumentInScope(scopeOf(session), document)
 
-      const quotaError = await requireQuota(session.user.tenantId, 'standard')
+      const quotaError = await requireQuota(session.user.tenantId, 'standard', undefined, db)
       if (quotaError) return { error: quotaError }
 
       const [comment] = await db

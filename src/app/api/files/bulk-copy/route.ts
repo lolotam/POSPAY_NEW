@@ -32,7 +32,7 @@ export async function POST(request: NextRequest) {
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
 
-      const quotaError = await requireQuota(session.user.tenantId, 'standard')
+      const quotaError = await requireQuota(session.user.tenantId, 'standard', undefined, db)
       if (quotaError) return quotaError
 
       const parsed = await validateBody(request, bulkCopySchema)
