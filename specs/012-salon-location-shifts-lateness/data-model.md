@@ -83,7 +83,7 @@ CHECK exactly one variant including nullability of every member and the closed k
 
 ## Retention and permanent deletion
 
-Normal deactivation preserves history. Both `cascadeDeleteTenant` in `src/lib/billing/delete-tenant.ts` and account DELETE in `src/app/api/account/companies/route.ts` must run the feature cleanup with the verified tenant context inside their existing transaction, before removing memberships, users or branches. Preserve billing safeguards, storage handling, rollback and unrelated tenants.
+Normal deactivation preserves history. Both deletion paths clean up attendance with the verified tenant context inside their existing transaction before removing users or branches. In `src/lib/billing/delete-tenant.ts`, `cascadeDeleteTenant` cleans up attendance before memberships. In `src/app/api/account/companies/route.ts`, account DELETE removes `account_tenants` and `subscriptions` first, sets the tenant context, restores normal triggers for `deleteAttendance`, then resumes the legacy sweep in replica mode. Preserve billing safeguards, storage handling, rollback and unrelated tenants.
 
 The account path currently sets `session_replication_role = 'replica'` for generic cleanup. Run this station's ordered block with normal triggers enabled after existing authorisation and locks and before that generic sweep, restoring the enclosing mode for legacy work. Explicitly clean dependencies even in the replica-path regression fixture. Do not assume cascades, disable constraints for the feature or rewrite unrelated deletion policy. Exercise normal-trigger deletion, rollback and both actual entry points with another tenant present.
 

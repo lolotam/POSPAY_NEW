@@ -1,5 +1,6 @@
 /** @jest-environment node */
 import { fixture, request } from '@/lib/attendance/test-support/routes'
+import { mayChangePastRole } from '@/lib/attendance/past-grants'
 import { authWithCompany } from '@/lib/auth'
 import { withTenantTransaction } from '@/lib/db/tenant-context'
 import { requireFreshPermission } from '../require-fresh-permission'
@@ -76,6 +77,43 @@ test('an owner cannot update or delete another tenant’s custom role by ID', as
   expect(await original()).toEqual(before)
   expect((await deleteRole(request('DELETE'), target)).status).toBe(404)
   expect(await original()).toEqual(before)
+})
+
+test.each([true, false])('an unrelated permission edit can retain correctPastAttendance=%s', async enabled => {
+  const { a, pg } = fixture
+  const manager = await a.person('manager', 'company')
+  const login = (id: string) => jest.mocked(authWithCompany).mockResolvedValue({
+    user: { ...a.session(id).user, role: 'owner' },
+  } as Awaited<ReturnType<typeof authWithCompany>>)
+  const update = (overrides: Record<string, boolean>) => PUT(request('PUT', { role: 'cashier', overrides }))
+  login(a.owner)
+  expect((await update({ [permission]: enabled }))?.status).toBe(200)
+  login(manager)
+  expect((await update({ [permission]: enabled, viewReports: true }))?.status).toBe(200)
+  expect((await update({ [permission]: !enabled }))?.status).toBe(403)
+  expect((await update({ viewReports: true }))?.status).toBe(403)
+  expect((await pg.query(`SELECT permission_key, is_granted FROM role_permission_overrides
+    WHERE tenant_id=$1 AND role='cashier' ORDER BY permission_key`, [a.tenantId])).rows).toEqual([
+    { permission_key: permission, is_granted: enabled }, { permission_key: 'viewReports', is_granted: true },
+  ])
+  login(a.owner)
+  expect((await update({}))?.status).toBe(200)
+})
+
+test('custom roles retain overrides on metadata edits and recheck changed inheritance', async () => {
+  const { b, pg } = fixture
+  const session = b.session(await b.person('manager', 'company'))
+  const { rows: [role] } = await pg.query<{ id: string }>(`INSERT INTO custom_roles(tenant_id,name,slug,base_role)
+    VALUES ($1,'Clerk','clerk','cashier') RETURNING id`, [b.tenantId])
+  await pg.query(`INSERT INTO role_permission_overrides(tenant_id,role,custom_role_id,permission_key,is_granted)
+    VALUES ($1,'manager',null,$3,true), ($1,null,$2,$3,false)`, [b.tenantId, role.id, permission])
+  await withTenantTransaction(session, async tx => {
+    const edit = { id: role.id, previous: 'cashier', base: 'manager' }
+    expect(await mayChangePastRole(tx, session, edit)).toBe(true)
+    expect(await mayChangePastRole(tx, session, edit, { [permission]: false, viewReports: true })).toBe(true)
+    expect(await mayChangePastRole(tx, session, edit, { viewReports: true })).toBe(false)
+    expect(await mayChangePastRole(tx, session, { base: 'manager', creating: true })).toBe(false)
+  })
 })
 
 test('personal grants cannot reactivate an account with revoked membership', async () => {

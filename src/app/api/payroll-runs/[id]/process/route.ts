@@ -1,4 +1,4 @@
-import { lockPayrollPeriods, payrollRunProtected } from '@/lib/attendance/period-protection'
+import { lockPayrollPeriods } from '@/lib/attendance/period-protection'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
@@ -59,10 +59,6 @@ export async function POST(
       const slips = await db.query.salarySlips.findMany({
         where: and(eq(salarySlips.tenantId, session.user.tenantId), eq(salarySlips.payrollRunId, id)),
       })
-
-      if (await payrollRunProtected(db, session.user.tenantId, run, slips.map(slip => slip.userId))) {
-        return NextResponse.json({ error: 'Period protected', code: 'PERIOD_PROTECTED' }, { status: 409 })
-      }
 
       let submittedCount = 0
       for (const slip of slips) {

@@ -1,4 +1,4 @@
-import { lockPayrollPeriods, payrollRunProtected } from '@/lib/attendance/period-protection'
+import { lockPayrollPeriods } from '@/lib/attendance/period-protection'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
@@ -132,11 +132,6 @@ export async function POST(request: NextRequest) {
         eligibleProfiles = profiles.filter((p) =>
           p.department && departments.includes(p.department)
         )
-      }
-
-      if (await payrollRunProtected(db, session.user.tenantId, { payrollMonth, payrollYear },
-        eligibleProfiles.map(profile => profile.userId))) {
-        return NextResponse.json({ error: 'Period protected', code: 'PERIOD_PROTECTED' }, { status: 409 })
       }
 
       // Compute and validate every slip and component before any insert so a storage

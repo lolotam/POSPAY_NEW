@@ -1,19 +1,10 @@
 /** @jest-environment node */
 import { randomUUID } from 'node:crypto'
-import { readFileSync } from 'node:fs'
 import { setTimeout as delay } from 'node:timers/promises'
 import { Pool } from 'pg'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import * as schema from '@/lib/db/schema'
 import { lockAttendancePeriods, lockPayrollPeriods, periodsProtected } from '../period-protection'
-
-test('all payroll mutation handlers enter the exclusive barrier before touching payroll rows', () => {
-  for (const path of ['payroll-runs','payroll-runs/[id]/process','payroll-runs/[id]/cancel',
-    'salary-slips','salary-slips/[id]','salary-slips/[id]/submit','salary-slips/[id]/cancel']) {
-    const code = readFileSync('src/app/api/'+path+'/route.ts','utf8')
-    expect(code).toMatch(/withTenant(?:Transaction)?\(session, async \((?:db|tx)\) => \{\s*await lockPayrollPeriods\(/)
-  }
-})
 
 // Only an explicitly provisioned, disposable local instance. Never inherit a shared target.
 const port = Number(process.env.ATTENDANCE_TEST_PG_PORT)

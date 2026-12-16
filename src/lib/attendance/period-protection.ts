@@ -14,33 +14,6 @@ export async function lockPayrollPeriods(tx: TenantDb, tenantId: string) {
   await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${'attendance-payroll:' + tenantId}, 0))`)
 }
 
-// Call under the exclusive barrier, in a fresh statement after any wait.
-// A formal reversal may release its own run and unpaid submissions only.
-// Payment evidence and independent closures still protect the affected people.
-export async function payrollRunProtected(tx: TenantDb, tenantId: string,
-  period: { payrollYear: number; payrollMonth: number }, users: readonly string[], reversingId?: string) {
-  const { payrollYear: year, payrollMonth: month } = period
-  if (month < 1 || month > 12 || year < 1 || year > 9999) return true
-  const start = sql`make_date(${year}, ${month}, 1)`
-  const result = await tx.execute<{ blocked: boolean }>(sql`
-    SELECT EXISTS (
-      SELECT 1 FROM payroll_runs r
-      WHERE r.tenant_id = ${tenantId} AND r.status IN ('processing', 'completed')
-        AND r.id IS DISTINCT FROM ${reversingId ?? null}::uuid
-        AND ((r.payroll_year = ${year} AND r.payroll_month = ${month})
-          OR r.payroll_month NOT BETWEEN 1 AND 12 OR r.payroll_year NOT BETWEEN 1 AND 9999)
-    ) OR EXISTS (
-      SELECT 1 FROM salary_slips s
-      WHERE s.tenant_id = ${tenantId} AND s.user_id = ANY(${sql.param(users)}::uuid[])
-        AND ((s.start_date < ${start} + interval '1 month' AND s.end_date >= ${start})
-          OR (s.payroll_year = ${year} AND s.payroll_month = ${month}) OR s.start_date > s.end_date)
-        AND (s.paid_at IS NOT NULL OR s.start_date > s.end_date
-          OR (s.status = 'submitted' AND (${reversingId ?? null}::uuid IS NULL
-            OR s.payroll_run_id IS DISTINCT FROM ${reversingId ?? null}::uuid)))
-    ) AS blocked`)
-  return result.rows[0]?.blocked !== false
-}
-
 const date = z.iso.date()
 
 export async function periodsProtected(tx: TenantDb, tenantId: string, userId: string, ranges: readonly Period[]) {

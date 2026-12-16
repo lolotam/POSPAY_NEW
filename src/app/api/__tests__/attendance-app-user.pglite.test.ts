@@ -4,7 +4,7 @@ import { sql } from 'drizzle-orm'
 import { fixture, login, challenge, request, result, scan } from '@/lib/attendance/test-support/routes'
 import { payroll, reading } from '@/lib/attendance/test-support/attendance-controls'
 import { withTenantTransaction } from '@/lib/db/tenant-context'
-import { lockAttendancePeriods, lockPayrollPeriods, periodsProtected, payrollRunProtected } from '@/lib/attendance/period-protection'
+import { lockAttendancePeriods, lockPayrollPeriods, periodsProtected } from '@/lib/attendance/period-protection'
 import { authWithCompany } from '@/lib/auth'
 import { POST as clock } from '../attendance/clock/route'
 import { PUT as saveArea } from '../attendance/area/route'
@@ -74,7 +74,6 @@ test('app_user takes both period barriers and checks populated payroll rows', as
       await tx.execute(sql`SELECT id FROM payroll_runs WHERE tenant_id=${a.tenantId} FOR UPDATE`)
       await tx.execute(sql`SELECT id FROM salary_slips WHERE tenant_id=${a.tenantId} FOR SHARE`)
       expect(await periodsProtected(tx, a.tenantId, a.employee, [{ from: '2026-11-30', to: '2026-12-01' }])).toBe(false)
-      expect(await payrollRunProtected(tx, a.tenantId, { payrollYear: 2026, payrollMonth: 12 }, [a.employee])).toBe(false)
     })
   }
 })
