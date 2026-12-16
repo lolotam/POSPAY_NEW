@@ -54,10 +54,10 @@ test('four dates project one, pending reserves dates only, withdrawal replays un
   expect((await pg.query('select * from leave_movements')).rows).toHaveLength(0)
   expect((await pg.query('select * from leave_events')).rows).toHaveLength(2)
 })
-test('stale preview, seven-day boundary, transfer and filtered company protection', async () => {
+test('stale preview, seven-day boundary, transfer and employee-only protection after the slip end date', async () => {
   const { a, pg } = f
   login(f)
-  const type = await opening(f)
+  const type = await opening(f, a.employee, 2026, 7)
   const input = intent(f, type, '2026-12-06')
   const stale = await reviewed(input)
   await f.setTime('2026-12-14T00:00:00Z')
@@ -70,6 +70,10 @@ test('stale preview, seven-day boundary, transfer and filtered company protectio
   const late = await reviewed(intent(f, type, '2026-12-26', '2026-12-31'))
   await protect(f)
   await refused(await POST(request(late)), 409, 'PERIOD_PROTECTED')
+  const excluded = a.member.id
+  const other = await opening(f, excluded, 2026, 6)
+  await pending(f, intent(f, other, '2026-12-26', '2026-12-31'), excluded)
+  login(f)
   await transfer(f, a.employee, a.second)
   await refused(await withdraw(request({ expectedVersion: 1 }), path(id)), 404)
   expect((await pg.query('select day from leave_dates where active and request_id=$1', [id])).rows).toHaveLength(1)

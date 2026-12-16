@@ -58,7 +58,7 @@
     "error": "Could not load leave. Refresh and try again.",
     "lost": "Response unconfirmed. Check the refreshed status, then retry the same request.",
     "retry": "Retry same request",
-    "periodProtected": "Payroll processing protects the entire company month, including future dates. Contact payroll.",
+    "periodProtected": "This employee has a slip in a processing or completed payroll run. The whole month is protected, including future dates. Contact payroll.",
     "loading": "Loading…",
     "busy": "Please wait…"
   },

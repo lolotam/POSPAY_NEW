@@ -20,14 +20,18 @@ function run<T>(id:string, work:(tx:TenantDb)=>Promise<T>, company = f.a){
     return work(tx)
   })
 }
-import { payroll } from '@/lib/attendance/test-support/attendance-controls'
+import { protect } from '../test-support/routes'
+import { periodsProtected } from '@/lib/attendance/period-protection'
 import { prepareDatedChange, startLeaveChange, finishLeaveLocks, protectedChange, affectedRanges } from '../access'
 import { factsQuery, previewSchema, submissionSchema } from '@/lib/validation/schemas/leave'
 
 test('real barrier precedes ordered users then resources, no settings, protected days off and overnight endpoints',async()=>{
   const {a,pg}=f
-  await payroll(pg,a)
-  await pg.query("update payroll_runs set status='processing' where tenant_id=$1",[a.tenantId])
+  await protect(f, 11)
+  await pg.query(`insert into salary_slips (tenant_id,user_id,employee_profile_id,slip_no,employee_name,payroll_year,
+    payroll_month,start_date,end_date,base_salary,status,paid_at)
+    select tenant_id,user_id,id,'S','Test',2026,11,'2026-11-01','2026-11-30',0,'submitted',now()
+    from employee_profiles where tenant_id=$1 and user_id=$2`, [a.tenantId,a.member.id])
   const day={from:'2026-11-30',to:'2026-11-30'}
   const ranges=affectedRanges([day],[{workingDate:'2026-10-31',endDate:'2026-11-01'}],['2026-12-02'])
   expect(ranges).toEqual([day,{from:'2026-10-31',to:'2026-11-01'},{from:'2026-12-02',to:'2026-12-02'}])
@@ -35,8 +39,12 @@ test('real barrier precedes ordered users then resources, no settings, protected
   await run(a.owner,async tx=>{
     expect(await startLeaveChange(tx,a.tenantId,[a.owner,a.employee,a.owner],true)).toBe(true)
     await finishLeaveLocks(tx,a.tenantId,{grantUsers:[a.employee],allowances:[{userId:a.employee,typeId:a.owner,year:2026}]})
+    expect(await periodsProtected(tx,a.tenantId,a.member.id,[day])).toBe(true)
+    expect(await periodsProtected(tx,a.tenantId,a.colleague,[day])).toBe(true)
     for(const op of ['submit','approve','cancel','overtime'] as const){
       expect(await protectedChange(tx,a.tenantId,a.employee,op,[day])).toBe(true)
+      expect(await protectedChange(tx,a.tenantId,a.member.id,op,[day])).toBe(false)
+      expect(await protectedChange(tx,a.tenantId,a.colleague,op,[day])).toBe(false)
       expect(await protectedChange(tx,a.tenantId,a.employee,op,[ranges[1]])).toBe(true)
       expect(await protectedChange(tx,a.tenantId,a.employee,op,[])).toBe(true)
     }
@@ -85,4 +93,19 @@ test('users, intent, live attendance and resource locks run in order before post
   },'approve'))).rejects.toThrow('PERIOD_PROTECTED')
   expect(steps).toEqual(['intent','facts','recheck'])
   expect((await f.pg.query('select key from idempotency_keys where key=$1',[key])).rows).toEqual([])
+})
+
+test('only linked slips in processing or completed run months protect the employee', async () => {
+  const { a, pg } = f
+  const payrollId = await protect(f, 1, 2027, [a.colleague])
+  const dates = [{ from: '2026-12-31', to: '2027-01-31' }]
+  for (const status of ['draft', 'processing', 'completed', 'failed', 'cancelled']) {
+    await pg.query('update payroll_runs set status=$1 where id=$2', [status, payrollId])
+    await run(a.owner, async tx => {
+      await startLeaveChange(tx, a.tenantId, [a.owner, a.colleague, a.employee], true)
+      expect(await protectedChange(tx, a.tenantId, a.colleague, 'overtime', dates))
+        .toBe(status === 'processing' || status === 'completed')
+      expect(await protectedChange(tx, a.tenantId, a.employee, 'overtime', dates)).toBe(false)
+    })
+  }
 })

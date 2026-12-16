@@ -51,11 +51,11 @@ test.each([null, 0, 1])('cannot submit against %s days', async available => {
   expect(screen.queryByRole('button', { name: 'Submit request' })).toBeNull()
 })
 
-test('Arabic preview explains company-wide payroll protection', async () => {
+test('Arabic preview explains payroll protection for the employee', async () => {
   global.fetch = jest.fn(async url => String(url).endsWith('/preview') ?
     reply({ code: 'PERIOD_PROTECTED' }, 409) : reply({ ...list, balances: [] }))
   mount(<MyLeave />, 'ar')
   await screen.findByRole('button', { name: /Annual/ })
   await click('معاينة')
-  expect(await screen.findByRole('alert')).toHaveTextContent('معالجة الرواتب تحمي الشهر بالكامل لكل موظفي الشركة')
+  expect(await screen.findByRole('alert')).toHaveTextContent('الشهر بالكامل محمي لهذا الموظف')
 })

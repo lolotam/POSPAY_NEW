@@ -50,6 +50,8 @@ const GUARD_MODULE = '@/components/pospay/CompanyScopeGuard'
  * the tests below fail when one is named.
  */
 const C_ROUTES_WITHOUT_A_COMPANY_ONLY_SCREEN: readonly string[] = [
+  // API-only until the company HR catalogue screen ships in T043.
+  'src/app/api/leave/types/[id]/retire/route.ts',
   'src/app/api/accounting/payment-entries/unallocated-payments/route.ts',
   'src/app/api/accounting/payment-reconciliation/unreconcile/route.ts',
   'src/app/api/activity-logs/route.ts',

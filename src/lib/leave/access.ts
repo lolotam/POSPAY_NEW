@@ -4,7 +4,7 @@ import { failure, leaveWrite, type LeaveAudit } from './http'
 import { and, eq, inArray, sql } from 'drizzle-orm'
 import { eligibleEmployee, resolveActor } from '@/lib/attendance/access'
 import { eligibleBranches } from '@/lib/attendance/history'
-import { lockAttendancePeriods, periodsProtected } from '@/lib/attendance/period-protection'
+import { lockAttendancePeriods, employeePeriodsProtected } from '@/lib/attendance/period-protection'
 import { readAttendanceFacts } from '@/lib/attendance/results'
 import { freshBalanceAuthority, requireFreshPermission } from '@/lib/auth/require-fresh-permission'
 import { loadBranchScope } from '@/lib/branches/scope'
@@ -144,7 +144,7 @@ type Operation = 'submit' | 'approve' | 'cancel' | 'overtime' | 'withdraw' | 're
 export async function protectedChange(tx: TenantDb, tenantId: string, userId: string, op: Operation, ranges: Range[]) {
   if (op === 'withdraw' || op === 'reject') return false
   try {
-    return await periodsProtected(tx, tenantId, userId, ranges)
+    return await employeePeriodsProtected(tx, tenantId, userId, ranges)
   } catch {
     // Abort the transaction. A failed read cannot establish an open period.
     throw new Error('PERIOD_PROTECTED')

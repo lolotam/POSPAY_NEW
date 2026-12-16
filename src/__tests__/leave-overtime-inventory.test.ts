@@ -44,3 +44,12 @@ test.each([
   expect(HANDLER_DISPOSITIONS[file + '#' + method]).toMatchObject({ d })
   expect(readFileSync(file, 'utf8')).toMatch(/@\/lib\/leave\/(requests|decisions)/)
 })
+
+test('overtime decisions bind the occurrence branch and retirement requires company scope', () => {
+  const decision = 'src/app/api/leave/overtime/[occurrenceId]/decision/route.ts'
+  const retirement = 'src/app/api/leave/types/[id]/retire/route.ts'
+  expect(HANDLER_DISPOSITIONS[decision + '#POST']).toMatchObject({ d: 'B' })
+  expect(HANDLER_DISPOSITIONS[retirement + '#POST']).toMatchObject({ d: 'C' })
+  expect(readFileSync(decision, 'utf8')).toContain('decideOvertime(tx, session, scopeOf(session)')
+  expect(readFileSync(retirement, 'utf8')).toContain('requireCompanyScreen(scopeOf(session))')
+})

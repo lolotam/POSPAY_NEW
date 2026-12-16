@@ -54,6 +54,25 @@ export async function periodsProtected(tx: TenantDb, tenantId: string, userId: s
   return result.rows[0]?.blocked !== false
 }
 
+// Station 4.9 uses actual run membership. A slip covers the run month even
+// when its paid dates stop early. Attendance writers retain periodsProtected.
+export async function employeePeriodsProtected(tx: TenantDb, tenantId: string, userId: string, ranges: readonly Period[]) {
+  if (!ranges.length || ranges.some(({ from, to }) =>
+    !date.safeParse(from).success || !date.safeParse(to).success || from > to)) return true
+  const result = await tx.execute<{ blocked: boolean }>(sql`
+    SELECT EXISTS (
+      SELECT 1 FROM salary_slips s
+      JOIN payroll_runs r ON r.tenant_id = s.tenant_id AND r.id = s.payroll_run_id
+      JOIN jsonb_to_recordset(${JSON.stringify(ranges)}::jsonb) AS p("from" date, "to" date)
+        ON r.payroll_year * 100 + r.payroll_month BETWEEN
+          extract(year from p."from") * 100 + extract(month from p."from")
+          AND extract(year from p."to") * 100 + extract(month from p."to")
+      WHERE s.tenant_id = ${tenantId} AND s.user_id = ${userId}
+        AND r.tenant_id = ${tenantId} AND r.status IN ('processing', 'completed')
+    ) AS blocked`)
+  return result.rows[0]?.blocked !== false
+}
+
 export async function manualPeriodProtected(tx: TenantDb, tenantId: string, userId: string, branchId: string,
   start: Date, end: Date, startDay: string, endDay: string) {
   // Retain both original calendar dates even when the branch changed zone.

@@ -342,6 +342,7 @@ export const BRANCH_CHILD_TABLES: readonly string[] = [
 export const SCOPE_AWARE_LIBRARIES: readonly string[] = [
   '@/lib/leave/access',
   '@/lib/leave/decisions',
+  '@/lib/leave/overtime',
   '@/lib/leave/requests',
   '@/lib/attendance/area',
   '@/lib/attendance/past-correction',
@@ -446,6 +447,8 @@ export const HANDLER_DISPOSITIONS: Readonly<Record<string, HandlerDisposition>> 
   'src/app/api/my/leave/preview/route.ts#POST': { d: 'F' },
   'src/app/api/my/leave/[id]/withdraw/route.ts#POST': { d: 'B' },
   'src/app/api/my/leave/balances/route.ts#GET': { d: 'F' },
+  'src/app/api/leave/overtime/[occurrenceId]/decision/route.ts#POST': { d: 'B' },
+  'src/app/api/leave/types/[id]/retire/route.ts#POST': { d: 'C' },
   'src/app/api/leave/requests/route.ts#GET': { d: 'F' },
   'src/app/api/leave/requests/[id]/route.ts#GET': { d: 'F' },
   'src/app/api/leave/requests/[id]/decision/route.ts#POST': { d: 'B' },

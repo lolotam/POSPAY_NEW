@@ -43,3 +43,14 @@ export const decisionSchema = z.discriminatedUnion('action',[
 ])
 export type Decision = z.infer<typeof decisionSchema>
 export type QueueQuery = z.infer<typeof queueQuery>
+
+export const retirementSchema = z.strictObject({})
+const source = { sourceRevision: z.string().regex(/^ot:v1:[0-9a-f]{64}$/) }
+const replacement = { supersedesId: id, replacementReason: reason }
+const approve = z.strictObject({ ...source, action: z.literal('approve') })
+const partial = z.strictObject({ ...source, action: z.literal('partial'), minutes: z.int().positive(), reason })
+const reject = z.strictObject({ ...source, action: z.literal('reject'), reason })
+export const overtimeSchema = z.union([
+  approve, partial, reject, approve.extend(replacement), partial.extend(replacement), reject.extend(replacement),
+])
+export type OvertimeDecision = z.infer<typeof overtimeSchema>

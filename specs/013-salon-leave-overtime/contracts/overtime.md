@@ -20,7 +20,7 @@ proposedMinutes = floor(max(0, workedUs - scheduledUs) / 60000000)
 
 Zero creates no task. Return working date, scheduled, worked, gap and proposed quantities, source references, correction marker, `sourceRevision`, status and approved quantity separately. Format hours and minutes for display. Only current approved quantities feed [period facts](period-facts.md).
 
-Q5 (PENDING OWNER) treats no-shift review as informational. Direct authorised staff to 4.8 past correction only where allowed. A corrected visit alone cannot create a shift. Require a real qualifying occurrence before recomputing. No override of roster or correction guards.
+Q5 makes no-shift review informational. A 4.8 past correction records visit evidence. When an authorised manager publishes the retroactive shift in 4.8, recompute `sourceRevision`, refuse the old revision and allow a new decision on eligible positive overtime. No override of roster or correction guards.
 
 ## Source revision
 
@@ -36,10 +36,10 @@ After every wait recompute both the digest and current eligibility. Pending leav
 | `partial` | `minutes` integer from 1 through proposed − 1, trimmed required `reason` | 12 approved, 8 unapproved. |
 | `reject` | Required trimmed `reason`, no minutes | 0 approved. |
 
-Reasons use 1–500 Unicode code points. Reject fractions, negative, zero or excess approval and changed totals. At full amount use `approve`. Follow [atomic transition order](../data-model.md#atomic-transition-order), including `lockAttendancePeriods` before user locks and `periodsProtected` on the full affected range after waits. Recompute `sourceRevision` from the current result `revision` and approved and cancelled events only. Require different approver and employee, fresh `approveLeaveOvertime` and branch, current positive evidence and open period. Return 409 `SOURCE_CHANGED`, `ALREADY_DECIDED` or `PERIOD_PROTECTED` on stale or conflicting action.
+Reasons use 1–500 Unicode code points. Reject fractions, negative, zero or excess approval and changed totals. At full amount use `approve`. Follow [atomic transition order](../data-model.md#atomic-transition-order), including `lockAttendancePeriods` before user locks and `employeePeriodsProtected` on the full affected range after waits. Even late in the month, only employees with slips linked to processing or completed runs for an affected month are blocked (Q3). Recompute `sourceRevision` from the current result `revision` and approved and cancelled events only. Require different approver and employee, fresh `approveLeaveOvertime` and branch, current positive evidence and open period. Return 409 `SOURCE_CHANGED`, `ALREADY_DECIDED` or `PERIOD_PROTECTED` on stale or conflicting action.
 
 Insert immutable decision and transactional audit. A competing correction invalidates the old contribution immediately on commit through revision mismatch, even at equal minutes. A rolled-back correction changes nothing. Reject an old decision on reread. Recompute a new pending proposal only if still eligible. No automatic reinstatement after cancellation.
 
-## Correction (Q6, PENDING OWNER)
+## Correction (Q6)
 
 Use the same decision route with a distinct replacement intent `leave.overtime.replace.v1`. Require `supersedesId`, a trimmed 1–500 character `replacementReason` and the same action-specific fields above, including `reason` for partial or reject. To reverse an approval record a superseding rejection. Require fresh non-self approval authority, open period, matching evidence and the current tip under lock. A stale predecessor returns 409 `ALREADY_DECIDED`. Append exactly one successor, audit and receipt. Preserve earlier decisions. Only the tip counts and its ID changes the period revision.

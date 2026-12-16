@@ -57,6 +57,6 @@ test('both removed and newly added overnight bindings protect the end month', as
   expect((await publish(request({ ...body, previewRevision: plan.previewRevision }))).status).toBe(200)
   const added = await pending(f, intent(f, await opening(f, a.member.id), day), a.member.id)
   await publishNight(f, day, a.member.id)
-  await protect(f, 1, 2027)
+  await protect(f, 1, 2027, [a.employee, a.member.id])
   for (const id of [old, added]) await refused(await decide(id), 409, 'PERIOD_PROTECTED')
 })

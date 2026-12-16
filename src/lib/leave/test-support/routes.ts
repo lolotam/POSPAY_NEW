@@ -36,9 +36,20 @@ export async function pending(f: LeaveFixture, input: ReturnType<typeof intent>,
   expect(result.status).toBe(200)
   return (await result.json()).id as string
 }
-export async function protect(f: LeaveFixture, month = 12, year = 2026) {
-  await f.pg.query(`insert into payroll_runs(tenant_id,run_no,payroll_year,payroll_month,status,departments,processed_at)
-    values ($1,$2,$3,$4,'processing','["elsewhere"]','2026-12-25')`, [f.a.tenantId, randomUUID(), year, month])
+export async function protect(f: LeaveFixture, month = 12, year = 2026, users = [f.a.employee]) {
+  const { pg, a } = f
+  const run = randomUUID()
+  await pg.query(`insert into payroll_runs(tenant_id,id,run_no,payroll_year,payroll_month,status,departments,processed_at)
+    values ($1,$2,$3,$4,$5,'processing','["selected"]','2026-12-25')`, [a.tenantId, run, randomUUID(), year, month])
+  for (const user of users) {
+    const result = await pg.query(`insert into salary_slips(tenant_id,user_id,employee_profile_id,slip_no,employee_name,
+      payroll_run_id,payroll_year,payroll_month,start_date,end_date,base_salary)
+      select tenant_id,user_id,id,$3,'Test',$4,$5,$6,make_date($5,$6,1),make_date($5,$6,25),0
+      from employee_profiles where tenant_id=$1 and user_id=$2 returning user_id`,
+    [a.tenantId, user, randomUUID(), run, year, month])
+    expect(result.rows).toEqual([{ user_id: user }])
+  }
+  return run
 }
 export async function transfer(f: LeaveFixture, user: string, branch: string) {
   await f.pg.query('update user_scopes set branch_id=$3 where tenant_id=$1 and user_id=$2', [f.a.tenantId, user, branch])

@@ -6,7 +6,7 @@ Use [shared HTTP rules](leave.md#shared-http-rules). Require active verified ide
 |---|---|---|
 | GET /api/leave/types | Company HR, `cursor?` | Type ID, entered name, paid and retired flags. Employee selections come from My Leave. |
 | POST /api/leave/types | C, `leave.type.v1`, `name,paid` | New type ID and classification. Require nonblank trimmed name unique within the company, case-sensitive including retired names and a boolean. |
-| POST /api/leave/types/[id]/retire | C, `leave.type.retire.v1`, scoped type ID, empty body | Set `retired` once under lock, audit and return ID and flag. Reject a second distinct change as stale. |
+| POST /api/leave/types/[id]/retire | C, `leave.type.retire.v1`, scoped type ID, empty body or `{}` | Set `retired` once under lock, audit and return ID and flag. Reject a second distinct change as stale. |
 | GET /api/leave/allowances | Company HR, `userId,typeId,year,cursor?` | Opening, signed movements in recording order, derived availability and revision or unset. |
 | GET /api/my/leave/balances | Authenticated employee, `year,typeId?,cursor?` | Own year and type summary, pending units, authorised history. Keep inaccessible branch details private. |
 | POST /api/leave/allowances | C, `leave.allowance.v1`, `userId,typeId,year,openingDays` | One opening per employee/type/year across the company, including carryover. Return ID, revision and available days. |
@@ -16,7 +16,7 @@ Use [shared HTTP rules](leave.md#shared-http-rules). Require active verified ide
 
 A nonnegative integer opening is deliberate. Zero is distinct from unset. An adjustment requires a nonzero signed whole number and a trimmed reason (1–500 code points). Never expose another branch's movement text or dates through a decision queue. Provide just the applicable company quantity. Every paid or unpaid type needs its own HR-entered annual opening, including carryover. No branch dimension. Missing and exhausted balances both prevent requests. No salary-based defaults, borrowing or automatic annual grants.
 
-Q6 (PENDING OWNER) uses retirement for corrections. Exclude retired types from new selections, previews, submissions and openings. Preserve pending decisions, cancellation credits, adjustments and history under original definitions. Create a replacement with a distinct name. Recheck retirement under lock before new use.
+Q6 requires retirement for corrections. Never delete a type. Exclude retired types from new selections, previews, submissions and openings. Preserve pending decisions, cancellation credits, adjustments and history under original definitions. Create a replacement with a distinct name. Recheck retirement under lock before new use.
 
 Use the [shared subject and advisory allowance locks](../data-model.md#atomic-transition-order), check expected revision, aggregate exactly once. Refuse a duplicate opening, missing balance for an adjustment, stale revision or negative remainder with 409 and leave history unchanged. Debit and credit are internal [decision](leave.md) effects only. Show pending separately from the selected projection. A transfer does not change the balance key.
 

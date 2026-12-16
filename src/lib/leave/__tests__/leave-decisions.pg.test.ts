@@ -131,7 +131,7 @@ test.each(cases)('%s (remove %s)', async (mode, guard) => {
         if (scoped) await tx.insert(s.userScopes).values({ tenantId, userId: id, branchId: id === next ? D : K })
       }
       for (const userId of [manager, next]) await tx.insert(s.leaveApprovalGrants).values({ tenantId, userId, updatedBy: owner, enabled: true, version: 1 })
-      await tx.insert(s.employeeProfiles).values({ tenantId, userId: employee, employmentStatus: 'active' })
+      const [profile] = await tx.insert(s.employeeProfiles).values({ tenantId, userId: employee, employmentStatus: 'active' }).returning()
       for (const id of [typeId, other]) {
         await tx.insert(s.leaveTypes).values({ tenantId, id, name: id, paid: true, createdBy: owner })
         await tx.insert(s.leaveAllowances).values({ tenantId, userId: employee, typeId: id, calendarYear: 2099, openingDays: 3, createdBy: owner })
@@ -142,6 +142,10 @@ test.each(cases)('%s (remove %s)', async (mode, guard) => {
         updatedBy: owner, version: 1, retired: false, name: 'Day', startTime: '10:00', endTime: '12:00'
       })
       await tx.insert(s.payrollRuns).values({ id: run, tenantId, runNo: 'R', payrollMonth: 1, payrollYear: 2099 })
+      if (guard === 'barrier') await tx.insert(s.salarySlips).values({
+        tenantId, userId: employee, employeeProfileId: profile.id, slipNo: 'S', employeeName: 'Employee',
+        payrollRunId: run, payrollMonth: 1, payrollYear: 2099, startDate: '2099-01-01', endDate: '2099-01-31', baseSalary: '0',
+      })
     })
     seeded = true
     await Promise.all([a.connect(), b.connect(), h.connect()])
@@ -236,7 +240,7 @@ test.each(cases)('%s (remove %s)', async (mode, guard) => {
       await h.query('commit')
       const committed = await ok(await first)
       if (mode === 'transfer') expect(committed).toMatchObject({ accessMode: 'scoped', grants: [{ branchId: D }] })
-      else expect(committed).toMatchObject({ status: 'completed', submittedSlips: 0 })
+      else expect(committed).toMatchObject({ status: 'completed', submittedSlips: 1 })
     } else await a.query(mode === 'rollback' ? 'rollback' : 'commit')
     const reply = await result
     const code = spend ? 'INSUFFICIENT_DAYS' : mode === 'overlap' ? 'DATE_CONFLICT' :
@@ -252,7 +256,7 @@ test.each(cases)('%s (remove %s)', async (mode, guard) => {
     else if (mode.endsWith('retry')) {
       expect(reply.headers.get('Idempotent-Replay')).toBe('true')
       expect(body).toEqual(originalReceipt)
-    } else if (mode === 'approve then payroll') expect(body).toMatchObject({ id: run, status: 'completed', submittedSlips: 0 })
+    } else if (mode === 'approve then payroll') expect(body).toMatchObject({ id: run, status: 'completed', submittedSlips: 1 })
     else if (mode === 'submit then publish') {
       expect(body).toEqual({ id: expect.any(String), occurrenceIds: [body.id] })
       shiftId = body.id
@@ -298,6 +302,9 @@ test.each(cases)('%s (remove %s)', async (mode, guard) => {
     if (spend) expect((await verify.query('select state from leave_requests where tenant_id=$1 and id=$2', [tenantId, second])).rows).toEqual([{ state: 'pending' }])
     if (guard === 'rebind' || mode === 'submit then publish')
       expect((await verify.query('select occurrence_id from leave_dates where tenant_id=$1 and day=$2', [tenantId, day])).rows).toEqual([{ occurrence_id: shiftId }])
+    if (guard === 'barrier') expect((await verify.query(
+      'select user_id,status from salary_slips where tenant_id=$1 and payroll_run_id=$2', [tenantId, run]
+    )).rows).toEqual([{ user_id: employee, status: 'submitted' }])
     if (guard === 'barrier') expect((await verify.query('select status from payroll_runs where tenant_id=$1', [tenantId])).rows).toEqual([{ status: 'completed' }])
     const published = ['publish then approve', 'move then approve', 'publish then submit', 'submit then publish'].includes(mode)
     expect((await verify.query('select id from attendance_occurrences where tenant_id=$1 and cancelled_at is null', [tenantId])).rows)
@@ -314,7 +321,7 @@ test.each(cases)('%s (remove %s)', async (mode, guard) => {
         await tx.delete(s.accountNotifications).where(eq(s.accountNotifications.accountId, accountId))
         for (const table of [s.leaveDecisionNotices, s.leaveMovements, s.leaveEvents, s.leaveDates, s.leaveRequests, s.leaveAllowances,
         s.leaveTypes, s.leaveApprovalGrants, s.activityLogs, s.idempotencyKeys, s.attendanceOccurrences, s.attendanceShiftDefinitions,
-        s.attendancePolicies, s.payrollRuns, s.userScopes, s.employeeProfiles, s.users, s.accountTenants, s.branches, s.activities])
+        s.attendancePolicies, s.salarySlips, s.payrollRuns, s.userScopes, s.employeeProfiles, s.users, s.accountTenants, s.branches, s.activities])
           await tx.delete(table).where(eq(table.tenantId, tenantId))
         await tx.delete(s.tenants).where(eq(s.tenants.id, tenantId))
         await tx.delete(s.accounts).where(eq(s.accounts.id, accountId))

@@ -6,7 +6,7 @@
 
 ## Summary
 
-Deliver company-defined leave types, yearly employee balances, branch requests, independent decisions and reasoned partial overtime. Expose reconciled date facts to 4.12 without payroll math. Build on merged 4.7 attendance records and 4.8 roster, results and protection. [Decisions](spec.md#decisions) apply to every business type. Follow [Q3–Q6 provisional defaults (PENDING OWNER)](spec.md#open-questions-for-the-owner) in all phases.
+Deliver company-defined leave types, yearly employee balances, branch requests, independent decisions and reasoned partial overtime. Expose reconciled date facts to 4.12 without payroll math. Build on merged 4.7 attendance records and 4.8 roster, results and protection. [Decisions](spec.md#decisions) apply to every business type. Apply the 2026-12-16 owner card (Q1–Q6) in all phases.
 
 ## Technical Context
 
@@ -57,7 +57,7 @@ Require `approveLeaveOvertime` from an owner-controlled role or personal grant, 
 
 ### Coordination across stories
 
-Follow [atomic transition order](data-model.md#atomic-transition-order). For dated changes take `lockAttendancePeriods` first in its own statement. Then lock users in ascending ID and read attendance under the subject lock. Take 4.9 locks on personal grants, types, requests, dates, allowances in employee/type/year order and overtime decision keys. Skip irrelevant locks. Use advisory transaction locks or rows already updatable by `app_user`. Share the same subject and allowance locks with HR edits. Withdrawal and rejection of pending requests take the barrier and skip the protection refusal. For all other dated changes after waits check `periodsProtected` on all affected leave, shift and visit ranges including overnight endpoints. Fail closed with `PERIOD_PROTECTED`. Keep tenant-month protection even for filtered runs (Q3) with translated guidance. Keep the existing exclusive payroll side unchanged.
+Follow [atomic transition order](data-model.md#atomic-transition-order). For dated changes take `lockAttendancePeriods` first in its own statement. Then lock users in ascending ID and read attendance under the subject lock. Take 4.9 locks on personal grants, types, requests, dates, allowances in employee/type/year order and overtime decision keys. Skip irrelevant locks. Use advisory transaction locks or rows already updatable by `app_user`. Share the same subject and allowance locks with HR edits. Withdrawal and rejection of pending requests take the barrier and skip the protection refusal. For all other dated changes after waits check `employeePeriodsProtected` on all affected leave, shift and visit ranges including overnight endpoints. Fail closed with `PERIOD_PROTECTED`. Protect the run month only for employees on slips linked to processing or completed runs (Q3). Translate the refusal and preserve tenant-wide `periodsProtected` for 4.8. Keep the existing exclusive payroll side unchanged.
 
 ### Company HR · US3
 
@@ -65,7 +65,7 @@ Make company types and annual openings available as foundational data for US1. R
 
 ### Overtime · US4
 
-Use `readAttendanceFactsBatch` for scoped queues and `readAttendanceFacts` for one subject in the caller transaction and the result `revision` from `projectResults`. Require `complete` with an occurrence. `without_shift` is informational under Q5. Use `floor(max(0, workedUs − scheduledUs) / 60000000)` with exact integers. Never subtract `gapsUs` again. Exclude covered and unresolved days. Store proposed and approved quantities together with the decision and input revision. Approval can be full or reduced with a reason. Rejection contributes zero. Follow the [v1 digest](contracts/overtime.md#source-revision) for attendance plus approved and cancelled leave only. Recheck pending eligibility independently. Freeze protected decisions. In open periods append reasoned replacements against the current tip under Q6.
+Use `readAttendanceFactsBatch` for scoped queues and `readAttendanceFacts` for one subject in the caller transaction and the result `revision` from `projectResults`. Require `complete` with an occurrence. `without_shift` is informational until a 4.8 retroactive shift changes the source revision and establishes eligibility (Q5). Use `floor(max(0, workedUs − scheduledUs) / 60000000)` with exact integers. Never subtract `gapsUs` again. Exclude covered and unresolved days. Store proposed and approved quantities together with the decision and input revision. Approval can be full or reduced with a reason. Rejection contributes zero. Follow the [v1 digest](contracts/overtime.md#source-revision) for attendance plus approved and cancelled leave only. Recheck pending eligibility independently. Freeze protected decisions. In open periods append reasoned replacements against the current tip under Q6.
 
 ### Period review · US5
 
