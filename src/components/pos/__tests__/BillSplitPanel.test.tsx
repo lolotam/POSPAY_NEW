@@ -8,6 +8,48 @@ it('defers the order read until requested',()=>{
   expect(screen.queryByTestId('split-panel')).toBeNull()
 })
 
+it('previews a 1+1 resplit after two of the four units have been issued', async () => {
+  const original = global.fetch
+  const css = global.CSS
+  global.CSS = { ...css, supports: () => false } as typeof CSS
+  const share = { restaurantOrderItemId: 'tea', quantityNumerator: '2', quantityDenominator: '1', grossAmount: '2.000' }
+  const part = { total: '2.000', discountAmount: '0', taxAmount: '0', tipAmount: '0' }
+  const bill = {
+    id: 't7', tableId: 'T7', tenantId: 'company', splitActor: 'cashier', orderType: 'dine_in',
+    updatedAt: 'v1', total: '4.000', items: [{ id: 'tea', itemName: 'Tea', quantity: 4 }],
+    split: { currency: 'KWD', canRedistribute: true, protected: false, parts: [
+      { ...part, id: 'issued', partNo: 1, saleId: 'invoice', invoiceTotal: '2.000', lines: [share] },
+      { ...part, id: 'unpaid', partNo: 2, lines: [share] },
+    ] },
+  }
+  const fetchMock = jest.fn(async (_url: string, options?: RequestInit) => ({
+    ok: true,
+    json: async () => options?.method ? { previewDigest: 'digest', parts: [] } : bill,
+  }))
+  global.fetch = fetchMock as unknown as typeof fetch
+  try {
+    renderWithIntl(<BillSplitPanel orderId="t7" currency="KWD" />, { locale: 'en' })
+    fireEvent.click(screen.getByTestId('bill-split'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Split remaining balance' }))
+    fireEvent.click(screen.getByTestId('split-item'))
+    fireEvent.click(screen.getByTestId('split-distribute'))
+    expect(screen.getAllByRole('textbox', { name: /Tea/ }).map(field => (field as HTMLInputElement).value))
+      .toEqual(['1', '1'])
+    expect(screen.getByTestId('preview')).toBeEnabled()
+    fireEvent.click(screen.getByTestId('preview'))
+    expect(await screen.findByTestId('confirm')).toBeEnabled()
+    const [url, options] = fetchMock.mock.calls[1]
+    expect(url).toBe('/api/restaurant-orders/t7/split')
+    expect(JSON.parse(String(options?.body))).toEqual({
+      expectedUpdatedAt: 'v1', action: 'preview', operation: 'resplit_unpaid', mode: 'item',
+      parts: [1, 2].map(partNo => ({ partNo, lines: [{ restaurantOrderItemId: 'tea', quantity: '1' }] })),
+    })
+  } finally {
+    global.fetch = original
+    global.CSS = css
+  }
+})
+
 
 it.each(['ar','en'] as const)('invalidates an equal preview after a count change in %s',async locale=>{
   const original=global.fetch

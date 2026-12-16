@@ -1,12 +1,55 @@
 /** @jest-environment node */
 import {freshSplitScenario,splitScenario} from '@/lib/db/test-support/split-scenario'
+import { items, itemSerialNumbers, warehouseStock } from '@/lib/db/schema'
+
+// The PGlite fixture uses one connection for all sales.
+jest.mock('@/lib/ai/anomaly-detector', () => ({
+  checkSaleAnomalies: jest.fn(),
+  checkRefundAnomalies: jest.fn(),
+  checkDuplicateTransaction: jest.fn(),
+}))
+jest.mock('@/lib/ai/calculation-auditor', () => ({ auditSaleCalculation: jest.fn() }))
+jest.mock('@/lib/audit/realtime-hooks', () => ({ auditSaleIntegrity: jest.fn() }))
+
+it('settles both equal shares of a discounted serial unit at the register discount cap', async () => {
+  const { db, f, t7, rows, singleProduct, confirm, sale, partBody } = await freshSplitScenario()
+  const tenantId = f.a.tenantId
+  const warehouseId = f.a1.warehouseId
+  const [item] = await db.insert(items).values({
+    tenantId, name: 'Discounted serial', sellingPrice: '10.000', trackStock: true, trackSerialNumbers: true,
+  }).returning()
+  await db.insert(warehouseStock).values({ tenantId, warehouseId, itemId: item.id, currentStock: '1.000' })
+  await db.insert(itemSerialNumbers).values({ tenantId, warehouseId, itemId: item.id, serialNumber: 'SPLIT-DISCOUNT' })
+  await singleProduct(item)
+  await rows("update restaurant_orders set discount_type='percentage', discount_value=10, discount_amount=1, total=9 where id=$1",
+    [t7.order.id])
+  const profileId = f.openings[0].posProfileId
+  const [{ max_discount_percent: previousCap }] = await rows('select max_discount_percent from pos_profiles where id=$1', [profileId])
+  await rows('update pos_profiles set max_discount_percent=10 where id=$1', [profileId])
+  try {
+    const { saved, body } = await confirm(undefined, 2)
+    const [first, second] = saved.split.parts
+    expect(first.lines[0]).toMatchObject({ postingQuantity: '0.000', grossAmount: '5.000' })
+    expect(first.discountAmount).toBe('0.500')
+    expect(second.discountAmount).toBe('0.500')
+
+    const response = await sale({ ...body, discount: first.discountAmount })
+    expect(response.status).toBe(200)
+    const next = partBody(second, (await response.json()).updatedAt, body.allocationDigest)
+    const settled = await sale({ ...next, discount: second.discountAmount })
+    expect(settled.status).toBe(200)
+    expect(await settled.json()).toMatchObject({ unsettledPartCount: 0 })
+  } finally {
+    await rows('update pos_profiles set max_discount_percent=$1 where id=$2', [previousCap, profileId])
+  }
+}, 120000)
 
 it('restaurant bill split equal',async()=>{
   const {f,rows,confirm,sale,partBody}=splitScenario()
   const {saved}=await confirm(undefined,3)
   expect(saved.split.parts.map((p:{total:string})=>p.total)).toEqual(['1.750','1.750','1.750'])
-  expect(await rows('select sum(posting_quantity) q from restaurant_bill_part_lines')).toEqual([{q:'5.000'}])
-  expect(await rows('select id from restaurant_bill_part_lines where quantity_denominator=3')).toHaveLength(6)
+  expect(await rows('select sum(posting_quantity) q from restaurant_bill_part_lines where order_id=$1', [f.t7.order.id])).toEqual([{q:'5.000'}])
+  expect(await rows('select id from restaurant_bill_part_lines where order_id=$1 and quantity_denominator=3', [f.t7.order.id])).toHaveLength(6)
   const source=f.t7.sources[0]
   const allocations=()=>rows(`select l.posting_quantity,l.allocated_cost from restaurant_bill_part_lines l
     join restaurant_bill_parts p on p.id=l.part_id where l.restaurant_order_item_id=$1 order by p.part_no`,[source.id])

@@ -3235,9 +3235,9 @@ export const restaurantBillParts = pgTable('restaurant_bill_parts', {
   unique('rbp_number').on(t.tenantId, t.orderId, t.partNo),
   uniqueIndex('rbp_attempt').on(t.tenantId, t.pendingAttemptKey).where(sql`${t.pendingAttemptKey} IS NOT NULL`),
   uniqueIndex('rbp_active').on(t.tenantId, t.orderId).where(sql`${t.pendingAttemptKey} IS NOT NULL`),
-  foreignKey({ columns: [t.tenantId, t.branchId, t.orderId],
+  foreignKey({ name: 'restaurant_bill_parts_tenant_id_branch_id_order_id_fkey', columns: [t.tenantId, t.branchId, t.orderId],
     foreignColumns: [restaurantOrders.tenantId, restaurantOrders.branchId, restaurantOrders.id] }).onDelete('cascade'),
-  foreignKey({ columns: [t.tenantId, t.createdBy], foreignColumns: [users.tenantId, users.id] }),
+  foreignKey({ name: 'restaurant_bill_parts_tenant_id_created_by_fkey', columns: [t.tenantId, t.createdBy], foreignColumns: [users.tenantId, users.id] }),
   check('rbp_number_positive', sql`${t.partNo} > 0`),
   check('restaurant_bill_parts_subtotal_check', sql`subtotal >= 0 AND subtotal < 'Infinity'::numeric`),
   check('restaurant_bill_parts_discount_amount_check', sql`discount_amount >= 0 AND discount_amount < 'Infinity'::numeric`),
@@ -3276,9 +3276,9 @@ export const restaurantBillPartLines = pgTable('restaurant_bill_part_lines', {
   unique('rbpl_source').on(t.tenantId, t.partId, t.restaurantOrderItemId),
   unique('rbpl_order').on(t.tenantId, t.branchId, t.orderId, t.partId, t.id, t.restaurantOrderItemId),
   index('rbpl_lookup').on(t.tenantId, t.orderId, t.restaurantOrderItemId),
-  foreignKey({ columns: [t.tenantId, t.branchId, t.orderId, t.partId],
+  foreignKey({ name: 'restaurant_bill_part_lines_tenant_id_branch_id_order_id_pa_fkey', columns: [t.tenantId, t.branchId, t.orderId, t.partId],
     foreignColumns: [restaurantBillParts.tenantId, restaurantBillParts.branchId, restaurantBillParts.orderId, restaurantBillParts.id] }).onDelete('cascade'),
-  foreignKey({ columns: [t.tenantId, t.orderId, t.restaurantOrderItemId],
+  foreignKey({ name: 'restaurant_bill_part_lines_tenant_id_order_id_restaurant_o_fkey', columns: [t.tenantId, t.orderId, t.restaurantOrderItemId],
     foreignColumns: [restaurantOrderItems.tenantId, restaurantOrderItems.orderId, restaurantOrderItems.id] }).onDelete('cascade'),
 ])
 

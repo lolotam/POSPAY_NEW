@@ -175,8 +175,8 @@
         }
       },
       "foreignKeys": {
-        "restaurant_bill_parts_tenant_id_branch_id_order_id_restaurant_orders_tenant_id_branch_id_id_fk": {
-          "name": "restaurant_bill_parts_tenant_id_branch_id_order_id_restaurant_orders_tenant_id_branch_id_id_fk",
+        "restaurant_bill_parts_tenant_id_branch_id_order_id_fkey": {
+          "name": "restaurant_bill_parts_tenant_id_branch_id_order_id_fkey",
           "tableFrom": "restaurant_bill_parts",
           "tableTo": "restaurant_orders",
           "columnsFrom": [
@@ -192,8 +192,8 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "restaurant_bill_parts_tenant_id_created_by_users_tenant_id_id_fk": {
-          "name": "restaurant_bill_parts_tenant_id_created_by_users_tenant_id_id_fk",
+        "restaurant_bill_parts_tenant_id_created_by_fkey": {
+          "name": "restaurant_bill_parts_tenant_id_created_by_fkey",
           "tableFrom": "restaurant_bill_parts",
           "tableTo": "users",
           "columnsFrom": [
@@ -401,8 +401,8 @@
         }
       },
       "foreignKeys": {
-        "restaurant_bill_part_lines_tenant_id_branch_id_order_id_part_id_restaurant_bill_parts_tenant_id_branch_id_order_id_id_fk": {
-          "name": "restaurant_bill_part_lines_tenant_id_branch_id_order_id_part_id_restaurant_bill_parts_tenant_id_branch_id_order_id_id_fk",
+        "restaurant_bill_part_lines_tenant_id_branch_id_order_id_pa_fkey": {
+          "name": "restaurant_bill_part_lines_tenant_id_branch_id_order_id_pa_fkey",
           "tableFrom": "restaurant_bill_part_lines",
           "tableTo": "restaurant_bill_parts",
           "columnsFrom": [
@@ -420,8 +420,8 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "restaurant_bill_part_lines_tenant_id_order_id_restaurant_order_item_id_restaurant_order_items_tenant_id_order_id_id_fk": {
-          "name": "restaurant_bill_part_lines_tenant_id_order_id_restaurant_order_item_id_restaurant_order_items_tenant_id_order_id_id_fk",
+        "restaurant_bill_part_lines_tenant_id_order_id_restaurant_o_fkey": {
+          "name": "restaurant_bill_part_lines_tenant_id_order_id_restaurant_o_fkey",
           "tableFrom": "restaurant_bill_part_lines",
           "tableTo": "restaurant_order_items",
           "columnsFrom": [

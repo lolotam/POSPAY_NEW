@@ -446,6 +446,7 @@ function normalizePgType(raw: string): string {
     .toLowerCase()
     .replace(/\s+/g, ' ')
     .replace(/^character varying(\(\d+\))?$/, 'varchar$1')
+    .replace(/^character(\(\d+\))?$/, 'char$1')
     .replace(/^timestamp without time zone$/, 'timestamp')
     .replace(/^timestamp with time zone$/, 'timestamptz')
     .replace(/^time without time zone$/, 'time')

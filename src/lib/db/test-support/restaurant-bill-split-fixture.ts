@@ -74,8 +74,9 @@ export async function seedSplitFixture(
     ['Burger', '3.000'], ['Salad', '1.500'], ['Tea', '0.250'], ['Shared dish', '10.000'],
     ['Free item', '0.000'], ['Serial', '1.000'], ['Ingredient', '0.100'], ['Boundary', '0.050'],
   ] as const
+  const productCost = '0.025'
   const items = await db.insert(s.items).values(products.map(([name, sellingPrice], i) => ({
-    tenantId, name, sku: 'SPLIT-' + i, sellingPrice, costPrice: '0.025',
+    tenantId, name, sku: 'SPLIT-' + i, sellingPrice, costPrice: productCost,
     trackStock: true, trackSerialNumbers: name === 'Serial',
   }))).returning()
   const [burger, salad, tea, shared, free, serialized, ingredient, boundary] = items

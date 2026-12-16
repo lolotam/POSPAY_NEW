@@ -1951,6 +1951,7 @@ export async function POST(request: NextRequest) {
                 unitPrice: moneyText(item.unitPrice, currency),
                 discount: moneyText(item.discount, currency),
                 quantity: item.quantity,
+                discountBase: part ? restaurant!.ordered[item.cartIndex].fields.total : undefined,
                 cataloguePrice: linePrices.get(item.cartIndex)?.price ?? null,
                 // QA-014: the weight the request carries on the line of the
                 // cart the item was expanded from.
@@ -1958,8 +1959,8 @@ export async function POST(request: NextRequest) {
               })),
               cataloguePrices,
               weighableItemIds,
-              headerDiscount: moneyText(finalDiscount, currency),
-              subtotal: moneyText(finalSubtotal, currency),
+              headerDiscount: part?.discountAmount ?? moneyText(finalDiscount, currency),
+              subtotal: part?.subtotal ?? moneyText(finalSubtotal, currency),
             })
             if (!refusal.ok) {
               return NextResponse.json(

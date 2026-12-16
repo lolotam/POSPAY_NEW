@@ -144,15 +144,25 @@ export function BillSplitPanel({orderId,currency,orders=false,invoiceId}:{orderI
   }
   const n=/^[1-9]\d?$/.test(count)?Number(count):0
   const groups=Array.from({length:Number.isInteger(n)&&n>=2&&n<=50?n:0},(_,i)=>i)
-  const sources=bill?.items.filter(l=>l.quantity>0)??[]
+  const billSources=bill?.items.filter(l=>l.quantity>0)??[]
+  const unpaid=bill?.split?.parts.filter(p=>!p.saleId)??[]
+  // Resplit starts from one unpaid part. Its saved shares are unique by source.
+  const residualLines=new Map(edit==='resplit_unpaid'
+    ? unpaid.flatMap(p=>p.lines.map(line=>[line.restaurantOrderItemId,line] as const))
+    : [])
+  const sources=edit==='resplit_unpaid'?billSources.flatMap(source=>{
+    const line=residualLines.get(source.id)
+    return line?[{...source,quantity:Number(line.quantityNumerator)/Number(line.quantityDenominator)}]:[]
+  }):billSources
+  const hasFractionalResidual=[...residualLines.values()].some(line=>
+    BigInt(line.quantityNumerator)%BigInt(line.quantityDenominator)!==BigInt(0))
   const draft=equal?{mode:'equal',partCount:n}:{mode:'item',parts:groups.map(i=>({partNo:i+1,
     lines:sources.flatMap(l=>moves[l.id]?.[i]?[{restaurantOrderItemId:l.id,quantity:String(moves[l.id][i])}]:[])}))}
-  const invalidDraft=edit!=='merge_unpaid'&&(!groups.length||
+  const invalidDraft=edit!=='merge_unpaid'&&(!groups.length||!sources.length||
     sources.length>200|| (equal?sources.length*n>2000:
-      (draft.parts?.reduce((sum,p)=>sum+p.lines.length,0)??0)>2000||!draft.parts?.every(p=>p.lines.length>0)||
+      hasFractionalResidual||(draft.parts?.reduce((sum,p)=>sum+p.lines.length,0)??0)>2000||!draft.parts?.every(p=>p.lines.length>0)||
       sources.some(line=>(moves[line.id]??[]).reduce((total,q)=>total+(q??0),0)!==line.quantity)))
   const parts=invoiceId?bill?.split?.parts.filter(p=>p.saleId===invoiceId)??[]:preview?.parts??bill?.split?.parts??[]
-  const unpaid=bill?.split?.parts.filter(p=>!p.saleId)??[]
   const operation=unpaid.length===parts.length?'replace':unpaid.length>1?'merge_unpaid':'resplit_unpaid'
   const proposal=edit==='merge_unpaid'?{}:draft
   const version={expectedUpdatedAt:bill?.updatedAt}
@@ -178,7 +188,7 @@ export function BillSplitPanel({orderId,currency,orders=false,invoiceId}:{orderI
           {bill.split&&<p>{t('issued')} <bdi>{sumMoney(bill.split.parts.filter(p=>p.saleId).map(p=>p.invoiceTotal??'0'),currency)}</bdi>
             {' · '}{t('unissued')} <bdi>{sumMoney(unpaid.map(p=>p.total),currency)}</bdi></p>}
           {!invoiceId&&bill.split&&!bill.split.protected&&unpaid.length>0&&(operation==='replace'||bill.split.canRedistribute)&&<Button className={control}
-            onClick={()=>{setPreview(undefined);setEdit(edit?undefined:operation)}}>{t(edit?'cancelEdit':operation)}</Button>}
+            onClick={()=>{assign({});setPreview(undefined);setEdit(edit?undefined:operation)}}>{t(edit?'cancelEdit':operation)}</Button>}
           {bill.split?.protected&&(bill.split.pending?
             <TerminalRecovery bill={bill} pending={bill.split.pending} write={write}/>:<p role="alert">{t('review')}</p>)}
           {!invoiceId&&(!bill.split||edit)&&<>
@@ -187,7 +197,7 @@ export function BillSplitPanel({orderId,currency,orders=false,invoiceId}:{orderI
               onClick={()=>{setEqual(v);setPreview(undefined)}}>{t(v?'equal':'item')}</Button>)}</div>
             <label>{t('count')} <Input className={control+' w-20'} data-testid="count" inputMode="numeric" value={count}
               onChange={e=>{setCount(e.target.value);assign({});setPreview(undefined)}}/></label>
-            {!equal&&groups.length>0&&sources.every(line=>line.quantity%n===0)&&
+            {!equal&&!hasFractionalResidual&&groups.length>0&&sources.every(line=>line.quantity%n===0)&&
               <Button className={control} data-testid="split-distribute" onClick={()=>{
                 assign(Object.fromEntries(sources.map(line=>[line.id,groups.map(()=>line.quantity/n)])))
                 setPreview(undefined)
@@ -210,7 +220,7 @@ export function BillSplitPanel({orderId,currency,orders=false,invoiceId}:{orderI
           {invoiceId&&!parts.length&&<p role="alert">{t('stale')}</p>}
           {parts.map(p=><section data-testid="split-part" key={p.id??p.partNo} className="space-y-2 rounded-lg border p-3">
             <h3 className="font-bold">{t('part',{n:p.partNo})} · <bdi>{p.total} {currency}</bdi></h3>
-            {p.lines.map(l=><p data-testid="split-share" key={l.restaurantOrderItemId}>{sources.find(s=>s.id===l.restaurantOrderItemId)?.itemName} × {sources.find(s=>s.id===l.restaurantOrderItemId)?.quantity}
+            {p.lines.map(l=><p data-testid="split-share" key={l.restaurantOrderItemId}>{billSources.find(s=>s.id===l.restaurantOrderItemId)?.itemName} × {billSources.find(s=>s.id===l.restaurantOrderItemId)?.quantity}
               {' · '}<bdi>{l.quantityNumerator}/{l.quantityDenominator}</bdi> · <bdi>{l.grossAmount}</bdi></p>)}
             <p>{t('discount')} <bdi>{p.discountAmount}</bdi> · {t('tax')} <bdi>{p.taxAmount}</bdi> · {t('originalTip')} <bdi>{p.tipAmount}</bdi></p>
             {p.saleId&&<p>{t('tip')} <bdi>{p.addedTip}</bdi> · {t('reduction')} <bdi>{p.loyaltyReduction}</bdi> · {t('issued')} <bdi>{p.invoiceTotal}</bdi></p>}
