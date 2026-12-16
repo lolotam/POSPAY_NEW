@@ -256,6 +256,9 @@ describe('the live administration screens of the settings', () => {
     const table = screen.getAllByRole('table')[0]
     const box = table.closest('[role="region"]') as HTMLElement
     expect(box.className).toContain('overflow-x-auto')
+    // Positioned, so the visually hidden / absolute checkbox inputs inside the table are clipped by the box
+    // and cannot widen the page (QA: documentElement.scrollWidth 718 en / 728 ar at 390).
+    expect(box.className).toContain('relative')
     expect(box.className).toContain('max-w-full')
     expect(table.className).toContain('min-w-[720px]')
     expect(table.className).toContain('text-[11px]')
