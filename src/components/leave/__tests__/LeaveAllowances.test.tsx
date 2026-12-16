@@ -1,5 +1,5 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react'
-import { mount, reply } from '../../attendance/test-support'
+import { assertTouchTargets, mount, reply } from '../../attendance/test-support'
 jest.mock('@/components/providers/CompanyContextProvider', () => ({
   useCompanyOptional: () => ({ dateFormat: 'YYYY-MM-DD', timezone: 'Asia/Kuwait' }),
 }))
@@ -25,6 +25,7 @@ test.each(['ar','en'] as const)('original-year credit in %s', async locale => {
 test('create, filter employee movements, adjust with revision and retire', async () => {
   const writes = setup('en')
   await screen.findByText('Kim')
+  assertTouchTargets()
   await click('Adjustments')
   expect(screen.queryByText(/2025.*3.*5/)).toBeNull()
   change('Change in days', '-1')

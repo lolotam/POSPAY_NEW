@@ -15,6 +15,8 @@ import { DetailPageActions, type ActionConfig } from '@/components/ui/detail-pag
 import { DocumentCommentsAndActivity } from '@/components/ui/document-comments'
 import { useStaffMonths, useStaffStatusLabel } from '@/app/c/[slug]/hr/_shared/staff-i18n'
 import Link from 'next/link'
+import { PayrollPendingItems } from '@/components/leave/PayrollPendingItems'
+import { touchTarget } from '@/components/attendance/presentation'
 
 interface PayrollRunDetail {
   id: string
@@ -63,6 +65,7 @@ function PayrollRunDetailPageInner({ params }: { params: Promise<{ slug: string;
   const [run, setRun] = useState<PayrollRunDetail | null>(null)
   const [loading, setLoading] = useState(true)
   const [processing, setProcessing] = useState(false)
+  const [confirmRun, setConfirmRun] = useState<string>()
   const [showCancelModal, setShowCancelModal] = useState(false)
 
   const fetchRun = useCallback(async () => {
@@ -131,7 +134,7 @@ function PayrollRunDetailPageInner({ params }: { params: Promise<{ slug: string;
           <Link
             href={`/c/${slug}/hr/payroll-runs`}
             aria-label={t('common.actions.back')}
-            className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center text-pp-fg-muted hover:text-pp-fg-soft"
+            className={touchTarget + ' inline-flex items-center justify-center text-pp-fg-muted hover:text-pp-fg-soft'}
           >
             <ArrowLeft className="w-5 h-5 rtl:-scale-x-100" />
           </Link>
@@ -237,7 +240,7 @@ function PayrollRunDetailPageInner({ params }: { params: Promise<{ slug: string;
                         href={`/c/${slug}/hr/salary-slips/${slip.id}`}
                         aria-label={t('payrollRunDetail.viewSlip')}
                         title={t('payrollRunDetail.viewSlip')}
-                        className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 p-1 text-pp-fg-muted hover:text-pp-primary inline-flex items-center justify-center xl:inline-block"
+                        className={touchTarget + ' p-1 text-pp-fg-muted hover:text-pp-primary inline-flex items-center justify-center'}
                       >
                         <Eye className="w-4 h-4" />
                       </Link>
@@ -262,6 +265,7 @@ function PayrollRunDetailPageInner({ params }: { params: Promise<{ slug: string;
           if (run.status === 'draft') {
             a.push({
               key: 'cancel',
+              className: touchTarget + ' xl:min-h-[44px]',
               label: t('payrollRunDetail.actions.cancel'),
               icon: <XCircle className="w-4 h-4" />,
               variant: 'danger',
@@ -273,20 +277,15 @@ function PayrollRunDetailPageInner({ params }: { params: Promise<{ slug: string;
               label: t('payrollRunDetail.actions.process'),
               icon: <Play className="w-4 h-4" />,
               variant: 'success',
-              onClick: handleProcess,
-              confirmation: {
-                title: t('payrollRunDetail.confirmProcess.title'),
-                message: t('payrollRunDetail.confirmProcess.message', {
-                  runNo: run.runNo,
-                  count: run.totalEmployees,
-                }),
-                variant: 'success',
-                confirmText: t('payrollRunDetail.confirmProcess.confirm'),
-              },
+              className: touchTarget + ' xl:min-h-[44px]',
+              onClick: () => setConfirmRun(run.id),
             })
           }
           return a
         })()} />
+
+        {run.status === 'draft' && confirmRun === run.id && <PayrollPendingItems key={run.id} run={run}
+          onClose={() => setConfirmRun(undefined)} onConfirm={handleProcess} />}
 
         <CancellationReasonModal
           isOpen={showCancelModal}

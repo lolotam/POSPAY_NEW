@@ -1,5 +1,23 @@
 {
   "leave": {
+    "period": "مراجعة الفترة",
+    "possible_absence": "غياب محتمل",
+    "unresolved": "غير محسوم",
+    "removed": "ملغى",
+    "workedOnLeave": "عمل أثناء الإجازة",
+    "provisional": "مؤقت",
+    "units": "أيام الإجازة",
+    "noFacts": "لا توجد سجلات لهذا الاختيار.",
+    "reportTime": "وقت التقرير",
+    "late": "التأخير",
+    "early": "الانصراف المبكر",
+    "loadingPeriod": "جارٍ تحميل الفترة…",
+    "periodTotals": "إجماليات الفترة",
+    "periodMinutes": "الوقت بالدقائق. الشرطة تعني أن القيمة غير متاحة.",
+    "unmatched": "حضور غير مرتبط بوردية",
+    "periodWork": "عمل مسجّل",
+    "periodConflict": "تعارض في السجلات",
+    "periodSearch": "بحث عن موظف",
     "overtime": "العمل الإضافي",
     "scheduled": "المجدول",
     "worked": "العمل الفعلي",
@@ -765,6 +783,15 @@
     }
   },
   "payrollRunDetail": {
+    "pendingItems": {
+      "leave": "إجازات معلّقة: {count}",
+      "overtime": "عمل إضافي معلّق: {count}",
+      "warning": "توجد قرارات معلّقة لهذا الشهر. يمكنك المتابعة.",
+      "unavailable": "تعذّر تحميل أعداد البنود المعلّقة. يمكنك المتابعة.",
+      "guidance": "يبدأ تأثير الإجازات والعمل الإضافي على الراتب في 4.12.",
+      "loading": "جارٍ التحقق من البنود المعلّقة…",
+      "back": "رجوع"
+    },
     "notFound": "دورة الرواتب غير موجودة",
     "cancelled": "ملغى:",
     "employeeCount": "{count, plural, zero {لا موظفين} one {موظف واحد} two {موظفان} few {{countText} موظفين} many {{countText} موظفاً} other {{countText} موظف}}",

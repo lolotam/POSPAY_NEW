@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { createAgent } from '@ui-sdk/react/agent'
-import { branch, mount, reply } from '../test-support'
+import { assertTouchTargets, branch, mount, reply } from '../test-support'
 import { AttendanceRoster } from '../AttendanceRoster'
 import Page from '@/app/c/[slug]/attendance/roster/page'
 
@@ -42,6 +42,20 @@ test('a rejected preview shows the employee cap in the selected language', async
   await click('Noor')
   await click('Preview')
   expect(await screen.findByText('Select at most 100 employees per batch.')).toBeTruthy()
+})
+
+test.each(['ar','en'] as const)('long LEAVE_COVERED list filters unknown staff and keeps controls usable %s', async locale => {
+  const conflicts = Array.from({length:28},(_,i)=>({userId:'one',workingDate:'2026-12-'+String(i+1).padStart(2,'0')}))
+  global.fetch=jest.fn(async(url,init)=>{
+    if(init?.method==='POST') return reply({code:'LEAVE_COVERED',conflicts:[...conflicts,{userId:'unknown',workingDate:'2026-12-31'}]},409)
+    if(String(url).includes('manager-correction')) return reply({branches:[branch]})
+    return reply(String(url).includes('shifts')?options:{occurrences:[]})
+  })
+  mount(<AttendanceRoster manager/>,locale)
+  for (const name of [/R1/,/^Night/,'Noor',locale==='ar'?/معاينة/:/Preview/]) await click(name)
+  expect(await screen.findAllByRole('listitem')).toHaveLength(28)
+  expect(document.body.textContent).not.toContain('unknown')
+  assertTouchTargets()
 })
 
 test.each([true,false])('leave coverage refusal shows only scoped pairs (%s)',async visible=>{

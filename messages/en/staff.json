@@ -1,5 +1,23 @@
 {
   "leave": {
+    "period": "Period review",
+    "possible_absence": "Possible absence",
+    "unresolved": "Unresolved",
+    "removed": "Removed",
+    "workedOnLeave": "Worked during leave",
+    "provisional": "Provisional",
+    "units": "Leave days",
+    "noFacts": "No records for this selection.",
+    "reportTime": "Report time",
+    "late": "Late",
+    "early": "Early",
+    "loadingPeriod": "Loading period…",
+    "periodTotals": "Period totals",
+    "periodMinutes": "Time in minutes. A dash means unavailable.",
+    "unmatched": "Unmatched attendance",
+    "periodWork": "Worked",
+    "periodConflict": "Conflicting evidence",
+    "periodSearch": "Find employee",
     "overtime": "Overtime",
     "scheduled": "Scheduled",
     "worked": "Worked",
@@ -765,6 +783,15 @@
     }
   },
   "payrollRunDetail": {
+    "pendingItems": {
+      "leave": "Pending leave: {count}",
+      "overtime": "Pending overtime: {count}",
+      "warning": "Some decisions are pending this month. You can still proceed.",
+      "unavailable": "Pending counts unavailable. You can still proceed.",
+      "guidance": "Leave and overtime affect pay starting in 4.12.",
+      "loading": "Checking pending items…",
+      "back": "Back"
+    },
     "notFound": "Payroll run not found",
     "cancelled": "Cancelled:",
     "employeeCount": "{count, plural, one {{countText} employee} other {{countText} employees}}",

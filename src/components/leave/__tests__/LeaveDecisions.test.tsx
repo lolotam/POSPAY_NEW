@@ -1,6 +1,6 @@
 import { fireEvent, screen } from '@testing-library/react'
 import { createAgent } from '@ui-sdk/react/agent'
-import { mount, reply, branch } from '../../attendance/test-support'
+import { assertTouchTargets, mount, reply, branch } from '../../attendance/test-support'
 import { LeaveDecisions } from '../LeaveDecisions'
 jest.mock('@/components/providers/CompanyContextProvider', () => ({ useCompanyOptional: () => ({ dateFormat: 'YYYY-MM-DD' }) }))
 const item = {
@@ -12,6 +12,7 @@ test('transferred queue shows one item, requires rejection reason, clears on los
   mount(<LeaveDecisions />)
   expect(await screen.findAllByText(/Annual/)).toHaveLength(1)
   expect(createAgent().snapshot().map(c => c.label)).toContain('Approve')
+  assertTouchTargets()
   expect(screen.getByRole('button', { name: 'Reject' })).toBeDisabled()
   fireEvent.change(screen.getByLabelText('Decision reason'), { target: { value: 'review' } })
   expect(screen.getByRole('button', { name: 'Reject' })).toBeEnabled()

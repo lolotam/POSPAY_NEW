@@ -33,3 +33,11 @@ export function camera() {
   return { stop, getUserMedia, detect, watchPosition, clearWatch }
 }
 export const reply = (data: unknown, status = 200) => ({ ok: status === 200, status, json: async () => data }) as Response
+
+export function assertTouchTargets() {
+  const controls = Array.from(document.querySelectorAll('button,input,textarea,select,[role="switch"]'))
+    .filter(el => el.getAttribute('type') !== 'hidden' && !el.matches('[aria-hidden="true"][tabindex="-1"]:is([data-slot="select-form-input"],[data-slot="switch-input"])'))
+  expect(controls.length).toBeGreaterThan(0)
+  expect(controls.filter(el => !el.classList.contains('min-h-[44px]') || !el.classList.contains('min-w-[44px]'))
+    .map(el => el.outerHTML.slice(0,200))).toEqual([])
+}

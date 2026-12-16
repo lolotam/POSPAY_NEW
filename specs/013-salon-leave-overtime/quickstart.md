@@ -75,6 +75,18 @@ Apply to **every** station `*.pg.test.ts`, including T032, T039a and T046. No SQ
 
 For other races fix A and B similarly. Withdrawal first makes approval stale. A committed cancellation or rejection followed by an identical authorised retry returns the stored result once. Correction first makes a previous approval attempt fail with `SOURCE_CHANGED`. Approval first becomes superseded on committed correction. Rolled-back correction leaves the old evidence eligible. Payroll protection first blocks dated leave approval or cancellation for an employee included on a slip. Never infer contention solely from final row counts. For overtime-first against already pending leave, hold the transaction at the subject lock and start leave approval. Overtime refuses pending eligibility, releases the lock and leave approves once. For this schedule the negative control removes the post-wait pending check.
 
+#### Recorded concurrency evidence, 2026-12-16
+
+The owner reported these PG18 results before the Phase 7–8 changes, most recently at `7ed48dca`. No PostgreSQL suites or guard mutations were run during this implementation. Each line below is relative to `src/lib/`. The case-to-guard labels remain in the three suites in `leave/__tests__/`.
+
+| Suite | Owner evidence | Guard lines for negative controls |
+|---|---|---|
+| `approval-grants.pg.test.ts` | 10/10. Removing the grant version check changed expected 409 to 200. | Both schedules wait at `leave/access.ts:82`. Commit-first stale version uses `leave/approval-grants.ts:62`. |
+| `leave-decisions.pg.test.ts` | 23/23 × 10, including both balance edits. Removing the balance revision check failed the stale edit. The earlier Q3 negative failed payroll-first approval and cancellation. | Users, barrier, authority and transfer use `leave/access.ts:82,78,56,176`. Employee protection uses `leave/access.ts:147,193`. Balance, branch and rebinding use `leave/decisions.ts:141,139,158`. Stale edits use `leave/allowances.ts:168`. Roster wait and coverage use `attendance/roster.ts:338,250`. Stale preview uses `leave/requests.ts:132`. |
+| `overtime.pg.test.ts` | 60/60 × 10. Removing the source revision check failed. | Revision and pending guards use `leave/overtime.ts:125,126`. Users, barrier and authority use `leave/access.ts:82,78,56`. Correction ordering uses `attendance/access.ts:99`. |
+
+T059 remains open for complete per-case blocker, negative assertion, byte-restoration and cold-run evidence on the release candidate. No fresh PG result is inferred from an earlier revision.
+
 ## 6. Overtime · US4 · SC-006–007
 
 | Evidence | Expected |
@@ -103,3 +115,21 @@ Race payroll processing against approval and cancellation. Require a linked empl
 - Inspect the single provisional `drizzle/0175_salon_leave_overtime.sql`, journal `idx: 175`, increasing timestamp and `0175_snapshot.json` `prevId` equal to the 0174 snapshot `id` on `main`. At merge-time rebase use the next free slot as for 0174, verifying the final SQL filename, journal tag/index, snapshot filename, immediate parent ID and updated references together. Check all keys, conditional nullability, CHECK/enum definitions in `src/lib/db/schema.ts`, forced policies, grants and indexes. Require unchanged ACLs on all existing and global tables. Check application-role refusals, normal-trigger and account deletion paths with rollback. Keep unrelated account and company data. Replay in the startup transaction. Run `npm run db:generate` and require **no changes**.
 - In Arabic RTL and English LTR at 390, 820, 1024 and 1440 px record every changed screen and dialog in loading, empty, success, refusal, retry and long-text states. Verify matching typed `ar`/`en` i18n keys, Gregorian local labels, Latin digits, tenant formatting, keyboard order, explicit state text, internal table scrolling with all columns, no page overflow and ≥44 × 44 px targets at every width using `touchTarget`/`button` from `src/components/attendance/presentation.ts`. Confirm ui-sdk replacements preserve props and exports. Assert `min-h-[44px]` and `min-w-[44px]` on shared classes and rendered controls. Include long scoped `LEAVE_COVERED` lists, generic refusal and results overlays.
 - Preserve test output, measured SC counts, anonymised review evidence and before/after invariants. Verify no unintended changes to money, accounting, commissions, payroll, documents or other station data. Run `npx tsc --noEmit --incremental false -p .`, `npx eslint .`, `npm run validate:migrations` and `npx jest --ci`. Report load-only failures and isolated reruns. Use the heavy review in the plan. No deployment in this procedure.
+
+### Phase 7–8 verification record, 2026-12-16
+
+Scoped gates passed on the working tree based on `7ed48dca`. ESLint and non-incremental no-emit TypeScript covered 31 changed or new TS/TSX files. Jest ran 47 explicit files with `--maxWorkers=1 --runTestsByPath`, including the station suites, database and root ratchets. All 284 tests passed in 313.244 seconds. The separate three-file rerun passed 11/11 after narrowing the screen test locale type. The local generator classified the payroll warning under the existing company-only screen. No isolation exemptions were added.
+
+- The review and payroll tests compare the same snapshot projection, including a 30 November overnight shift with 12 approved minutes, adjacent-month exclusion, withheld and restored decisions, standalone unpaid coverage, cancellation and scoped replacement. The pending-items route returns only the two counts. The page test checks the GET before confirmation and the original process POST after confirmation.
+- Class assertions cover shared targets and rendered controls in My Leave, approvals, allowances, overtime, period review, roster, attendance results, approval settings, the account inbox and payroll. The payroll page test checks all seven slip columns inside the horizontal scroll container and detects a desktop minimum-height reset. Hidden ui-sdk form proxies are excluded from pointer checks. Catalogue keys match in both languages (1,062 staff and 275 navigation leaves).
+- T060 still needs owner measurements. No browser, Playwright, screenshots or physical dimensions were used here. Record minimum width × height, page scroll width versus viewport width, keyboard traversal, table visibility and any failing state per screen. Every cell below is unmeasured.
+
+| Viewport | Arabic RTL | English LTR |
+|---|---|---|
+| 390 px | Pending | Pending |
+| 820 px | Pending | Pending |
+| 1024 px | Pending | Pending |
+| 1440 px | Pending | Pending |
+
+- T061 local checks found 176 numbered files from 0000 through 0175, one 0175 SQL migration, journal index 175 after 174 with increasing timestamp, the immediate snapshot parent, nine new tables, 20 matching CHECK expressions across schema, SQL and snapshot, no new enum and no outer transaction wrapper. Clean replay and the 0174 upgrade are covered in PGlite. The owner previously reported no schema changes from generation. Recheck numbering and generation on the rebased candidate.
+- T062 requires the full project gates, independent review and PM release gates. Scoped checks do not satisfy those gates.

@@ -173,7 +173,13 @@ Staff clock in/out by scanning a QR code that rotates every N seconds (signed to
 Clock-in accepted only within the branch geofence; shift schedule; lateness minutes computed.
 
 ### 4.9 Leave and overtime (≈1300 lines) — needs 1.9 for approver scope
-Leave request, approval and balance; overtime hours from attendance.
+Employees use My Leave to preview dates and annual balances, submit a request, withdraw pending dates and see the outcome. HR maintains annual openings, reasoned adjustments and retired types. Approvers review leave, decide eligible overtime and reconcile individual dates in HR → Period review. An approved date takes precedence over absence and overtime. Keep punches visible for worked-on-leave review. A roster conflict lists only authorised employee/date pairs.
+
+**4.12 handoff.** Use `readPayrollPeriod(session, query, previous)` in `src/lib/leave/period-facts.ts` with an authenticated tenant session and fresh `processPayroll` authority. The review API `GET /api/leave/period` requires independent `approveLeaveOvertime` authority. Both use the [period facts contract](../../../specs/013-salon-leave-overtime/contracts/period-facts.md). Filter by local user ID, inclusive Gregorian dates and optionally the original branch. Preserve that branch and the recorded time zone even after transfer or termination.
+
+- Follow `nextCursor` with the same filters. Each page repeats the whole-slice totals. Discard the batch and restart on `PERIOD_CHANGED`. Replace the authorised slice after the last page. Use stable IDs and revisions, honour zero-value tombstones and keep unmatched visits separate. An overnight occurrence belongs to its start date.
+- Count only dated covered units and effective approved overtime minutes. Pending leave withholds the overtime contribution. Treat conflicts, possible absences and provisional work as review items. Keep unavailable time distinct from zero.
+- Before payroll processing, the company-only warning counts overlapping pending requests and eligible undecided occurrences for the month. Unavailable counts still allow confirmation. Protection applies to employees on linked slips in processing or completed runs. The 4.8 writers retain their existing tenant-wide rule. Pay conversion, deductions and posting belong to 4.12.
 
 ### 4.10 Appointments per staff (≈1400 lines) — needs 1.7–1.9
 Book with a named staff member; reject overlapping bookings for the same staff (DB exclusion constraint on staff + time range); duration taken from the 4.2 service.

@@ -67,3 +67,12 @@ test.each(['leave/overtime','my/leave/overtime'])('%s reads a scoped snapshot', 
   expect(HANDLER_DISPOSITIONS[file + '#GET']).toMatchObject({ d: 'F' })
   expect(readFileSync(file, 'utf8')).toContain('overtimeQueue(tx, session, scopeOf(session)')
 })
+
+test.each([
+  ['leave/period', 'F', 'readPeriodFacts'],
+  ['payroll-runs/[id]/pending-items', 'C', 'requireCompanyScreen(scopeOf(session))'],
+])('%s reauthorises read-only access', (path,d,marker) => {
+  const file = 'src/app/api/' + path + '/route.ts'
+  expect(HANDLER_DISPOSITIONS[file + '#GET']).toMatchObject({ d })
+  expect(readFileSync(file, 'utf8')).toContain(marker)
+})

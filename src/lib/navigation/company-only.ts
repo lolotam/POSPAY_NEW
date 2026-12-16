@@ -234,6 +234,7 @@ export const COMPANY_ONLY_API: readonly string[] = [
   'src/app/api/notification-logs/route.ts',
   'src/app/api/notification-usage/route.ts',
   'src/app/api/payroll-runs/[id]/cancel/route.ts',
+  'src/app/api/payroll-runs/[id]/pending-items/route.ts',
   'src/app/api/payroll-runs/[id]/process/route.ts',
   'src/app/api/payroll-runs/[id]/route.ts',
   'src/app/api/payroll-runs/route.ts',

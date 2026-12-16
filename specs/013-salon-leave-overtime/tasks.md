@@ -174,19 +174,19 @@ FR-034–039. Compare authorised period and 4.12 reads without salaries.
 
 ### Tests first
 
-- [ ] T052 [P] [US5] Test one-statement leave and decisions, same snapshot, overnight month boundary, no-shift leave, uncovered absence, unresolved evidence, revisions, tombstones and replacement in `src/lib/leave/__tests__/period-facts.pglite.test.ts`.
+- [x] T052 [P] [US5] Test one-statement leave and decisions, same snapshot, overnight month boundary, no-shift leave, uncovered absence, unresolved evidence, revisions, tombstones and replacement in `src/lib/leave/__tests__/period-facts.pglite.test.ts`.
 - [x] T052a [P] [US5] In `src/lib/attendance/__tests__/historical-facts.pglite.test.ts` cover mid-month termination, A-to-B transfer and inactive branch under both caller authorities. Assert original branch, amounts of time, unchanged live restrictions and no cross-scope disclosure.
-- [ ] T053 [P] [US5] Test independent authority, narrowing, signed `asOf`, tampering, finished-date stability, provisional refresh, `PERIOD_CHANGED`, privacy and no payroll side effects in `src/app/api/__tests__/leave-period.pglite.test.ts`.
-- [ ] T054 [P] [US5] Test tenant aggregate zone, local row dates and null-versus-zero rendering in `src/components/leave/__tests__/PeriodFacts.test.tsx`.
-- [ ] T054a [P] [US5] Test monthly distinct counts, permission, zero, failure, both locales, pre-confirmation copy and unchanged processing in `src/app/api/__tests__/payroll-pending-items.pglite.test.ts` and `src/components/leave/__tests__/PayrollPendingItems.test.tsx`.
+- [x] T053 [P] [US5] Test independent authority, narrowing, signed `asOf`, tampering, finished-date stability, provisional refresh, `PERIOD_CHANGED`, privacy and no payroll side effects in `src/app/api/__tests__/leave-period.pglite.test.ts`.
+- [x] T054 [P] [US5] Test tenant aggregate zone, local row dates and null-versus-zero rendering in `src/components/leave/__tests__/PeriodFacts.test.tsx`.
+- [x] T054a [P] [US5] Test monthly distinct counts, permission, zero, failure, both locales, pre-confirmation copy and unchanged processing in `src/app/api/__tests__/payroll-pending-items.pglite.test.ts` and `src/components/leave/__tests__/PayrollPendingItems.test.tsx`.
 
 ### Delivery
 
 - [x] T055a [US5] Export caller-authorised `readHistoricalAttendanceFacts` in `src/lib/attendance/results.ts` with the history-preserving variant in `src/lib/attendance/history.ts` per [period facts](contracts/period-facts.md#callers-and-query). Preserve original subjects and branches under current caller scope.
-- [ ] T055 [US5] Use T055a in `src/lib/leave/period-facts.ts` for both review and 4.12. Use a consistent snapshot, one statement for leave and decisions, signed `asOf`, finished-date stability, dated joins, precedence, exact contributions and replacement semantics.
-- [ ] T056 [US5] Add range and cursor validation in `src/lib/validation/schemas/leave.ts` and scoped review in `src/app/api/leave/period/route.ts`. Exclude private and monetary fields.
-- [ ] T057 [US5] Render `src/app/c/[slug]/leave/period/page.tsx` and `src/components/leave/PeriodFacts.tsx` with dated reconciliation, provisional states, scoped review navigation and translated labels in `messages/{ar,en}/staff.json`.
-- [ ] T057a [US5] Add the [read-only warning](contracts/period-facts.md#pre-processing-warning) in `src/app/api/payroll-runs/[id]/pending-items/route.ts` and `src/app/c/[slug]/hr/payroll-runs/[id]/page.tsx` before processing with typed `messages/{ar,en}/staff.json` counts and 4.12 pay guidance.
+- [x] T055 [US5] Use T055a in `src/lib/leave/period-facts.ts` for both review and 4.12. Use a consistent snapshot, one statement for leave and decisions, signed `asOf`, finished-date stability, dated joins, precedence, exact contributions and replacement semantics.
+- [x] T056 [US5] Add range and cursor validation in `src/lib/validation/schemas/leave.ts` and scoped review in `src/app/api/leave/period/route.ts`. Exclude private and monetary fields.
+- [x] T057 [US5] Render `src/app/c/[slug]/leave/period/page.tsx` and `src/components/leave/PeriodFacts.tsx` with dated reconciliation, provisional states, scoped review navigation and translated labels in `messages/{ar,en}/staff.json`.
+- [x] T057a [US5] Add the [read-only warning](contracts/period-facts.md#pre-processing-warning) in `src/app/api/payroll-runs/[id]/pending-items/route.ts` and `src/app/c/[slug]/hr/payroll-runs/[id]/page.tsx` before processing with typed `messages/{ar,en}/staff.json` counts and 4.12 pay guidance.
 
 **Checkpoint** — Quickstart §7. Repeated unchanged finished-date totals agree, only clear missed work is a possible absence and no money changes.
 
@@ -196,7 +196,7 @@ Run every story together. Reuse foundational tests without weakening them.
 
 ### Delivery
 
-- [ ] T058 Recheck all per-phase handler dispositions, branch/child inventories and enforcement markers in `src/lib/branches/scope-coverage.ts` and verify scoped navigation delivered alongside each story in `src/lib/navigation/module-sidebar.ts` and `src/app/c/[slug]/layout.tsx` with `messages/{ar,en}/nav.json`. Run `src/__tests__/leave-overtime-inventory.test.ts`. No exemption growth.
+- [x] T058 Recheck all per-phase handler dispositions, branch/child inventories and enforcement markers in `src/lib/branches/scope-coverage.ts` and verify scoped navigation delivered alongside each story in `src/lib/navigation/module-sidebar.ts` and `src/app/c/[slug]/layout.tsx` with `messages/{ar,en}/nav.json`. Run `src/__tests__/leave-overtime-inventory.test.ts`. No exemption growth.
 - [ ] T059 Run two-tenant route, audience, grant, retry, race and deletion cases. Exercise **every application write and lock path under `SET ROLE app_user`**, including absent rows, failed writes and trigger publication. For every `*.pg.test.ts` use local disposable Postgres, real production code, unique tenant/user/branch per case, observed `pg_stat_activity` and `pg_blocking_pids` interleaves, no sleeps or accept-either-outcome. Fail on missing `SALON49_PG_URL`. Temporarily remove the named guard in the working tree, verify the intended failure, revert that edit and verify byte restoration. Require 10/10 cold runs per case. Record evidence in [quickstart](quickstart.md#concurrency-protocol).
 - [ ] T060 Verify every touched `src/app/c/[slug]/` screen including payroll confirmation, `src/app/account/notifications/page.tsx`, `src/components/leave/` and `src/components/attendance/` components including `AttendanceRoster.tsx` (`LEAVE_COVERED` list) and `AttendanceResults.tsx` (coverage overlay) using quickstart SC-001–010, Arabic RTL and English LTR at 390, 820, 1024 and 1440 px, ≥44 × 44 px touch at every width, table columns, no page overflow, typed `ar`/`en` i18n keys and ui-sdk parity. Record measurements and failures in `specs/013-salon-leave-overtime/quickstart.md`. Require T012a and class assertions on rendered controls, plus measured target sizes.
 - [ ] T061 Compare `src/lib/db/schema.ts`, `drizzle/0175_salon_leave_overtime.sql`, `drizzle/meta/_journal.json` and `drizzle/meta/0175_snapshot.json`. Provisional journal `idx: 175`, snapshot parent 0174. On merge-time rebase take the next free number on `main` as for 0174. If changed, renumber the unapplied SQL, journal index/tag, snapshot and references together. Set `prevId` to the immediate predecessor’s `id`, verify increasing `when`, replay clean and upgrade paths, no transaction wrapper and exact CHECK/enum parity. Run `npm run db:generate` and require no changes. Fail on any drift or extra migration.
@@ -240,4 +240,4 @@ T004 and T005 exercise separate suites using isolated databases. Within each sto
 | FR-048 | [Storage](data-model.md), T004–T005, T013–T014, T021, T059, T061 | SC-009 |
 | FR-045–046 | T012a, T015b, T025, T033a, T035a, T054a, T057a, T029, T033, T038, T040, T043, T047, T051, T054, T057–T060 | SC-010 |
 
-Apply [Constitution Check](plan.md#constitution-check) I–VII throughout. T015a supplies the shared reader in foundation. T045 is US4 tests only. Owner decisions and release verification remain pending.
+Apply [Constitution Check](plan.md#constitution-check) I–VII throughout. T015a supplies the shared reader in foundation. T045 is US4 tests only. The owner decisions are applied. Outstanding release checks are tracked in [quickstart](quickstart.md#release-evidence).

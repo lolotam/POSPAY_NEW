@@ -152,9 +152,8 @@ export async function readAttendanceFactsBatch(tx: TenantDb, session: TenantSess
   return facts(tx, tenantId, branches.filter(b => !query.branchId || b.id === query.branchId).map(b => b.id), query, asOf)
 }
 
-export async function readHistoricalAttendanceFacts(tx: TenantDb, session: TenantSessionContext, scope: BranchScope,
-  input: BatchInput & { userId: string }, audience: 'review' | 'payroll') {
-  const query = factsQuery.parse(input)
+export async function historicalAccess(tx: TenantDb, session: TenantSessionContext, scope: BranchScope,
+  audience: 'review' | 'payroll') {
   const { tenantId } = session.user
   const actor = await resolveActor(tx, session)
   if (!actor || (await requireFreshPermission(tx, {
@@ -163,6 +162,14 @@ export async function readHistoricalAttendanceFacts(tx: TenantDb, session: Tenan
   })).kind !== 'granted') throw Error('ATTENDANCE_FORBIDDEN')
   const fresh = await loadBranchScope(tx, tenantId, actor.id)
   const branches = await eligibleBranches(tx, tenantId, fresh, scope, true)
+  return { actor, branches }
+}
+
+export async function readHistoricalAttendanceFacts(tx: TenantDb, session: TenantSessionContext, scope: BranchScope,
+  input: BatchInput & { userId: string }, audience: 'review' | 'payroll') {
+  const query = factsQuery.parse(input)
+  const { tenantId } = session.user
+  const { branches } = await historicalAccess(tx, session, scope, audience)
   return facts(tx, tenantId, branches.filter(b => !query.branchId || b.id === query.branchId).map(b => b.id), query, query.asOf, true)
 }
 

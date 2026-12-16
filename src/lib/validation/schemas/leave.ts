@@ -75,3 +75,6 @@ export const ownOvertimeQuery = overtimeFilters.refine(q => q.from <= q.to)
 export const overtimeQuery = ownOvertimeQuery.safeExtend({ userId: id.optional(),
   state: z.enum(['pending','approved','partial','rejected','review','without_shift','covered','blocked','superseded']).optional() })
 export type OvertimeQuery = z.infer<typeof overtimeQuery>
+
+export const periodQuery = ownOvertimeQuery.safeExtend({ userId: id })
+export type PeriodQuery = z.infer<typeof periodQuery>

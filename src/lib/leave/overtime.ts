@@ -1,4 +1,4 @@
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
+import { decode, encode, hash } from './period-cursor'
 import { overtimeDigest, proposedTime, type OvertimeEvent } from './overtime-source'
 import { MAX_ATTENDANCE_PAGE_SIZE } from '@/lib/attendance/limits'
 import { resolveActor } from '@/lib/attendance/access'
@@ -17,27 +17,27 @@ import { failure } from './http'
 import { forbidden, hidden } from './requests'
 
 type Fact = Awaited<ReturnType<typeof readAttendanceFacts>>[number]
-type Tip = { id: string; revision: string; state: 'approved' | 'partial' | 'rejected'; minutes: number }
+export type Tip = {
+  id: string; revision: string; state: 'approved' | 'partial' | 'rejected'; minutes: number
+}
 type Evidence = { events: OvertimeEvent[]; pending: boolean; covered: boolean; tips: Tip[]; protected: boolean }
 
 // Each record comes from the caller's attendance projection. Read the entire
 // page's claims (including released ones), chain tips and payroll in one snapshot.
 async function evidence(tx: TenantDb, tenantId: string, facts: Fact[]) {
-  const keys = facts.map((row, index) => ({
-    index, employee: row.userId, branch: row.branchId, occurrence: row.occurrenceId, day: row.workingDate,
-    months: [...new Set([row.workingDate, row.end?.localDate, ...row.visits.flatMap(v =>
-      [v.start.localDate, v.end?.localDate])].flatMap(d => d ? [Number(d.slice(0, 7).replace('-', ''))] : []))],
-  }))
+  const keys = facts.map(overtimeKey)
   const { rows } = await tx.execute<Evidence>(sql`
-    SELECT claims.*, decisions.tips, EXISTS (
-      SELECT 1 FROM salary_slips s JOIN payroll_runs r ON r.tenant_id=s.tenant_id AND r.id=s.payroll_run_id
-      WHERE s.tenant_id=${tenantId} AND s.user_id=k.employee AND r.status IN ('processing','completed')
-        AND r.payroll_year*100+r.payroll_month=ANY(k.months)
-    ) AS protected
-    FROM jsonb_to_recordset(${JSON.stringify(keys)}::jsonb)
-      AS k(index int,employee uuid,branch uuid,occurrence uuid,day date,months int[])
+    SELECT claims.*,
+      decisions.tips,
+      ${linkedPayroll(tenantId)} AS protected
+    FROM jsonb_to_recordset(${JSON.stringify(keys)}::jsonb) AS k(
+      index int, employee uuid, branch uuid,
+      occurrence uuid, day date, months int[]
+    )
     CROSS JOIN LATERAL (
-      SELECT coalesce(json_agg(json_build_array(e.request_id,e.request_version,e.state,e.id) ORDER BY e.request_id,e.request_version,e.id)
+      SELECT coalesce(json_agg(json_build_array(
+          e.request_id, e.request_version, e.state, e.id
+        ) ORDER BY e.request_id, e.request_version, e.id)
         FILTER (WHERE e.state IN ('approved','cancelled')), '[]') AS events,
         coalesce(bool_or(d.active AND r.state='pending'),false) AS pending,
         coalesce(bool_or(d.active AND r.state='approved'),false) AS covered
@@ -130,21 +130,6 @@ export async function decideOvertime(tx: TenantDb, session: TenantSessionContext
   }, 'overtime') ?? forbidden()
 }
 
-type Cursor = { asOf: string; digest: string; last: string }
-function sign(payload: string) {
-  const secret = process.env.NEXTAUTH_SECRET
-  if (!secret) throw Error('SIGNING_UNAVAILABLE')
-  return createHmac('sha256', secret).update('leave.overtime.page.v1:' + payload).digest('base64url')
-}
-const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
-function decode(cursor: string, binding: string): Cursor | null {
-  const [payload, signature] = cursor.split('.')
-  const expected = sign(payload)
-  if (signature.length !== expected.length || !timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) return null
-  const value = JSON.parse(Buffer.from(payload, 'base64url').toString())
-  return value.binding === binding ? value : null
-}
-
 export async function overtimeQueue(tx: TenantDb, session: TenantSessionContext, scope: BranchScope,
   query: OvertimeQuery, personal: boolean) {
   const actor = await resolveActor(tx, session)
@@ -201,8 +186,38 @@ export async function overtimeQueue(tx: TenantDb, session: TenantSessionContext,
   const items = rows.slice(offset, offset + pageSize)
   let nextCursor = null
   if (offset + items.length < rows.length) {
-    const payload = Buffer.from(JSON.stringify({ binding, asOf, digest, last: identity(items[items.length - 1]) })).toString('base64url')
-    nextCursor = payload + '.' + sign(payload)
+    nextCursor = encode('overtime', binding, { asOf, digest, last: identity(items[items.length - 1]) })
   }
   return NextResponse.json({ rows: items, total: rows.length, asOf, branches, nextCursor })
+}
+
+export async function pendingOvertimeCount(tx: TenantDb, tenantId: string, facts: Fact[]) {
+  const candidates = facts.filter(f => proposedTime(f) !== null)
+  const records = await evidence(tx, tenantId, candidates)
+  const pending = new Set<string>()
+  candidates.forEach((fact, i) => {
+    const data = records[i]
+    const source = projection(fact, data)
+    if (source.proposedMinutes && !data.protected && !data.tips.some(t => t.revision === source.sourceRevision))
+      pending.add(fact.id)
+  })
+  return pending.size
+}
+
+export function overtimeKey(row: Fact, index: number) {
+  const dates = [row.workingDate, row.end?.localDate, ...row.visits.flatMap(v =>
+    [v.start.localDate, v.end?.localDate])]
+  return {
+    index, employee: row.userId, branch: row.branchId, occurrence: row.occurrenceId, day: row.workingDate,
+    months: [...new Set(dates.flatMap(day => day ? [Number(day.slice(0, 7).replace('-', ''))] : []))],
+  }
+}
+
+// Both projections pass only authorised attendance keys as recordset k.
+export function linkedPayroll(tenantId: string) {
+  return sql`EXISTS (
+    SELECT 1 FROM salary_slips s JOIN payroll_runs r ON r.tenant_id=s.tenant_id AND r.id=s.payroll_run_id
+    WHERE s.tenant_id=${tenantId} AND s.user_id=k.employee AND r.status IN ('processing','completed')
+      AND r.payroll_year*100+r.payroll_month=ANY(k.months)
+  )`
 }

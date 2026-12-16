@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { createAgent } from '@ui-sdk/react/agent'
 import Page from '@/app/c/[slug]/attendance/results/page'
-import { branch, mount, reply } from '../test-support'
+import { assertTouchTargets, branch, mount, reply } from '../test-support'
 import { AttendanceResults } from '../AttendanceResults'
 
 jest.mock('@/components/providers/CompanyContextProvider', () => ({
@@ -34,13 +34,14 @@ test.each(['en', 'ar'] as const)('personal page preserves local times, states an
   expect(text).not.toMatch(/private|recorder|Noor/)
 })
 
-test('approved leave replaces missing and flags work without hiding punches',async()=>{
+test.each(['ar','en'] as const)('approved leave replaces missing and flags work without hiding punches %s',async locale=>{
   global.fetch=jest.fn().mockResolvedValue(reply({...data,rows:[
     {...row,state:'missing',visits:[],leaveCovered:true},{...row,id:'two',leaveCovered:true,workedOnLeave:true}]}))
-  mount(<AttendanceResults manager={false}/>)
-  await screen.findByText('Approved leave')
-  expect(screen.queryByText('Missing attendance')).toBeNull()
-  expect(screen.getByText('Worked during leave')).toBeTruthy()
+  mount(<AttendanceResults manager={false}/>,locale)
+  expect(await screen.findAllByText(locale === 'en' ? 'Approved leave' : 'إجازة معتمدة')).toHaveLength(2)
+  assertTouchTargets()
+  expect(screen.queryByText(locale === 'en' ? 'Missing attendance' : 'لا يوجد تسجيل حضور')).toBeNull()
+  expect(screen.getByText(locale === 'en' ? 'Worked during leave' : 'عمل أثناء الإجازة')).toBeTruthy()
   expect(document.body.textContent).toContain('05:52')
 })
 

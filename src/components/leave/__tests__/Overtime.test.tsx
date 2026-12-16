@@ -1,5 +1,5 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react'
-import { mount, reply } from '../../attendance/test-support'
+import { assertTouchTargets, mount, reply } from '../../attendance/test-support'
 jest.mock('@/components/providers/CompanyContextProvider', () => ({
   useCompanyOptional: () => ({ dateFormat: 'YYYY-MM-DD', timezone: 'Asia/Kuwait' }),
 }))
@@ -20,6 +20,7 @@ function setup(patch = {}, code = 'SOURCE_CHANGED') {
 test.each([['Approve','approve'],['Reduce','partial'],['Reject','reject']])('compare and %s then refresh', async (button, action) => {
   const writes = setup()
   await screen.findByText(/Kim/)
+  assertTouchTargets()
   for (const label of ['Scheduled','Worked','Gaps','Proposed','Approved']) expect(screen.getAllByText(label)[0]).toBeVisible()
   if (action !== 'approve') change('Decision reason','Verified')
   if (action === 'partial') change('Minutes','12')

@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { createAgent } from '@ui-sdk/react/agent'
-import { mount, reply, branch } from '../../attendance/test-support'
+import { assertTouchTargets, mount, reply, branch } from '../../attendance/test-support'
 import { MyLeave } from '../MyLeave'
 
 jest.mock('@/components/providers/CompanyContextProvider', () => ({
@@ -30,6 +30,7 @@ test('personal options, all dates, private intent and same-key recovery after re
   expect(createAgent().snapshot().map(c => c.label)).toContain('Preview')
   await click('Preview')
   expect(await screen.findByText(/Projected.*3/)).toBeTruthy()
+  assertTouchTargets()
   for (const { day } of dates) expect(document.body.textContent).toContain(day)
   await click('Submit request')
   await click('Retry same request')

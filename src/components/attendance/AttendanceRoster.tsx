@@ -332,9 +332,14 @@ function Schedule({ branch }: { branch?: Branch }) {
     </fieldset>}
     <p aria-live="polite">{busy ? common('saving') : message && (isAttendanceLimit(message) ? limitNotice(message) : t(message))}</p>
     {conflicts.map(row => <SlotDetails row={row} key={row.id} employee={name(row.userId)} />)}
-    {covered.map(row => name(row.userId) && <p key={row.userId + row.workingDate}>
-      {t('leaveCoveredDate', { employee: name(row.userId)!, date: format.formatCivilDate(row.workingDate) })}
-    </p>)}
+    {covered.some(row => name(row.userId)) && <ul className="grid max-h-64 gap-1 overflow-y-auto break-words">
+      {covered.map(row => {
+        const employee = name(row.userId)
+        return employee && <li key={row.userId + row.workingDate}>
+          {t('leaveCoveredDate', { employee, date: format.formatCivilDate(row.workingDate) })}
+        </li>
+      })}
+    </ul>}
     {pending && <Button className={button} disabled={busy} data-agent-confirm={common('retrySame')}
       onClick={() => send(pending.url, {}, pending)}>{common('retrySame')}</Button>}
     {preview && <div className={card}>
