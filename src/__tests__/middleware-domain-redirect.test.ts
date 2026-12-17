@@ -277,10 +277,10 @@ describe('password reset parameters', () => {
   })
 
   it.each([
-    ['/pos?appointment=example&version=3&tab=a%20b&tab=c', '/pos?appointment=example&version=3&tab=a%20b&tab=c'],
-    ['/items?status=active', '/items?status=active'],
+    ['/pos?appointment=example&version=3&returnUrl=%2Fdashboard&tab=a', '/pos?appointment=example&version=3'],
+    ['/accounting/payment-entries/new?returnUrl=%2Fdashboard&tab=a', '/accounting/payment-entries/new'],
     ['/items', '/items'],
-  ])('preserves the original query string when rewriting %s', async (input, expected) => {
+  ])('forwards only approved booking parameters when rewriting %s', async (input, expected) => {
     const middleware = await loadMiddleware()
     const { edgeDb } = await import('@/lib/edge-db')
     jest.mocked(edgeDb.getTenantBySlug).mockResolvedValue({ slug: 'salon-a' } as Awaited<ReturnType<typeof edgeDb.getTenantBySlug>>)

@@ -11,7 +11,7 @@ import POSPage from '../page'
 import { createTranslator } from 'next-intl'
 import arPosCheckout from '../../../../../../messages/ar/posCheckout.json'
 import enPosCheckout from '../../../../../../messages/en/posCheckout.json'
-import { clearIntent } from '@/lib/pos/checkout-intent'
+import { beginIntent, clearIntent, getPendingAttempt, persistAttempt } from '@/lib/pos/checkout-intent'
 import type { CartItem, Customer } from '@/components/pos/types'
 
 jest.mock('next/navigation', () => ({
@@ -172,6 +172,9 @@ jest.mock('@/components/pos', () => {
       selectedCustomer,
       onRemoveFromCart,
       onUpdateQuantity,
+      onCustomerChange,
+      onClearCart,
+      canClearSale,
     }: {
       onOpenPayment: () => void
       subtotal: number
@@ -183,6 +186,9 @@ jest.mock('@/components/pos', () => {
       selectedCustomer: Customer | null
       onRemoveFromCart: (id: string) => void
       onUpdateQuantity: (id: string, delta: number) => void
+      onCustomerChange: (customer: Customer | null) => void
+      onClearCart: () => void
+      canClearSale: boolean
     }) => (
       <div>
         <span data-testid="cart-subtotal">{displayMoney(subtotal, 'KWD')}</span>
@@ -190,6 +196,8 @@ jest.mock('@/components/pos', () => {
         <span data-testid="cart-tax">{displayMoney(tax, 'KWD')}</span>
         <span data-testid="cart-total">{displayMoney(total, 'KWD')}</span>
         <span data-testid="cart-customer">{customers.find(customer => customer.id === selectedCustomer?.id)?.name}</span>
+        {customers[0] && <button type="button" onClick={() => onCustomerChange(customers[0])}>select-first-customer</button>}
+        <button type="button" onClick={onClearCart} disabled={!canClearSale}>Clear test sale</button>
         {cart[0] && <>
           <button type="button" onClick={() => onRemoveFromCart(cart[0].cartLineId)}>remove-first-line</button>
           <button type="button" onClick={() => onUpdateQuantity(cart[0].cartLineId, 1)}>increment-first-line</button>
@@ -410,6 +418,7 @@ describe('POS receipt i18n', () => {
       // Called when the sale of the receipt is read.
       onSaleFetch?: () => void | Promise<void>
       bookingDraft?: 'loaded' | 'missing-customer' | 'missing-service' | 'inactive-service'
+      beforeBookingItems?: () => Promise<void>
     } = {},
   ) {
     const salePayload = options.sale ?? SALE
@@ -432,6 +441,7 @@ describe('POS receipt i18n', () => {
           { itemId: 'service', performers: [{ userId: 'performer', shareBps: 10000 }] },
         ] })
         if (url.startsWith('/api/items?')) {
+          await options.beforeBookingItems?.()
           const data = options.bookingDraft === 'missing-service' ? [] : [{ id: 'service', kind: 'service', name: 'Service',
             sellingPrice: '4.125', isActive: options.bookingDraft !== 'inactive-service' }]
           return ok({ data, pagination: { total: data.length } })
@@ -483,26 +493,59 @@ describe('POS receipt i18n', () => {
     })
   }
 
-  it.each(['loaded', 'dirty', 'missing-customer', 'missing-service', 'inactive-service'] as const)('handles the %s booking import without partial state', async scenario => {
+  it.each(['loaded', 'removed-last-line', 'payment-cleared', 'customer-cleared', 'item-loading', 'pending',
+    'missing-customer', 'missing-service', 'inactive-service'] as const)('handles the %s booking import without partial state', async scenario => {
     window.history.replaceState(null, '', '/pos?appointment=visit&version=1')
-    mockApi({ ...makeShift(), branchId: 'branch-1' }, { bookingDraft: scenario === 'dirty' ? 'loaded' : scenario })
+    const scope = { tenantId: 'tenant-1', userId: 'user-1', kind: 'sale' as const }
+    const pending = scenario === 'pending' ? beginIntent(scope) : undefined
+    if (pending) expect(persistAttempt(pending, { endpoint: '/api/sales', body: { items: [] } })).toBe(true)
+    let finishItems = () => {}
+    const itemGate = new Promise<void>(resolve => { finishItems = resolve })
+    const missing = scenario === 'missing-customer' || scenario === 'missing-service' || scenario === 'inactive-service'
+    mockApi({ ...makeShift(), branchId: 'branch-1' }, { bookingDraft: missing ? scenario : 'loaded',
+      beforeBookingItems: scenario === 'item-loading' ? () => itemGate : undefined })
     const user = userEvent.setup({ delay: null })
     try {
       renderWithIntl(<CompanyContextProvider value={KWD_COMPANY}><POSPage /></CompanyContextProvider>, { locale: 'en' })
       const convert = await screen.findByRole('button', { name: 'Convert to POS' })
-      if (scenario === 'dirty') {
+      if (scenario === 'item-loading') {
+        await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/api/items?'))).toBe(true))
+        expect(convert).toBeDisabled()
+        expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/pos-draft'))).toBe(false)
+        finishItems()
+      }
+      if (scenario === 'removed-last-line') {
         await user.click(await screen.findByRole('button', { name: 'add-item' }))
         await user.click(screen.getByRole('button', { name: 'remove-first-line' }))
+      }
+      if (scenario === 'payment-cleared') {
+        await user.click(await screen.findByRole('button', { name: 'add-item' }))
+        await user.click(screen.getByRole('button', { name: 'open-payment' }))
+        await user.click(await screen.findByRole('button', { name: 'Cancel', exact: true }))
         expect(convert).toBeDisabled()
-        expect(screen.getByText('Finish or clear the current sale first.')).toBeVisible()
+        await user.click(screen.getByRole('button', { name: 'Clear test sale' }))
+      }
+      if (scenario === 'customer-cleared' || scenario === 'pending') {
+        await user.click(await screen.findByRole('button', { name: 'select-first-customer' }))
+        expect(screen.getByTestId('cart-customer')).toHaveTextContent('Appointment Customer')
+        expect(screen.queryByRole('button', { name: 'remove-first-line' })).toBeNull()
+        const clear = screen.getByRole('button', { name: 'Clear test sale' })
+        expect(clear).toBeEnabled()
+        await user.click(clear)
+      }
+      if (pending) {
+        expect(convert).toBeDisabled()
+        expect(getPendingAttempt(scope)?.key).toBe(pending.key)
         expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/pos-draft'))).toBe(false)
-      } else if (scenario === 'loaded') {
+      } else if (!missing) {
+        await waitFor(() => expect(convert).toBeEnabled())
         await user.click(convert)
         await waitFor(() => expect(screen.getByTestId('cart-total')).toHaveTextContent(displayMoney(8.25, 'KWD')))
         expect(screen.getByTestId('cart-customer')).toHaveTextContent('Appointment Customer')
         await user.click(screen.getByRole('button', { name: 'increment-first-line' }))
         expect(screen.getByTestId('cart-total')).toHaveTextContent(displayMoney(12.375, 'KWD'))
       } else {
+        await waitFor(() => expect(convert).toBeEnabled())
         await user.click(convert)
         expect(await screen.findByText('The appointment customer and all active services must be in the loaded POS lists before importing.')).toBeVisible()
         expect(screen.getByTestId('cart-total')).toHaveTextContent(displayMoney(0, 'KWD'))
@@ -511,7 +554,8 @@ describe('POS receipt i18n', () => {
       }
     } finally {
       cleanup()
-      clearIntent({ tenantId: 'tenant-1', userId: 'user-1', kind: 'sale' })
+      finishItems()
+      clearIntent(scope)
       window.history.replaceState(null, '', '/')
     }
   })

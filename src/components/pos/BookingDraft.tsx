@@ -10,8 +10,9 @@ import type { PerformerShare } from './types'
 
 export type BookingPosDraft = { customerId: string; lines: { itemId: string; performers: PerformerShare[] }[] }
 
-export function BookingDraft({ branchId, blocked, unavailable = false, accept }: {
-  branchId: string | null; blocked: boolean; unavailable?: boolean; accept: (draft: BookingPosDraft) => 'imported' | 'dirty' | 'unavailable'
+export function BookingDraft({ branchId, blocked, unavailable = false, loading = false, accept }: {
+  branchId: string | null; blocked: boolean; unavailable?: boolean; loading?: boolean;
+  accept: (draft: BookingPosDraft) => 'imported' | 'dirty' | 'unavailable'
 }) {
   const t = useTranslations('serviceAppointments')
   const errorText = useBookingError()
@@ -19,8 +20,8 @@ export function BookingDraft({ branchId, blocked, unavailable = false, accept }:
   const id = params.get('appointment')
   const version = params.get('version')
   const source = JSON.stringify([id, version, branchId])
-  const latest = useRef({ source, blocked, unavailable, accept })
-  latest.current = { source, blocked, unavailable, accept }
+  const latest = useRef({ source, blocked, unavailable, loading, accept })
+  latest.current = { source, blocked, unavailable, loading, accept }
   const [dismissed, setDismissed] = useState<string>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -37,7 +38,7 @@ export function BookingDraft({ branchId, blocked, unavailable = false, accept }:
   }
 
   async function prepare() {
-    if (!branchId || blocked || unavailable || request.current || !id || !version) return
+    if (!branchId || blocked || unavailable || loading || request.current || !id || !version) return
     const controller = new AbortController()
     request.current = controller
     setBusy(true)
@@ -46,7 +47,7 @@ export function BookingDraft({ branchId, blocked, unavailable = false, accept }:
       const query = new URLSearchParams({ branchId, expectedVersion: version })
       const options = { signal: controller.signal }
       const draft = await bookingRequest<BookingPosDraft>(`${bookingApi}/${encodeURIComponent(id)}/pos-draft?${query}`, options)
-      if (controller.signal.aborted || latest.current.source !== source) return
+      if (controller.signal.aborted || latest.current.source !== source || latest.current.loading) return
       const outcome = latest.current.unavailable ? 'unavailable' : latest.current.blocked ? 'dirty' : latest.current.accept(draft)
       if (outcome === 'imported') dismiss()
       else setError(t(outcome === 'dirty' ? 'posBasketProtected' : 'posDraftUnavailable'))
@@ -64,7 +65,7 @@ export function BookingDraft({ branchId, blocked, unavailable = false, accept }:
     {unavailable ? <p role="status">{t('errors.POS_DRAFT_UNAVAILABLE')}</p> : blocked && <p role="status">{t('posBasketProtected')}</p>}
     {error && <p role="alert">{error}</p>}
     <div className="flex flex-wrap gap-2">
-      {!unavailable && <Button className={button} disabled={!branchId || blocked || busy} onClick={prepare}>{t('convertToPos')}</Button>}
+      {!unavailable && <Button className={button} disabled={!branchId || blocked || loading || busy} onClick={prepare}>{t('convertToPos')}</Button>}
       <Button className={button} disabled={busy} onClick={dismiss}>{t('abandonPosDraft')}</Button>
     </div>
   </section>

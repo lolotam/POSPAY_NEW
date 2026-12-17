@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { NextIntlClientProvider } from 'next-intl'
 import messages from '../../../../messages/en/serviceAppointments.json'
 import { BookingDraft } from '../BookingDraft'
@@ -46,6 +46,27 @@ test('abandoning the handoff never fetches or imports the draft', () => {
   expect(fetch).not.toHaveBeenCalled()
   expect(accept).not.toHaveBeenCalled()
   expect(window.location.search).toBe('')
+})
+
+test('does not apply a draft when the register starts loading items during the request', async () => {
+  window.history.replaceState(null, '', '/pos?appointment=a&version=2')
+  let finish!: (response: ReturnType<typeof reply>) => void
+  global.fetch = jest.fn(() => new Promise<ReturnType<typeof reply>>(resolve => { finish = resolve }))
+  const accept = jest.fn(() => 'imported' as const)
+  const tree = (loading: boolean) => <NextIntlClientProvider locale="en" timeZone="UTC" messages={{ serviceAppointments: messages }}>
+    <BookingDraft branchId="actual-branch" blocked={false} loading={loading} accept={accept} />
+  </NextIntlClientProvider>
+  const view = render(tree(true))
+  const convert = screen.getByRole('button', { name: messages.convertToPos })
+  expect(convert).toBeDisabled()
+  expect(fetch).not.toHaveBeenCalled()
+  view.rerender(tree(false))
+  fireEvent.click(convert)
+  view.rerender(tree(true))
+  await act(async () => { finish(reply({ customerId: 'customer', lines: [] })) })
+  view.rerender(tree(false))
+  await waitFor(() => expect(convert).toBeEnabled())
+  expect(accept).not.toHaveBeenCalled()
 })
 
 test('restaurant registers hide the import before any request or cart change', () => {
