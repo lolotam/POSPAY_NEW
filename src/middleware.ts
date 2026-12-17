@@ -33,13 +33,13 @@ const AUTH_ROUTES = ['/login', '/register', '/reset-password', '/forgot-password
  */
 const ALLOWED_DOMAIN_REDIRECT_PARAMS = ['destination', 'company'] as const
 
-const ALLOWED_RESET_REDIRECT_PARAMS = ['token'] as const
+const ALLOWED_RESET_PARAMS = ['token'] as const
 
 // Staff reset links need the token on the tenant's forgot-password page.
 function copyResetParams(target: string, source: URLSearchParams, destination: URLSearchParams): void {
   if (target !== '/forgot-password') return
 
-  for (const name of ALLOWED_RESET_REDIRECT_PARAMS) {
+  for (const name of ALLOWED_RESET_PARAMS) {
     const value = source.get(name)
     if (value) destination.set(name, value)
   }
