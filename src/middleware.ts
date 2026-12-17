@@ -177,7 +177,8 @@ async function routeRequest(request: NextRequest) {
   }
 
   // ==================== SECURITY: Sensitive Params ====================
-  const isAuthRoute = AUTH_ROUTES.some(route => pathname.startsWith(route))
+  const authPathname = pathname.replace(/^\/c\/[^/]+(?=\/|$)/, '')
+  const isAuthRoute = AUTH_ROUTES.some(route => authPathname.startsWith(route))
 
   if (isAuthRoute) {
     const sensitiveParamsFound: string[] = []
@@ -189,7 +190,7 @@ async function routeRequest(request: NextRequest) {
       if (SENSITIVE_PARAMS.some(sensitive => lowerKey.includes(sensitive))) {
         sensitiveParamsFound.push(key)
       }
-      if (pathname === '/login' && (lowerKey === 'email' || lowerKey === 'user' || lowerKey === 'username')) {
+      if (authPathname === '/login' && (lowerKey === 'email' || lowerKey === 'user' || lowerKey === 'username')) {
         sensitiveParamsFound.push(key)
       }
     }

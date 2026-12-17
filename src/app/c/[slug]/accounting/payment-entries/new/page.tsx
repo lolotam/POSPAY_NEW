@@ -6,6 +6,7 @@ import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 import { moneyInputStep } from '@/lib/money'
 import { compareMoney, hasExcessPrecision, isPositiveAmount, subMoney, sumAmounts, unallocatedPaymentAmount } from '@/lib/money'
 import { moneyNumber, moneyText } from '@/lib/utils/money-values'
+import { safeReturnPath } from '@/lib/navigation/safe-return-path'
 import { useFormatting } from '@/hooks/useFormatting'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
@@ -456,12 +457,9 @@ function NewPaymentEntryPageInner() {
           toast.success(t('newPaymentEntry.createdAsDraft'))
         }
 
-        // Redirect to returnUrl if provided (from sale/purchase/work order), otherwise to payment entry detail
-        if (returnUrl && andSubmit) {
-          router.push(returnUrl)
-        } else {
-          router.push(`/c/${tenantSlug}/accounting/payment-entries/${entry.id}`)
-        }
+        // Redirect to a safe returnUrl on submit (from sale/purchase/work order), otherwise to payment entry detail
+        const detailPath = `/c/${tenantSlug}/accounting/payment-entries/${entry.id}`
+        router.push(andSubmit ? safeReturnPath(returnUrl, detailPath) : detailPath)
       } else {
         const err = await res.json()
         toast.error(err.error || t('newPaymentEntry.createFailed'))
