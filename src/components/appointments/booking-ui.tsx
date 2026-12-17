@@ -96,15 +96,16 @@ export function BookingSelect({ label, rows, value, setValue, disabled }: {
   </Select></div>
 }
 
-export function BookingPicker({ branchId, kind, value, pick, allowAll }: {
+export function BookingPicker({ branchId, kind, value, pick, allowAll, initialSelection }: {
   branchId: string; kind: 'customer' | 'staff' | 'service'; value: string; pick: (row: BookingOption) => void; allowAll?: boolean
+  initialSelection?: BookingOption
 }) {
   const t = useTranslations('serviceAppointments')
   const [search, setSearch] = useState('')
   const [page, setPage] = useState<OptionsPage>()
   const [retry, setRetry] = useState(0)
   const [failed, setFailed] = useState(false)
-  const [selected, setSelected] = useState<BookingOption>()
+  const [selected, setSelected] = useState(initialSelection)
   const query = new URLSearchParams({ branchId, kind, search }).toString()
   useEffect(() => {
     const abort = new AbortController()

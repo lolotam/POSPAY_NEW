@@ -9754,7 +9754,7 @@ export const serviceBookingBuffers = pgTable('service_booking_buffers', {
   check('service_booking_buffers_minutes', sql`buffer_minutes BETWEEN 0 AND 1440`),
 ])
 
-// Migration 0177 installs service_appointments_staff_excl over the half-open
+// Migration 0178 installs service_appointments_staff_excl over the half-open
 // staff reservation through cleanup. Its implicit GiST index and the new
 // tables' RLS and ACLs are owned by the migration.
 

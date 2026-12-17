@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { seedBookingShift } from '@/lib/appointments/booking/test-support/fixtures'
 import { a, b, pg, login, request, result, bookingFixtureDay } from './fixtures/service-booking'
 import { withTenant } from '@/lib/db'
+import { checkBookingDate } from '@/lib/appointments/booking/http'
 import { POST as preview } from '../service-appointments/preview/route'
 import { GET as agenda, POST as create } from '../service-appointments/route'
 import { GET as detail } from '../service-appointments/[id]/route'
@@ -59,6 +60,21 @@ it('preserves 400 for malformed dates before the tenant transaction', async () =
   expect(withTenant).not.toHaveBeenCalled()
 })
 
+it('reads the stored tenant timezone to determine the last booking date', async () => {
+  const clock = jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-17T21:30:00Z'))
+  try {
+    const upperEdge = '2028-12-18'
+    await pg.query("update tenants set timezone='UTC' where id=$1", [a.tenantId])
+    expect(await result((await checkBookingDate(a.tenantId, upperEdge))!, 422)).toEqual({ code: 'BOOKING_DATE_OUT_OF_RANGE' })
+    await pg.query("update tenants set timezone='Asia/Kuwait' where id=$1", [a.tenantId])
+    expect(await checkBookingDate(a.tenantId, upperEdge)).toBeUndefined()
+    expect(await result((await checkBookingDate(a.tenantId, '2028-12-19'))!, 422)).toEqual({ code: 'BOOKING_DATE_OUT_OF_RANGE' })
+  } finally {
+    clock.mockRestore()
+    await pg.query("update tenants set timezone='UTC' where id=$1", [a.tenantId])
+  }
+})
+
 it('uses Kuwait tenant today at 00:30 and shows an upper-edge booking after branch midnight', async () => {
   login()
   const year = new Date().getUTCFullYear()
@@ -74,7 +90,8 @@ it('uses Kuwait tenant today at 00:30 and shows an upper-edge booking after bran
     jest.mocked(withTenant).mockClear()
     expect(await result(await preview(request('POST', { ...intent, scheduledDate: nextDay })), 422))
       .toEqual({ code: 'BOOKING_DATE_OUT_OF_RANGE' })
-    expect(withTenant).not.toHaveBeenCalled()
+    expect(withTenant).toHaveBeenCalledTimes(1)
+    expect(withTenant).toHaveBeenCalledWith(expect.objectContaining({ kind: 'system', tenantId: a.tenantId }), expect.any(Function))
     const { id } = await result(await create(request('POST', await planned(intent), randomUUID())), 201)
     const edge = await result(await agenda(request('GET', undefined, undefined, { branchId: a.east, day: scheduledDate })), 200)
     expect(edge.rows).toContainEqual(expect.objectContaining({ id }))

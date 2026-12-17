@@ -17,6 +17,10 @@ export type BookingLine = { itemId: string; serviceName: string; position: numbe
 type MoveBooking = { id: string; version: number; branchId: string; staffUserId: string; lines: BookingLine[] }
 type Preview = { previewRevision: string; startsAt: string; serviceEndsAt: string; blockedUntil: string;
   timeZone: string; branchTimeZone: string; offsetMinutes: number }
+type EditorBody = { branchId: string; staffUserId: string; scheduledDate: string; scheduledTime: string;
+  offsetMinutes?: number; customerId?: string; serviceItemIds?: string[]; appointmentId?: string; expectedVersion?: number;
+  previewRevision: string }
+type DraftDisplay = { branch?: AppointmentBranch; staff?: BookingOption; customer?: BookingOption; services: BookingOption[] }
 const dialog = 'fixed inset-x-3 top-[5dvh] z-50 mx-auto grid max-h-[90dvh] w-auto max-w-2xl gap-4 overflow-auto rounded-xl border border-pp-border bg-pp-surface p-4 shadow-xl sm:p-6'
 
 export function BookingDialog({ title, children, triggerVisible = true, onOpenChange }: {
@@ -43,20 +47,29 @@ export function BookingEditor({ branches, initialBranch, initialDay, moving, sav
 }) {
   const t = useTranslations('serviceAppointments')
   const errorText = useBookingError()
-  const [branchId, setBranchId] = useState(initialBranch)
-  const [staff, setStaff] = useState('')
-  const [customer, setCustomer] = useState('')
+  // A company user has one unresolved create draft across agenda filters.
+  const { pending, remember, clear } = usePendingBookingWrite<EditorBody, DraftDisplay>(moving ? 'move' : 'create', moving?.id)
+  const [branchId, setBranchId] = useState(pending?.body.branchId ?? initialBranch)
+  const [staff, setStaff] = useState<BookingOption | undefined>(() => pending && {
+    id: pending.body.staffUserId, label: pending.display?.staff?.label ?? pending.body.staffUserId,
+  })
+  const [customer, setCustomer] = useState<BookingOption | undefined>(() => {
+    const id = pending?.body.customerId
+    return id ? { id, label: pending?.display?.customer?.label ?? id } : undefined
+  })
   const [service, setService] = useState<BookingOption>()
-  const [lines, setLines] = useState<{ key: string; service: BookingOption }[]>([])
-  const [day, setDay] = useState(initialDay)
-  const [time, setTime] = useState('')
-  const [offset, setOffset] = useState<number>()
-  const [choices, setChoices] = useState<number[]>([])
+  const [lines, setLines] = useState<{ key: string; service: BookingOption }[]>(() =>
+    pending?.body.serviceItemIds?.map((id, index) => ({ key: `${id}:${index}`, service: pending.display?.services[index] ?? { id, label: id } })) ?? [])
+  const [day, setDay] = useState(pending?.body.scheduledDate ?? initialDay)
+  const [time, setTime] = useState(pending?.body.scheduledTime ?? '')
+  const [offset, setOffset] = useState(pending?.body.offsetMinutes)
+  const [choices, setChoices] = useState<number[]>(() => pending?.body.offsetMinutes === undefined ? [] : [pending.body.offsetMinutes])
   const [preview, setPreview] = useState<Preview>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const alert = useRef<HTMLParagraphElement>(null)
-  const branch = branches.find(row => row.id === branchId)
+  const branch = branches.find(row => row.id === branchId) ?? pending?.display?.branch
+  const branchOptions = branch && !branches.some(row => row.id === branch.id) ? [...branches, branch] : branches
   const source = branches.find(row => row.id === moving?.branchId)
   const format = useFormatting({ timeZone: preview?.branchTimeZone ?? branch?.timeZone })
   const tenant = useFormatting({ timeZone: preview?.timeZone })
@@ -67,12 +80,9 @@ export function BookingEditor({ branches, initialBranch, initialDay, moving, sav
     requestAnimationFrame(() => alert.current?.focus())
   }
   const intent = {
-    branchId, staffUserId: staff, scheduledDate: day, scheduledTime: time, ...(offset !== undefined && { offsetMinutes: offset }),
-    ...(moving ? { appointmentId: moving.id, expectedVersion: moving.version } : { customerId: customer, serviceItemIds: lines.map(row => row.service.id) }),
+    branchId, staffUserId: staff?.id ?? '', scheduledDate: day, scheduledTime: time, ...(offset !== undefined && { offsetMinutes: offset }),
+    ...(moving ? { appointmentId: moving.id, expectedVersion: moving.version } : { customerId: customer?.id, serviceItemIds: lines.map(row => row.service.id) }),
   }
-  // Each agenda opens one create draft. Its first write UUID identifies the draft until resolved.
-  const { pending, remember, clear } = usePendingBookingWrite<typeof intent & { previewRevision: string }>(
-    moving ? 'move' : 'create', moving?.id ?? JSON.stringify([initialBranch, initialDay]))
 
   async function check() {
     if (!complete || busy || !navigator.onLine) { if (!navigator.onLine) fail(null); return }
@@ -89,7 +99,8 @@ export function BookingEditor({ branches, initialBranch, initialDay, moving, sav
 
   async function save() {
     if ((!pending && !preview) || busy || !navigator.onLine) { if (!navigator.onLine) fail(null); return }
-    const attempt = pending ?? remember({ ...intent, previewRevision: preview!.previewRevision })
+    const attempt = pending ?? remember({ ...intent, previewRevision: preview!.previewRevision },
+      { branch, staff, customer, services: lines.map(row => row.service) })
     setBusy(true)
     setError('')
     try {
@@ -109,13 +120,13 @@ export function BookingEditor({ branches, initialBranch, initialDay, moving, sav
   return <div className="grid min-w-0 gap-4">
     {source && <p className="break-words">{t('fromBranch', { branch: source.name })}</p>}
     <fieldset disabled={busy || !!pending} className="grid min-w-0 gap-4">
-      <BookingSelect label={t('branch')} rows={branches.map(row => ({ id: row.id, label: row.name }))} value={branchId}
-        setValue={id => { invalidate(); setBranchId(id); setStaff(''); setCustomer(''); setService(undefined) }} />
+      <BookingSelect label={t('branch')} rows={branchOptions.map(row => ({ id: row.id, label: row.name }))} value={branchId}
+        setValue={id => { invalidate(); setBranchId(id); setStaff(undefined); setCustomer(undefined); setService(undefined) }} />
       <div className="grid min-w-0 gap-3 sm:grid-cols-2">
-        <BookingPicker key={branchId + '/staff'} branchId={branchId} kind="staff" value={staff}
-          pick={row => { invalidate(); setStaff(row.id) }} />
-        {!moving && <BookingPicker key={branchId + '/customer'} branchId={branchId} kind="customer" value={customer}
-          pick={row => { invalidate(); setCustomer(row.id) }} />}
+        <BookingPicker key={branchId + '/staff'} branchId={branchId} kind="staff" value={staff?.id ?? ''} initialSelection={staff}
+          pick={row => { invalidate(); setStaff(row) }} />
+        {!moving && <BookingPicker key={branchId + '/customer'} branchId={branchId} kind="customer" value={customer?.id ?? ''} initialSelection={customer}
+          pick={row => { invalidate(); setCustomer(row) }} />}
       </div>
       {!moving && <div className="grid gap-2">
         <BookingPicker key={branchId + '/service'} branchId={branchId} kind="service" value={service?.id ?? ''} pick={setService} />

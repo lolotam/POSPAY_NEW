@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server'
-import { getSharedPool } from '@/lib/db/pool'
+import { eq } from 'drizzle-orm'
+import { withTenant, tenants } from '@/lib/db'
+import { systemTenant } from '@/lib/db/system-tenant'
 import { isValidTimeZone } from '@/lib/branches/timezone'
 import { logActivityTx } from '@/lib/utils/activity-log'
 import { AbortWrite, hashRequest, runIdempotentWrite, type IdempotentWriteOptions } from '@/lib/idempotency/server'
@@ -20,15 +22,18 @@ export function bookingFailure(code: string, status: number) {
 }
 
 export async function checkBookingDate(tenantId: string, date: string, agenda = false) {
-  const client = await getSharedPool().connect()
-  let timeZone: string | null | undefined
-  try {
-    const { rows: [tenant] } = await client.query<{ timezone: string | null }>('SELECT timezone FROM tenants WHERE id = $1', [tenantId])
-    if (!tenant) return bookingFailure('NOT_FOUND', 404)
-    timeZone = tenant.timezone
-  } finally { client.release() }
+  const now = new Date(Date.now())
+  const year = now.getUTCFullYear()
+  const requestedYear = Number(date.slice(0, 4))
+  // A tenant's civil year can differ from UTC by at most one at New Year.
+  if (requestedYear < year - 2 || requestedYear > year + 3) return bookingFailure(BOOKING_DATE_OUT_OF_RANGE, 422)
+
+  const [tenant] = await withTenant(systemTenant(tenantId, 'read the booking date window tenant timezone'), tx =>
+    tx.select({ timezone: tenants.timezone }).from(tenants).where(eq(tenants.id, tenantId)))
+  if (!tenant) return bookingFailure('NOT_FOUND', 404)
+  const timeZone = tenant.timezone
   if (!timeZone || !isValidTimeZone(timeZone)) return bookingFailure('INVALID_TIME_ZONE', 400)
-  const { first, last, overnightDay } = bookingDateWindow(new Date(Date.now()), timeZone)
+  const { first, last, overnightDay } = bookingDateWindow(now, timeZone)
   if (date < first || (date > last && !(agenda && date === overnightDay))) return bookingFailure(BOOKING_DATE_OUT_OF_RANGE, 422)
 }
 

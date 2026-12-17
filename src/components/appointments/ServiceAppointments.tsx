@@ -29,7 +29,7 @@ function Agenda({ branch, day, staff, refresh, open, branches, saved }: {
   const [error, setError] = useState('')
   const [retry, setRetry] = useState(0)
   const [readGeneration, setReadGeneration] = useState(refresh)
-  const { pending: pendingCreate } = usePendingBookingWrite('create', JSON.stringify([branch.id, day]))
+  const { pending: pendingCreate } = usePendingBookingWrite('create')
   const abort = useRef<AbortController>(null)
   const query = new URLSearchParams({ branchId: branch.id, day, ...(staff && { staffUserId: staff }) }).toString()
   const active = readGeneration === refresh ? page : undefined
