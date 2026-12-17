@@ -277,26 +277,31 @@ export function ProductGrid({
                 key={item.id}
                 onClick={() => onAddToCart(item)}
                 disabled={isOutOfStock && !isReturnMode}
-                className={`bg-pp-surface rounded-2xl border-2 p-4 text-start transition-all hover:shadow-pp-lg hover:-translate-y-0.5 ${
+                className={`@container flex h-auto flex-col items-stretch justify-start gap-0 bg-pp-surface rounded-2xl border-2 p-4 text-start transition-all hover:shadow-pp-lg hover:-translate-y-0.5 ${
                   isOutOfStock && !isReturnMode
                     ? 'opacity-50 cursor-not-allowed border-pp-border'
                     : 'border-pp-border hover:border-pp-primary'
                 }`}
               >
-                {/* Product placeholder with letter */}
-                <div className="w-full aspect-square bg-gradient-to-br from-pp-info-soft to-pp-info-soft rounded-md flex items-center justify-center mb-3">
-                  <span className="text-2xl font-bold text-pp-primary">
-                    {item.name.charAt(0).toUpperCase()}
-                  </span>
+                {/* The card's 140px outer width leaves 104px after padding and borders. */}
+                <div className="mb-1 flex flex-col gap-2 @min-[104px]:flex-row @min-[104px]:items-start">
+                  {/* Product placeholder with letter */}
+                  <div aria-hidden="true" className="flex size-8 shrink-0 items-center justify-center rounded-md bg-pp-info-soft">
+                    <span className="text-2xl font-bold text-pp-primary">
+                      {item.name.charAt(0).toUpperCase()}
+                    </span>
+                  </div>
+
+                  <div className="min-w-0 flex-1">
+                    {item.barcode && (
+                      <p className="text-xs text-pp-fg-muted mb-0.5 truncate"><bdi dir="ltr">{item.barcode}</bdi></p>
+                    )}
+
+                    <h3 className="line-clamp-2 whitespace-normal wrap-anywhere font-semibold text-pp-fg text-sm leading-tight">
+                      {item.name}
+                    </h3>
+                  </div>
                 </div>
-
-                {item.barcode && (
-                  <p className="text-xs text-pp-fg-muted mb-0.5 truncate"><bdi dir="ltr">{item.barcode}</bdi></p>
-                )}
-
-                <h3 className="font-semibold text-pp-fg text-sm leading-tight line-clamp-2 mb-1">
-                  {item.name}
-                </h3>
 
                 {(() => {
                   const partNum = getItemPartNumber(item, businessType)

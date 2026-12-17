@@ -80,7 +80,10 @@ type Handlers = {
   posWarehouseName?: string | null
 }
 
-function renderGrid(handlers: Handlers = {}) {
+function renderGrid(
+  handlers: Handlers = {},
+  { locale = 'en', item = SERVICE_ITEM, width }: { locale?: 'ar' | 'en'; item?: Item; width?: number } = {},
+) {
   const {
     onSearchChange = jest.fn(),
     onOpenReturnLookup = jest.fn(),
@@ -90,31 +93,34 @@ function renderGrid(handlers: Handlers = {}) {
     posWarehouseName = null,
   } = handlers
 
+  const grid = (
+    <ProductGrid
+      items={[item]}
+      categories={[]}
+      search=""
+      onSearchChange={onSearchChange}
+      selectedCategory={null}
+      onCategoryChange={jest.fn()}
+      onAddToCart={jest.fn()}
+      isReturnMode={false}
+      searchingItems={false}
+      hasMoreItems={false}
+      activeShift={activeShift}
+      posWarehouseName={posWarehouseName}
+      onOpenShift={jest.fn()}
+      onCloseShift={jest.fn()}
+      onOpenReturnLookup={onOpenReturnLookup}
+      cartHasItems={cartHasItems}
+      onReturnModeConfirm={onReturnModeConfirm}
+      config={DEFAULT_CONFIG}
+      businessType="salon"
+    />
+  )
   const utils = render(
-    <CompanyContextProvider value={SALON_COMPANY}>
-      <ProductGrid
-        items={[SERVICE_ITEM]}
-        categories={[]}
-        search=""
-        onSearchChange={onSearchChange}
-        selectedCategory={null}
-        onCategoryChange={jest.fn()}
-        onAddToCart={jest.fn()}
-        isReturnMode={false}
-        searchingItems={false}
-        hasMoreItems={false}
-        activeShift={activeShift}
-        posWarehouseName={posWarehouseName}
-        onOpenShift={jest.fn()}
-        onCloseShift={jest.fn()}
-        onOpenReturnLookup={onOpenReturnLookup}
-        cartHasItems={cartHasItems}
-        onReturnModeConfirm={onReturnModeConfirm}
-        config={DEFAULT_CONFIG}
-        businessType="salon"
-      />
-    </CompanyContextProvider>,
-    { locale: 'en' }
+    <div dir={locale === 'ar' ? 'rtl' : 'ltr'} style={{ width }}>
+      <CompanyContextProvider value={SALON_COMPANY}>{grid}</CompanyContextProvider>
+    </div>,
+    { locale }
   )
 
   return { ...utils, onSearchChange, onOpenReturnLookup, onReturnModeConfirm }
@@ -123,6 +129,32 @@ function renderGrid(handlers: Handlers = {}) {
 function classes(element: Element): string[] {
   return element.className.split(/\s+/).filter(Boolean)
 }
+
+describe('ProductGrid item names in narrow tablet cards', () => {
+  it.each([
+    { viewport: 820, columns: 3, gridClass: 'md:grid-cols-3', locale: 'en', name: 'Grilled chicken sandwich' },
+    { viewport: 820, columns: 3, gridClass: 'md:grid-cols-3', locale: 'ar', name: 'ساندويتش دجاج مشوي' },
+    { viewport: 1024, columns: 4, gridClass: 'lg:grid-cols-4', locale: 'en', name: 'Grilled chicken sandwich' },
+    { viewport: 1024, columns: 4, gridClass: 'lg:grid-cols-4', locale: 'ar', name: 'ساندويتش دجاج مشوي' },
+  ] as const)('keeps the $locale name visible with the $viewport px grid classes', ({ columns, gridClass, locale, name }) => {
+    // Allow 120px per card, 12px per gap and 32px for grid padding.
+    const width = 120 * columns + 12 * (columns - 1) + 32
+    renderGrid({}, { locale, item: { ...SERVICE_ITEM, name }, width })
+
+    const heading = screen.getByRole('heading', { name, level: 3 })
+    const card = screen.getByRole('button', { name: new RegExp(name) })
+
+    // jsdom cannot resolve grid tracks or container queries, so check their class contract.
+    expect(card.parentElement).toHaveClass(gridClass)
+    expect(card).toHaveClass('@container', 'min-w-[44px]', 'min-h-[44px]')
+    expect(card).toContainElement(heading)
+    expect(heading.parentElement).toHaveClass('min-w-0', 'flex-1')
+    expect(heading.parentElement?.parentElement).toHaveClass('flex-col', '@min-[104px]:flex-row')
+    expect(heading).toHaveClass('line-clamp-2', 'whitespace-normal')
+    expect(heading).toHaveTextContent(name)
+    expect(heading).toBeVisible()
+  })
+})
 
 describe('ProductGrid POS toolbar at tablet widths', () => {
   it('wraps the toolbar below xl and keeps the desktop single row from xl', () => {
