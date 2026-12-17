@@ -400,7 +400,10 @@ describe('CartPanel layout (restaurant register)', () => {
     expect(props.onOrderTypeChange).not.toHaveBeenCalled()
   })
 
-  function renderRestaurantCart(overrides: Partial<React.ComponentProps<typeof CartPanel>> = {}) {
+  function renderRestaurantCart(
+    overrides: Partial<React.ComponentProps<typeof CartPanel>> = {},
+    currency = RESTAURANT_COMPANY.currency,
+  ) {
     const props: React.ComponentProps<typeof CartPanel> = {
       cart: RESTAURANT_CART,
       isReturnMode: false,
@@ -453,7 +456,7 @@ describe('CartPanel layout (restaurant register)', () => {
 
     return {
       ...render(
-        <CompanyContextProvider value={RESTAURANT_COMPANY}>
+        <CompanyContextProvider value={{ ...RESTAURANT_COMPANY, currency }}>
           <CartPanel {...props} />
         </CompanyContextProvider>,
       ),
@@ -476,6 +479,35 @@ describe('CartPanel layout (restaurant register)', () => {
     expect(onDeliveryChange).toHaveBeenCalledWith({
       deliveryAddress:null,deliveryPhone:'00123456',deliveryNotes:null,deliveryFee:'1.250',
     })
+  })
+
+  it.each([
+    ['0.000', '0.00'],
+    ['1.500', '1.50'],
+  ])('saves a stored SAR delivery fee of %s as %s before enabling payment', async (storedFee, fee) => {
+    const onDeliveryChange = jest.fn().mockResolvedValue(true)
+    renderRestaurantCart({
+      orderType: 'delivery',
+      onDeliveryChange,
+      deliveryBill: { id: 'order-1', updatedAt: '2026-12-17T10:00:00Z', items: [], deliveryFee: storedFee },
+    }, 'SAR')
+
+    expect(screen.getByRole('textbox', { name: 'Delivery fee' })).toHaveValue(fee)
+    const payButton = screen.getByRole('button', { name: 'Pay Bill' })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Delivery phone' }), { target: { value: '00123456' } })
+
+    expect(payButton).toBeDisabled()
+    const saveButton = screen.getByRole('button', { name: 'Save delivery details' })
+    expect(saveButton).toBeEnabled()
+    fireEvent.click(saveButton)
+
+    expect(onDeliveryChange).toHaveBeenCalledWith({
+      deliveryAddress: null,
+      deliveryPhone: '00123456',
+      deliveryNotes: null,
+      deliveryFee: fee,
+    })
+    await waitFor(() => expect(payButton).toBeEnabled())
   })
 
   it('hides Hold even when the kitchen send callback is unavailable',()=>{

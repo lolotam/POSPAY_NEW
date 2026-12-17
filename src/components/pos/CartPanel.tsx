@@ -340,7 +340,7 @@ export function CartPanel({
               deliveryAddress: deliveryBill.deliveryAddress ?? '',
               deliveryPhone: deliveryBill.deliveryPhone ?? '',
               deliveryNotes: deliveryBill.deliveryNotes ?? '',
-              deliveryFee: deliveryBill.deliveryFee ?? '',
+              deliveryFee: deliveryBill.deliveryFee ? roundMoney(deliveryBill.deliveryFee, currencyCode) : '',
             }} invalidFee={!!activeDeliveryDraft && deliveryFee === null} disabled={restaurantPending}
               onChange={value => setDeliveryDraft({id:deliveryBill.id, value})} />
             {activeDeliveryDraft && <>
