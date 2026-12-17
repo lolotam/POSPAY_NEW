@@ -211,6 +211,7 @@ async function seedLoyalty({
   await db.insert(schema.loyaltyPrograms).values({
     tenantId: TENANT_ID,
     name: 'Rewards',
+    minRedemptionPoints: 0,
     conversionFactor,
     collectionFactor,
     status: 'active',

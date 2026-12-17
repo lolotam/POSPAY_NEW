@@ -1,12 +1,13 @@
 // Payment Entry business logic
 // Handles GL posting, outstanding calculations, allocation, and submission
 
-import { createGLEntries, type GLEntryInput } from './gl'
-import { accountingSettings, paymentEntries, paymentLedger, paymentSchedules, sales, purchases } from '@/lib/db/schema'
+import { createGLEntries, GLAccountInvalidError, type GLEntryInput } from './gl'
+import { accountingSettings, paymentEntries, paymentLedger, paymentSchedules, sales, purchases, modesOfPayment } from '@/lib/db/schema'
 import { and, eq, sql } from 'drizzle-orm'
 import { assertRowFoundInScope, type BranchScope } from '@/lib/branches/scope'
 import { percentOf, roundMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { isKnet } from './knet-method'
 import { toAmountText } from '@/lib/utils/round'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -46,6 +47,7 @@ interface PaymentEntryData {
   postingDate: string
   partyType?: 'customer' | 'supplier' | null
   partyId?: string | null
+  modeOfPaymentId?: string | null
   paidFromAccountId: string
   paidToAccountId: string
   paidAmount: number
@@ -95,6 +97,15 @@ export async function postPaymentEntryToGL(
 ): Promise<string[]> {
   const config = await getPaymentAccountingConfig(tx, data.tenantId)
   const currency = resolvedCurrency || (await getTenantCurrency(tx, data.tenantId))
+  let paymentTag: GLEntryInput['paymentTag']
+  if (data.modeOfPaymentId) {
+    const [mode] = await tx.select({ methodKey: modesOfPayment.methodKey })
+      .from(modesOfPayment)
+      .where(and(eq(modesOfPayment.tenantId, data.tenantId), eq(modesOfPayment.id, data.modeOfPaymentId)))
+      .limit(1)
+    if (!mode) throw new GLAccountInvalidError('The mode of payment is not a mode of this company.')
+    if (isKnet(mode.methodKey)) paymentTag = 'knet'
+  }
   const entries: GLEntryInput[] = []
 
   if (data.paymentType === 'receive') {
@@ -102,6 +113,7 @@ export async function postPaymentEntryToGL(
     entries.push({
       accountId: data.paidToAccountId,
       debit: data.receivedAmount,
+      paymentTag,
       costCenterId: data.costCenterId || null,
       remarks: `Payment received - ${data.entryNumber}`,
     })
@@ -166,6 +178,7 @@ export async function postPaymentEntryToGL(
     entries.push({
       accountId: data.paidFromAccountId,
       credit: data.paidAmount,
+      paymentTag,
       costCenterId: data.costCenterId || null,
       remarks: `Payment made - ${data.entryNumber}`,
     })
@@ -174,12 +187,14 @@ export async function postPaymentEntryToGL(
     entries.push({
       accountId: data.paidToAccountId,
       debit: data.receivedAmount,
+      paymentTag,
       costCenterId: data.costCenterId || null,
       remarks: `Internal transfer in - ${data.entryNumber}`,
     })
     entries.push({
       accountId: data.paidFromAccountId,
       credit: data.paidAmount,
+      paymentTag,
       costCenterId: data.costCenterId || null,
       remarks: `Internal transfer out - ${data.entryNumber}`,
     })

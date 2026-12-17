@@ -15,6 +15,7 @@ import { authWithCompany } from '@/lib/auth'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { assertRowFoundInScope, COMPANY_SCOPE, requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
+import { glRefusal } from '@/lib/accounting/gl-refusal'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -71,6 +72,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       postingDate: entry.postingDate,
       partyType: entry.partyType,
       partyId: entry.partyId,
+      modeOfPaymentId: entry.modeOfPaymentId,
       paidFromAccountId: entry.paidFromAccountId,
       paidToAccountId: entry.paidToAccountId,
       paidAmount: Number(entry.paidAmount),
@@ -230,6 +232,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     return NextResponse.json(updated)
   })
   } catch (error) {
+    const postingRefusal = glRefusal(error)
+    if (postingRefusal) return NextResponse.json(postingRefusal.body, { status: postingRefusal.status })
+
     // Station 1.9: the allocation of a payment entry writes the invoices it
     // is allocated to, so the refusal of the branch scope and the missing
     // invoice are answered with their own status. The transaction is already

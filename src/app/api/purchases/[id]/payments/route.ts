@@ -5,6 +5,7 @@ import { purchases, purchasePayments, suppliers, users, supplierBalanceAudit, pa
 import { eq, desc, and, isNotNull } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { postPaymentToGL } from '@/lib/accounting/auto-post'
+import { isKnet } from '@/lib/accounting/knet-method'
 import { requireAccountingConfig } from '@/lib/accounting/validate-config'
 import { glRefusal, logGLRefusal } from '@/lib/accounting/gl-refusal'
 import { logError } from '@/lib/ai/error-logger'
@@ -192,7 +193,9 @@ export async function POST(
   if (quotaError) return quotaError
 
   // Pre-validate accounting config before starting transaction
-  const acctError = await requireAccountingConfig(rawDb, preSession.user.tenantId, 'payment')
+  const acctError = await requireAccountingConfig(rawDb, preSession.user.tenantId, 'payment', {
+    skipAccounts: isKnet(paymentMethod) ? ['defaultCashAccountId'] : [],
+  })
   if (acctError) return acctError
 
   let result
@@ -258,7 +261,7 @@ export async function POST(
     // Clamp to remaining if within tolerance
     const effectiveAmountStr = compareMoney(paymentAmountStr, remainingStr, currency) > 0 ? remainingStr : paymentAmountStr
     const effectiveAmount = Number(effectiveAmountStr)
-    const effectiveMethod = (paymentMethod || 'cash') as 'cash' | 'card' | 'bank_transfer' | 'credit' | 'gift_card'
+    const effectiveMethod = paymentMethod
     const effectiveReference = effectiveMethod === 'cash' ? null : (paymentReference || null)
 
     const [payment] = await tx.insert(purchasePayments).values({

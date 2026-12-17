@@ -126,8 +126,8 @@ it.each([
     customerId = crypto.randomUUID()
     await pg.query(`insert into customers (id, tenant_id, name, loyalty_points)
       values ($1, $2, 'Delivery loyalty customer', 100)`, [customerId, tenantId])
-    await pg.query(`insert into loyalty_programs (tenant_id, name, conversion_factor, status)
-      values ($1, 'Delivery loyalty', 0.0100, 'active')`, [tenantId])
+    await pg.query(`insert into loyalty_programs (tenant_id, name, conversion_factor, status, min_redemption_points)
+      values ($1, 'Delivery loyalty', 0.0100, 'active', 0)`, [tenantId])
     const { rows: [order] } = await pg.query<{ updated_at: Date }>(`
       update restaurant_orders set customer_id=$1 where id=$2 returning updated_at`,
     [customerId, body.restaurantOrderId])

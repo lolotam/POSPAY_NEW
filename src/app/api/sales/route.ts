@@ -1843,10 +1843,15 @@ export async function POST(request: NextRequest) {
           }
           finalTax = moneyNumber(sumMoney((storedBreakdown ?? []).map((part) => part.amount), currency), currency)
           const exclusiveTax = restaurant?.tax.exclusiveTax ?? computePosExclusiveTax(storedBreakdown ?? [], currency)
+          const payableSubtotal = addMoney(moneyText(calculatedSubtotal,currency),saleDeliveryFee??'0',currency)
+          const preTipPayable = part
+            ? subMoney(part.total, part.tipAmount, currency)
+            : invoiceAfterRedemption(payableSubtotal, moneyText(finalDiscount, currency),
+                moneyText(exclusiveTax, currency), '0', '0', currency)
           let loyaltyValue = '0'
           if (loyaltyPointsRedeemed && loyaltyPointsRedeemed > 0) {
-            const quote=await priceRedemption(db,session.user.tenantId,customer,loyaltyPointsRedeemed,currency)
-            if('error' in quote)return NextResponse.json({error:quote.error},{status:400})
+            const quote = await priceRedemption(db, session.user.tenantId, customer, loyaltyPointsRedeemed, currency, preTipPayable)
+            if ('error' in quote) return NextResponse.json({ error: quote.error, code: quote.code }, { status: 400 })
             if(part?.terminal && JSON.stringify(part.terminal.redemption,Object.keys(quote).sort())!==JSON.stringify(quote,Object.keys(quote).sort()))
               refuse('SPLIT_LOYALTY_CHANGED',409)
             loyaltyPricedTier=quote.tier
@@ -1858,13 +1863,11 @@ export async function POST(request: NextRequest) {
           }
           const tip = part?.tip ?? toAmountText(tipAmount ?? 0)
           saleTipText = moneyText(tip, currency)
-          const payableSubtotal = addMoney(moneyText(calculatedSubtotal,currency),saleDeliveryFee??'0',currency)
           const serverTotal = invoiceAfterRedemption(payableSubtotal,moneyText(finalDiscount,currency),
             moneyText(exclusiveTax,currency),loyaltyValue,tip,currency)
-          // Ordinary redemption can exhaust the invoice. Only the applied amount reconciles it.
+          // The part reconciles including its allocated tip and any added tip.
           if(part){
             const payable=addMoney(part.total,part.addedTip,currency)
-            salonLoyaltyRedeemed=compareMoney(loyaltyValue,payable,currency)>0?payable:loyaltyValue
             if(compareMoney(addMoney(serverTotal,salonLoyaltyRedeemed,currency),payable,currency)!==0)
               refuse('SPLIT_TOTAL_CHANGED',409)
           }
@@ -2468,6 +2471,7 @@ export async function POST(request: NextRequest) {
             const restored=new Map<string,Restored>()
             let partSources: (typeof saleItems.$inferSelect)[]=[]
             let originalLoyaltySaleTotal = '0'
+            let allOriginalLinesReturned = false
             let priorLoyaltyReturns: { id: string; total: string }[] = []
             // Station QA (fix round 1, item 4): the method of the original
             // sale. A return that pays nothing back keeps it.
@@ -3183,6 +3187,7 @@ export async function POST(request: NextRequest) {
                 }
               }
 
+              allOriginalLinesReturned = computedReturn.allOriginalLinesReturned
               const returnTotalText = computedReturn.amount.total
               const originalDeliveryFee = includedDeliveryFee(originalSale)
               if ('allOriginalLinesReturned' in computedReturn && computedReturn.allOriginalLinesReturned &&
@@ -4457,7 +4462,7 @@ export async function POST(request: NextRequest) {
               }
             }
 
-            // Handle loyalty point reversal for returns
+            // Handle loyalty point reversal and redemption restoration for returns
             if (isReturn && returnAgainst && customerId) {
               // Find loyalty transactions from the original sale
               const originalLoyaltyTxns = await tx
@@ -4467,11 +4472,14 @@ export async function POST(request: NextRequest) {
                   eq(loyaltyTransactions.tenantId, session.user.tenantId),
                   eq(loyaltyTransactions.customerId, customerId),
                   eq(loyaltyTransactions.saleId, returnAgainst),
-                  eq(loyaltyTransactions.type, 'earn')
+                  inArray(loyaltyTransactions.type, ['earn', 'redeem']),
                 ))
 
               if (originalLoyaltyTxns.length > 0) {
-                const totalEarnedFromOriginal = originalLoyaltyTxns.reduce((sum, t) => sum + t.points, 0)
+                const totalEarnedFromOriginal = originalLoyaltyTxns
+                  .filter(row => row.type === 'earn').reduce((sum, row) => sum + row.points, 0)
+                const totalRedeemedFromOriginal = originalLoyaltyTxns
+                  .filter(row => row.type === 'redeem').reduce((sum, row) => sum - row.points, 0)
                 // Issue #17: Calculate proportional reversal based on return amount vs original sale total
                 // The proportion drives a number of points; it is not a money amount.
                 //
@@ -4495,17 +4503,21 @@ export async function POST(request: NextRequest) {
                 // reversal names the return it belongs to, so the rows of the
                 // returns against this sale are the ones to read.
                 const returnIds = priorLoyaltyReturns.map((row) => row.id)
-                const alreadyReversed = returnIds.length > 0
-                  ? (await tx
-                      .select({ points: loyaltyTransactions.points })
+                const priorAdjustments = returnIds.length > 0
+                  ? await tx
+                      .select({ type: loyaltyTransactions.type, points: loyaltyTransactions.points })
                       .from(loyaltyTransactions)
                       .where(and(
                         eq(loyaltyTransactions.tenantId, session.user.tenantId),
                         eq(loyaltyTransactions.customerId, customerId),
-                        eq(loyaltyTransactions.type, 'reversal'),
+                        inArray(loyaltyTransactions.type, ['reversal', 'restore']),
                         inArray(loyaltyTransactions.saleId, returnIds),
-                      ))).reduce((sum, row) => sum + Math.abs(row.points), 0)
-                  : 0
+                      ))
+                  : []
+                const alreadyReversed = priorAdjustments
+                  .filter(row => row.type === 'reversal').reduce((sum, row) => sum + Math.abs(row.points), 0)
+                const alreadyRestored = priorAdjustments
+                  .filter(row => row.type === 'restore').reduce((sum, row) => sum + row.points, 0)
 
                 // The target is never more than the points the sale earned, and
                 // only the part that is still owed is taken now.
@@ -4517,7 +4529,15 @@ export async function POST(request: NextRequest) {
                 )
                 const pointsToReverse = Math.max(0, reversalTarget - alreadyReversed)
 
-                if (pointsToReverse > 0) {
+                const restoreTarget = allOriginalLinesReturned ? totalRedeemedFromOriginal : reversalTargetPoints(
+                  totalRedeemedFromOriginal,
+                  cumulativeReturnedTotal,
+                  absMoney(originalLoyaltySaleTotal, currency),
+                  currency,
+                )
+                const pointsToRestore = Math.max(0, restoreTarget - alreadyRestored)
+
+                if (pointsToReverse > 0 || pointsToRestore > 0) {
                   // The row of the customer was already locked for update after the
                   // original sale and before the counter (F7), so the lock is never
                   // upgraded here.
@@ -4530,16 +4550,31 @@ export async function POST(request: NextRequest) {
                     ))
 
                   if (currentCustomer) {
-                    const newPoints = Math.max(0, (currentCustomer.loyaltyPoints || 0) - pointsToReverse)
-                    await tx.insert(loyaltyTransactions).values({
-                      tenantId: session.user.tenantId,
-                      customerId,
-                      type: 'reversal',
-                      points: -pointsToReverse,
-                      balanceAfter: newPoints,
-                      saleId: newSale.id,
-                      notes: `Reversed ${pointsToReverse} points due to return ${invoiceNo}`,
-                    })
+                    let newPoints = currentCustomer.loyaltyPoints || 0
+                    if (pointsToReverse > 0) {
+                      newPoints = Math.max(0, newPoints - pointsToReverse)
+                      await tx.insert(loyaltyTransactions).values({
+                        tenantId: session.user.tenantId,
+                        customerId,
+                        type: 'reversal',
+                        points: -pointsToReverse,
+                        balanceAfter: newPoints,
+                        saleId: newSale.id,
+                        notes: `Reversed ${pointsToReverse} points due to return ${invoiceNo}`,
+                      })
+                    }
+                    if (pointsToRestore > 0) {
+                      newPoints += pointsToRestore
+                      await tx.insert(loyaltyTransactions).values({
+                        tenantId: session.user.tenantId,
+                        customerId,
+                        type: 'restore',
+                        points: pointsToRestore,
+                        balanceAfter: newPoints,
+                        saleId: newSale.id,
+                        notes: `Restored ${pointsToRestore} redeemed points for ${invoiceNo}`,
+                      })
+                    }
                     await tx.update(customers)
                       .set({
                         loyaltyPoints: newPoints,

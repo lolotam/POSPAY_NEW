@@ -16,6 +16,10 @@
 /** The key of the mode of payment of KNET. */
 export const KNET_METHOD_KEY = 'knet'
 
+export function normalizeMethodKey(key: string | null | undefined): string | null {
+  return key?.trim().toLowerCase() || null
+}
+
 /**
  * Normalises the name of a method of payment: the spaces are dropped and the
  * letters are lowercased, so the same method is always written the same way.
@@ -25,7 +29,7 @@ export const KNET_METHOD_KEY = 'knet'
  *   no method at all)
  */
 export function normalizePaymentMethod(method: string | null | undefined): string {
-  return typeof method === 'string' ? method.trim().toLowerCase() : ''
+  return normalizeMethodKey(method) ?? ''
 }
 
 /**
@@ -35,5 +39,5 @@ export function normalizePaymentMethod(method: string | null | undefined): strin
  * @param method - The method of payment, as it was written
  */
 export function isKnet(method: string | null | undefined): boolean {
-  return normalizePaymentMethod(method) === KNET_METHOD_KEY
+  return normalizeMethodKey(method) === KNET_METHOD_KEY
 }

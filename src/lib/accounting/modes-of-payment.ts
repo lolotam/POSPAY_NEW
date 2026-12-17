@@ -16,7 +16,7 @@
 import { and, asc, eq, isNull, sql } from 'drizzle-orm'
 import { accountingSettings, chartOfAccounts, modesOfPayment } from '@/lib/db/schema'
 import { GLAccountInvalidError } from '@/lib/accounting/gl'
-import { KNET_METHOD_KEY } from '@/lib/accounting/knet-method'
+import { isKnet, KNET_METHOD_KEY } from '@/lib/accounting/knet-method'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type DbOrTx = any
@@ -32,6 +32,10 @@ export { KNET_METHOD_KEY }
 
 /** The name the mode of payment carries in the interface of the company. */
 export const KNET_MODE_NAME = 'KNET'
+
+// Match legacy keys as well as keys stored by the current routes.
+export const normalizedModeKey = sql<string>`lower(regexp_replace(${modesOfPayment.methodKey}, '^[[:space:]]+|[[:space:]]+$', '', 'g'))`
+const preferCanonicalKnet = sql`(${modesOfPayment.methodKey} = ${KNET_METHOD_KEY}) desc`
 
 /**
  * Reads an account of the company and keeps it only when it is a bank account
@@ -83,12 +87,13 @@ export async function readBankAccountId(
  */
 export async function readKnetModeAccountId(db: DbOrTx, tenantId: string): Promise<string | null> {
   const [mode] = await db
-    .select({ defaultAccountId: modesOfPayment.defaultAccountId })
+    .select({ id: modesOfPayment.id, defaultAccountId: modesOfPayment.defaultAccountId })
     .from(modesOfPayment)
     .where(and(
       eq(modesOfPayment.tenantId, tenantId),
-      eq(modesOfPayment.methodKey, KNET_METHOD_KEY),
+      eq(normalizedModeKey, KNET_METHOD_KEY),
     ))
+    .orderBy(preferCanonicalKnet, asc(modesOfPayment.id))
     .limit(1)
 
   return mode?.defaultAccountId ?? null
@@ -104,13 +109,15 @@ export async function readKnetModeAccountId(db: DbOrTx, tenantId: string): Promi
  * of account is not a candidate.
  */
 async function resolveBankAccountId(db: DbOrTx, tenantId: string): Promise<string | null> {
+  const methodKey = 'bank_transfer'
   const [bankMode] = await db
     .select({ defaultAccountId: modesOfPayment.defaultAccountId })
     .from(modesOfPayment)
     .where(and(
       eq(modesOfPayment.tenantId, tenantId),
-      eq(modesOfPayment.methodKey, 'bank_transfer'),
+      eq(normalizedModeKey, methodKey),
     ))
+    .orderBy(sql`(${modesOfPayment.methodKey} = ${methodKey}) desc`, asc(modesOfPayment.id))
     .limit(1)
 
   const bankModeAccountId = await readBankAccountId(db, tenantId, bankMode?.defaultAccountId)
@@ -181,7 +188,7 @@ export async function knetBankAccountRefusal(
   methodKey: string | null | undefined,
   defaultAccountId: string | null | undefined,
 ): Promise<GLAccountInvalidError | null> {
-  if (methodKey !== KNET_METHOD_KEY) return null
+  if (!isKnet(methodKey)) return null
 
   // A mode of payment without an account is allowed: the money of the KNET
   // amounts lands on the default bank account of the company until the owner
@@ -249,12 +256,13 @@ export async function ensureKnetModeOfPayment(
   accountId?: string | null,
 ): Promise<string | null> {
   const [existing] = await db
-    .select({ defaultAccountId: modesOfPayment.defaultAccountId })
+    .select({ id: modesOfPayment.id, defaultAccountId: modesOfPayment.defaultAccountId })
     .from(modesOfPayment)
     .where(and(
       eq(modesOfPayment.tenantId, tenantId),
-      eq(modesOfPayment.methodKey, KNET_METHOD_KEY),
+      eq(normalizedModeKey, KNET_METHOD_KEY),
     ))
+    .orderBy(preferCanonicalKnet, asc(modesOfPayment.id))
     .limit(1)
 
   if (existing) {
@@ -296,7 +304,8 @@ export async function ensureKnetModeOfPayment(
         .set({ defaultAccountId: resolvedAccountId })
         .where(and(
           eq(modesOfPayment.tenantId, tenantId),
-          eq(modesOfPayment.methodKey, KNET_METHOD_KEY),
+          eq(modesOfPayment.id, existing.id),
+          eq(normalizedModeKey, KNET_METHOD_KEY),
           eq(modesOfPayment.defaultAccountId, existing.defaultAccountId),
         ))
         .returning({ defaultAccountId: modesOfPayment.defaultAccountId })
@@ -324,7 +333,8 @@ export async function ensureKnetModeOfPayment(
       .set({ defaultAccountId: resolvedAccountId })
       .where(and(
         eq(modesOfPayment.tenantId, tenantId),
-        eq(modesOfPayment.methodKey, KNET_METHOD_KEY),
+        eq(modesOfPayment.id, existing.id),
+        eq(normalizedModeKey, KNET_METHOD_KEY),
         isNull(modesOfPayment.defaultAccountId),
       ))
       .returning({ defaultAccountId: modesOfPayment.defaultAccountId })

@@ -434,6 +434,7 @@ async function seedLoyalty(
   await testDb.insert(schema.loyaltyPrograms).values({
     tenantId: KWD_TENANT_ID,
     name: 'Fil rewards',
+    minRedemptionPoints: 0,
     conversionFactor,
     collectionFactor,
     status: 'active',
@@ -760,7 +761,6 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
     { scenario: 'flooring a final product below one fil', factor: '0.0001', rate: '1.00', points: 5, total: '12.239', tier: 'silver' as const, active: true },
     { scenario: 'missing tier defaults to one', factor: '0.1000', rate: '2.00', points: 3, total: '11.939', tier: 'bronze' as const, active: true },
     { scenario: 'inactive tier defaults to one', factor: '0.1000', rate: '2.00', points: 3, total: '11.939', tier: 'silver' as const, active: false },
-    { scenario: 'loyalty value exceeds the sale', factor: '1.0000', rate: '2.00', points: 10, total: '0.000', tier: 'silver' as const, active: true },
   ])('computes loyalty with $scenario (F1)', async ({ factor, rate, points, total, tier, active }) => {
     await seedLoyalty(factor, rate)
     await testDb.update(schema.customers).set({ loyaltyTier: tier }).where(eq(schema.customers.id, CUSTOMER_ID))
@@ -782,6 +782,16 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
       `receivable 0.000/${total}`,
       `receivable ${total}/0.000`,
     ])
+  })
+
+  it('refuses a redemption above the pre-tip payable and writes nothing (F1)', async () => {
+    await seedLoyalty('1.0000', '2.00')
+    const response = await postFilSale({
+      customerId: CUSTOMER_ID, loyaltyPointsRedeemed: 10, total: '0.000', amountPaid: '0.000',
+    })
+    expect(response.status).toBe(400)
+    expect(await response.json()).toMatchObject({ code: 'LOYALTY_OVER_PRE_TIP_CAP' })
+    await expectNoSaleWrites()
   })
 
   it('earns loyalty points from the server total when collectionFactor > 0 (F1)', async () => {

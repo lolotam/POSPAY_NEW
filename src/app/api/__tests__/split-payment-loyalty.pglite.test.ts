@@ -56,13 +56,18 @@ import { PUT as closeOrder } from '../restaurant-orders/[id]/route'
 import { POST as checkout } from '../sales/route'
 
 it.each([
-  [105, '0.0005', '0.000', '2.948'],
-  [29, '0.0100', '0.000', '2.710'],
-  [310, '0.0100', '0.200', '0.100'],
-] as const)('ordinary and split share %i point redemption', async (points, factor, tipAmount, total) => {
+  [105, '0.0005', 100, '0.000', '2.948', null],
+  [99, '0.0100', 100, '0.000', '2.010', 'LOYALTY_BELOW_MINIMUM'],
+  [100, '0.0100', 100, '0.000', '2.000', null],
+  [1, '0.0100', 0, '0.000', '2.990', null],
+  [3000, '0.0010', 100, '0.200', '0.200', null],
+  [3001, '0.0010', 100, '0.200', '0.199', 'LOYALTY_OVER_PRE_TIP_CAP'],
+] as const)('ordinary and split apply the same rules for %i points', async (points, factor, minimum, tipAmount, total, code) => {
   const fixture = await seedSplitFixtureForCase()
   const { member, program, t7, a1, openings } = fixture
-  await pg.query('update loyalty_programs set conversion_factor=$1 where id=$2', [factor, program.id])
+  await pg.query('update loyalty_programs set conversion_factor=$1,min_redemption_points=$2 where id=$3 and tenant_id=$4',
+    [factor, minimum, program.id, fixture.a.tenantId])
+  await pg.query('update customers set loyalty_points=10000 where id=$1 and tenant_id=$2', [member.id, fixture.a.tenantId])
   await pg.query('update restaurant_orders set customer_id=$1 where id=$2', [member.id,t7.order.id])
   const [burger] = t7.sources
   const data = {mode:'item',parts:[
@@ -79,10 +84,20 @@ it.each([
   const session=await authWithCompany()
   ;(authWithCompany as jest.Mock).mockResolvedValueOnce({...session,user:{...session!.user,businessType:'retail'}})
   const ordinary=await send(body)
-  expect(ordinary.status).toBe(200)
   const split={...body,restaurantOrderId:t7.order.id,orderType:'dine_in',expectedUpdatedAt:saved.updatedAt,
     restaurantBillPartId:saved.split.parts[0].id,allocationDigest:saved.split.allocationDigest}
   const key=crypto.randomUUID()
+  if (code) {
+    expect(ordinary.status).toBe(400)
+    expect(await ordinary.json()).toMatchObject({ code })
+    const refused = await send(split, key)
+    expect(refused.status).toBe(400)
+    expect(await refused.json()).toMatchObject({ code })
+    expect((await pg.query('select id from loyalty_transactions where tenant_id=$1 and customer_id=$2',
+      [fixture.a.tenantId, member.id])).rows).toEqual([])
+    return
+  }
+  expect(ordinary.status).toBe(200)
   expect((await send(split,key)).status).toBe(200)
   expect((await send(split,key)).status).toBe(200)
   const result=await pg.query("select s.total,l.points from sales s join loyalty_transactions l on l.sale_id=s.id where l.type='redeem' and s.customer_id=$1",[member.id])
@@ -109,8 +124,36 @@ it('Orders applies the same 52 fils and replays without a second withdrawal',asy
     .toEqual([{points:-105}])
 },120000)
 
+it('refuses terminal protection below the minimum and one fil over the pre-tip cap', async () => {
+  const {member,t7,program,openings}=await seedSplitFixtureForCase()
+  const tenantId = f.a.tenantId
+  await pg.query('update restaurant_orders set customer_id=$1 where id=$2 and tenant_id=$3', [member.id, t7.order.id, tenantId])
+  await pg.query('update customers set loyalty_points=10000 where id=$1 and tenant_id=$2', [member.id, tenantId])
+  await pg.query('update loyalty_programs set conversion_factor=0.001 where id=$1 and tenant_id=$2', [program.id, tenantId])
+  const draft = {mode:'item',parts:t7.parts}
+  const {previewDigest} = await (await preview(draft)).json()
+  const {updatedAt, split} = await (await preview({...draft,action:'confirm',previewDigest})).json()
+  const part = split.parts[0]
+  expect(part).toMatchObject({ total: '3.250', tipAmount: '0.000' })
+  const protect = (points: number, total: string) => preview({
+    action: 'protect_payment', operation: 'pos_settlement', attemptKey: crypto.randomUUID(),
+    restaurantBillPartId: part.id, allocationDigest: split.allocationDigest, allocatedTotal: part.total,
+    expectedUpdatedAt: updatedAt, currency: 'KWD', loyaltyPointsRedeemed: points,
+    posOpeningEntryId: openings[0].id, additionalTipAmount: '0.200', total,
+    payments: [{ method: 'knet', amount: total, terminalId: 'TERM01', businessDate: '2026-12-16' }],
+  })
+  const minimum = await protect(99, '3.351')
+  expect(minimum.status).toBe(400)
+  expect(await minimum.json()).toMatchObject({ code: 'LOYALTY_BELOW_MINIMUM' })
+  const over = await protect(3251, '0.199')
+  expect(over.status).toBe(400)
+  expect(await over.json()).toMatchObject({ code: 'LOYALTY_OVER_PRE_TIP_CAP' })
+  expect((await protect(3250, '0.200')).status).toBe(200)
+},120000)
+
 it('rechecks protected wallet balance, program and active tier before applying an approval',async()=>{
   const {member,t7,program,openings}=await seedSplitFixtureForCase()
+  await pg.query('update loyalty_programs set min_redemption_points=0 where id=$1 and tenant_id=$2', [program.id, f.a.tenantId])
   await pg.query('update restaurant_orders set customer_id=$1 where id=$2',[member.id,t7.order.id])
   const draft={mode:'item',parts:t7.parts}
   const {previewDigest}=await (await preview(draft)).json()

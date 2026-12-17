@@ -10,6 +10,7 @@ import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
 import { modesOfPaymentListSchema, createModeOfPaymentSchema } from '@/lib/validation/schemas/accounting'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { normalizeMethodKey } from '@/lib/accounting/knet-method'
 import { knetBankAccountRefusal } from '@/lib/accounting/modes-of-payment'
 
 function attachAccount(rows: { accountId: string | null; accountName: string | null; accountNumber: string | null }[]) {
@@ -117,7 +118,7 @@ export async function POST(request: NextRequest) {
       tenantId: session.user.tenantId,
       name,
       type,
-      methodKey: methodKey || null,
+      methodKey: normalizeMethodKey(methodKey),
       defaultAccountId,
       isEnabled,
       sortOrder,

@@ -113,14 +113,17 @@ export async function updateAttempt(request:Request,db:TenantDb,scope:BranchScop
       const {outstanding}=saleOutstanding(locked.total,allocations,input.currency)
       if(compareMoneyExact(outstanding,input.expectedOutstanding!)!==0)refuse('SPLIT_CHANGED',409)
     }
-    const member=order.customerId?await db.query.customers.findFirst({where:and(eq(customers.tenantId,tenantId),
+    if (later && (input.loyaltyPointsRedeemed > 0 || compareMoneyExact(input.creditAmount, '0') !== 0 ||
+      compareMoneyExact(input.additionalTipAmount, '0') !== 0)) refuse('SPLIT_TERMS')
+    const member=input.loyaltyPointsRedeemed && order.customerId?await db.query.customers.findFirst({where:and(eq(customers.tenantId,tenantId),
       eq(customers.id,order.customerId))}):null
-    const redemption=input.loyaltyPointsRedeemed?await priceRedemption(db,tenantId,member,input.loyaltyPointsRedeemed,input.currency):undefined
-    if(redemption && 'error' in redemption)refuse(redemption.error!)
+    const preTipPayable = subMoney(part.total, part.tipAmount, input.currency)
+    const redemption = input.loyaltyPointsRedeemed
+      ? await priceRedemption(db, tenantId, member, input.loyaltyPointsRedeemed, input.currency, preTipPayable)
+      : undefined
+    if (redemption && 'error' in redemption) refuse(redemption.error!, 400, redemption.code)
     if(!later&&compareMoneyExact(input.total,invoiceAfterRedemption(part.total,'0','0',redemption?.value??'0',
       input.additionalTipAmount,input.currency))!==0)refuse('SPLIT_TOTAL_CHANGED',409)
-    if(later&&(redemption||compareMoneyExact(input.creditAmount,'0')!==0||compareMoneyExact(input.additionalTipAmount,'0')!==0))
-      refuse('SPLIT_TERMS')
     const plan=planSplitTenders({tenders:input.payments,total:input.total,creditUsed:input.creditAmount,
       customerId:order.customerId,currency:input.currency},later?'later':'issue')
     if(!plan.ok)refuse(plan.error.code)
