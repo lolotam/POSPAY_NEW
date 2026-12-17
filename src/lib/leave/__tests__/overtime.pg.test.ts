@@ -14,6 +14,9 @@ import { decideLeave } from '../decisions'
 import { changeGrant } from '../approval-grants'
 import { stationPgUrl } from '../test-support/leave-overtime'
 
+const url = process.env.SALON49_PG_URL
+const suite = url ? describe : describe.skip
+
 let pool: Pool
 let ownerSession: { user: { id: string; tenantId: string; role: string } }
 jest.mock('server-only', () => ({}), { virtual: true })
@@ -30,7 +33,7 @@ function options() {
   if (!/test/i.test(new URL(connectionString).pathname)) throw Error('SALON49_PG_URL must name a test database')
   return { connectionString, connectionTimeoutMillis: 5000, statement_timeout: 30000 }
 }
-beforeAll(async () => {
+async function setupDatabase() {
   process.env.DATABASE_APP_ROLE = 'app_user'
   const setup = new Client(options())
   try {
@@ -41,7 +44,7 @@ beforeAll(async () => {
     for (const { tag } of JSON.parse(readFileSync('drizzle/meta/_journal.json', 'utf8')).entries)
       await applyJournaledMigration({ exec: statement => setup.query(statement) }, tag)
   } finally { await setup.end() }
-}, 180000)
+}
 
 const userLock = /from "users".*order by "users"."id" for no key update/i
 async function blocked(observer: Client, holder: number, waiter: number, statement: RegExp, done: () => boolean) {
@@ -82,7 +85,9 @@ const cases = [
     i % 2 ? 'revision' : 'correction', i] as const),
 ] as const
 
-test.each(cases.map(([mode, guard], index) => ({ mode, guard, index })))('$index $mode (remove $guard)', async ({ mode, guard }) => {
+const testCases = cases.map(([mode, guard], index) => ({ mode, guard, index }))
+
+async function runCase({ mode, guard }: (typeof testCases)[number]) {
   const tenantId = randomUUID(), activityId = randomUUID(), K = randomUUID(), D = randomUUID(), owner = randomUUID()
   const employee = randomUUID(), accountId = randomUUID(), manager = randomUUID(), next = randomUUID(), typeId = randomUUID()
   const other = randomUUID(), definitionId = randomUUID(), run = randomUUID(), day = new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10)
@@ -285,5 +290,10 @@ test.each(cases.map(([mode, guard], index) => ({ mode, guard, index })))('$index
       })
     } finally { await observer.end() }
   }
-}, 90000)
+}
+
+suite('overtime against PostgreSQL', () => {
+  beforeAll(setupDatabase, 180000)
+  test.each(testCases)('$index $mode (remove $guard)', runCase, 90000)
+})
 

@@ -10,6 +10,9 @@ import { AbortWrite } from '@/lib/idempotency/server'
 import { changeGrant } from '../approval-grants'
 import { stationPgUrl } from '../test-support/leave-overtime'
 
+const url = process.env.SALON49_PG_URL
+const suite = url ? describe : describe.skip
+
 jest.mock('server-only', () => ({}), { virtual: true })
 jest.mock('@/lib/auth', () => ({ authWithCompany: jest.fn() }))
 
@@ -17,7 +20,7 @@ function connection() {
   return new Client({ connectionString: stationPgUrl(), connectionTimeoutMillis: 5000, statement_timeout: 20000 })
 }
 
-beforeAll(async () => {
+async function setupDatabase() {
   const setup = connection()
   try {
     await setup.connect()
@@ -30,7 +33,7 @@ beforeAll(async () => {
       await applyJournaledMigration({ exec: statement => setup.query(statement) }, tag)
     }
   } finally { await setup.end() }
-}, 180000)
+}
 
 async function observe(observer: Client, holder: number, waiter: number, finished: () => boolean) {
   const deadline = Date.now() + 10000
@@ -118,5 +121,8 @@ async function race(rollback: boolean) {
   }
 }
 
-test('committed grant makes the waiting version stale', () => race(false), 60000)
-test('rolled-back grant lets the waiting writer create version one', () => race(true), 60000)
+suite('approval grants against PostgreSQL', () => {
+  beforeAll(setupDatabase, 180000)
+  test('committed grant makes the waiting version stale', () => race(false), 60000)
+  test('rolled-back grant lets the waiting writer create version one', () => race(true), 60000)
+})

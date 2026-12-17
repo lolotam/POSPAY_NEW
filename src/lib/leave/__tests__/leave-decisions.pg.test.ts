@@ -17,6 +17,9 @@ import { changeGrant } from '../approval-grants'
 import { balance, adjustAllowance } from '../allowances'
 import { stationPgUrl } from '../test-support/leave-overtime'
 
+const url = process.env.SALON49_PG_URL
+const suite = url ? describe : describe.skip
+
 let pool: Pool
 let ownerSession: { user: { id: string; tenantId: string; role: string } }
 jest.mock('server-only', () => ({}), { virtual: true })
@@ -33,7 +36,7 @@ function options() {
   if (!/test/i.test(new URL(connectionString).pathname)) throw Error('SALON49_PG_URL must name a test database')
   return { connectionString, connectionTimeoutMillis: 5000, statement_timeout: 30000 }
 }
-beforeAll(async () => {
+async function setupDatabase() {
   process.env.DATABASE_APP_ROLE = 'app_user'
   const setup = new Client(options())
   try {
@@ -44,7 +47,7 @@ beforeAll(async () => {
     for (const { tag } of JSON.parse(readFileSync('drizzle/meta/_journal.json', 'utf8')).entries)
       await applyJournaledMigration({ exec: statement => setup.query(statement) }, tag)
   } finally { await setup.end() }
-}, 180000)
+}
 
 const userLock = /from "users".*order by "users"."id" for no key update/i
 async function blocked(observer: Client, holder: number, waiter: number, statement: RegExp, done: () => boolean) {
@@ -86,7 +89,7 @@ const cases = [
 // authority     leave/access.ts:56  return null on refused fresh approval permission
 // destination   leave/access.ts:176  remove the first post-wait verify() by retaining before.
 // The later verification still refuses stale authority, but 403 loses the required hidden 404.
-test.each(cases)('%s (remove %s)', async (mode, guard) => {
+async function runCase(mode: (typeof cases)[number][0], guard: (typeof cases)[number][1]) {
   const tenantId = randomUUID(), activityId = randomUUID(), K = randomUUID(), D = randomUUID(), owner = randomUUID()
   const employee = randomUUID(), accountId = randomUUID(), manager = randomUUID(), next = randomUUID(), typeId = randomUUID()
   const other = randomUUID(), definitionId = randomUUID(), run = randomUUID(), day = '2099-01-10'
@@ -364,4 +367,9 @@ test.each(cases)('%s (remove %s)', async (mode, guard) => {
       })
     } finally { await observer.end() }
   }
-}, 90000)
+}
+
+suite('leave decisions against PostgreSQL', () => {
+  beforeAll(setupDatabase, 180000)
+  test.each(cases)('%s (remove %s)', runCase, 90000)
+})
