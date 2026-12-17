@@ -17,7 +17,7 @@ it('rolls back denied policy and injected failure, then writes and replays one r
     const key = randomUUID()
     const actor = { id: a.actor, accountId: null, membershipId: null }
     const id = randomUUID()
-    const writeWithFixturePolicy = createBookingReceiptWriter(async () => true)
+    const writeWithDeniedPolicy = createBookingReceiptWriter(async () => false)
     const intent = {
       action: 'create', intent: { branchId: a.east }, closeEvidence: {
         action: 'create', proposed: {
@@ -59,17 +59,17 @@ it('rolls back denied policy and injected failure, then writes and replays one r
       (SELECT count(*)::int FROM service_appointments WHERE tenant_id=$1) AS bookings,
       (SELECT count(*)::int FROM idempotency_keys WHERE tenant_id=$1) AS receipts,
       (SELECT count(*)::int FROM activity_logs WHERE tenant_id=$1) AS audits`, [a.tenantId])).rows
-    await expect(run(writeBookingReceipt, false)).rejects.toMatchObject({ response: { status: 503 } })
+    await expect(run(writeWithDeniedPolicy, false)).rejects.toMatchObject({ response: { status: 503 } })
     expect(effects).toBe(0)
-    await expect(run(writeWithFixturePolicy, true)).rejects.toThrow('injected late failure')
+    await expect(run(writeBookingReceipt, true)).rejects.toThrow('injected late failure')
     expect(await count()).toEqual([{ bookings: 0, receipts: 0, audits: 0 }])
-    expect((await run(writeWithFixturePolicy, false)).status).toBe(201)
-    expect((await run(writeWithFixturePolicy, false)).headers.get('Idempotent-Replay')).toBe('true')
-    const changed = await run(writeWithFixturePolicy, false, a.west)
+    expect((await run(writeBookingReceipt, false)).status).toBe(201)
+    expect((await run(writeBookingReceipt, false)).headers.get('Idempotent-Replay')).toBe('true')
+    const changed = await run(writeBookingReceipt, false, a.west)
     expect(changed.status).toBe(422)
     expect(await changed.json()).toEqual({ code: 'IDEMPOTENCY_CONFLICT' })
     permitReplay = false
-    expect((await run(writeWithFixturePolicy, false)).status).toBe(403)
+    expect((await run(writeBookingReceipt, false)).status).toBe(403)
     expect(await count()).toEqual([{ bookings: 1, receipts: 1, audits: 1 }])
     expect(effects).toBe(2)
   } finally {

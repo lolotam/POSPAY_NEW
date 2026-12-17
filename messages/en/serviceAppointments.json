@@ -2,8 +2,8 @@
   "title": "Service appointments",
   "convertToPos": "Convert to POS",
   "abandonPosDraft": "Discard appointment draft",
-  "posBasketProtected": "Finish or clear the current basket before importing this appointment.",
-  "posDraftUnavailable": "The appointment customer or services are unavailable in this register.",
+  "posBasketProtected": "Finish or clear the current sale first.",
+  "posDraftUnavailable": "The appointment customer and all active services must be in the loaded POS lists before importing.",
   "agenda": "Appointments agenda",
   "choose": "Choose an option",
   "searchFor": "Search {label}",
@@ -76,6 +76,7 @@
     "complete": "Complete"
   },
   "errors": {
+    "POS_DRAFT_UNAVAILABLE": "This register cannot import the appointment draft.",
     "offline": "You are offline. Reconnect before sending the request.",
     "uncertain": "The result is uncertain. Reload the agenda and retry the same request.",
     "generic": "The request failed. Try again.",

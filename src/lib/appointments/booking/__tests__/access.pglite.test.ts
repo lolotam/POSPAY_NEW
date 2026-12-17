@@ -23,7 +23,15 @@ it('requires explicit authority, real scope and active services or visible histo
     } as never) as unknown as TenantDb
     await pg.exec('SET ROLE app_user')
     await pg.query("SELECT set_config('app.tenant_id', $1, false)", [a.tenantId])
-    expect(await authorizeBooking(tx, session, a.east)).toBeNull()
+    const productionAccess = () => pg.transaction(connection => authorizeBooking(drizzle({
+      query: (config: { text: string; rowMode?: 'array' }, params: unknown[]) =>
+        connection.query(config.text, params, config.rowMode ? { rowMode: config.rowMode } : undefined),
+    } as never) as unknown as TenantDb, session, a.east))
+    expect(await productionAccess()).toMatchObject({ canCreate: true })
+    await pg.exec('RESET ROLE')
+    await pg.query("UPDATE users SET role = 'cashier' WHERE id = $1", [a.actor])
+    await pg.exec('SET ROLE app_user')
+    expect(await productionAccess()).toBeNull()
     expect(await denyBooking(tx, session, a.east)).toBeNull()
     expect(await allowBooking(tx, session, a.west)).toBeNull()
     expect(await allowBooking(tx, session, b.east)).toBeNull()

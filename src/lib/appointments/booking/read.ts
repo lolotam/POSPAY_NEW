@@ -41,6 +41,11 @@ const canSell = async (tx: TenantDb, actor: Identity) => (await requireFreshPerm
 
 const posState = (status: Booking['status']) => status === 'arrived' || status === 'completed'
 
+async function supportsBookingPosDraft(tx: TenantDb, tenantId: string) {
+  const [tenant] = await tx.select({ businessType: tenants.businessType }).from(tenants).where(eq(tenants.id, tenantId))
+  return !!tenant && tenant.businessType !== 'restaurant'
+}
+
 export async function readBookingPosDraft(tx: TenantDb, session: TenantSessionContext, scope: BranchScope,
   id: string, branchId: string, version: number) {
   const actor = await authorizeBooking.admit(tx, session)
@@ -49,6 +54,7 @@ export async function readBookingPosDraft(tx: TenantDb, session: TenantSessionCo
   const target = await readBookingTarget(tx, tenantId, scope, id)
   if (!target || target.branchId !== branchId || !await authorizeBooking(tx, session, branchId)) return bookingFailure('NOT_FOUND', 404)
   if (target.version !== version || !posState(target.status)) return bookingFailure('APPOINTMENT_CHANGED', 409)
+  if (!await supportsBookingPosDraft(tx, tenantId)) return bookingFailure('POS_DRAFT_UNAVAILABLE', 409)
   if (!await canPerformBooking(tx, tenantId, branchId, target.staffUserId)) return bookingFailure('STAFF_UNAVAILABLE', 409)
   const [customer] = await tx.select({ id: customers.id }).from(customers)
     .where(and(eq(customers.tenantId, tenantId), eq(customers.id, target.customerId), isNull(customers.archivedAt)))
@@ -217,7 +223,7 @@ export async function readBookingDetail(tx: TenantDb, session: TenantSessionCont
     }
   }
   return bookingSuccess({ ...publicBooking(target), lines: snapshots, needsResolution: needsResolution(target, eligible),
-    canPreparePos: posState(target.status) && eligible && await canSell(tx, access.actor),
+    canPreparePos: posState(target.status) && eligible && await supportsBookingPosDraft(tx, tenantId) && await canSell(tx, access.actor),
     actions, destinations, events: history.slice(0, 50),
     nextCursor: history.length > 50 ? nextCursor(binding, history[49].version) : null })
 }

@@ -275,4 +275,16 @@ describe('password reset parameters', () => {
     const response = await middleware(new NextRequest('https://salon-a.pospay.test/service-appointments?appointment=example'))
     expect(response.headers.get('x-middleware-rewrite')).toBe('https://salon-a.pospay.test/c/salon-a/service-appointments?appointment=example')
   })
+
+  it.each([
+    ['/pos?appointment=example&version=3&tab=a%20b&tab=c', '/pos?appointment=example&version=3&tab=a%20b&tab=c'],
+    ['/items?status=active', '/items?status=active'],
+    ['/items', '/items'],
+  ])('preserves the original query string when rewriting %s', async (input, expected) => {
+    const middleware = await loadMiddleware()
+    const { edgeDb } = await import('@/lib/edge-db')
+    jest.mocked(edgeDb.getTenantBySlug).mockResolvedValue({ slug: 'salon-a' } as Awaited<ReturnType<typeof edgeDb.getTenantBySlug>>)
+    const response = await middleware(new NextRequest(`https://salon-a.pospay.test${input}`))
+    expect(response.headers.get('x-middleware-rewrite')).toBe(`https://salon-a.pospay.test/c/salon-a${expected}`)
+  })
 })

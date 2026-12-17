@@ -2,6 +2,7 @@
 import { a, b, pg, login, request, result } from './fixtures/service-booking'
 import { reserveFixture, seedBookingEvidence } from '@/lib/appointments/booking/test-support/fixtures'
 import { GET as draft } from '../service-appointments/[id]/pos-draft/route'
+import { GET as detail } from '../service-appointments/[id]/route'
 
 it('returns ordered repeats and one performer per line without writing financial facts', async () => {
   login()
@@ -18,6 +19,10 @@ it('returns ordered repeats and one performer per line without writing financial
   const before = await snapshot()
   const line = { itemId: a.item, performers: [{ userId: a.staff, shareBps: 10000 }] }
   expect(await result(await pos(), 200)).toEqual({ customerId: a.customer, lines: [line, line] })
+  await pg.query("update tenants set business_type='restaurant' where id=$1", [a.tenantId])
+  expect(await result(await pos(), 409)).toEqual({ code: 'POS_DRAFT_UNAVAILABLE' })
+  expect(await result(await detail(request(), { params: Promise.resolve({ id }) }), 200)).toMatchObject({ canPreparePos: false })
+  await pg.query("update tenants set business_type='salon' where id=$1", [a.tenantId])
   expect(await snapshot()).toEqual(before)
   await result(await pos('1', a.west), 404)
   login(b)

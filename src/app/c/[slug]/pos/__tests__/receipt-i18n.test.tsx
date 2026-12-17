@@ -11,12 +11,14 @@ import POSPage from '../page'
 import { createTranslator } from 'next-intl'
 import arPosCheckout from '../../../../../../messages/ar/posCheckout.json'
 import enPosCheckout from '../../../../../../messages/en/posCheckout.json'
+import { clearIntent } from '@/lib/pos/checkout-intent'
+import type { CartItem, Customer } from '@/components/pos/types'
 
 jest.mock('next/navigation', () => ({
   useParams: () => ({ slug: 'test-shop' }),
   useRouter: () => ({ replace: jest.fn(), push: jest.fn(), back: jest.fn(), prefetch: jest.fn() }),
   usePathname: () => '/c/test-shop/pos',
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => new URLSearchParams(window.location.search),
 }))
 
 jest.mock('next-auth/react', () => ({
@@ -165,18 +167,33 @@ jest.mock('@/components/pos', () => {
       discountAmount,
       tax,
       total,
+      cart,
+      customers,
+      selectedCustomer,
+      onRemoveFromCart,
+      onUpdateQuantity,
     }: {
       onOpenPayment: () => void
       subtotal: number
       discountAmount: number
       tax: number
       total: number
+      cart: CartItem[]
+      customers: Customer[]
+      selectedCustomer: Customer | null
+      onRemoveFromCart: (id: string) => void
+      onUpdateQuantity: (id: string, delta: number) => void
     }) => (
       <div>
         <span data-testid="cart-subtotal">{displayMoney(subtotal, 'KWD')}</span>
         <span data-testid="cart-discount">{displayMoney(discountAmount, 'KWD')}</span>
         <span data-testid="cart-tax">{displayMoney(tax, 'KWD')}</span>
         <span data-testid="cart-total">{displayMoney(total, 'KWD')}</span>
+        <span data-testid="cart-customer">{customers.find(customer => customer.id === selectedCustomer?.id)?.name}</span>
+        {cart[0] && <>
+          <button type="button" onClick={() => onRemoveFromCart(cart[0].cartLineId)}>remove-first-line</button>
+          <button type="button" onClick={() => onUpdateQuantity(cart[0].cartLineId, 1)}>increment-first-line</button>
+        </>}
         <button type="button" onClick={onOpenPayment}>
           open-payment
         </button>
@@ -392,6 +409,7 @@ describe('POS receipt i18n', () => {
       serials?: { id: string; serialNumber: string }[]
       // Called when the sale of the receipt is read.
       onSaleFetch?: () => void | Promise<void>
+      bookingDraft?: 'loaded' | 'missing-customer' | 'missing-service' | 'inactive-service'
     } = {},
   ) {
     const salePayload = options.sale ?? SALE
@@ -408,6 +426,19 @@ describe('POS receipt i18n', () => {
       // caller is known, so the read is answered here.
       if (url.startsWith('/api/my/scope')) return ok({ mode: 'company' })
       if (url.startsWith('/api/pos-opening-entries?current=true')) return ok({ shift })
+      if (options.bookingDraft) {
+        if (url.startsWith('/api/service-appointments/')) return ok({ customerId: 'outside-page', lines: [
+          { itemId: 'service', performers: [{ userId: 'performer', shareBps: 10000 }] },
+          { itemId: 'service', performers: [{ userId: 'performer', shareBps: 10000 }] },
+        ] })
+        if (url.startsWith('/api/items?')) {
+          const data = options.bookingDraft === 'missing-service' ? [] : [{ id: 'service', kind: 'service', name: 'Service',
+            sellingPrice: '4.125', isActive: options.bookingDraft !== 'inactive-service' }]
+          return ok({ data, pagination: { total: data.length } })
+        }
+        if (url.startsWith('/api/customers')) return ok(options.bookingDraft === 'missing-customer'
+          ? [] : [{ id: 'outside-page', name: 'Appointment Customer' }])
+      }
       if (url.startsWith('/api/items')) return ok({ data: [], pagination: { total: 0 } })
       if (url.startsWith('/api/categories')) return ok([])
       if (url.startsWith('/api/customers')) return ok([])
@@ -451,6 +482,39 @@ describe('POS receipt i18n', () => {
       return ok([])
     })
   }
+
+  it.each(['loaded', 'dirty', 'missing-customer', 'missing-service', 'inactive-service'] as const)('handles the %s booking import without partial state', async scenario => {
+    window.history.replaceState(null, '', '/pos?appointment=visit&version=1')
+    mockApi({ ...makeShift(), branchId: 'branch-1' }, { bookingDraft: scenario === 'dirty' ? 'loaded' : scenario })
+    const user = userEvent.setup({ delay: null })
+    try {
+      renderWithIntl(<CompanyContextProvider value={KWD_COMPANY}><POSPage /></CompanyContextProvider>, { locale: 'en' })
+      const convert = await screen.findByRole('button', { name: 'Convert to POS' })
+      if (scenario === 'dirty') {
+        await user.click(await screen.findByRole('button', { name: 'add-item' }))
+        await user.click(screen.getByRole('button', { name: 'remove-first-line' }))
+        expect(convert).toBeDisabled()
+        expect(screen.getByText('Finish or clear the current sale first.')).toBeVisible()
+        expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/pos-draft'))).toBe(false)
+      } else if (scenario === 'loaded') {
+        await user.click(convert)
+        await waitFor(() => expect(screen.getByTestId('cart-total')).toHaveTextContent(displayMoney(8.25, 'KWD')))
+        expect(screen.getByTestId('cart-customer')).toHaveTextContent('Appointment Customer')
+        await user.click(screen.getByRole('button', { name: 'increment-first-line' }))
+        expect(screen.getByTestId('cart-total')).toHaveTextContent(displayMoney(12.375, 'KWD'))
+      } else {
+        await user.click(convert)
+        expect(await screen.findByText('The appointment customer and all active services must be in the loaded POS lists before importing.')).toBeVisible()
+        expect(screen.getByTestId('cart-total')).toHaveTextContent(displayMoney(0, 'KWD'))
+        expect(screen.getByTestId('cart-customer')).toBeEmptyDOMElement()
+        expect(screen.queryByRole('button', { name: 'remove-first-line' })).toBeNull()
+      }
+    } finally {
+      cleanup()
+      clearIntent({ tenantId: 'tenant-1', userId: 'user-1', kind: 'sale' })
+      window.history.replaceState(null, '', '/')
+    }
+  })
 
   async function completeSale(
     locale: 'en' | 'ar',
