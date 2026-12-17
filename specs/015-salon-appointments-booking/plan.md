@@ -6,7 +6,7 @@
 
 ## Summary
 
-Conditional design using the [Q1–Q10 recommendations](spec.md#open-questions-for-the-owner). One new authoritative reservation row per visit carries both the named employee and the protected interval. The old vehicle workflow has no staff assignment. No trigger copies legacy rows and no API can book staff through that path. A green preview offers no reservation. Only a committed write confirms a slot.
+Design based on [PM decisions](spec.md#decisions) with [Q5/Q7/Q9 integrations held](tasks.md#blocked-on-owner-q5q7q9). One new authoritative reservation row per visit carries both the named employee and the protected interval. The old vehicle workflow has no staff assignment. No trigger copies legacy rows and no API can book staff through that path. A green preview offers no reservation. Only a committed write confirms a slot.
 
 ## Technical Context
 
@@ -25,7 +25,7 @@ Design review against [1.1.1](../../.specify/memory/constitution.md). Check agai
 | Principle | Before research | Proposed design / exit evidence |
 |---|---|---|
 | I | New tenant and branch data | Explicit filters, scoped references, forced RLS, real app role and two-tenant tests. |
-| II | No booking money | Q9 draft only. Existing server recalculates prices and commissions. |
+| II | No booking money | If approved, Q9 draft only. Existing server recalculates prices and commissions. |
 | III | Database proof required | PGlite by default, independent session races, failing controls, four gates. |
 | IV | Startup applies all pending entries together | PM slot, preflight, no manual patch, generation and ACL comparison. |
 | V | New screen and POS touchpoint | Arabic/English, ui-sdk and eight viewport/direction runs. |
@@ -38,7 +38,10 @@ Design review against [1.1.1](../../.specify/memory/constitution.md). Check agai
 2. **Availability** — [Calendar contract](contracts/calendar.md). Use the 4.8 wall clock technique with tenant zone, derive elapsed bounds, compare published instants and read 4.9 coverage. Authorise the requested branch before inspecting conflicts. An internal tenant-wide collision check returns only availability outside scope.
 3. **Storage** — [Booking contract](contracts/bookings.md). Snapshot each ordered service's duration and post-service minutes. Sum duration and buffers separately. A single `[starts_at,blocked_until)` covers both. Use `WHERE (status NOT IN ('cancelled','no_show'))` on EXCLUDE. No branch, location or day partition of the invariant. Catch only SQLSTATE `23P01` for the named constraint, including nested driver causes, after full rollback. Do not retry as an upsert.
 4. **Serialisation** — READ COMMITTED, one tenant transaction. Unlocked admission and hint reads only. First `lockAttendancePeriods` shared in its own statement. Lock distinct actor, old and new staff `users` rows by tenant and ascending ID `FOR NO KEY UPDATE`. Then lock existing appointment rows in ascending ID order. No absent-row lock for create. Re-read identity, permissions, branch, current version, affected users and calendar after waits in fresh statements. Abort stale hints, never lock a newly discovered user late. Reserve authenticated receipt after user locks and target verification, before effects. Follow [lock details](data-model.md#atomic-transition-order). HR writers keep their existing subordinate order and read appointments without locking after the common user barrier. Payroll takes its existing exclusive barrier. Never take it from booking.
-5. **UI** — [Screen contract](contracts/screen.md). New day agenda and editor. Preserve both existing URL families. [POS handoff](contracts/pos.md) is conditional on Q9. No automatic transition or money operation.
+5. **UI** — [Screen contract](contracts/screen.md). New day agenda and editor. Use the tenant slug route and its subdomain rewrite. Preserve existing vehicle URLs. [POS handoff](contracts/pos.md) is conditional on Q9. No automatic transition or money operation.
+6. **Navigation** — Compute `canOpenServiceAppointments` in `src/app/c/[slug]/layout.tsx` with the shared authority and Q4 predicate across authorised branches. Pass only the boolean through `src/components/providers/CompanyContextProvider.tsx` to `NavScope` in `src/components/layout/{ModuleSidebar,Navbar}.tsx` and `src/components/pospay/TenantShell.tsx`. Filter synchronously in `src/lib/navigation/module-sidebar.ts`, including first-link selection. Hide by default.
+7. **Existing writers** — [Delete dependencies](data-model.md#existing-delete-handlers) extend `src/app/api/items/[id]/route.ts` and `src/app/api/customers/[id]/route.ts` before delete/archive. Profile, customer and sorted item `FOR SHARE` reads in booking serialise against employment, archival and catalogue edits. Use the same captured-zone leave test for booking and approval, and check projected coverage in shared roster `evaluate()` before revision creation.
+8. **Repository checks** — Follow the [enforcement inventories](contracts/access.md#enforcement-inventories). Register F readers in `SCOPE_AWARE_LIBRARIES` with `scopeOf(session)`, child inserts in `EXPECTED_CHILD_WRITERS` with local `requireBranchAccess` and immutable lines/events in `TENANT_TABLES_WITHOUT_APP_USER_UPDATE`. Both C methods call `requireCompanyScreen(scopeOf(session))` first after authentication. Regenerate `company-only.ts` and classify the embedded editor in `C_ROUTES_WITHOUT_A_COMPANY_ONLY_SCREEN`.
 
 ## Preflight and rollout
 
@@ -73,12 +76,20 @@ SELECT count(*) AS invalid_rows
 FROM public.service_appointments
 WHERE tenant_id IS NULL OR staff_user_id IS NULL OR status IS NULL
    OR starts_at IS NULL OR blocked_until IS NULL
-   OR NOT isfinite(starts_at) OR NOT isfinite(blocked_until)
    OR duration_minutes IS NULL OR duration_minutes <= 0
    OR buffer_minutes IS NULL OR buffer_minutes < 0
    OR blocked_until <= starts_at
-   OR blocked_until - starts_at <>
-      (duration_minutes::bigint + buffer_minutes) * interval '1 minute';
+   OR scheduled_time IS NULL OR scheduled_time >= time '24:00'
+   OR extract(second FROM scheduled_time) <> 0
+   OR offset_minutes IS NULL OR offset_minutes NOT BETWEEN -720 AND 840
+   OR NOT CASE WHEN isfinite(scheduled_date) AND isfinite(starts_at)
+               THEN (starts_at AT TIME ZONE 'UTC') =
+                    scheduled_date + scheduled_time - offset_minutes * interval '1 minute'
+               ELSE false END
+   OR NOT CASE WHEN isfinite(starts_at) AND isfinite(blocked_until)
+               THEN blocked_until - starts_at =
+                    (duration_minutes::bigint + buffer_minutes) * interval '1 minute'
+               ELSE false END;
 
 WITH blocking AS (
   SELECT tenant_id, staff_user_id, id,
@@ -92,20 +103,20 @@ FROM blocking a JOIN blocking b
  AND a.id < b.id AND a.occupied && b.occupied;
 ```
 
-Check model constraints, zone round trips, line totals and unique non-null IDs separately for any staged input. A nonzero result, error or incomplete evidence means **hold the release before startup**. Ask the owner to choose retention or explicit correction at that time, rehearse on synthetic fixtures and recheck. No deletes, status edits, assumed assignment, history exemption, moving time predicate or disabled constraint. Q10 recommends full history. A fixed cutoff would leave earlier overlaps and complicate visits spanning it.
+Check model constraints, zone round trips, line totals and unique non-null IDs separately for any staged input. A nonzero result, error or incomplete evidence means **hold the release before startup**. Ask the owner to choose retention or explicit correction at that time, rehearse on synthetic fixtures and recheck. No deletes, status edits, assumed assignment, history exemption, moving time predicate or disabled constraint. Q10b recommends full history. A fixed cutoff would leave earlier overlaps and complicate visits spanning it.
 
 ### Startup and failure
 
 1. Recheck latest main, SQL, snapshot chain, monotonic journal `when` and PM slot. Generate model objects once, then add reviewed SQL-only features to that same migration. Every CHECK and enum belongs in `src/lib/db/schema.ts`. Repeat `npm run db:generate` and require no changes. No independent BEGIN/COMMIT, concurrent index build or applied-file changes.
-2. Flag ops for `CREATE EXTENSION IF NOT EXISTS btree_gist` by the startup database owner. Runtime `app_user` cannot install it. No role elevation or existing/global grants. Create new storage with no application exposure during validation. The newly created relation is private to the transaction. If an approved future design validates an existing table, lock it against writes **before** repeating the checks and through ADD CONSTRAINT, with reviewed downtime. That variant requires Q1 approval.
+2. Flag ops for `CREATE EXTENSION IF NOT EXISTS btree_gist` by the startup database owner. Runtime `app_user` cannot install it. No role elevation or existing/global grants. Create new storage with no application exposure during validation. The newly created relation is private to the transaction. If an approved future design validates an existing table, lock it against writes **before** repeating the checks and through ADD CONSTRAINT, with reviewed downtime. That variant would require a separate change to Q1.
 3. Raise a sanitised exception on invalid or conflicting rows before ADD CONSTRAINT. Install immediate partial GiST exclusion, policies and least privileges in the same transaction. No catch-and-continue. The database constraint remains the final arbiter even if preflight is stale.
 4. On unexpected failure stop rollout, verify rollback of the entire pending batch and journal, retain the previous compatible release under ops control and escalate. Never retry with a weaker predicate or edit production data. After authorised release verify extension, validated constraint definition, forced policies, ACLs, migration logs, container, health and login read-only.
 
 ## Verification strategy
 
-**PM check 2.** [Package evidence](research.md#4-extension-support) confirms module distribution. Register `btree_gist` in the shared PGlite constructor even for a fixture stopped before 0177. Require actual extension creation, UUID GiST equality and range exclusion execution in CI. Keep independent races in [quickstart](quickstart.md#concurrency-protocol). **Not verified in CI** — no runtime result in this documentation pass. If module loading fails, report the exact missing proof and resolve the harness under constitution III. Never substitute mocked SQL or skip migration replay.
+**PM check 2.** [Package evidence](research.md#4-extension-support) confirms module distribution. Use `Module._load(require.resolve('@electric-sql/pglite/contrib/btree_gist'), null, false)` via the existing typed native loader in `src/lib/db/test-support/replay-migrations.ts` and `src/__tests__/migrations-from-empty.pglite.test.ts`. Supply the named export in `extensions: { btree_gist }` to both constructors even for a cutoff before 0177. Preserve parsers. Require actual extension creation, UUID GiST equality and range exclusion execution in CI. Keep independent races in [quickstart](quickstart.md#concurrency-protocol). **Not verified in CI** — no runtime result in this documentation pass. If module loading fails, report the exact missing proof and resolve the harness under constitution III. Never substitute mocked SQL or skip migration replay.
 
-**PM check 3.** Q3 proposes per-item storage, zero default and summed trailing cleanup. Verify both operands include the snapshot and that cancellation and no-show release immediately on commit. A completed appointment remains protected.
+**PM check 3.** Q3 specifies per-item storage, zero default and summed trailing cleanup. Verify both operands include the snapshot and that cancellation and no-show release immediately on commit. A completed appointment remains protected.
 
 ## Project Structure
 
@@ -113,12 +124,12 @@ Check model constraints, zone round trips, line totals and unique non-null IDs s
 |---|---|
 | Booking domain | `src/lib/appointments/booking/`, `src/lib/validation/schemas/service-appointments.ts` |
 | Integration | `src/lib/attendance/roster.ts`, `src/lib/leave/decisions.ts`, `src/app/api/users/[id]/scope/route.ts` |
-| Routes and clients | `src/app/api/service-appointments/`, `src/app/c/[slug]/service-appointments/`, `src/app/(dashboard)/service-appointments/`, `src/components/appointments/` |
+| Routes and clients | `src/app/api/service-appointments/`, `src/app/c/[slug]/service-appointments/`, conditional `src/app/c/[slug]/pos/`, `src/components/appointments/` |
 | Delivery | `src/lib/db/schema.ts`, `drizzle/`, `src/lib/db/test-support/replay-migrations.ts`, `src/lib/branches/scope-coverage.ts`, `messages/{ar,en}/` |
 
 ## Delivery sequence
 
-Clarify, confirm slot, prove replay and A1, implement calendar guards and booking together, then lifecycle, optional handoff and full regressions. Do not expose booking before reverse HR checks are ready. See [tasks](tasks.md).
+Phases 1–5 in [tasks](tasks.md) share a deny-by-default booking access check and an unresolved payroll policy that refuses writes. Test both through explicit fixture outcomes. No POS action, endpoint or import exists before inclusion. Q5 selects the permission adapter, Q7 supplies the close policy inside the existing barrier, Q9 either enables US4 or records a journey exception. Each has separate tests and disposition. Constitution VII still governs plan approval. Require all applicable integrations, reverse HR checks and final gates before exposure. Q10b remains an independent release stop.
 
 ## Complexity Tracking
 

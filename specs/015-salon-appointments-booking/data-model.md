@@ -1,10 +1,10 @@
 # Data Model: Salon 4.10 — Staff appointments and booking
 
-**Status** — Conditional Q1–Q10 design. Names below describe proposed storage. [Migration sequence](plan.md#preflight-and-rollout) uses provisional 0177. No existing table receives a constraint, column or grant.
+**Status** — Q1–Q4, Q6, Q8 and Q10a follow the dated PM decisions. The open cards require no additional booking columns. Names below describe proposed storage. [Migration sequence](plan.md#preflight-and-rollout) uses provisional 0177. No existing table receives a constraint, column or grant.
 
 ## Storage conventions and enforcement
 
-All four new tables carry `tenant_id uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE`. UUID identities, `timestamptz` instants and integer minutes. Unless explicitly optional, fields are NOT NULL. Every tenant-owned reference includes tenant ID. Target existing unique pairs for users, branches, items and customers (including `offline_customer_owner`). Never cascade employee, customer or item deletion into history. Use retirement/archive and translate referenced-delete failures. Derive current activity from the branch. No global account FK.
+All four new tables carry `tenant_id uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE`. UUID identities, `timestamptz` instants and integer minutes. Unless explicitly optional, fields are NOT NULL. Every tenant-owned reference includes tenant ID. Target existing unique pairs for users, branches, items and customers (including `offline_customer_owner`). Never cascade employee, customer or item deletion into history. Apply the dependency rules below and translate referenced-delete failures. Derive current activity from the branch. No global account FK.
 
 Declare all columns, defaults, unique keys, indexes, composite FKs, CHECKs and enum use in `src/lib/db/schema.ts`. Reuse `appointmentStatusEnum`. Use text plus a declared CHECK for event types. No SQL-only CHECK or enum. Include native exclusion and RLS/ACL clauses in the generated migration, document unsupported Drizzle constructs beside the model and verify their exact catalogue definitions separately. Require a clean second generation.
 
@@ -29,10 +29,12 @@ Enable and **force** RLS on all four. `tenant_isolation_policy` for all operatio
 | Field | Invariant |
 |---|---|
 | `scheduled_date, scheduled_time` | Gregorian date and minute-precision time without zone. CHECK finite date, clock before 24:00 and zero seconds. |
-| `time_zone, offset_minutes` | Nonblank tenant IANA snapshot and signed local-minus-UTC minutes in [-840,840]. Validate actual zone and chosen offset by round trip on create/move. |
+| `time_zone, offset_minutes` | Nonblank tenant IANA snapshot and signed local-minus-UTC minutes `BETWEEN -720 AND 840` as in `0174_salon_attendance_controls.sql:49`. Validate actual zone and chosen offset by round trip on create/move. |
 | `starts_at` | Finite instant. CHECK UTC wall value equals `scheduled_date + scheduled_time - offset_minutes * interval '1 minute'`. |
 | `duration_minutes, buffer_minutes` | CHECK positive duration and nonnegative aggregate buffer. No aggregate 1440 cap on multi-line buffers. Each line has its own bound. |
 | `blocked_until` | CHECK finite and strictly after start, with `blocked_until - starts_at = (duration_minutes::bigint + buffer_minutes) * interval '1 minute'`. Customer finish is start plus duration. |
+
+In `schema.ts` guard each calculation inside its own CHECK. For the wall equality use `CASE WHEN isfinite(scheduled_date) AND isfinite(starts_at) THEN (starts_at AT TIME ZONE 'UTC') = scheduled_date + scheduled_time - offset_minutes * interval '1 minute' ELSE false END`. For length use `CASE WHEN isfinite(starts_at) AND isfinite(blocked_until) THEN blocked_until - starts_at = (duration_minutes::bigint + buffer_minutes) * interval '1 minute' ELSE false END`. Separate CHECK order or boolean short-circuiting cannot guard arithmetic. Nonfinite inputs must produce `23514`, never `22008`.
 
 The server derives the instants from tenant wall input and line snapshots. Validate the local timestamp against the stored zone on write. The database length check prevents a caller from shrinking the indexed range while retaining the recorded minutes. The database conflict invariant uses the authoritative reservation columns. Cross-row catalogue selection, line sums and legal transitions belong to the locked writer. Do not claim a CHECK can consult child rows.
 
@@ -52,18 +54,38 @@ Immediate, non-deferrable. `btree_gist` supplies UUID equality. The range uses n
 
 ## Evidence and lifecycle
 
-`service_appointment_events` uses primary key `(tenant_id,appointment_id,version)`. Require appointment, actor, recorded branch and staff composite FKs. Store resulting `status`, `starts_at`, `blocked_until`, `recorded_at`, `version > 0` and `kind` in `created, moved, confirmed, arrived, completed, cancelled`. CHECK kind/status pairs (created scheduled, moved scheduled or confirmed, remaining names match status). CHECK increasing finite interval. Only cancellation has `reason`, explicitly non-null, trimmed using the 011 whitespace set, 1–500 Unicode code points. Otherwise require null. Adjacent versions reconstruct a move without duplicating prior data. Enforce event/row agreement in the transaction. Filter history by recorded branch as well as current target scope.
+`service_appointment_events` uses primary key `(tenant_id,appointment_id,version)`. Require appointment, actor (`actor_id`), recorded branch (`branch_id`) and staff (`staff_user_id`) composite FKs. Store resulting `status`, `starts_at`, `blocked_until`, `recorded_at`, `version > 0` and `kind` in `created, moved, confirmed, arrived, completed, cancelled`. CHECK kind/status pairs (created scheduled, moved scheduled or confirmed, remaining names match status). CHECK increasing finite interval. Only cancellation has `reason`, explicitly non-null, trimmed using the 011 whitespace set, 1–500 Unicode code points. Otherwise require null. Increment the appointment version exactly once per change. Only adjacent visible versions reconstruct a move. Enforce event/row agreement in the transaction. Filter history by recorded branch as well as current target scope.
 
-Q10 permits scheduled to confirmed, confirmed to arrived, arrived to completed. Scheduled and confirmed can move without changing state or become cancelled before start. No public restore, no-show action or hard delete. Database tests can seed `no_show` without a public transition. Completion never truncates cleanup. Buffer changes use existing tenant audit. Store minimal operation receipts with no customer details or free text.
+Q10a permits scheduled to confirmed while `clock_timestamp() < blocked_until` even after start, confirmed to arrived, arrived to completed. Only before the original start may scheduled and confirmed visits move without changing state or become cancelled with a reason. A transfer does not waive this cutoff. No public restore, no-show action or hard delete. Database tests can seed `no_show` without a public transition. Completion never truncates cleanup. Buffer changes use existing tenant audit. Store minimal operation receipts with no customer details or free text.
 
 ## Atomic transition order
 
 1. Within the tenant transaction admit actor, check visible target and discover old staff without a row lock. Use the shared period barrier in a separate statement before all booking row locks.
 2. Lock distinct local actor and old/new users in ascending UUID order `FOR NO KEY UPDATE`. Check cardinality. Lock any target reservations by ascending ID, tenant filtered. Re-read in a new statement. A changed subject outside the set requires rollback and a fresh request. No late user locks.
-3. Reauthorise including both recorded and requested branches. For a valid retained receipt verify its original scope and access to the current object before returning minimal original success. On a new intent enforce version, transition and clock. Acquire sorted per-tenant/item transaction advisory locks shared by buffer writers and new bookings (exclusive for edits, shared for bookings), including missing defaults. Buffer writers lock the actor first and never take reservation locks. Read item and buffer snapshots after waits. Use one consistent catalogue read as the price-free scheduling snapshot.
-4. Revalidate preview, current shift and leave. Persist reservation, lines on create, one event, audit and receipt atomically. Require exactly one target row for versioned edits. Roll back on every refusal, exclusion or dependent failure. Map a named exclusion only outside the failed transaction.
-5. HR changes read bookings after user locks without taking reservation locks. Booking never takes allowance, request or occurrence write locks. The [calendar contract](contracts/calendar.md) defines the common barrier and reverse checks.
+3. Reauthorise the current target. Resolve [replay](contracts/bookings.md#retries) before enforcing new-intent checks. Require both source and destination on moves. For a new intent verify version and transition. Lock the tenant performer profile in `employee_profiles` by user `FOR SHARE` for create and move, including reassignment. Check current active employment after waiting. Never require a departed source performer to be eligible for resolution. On create lock the tenant customer `FOR SHARE` and recheck visibility and non-archival after waiting.
+4. Acquire per-tenant/item transaction advisory locks in distinct ascending item ID order, shared for creates and exclusive for buffer edits even on absent defaults. Buffer writers lock the actor first and never lock reservations. Then take `FOR SHARE` on the same tenant's `items` rows in ascending ID order. Require all requested IDs. Read current kind, activity, duration, labels and buffer revisions in a fresh statement after waits. Reject retired or changed inputs. Hold all locks through commit. Moves reuse frozen lines.
+5. Recheck authority, database clock, Q7 policy and, for create/move, preview, current shift and leave. Persist reservation, lines on create, one event, audit and receipt atomically. Require exactly one target row for versioned edits. Roll back on every refusal, exclusion or dependent failure. Map a named exclusion only outside the failed transaction.
+6. HR changes read bookings after user locks without taking reservation locks. Booking never takes allowance, request or occurrence write locks. The [calendar contract](contracts/calendar.md) defines the common barrier and reverse checks.
+
+## Existing delete handlers
+
+Preserve tenant, scope and existing dependencies. Read dependencies by tenant and authorised parent without disclosing hidden branch counts or names.
+
+- In `DELETE /api/items/[id]` check both `service_booking_buffers` (including zero) and `service_appointment_lines` (all statuses). Return 400 with `dependencies` and `suggestion: 'deactivate'`. Preserve the revision row and files.
+- In `DELETE /api/customers/[id]` preserve device-before-customer lock order. After the customer lock use a fresh existence check for any tenant `service_appointments` reference before both archive and hard delete. Return 400 `CUSTOMER_HAS_DEPENDENCIES` for active and historical rows, even with offline credit history.
+- On either route map a racing `23503` from these named new references to a sanitised dependency conflict (409) after rollback. Preserve unrelated error handling. No success broadcasts on failure.
 
 ## Retention and permanent deletion
 
 Register branch-stamped reservations and events, indirect lines, company defaults and handler dispositions in `src/lib/branches/scope-coverage.ts`. For both `src/app/api/account/companies/route.ts` and `src/lib/billing/delete-tenant.ts` delete tenant events and lines before reservations, then defaults before referenced items/users/customers/branches. Include scoped audit and idempotency cleanup. Follow `src/lib/leave/cleanup.ts` for missing pre-migration tables. Test complete and absent schema, rollback and surviving tenant. No production deletion is authorised.
+
+## Canonical field names
+
+Use the SQL table name as entity and the SQL column name as field in [tasks](tasks.md). The storage conventions, entity rules and CHECKs above apply to all listed fields.
+
+| Entity | Fields |
+|---|---|
+| `service_booking_buffers` | `tenant_id`, `item_id`, `updated_by`, `updated_at`, `version`, `buffer_minutes` |
+| `service_appointment_lines` | `tenant_id`, `appointment_id`, `item_id`, `position`, `service_name`, `duration_minutes`, `buffer_minutes` |
+| `service_appointments` | `tenant_id`, `id`, `branch_id`, `staff_user_id`, `customer_id`, `created_by`, `version`, `created_at`, `updated_at`, `status`, `scheduled_date`, `scheduled_time`, `time_zone`, `offset_minutes`, `starts_at`, `duration_minutes`, `buffer_minutes`, `blocked_until` |
+| `service_appointment_events` | `tenant_id`, `appointment_id`, `version`, `actor_id`, `branch_id`, `staff_user_id`, `status`, `starts_at`, `blocked_until`, `recorded_at`, `kind`, `reason` |
