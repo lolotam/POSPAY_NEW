@@ -14,9 +14,9 @@ import { deferIfCollecting } from '@/lib/effects/scope'
 import { errorResponse } from '@/lib/errors/response'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { AbortWrite, hashRequest,resolveMembership } from '@/lib/idempotency'
-import { mulMoney, MoneyRangeError, MoneyScaleError, sumMoney, toDbAmount } from '@/lib/money'
-import { readSplit, assertSplitDeliveryFee, assertUnpaid, billCommand, lockBill, readBill, nextBillVersion, priceBill, refuse } from '@/lib/pos/restaurant-bill'
-import { residualSources, allocateBill, SplitError } from '@/lib/pos/restaurant-bill-split'
+import { addMoney, mulMoney, MoneyRangeError, MoneyScaleError, sumMoney, toDbAmount } from '@/lib/money'
+import { readSplit, assertUnpaid, billCommand, lockBill, readBill, nextBillVersion, priceBill, refuse } from '@/lib/pos/restaurant-bill'
+import { residualSources, allocateBill, allocateDeliveryFee, SplitError } from '@/lib/pos/restaurant-bill-split'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { lockBranchTableBills, lockTableBillWrites, canChangeTableBillAmount } from '@/lib/pos/open-table-bills'
@@ -73,7 +73,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         const common={attemptKey:input.attemptKey,intentDigest}
         if(terms.saleId)return {origin,saleId:terms.saleId,body:{...common,...payments[0],expectedOutstanding:terms.expectedOutstanding}}
         const selected=allocation!.parts.find(p=>p.id===part.id)!
-        return {origin,body:{...common,restaurantOrderId:id,restaurantBillPartId:part.id,orderType:'dine_in',
+        return {origin,body:{...common,restaurantOrderId:id,restaurantBillPartId:part.id,orderType:order.orderType,
           allocationDigest:terms.allocationDigest,expectedUpdatedAt:attempt.version,customerId:order.customerId??undefined,
           posOpeningEntryId:terms.posOpeningEntryId,subtotal:part.subtotal,discount:part.discountAmount,tax:part.taxAmount,
           tipAmount:part.tipAmount,total:terms.total,additionalTipAmount:terms.additionalTipAmount,
@@ -112,7 +112,6 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       const order=await lockBill(db,tenantId,scope,id,input.action==='protect_payment'?input.expectedUpdatedAt:undefined)
       if(order.branchId!==target.branchId)refuse('SPLIT_CHANGED',409)
       if (input.action === 'protect_payment') {
-        assertSplitDeliveryFee(request, order)
         if (input.payments.some(p => p.method === 'cash') &&
           (!canChangeTableBillAmount(shifts) || !shifts.openShiftId)) refuse('Shift closed', 409)
       }
@@ -135,16 +134,18 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       const order = await readBill(db, tenantId, scope, id, input.expectedUpdatedAt, input.action !== 'preview')
       if(order.branchId!==target.branchId)refuse('SPLIT_CHANGED',409)
       requireBranchAccess(scope, order.branchId)
-      if (input.action !== 'undo') assertSplitDeliveryFee(request, order)
-      if (!order.tableId || order.orderType !== 'dine_in' || !['open', 'closed'].includes(order.status)) {
+      if (!['open', 'closed'].includes(order.status) ||
+        !((order.orderType === 'delivery' && !order.tableId) || (order.orderType === 'dine_in' && order.tableId))) {
         refuse('SPLIT_INELIGIBLE', 409)
       }
-      const tableQuery = db.select({ id: restaurantTables.id }).from(restaurantTables).where(and(
-        eq(restaurantTables.tenantId, tenantId), eq(restaurantTables.id, order.tableId),
-        eq(restaurantTables.currentOrderId, id),eq(restaurantTables.isActive,true),
-      ))
-      const [table] = await (input.action === 'preview' ? tableQuery : tableQuery.for('update'))
-      if (!table) refuse('SPLIT_TABLE_CHANGED', 409)
+      if (order.tableId) {
+        const tableQuery = db.select({ id: restaurantTables.id }).from(restaurantTables).where(and(
+          eq(restaurantTables.tenantId, tenantId), eq(restaurantTables.id, order.tableId),
+          eq(restaurantTables.currentOrderId, id), eq(restaurantTables.isActive, true),
+        ))
+        const [table] = await (input.action === 'preview' ? tableQuery : tableQuery.for('update'))
+        if (!table) refuse('SPLIT_TABLE_CHANGED', 409)
+      }
       const branchId = order.branchId
       const parent = and(eq(restaurantOrders.tenantId, tenantId), eq(restaurantOrders.branchId, branchId),
         eq(restaurantOrders.id, id))
@@ -212,25 +213,31 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       const tip=residual ? sumMoney(unpaid.map(p=>p.tipAmount),currency) : order.tipAmount
       const reserved=new Set(issued.map(p=>p.partNo))
       let number=1
-      const parts=allocateBill(currency,basis,tip,'mode' in input?input:{mode:'equal',partCount:1},merge)
+      const allocated=allocateBill(currency,basis,tip,'mode' in input?input:{mode:'equal',partCount:1},merge)
         .map(p=>{
           while(reserved.has(number))number++
-          return {...p,mode,partNo:number++,allocatedTotal:p.total}
+          return {...p,mode,partNo:number++}
         })
+      const fee = order.orderType === 'delivery' ? order.deliveryFee ?? '0' : '0'
+      const fees = allocateDeliveryFee(currency, fee, issued, allocated, mode === 'equal')
+      const parts = allocated.map((part, i) => ({ ...part, ...fees[i], allocatedTotal: fees[i].total }))
       if(parts.length+issued.length>50 || [...parts,...issued].reduce((n,p)=>n+p.lines.length,0)>2000)refuse('SPLIT_LINE_LIMIT')
       const combinedTotal = toDbAmount(sumMoney([...issued,...parts].map(p => p.total), currency), currency, 11)
-      if ((!residual && combinedTotal !== header.total) || combinedTotal !== order.total) refuse('SPLIT_TOTAL_CHANGED', 409)
+      const withFee = (total: string) => toDbAmount(addMoney(total, fee, currency), currency, 11)
+      if ((!residual && combinedTotal !== withFee(header.total)) || combinedTotal !== withFee(order.total)) {
+        refuse('SPLIT_TOTAL_CHANGED', 409)
+      }
       const expectedUpdatedAt = order.updatedAt.toISOString()
       const digest = (operation: string, version: string) => hashRequest(operation, { tenantId, branchId, id }, {
         format: 'restaurant-split-v1', edit:merge?'merge':residual?'resplit':previous?'replace':'confirm',
-        previousDigest:order.splitAllocationDigest, tableId: table.id, customerId: order.customerId,
+        previousDigest:order.splitAllocationDigest, tableId: order.tableId, customerId: order.customerId,
         expectedUpdatedAt: version, currency, sources, header, tip: order.tipAmount, parts,
         discountType: order.discountType, discountValue: order.discountValue, discountReason: order.discountReason,
       })
       const previewDigest = digest('preview', expectedUpdatedAt)
       if (input.action === 'preview') {
         return { branchId, result: { preview: true, mode, expectedUpdatedAt,
-          currency, originalTotal: order.total, combinedTotal, parts:parts.map(p=>({...p,
+          currency, originalTotal: withFee(order.total), combinedTotal, parts:parts.map(p=>({...p,
             lines:p.lines.map(l=>({...l,allocatedCost:undefined}))})), previewDigest } }
       }
       if (!userId || previewDigest !== input.previewDigest) refuse('SPLIT_PREVIEW_CHANGED', 409)
@@ -249,7 +256,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         subtotal: p.subtotal, discountAmount: p.discountAmount, taxAmount: p.taxAmount,
         taxBreakdown: aggregateTaxBreakdownForCurrency(
           p.lines.map(line => line.taxBreakdown as unknown as TaxBreakdownJson[]), currency, 'exact'),
-        tipAmount: p.tipAmount, total: p.total,
+        tipAmount: p.tipAmount, deliveryFee: p.deliveryFee, total: p.total,
       })))
       const storedLines = await db.insert(restaurantBillPartLines).values(confirmed.flatMap(p => p.lines.map(line => restaurantBillPartLineInsert({
         tenantId, branchId: stamp.branchId, orderId: id, partId: p.id, restaurantOrderItemId: line.restaurantOrderItemId,

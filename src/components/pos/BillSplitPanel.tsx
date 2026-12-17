@@ -7,7 +7,7 @@ import { useLocale, useTranslations } from 'next-intl'
 import { useRealtimeData } from '@/hooks/useRealtimeData'
 import { useErrorDisplay, type ErrorDescriptor } from '@/lib/errors/adapter'
 import { resolveErrorDescriptor } from '@/lib/errors/resolve'
-import { compareMoney, compareMoneyExact, parseMoneyInput, subMoney, sumMoney } from '@/lib/money'
+import { addMoney, compareMoney, compareMoneyExact, parseMoneyInput, subMoney, sumMoney } from '@/lib/money'
 import { PendingAttemptDialog } from './PendingAttemptDialog'
 import { OrderReceipt } from '../restaurant/OrderReceipt'
 import { beginIntent, classifyResponse, getPendingAttempt, isSplitAttempt, persistAttempt, recordOutcome, type CheckoutAttempt } from '@/lib/pos/checkout-intent'
@@ -15,19 +15,21 @@ import { splitDue } from './split-payment'
 
 type Source={id:string;itemId:string;itemName:string;quantity:number;unitPrice:string;performers?:unknown[]}
 type Share={id:string;restaurantOrderItemId:string;quantityNumerator:string;quantityDenominator:string;postingQuantity:string;grossAmount:string;taxBreakdown?:{included:boolean;amount:string}[]}
-type Part={id:string;partNo:number;subtotal:string;discountAmount:string;taxAmount:string;tipAmount:string;total:string;
-  lines:Share[];taxBreakdown?:{includedInPrice:boolean;amount:string}[];saleId?:string;invoiceNo?:string;outstanding?:string;invoiceTotal?:string;addedTip?:string;loyaltyReduction?:string}
+type Part={id:string;partNo:number;subtotal:string;discountAmount:string;taxAmount:string;tipAmount:string;deliveryFee?:string;total:string;
+  lines:Share[];taxBreakdown?:{includedInPrice:boolean;amount:string}[];saleId?:string;voided?:boolean;invoiceNo?:string;outstanding?:string;invoiceTotal?:string;addedTip?:string;loyaltyReduction?:string}
 type Leg={method:'cash'|'bank_transfer'|'credit'|'card'|'knet'|'gift_card';amount:string;terminalId?:string;businessDate?:string;giftCardId?:string}
 type Pending={canResolve:boolean;canFinish:boolean;attemptKey:string;state:string;revision:number;intentDigest:string;results:Record<number,{reference:string;actualAmount:string;outcome:string}>;
   terms:{currency:string;saleId?:string;restaurantBillPartId?:string;payments:Leg[];creditAmount:string;posOpeningEntryId?:string;
     total:string;additionalTipAmount:string;loyaltyPointsRedeemed:number}}
-type Bill={id:string;orderNo:string;table?:{name:string};discountReason?:string;tenantId:string;splitActor:string;status:string;updatedAt:string;orderType:string;tableId:string;customerId?:string;items:Source[];total:string;
+type Bill={id:string;orderNo:string;table?:{name:string};discountReason?:string;tenantId:string;splitActor:string;status:string;updatedAt:string;orderType:string;tableId:string|null;deliveryFee?:string;customerId?:string;items:Source[];total:string;
   split?:{canRedistribute?:boolean;currency:string;pending?:Pending;parts:Part[];allocationDigest:string;factor?:string;rate:string;protected:boolean}}
 const control='min-h-11 min-w-11 max-xl:min-h-[44px] max-xl:min-w-[44px] rounded-lg border px-3 aria-pressed:bg-pp-info-soft disabled:opacity-50'
 const primary=control+' bg-pp-primary text-white'
 
 export function BillSplitPanel({orderId,currency,orders=false,invoiceId}:{orderId:string;currency:string;orders?:boolean;invoiceId?:string}){
   const t=useTranslations('pos.billSplit')
+  const deliveryFeeLabel = useTranslations('pos.cart')('deliveryFee')
+  const voidedLabel = useTranslations('sales.salesInvoice')('voidedBadge')
   const {describe}=useErrorDisplay()
   const locale=useLocale()
   const [open,show]=useState(false)
@@ -57,7 +59,7 @@ export function BillSplitPanel({orderId,currency,orders=false,invoiceId}:{orderI
       if(!res.ok)throw Error()
       const row:Bill=await res.json()
       if(current!==epoch.current)return
-      if(row.id!==orderId||row.orderType!=='dine_in'||!row.tableId)throw Error()
+      if (row.id !== orderId || !(row.orderType === 'delivery' || (row.orderType === 'dine_in' && row.tableId))) throw Error()
       if(row.split&&row.split.currency!==currency)throw Error()
       setBill(row)
       const stored=getPendingAttempt({kind:'sale',tenantId:row.tenantId,userId:row.splitActor,billId:'split:'+orderId})
@@ -189,9 +191,10 @@ export function BillSplitPanel({orderId,currency,orders=false,invoiceId}:{orderI
           onResend={()=>void write(retry.endpoint,{},false,retry.key)}/>} 
         {bill?.id===orderId&&<fieldset disabled={busy||!!retry||(failed&&error==='offline')} className="min-w-0 space-y-3">
           <h3><bdi>{bill.orderNo} · {bill.table?.name}</bdi></h3>
-          <p>{t('total')} <bdi>{bill.total} {currency}</bdi></p>
+          <p>{t('total')} <bdi>{bill.orderType === 'delivery'
+            ? addMoney(bill.total, bill.deliveryFee ?? '0', currency) : bill.total} {currency}</bdi></p>
           {bill.discountReason&&<p>{t('discount')} · {bill.discountReason}</p>}
-          {bill.split&&<p>{t('issued')} <bdi>{sumMoney(bill.split.parts.filter(p=>p.saleId).map(p=>p.invoiceTotal??'0'),currency)}</bdi>
+          {bill.split&&<p>{t('issued')} <bdi>{sumMoney(bill.split.parts.filter(p=>p.saleId && !p.voided).map(p=>p.invoiceTotal??'0'),currency)}</bdi>
             {' · '}{t('unissued')} <bdi>{sumMoney(unpaid.map(p=>p.total),currency)}</bdi></p>}
           {!invoiceId&&bill.split&&!bill.split.protected&&unpaid.length>0&&(operation==='replace'||bill.split.canRedistribute)&&<Button className={control}
             onClick={()=>{assign({});setPreview(undefined);setEdit(edit?undefined:operation)}}>{t(edit?'cancelEdit':operation)}</Button>}
@@ -233,6 +236,8 @@ export function BillSplitPanel({orderId,currency,orders=false,invoiceId}:{orderI
             const exclusiveTax=subMoney(p.taxAmount,includedTax,currency)
             return <section data-testid="split-part" key={p.id??p.partNo} className="space-y-2 rounded-lg border p-3">
               <h3 className="font-bold">{ordinal===undefined?t('part',{n:p.partNo}):t('unpaidPart',{n:ordinal})} · <bdi>{p.total} {currency}</bdi></h3>
+              {p.deliveryFee && compareMoney(p.deliveryFee, '0', currency) > 0 &&
+                <p>{deliveryFeeLabel} <bdi>{p.deliveryFee} {currency}</bdi></p>}
               {p.lines.map(l=>{
                 const source=billSources.find(s=>s.id===l.restaurantOrderItemId)
                 return <p data-testid="split-share" key={l.restaurantOrderItemId}>{source?.itemName}
@@ -247,8 +252,8 @@ export function BillSplitPanel({orderId,currency,orders=false,invoiceId}:{orderI
                 {' · '}{t('originalTip')} <bdi>{p.tipAmount}</bdi></p>
               {p.saleId&&<p>{t('addedTip')} <bdi>{p.addedTip}</bdi> · {t('reduction')} <bdi>{p.loyaltyReduction}</bdi> · {t('issued')} <bdi>{p.invoiceTotal}</bdi></p>}
               {p.saleId&&<><bdi>{p.invoiceNo}</bdi><OrderReceipt saleId={p.saleId} fresh={fresh===p.saleId}/>
-                <p>{t('balance')} <bdi>{p.outstanding}</bdi></p></>}
-              {bill.split&&!edit&&!bill.split.protected&&(!p.saleId||compareMoney(p.outstanding??'0','0',currency)>0)&&
+                {p.voided ? <p>{voidedLabel}</p> : <p>{t('balance')} <bdi>{p.outstanding}</bdi></p>}</>}
+              {bill.split&&!edit&&!bill.split.protected&&!p.voided&&(!p.saleId||compareMoney(p.outstanding??'0','0',currency)>0)&&
                 (selected===p.id?<PartPayment orders={orders} key={p.id+bill.updatedAt} bill={bill} part={p} currency={currency} write={write}/>:
                 <Button className={primary} data-testid="split-pay" onClick={()=>select(p.id)}>{t(p.saleId?'collect':'pay')}</Button>)}
             </section>

@@ -302,6 +302,8 @@ export const ERROR_CATALOGUE = {
   SPLIT_SERIAL_WAREHOUSE: { params: {} },
   SPLIT_GIFT_CARD: { params: {} },
   SPLIT_DELIVERY_FEE: { params: {} },
+  SPLIT_DELIVERY_VOID_PENDING: { params: {} },
+  INVALID_DELIVERY_REVENUE_ACCOUNT: { params: {} },
   INVALID_APPROVAL_CODE: { params: {} },
   SPLIT_TERMINAL_REFERENCE_USED: { params: {} },
   TABLE_NOT_FOUND: { params: {} },

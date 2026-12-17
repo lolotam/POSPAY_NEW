@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, within } from '@testing-library/react'
 import { CompanyContextProvider } from '@/components/providers/CompanyContextProvider'
 import { renderWithIntl } from '@/test-utils/intl'
+import AccountingSettingsPage from '@/app/c/[slug]/accounting/settings/page'
 import StockTransferPage from '@/app/c/[slug]/stock-transfers/[id]/page'
 import AdvancePage from '@/app/c/[slug]/hr/employee-advances/[id]/page'
 import DeliveriesPage from '@/app/c/[slug]/restaurant/deliveries/page'
@@ -184,4 +185,42 @@ it.each(['ar', 'en'] as const)('formats report dates and quantities in %s', asyn
   const row = within((await screen.findByText('00042')).closest('tr')!)
   expect(row.getByText('06.01.2026')).toBeInTheDocument()
   expect(row.getByText('1,234.567')).toBeInTheDocument()
+})
+
+it.each([
+  ['en', 'Delivery Revenue Account', 'Save Settings'],
+  ['ar', 'حساب إيرادات التوصيل', 'حفظ الإعدادات'],
+] as const)('selects and clears the delivery revenue account in %s', async (locale, label, saveLabel) => {
+  const account = { id: 'delivery', name: 'Delivery income', accountNumber: '4130', rootType: 'income',
+    accountType: 'income_account', isActive: true, isGroup: false }
+  const writes: unknown[] = []
+  globalThis.fetch = jest.fn(async (url, options) => {
+    if (options?.method === 'PUT') {
+      const data = JSON.parse(options.body as string)
+      writes.push(data.deliveryRevenueAccountId)
+      return jsonResponse({ ...data, id: 'settings' })
+    }
+    if (url === '/api/accounting/accounts?all=true') return jsonResponse([
+      account,
+      { ...account, id: 'inactive', name: 'Inactive income', isActive: false },
+      { ...account, id: 'group', name: 'Income group', isGroup: true },
+      { ...account, id: 'expense', name: 'Expense', rootType: 'expense' },
+    ])
+    return jsonResponse(url === '/api/accounting/settings' ? {} : [])
+  })
+
+  renderPage(<AccountingSettingsPage />, locale)
+  const select = await screen.findByRole('combobox', { name: label })
+  expect(within(select).getAllByRole('option')).toHaveLength(2)
+  expect(select).toHaveValue('')
+  await act(async () => {
+    fireEvent.change(select, { target: { value: account.id } })
+  })
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: saveLabel })) })
+  expect(select).toHaveValue(account.id)
+  await act(async () => {
+    fireEvent.change(select, { target: { value: '' } })
+  })
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: saveLabel })) })
+  expect(writes).toEqual([account.id, null])
 })

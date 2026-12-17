@@ -191,7 +191,9 @@
     "SPLIT_SERIAL_UNAVAILABLE": "A serial-numbered unit reserved for this part is no longer available.",
     "SPLIT_SERIAL_WAREHOUSE": "Settle this bill part from the warehouse holding its reserved serial-numbered units.",
     "SPLIT_GIFT_CARD": "Move gift cards as whole units using the item split.",
-    "SPLIT_DELIVERY_FEE": "Delivery orders with a delivery fee can't be split. Settle the whole bill.",
+    "SPLIT_DELIVERY_FEE": "The delivery fee can only be changed on unpaid parts when no payment is pending. It cannot be reduced below the fee already invoiced.",
+    "SPLIT_DELIVERY_VOID_PENDING": "Resolve the pending split payment before voiding this invoice.",
+    "INVALID_DELIVERY_REVENUE_ACCOUNT": "Choose an active posting income account in this company.",
     "INVALID_APPROVAL_CODE": "Enter an approval code of 1 to 32 Latin letters, digits or hyphens.",
     "SPLIT_TERMINAL_REFERENCE_USED": "This payment reference has already been used on this terminal.",
     "TENANT_USER_NOT_FOUND": "Your user account was not found for this company. Sign out and sign in again."

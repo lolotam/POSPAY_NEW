@@ -397,6 +397,8 @@
     "defaultReceivableAccount": "Default Receivable Account",
     "defaultPayableAccount": "Default Payable Account",
     "defaultIncomeAccount": "Default Income Account",
+    "deliveryRevenueAccount": "Delivery Revenue Account",
+    "invalidDeliveryRevenueAccount": "Choose an active posting income account in this company.",
     "defaultExpenseAccount": "Default Expense Account",
     "defaultCashAccount": "Default Cash Account",
     "defaultBankAccount": "Default Bank Account",

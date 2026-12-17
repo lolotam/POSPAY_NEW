@@ -49,12 +49,6 @@ export function refuseSplitDeliveryFee(request: Request): never {
   throw new AbortWrite(errorResponse(request, { error: code, code }, { status: 409, issue: { code } }))
 }
 
-export function assertSplitDeliveryFee(request: Request, order: Pick<Bill, 'orderType' | 'deliveryFee'>) {
-  if (order.orderType === 'delivery' && compareMoneyExact(order.deliveryFee ?? '0', '0') > 0) {
-    refuseSplitDeliveryFee(request)
-  }
-}
-
 export function amount(input: string, currency: string) {
   const value = parseMoneyInput(input.replace(/(\.\d*?[1-9])0+$|\.0+$/, '$1'), currency)
   if (!value.ok || compareMoney(value.value, '0', currency) < 0) refuse('Invalid amount')
@@ -314,12 +308,11 @@ export async function acceptedSettlement(db:TenantDb, order:Bill) {
   return { ...priced, order, snapshot, accepted, deliveryFee, settlementTotal }
 }
 
-export async function verifyCheckout(request: Request, db: TenantDb, tenantId:string, scope:BranchScope, sale: SaleInput, actor:string, key:string|null|undefined,decision?:Resolution) {
+export async function verifyCheckout(db: TenantDb, tenantId:string, scope:BranchScope, sale: SaleInput, actor:string, key:string|null|undefined,decision?:Resolution) {
   const evidence=sale.restaurant
   if(!evidence) refuse('Confirmed bill required')
   const order=await lockBill(db,tenantId,scope,evidence.restaurantOrderId,evidence.expectedUpdatedAt,true)
-  if (evidence.restaurantBillPartId) assertSplitDeliveryFee(request, order)
-  else await assertUnpaid(db,order)
+  if (!evidence.restaurantBillPartId) await assertUnpaid(db,order)
   if (!['open','closed'].includes(order.status) || order.orderType!==evidence.orderType ||
       (sale.customerId ?? null)!==order.customerId) refuse('Order changed',409)
   const bill=await acceptedSettlement(db,order)
@@ -327,9 +320,11 @@ export async function verifyCheckout(request: Request, db: TenantDb, tenantId:st
   const selected=split?.parts.find(p=>p.id===evidence.restaurantBillPartId)
   if(evidence.restaurantBillPartId){
     if(!selected || !split || selected.saleId || order.splitCurrency!==bill.currency ||
-      order.splitAllocationDigest!==evidence.allocationDigest || !order.tableId) refuse('SPLIT_CHANGED',409)
-    const [table]=await lockDiningTables(db,tenantId,[order.tableId])
-    if(table?.currentOrderId!==order.id) refuse('SPLIT_TABLE_CHANGED',409)
+      order.splitAllocationDigest!==evidence.allocationDigest) refuse('SPLIT_CHANGED',409)
+    if (order.orderType === 'dine_in') {
+      const [table] = await lockDiningTables(db, tenantId, order.tableId ? [order.tableId] : [])
+      if (table?.currentOrderId !== order.id) refuse('SPLIT_TABLE_CHANGED',409)
+    }
     const same=(a:string|undefined,b:string)=>compareMoneyExact(a??'0',b)===0
     if(sale.paymentMethod && !['cash','bank_transfer','credit','gift_card','card','knet'].includes(sale.paymentMethod))
       refuse('SPLIT_UNSUPPORTED_TENDER')
@@ -381,7 +376,8 @@ export async function verifyCheckout(request: Request, db: TenantDb, tenantId:st
         taxable:subMoney(share.grossAmount,share.discountAmount,bill.currency)}
     })
     const base=subMoney(selected.subtotal,selected.discountAmount,bill.currency)
-    const exclusiveTax=subMoney(subMoney(selected.total,selected.tipAmount,bill.currency),base,bill.currency)
+    const goodsWithTax = subMoney(selected.total, addMoney(selected.tipAmount, selected.deliveryFee, bill.currency), bill.currency)
+    const exclusiveTax = subMoney(goodsWithTax, base, bill.currency)
     return {...bill,ordered,tax:{...bill.tax,exclusiveTax},part:{...selected,terminal,count:split.parts.length,
       last:split.parts.filter(p=>!p.saleId).length===1,first:split.parts.every(p=>!p.saleId),
       tip,addedTip:subMoney(tip,selected.tipAmount,bill.currency),
@@ -428,7 +424,7 @@ export async function readSplit(db:TenantDb,order:Pick<Bill,'tenantId'|'branchId
     pending:parts.find(p=>p.pendingAttemptKey),protected:parts.some(p=>p.pendingAttemptKey),parts:parts.map(p=>{
       const invoice=issued.find(i=>i.part===p.id)
       return {id:p.id,partNo:p.partNo,mode:p.mode,subtotal:p.subtotal,taxAmount:p.taxAmount,taxBreakdown:p.taxBreakdown,
-        discountAmount:p.discountAmount,tipAmount:p.tipAmount,total:p.total,saleId:invoice?.id,invoiceNo:invoice?.invoiceNo,invoiceTotal:invoice?.total,addedTip:invoice?.addedTip,
+        discountAmount:p.discountAmount,tipAmount:p.tipAmount,deliveryFee:p.deliveryFee,total:p.total,saleId:invoice?.id,invoiceNo:invoice?.invoiceNo,invoiceTotal:invoice?.total,addedTip:invoice?.addedTip,
         loyaltyReduction:invoice?.loyaltyReduction,
         lines:lines.filter(l=>l.partId===p.id)}
     })}

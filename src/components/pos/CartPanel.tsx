@@ -680,7 +680,7 @@ export function CartPanel({
 
         </div>
 
-        {!isReturnMode && !restaurantPending && restaurantOrderId && orderType==='dine_in' && selectedTableId &&
+        {!isReturnMode && !restaurantPending && restaurantOrderId && (orderType === 'delivery' || (orderType === 'dine_in' && selectedTableId)) &&
             <BillSplitPanel key={restaurantOrderId} orderId={restaurantOrderId} currency={currencyCode}/>}
           {/* Send to Kitchen (Restaurant) */}
         {!isReturnMode && (!config.enableKitchenSend || !onSendToKitchen) && kitchenDocuments}

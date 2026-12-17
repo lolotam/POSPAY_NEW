@@ -2,97 +2,166 @@
 import { NextRequest } from 'next/server'
 import { freshSplitScenario } from '@/lib/db/test-support/split-scenario'
 import { errorContractHeaders } from '@/lib/errors/contract'
-import { createRestaurantQueue } from '@/lib/pos/restaurant-queue'
-import { PUT as updateOrder } from '../restaurant-orders/[id]/route'
+import { GET as getSettings, PUT as putSettings } from '../accounting/settings/route'
+import { PUT as voidSale } from '../sales/[id]/route'
 
-async function expectDeliveryFeeConflict(response: Response) {
-  const code = 'SPLIT_DELIVERY_FEE'
-  expect(response.status).toBe(409)
-  expect(await response.json()).toMatchObject({ code, error: code, issue: { code } })
+function request(path: string, method = 'GET', data?: object) {
+  return new NextRequest('http://localhost/api/' + path, {
+    method,
+    headers: { ...errorContractHeaders(), 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
+    body: data && JSON.stringify(data),
+  })
 }
 
-it('refuses to set a delivery fee on an active split through PUT and POS', async () => {
-  const { confirm, order, rows } = await freshSplitScenario()
-  const { saved, body } = await confirm(undefined, 2)
-  const id = body.restaurantOrderId
-  const fields = { orderType: 'delivery', deliveryFee: '0.750', deliveryPhone: '55512345' }
-  await expectDeliveryFeeConflict(await order({ ...fields, expectedUpdatedAt: saved.updatedAt }))
+async function read(response: Response) {
+  expect(response.status).toBe(200)
+  return response.json()
+}
 
-  const fetchOrder = jest.fn(async (path: Parameters<typeof fetch>[0], init?: RequestInit) => {
-    expect(path).toBe('/api/restaurant-orders/' + id)
-    expect(init?.method).toBe('PUT')
-    const req = new NextRequest('http://localhost' + path, init as ConstructorParameters<typeof NextRequest>[1])
-    for (const [key, value] of Object.entries(errorContractHeaders())) req.headers.set(key, value)
-    const response = await updateOrder(req, { params: Promise.resolve({ id }) })
-    await expectDeliveryFeeConflict(response.clone())
-    return response
-  })
-  const queue = createRestaurantQueue(fetchOrder)
-  queue.hydrate({ id, updatedAt: saved.updatedAt, items: [] })
-  await expect(queue.header({ deliveryFee: fields.deliveryFee, deliveryPhone: fields.deliveryPhone }))
-    .rejects.toThrow('Order refused')
-  expect(fetchOrder).toHaveBeenCalledTimes(1)
-  expect(await rows('select order_type, delivery_fee from restaurant_orders where id=$1', [id]))
-    .toEqual([{ order_type: 'dine_in', delivery_fee: '0.000' }])
-  expect(await rows('select id from restaurant_bill_parts where order_id=$1', [id])).toHaveLength(2)
+it.each([
+  ['KWD', '0.751', 3, ['0.251', '0.250', '0.250']],
+  ['BHD', '0.002', 4, ['0.001', '0.001', '0.000', '0.000']],
+  ['SAR', '0.05', 3, ['0.020', '0.020', '0.010']],
+  ['AED', '1.01', 2, ['0.510', '0.500']],
+  ['KWD', '0.000', 2, ['0.000', '0.000']],
+] as const)('saves the exact %s delivery fee %s across %s equal parts', async (currency, fee, count, shares) => {
+  const { f, t7, rows, confirm } = await freshSplitScenario(false, fee)
+  await rows('update tenants set currency=$1 where id=$2', [currency, f.a.tenantId])
+  try {
+    await confirm(undefined, count)
+    expect(await rows('select delivery_fee from restaurant_bill_parts where order_id=$1 order by part_no', [t7.order.id]))
+      .toEqual(shares.map(delivery_fee => ({ delivery_fee })))
+    expect(await rows(`select sum(p.delivery_fee)=o.delivery_fee as fee_matches,
+      sum(p.total)=o.total+o.delivery_fee as total_matches
+      from restaurant_orders o join restaurant_bill_parts p on p.order_id=o.id
+      where o.id=$1 group by o.id`, [t7.order.id])).toEqual([{ fee_matches: true, total_matches: true }])
+  } finally {
+    await rows("update tenants set currency='KWD' where id=$1", [f.a.tenantId])
+  }
 }, 120000)
 
-it('blocks redistribution, fee increases, and collection on a legacy delivery split', async () => {
-  const { confirm, f, sale, split, order, collect, partBody, rows } = await freshSplitScenario(true)
-  const { body } = await confirm(f.unlimited.id, 3)
-  const id = body.restaurantOrderId
-  const first = await sale({ ...body, amountPaid: '1.000' })
-  expect(first.status).toBe(200)
-  const invoice = await first.json()
-  const mergeDraft = { expectedUpdatedAt: invoice.updatedAt }
-  const preview = await split({ ...mergeDraft, action: 'preview', operation: 'merge_unpaid' })
-  expect(preview.status).toBe(200)
-  const { previewDigest } = await preview.json()
-  const merged = await split({ ...mergeDraft, action: 'merge_unpaid', previewDigest })
-  expect(merged.status).toBe(200)
-  const remaining = await merged.json()
-  const part = partBody(remaining.split.parts[0], remaining.updatedAt, remaining.split.allocationDigest, f.unlimited.id)
-  const draft = { expectedUpdatedAt: remaining.updatedAt, mode: 'equal', partCount: 2 }
-  const resplit = await split({ ...draft, action: 'preview', operation: 'resplit_unpaid' })
-  expect(resplit.status).toBe(200)
-  const allocation = await resplit.json()
-  const storedParts = () => rows('select * from restaurant_bill_parts where order_id=$1 order by part_no', [id])
-  const before = await storedParts()
-  const payments = () => rows('select id, amount from payments where sale_id=$1 order by id', [invoice.id])
-  const paymentsBefore = await payments()
+it('keeps the issued fee through merge, resplit and a delivery fee edit on a partially invoiced bill', async () => {
+  const { confirm, t7, rows, sale, split, order } = await freshSplitScenario(false, '0.751')
+  const { body } = await confirm(undefined, 3)
+  const invoice = await read(await sale(body))
+  const allocation = () => rows(`select id,mode,delivery_fee,total from restaurant_bill_parts
+    where order_id=$1 order by part_no`, [t7.order.id])
+  const [issued] = await allocation()
 
-  // A preexisting delivery split cannot be created through today's schema.
-  const [constraint] = await rows(`select pg_get_constraintdef(oid) as definition from pg_constraint
-    where conrelid='restaurant_orders'::regclass and conname='restaurant_orders_check'`)
-  await rows('alter table restaurant_orders drop constraint restaurant_orders_check')
-  try {
-    await rows("update restaurant_orders set order_type='delivery', delivery_fee=0.750 where id=$1", [id])
-    await expectDeliveryFeeConflict(await split({ ...draft, action: 'preview', operation: 'resplit_unpaid' }))
-    await expectDeliveryFeeConflict(await split({ ...draft, action: 'resplit_unpaid', previewDigest: allocation.previewDigest }))
-    await expectDeliveryFeeConflict(await order({ expectedUpdatedAt: part.expectedUpdatedAt, deliveryFee: '1.000' }))
+  const merge = { expectedUpdatedAt: invoice.updatedAt }
+  const mergePreview = await read(await split({ ...merge, action: 'preview', operation: 'merge_unpaid' }))
+  const merged = await read(await split({ ...merge, action: 'merge_unpaid', previewDigest: mergePreview.previewDigest }))
+  expect(await allocation()).toEqual([issued, expect.objectContaining({ mode: 'remaining', delivery_fee: '0.500' })])
 
-    await expectDeliveryFeeConflict(await sale(part))
-    await expectDeliveryFeeConflict(await order({
-      status: 'completed', restaurantBillPartId: part.restaurantBillPartId, expectedUpdatedAt: part.expectedUpdatedAt,
-      allocationDigest: part.allocationDigest, posOpeningEntryId: part.posOpeningEntryId,
-      total: part.total, payments: [{ method: 'cash', amount: part.total }],
-    }))
-    for (const operation of ['pos_settlement', 'orders_settlement']) {
-      await expectDeliveryFeeConflict(await split({
-        action: 'protect_payment', operation, attemptKey: crypto.randomUUID(),
-        expectedUpdatedAt: part.expectedUpdatedAt, restaurantBillPartId: part.restaurantBillPartId,
-        posOpeningEntryId: part.posOpeningEntryId, allocationDigest: part.allocationDigest,
-        currency: 'KWD', allocatedTotal: part.total, total: part.total,
-        payments: [{ method: 'knet', amount: part.total, terminalId: 'DELIVERY-SPLIT', businessDate: '2026-12-16' }],
-      }))
+  const version = await read(await split({
+    action: 'preview', operation: 'resplit_unpaid', mode: 'equal', partCount: 2,
+    expectedUpdatedAt: merged.updatedAt,
+  }))
+  const resplit = await read(await split({
+    action: 'resplit_unpaid', mode: 'equal', partCount: 2,
+    expectedUpdatedAt: version.expectedUpdatedAt, previewDigest: version.previewDigest,
+  }))
+  expect(await allocation()).toEqual([
+    issued, expect.objectContaining({ delivery_fee: '0.250' }), expect.objectContaining({ delivery_fee: '0.250' }),
+  ])
+  const rejected = await order({ expectedUpdatedAt: resplit.updatedAt, deliveryFee: '0.250' })
+  expect(rejected.status).toBe(409)
+  expect(await rejected.json()).toMatchObject({ issue: { code: 'SPLIT_DELIVERY_FEE' } })
+  const edited = await read(await order({ expectedUpdatedAt: resplit.updatedAt, deliveryFee: '0.802' }))
+  expect(edited.splitAllocationDigest).not.toBe(resplit.splitAllocationDigest)
+  expect(await allocation()).toEqual([
+    issued, expect.objectContaining({ delivery_fee: '0.276' }), expect.objectContaining({ delivery_fee: '0.275' }),
+  ])
+}, 120000)
+
+it('posts and reverses each item split fee against its original delivery revenue account', async () => {
+  const { f, t7, rows, confirm, partBody, sale, order } = await freshSplitScenario(true, '0.751')
+  const tenantId = f.a.tenantId
+  const addAccount = async (tenant: string, number: string, active = true, group = false, income = true) => {
+    const [account] = await rows(`insert into chart_of_accounts
+      (tenant_id,account_number,name,root_type,account_type,is_active,is_group)
+      values($1,$2,$2,$3,$4,$5,$6) returning id`, [tenant, number,
+      income ? 'income' : 'asset', income ? 'income_account' : 'bank', active, group])
+    return account.id as string
+  }
+  const fallback = await addAccount(tenantId, '4130')
+  const other = await addAccount(tenantId, '4300')
+  const preferred = await addAccount(tenantId, '4150')
+  const setAccount = (account: string | null) => putSettings(
+    request('accounting/settings', 'PUT', { deliveryRevenueAccountId: account }),
+  )
+  const feeEntries = (id: string, remarks = 'Delivery fee revenue') =>
+    rows('select account_id,debit,credit from gl_entries where voucher_id=$1 and remarks=$2', [id, remarks])
+
+  await read(await setAccount(preferred))
+  expect(await read(await getSettings(request('accounting/settings')))).toMatchObject({ deliveryRevenueAccountId: preferred })
+  for (const invalid of [
+    await addAccount(f.b.tenantId, '4150'),
+    await addAccount(tenantId, '4151', false),
+    await addAccount(tenantId, '4152', true, true),
+    await addAccount(tenantId, '4153', true, false, false),
+  ]) {
+    const rejected = await setAccount(invalid)
+    expect(rejected.status).toBe(400)
+    expect(await rejected.json()).toMatchObject({ issue: { code: 'INVALID_DELIVERY_REVENUE_ACCOUNT' } })
+  }
+  // The database also rejects a cross-company reference independently of the API.
+  await expect(rows(`update accounting_settings set delivery_revenue_account_id=
+    (select id from chart_of_accounts where tenant_id=$2 and account_number='4150') where tenant_id=$1`,
+  [tenantId, f.b.tenantId])).rejects.toMatchObject({ code: '23503' })
+
+  const { saved, body } = await confirm()
+  expect(await rows('select delivery_fee from restaurant_bill_parts where order_id=$1 order by part_no', [t7.order.id]))
+    .toEqual([{ delivery_fee: '0.465' }, { delivery_fee: '0.286' }])
+  const first = await read(await sale(body))
+  expect(await feeEntries(first.id)).toEqual([{ account_id: preferred, debit: '0.000', credit: '0.465' }])
+  const secondPart = partBody(saved.split.parts[1], first.updatedAt, saved.split.allocationDigest)
+  const second = await read(await order({
+    status: 'completed', restaurantBillPartId: secondPart.restaurantBillPartId, expectedUpdatedAt: first.updatedAt,
+    allocationDigest: secondPart.allocationDigest, posOpeningEntryId: secondPart.posOpeningEntryId,
+    total: secondPart.total, payments: [{ method: 'cash', amount: secondPart.total }],
+  }))
+  expect(await rows('select delivery_fee_charged,total from sales where id in ($1,$2) order by restaurant_part_no',
+    [first.id, second.id])).toEqual([
+    { delivery_fee_charged: '0.465', total: '3.715' }, { delivery_fee_charged: '0.286', total: '2.286' },
+  ])
+
+  expect(await read(await setAccount(null))).toMatchObject({ deliveryRevenueAccountId: null })
+  const lines = await rows('select id,item_id,item_name,unit_price,total from sale_items where sale_id=$1 order by item_name', [first.id])
+  const returnLine = (line: (typeof lines)[number], amount: string) => ({
+    warehouseId: body.warehouseId, posOpeningEntryId: body.posOpeningEntryId, isReturn: true,
+    returnAgainst: first.id, refundMethod: 'cash', refundAmount: amount,
+    subtotal: '-' + line.total, total: '-' + amount,
+    cartItems: [{ itemId: line.item_id, name: line.item_name, originalSaleItemId: line.id,
+      unitPrice: line.unit_price, quantity: -1 }],
+  })
+  const [burger, tea] = lines
+  const partial = await read(await sale(returnLine(burger, '3.000')))
+  const finalPayload = returnLine(tea, '0.715')
+  const final = await read(await sale(finalPayload))
+  expect((await sale(finalPayload)).status).toBe(400)
+  const returns = await rows('select id,total,delivery_fee_charged from sales where return_against=$1', [first.id])
+  expect(returns).toHaveLength(2)
+  expect(returns).toEqual(expect.arrayContaining([
+      { id: partial.id, total: '3.000', delivery_fee_charged: null },
+      { id: final.id, total: '0.715', delivery_fee_charged: '0.465' },
+    ]))
+  expect(await feeEntries(partial.id, 'Delivery fee reversal on return')).toEqual([])
+  expect(await feeEntries(final.id, 'Delivery fee reversal on return'))
+    .toEqual([{ account_id: preferred, debit: '0.465', credit: '0.000' }])
+  await read(await voidSale(request('sales/' + second.id, 'PUT', { voidReason: 'Test delivery part void' }), {
+    params: Promise.resolve({ id: second.id }),
+  }))
+  expect(await feeEntries(second.id, 'Reversal: Delivery fee revenue'))
+    .toEqual([{ account_id: preferred, debit: '0.286', credit: '0.000' }])
+
+  for (const account of [fallback, other, f.accounts.accounts.income]) {
+    const scenario = await freshSplitScenario(false, '0.751')
+    const { body } = await scenario.confirm()
+    const invoice = await read(await scenario.sale(body))
+    expect(await feeEntries(invoice.id)).toEqual([{ account_id: account, debit: '0.000', credit: '0.465' }])
+    if (account !== f.accounts.accounts.income) {
+      await rows('update chart_of_accounts set is_active=false where id=$1', [account])
     }
-    await expectDeliveryFeeConflict(await collect(invoice.id, '0.100', crypto.randomUUID(), '0.750'))
-    expect(await storedParts()).toEqual(before)
-    expect(await payments()).toEqual(paymentsBefore)
-    expect(await rows('select id from sales where restaurant_order_id=$1', [id])).toEqual([{ id: invoice.id }])
-    expect(await rows('select delivery_fee from restaurant_orders where id=$1', [id])).toEqual([{ delivery_fee: '0.750' }])
-  } finally {
-    await rows("update restaurant_orders set order_type='dine_in', delivery_fee=0 where id=$1", [id])
-    await rows(`alter table restaurant_orders add constraint restaurant_orders_check ${constraint.definition}`)
   }
 }, 120000)

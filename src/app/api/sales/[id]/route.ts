@@ -3,7 +3,7 @@ import {lockDiningTables, nextBillVersion} from '@/lib/pos/restaurant-bill'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { restaurantBillPartLines, posOpeningEntries, posProfiles, tenants, sales, saleItems, stockMovements, payments, customers, customerCreditTransactions, warehouseStock, loyaltyTransactions, salesOrders, salesOrderItems, refunds, giftCards, giftCardTransactions, restaurantTables, restaurantOrders } from '@/lib/db/schema'
+import { restaurantBillParts, restaurantBillPartLines, posOpeningEntries, posProfiles, tenants, sales, saleItems, stockMovements, payments, customers, customerCreditTransactions, warehouseStock, loyaltyTransactions, salesOrders, salesOrderItems, refunds, giftCards, giftCardTransactions, restaurantTables, restaurantOrders } from '@/lib/db/schema'
 import { eq, and, asc, inArray, isNull, ne, or, sql, type SQL } from 'drizzle-orm'
 import { hasPermission, requirePermission } from '@/lib/auth/roles'
 import { allocateSerials } from '@/lib/inventory/serial-numbers'
@@ -42,6 +42,7 @@ import {
 } from '@/lib/commissions/reversals'
 import { sampleOperationClock } from '@/lib/commissions/posting-rules'
 import { errorResponse } from '@/lib/errors/response'
+import { AbortWrite } from '@/lib/idempotency'
 import { lockBranchTableBills } from '@/lib/pos/open-table-bills'
 import { readBranchTimeZone } from '@/lib/branches/read-timezone'
 
@@ -827,7 +828,9 @@ export async function PUT(
         // invoice they undo. Every invoice carries that branch after the
         // contract step of station 1.8.
 
-        if(sale.restaurantBillPartId)throw new Error('SPLIT_VOID')
+        const deliveryPart = Boolean(sale.restaurantBillPartId && voidLinkedOrder?.orderType === 'delivery' &&
+          sale.restaurantOrderType === 'delivery')
+        if (sale.restaurantBillPartId && !deliveryPart) throw new Error('SPLIT_VOID')
           // Can't void an already voided sale
         if (sale.status === 'void') {
           throw new Error('ALREADY_VOIDED')
@@ -836,6 +839,17 @@ export async function PUT(
         // Can't void return sales - they need to be handled differently
         if (sale.isReturn) {
           throw new Error('CANNOT_VOID_RETURN')
+        }
+
+        if (deliveryPart && voidLinkedOrder) {
+          const [pending] = await tx.select({ id: restaurantBillParts.id }).from(restaurantBillParts).where(and(
+            eq(restaurantBillParts.tenantId, sale.tenantId), eq(restaurantBillParts.branchId, sale.branchId),
+            eq(restaurantBillParts.orderId, voidLinkedOrder.id), sql`${restaurantBillParts.pendingAttemptKey} IS NOT NULL`,
+          )).limit(1)
+          if (pending) {
+            const code = 'SPLIT_DELIVERY_VOID_PENDING'
+            throw new AbortWrite(errorResponse(request, { error: code, code }, { status: 409, issue: { code } }))
+          }
         }
 
         // Fix round 4 (HIGH-1): the customer row is locked BEFORE the gift
@@ -1291,7 +1305,13 @@ export async function PUT(
         let needsTable = false
         let reclaimedTableId: string | null = null
         let reopenedOrderId: string | null = null
-        if (voidLinkedOrder && voidLinkedOrder.status === 'completed') {
+        if (deliveryPart && voidLinkedOrder) {
+          // The voided invoice still owns its immutable allocation. Only the
+          // other, unissued parts can be collected or redistributed.
+          await tx.update(restaurantOrders).set({ updatedAt: nextBillVersion }).where(and(
+            eq(restaurantOrders.id, voidLinkedOrder.id), eq(restaurantOrders.tenantId, sale.tenantId),
+          ))
+        } else if (voidLinkedOrder && voidLinkedOrder.status === 'completed') {
           const {tableId,orderType} = voidLinkedOrder
           const tenantId = session.user.tenantId
           const reopen = (db: typeof tx, detach: boolean) =>
@@ -1373,6 +1393,7 @@ export async function PUT(
       return NextResponse.json(result.needsTable ? {...result.voidedSale,warningCode:'TABLE_REASSIGN_REQUIRED'} : result.voidedSale)
     })
   } catch (error) {
+    if (error instanceof AbortWrite) return error.response
     const message = error instanceof Error ? error.message : ''
 
     // Station 1.8: a rule conflict of the resolver is a 409 with a stable

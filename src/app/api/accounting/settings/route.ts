@@ -3,13 +3,14 @@ import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { accountingSettings, chartOfAccounts } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody } from '@/lib/validation/helpers'
 import { updateAccountingSettingsSchema } from '@/lib/validation/schemas/accounting'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
+import { errorResponse } from '@/lib/errors/response'
 
 export async function GET(_request: NextRequest) {
   try {
@@ -50,12 +51,15 @@ export async function PUT(request: NextRequest) {
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session!))
-      const parsed = await validateBody(request, updateAccountingSettingsSchema)
+      const parsed = await validateBody(request, updateAccountingSettingsSchema, {
+        preserveNullFields: ['deliveryRevenueAccountId'],
+      })
       if (!parsed.success) return parsed.response
       const {
         defaultReceivableAccountId,
         defaultPayableAccountId,
         defaultIncomeAccountId,
+        deliveryRevenueAccountId,
         defaultExpenseAccountId,
         defaultCashAccountId,
         defaultBankAccountId,
@@ -125,6 +129,23 @@ export async function PUT(request: NextRequest) {
       // Default tax templates
       if (defaultTaxTemplateId !== undefined) updateData.defaultTaxTemplateId = defaultTaxTemplateId || null
       if (defaultPurchaseTaxTemplateId !== undefined) updateData.defaultPurchaseTaxTemplateId = defaultPurchaseTaxTemplateId || null
+
+      if (deliveryRevenueAccountId !== undefined) {
+        if (deliveryRevenueAccountId) {
+          const [account] = await db.select({ id: chartOfAccounts.id }).from(chartOfAccounts).where(and(
+            eq(chartOfAccounts.tenantId, tenantId),
+            eq(chartOfAccounts.id, deliveryRevenueAccountId),
+            eq(chartOfAccounts.rootType, 'income'),
+            eq(chartOfAccounts.isActive, true),
+            eq(chartOfAccounts.isGroup, false),
+          )).for('share')
+          if (!account) {
+            const code = 'INVALID_DELIVERY_REVENUE_ACCOUNT'
+            return errorResponse(request, { error: code, code }, { status: 400, issue: { code } })
+          }
+        }
+        updateData.deliveryRevenueAccountId = deliveryRevenueAccountId
+      }
 
       // Fix #2: Validate tax account is a liability account
       if (defaultTaxAccountId) {

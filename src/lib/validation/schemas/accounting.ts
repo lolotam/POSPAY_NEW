@@ -707,6 +707,7 @@ export const updateAccountingSettingsSchema = z.object({
   defaultReceivableAccountId: optionalUuid,
   defaultPayableAccountId: optionalUuid,
   defaultIncomeAccountId: optionalUuid,
+  deliveryRevenueAccountId: optionalUuid,
   defaultExpenseAccountId: optionalUuid,
   defaultCashAccountId: optionalUuid,
   defaultBankAccountId: optionalUuid,

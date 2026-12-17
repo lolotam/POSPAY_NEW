@@ -46,6 +46,7 @@ interface AccountingSettings {
   defaultReceivableAccountId: string | null
   defaultPayableAccountId: string | null
   defaultIncomeAccountId: string | null
+  deliveryRevenueAccountId: string | null
   defaultExpenseAccountId: string | null
   defaultCashAccountId: string | null
   defaultBankAccountId: string | null
@@ -76,6 +77,7 @@ const defaultSettings: AccountingSettings = {
   defaultReceivableAccountId: null,
   defaultPayableAccountId: null,
   defaultIncomeAccountId: null,
+  deliveryRevenueAccountId: null,
   defaultExpenseAccountId: null,
   defaultCashAccountId: null,
   defaultBankAccountId: null,
@@ -184,7 +186,9 @@ function AccountingSettingsPageInner() {
         toast.success(t('settings.saved'))
       } else {
         const data = await res.json()
-        toast.error(data.error || t('settings.saveFailed'))
+        toast.error(data.code === 'INVALID_DELIVERY_REVENUE_ACCOUNT'
+          ? t('settings.invalidDeliveryRevenueAccount')
+          : data.error || t('settings.saveFailed'))
       }
     } catch {
       toast.error(t('settings.saveError'))
@@ -220,10 +224,11 @@ function AccountingSettingsPageInner() {
     const options = filterFn ? filterFn() : accounts
     return (
       <div>
-        <label className="block text-sm font-medium text-pp-fg-soft mb-1">
+        <label htmlFor={key} className="block text-sm font-medium text-pp-fg-soft mb-1">
           {label}
         </label>
         <select
+          id={key}
           value={(settings[key] as string) || ''}
           onChange={(e) => updateSetting(key, e.target.value || null)}
           className={selectClass}
@@ -308,6 +313,9 @@ function AccountingSettingsPageInner() {
             )}
             {accountSelect(t('settings.defaultIncomeAccount'), 'defaultIncomeAccountId', () =>
               accountsByType('income')
+            )}
+            {accountSelect(t('settings.deliveryRevenueAccount'), 'deliveryRevenueAccountId', () =>
+              accountsByType('income').filter(account => account.isActive)
             )}
             {accountSelect(t('settings.defaultExpenseAccount'), 'defaultExpenseAccountId', () =>
               accountsByType('expense')

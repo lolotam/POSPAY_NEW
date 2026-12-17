@@ -3,7 +3,7 @@ import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import {terminalReferenceConflict,reviewedShift,approvedAttempt,recoveredSettlement,physical,managerResolutions,recordAppliedAttempt} from '@/lib/pos/split-terminal'
-import {assertSplitDeliveryFee,lockBill,refuse,readSplit,splitSettlementResult,unsettledSplitParts} from '@/lib/pos/restaurant-bill'
+import {lockBill,refuse,readSplit,splitSettlementResult,unsettledSplitParts} from '@/lib/pos/restaurant-bill'
 import type {TenantDb} from '@/lib/db/tenant-context'
 import { restaurantBillParts, accountingSettings, sales, payments, customers, customerCreditTransactions, paymentEntryReferences, paymentEntries, journalEntryItems, journalEntries } from '@/lib/db/schema'
 import { eq, and, isNotNull, getTableColumns } from 'drizzle-orm'
@@ -630,7 +630,6 @@ export async function POST(
 
             const splitOrder=saleBranch?.restaurantOrderId && saleBranch.partId ?
               await lockBill(tx as unknown as TenantDb,session.user.tenantId,scopeOf(session),saleBranch.restaurantOrderId,undefined):null
-            if (splitOrder) assertSplitDeliveryFee(request, splitOrder)
             const allocation=splitOrder?await readSplit(tx as unknown as TenantDb,splitOrder):null
 
             // The lock order of the billing paths is

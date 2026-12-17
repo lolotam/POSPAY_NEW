@@ -118,5 +118,5 @@ export function computeSplitReturn(original:SplitRefundBasis['invoice'],items:It
   const value=full||delta>remaining?remaining:delta<zero?zero:delta
   const amount:ReturnAmount={originalTotal:original.total,subtotal:text(gross),discount:text(discount),tax:text(tax),
     total:text(value),lines,taxBreakdown:aggregateTaxBreakdownForCurrency(lines.map(l=>l.taxBreakdown),currency)}
-  return {ok:true as const,amount}
+  return {ok:true as const,amount,allOriginalLinesReturned:full}
 }

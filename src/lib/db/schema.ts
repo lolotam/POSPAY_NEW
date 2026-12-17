@@ -2662,7 +2662,7 @@ export const sales = pgTable('sales', {
   foreignKey({ name: 'split_return_invoice', columns: [table.tenantId, table.branchId, table.returnAgainst, table.restaurantOrderId, table.restaurantBillPartId],
     foreignColumns: [table.tenantId, table.branchId, table.id, table.restaurantOrderId, table.restaurantBillPartId] }),
   check('sales_restaurant_loyalty_reduction_check', sql`restaurant_loyalty_reduction >= 0 AND restaurant_loyalty_reduction < 'Infinity'::numeric`),
-  check('sales_check', sql`CASE WHEN restaurant_bill_part_id IS NULL THEN num_nonnulls(restaurant_part_no,restaurant_part_count,restaurant_part_mode,restaurant_allocated_total, restaurant_allocated_tip,restaurant_added_tip,restaurant_loyalty_reduction,restaurant_receipt_evidence)=0 ELSE restaurant_order_id IS NOT NULL AND status<>'void' AND is_return=(return_against IS NOT NULL) AND (is_return OR (num_nonnulls(restaurant_part_no,restaurant_part_count,restaurant_part_mode, restaurant_allocated_total,restaurant_allocated_tip,restaurant_added_tip,restaurant_loyalty_reduction,restaurant_receipt_evidence)=8 AND restaurant_part_no>0 AND restaurant_part_count>0 AND restaurant_part_mode IN ('item','equal','remaining'))) END`),
+  check('sales_check', sql`CASE WHEN restaurant_bill_part_id IS NULL THEN num_nonnulls(restaurant_part_no,restaurant_part_count,restaurant_part_mode,restaurant_allocated_total, restaurant_allocated_tip,restaurant_added_tip,restaurant_loyalty_reduction,restaurant_receipt_evidence)=0 ELSE restaurant_order_id IS NOT NULL AND (status<>'void' OR (NOT is_return AND restaurant_order_type IS NOT DISTINCT FROM 'delivery')) AND is_return=(return_against IS NOT NULL) AND (is_return OR (num_nonnulls(restaurant_part_no,restaurant_part_count,restaurant_part_mode, restaurant_allocated_total,restaurant_allocated_tip,restaurant_added_tip,restaurant_loyalty_reduction,restaurant_receipt_evidence)=8 AND restaurant_part_no>0 AND restaurant_part_count>0 AND restaurant_part_mode IN ('item','equal','remaining'))) END`),
   unique('split_invoice_key').on(table.tenantId, table.branchId, table.id, table.restaurantOrderId, table.restaurantBillPartId),
   index('sale_split_order').on(table.tenantId, table.branchId, table.restaurantOrderId, table.restaurantBillPartId),
   index('idx_sales_restaurant_order_id').on(table.restaurantOrderId),
@@ -3176,7 +3176,7 @@ export const restaurantOrders = pgTable('restaurant_orders', {
     .where(sql`${table.tableId} IS NOT NULL AND ${table.orderType} = 'dine_in'::order_type AND ${table.status}::text = ANY ((ARRAY['open'::varchar, 'closed'::varchar])::text[])`),
   foreignKey({ name: 'split_order_batch', columns: [table.tenantId, table.id, table.splitAutomaticBatchId],
     foreignColumns: [kitchenOrders.tenantId, kitchenOrders.restaurantOrderId, kitchenOrders.id] }),
-  check('restaurant_orders_check', sql`CASE WHEN split_mode IS NULL THEN num_nonnulls(split_currency,split_allocation_digest,split_automatic_batch_id)=0 ELSE split_mode IN ('item','equal','remaining') AND order_type='dine_in' AND sale_id IS NULL AND table_id IS NOT NULL AND split_currency IS NOT NULL AND split_currency IN ('KWD','BHD','OMR','AED','SAR','QAR') AND split_allocation_digest IS NOT NULL AND split_allocation_digest ~ '^[0-9a-f]{64}$' END`),
+  check('restaurant_orders_check', sql`CASE WHEN split_mode IS NULL THEN num_nonnulls(split_currency,split_allocation_digest,split_automatic_batch_id)=0 ELSE split_mode IN ('item','equal','remaining') AND ((order_type='dine_in' AND table_id IS NOT NULL) OR (order_type='delivery' AND table_id IS NULL)) AND sale_id IS NULL AND split_currency IS NOT NULL AND split_currency IN ('KWD','BHD','OMR','AED','SAR','QAR') AND split_allocation_digest IS NOT NULL AND split_allocation_digest ~ '^[0-9a-f]{64}$' END`),
   check('ro_discount_valid', sql`${table.discountAmount} >= 0 AND ${table.discountValue} >= 0`),
   foreignKey({ name: 'ro_table_fk', columns: [table.tenantId, table.tableId], foreignColumns: [restaurantTables.tenantId, restaurantTables.id] }),
   uniqueIndex('offline_restaurant_orders_parent').on(table.tenantId, table.branchId, table.id),
@@ -3224,6 +3224,7 @@ export const restaurantBillParts = pgTable('restaurant_bill_parts', {
   taxAmount: decimal('tax_amount', { precision: 14, scale: 3 }).notNull(),
   taxBreakdown: jsonb('tax_breakdown').notNull(),
   tipAmount: decimal('tip_amount', { precision: 14, scale: 3 }).notNull(),
+  deliveryFee: decimal('delivery_fee', { precision: 14, scale: 3 }).notNull().default('0'),
   total: decimal('total', { precision: 14, scale: 3 }).notNull(),
   pendingAttemptKey: uuid('pending_attempt_key'),
   pendingAttempt: jsonb('pending_attempt'),
@@ -3244,6 +3245,7 @@ export const restaurantBillParts = pgTable('restaurant_bill_parts', {
   check('restaurant_bill_parts_discount_amount_check', sql`discount_amount >= 0 AND discount_amount < 'Infinity'::numeric`),
   check('restaurant_bill_parts_tax_amount_check', sql`tax_amount >= 0 AND tax_amount < 'Infinity'::numeric`),
   check('restaurant_bill_parts_tip_amount_check', sql`tip_amount >= 0 AND tip_amount < 'Infinity'::numeric`),
+  check('restaurant_bill_parts_delivery_fee_check', sql`delivery_fee >= 0 AND delivery_fee <= total`),
   check('restaurant_bill_parts_total_check', sql`total >= 0 AND total < 'Infinity'::numeric`),
   check('restaurant_bill_parts_check', sql`mode IN ('item','equal','remaining') AND discount_amount<=subtotal`),
   check('rbp_pending', sql`(${t.pendingAttemptKey} IS NULL) = (${t.pendingAttempt} IS NULL)`),
@@ -7251,6 +7253,7 @@ export const chartOfAccounts = pgTable('chart_of_accounts', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (table) => [
   index('idx_chart_of_accounts_tenant').on(table.tenantId, table.accountNumber),
+  unique('chart_of_accounts_tenant_id_id_key').on(table.tenantId, table.id),
 ])
 
 export const chartOfAccountsRelations = relations(chartOfAccounts, ({ one, many }) => ({
@@ -7303,6 +7306,7 @@ export const accountingSettings = pgTable('accounting_settings', {
   defaultReceivableAccountId: uuid('default_receivable_account_id').references(() => chartOfAccounts.id),
   defaultPayableAccountId: uuid('default_payable_account_id').references(() => chartOfAccounts.id),
   defaultIncomeAccountId: uuid('default_income_account_id').references(() => chartOfAccounts.id),
+  deliveryRevenueAccountId: uuid('delivery_revenue_account_id'),
   defaultExpenseAccountId: uuid('default_expense_account_id').references(() => chartOfAccounts.id),
   defaultCashAccountId: uuid('default_cash_account_id').references(() => chartOfAccounts.id),
   defaultBankAccountId: uuid('default_bank_account_id').references(() => chartOfAccounts.id),
@@ -7336,13 +7340,19 @@ export const accountingSettings = pgTable('accounting_settings', {
   defaultPurchaseTaxTemplateId: uuid('default_purchase_tax_template_id').references(() => taxTemplates.id, { onDelete: 'set null' }),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, table => [
+  foreignKey({ name: 'accounting_settings_delivery_revenue_account_fk',
+    columns: [table.tenantId, table.deliveryRevenueAccountId],
+    foreignColumns: [chartOfAccounts.tenantId, chartOfAccounts.id] }),
+])
 
 export const accountingSettingsRelations = relations(accountingSettings, ({ one }) => ({
   tenant: one(tenants, { fields: [accountingSettings.tenantId], references: [tenants.id] }),
   defaultReceivableAccount: one(chartOfAccounts, { fields: [accountingSettings.defaultReceivableAccountId], references: [chartOfAccounts.id], relationName: 'receivable' }),
   defaultPayableAccount: one(chartOfAccounts, { fields: [accountingSettings.defaultPayableAccountId], references: [chartOfAccounts.id], relationName: 'payable' }),
   defaultIncomeAccount: one(chartOfAccounts, { fields: [accountingSettings.defaultIncomeAccountId], references: [chartOfAccounts.id], relationName: 'income' }),
+  deliveryRevenueAccount: one(chartOfAccounts, { fields: [accountingSettings.tenantId, accountingSettings.deliveryRevenueAccountId],
+    references: [chartOfAccounts.tenantId, chartOfAccounts.id], relationName: 'deliveryRevenue' }),
   defaultExpenseAccount: one(chartOfAccounts, { fields: [accountingSettings.defaultExpenseAccountId], references: [chartOfAccounts.id], relationName: 'expense' }),
   defaultCashAccount: one(chartOfAccounts, { fields: [accountingSettings.defaultCashAccountId], references: [chartOfAccounts.id], relationName: 'cash' }),
   defaultBankAccount: one(chartOfAccounts, { fields: [accountingSettings.defaultBankAccountId], references: [chartOfAccounts.id], relationName: 'bank' }),

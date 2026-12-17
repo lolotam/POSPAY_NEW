@@ -179,6 +179,27 @@ export function allocateBill(currency: string, sources: SplitSource[], tip: stri
   })
 }
 
+export function allocateDeliveryFee(
+  currency: string,
+  fee: string,
+  issued: { deliveryFee: string }[],
+  unpaid: { total: string; tipAmount: string; deliveryFee?: string }[],
+  equal: boolean,
+) {
+  const remaining = toMinor(fee, currency) - sum(issued.map(part => toMinor(part.deliveryFee, currency)))
+  requireSplit(remaining >= zero && unpaid.length > 0, 'SPLIT_DELIVERY_FEE')
+
+  // Parts arrive in part-number order, which breaks ties in distribute.
+  const excludingFee = unpaid.map(part => toMinor(part.total, currency) - toMinor(part.deliveryFee ?? '0', currency))
+  const merchandise = excludingFee.map((total, i) => total - toMinor(unpaid[i].tipAmount, currency))
+  const weights = equal || !sum(merchandise) ? unpaid.map(() => one) : merchandise
+  const db = (units: bigint) => toDbAmount(fromMinor(units, currency), currency, 11)
+  return distribute(remaining, weights).map((share, i) => ({
+    deliveryFee: db(share),
+    total: db(excludingFee[i] + share),
+  }))
+}
+
 type ResidualLine={
   restaurantOrderItemId:string;quantityNumerator:string;quantityDenominator:string;postingQuantity:string
   grossAmount:string;discountAmount:string;taxBreakdown:unknown;allocatedCost:string|null

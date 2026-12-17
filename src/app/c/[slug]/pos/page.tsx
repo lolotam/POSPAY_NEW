@@ -3792,7 +3792,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
           }}/>
       </>}
       <POSPaymentModal
-        splitOrderId={confirmedBill?.orderType==='dine_in' ? confirmedBill.id : undefined}
+        splitOrderId={confirmedBill && ['dine_in', 'delivery'].includes(confirmedBill.orderType) ? confirmedBill.id : undefined}
         confirmedRestaurantTotal={confirmedPayable}
         confirmedDeliveryFee={confirmedDeliveryFee}
         isOpen={showPayment}

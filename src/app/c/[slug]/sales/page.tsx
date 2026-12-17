@@ -57,6 +57,7 @@ interface Payment {
 
 interface Sale {
   restaurantBillPartId?:string|null
+  restaurantOrderType?: string | null
   restaurantPartNo?:number|null
   restaurantPartCount?:number|null
   restaurantOrderId?:string|null
@@ -558,7 +559,7 @@ export default function SalesPage() {
                         />
                       </div>
                       <div className="flex items-center gap-2">
-                        {sale.restaurantBillPartId&&sale.restaurantOrderId&&!sale.isReturn&&hasBalanceDue(sale,currencyCode)&&
+                        {sale.restaurantBillPartId&&sale.restaurantOrderId&&sale.status!=='void'&&!sale.isReturn&&hasBalanceDue(sale,currencyCode)&&
                           <div onClick={event=>event.stopPropagation()}><BillSplitPanel invoiceId={sale.id} orderId={sale.restaurantOrderId} currency={currencyCode}/></div>}
                         {!sale.restaurantBillPartId && !sale.isReturn && sale.status !== 'void' && hasBalanceDue(sale, currencyCode) && (
                           <button
@@ -573,7 +574,7 @@ export default function SalesPage() {
                             {t('salesList.addPayment')}
                           </button>
                         )}
-                        {!sale.restaurantBillPartId && !sale.isReturn && sale.status !== 'void' && !hasActiveReturn(sale) && (
+                        {(!sale.restaurantBillPartId || sale.restaurantOrderType === 'delivery') && !sale.isReturn && sale.status !== 'void' && !hasActiveReturn(sale) && (
                           <button
                             onClick={(e) => {
                               e.stopPropagation()

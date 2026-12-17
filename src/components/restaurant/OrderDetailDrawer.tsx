@@ -637,7 +637,7 @@ export function OrderDetailDrawer({
               </div>
             </div>
 
-            {isOpen && order.id===orderId && order.canOpenPos && !order.pendingOfflineActionId && order.orderType==='dine_in' && !order.paid &&
+            {isOpen && order.id===orderId && order.canOpenPos && !order.pendingOfflineActionId && (order.orderType === 'dine_in' || order.orderType === 'delivery') && !order.paid &&
           (order.splitMode||order.status==='open'||order.status==='closed')&&<BillSplitPanel orders key={order.id} orderId={order.id} currency={currency}/>}
         {isOpen && order.id===orderId && order.paid && order.saleId && <OrderReceipt key={order.saleId} saleId={order.saleId} fresh={freshSale===order.saleId}/>}
             {isOpen && order.id===orderId && <OrderPrintActions order={order}/>}
