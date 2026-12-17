@@ -291,6 +291,7 @@ export function OrderDetailDrawer({
       if (!res.ok) throw new Error()
 
       await refreshAfterOrderSave(res, order)
+      if (cancellationReason) toast.success(t('drawer.withdrawalConfirmed'))
       onOrderUpdated?.()
     } catch {
       toast.error(t('drawer.quantityFailed'))
@@ -317,7 +318,7 @@ export function OrderDetailDrawer({
 
       if (!res.ok) throw new Error()
 
-      toast.success(t('drawer.removed'))
+      toast.success(t(cancellationReason ? 'drawer.withdrawalConfirmed' : 'drawer.removed'))
       await refreshAfterOrderSave(res, order)
       onOrderUpdated?.()
     } catch {

@@ -168,6 +168,7 @@
       "areas": "Table Areas",
       "addAreaPlaceholder": "Add area...",
       "addAreaAria": "Add table area",
+      "defaultAreas": { "mainHall": "Main Hall", "outdoor": "Outdoor", "vip": "VIP" },
       "removeAreaAria": "Remove {name}",
       "distributionHint": "Tables will be distributed evenly across areas (e.g. T1-T4 in Main Hall, T5-T7 in Outdoor).",
       "menuTitle": "Menu Categories",

@@ -168,6 +168,7 @@
       "areas": "مناطق الطاولات",
       "addAreaPlaceholder": "أضف منطقة...",
       "addAreaAria": "إضافة منطقة طاولات",
+      "defaultAreas": { "mainHall": "الصالة الرئيسية", "outdoor": "المنطقة الخارجية", "vip": "كبار الشخصيات" },
       "removeAreaAria": "إزالة {name}",
       "distributionHint": "تُوزَّع الطاولات بالتساوي على المناطق (مثال: T1-T4 في الصالة الرئيسية، T5-T7 في الخارج).",
       "menuTitle": "فئات القائمة",

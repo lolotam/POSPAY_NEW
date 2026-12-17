@@ -544,11 +544,17 @@ export function POSPaymentModal({
             <label className="block text-sm font-semibold text-pp-fg-soft mb-3">
               {t('payment.refundMethod')}
             </label>
+            {refundableTenders.length > 0 && (
+              <p className="mb-3 text-sm text-pp-fg-muted">{t('payment.refundPaidTenderOnly')}</p>
+            )}
             <div className={`grid gap-3 ${enabledRefundMethods.length <= 3 ? 'grid-cols-3' : 'grid-cols-4'}`}>
               {enabledRefundMethods.map(methodId => {
                 const Icon = PAYMENT_METHOD_ICONS[methodId] || Banknote
                 const isCredit = methodId === 'credit'
-                const disabled = isCredit && !selectedCustomer
+                const disabled = isCredit
+                  ? !selectedCustomer
+                  : refundableTenders.length > 0 && !refundableTenders.some(tender => tender.method === methodId)
+                const selected = !disabled && refundMethod === methodId
                 return (
                   <StationButton
                     key={methodId}
@@ -556,14 +562,14 @@ export function POSPaymentModal({
                     onClick={() => setRefundMethod(methodId)}
                     disabled={disabled}
                     className={`max-lg:min-w-[44px] min-h-[44px] flex flex-col items-center gap-2 p-4 rounded-2xl border-2 transition-all ${
-                      refundMethod === methodId
+                      selected
                         ? 'border-pp-primary bg-pp-info-soft'
                         : 'border-pp-border bg-transparent hover:border-pp-border'
                     } ${disabled ? 'opacity-50' : ''}`}
                   >
                     <span className="flex flex-col items-center gap-2">
-                      <Icon size={24} className={refundMethod === methodId ? 'text-pp-primary' : 'text-pp-fg-muted'} aria-hidden="true" />
-                      <span className={`text-sm font-medium ${refundMethod === methodId ? 'text-pp-primary' : 'text-pp-fg-soft'}`}>
+                      <Icon size={24} className={selected ? 'text-pp-primary' : 'text-pp-fg-muted'} aria-hidden="true" />
+                      <span className={`text-sm font-medium ${selected ? 'text-pp-primary' : 'text-pp-fg-soft'}`}>
                         {tenderLabel(methodId)}
                       </span>
                     </span>

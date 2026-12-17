@@ -1986,6 +1986,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
       }))
       setWithdrawal(null)
       setEditingInstructions(null)
+      if (cancellationReason) toast.success(kitchenText('withdrawalConfirmed'))
     } catch {
       setRestaurantError(kitchenText('saveFailed'))
     } finally {

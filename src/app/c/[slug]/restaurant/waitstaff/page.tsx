@@ -312,6 +312,7 @@ export default function WaitstaffPage() {
         const data = await res.json().catch(() => null)
         throw new Error(serverErrorMessage(data, res.status))
       }
+      if (cancellationReason) toast.success(t('drawer.withdrawalConfirmed'))
       fetchData()
     } catch (err) {
       toast.error(err instanceof Error ? err.message : t('waitstaff.messages.quantityFailed'))
@@ -337,7 +338,7 @@ export default function WaitstaffPage() {
         const data = await res.json().catch(() => null)
         throw new Error(serverErrorMessage(data, res.status))
       }
-      toast.success(t('waitstaff.messages.itemRemoved'))
+      toast.success(t(cancellationReason ? 'drawer.withdrawalConfirmed' : 'waitstaff.messages.itemRemoved'))
       fetchData()
     } catch (err) {
       toast.error(err instanceof Error ? err.message : t('waitstaff.messages.itemRemoveFailed'))

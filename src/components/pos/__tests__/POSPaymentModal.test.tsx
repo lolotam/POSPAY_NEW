@@ -526,6 +526,30 @@ describe('POSPaymentModal', () => {
     expect(screen.getByRole('button', { name: 'إتمام البيع' })).toBeDisabled()
   })
 
+  it.each([
+    ['en', 'Cash', 'Card'],
+    ['ar', 'نقداً', 'بطاقة'],
+  ] as const)('disables card refunds for a cash invoice in %s', async (locale, cash, card) => {
+    const user = userEvent.setup({ delay: null })
+    const { onRefundMethodSpy } = renderPaymentModal({
+      locale,
+      initialRefundMethod: 'cash',
+      overrides: {
+        isReturnMode: true,
+        total: -5,
+        enabledRefundMethods: ['cash', 'card'],
+        refundableTenders: [{ method: 'cash', amount: '5.000', refunded: '0.000', refundable: '5.000' }],
+        refundMoneyTotal: '5.000',
+      },
+    })
+
+    const cardButton = await screen.findByRole('button', { name: card })
+    expect(cardButton).toBeDisabled()
+    expect(screen.getByRole('button', { name: cash })).toBeEnabled()
+    await user.click(cardButton)
+    expect(onRefundMethodSpy).not.toHaveBeenCalled()
+  })
+
   it('enforces refund credit guard and emits raw refund method codes in Arabic', async () => {
     const user = userEvent.setup({ delay: null })
 

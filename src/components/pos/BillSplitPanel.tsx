@@ -168,6 +168,7 @@ export function BillSplitPanel({orderId,currency,orders=false,invoiceId}:{orderI
       hasFractionalResidual||(draft.parts?.reduce((sum,p)=>sum+p.lines.length,0)??0)>2000||!draft.parts?.every(p=>p.lines.length>0)||
       sources.some(line=>(moves[line.id]??[]).reduce((total,q)=>total+(q??0),0)!==line.quantity)))
   const parts=invoiceId?bill?.split?.parts.filter(p=>p.saleId===invoiceId)??[]:preview?.parts??bill?.split?.parts??[]
+  const unpaidOrdinals=new Map(unpaid.map((part,index)=>[part.id,index+1]))
   const operation=unpaid.length===parts.length?'replace':unpaid.length>1?'merge_unpaid':'resplit_unpaid'
   const proposal=edit==='merge_unpaid'?{}:draft
   const version={expectedUpdatedAt:bill?.updatedAt}
@@ -223,18 +224,27 @@ export function BillSplitPanel({orderId,currency,orders=false,invoiceId}:{orderI
               onClick={()=>write(url+'/split',{...version,...proposal,operation:edit,action:'preview'},true)}>{t('preview')}</Button>
           </>}
           {invoiceId&&!parts.length&&<p role="alert">{t('stale')}</p>}
-          {parts.map(p=><section data-testid="split-part" key={p.id??p.partNo} className="space-y-2 rounded-lg border p-3">
-            <h3 className="font-bold">{t('part',{n:p.partNo})} · <bdi>{p.total} {currency}</bdi></h3>
-            {p.lines.map(l=><p data-testid="split-share" key={l.restaurantOrderItemId}>{billSources.find(s=>s.id===l.restaurantOrderItemId)?.itemName} × {billSources.find(s=>s.id===l.restaurantOrderItemId)?.quantity}
-              {' · '}<bdi>{l.quantityNumerator}/{l.quantityDenominator}</bdi> · <bdi>{l.grossAmount}</bdi></p>)}
-            <p>{t('discount')} <bdi>{p.discountAmount}</bdi> · {t('tax')} <bdi>{p.taxAmount}</bdi> · {t('originalTip')} <bdi>{p.tipAmount}</bdi></p>
-            {p.saleId&&<p>{t('tip')} <bdi>{p.addedTip}</bdi> · {t('reduction')} <bdi>{p.loyaltyReduction}</bdi> · {t('issued')} <bdi>{p.invoiceTotal}</bdi></p>}
-            {p.saleId&&<><bdi>{p.invoiceNo}</bdi><OrderReceipt saleId={p.saleId} fresh={fresh===p.saleId}/>
-              <p>{t('balance')} <bdi>{p.outstanding}</bdi></p></>}
-            {bill.split&&!edit&&!bill.split.protected&&(!p.saleId||compareMoney(p.outstanding??'0','0',currency)>0)&&
-              (selected===p.id?<PartPayment orders={orders} key={p.id+bill.updatedAt} bill={bill} part={p} currency={currency} write={write}/>:
-              <Button className={primary} data-testid="split-pay" onClick={()=>select(p.id)}>{t(p.saleId?'collect':'pay')}</Button>)}
-          </section>)}
+          {parts.map(p=>{
+            const ordinal=preview?undefined:unpaidOrdinals.get(p.id)
+            return <section data-testid="split-part" key={p.id??p.partNo} className="space-y-2 rounded-lg border p-3">
+              <h3 className="font-bold">{ordinal===undefined?t('part',{n:p.partNo}):t('unpaidPart',{n:ordinal})} · <bdi>{p.total} {currency}</bdi></h3>
+              {p.lines.map(l=>{
+                const source=billSources.find(s=>s.id===l.restaurantOrderItemId)
+                return <p data-testid="split-share" key={l.restaurantOrderItemId}>{source?.itemName}
+                  {source&&<> · {t('shareQuantity')} <bdi>{source.quantity}</bdi></>}
+                  {' · '}{t('shareFraction')} <bdi>{l.quantityNumerator}/{l.quantityDenominator}</bdi>
+                  {' · '}{t('shareAmount')} <bdi>{l.grossAmount} {currency}</bdi>
+                </p>
+              })}
+              <p>{t('discount')} <bdi>{p.discountAmount}</bdi> · {t('tax')} <bdi>{p.taxAmount}</bdi> · {t('originalTip')} <bdi>{p.tipAmount}</bdi></p>
+              {p.saleId&&<p>{t('tip')} <bdi>{p.addedTip}</bdi> · {t('reduction')} <bdi>{p.loyaltyReduction}</bdi> · {t('issued')} <bdi>{p.invoiceTotal}</bdi></p>}
+              {p.saleId&&<><bdi>{p.invoiceNo}</bdi><OrderReceipt saleId={p.saleId} fresh={fresh===p.saleId}/>
+                <p>{t('balance')} <bdi>{p.outstanding}</bdi></p></>}
+              {bill.split&&!edit&&!bill.split.protected&&(!p.saleId||compareMoney(p.outstanding??'0','0',currency)>0)&&
+                (selected===p.id?<PartPayment orders={orders} key={p.id+bill.updatedAt} bill={bill} part={p} currency={currency} write={write}/>:
+                <Button className={primary} data-testid="split-pay" onClick={()=>select(p.id)}>{t(p.saleId?'collect':'pay')}</Button>)}
+            </section>
+          })}
           {preview&&<Button className={primary} data-testid="confirm"
             onClick={()=>write(url+'/split',{...version,...proposal,action:edit??'confirm',previewDigest:preview.previewDigest})}>{t('confirm')}</Button>}
           {!invoiceId&&bill.split&&!bill.split.protected&&parts.every(p=>!p.saleId)&&<Button className={control}

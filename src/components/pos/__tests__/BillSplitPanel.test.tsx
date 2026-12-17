@@ -143,7 +143,11 @@ it.each(['ar','en'] as const)('invalidates an equal preview after a count change
     expect(await screen.findByTestId('confirm')).toBeEnabled()
     expect(screen.getAllByTestId('split-part')).toHaveLength(2)
     expect(screen.getAllByText('3/2')).toHaveLength(2)
-    expect(screen.getAllByText(/Tea × 3/)).toHaveLength(2)
+    for (const line of screen.getAllByTestId('split-share')) {
+      expect(line).toHaveTextContent(locale === 'ar'
+        ? 'Tea · الكمية 3 · الحصة 3/2 · المبلغ 2.625 KWD'
+        : 'Tea · Quantity 3 · Share 3/2 · Amount 2.625 KWD')
+    }
     for(const value of ['0','1','2.5','2e1','']){
       fireEvent.change(screen.getByTestId('count'),{target:{value}})
       expect(screen.getByTestId('preview')).toBeDisabled()
@@ -178,6 +182,9 @@ it.each(['ar','en'] as const)('selects the sparse unpaid part and protects the t
   try{
     renderWithIntl(<BillSplitPanel orderId="t7" currency="KWD"/>,{locale})
     fireEvent.click(screen.getByTestId('bill-split'))
+    expect(await screen.findByRole('heading', {
+      name: locale === 'ar' ? /^الجزء غير المدفوع 1/ : /^Unpaid part 1/,
+    })).toBeVisible()
     fireEvent.click(await screen.findByTestId('split-pay'))
     expect(screen.queryByTestId('split-method-credit')).toBeNull()
     fireEvent.click(screen.getByTestId('split-method-knet'))

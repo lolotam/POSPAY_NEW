@@ -146,6 +146,7 @@
     "removeTenderNamed": "إزالة {method}",
     "reference": "مرجع الجهاز",
     "referencePlaceholder": "رقم الإيصال أو التفويض",
+    "refundPaidTenderOnly": "يقتصر رد المبلغ على طرق الدفع الأصلية للفاتورة والمبلغ المتاح للاسترداد لكل طريقة.",
     "refundSplitTitle": "توزيع الاسترداد",
     "refundableAmount": "المتبقي قابل للاسترداد",
     "refundMoneyPart": "المدفوع نقدًا",

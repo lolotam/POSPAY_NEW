@@ -167,7 +167,9 @@ describe.each(['ar','en'] as const)('order creation errors in %s', locale=>{
       }) as unknown as typeof fetch
       renderPage(locale)
       fireEvent.click(await screen.findByRole('button',{name:ar?'طلب جديد':'New Order'}))
-      fireEvent.click(await screen.findByRole('button',{name:'Hummus'}))
+      const firstItem = await screen.findByRole('button',{name:'Hummus'})
+      expect(firstItem).toHaveClass('min-h-[44px]', 'min-w-[44px]')
+      fireEvent.click(firstItem)
       fireEvent.click(await screen.findByRole('button',{name:ar?'إنشاء الطلب':'Create Order'}))
       const expected=failure==='table'
         ? (ar?'الطاولة غير متاحة. اختر طاولة أخرى.':'Table is not available. Choose another table.')
@@ -191,6 +193,9 @@ it('validates the fee in tenant currency before sending the delivery details', a
   fireEvent.click(await screen.findByRole('button', { name: 'Hummus' }))
   const select = screen.getAllByRole('option', { name: 'Delivery' }).find(el => el.closest('select'))!
   fireEvent.change(select.closest('select')!, { target: { value: 'delivery' } })
+  expect(screen.getAllByLabelText('Delivery address')).toHaveLength(1)
+  expect(screen.getAllByLabelText('Delivery phone')).toHaveLength(1)
+  expect(screen.getAllByLabelText('Delivery fee')).toHaveLength(1)
   const fill = (label: string, value: string) => fireEvent.input(screen.getByLabelText(label), { target: { value } })
   fill('Delivery address', 'Block 2')
   fill('Delivery phone', '00123456')

@@ -146,6 +146,7 @@
     "removeTenderNamed": "Remove {method}",
     "reference": "Terminal Reference",
     "referencePlaceholder": "Receipt or approval number",
+    "refundPaidTenderOnly": "Refunds to payment methods are limited to the methods used on the invoice and their refundable balances.",
     "refundSplitTitle": "Refund Split",
     "refundableAmount": "Still refundable",
     "refundMoneyPart": "Paid back in money",

@@ -13,6 +13,13 @@ import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
 import { Button } from '@ui-sdk/react/button'
 import { setupButtonClass, setupStyles } from './setupUi'
 
+type DefaultAreaKey = `categories.restaurant.defaultAreas.${'mainHall' | 'outdoor' | 'vip'}`
+const defaultAreaKeys = new Map<string, DefaultAreaKey>([
+  ['Main Hall', 'categories.restaurant.defaultAreas.mainHall'],
+  ['Outdoor', 'categories.restaurant.defaultAreas.outdoor'],
+  ['VIP', 'categories.restaurant.defaultAreas.vip'],
+])
+
 interface RestaurantConfigProps {
   data: SetupWizardData
   onChange: (updates: Partial<SetupWizardData>) => void
@@ -120,24 +127,28 @@ export function RestaurantConfig({ data, onChange, suggestions, suggestionsLoadi
           {t('categories.restaurant.areas')}
         </label>
         <div className="flex flex-wrap gap-2 mb-2">
-          {(data.tableAreas || []).map((area) => (
-            <span
-              key={area}
-              className="inline-flex items-center gap-1.5 ps-3 pe-1 py-0.5 bg-pp-info-soft text-pp-primary rounded text-sm border border-pp-primary"
-            >
-              {area}
-              {(data.tableAreas || []).length > 1 && (
-                <button
-                  type="button"
-                  onClick={() => removeArea(area)}
-                  aria-label={t('categories.restaurant.removeAreaAria', { name: area })}
-                  className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center hover:text-pp-info"
-                >
-                  <X size={14} />
-                </button>
-              )}
-            </span>
-          ))}
+          {(data.tableAreas || []).map((area) => {
+            const key = defaultAreaKeys.get(area)
+            const label = key ? t(key) : area
+            return (
+              <span
+                key={area}
+                className="inline-flex items-center gap-1.5 ps-3 pe-1 py-0.5 bg-pp-info-soft text-pp-primary rounded text-sm border border-pp-primary"
+              >
+                {label}
+                {(data.tableAreas || []).length > 1 && (
+                  <Button
+                    type="button"
+                    onClick={() => removeArea(area)}
+                    aria-label={t('categories.restaurant.removeAreaAria', { name: label })}
+                    className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center hover:text-pp-info"
+                  >
+                    <X size={14} />
+                  </Button>
+                )}
+              </span>
+            )
+          })}
         </div>
         <div className="flex gap-2 max-w-xs">
           <Input
