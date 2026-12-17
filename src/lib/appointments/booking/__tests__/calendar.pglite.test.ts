@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import { randomUUID } from 'node:crypto'
-import { a, b, pg, login, request, result, bookingFixtureDay } from '@/app/api/__tests__/fixtures/service-booking'
+import { a, b, pg, login, request, result, bookingFixtureDay } from '@/lib/appointments/booking/test-support/service-booking'
 import { withTenant } from '@/lib/db'
 import { seedBookingShift } from '../test-support/fixtures'
 import { approvedLeaveClashesWithBooking, bookingWorkingDates, checkBookingCalendar, rosterClashesWithBooking } from '../calendar'
