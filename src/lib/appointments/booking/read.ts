@@ -1,16 +1,17 @@
-import { and, eq, gt, ilike, inArray, isNull, lt, lte, sql } from 'drizzle-orm'
+import { and, eq, gt, ilike, inArray, isNull, or, lt, lte, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { eligibleIds } from '@/lib/attendance/roster'
-import { branchFilter, type BranchScope } from '@/lib/branches/scope'
+import { branchFilter, loadBranchScope, type BranchScope } from '@/lib/branches/scope'
 import { loadBranchStaff } from '@/lib/branches/staff'
 import { isValidTimeZone } from '@/lib/branches/timezone'
-import { branches, customers, items, serviceAppointments as bookings, serviceAppointmentEvents as events,
+import { activities, branches, customers, items, serviceAppointments as bookings, serviceAppointmentEvents as events,
   serviceAppointmentLines as lines, serviceBookingBuffers as buffers, tenants, users } from '@/lib/db/schema'
 import type { TenantDb, TenantSessionContext } from '@/lib/db/tenant-context'
 import { hashRequest } from '@/lib/idempotency/server'
 import type { bookingAgendaQuerySchema, bookingOptionsQuerySchema } from '@/lib/validation/schemas/service-appointments'
 import { authorizeBooking, canPerformBooking } from './access'
 import { bookingFailure, bookingSuccess } from './http'
+import { activeBookingActivity, bookingHistoryExists, bookingServiceExists } from './enablement'
 import { bookableService } from './services'
 import { bookingDayBounds, bookingLocalDate, bookingTimes } from './time'
 import { requireFreshPermission } from '@/lib/auth/require-fresh-permission'
@@ -232,6 +233,21 @@ function activeBookingBranches(tx: TenantDb, tenantId: string, scope: BranchScop
   return tx.select({ id: branches.id, name: branches.name, nameAr: branches.nameAr }).from(branches)
     .where(and(eq(branches.tenantId, tenantId), eq(branches.isActive, true), branchFilter(scope, branches.id)))
     .orderBy(branches.name, branches.id)
+}
+
+export async function hasBookingNavigation(tx: TenantDb, session: TenantSessionContext, scope: BranchScope) {
+  const actor = await authorizeBooking.admit(tx, session)
+  if (!actor) return false
+  const { tenantId } = session.user
+  const freshScope = await loadBranchScope(tx, tenantId, actor.id)
+  const [branch] = await tx.select({ id: branches.id }).from(branches)
+    .innerJoin(activities, activeBookingActivity(tenantId, branches.activityId))
+    .where(and(
+      eq(branches.tenantId, tenantId), eq(branches.isActive, true),
+      branchFilter(scope, branches.id), branchFilter(freshScope, branches.id),
+      or(bookingServiceExists(tx, tenantId), bookingHistoryExists(tx, tenantId, branches.id)),
+    )).limit(1)
+  return Boolean(branch)
 }
 
 export async function readBookingNavigation(tx: TenantDb, session: TenantSessionContext, scope: BranchScope,

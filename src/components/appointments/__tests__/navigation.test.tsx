@@ -43,7 +43,9 @@ it('shares the in-flight read across shells and discards late evidence after inv
 })
 
 it.each([
-  ['retail', true, true, false],
+  ['retail', true, false, false],
+  ['retail', true, true, true],
+  ['restaurant', true, false, false],
   ['salon', true, true, true],
   ['salon', true, false, false],
   ['salon', false, true, false],

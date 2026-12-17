@@ -1,7 +1,7 @@
 /** @jest-environment node */
 import { randomUUID } from 'node:crypto'
 import { NextRequest } from 'next/server'
-import { reserveFixture } from '@/lib/appointments/booking/test-support/fixtures'
+import { reserveFixture, seedBookingCompany } from '@/lib/appointments/booking/test-support/fixtures'
 import { a, b, pg, login, request, result, bookingFixtureDay } from '@/lib/appointments/booking/test-support/service-booking'
 import { broadcastChange } from '@/lib/websocket/broadcast'
 import { GET as agenda, POST as create } from '../service-appointments/route'
@@ -152,13 +152,20 @@ it('counts every booking status for customers without credit history', async () 
   }
 })
 
-it('returns empty navigation for a retail tenant with an otherwise bookable salon activity', async () => {
-  login()
-  expect(await result(await navigation(request()), 200)).toEqual({ canOpenServiceAppointments: true })
-  await pg.query("update tenants set business_type='retail' where id=$1", [a.tenantId])
-  try {
-    expect(await result(await navigation(request()), 200)).toEqual({ canOpenServiceAppointments: false })
-  } finally {
-    await pg.query("update tenants set business_type='salon' where id=$1", [a.tenantId])
-  }
+it('finds an active retail service or scoped history without exposing another branch', async () => {
+  const query = pg.query.bind(pg)
+  const retail = await seedBookingCompany(query)
+  login(retail)
+  await query("update tenants set business_type='retail' where id=$1", [retail.tenantId])
+  await query("update users set access_mode='scoped' where id=$1", [retail.actor])
+  await query('insert into user_scopes(tenant_id,user_id,branch_id) values ($1,$2,$3)',
+    [retail.tenantId, retail.actor, retail.east])
+  const read = async () => result(await navigation(request()), 200)
+
+  expect(await read()).toEqual({ canOpenServiceAppointments: true })
+  await query('update items set is_active=false where id=$1', [retail.item])
+  await reserveFixture(query, retail, { branch: retail.west, status: 'cancelled' })
+  expect(await read()).toEqual({ canOpenServiceAppointments: false })
+  await reserveFixture(query, retail, { branch: retail.east, status: 'cancelled' })
+  expect(await read()).toEqual({ canOpenServiceAppointments: true })
 })

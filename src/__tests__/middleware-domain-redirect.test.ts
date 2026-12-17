@@ -272,8 +272,16 @@ describe('password reset parameters', () => {
     const middleware = await loadMiddleware()
     const { edgeDb } = await import('@/lib/edge-db')
     jest.mocked(edgeDb.getTenantBySlug).mockResolvedValue({ slug: 'salon-a' } as Awaited<ReturnType<typeof edgeDb.getTenantBySlug>>)
-    const response = await middleware(new NextRequest('https://salon-a.pospay.test/service-appointments?appointment=example'))
-    expect(response.headers.get('x-middleware-rewrite')).toBe('https://salon-a.pospay.test/c/salon-a/service-appointments?appointment=example')
+    const response = await middleware(new NextRequest('https://salon-a.pospay.test/service-appointments?appointment=example&version=3&returnUrl=%2Fdashboard'))
+    expect(response.headers.get('x-middleware-rewrite')).toBe('https://salon-a.pospay.test/c/salon-a/service-appointments?appointment=example&version=3')
+  })
+
+  it.each(['/pos', '/service-appointments'])('drops booking parameters on the app-domain redirect to %s', async path => {
+    const middleware = await loadMiddleware()
+    const response = await middleware(new NextRequest(
+      'https://app.pospay.test/c/acme' + path + '?appointment=example&version=3&returnUrl=%2Fdashboard',
+    ))
+    expect(response.headers.get('location')).toBe('https://acme.pospay.test' + path)
   })
 
   it.each([

@@ -3,9 +3,9 @@ import { localUser, type Identity } from '@/lib/attendance/access'
 import { eligibleIds } from '@/lib/attendance/roster'
 import { checkStaffAllowedInBranch } from '@/lib/branches/staff'
 import { loadBranchScope, requireBranchAccess } from '@/lib/branches/scope'
-import { branches, serviceAppointments, serviceAppointmentEvents, tenants } from '@/lib/db/schema'
+import { branches, tenants } from '@/lib/db/schema'
 import type { TenantDb, TenantSessionContext } from '@/lib/db/tenant-context'
-import { isServiceBookingEnabledFor } from './enablement'
+import { bookingHistoryExists, isServiceBookingEnabledFor } from './enablement'
 import { requireFreshPermission } from '@/lib/auth/require-fresh-permission'
 
 export type BookingPermission = (tx: TenantDb, actor: Identity) => Promise<boolean>
@@ -37,15 +37,10 @@ export function createBookingAccess(hasPermission: BookingPermission = async () 
     const { active, hasService } = await isServiceBookingEnabledFor(tx, tenantId, branch.activityId)
     if (!active) return null
     if (!hasService && purpose !== 'move-destination') {
-      const [history] = await tx.select({ id: serviceAppointments.id }).from(serviceAppointments).where(and(
-        eq(serviceAppointments.tenantId, tenantId), eq(serviceAppointments.branchId, branchId),
-      )).limit(1)
-      if (!history) {
-        const [event] = await tx.select({ id: serviceAppointmentEvents.appointmentId }).from(serviceAppointmentEvents).where(and(
-          eq(serviceAppointmentEvents.tenantId, tenantId), eq(serviceAppointmentEvents.branchId, branchId),
-        )).limit(1)
-        if (!event) return null
-      }
+      const [history] = await tx.select({ id: branches.id }).from(branches)
+        .where(and(eq(branches.tenantId, tenantId), eq(branches.id, branchId), bookingHistoryExists(tx, tenantId, branchId)))
+        .limit(1)
+      if (!history) return null
     }
     return { actor, scope, canCreate: hasService }
   }

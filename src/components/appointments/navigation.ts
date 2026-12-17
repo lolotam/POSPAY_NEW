@@ -78,7 +78,7 @@ export function ServiceAppointmentNavigationEvents() {
 export function canRequestServiceAppointmentNavigation(
   company: CompanyContext | null, scope: MyScope | null, sellingEnabled: boolean, hasBookingPermission: boolean,
 ) {
-  return Boolean(company?.businessType === 'salon' && company.userId && scope && sellingEnabled && hasBookingPermission)
+  return Boolean(company?.userId && scope && sellingEnabled && hasBookingPermission)
 }
 
 export function useServiceAppointmentNavigation(
