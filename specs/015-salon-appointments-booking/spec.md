@@ -38,6 +38,7 @@ A receptionist selects an authorised branch and day, finds a customer and servic
 3. **Given** two successful previews, **When** two desks submit different keys for that employee at overlapping times, **Then** one saves and the other sees a translated conflict. Switching branch does not free the employee.
 4. **Given** two services of 30 and 20 minutes with buffers of ten and five, **When** booked together at 09:00 under Q2, **Then** show 09:50 finish and 10:05 release, with one reservation. Editing either catalogue entry later cannot shorten it.
 5. **Given** eligible salon, retail, restaurant, supermarket, auto-service and dealership activities, **When** an authorised user opens the new page, **Then** the same booking journey works in each. Legacy vehicle appointments remain separate for their existing audience.
+6. **Given** 60 rows for one branch day including released visits, **When** the first 50 load, **Then** mark the agenda incomplete and offer the remaining page. Never show the unexamined time as free.
 
 ---
 
@@ -55,7 +56,8 @@ A scheduler moves an appointment or cancels it with an explanation. The original
 2. **Given** a cancelled or `no_show` row, **When** its time is reused, **Then** accept it. Any attempt to restore a conflicting blocking status must fail even through a direct database write.
 3. **Given** concurrent move and cancel, **When** both use one version, **Then** at most one transition wins. A lost response retried with the original key creates no second event. Cancellation history retains the actor, time and reason.
 4. **Given** a branch transfer, **When** an old booking needs attention, **Then** retain the recorded branch and block the same person everywhere until reassigned, moved or released. New branch access alone never exposes the old customer.
-5. **Given** a scheduled 09:00–12:00 visit, **When** the customer checks in at 09:00:01, **Then** allow confirm then arrive in order. At 09:02 refuse a move or cancellation even for `needsResolution` under Q10a. Show the release time. The next slot starts at `blocked_until` without a status edit.
+5. **Given** an eligible performer and a scheduled 09:00–12:00 visit, **When** the customer checks in at 09:00:01, **Then** allow confirm then arrive in order. At 09:02 refuse a move or cancellation even for `needsResolution` under Q10a. Show the release time. The next slot starts at `blocked_until` without a status edit.
+6. **Given** a transferred or terminated performer and `needsResolution`, **When** a scheduled/confirmed visit is still in the future, **Then** an authorised scheduler may move it to an eligible performer or cancel with a reason. From start onward, show the release time and refuse moves and cancellation. Never confirm, register arrival, complete or prefill a sale against an ineligible performer. An authorised seller can use ordinary POS separately with the actual eligible performer. Keep the original interval and history intact.
 
 ---
 
@@ -72,6 +74,7 @@ A scheduler sees availability consistent with approved leave and the published r
 1. **Given** a 22:00–02:00 occurrence, **When** the buffer ends exactly at 02:00, **Then** accept. Refuse 02:01, a missing or cancelled shift and a shift in another branch.
 2. **Given** approved coverage of the working date, **When** booking the after-midnight tail, **Then** refuse. Pending leave alone does not block. A later approval colliding with a live reservation must leave both the pending request and balance intact.
 3. **Given** a protected run, **When** a scheduler attempts a change, **Then** apply the recorded Q7 outcome for the action and affected months. Booking never modifies payroll or attendance facts. Protected leave and roster changes still fail under their own rules.
+4. **Given** an otherwise deactivatable branch, **When** a blocking appointment has any time remaining, **Then** refuse deactivation with 409 even during cleanup. Once the last such booking moves out, is released or expires, allow the usual hierarchy checks to decide.
 
 ---
 
@@ -98,19 +101,19 @@ Only if Q9 includes journey check 13, an authorised seller opens a draft with th
 
 ### Functional Requirements
 
-- **FR-001**: Serve a distinct branch/day and staff view with tenant-aware links, scoped search and detail. Keep legacy list, detail, recurrence, conflict checks, work orders and automatic behaviour intact. Block legacy deep links for ineligible types.
-- **FR-002**: Apply one activity eligibility rule to navigation, pages and all APIs. Verify current actor, membership, effective permission, branch and every supplied ID in tenant context. Enforce both branches on moves. See Q4–Q5.
+- **FR-001**: Serve a distinct branch/day and staff view with tenant-aware links, scoped search, detail and explicit pagination until the day is complete. Keep legacy list, detail, recurrence, conflict checks, work orders and automatic behaviour intact. Block legacy deep links for ineligible types.
+- **FR-002**: Apply one activity eligibility rule to navigation, pages and all APIs. Refresh navigation on scope and catalogue changes without a company layout query. Verify current actor, membership, effective permission, branch and every supplied ID in tenant context. Enforce both branches on moves. See Q4–Q5.
 - **FR-003**: Require a customer, named eligible employee, branch, service selection, date and time. Read positive durations from active 4.2 items. Reject supplied totals, status, tenant, prices, shares, vehicle and work-order fields.
 - **FR-004**: Provide authorised per-service buffer editing and preview. Snapshot the duration and buffer at save. Display customer finish and employee release separately. Recheck preview inputs at commit. See Q2–Q3.
 - **FR-005**: Resolve local time to an unambiguous instant and compare half-open elapsed ranges across dates and branches. Retain the original zone and offset. See Q8.
 - **FR-006**: Enforce A1 in PostgreSQL on insert and every relevant update, including reactivation. Use tenant and staff equality, range overlap and partial `WHERE (status NOT IN ('cancelled','no_show'))`. Reject empty, null or shortened ranges. Translate the named conflict to 409.
 - **FR-007**: Check published occurrences and active approved leave across branches under the same locks as HR changes. Cover overnight and buffer time. Preserve 4.7 punches, 4.8 protections and 4.9 approval and payroll rules. See Q6–Q7.
-- **FR-008**: Support atomic rescheduling, reassignment, branch change and reasoned cancellation with optimistic versions, scoped history and safe retries. Never delete to free a slot. Keep ordered confirmation available through the live interval. Move and cancel only before start per Q10a.
-- **FR-009**: After a scope change revalidate both scheduler and performer. Preserve recorded branch and history. Expose only a generic unavailable result for an inaccessible conflict.
+- **FR-008**: Support atomic rescheduling, reassignment, branch change and reasoned cancellation with optimistic versions, scoped history and safe retries. Never delete to free a slot. Keep ordered confirmation available through the live interval for eligible performers only. Move and cancel only before start per Q10a.
+- **FR-009**: After a scope or employment change revalidate both scheduler and performer. Preserve recorded branch and history. Reject branch deactivation while any blocking interval remains live. Prevent new service attribution or draft conversion for an ineligible performer. Expose only a generic unavailable result for an inaccessible conflict.
 - **FR-010**: If Q9 includes check 13, prefill a scoped POS draft only after separate sales authorisation. Keep existing sales, 4.3 performer validation and commission calculation authoritative.
 - **FR-011**: Translate all labels, errors, confirmations and accessibility text in Arabic RTL and English LTR. Use Gregorian dates, Latin digits and tenant formats. Test 390/820/1024/1440 px with 44 × 44 px minimum targets, keyboard access and no page overflow.
 - **FR-012**: Enforce tenant isolation, least privilege, audited transitions and both permanent-deletion paths. Reject item deletion for buffers or lines and customer deletion or archival for any retained booking. No grants on existing or global tables. Enable and force RLS on every new table.
-- **FR-013**: Validate migration inputs before adding the constraint. Preserve all legacy data. Supply a read-only preflight, owner stop condition and clean schema generation.
+- **FR-013**: Validate migration inputs before adding the constraint. Preserve all legacy data. Supply a read-only preflight, owner stop condition and clean schema generation. Require exclusion index parity and extension registration across every PGlite journal replay.
 - **FR-014**: Prove database behaviour with two tenants and independent real PostgreSQL races including removal of the exclusion as a negative control.
 
 ### Key Entities

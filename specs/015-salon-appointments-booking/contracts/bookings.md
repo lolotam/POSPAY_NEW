@@ -6,7 +6,7 @@
 
 | Method and suffix | Request | Success |
 |---|---|---|
-| GET collection | `branchId, day`, optional `staffUserId, cursor, pageSize` | Scoped rows intersecting the branch day, current state and next cursor. Include released rows labelled as free. |
+| GET collection | `branchId, day`, optional `staffUserId, cursor, pageSize` | Scoped rows intersecting the branch day, current state and `nextCursor` (null at end). Limit to 50 in `starts_at,id` order. Include cancelled/no-show rows as released, never as proof of availability. |
 | GET `/options` | `branchId, kind` (customer, staff or service), optional search and page | Minimal authorised options. Services include duration and buffer. |
 | GET `/[id]` | ID, optional history cursor | Current row, version, ordered snapshots, resolution flag, permitted actions and scoped events. |
 | POST `/preview` | Create or move intent below, no key | Derived times, totals, zone, offset, availability and preview revision. Does not hold time. |
@@ -16,15 +16,25 @@
 | GET / PUT `/buffers/[itemId]` | Company catalogue access. PUT takes `expectedVersion, bufferMinutes` | Current default and revision on GET, revision receipt on PUT. |
 | GET `/[id]/pos-draft` (only if Q9 includes check 13) | `branchId, expectedVersion` | [Q9 draft](pos.md). |
 
-**Navigation data** — No branchless agenda query. In `src/app/c/[slug]/layout.tsx` compute `canOpenServiceAppointments` in authenticated tenant context by checking fresh booking authority and existence of an in-scope active branch/activity with an active service or scoped booking history. Send only that boolean through `CompanyContextProvider` into `NavScope` in `ModuleSidebar.tsx`, `Navbar.tsx` and `TenantShell.tsx`. Hide on missing, pending, failed or stale evidence. Refresh layout on company/scope, service availability or history changes. Recheck on page and API access.
+## Navigation
+
+`GET /api/my/service-appointments/navigation` is a separate F read with no query or branch input. Authenticate in tenant context, pass `scopeOf(session)` to the registered reader and compute fresh booking authority plus Q4 across authorised active branches and activities. Return only `{ canOpenServiceAppointments: boolean }`, private and no-store. Return false for an authenticated caller without the grant or qualifying service/history. Authentication or scope failures follow [HTTP rules](access.md#shared-http-rules). Never return counts or branch IDs. Reauthorise on every page and API access.
+
+Use `useServiceAppointmentNavigation` after `useMyScope` resolves. Key by tenant, user, scope mode and sorted branch IDs. Share only in-flight reads for the same key and generation. Clear immediately on identity, path or scope invalidation, disconnect, service catalogue, permission, branch or booking-history changes. Re-fetch after resolution, reconnect and focus. Invalidate on local item save/delete and remote change events, including first service and last retirement. Ignore superseded responses. Missing, loading, failed and stale evidence hides the link. No booking query in company layout.
+
+Pass the boolean through `NavScope` in ModuleSidebar, Navbar and TenantShell, independent of the HR hook. Respect module disablement, custom grants and denies in tab visibility, landing link and sidebar. Only the approved Q5 binding names the permission.
+
+## Booking intents
 
 Create intent contains `branchId, customerId, staffUserId, serviceItemIds[], scheduledDate, scheduledTime` and optional `offsetMinutes`. Move contains `appointmentId, expectedVersion, branchId, staffUserId, scheduledDate, scheduledTime` and optional offset. Match path ID. Reject empty lines, unknown fields, fractional minutes, impossible dates and arbitrary offsets. The server controls tenant, actor, status, duration, buffer, blocked end and branch eligibility. Only explicit actions can change state. No DELETE.
 
-Preview and detail expose `startsAt, serviceEndsAt, blockedUntil, durationMinutes, bufferMinutes, timeZone, offsetMinutes`. The preview revision binds authorised input, resolved instants, service snapshots and buffer revisions or frozen target version. Exclude occurrence identity and roster metadata. Recompute on save and independently recheck live coverage and leave after waits. An equivalent or wider qualifying replacement remains valid. A mismatch yields 409 `PREVIEW_CHANGED` and requests a fresh preview. A valid preview never overrides current eligibility or the exclusion.
+Preview and detail expose `startsAt, serviceEndsAt, blockedUntil, durationMinutes, bufferMinutes, timeZone, offsetMinutes`. The preview revision binds authorised input, resolved instants, effective destination branch zone, service snapshots and buffer revisions or frozen target version. Exclude occurrence identity and roster metadata. Recompute on save and independently recheck live coverage and leave after waits. An equivalent or wider qualifying replacement remains valid. A mismatch yields 409 `PREVIEW_CHANGED` and requests a fresh preview. A valid preview never overrides current eligibility or the exclusion.
 
 ## Transitions and conflict response
 
-Use [lifecycle rules](../data-model.md#evidence-and-lifecycle). New booking and move require a future start by database clock after waiting. Sample `clock_timestamp()` after waits. Confirm a scheduled visit while `now < blocked_until`, including at and after start. Arrival requires confirmed status and completion requires arrival. Move or cancel only when `now < starts_at` on the original scheduled/confirmed visit, including transfers. Require a trimmed cancellation reason. At release the interval ends regardless of state. Invalid state or stale expected version gives 409 `APPOINTMENT_CHANGED`. Update in place. Reassignment and branch change are a single move. Never cancel the old row first.
+Use [lifecycle rules](../data-model.md#evidence-and-lifecycle). New booking and move require a future start by database clock after waiting. Sample `clock_timestamp()` after waits. With a currently eligible performer, confirm a scheduled visit while `now < blocked_until`, including at and after start. Arrival requires confirmed status and completion requires arrival. Move or cancel only when `now < starts_at` on the original scheduled/confirmed visit, including transfers. Require a trimmed cancellation reason. At release the interval ends regardless of state. Invalid state or stale expected version gives 409 `APPOINTMENT_CHANGED`. Update in place. Reassignment and branch change are a single move. Never cancel the old row first.
+
+Recompute `needsResolution` from performer eligibility after waits. Refuse new confirm, arrive or complete actions for an ineligible performer with 409 `STAFF_UNAVAILABLE`. Suppress draft conversion as well. Before start only an authorised move to an eligible assignment or reasoned cancellation can resolve such a scheduled/confirmed booking. From the start there is no reassignment exception. Keep history, version and release unchanged. Ordinary POS remains independent.
 
 Return 409 `STAFF_UNAVAILABLE` for overlap or disallowed calendar. When the caller can read the conflicting reservation, a fresh scoped read may supply only its conflicting start and release for display. Otherwise show the requested interval only. Never parse or expose database detail. A hidden conflict and unavailable working time share the same public shape. Other database errors retain their own failure handling.
 
