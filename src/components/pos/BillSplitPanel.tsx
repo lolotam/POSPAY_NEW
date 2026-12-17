@@ -6,7 +6,6 @@ import { Dialog, DialogBackdrop, DialogContent, DialogTitle, DialogClose } from 
 import { useLocale, useTranslations } from 'next-intl'
 import { useRealtimeData } from '@/hooks/useRealtimeData'
 import { useErrorDisplay, type ErrorDescriptor } from '@/lib/errors/adapter'
-import { isErrorCode } from '@/lib/errors/catalogue'
 import { resolveErrorDescriptor } from '@/lib/errors/resolve'
 import { compareMoney, compareMoneyExact, parseMoneyInput, subMoney, sumMoney } from '@/lib/money'
 import { PendingAttemptDialog } from './PendingAttemptDialog'
@@ -120,7 +119,7 @@ export function BillSplitPanel({orderId,currency,orders=false,invoiceId}:{orderI
         const refusal=await res.json().catch(()=>({}))
         const descriptor=resolveErrorDescriptor(refusal)
         const reason=String(refusal?.code??refusal?.error??'')
-        if(descriptor&&isErrorCode(descriptor.code))setError(descriptor)
+        if(descriptor)setError(descriptor)
         else if(/loyalty|points/i.test(reason))setError('loyaltyError')
         else if(/limit|coverage|too_small|capacity/i.test(reason))setError('limit')
         else if(/approval|pending|review/i.test(reason))setError('review')

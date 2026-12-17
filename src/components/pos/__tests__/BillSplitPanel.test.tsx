@@ -2,7 +2,9 @@ import {renderWithIntl} from '@/test-utils/intl'
 import {fireEvent,screen,waitFor} from '@testing-library/react'
 import {checkoutStorageKey} from '@/lib/pos/checkout-intent'
 import arErrors from '../../../../messages/ar/errors.json'
+import arPos from '../../../../messages/ar/pos.json'
 import enErrors from '../../../../messages/en/errors.json'
+import enPos from '../../../../messages/en/pos.json'
 import {BillSplitPanel} from '../BillSplitPanel'
 jest.mock('@/hooks/useRealtimeData',()=>({useRealtimeData:jest.fn()}))
 it('defers the order read until requested',()=>{
@@ -20,8 +22,16 @@ const giftCardBill = {
   ],
 }
 
+const splitRefusals = [
+  { status: 422, code: 'SPLIT_GIFT_CARD' },
+  { status: 409, code: 'SPLIT_SERIAL_WAREHOUSE' },
+  { status: 500, code: null },
+] as const
+
 describe.each(['preview', 'confirm'] as const)('equal split %s refusal', (action) => {
-  it.each(['ar', 'en'] as const)('shows the catalogued gift-card message in %s', async (locale) => {
+  it.each(splitRefusals.flatMap(refusal =>
+    (['ar', 'en'] as const).map(locale => ({ ...refusal, locale })),
+  ))('shows the message for HTTP $status in $locale', async ({ status, code, locale }) => {
     const originalFetch = global.fetch
     const originalCss = global.CSS
     global.CSS = { ...originalCss, supports: () => false } as typeof CSS
@@ -29,7 +39,7 @@ describe.each(['preview', 'confirm'] as const)('equal split %s refusal', (action
       if (!options?.method) return { ok: true, json: async () => giftCardBill }
       const body = JSON.parse(String(options.body))
       return body.action === action
-        ? { ok: false, status: 422, json: async () => ({ code: 'SPLIT_GIFT_CARD' }) }
+        ? { ok: false, status, json: async () => code ? { code } : { error: 'Unexpected server error' } }
         : { ok: true, json: async () => ({ previewDigest: 'digest', parts: [] }) }
     })
     global.fetch = fetchMock as unknown as typeof fetch
@@ -39,7 +49,8 @@ describe.each(['preview', 'confirm'] as const)('equal split %s refusal', (action
       fireEvent.click(await screen.findByTestId('preview'))
       if (action === 'confirm') fireEvent.click(await screen.findByTestId('confirm'))
       const messages = locale === 'ar' ? arErrors : enErrors
-      expect(await screen.findByRole('alert')).toHaveTextContent(messages.codes.SPLIT_GIFT_CARD)
+      const posMessages = locale === 'ar' ? arPos : enPos
+      expect(await screen.findByRole('alert')).toHaveTextContent(code ? messages.codes[code] : posMessages.billSplit.failed)
       const [url, options] = fetchMock.mock.calls[action === 'preview' ? 1 : 2]
       expect(url).toBe(`/api/restaurant-orders/${giftCardBill.id}/split`)
       expect(JSON.parse(String(options?.body))).toMatchObject({ action, mode: 'equal', partCount: 2 })

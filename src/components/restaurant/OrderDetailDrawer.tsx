@@ -222,7 +222,7 @@ export function OrderDetailDrawer({
     refreshOnMount: false,
   })
 
-  async function refreshAfterOrderSave(response: Response, previous: Order) {
+  async function refreshAfterOrderSave(response: Response, previous: Order, submittedTip?: string) {
     const saved = await response.json().catch(() => null)
     if (saved?.id === previous.id && saved.status === previous.status && typeof saved.updatedAt === 'string'
       && lastVersion.current?.id === previous.id && lastVersion.current.updatedAt === previous.updatedAt) {
@@ -231,6 +231,9 @@ export function OrderDetailDrawer({
       setOrder(current => current?.id === previous.id && current.updatedAt === previous.updatedAt
         ? { ...current, updatedAt, tipAmount: typeof savedTipAmount === 'string' ? savedTipAmount : current.tipAmount }
         : current)
+      if (submittedTip !== undefined && typeof savedTipAmount === 'string') {
+        setTipAmount(current => current === submittedTip ? savedTipAmount : current)
+      }
     }
     void fetchOrder()
   }
@@ -342,7 +345,7 @@ export function OrderDetailDrawer({
       }
       if (!res.ok) throw new Error()
 
-      await refreshAfterOrderSave(res, order)
+      await refreshAfterOrderSave(res, order, tipAmount)
       toast.success(t('drawer.tipSaved'))
       onOrderUpdated?.()
     } catch {

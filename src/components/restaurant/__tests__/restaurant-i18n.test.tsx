@@ -506,14 +506,14 @@ it.each(['pending', 'resolved'] as const)('keeps the tip draft and saves with th
 
 it('closes with the version returned by the tip save before the bill refresh resolves', async () => {
   const user = userEvent.setup()
-  const savedOrder = { ...ORDER, updatedAt: '2026-12-05T10:01:00.000Z', tipAmount: '1.250' }
+  const savedOrder = { ...ORDER, updatedAt: '2026-12-05T10:01:00.000Z', tipAmount: '2.000' }
   const closedOrder = { ...savedOrder, updatedAt: '2026-12-05T10:02:00.000Z', status: 'closed' }
   let resolveRefresh!: (response: ReturnType<typeof jsonResponse>) => void
   const pendingRefresh = new Promise<ReturnType<typeof jsonResponse>>(resolve => { resolveRefresh = resolve })
 
   renderDrawer('en')
   const tip = await screen.findByRole('spinbutton')
-  fireEvent.change(tip, { target: { value: '1.250' } })
+  fireEvent.change(tip, { target: { value: '2' } })
   mockFetch
     .mockResolvedValueOnce(jsonResponse(savedOrder))
     .mockReturnValueOnce(pendingRefresh)
@@ -528,7 +528,7 @@ it('closes with the version returned by the tip save before the bill refresh res
     const writes = mockFetch.mock.calls.filter(([url, init]) =>
       url === '/api/restaurant-orders/order-1' && init?.method === 'PUT')
     expect(writes.map(([, init]) => JSON.parse(String(init.body)))).toEqual([
-      { tipAmount: '1.250', expectedUpdatedAt: ORDER.updatedAt },
+      { tipAmount: '2', expectedUpdatedAt: ORDER.updatedAt },
       { status: 'closed', expectedUpdatedAt: savedOrder.updatedAt },
     ])
   } finally {
