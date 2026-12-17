@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
 import { branches, workOrders, workOrderParts, appointments, insuranceEstimateItems, insuranceEstimates, stockMovements, vehicleInspections, sales, payments, customers, vehicles, customerCreditTransactions, warehouseStock, warehouses, workOrderAssignmentHistory, users, heldSales, stockTransfers, stockTransferItems, files, workOrderServices } from '@/lib/db/schema'
-import { eq, and, sql, inArray, or } from 'drizzle-orm'
+import { eq, and, sql, inArray, or, type SQL } from 'drizzle-orm'
 import { requirePermission } from '@/lib/auth/roles'
 import { deleteWorkOrderInspectionFiles } from '@/lib/utils/file-cleanup'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -20,7 +20,7 @@ import type { TenantDb } from '@/lib/db/tenant-context'
 import { branchOfWarehouse, currentBranchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { assertRowFoundInScope, assertRowInScope, requireBranchAccess, requireCompanyScreen, scopeOf, visibleRow, warehouseBranchFilter } from '@/lib/branches/scope'
+import { assertRowFoundInScope, assertRowInScope, branchFilter, requireBranchAccess, requireCompanyScreen, scopeOf, visibleRow, warehouseBranchFilter } from '@/lib/branches/scope'
 import {
   lockInvoicePaymentSet,
   resolveWorkOrderCancellationTarget,
@@ -428,6 +428,82 @@ export async function PUT(
         // its first read.
         supplied.push({ kind: 'sale', id: currentWorkOrder.saleId, lock: 'update' })
       }
+
+      // WO-CANCEL-TWO-CUSTOMERS: the cancellation of an invoiced work order
+      // locks TWO customers: the one the body supplies and the one of the
+      // invoice it voids. They used to be locked one after the other (the body
+      // customer here, the customer of the invoice later, in prepareSaleVoid),
+      // so two cancellations whose invoices belong to the crossed customers
+      // waited on each other and PostgreSQL answered one of them with 40P01.
+      //
+      // The customer of the invoice is read here WITHOUT a lock — the row of
+      // the work order is already locked FOR UPDATE above, so no second
+      // cancellation of THIS order can be between its own two reads — and is
+      // added to the SAME reference list: loadSimpleKinds locks every customer
+      // of one request in ONE statement, ordered by id, and locks the sale of
+      // the request BEFORE its customers
+      // (src/lib/validation/tenant-references.ts).
+      //
+      // Review round 1 (P3): the candidate set is the candidate set of
+      // resolveWorkOrderCancellationTarget (src/lib/commissions/cancellation.ts):
+      // the stored link when it is populated, with the identity that resolver
+      // verifies (this work order, this branch, not a return), or, without a
+      // stored link, the originals of this work order, voided ones included.
+      // More than one candidate is ambiguous and nothing extra is locked.
+      //
+      // Review round 1 (P1): without a stored link the invoice is named here
+      // as well, so that it is locked BEFORE the customers, like every writer
+      // of an invoice does.
+      //
+      // Review round 1 (P2): the LEFT JOIN keeps the refusals of the route as
+      // they are. A customer row this request cannot see is not named as a
+      // reference, so it never turns into a new 400, and the guard below
+      // refuses an invoice whose customer is not the one that was locked.
+      let preReadInvoiceFound = false
+      let preReadSaleCustomerId: string | null = null
+      if (status === 'cancelled' && currentWorkOrder.status === 'invoiced') {
+        const preReadFilters: Array<SQL | undefined> = [
+          eq(sales.tenantId, session.user.tenantId),
+          eq(sales.workOrderId, id),
+          eq(sales.isReturn, false),
+          branchFilter(scopeOf(session), sales.branchId),
+        ]
+        if (currentWorkOrder.saleId) {
+          preReadFilters.push(eq(sales.id, currentWorkOrder.saleId), eq(sales.branchId, currentWorkOrder.branchId))
+        }
+        const preReadRows = await tx
+          .select({
+            id: sales.id,
+            customerId: sales.customerId,
+            branchId: sales.branchId,
+            customerRowId: customers.id,
+          })
+          .from(sales)
+          .leftJoin(customers, and(eq(customers.id, sales.customerId), eq(customers.tenantId, sales.tenantId)))
+          .where(and(...preReadFilters))
+          .limit(2)
+        const preReadInvoice = preReadRows.length === 1 && preReadRows[0].branchId === currentWorkOrder.branchId
+          ? preReadRows[0]
+          : null
+        // Review round 2 (P2): without a stored link the invoice is named even
+        // when its branch is not the branch of the work order, so it is locked
+        // BEFORE the customers in that case too. The row passed the tenant
+        // filter and branchFilter(scope) above, so naming it cannot add a
+        // refusal of the validator, and resolveWorkOrderCancellationTarget
+        // still refuses it with WORK_ORDER_LINK_INVALID. The customer
+        // reference and the CONFLICT guard stay tied to the invoice of the
+        // branch of the work order, as they are now.
+        if (!currentWorkOrder.saleId && preReadRows.length === 1) {
+          supplied.push({ kind: 'sale', id: preReadRows[0].id, lock: 'update' })
+        }
+        if (preReadInvoice) {
+          preReadInvoiceFound = true
+          preReadSaleCustomerId = preReadInvoice.customerId
+          if (preReadInvoice.customerId && preReadInvoice.customerRowId) {
+            supplied.push({ kind: 'customer', id: preReadInvoice.customerId, lock: 'update' })
+          }
+        }
+      }
       await assertReferencesAvailable(tx as unknown as TenantDb, session, supplied)
 
       // Optimistic locking - check if record was modified since client fetched it
@@ -515,6 +591,19 @@ export async function PUT(
         // Station 4.5: a return can share the work order ID. Resolve the original
         // from the locked work order before checking for active returns.
         sale = await resolveWorkOrderCancellationTarget(tx, currentWorkOrder, scopeOf(session))
+        // WO-CANCEL-TWO-CUSTOMERS, review round 1 (P2): the customer of the
+        // invoice was locked together with the customer of the body, from a
+        // read that was not locked. The invoice itself is locked FOR UPDATE
+        // now, so its customer cannot change any more: an invoice this
+        // transaction did not read, or a customer that is not the one it
+        // locked (a customer that appeared on an invoice that had none), is a
+        // concurrent change, and the request is refused with the conflict
+        // answer of the route (409) instead of locking a row that was never
+        // ordered. A void invoice locks no customer at all, so it is not a
+        // conflict.
+        if (sale.status !== 'void' && (!preReadInvoiceFound || sale.customerId !== preReadSaleCustomerId)) {
+          throw new Error('CONFLICT')
+        }
         if (sale.status !== 'void') {
           // R1-09: the money tables carry a restrictive branch policy, so a
           // payment of another branch disappears from the set the cancellation
