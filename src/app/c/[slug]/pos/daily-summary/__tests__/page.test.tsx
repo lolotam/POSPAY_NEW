@@ -312,17 +312,31 @@ describe('DailySummaryPage breadcrumb and currency', () => {
     expect(screen.queryByText(/د\.ك/)).toBeNull()
   })
 
-  it.each(['1.250', '0.000'])('shows net delivery fees of %s', async (deliveryFees) => {
+  it.each([
+    { locale: 'en', deliveryFees: '1.250', label: 'Net delivery fees' },
+    { locale: 'en', deliveryFees: '0.000', label: 'Net delivery fees' },
+    { locale: 'en', deliveryFees: '-0.750', label: 'Net delivery fees' },
+    { locale: 'ar', deliveryFees: '-0.750', label: 'صافي رسوم التوصيل' },
+  ] as const)('shows net delivery fees of $deliveryFees in $locale', async ({ locale, deliveryFees, label }) => {
     fetchMock.mockImplementation(async () => ({
       ok: true, status: 200,
       json: async () => ({ ...SUMMARY, summary: { ...SUMMARY.summary, deliveryFees } }),
     }) as Response)
     renderWithIntl(
       <CompanyContextProvider value={KWD_COMPANY}><DailySummaryPage /></CompanyContextProvider>,
+      { locale },
+    )
+    const feeRow = await screen.findByText(label)
+    expect(feeRow.querySelector('bdi')).toHaveTextContent(`KWD ${deliveryFees}`)
+  })
+
+  it('omits the delivery fee row when the summary has no deliveryFees field', async () => {
+    renderWithIntl(
+      <CompanyContextProvider value={KWD_COMPANY}><DailySummaryPage /></CompanyContextProvider>,
       { locale: 'en' },
     )
-    const label = await screen.findByText('Net delivery fees')
-    expect(label).toHaveTextContent(`KWD ${deliveryFees}`)
+    await screen.findAllByText('KWD 12.500')
+    expect(screen.queryByText('Net delivery fees')).not.toBeInTheDocument()
   })
 
   it('formats SAR at two decimal places', async () => {

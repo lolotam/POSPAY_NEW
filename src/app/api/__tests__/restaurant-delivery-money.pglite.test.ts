@@ -1,6 +1,7 @@
 /** @jest-environment node */
 import { NextRequest } from 'next/server'
 import { bill, drawer, f, pay, pg, request, unchanged } from '@/lib/db/test-support/kitchen-settlement'
+import { authWithCompany } from '@/lib/auth'
 import { ledger } from '@/lib/db/test-support/offline-ledger'
 import { errorContractHeaders } from '@/lib/errors/contract'
 import { capturePrintContext, createPrintFormatting } from '@/lib/print/print-context'
@@ -264,11 +265,14 @@ it('nets the delivery fee only on the final return and skips the cancelled closi
   expect(legacy.status).toBe(200)
   const { id: legacyId } = await legacy.json()
   const body = await deliveryBill()
+  const cashBeforeSale = await expectedCash()
   const paid = await pay(body)
   expect(paid.status).toBe(200)
   const { id } = await paid.json()
+  expect(await expectedCash()).toBe(cashBeforeSale + 3.250)
   const partial = await returnDeliveryUnit(body, id)
   const final = await returnDeliveryUnit(body, id)
+  expect(await expectedCash()).toBe(cashBeforeSale)
   const openingId = f.openings[0].id
   const date = new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 10)
   await pg.query('update sales set created_at=$1 where id=$2', [date + ' 11:00:00', legacyId])
@@ -297,10 +301,72 @@ it('nets the delivery fee only on the final return and skips the cancelled closi
   expect(partialSummary.status).toBe(200)
   expect((await partialSummary.json()).summary.deliveryFees).toBe('0.750')
 
-  await pg.query('update sales set created_at=$1 where id=$2', [date + ' 11:30:00', final])
-  const cashBeforeSummary = await expectedCash()
-  const finalSummary = await daily()
-  expect(finalSummary.status).toBe(200)
-  expect((await finalSummary.json()).summary.deliveryFees).toBe('0.000')
-  expect(await expectedCash()).toBe(cashBeforeSummary)
+  // Both returns have the same timestamp. Only the final one refunds the fee.
+  await pg.query('update sales set created_at=$1 where id=$2', [date + ' 11:15:00', final])
+  const tiedSummary = await daily()
+  expect(tiedSummary.status).toBe(200)
+  expect((await tiedSummary.json()).summary.deliveryFees).toBe('0.000')
+
+  // Simulate a clock step back: the final return appears before the partial
+  // return, whose timestamp is now after the closing cutoff.
+  await pg.query('update sales set created_at=$1 where id=$2', [date + ' 12:10:00', partial])
+  const clockStepSummary = await daily()
+  expect(clockStepSummary.status).toBe(200)
+  expect((await clockStepSummary.json()).summary.deliveryFees).toBe('0.000')
+})
+
+it('reports a cross-branch fee refund on the return shift day and isolates tenants', async () => {
+  const day1 = '2026-01-10'
+  const day2 = '2026-01-11'
+  const body = await deliveryBill()
+  const paid = await pay(body)
+  expect(paid.status).toBe(200)
+  const { id } = await paid.json()
+  const partial = await returnDeliveryUnit(body, id)
+  const returnOpening = f.openings[2]
+  const foreignOpening = f.openings[3]
+  const final = await returnDeliveryUnit({
+    ...body, warehouseId: f.a2.warehouseId, posOpeningEntryId: returnOpening.id,
+  }, id)
+  await pg.query('update sales set created_at=$1 where id in ($2, $3)', [day1 + ' 11:00:00', id, partial])
+  await pg.query('update sales set created_at=$1 where id=$2', [day2 + ' 11:00:00', final])
+  await pg.query(`insert into pos_closing_entries
+    (tenant_id, entry_number, opening_entry_id, pos_profile_id, user_id, branch_id, opening_time, closing_time, status)
+    select opening.tenant_id, closing.entry_number, opening.id, opening.pos_profile_id, opening.user_id,
+      opening.branch_id, closing.day + time '08:00:00', closing.day + time '12:00:00', 'submitted'
+    from pos_opening_entries opening join (values
+      ($1::uuid, $4::date, 'FEE-SALE-CLOSE'),
+      ($2::uuid, $5::date, 'FEE-RETURN-CLOSE'),
+      ($3::uuid, $5::date, 'FOREIGN-FEE-CLOSE')
+    ) as closing(opening_id, day, entry_number) on closing.opening_id=opening.id`,
+  [body.posOpeningEntryId, returnOpening.id, foreignOpening.id, day1, day2])
+  await pg.query(`insert into sales
+    (tenant_id, branch_id, warehouse_id, pos_opening_entry_id, invoice_no, subtotal, total, delivery_fee_charged, created_at)
+    values ($1, $2, $3, $4, 'INV-FOREIGN-FEE', 1.250, 5.500, 4.250, $5)`,
+  [f.b.tenantId, f.b1.branchId, f.b1.warehouseId, foreignOpening.id, day2 + ' 11:00:00'])
+
+  const daily = async (date: string) => {
+    const response = await getDailySummary(new NextRequest(`http://localhost/api/pos-daily-summary?date=${date}`))
+    expect(response.status).toBe(200)
+    return response.json()
+  }
+  expect(await daily(day1)).toMatchObject({ totalShifts: 1, summary: { deliveryFees: '0.750' } })
+  const day2Summary = { summary: { deliveryFees: '-0.750' }, shifts: [{ entryNumber: 'FEE-RETURN-CLOSE' }] }
+  expect(await daily(day2)).toMatchObject(day2Summary)
+
+  const auth = authWithCompany as jest.Mock
+  const scopedSession = { user: { id: f.otherBranch, tenantId: f.a.tenantId,
+    tenantSlug: 'kitchen-a', role: 'manager', mode: 'scoped', isOwner: false, businessType: 'restaurant' } }
+  auth.mockResolvedValueOnce(scopedSession)
+  const scopedDay1 = await daily(day1)
+  expect(scopedDay1.totalShifts).toBe(0)
+  expect(scopedDay1.summary.deliveryFees).toBeUndefined()
+  auth.mockResolvedValueOnce(scopedSession)
+  expect(await daily(day2)).toMatchObject(day2Summary)
+
+  auth.mockResolvedValueOnce({ user: { id: f.foreign, tenantId: f.b.tenantId,
+    tenantSlug: 'kitchen-b', role: 'owner', mode: 'company', isOwner: true, businessType: 'restaurant' } })
+  expect(await daily(day2)).toMatchObject({
+    summary: { deliveryFees: '4.250' }, shifts: [{ entryNumber: 'FOREIGN-FEE-CLOSE' }],
+  })
 })

@@ -210,7 +210,9 @@ export async function GET(request: NextRequest) {
       const earlierReturn = alias(sales, 'fee_return_history')
       const returnLine = alias(saleItems, 'fee_return_line')
       // The sales route refunds the fee when the return completes every original line.
-      // Use the saved line links and quantities through this return's timestamp.
+      // Use the saved line links and quantities through this return's invoice number.
+      // The tenant-wide RTN counter tracks posting order even if the clock moves back.
+      // Compare length first so the counter still sorts after it outgrows its padding.
       const returnedQuantity = db.select({ total: sql`sum(abs(${returnLine.quantity}))` })
         .from(returnLine).innerJoin(earlierReturn, and(
           eq(earlierReturn.id, returnLine.saleId),
@@ -221,7 +223,8 @@ export async function GET(request: NextRequest) {
           eq(earlierReturn.returnAgainst, originalSale.id),
           eq(earlierReturn.isReturn, true),
           ne(earlierReturn.status, 'void'),
-          lte(earlierReturn.createdAt, sales.createdAt),
+          sql`(length(${earlierReturn.invoiceNo}), ${earlierReturn.invoiceNo}, ${earlierReturn.id})
+            <= (length(${sales.invoiceNo}), ${sales.invoiceNo}, ${sales.id})`,
         ))
       const unreturnedLines = db.select({ id: saleItems.id }).from(saleItems).where(and(
         eq(saleItems.tenantId, originalSale.tenantId),
