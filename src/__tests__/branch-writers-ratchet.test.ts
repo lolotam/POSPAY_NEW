@@ -964,9 +964,6 @@ describe('branch scope ratchet (station 1.9, spec K6 and K7)', () => {
     // customer's total. It writes no rows, returns only the sum, and restores
     // the original scope on success or failure.
     expect(callers.sort()).toEqual([
-      // Read-only fee calculation for authorized closings. The original sale
-      // and earlier returns can live in other branches. Only the net fee is reported.
-      'src/app/api/pos-daily-summary/route.ts',
       'src/app/api/restaurant-orders/[id]/route.ts',
       'src/app/api/sales/[id]/payment-link/route.ts',
       'src/app/api/sales/[id]/payments/route.ts',

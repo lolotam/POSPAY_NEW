@@ -260,6 +260,20 @@ it.each([
     .toEqual(feeIncluded ? [{ account_id: deliveryRevenue, debit: '0.750', credit: '0.000' }] : [])
 })
 
+it('records the refunded delivery fee only on the final return', async () => {
+  const body = await deliveryBill()
+  const paid = await pay(body)
+  expect(paid.status).toBe(200)
+  const { id } = await paid.json()
+  const partial = await returnDeliveryUnit(body, id)
+  const final = await returnDeliveryUnit(body, id)
+
+  const savedFee = async (returnId: string) =>
+    (await pg.query('select delivery_fee_charged from sales where id=$1 and is_return', [returnId])).rows
+  expect(await savedFee(partial)).toEqual([{ delivery_fee_charged: null }])
+  expect(await savedFee(final)).toEqual([{ delivery_fee_charged: '0.750' }])
+})
+
 it('nets the delivery fee only on the final return and skips the cancelled closing', async () => {
   const legacy = await payDeliveryBill(await deliveryBill(), false)
   expect(legacy.status).toBe(200)
@@ -361,6 +375,8 @@ it('reports a cross-branch fee refund on the return shift day and isolates tenan
   const scopedDay1 = await daily(day1)
   expect(scopedDay1.totalShifts).toBe(0)
   expect(scopedDay1.summary.deliveryFees).toBeUndefined()
+  // The return shift reports its saved refund even if the original fee is unavailable.
+  await pg.query('update sales set delivery_fee_charged=null where id=$1', [id])
   auth.mockResolvedValueOnce(scopedSession)
   expect(await daily(day2)).toMatchObject(day2Summary)
 

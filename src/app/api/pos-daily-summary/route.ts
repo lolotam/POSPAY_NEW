@@ -5,11 +5,10 @@ import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { resolveBranchFilter } from '@/lib/branches'
-import { posClosingEntries, posClosingReconciliation, saleItems, sales } from '@/lib/db/schema'
-import { and, eq, gt, gte, inArray, lt, lte, ne, notExists, or, sql } from 'drizzle-orm'
-import { alias } from 'drizzle-orm/pg-core'
+import { posClosingEntries, posClosingReconciliation, sales } from '@/lib/db/schema'
+import { and, eq, gt, gte, inArray, lt, lte, ne } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
-import { scopeOf, withScopeElevated, type ScopeElevationClient } from '@/lib/branches/scope'
+import { scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { validateSearchParams } from '@/lib/validation/helpers'
 import { posDailySummarySchema } from '@/lib/validation/schemas/pos'
@@ -206,44 +205,13 @@ export async function GET(request: NextRequest) {
         currency
       )
 
-      const originalSale = alias(sales, 'fee_original_sale')
-      const earlierReturn = alias(sales, 'fee_return_history')
-      const returnLine = alias(saleItems, 'fee_return_line')
-      // The sales route refunds the fee when the return completes every original line.
-      // Use the saved line links and quantities through this return's invoice number.
-      // The tenant-wide RTN counter tracks posting order even if the clock moves back.
-      // Compare length first so the counter still sorts after it outgrows its padding.
-      const returnedQuantity = db.select({ total: sql`sum(abs(${returnLine.quantity}))` })
-        .from(returnLine).innerJoin(earlierReturn, and(
-          eq(earlierReturn.id, returnLine.saleId),
-          eq(earlierReturn.tenantId, returnLine.tenantId),
-        )).where(and(
-          eq(returnLine.tenantId, saleItems.tenantId),
-          eq(returnLine.originalSaleItemId, saleItems.id),
-          eq(earlierReturn.returnAgainst, originalSale.id),
-          eq(earlierReturn.isReturn, true),
-          ne(earlierReturn.status, 'void'),
-          sql`(length(${earlierReturn.invoiceNo}), ${earlierReturn.invoiceNo}, ${earlierReturn.id})
-            <= (length(${sales.invoiceNo}), ${sales.invoiceNo}, ${sales.id})`,
-        ))
-      const unreturnedLines = db.select({ id: saleItems.id }).from(saleItems).where(and(
-        eq(saleItems.tenantId, originalSale.tenantId),
-        eq(saleItems.saleId, originalSale.id),
-        sql`abs(${saleItems.quantity}) > coalesce((${returnedQuantity}), 0)`,
-      ))
-
-      // The authorized closings bound the activity being reported. Its original sale
-      // and prior returns can belong to other branches in the same tenant.
-      const deliveryActivity = closingEntries.length ? await withScopeElevated(db as unknown as ScopeElevationClient, () => db.selectDistinct({
+      // The authorized closings bound the activity. Each sale or return stores its
+      // own fee, and a sale is counted once if multiple closings match its opening.
+      const deliveryActivity = closingEntries.length ? await db.selectDistinct({
         id: sales.id,
         isReturn: sales.isReturn,
-        deliveryFeeCharged: sql<string | null>`coalesce(${originalSale.deliveryFeeCharged}, ${sales.deliveryFeeCharged})`,
-      }).from(sales).leftJoin(originalSale, and(
-        eq(sales.isReturn, true),
-        eq(sales.tenantId, originalSale.tenantId),
-        eq(sales.originalBranchId, originalSale.branchId),
-        eq(sales.returnAgainst, originalSale.id),
-      )).innerJoin(posClosingEntries, and(
+        deliveryFeeCharged: sales.deliveryFeeCharged,
+      }).from(sales).innerJoin(posClosingEntries, and(
         eq(sales.tenantId, posClosingEntries.tenantId),
         eq(sales.branchId, posClosingEntries.branchId),
         eq(sales.posOpeningEntryId, posClosingEntries.openingEntryId),
@@ -253,11 +221,8 @@ export async function GET(request: NextRequest) {
         inArray(posClosingEntries.id, closingEntries.map(entry => entry.id)),
         ne(posClosingEntries.status, 'cancelled'),
         ne(sales.status, 'void'),
-        or(
-          and(eq(sales.isReturn, false), gt(sales.deliveryFeeCharged, '0')),
-          and(eq(sales.isReturn, true), gt(originalSale.deliveryFeeCharged, '0'), notExists(unreturnedLines)),
-        ),
-      ))) : []
+        gt(sales.deliveryFeeCharged, '0'),
+      )) : []
       const deliveryFees = sumMoney(
         deliveryActivity.map(activity => {
           const fee = includedDeliveryFee(activity)
