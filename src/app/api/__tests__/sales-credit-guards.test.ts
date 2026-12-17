@@ -6,6 +6,7 @@ import { withTenant } from '@/lib/db'
 import { COMPANY_SCOPE, setRequestScope } from '@/lib/branches/scope'
 import {
   sales,
+  saleItems,
   customers,
   customerCreditTransactions,
   payments,
@@ -455,6 +456,11 @@ describe('Sales and payment store-credit guards', () => {
           if (table === sales) {
             return {
               returning: jest.fn().mockResolvedValue([{ id: saleId, invoiceNo: 'INV-000001' }]),
+            }
+          }
+          if (table === saleItems) {
+            return {
+              returning: jest.fn().mockResolvedValue([{ id: crypto.randomUUID() }]),
             }
           }
           // B9: the tenders of the sale are written as payment rows, and the
