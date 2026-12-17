@@ -431,6 +431,17 @@ describe('Staff password reset & forgot-password linked account guard (PGlite)',
         origin: 'https://acme.pospay.test',
         cookieName: '__Host-pospay_reset_token',
       },
+      {
+        scenario: 'Railway dev host binds the tenant through the page slug',
+        userId: STAFF_USER_ID,
+        email: STAFF_EMAIL,
+        newPassword: 'NewPassword123',
+        expectedStatus: 200,
+        expectChanged: true,
+        useCookie: true,
+        origin: 'https://pospay-dev.up.railway.app',
+        cookieName: '__Host-pospay_reset_token',
+      },
     ])(
       '$scenario',
       async ({ userId, email, newPassword, expectedStatus, expectChanged, useCookie, origin, cookieName }) => {
@@ -445,7 +456,7 @@ describe('Staff password reset & forgot-password linked account guard (PGlite)',
             'x-forwarded-for': '127.0.0.1',
             ...(useCookie && { cookie: cookieName + '=' + token }),
           },
-          body: JSON.stringify({ ...(useCookie ? {} : { token }), ...(origin.startsWith('http:') && { tenantSlug: TENANT_SLUG }), newPassword }),
+          body: JSON.stringify({ ...(useCookie ? {} : { token }), ...((origin.startsWith('http:') || origin.endsWith('.up.railway.app')) && { tenantSlug: TENANT_SLUG }), newPassword }),
         })
 
         const env = jest.replaceProperty(process, 'env', { ...process.env, NEXT_PUBLIC_BASE_DOMAIN: 'pospay.test' })
@@ -494,6 +505,7 @@ describe('Staff password reset & forgot-password linked account guard (PGlite)',
       ['missing tenant on localhost', 'http://localhost', 'pospay_reset_token', undefined],
       ['another public tenant host', 'https://evil.pospay.test', '__Host-pospay_reset_token', TENANT_SLUG],
       ['plain cookie on the public tenant host', 'https://acme.pospay.test', 'pospay_reset_token', TENANT_SLUG],
+      ['wrong tenant on a Railway dev host', 'https://pospay-dev.up.railway.app', '__Host-pospay_reset_token', 'different-company'],
     ])('rejects %s and clears only the context cookie', async (_label, origin, cookieName, tenantSlug) => {
       const token = await signStaffResetToken(STAFF_USER_ID, STAFF_EMAIL)
       const request = new NextRequest(origin + '/api/auth/staff-reset-password', {

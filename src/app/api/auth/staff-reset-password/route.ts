@@ -75,7 +75,10 @@ export async function POST(request: NextRequest) {
     const baseDomain = context.local ? 'localhost' : (process.env.NEXT_PUBLIC_BASE_DOMAIN || DEFAULT_BASE_DOMAIN).toLowerCase()
     const hostSlug = tenantSubdomain(new URL(context.origin).host, baseDomain)
     const bodySlug = parsed.data.tenantSlug
-    const expectedSlug = context.local && !hostSlug ? bodySlug : hostSlug
+    // Hosts that serve tenants under /c/<slug> (local dev, Railway dev) carry no
+    // tenant subdomain; there the signed slug must match the page's slug.
+    const pathScopedHost = context.local || new URL(context.origin).hostname.endsWith('.up.railway.app')
+    const expectedSlug = pathScopedHost && !hostSlug ? bodySlug : hostSlug
     if (expectedSlug !== payload.tenantSlug || (bodySlug !== undefined && bodySlug !== payload.tenantSlug)) {
       return invalidResetTokenResponse(request, context)
     }
