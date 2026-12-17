@@ -11,6 +11,7 @@ import { type Bill, type BillLine, refuse, releaseTable } from './restaurant-bil
 import type {Restored} from '@/lib/sales/split-return'
 import { resolveSaleStockLocation } from '@/lib/sales/sale-finalisation'
 import { loadSaleStockReservations } from '@/lib/sales/stock-reservations'
+import { errorResponse } from '@/lib/errors/response'
 
 function stockInBranch(db:TenantDb,tenantId:string,branchId:string,warehouseId:string){
   return and(eq(warehouseStock.tenantId,tenantId),eq(warehouseStock.warehouseId,warehouseId),
@@ -166,8 +167,17 @@ function serialStockAvailable(stock: typeof warehouseStock.$inferSelect, otherHo
   return reserved >= owned && Number(stock.currentStock) - otherHolds >= reserved
 }
 
-// A sale without serial IDs can consume warehouse stock without changing serial status.
-export async function partReservationsAvailable(db: TenantDb, order: Bill, partId: string, shiftId?: string) {
+const reservationMessages = {
+  SPLIT_SERIAL_UNAVAILABLE: 'A serial-numbered unit reserved for this part is no longer available.',
+  SPLIT_SERIAL_WAREHOUSE: 'Settle this bill part from the warehouse holding its reserved serial-numbered units.',
+}
+
+export function partReservationError(request: Request, code: keyof typeof reservationMessages) {
+  return errorResponse(request, { code, error: reservationMessages[code] }, { status: 409, issue: { code } })
+}
+
+export async function partReservationIssue(db: TenantDb, order: Bill, partId: string,
+  location: { warehouseId: string } | { shiftId?: string }) {
   const { tenantId, branchId } = order
   const lines = restaurantBillPartLines
   const sources = restaurantOrderItems
@@ -186,6 +196,10 @@ export async function partReservationsAvailable(db: TenantDb, order: Bill, partI
       eq(lines.orderId, order.id), eq(lines.partId, partId)))
     .orderBy(sources.itemId, sources.id)
 
+  const checkoutWarehouse = 'warehouseId' in location
+  if (!records.some(r => r.movement || (r.serial && r.stock))) return null
+  const saleWarehouseId = checkoutWarehouse ? location.warehouseId :
+    (await resolveSaleStockLocation({ tx: db, tenantId, branchId, shiftId: location.shiftId }))?.warehouseId
   for (const sourceId of new Set(records.map(r => r.sourceId))) {
     const group = records.filter(r => r.sourceId === sourceId)
     const { itemId, quantity, serial, stock: tracked } = group[0]
@@ -193,24 +207,29 @@ export async function partReservationsAvailable(db: TenantDb, order: Bill, partI
     if (!history.length && (!serial || !tracked)) continue
     const owned = outstandingSerials(history)
     if (history.length && !owned.length) continue
-    const warehouseId = history.length ? history[0].warehouseId :
-      (await resolveSaleStockLocation({ tx: db, tenantId, branchId, shiftId }))?.warehouseId
-    if (!itemId || !warehouseId) return false
+    if (history.some(r => owned.includes(r.serialNumberId) && r.warehouseId !== saleWarehouseId)) {
+      return 'SPLIT_SERIAL_WAREHOUSE'
+    }
+    // Checkout checks stock later using its resolved warehouse.
+    if (checkoutWarehouse) continue
+    const warehouseId = saleWarehouseId
+    if (!itemId || !warehouseId) return 'SPLIT_SERIAL_UNAVAILABLE'
     const [product] = await db.select({ stock: items.trackStock, serial: items.trackSerialNumbers })
       .from(items).innerJoin(warehouses, and(eq(warehouses.tenantId, tenantId),
         eq(warehouses.branchId, branchId), eq(warehouses.id, warehouseId)))
       .where(and(eq(items.tenantId, tenantId), eq(items.id, itemId))).for('update', { of: items })
-    if (!product?.serial) return false
+    if (!product?.serial) return 'SPLIT_SERIAL_UNAVAILABLE'
     if (product.stock) {
+      // A sale without serial IDs can consume warehouse stock without changing serial status.
       const [stock] = await db.select().from(warehouseStock).where(and(eq(warehouseStock.tenantId, tenantId),
         eq(warehouseStock.itemId, itemId), eq(warehouseStock.warehouseId, warehouseId))).for('update')
-      if (!stock) return false
+      if (!stock) return 'SPLIT_SERIAL_UNAVAILABLE'
       const { snapshot } = await loadSaleStockReservations(db, { tenantId, warehouseId })
-      if (!serialStockAvailable(stock, snapshot.get(itemId) ?? 0, owned.length, quantity)) return false
+      if (!serialStockAvailable(stock, snapshot.get(itemId) ?? 0, owned.length, quantity)) return 'SPLIT_SERIAL_UNAVAILABLE'
     }
-    if (owned.length && (await lockSerials(db, tenantId, itemId, warehouseId, owned)).length !== owned.length) return false
+    if (owned.length && (await lockSerials(db, tenantId, itemId, warehouseId, owned)).length !== owned.length) return 'SPLIT_SERIAL_UNAVAILABLE'
   }
-  return true
+  return null
 }
 
 // Movements identify the owner even after an unpaid part is replaced. Only

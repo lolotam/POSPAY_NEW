@@ -1,5 +1,7 @@
 /** @jest-environment node */
 import { freshSplitScenario } from '@/lib/db/test-support/split-scenario'
+import { items, itemSerialNumbers, posOpeningBalances, posOpeningEntries, posProfilePaymentMethods,
+  posProfiles, posProfileUsers, warehouses, warehouseStock } from '@/lib/db/schema'
 
 it('refuses protect_payment before the first reservation when a held sale holds the last serial unit', async () => {
   const { f, rows, singleProduct, confirm, split } = await freshSplitScenario()
@@ -26,6 +28,66 @@ it('refuses protect_payment before the first reservation when a held sale holds 
   } finally {
     await rows('delete from held_sales where id=$1', [hold.id])
   }
+}, 120000)
+
+it('refuses terminal protection and direct cash in W2 for a serial reserved in W1', async () => {
+  const { db, f, rows, singleProduct, confirm, sale, partBody, split } = await freshSplitScenario()
+  const { tenantId } = f.a
+  const { branchId, warehouseId: w1 } = f.a1
+  const userId = f.cashier
+  const [item] = await db.insert(items).values({
+    tenantId, name: 'Warehouse split serial', sellingPrice: '10.000', trackStock: true, trackSerialNumbers: true,
+  }).returning()
+  await db.insert(warehouseStock).values({ tenantId, warehouseId: w1, itemId: item.id, currentStock: '1.000' })
+  const [serial] = await db.insert(itemSerialNumbers).values({
+    tenantId, warehouseId: w1, itemId: item.id, serialNumber: 'SPLIT-W1',
+  }).returning()
+  await singleProduct(item)
+  const { saved, body } = await confirm(undefined, 2)
+  const first = await sale(body)
+  expect(first.status).toBe(200)
+  const part = partBody(saved.split.parts[1], (await first.json()).updatedAt, body.allocationDigest)
+  expect(await rows('select status,warehouse_id from item_serial_numbers where id=$1', [serial.id]))
+    .toEqual([{ status: 'reserved', warehouse_id: w1 }])
+
+  const [w2] = await db.insert(warehouses).values({ tenantId, branchId, name: 'W2', code: 'SPLIT-W2' }).returning()
+  const [profile] = await db.insert(posProfiles).values({
+    tenantId, branchId, warehouseId: w2.id, name: 'Split W2', status: 'active',
+  }).returning()
+  const register = { tenantId, posProfileId: profile.id }
+  await db.insert(posProfileUsers).values({ ...register, userId })
+  await db.insert(posProfilePaymentMethods).values(['cash', 'knet'].map(paymentMethod => ({ ...register, paymentMethod })))
+  const [opening] = await db.insert(posOpeningEntries).values({
+    ...register, branchId, warehouseId: w2.id, userId, entryNumber: 'SPLIT-W2',
+  }).returning()
+  await db.insert(posOpeningBalances).values({ tenantId, openingEntryId: opening.id, paymentMethod: 'cash', openingAmount: '20.000' })
+
+  const payments = () => rows('select id from payments order by id')
+  const before = await payments()
+  const protectionRequest = {
+    action: 'protect_payment', operation: 'pos_settlement', attemptKey: crypto.randomUUID(),
+    restaurantBillPartId: part.restaurantBillPartId, expectedUpdatedAt: part.expectedUpdatedAt,
+    allocationDigest: part.allocationDigest,
+    allocatedTotal: part.total, currency: 'KWD', total: part.total,
+    payments: [{ method: 'knet', amount: part.total, terminalId: 'TERM-W2', businessDate: '2026-12-16' }],
+  }
+  const code = 'SPLIT_SERIAL_WAREHOUSE'
+  for (const posOpeningEntryId of [opening.id, undefined]) {
+    const protection = await split({ ...protectionRequest, posOpeningEntryId })
+    expect(protection.status).toBe(409)
+    expect(await protection.json()).toMatchObject({ code, issue: { code } })
+  }
+  expect(await rows('select pending_attempt_key from restaurant_bill_parts where id=$1', [part.restaurantBillPartId]))
+    .toEqual([{ pending_attempt_key: null }])
+  const cash = await sale({ ...part, posOpeningEntryId: opening.id, warehouseId: w2.id })
+  expect(cash.status).toBe(409)
+  expect(await cash.json()).toMatchObject({ code, issue: { code } })
+  expect(await payments()).toEqual(before)
+
+  const settled = await sale(part)
+  expect(settled.status).toBe(200)
+  expect(await settled.json()).toMatchObject({ unsettledPartCount: 0 })
+  expect(await rows('select status from item_serial_numbers where id=$1', [serial.id])).toEqual([{ status: 'sold' }])
 }, 120000)
 
 it('refuses terminal protection and cash after an ordinary sale consumes reserved stock without serial IDs', async () => {

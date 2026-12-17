@@ -12,7 +12,6 @@ import type { TenantDb } from '@/lib/db/tenant-context'
 import { users, activityLogs, items, restaurantBillPartLines, restaurantBillParts, restaurantOrders, restaurantTables, sales } from '@/lib/db/schema'
 import { deferIfCollecting } from '@/lib/effects/scope'
 import { errorResponse } from '@/lib/errors/response'
-import { partReservationsAvailable } from '@/lib/pos/split-issuance'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { AbortWrite, hashRequest,resolveMembership } from '@/lib/idempotency'
 import { mulMoney, MoneyRangeError, MoneyScaleError, sumMoney, toDbAmount } from '@/lib/money'
@@ -110,14 +109,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         (!canChangeTableBillAmount(shifts)||!shifts.openShiftId))refuse('Shift closed',409)
       const order=await lockBill(db,tenantId,scope,id,input.action==='protect_payment'?input.expectedUpdatedAt:undefined)
       if(order.branchId!==target.branchId)refuse('SPLIT_CHANGED',409)
-      if (input.action === 'protect_payment' && input.operation !== 'later_collection' &&
-          input.restaurantBillPartId && !await partReservationsAvailable(db, order, input.restaurantBillPartId, input.posOpeningEntryId)) {
-        const code = 'SPLIT_SERIAL_UNAVAILABLE'
-        throw new AbortWrite(errorResponse(request, {
-          code, error: 'A serial-numbered unit reserved for this part is no longer available.',
-        }, { status: 409, issue: { code } }))
-      }
-      const result=await updateAttempt(db,scope,order,input,actor,!requirePermission(session,'manageSales'))
+      const result=await updateAttempt(request,db,scope,order,input,actor,!requirePermission(session,'manageSales'))
       deferIfCollecting(()=>logAndBroadcast(tenantId,'restaurant-order','updated',id,{branchIds:[order.branchId]}))
       return {branchId:order.branchId,result}
     })
@@ -189,6 +181,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       if (!lines.length || lines.length > 200) refuse('SPLIT_LINE_LIMIT')
       const products = await db.select({
         id: items.id, costPrice: items.costPrice, trackStock: items.trackStock, trackSerialNumbers: items.trackSerialNumbers,
+        isGiftCard: items.isGiftCard,
       }).from(items).where(and(eq(items.tenantId, tenantId),
         inArray(items.id, lines.flatMap(line => line.itemId ? [line.itemId] : []))))
       const byId = new Map(products.map(item => [item.id, item]))
@@ -199,6 +192,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           id: line.id, itemId: line.itemId, quantity: line.quantity, unitPrice: line.unitPrice,
           notes: line.notes, modifiers: line.modifiers, performers: line.performers,
           trackStock: product?.trackStock ?? false, trackSerialNumbers: product?.trackSerialNumbers ?? false,
+          ...(product?.isGiftCard && { isGiftCard: true }),
           discount: shares[i], cost: product?.trackStock ? mulMoney(product.costPrice ?? '0',String(line.quantity),currency) : null,
           taxes: (tax.perItemTax[i].taxBreakdown ?? []).map((t, k) => ({
             ...t, id: [tax.perItemTax[i].taxTemplateId, k].join('/'),
@@ -272,6 +266,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     if (error instanceof AbortWrite) return error.response
     const refusal = hierarchyErrorResponse(error)
     if (refusal) return refusal
+    if (error instanceof SplitError && error.message === 'SPLIT_GIFT_CARD') {
+      const code = error.message
+      return errorResponse(request, { error: code, code }, { status: 422, issue: { code } })
+    }
     if (error instanceof SplitError || error instanceof MoneyRangeError || error instanceof MoneyScaleError) {
       return NextResponse.json({ error: error instanceof SplitError ? error.message : 'SPLIT_INVALID_AMOUNT' }, { status: 400 })
     }

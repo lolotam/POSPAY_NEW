@@ -298,6 +298,8 @@ export const ERROR_CATALOGUE = {
   // the session does not have.
   TENANT_USER_NOT_FOUND: { params: {} },
   SPLIT_SERIAL_UNAVAILABLE: { params: {} },
+  SPLIT_SERIAL_WAREHOUSE: { params: {} },
+  SPLIT_GIFT_CARD: { params: {} },
   SPLIT_TERMINAL_REFERENCE_USED: { params: {} },
   TABLE_NOT_FOUND: { params: {} },
 } as const satisfies Record<string, ErrorCodeSpec>

@@ -11,6 +11,44 @@ jest.mock('@/lib/ai/anomaly-detector', () => ({
 jest.mock('@/lib/ai/calculation-auditor', () => ({ auditSaleCalculation: jest.fn() }))
 jest.mock('@/lib/audit/realtime-hooks', () => ({ auditSaleIntegrity: jest.fn() }))
 
+it('refuses equal and fractional allocations of a 10 KWD gift card and issues it once in item mode', async () => {
+  const { db, f, t7, rows, split, sale, partBody } = await freshSplitScenario()
+  const [card] = await db.insert(items).values({
+    tenantId: f.a.tenantId, name: '10 KWD gift card', sellingPrice: '10.000', trackStock: false, isGiftCard: true,
+  }).returning()
+  const source = t7.sources[0]
+  await rows('update restaurant_order_items set item_id=$1,item_name=$2,unit_price=$3 where id=$4',
+    [card.id, card.name, card.sellingPrice, source.id])
+  await rows('update restaurant_orders set subtotal=12.250,total=12.250 where id=$1', [t7.order.id])
+  Object.assign(source, { itemId: card.id, itemName: card.name, unitPrice: card.sellingPrice })
+
+  const expectedUpdatedAt = t7.order.updatedAt.toISOString()
+  const cardLine = { restaurantOrderItemId: source.id, quantity: '0.500' }
+  const fractional = t7.parts.map(part => ({ ...part, lines: [cardLine] }))
+  for (const draft of [{ mode: 'equal', partCount: 2 }, { mode: 'item', parts: fractional }]) {
+    for (const command of [{ action: 'preview' }, { action: 'confirm', previewDigest: '0'.repeat(64) }]) {
+      const response = await split({ ...draft, ...command, expectedUpdatedAt })
+      expect(response.status).toBe(422)
+      expect(await response.json()).toMatchObject({ code: 'SPLIT_GIFT_CARD' })
+    }
+  }
+
+  const draft = { expectedUpdatedAt, mode: 'item', parts: t7.parts }
+  const preview = await split({ ...draft, action: 'preview' })
+  expect(preview.status).toBe(200)
+  const confirmed = await split({ ...draft, action: 'confirm', previewDigest: (await preview.json()).previewDigest })
+  expect(confirmed.status).toBe(200)
+  const saved = await confirmed.json()
+  const first = await sale(partBody(saved.split.parts[0], saved.updatedAt, saved.split.allocationDigest))
+  expect(first.status).toBe(200)
+  const receipt = await first.json()
+  const second = await sale(partBody(saved.split.parts[1], receipt.updatedAt, saved.split.allocationDigest))
+  expect(second.status).toBe(200)
+  expect(await second.json()).toMatchObject({ unsettledPartCount: 0 })
+  expect(await rows(`select g.initial_balance from gift_cards g join sales s on s.id=g.purchase_sale_id
+    where s.restaurant_order_id=$1`, [t7.order.id])).toEqual([{ initial_balance: '10.000' }])
+}, 120000)
+
 it('settles both equal shares of a discounted serial unit at the register discount cap', async () => {
   const { db, f, t7, rows, singleProduct, confirm, sale, partBody } = await freshSplitScenario()
   const tenantId = f.a.tenantId

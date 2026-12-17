@@ -7,7 +7,7 @@ import {computeSplitReturn,type Restored} from '@/lib/sales/split-return'
 import {terminalReferenceConflict,reviewedShift,managerResolutions,recordAppliedAttempt,recoveredSettlement} from '@/lib/pos/split-terminal'
 import {priceRedemption} from '@/lib/sales/loyalty-redemption'
 import { invoiceAfterRedemption } from '@/lib/sales/invoice-total'
-import { splitReturnFields, finishSplit, reserveSerialShare } from '@/lib/pos/split-issuance'
+import { splitReturnFields, finishSplit, partReservationError, partReservationIssue, reserveSerialShare } from '@/lib/pos/split-issuance'
 import { verifyCheckout, nextBillVersion, lockBill, readSplit, refuse, splitSettlementResult } from '@/lib/pos/restaurant-bill'
 import { settleKitchen } from '@/lib/pos/restaurant-kitchen'
 import { NextRequest, NextResponse } from 'next/server'
@@ -1628,6 +1628,10 @@ export async function POST(request: NextRequest) {
           const part=restaurant?.part
           if(decision&&!part?.terminal)refuse('SPLIT_ATTEMPT_CHANGED',409)
           if(part?.terminal&&(part.terminal.openingId??null)!==effectiveShiftId)refuse('SPLIT_OPENING_CHANGED',409)
+          if (part && restaurant) {
+            const code = await partReservationIssue(db, restaurant.order, part.id, { warehouseId: saleWarehouse.warehouseId })
+            if (code) throw new AbortWrite(partReservationError(request, code))
+          }
           let automaticBatchId=restaurant?.order.splitAutomaticBatchId
           let restaurantOrderUpdatedAt: Date | undefined
 

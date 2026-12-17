@@ -63,6 +63,7 @@ export interface SplitSource {
   cost: string | null
   trackStock: boolean
   trackSerialNumbers: boolean
+  isGiftCard?: boolean
   notes?: string | null
   modifiers?: unknown
   performers?: unknown
@@ -76,15 +77,16 @@ export function allocateBill(currency: string, sources: SplitSource[], tip: stri
   const count = request.mode === 'equal' ? request.partCount : request.parts.length
   requireSplit(Number.isInteger(count) && (count >= 2 || (merge && count===1)) && count <= 50 && sources.length > 0 && sources.length <= 200)
   const indices = Array.from({ length: count }, (_, i) => i)
-  const ids = new Set(sources.map(s => s.id))
-  requireSplit(ids.size === sources.length)
+  const byId = new Map(sources.map(source => [source.id, source]))
+  requireSplit(byId.size === sources.length)
   const assignments = indices.map(i => {
     const quantities = new Map<string, bigint>()
     if (request.mode === 'item') {
       const part = request.parts[i]
       requireSplit((part.partNo ?? i + 1) === i + 1 && part.lines.length > 0 && part.lines.length <= 200)
       for (const { restaurantOrderItemId: id, quantity } of part.lines) {
-        requireSplit(ids.has(id) && !quantities.has(id) && typeof quantity === 'string' && /^[1-9]\d{0,9}$/.test(quantity))
+        requireSplit(byId.has(id) && !quantities.has(id) && typeof quantity === 'string')
+        requireSplit(/^[1-9]\d{0,9}$/.test(quantity), byId.get(id)?.isGiftCard ? 'SPLIT_GIFT_CARD' : 'INVALID_SPLIT')
         quantities.set(id, BigInt(quantity))
       }
     }
@@ -114,6 +116,8 @@ export function allocateBill(currency: string, sources: SplitSource[], tip: stri
     requireSplit(/^\d{1,11}(\.\d{1,3})?$/.test(source.unitPrice))
     const q = BigInt(source.residual?.numerator??source.quantity)
     const denominator=BigInt(source.residual?.denominator??1)
+    requireSplit(!source.isGiftCard || ((request.mode !== 'equal' || count === 1) &&
+      q % denominator === zero && (source.residual?.mills ?? zero) % BigInt(1000) === zero), 'SPLIT_GIFT_CARD')
     const weights = assignments.map(a => request.mode === 'equal' ? one : (a.get(source.id)??zero)*denominator)
     const weight = sum(weights)
     requireSplit(request.mode === 'equal' || weight === q, 'SPLIT_COVERAGE')

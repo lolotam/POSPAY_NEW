@@ -2,7 +2,7 @@ import { errorResponse } from '@/lib/errors/response'
 import {priorLateCash} from './offline/late-report'
 import type {LatePosting} from './offline/settlement'
 import { z } from 'zod'
-import { and, eq, sql } from 'drizzle-orm'
+import { and, desc, eq, sql } from 'drizzle-orm'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import {priceRedemption} from '@/lib/sales/loyalty-redemption'
 import {invoiceAfterRedemption} from '@/lib/sales/invoice-total'
@@ -10,9 +10,10 @@ import { posOpeningEntries,posClosingEntries,posClosingReconciliation,customers,
 import { compareMoneyExact, toMinor, subMoney, sumMoney } from '@/lib/money'
 import { branchFilter, requireBranchAccess, type BranchScope, COMPANY_SCOPE, withScopeElevated, type ScopeElevationClient } from '@/lib/branches/scope'
 import { readSalePaymentAllocations, saleOutstanding } from '@/lib/sales/outstanding'
-import { hashRequest } from '@/lib/idempotency'
+import { AbortWrite, hashRequest } from '@/lib/idempotency'
 import { planSplitTenders } from '@/lib/sales/tenders'
 import { type Bill, nextBillVersion, readSplit, refuse, splitSettlementResult, unsettledSplitParts } from './restaurant-bill'
+import { partReservationError, partReservationIssue } from './split-issuance'
 
 const money=z.string().regex(/^\d{1,11}(\.\d{1,3})?$/)
 const key=z.string().uuid()
@@ -78,7 +79,7 @@ export function terminalState(legs:{method:string;amount:string}[],results:Recor
   return states.every(s=>s==='approved')?'approved':'review'
 }
 
-export async function updateAttempt(db:TenantDb,scope:BranchScope,order:Bill,input:z.infer<typeof terminalCommand>,actor:string,manager:boolean){
+export async function updateAttempt(request:Request,db:TenantDb,scope:BranchScope,order:Bill,input:z.infer<typeof terminalCommand>,actor:string,manager:boolean){
   const {tenantId,branchId,id}=order
   requireBranchAccess(scope, branchId)
   const where=and(eq(restaurantBillParts.tenantId,tenantId),eq(restaurantBillParts.branchId,branchId),eq(restaurantBillParts.orderId,id))
@@ -125,11 +126,16 @@ export async function updateAttempt(db:TenantDb,scope:BranchScope,order:Bill,inp
     if(!plan.ok)refuse(plan.error.code)
     partId=part.id
     // lockTableBillWrites already locked open shifts before the order.
+    // For issuance without a named opening, match checkout's newest-shift order.
     const [opening]=await db.select({id:posOpeningEntries.id}).from(posOpeningEntries).where(and(
       eq(posOpeningEntries.tenantId,tenantId),eq(posOpeningEntries.branchId,branchId),eq(posOpeningEntries.userId,actor),
       eq(posOpeningEntries.status,'open'),input.posOpeningEntryId?eq(posOpeningEntries.id,input.posOpeningEntryId):undefined))
-      .orderBy(posOpeningEntries.id).limit(1)
+      .orderBy(...(later ? [posOpeningEntries.id] : [desc(posOpeningEntries.openingTime), desc(posOpeningEntries.id)])).limit(1)
     if(!opening&&(input.posOpeningEntryId||input.payments.some(l=>l.method==='cash')))refuse('SHIFT_NOT_OPEN',409)
+    if (!later) {
+      const code = await partReservationIssue(db, order, partId, { shiftId: opening?.id })
+      if (code) throw new AbortWrite(partReservationError(request, code))
+    }
     attempt={openingId:opening?.id,actor,redemption,terms:input,revision:1,results:{},state:'pending',version:'',
       intentDigest:hashRequest('restaurant.split.protect',{tenantId,id,partId},input)}
   }else{
