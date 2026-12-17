@@ -66,6 +66,7 @@ interface Order extends OrderDocuments {
   tipAmount: string
   total: string
   deliveryFee?: string | null
+  invoiceTotal?: string | null
   /**
    * What the table still owes on its invoice (B9/R2, HIGH-1).
    *
@@ -418,7 +419,8 @@ export function OrderDetailDrawer({
   const hasLinkedInvoice = outstandingText !== null
   const isCompletedWithBalance = order?.status === 'completed' && hasOutstanding
   const deliveryFee = order?.orderType === 'delivery' ? order.deliveryFee ?? '0' : '0'
-  const orderTotal = addMoney(order?.total ?? '0', deliveryFee, currency)
+  const orderTotal = (order?.orderType === 'delivery' ? order.invoiceTotal : null)
+    ?? addMoney(order?.total ?? '0', deliveryFee, currency)
   const settleTotal = hasLinkedInvoice
     ? (outstandingText as string)
     : orderTotal

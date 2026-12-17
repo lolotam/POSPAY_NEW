@@ -141,6 +141,29 @@ describe('The money of the lines of the order drawer (station 2.7d)', () => {
     }
   })
 
+  it('shows the delivery invoice total when loyalty covers more than the items', async () => {
+    fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({
+      ...ORDER,
+      orderType: 'delivery',
+      status: 'completed',
+      paid: true,
+      saleId: 'sale-1',
+      subtotal: '2.50',
+      total: '0.00',
+      deliveryFee: '0.75',
+      invoiceTotal: '0.25',
+      outstanding: '0.00',
+    }) })
+    renderWithIntl(
+      <CompanyContextProvider value={SAR_COMPANY}>
+        <OrderDetailDrawer orderId="order-1" isOpen onClose={jest.fn()} />
+      </CompanyContextProvider>,
+      { locale: 'en' },
+    )
+    expect((await screen.findByText('Total', { exact: true })).parentElement).toHaveTextContent('0.25')
+    expect(screen.getByText('Delivery fee').parentElement).toHaveTextContent('0.75')
+  })
+
   it('gives Open in POS a 44px minimum touch target', async () => {
     fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ ...ORDER, canOpenPos: true }) })
     renderWithIntl(

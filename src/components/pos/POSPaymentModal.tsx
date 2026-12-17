@@ -258,6 +258,10 @@ export function POSPaymentModal({
   const refundSplitValid =
     !refundSplitOverCap &&
     compareMoney(refundSplitTotalText, refundMoneyText, currencyCode) === 0
+  const paidRefundMethods = new Set(refundableTenders
+    .filter(tender => compareMoney(tender.refundable, zeroText, currencyCode) > 0)
+    .map(tender => tender.method))
+  const refundMethods = [...new Set([...enabledRefundMethods, ...paidRefundMethods])]
 
   const totalPaidText = addMoney(tenderTotalText, creditUsedText, currencyCode)
   const rawChangeText = subMoney(totalPaidText, payableTotalText, currencyCode)
@@ -554,13 +558,13 @@ export function POSPaymentModal({
             {refundableTenders.length > 0 && (
               <p className="mb-3 text-sm text-pp-fg-muted">{t('payment.refundPaidTenderOnly')}</p>
             )}
-            <div className={`grid gap-3 ${enabledRefundMethods.length <= 3 ? 'grid-cols-3' : 'grid-cols-4'}`}>
-              {enabledRefundMethods.map(methodId => {
+            <div className={`grid gap-3 ${refundMethods.length <= 3 ? 'grid-cols-3' : 'grid-cols-4'}`}>
+              {refundMethods.map(methodId => {
                 const Icon = PAYMENT_METHOD_ICONS[methodId] || Banknote
                 const isCredit = methodId === 'credit'
                 const disabled = isCredit
                   ? !selectedCustomer
-                  : refundableTenders.length > 0 && !refundableTenders.some(tender => tender.method === methodId)
+                  : refundableTenders.length > 0 && !paidRefundMethods.has(methodId)
                 const selected = !disabled && refundMethod === methodId
                 return (
                   <StationButton

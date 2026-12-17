@@ -16,7 +16,7 @@ import { splitDue } from './split-payment'
 type Source={id:string;itemId:string;itemName:string;quantity:number;unitPrice:string;performers?:unknown[]}
 type Share={id:string;restaurantOrderItemId:string;quantityNumerator:string;quantityDenominator:string;postingQuantity:string;grossAmount:string;taxBreakdown?:{included:boolean;amount:string}[]}
 type Part={id:string;partNo:number;subtotal:string;discountAmount:string;taxAmount:string;tipAmount:string;total:string;
-  lines:Share[];saleId?:string;invoiceNo?:string;outstanding?:string;invoiceTotal?:string;addedTip?:string;loyaltyReduction?:string}
+  lines:Share[];taxBreakdown?:{includedInPrice:boolean;amount:string}[];saleId?:string;invoiceNo?:string;outstanding?:string;invoiceTotal?:string;addedTip?:string;loyaltyReduction?:string}
 type Leg={method:'cash'|'bank_transfer'|'credit'|'card'|'knet'|'gift_card';amount:string;terminalId?:string;businessDate?:string;giftCardId?:string}
 type Pending={canResolve:boolean;canFinish:boolean;attemptKey:string;state:string;revision:number;intentDigest:string;results:Record<number,{reference:string;actualAmount:string;outcome:string}>;
   terms:{currency:string;saleId?:string;restaurantBillPartId?:string;payments:Leg[];creditAmount:string;posOpeningEntryId?:string;
@@ -226,8 +226,10 @@ export function BillSplitPanel({orderId,currency,orders=false,invoiceId}:{orderI
           {invoiceId&&!parts.length&&<p role="alert">{t('stale')}</p>}
           {parts.map(p=>{
             const ordinal=preview?undefined:unpaidOrdinals.get(p.id)
-            const taxes=p.lines.flatMap(line=>line.taxBreakdown??[])
-            const includedTax=sumMoney(taxes.filter(tax=>tax.included).map(tax=>tax.amount),currency)
+            const includedAmounts=preview
+              ? p.lines.flatMap(line=>(line.taxBreakdown??[]).filter(tax=>tax.included).map(tax=>tax.amount))
+              : (p.taxBreakdown??[]).filter(tax=>tax.includedInPrice).map(tax=>tax.amount)
+            const includedTax=sumMoney(includedAmounts,currency)
             const exclusiveTax=subMoney(p.taxAmount,includedTax,currency)
             return <section data-testid="split-part" key={p.id??p.partNo} className="space-y-2 rounded-lg border p-3">
               <h3 className="font-bold">{ordinal===undefined?t('part',{n:p.partNo}):t('unpaidPart',{n:ordinal})} · <bdi>{p.total} {currency}</bdi></h3>

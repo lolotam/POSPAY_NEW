@@ -12,7 +12,7 @@ import { scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { validateSearchParams } from '@/lib/validation/helpers'
 import { posDailySummarySchema } from '@/lib/validation/schemas/pos'
-import { addMoney, compareMoney, subMoney, sumMoney } from '@/lib/money'
+import { addMoney, compareMoney, roundMoney, subMoney, sumMoney } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { readBranchTimeZone } from '@/lib/branches/read-timezone'
 import { getTenantPresentationSettings } from '@/lib/utils/tenant-settings'
@@ -234,7 +234,7 @@ export async function GET(request: NextRequest) {
           netSales,
           totalTransactions,
           totalVariance,
-          ...(delivery && compareMoney(delivery.fees, '0', currency) > 0 && { deliveryFees: delivery.fees }),
+          ...(delivery && compareMoney(delivery.fees, '0', currency) > 0 && { deliveryFees: roundMoney(delivery.fees, currency) }),
         },
         paymentMethodBreakdown: Object.entries(paymentMethodTotals).map(([method, totals]) => ({
           paymentMethod: method,

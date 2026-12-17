@@ -224,7 +224,10 @@ async function seedLedger(ledger: LedgerFixture) {
   })
 }
 
-async function createOriginalSale(store: StoreFixture) {
+async function createOriginalSale(
+  store: StoreFixture,
+  method: 'cash' | 'bank_transfer' | 'gift_card' = 'cash',
+) {
   const [sale] = await testDb
     .insert(schema.sales)
     .values({
@@ -238,7 +241,7 @@ async function createOriginalSale(store: StoreFixture) {
       taxAmount: '0.000',
       total: '2.470',
       paidAmount: '2.470',
-      paymentMethod: 'cash',
+      paymentMethod: method,
       status: 'completed',
       isReturn: false,
       createdBy: store.userId,
@@ -263,7 +266,7 @@ async function createOriginalSale(store: StoreFixture) {
     branchId: store.branchId,
     saleId: sale.id,
     amount: '2.470',
-    method: 'cash',
+    method,
     receivedBy: store.userId,
   })
 
@@ -1087,6 +1090,24 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
     expect(cashRow).toBeDefined()
     expect(cashRow?.debit).toBe('0.000')
     expect(cashRow?.credit).toBe('1.235')
+  })
+
+  it.each(['bank_transfer', 'gift_card'] as const)('posts the POS tender fallback for %s', async method => {
+    const originalSale = await createOriginalSale(KWD_STORE, method)
+    const response = await postSalesRoute({
+      ...posReturnBody({
+        store: KWD_STORE,
+        refundMethod: 'cash',
+        returnAgainst: originalSale.id,
+        lines: [{ itemId: ITEM_ID, name: 'Returnable Item', quantity: 1, unitPrice: 1.235 }],
+      }),
+      refundMethod: undefined,
+      refundTenders: [{ method, amount: '1.235' }],
+    })
+    const body = await response.json()
+    expect({ status: response.status, error: body.error }).toEqual({ status: 200, error: undefined })
+    const refunds = await testDb.select().from(schema.refunds).where(eq(schema.refunds.saleId, body.id))
+    expect(refunds).toEqual([expect.objectContaining({ method, amount: '1.235' })])
   })
 
   it('refuses a credit refund without a customer and leaves returnable quantity untouched', async () => {

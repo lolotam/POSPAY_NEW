@@ -1,4 +1,5 @@
 import {renderWithIntl} from '@/test-utils/intl'
+import { buildSavedSplit } from '@/test-utils/restaurant-order-split'
 import {fireEvent,screen,waitFor} from '@testing-library/react'
 import {checkoutStorageKey} from '@/lib/pos/checkout-intent'
 import arErrors from '../../../../messages/ar/errors.json'
@@ -27,15 +28,16 @@ it.each(['ar', 'en'] as const)('shows exclusive-only tax on a saved split part i
   const originalFetch = global.fetch
   const originalCss = global.CSS
   global.CSS = { ...originalCss, supports: () => false } as typeof CSS
-  const bill = { ...giftCardBill, split: {
-    currency: 'KWD', protected: false, parts: [{
-      id: 'part', partNo: 1, subtotal: '2.500', discountAmount: '0.000', taxAmount: '0.500',
-      tipAmount: '0.000', total: '3.000', lines: [{
-        id: 'share', restaurantOrderItemId: 'burger-line', grossAmount: '2.500',
-        quantityNumerator: '1', quantityDenominator: '1', taxBreakdown: [{ included: false, amount: '0.500' }],
-      }],
+  const bill = { ...giftCardBill, split: buildSavedSplit([{
+    id: 'part', partNo: 1, subtotal: '2.500', discountAmount: '0.000', taxAmount: '0.500',
+    tipAmount: '0.000', total: '3.000',
+    taxBreakdown: [{ taxName: 'VAT', rate: 20, accountId: null, includedInPrice: false, amount: '0.500' }],
+    lines: [{
+      id: 'share', restaurantOrderItemId: 'burger-line', grossAmount: '2.500',
+      quantityNumerator: '1', quantityDenominator: '1', postingQuantity: '1.000',
+      discountAmount: '0.000', taxAmount: '0.500', total: '3.000',
     }],
-  } }
+  }]) }
   global.fetch = jest.fn(async () => ({ ok: true, json: async () => bill })) as unknown as typeof fetch
   try {
     renderWithIntl(<BillSplitPanel orderId={bill.id} currency="KWD" />, { locale })
@@ -54,11 +56,12 @@ it.each(['ar','en'] as const)('confirms a zero invoice with saved components and
   const css=global.CSS
   global.CSS={...css,supports:()=>false} as typeof CSS
   const labels=locale==='ar'?arPos.billSplit:enPos.billSplit
-  const bill={...giftCardBill,split:{currency:'KWD',protected:false,rate:'1.00',factor:'0.0100',allocationDigest:'digest',parts:[
+  const bill={...giftCardBill,split:buildSavedSplit([
     {id:'part',partNo:1,subtotal:'1.200',discountAmount:'1.100',taxAmount:'0.025',tipAmount:'0.000',
-      total:'0.100',lines:[{id:'share',restaurantOrderItemId:'burger-line',grossAmount:'1.200',
-        quantityNumerator:'1',quantityDenominator:'1',taxBreakdown:[{included:true,amount:'0.025'}]}]},
-  ]}}
+      total:'0.100',taxBreakdown:[{taxName:'VAT',rate:33.33,accountId:null,includedInPrice:true,amount:'0.025'}],
+      lines:[{id:'share',restaurantOrderItemId:'burger-line',grossAmount:'1.200',
+        quantityNumerator:'1',quantityDenominator:'1',postingQuantity:'1.000',discountAmount:'1.100',taxAmount:'0.025',total:'0.100'}]},
+  ], { rate: '1.00', factor: '0.0100' })}
   const fetchMock=jest.fn(async (_url:string,options?:RequestInit)=>({
     ok:true,json:async()=>options?.method?{id:'sale',unsettledPartCount:0}:bill,
   }))
@@ -67,8 +70,8 @@ it.each(['ar','en'] as const)('confirms a zero invoice with saved components and
     renderWithIntl(<BillSplitPanel orderId={bill.id} currency="KWD"/>,{locale})
     fireEvent.click(screen.getByTestId('bill-split'))
     expect(await screen.findByTestId('split-part')).toHaveTextContent(labels.originalTip)
-    expect(screen.getByTestId('split-part')).toHaveTextContent(labels.taxIncluded)
-    expect(screen.getByTestId('split-part')).toHaveTextContent('0.025')
+    expect(screen.getByTestId('split-part')).toHaveTextContent(`${labels.taxIncluded} 0.025`)
+    expect(screen.getByTestId('split-part')).not.toHaveTextContent(labels.taxExclusive)
     fireEvent.click(screen.getByTestId('split-pay'))
     fireEvent.change(screen.getByRole('textbox',{name:labels.points}),{target:{value:'10'}})
     expect(screen.getByText(labels.zeroConfirmation)).toBeVisible()

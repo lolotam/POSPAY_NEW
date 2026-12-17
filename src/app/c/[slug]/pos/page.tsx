@@ -80,6 +80,7 @@ import { useCurrency } from '@/hooks/useCurrency'
 import { calculateItemTaxForCurrency, aggregateTaxBreakdownForCurrency, type ResolvedTaxTemplate, type TaxBreakdownItem } from '@/lib/utils/tax-template'
 import { POS_ITEMS_LIMIT } from '@/components/pos/types'
 import { computeReturnRefundPlan, computeStoreCreditRefundPlan, splitRefundByTender, type ReturnRefundBasis } from '@/lib/sales/tenders'
+import { isRefundMethod } from '@/lib/sales/refund-methods'
 import {fraction} from '@/lib/pos/restaurant-bill-split'
 import {computeSplitReturn,remainingShare} from '@/lib/sales/split-return'
 import { computeReturnAmount, computeRemainingReturnQuantities } from '@/lib/sales/return-amount'
@@ -625,7 +626,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
 
   const enabledRefundMethods = useMemo(() => {
     const methods = enabledPaymentMethods
-      .filter(pm => pm.allowInReturns && pm.paymentMethod !== 'gift_card')
+      .filter(pm => pm.allowInReturns && isRefundMethod(pm.paymentMethod))
       .map(pm => pm.paymentMethod)
     if (!methods.includes('credit')) methods.push('credit')
     return methods
@@ -2577,7 +2578,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     setReturnAgainstSale(sale)
     if (sale.customer) setSelectedCustomer(sale.customer)
     setRefundableTenders(tenders)
-    setRefundMethod(tenders[0]?.method ?? 'cash')
+    setRefundMethod(tenders.find(tender => compareMoney(tender.refundable, '0', currencyCode) > 0)?.method ?? 'cash')
     setRefundBasis(basis)
     setReturnSale(detail)
     setRefundSplit([])
@@ -3042,6 +3043,13 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     // Station 3.4 (decision D4): the amount of the refund is the amount the
     // server computes for this return.
     const refundAmount = moneyNumber(returnTotalText, currencyCode)
+    const refundTenders = buildRefundTenders()
+    // The route uses tender shares for bank transfers and gift cards. Omitting
+    // the legacy method also lets it allocate refunds when no shares are sent.
+    const legacyRefundMethod = isRefundMethod(refundMethod) &&
+      (refundMethod === 'credit' || !returnAgainstSale || refundTenders)
+      ? refundMethod
+      : undefined
     return {
       customerId: selectedCustomer?.id,
       warehouseId: posWarehouse?.id,
@@ -3049,7 +3057,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
       posOpeningEntryId: activeShift?.id,
       cartItems: cart.map(item=>item.quantityShare ? Math.abs(item.quantity)===item.splitDisplayQuantity ?
         {...item,quantity:undefined}:{...item,quantityShare:undefined}:item),
-      paymentMethod: refundMethod,
+      paymentMethod: legacyRefundMethod ?? 'cash',
       subtotal,
       discount: discountAmount,
       tax,
@@ -3060,10 +3068,10 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
       isReturn: true,
       returnAgainst: returnAgainstSale?.id,
       refundAmount,
-      refundMethod,
+      refundMethod: legacyRefundMethod,
       // Station 3.4 (decision D3): the split of the refund, chosen by the
       // cashier. The server checks it against what is left of every tender.
-      refundTenders: buildRefundTenders(),
+      refundTenders,
     }
   }
 

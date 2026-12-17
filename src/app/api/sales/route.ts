@@ -38,6 +38,7 @@ import { recalculateDocumentTax, type PerItemTaxResult } from '@/lib/utils/tax-r
 import { aggregateTaxBreakdownForCurrency, calculateItemTaxForCurrency, type TaxBreakdownItem, toTaxBreakdownJson } from '@/lib/utils/tax-template'
 import { validateBody, validateSearchParams } from '@/lib/validation'
 import { salesListSchema, createSaleSchema } from '@/lib/validation/schemas/sales'
+import { isRefundMethod } from '@/lib/sales/refund-methods'
 import { AbortWrite, hashRequest, parseIdempotencyKey, resolveMembership, runIdempotentWrite, type IdempotencyReservation } from '@/lib/idempotency'
 import { branchIdOf, findOpenShiftOfCashier, resolveBranch } from '@/lib/branches/operations'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
@@ -3886,7 +3887,7 @@ export async function POST(request: NextRequest) {
               // An explicit single-method split refund must meet the same receipt
               // cap as a tender list, even when the entire invoice is unpaid.
               const requestedShares = bodyRefundTenders?.length ? bodyRefundTenders
-                : returnPart && refundMethod && refundMethod !== 'credit' && refundAmount !== undefined
+                : returnPart && isRefundMethod(refundMethod) && refundMethod !== 'credit' && refundAmount !== undefined
                   ? [{ method: refundMethod, amount: refundAmount }]
                   : undefined
 

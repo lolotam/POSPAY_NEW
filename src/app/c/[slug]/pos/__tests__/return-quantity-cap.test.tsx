@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWithIntl } from '@/test-utils/intl'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
@@ -6,8 +6,13 @@ import POSPage from '../page'
 import { toast } from '@/components/ui/toast'
 import type { ComponentProps } from 'react'
 import type { RefundableTender } from '@/components/pos/types'
+import { validateRefundSplit, type ReturnRefundBasis } from '@/lib/sales/tenders'
+import { createSaleSchema } from '@/lib/validation/schemas/sales'
 
 const mockRefundMethod = jest.fn()
+const saleId = '10000000-0000-4000-8000-000000000001'
+const saleLineId = '10000000-0000-4000-8000-000000000002'
+const itemId = '10000000-0000-4000-8000-000000000003'
 
 /**
  * Station QA (fix round 1, item 3): the quantity of a line of the cart of a
@@ -65,15 +70,15 @@ jest.mock('@/components/pos', () => {
         type="button"
         onClick={() =>
           onLoadSaleForReturn({
-            id: 'orig-sale-1',
+            id: saleId,
             invoiceNo: 'INV-100',
             createdAt: '2026-12-09T10:00:00.000Z',
             total: '30.000',
             customer: null,
             items: [
               {
-                id: 'orig-si-1',
-                itemId: 'srv-1',
+                id: saleLineId,
+                itemId,
                 itemName: 'Haircut',
                 quantity: '2.000',
                 unitPrice: '15.000',
@@ -119,6 +124,7 @@ describe('the quantity of a line of the cart of a return (station QA, fix round 
   // the cashier could return more than the invoice holds.
   let detailCannotBeRead = false
   let refundableTenders: RefundableTender[]
+  let refundBasis: ReturnRefundBasis | undefined
 
   beforeAll(() => {
     Element.prototype.getAnimations = () => []
@@ -160,21 +166,33 @@ describe('the quantity of a line of the cart of a return (station QA, fix round 
     fetchMock.mockReset()
     detailCannotBeRead = false
     refundableTenders = []
+    refundBasis = undefined
     jest.clearAllMocks()
     global.fetch = fetchMock as unknown as typeof fetch
-    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : String(input)
       const ok = (data: unknown) => ({ ok: true, status: 200, json: async () => data })
+      if (url === '/api/sales' && init?.method === 'POST') {
+        const parsed = createSaleSchema.safeParse(JSON.parse(String(init.body)))
+        const split = parsed.success && validateRefundSplit({
+          shares: parsed.data.refundTenders ?? [],
+          refundableTenders,
+          refundAmount: '15.000',
+          currency: 'KWD',
+        })
+        if (split && split.ok) return ok({ id: 'return-1', invoiceNo: 'RET-100', total: '-15.000' })
+        return { ok: false, status: 400, json: async () => ({ error: 'Invalid refund' }) }
+      }
       if (url.startsWith('/api/my/scope')) return ok({ mode: 'company' })
       if (url.startsWith('/api/pos-opening-entries?current=true')) {
         return ok({
           shift: {
-            id: 'shift-1',
+            id: '10000000-0000-4000-8000-000000000004',
             entryNumber: 'OPEN-1',
             branchId: 'branch-1',
             openingTime: '2026-12-09T08:00:00.000Z',
             status: 'open',
-            warehouse: { id: 'wh-1', name: 'Main WH' },
+            warehouse: { id: '10000000-0000-4000-8000-000000000005', name: 'Main WH' },
             posProfile: {
               id: 'prof-1',
               name: 'Main',
@@ -198,7 +216,7 @@ describe('the quantity of a line of the cart of a return (station QA, fix round 
           },
         })
       }
-      if (url.startsWith('/api/sales/orig-sale-1')) {
+      if (url.startsWith(`/api/sales/${saleId}`)) {
         if (detailCannotBeRead) {
           return { ok: false, status: 500, json: async () => ({}) } as Response
         }
@@ -209,10 +227,11 @@ describe('the quantity of a line of the cart of a return (station QA, fix round 
           subtotal: '30.000',
           discountAmount: '0.000',
           refundableTenders,
+          refundBasis,
           items: [
             {
-              id: 'orig-si-1',
-              itemId: 'srv-1',
+              id: saleLineId,
+              itemId,
               itemName: 'Haircut',
               unitPrice: '15.000',
               quantity: '2.000',
@@ -225,8 +244,8 @@ describe('the quantity of a line of the cart of a return (station QA, fix round 
               items: [
                 {
                   id: 'ret-si-1',
-                  originalSaleItemId: 'orig-si-1',
-                  itemId: 'srv-1',
+                  originalSaleItemId: saleLineId,
+                  itemId,
                   itemName: 'Haircut',
                   unitPrice: '15.000',
                   quantity: '1.000',
@@ -322,6 +341,43 @@ describe('the quantity of a line of the cart of a return (station QA, fix round 
     await user.click(screen.getByRole('button', { name: 'Cancel', exact: true }))
     expect(screen.queryByText('Return Item')).not.toBeInTheDocument()
     expect(mockRefundMethod).toHaveBeenLastCalledWith('cash')
+  }, 20000)
+
+  it.each([
+    ['bank_transfer', 'Transfer'],
+    ['gift_card', 'Gift Card'],
+  ])('returns a %s invoice through its original tender', async (method, label) => {
+    refundableTenders = [
+      { method: 'cash', amount: '15.000', refunded: '15.000', refundable: '0.000' },
+      { method, amount: '15.000', refunded: '0.000', refundable: '15.000' },
+    ]
+    refundBasis = {
+      rows: [{ method: 'cash', amount: '15.000' }, { method, amount: '15.000' }],
+      refundedByMethod: [{ method: 'cash', amount: '15.000' }],
+      saleTotal: '30.000',
+      creditedOverpayment: '0.000',
+      receivableOutstanding: '0.000',
+    }
+    const user = userEvent.setup({ delay: null })
+    renderWithIntl(
+      <CompanyContextProvider value={SALON_COMPANY}>
+        <POSPage />
+      </CompanyContextProvider>,
+      { locale: 'en' },
+    )
+    await user.click(await screen.findByRole('button', { name: 'load-return-sale' }))
+    await user.click(await screen.findByRole('button', { name: 'Process Refund' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Process Refund' })
+    expect(within(dialog).getByRole('button', { name: label })).toBeEnabled()
+    expect(within(dialog).getByRole('button', { name: 'Cash' })).toBeDisabled()
+    expect(mockRefundMethod).toHaveBeenLastCalledWith(method)
+
+    await user.click(within(dialog).getByRole('button', { name: 'Process Refund' }))
+    await waitFor(() => expect(screen.queryByText('Return Item')).not.toBeInTheDocument())
+    const request = fetchMock.mock.calls.find(([url, init]) => url === '/api/sales' && init?.method === 'POST')
+    const body = JSON.parse(String(request?.[1]?.body))
+    expect(body).not.toHaveProperty('refundMethod')
+    expect(body.refundTenders).toEqual([{ method, amount: '15.000' }])
   }, 20000)
 }
 )

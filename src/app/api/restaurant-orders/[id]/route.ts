@@ -55,6 +55,25 @@ const validStatusTransitions: Record<string, string[]> = {
   cancelled: [], // Terminal state
 }
 
+type StoredSplit = NonNullable<Awaited<ReturnType<typeof readSplit>>>
+type StoredSplitPart = StoredSplit['parts'][number]
+type VisibleSplitLine = Pick<StoredSplitPart['lines'][number],
+  'id' | 'restaurantOrderItemId' | 'quantityNumerator' | 'quantityDenominator' |
+  'grossAmount' | 'discountAmount' | 'taxAmount' | 'total' | 'postingQuantity'>
+type VisibleSplitPart = Omit<StoredSplitPart, 'lines' | 'saleId' | 'invoiceNo' | 'invoiceTotal' | 'addedTip' | 'loyaltyReduction'> &
+  Partial<Pick<StoredSplitPart, 'saleId' | 'invoiceNo' | 'invoiceTotal' | 'addedTip' | 'loyaltyReduction'>> & {
+    lines: VisibleSplitLine[]
+    outstanding?: string
+  }
+type PendingSplit = { actor: string; state: string; revision: number; terms: unknown; intentDigest: string }
+export type RestaurantOrderSplitResponse = Omit<StoredSplit, 'pending' | 'parts'> & {
+  canRedistribute: boolean
+  pending?: PendingSplit & { canResolve: boolean; canFinish: boolean; attemptKey: string | null | undefined }
+  factor?: string
+  rate: string
+  parts: VisibleSplitPart[]
+}
+
 // GET single restaurant order
 export async function GET(
   request: NextRequest,
@@ -111,6 +130,7 @@ export async function GET(
       // table. A table that was completed on the account of a customer keeps
       // its balance here, and the cashier collects it from the drawer.
       let outstanding: string | null = null
+      let invoiceTotal: string | null = null
       //
       // The invoice of the table is the one the order points at (saleId), or
       // the one the POS wrote for it (restaurantOrderId): the completion of
@@ -148,8 +168,9 @@ export async function GET(
               currency,
             ),
         )
+        invoiceTotal = moneyText(linkedSale.total, currency)
         outstanding = saleOutstanding(
-          moneyText(linkedSale.total, currency),
+          invoiceTotal,
           allocations,
           currency,
         ).outstanding
@@ -174,7 +195,7 @@ export async function GET(
         where:and(eq(loyaltyPrograms.tenantId,session.user.tenantId),eq(loyaltyPrograms.status,'active'))}) : null
       const tier=program ? await db.query.loyaltyTiers.findFirst({where:and(eq(loyaltyTiers.tenantId,session.user.tenantId),
         eq(loyaltyTiers.isActive,true),eq(loyaltyTiers.tier,visibleOrder.customer?.loyaltyTier??'bronze'))}) : null
-      const pending=allocation?.pending?.pendingAttempt as {actor:string;state:string;revision:number;terms:unknown;intentDigest:string}|undefined
+      const pending=allocation?.pending?.pendingAttempt as PendingSplit|undefined
       const invoiceIds=allocation?.parts.flatMap(part=>part.saleId?[part.saleId]:[])??[]
       const invoices=invoiceIds.length?await db.select({id:sales.id,paidAmount:sales.paidAmount,status:sales.status,
         voidedAt:sales.voidedAt,createdAt:sales.createdAt}).from(sales).where(and(
@@ -182,7 +203,7 @@ export async function GET(
           eq(sales.restaurantOrderId,id),inArray(sales.id,invoiceIds),eq(sales.isReturn,false))):[]
       const balances=allocation&&invoices.length?await withScopeElevated(db as unknown as ScopeElevationClient,()=>
         readSalePaymentAllocationsBatch(COMPANY_SCOPE,db,session.user.tenantId,invoices,allocation.currency!)):null
-      const split=allocation && {...allocation,canRedistribute:!requirePermission(session,'manageSales'),pending:pending&&(pending.actor===session.user.id||!requirePermission(session,'manageSales'))?
+      const split: RestaurantOrderSplitResponse | null = allocation && {...allocation,canRedistribute:!requirePermission(session,'manageSales'),pending:pending&&(pending.actor===session.user.id||!requirePermission(session,'manageSales'))?
         {...pending,canResolve:!requirePermission(session,'manageSales'),canFinish:pending.actor===session.user.id,
           attemptKey:allocation.pending?.pendingAttemptKey}:undefined,factor:program?.conversionFactor,rate:tier?.redeemRate??'1',parts:allocation.parts.map(part=>{
         const {lines,...header}=part
@@ -196,7 +217,7 @@ export async function GET(
         if(!allocations)refuse('SPLIT_INVOICE_CHANGED',409)
         return {...header,lines:visibleLines,outstanding:saleOutstanding(part.invoiceTotal!,allocations,currency).outstanding}
       })}
-      return NextResponse.json({ ...visibleOrder, ...projection, splitActor:session.user.id, split, kitchenOrders, outputMode, items, serverName:server?.name??null, outstanding, paid:!!linkedSale, saleId:linkedSale?.id??null, canOpenPos:!requirePermission(session,"createSales") })
+      return NextResponse.json({ ...visibleOrder, ...projection, splitActor:session.user.id, split, kitchenOrders, outputMode, items, serverName:server?.name??null, outstanding, invoiceTotal, paid:!!linkedSale, saleId:linkedSale?.id??null, canOpenPos:!requirePermission(session,"createSales") })
     })
   } catch (error) {
     if(error instanceof AbortWrite)return error.response
@@ -835,11 +856,6 @@ export async function PUT(
           // below, where the invoice that won is known, and it is written there
           // only when it is not the tip the order already carries.
           tipInvoice = totalsSource
-        } else if (currentOrder.orderType === 'delivery' && !existingOrderSale) {
-          if (status !== 'completed' && tipAmountText !== undefined) {
-            const {header} = await priceBill(tx as unknown as TenantDb,{...currentOrder,tipAmount:tipAmountText})
-            Object.assign(updateData,header,{tipAmount:tipAmountText})
-          }
         } else if (tipAmountText !== undefined && !existingOrderSale) {
           // The tip of the request belongs to an order that no invoice bills:
           // the totals of that order are its own, and the tip is a part of them.
