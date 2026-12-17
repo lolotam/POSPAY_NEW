@@ -3061,19 +3061,9 @@ export async function POST(request: NextRequest) {
               }
 
               const returnTotalText = computedReturn.amount.total
-              if (originalSale.restaurantOrderId && 'allOriginalLinesReturned' in computedReturn &&
-                  computedReturn.allOriginalLinesReturned) {
-                const [linkedOrder] = await tx.select({
-                  orderType: restaurantOrders.orderType,
-                  deliveryFee: restaurantOrders.deliveryFee,
-                }).from(restaurantOrders).where(and(
-                  eq(restaurantOrders.tenantId, session.user.tenantId),
-                  eq(restaurantOrders.id, originalSale.restaurantOrderId),
-                  eq(restaurantOrders.orderType, 'delivery'),
-                )).limit(1)
-                if (includedDeliveryFee(originalSale, linkedOrder, currency) !== '0') {
-                  deliveryFeeReturnAgainst = originalSale.id
-                }
+              if ('allOriginalLinesReturned' in computedReturn && computedReturn.allOriginalLinesReturned &&
+                  includedDeliveryFee(originalSale) !== '0') {
+                deliveryFeeReturnAgainst = originalSale.id
               }
               if(returnPart && compareMoney(sumMoney([absMoney(returnTotalText,currency),
                 ...existingReturns.map(r=>absMoney(r.total,currency))],currency),originalSale.total,currency)>0){
@@ -3350,6 +3340,7 @@ export async function POST(request: NextRequest) {
               taxAmount: toDbAmount(txTax, currency, { integerDigits: 11 }),
               taxBreakdown: toTaxBreakdownJson(txTaxBreakdown),
               total: toDbAmount(txTotal, currency, { integerDigits: 11 }),
+              deliveryFeeCharged: !part && restaurant?.order.orderType === 'delivery' ? restaurant.deliveryFee : null,
               // The tip this invoice charged, recorded on the invoice itself. A
               // return settles an earlier invoice and has no tip of its own.
               tipAmount: isReturn ? null : toDbAmount(saleTipText, currency, { integerDigits: 11 }),

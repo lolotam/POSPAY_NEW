@@ -2576,6 +2576,7 @@ export const sales = pgTable('sales', {
   restaurantAllocatedTip: decimal('restaurant_allocated_tip', { precision: 14, scale: 3 }),
   restaurantAddedTip: decimal('restaurant_added_tip', { precision: 14, scale: 3 }),
   restaurantLoyaltyReduction: decimal('restaurant_loyalty_reduction', { precision: 14, scale: 3 }),
+  deliveryFeeCharged: decimal('delivery_fee_charged', { precision: 14, scale: 3 }),
   restaurantReceiptEvidence: jsonb('restaurant_receipt_evidence'),
   offlineReceiptNo: varchar('offline_receipt_no', { length: 64 }),
   id: uuid('id').primaryKey().defaultRandom(),

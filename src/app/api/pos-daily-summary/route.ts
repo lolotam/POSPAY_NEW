@@ -5,7 +5,7 @@ import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { resolveBranchFilter } from '@/lib/branches'
-import { posClosingEntries, posClosingReconciliation, restaurantOrders, sales } from '@/lib/db/schema'
+import { posClosingEntries, posClosingReconciliation, sales } from '@/lib/db/schema'
 import { and, eq, gt, gte, inArray, lt, lte, ne } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 import { scopeOf } from '@/lib/branches/scope'
@@ -206,20 +206,8 @@ export async function GET(request: NextRequest) {
       )
 
       const deliverySales = closingEntries.length ? await db.select({
-        sale: {
-          subtotal: sales.subtotal,
-          discountAmount: sales.discountAmount,
-          taxBreakdown: sales.taxBreakdown,
-          tipAmount: sales.tipAmount,
-          restaurantLoyaltyReduction: sales.restaurantLoyaltyReduction,
-          total: sales.total,
-          isReturn: sales.isReturn,
-        },
-        order: { orderType: restaurantOrders.orderType, deliveryFee: restaurantOrders.deliveryFee },
-      }).from(sales).innerJoin(restaurantOrders, and(
-        eq(sales.tenantId, restaurantOrders.tenantId),
-        eq(sales.restaurantOrderId, restaurantOrders.id),
-      )).innerJoin(posClosingEntries, and(
+        deliveryFeeCharged: sales.deliveryFeeCharged,
+      }).from(sales).innerJoin(posClosingEntries, and(
         eq(sales.tenantId, posClosingEntries.tenantId),
         eq(sales.branchId, posClosingEntries.branchId),
         eq(sales.posOpeningEntryId, posClosingEntries.openingEntryId),
@@ -230,11 +218,10 @@ export async function GET(request: NextRequest) {
         ne(posClosingEntries.status, 'cancelled'),
         eq(sales.isReturn, false),
         ne(sales.status, 'void'),
-        eq(restaurantOrders.orderType, 'delivery'),
-        gt(restaurantOrders.deliveryFee, '0'),
+        gt(sales.deliveryFeeCharged, '0'),
       )) : []
       const deliveryFees = sumMoney(
-        deliverySales.map(({ sale, order }) => includedDeliveryFee(sale, order, currency)),
+        deliverySales.map(includedDeliveryFee),
         currency,
       )
 

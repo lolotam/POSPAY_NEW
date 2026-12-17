@@ -47,11 +47,12 @@ async function deliveryBill() {
 async function payDeliveryBill(body: Awaited<ReturnType<typeof deliveryBill>>, feeIncluded: boolean) {
   if (feeIncluded) return pay(body)
 
-  // Settle without a fee, then give the linked order the legacy fee value.
+  // Reproduce a pre-deploy invoice with no recorded fee and a positive fee on the order.
   const { rows: [order] } = await pg.query<{ updated_at: Date }>(`
     update restaurant_orders set delivery_fee=0 where id=$1 returning updated_at`,
   [body.restaurantOrderId])
   const response = await pay({ ...body, total: body.subtotal, expectedUpdatedAt: order.updated_at.toISOString() })
+  await pg.query('update sales set delivery_fee_charged=null where restaurant_order_id=$1', [body.restaurantOrderId])
   await pg.query('update restaurant_orders set delivery_fee=0.750 where id=$1', [body.restaurantOrderId])
   return response
 }
@@ -104,9 +105,9 @@ it.each(['pos', 'drawer'] as const)('balances the %s delivery voucher and keeps 
 
   const response = await settle(body)
   expect(response.status).toBe(200)
-  const { rows: [sale] } = await pg.query<{ id: string; total: string; change_amount: string }>(`
-    select id, total, change_amount from sales where restaurant_order_id=$1`, [body.restaurantOrderId])
-  expect(sale).toMatchObject({ total: '3.250', change_amount: '1.750' })
+  const { rows: [sale] } = await pg.query<{ id: string }>(`
+    select id, total, change_amount, delivery_fee_charged from sales where restaurant_order_id=$1`, [body.restaurantOrderId])
+  expect(sale).toMatchObject({ total: '3.250', change_amount: '1.750', delivery_fee_charged: '0.750' })
   expect((await pg.query('select total from sale_items where sale_id=$1', [sale.id])).rows)
     .toEqual([{ total: '2.500' }])
   expect((await pg.query('select amount, applied_amount from payments where sale_id=$1', [sale.id])).rows)
@@ -122,13 +123,34 @@ it.each(['pos', 'drawer'] as const)('balances the %s delivery voucher and keeps 
 })
 
 it.each([
-  ['pre-deploy', false, '1.250'],
-  ['new', true, '2.000'],
-] as const)('shows and refunds only a charged fee for a %s delivery sale', async (_shape, feeIncluded, finalRefund) => {
-  const body = await deliveryBill()
-  const response = await payDeliveryBill(body, feeIncluded)
+  ['pre-deploy', false, '2.500', '1.250'],
+  ['new', true, '3.250', '2.000'],
+  ['loyalty', true, '2.750', '1.500'],
+] as const)('shows and refunds only a charged fee for a %s delivery sale', async (shape, feeIncluded, total, finalRefund) => {
+  let body = await deliveryBill()
+  let customerId: string | undefined
+  if (shape === 'loyalty') {
+    const { tenantId } = f.a
+    customerId = crypto.randomUUID()
+    await pg.query(`insert into customers (id, tenant_id, name, loyalty_points)
+      values ($1, $2, 'Delivery loyalty customer', 100)`, [customerId, tenantId])
+    await pg.query(`insert into loyalty_programs (tenant_id, name, conversion_factor, status)
+      values ($1, 'Delivery loyalty', 0.0100, 'active')`, [tenantId])
+    const { rows: [order] } = await pg.query<{ updated_at: Date }>(`
+      update restaurant_orders set customer_id=$1 where id=$2 returning updated_at`,
+    [customerId, body.restaurantOrderId])
+    body = { ...body, total, expectedUpdatedAt: order.updated_at.toISOString() }
+  }
+  const response = shape === 'loyalty'
+    ? await pay({ ...body, customerId, loyaltyPointsRedeemed: 50 })
+    : await payDeliveryBill(body, feeIncluded)
   expect(response.status).toBe(200)
   const { id } = await response.json()
+  expect((await pg.query('select total, delivery_fee_charged from sales where id=$1', [id])).rows)
+    .toEqual([{ total, delivery_fee_charged: feeIncluded ? '0.750' : null }])
+  if (feeIncluded) {
+    await pg.query('update restaurant_orders set delivery_fee=0 where id=$1', [body.restaurantOrderId])
+  }
   const detail = await getSale(new NextRequest(`http://localhost/api/sales/${id}`),
     { params: Promise.resolve({ id }) })
   expect(detail.status).toBe(200)
@@ -147,6 +169,7 @@ it.each([
       posOpeningEntryId: body.posOpeningEntryId,
       isReturn: true,
       returnAgainst: id,
+      customerId,
       refundMethod: 'cash',
       refundAmount: body.total,
       subtotal: '1.250',
@@ -164,6 +187,7 @@ it.each([
   const feeRows = async (saleId: string) =>
     (await pg.query('select debit, credit from gl_entries where voucher_id=$1 and account_id=$2',
       [saleId, deliveryRevenue])).rows
+  expect(await feeRows(id)).toEqual(feeIncluded ? [{ debit: '0.000', credit: '0.750' }] : [])
 
   const partial = await returnOne()
   expect(await refundRows(partial)).toEqual([{ amount: '1.250', method: 'cash' }])
@@ -258,6 +282,7 @@ it('reports the delivery fee once after a closing is cancelled and the shift clo
   expect((await legacySummary.json()).summary.deliveryFees).toBeUndefined()
 
   await pg.query('update sales set created_at=$1 where id=$2', [date + ' 11:00:00', id])
+  await pg.query('update restaurant_orders set delivery_fee=0 where sale_id=$1', [id])
   const mixedSummary = await daily()
   expect(mixedSummary.status).toBe(200)
   expect((await mixedSummary.json()).summary.deliveryFees).toBe('0.750')
