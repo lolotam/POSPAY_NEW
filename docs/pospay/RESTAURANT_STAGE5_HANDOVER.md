@@ -65,3 +65,30 @@ Date: 2026-12-17. Main at a83f1648 (after #310).
 - The implementer added an unauthorized migration once (0176, which collided with main). It was deleted before any commit.
 - Inferring the charged fee from sale totals failed twice (pre-deploy sales, then loyalty redemption), so the sale now records the fee explicitly.
 - Salon's `leave-overtime-rls.pglite.test.ts` was scoped to its own migration, because it asserted that no later migration adds a column. Salon 4.10 needs the same scoping on its rebase.
+
+## Closing note (2026-12-17)
+After #310, these restaurant follow-ups were closed by separate PRs: #316 (SERIAL-RESERVED-STOCK), #317 (DAILY-SUMMARY-FEE-NET: the return row stores the refunded fee), #321 (LOYALTY-TIER-CHECKBOX-44) and #322 (CI: 4 jest shards, 30 min each).
+
+#326 (merge `c5f5edb3`, migration `0179_restaurant_delivery_split`) closed the rest of the queue:
+- **DELIVERY-SPLIT-FEE:**
+  - delivery orders with a fee can now be split;
+  - the fee is allocated across parts in minor currency units, and the parts always sum to the fee;
+  - paid parts keep their share when the order is resplit;
+  - each part sale records its fee, and returns and voids reverse only that part's fee;
+  - a deferred trigger, `split_invoice_delivery_guard`, checks at commit that a split invoice matches its bill part.
+- **DELIVERY-REVENUE-SETTING:**
+  - `accounting_settings.delivery_revenue_account_id` is checked when the setting is saved and again when a sale is posted;
+  - when it is empty, posting falls back to account 4130, then 4300, then the default income account.
+- **RESTAURANT-HOLD-SALES (owner chose Option B):**
+  - the register can park and resume counter, takeaway and delivery orders that are still open, through an "Open orders" list;
+  - resuming reuses the order version and lock, so nothing is resent to the kitchen;
+  - orders open for more than 30 minutes are flagged as stale, with a filter;
+  - `held_sales` is unchanged.
+- **POS-CLEAR-TENDERS:** clearing the cart resets the sale from `createInitialSaleState`. The pending card attempt is unchanged.
+
+Checked against main during #326: RESTAURANT-WIZARD-AREAS, NEW-ORDER-TARGETS, DELIVERY-FORM-UNMOUNTED, OFFLINE-REGISTER-POLISH, LOYALTY-SETTINGS-390, OFFLINE-HANDOFF-STUCK, OFFLINE-HANDOFF-PAYMENT-TAIL, DEFAULT-CUSTOMER-CLEAR, APPROVALCODE-ALLOWLIST, DEVICE-CREDIT-CUSTOMER-ARCHIVED and RESTAURANT-VOID-APP-CLOCK were already fixed by earlier PRs (see the #326 body).
+
+**Still open:**
+- **GR2-001 (P3, display only):** the running-bills summary counts a voided delivery part as unsettled.
+- **QA walk:** the local walk of the #326 screens at 390/820/1024/1440 has not been done yet. It covers Open orders, the delivery split, the delivery revenue account and clearing the cart.
+- **Applies to future migrations:** `service-appointments-rls.pglite.test.ts` (0178) is now scoped to its own migration, the same way `leave-overtime-rls` (0176) was. Any later migration's ACL test should be scoped the same way.
