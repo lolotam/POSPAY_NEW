@@ -65,6 +65,28 @@ async function expectedCash() {
   return (await response.json()).paymentMethodBreakdown.expectedAmounts.cash
 }
 
+async function returnDeliveryUnit(body: Awaited<ReturnType<typeof deliveryBill>>, id: string, customerId?: string) {
+  const { rows: [line] } = await pg.query<{ id: string }>('select id from sale_items where sale_id=$1', [id])
+  const returned = await pay({
+    warehouseId: body.warehouseId,
+    posOpeningEntryId: body.posOpeningEntryId,
+    isReturn: true,
+    returnAgainst: id,
+    customerId,
+    refundMethod: 'cash',
+    refundAmount: body.total,
+    subtotal: '1.250',
+    discount: '0.000',
+    tax: '0.000',
+    total: '1.250',
+    cartItems: [{ itemId: body.cartItems[0].itemId, originalSaleItemId: line.id,
+      name: 'Hummus', quantity: -1, unitPrice: '1.250' }],
+  })
+  expect(returned.status).toBe(200)
+  const { id: returnId } = await returned.json() as { id: string }
+  return returnId
+}
+
 it.each([
   ['0.750', { code: 'SPLIT_DELIVERY_FEE', issue: { code: 'SPLIT_DELIVERY_FEE' } }],
   ['0.000', { error: 'SPLIT_INELIGIBLE' }],
@@ -162,26 +184,6 @@ it.each([
   }, new Map())
   expect(html.includes('service.deliveryFee')).toBe(feeIncluded)
 
-  const { rows: [line] } = await pg.query<{ id: string }>('select id from sale_items where sale_id=$1', [id])
-  const returnOne = async () => {
-    const returned = await pay({
-      warehouseId: body.warehouseId,
-      posOpeningEntryId: body.posOpeningEntryId,
-      isReturn: true,
-      returnAgainst: id,
-      customerId,
-      refundMethod: 'cash',
-      refundAmount: body.total,
-      subtotal: '1.250',
-      discount: '0.000',
-      tax: '0.000',
-      total: '1.250',
-      cartItems: [{ itemId: body.cartItems[0].itemId, originalSaleItemId: line.id,
-        name: 'Hummus', quantity: -1, unitPrice: '1.250' }],
-    })
-    expect(returned.status).toBe(200)
-    return (await returned.json()).id
-  }
   const refundRows = async (saleId: string) =>
     (await pg.query('select amount, method from refunds where sale_id=$1', [saleId])).rows
   const feeRows = async (saleId: string) =>
@@ -189,11 +191,11 @@ it.each([
       [saleId, deliveryRevenue])).rows
   expect(await feeRows(id)).toEqual(feeIncluded ? [{ debit: '0.000', credit: '0.750' }] : [])
 
-  const partial = await returnOne()
+  const partial = await returnDeliveryUnit(body, id, customerId)
   expect(await refundRows(partial)).toEqual([{ amount: '1.250', method: 'cash' }])
   expect(await feeRows(partial)).toEqual([])
 
-  const final = await returnOne()
+  const final = await returnDeliveryUnit(body, id, customerId)
   expect(await refundRows(final)).toEqual([{ amount: finalRefund, method: 'cash' }])
   expect(await feeRows(final)).toEqual(feeIncluded ? [{ debit: '0.750', credit: '0.000' }] : [])
 })
@@ -257,13 +259,16 @@ it.each([
     .toEqual(feeIncluded ? [{ account_id: deliveryRevenue, debit: '0.750', credit: '0.000' }] : [])
 })
 
-it('reports the delivery fee once after a closing is cancelled and the shift closes again', async () => {
+it('nets the delivery fee only on the final return and skips the cancelled closing', async () => {
   const legacy = await payDeliveryBill(await deliveryBill(), false)
   expect(legacy.status).toBe(200)
   const { id: legacyId } = await legacy.json()
-  const paid = await pay(await deliveryBill())
+  const body = await deliveryBill()
+  const paid = await pay(body)
   expect(paid.status).toBe(200)
   const { id } = await paid.json()
+  const partial = await returnDeliveryUnit(body, id)
+  const final = await returnDeliveryUnit(body, id)
   const openingId = f.openings[0].id
   const date = new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 10)
   await pg.query('update sales set created_at=$1 where id=$2', [date + ' 11:00:00', legacyId])
@@ -286,4 +291,16 @@ it('reports the delivery fee once after a closing is cancelled and the shift clo
   const mixedSummary = await daily()
   expect(mixedSummary.status).toBe(200)
   expect((await mixedSummary.json()).summary.deliveryFees).toBe('0.750')
+
+  await pg.query('update sales set created_at=$1 where id=$2', [date + ' 11:15:00', partial])
+  const partialSummary = await daily()
+  expect(partialSummary.status).toBe(200)
+  expect((await partialSummary.json()).summary.deliveryFees).toBe('0.750')
+
+  await pg.query('update sales set created_at=$1 where id=$2', [date + ' 11:30:00', final])
+  const cashBeforeSummary = await expectedCash()
+  const finalSummary = await daily()
+  expect(finalSummary.status).toBe(200)
+  expect((await finalSummary.json()).summary.deliveryFees).toBe('0.000')
+  expect(await expectedCash()).toBe(cashBeforeSummary)
 })

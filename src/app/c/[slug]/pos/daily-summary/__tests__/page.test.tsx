@@ -312,17 +312,17 @@ describe('DailySummaryPage breadcrumb and currency', () => {
     expect(screen.queryByText(/د\.ك/)).toBeNull()
   })
 
-  it('shows the reported delivery fee separately from shift sales', async () => {
+  it.each(['1.250', '0.000'])('shows net delivery fees of %s', async (deliveryFees) => {
     fetchMock.mockImplementation(async () => ({
       ok: true, status: 200,
-      json: async () => ({ ...SUMMARY, summary: { ...SUMMARY.summary, deliveryFees: '1.250' } }),
+      json: async () => ({ ...SUMMARY, summary: { ...SUMMARY.summary, deliveryFees } }),
     }) as Response)
     renderWithIntl(
       <CompanyContextProvider value={KWD_COMPANY}><DailySummaryPage /></CompanyContextProvider>,
       { locale: 'en' },
     )
-    expect(await screen.findByText('KWD 1.250')).toBeInTheDocument()
-    expect(screen.getByText('Delivery fee')).toBeInTheDocument()
+    const label = await screen.findByText('Net delivery fees')
+    expect(label).toHaveTextContent(`KWD ${deliveryFees}`)
   })
 
   it('formats SAR at two decimal places', async () => {

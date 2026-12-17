@@ -384,6 +384,7 @@
     "totalSales": "إجمالي المبيعات",
     "returns": "الاسترجاعات",
     "netSales": "صافي المبيعات",
+    "netDeliveryFees": "صافي رسوم التوصيل",
     "transactions": "المعاملات",
     "variance": "الفرق",
     "reconciliation": "مطابقة طرق الدفع",
