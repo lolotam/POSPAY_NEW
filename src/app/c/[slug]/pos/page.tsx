@@ -11,7 +11,7 @@ import { OrderDetailDrawer } from '@/components/restaurant/OrderDetailDrawer'
 import { Button as BillButton } from '@ui-sdk/react/button'
 import { OpenOrdersDialog, openOrderControl } from '@/components/pos/OpenOrdersDialog'
 import { canParkRegisterOrder, hasPendingRegisterOrderAttempt, isOpenRegisterOrder, type OpenRegisterOrder } from '@/lib/pos/restaurant-open-orders'
-import { canPayRestaurant, recoverPaid, createRestaurantQueue, type ConfirmedLine } from '@/lib/pos/restaurant-queue'
+import { canPayRestaurant, recoverPaid, createRestaurantQueue, type ConfirmedBill, type ConfirmedLine, type SplitVersionChange } from '@/lib/pos/restaurant-queue'
 import { Suspense, useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { displayMoney, moneyText, moneyNumber, toAmountText } from '@/lib/utils/money-values'
 import {
@@ -385,6 +385,9 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
   const [withdrawal, setWithdrawal] = useState<{ line: CartItem; fields: object } | null>(null)
   const [reviewOpen,setReviewOpen]=useState(false)
   const [restaurantError, setRestaurantError] = useState('')
+  const [restaurantVersion, setRestaurantVersion] = useState<{ bill: ConfirmedBill; latest: string }>()
+  const needsRestaurantReview = !!restaurantVersion && restaurantVersion.bill === restaurantQueue.current() &&
+    restaurantVersion.latest !== restaurantVersion.bill.updatedAt
   const locale = useLocale()
   // The receipt prints the date of the sale with the app formatter, in the language
   // of the screen: an Arabic screen does not print an English date.
@@ -971,7 +974,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
   const currentPaymentData = paymentData?.key === paymentDataKey ? paymentData : null
   const taxContextFailed = currentPaymentData !== null && !currentPaymentData.taxContext
   const paymentBlocked = (!isReturnMode && config.enableKitchenSend &&
-    !canPayRestaurant(restaurantQueue.current(),restaurantPending || restaurantError===t('reviewBill') || !!restaurantQueue.disputed() || !!restaurantQueue.reviewDraft() || restaurantQueue.pending())) ||
+    !canPayRestaurant(restaurantQueue.current(),restaurantPending || needsRestaurantReview || !!restaurantQueue.disputed() || !!restaurantQueue.reviewDraft() || restaurantQueue.pending())) ||
     currentPaymentData === null || (!isReturnMode && taxContextFailed)
   const taxTemplatesMap = currentPaymentData?.taxContext?.map ?? emptyTaxTemplates
   const defaultTaxTemplate = currentPaymentData?.taxContext?.defaultTemplate ?? null
@@ -1032,17 +1035,19 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
   useRealtimeData(fetchHeldSales, { entityType: ['held-sale', 'pos-closing'], refreshOnMount: false })
   useRealtimeData(fetchActiveShift, { entityType: 'pos-shift', refreshOnMount: false })
   useRealtimeData(fetchTables, { entityType: 'table', reconcile:true, refreshOnMount: false })
-  useRealtimeData(async()=>{
+  const refreshRestaurantVersion = useCallback(async () => {
     const current=restaurantQueue.current()
     if(!current || restaurantQueue.pending())return
-    const response=await fetch('/api/restaurant-orders/'+current.id)
+    const response=await fetch('/api/restaurant-orders/'+current.id, { cache: 'no-store' })
     if(!response.ok)return
     const latest=await response.json()
     if(current===restaurantQueue.current() && latest.updatedAt!==current.updatedAt){
-      setRestaurantError(t('reviewBill'))
+      setRestaurantVersion({ bill: current, latest: latest.updatedAt })
       if(latest.paid && ['open','closed'].includes(latest.status))setRecovery(current.id)
     }
-  },{entityType:'restaurant-order',enabled:!!restaurantOrderId,refreshOnMount:false,reconcile:true})
+  }, [restaurantQueue])
+  useRealtimeData(refreshRestaurantVersion,
+    {entityType:'restaurant-order',enabled:!!restaurantOrderId,refreshOnMount:false,reconcile:true})
 
   // Supermarket: barcode auto-add effect
   useEffect(() => {
@@ -1900,6 +1905,19 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
         : c
     ))
   }
+
+  useEffect(() => {
+    function onSplitVersion(event: Event) {
+      const change = (event as CustomEvent<SplitVersionChange>).detail
+      const previous = restaurantQueue.current()
+      if (!restaurantQueue.acceptSplitVersion(change)) return
+      const bill = restaurantQueue.current()!
+      setRestaurantVersion(review => ({ bill, latest: review && review.bill === previous ? review.latest : bill.updatedAt }))
+      void refreshRestaurantVersion().catch(() => {})
+    }
+    window.addEventListener('pos:split-version', onSplitVersion)
+    return () => window.removeEventListener('pos:split-version', onSplitVersion)
+  }, [restaurantQueue, refreshRestaurantVersion])
 
   useEffect(() => {
     function onSplitCompleted(event: Event) {
@@ -2826,7 +2844,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     restaurantQueue.pending() || restaurantQueue.hasUnresolvedCommand() || !!requestedBill
 
   const confirmedBill = restaurantOrderId ? restaurantQueue.current() : null
-  const canParkOpenOrder = !!confirmedBill && canParkRegisterOrder(confirmedBill, restaurantError === t('reviewBill'))
+  const canParkOpenOrder = !!confirmedBill && canParkRegisterOrder(confirmedBill, needsRestaurantReview)
 
   function hasPendingOrderAttempt(orderId: string) {
     if (!userId) return false
@@ -3839,10 +3857,10 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
             onTipChange={config.enableTips ? tip=>void updateRestaurantHeader({tipAmount:toAmountText(tip)},()=>setTipAmount(tip)) : undefined}
             onSendToKitchen={config.enableKitchenSend ? handleSendToKitchen : undefined}
             restaurantOrderId={restaurantOrderId}
-            restaurantError={restaurantError}
+            restaurantError={needsRestaurantReview ? t('reviewBill') : restaurantError}
             restaurantReview={restaurantQueue.reviewDraft()
               ? {label:t('reviewDraft'),onReview:()=>setReviewOpen(true)}
-              : restaurantOrderId && (restaurantQueue.disputed() || restaurantError===t('reviewBill'))
+              : restaurantOrderId && (restaurantQueue.disputed() || needsRestaurantReview)
                 ? {label:t('reviewBill'),onReview:()=>setRequestedBill({ id: restaurantOrderId })}
                 : undefined}
             restaurantPending={restaurantPending}

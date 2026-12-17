@@ -515,7 +515,7 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
     if (pglite) await pglite.close()
   })
 
-  it('lists overdue open non-table orders in the register branch', async () => {
+  it('lists open non-table orders as overdue based on last activity in the register branch', async () => {
     const overdue = await seedOrder(TENANT_A, 'OVERDUE', 'open')
     const fresh = await seedOrder(TENANT_A, 'FRESH', 'open')
     await seedOrder(TENANT_A, 'CLOSED')
@@ -523,8 +523,11 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
     const dineIn = await seedOrder(TENANT_A, 'DINE-IN', 'open')
     await db.update(schema.restaurantOrders).set({ orderType: 'dine_in' })
       .where(eq(schema.restaurantOrders.id, dineIn.id))
-    await db.update(schema.restaurantOrders).set({ createdAt: new Date(Date.now() - OPEN_ORDER_STALE_MS - 60_000) })
+    const old = new Date(Date.now() - OPEN_ORDER_STALE_MS - 60_000)
+    await db.update(schema.restaurantOrders).set({ createdAt: old, updatedAt: old })
       .where(eq(schema.restaurantOrders.id, overdue.id))
+    await db.update(schema.restaurantOrders).set({ createdAt: new Date(old.getTime() + 1000), updatedAt: new Date() })
+      .where(eq(schema.restaurantOrders.id, fresh.id))
     const url = `http://localhost/api/restaurant-orders?openRegisterBranchId=${BRANCH_A}`
     const all = await listRestaurantOrders(new NextRequest(url))
     expect(all.status).toBe(200)

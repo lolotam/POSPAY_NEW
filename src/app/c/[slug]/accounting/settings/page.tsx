@@ -4,11 +4,13 @@ import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 
 import { useState, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
-import { Save, Loader2 } from 'lucide-react'
+import { Check, Save, Loader2 } from 'lucide-react'
+import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
 import { useRealtimeData, useUnsavedChangesWarning } from '@/hooks'
 import { toast } from '@/components/ui/toast'
 import { PageLoading } from '@/components/ui/loading-spinner'
+import { touchCheckboxSmall, touchCheckboxMarkSmall } from '@/components/ui/touch-target'
 
 interface Account {
   id: string
@@ -485,14 +487,16 @@ function AccountingSettingsPageInner() {
           </p>
           <div className="space-y-3">
             <label className="flex items-center gap-3 cursor-pointer">
-              <input
-                type="checkbox"
+              <Checkbox
+                aria-labelledby="auto-post-sales-label"
                 checked={settings.autoPostSales}
-                onChange={(e) => updateSetting('autoPostSales', e.target.checked)}
-                className="w-4 h-4 rounded border-pp-border-strong text-pp-primary focus:ring-pp-ring"
-              />
+                onCheckedChange={(checked) => updateSetting('autoPostSales', checked === true)}
+                className={`${touchCheckboxSmall} min-h-[44px] min-w-[44px]`}
+              >
+                <CheckboxIndicator className={touchCheckboxMarkSmall}><Check size={12} aria-hidden="true" /></CheckboxIndicator>
+              </Checkbox>
               <div>
-                <span className="text-sm font-medium text-pp-fg">
+                <span id="auto-post-sales-label" className="text-sm font-medium text-pp-fg">
                   {t('settings.autoPostSales')}
                 </span>
                 <p className="text-xs text-pp-fg-muted">
@@ -501,14 +505,16 @@ function AccountingSettingsPageInner() {
               </div>
             </label>
             <label className="flex items-center gap-3 cursor-pointer">
-              <input
-                type="checkbox"
+              <Checkbox
+                aria-labelledby="auto-post-purchases-label"
                 checked={settings.autoPostPurchases}
-                onChange={(e) => updateSetting('autoPostPurchases', e.target.checked)}
-                className="w-4 h-4 rounded border-pp-border-strong text-pp-primary focus:ring-pp-ring"
-              />
+                onCheckedChange={(checked) => updateSetting('autoPostPurchases', checked === true)}
+                className={`${touchCheckboxSmall} min-h-[44px] min-w-[44px]`}
+              >
+                <CheckboxIndicator className={touchCheckboxMarkSmall}><Check size={12} aria-hidden="true" /></CheckboxIndicator>
+              </Checkbox>
               <div>
-                <span className="text-sm font-medium text-pp-fg">
+                <span id="auto-post-purchases-label" className="text-sm font-medium text-pp-fg">
                   {t('settings.autoPostPurchases')}
                 </span>
                 <p className="text-xs text-pp-fg-muted">

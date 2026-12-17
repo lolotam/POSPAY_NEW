@@ -1,6 +1,8 @@
 /** @jest-environment node */
 import {freshSplitScenario,splitScenario} from '@/lib/db/test-support/split-scenario'
 import { items, itemSerialNumbers, warehouseStock } from '@/lib/db/schema'
+import { GET as listOrders } from '@/app/api/restaurant-orders/route'
+import { NextRequest } from 'next/server'
 
 // The PGlite fixture uses one connection for all sales.
 jest.mock('@/lib/ai/anomaly-detector', () => ({
@@ -10,6 +12,22 @@ jest.mock('@/lib/ai/anomaly-detector', () => ({
 }))
 jest.mock('@/lib/ai/calculation-auditor', () => ({ auditSaleCalculation: jest.fn() }))
 jest.mock('@/lib/audit/realtime-hooks', () => ({ auditSaleIntegrity: jest.fn() }))
+
+it('counts only unissued delivery split parts after an invoice is voided', async () => {
+  const { t7, rows, confirm, sale } = await freshSplitScenario(false, '1.000')
+  const { body } = await confirm(undefined, 2)
+  const response = await sale(body)
+  expect(response.status).toBe(200)
+  const { id } = await response.json()
+  await rows("update sales set status='void', voided_at=now() where id=$1", [id])
+
+  const query = new URLSearchParams({ running: 'true', orderType: 'delivery', search: t7.order.id })
+  const list = await listOrders(new NextRequest(`http://localhost/api/restaurant-orders?${query}`))
+  expect(list.status).toBe(200)
+  expect((await list.json()).data).toEqual([expect.objectContaining({
+    id: t7.order.id, splitSummary: { partCount: 2, unsettledPartCount: 1, protected: false },
+  })])
+}, 120000)
 
 it('refuses an equal split of a 10 KWD gift card, refuses fractional item moves and issues it once in item mode', async () => {
   const { db, f, t7, rows, split, sale, partBody } = await freshSplitScenario()

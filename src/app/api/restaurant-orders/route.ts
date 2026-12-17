@@ -9,7 +9,7 @@ import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { users, sales, restaurantBillParts, restaurantOrders, restaurantOrderItems, restaurantTables, customers, posOpeningEntries } from '@/lib/db/schema'
-import { isNull, isNotNull, inArray, ne, eq, and, desc, sql, or, ilike, gte, lte } from 'drizzle-orm'
+import { isNull, isNotNull, notExists, inArray, ne, eq, and, desc, sql, or, ilike, gte, lte } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
@@ -45,7 +45,7 @@ export async function GET(request: NextRequest) {
       return await withTenant(session, async db => {
         requireBranchAccess(scopeOf(session), openRegisterBranchId)
         const cutoff = new Date(Date.now() - OPEN_ORDER_STALE_MS)
-        const stale = sql<boolean>`${restaurantOrders.createdAt} <= ${cutoff.toISOString()}::timestamp`
+        const stale = sql<boolean>`${restaurantOrders.updatedAt} <= ${cutoff.toISOString()}::timestamp`
         const pendingSplit = db.select({ id: restaurantBillParts.id }).from(restaurantBillParts).where(and(
           eq(restaurantBillParts.tenantId, session.user.tenantId),
           eq(restaurantBillParts.branchId, openRegisterBranchId),
@@ -168,17 +168,22 @@ export async function GET(request: NextRequest) {
       const servers=await db.select({id:users.id,name:users.fullName}).from(users)
         .where(and(eq(users.tenantId,tenantId),inArray(users.id,orders.flatMap(o=>o.serverId?[o.serverId]:[]))))
       const splitIds=orders.flatMap(order=>order.splitMode?[order.id]:[])
+      const partInvoice=db.select({id:sales.id}).from(sales).where(and(
+        eq(sales.tenantId,restaurantBillParts.tenantId),eq(sales.branchId,restaurantBillParts.branchId),
+        eq(sales.restaurantOrderId,restaurantBillParts.orderId),eq(sales.restaurantBillPartId,restaurantBillParts.id),
+        eq(sales.isReturn,false),
+      ))
       const parts=splitIds.length&&!requirePermission(session,'createSales')?await db.select({
         orderId:restaurantBillParts.orderId,branchId:restaurantBillParts.branchId,
-        protected:sql<boolean>`${restaurantBillParts.pendingAttemptKey} is not null`
+        protected:sql<boolean>`${restaurantBillParts.pendingAttemptKey} is not null`,
+        unsettled:sql<boolean>`${notExists(partInvoice)}`,
       }).from(restaurantBillParts).where(and(eq(restaurantBillParts.tenantId,tenantId),
         inArray(restaurantBillParts.branchId,orders.map(o=>o.branchId)),
         inArray(restaurantBillParts.orderId,splitIds))):[]
       const result=projected.map(order=>{
         const current=parts.filter(p=>p.orderId===order.id&&p.branchId===order.branchId)
-        const issued=invoices.filter(i=>i.orderId===order.id&&i.branchId===order.branchId).length
         const splitSummary=current.length?{protected:current.some(p=>p.protected),partCount:current.length,
-          unsettledPartCount:current.length-issued}:undefined
+          unsettledPartCount:current.filter(p=>p.unsettled).length}:undefined
         const invoice=invoices.find(row=>row.branchId===order.branchId && (row.orderId===order.id ||
           (!row.orderId && row.id===order.saleId)) && (!order.saleId||order.saleId===row.id))
         return {...order,splitSummary,serverName:servers.find(u=>u.id===order.serverId)?.name??null,paid:!order.splitMode && !!invoice,saleId:order.splitMode?null:invoice?.id??null}
