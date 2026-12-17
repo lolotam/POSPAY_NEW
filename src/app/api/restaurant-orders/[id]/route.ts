@@ -1217,27 +1217,6 @@ export async function PUT(
                 })
               }
 
-              // B9: one payment row per tender the cashier chose, in the
-              // order they were given. Only a cash row names the shift whose
-              // drawer holds it (owner decision B). The shared finalisation of
-              // a sale writes the rows, the same way the POS writes them.
-              if (tenderPlan) {
-                await recordSaleTenders({
-                  tx,
-                  tenantId: session.user.tenantId,
-                  userId,
-                  saleId: sale.id,
-                  branchId: sale.branchId,
-                  currency,
-                  tenders: tenderPlan.moneyTenders,
-                  invoiceTotal: totalStr,
-                  change: tenderPlan.change,
-                  appliedCredit: '0',
-                  shiftId: invoiceShiftId,
-                  scope: scopeOf(session),
-                })
-              }
-
               // B9: the reservations against the stock of the location of the
               // sale: the parts of the draft work orders, the estimates that
               // hold their stock and the holds that are still alive. The POS
@@ -1280,6 +1259,27 @@ export async function PUT(
                     freshHolds,
                   })
                 }
+
+              // B9: one payment row per tender the cashier chose, in the
+              // order they were given. Only a cash row names the shift whose
+              // drawer holds it (owner decision B). The shared finalisation of
+              // a sale writes the rows, the same way the POS writes them.
+              if (tenderPlan) {
+                await recordSaleTenders({
+                  tx,
+                  tenantId: session.user.tenantId,
+                  userId,
+                  saleId: sale.id,
+                  branchId: sale.branchId,
+                  currency,
+                  tenders: tenderPlan.moneyTenders,
+                  invoiceTotal: totalStr,
+                  change: tenderPlan.change,
+                  appliedCredit: '0',
+                  shiftId: invoiceShiftId,
+                  scope: scopeOf(session),
+                })
+              }
 
               // B9 P1: the voucher of the invoice in the general ledger, the
               // voucher the POS posts for the same cart. A bill of zero posts

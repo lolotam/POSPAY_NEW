@@ -173,6 +173,7 @@
     "STOCK_TRANSFER_INVALID_SOURCE": "The source of the transfer is not valid.",
     "STOCK_TRANSFER_ITEM_NOT_FOUND": "One of the items was not found.",
     "SERVICE_ITEM": "This item is a service, so it cannot be moved between warehouses.",
+    "INSUFFICIENT_STOCK": "There is not enough available stock to complete this sale.",
     "STOCK_TRANSFER_INSUFFICIENT_STOCK": "The requested quantity is not available in the source warehouse.",
     "STOCK_TRANSFER_CREATE_FAILED": "The stock transfer could not be created. Please try again.",
     "STOCK_TRANSFER_FETCH_FAILED": "The stock transfers could not be loaded. Please try again.",

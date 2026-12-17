@@ -173,6 +173,7 @@
     "STOCK_TRANSFER_INVALID_SOURCE": "مصدر التحويل غير صالح.",
     "STOCK_TRANSFER_ITEM_NOT_FOUND": "لم يتم العثور على أحد الأصناف.",
     "SERVICE_ITEM": "هذا الصنف خدمة، لذلك لا يمكن نقله بين المستودعات.",
+    "INSUFFICIENT_STOCK": "المخزون المتاح غير كافٍ لإتمام عملية البيع.",
     "STOCK_TRANSFER_INSUFFICIENT_STOCK": "الكمية المطلوبة غير متوفرة في المستودع المصدر.",
     "STOCK_TRANSFER_CREATE_FAILED": "تعذّر إنشاء تحويل الكميات. يرجى المحاولة مرة أخرى.",
     "STOCK_TRANSFER_FETCH_FAILED": "تعذّر تحميل تحويلات الكميات. يرجى المحاولة مرة أخرى.",

@@ -2,6 +2,7 @@ import { HierarchyConflictError } from '@/lib/branches/errors'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { requireBranchAccess, type BranchScope } from '@/lib/branches/scope'
 import {allocateSerials} from '@/lib/inventory/serial-numbers'
+import { availableSerialStock } from '@/lib/inventory/available-serial-stock'
 import { and, eq, inArray } from 'drizzle-orm'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { itemSerialNumbers, serialNumberMovements, items, recipes, restaurantBillPartLines, restaurantOrderItems, saleItems, stockMovements, warehouses, warehouseStock } from '@/lib/db/schema'
@@ -163,8 +164,9 @@ function lockSerials(db: TenantDb, tenantId: string, itemId: string, warehouseId
 
 function serialStockAvailable(stock: typeof warehouseStock.$inferSelect, otherHolds: number, owned: number, quantity: number) {
   const reserved = Number(stock.reservedStock)
-  if (!owned) return Number(stock.currentStock) - reserved - otherHolds >= quantity
-  return reserved >= owned && Number(stock.currentStock) - otherHolds >= reserved
+  const available = availableSerialStock(Number(stock.currentStock), reserved, otherHolds)
+  if (!owned) return available >= quantity
+  return reserved >= owned && available >= 0
 }
 
 const reservationMessages = {
@@ -220,7 +222,7 @@ export async function partReservationIssue(db: TenantDb, order: Bill, partId: st
       .where(and(eq(items.tenantId, tenantId), eq(items.id, itemId))).for('update', { of: items })
     if (!product?.serial) return 'SPLIT_SERIAL_UNAVAILABLE'
     if (product.stock) {
-      // A sale without serial IDs can consume warehouse stock without changing serial status.
+      // Check quantities too because a serial can remain available even when stock is short.
       const [stock] = await db.select().from(warehouseStock).where(and(eq(warehouseStock.tenantId, tenantId),
         eq(warehouseStock.itemId, itemId), eq(warehouseStock.warehouseId, warehouseId))).for('update')
       if (!stock) return 'SPLIT_SERIAL_UNAVAILABLE'

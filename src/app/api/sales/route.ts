@@ -1,5 +1,6 @@
 import {direct,isPrepared} from '@/lib/pos/offline/replay'
 import { hasReservedSerialConflict } from '@/lib/inventory/serial-numbers'
+import { availableSerialStock } from '@/lib/inventory/available-serial-stock'
 import {settlementContext} from '@/lib/pos/offline/settlement'
 import {saleFingerprint} from '@/lib/pos/offline/sale-fingerprint'
 import {deferIfCollecting} from '@/lib/effects/scope'
@@ -2015,11 +2016,14 @@ export async function POST(request: NextRequest) {
           // themselves are read above for a sale only).
           if (!isReturn) {
           const insufficientStockItems: string[] = []
+          const serialDemand = new Map<string, number>()
           for (const cartItem of expandedCartItems) {
             const item = await db.query.items.findFirst({
               where: and(eq(items.id, cartItem.itemId), eq(items.tenantId, session.user.tenantId)),
             })
             if (item && item.trackStock) {
+              // Split issuance checks the source line and releases the part's own share.
+              if (part && item.trackSerialNumbers) continue
               // Get stock from warehouseStock table (RLS scopes)
               const stock = await db.query.warehouseStock.findFirst({
                 where: and(
@@ -2029,9 +2033,15 @@ export async function POST(request: NextRequest) {
               })
               const currentStock = stock ? parseFloat(stock.currentStock) : 0
               const reserved = reservedMap.get(item.id) || 0
-              const availableStock = currentStock - reserved
-              if (availableStock < cartItem.quantity) {
-                insufficientStockItems.push(`${cartItem.name} (need: ${cartItem.quantity}, available: ${availableStock})`)
+              const availableStock = item.trackSerialNumbers
+                ? availableSerialStock(currentStock, Number(stock?.reservedStock ?? 0), reserved)
+                : currentStock - reserved
+              const quantity = item.trackSerialNumbers
+                ? (serialDemand.get(item.id) ?? 0) + cartItem.quantity
+                : cartItem.quantity
+              if (item.trackSerialNumbers) serialDemand.set(item.id, quantity)
+              if (availableStock < quantity) {
+                insufficientStockItems.push(`${cartItem.name} (need: ${quantity}, available: ${availableStock})`)
               }
             }
           }
@@ -3504,6 +3514,153 @@ export async function POST(request: NextRequest) {
               }
             }
 
+            // AUTHORITATIVE STOCK CHECK: Create sale items and update stock
+            // This section uses FOR UPDATE locks to prevent race conditions.
+            // Even if the pre-transaction check passed, we re-verify here with exclusive locks.
+            // This ensures consistency even with concurrent bundle sales.
+            //
+            // The reservations of the holds are read again here, right before the check and
+            // after the stock rows are locked: a hold that was consumed meanwhile must not be
+            // subtracted a second time (station 1.10, F5).
+            // Station 4.5: the facts of every finalized line, in the persisted
+            // checkout order, as the commission basis reads them.
+            const returnLineIds: string[] = []
+
+            const salonPostingLines: {
+              lineId: string
+              ordinal: number
+              itemId: string | null
+              gross: string
+              quantity: string
+              clientTax: ClientTaxEvidence | null
+            }[] = []
+
+            const freshHolds = createFreshHoldCache()
+            for (const cartItem of txCartItems) {
+
+            // Calculate per-item tax: use server-resolved return tax, client-provided per-item data, or server-computed template data
+            const clientCartItem = cartItems[cartItem.cartIndex]
+            let itemTaxRate = cartItem.taxRate ?? clientCartItem?.taxRate ?? 0
+            let itemTaxAmount = cartItem.taxAmount ?? clientCartItem?.taxAmount ?? 0
+            let itemTaxTemplateId = cartItem.taxTemplateId !== undefined ? cartItem.taxTemplateId : (clientCartItem?.taxTemplateId ?? null)
+            let itemTaxBreakdown = cartItem.taxBreakdown !== undefined ? cartItem.taxBreakdown : (clientCartItem?.taxBreakdown ?? null)
+
+            const perItem = cartItem.expandedIndex === undefined ? undefined : perItemTax?.[cartItem.expandedIndex]
+            if (!isReturn && perItem) {
+              itemTaxAmount = perItem.taxAmount
+              itemTaxRate = perItem.taxRate
+              itemTaxBreakdown = perItem.taxBreakdown
+              itemTaxTemplateId = perItem.taxTemplateId
+            }
+
+            // B9: the row of the item is locked FOR UPDATE BEFORE the line is
+            // inserted. The insert itself takes a KEY SHARE lock on the item
+            // (the foreign key of the line), and the shared finalisation asks
+            // for FOR UPDATE afterwards: a lock that is upgraded after the
+            // insert can deadlock with a concurrent sale or return of the same
+            // item. The finalisation re-reads the row it already owns.
+            if (cartItem.itemId) {
+              await tx
+                .select({ id: items.id })
+                .from(items)
+                .where(and(eq(items.id, cartItem.itemId), eq(items.tenantId, session.user.tenantId)))
+                .for('update')
+            }
+
+            if(part && restaurant && tenantItems.find(i=>i.id===cartItem.itemId)?.trackSerialNumbers){
+              const source=restaurant.lines.find(l=>l.id===restaurant.ordered[cartItem.cartIndex].fields.restaurantOrderItemId)!
+              cartItem.serialNumberIds=await reserveSerialShare(tx as unknown as TenantDb,scopeOf(session),source,
+                saleWarehouse,cartItem.quantity,cartItem.serialNumberIds??[],userId,reservedMap.get(cartItem.itemId)??0)
+            }
+            // Create sale item
+            const [insertedSaleItem] = await tx.insert(saleItems).values({
+              tenantId: session.user.tenantId,
+              saleId: newSale.id,
+              itemId: cartItem.itemId || null,
+              itemName: cartItem.name,
+              quantity: String(cartItem.quantity), // Negative for returns; a quantity is not money
+              unitPrice: toDbAmount(cartItem.unitPrice, currency, { integerDigits: 11 }),
+              discount: toDbAmount(cartItem.discount || 0, currency, { integerDigits: 11 }),
+              taxRate: String(itemTaxRate), // A tax rate is a percentage, not money
+              taxAmount: toDbAmount(itemTaxAmount, currency, { integerDigits: 13 }),
+              taxTemplateId: itemTaxTemplateId,
+              taxBreakdown: toTaxBreakdownJson(itemTaxBreakdown ?? null),
+              total: toDbAmount(cartItem.total, currency, { integerDigits: 11 }), // Negative for returns
+              ...restaurant?.ordered[cartItem.cartIndex]?.fields,
+              ...(returnPart && splitReturnFields(partSources,cartItem.originalSaleItemId,restored)),
+              serialNumberIds: cartItem.serialNumberIds?.length ? cartItem.serialNumberIds : null,
+              // Station 4.3: a return line keeps the line of the original sale
+              // it comes from. The next return of the same invoice is matched
+              // on this id and not on the item and the price.
+              //
+              // Only a return line carries that id. A sold line has no line
+              // of an original sale: the id of the request is ignored, so a
+              // sold line can never point at another line.
+              originalSaleItemId: returnPart || Number(cartItem.quantity) < 0
+                ? (cartItem.originalSaleItemId ?? null)
+                : null,
+            }).returning({ id: saleItems.id })
+
+            // Station 4.3: the people who served this line. A line without
+            // performers is not assigned and has no row. The rows are written
+            // inside the transaction of the sale, so the shares of a line are
+            // complete when the transaction commits.
+            const linePerformers = cartItem.performers ?? []
+            if (insertedSaleItem && linePerformers.length > 0) {
+              await tx.insert(saleItemPerformers).values(
+                linePerformers.map((performer) => ({
+                  tenantId: session.user.tenantId,
+                  saleItemId: insertedSaleItem.id,
+                  userId: performer.userId,
+                  shareBps: performer.shareBps,
+                })),
+              )
+            }
+
+            if (preparedReturn) returnLineIds.push(insertedSaleItem.id)
+
+            // Station 4.5: the line the basis prices. The ordinal is the
+            // persisted checkout order of the line and the gross is its total
+            // after its own discount, before the invoice discount.
+            if (!isReturn && insertedSaleItem) {
+              salonPostingLines.push({
+                lineId: insertedSaleItem.id,
+                ordinal: salonPostingLines.length,
+                itemId: cartItem.itemId || null,
+                gross: toAmountText(cartItem.total),
+                quantity: String(cartItem.quantity),
+                clientTax: clientTaxEvidence(clientCartItem),
+              })
+            }
+
+              // The stock this line takes out, its serial numbers and the
+              // movement that explains it: the shared finalisation of a sale
+              // (B9 P1). The drawer settles a bill through the same call.
+              if((!part&&!returnPart) || cartItem.quantity!==0) await finaliseSaleLineStock({
+                tx,
+                tenantId: session.user.tenantId,
+                userId,
+                warehouseId: warehouseId as string,
+                warehouseBranchId,
+                line: {
+                  itemId: cartItem.itemId,
+                  name: cartItem.name,
+                  quantity: cartItem.quantity,
+                  serialNumberIds: cartItem.serialNumberIds ?? null,
+                },
+                referenceType: isReturn ? 'return' : 'sale',
+                referenceId: newSale.id,
+                isReturn,
+                scope: scopeOf(session),
+                reservations: {
+                  snapshot: reservedMap,
+                  heldSnapshot: heldReservedMap,
+                  excludeHeldSaleId: heldSaleId ?? null,
+                },
+                freshHolds,
+              })
+            }
+
           // Station 3.4, fix round 7: the part of every receipt that
           // settled the invoice. The gross amount of the row stays what the
           // cashier handed over: it is the money of the drawer.
@@ -3665,153 +3822,6 @@ export async function POST(request: NextRequest) {
               }
             }
           }
-
-            // AUTHORITATIVE STOCK CHECK: Create sale items and update stock
-            // This section uses FOR UPDATE locks to prevent race conditions.
-            // Even if the pre-transaction check passed, we re-verify here with exclusive locks.
-            // This ensures consistency even with concurrent bundle sales.
-            //
-            // The reservations of the holds are read again here, right before the check and
-            // after the stock rows are locked: a hold that was consumed meanwhile must not be
-            // subtracted a second time (station 1.10, F5).
-            // Station 4.5: the facts of every finalized line, in the persisted
-            // checkout order, as the commission basis reads them.
-            const returnLineIds: string[] = []
-
-            const salonPostingLines: {
-              lineId: string
-              ordinal: number
-              itemId: string | null
-              gross: string
-              quantity: string
-              clientTax: ClientTaxEvidence | null
-            }[] = []
-
-            const freshHolds = createFreshHoldCache()
-            for (const cartItem of txCartItems) {
-
-            // Calculate per-item tax: use server-resolved return tax, client-provided per-item data, or server-computed template data
-            const clientCartItem = cartItems[cartItem.cartIndex]
-            let itemTaxRate = cartItem.taxRate ?? clientCartItem?.taxRate ?? 0
-            let itemTaxAmount = cartItem.taxAmount ?? clientCartItem?.taxAmount ?? 0
-            let itemTaxTemplateId = cartItem.taxTemplateId !== undefined ? cartItem.taxTemplateId : (clientCartItem?.taxTemplateId ?? null)
-            let itemTaxBreakdown = cartItem.taxBreakdown !== undefined ? cartItem.taxBreakdown : (clientCartItem?.taxBreakdown ?? null)
-
-            const perItem = cartItem.expandedIndex === undefined ? undefined : perItemTax?.[cartItem.expandedIndex]
-            if (!isReturn && perItem) {
-              itemTaxAmount = perItem.taxAmount
-              itemTaxRate = perItem.taxRate
-              itemTaxBreakdown = perItem.taxBreakdown
-              itemTaxTemplateId = perItem.taxTemplateId
-            }
-
-            // B9: the row of the item is locked FOR UPDATE BEFORE the line is
-            // inserted. The insert itself takes a KEY SHARE lock on the item
-            // (the foreign key of the line), and the shared finalisation asks
-            // for FOR UPDATE afterwards: a lock that is upgraded after the
-            // insert can deadlock with a concurrent sale or return of the same
-            // item. The finalisation re-reads the row it already owns.
-            if (cartItem.itemId) {
-              await tx
-                .select({ id: items.id })
-                .from(items)
-                .where(and(eq(items.id, cartItem.itemId), eq(items.tenantId, session.user.tenantId)))
-                .for('update')
-            }
-
-            if(part && restaurant && tenantItems.find(i=>i.id===cartItem.itemId)?.trackSerialNumbers){
-              const source=restaurant.lines.find(l=>l.id===restaurant.ordered[cartItem.cartIndex].fields.restaurantOrderItemId)!
-              cartItem.serialNumberIds=await reserveSerialShare(tx as unknown as TenantDb,scopeOf(session),source,
-                saleWarehouse,cartItem.quantity,cartItem.serialNumberIds??[],userId,reservedMap.get(cartItem.itemId)??0)
-            }
-            // Create sale item
-            const [insertedSaleItem] = await tx.insert(saleItems).values({
-              tenantId: session.user.tenantId,
-              saleId: newSale.id,
-              itemId: cartItem.itemId || null,
-              itemName: cartItem.name,
-              quantity: String(cartItem.quantity), // Negative for returns; a quantity is not money
-              unitPrice: toDbAmount(cartItem.unitPrice, currency, { integerDigits: 11 }),
-              discount: toDbAmount(cartItem.discount || 0, currency, { integerDigits: 11 }),
-              taxRate: String(itemTaxRate), // A tax rate is a percentage, not money
-              taxAmount: toDbAmount(itemTaxAmount, currency, { integerDigits: 13 }),
-              taxTemplateId: itemTaxTemplateId,
-              taxBreakdown: toTaxBreakdownJson(itemTaxBreakdown ?? null),
-              total: toDbAmount(cartItem.total, currency, { integerDigits: 11 }), // Negative for returns
-              ...restaurant?.ordered[cartItem.cartIndex]?.fields,
-              ...(returnPart && splitReturnFields(partSources,cartItem.originalSaleItemId,restored)),
-              serialNumberIds: cartItem.serialNumberIds?.length ? cartItem.serialNumberIds : null,
-              // Station 4.3: a return line keeps the line of the original sale
-              // it comes from. The next return of the same invoice is matched
-              // on this id and not on the item and the price.
-              //
-              // Only a return line carries that id. A sold line has no line
-              // of an original sale: the id of the request is ignored, so a
-              // sold line can never point at another line.
-              originalSaleItemId: returnPart || Number(cartItem.quantity) < 0
-                ? (cartItem.originalSaleItemId ?? null)
-                : null,
-            }).returning({ id: saleItems.id })
-
-            // Station 4.3: the people who served this line. A line without
-            // performers is not assigned and has no row. The rows are written
-            // inside the transaction of the sale, so the shares of a line are
-            // complete when the transaction commits.
-            const linePerformers = cartItem.performers ?? []
-            if (insertedSaleItem && linePerformers.length > 0) {
-              await tx.insert(saleItemPerformers).values(
-                linePerformers.map((performer) => ({
-                  tenantId: session.user.tenantId,
-                  saleItemId: insertedSaleItem.id,
-                  userId: performer.userId,
-                  shareBps: performer.shareBps,
-                })),
-              )
-            }
-
-            if (preparedReturn) returnLineIds.push(insertedSaleItem.id)
-
-            // Station 4.5: the line the basis prices. The ordinal is the
-            // persisted checkout order of the line and the gross is its total
-            // after its own discount, before the invoice discount.
-            if (!isReturn && insertedSaleItem) {
-              salonPostingLines.push({
-                lineId: insertedSaleItem.id,
-                ordinal: salonPostingLines.length,
-                itemId: cartItem.itemId || null,
-                gross: toAmountText(cartItem.total),
-                quantity: String(cartItem.quantity),
-                clientTax: clientTaxEvidence(clientCartItem),
-              })
-            }
-
-              // The stock this line takes out, its serial numbers and the
-              // movement that explains it: the shared finalisation of a sale
-              // (B9 P1). The drawer settles a bill through the same call.
-              if((!part&&!returnPart) || cartItem.quantity!==0) await finaliseSaleLineStock({
-                tx,
-                tenantId: session.user.tenantId,
-                userId,
-                warehouseId: warehouseId as string,
-                warehouseBranchId,
-                line: {
-                  itemId: cartItem.itemId,
-                  name: cartItem.name,
-                  quantity: cartItem.quantity,
-                  serialNumberIds: cartItem.serialNumberIds ?? null,
-                },
-                referenceType: isReturn ? 'return' : 'sale',
-                referenceId: newSale.id,
-                isReturn,
-                scope: scopeOf(session),
-                reservations: {
-                  snapshot: reservedMap,
-                  heldSnapshot: heldReservedMap,
-                  excludeHeldSaleId: heldSaleId ?? null,
-                },
-                freshHolds,
-              })
-            }
 
             // Auto-create gift cards for gift card items sold
             //
@@ -4846,7 +4856,7 @@ export async function POST(request: NextRequest) {
 
     // A concurrent reservation can win after checkout reads the cart.
     if (hasReservedSerialConflict(message)) {
-      return NextResponse.json({ error: 'Serial unavailable', code: 'SERIAL_UNAVAILABLE' }, { status: 409 })
+      return NextResponse.json({ error: 'Insufficient stock: the selected serial is reserved', code: 'INSUFFICIENT_STOCK' }, { status: 400 })
     }
 
     if (message.startsWith('INSUFFICIENT_STOCK:')) {

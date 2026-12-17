@@ -271,6 +271,7 @@ export const ERROR_CATALOGUE = {
   STOCK_TRANSFER_INVALID_SOURCE: { params: {} },
   STOCK_TRANSFER_ITEM_NOT_FOUND: { params: { itemId: { kind: 'string', maxLength: 64 } } },
   SERVICE_ITEM: { params: { name: { kind: 'string', maxLength: 120 } } },
+  INSUFFICIENT_STOCK: { params: {} },
   STOCK_TRANSFER_INSUFFICIENT_STOCK: {
     params: {
       itemName: { kind: 'string', maxLength: 200 },
