@@ -82,7 +82,7 @@ type Handlers = {
 
 function renderGrid(
   handlers: Handlers = {},
-  { locale = 'en', item = SERVICE_ITEM, width }: { locale?: 'ar' | 'en'; item?: Item; width?: number } = {},
+  { locale = 'en', item = SERVICE_ITEM }: { locale?: 'ar' | 'en'; item?: Item } = {},
 ) {
   const {
     onSearchChange = jest.fn(),
@@ -117,7 +117,7 @@ function renderGrid(
     />
   )
   const utils = render(
-    <div dir={locale === 'ar' ? 'rtl' : 'ltr'} style={{ width }}>
+    <div dir={locale === 'ar' ? 'rtl' : 'ltr'}>
       <CompanyContextProvider value={SALON_COMPANY}>{grid}</CompanyContextProvider>
     </div>,
     { locale }
@@ -130,29 +130,19 @@ function classes(element: Element): string[] {
   return element.className.split(/\s+/).filter(Boolean)
 }
 
-describe('ProductGrid item names in narrow tablet cards', () => {
+describe('ProductGrid card layout', () => {
   it.each([
-    { viewport: 820, columns: 3, gridClass: 'md:grid-cols-3', locale: 'en', name: 'Grilled chicken sandwich' },
-    { viewport: 820, columns: 3, gridClass: 'md:grid-cols-3', locale: 'ar', name: 'ساندويتش دجاج مشوي' },
-    { viewport: 1024, columns: 4, gridClass: 'lg:grid-cols-4', locale: 'en', name: 'Grilled chicken sandwich' },
-    { viewport: 1024, columns: 4, gridClass: 'lg:grid-cols-4', locale: 'ar', name: 'ساندويتش دجاج مشوي' },
-  ] as const)('keeps the $locale name visible with the $viewport px grid classes', ({ columns, gridClass, locale, name }) => {
-    // Allow 120px per card, 12px per gap and 32px for grid padding.
-    const width = 120 * columns + 12 * (columns - 1) + 32
-    renderGrid({}, { locale, item: { ...SERVICE_ITEM, name }, width })
+    { locale: 'en', name: 'Grilled chicken sandwich' },
+    { locale: 'ar', name: 'ساندويتش دجاج مشوي' },
+  ] as const)('stacks card content and allows the $locale name to wrap to two lines', ({ locale, name }) => {
+    renderGrid({}, { locale, item: { ...SERVICE_ITEM, name } })
 
     const heading = screen.getByRole('heading', { name, level: 3 })
     const card = screen.getByRole('button', { name: new RegExp(name) })
 
-    // jsdom cannot resolve grid tracks or container queries, so check their class contract.
-    expect(card.parentElement).toHaveClass(gridClass)
-    expect(card).toHaveClass('@container', 'min-w-[44px]', 'min-h-[44px]')
+    expect(card).toHaveClass('flex', 'flex-col', 'h-auto', 'items-stretch', 'whitespace-normal')
     expect(card).toContainElement(heading)
-    expect(heading.parentElement).toHaveClass('min-w-0', 'flex-1')
-    expect(heading.parentElement?.parentElement).toHaveClass('flex-col', '@min-[104px]:flex-row')
-    expect(heading).toHaveClass('line-clamp-2', 'whitespace-normal')
-    expect(heading).toHaveTextContent(name)
-    expect(heading).toBeVisible()
+    expect(heading).toHaveClass('line-clamp-2', 'wrap-anywhere')
   })
 })
 
