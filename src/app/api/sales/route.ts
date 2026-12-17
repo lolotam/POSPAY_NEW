@@ -1625,8 +1625,9 @@ export async function POST(request: NextRequest) {
             }
           }
           const restaurant = restaurantOrderId && !isReturn
-            ? await verifyCheckout(db, session.user.tenantId, scopeOf(session), parsed.data,userId,decision?.attemptKey??idempotencyKey,decision) : null
+            ? await verifyCheckout(request, db, session.user.tenantId, scopeOf(session), parsed.data,userId,decision?.attemptKey??idempotencyKey,decision) : null
           const part=restaurant?.part
+          const saleDeliveryFee = part ? '0' : restaurant?.deliveryFee
           if(decision&&!part?.terminal)refuse('SPLIT_ATTEMPT_CHANGED',409)
           if(part?.terminal&&(part.terminal.openingId??null)!==effectiveShiftId)refuse('SPLIT_OPENING_CHANGED',409)
           if (part && restaurant) {
@@ -1853,7 +1854,7 @@ export async function POST(request: NextRequest) {
           }
           const tip = part?.tip ?? toAmountText(tipAmount ?? 0)
           saleTipText = moneyText(tip, currency)
-          const payableSubtotal = addMoney(moneyText(calculatedSubtotal,currency),restaurant?.deliveryFee??'0',currency)
+          const payableSubtotal = addMoney(moneyText(calculatedSubtotal,currency),saleDeliveryFee??'0',currency)
           const serverTotal = invoiceAfterRedemption(payableSubtotal,moneyText(finalDiscount,currency),
             moneyText(exclusiveTax,currency),loyaltyValue,tip,currency)
           // Ordinary redemption can exhaust the invoice. Only the applied amount reconciles it.
@@ -4432,7 +4433,7 @@ export async function POST(request: NextRequest) {
               const giftCardItems = txCartItems.filter((ci) => giftCardItemIds.has(ci.itemId))
               const giftCardItemTotal = moneyNumber(sumMoney(giftCardItems.map((ci) => ci.total), currency), currency)
               const regularTotal = moneyNumber(subMoney(txTotal, giftCardItemTotal, currency), currency)
-              const deliveryFee = restaurant?.deliveryFee
+              const deliveryFee = saleDeliveryFee
               const hasDeliveryFee = compareMoney(deliveryFee ?? '0', '0', currency) > 0
 
               // Calculate COGS for regular (non-gift-card) items (also needed for returns to reverse COGS)
@@ -4708,7 +4709,7 @@ export async function POST(request: NextRequest) {
                 subtotal: finalSubtotal,
                 discountAmount: finalDiscount,
                 taxAmount: part && restaurant ? moneyNumber(restaurant.tax.exclusiveTax, currency) : finalTax,
-                deliveryFee: restaurant?.deliveryFee,
+                deliveryFee: saleDeliveryFee,
                 ...(part && {splitSettlement:{tip:saleTipText,loyaltyReduction:salonLoyaltyRedeemed}}),
                 totalAmount: finalTotal,
                 items: expandedCartItems.map(i => ({

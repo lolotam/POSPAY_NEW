@@ -190,6 +190,7 @@
     "SPLIT_SERIAL_UNAVAILABLE": "A serial-numbered unit reserved for this part is no longer available.",
     "SPLIT_SERIAL_WAREHOUSE": "Settle this bill part from the warehouse holding its reserved serial-numbered units.",
     "SPLIT_GIFT_CARD": "Move gift cards as whole units using the item split.",
+    "SPLIT_DELIVERY_FEE": "Delivery orders with a delivery fee can't be split. Settle the whole bill.",
     "INVALID_APPROVAL_CODE": "Enter an approval code of 1 to 32 Latin letters, digits or hyphens.",
     "SPLIT_TERMINAL_REFERENCE_USED": "This payment reference has already been used on this terminal.",
     "TENANT_USER_NOT_FOUND": "Your user account was not found for this company. Sign out and sign in again."

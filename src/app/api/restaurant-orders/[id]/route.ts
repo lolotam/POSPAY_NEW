@@ -4,7 +4,7 @@ import {direct,isPrepared} from '@/lib/pos/offline/replay'
 import {tableConflict, unavailable} from '@/lib/pos/restaurant-table-conflict'
 import { findOpenShiftOfCashier } from '@/lib/branches/operations'
 import { AbortWrite } from '@/lib/idempotency'
-import { amount, acceptedSettlement, readSplit, assertUnpaid, billCommand, lockBill, lockDiningTables, nextBillVersion, priceBill, refuse, releaseTable } from '@/lib/pos/restaurant-bill'
+import { amount, acceptedSettlement, assertSplitDeliveryFee, unsettledSplitParts, readSplit, assertUnpaid, billCommand, lockBill, lockDiningTables, nextBillVersion, priceBill, refuse, refuseSplitDeliveryFee, releaseTable } from '@/lib/pos/restaurant-bill'
 import { checkStaffAllowedInBranch } from '@/lib/branches/staff'
 import { resolveSalePosProfileRules } from '@/lib/pos/profile-rules'
 import { branchOutputs } from '@/lib/print/branch-outputs'
@@ -21,7 +21,7 @@ import { eq, and, gt, inArray, ne, or, type SQL } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { triggerNotification } from '@/lib/notifications/auto-trigger'
 import { logError } from '@/lib/ai/error-logger'
-import { addMoney, compareMoney, mulMoney, parseMoneyInput, roundMoney, subMoney, sumMoney, toDbAmount, DEFAULT_CURRENCY_CODE } from '@/lib/money'
+import { addMoney, compareMoney, compareMoneyExact, mulMoney, parseMoneyInput, roundMoney, subMoney, sumMoney, toDbAmount, DEFAULT_CURRENCY_CODE } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyText, toAmountText } from '@/lib/utils/money-values'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
@@ -270,7 +270,11 @@ export async function PUT(
         if(!order||!visibleRow(scopeOf(session),order)||!order.splitMode)return null
         const allocation=await readSplit(db,order)
         const part=allocation?.parts.find(p=>p.id===input.restaurantBillPartId)
-        if(!part||(!part.saleId&&order.status!=='closed'))return null
+        if (!part) return null
+        if (!part.saleId) {
+          assertSplitDeliveryFee(request, order)
+          if (order.status !== 'closed') return null
+        }
         return {restaurantOrderId:id,orderType:'dine_in',restaurantBillPartId:part.id,expectedUpdatedAt:input.expectedUpdatedAt,
           attemptKey:input.attemptKey,intentDigest:input.intentDigest,allocationDigest:input.allocationDigest,customerId:order.customerId??undefined,posOpeningEntryId:input.posOpeningEntryId,
           confirmZero:input.confirmZero,total:input.total,subtotal:part.subtotal,discount:part.discountAmount,tax:part.taxAmount,tipAmount:part.tipAmount,
@@ -343,13 +347,22 @@ export async function PUT(
         const shift = await lockTableBillWrites(db, tenantId, preview.branchId)
         if (!canChangeTableBillAmount(shift)) throw new Error('SHIFT_NOT_OPEN')
         const order = await lockBill(db, tenantId, scope, id, expectedUpdatedAt)
+        const orderType = changes.orderType ?? order.orderType
+        // POS delivery details use this same header command.
+        if (order.splitMode && (deliveryFee !== undefined || orderType === 'delivery')) {
+          const nextFee = deliveryFee ?? order.deliveryFee ?? '0'
+          const previousFee = order.orderType === 'delivery' ? order.deliveryFee ?? '0' : '0'
+          if (compareMoneyExact(nextFee, '0') > 0 && compareMoneyExact(nextFee, previousFee) > 0) {
+            const split = await readSplit(db, order)
+            if (unsettledSplitParts(split?.parts ?? []).length) refuseSplitDeliveryFee(request)
+          }
+        }
         const reassign = order.status === 'closed' && order.orderType === 'dine_in' &&
           !order.tableId && !!changes.tableId && (changes.orderType ?? order.orderType) === 'dine_in' &&
           Object.keys(changes).every(k => ['expectedUpdatedAt','orderType','tableId'].includes(k))
         if (order.status !== 'open' && !reassign) refuse('Order is not open', 409)
         await assertUnpaid(db, order)
         const current = await kitchenProjection(db, order, true)
-        const orderType = changes.orderType ?? order.orderType
         const tableId = changes.tableId === undefined ? (orderType === 'dine_in' ? order.tableId : null) : changes.tableId
         if (!reassign && current.hasSent && (orderType !== order.orderType || tableId !== order.tableId)) refuse('Already sent', 409)
         if (tableId && orderType !== 'dine_in') refuse('Invalid table assignment')

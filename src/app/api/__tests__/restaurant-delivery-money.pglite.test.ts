@@ -2,8 +2,10 @@
 import { NextRequest } from 'next/server'
 import { bill, drawer, f, pay, pg, request, unchanged } from '@/lib/db/test-support/kitchen-settlement'
 import { ledger } from '@/lib/db/test-support/offline-ledger'
+import { errorContractHeaders } from '@/lib/errors/contract'
 import { GET as getShift } from '../pos-opening-entries/[id]/route'
 import { GET as getDailySummary } from '../pos-daily-summary/route'
+import { POST as splitOrder } from '../restaurant-orders/[id]/split/route'
 import { POST as postSale } from '../sales/route'
 import { PUT as voidSale } from '../sales/[id]/route'
 
@@ -47,6 +49,35 @@ async function expectedCash() {
   expect(response.status).toBe(200)
   return (await response.json()).paymentMethodBreakdown.expectedAmounts.cash
 }
+
+it.each([
+  ['0.750', { code: 'SPLIT_DELIVERY_FEE', issue: { code: 'SPLIT_DELIVERY_FEE' } }],
+  ['0.000', { error: 'SPLIT_INELIGIBLE' }],
+] as const)('applies split eligibility to a delivery order with fee %s', async (fee, expected) => {
+  const { restaurantOrderId: id, expectedUpdatedAt } = await deliveryBill()
+  await pg.query('update restaurant_orders set delivery_fee=$1 where id=$2', [fee, id])
+  const draft = { mode: 'equal', partCount: 2 }
+  const previewDigest = '0'.repeat(64)
+  for (const action of [
+    { ...draft, action: 'preview' },
+    { ...draft, action: 'confirm', previewDigest },
+    { ...draft, action: 'preview', operation: 'replace' },
+    { ...draft, action: 'replace', previewDigest },
+    { ...draft, action: 'preview', operation: 'resplit_unpaid' },
+    { ...draft, action: 'resplit_unpaid', previewDigest },
+    { action: 'preview', operation: 'merge_unpaid' },
+    { action: 'merge_unpaid', previewDigest },
+  ]) {
+    const response = await splitOrder(new NextRequest(`http://localhost/api/restaurant-orders/${id}/split`, {
+      method: 'POST',
+      headers: { ...errorContractHeaders(), 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
+      body: JSON.stringify({ ...action, expectedUpdatedAt }),
+    }), { params: Promise.resolve({ id }) })
+    expect(response.status).toBe(409)
+    expect(await response.json()).toMatchObject(expected)
+  }
+  expect((await pg.query('select id from restaurant_bill_parts where order_id=$1', [id])).rows).toEqual([])
+})
 
 it.each(['pos', 'drawer'] as const)('balances the %s delivery voucher and keeps the fee in shift cash', async (writer) => {
   const body = await deliveryBill()
