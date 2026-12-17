@@ -325,6 +325,21 @@ it('ignores a linked return when reusing an order invoice', async () => {
     .toEqual([{ is_return: false, delivery_fee_charged: '0.750' }])
 })
 
+it('keeps refusing to close an order whose linked sale is not reusable', async () => {
+  const body = await deliveryBill()
+  const paid = await pay(body)
+  const { id } = await paid.json()
+  await returnDeliveryUnit(body, id)
+  const final = await returnDeliveryUnit(body, id)
+  const order = await deliveryBill()
+  await pg.query('update restaurant_orders set sale_id=$1 where id=$2', [final, order.restaurantOrderId])
+  const closed = await updateOrder(request('restaurant-orders/' + order.restaurantOrderId, 'PUT', {
+    status: 'cancelled', expectedUpdatedAt: order.expectedUpdatedAt,
+  }), { params: Promise.resolve({ id: order.restaurantOrderId }) })
+  expect(closed.status).toBe(409)
+  expect(await closed.json()).toMatchObject({ error: 'Already paid' })
+})
+
 it('refuses to void the final return and leaves its fee refund posted once', async () => {
   const body = await deliveryBill()
   const paid = await pay(body)

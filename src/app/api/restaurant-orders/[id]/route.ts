@@ -814,7 +814,7 @@ export async function PUT(
         if (legacy && tipAmountText !== undefined && compareMoney(tipAmountText,providedSale?.tipAmount ?? '0',currency)) {
           refuse('Tip differs from invoice',409)
         }
-        if ((status==='closed' || status==='cancelled') && (existingOrderSale || orderSale)) refuse('Already paid',409)
+        if ((status==='closed' || status==='cancelled') && (existingOrderSale || orderSale || currentOrder.saleId)) refuse('Already paid',409)
         // A repeated completion of the same sale returns the order unchanged: nothing is
         // recomputed and the ingredients are not deducted a second time (station 1.10, R3).
         //
