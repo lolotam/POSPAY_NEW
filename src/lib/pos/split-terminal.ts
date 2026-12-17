@@ -7,7 +7,7 @@ import type { TenantDb } from '@/lib/db/tenant-context'
 import {priceRedemption} from '@/lib/sales/loyalty-redemption'
 import {invoiceAfterRedemption} from '@/lib/sales/invoice-total'
 import { posOpeningEntries,posClosingEntries,posClosingReconciliation,customers,activityLogs, restaurantBillParts, restaurantOrders, sales } from '@/lib/db/schema'
-import { compareMoneyExact, toMinor, sumMoney } from '@/lib/money'
+import { compareMoneyExact, toMinor, subMoney, sumMoney } from '@/lib/money'
 import { branchFilter, requireBranchAccess, type BranchScope, COMPANY_SCOPE, withScopeElevated, type ScopeElevationClient } from '@/lib/branches/scope'
 import { readSalePaymentAllocations, saleOutstanding } from '@/lib/sales/outstanding'
 import { hashRequest } from '@/lib/idempotency'
@@ -264,12 +264,12 @@ export async function recordAppliedAttempt(db:TenantDb,order:Bill,attempt:Attemp
 
 // Bound only by the authenticated review adapter. Both writers revalidate the
 // protected attempt and its revision after taking the opening lock.
-export const reviewOrigins=new WeakMap<Request,{actor:string;openingId?:string;branchId:string;terms:Terms}>()
+export const reviewOrigins=new WeakMap<Request,{actor:string;openingId?:string;branchId:string;customerId:string|null;terms:Terms}>()
 export async function reviewedShift(db:TenantDb,tenantId:string,request:Request){
   const origin=reviewOrigins.get(request)
   const decision=managerResolutions.get(request)
   if(!origin?.openingId||!decision)return
-  const {branchId,openingId,actor,terms}=origin
+  const {branchId,openingId,actor,customerId,terms}=origin
   const [opening]=await db.select().from(posOpeningEntries).where(and(eq(posOpeningEntries.tenantId,tenantId),
     eq(posOpeningEntries.branchId,branchId),eq(posOpeningEntries.userId,actor),eq(posOpeningEntries.id,openingId))).for('no key update')
   if(!opening)refuse('SPLIT_OPENING_CHANGED',409)
@@ -282,11 +282,14 @@ export async function reviewedShift(db:TenantDb,tenantId:string,request:Request)
   if(!closing?.submittedAt)refuse('SPLIT_CLOSING_REQUIRED',409)
   const closingEntryId=closing.id
   const currency=terms.currency
-  const cash=sumMoney(terms.payments.filter(l=>l.method==='cash').map(l=>l.amount),currency)
+  const planned=planSplitTenders({tenders:terms.payments,total:terms.total,creditUsed:terms.creditAmount,
+    customerId,currency},terms.operation==='later_collection'?'later':'issue')
+  if(!planned.ok)refuse(planned.error.code)
+  const retainedCash=subMoney(planned.plan.cashTendered,planned.plan.change,currency)
   const cashAlreadyCounted=decision.cashAlreadyCounted??'0'
   const separate=decision.cashReceivedSeparately??'0'
   const counted=toMinor(cashAlreadyCounted,currency)
-  if(counted+toMinor(separate,currency)!==toMinor(cash,currency))refuse('SPLIT_CASH_EVIDENCE',409)
+  if(counted+toMinor(separate,currency)!==toMinor(retainedCash,currency))refuse('SPLIT_CASH_EVIDENCE',409)
   const previouslyCounted=await priorLateCash(db,tenantId,branchId,closingEntryId,currency)
   if(counted>BigInt(0)){
     const [drawer]=await db.select().from(posClosingReconciliation).where(and(eq(posClosingReconciliation.tenantId,tenantId),

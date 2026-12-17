@@ -1,6 +1,7 @@
 /** @jest-environment node */
 import { freshSplitScenario } from '@/lib/db/test-support/split-scenario'
 import { authWithCompany } from '@/lib/auth'
+import { postPosShiftVarianceToGL } from '@/lib/accounting/auto-post'
 
 // PGlite shares one connection. Background audits can commit the next
 // request's transaction before it creates its savepoint.
@@ -156,4 +157,60 @@ it('returns the split settlement contract for later collection and its saved rep
   const replay = await collect(id, body.total, key, body.total)
   expect(replay.headers.get('Idempotent-Replay')).toBe('true')
   expect(await replay.json()).toEqual(result)
+}, 120000)
+
+it('recovers a mixed tender after close using only the cash retained after change', async () => {
+  const { f, db, rows, singleProduct, confirm, split } = await freshSplitScenario()
+  const { tenantId } = f.a
+  const openingId = f.openings[0].id
+  await rows('update accounting_settings set auto_post_sales=true where tenant_id=$1', [tenantId])
+  await singleProduct(f.shared)
+  const { body } = await confirm(undefined, 2)
+  expect(body.total).toBe('5.000')
+  const attemptKey = crypto.randomUUID()
+  const card = { method: 'card', amount: '2.000', terminalId: 'TERM-LATE', businessDate: '2026-12-16' }
+  const protection = await split({ action: 'protect_payment', operation: 'pos_settlement', attemptKey,
+    restaurantBillPartId: body.restaurantBillPartId, expectedUpdatedAt: body.expectedUpdatedAt,
+    posOpeningEntryId: openingId, allocationDigest: body.allocationDigest, allocatedTotal: body.total,
+    currency: 'KWD', total: body.total, payments: [card, { method: 'cash', amount: '5.000' }] })
+  expect(protection.status).toBe(200)
+  const { attemptRevision } = await protection.json()
+
+  // Seed the historical closing because normal shift close blocks protected attempts.
+  const closingEntryId = crypto.randomUUID()
+  await rows(`insert into pos_closing_entries
+    (id, tenant_id, branch_id, opening_entry_id, entry_number, pos_profile_id, user_id, opening_time, status, submitted_at)
+    select $1, tenant_id, branch_id, id, 'LATE-MIXED', pos_profile_id, user_id, opening_time, 'submitted', now()
+    from pos_opening_entries where id=$2`, [closingEntryId, openingId])
+  await rows(`insert into pos_closing_reconciliation
+    (tenant_id, closing_entry_id, payment_method, opening_amount, expected_amount, actual_amount)
+    values ($1, $2, 'cash', 20.000, 20.000, 23.000)`, [tenantId, closingEntryId])
+  await postPosShiftVarianceToGL(db, tenantId, { closingEntryId,
+    postingDate: new Date().toISOString().slice(0, 10), totalVariance: 3 })
+  await rows("update pos_opening_entries set status='closed' where id=$1", [openingId])
+
+  const decision = { action: 'resolve_terminal_payment', decision: 'verified_approved', attemptKey,
+    expectedAttemptRevision: attemptRevision, reason: 'Verified by manager', evidenceReference: 'Drawer count and card receipt',
+    cashReceivedSeparately: '0.000', terminalResults: [{ ...card, legIndex: 0, currency: 'KWD',
+      reference: '000054', result: 'approved' }] }
+  const auth = authWithCompany as jest.Mock
+  const cashier = await authWithCompany()
+  auth.mockResolvedValue({ user: { ...cashier!.user, id: f.colleague } })
+  try {
+    const rejected = await split({ ...decision, decisionId: crypto.randomUUID(), cashAlreadyCounted: '5.000' })
+    expect(rejected.status).toBe(409)
+    expect(await rejected.json()).toMatchObject({ error: 'SPLIT_CASH_EVIDENCE' })
+    expect(await rows('select pending_attempt_key from restaurant_bill_parts where id=$1', [body.restaurantBillPartId]))
+      .toEqual([{ pending_attempt_key: attemptKey }])
+
+    const settled = await split({ ...decision, decisionId: crypto.randomUUID(), cashAlreadyCounted: '3.000' })
+    expect(settled.status).toBe(200)
+    const { id } = await settled.json()
+    expect(await rows('select total, change_amount, pos_opening_entry_id from sales where id=$1', [id]))
+      .toEqual([{ total: '5.000', change_amount: '2.000', pos_opening_entry_id: openingId }])
+    expect(await rows('select pending_attempt_key from restaurant_bill_parts where id=$1', [body.restaurantBillPartId]))
+      .toEqual([{ pending_attempt_key: null }])
+  } finally {
+    auth.mockResolvedValue(cashier)
+  }
 }, 120000)

@@ -64,7 +64,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         if(!part || part.pendingAttemptKey!==input.attemptKey)return
         const attempt=part.pendingAttempt as Attempt
         const {terms,intentDigest}=attempt
-        const origin={actor:attempt.actor,openingId:attempt.openingId,branchId:order.branchId,terms}
+        const origin={actor:attempt.actor,openingId:attempt.openingId,branchId:order.branchId,customerId:order.customerId,terms}
         const payments=terms.payments.map((l,index)=>({method:l.method,amount:l.amount,giftCardId:l.giftCardId,
           reference:input.terminalResults.find(row=>row.legIndex===index)?.reference}))
         const common={attemptKey:input.attemptKey,intentDigest}
