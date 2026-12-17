@@ -41,6 +41,7 @@ it.each([
   ['network loss', new TypeError('connection lost'), en.errors.uncertain],
   ['uncoded proxy error', reply({ error: 'Bad gateway' }, 502), en.errors.uncertain],
   ['coded server error', reply({ code: 'APPOINTMENT_CHANGED' }, 500), en.errors.uncertain],
+  ['payroll closing', reply({ code: 'BOOKING_PAYROLL_CLOSING' }, 503), en.errors.BOOKING_PAYROLL_CLOSING],
   ['uncoded authorization error', reply({ error: 'Forbidden' }, 403), en.errors.FORBIDDEN],
   ['uncoded session error', reply({ error: 'Unauthorized' }, 401), en.errors.UNAUTHORIZED],
   ['uncoded client error', reply({ error: 'Bad request' }, 400), en.errors.uncertain],

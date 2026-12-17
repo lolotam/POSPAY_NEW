@@ -6,7 +6,7 @@
 
 ## Summary
 
-Design based on [PM decisions](spec.md#decisions) with [Q5/Q7/Q9 integrations held](tasks.md#blocked-on-owner-q5q7q9). One new authoritative reservation row per visit carries both the named employee and the protected interval. The old vehicle workflow has no staff assignment. No trigger copies legacy rows and no API can book staff through that path. A green preview offers no reservation. Only a committed write confirms a slot.
+Design based on the [owner decisions](spec.md#open-questions-for-the-owner), owner-confirmed 2026-12-17. One new authoritative reservation row per visit carries both the named employee and the protected interval. The old vehicle workflow has no staff assignment. No trigger copies legacy rows and no API can book staff through that path. A green preview offers no reservation. Only a committed write confirms a slot.
 
 ## Technical Context
 
@@ -25,7 +25,7 @@ Design review against [1.1.1](../../.specify/memory/constitution.md). Check agai
 | Principle | Before research | Proposed design / exit evidence |
 |---|---|---|
 | I | New tenant and branch data | Explicit filters, scoped references, forced RLS, real app role and two-tenant tests. |
-| II | No booking money | If approved, Q9 draft only. Existing server recalculates prices and commissions. |
+| II | No booking money | Q9 opens a draft only. Existing server recalculates prices and commissions. |
 | III | Database proof required | PGlite by default, independent session races, failing controls, four gates. |
 | IV | Startup applies all pending entries together | PM slot, preflight, no manual patch, generation and ACL comparison. |
 | V | New screen and POS touchpoint | Arabic/English, ui-sdk and eight viewport/direction runs. |
@@ -38,7 +38,7 @@ Design review against [1.1.1](../../.specify/memory/constitution.md). Check agai
 2. **Availability** — [Calendar contract](contracts/calendar.md). Use the 4.8 wall clock technique with tenant zone, derive elapsed bounds, compare published instants and read 4.9 coverage. Authorise the requested branch before inspecting conflicts. An internal tenant-wide collision check returns only availability outside scope.
 3. **Storage** — [Booking contract](contracts/bookings.md). Snapshot each ordered service's duration and post-service minutes. Sum duration and buffers separately. A single `[starts_at,blocked_until)` covers both. Use `WHERE (status NOT IN ('cancelled','no_show'))` on EXCLUDE. No branch, location or day partition of the invariant. Catch only SQLSTATE `23P01` for the named constraint, including nested driver causes, after full rollback. Do not retry as an upsert.
 4. **Serialisation** — READ COMMITTED, one tenant transaction. Unlocked admission and hint reads only. First `lockAttendancePeriods` shared in its own statement. Lock distinct actor, old and new staff `users` rows by tenant and ascending ID `FOR NO KEY UPDATE`. Then lock existing appointment rows in ascending ID order. For fresh mutations lock source/destination `branches` in ID order `FOR SHARE`, then the corresponding `activities` in ID order `FOR SHARE` before profiles, customers and items. No absent-row lock for create. Re-read identity, permissions, branch, current version, affected users and calendar after waits in fresh statements. Abort stale hints, never lock a newly discovered user late. Reserve authenticated receipt after user locks and target verification, before effects. Follow [lock details](data-model.md#atomic-transition-order). HR writers keep their existing subordinate order and read appointments without locking after the common user barrier. Payroll takes its existing exclusive barrier. Never take it from booking.
-5. **UI** — [Screen contract](contracts/screen.md). New day agenda and editor. Use the tenant slug route and its subdomain rewrite. Preserve existing vehicle URLs. [POS handoff](contracts/pos.md) is conditional on Q9. No automatic transition or money operation.
+5. **UI** — [Screen contract](contracts/screen.md). New day agenda and editor. Use the tenant slug route and its subdomain rewrite. Preserve existing vehicle URLs. [POS handoff](contracts/pos.md) is included under Q9. No automatic transition or money operation.
 6. **Navigation** — Fetch [navigation eligibility](contracts/bookings.md#navigation) via F `GET /api/my/service-appointments/navigation` after scope resolves. Use a shared client hook in `src/components/appointments/navigation.ts` for `src/components/layout/{ModuleSidebar,Navbar}.tsx` and `src/components/pospay/TenantShell.tsx`. Feed `NavScope` and effective permissions into sidebar selection for the booking entry. Selling retains its existing module tab visibility and landing rules. Fail closed on invalidation. Keep company layout free of booking lookups. Q5 finalises permission mapping in T044.
 7. **Existing writers** — [Delete dependencies](data-model.md#existing-delete-handlers) extend `src/app/api/items/[id]/route.ts` and `src/app/api/customers/[id]/route.ts` before delete/archive. Item DELETE locks the parent `FOR UPDATE` before dependency reads. [Branch deactivation](data-model.md#branch-deactivation) in `src/app/api/branches/[id]/route.ts` and `src/lib/branches/{service,errors}.ts` locks the branch before checking live bookings. Profile, customer and sorted item `FOR SHARE` reads in booking serialise against employment, archival and catalogue edits. Use the same captured-zone leave test for booking and approval, and check projected coverage in shared roster `evaluate()` before revision creation.
 8. **Repository checks** — Follow the [enforcement inventories](contracts/access.md#enforcement-inventories). Register F readers in `SCOPE_AWARE_LIBRARIES` with `scopeOf(session)`, child inserts in `EXPECTED_CHILD_WRITERS` with local `requireBranchAccess`, the dedicated permanent deletion file in `CHILD_SYSTEM_PATHS` and immutable lines/events in `TENANT_TABLES_WITHOUT_APP_USER_UPDATE`. Both C methods call `requireCompanyScreen(scopeOf(session))` first after authentication. Regenerate `company-only.ts` and classify the embedded editor in `C_ROUTES_WITHOUT_A_COMPANY_ONLY_SCREEN`.
@@ -103,7 +103,7 @@ FROM blocking a JOIN blocking b
  AND a.id < b.id AND a.occupied && b.occupied;
 ```
 
-Check model constraints, zone round trips, line totals and unique non-null IDs separately for any staged input. A nonzero result, error or incomplete evidence means **hold the release before startup**. Ask the owner to choose retention or explicit correction at that time, rehearse on synthetic fixtures and recheck. No deletes, status edits, assumed assignment, history exemption, moving time predicate or disabled constraint. Q10b recommends full history. A fixed cutoff would leave earlier overlaps and complicate visits spanning it.
+Check model constraints, zone round trips, line totals and unique non-null IDs separately for any staged input. A nonzero result, error or incomplete evidence means **hold the release before startup**. Ask the owner to choose retention or explicit correction at that time, rehearse on synthetic fixtures and recheck. No deletes, status edits, assumed assignment, history exemption, moving time predicate or disabled constraint. Q10b (owner-confirmed 2026-12-17) stops deployment for overlapping candidates across all dates. Migration `0178_service_appointments.sql` raises an exception and rolls back. No data repair is part of deployment.
 
 ### Startup and failure
 
@@ -133,7 +133,7 @@ Check model constraints, zone round trips, line totals and unique non-null IDs s
 
 ## Delivery sequence
 
-Phases 1–5 in [tasks](tasks.md) share a deny-by-default booking access check and an unresolved payroll policy that refuses writes. Test both through explicit fixture outcomes. No POS action, endpoint or import exists before inclusion. Q5 selects the permission adapter, Q7 supplies the close policy inside the existing barrier, Q9 either enables US4 or records a journey exception. Each has separate tests and disposition. Constitution VII still governs plan approval. Require all applicable integrations, reverse HR checks and final gates before exposure. Q10b remains an independent release stop.
+The [owner-confirmed decisions](spec.md#open-questions-for-the-owner) bind fresh booker authority to `manageServiceAppointments` (Q5), keep bookings operational during payroll close (Q7), and include the read-only POS draft (Q9). Verify booking, HR and ordinary sale regressions before exposure. H3 remains a known gap tracked by `SALON-410-SCOPE-RACE`. Q10b independently stops deployment on overlaps, with no automatic correction.
 
 ## Complexity Tracking
 

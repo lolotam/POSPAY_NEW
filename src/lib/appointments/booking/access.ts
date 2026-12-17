@@ -6,6 +6,7 @@ import { loadBranchScope, requireBranchAccess } from '@/lib/branches/scope'
 import { branches, serviceAppointments, serviceAppointmentEvents, tenants } from '@/lib/db/schema'
 import type { TenantDb, TenantSessionContext } from '@/lib/db/tenant-context'
 import { isServiceBookingEnabledFor } from './enablement'
+import { requireFreshPermission } from '@/lib/auth/require-fresh-permission'
 
 export type BookingPermission = (tx: TenantDb, actor: Identity) => Promise<boolean>
 
@@ -51,7 +52,8 @@ export function createBookingAccess(hasPermission: BookingPermission = async () 
   return Object.assign(authorize, { admit })
 }
 
-export const authorizeBooking = createBookingAccess()
+export const authorizeBooking = createBookingAccess(async (tx, actor) =>
+  (await requireFreshPermission(tx, { userId: actor.id, accountId: actor.accountId, permission: 'manageServiceAppointments' })).kind === 'granted')
 
 export async function canPerformBooking(tx: TenantDb, tenantId: string, branchId: string, staffUserId: string) {
   const [branch] = await tx.select({ activityId: branches.activityId }).from(branches).where(and(

@@ -1,5 +1,9 @@
 {
   "title": "مواعيد الخدمات",
+  "convertToPos": "تحويل إلى نقطة البيع",
+  "abandonPosDraft": "تجاهل مسودة الموعد",
+  "posBasketProtected": "أكمل السلة الحالية أو أفرغها قبل استيراد الموعد.",
+  "posDraftUnavailable": "عميل الموعد أو خدماته غير متاحة في نقطة البيع هذه.",
   "agenda": "جدول المواعيد",
   "choose": "اختر خيارًا",
   "searchFor": "بحث في {label}",
@@ -88,6 +92,7 @@
     "PREVIEW_CHANGED": "تغيّرت بيانات الموعد. أعد المعاينة.",
     "BOOKING_POLICY_UNAVAILABLE": "سياسة الحجز غير متاحة.",
     "BOOKING_DEPENDENCY_UNAVAILABLE": "تعذّر التحقق من بيانات الحجز. جرّب مرة أخرى.",
+    "BOOKING_PAYROLL_CLOSING": "جارٍ إقفال الرواتب. جرّب مرة أخرى.",
     "SERVICE_UNAVAILABLE": "إحدى الخدمات غير متاحة. اختر خدمة نشطة.",
     "REQUEST_IN_PROGRESS": "الطلب قيد التنفيذ. أعد إرسال الطلب نفسه.",
     "REPLAY_FORBIDDEN": "صلاحيتك الحالية لا تسمح بإعادة الطلب.",

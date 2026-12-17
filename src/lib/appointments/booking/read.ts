@@ -13,6 +13,8 @@ import { authorizeBooking, canPerformBooking } from './access'
 import { bookingFailure, bookingSuccess } from './http'
 import { bookableService } from './services'
 import { bookingDayBounds, bookingLocalDate, bookingTimes } from './time'
+import { requireFreshPermission } from '@/lib/auth/require-fresh-permission'
+import type { Identity } from '@/lib/attendance/access'
 
 type Booking = typeof bookings.$inferSelect
 export type BookingAccess = typeof authorizeBooking
@@ -31,6 +33,35 @@ export async function readBookingTarget(tx: TenantDb, tenantId: string, scope: B
   const [row] = await tx.select().from(bookings).where(and(eq(bookings.tenantId, tenantId),
     eq(bookings.id, id), branchFilter(scope, bookings.branchId)))
   return row
+}
+
+const canSell = async (tx: TenantDb, actor: Identity) => (await requireFreshPermission(tx, {
+  userId: actor.id, accountId: actor.accountId, permission: 'createSales',
+})).kind === 'granted'
+
+const posState = (status: Booking['status']) => status === 'arrived' || status === 'completed'
+
+export async function readBookingPosDraft(tx: TenantDb, session: TenantSessionContext, scope: BranchScope,
+  id: string, branchId: string, version: number) {
+  const actor = await authorizeBooking.admit(tx, session)
+  if (!actor || !await canSell(tx, actor)) return bookingFailure('FORBIDDEN', 403)
+  const tenantId = session.user.tenantId
+  const target = await readBookingTarget(tx, tenantId, scope, id)
+  if (!target || target.branchId !== branchId || !await authorizeBooking(tx, session, branchId)) return bookingFailure('NOT_FOUND', 404)
+  if (target.version !== version || !posState(target.status)) return bookingFailure('APPOINTMENT_CHANGED', 409)
+  if (!await canPerformBooking(tx, tenantId, branchId, target.staffUserId)) return bookingFailure('STAFF_UNAVAILABLE', 409)
+  const [customer] = await tx.select({ id: customers.id }).from(customers)
+    .where(and(eq(customers.tenantId, tenantId), eq(customers.id, target.customerId), isNull(customers.archivedAt)))
+  if (!customer) return bookingFailure('NOT_FOUND', 404)
+  const snapshots = await tx.select({ itemId: lines.itemId }).from(lines)
+    .where(and(eq(lines.tenantId, tenantId), eq(lines.appointmentId, id))).orderBy(lines.position)
+  const ids = [...new Set(snapshots.map(line => line.itemId))]
+  if (!ids.length) return bookingFailure('SERVICE_UNAVAILABLE', 409)
+  const active = await tx.select({ id: items.id }).from(items).where(and(bookableService(tenantId), inArray(items.id, ids)))
+  if (active.length !== ids.length) return bookingFailure('SERVICE_UNAVAILABLE', 409)
+  return bookingSuccess({ customerId: customer.id, lines: snapshots.map(line => ({ ...line,
+    performers: [{ userId: target.staffUserId, shareBps: 10000 }],
+  })) })
 }
 
 function cursorBinding(session: TenantSessionContext, scope: BranchScope, operation: string, filters: object) {
@@ -186,6 +217,7 @@ export async function readBookingDetail(tx: TenantDb, session: TenantSessionCont
     }
   }
   return bookingSuccess({ ...publicBooking(target), lines: snapshots, needsResolution: needsResolution(target, eligible),
+    canPreparePos: posState(target.status) && eligible && await canSell(tx, access.actor),
     actions, destinations, events: history.slice(0, 50),
     nextCursor: history.length > 50 ? nextCursor(binding, history[49].version) : null })
 }

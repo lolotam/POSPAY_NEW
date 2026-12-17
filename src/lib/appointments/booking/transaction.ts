@@ -55,5 +55,5 @@ export type BookingClosePolicy = (tx: TenantDb, input: {
   proposed?: Interval
 }) => Promise<boolean>
 
-// The receipt callback invokes this after the booking locks.
-export const bookingClosePolicy: BookingClosePolicy = async () => false
+// Booking is operational. Payroll close protects its own facts independently.
+export const bookingClosePolicy: BookingClosePolicy = async () => true

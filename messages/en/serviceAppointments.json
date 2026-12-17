@@ -1,5 +1,9 @@
 {
   "title": "Service appointments",
+  "convertToPos": "Convert to POS",
+  "abandonPosDraft": "Discard appointment draft",
+  "posBasketProtected": "Finish or clear the current basket before importing this appointment.",
+  "posDraftUnavailable": "The appointment customer or services are unavailable in this register.",
   "agenda": "Appointments agenda",
   "choose": "Choose an option",
   "searchFor": "Search {label}",
@@ -88,6 +92,7 @@
     "PREVIEW_CHANGED": "The appointment inputs changed. Preview again.",
     "BOOKING_POLICY_UNAVAILABLE": "Booking policy is unavailable.",
     "BOOKING_DEPENDENCY_UNAVAILABLE": "Booking data could not be verified. Try again.",
+    "BOOKING_PAYROLL_CLOSING": "Payroll is closing. Try again.",
     "SERVICE_UNAVAILABLE": "A service is unavailable. Select an active service.",
     "REQUEST_IN_PROGRESS": "The request is still in progress. Retry the same request.",
     "REPLAY_FORBIDDEN": "Your current access does not allow this retry.",

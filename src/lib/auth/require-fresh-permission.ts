@@ -96,6 +96,7 @@ export const PERMISSION_MODULE: Partial<Record<Permission, string>> = {
   manageInventory: 'stock',
   // Selling: the sales of the company, the point of sale and its customers.
   createSales: 'selling',
+  manageServiceAppointments: 'selling',
   manageSales: 'selling',
   voidSales: 'selling',
   processReturns: 'selling',

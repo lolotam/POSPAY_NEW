@@ -9,17 +9,17 @@ These decisions bind the screen, API, storage and acceptance tests. The station 
 | A1 · No double-booking | PostgreSQL must prevent two overlapping active appointments for the same staff member, including per-service buffer minutes. Use `btree_gist` and an exclusion constraint. Cancelled and no-show appointments release the slot. No override. | owner brief, 2026-12-17 |
 | A2 · Screen | Build a new appointments screen for service businesses. Preserve the existing automatic / auto-service flow. | owner brief, 2026-12-17 |
 | Scope | Every business type with services qualifies. Gate by activity as in 4.8/4.9. Keep tenant, permission and branch checks. | owner brief, 2026-12-17 |
-| Q1 · Where to enforce A1? | Put `staff_user_id` and EXCLUDE on a **new** `service_appointments` table. Only that table owns staff bookings. Keep staffless auto appointments independent. | PM-settled overnight, owner to confirm · 2026-12-17 |
-| Q2 · How many staff and services? | One staff member for the whole visit, one or more ordered services, repeats allowed. One continuous slot. Align each POS line with a single 10000 bps performer. | PM-settled overnight, owner to confirm · 2026-12-17 |
-| Q3 · How to apply the fixed per-service buffer? | Store whole minutes per tenant/item in `service_booking_buffers`, default 0, range 0–1440. Company `manageItems` users edit. Add the sum once after total service duration. Keep snapshots on moves. | PM-settled overnight, owner to confirm · 2026-12-17 |
-| Q4 · What identifies an activity with services? | All active branch activities qualify with an active tenant `kind='service'` item. Items have no activity key. Keep existing records manageable if the last service retires, disable new bookings. | PM-settled overnight, owner to confirm · 2026-12-17 |
-| Q6 · Require shifts and block leave both ways? | Require full containment in one live published branch shift. No shift means unavailable. Approved leave blocks by working date, touched branch dates, the leave day in its captured zone and bound interval. Reject conflicting approval or destructive roster edit until the live booking is moved or released. Preserve bookings after staff transfer and flag for resolution. | PM-settled overnight, owner to confirm · 2026-12-17 |
-| Q8 · Which clock and business hours? | Enter tenant time, show branch equivalent and zone, group by branch day. Use published occurrence bounds as working hours. Reject gaps and require offset selection on folds. | PM-settled overnight, owner to confirm · 2026-12-17 |
-| Q10a · Which states and edits? | Start scheduled, then confirm, arrive and complete in order. Move or cancel future scheduled/confirmed rows only, with a reason for cancellation. Freeze services and customer. Keep completed visits blocking through cleanup. Existing no-show values release time. | PM-settled overnight, owner to confirm · 2026-12-17 |
+| Q1 · Where to enforce A1? | Put `staff_user_id` and EXCLUDE on a **new** `service_appointments` table. Only that table owns staff bookings. Keep staffless auto appointments independent. | owner-confirmed 2026-12-17 |
+| Q2 · How many staff and services? | One staff member for the whole visit, one or more ordered services, repeats allowed. One continuous slot. Align each POS line with a single 10000 bps performer. | owner-confirmed 2026-12-17 |
+| Q3 · How to apply the fixed per-service buffer? | Store whole minutes per tenant/item in `service_booking_buffers`, default 0, range 0–1440. Company `manageItems` users edit. Add the sum once after total service duration. Keep snapshots on moves. | owner-confirmed 2026-12-17 |
+| Q4 · What identifies an activity with services? | All active branch activities qualify with an active tenant `kind='service'` item. Items have no activity key. Keep existing records manageable if the last service retires, disable new bookings. | owner-confirmed 2026-12-17 |
+| Q6 · Require shifts and block leave both ways? | Require full containment in one live published branch shift. No shift means unavailable. Approved leave blocks by working date, touched branch dates, the leave day in its captured zone and bound interval. Reject conflicting approval or destructive roster edit until the live booking is moved or released. Preserve bookings after staff transfer and flag for resolution. | owner-confirmed 2026-12-17 |
+| Q8 · Which clock and business hours? | Enter tenant time, show branch equivalent and zone, group by branch day. Use published occurrence bounds as working hours. Reject gaps and require offset selection on folds. | owner-confirmed 2026-12-17 |
+| Q10a · Which states and edits? | Start scheduled, then confirm, arrive and complete in order. Move or cancel future scheduled/confirmed rows only, with a reason for cancellation. Freeze services and customer. Keep completed visits blocking through cleanup. Existing no-show values release time. | owner-confirmed 2026-12-17 |
 
 **Branch** `feat/salon-4-10` · Base supplied `main c5f0a561` · Created 2026-12-17 · Draft for owner clarification
 
-Roadmap [4.10](../../docs/pospay/specs/salon.md) requires a named performer and the 4.2 service duration. The [draft journey](../../docs/pospay/user-journeys/salon/stations/4.10-appointments-per-staff.md) has 17 checks. A1 qualifies check 6. Adjacency means the end of the **reserved** interval. The tenant time zone governs booking input per the PM brief. Use the seven PM decisions as written pending owner confirmation. Q5, Q7 and Q9 remain separate owner choices. Q10b retains its release stop.
+Roadmap [4.10](../../docs/pospay/specs/salon.md) requires a named performer and the 4.2 service duration. The [draft journey](../../docs/pospay/user-journeys/salon/stations/4.10-appointments-per-staff.md) has 17 checks. A1 qualifies check 6. Adjacency means the end of the **reserved** interval. The tenant time zone governs booking input per the PM brief. The owner confirmed the seven overnight decisions and the four remaining dispositions on 2026-12-17.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -80,7 +80,7 @@ A scheduler sees availability consistent with approved leave and the published r
 
 ### User Story 4 - Prepare a sale (Priority: P2, Q9)
 
-Only if Q9 includes journey check 13, an authorised seller opens a draft with the customer, services and performer already selected.
+Under Q9, an authorised seller opens a draft with the customer, services and performer already selected.
 
 **Why this priority** — Journey check 13 asks for continuity into POS. Scheduling works independently.
 
@@ -110,7 +110,7 @@ Only if Q9 includes journey check 13, an authorised seller opens a draft with th
 - **FR-007**: Check published occurrences and active approved leave across branches under the same locks as HR changes. Cover overnight and buffer time. Preserve 4.7 punches, 4.8 protections and 4.9 approval and payroll rules. See Q6–Q7.
 - **FR-008**: Support atomic rescheduling, reassignment, branch change and reasoned cancellation with optimistic versions, scoped history and safe retries. Never delete to free a slot. Keep ordered confirmation available through the live interval for eligible performers only. Move and cancel only before start per Q10a.
 - **FR-009**: After a scope or employment change revalidate both scheduler and performer. Preserve recorded branch and history. Reject branch deactivation while any blocking interval remains live. Prevent new service attribution or draft conversion for an ineligible performer. Expose only a generic unavailable result for an inaccessible conflict.
-- **FR-010**: If Q9 includes check 13, prefill a scoped POS draft only after separate sales authorisation. Keep existing sales, 4.3 performer validation and commission calculation authoritative.
+- **FR-010**: Prefill a scoped POS draft only after separate sales authorisation. Keep existing sales, 4.3 performer validation and commission calculation authoritative.
 - **FR-011**: Translate all labels, errors, confirmations and accessibility text in Arabic RTL and English LTR. Use Gregorian dates, Latin digits and tenant formats. Test 390/820/1024/1440 px with 44 × 44 px minimum targets, keyboard access and no page overflow.
 - **FR-012**: Enforce tenant isolation, least privilege, audited transitions and both permanent-deletion paths. Reject item deletion for buffers or lines and customer deletion or archival for any retained booking. No grants on existing or global tables. Enable and force RLS on every new table.
 - **FR-013**: Validate migration inputs before adding the constraint. Preserve all legacy data. Supply a read-only preflight, owner stop condition and clean schema generation. Require exclusion index parity and extension registration across every PGlite journal replay.
@@ -128,7 +128,7 @@ Only if Q9 includes journey check 13, an authorised seller opens a draft with th
 - **SC-002**: Across 100 contested pairs with valid distinct intents exactly one of each pair commits. Zero overlapping blocking ranges survive. Removing enforcement makes the direct-write proof fail.
 - **SC-003**: Every tested failed move retains its old reservation. Each successful retry has exactly one effect. Every cancellation and no-show releases its range.
 - **SC-004**: All calendar, transfer and payroll interleaves match the approved policy. Zero unauthorised reads or writes, duplicate debits or changed payroll facts from booking.
-- **SC-005**: All approved journey checks pass at eight width/language combinations. If Q9 includes check 13, the handoff posts nothing on open and an ordinary sale retains correct performers.
+- **SC-005**: All approved journey checks pass at eight width/language combinations. The handoff posts nothing on open and an ordinary sale retains correct performers.
 - **SC-006**: Empty, populated legacy and conflicting candidate upgrade fixtures produce the prescribed outcome with zero automatic data edits and zero existing ACL changes.
 
 ## Assumptions
@@ -143,16 +143,18 @@ Follow [Constitution 1.1.1](../../.specify/memory/constitution.md) and [PIPELINE
 
 ### Session 2026-12-17
 
-The owner supplied A1, A2 and Scope. The PM settled Q1–Q4, Q6, Q8 and Q10a overnight. [Research](research.md#7-review-dispositions) records how Q10a affects late cancellation. Only Q5/Q7/Q9 gate policy integrations in the [task boundary](tasks.md#blocked-on-owner-q5q7q9). Q10b remains a separate operational stop. These are review documents. Under Constitution VII, record dated answers and PM disposition before finalising the plan and authorising implementation. Task independence alone grants no authority.
+The owner supplied A1, A2 and Scope and confirmed the overnight decisions Q1–Q4, Q6, Q8 and Q10a, owner-confirmed 2026-12-17. [Research](research.md#7-review-dispositions) records the late-cancellation disposition. Q5, Q7, Q9 and Q10b were confirmed in the same session.
 
 ## Open questions for the owner
 
-| ID | Decision needed | Recommended answer and consequence | Alternative |
-|---|---|---|---|
-| Q5 | Who manages reservations? | Add `manageServiceAppointments` under selling with owner/manager defaults and explicit delegation. Honour denies. Separate `createSales` for POS. | Reuse `manageAppointments` only after resolving its auto-service module binding and broader role defaults without changing legacy rights. |
-| Q7 | Does payroll close booking? | Keep appointments operational and future scheduling only. No payroll freeze on booking. Preserve all existing protections on HR writes. | Freeze covered employees' affected months, requiring a separate rule for cancellations and moves. |
-| Q9 | Include journey check 13 now? | Include a user-initiated POS draft from arrived or completed visits only, without automatic posting or marking the appointment paid. | Defer with an explicit journey exception. No payments work in this station. |
-| Q10b | What if deployment finds conflicts? | Enforce across all dates. Hold release for conflicting or invalid candidates until separate owner-approved remediation. | A fixed historical cutoff weakens protection and requires explicit approval. Do not silently grandfather or repair rows. |
+All remaining questions were resolved, owner-confirmed 2026-12-17.
+
+| ID | Owner disposition |
+|---|---|
+| Q5 | `manageServiceAppointments` under Selling, default for owners and managers, delegable through role permissions. Legacy appointment rights stay independent. |
+| Q7 | Booking create, move, cancellation and status changes remain operational during and after payroll close. Existing 4.8 and 4.9 protections continue to govern HR writes. |
+| Q9 | Include check 13. An authorised cashier reviews the imported draft and settles it through ordinary POS. The handoff writes no sale, journal or commission. |
+| Q10b | Stop deployment when the preflight or migration detects overlaps. Apply no automatic remediation. |
 
 ## PM checks
 

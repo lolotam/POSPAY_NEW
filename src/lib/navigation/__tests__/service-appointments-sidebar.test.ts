@@ -23,3 +23,10 @@ it('routes clean and prefixed URLs to Selling while preserving its landing and t
   expect(getModuleFromPathname('/c/shop/service-appointments', 'salon')).toBe('selling')
   expect(entries('salon', true).map(item => item.href)).not.toContain('/appointments')
 })
+
+it('honours the effective grant for a delegated cashier and an explicit deny for a manager', () => {
+  const visible = (role: 'cashier' | 'manager', held: boolean) => getModuleSidebar('selling', 'salon', role, all, scope,
+    permission => permission === 'manageServiceAppointments' && held).flatMap(section => section.items)
+  expect(visible('cashier', true)).toContainEqual(expect.objectContaining({ href: '/service-appointments' }))
+  expect(visible('manager', false)).not.toContainEqual(expect.objectContaining({ href: '/service-appointments' }))
+})

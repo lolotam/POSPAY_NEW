@@ -438,6 +438,7 @@ export const HANDLER_DISPOSITIONS: Readonly<Record<string, HandlerDisposition>> 
   'src/app/api/service-appointments/route.ts#GET': { d: 'F' },
   'src/app/api/service-appointments/route.ts#POST': { d: 'B' },
   'src/app/api/service-appointments/[id]/route.ts#GET': { d: 'F' },
+  'src/app/api/service-appointments/[id]/pos-draft/route.ts#GET': { d: 'F' },
   'src/app/api/service-appointments/[id]/move/route.ts#POST': { d: 'B' },
   'src/app/api/service-appointments/[id]/status/route.ts#POST': { d: 'B' },
   'src/app/api/service-appointments/buffers/[itemId]/route.ts#GET': { d: 'C' },

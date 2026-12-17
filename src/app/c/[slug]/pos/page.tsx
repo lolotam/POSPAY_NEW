@@ -7,7 +7,8 @@ import { RunningBillsModal } from '@/components/pos/RunningBillsModal'
 import { OrderDetailDrawer } from '@/components/restaurant/OrderDetailDrawer'
 import { Button as BillButton } from '@ui-sdk/react/button'
 import { canPayRestaurant, recoverPaid, createRestaurantQueue, type ConfirmedLine } from '@/lib/pos/restaurant-queue'
-import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
+import { Suspense, useState, useEffect, useMemo, useCallback, useRef } from 'react'
+import { BookingDraft, type BookingPosDraft } from '@/components/pos/BookingDraft'
 import { displayMoney, moneyText, moneyNumber, toAmountText } from '@/lib/utils/money-values'
 import {
   isRepresentableQuantity,
@@ -1386,6 +1387,25 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
       recalledHoldWarehouseId,
       recalledHoldRevision,
     )
+  }
+
+  const bookingImportBlocked = !!(cart.length || selectedCustomer || isReturnMode || recalledHeldSaleId || restaurantOrderId || pendingAttempt)
+
+  function importBookingDraft(draft: BookingPosDraft, customer: Customer, catalogue: Item[]) {
+    if (bookingImportBlocked || !draft.lines.length || customer.id !== draft.customerId) return false
+    const itemsById = new Map(catalogue.map(item => [item.id, item]))
+    const rows: CartItem[] = []
+    for (const line of draft.lines) {
+      const item = itemsById.get(line.itemId)
+      if (!item || item.kind !== 'service') return false
+      const unitPrice = normalizeCartPrice(item.sellingPrice, currencyCode)
+      rows.push({ cartLineId: crypto.randomUUID(), itemId: item.id, name: formatItemLabel(item, company.businessType),
+        quantity: 1, unitPrice, total: unitPrice, taxTemplateId: item.taxTemplateId ?? null,
+        itemKind: item.kind, performers: line.performers })
+    }
+    setCart(rows)
+    setSelectedCustomer(customer)
+    return true
   }
 
   function addToCart(item: Item) {
@@ -3611,6 +3631,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
       }
     >
       <RegisterFrame status={<>
+        <Suspense fallback={null}><BookingDraft branchId={activeBranchId} blocked={bookingImportBlocked} accept={importBookingDraft} /></Suspense>
         {company.businessType==="restaurant" && activeBranchId && <OfflineReview key={tenantId+userId+activeBranchId} branchId={activeBranchId} locale={locale}
           timeZone={formatting.context.timeZone} catalog={{menu:items,tables,customers,links:cart.flatMap(line=>line.modifiers??[])}}/>}
         {company.businessType==="restaurant" && userId && <OfflinePreparation slug={company.tenantSlug} key={tenantId+userId+(activeShift?.id ?? "")}

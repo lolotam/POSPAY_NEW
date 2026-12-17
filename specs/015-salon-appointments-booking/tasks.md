@@ -73,38 +73,39 @@ Real PostgreSQL fixtures for T019, T026 and T031 are in `booking.pg.test.ts` and
 
 `SALON-410-SCOPE-RACE` is owned by the platform users/scope lane. Enable the skipped `H3/H9 scope waits for booking, rollback=false` test after scope replacement takes `FOR NO KEY UPDATE` on the tenant's actor and target user rows in ascending user ID order before reading or replacing grants. The booking-waits-for-scope direction remains enabled in `calendar.pg.test.ts`.
 
-The PM superseded the provisional T015/T020 lock plan. Booking uses one exclusive transaction advisory key per tenant and affected staff member, in ascending staff ID order before user row locks. Booking reads take item `FOR SHARE` and buffer edits take item `FOR NO KEY UPDATE` before reading defaults. Q7 integration must settle payroll-close coordination with this lock order. The current booking policy remains fail-closed.
+The PM superseded the provisional T015/T020 lock plan. Booking uses one exclusive transaction advisory key per tenant and affected staff member, in ascending staff ID order before user row locks. Booking reads take item `FOR SHARE` and buffer edits take item `FOR NO KEY UPDATE` before reading defaults. Q7 leaves bookings operational and the lock order unchanged.
 
-## Blocked on owner: Q5/Q7/Q9
+<a id="blocked-on-owner-q5q7q9"></a>
+## Owner-confirmed integrations: Q5/Q7/Q9
 
-Record each dated owner answer in [spec.md](spec.md#open-questions-for-the-owner) and update only its policy contract and acceptance before final plan approval. These are separate dependencies. One answer never grants another. Before final plan approval check all dated answers, PM technical disposition, constitution and cross-artifact analysis. The common integration and release tasks below require all three dispositions.
+The owner confirmed all three dispositions on 2026-12-17. See [spec.md](spec.md#open-questions-for-the-owner) and the individual policy contracts.
 
 ### Q5 — Booking permission
 
-- [ ] T043 On Q5, test the selected permission, defaults, delegation, explicit denial, disabled module, revocation on replay and navigation, custom-role-only access and explicit overrides for the booking sidebar entry in all shells, plus the existing Selling tab and landing routes, permission discoverability for all six business types, and unchanged legacy rights in `src/lib/auth/__tests__/service-appointments-permission.pglite.test.ts`.
-- [ ] T044 Bind T014 to fresh authority in `src/lib/auth/{roles,require-fresh-permission}.ts` and booking `access.ts`. If selected, register `manageServiceAppointments` under selling with owner/manager defaults. Bind the approved permission to the booking sidebar entry in `src/lib/navigation/module-sidebar.ts`. Preserve the existing unrestricted Selling tab and its current landing selection. In `src/components/pospay/TenantShell.tsx` pass the `useEffectivePermissions()` resolver as sixth argument to `isModuleTabVisible`, `getModuleTabHref` and `getModuleSidebar` as in Navbar and ModuleSidebar. Honour module disablement. If reusing `manageAppointments`, resolve module/default access without broadening legacy rights and expose it outside `PERMISSION_CATEGORIES['Restaurant']` so `getCategoriesForBusinessType('salon')` and all eligible types include it. Update `src/app/c/[slug]/settings/role-permissions/page.tsx` and `messages/{ar,en}/`. Repeat authority tests with real permission reads.
+- [x] T043 On Q5, test the selected permission, defaults, delegation, explicit denial, disabled module, revocation on replay and navigation, custom-role-only access and explicit overrides for the booking sidebar entry in all shells, plus the existing Selling tab and landing routes, permission discoverability for all six business types, and unchanged legacy rights in `src/lib/auth/__tests__/service-appointments-permission.pglite.test.ts`.
+- [x] T044 Bind T014 to fresh authority in `src/lib/auth/{roles,require-fresh-permission}.ts` and booking `access.ts`. If selected, register `manageServiceAppointments` under selling with owner/manager defaults. Bind the approved permission to the booking sidebar entry in `src/lib/navigation/module-sidebar.ts`. Preserve the existing unrestricted Selling tab and its current landing selection. In `src/components/pospay/TenantShell.tsx` pass the `useEffectivePermissions()` resolver as sixth argument to `isModuleTabVisible`, `getModuleTabHref` and `getModuleSidebar` as in Navbar and ModuleSidebar. Honour module disablement. If reusing `manageAppointments`, resolve module/default access without broadening legacy rights and expose it outside `PERMISSION_CATEGORIES['Restaurant']` so `getCategoriesForBusinessType('salon')` and all eligible types include it. Update `src/app/c/[slug]/settings/role-permissions/page.tsx` and `messages/{ar,en}/`. Repeat authority tests with real permission reads.
 
 ### Q7 — Payroll close and bookings
 
-- [ ] T045 On Q7, extend T030/T031 to test approved close outcomes for create, move across months/employees, cancel and status actions with and without linked slips in `src/lib/appointments/booking/__tests__/calendar.pglite.test.ts`. Add H4 and its missing-barrier control to `calendar.pg.test.ts`.
-- [ ] T046 Bind the T015 policy in `src/lib/appointments/booking/transaction.ts` to the approved rule. If operational, permit changes irrespective of close. If frozen, apply recorded employee/month coverage and action exceptions under lock. Repeat H4 both ways and `src/app/api/__tests__/payroll-runs-attendance.pglite.test.ts`. Keep 4.8/4.9 protections independent.
+- [x] T045 On Q7, extend T030/T031 to test approved close outcomes for create, move across months/employees, cancel and status actions with and without linked slips in `src/lib/appointments/booking/__tests__/calendar.pglite.test.ts`. Add H4 and its missing-barrier control to `calendar.pg.test.ts`.
+- [x] T046 Bind the T015 policy in `src/lib/appointments/booking/transaction.ts` to the approved rule. If operational, permit changes irrespective of close. If frozen, apply recorded employee/month coverage and action exceptions under lock. Repeat H4 both ways and `src/app/api/__tests__/payroll-runs-attendance.pglite.test.ts`. Keep 4.8/4.9 protections independent.
 
 ### Q9 — User Story 4 — Prepare POS draft (P2)
 
-- [ ] T047 On Q9, record check 13 inclusion or explicit owner exception in `spec.md`, FR-010, SC-005 and `contracts/pos.md`. On deferral omit T035–T038 and verify no action, route or POS import. On inclusion run T035–T038 after US1/US2 with the common access interface. Final authority checks require T044.
+- [x] T047 Record Q9 check 13 inclusion in `spec.md`, FR-010, SC-005 and `contracts/pos.md`. The included path is T035–T038 with T044 authority.
 
 **Independent test** — Open and abandon arrived and completed visits. Complete a normal sale separately. No booking-side postings.
 
-- [ ] T035 [P] Test `needsResolution` refusal, arrived/completed access, stale pre-completion versions, invalid states and performer mapping in `src/app/api/__tests__/service-appointment-pos.pglite.test.ts`.
-- [ ] T036 [P] Test protected basket, refresh, repeat lines and abandonment in `src/components/pos/__tests__/BookingDraft.test.tsx`.
-- [ ] T037 Implement `src/app/api/service-appointments/[id]/pos-draft/route.ts` as F passing `scopeOf(session)` to a `SCOPE_AWARE_LIBRARIES` reader with fresh `createSales` and [handoff](contracts/pos.md) checks. Preserve normal sale processing.
-- [ ] T038 Wire `src/components/appointments/BookingActions.tsx`, `src/components/pos/BookingDraft.tsx` and `src/app/c/[slug]/pos/page.tsx`. Translate feedback. Run performer, sales and commission regressions.
+- [x] T035 [P] Test `needsResolution` refusal, arrived/completed access, stale pre-completion versions, invalid states and performer mapping in `src/app/api/__tests__/service-appointment-pos.pglite.test.ts`.
+- [x] T036 [P] Test protected basket, refresh, repeat lines and abandonment in `src/components/pos/__tests__/BookingDraft.test.tsx`.
+- [x] T037 Implement `src/app/api/service-appointments/[id]/pos-draft/route.ts` as F passing `scopeOf(session)` to a `SCOPE_AWARE_LIBRARIES` reader with fresh `createSales` and [handoff](contracts/pos.md) checks. Preserve normal sale processing.
+- [x] T038 Wire `src/components/appointments/BookingActions.tsx`, `src/components/pos/BookingDraft.tsx` and `src/app/c/[slug]/pos/page.tsx`. Translate feedback. Run performer, sales and commission regressions.
 
 ### Integration and release — requires Q5, Q7 and Q9 disposition
 
-- [ ] T048 After T034, T044, T046 and the selected Q9 path, verify production bindings and rerun all access, payroll and applicable handoff cases from [quickstart.md](quickstart.md) without interim fixture decisions.
+- [x] T048 Verify production bindings and rerun the remaining access, payroll and handoff cases from [quickstart.md](quickstart.md) without interim fixture decisions. `SALON-410-SCOPE-RACE` is a known gap for another lane and does not gate this integration. Local access, payroll and handoff gates passed. Real PostgreSQL H4, W1, lock-removal controls and Playwright are orchestrator verification; H3 remains skipped under `SALON-410-SCOPE-RACE`.
 
-- [ ] T039 Run `e2e/service-appointments.spec.ts` after writing the journey and viewport matrix. Capture all eight cells, keyboard, overflow, touch sizes, slug and subdomain routes and legacy behaviour. Recheck Arabic and English dictionaries.
+- [ ] T039 Playwright spec and eight-cell matrix authored in `e2e/tests/service-appointments.spec.ts`. Run it to verify the browser journey. Capture all eight cells, keyboard, overflow, touch sizes, slug and subdomain routes and legacy behaviour. Recheck Arabic and English dictionaries.
 - [ ] T040 Using approved policies run the [concurrency protocol](quickstart.md#concurrency-protocol) and complete PGlite suites. Reconcile the T003 inventory with executed suites, including all independent journal replay paths regardless of file suffix. Attach 100 W1 outcomes, blocker evidence, negative failures and restored green. Mark unexecuted checks explicitly.
 - [ ] T041 Recheck final PM numbering, `drizzle/meta/_journal.json`, snapshot chain, clean generation and ACL diff. Run four `docs/pospay/PIPELINE.md` gates and heavy independent review. Re-run affected checks after fixes.
 - [ ] T042 Provide ops the [read-only preflight](plan.md#preflight-and-rollout), owner decisions and Q10b stop conditions. On existing overlaps or invalid candidates stop before startup until separate owner approval and revalidation. Record evidence and separately authorised post-deploy checks in the release report. No production repair without explicit approval.

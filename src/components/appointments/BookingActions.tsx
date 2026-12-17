@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { useLocale, useTranslations } from 'next-intl'
+import { usePathname } from 'next/navigation'
+import Link from 'next/link'
 import { Button } from '@ui-sdk/react/button'
 import { Textarea } from '@ui-sdk/react/textarea'
 import { Field, FieldLabel } from '@ui-sdk/react/field'
@@ -17,7 +19,7 @@ type Action = 'move' | 'cancel' | 'confirm' | 'arrive' | 'complete'
 type History = { version: number; status: BookingStatus; startsAt: string; blockedUntil: string; reason: string | null }
 type Detail = { id: string; version: number; branchId: string; staffUserId: string; startsAt: string; blockedUntil: string;
   scheduledDate: string; needsResolution: boolean; actions: Action[]; lines: BookingLine[]; events: History[]; nextCursor: string | null;
-  destinations?: (AppointmentBranch & { nameAr: string | null })[] }
+  destinations?: (AppointmentBranch & { nameAr: string | null })[]; canPreparePos?: boolean }
 type StatusBody = { action: Exclude<Action, 'move'>; expectedVersion: number; reason?: string }
 
 export function BookingActions({ id, branches, refresh, close, changed }: {
@@ -25,6 +27,8 @@ export function BookingActions({ id, branches, refresh, close, changed }: {
 }) {
   const t = useTranslations('serviceAppointments')
   const locale = useLocale()
+  const pathname = usePathname()
+  const posPath = (pathname?.match(/^\/c\/[^/]+/)?.[0] ?? '') + '/pos'
   const text = useBookingError()
   const [data, setData] = useState<{ refresh: number; detail: Detail }>()
   const [moveDraft, setMoveDraft] = useState<{ detail: Detail; destinations: AppointmentBranch[] }>()
@@ -106,6 +110,8 @@ export function BookingActions({ id, branches, refresh, close, changed }: {
             saved={destination => { dismiss(); changed(destination) }} />}
         </BookingDialog>
         {!pending && data?.refresh === refresh && <>
+        {detail.canPreparePos && <Link className={button}
+          href={`${posPath}?appointment=${encodeURIComponent(id)}&version=${detail.version}`}>{t('convertToPos')}</Link>}
         {detail.actions.filter(action => action !== 'move' && action !== 'cancel').map(action =>
           <BookingDialog key={action} title={t(`actions.${action}`)}>
             {dismiss => <div className="grid gap-2">

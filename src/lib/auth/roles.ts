@@ -76,6 +76,7 @@ export const ROLE_PERMISSIONS = {
 
   // Sales
   createSales: ['owner', 'manager', 'cashier', 'waiter', 'sales_manager', 'dealer_sales', 'pos_user'],
+  manageServiceAppointments: ['owner', 'manager'],
   voidSales: ['owner', 'manager', 'sales_manager'],
   processReturns: ['owner', 'manager', 'sales_manager'],
   manageSales: ['owner', 'manager', 'sales_manager'],
@@ -158,7 +159,7 @@ export const PERMISSION_CATEGORIES: Record<string, Permission[]> = {
   'Settings & System': ['manageSettings', 'manageTenant', 'manageModuleAccess', 'managePaymentConnectors'],
   'User Management': ['manageUsers'],
   'Inventory': ['manageItems', 'manageCategories', 'manageInventory'],
-  'Sales': ['createSales', 'voidSales', 'processReturns', 'manageSales', 'managePOS'],
+  'Sales': ['createSales', 'manageServiceAppointments', 'voidSales', 'processReturns', 'manageSales', 'managePOS'],
   'Purchases': ['managePurchases', 'createRequisitions', 'approveRequisitions'],
   'Customers': ['manageCustomers', 'manageCustomerCredit'],
   'Auto Service': [
@@ -196,6 +197,7 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   deleteWorkOrders: 'Delete Work Orders',
   invoiceWorkOrders: 'Invoice Work Orders',
   createSales: 'Create Sales',
+  manageServiceAppointments: 'Manage Service Appointments',
   voidSales: 'Void Sales',
   processReturns: 'Process Returns',
   manageSales: 'Manage Sales',

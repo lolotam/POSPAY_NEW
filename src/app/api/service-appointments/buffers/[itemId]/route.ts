@@ -4,7 +4,7 @@ import { withTenant } from '@/lib/db'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { bookingBufferSchema, bookingIdempotencyKeySchema, bookingResourceIdSchema } from '@/lib/validation/schemas/service-appointments'
-import { bookingFailure, bookingRouteError } from '@/lib/appointments/booking/http'
+import { bookingFailure, bookingRouteError, bookingWriteRouteError } from '@/lib/appointments/booking/http'
 import { readBuffer, writeBuffer } from '@/lib/appointments/booking/buffer'
 
 type Context = { params: Promise<{ itemId: string }> }
@@ -36,13 +36,13 @@ export async function PUT(request: Request, { params }: Context) {
       return writeBuffer(tx, session, item.data, key.data, input.data)
     })
   } catch (error) {
-    return failure(error)
+    return failure(error, bookingWriteRouteError)
   }
 }
 
-function failure(error: unknown): NextResponse {
+function failure(error: unknown, routeError = bookingRouteError): NextResponse {
   const scopeError = hierarchyErrorResponse(error)
   scopeError?.headers.set('Cache-Control', 'private, no-store')
-  return scopeError ?? bookingRouteError(error)
+  return scopeError ?? routeError(error)
 }
 

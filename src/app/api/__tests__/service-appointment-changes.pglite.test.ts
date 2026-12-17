@@ -62,13 +62,14 @@ it('preserves 400 for malformed dates before the tenant transaction', async () =
 
 it('reads the stored tenant timezone to determine the last booking date', async () => {
   const clock = jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-17T21:30:00Z'))
+  const session = { user: { id: a.actor, tenantId: a.tenantId } }
   try {
     const upperEdge = '2028-12-18'
     await pg.query("update tenants set timezone='UTC' where id=$1", [a.tenantId])
-    expect(await result((await checkBookingDate(a.tenantId, upperEdge))!, 422)).toEqual({ code: 'BOOKING_DATE_OUT_OF_RANGE' })
+    expect(await result((await checkBookingDate(session, upperEdge))!, 422)).toEqual({ code: 'BOOKING_DATE_OUT_OF_RANGE' })
     await pg.query("update tenants set timezone='Asia/Kuwait' where id=$1", [a.tenantId])
-    expect(await checkBookingDate(a.tenantId, upperEdge)).toBeUndefined()
-    expect(await result((await checkBookingDate(a.tenantId, '2028-12-19'))!, 422)).toEqual({ code: 'BOOKING_DATE_OUT_OF_RANGE' })
+    expect(await checkBookingDate(session, upperEdge)).toBeUndefined()
+    expect(await result((await checkBookingDate(session, '2028-12-19'))!, 422)).toEqual({ code: 'BOOKING_DATE_OUT_OF_RANGE' })
   } finally {
     clock.mockRestore()
     await pg.query("update tenants set timezone='UTC' where id=$1", [a.tenantId])
@@ -91,7 +92,7 @@ it('uses Kuwait tenant today at 00:30 and shows an upper-edge booking after bran
     expect(await result(await preview(request('POST', { ...intent, scheduledDate: nextDay })), 422))
       .toEqual({ code: 'BOOKING_DATE_OUT_OF_RANGE' })
     expect(withTenant).toHaveBeenCalledTimes(1)
-    expect(withTenant).toHaveBeenCalledWith(expect.objectContaining({ kind: 'system', tenantId: a.tenantId }), expect.any(Function))
+    expect(withTenant).toHaveBeenCalledWith(expect.objectContaining({ user: expect.objectContaining({ tenantId: a.tenantId }) }), expect.any(Function))
     const { id } = await result(await create(request('POST', await planned(intent), randomUUID())), 201)
     const edge = await result(await agenda(request('GET', undefined, undefined, { branchId: a.east, day: scheduledDate })), 200)
     expect(edge.rows).toContainEqual(expect.objectContaining({ id }))
@@ -118,6 +119,12 @@ it('replays a move before stale checks, refuses replay after source grant revoca
   expect(broadcastChange).toHaveBeenLastCalledWith(a.tenantId, 'service-appointment', 'updated', id, undefined,
     { branchIds: [a.east, a.west] })
   expect((await move(request('POST', west, key), context(id))).headers.get('Idempotent-Replay')).toBe('true')
+  await pg.query("insert into role_permission_overrides (tenant_id,role,permission_key,is_granted) values ($1,'manager','manageServiceAppointments',false)", [a.tenantId])
+  try {
+    expect(await result(await move(request('POST', west, key), context(id)), 403)).toEqual({ code: 'FORBIDDEN' })
+  } finally {
+    await pg.query("delete from role_permission_overrides where tenant_id=$1 and permission_key='manageServiceAppointments'", [a.tenantId])
+  }
   await pg.query("update users set access_mode='scoped' where id=$1", [a.actor])
   await pg.query('insert into user_scopes (tenant_id,user_id,branch_id) values ($1,$2,$3)', [a.tenantId, a.actor, a.west])
   try {

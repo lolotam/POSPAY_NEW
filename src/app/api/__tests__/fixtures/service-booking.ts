@@ -8,14 +8,6 @@ jest.mock('@/lib/auth', () => ({ authWithCompany: jest.fn() }))
 jest.mock('@/lib/db/pool', () => ({ getTenantPool: () => pool, getSharedPool: () => pool }))
 jest.mock('@/lib/websocket/broadcast', () => ({ broadcastChange: jest.fn(), logAndBroadcast: jest.fn() }))
 jest.mock('@/lib/ai/error-logger', () => ({ logError: jest.fn() }))
-jest.mock('@/lib/appointments/booking/access', () => {
-  const actual = jest.requireActual<typeof import('@/lib/appointments/booking/access')>('@/lib/appointments/booking/access')
-  return { ...actual, authorizeBooking: actual.createBookingAccess(async () => true) }
-})
-jest.mock('@/lib/appointments/booking/transaction', () => ({
-  ...jest.requireActual('@/lib/appointments/booking/transaction'),
-  bookingClosePolicy: async () => true,
-}))
 
 export let pg: Awaited<ReturnType<typeof createMigratedPglite>>
 let pool: ReturnType<typeof pgliteAsPool>

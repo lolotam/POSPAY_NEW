@@ -1,14 +1,13 @@
 import { NextResponse } from 'next/server'
 import { eq } from 'drizzle-orm'
 import { withTenant, tenants } from '@/lib/db'
-import { systemTenant } from '@/lib/db/system-tenant'
 import { isValidTimeZone } from '@/lib/branches/timezone'
 import { logActivityTx } from '@/lib/utils/activity-log'
 import { AbortWrite, hashRequest, runIdempotentWrite, type IdempotentWriteOptions } from '@/lib/idempotency/server'
 import type { z } from 'zod'
 import { BOOKING_DATE_OUT_OF_RANGE, bookingIdempotencyKeySchema } from '@/lib/validation/schemas/service-appointments'
 import type { Identity } from '@/lib/attendance/access'
-import type { TenantDb } from '@/lib/db/tenant-context'
+import type { TenantDb, TenantSessionContext } from '@/lib/db/tenant-context'
 import { bookingWriteScopes } from './write-scopes'
 import { bookingClosePolicy, type BookingClosePolicy } from './transaction'
 import { bookingDateWindow } from './time'
@@ -21,15 +20,15 @@ export function bookingFailure(code: string, status: number) {
   return NextResponse.json({ code }, { status, headers: { 'Cache-Control': 'private, no-store' } })
 }
 
-export async function checkBookingDate(tenantId: string, date: string, agenda = false) {
+export async function checkBookingDate(session: TenantSessionContext, date: string, agenda = false) {
   const now = new Date(Date.now())
   const year = now.getUTCFullYear()
   const requestedYear = Number(date.slice(0, 4))
   // A tenant's civil year can differ from UTC by at most one at New Year.
   if (requestedYear < year - 2 || requestedYear > year + 3) return bookingFailure(BOOKING_DATE_OUT_OF_RANGE, 422)
 
-  const [tenant] = await withTenant(systemTenant(tenantId, 'read the booking date window tenant timezone'), tx =>
-    tx.select({ timezone: tenants.timezone }).from(tenants).where(eq(tenants.id, tenantId)))
+  const [tenant] = await withTenant(session, tx =>
+    tx.select({ timezone: tenants.timezone }).from(tenants).where(eq(tenants.id, session.user.tenantId)))
   if (!tenant) return bookingFailure('NOT_FOUND', 404)
   const timeZone = tenant.timezone
   if (!timeZone || !isValidTimeZone(timeZone)) return bookingFailure('INVALID_TIME_ZONE', 400)
@@ -56,18 +55,25 @@ export function bookingRouteError(error: unknown) {
   return bookingConflict(error) ?? bookingFailure('BOOKING_DEPENDENCY_UNAVAILABLE', 503)
 }
 
+export function bookingWriteRouteError(error: unknown) {
+  if (hasBookingConstraint(error, '57014') || hasBookingConstraint(error, '55P03')) {
+    return bookingFailure('BOOKING_PAYROLL_CLOSING', 503)
+  }
+  return bookingRouteError(error)
+}
+
 // Call only after rollback. Unrelated integrity errors retain their own handling.
 export function bookingConflict(error: unknown) {
   return hasBookingConstraint(error, '23P01', ['service_appointments_staff_excl'])
     ? bookingFailure('STAFF_UNAVAILABLE', 409) : null
 }
 
-export function hasBookingConstraint(error: unknown, code: string, constraints: string[]) {
+export function hasBookingConstraint(error: unknown, code: string, constraints?: string[]) {
   const seen = new Set<object>()
   while (error && typeof error === 'object' && !seen.has(error)) {
     seen.add(error)
     const pgError = error as { code?: string; constraint?: string; cause?: unknown }
-    if (pgError.code === code && pgError.constraint && constraints.includes(pgError.constraint)) return true
+    if (pgError.code === code && (!constraints || (pgError.constraint && constraints.includes(pgError.constraint)))) return true
     error = pgError.cause
   }
   return false

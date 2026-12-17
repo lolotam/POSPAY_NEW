@@ -6,6 +6,8 @@ import { seedBookingShift } from '../test-support/fixtures'
 import { approvedLeaveClashesWithBooking, bookingWorkingDates, checkBookingCalendar, rosterClashesWithBooking } from '../calendar'
 import { POST as create } from '@/app/api/service-appointments/route'
 import { POST as preview } from '@/app/api/service-appointments/preview/route'
+import { POST as move } from '@/app/api/service-appointments/[id]/move/route'
+import { POST as status } from '@/app/api/service-appointments/[id]/status/route'
 import { attendanceOccurrences as shifts } from '@/lib/db/schema'
 import { and, eq } from 'drizzle-orm'
 
@@ -25,6 +27,45 @@ async function save() {
   const { previewRevision } = await result(await preview(request('POST', input())), 200)
   await result(await create(request('POST', { ...input(), previewRevision }, randomUUID())), 201)
 }
+
+it.each([false, true])('keeps create, cross-month reassignment, confirmation and cancellation operational with a linked slip=%s', async linked => {
+  login()
+  const run = randomUUID()
+  const month = Number(day.slice(5, 7))
+  const year = Number(day.slice(0, 4))
+  const nextMonth = new Date(Date.UTC(year, month, linked ? 3 : 2)).toISOString().slice(0, 10)
+  await seedBookingShift(pg.query.bind(pg), a, { branchId: a.west, staffUserId: a.otherStaff, day: nextMonth })
+  await pg.query(`insert into payroll_runs(id,tenant_id,run_no,payroll_year,payroll_month,status)
+    values ($1::uuid,$2,$1::uuid::text,$3,$4,'completed')`, [run, a.tenantId, year, month])
+  if (linked) await pg.query(`insert into salary_slips
+    (tenant_id,slip_no,employee_profile_id,user_id,employee_name,payroll_month,payroll_year,start_date,end_date,base_salary,payroll_run_id)
+    select tenant_id,$1,id,user_id,'Fixture',$2,$3,$4,$4,0,$5 from employee_profiles where user_id=$6`,
+  [randomUUID(), month, year, day, run, a.staff])
+  const payroll = () => pg.query(`select to_jsonb(r) as run, to_jsonb(s) as slip from payroll_runs r
+    left join salary_slips s on s.payroll_run_id=r.id where r.id=$1`, [run]).then(result => result.rows)
+  const before = await payroll()
+  try {
+    const intent = { ...input(), scheduledTime: linked ? '05:00' : '04:00' }
+    const evidence = await result(await preview(request('POST', intent)), 200)
+    const { id } = await result(await create(request('POST', { ...intent, previewRevision: evidence.previewRevision }, randomUUID())), 201)
+    const context = { params: Promise.resolve({ id }) }
+    await result(await status(request('POST', { expectedVersion: 1, action: 'confirm' }, randomUUID()), context), 200)
+    const destination = { appointmentId: id, expectedVersion: 2, branchId: a.west, staffUserId: a.otherStaff,
+      scheduledDate: nextMonth, scheduledTime: '09:00' }
+    const next = await result(await preview(request('POST', destination)), 200)
+    await result(await move(request('POST', { ...destination, previewRevision: next.previewRevision }, randomUUID()), context), 200)
+    await result(await status(request('POST', { expectedVersion: 3, action: 'cancel', reason: 'Fixture' }, randomUUID()), context), 200)
+    const second = await result(await create(request('POST', { ...intent, previewRevision: evidence.previewRevision }, randomUUID())), 201)
+    const secondContext = { params: Promise.resolve({ id: second.id }) }
+    for (const [version, action] of ['confirm', 'arrive', 'complete'].entries()) {
+      await result(await status(request('POST', { expectedVersion: version + 1, action }, randomUUID()), secondContext), 200)
+    }
+    expect(await payroll()).toEqual(before)
+  } finally {
+    await pg.query('delete from salary_slips where payroll_run_id=$1', [run])
+    await pg.query('delete from payroll_runs where id=$1', [run])
+  }
+})
 
 it('tests captured unbound leave in both directions after changing the branch zone', async () => {
   await save()

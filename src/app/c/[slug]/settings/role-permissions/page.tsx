@@ -149,6 +149,7 @@ const PERMISSION_LABEL_KEYS = {
   manageCustomers: 'rolePermissions.permissions.manageCustomers',
   manageCustomerCredit: 'rolePermissions.permissions.manageCustomerCredit',
   manageAppointments: 'rolePermissions.permissions.manageAppointments',
+  manageServiceAppointments: 'rolePermissions.permissions.manageServiceAppointments',
   manageRestaurantOrders: 'rolePermissions.permissions.manageRestaurantOrders',
   manageTables: 'rolePermissions.permissions.manageTables',
   manageInsuranceEstimates: 'rolePermissions.permissions.manageInsuranceEstimates',

@@ -50,7 +50,7 @@ export function useBookingError() {
       if (!error.code && error.status === 401) return t('errors.UNAUTHORIZED')
       if (!error.code && error.status === 403) return t('errors.FORBIDDEN')
       const decisive = isDecisiveBookingError(error)
-      if (decisive || ['REQUEST_IN_PROGRESS', 'BOOKING_DEPENDENCY_UNAVAILABLE', 'BOOKING_POLICY_UNAVAILABLE'].includes(error.code ?? '')) {
+      if (decisive || ['REQUEST_IN_PROGRESS', 'BOOKING_DEPENDENCY_UNAVAILABLE', 'BOOKING_POLICY_UNAVAILABLE', 'BOOKING_PAYROLL_CLOSING'].includes(error.code ?? '')) {
         const code = error.code as keyof AppMessages['serviceAppointments']['errors']
         if (t.has(`errors.${code}`)) return t(`errors.${code}`)
         if (decisive) return t('errors.generic')

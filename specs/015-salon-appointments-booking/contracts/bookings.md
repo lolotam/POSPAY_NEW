@@ -14,7 +14,7 @@
 | POST `/[id]/move` | Move intent and preview revision | 200 with receipt. |
 | POST `/[id]/status` | `expectedVersion, action` (confirm, arrive, complete or cancel), `reason` only for cancel | 200 with receipt. |
 | GET / PUT `/buffers/[itemId]` | Company catalogue access. PUT takes `expectedVersion, bufferMinutes` | Current default and revision on GET, revision receipt on PUT. |
-| GET `/[id]/pos-draft` (only if Q9 includes check 13) | `branchId, expectedVersion` | [Q9 draft](pos.md). |
+| GET `/[id]/pos-draft` | `branchId, expectedVersion` | [Q9 draft](pos.md). |
 
 ## Navigation
 
@@ -22,7 +22,7 @@
 
 Use `useServiceAppointmentNavigation` after `useMyScope` resolves. Key by tenant, user, scope mode and sorted branch IDs. Share only in-flight reads for the same key and generation. Clear immediately on identity, path or scope invalidation, disconnect, service catalogue, permission, branch or booking-history changes. Re-fetch after resolution, reconnect and focus. Invalidate on local item save/delete and remote change events, including first service and last retirement. Ignore superseded responses. Missing, loading, failed and stale evidence hides the link. No booking query in company layout.
 
-Pass the boolean through `NavScope` in ModuleSidebar, Navbar and TenantShell, independent of the HR hook. Keep the Selling module tab without a tab permission. Its visibility follows module enablement and its existing landing remains `/selling` for company scope or the first allowed sidebar entry (such as `/customers`) for restricted scope. The booking navigation flag, approved permission, custom grants, explicit denies and module enablement govern the `/service-appointments` sidebar entry in each shell. Only the approved Q5 binding names the permission.
+Pass the boolean through `NavScope` in ModuleSidebar, Navbar and TenantShell, independent of the HR hook. Keep the Selling module tab without a tab permission. Its visibility follows module enablement and its existing landing remains `/selling` for company scope or the first allowed sidebar entry (such as `/customers`) for restricted scope. The booking navigation flag, approved permission, custom grants, explicit denies and module enablement govern the `/service-appointments` sidebar entry in each shell. Q5 (owner-confirmed 2026-12-17) binds the entry to `manageServiceAppointments`.
 
 Branch-scoped sockets drop `item` events. T022 preserves the existing item audit/broadcast and emits an additional tenant-wide, payload-free `service` invalidation when a service is created, deleted, retired, reactivated or changes kind. T024 subscribes to `service` in the navigation hook. Keep the existing local invalidations.
 

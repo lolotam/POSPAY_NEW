@@ -1,7 +1,7 @@
 import { authWithCompany } from '@/lib/auth'
 import { scopeOf } from '@/lib/branches/scope'
 import { withTenant } from '@/lib/db'
-import { bookingFailure, bookingRouteError, parseBookingWrite } from '@/lib/appointments/booking/http'
+import { bookingFailure, bookingWriteRouteError, parseBookingWrite } from '@/lib/appointments/booking/http'
 import { changeBooking } from '@/lib/appointments/booking/change'
 import { publishBooking } from '@/lib/appointments/booking/create'
 import { bookingResourceIdSchema, bookingStatusSchema } from '@/lib/validation/schemas/service-appointments'
@@ -22,6 +22,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     }
     return response
   } catch (error) {
-    return bookingRouteError(error)
+    return bookingWriteRouteError(error)
   }
 }

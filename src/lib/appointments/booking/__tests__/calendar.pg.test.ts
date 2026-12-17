@@ -6,6 +6,7 @@ import { NextRequest } from 'next/server'
 import { Pool, type PoolClient } from 'pg'
 import { authWithCompany } from '@/lib/auth'
 import { COMPANY_SCOPE } from '@/lib/branches/scope'
+import { lockPayrollPeriods } from '@/lib/attendance/period-protection'
 import { decideLeave } from '@/lib/leave/decisions'
 import { previewRoster, writeRoster } from '@/lib/attendance/roster'
 import { PATCH as updateBranch } from '@/app/api/branches/[id]/route'
@@ -17,7 +18,7 @@ import { __resetAppRoleCheckForTests, type TenantDb } from '@/lib/db/tenant-cont
 import { createBookingAccess } from '../access'
 import { createBookingWriter, previewBooking } from '../create'
 import { createBookingChanger } from '../change'
-import { createBookingReceiptWriter } from '../http'
+import { bookingWriteRouteError, createBookingReceiptWriter } from '../http'
 import { writeBuffer } from '../buffer'
 import { deleteServiceAppointments } from '../cleanup'
 import { seedBookingCompany, seedBookingShift } from '../test-support/fixtures'
@@ -74,7 +75,7 @@ run('booking against real competing calendar writers', () => {
     try {
       await admin.query('BEGIN')
       await deleteServiceAppointments(admin, company.tenantId)
-      for (const table of ['idempotency_keys', 'activity_logs', 'leave_movements', 'leave_events', 'leave_dates', 'leave_requests',
+      for (const table of ['idempotency_keys', 'activity_logs', 'payroll_runs', 'leave_movements', 'leave_events', 'leave_dates', 'leave_requests',
         'leave_allowances', 'leave_types', 'attendance_occurrences', 'attendance_shift_definitions', 'user_scopes',
         'employee_profiles', 'customers', 'items', 'users', 'branches', 'activities']) {
         await admin.query('delete from ' + table + ' where tenant_id=$1', [company.tenantId])
@@ -144,6 +145,62 @@ run('booking against real competing calendar writers', () => {
       }
     }
   }
+
+  // The storage trigger holds tenant_usage RowExclusiveLock and the row update's
+  // transaction ID ExclusiveLock. The booking INSERT waits for that ID in ShareLock.
+  it.each(['release', 'statement_timeout', 'lock_timeout'] as const)('H4 waits on payroll storage accounting and commits after %s', mode =>
+    pair(async (a, b, observer, blocked, track) => {
+      await a.query('BEGIN')
+      await lockPayrollPeriods(drizzle(a) as unknown as TenantDb, company.tenantId)
+      await a.query(`INSERT INTO payroll_runs (tenant_id,run_no,payroll_year,payroll_month,status)
+        VALUES ($1,'H4',2099,1,'processing')`, [company.tenantId])
+      const { rows: [closer] } = await a.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')
+      const right = await begin(b)
+      const { rows: [booker] } = await b.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')
+      const input = await draft(right)
+      const key = randomUUID()
+      const write = (tx: TenantDb) => createBookingWriter(authorize)(tx, operator(), COMPANY_SCOPE, key, input)
+      const rows = () => observer.query('select id from service_appointments where tenant_id=$1', [company.tenantId])
+      if (mode === 'statement_timeout') await b.query("SET LOCAL statement_timeout = '3s'")
+      if (mode === 'lock_timeout') await b.query("SET LOCAL lock_timeout = '3s'")
+      const waiting = track(write(right).catch(async (error: unknown) => {
+        await b.query('ROLLBACK')
+        return bookingWriteRouteError(error)
+      }))
+      await blocked(/^insert into "activity_logs"/i)
+      const locks = await observer.query(`SELECT holder.locktype, relation.relname AS relation,
+          holder.mode, waiter.mode AS waiter_mode
+        FROM pg_locks holder
+        LEFT JOIN pg_class relation ON relation.oid = holder.relation
+        LEFT JOIN pg_locks waiter ON waiter.transactionid = holder.transactionid
+          AND waiter.pid = $2 AND NOT waiter.granted
+        WHERE holder.pid = $1 AND holder.granted
+          AND $1::int = ANY(pg_blocking_pids($2::int))
+          AND (holder.relation = 'public.tenant_usage'::regclass OR waiter.pid IS NOT NULL)`, [closer.pid, booker.pid])
+      expect(locks.rows).toEqual(expect.arrayContaining([
+        { locktype: 'relation', relation: 'tenant_usage', mode: 'RowExclusiveLock', waiter_mode: null },
+        { locktype: 'transactionid', relation: null, mode: 'ExclusiveLock', waiter_mode: 'ShareLock' },
+      ]))
+      let response: Response
+      if (mode === 'release') {
+        await a.query('COMMIT')
+        response = await waiting
+      } else {
+        const expired = await waiting
+        expect(expired.status).toBe(503)
+        expect(await expired.json()).toEqual({ code: 'BOOKING_PAYROLL_CLOSING' })
+        expect((await rows()).rowCount).toBe(0)
+        await a.query('COMMIT')
+        response = await write(await begin(b))
+      }
+      expect(response.status).toBe(201)
+      expect(response.headers.get('Idempotent-Replay')).toBeNull()
+      const { id } = await response.json()
+      await b.query('COMMIT')
+      expect((await rows()).rows).toEqual([{ id }])
+      expect((await observer.query('select status from payroll_runs where tenant_id=$1', [company.tenantId])).rows)
+        .toEqual([{ status: 'processing' }])
+    }), 20_000)
 
   async function seedPending(admin: PoolClient) {
     const leaveId = randomUUID()

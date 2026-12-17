@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { bookingConflict } from '../http'
+import { bookingConflict, bookingWriteRouteError } from '../http'
 import { bookingAgendaQuerySchema, bookingCreateSchema, bookingStatusSchema } from '@/lib/validation/schemas/service-appointments'
 
 jest.mock('@/lib/auth', () => ({}))
@@ -28,6 +28,12 @@ it('maps only the named reservation exclusion and suppresses driver details', as
   expect(failure?.status).toBe(409)
   expect(await failure?.json()).toEqual({ code: 'STAFF_UNAVAILABLE' })
   expect(bookingConflict({ code: '23P01', constraint: 'different_constraint' })).toBeNull()
+})
+
+it.each(['57014', '55P03'])('makes booking writes retryable after SQLSTATE %s', async code => {
+  const response = bookingWriteRouteError(new Error('driver wrapper', { cause: { code, detail: 'private' } }))
+  expect(response.status).toBe(503)
+  expect(await response.json()).toEqual({ code: 'BOOKING_PAYROLL_CLOSING' })
 })
 
 it('accepts only strict agenda query fields and caps each page at 50', () => {

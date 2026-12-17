@@ -11,7 +11,7 @@ export async function POST(request: Request) {
   const input = bookingPreviewSchema.safeParse(await request.json().catch(() => null))
   if (!input.success) return bookingFailure('INVALID_INPUT', 400)
   try {
-    const failure = await checkBookingDate(session.user.tenantId, input.data.scheduledDate)
+    const failure = await checkBookingDate(session, input.data.scheduledDate)
     if (failure) return failure
     return await withTenant(session, tx => previewBooking(tx, session, scopeOf(session), input.data))
   } catch (error) {
