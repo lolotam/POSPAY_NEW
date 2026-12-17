@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
 import { branches, workOrders, workOrderParts, appointments, insuranceEstimateItems, insuranceEstimates, stockMovements, vehicleInspections, sales, payments, customers, vehicles, customerCreditTransactions, warehouseStock, warehouses, workOrderAssignmentHistory, users, heldSales, stockTransfers, stockTransferItems, files, workOrderServices } from '@/lib/db/schema'
-import { eq, and, sql, inArray, or } from 'drizzle-orm'
+import { eq, and, sql, inArray, ne, or } from 'drizzle-orm'
 import { requirePermission } from '@/lib/auth/roles'
 import { deleteWorkOrderInspectionFiles } from '@/lib/utils/file-cleanup'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -428,6 +428,47 @@ export async function PUT(
         // its first read.
         supplied.push({ kind: 'sale', id: currentWorkOrder.saleId, lock: 'update' })
       }
+
+      // WO-CANCEL-TWO-CUSTOMERS: the cancellation of an invoiced work order
+      // locks TWO customers: the one the body supplies and the one of the
+      // invoice it voids. They used to be locked one after the other (the body
+      // customer here, the customer of the invoice later, in prepareSaleVoid),
+      // so two cancellations whose invoices belong to the crossed customers
+      // waited on each other and PostgreSQL answered one of them with 40P01.
+      //
+      // The customer of the invoice is read here WITHOUT a lock — the row of
+      // the work order is already locked FOR UPDATE above, so no second
+      // cancellation of THIS order can be between its own two reads — and is
+      // added to the SAME reference list. loadSimpleKinds locks every customer
+      // of one request in ONE statement, ordered by id
+      // (src/lib/validation/tenant-references.ts:519-527), so the two
+      // cancellations now take the same two rows in the same order.
+      //
+      // The join keeps the refusals of the route as they are: a customer row
+      // this request cannot see is not named as a reference, so it never turns
+      // into a new 400. An invoice the person cannot see is not read at all,
+      // and the resolution below refuses it as it always did.
+      let lockedInvoiceCustomerId: string | null = null
+      if (status === 'cancelled' && currentWorkOrder.status === 'invoiced') {
+        const invoiceRows = await tx
+          .select({ customerId: sales.customerId })
+          .from(sales)
+          .innerJoin(customers, and(eq(customers.id, sales.customerId), eq(customers.tenantId, sales.tenantId)))
+          .where(and(
+            eq(sales.tenantId, session.user.tenantId),
+            currentWorkOrder.saleId ? eq(sales.id, currentWorkOrder.saleId) : eq(sales.workOrderId, id),
+            eq(sales.isReturn, false),
+            ne(sales.status, 'void'),
+          ))
+          .limit(2)
+        // Two original invoices of a work order without a stored link are
+        // ambiguous: the resolution below refuses them, so nothing is locked
+        // for them here.
+        if (invoiceRows.length === 1 && invoiceRows[0].customerId) {
+          lockedInvoiceCustomerId = invoiceRows[0].customerId
+          supplied.push({ kind: 'customer', id: lockedInvoiceCustomerId, lock: 'update' })
+        }
+      }
       await assertReferencesAvailable(tx as unknown as TenantDb, session, supplied)
 
       // Optimistic locking - check if record was modified since client fetched it
@@ -515,6 +556,16 @@ export async function PUT(
         // Station 4.5: a return can share the work order ID. Resolve the original
         // from the locked work order before checking for active returns.
         sale = await resolveWorkOrderCancellationTarget(tx, currentWorkOrder, scopeOf(session))
+        // WO-CANCEL-TWO-CUSTOMERS: the customer of the invoice was locked
+        // together with the customer of the body, from a read that was not
+        // locked. The invoice itself is locked FOR UPDATE now, so its customer
+        // cannot change any more: a customer that is not the one this
+        // transaction locked is a concurrent change, and the request is
+        // refused with the conflict answer of the route (409) instead of
+        // locking a third row in prepareSaleVoid that was never ordered.
+        if (lockedInvoiceCustomerId && sale.status !== 'void' && sale.customerId !== lockedInvoiceCustomerId) {
+          throw new Error('CONFLICT')
+        }
         if (sale.status !== 'void') {
           // R1-09: the money tables carry a restrictive branch policy, so a
           // payment of another branch disappears from the set the cancellation
