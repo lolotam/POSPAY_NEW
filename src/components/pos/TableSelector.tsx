@@ -36,17 +36,18 @@ export function TableSelector({ tables, selectedTableId, onSelect, onOccupied, d
 
         return (
           <RegisterChoice aria-pressed={isSelected}
-            key={table.id}
+            key={table.id} data-table-id={table.id} data-table-status={table.status}
             onClick={() => table.status==='occupied' && onOccupied ? onOccupied(table.id) : onSelect(table.id)}
             disabled={disabled || (!isAvailable && !isSelected && !(table.status==='occupied' && onOccupied))}
             className={`relative min-h-11 min-w-11 py-2 px-1 rounded border-2 text-center transition-all ${
               isSelected
                 ? 'border-pp-primary bg-pp-info-soft ring-2 ring-pp-ring'
-                : `${colors.bg} ${colors.border} ${isAvailable ? 'hover:ring-2 hover:ring-pp-ring' : 'opacity-60 cursor-not-allowed'}`
+                : `${colors.bg} ${colors.border} ${isAvailable ? 'hover:ring-2 hover:ring-pp-ring' : onOccupied && table.status==='occupied' ? 'cursor-pointer' : 'opacity-60 cursor-not-allowed'}`
             }`}
           >
             <span className={`text-xs font-bold ${isSelected ? 'text-pp-primary' : colors.text}`}>
               {table.name}
+              {table.status==='occupied' && onOccupied && <span className="sr-only"> {t('running.title')}</span>}
             </span>
             {table.capacity > 0 && (
               <span className="block text-[10px] text-pp-fg-muted">{t('table.capacity', { countText: String(table.capacity) })}</span>

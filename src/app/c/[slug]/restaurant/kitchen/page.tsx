@@ -214,7 +214,8 @@ function KitchenBoard() {
 
   // Real-time updates
   const { isRealtime } = useRealtimeData(async()=>{
-    if(!cursor.current || Date.now()-baseline.current>=60000)return fetchOrders()
+    // Leave one reconciliation interval for the full read before the 60s deadline.
+    if(!cursor.current || Date.now()-baseline.current>=45000)return fetchOrders()
     const read=++generation.current
     const query='updatedSince='+encodeURIComponent(cursor.current)
     let tail=''

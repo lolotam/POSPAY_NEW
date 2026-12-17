@@ -21,7 +21,7 @@
 - Q5: Which tenders per part? → (owner (card), 2026-12-12, relayed by PM): every existing tender (including on-account, gift card and loyalty points) with its existing rules, applied separately to each part.
 - Permissions and offline defaults in Assumptions are accepted (PM, 2026-12-12).
 - D1: On-account settlement of a part? → B (owner (card), 2026-12-12, relayed by PM): today's rules apply unchanged; a customer with no configured credit limit is unlimited. 5.1 reuses the existing credit check and adds no new rule. Concurrency locking of the limit check is a general payments fix, not part of 5.1.
-- D2: Loyalty redemption and earning per part? → A (PM, 2026-12-12; correctness fix): keep the existing pre-tip redemption maximum and minimum; an excessive redemption is rejected, never silently trimmed; earning and reversal use exact integer arithmetic, and a reversal is computed on cumulative returns minus earlier reversals.
+- D2: Option B (owner Waleed, 2026-12-16). Use ordinary sale redemption unchanged, including R2 floor rounding (PR #281 (R1–R3)), no enforced minimum and no pre-tip cap.
 
 ## User Scenarios & Testing
 
@@ -189,7 +189,7 @@ A cashier finds, prints and refunds one guest's invoice independently.
 - **FR-034**: Allow settlement in any part order with eligible single or multiple tenders. Enforce the limits in the split contract.
 - **FR-035**: Apply existing customer, profile, credit, gift-card, store-credit, balance, loyalty and authorization rules separately to each part.
 - **FR-036**: Record only the selected invoice's authorized receivable. Accept an eligible customer without a configured limit under existing rules. Never invent cash. Permit later collections against the issued invoice, including after restaurant completion.
-- **FR-037**: Debit accepted gift-card and store-credit amounts once. Apply loyalty to the selected invoice. Preserve minimum redemption and the pre-tip maximum. Reject excess. Use exact earning and cumulative reversal.
+- **FR-037**: Debit accepted gift-card and store-credit amounts once. Apply loyalty to the selected invoice. Follow ordinary redemption under D2 option B. Use exact earning and cumulative reversal.
 - **FR-038**: Keep original allocations, original tips, added tips, loyalty reductions, tender payments, store credit, receivables and change distinct. Let `P` be original payable, `A` allocated payable, `V` issued invoice amount, `L` accepted loyalty reduction and `H` added tip. Require all three equations.
 
   ```text

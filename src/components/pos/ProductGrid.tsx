@@ -239,7 +239,7 @@ export function ProductGrid({
           {/* Return Button */}
           {!isReturnMode && (
             <button
-              onClick={() => cartHasItems ? onReturnModeConfirm() : onOpenReturnLookup()}
+              data-testid="pos-returns" onClick={() => cartHasItems ? onReturnModeConfirm() : onOpenReturnLookup()}
               className="min-h-[44px] xl:min-h-0 flex items-center gap-2 px-4 py-3 bg-pp-danger-soft text-pp-danger rounded-md font-medium hover:bg-pp-danger-soft transition-colors flex-shrink-0"
             >
               <RotateCcw size={18} />

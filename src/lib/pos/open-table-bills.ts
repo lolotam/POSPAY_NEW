@@ -27,7 +27,7 @@
 
 import { and, asc, eq, inArray, ne, or, sql } from 'drizzle-orm'
 import { posOpeningEntries, restaurantOrders, restaurantTables, sales } from '@/lib/db/schema'
-import { addMoney, compareMoney, roundMoney } from '@/lib/money'
+import { addMoney, compareMoney, roundMoney, subMoney } from '@/lib/money'
 import { moneyText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import {
@@ -44,6 +44,8 @@ type BillsDb = any
  * A bill of a table, as the read of the branch sees it.
  */
 interface TableOrderRow {
+  splitMode?:string|null
+  updatedAt: Date
   id: string
   orderNo: string
   status: string
@@ -58,6 +60,7 @@ interface TableOrderRow {
  * An invoice of a table, as the read of the branch sees it.
  */
 interface TableInvoiceRow {
+  allocated?:string|null
   id: string
   restaurantOrderId: string | null
   total: string
@@ -72,7 +75,9 @@ export interface OpenTableBill {
   id: string
   orderNo: string
   status: string
-  /** The total of the bill, as the database stores it. */
+  splitMode?: string | null
+  splitVersion?: string
+  /** For split orders, the unissued allocation remaining on the table. */
   total: string
   tableId: string | null
   tableName: string | null
@@ -238,6 +243,8 @@ export async function loadOpenTableBills(
   const orders = await db
     .select({
       id: restaurantOrders.id,
+      splitMode: restaurantOrders.splitMode,
+      updatedAt: restaurantOrders.updatedAt,
       orderNo: restaurantOrders.orderNo,
       status: restaurantOrders.status,
       total: restaurantOrders.total,
@@ -273,6 +280,7 @@ export async function loadOpenTableBills(
     .select({
       id: sales.id,
       restaurantOrderId: sales.restaurantOrderId,
+      allocated: sales.restaurantAllocatedTotal,
       total: sales.total,
       paidAmount: sales.paidAmount,
       status: sales.status,
@@ -282,7 +290,7 @@ export async function loadOpenTableBills(
     .from(sales)
     .where(and(
       eq(sales.tenantId, tenantId),
-      ne(sales.status, 'void'),
+      ne(sales.status, 'void'),eq(sales.isReturn,false),
       or(
         inArray(sales.restaurantOrderId, orderIds),
         ...(saleIds.length > 0 ? [inArray(sales.id, saleIds)] : []),
@@ -329,7 +337,10 @@ export async function loadOpenTableBills(
   for (const order of orders) {
     const invoices = invoicesByOrder.get(order.id) ?? []
     let outstanding: string
-    if (invoices.length === 0) {
+    if(order.splitMode){
+      // An issued receivable belongs to its invoice. Only unissued allocations keep the table open.
+      outstanding=invoices.reduce((remaining,i)=>subMoney(remaining,i.allocated??'0',money),moneyText(order.total,money))
+    } else if (invoices.length === 0) {
       // A table nobody invoiced yet: the whole bill is owed.
       outstanding = moneyText(order.total, money)
     } else {
@@ -347,12 +358,13 @@ export async function loadOpenTableBills(
     }
 
     // The bill is open when the money it still owes is above zero.
-    if (compareMoney(outstanding, roundMoney('0', money), money) > 0) {
+    if (order.splitMode ? order.status !== 'completed' : compareMoney(outstanding, roundMoney('0', money), money) > 0) {
       open.push({
         id: order.id,
         orderNo: order.orderNo,
         status: order.status,
-        total: String(order.total),
+        ...(order.splitMode ? { splitMode: order.splitMode, splitVersion: order.updatedAt.toISOString() } : {}),
+        total: order.splitMode ? outstanding : String(order.total),
         tableId: order.tableId,
         tableName: order.tableName,
         createdAt: order.createdAt,

@@ -3,6 +3,7 @@ import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { restaurantTables, tableGroups, tableGroupMembers } from '@/lib/db/schema'
+import { lockDiningTables, hasSplitTable } from '@/lib/pos/restaurant-bill'
 import { eq, and, inArray } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
@@ -113,6 +114,12 @@ export async function PUT(
       if (serverId !== undefined) updateData.serverId = serverId || null
       if (notes !== undefined) updateData.notes = notes || null
 
+      const groupMembers=await db.select({id:restaurantTables.id}).from(restaurantTables).where(and(
+        eq(restaurantTables.tenantId,session.user.tenantId),eq(restaurantTables.tableGroupId,id)))
+      const locked=await lockDiningTables(db,session.user.tenantId,groupMembers.map(t=>t.id))
+      if(await hasSplitTable(db,session.user.tenantId,locked)){
+        return NextResponse.json({error:'SPLIT_ALLOCATION_ACTIVE'},{status:409})
+      }
       const [updated] = await db
         .update(tableGroups)
         .set(updateData)
@@ -130,7 +137,7 @@ export async function PUT(
           await db
             .update(restaurantTables)
             .set({ serverId: serverId || null, updatedAt: new Date() })
-            .where(inArray(restaurantTables.id, tableIds))
+            .where(and(eq(restaurantTables.tenantId,session.user.tenantId),inArray(restaurantTables.id, tableIds)))
         }
       }
 
@@ -194,11 +201,15 @@ export async function DELETE(
 
       // Clear tableGroupId on all member tables
       const tableIds = existing.members.map((m) => m.tableId)
+      const locked=await lockDiningTables(db,session.user.tenantId,tableIds)
+      if(await hasSplitTable(db,session.user.tenantId,locked)){
+        return NextResponse.json({error:'SPLIT_ALLOCATION_ACTIVE'},{status:409})
+      }
       if (tableIds.length > 0) {
         await db
           .update(restaurantTables)
           .set({ tableGroupId: null, updatedAt: new Date() })
-          .where(inArray(restaurantTables.id, tableIds))
+          .where(and(eq(restaurantTables.tenantId,session.user.tenantId),inArray(restaurantTables.id, tableIds)))
       }
 
       // Set group status to disbanded

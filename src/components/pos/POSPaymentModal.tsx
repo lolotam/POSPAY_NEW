@@ -1,4 +1,5 @@
 'use client'
+import {BillSplitPanel} from './BillSplitPanel'
 import { Button as StationButton } from '@ui-sdk/react/button'
 
 import { useMoneyLocale } from '@/hooks/useMoneyLocale'
@@ -108,6 +109,7 @@ interface POSPaymentModalProps {
   setShowLoyaltyRedeem: (show: boolean) => void
   tierRedeemRate: number
   loyaltyRedeemPoints: number
+  splitOrderId?: string
   confirmedRestaurantTotal?: string
   tipAmount?: number
   currency?: string
@@ -165,6 +167,7 @@ export function POSPaymentModal({
   setShowLoyaltyRedeem,
   tierRedeemRate,
   loyaltyRedeemPoints,
+  splitOrderId,
   confirmedRestaurantTotal,
   tipAmount,
   currency,
@@ -430,7 +433,8 @@ export function POSPaymentModal({
       title={isReturnMode ? t('payment.refundTitle') : t('payment.title')}
       size="md"
       footer={
-        <div className="flex gap-3">
+        <div className="flex flex-wrap gap-3">
+          {splitOrderId&&!isReturnMode&&!processing&&<BillSplitPanel orderId={splitOrderId} currency={currencyCode}/>}
           <Button
             type="button"
             variant="outline"
@@ -442,7 +446,7 @@ export function POSPaymentModal({
           </Button>
           <StationButton
             type="button"
-            onClick={onCompleteSale}
+            data-testid="pos-submit" onClick={onCompleteSale}
             disabled={
               processing ||
               (isReturnMode && refundMethod === 'credit' && !selectedCustomer) ||

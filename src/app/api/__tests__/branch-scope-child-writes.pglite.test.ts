@@ -276,6 +276,14 @@ describe('Station 1.9b.i (backlog 1, 2, 3, 6, 7): child writes, bulk rollback, a
     })
   }, 240_000)
 
+  it('qualifies split parent references by tenant, branch and order', async () => {
+    const result = await pglite.query(`select conrelid::regclass::text as child from pg_constraint
+      where conrelid in ('restaurant_bill_parts'::regclass,'restaurant_bill_part_lines'::regclass)
+      and contype='f' and pg_get_constraintdef(oid) like 'FOREIGN KEY (tenant_id, branch_id, order_id%'
+      order by child`)
+    expect(result.rows).toEqual([{ child: 'restaurant_bill_part_lines' }, { child: 'restaurant_bill_parts' }])
+  })
+
   afterAll(async () => {
     if (originalAppRole === undefined) delete process.env.DATABASE_APP_ROLE
     else process.env.DATABASE_APP_ROLE = originalAppRole

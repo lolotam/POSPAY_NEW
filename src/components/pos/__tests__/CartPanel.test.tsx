@@ -5,6 +5,8 @@ import { CompanyContextProvider, type CompanyContext } from '@/components/provid
 import { CartPanel } from '@/components/pos/CartPanel'
 import type { CartItem, POSBusinessConfig } from '@/components/pos/types'
 
+jest.mock('@/hooks/useRealtimeData', () => ({ useRealtimeData: jest.fn() }))
+
 beforeAll(() => {
   Element.prototype.getAnimations = () => []
   Element.prototype.scrollIntoView = jest.fn()

@@ -6,6 +6,8 @@ import { CartPanel } from '@/components/pos/CartPanel'
 import type { CartItem, POSBusinessConfig } from '@/components/pos/types'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
 
+jest.mock('@/hooks/useRealtimeData', () => ({ useRealtimeData: jest.fn() }))
+
 function createMatchMediaController(initialMatches: boolean) {
   let matches = initialMatches
   const listeners = new Set<(event: MediaQueryListEvent) => void>()

@@ -1,4 +1,4 @@
-import { customType, doublePrecision, pgTable, uuid, varchar, text, timestamp, decimal, integer, boolean, jsonb, date, time, pgEnum, index, uniqueIndex, unique, foreignKey, bigint, real, smallint, check, primaryKey, type AnyPgColumn } from 'drizzle-orm/pg-core'
+import { char, customType, doublePrecision, pgTable, uuid, varchar, text, timestamp, decimal, integer, boolean, jsonb, date, time, pgEnum, index, uniqueIndex, unique, foreignKey, bigint, real, smallint, check, primaryKey, type AnyPgColumn } from 'drizzle-orm/pg-core'
 import { relations, sql, type SQL } from 'drizzle-orm'
 // The body of a commission plan is the shape the engine validates
 // (src/lib/commissions/engine/plan-wire.ts). The import is type only: the
@@ -2506,6 +2506,8 @@ export const activityLogs = pgTable('activity_logs', {
 }, (table) => [
   index('activity_logs_created_at_idx').on(table.createdAt.desc().nullsFirst()),
   index('activity_logs_entity_idx').on(table.entityType, table.entityId),
+  index('activity_logs_attempt_key_idx').on(table.tenantId, sql`(metadata ->> 'attemptKey')`)
+    .where(sql`metadata ? 'attemptKey'`),
   index('activity_logs_tenant_id_idx').on(table.tenantId),
   index('idx_activity_logs_tenant_created').on(table.tenantId, table.createdAt),
   index('idx_activity_logs_user_id').on(table.userId),
@@ -2566,6 +2568,15 @@ export const insuranceEstimateAttachments = pgTable('insurance_estimate_attachme
 // ==================== SALES ====================
 
 export const sales = pgTable('sales', {
+  restaurantBillPartId: uuid('restaurant_bill_part_id'),
+  restaurantPartNo: integer('restaurant_part_no'),
+  restaurantPartCount: integer('restaurant_part_count'),
+  restaurantPartMode: text('restaurant_part_mode'),
+  restaurantAllocatedTotal: decimal('restaurant_allocated_total', { precision: 14, scale: 3 }),
+  restaurantAllocatedTip: decimal('restaurant_allocated_tip', { precision: 14, scale: 3 }),
+  restaurantAddedTip: decimal('restaurant_added_tip', { precision: 14, scale: 3 }),
+  restaurantLoyaltyReduction: decimal('restaurant_loyalty_reduction', { precision: 14, scale: 3 }),
+  restaurantReceiptEvidence: jsonb('restaurant_receipt_evidence'),
   offlineReceiptNo: varchar('offline_receipt_no', { length: 64 }),
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
@@ -2638,8 +2649,21 @@ export const sales = pgTable('sales', {
   index('idx_sales_cost_center_id').on(table.costCenterId),
   index('idx_sales_customer_id').on(table.customerId),
   index('idx_sales_opening_entry').on(table.posOpeningEntryId),
+  uniqueIndex('sale_split_original').on(table.tenantId, table.restaurantBillPartId)
+    .where(sql`${table.restaurantBillPartId} IS NOT NULL AND (NOT ${table.isReturn})`),
   uniqueIndex('sale_live_order').on(table.tenantId, table.restaurantOrderId)
-    .where(sql`${table.restaurantOrderId} IS NOT NULL AND ${table.status} <> 'void'::sale_status AND ${table.isReturn} = false`),
+    .where(sql`${table.restaurantOrderId} IS NOT NULL AND ${table.restaurantBillPartId} IS NULL AND ${table.status} <> 'void'::sale_status AND (NOT ${table.isReturn})`),
+  check('sales_restaurant_allocated_total_check', sql`restaurant_allocated_total >= 0 AND restaurant_allocated_total < 'Infinity'::numeric`),
+  check('sales_restaurant_allocated_tip_check', sql`restaurant_allocated_tip >= 0 AND restaurant_allocated_tip < 'Infinity'::numeric`),
+  check('sales_restaurant_added_tip_check', sql`restaurant_added_tip >= 0 AND restaurant_added_tip < 'Infinity'::numeric`),
+  foreignKey({ name: 'split_sale_part', columns: [table.tenantId, table.branchId, table.restaurantOrderId, table.restaurantBillPartId],
+    foreignColumns: [restaurantBillParts.tenantId, restaurantBillParts.branchId, restaurantBillParts.orderId, restaurantBillParts.id] }),
+  foreignKey({ name: 'split_return_invoice', columns: [table.tenantId, table.branchId, table.returnAgainst, table.restaurantOrderId, table.restaurantBillPartId],
+    foreignColumns: [table.tenantId, table.branchId, table.id, table.restaurantOrderId, table.restaurantBillPartId] }),
+  check('sales_restaurant_loyalty_reduction_check', sql`restaurant_loyalty_reduction >= 0 AND restaurant_loyalty_reduction < 'Infinity'::numeric`),
+  check('sales_check', sql`CASE WHEN restaurant_bill_part_id IS NULL THEN num_nonnulls(restaurant_part_no,restaurant_part_count,restaurant_part_mode,restaurant_allocated_total, restaurant_allocated_tip,restaurant_added_tip,restaurant_loyalty_reduction,restaurant_receipt_evidence)=0 ELSE restaurant_order_id IS NOT NULL AND status<>'void' AND is_return=(return_against IS NOT NULL) AND (is_return OR (num_nonnulls(restaurant_part_no,restaurant_part_count,restaurant_part_mode, restaurant_allocated_total,restaurant_allocated_tip,restaurant_added_tip,restaurant_loyalty_reduction,restaurant_receipt_evidence)=8 AND restaurant_part_no>0 AND restaurant_part_count>0 AND restaurant_part_mode IN ('item','equal','remaining'))) END`),
+  unique('split_invoice_key').on(table.tenantId, table.branchId, table.id, table.restaurantOrderId, table.restaurantBillPartId),
+  index('sale_split_order').on(table.tenantId, table.branchId, table.restaurantOrderId, table.restaurantBillPartId),
   index('idx_sales_restaurant_order_id').on(table.restaurantOrderId),
   index('idx_sales_sales_order').on(table.salesOrderId),
   index('idx_sales_status').on(table.status),
@@ -2715,6 +2739,13 @@ export interface SalonExpectedStaffMember {
 }
 
 export const saleItems = pgTable('sale_items', {
+  restaurantBillPartLineId: uuid('restaurant_bill_part_line_id'),
+  restaurantBillPartId: uuid('restaurant_bill_part_id'),
+  restaurantOrderId: uuid('restaurant_order_id'),
+  restaurantBranchId: uuid('restaurant_branch_id'),
+  restaurantReturnQuantityNumerator: decimal('restaurant_return_quantity_numerator'),
+  restaurantReturnQuantityDenominator: decimal('restaurant_return_quantity_denominator'),
+  restaurantAllocatedCost: decimal('restaurant_allocated_cost', { precision: 16, scale: 3 }),
   restaurantOrderItemId: uuid('restaurant_order_item_id'),
   restaurantModifiers: jsonb('restaurant_modifiers'),
   restaurantNotes: text('restaurant_notes'),
@@ -2758,6 +2789,15 @@ export const saleItems = pgTable('sale_items', {
   }),
   // Both reverse restaurant references are deferred by the migration.
   foreignKey({ name: 'sale_line_order_fk', columns: [table.tenantId, table.restaurantOrderItemId], foreignColumns: [restaurantOrderItems.tenantId, restaurantOrderItems.id] }),
+  check('sale_items_restaurant_allocated_cost_check', sql`restaurant_allocated_cost >= 0 AND restaurant_allocated_cost < 'Infinity'::numeric`),
+  foreignKey({ name: 'split_item_sale', columns: [table.tenantId, table.restaurantBranchId, table.saleId, table.restaurantOrderId, table.restaurantBillPartId],
+    foreignColumns: [sales.tenantId, sales.branchId, sales.id, sales.restaurantOrderId, sales.restaurantBillPartId] }),
+  foreignKey({ name: 'split_item_line', columns: [table.tenantId, table.restaurantBranchId, table.restaurantOrderId, table.restaurantBillPartId, table.restaurantBillPartLineId, table.restaurantOrderItemId],
+    foreignColumns: [restaurantBillPartLines.tenantId, restaurantBillPartLines.branchId, restaurantBillPartLines.orderId, restaurantBillPartLines.partId, restaurantBillPartLines.id, restaurantBillPartLines.restaurantOrderItemId] }),
+  check('sale_items_check', sql`CASE WHEN restaurant_bill_part_id IS NULL THEN num_nonnulls(restaurant_branch_id,restaurant_order_id,restaurant_bill_part_line_id,restaurant_return_quantity_numerator, restaurant_return_quantity_denominator,restaurant_allocated_cost)=0 ELSE num_nonnulls(restaurant_branch_id,restaurant_order_id,restaurant_bill_part_line_id,restaurant_order_item_id)=4 AND abs(quantity)<'Infinity'::numeric AND CASE WHEN original_sale_item_id IS NULL THEN quantity>=0 AND num_nonnulls(restaurant_return_quantity_numerator,restaurant_return_quantity_denominator)=0 ELSE quantity<=0 AND split_fraction_valid(restaurant_return_quantity_numerator,restaurant_return_quantity_denominator) IS TRUE END END`),
+  uniqueIndex('split_original_line').on(table.tenantId, table.restaurantBillPartLineId)
+    .where(sql`${table.restaurantBillPartLineId} IS NOT NULL AND ${table.originalSaleItemId} IS NULL`),
+  index('split_line_parent').on(table.tenantId, table.restaurantBillPartId, table.restaurantBillPartLineId),
   index('idx_sale_items_tenant_original').on(table.tenantId, table.originalSaleItemId),
   // Station 4.5: the targets of the composite foreign keys of the ledger. The
   // key of station 4.3 covers (tenant_id, id); the ledger also names the
@@ -2822,6 +2862,9 @@ export const saleItemPerformers = pgTable('sale_item_performers', {
 ])
 
 export const payments = pgTable('payments', {
+  splitCollectionUnassigned: boolean('split_collection_unassigned').default(false).notNull(),
+  terminalId: text('terminal_id'),
+  terminalBusinessDate: date('terminal_business_date'),
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   saleId: uuid('sale_id').notNull().references(() => sales.id),
@@ -2880,6 +2923,10 @@ export const payments = pgTable('payments', {
     columns: [table.tenantId, table.posOpeningEntryId],
     foreignColumns: [posOpeningEntries.tenantId, posOpeningEntries.id],
   }),
+  check('payments_check', sql`NOT split_collection_unassigned OR (pos_opening_entry_id IS NULL AND method<>'cash')`),
+  check('payments_check1', sql`(terminal_id IS NULL AND terminal_business_date IS NULL) OR (terminal_id IS NOT NULL AND btrim(terminal_id)<>'' AND terminal_business_date IS NOT NULL AND reference IS NOT NULL AND btrim(reference)<>'' AND method IN ('card','knet'))`),
+  uniqueIndex('split_terminal_assignment').on(table.tenantId, table.branchId, table.terminalId,
+    table.terminalBusinessDate, table.method, table.reference).where(sql`${table.terminalId} IS NOT NULL`),
   index('idx_payments_tenant_branch_created').on(table.tenantId, table.branchId, table.createdAt),
   // The read path of the drawer (owner decision B): the rows that name a
   // shift. A legacy row (NULL) is read through its sale, so it is not in the
@@ -3077,6 +3124,10 @@ export const modifierGroupItems = pgTable('modifier_group_items', {
 ])
 
 export const restaurantOrders = pgTable('restaurant_orders', {
+  splitMode: text('split_mode'),
+  splitCurrency: varchar('split_currency', { length: 3 }),
+  splitAutomaticBatchId: uuid('split_automatic_batch_id'),
+  splitAllocationDigest: char('split_allocation_digest', { length: 64 }),
   pendingOfflineActionId: uuid('pending_offline_action_id'),
   clientOrderId: uuid('client_order_id'),
   originDeviceId: uuid('origin_device_id'),
@@ -3122,6 +3173,9 @@ export const restaurantOrders = pgTable('restaurant_orders', {
   unique('ro_branch_key').on(table.tenantId, table.branchId, table.id),
   uniqueIndex('ro_running_table').on(table.tenantId, table.tableId)
     .where(sql`${table.tableId} IS NOT NULL AND ${table.orderType} = 'dine_in'::order_type AND ${table.status}::text = ANY ((ARRAY['open'::varchar, 'closed'::varchar])::text[])`),
+  foreignKey({ name: 'split_order_batch', columns: [table.tenantId, table.id, table.splitAutomaticBatchId],
+    foreignColumns: [kitchenOrders.tenantId, kitchenOrders.restaurantOrderId, kitchenOrders.id] }),
+  check('restaurant_orders_check', sql`CASE WHEN split_mode IS NULL THEN num_nonnulls(split_currency,split_allocation_digest,split_automatic_batch_id)=0 ELSE split_mode IN ('item','equal','remaining') AND order_type='dine_in' AND sale_id IS NULL AND table_id IS NOT NULL AND split_currency IS NOT NULL AND split_currency IN ('KWD','BHD','OMR','AED','SAR','QAR') AND split_allocation_digest IS NOT NULL AND split_allocation_digest ~ '^[0-9a-f]{64}$' END`),
   check('ro_discount_valid', sql`${table.discountAmount} >= 0 AND ${table.discountValue} >= 0`),
   foreignKey({ name: 'ro_table_fk', columns: [table.tenantId, table.tableId], foreignColumns: [restaurantTables.tenantId, restaurantTables.id] }),
   uniqueIndex('offline_restaurant_orders_parent').on(table.tenantId, table.branchId, table.id),
@@ -3150,10 +3204,82 @@ export const restaurantOrderItems = pgTable('restaurant_order_items', {
   notes: text('notes'),
   status: varchar('status', { length: 50 }).default('pending'),
 }, (table) => [
+  unique('split_source_key').on(table.tenantId, table.orderId, table.id),
   unique('restaurantOrderItems_tenant_id_id_key').on(table.tenantId, table.id),
   foreignKey({ name: 'roi_order_fk', columns: [table.tenantId, table.orderId], foreignColumns: [restaurantOrders.tenantId, restaurantOrders.id] }).onDelete('cascade'),
   check('roi_amounts', sql`${table.quantity} >= 0 AND ${table.unitPrice} >= 0`),
   index('roi_order').on(table.tenantId, table.orderId),
+])
+
+export const restaurantBillParts = pgTable('restaurant_bill_parts', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull(),
+  branchId: uuid('branch_id').notNull(),
+  orderId: uuid('order_id').notNull(),
+  partNo: integer('part_no').notNull(),
+  mode: text('mode').notNull(),
+  subtotal: decimal('subtotal', { precision: 14, scale: 3 }).notNull(),
+  discountAmount: decimal('discount_amount', { precision: 14, scale: 3 }).notNull(),
+  taxAmount: decimal('tax_amount', { precision: 14, scale: 3 }).notNull(),
+  taxBreakdown: jsonb('tax_breakdown').notNull(),
+  tipAmount: decimal('tip_amount', { precision: 14, scale: 3 }).notNull(),
+  total: decimal('total', { precision: 14, scale: 3 }).notNull(),
+  pendingAttemptKey: uuid('pending_attempt_key'),
+  pendingAttempt: jsonb('pending_attempt'),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, t => [
+  index('rbp_creator').on(t.tenantId, t.createdBy),
+  unique('rbp_owner').on(t.tenantId, t.id),
+  unique('rbp_order').on(t.tenantId, t.branchId, t.orderId, t.id),
+  unique('rbp_number').on(t.tenantId, t.orderId, t.partNo),
+  uniqueIndex('rbp_attempt').on(t.tenantId, t.pendingAttemptKey).where(sql`${t.pendingAttemptKey} IS NOT NULL`),
+  uniqueIndex('rbp_active').on(t.tenantId, t.orderId).where(sql`${t.pendingAttemptKey} IS NOT NULL`),
+  foreignKey({ name: 'restaurant_bill_parts_tenant_id_branch_id_order_id_fkey', columns: [t.tenantId, t.branchId, t.orderId],
+    foreignColumns: [restaurantOrders.tenantId, restaurantOrders.branchId, restaurantOrders.id] }).onDelete('cascade'),
+  foreignKey({ name: 'restaurant_bill_parts_tenant_id_created_by_fkey', columns: [t.tenantId, t.createdBy], foreignColumns: [users.tenantId, users.id] }),
+  check('rbp_number_positive', sql`${t.partNo} > 0`),
+  check('restaurant_bill_parts_subtotal_check', sql`subtotal >= 0 AND subtotal < 'Infinity'::numeric`),
+  check('restaurant_bill_parts_discount_amount_check', sql`discount_amount >= 0 AND discount_amount < 'Infinity'::numeric`),
+  check('restaurant_bill_parts_tax_amount_check', sql`tax_amount >= 0 AND tax_amount < 'Infinity'::numeric`),
+  check('restaurant_bill_parts_tip_amount_check', sql`tip_amount >= 0 AND tip_amount < 'Infinity'::numeric`),
+  check('restaurant_bill_parts_total_check', sql`total >= 0 AND total < 'Infinity'::numeric`),
+  check('restaurant_bill_parts_check', sql`mode IN ('item','equal','remaining') AND discount_amount<=subtotal`),
+  check('rbp_pending', sql`(${t.pendingAttemptKey} IS NULL) = (${t.pendingAttempt} IS NULL)`),
+])
+
+export const restaurantBillPartLines = pgTable('restaurant_bill_part_lines', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull(),
+  branchId: uuid('branch_id').notNull(),
+  orderId: uuid('order_id').notNull(),
+  partId: uuid('part_id').notNull(),
+  restaurantOrderItemId: uuid('restaurant_order_item_id').notNull(),
+  quantityNumerator: decimal('quantity_numerator').notNull(),
+  quantityDenominator: decimal('quantity_denominator').notNull(),
+  postingQuantity: decimal('posting_quantity', { precision: 12, scale: 3 }).notNull(),
+  grossAmount: decimal('gross_amount', { precision: 14, scale: 3 }).notNull(),
+  discountAmount: decimal('discount_amount', { precision: 14, scale: 3 }).notNull(),
+  taxAmount: decimal('tax_amount', { precision: 16, scale: 3 }).notNull(),
+  taxBreakdown: jsonb('tax_breakdown').notNull(),
+  total: decimal('total', { precision: 14, scale: 3 }).notNull(),
+  allocatedCost: decimal('allocated_cost', { precision: 16, scale: 3 }),
+}, t => [
+  check('restaurant_bill_part_lines_posting_quantity_check', sql`posting_quantity >= 0 AND posting_quantity < 'Infinity'::numeric`),
+  check('restaurant_bill_part_lines_gross_amount_check', sql`gross_amount >= 0 AND gross_amount < 'Infinity'::numeric`),
+  check('restaurant_bill_part_lines_discount_amount_check', sql`discount_amount >= 0 AND discount_amount < 'Infinity'::numeric`),
+  check('restaurant_bill_part_lines_tax_amount_check', sql`tax_amount >= 0 AND tax_amount < 'Infinity'::numeric`),
+  check('restaurant_bill_part_lines_total_check', sql`total >= 0 AND total < 'Infinity'::numeric`),
+  check('restaurant_bill_part_lines_allocated_cost_check', sql`allocated_cost >= 0 AND allocated_cost < 'Infinity'::numeric`),
+  check('restaurant_bill_part_lines_check', sql`split_fraction_valid(quantity_numerator,quantity_denominator) AND discount_amount<=gross_amount`),
+  unique('rbpl_owner').on(t.tenantId, t.id),
+  unique('rbpl_source').on(t.tenantId, t.partId, t.restaurantOrderItemId),
+  unique('rbpl_order').on(t.tenantId, t.branchId, t.orderId, t.partId, t.id, t.restaurantOrderItemId),
+  index('rbpl_lookup').on(t.tenantId, t.orderId, t.restaurantOrderItemId),
+  foreignKey({ name: 'restaurant_bill_part_lines_tenant_id_branch_id_order_id_pa_fkey', columns: [t.tenantId, t.branchId, t.orderId, t.partId],
+    foreignColumns: [restaurantBillParts.tenantId, restaurantBillParts.branchId, restaurantBillParts.orderId, restaurantBillParts.id] }).onDelete('cascade'),
+  foreignKey({ name: 'restaurant_bill_part_lines_tenant_id_order_id_restaurant_o_fkey', columns: [t.tenantId, t.orderId, t.restaurantOrderItemId],
+    foreignColumns: [restaurantOrderItems.tenantId, restaurantOrderItems.orderId, restaurantOrderItems.id] }).onDelete('cascade'),
 ])
 
 export const kitchenOrders = pgTable('kitchen_orders', {
@@ -3182,6 +3308,7 @@ export const kitchenOrders = pgTable('kitchen_orders', {
   unique('kitchenOrders_tenant_id_id_key').on(table.tenantId, table.id),
   foreignKey({ name: 'ko_order_fk', columns: [table.tenantId, table.restaurantOrderId], foreignColumns: [restaurantOrders.tenantId, restaurantOrders.id] }).onDelete('cascade'),
   check('ko_number', sql`${table.batchNo} > 0`),
+  unique('split_batch_key').on(table.tenantId, table.restaurantOrderId, table.id),
   unique('ko_batch').on(table.tenantId, table.restaurantOrderId, table.batchNo),
   index('ko_reconcile').on(table.tenantId, table.updatedAt, table.id),
 ])

@@ -74,6 +74,7 @@ const saleCartItemSchema = cartItemSchema.extend({
   // performers of a return line are copied from that exact line, never chosen
   // again and never matched by item and price.
   originalSaleItemId: optionalUuid,
+  quantityShare:z.object({numerator:z.string().regex(/^[1-9]\d{0,127}$/),denominator:z.string().regex(/^[1-9]\d{0,127}$/)}).strict().optional(),
   // QA-014: the modifiers of the line. Only their id is read: the price
   // of a modifier is the price of the database, never a price of the
   // client.
@@ -209,6 +210,10 @@ const genericSaleSchema = z.object({
 // is read from the original JSON before numeric retail coercion.
 const exactAmount = z.string().regex(/^\d{1,11}(?:\.\d{1,3})?$/)
 const restaurantEvidence = z.object({
+  confirmZero:z.boolean().optional(),
+  attemptKey:z.string().uuid().optional(),intentDigest:z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  additionalTipAmount:exactAmount.optional(),
+  restaurantBillPartId:z.string().uuid().optional(), allocationDigest:z.string().regex(/^[0-9a-f]{64}$/).optional(),
   expectedUpdatedAt: z.string().datetime(),
   orderType: z.enum(['dine_in','takeaway','delivery']),
   restaurantOrderId: z.string().uuid(),
@@ -216,11 +221,39 @@ const restaurantEvidence = z.object({
   tipAmount:exactAmount.optional(),amountPaid:exactAmount.optional(),creditAmount:exactAmount.optional(),
   cartItems:z.array(z.object({
     restaurantOrderItemId:z.string().uuid(),unitPrice:exactAmount,total:exactAmount,
+    restaurantBillPartLineId:z.string().uuid().optional(),
+    quantityShare:z.object({numerator:z.string().regex(/^[1-9]\d{0,127}$/),denominator:z.string().regex(/^[1-9]\d{0,127}$/)}).strict().optional(),
     discount:exactAmount.optional(),taxAmount:exactAmount.optional(),
   })),
 })
 export const createSaleSchema = z.unknown().transform((raw,ctx)=>{
-  const sale=genericSaleSchema.safeParse(raw)
+  if(raw && typeof raw==='object' && ('restaurantBillPartId' in raw || 'allocationDigest' in raw ||
+    ('cartItems' in raw && Array.isArray(raw.cartItems) && raw.cartItems.some(line=>line && typeof line==='object' && 'restaurantBillPartLineId' in line)))){
+    const part=restaurantEvidence.required({restaurantBillPartId:true,allocationDigest:true}).safeParse(raw)
+    if(!part.success || ('payments' in raw && raw.payments!==undefined && (!Array.isArray(raw.payments)||
+        raw.payments.some(p=>!p||!exactAmount.safeParse(p.amount).success)))||
+      ('loyaltyPointsRedeemed' in raw && raw.loyaltyPointsRedeemed!==undefined&&!Number.isSafeInteger(raw.loyaltyPointsRedeemed))||
+      ('isReturn' in raw && raw.isReturn) || ('workOrderId' in raw && raw.workOrderId) ||
+      ('cartItems' in raw && Array.isArray(raw.cartItems) && raw.cartItems.some(l=>l?.quantityShare && l.quantity!==undefined))){
+      ctx.issues.push({code:'custom',message:'INVALID_SPLIT_IDENTITY',input:undefined})
+      return z.NEVER
+    }
+  }
+  // The retail parser expects a nonzero physical quantity. A financial fraction
+  // is verified under the parent lock and replaced with its stored posting ticks.
+  const normalized=raw && typeof raw==='object' && 'restaurantBillPartId' in raw &&
+    'cartItems' in raw && Array.isArray(raw.cartItems) ? {...raw,cartItems:raw.cartItems.map(line=>({
+      ...line,name:line.name??'',quantity:line.quantityShare && line.quantity===undefined ? 1 : line.quantity,
+    }))}:raw
+  if(normalized&&typeof normalized==='object'&&'cartItems' in normalized&&Array.isArray(normalized.cartItems)&&
+     normalized.cartItems.some(line=>line?.quantityShare&&line.quantity!==undefined)&&!('restaurantBillPartId' in normalized)){
+    ctx.issues.push({code:'custom',message:'INVALID_SPLIT_QUANTITY',input:undefined})
+    return z.NEVER
+  }
+  const returns=normalized&&typeof normalized==='object'&&'isReturn' in normalized&&normalized.isReturn&&
+    'cartItems' in normalized&&Array.isArray(normalized.cartItems)?{...normalized,cartItems:normalized.cartItems.map(line=>
+      line?.quantityShare&&line.quantity===undefined?{...line,quantity:-1}:line)}:normalized
+  const sale=genericSaleSchema.safeParse(returns)
   if(!sale.success) {
     for (const issue of sale.error.issues) ctx.issues.push({...issue,input:undefined})
     return z.NEVER
@@ -290,6 +323,8 @@ export const voidSaleSchema = z.object({
 
 // POST /api/sales/[id]/payments
 export const addSalePaymentSchema = z.object({
+  expectedOutstanding:exactAmount.optional(),
+  attemptKey:z.string().uuid().optional(),intentDigest:z.string().regex(/^[a-f0-9]{64}$/).optional(),
   amount: z.coerce.number().min(0, 'Amount cannot be negative').default(0),
   method: recordablePaymentMethodSchema.default('cash'),
   reference: salePaymentReferenceSchema.max(255).optional(),

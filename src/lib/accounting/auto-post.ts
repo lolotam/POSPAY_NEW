@@ -196,6 +196,7 @@ async function resolveRefundAccount(
 }
 
 interface SalePostingData {
+  splitInvoice?:boolean
   saleId: string
   invoiceNumber: string
   saleDate: string // YYYY-MM-DD
@@ -284,7 +285,8 @@ export async function postSaleToGL(
   data: SalePostingData
 ): Promise<string[] | null> {
   const config = await getAccountingConfig(tx, tenantId)
-  if (!config || !config.autoPostSales) return null
+  if (!config) return null
+  const outcome=await postIfEnabled(config,async()=>{
 
   if (!config.currentFiscalYearId) {
     throw new Error('No active fiscal year configured. Please set a current fiscal year in Accounting Settings.')
@@ -305,6 +307,19 @@ export async function postSaleToGL(
 
   // The currency of the tenant decides the decimals of every amount posted here.
   const currency = await getTenantCurrency(tx, tenantId)
+
+  if(data.splitInvoice){
+    const needsCost=compareMoney(data.costOfGoodsSold,'0',currency)>0
+    const usesGift=data.paymentMethod==='gift_card'||data.tenders?.some(tender=>tender.method==='gift_card')
+    if(needsCost&&(!config.defaultCOGSAccountId||!config.defaultStockAccountId||
+      config.defaultCOGSAccountId===config.defaultStockAccountId))
+      throw new Error('GL_ACCOUNTS_MISSING: Inventory and cost of sales accounts required')
+    if(usesGift&&!config.defaultGiftCardLiabilityAccountId)
+      throw new Error('GL_ACCOUNTS_MISSING: Gift Card Liability required')
+    if(compareMoney(data.tax,'0',currency)>0&&!config.defaultTaxAccountId&&
+      (!data.taxBreakdown?.length||data.taxBreakdown.some(component=>!component.accountId)))
+      throw new Error('GL_ACCOUNTS_MISSING: Tax account required')
+  }
 
   // Build tax entries — per-account breakdown or single fallback
   //
@@ -715,6 +730,8 @@ export async function postSaleToGL(
     currency,
     entries,
   })
+  })
+  return outcome.result
 }
 
 /**

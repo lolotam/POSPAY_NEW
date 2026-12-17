@@ -40,6 +40,8 @@ import {
   purchaseOrders,
   purchases,
   restaurantOrders,
+  restaurantBillParts,
+  restaurantBillPartLines,
   sales,
   warehouses,
   workOrders,
@@ -57,6 +59,8 @@ export type BranchParentTable =
   | 'sales'
   | 'work_orders'
   | 'restaurant_orders'
+  | 'restaurant_bill_parts'
+  | 'restaurant_bill_part_lines'
   | 'purchase_orders'
   | 'purchases'
   | 'appointments'
@@ -584,6 +588,13 @@ async function readParentStamp(
         .where(and(eq(workOrders.tenantId, tenantId), eq(workOrders.id, id)))
         .limit(1)
       return rows[0] ? { branchId: rows[0].branchId, openingEntryId: null } : null
+    }
+    case 'restaurant_bill_parts':
+    case 'restaurant_bill_part_lines': {
+      const allocation = table === 'restaurant_bill_parts' ? restaurantBillParts : restaurantBillPartLines
+      const [row] = await tx.select({ branchId: allocation.branchId }).from(allocation)
+        .where(and(eq(allocation.tenantId, tenantId), eq(allocation.id, id))).limit(1)
+      return row ? { branchId: row.branchId, openingEntryId: null } : null
     }
     case 'restaurant_orders': {
       const rows = await tx

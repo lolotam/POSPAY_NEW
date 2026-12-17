@@ -27,6 +27,7 @@ export interface PendingAttemptDialogProps {
   /** The text that tells the cashier what the stored request is. */
   message?: string
   resendLabel?: string
+  aboveSplitPanel?: boolean
 }
 
 /**
@@ -44,6 +45,7 @@ export function PendingAttemptDialog({
   processing = false,
   message,
   resendLabel,
+  aboveSplitPanel = false,
 }: PendingAttemptDialogProps) {
   const t = useTranslations('posCheckout')
   // A caller may bring its own text; the default tells the cashier what the
@@ -65,8 +67,8 @@ export function PendingAttemptDialog({
         }
       }}
     >
-      <DialogBackdrop className="fixed inset-0 z-50 bg-[color:var(--pp-overlay)] transition-opacity data-starting-style:opacity-0 data-ending-style:opacity-0" />
-      <DialogContent className="fixed inset-0 z-50 m-auto flex h-fit max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-[420px] flex-col gap-4 overflow-x-hidden overflow-y-auto rounded-[var(--pp-radius-xl)] border border-pp-border bg-pp-surface p-4 text-pp-fg shadow-[var(--pp-shadow-lg)] sm:p-6">
+      <DialogBackdrop style={aboveSplitPanel?{zIndex:100}:undefined} className="fixed inset-0 z-50 bg-[color:var(--pp-overlay)] transition-opacity data-starting-style:opacity-0 data-ending-style:opacity-0" />
+      <DialogContent style={aboveSplitPanel?{zIndex:101}:undefined} className="fixed inset-0 z-50 m-auto flex h-fit max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-[420px] flex-col gap-4 overflow-x-hidden overflow-y-auto rounded-[var(--pp-radius-xl)] border border-pp-border bg-pp-surface p-4 text-pp-fg shadow-[var(--pp-shadow-lg)] sm:p-6">
         <DialogTitle className="m-0 text-start text-base font-semibold text-pp-fg">
           {t('pendingAttempt.title')}
         </DialogTitle>
@@ -110,7 +112,7 @@ export function PendingAttemptDialog({
           </Button>)}
           <Button
             type="button"
-            data-variant="primary"
+            data-variant="primary" data-testid="pending-resend"
             disabled={processing}
             aria-busy={processing || undefined}
             pendingAnnouncement=""

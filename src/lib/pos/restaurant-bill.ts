@@ -1,10 +1,11 @@
+import {approvedAttempt,physical,type ClosedAttempt,type Resolution} from './split-terminal'
 import {checkKitchenDuration} from './kitchen-duration'
-﻿import { and, asc, eq, gt, inArray, isNull, sql } from 'drizzle-orm'
+import { and, asc, eq, gt, inArray, isNull, sql } from 'drizzle-orm'
 import { NextResponse } from 'next/server'
 import { withTenant } from '@/lib/db'
 import type { TenantDb, TenantSessionContext } from '@/lib/db/tenant-context'
 import {
-  reservations, restaurantTables, tenants, sales, chartOfAccounts, customers, items, modifiers, restaurantOrders, restaurantOrderItems,
+  restaurantBillParts, restaurantBillPartLines, reservations, restaurantTables, tenants, sales, chartOfAccounts, customers, items, modifiers, restaurantOrders, restaurantOrderItems,
   taxTemplates, taxTemplateItems, users,
 } from '@/lib/db/schema'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -25,6 +26,14 @@ import { resolveCartLinePrices, type PosProfileRules } from './profile-rules'
 
 export type Bill = typeof restaurantOrders.$inferSelect
 export type BillLine = typeof restaurantOrderItems.$inferSelect
+
+export function unsettledSplitParts<T extends {id:string;saleId?:string}>(parts:T[], settlingPartId?:string) {
+  return parts.filter(p=>p.id!==settlingPartId&&!p.saleId)
+}
+
+export function splitSettlementResult(id: string, remaining: readonly unknown[], closed?: ClosedAttempt) {
+  return { ...closed, id, unsettledPartCount: remaining.length }
+}
 
 export function refuse(message: string, status = 400): never {
   throw new AbortWrite(NextResponse.json({ error: message, ...(message==='Shift closed' && {code:'SHIFT_NOT_OPEN',reason:'SHIFT_NOT_OPEN'}) }, { status }))
@@ -106,13 +115,15 @@ async function validateTaxReferences(db: TenantDb, tenantId: string, lines: Bill
 }
 
 export async function priceBill(db: TenantDb, order: Bill, profile?: PosProfileRules | null,
-  options?: { linkingCustomer: boolean }) {
+  options?: { linkingCustomer: boolean }, maxSources?:number) {
   const { tenantId } = order
   const currency = await getTenantCurrency(db, tenantId)
-  const lines = await db.select().from(restaurantOrderItems).where(and(
+  const sourceQuery = db.select().from(restaurantOrderItems).where(and(
     eq(restaurantOrderItems.tenantId, tenantId), eq(restaurantOrderItems.orderId, order.id),
     gt(restaurantOrderItems.quantity, 0),
   )).orderBy(asc(restaurantOrderItems.id))
+  const lines=await (maxSources?sourceQuery.limit(maxSources+1):sourceQuery)
+  if(maxSources&&lines.length>maxSources)refuse('SPLIT_LINE_LIMIT')
   await validateTaxReferences(db, tenantId, lines)
   let taxExempt = false
   if (order.customerId) {
@@ -153,16 +164,21 @@ export async function priceBill(db: TenantDb, order: Bill, profile?: PosProfileR
 export const nextBillVersion = sql`greatest(date_trunc('milliseconds', clock_timestamp()::timestamp),
   date_trunc('milliseconds', ${restaurantOrders.updatedAt}) + interval '1 millisecond')`
 
-export async function lockBill(db: TenantDb, tenantId: string, scope: BranchScope, id: string, version: string, checkout=false) {
-  const [order] = await db.select().from(restaurantOrders).where(and(
+export function lockBill(db: TenantDb, tenantId: string, scope: BranchScope, id: string, version: string|undefined, checkout=false) {
+  return readBill(db, tenantId, scope, id, version, true, checkout)
+}
+
+export async function readBill(db: TenantDb, tenantId: string, scope: BranchScope, id: string, version: string|undefined, lock=false, checkout=false) {
+  const query = db.select().from(restaurantOrders).where(and(
     eq(restaurantOrders.tenantId, tenantId), eq(restaurantOrders.id, id), branchFilter(scope, restaurantOrders.branchId),
-  )).for('update')
+  ))
+  const [order] = await (lock ? query.for('update') : query)
   if (!order) refuse('Restaurant order not found', 404)
   requireBranchAccess(scope, order.branchId)
   if(order.pendingOfflineActionId)refuse('PAYMENT_VERIFICATION_PENDING',409)
   if(checkout && order.saleId)refuse('Restaurant order already invoiced',409)
   if(checkout && !['open','closed'].includes(order.status))refuse('Restaurant order cannot be invoiced',409)
-  if (order.updatedAt.getTime() !== Date.parse(version)) refuse('Order has changed', 409)
+  if (version!==undefined && order.updatedAt.getTime() !== Date.parse(version)) refuse('Order has changed', 409)
   return order
 }
 
@@ -218,6 +234,7 @@ export async function billCommand(
 }
 
 export async function assertUnpaid(db: TenantDb, order: Bill) {
+  if (order.splitMode) refuse('SPLIT_ALLOCATION_ACTIVE', 409)
   const [sale] = await db.select({ id: sales.id }).from(sales).where(and(
     eq(sales.tenantId, order.tenantId), eq(sales.restaurantOrderId, order.id), sql`${sales.status} <> 'void'`,
   ))
@@ -228,6 +245,15 @@ export async function lockDiningTables(db: TenantDb, tenantId: string, ids: stri
   if (!ids.length) return []
   return db.select().from(restaurantTables).where(and(eq(restaurantTables.tenantId, tenantId),
     inArray(restaurantTables.id, ids))).orderBy(asc(restaurantTables.id)).for('update')
+}
+
+export async function hasSplitTable(db:TenantDb,tenantId:string,tables:{currentOrderId:string|null}[]){
+  const ids=tables.flatMap(t=>t.currentOrderId?[t.currentOrderId]:[])
+  if(!ids.length)return false
+  const [order]=await db.select({id:restaurantOrders.id}).from(restaurantOrders).where(and(
+    eq(restaurantOrders.tenantId,tenantId),inArray(restaurantOrders.id,ids),
+    sql`${restaurantOrders.splitMode} is not null`)).limit(1)
+  return Boolean(order)
 }
 
 export async function releaseTable(db: TenantDb, order: Bill) {
@@ -270,14 +296,78 @@ export async function acceptedSettlement(db:TenantDb, order:Bill) {
   return { ...priced, order, snapshot, accepted }
 }
 
-export async function verifyCheckout(db: TenantDb, tenantId:string, scope:BranchScope, sale: SaleInput) {
+export async function verifyCheckout(db: TenantDb, tenantId:string, scope:BranchScope, sale: SaleInput, actor:string, key:string|null|undefined,decision?:Resolution) {
   const evidence=sale.restaurant
   if(!evidence) refuse('Confirmed bill required')
   const order=await lockBill(db,tenantId,scope,evidence.restaurantOrderId,evidence.expectedUpdatedAt,true)
-  await assertUnpaid(db,order)
+  if (!evidence.restaurantBillPartId) await assertUnpaid(db,order)
   if (!['open','closed'].includes(order.status) || order.orderType!==evidence.orderType ||
       (sale.customerId ?? null)!==order.customerId) refuse('Order changed',409)
   const bill=await acceptedSettlement(db,order)
+  const split=evidence.restaurantBillPartId ? await readSplit(db,order) : null
+  const selected=split?.parts.find(p=>p.id===evidence.restaurantBillPartId)
+  if(evidence.restaurantBillPartId){
+    if(!selected || !split || selected.saleId || order.splitCurrency!==bill.currency ||
+      order.splitAllocationDigest!==evidence.allocationDigest || !order.tableId) refuse('SPLIT_CHANGED',409)
+    const [table]=await lockDiningTables(db,tenantId,[order.tableId])
+    if(table?.currentOrderId!==order.id) refuse('SPLIT_TABLE_CHANGED',409)
+    const same=(a:string|undefined,b:string)=>compareMoneyExact(a??'0',b)===0
+    if(sale.paymentMethod && !['cash','bank_transfer','credit','gift_card','card','knet'].includes(sale.paymentMethod))
+      refuse('SPLIT_UNSUPPORTED_TENDER')
+    if(same(evidence.total,'0')){
+      if(!evidence.confirmZero||sale.payments?.length||sale.paymentMethod||!same(evidence.amountPaid,'0')||!same(evidence.creditAmount,'0'))
+        refuse('SPLIT_ZERO_CONFIRMATION')
+    }else if(evidence.confirmZero)refuse('SPLIT_ZERO_CONFIRMATION')
+    const terminal=split.pending?.id===selected.id ?
+      approvedAttempt(split.pending.pendingAttempt,key,actor,evidence.intentDigest,order.updatedAt.toISOString(),decision):null
+    if(!terminal && (split.protected||sale.payments?.some(physical)||physical({method:sale.paymentMethod??''})||evidence.attemptKey))
+      refuse('SPLIT_APPROVAL_REQUIRED',409)
+    if(terminal){
+      const terms=terminal.terms
+      if(terms.operation==='later_collection'||key!==evidence.attemptKey||terms.posOpeningEntryId!==sale.posOpeningEntryId||
+        terms.allocationDigest!==evidence.allocationDigest||!same(terms.total,evidence.total)||
+        !same(evidence.additionalTipAmount,terms.additionalTipAmount)||!same(evidence.creditAmount,terms.creditAmount)||
+        (sale.loyaltyPointsRedeemed??0)!==terms.loyaltyPointsRedeemed||sale.payments?.length!==terms.payments.length||
+        terms.payments.some((leg,i)=>{
+          const supplied=sale.payments?.[i]
+          return !supplied||leg.method!==supplied.method||!same(supplied.amount,leg.amount)||
+            (leg.giftCardId??null)!==(supplied.giftCardId??null)||
+            (physical(leg)&&supplied.reference!==terminal.results[i]?.reference)
+        }))refuse('SPLIT_TERMS',409)
+    }
+    const tip=evidence.additionalTipAmount===undefined ? evidence.tipAmount??'0' :
+      addMoney(selected.tipAmount,evidence.additionalTipAmount,bill.currency)
+    if((evidence.additionalTipAmount!==undefined && !same(evidence.tipAmount,selected.tipAmount))||
+      !same(evidence.subtotal,selected.subtotal)||!same(evidence.discount,selected.discountAmount)||
+      !same(evidence.tax,selected.taxAmount)||compareMoneyExact(tip,selected.tipAmount)<0||
+      evidence.cartItems.length!==selected.lines.length) refuse('SPLIT_MISMATCH',409)
+    const seen=new Set<string>()
+    const ordered=evidence.cartItems.map((entry,index)=>{
+      const input=sale.cartItems[index]
+      const share=selected.lines.find(l=>l.restaurantOrderItemId===entry.restaurantOrderItemId)
+      const i=bill.lines.findIndex(l=>l.id===entry.restaurantOrderItemId)
+      const line=bill.lines[i]
+      if(!share||!line||seen.has(line.id)||line.itemId!==input.itemId||(entry.restaurantBillPartLineId && entry.restaurantBillPartLineId!==share.id)||
+        (entry.quantityShare ? entry.quantityShare.numerator!==share.quantityNumerator ||
+          entry.quantityShare.denominator!==share.quantityDenominator : !same(String(input.quantity),share.postingQuantity))||
+        (entry.taxAmount!==undefined&&!same(entry.taxAmount,share.taxAmount))||
+        !same(entry.unitPrice,line.unitPrice)||!same(entry.total,share.grossAmount)||!same(entry.discount,'0')||
+        JSON.stringify(normalizePerformers(input.performers))!==JSON.stringify(normalizePerformers(line.performers??undefined)))
+        refuse('SPLIT_LINE_CHANGED',409)
+      seen.add(line.id)
+      return {fields:{...bill.accepted[i],quantity:share.postingQuantity,total:share.grossAmount,
+        taxAmount:share.taxAmount,taxBreakdown:share.taxBreakdown as typeof bill.accepted[number]['taxBreakdown'],
+        restaurantBillPartId:selected.id,restaurantBillPartLineId:share.id,restaurantBranchId:order.branchId,
+        restaurantOrderId:order.id,restaurantAllocatedCost:share.allocatedCost},
+        taxable:subMoney(share.grossAmount,share.discountAmount,bill.currency)}
+    })
+    const base=subMoney(selected.subtotal,selected.discountAmount,bill.currency)
+    const exclusiveTax=subMoney(subMoney(selected.total,selected.tipAmount,bill.currency),base,bill.currency)
+    return {...bill,ordered,tax:{...bill.tax,exclusiveTax},part:{...selected,terminal,count:split.parts.length,
+      last:split.parts.filter(p=>!p.saleId).length===1,first:split.parts.every(p=>!p.saleId),
+      tip,addedTip:subMoney(tip,selected.tipAmount,bill.currency),
+      remaining:unsettledSplitParts(split.parts,selected.id).map(p=>p.total)}}
+  }
   const {header,lines}=bill
   const same=(a:string|undefined,b:string)=>compareMoneyExact(a ?? '0',b)===0
   if (!same(evidence.subtotal,header.subtotal) || !same(evidence.discount,header.discountAmount) ||
@@ -301,5 +391,26 @@ export async function verifyCheckout(db: TenantDb, tenantId:string, scope:Branch
     seen.add(line.id)
     return { fields:bill.accepted[lineIndex], taxable:subMoney(bill.totals[lineIndex],bill.shares[lineIndex],bill.currency) }
   })
-  return {...bill,ordered}
+  return {...bill,ordered,part:null}
+}
+
+export async function readSplit(db:TenantDb,order:Pick<Bill,'tenantId'|'branchId'|'id'|'splitMode'|'splitCurrency'|'splitAllocationDigest'>){
+  if(!order.splitMode)return null
+  const {tenantId,branchId,id}=order
+  const parts=await db.select().from(restaurantBillParts).where(and(eq(restaurantBillParts.tenantId,tenantId),
+    eq(restaurantBillParts.branchId,branchId),eq(restaurantBillParts.orderId,id))).orderBy(restaurantBillParts.partNo)
+  const lines=await db.select().from(restaurantBillPartLines).where(and(eq(restaurantBillPartLines.tenantId,tenantId),
+    eq(restaurantBillPartLines.branchId,branchId),eq(restaurantBillPartLines.orderId,id))).orderBy(restaurantBillPartLines.id)
+  const issued=await db.select({id:sales.id,part:sales.restaurantBillPartId,invoiceNo:sales.invoiceNo,total:sales.total,
+    addedTip:sales.restaurantAddedTip,loyaltyReduction:sales.restaurantLoyaltyReduction})
+    .from(sales).where(and(eq(sales.tenantId,tenantId),eq(sales.branchId,branchId),
+      eq(sales.restaurantOrderId,id),eq(sales.isReturn,false)))
+  return {mode:order.splitMode,currency:order.splitCurrency,allocationDigest:order.splitAllocationDigest,
+    pending:parts.find(p=>p.pendingAttemptKey),protected:parts.some(p=>p.pendingAttemptKey),parts:parts.map(p=>{
+      const invoice=issued.find(i=>i.part===p.id)
+      return {id:p.id,partNo:p.partNo,mode:p.mode,subtotal:p.subtotal,taxAmount:p.taxAmount,taxBreakdown:p.taxBreakdown,
+        discountAmount:p.discountAmount,tipAmount:p.tipAmount,total:p.total,saleId:invoice?.id,invoiceNo:invoice?.invoiceNo,invoiceTotal:invoice?.total,addedTip:invoice?.addedTip,
+        loyaltyReduction:invoice?.loyaltyReduction,
+        lines:lines.filter(l=>l.partId===p.id)}
+    })}
 }

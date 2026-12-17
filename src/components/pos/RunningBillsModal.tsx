@@ -1,4 +1,6 @@
 'use client'
+import {useRealtimeData} from '@/hooks/useRealtimeData'
+import {BillSplitPanel} from './BillSplitPanel'
 import {useEffect,useState} from 'react'
 import {Dialog,DialogBackdrop,DialogContent,DialogTitle,DialogClose} from '@ui-sdk/react/dialog'
 import {Button} from '@ui-sdk/react/button'
@@ -9,6 +11,7 @@ import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import {displayMoney} from '@/lib/utils/money-values'
 
 type Row={id:string;orderNo:string;orderType:string;table?:{name:string};customer?:{name:string};serverName?:string;
+  splitMode?:string|null;splitSummary?:{protected:boolean;partCount:number;unsettledPartCount:number}
   total:string;paid:boolean;pendingOfflineActionId?:string|null;items:{sentQuantity:number}[];unsentQuantity:number}
 export function runningQuery(type:string,page:number,tableId?:string){
  const query=new URLSearchParams({running:'true',page:String(page),pageSize:'20'})
@@ -30,18 +33,20 @@ export function RunningBillsModal({currency,tableId,onSelect,onClose}:{
  const [search,setSearch]=useState('')
  const [total,setTotal]=useState(0)
  const [failed,setFailed]=useState(false)
+ const [revision,refresh]=useState(0)
+ useRealtimeData(()=>refresh(n=>n+1),{entityType:['restaurant-order','sale'],reconcile:true,refreshOnMount:false})
  useEffect(()=>{
    const abort=new AbortController()
    const params=runningQuery(type,page,tableId)
    if(search)params.set('search',search)
-   queueMicrotask(() => { if (!abort.signal.aborted) { setRows([]); setFailed(false) } })
+   queueMicrotask(() => { if (!abort.signal.aborted) setFailed(false) })
    fetch('/api/restaurant-orders?'+params,{signal:abort.signal}).then(async res=>{
      if(!res.ok)throw new Error()
      const data=await res.json()
      if(!abort.signal.aborted){setRows(data.data);setTotal(data.pagination.total)}
    }).catch(()=>{if(!abort.signal.aborted)setFailed(true)})
    return ()=>abort.abort()
- },[type,page,tableId,search])
+ },[type,page,tableId,search,revision])
  return <Dialog open modal onOpenChange={open=>{if(!open)onClose()}}>
   <DialogBackdrop className="fixed inset-0 z-50 bg-[var(--pp-overlay)]"/>
   <DialogContent className="fixed inset-x-3 top-[10%] z-50 mx-auto max-h-[80dvh] max-w-3xl overflow-y-auto rounded-lg bg-pp-surface p-4 text-pp-fg">
@@ -59,9 +64,12 @@ export function RunningBillsModal({currency,tableId,onSelect,onClose}:{
       <thead className="text-[11px] md:text-sm"><tr>{(['number','service','staff','sent','total'] as const).map(key=>
        <th className="px-2 text-start" key={key}>{t(('running.'+key) as 'running.number')}</th>)}</tr></thead>
       <tbody>{rows.map(row=><tr key={row.id} className="border-t">
-       <td><Button className="min-h-11 min-w-11 px-2 text-pp-primary" disabled={Boolean(row.pendingOfflineActionId)} onClick={()=>onSelect(row.id,row.paid)}>
+       <td><Button className="min-h-11 min-w-11 px-2 text-pp-primary" disabled={Boolean(row.pendingOfflineActionId||row.splitMode)} onClick={()=>onSelect(row.id,row.paid)}>
         {row.orderNo} {row.pendingOfflineActionId ? cash('protected') : row.paid && t('running.paid')}</Button></td>
-       <td className="px-2">{t(('running.'+row.orderType) as 'running.all')} {row.table?.name} {row.customer?.name}</td>
+       <td className="px-2">{t(('running.'+row.orderType) as 'running.all')} {row.table?.name} {row.customer?.name}
+        {row.splitSummary&&<div>{t('billSplit.remainingParts')} <bdi>{row.splitSummary.unsettledPartCount} / {row.splitSummary.partCount}</bdi>
+          {row.splitSummary.protected&&<p role="status">{t('billSplit.review')}</p>}</div>}
+        {row.orderType==='dine_in'&&!row.paid&&!row.pendingOfflineActionId&&<BillSplitPanel orderId={row.id} currency={currency}/>} </td>
        <td className="px-2">{row.serverName}</td>
        <td className="px-2">{row.items.reduce((n,item)=>n+item.sentQuantity,0)} / {row.unsentQuantity}</td>
        <td className="px-2"><bdi>{displayMoney(row.total, currency, { symbol: true, locale: moneyLocale })}</bdi></td>

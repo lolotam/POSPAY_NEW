@@ -1320,3 +1320,40 @@ it.each(['ar','en'])('labels the offline cash receipt separately from the invoic
 })
 import arReceipt from '../../../../../../messages/ar/print.json'
 import enReceipt from '../../../../../../messages/en/print.json'
+
+
+import {receiptDocument} from '@/lib/print/saved-receipt'
+import {createFormatting} from '@/i18n/formatting'
+it.each(['en','ar'] as const)('prints original financial shares instead of stock ticks in %s',locale=>{
+  const formatting=createFormatting({channel:'receipt',locale,currency:'KWD',dateFormat:null,timeFormat:null,
+    timeZone:'Asia/Kuwait',referenceTime:new Date('2026-12-16T10:00:00Z')})
+  for(let i=1;i<=30;i++){
+    const sale={invoiceNo:'SPL-'+i,createdAt:'2026-12-16T10:00:00Z',restaurantPartNo:i,restaurantPartCount:30,
+      restaurantOrderNo:'T7',restaurantOrderType:'dine_in',restaurantTableName:'T7',
+      restaurantAllocatedTip:'0.025',restaurantAddedTip:'0.150',discountReason:'Lunch <meal>',
+      restaurantReceiptEvidence:{loyaltyReduction:'0.052',lines:[{id:'L',numerator:'1',denominator:'30'}]},
+      subtotal:'1.000',discountAmount:'0',taxAmount:'0',total:'0.948',
+      items:[{id:'line',restaurantBillPartLineId:'L',itemName:'Tea <hot>',restaurantNotes:'<urgent>',quantity:'0.000',unitPrice:'30.000',discount:'0',total:'1.000'}]}
+    for(const copy of [false,true]){
+      const [receiptPrintFormat,expected]=[['58mm','thermal_58mm'],['80mm','thermal_80mm'],['A4','a4']][i%3]
+      const {html,paperSize}=receiptDocument({...sale,changeAmount:'0.052',payments:[
+        {id:'a',method:'cash',amount:'0.600'},{id:'b',method:'knet',amount:'0.400'}]},
+        {locale,formatting,copy,t:key=>key,fallbackCurrency:'KWD',
+          profile:{receiptPrintFormat,receiptHeader:null,receiptFooter:null}},new Map())
+      expect(paperSize).toBe(expected)
+      expect(html.includes('printCopy.mark')).toBe(copy)
+      expect(html).toContain(i+'/30')
+      expect(html).toContain('1/30 x')
+      expect(html).toContain('0.052')
+      expect(html).toContain('service.originalTip')
+      expect(html).toContain('service.addedTip')
+      expect(html).toContain('0.025')
+      expect(html).toContain('0.150')
+      expect(html).toContain('Lunch &lt;meal&gt;')
+      expect(html).toContain('&lt;urgent&gt;')
+      expect(html).toContain('&lt;hot&gt;')
+      expect(html).toContain('0.600')
+      expect(html.indexOf('0.400')).toBeGreaterThan(html.indexOf('0.600'))
+    }
+  }
+})

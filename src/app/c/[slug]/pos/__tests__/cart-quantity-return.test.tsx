@@ -99,6 +99,7 @@ const SALON_COMPANY: CompanyContext = {
 
 describe('POSPage cart quantity of a return line (station 4.5, P2)', () => {
   const fetchMock = jest.fn()
+  let split=false
 
   beforeAll(() => {
     Element.prototype.getAnimations = () => []
@@ -136,6 +137,7 @@ describe('POSPage cart quantity of a return line (station 4.5, P2)', () => {
   })
 
   beforeEach(() => {
+    split=false
     localStorage.clear()
     fetchMock.mockReset()
     global.fetch = fetchMock as unknown as typeof fetch
@@ -172,6 +174,14 @@ describe('POSPage cart quantity of a return line (station 4.5, P2)', () => {
         })
       }
       if (url.startsWith('/api/sales/orig-sale-1')) {
+        if(split){
+          const item={id:'orig-si-1',itemId:'srv-1',itemName:'Haircut',quantity:'0.000',unitPrice:'15.000',total:'5.000',
+            restaurantBillPartLineId:'third',serialNumberIds:null,taxTemplateId:null}
+          return ok({total:'5.000',subtotal:'5.000',discountAmount:'0',returns:[],items:[item],refundableTenders:[],
+            splitRefundBasis:{invoice:{total:'5.000',restaurantAllocatedTotal:'5.000',restaurantAllocatedTip:'0',restaurantReceiptEvidence:null},
+              items:[item],history:[],allocations:[{id:'third',quantityNumerator:'1',quantityDenominator:'3',total:'5.000',
+                taxAmount:'0',discountAmount:'0',taxBreakdown:[],allocatedCost:null}]}})
+        }
         return ok({
           total: '16.500',
           subtotal: '16.500',
@@ -199,6 +209,18 @@ describe('POSPage cart quantity of a return line (station 4.5, P2)', () => {
       return ok([])
     })
   })
+
+  it('offers the exact financial third even when the original posted no stock',async()=>{
+    split=true
+    const user=userEvent.setup({delay:null})
+    renderWithIntl(<CompanyContextProvider value={SALON_COMPANY}><POSPage/></CompanyContextProvider>,{locale:'en'})
+    await user.click(await screen.findByRole('button',{name:'load-return-sale'}))
+    expect(await screen.findByText('1/3')).toBeVisible()
+    await user.click(screen.getByRole('button',{name:'Half of remaining share'}))
+    expect(await screen.findByText('1/6')).toBeVisible()
+    await user.click(screen.getByRole('button',{name:'Full remaining share'}))
+    expect(await screen.findByText('1/3')).toBeVisible()
+  },20000)
 
   it('keeps -0.100 exact when + is pressed once on a return line of -1.100', async () => {
     const user = userEvent.setup({ delay: null })

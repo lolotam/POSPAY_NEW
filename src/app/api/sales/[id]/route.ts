@@ -3,7 +3,7 @@ import {lockDiningTables, nextBillVersion} from '@/lib/pos/restaurant-bill'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { posOpeningEntries, posProfiles, tenants, sales, saleItems, stockMovements, payments, customers, customerCreditTransactions, warehouseStock, loyaltyTransactions, salesOrders, salesOrderItems, refunds, giftCards, giftCardTransactions, restaurantTables, restaurantOrders } from '@/lib/db/schema'
+import { restaurantBillPartLines, posOpeningEntries, posProfiles, tenants, sales, saleItems, stockMovements, payments, customers, customerCreditTransactions, warehouseStock, loyaltyTransactions, salesOrders, salesOrderItems, refunds, giftCards, giftCardTransactions, restaurantTables, restaurantOrders } from '@/lib/db/schema'
 import { eq, and, asc, inArray, isNull, ne, or, sql, type SQL } from 'drizzle-orm'
 import { hasPermission, requirePermission } from '@/lib/auth/roles'
 import { allocateSerials } from '@/lib/inventory/serial-numbers'
@@ -469,6 +469,7 @@ export async function GET(
       // moment) stay in the database.
       const publicItems = (sale.items ?? []).map((item) => ({
         ...item,
+        restaurantAllocatedCost:undefined,
         performers: publicPerformers(item.performers),
         // The serial numbers of this line that are still sold, and so can
         // still be returned: the ones that are not on an earlier return.
@@ -483,6 +484,7 @@ export async function GET(
       // server computes it.
       const publicReturns = earlierReturns.map((returned) => ({
         id: returned.id,
+        ...(sale.restaurantBillPartId&&returned.branchId===sale.branchId?{invoiceNo:returned.invoiceNo}:{}),
         total: returned.total,
         discountAmount: returned.discountAmount,
         items: (returned.items || []).map((item) => ({
@@ -499,13 +501,30 @@ export async function GET(
           // on them, the way the server does.
           id: item.id,
           originalSaleItemId: item.originalSaleItemId,
+          restaurantReturnQuantityNumerator:item.restaurantReturnQuantityNumerator,
+          restaurantReturnQuantityDenominator:item.restaurantReturnQuantityDenominator,
         })),
       }))
 
+      const splitRefundBasis=sale.restaurantBillPartId&&!sale.isReturn ? {
+        invoice:{total:sale.total,restaurantLoyaltyReduction:sale.restaurantLoyaltyReduction,restaurantAllocatedTotal:sale.restaurantAllocatedTotal,
+          restaurantAllocatedTip:sale.restaurantAllocatedTip,restaurantReceiptEvidence:sale.restaurantReceiptEvidence},
+        items:publicItems.map(i=>({id:i.id,restaurantBillPartLineId:i.restaurantBillPartLineId,quantity:i.quantity,
+          serialNumberIds:i.serialNumberIds,itemId:i.itemId,itemName:i.itemName,unitPrice:i.unitPrice,taxTemplateId:i.taxTemplateId})),
+        history:earlierReturns.flatMap(r=>r.items.map(i=>({originalSaleItemId:i.originalSaleItemId,
+          restaurantReturnQuantityNumerator:i.restaurantReturnQuantityNumerator,
+          restaurantReturnQuantityDenominator:i.restaurantReturnQuantityDenominator}))),
+        allocations:(await db.select().from(restaurantBillPartLines).where(and(
+          eq(restaurantBillPartLines.tenantId,session.user.tenantId),eq(restaurantBillPartLines.branchId,sale.branchId),
+          eq(restaurantBillPartLines.partId,sale.restaurantBillPartId)))).map(l=>({id:l.id,quantityNumerator:l.quantityNumerator,
+            quantityDenominator:l.quantityDenominator,total:l.total,taxAmount:l.taxAmount,discountAmount:l.discountAmount,
+            taxBreakdown:l.taxBreakdown,allocatedCost:null})),
+      }:undefined
       // A company person reads the answer of today, unchanged.
       if (scope.mode === 'company') {
         return NextResponse.json({
           ...sale,
+          splitRefundBasis,
           receipt,
           items: publicItems,
           payments: filteredPayments,
@@ -597,6 +616,7 @@ export async function GET(
 
       return NextResponse.json({
         ...saleWithoutHeader,
+        splitRefundBasis:mayPostReturn?splitRefundBasis:undefined,
         receipt,
         items: publicItems,
         payments: scopedPayments,
@@ -796,7 +816,8 @@ export async function PUT(
         // invoice they undo. Every invoice carries that branch after the
         // contract step of station 1.8.
 
-        // Can't void an already voided sale
+        if(sale.restaurantBillPartId)throw new Error('SPLIT_VOID')
+          // Can't void an already voided sale
         if (sale.status === 'void') {
           throw new Error('ALREADY_VOIDED')
         }
@@ -1385,6 +1406,7 @@ export async function PUT(
         { status: 404, issue: { code: 'SALE_NOT_FOUND' } }
       )
     }
+    if(message==='SPLIT_VOID')return NextResponse.json({error:'SPLIT_VOID'},{status:409})
     if (message === 'ALREADY_VOIDED') {
       return errorResponse(
         request,

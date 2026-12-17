@@ -60,6 +60,8 @@ export interface CascadeDeleteTenantOptions {
   deleteStaffDocuments?: boolean
 }
 
+const BILL_SPLIT_TABLES = ['restaurant_bill_part_lines', 'restaurant_bill_parts'] as const
+
 /**
  * Tenant tables that name a member of the staff (or one of the tables below)
  * through a NOT deferrable NO ACTION foreign key, and that no earlier step of
@@ -118,6 +120,7 @@ export const EARLY_TENANT_TABLES = [
   'purchase_payments',
   'purchase_requisitions',
   'recurring_journal_templates',
+  ...BILL_SPLIT_TABLES,
   'restaurant_order_item_voids',
   'table_group_members',
   'sales_order_items',
@@ -250,6 +253,11 @@ export async function cascadeDeleteTenant(
     // a collection carry no tenant column: they go through their collection.
     await tx.execute(sql`DELETE FROM collection_files WHERE collection_id IN (SELECT id FROM collections WHERE tenant_id = ${tenantId})`)
     const missing = await missingAttendanceControlsTables(tx)
+    // Historical tenant deletions can run before the bill split migration.
+    const missingBillSplitTables = await tx.execute<{ name: string }>(sql`
+      SELECT name FROM unnest(${sql.param(BILL_SPLIT_TABLES)}::text[]) AS t(name)
+      WHERE to_regclass('public.' || name) IS NULL`)
+    for (const { name } of missingBillSplitTables.rows) missing.add(name)
     await deleteTenantRows(tx, EARLY_TENANT_TABLES.filter(table => !missing.has(table)), tenantId)
 
     // 1. Inspection data

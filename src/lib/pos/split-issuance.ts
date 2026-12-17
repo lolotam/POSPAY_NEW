@@ -1,0 +1,275 @@
+import { HierarchyConflictError } from '@/lib/branches/errors'
+import { logAndBroadcast } from '@/lib/websocket/broadcast'
+import { requireBranchAccess, type BranchScope } from '@/lib/branches/scope'
+import {allocateSerials} from '@/lib/inventory/serial-numbers'
+import { and, eq, inArray } from 'drizzle-orm'
+import type { TenantDb } from '@/lib/db/tenant-context'
+import { itemSerialNumbers, serialNumberMovements, items, recipes, restaurantBillPartLines, restaurantOrderItems, saleItems, stockMovements, warehouses, warehouseStock } from '@/lib/db/schema'
+import { stockMovementInsert } from '@/lib/branches/inserts'
+import { resolveBranch, type ResolvedWarehouseBranch } from '@/lib/branches/operations'
+import { type Bill, type BillLine, refuse, releaseTable } from './restaurant-bill'
+import type {Restored} from '@/lib/sales/split-return'
+import { resolveSaleStockLocation } from '@/lib/sales/sale-finalisation'
+import { loadSaleStockReservations } from '@/lib/sales/stock-reservations'
+import { errorResponse } from '@/lib/errors/response'
+
+function stockInBranch(db:TenantDb,tenantId:string,branchId:string,warehouseId:string){
+  return and(eq(warehouseStock.tenantId,tenantId),eq(warehouseStock.warehouseId,warehouseId),
+    inArray(warehouseStock.warehouseId,db.select({id:warehouses.id}).from(warehouses)
+      .where(and(eq(warehouses.tenantId,tenantId),eq(warehouses.branchId,branchId)))))
+}
+
+export function splitReturnFields(lines:(typeof saleItems.$inferSelect)[], id:string|null|undefined, restored:Map<string,Restored>){
+  const source=lines.find(l=>l.id===id)
+  if(!source?.restaurantBillPartLineId)refuse('SPLIT_RETURN_SOURCE',409)
+  const {share,cost}=restored.get(source.id)!
+  return {restaurantAllocatedCost:cost,restaurantBillPartLineId:source.restaurantBillPartLineId,restaurantBillPartId:source.restaurantBillPartId,
+    restaurantOrderItemId:source.restaurantOrderItemId,restaurantOrderId:source.restaurantOrderId,
+    restaurantBranchId:source.restaurantBranchId,restaurantReturnQuantityNumerator:share.numerator,
+    restaurantReturnQuantityDenominator:share.denominator}
+}
+
+export async function deductOrderRecipes(tx: TenantDb, scope: BranchScope, order: Bill, orderItems: BillLine[], userId: string) {
+  const { id, tenantId } = order
+  const { branchId: orderBranchId } = await resolveBranch(tx, tenantId, { kind: 'parent', table: 'restaurant_orders', id })
+  if (orderBranchId !== order.branchId) throw new HierarchyConflictError('BRANCH_MISMATCH', 'Order branch changed')
+  requireBranchAccess(scope, orderBranchId)
+
+  // Deduct recipe ingredient stock for completed order
+  //
+  // The ingredients of an order are deducted ONCE (fix round 4, item
+  // 5): the void of the invoice of a table reopens the order, and
+  // the settlement of the table again must not take the ingredients
+  // out of the stock a second time. The movements of the order are
+  // the record of the deduction, and they are read before the stock
+  // is touched.
+  const ingredientDeductions = await tx
+    .select({ id: stockMovements.id })
+    .from(stockMovements)
+    .where(and(
+      eq(stockMovements.tenantId, tenantId),
+      eq(stockMovements.referenceType, 'restaurant_order'),
+      eq(stockMovements.referenceId, id),
+    ))
+    .limit(1)
+
+  // The order is settled once: the ingredients of an order that
+  // were already deducted are not deducted again.
+  const orderItemsToDeduct = ingredientDeductions.length > 0 ? [] : orderItems
+
+  for (const orderItem of orderItemsToDeduct) {
+    if (!orderItem.itemId) continue
+
+    const recipe = await tx.query.recipes.findFirst({
+      where: and(
+        eq(recipes.itemId, orderItem.itemId),
+        eq(recipes.isActive, true),
+        // WSR-012: the tenant is filtered explicitly.
+        eq(recipes.tenantId, tenantId),
+      ),
+      with: { ingredients: { where: (ingredient, { eq }) => eq(ingredient.tenantId, tenantId) } },
+    })
+
+    if (!recipe || !recipe.ingredients || recipe.ingredients.length === 0) continue
+
+    for (const ingredient of recipe.ingredients) {
+      const deductQty = parseFloat(String(ingredient.quantity)) * orderItem.quantity
+
+      // Station 1.8: the stock row of the ingredient is FILTERED
+      // by the branch of the order BEFORE a row is chosen, so the
+      // goods are taken from the site of the order and never from
+      // another one. The join brings the branch of the stock
+      // location the movement moves the goods from.
+      const [stockRow] = await tx
+        .select({
+          stock: warehouseStock,
+          warehouseBranchId: warehouses.branchId,
+        })
+        .from(warehouseStock)
+        .innerJoin(warehouses, eq(warehouseStock.warehouseId, warehouses.id))
+        .where(and(
+          eq(warehouseStock.itemId, ingredient.ingredientItemId),
+          // WSR-012: the tenant is filtered explicitly.
+          eq(warehouseStock.tenantId, tenantId),
+          eq(warehouses.tenantId, tenantId),
+          eq(warehouses.branchId, orderBranchId),
+        ))
+        .for('update', { of: warehouseStock })
+
+      if (!stockRow) {
+        throw new HierarchyConflictError(
+          'BRANCH_MISMATCH',
+          'The stock of an ingredient of this order is not in the branch of the order.'
+        )
+      }
+
+      const stockRecord = stockRow.stock
+
+      // Station 1.9, K6: the movement lands in the branch of its
+      // own stock location, so that branch has to be inside the
+      // scope of the person. The check runs BEFORE the stock is
+      // deducted: a refusal after the write would leave the
+      // stock of another branch changed without its movement
+      // (station 1.9, fix round 2, item 4).
+      requireBranchAccess(scope, stockRow.warehouseBranchId)
+
+      const newStock = Math.max(0, parseFloat(String(stockRecord.currentStock)) - deductQty)
+      await tx.update(warehouseStock)
+        .set({ currentStock: String(newStock), updatedAt: new Date() })
+        .where(and(
+          stockInBranch(tx, tenantId, stockRow.warehouseBranchId, stockRecord.warehouseId),
+          eq(warehouseStock.id, stockRecord.id),
+          eq(warehouseStock.tenantId, tenantId),
+        ))
+
+      await tx.insert(stockMovements).values(stockMovementInsert({
+        tenantId,
+        warehouseId: stockRecord.warehouseId,
+        // The stock query restricts the ingredient to the order branch.
+        branchId: orderBranchId,
+        itemId: ingredient.ingredientItemId,
+        type: 'out',
+        quantity: String(deductQty),
+        referenceType: 'restaurant_order',
+        referenceId: id,
+        notes: `Auto-deducted for order ${order.orderNo} (recipe: ${recipe.name})`,
+        createdBy: userId,
+      }))
+
+      logAndBroadcast(tenantId, 'item', 'updated', ingredient.ingredientItemId, { branchIds: [orderBranchId] })
+    }
+  }
+}
+
+// Only the transaction issuing the last original can reach this point under the order lock.
+export async function finishSplit(db:TenantDb,scope:BranchScope,order:Bill,lines:BillLine[],userId:string){
+  await deductOrderRecipes(db, scope, order, lines, userId)
+  await releaseTable(db,order)
+}
+
+function outstandingSerials(records: Pick<typeof serialNumberMovements.$inferSelect, 'toStatus' | 'serialNumberId'>[]) {
+  const released = new Set(records.filter(r => r.toStatus === 'available').map(r => r.serialNumberId))
+  return records.filter(r => r.toStatus === 'reserved' && !released.has(r.serialNumberId))
+    .map(r => r.serialNumberId)
+}
+
+function lockSerials(db: TenantDb, tenantId: string, itemId: string, warehouseId: string, owned?: string[]) {
+  return db.select({ id: itemSerialNumbers.id }).from(itemSerialNumbers).where(and(
+    eq(itemSerialNumbers.tenantId, tenantId), eq(itemSerialNumbers.warehouseId, warehouseId),
+    eq(itemSerialNumbers.itemId, itemId), eq(itemSerialNumbers.status, owned ? 'reserved' : 'available'),
+    owned ? inArray(itemSerialNumbers.id, owned) : undefined,
+  )).orderBy(itemSerialNumbers.id).for('update')
+}
+
+function serialStockAvailable(stock: typeof warehouseStock.$inferSelect, otherHolds: number, owned: number, quantity: number) {
+  const reserved = Number(stock.reservedStock)
+  if (!owned) return Number(stock.currentStock) - reserved - otherHolds >= quantity
+  return reserved >= owned && Number(stock.currentStock) - otherHolds >= reserved
+}
+
+const reservationMessages = {
+  SPLIT_SERIAL_UNAVAILABLE: 'A serial-numbered unit reserved for this part is no longer available.',
+  SPLIT_SERIAL_WAREHOUSE: 'Settle this bill part from the warehouse holding its reserved serial-numbered units.',
+}
+
+export function partReservationError(request: Request, code: keyof typeof reservationMessages) {
+  return errorResponse(request, { code, error: reservationMessages[code] }, { status: 409, issue: { code } })
+}
+
+export async function partReservationIssue(db: TenantDb, order: Bill, partId: string,
+  location: { warehouseId: string } | { shiftId?: string }) {
+  const { tenantId, branchId } = order
+  const lines = restaurantBillPartLines
+  const sources = restaurantOrderItems
+  const movements = serialNumberMovements
+  const records = await db.select({
+    sourceId: sources.id, itemId: sources.itemId, quantity: sources.quantity,
+    serial: items.trackSerialNumbers, stock: items.trackStock,
+    movement: { serialNumberId: movements.serialNumberId, toStatus: movements.toStatus, warehouseId: movements.toWarehouseId },
+  }).from(lines)
+    .innerJoin(sources, and(eq(sources.id, lines.restaurantOrderItemId), eq(sources.tenantId, tenantId),
+      eq(sources.orderId, order.id)))
+    .leftJoin(items, and(eq(items.tenantId, tenantId), eq(items.id, sources.itemId)))
+    .leftJoin(movements, and(eq(movements.referenceId, sources.id), eq(movements.tenantId, tenantId),
+      eq(movements.referenceType, 'split_reservation')))
+    .where(and(eq(lines.tenantId, tenantId), eq(lines.branchId, branchId),
+      eq(lines.orderId, order.id), eq(lines.partId, partId)))
+    .orderBy(sources.itemId, sources.id)
+
+  const checkoutWarehouse = 'warehouseId' in location
+  if (!records.some(r => r.movement || (r.serial && r.stock))) return null
+  const saleWarehouseId = checkoutWarehouse ? location.warehouseId :
+    (await resolveSaleStockLocation({ tx: db, tenantId, branchId, shiftId: location.shiftId }))?.warehouseId
+  for (const sourceId of new Set(records.map(r => r.sourceId))) {
+    const group = records.filter(r => r.sourceId === sourceId)
+    const { itemId, quantity, serial, stock: tracked } = group[0]
+    const history = group.flatMap(r => r.movement ? [r.movement] : [])
+    if (!history.length && (!serial || !tracked)) continue
+    const owned = outstandingSerials(history)
+    if (history.length && !owned.length) continue
+    if (history.some(r => owned.includes(r.serialNumberId) && r.warehouseId !== saleWarehouseId)) {
+      return 'SPLIT_SERIAL_WAREHOUSE'
+    }
+    // Checkout checks stock later using its resolved warehouse.
+    if (checkoutWarehouse) continue
+    const warehouseId = saleWarehouseId
+    if (!itemId || !warehouseId) return 'SPLIT_SERIAL_UNAVAILABLE'
+    const [product] = await db.select({ stock: items.trackStock, serial: items.trackSerialNumbers })
+      .from(items).innerJoin(warehouses, and(eq(warehouses.tenantId, tenantId),
+        eq(warehouses.branchId, branchId), eq(warehouses.id, warehouseId)))
+      .where(and(eq(items.tenantId, tenantId), eq(items.id, itemId))).for('update', { of: items })
+    if (!product?.serial) return 'SPLIT_SERIAL_UNAVAILABLE'
+    if (product.stock) {
+      // A sale without serial IDs can consume warehouse stock without changing serial status.
+      const [stock] = await db.select().from(warehouseStock).where(and(eq(warehouseStock.tenantId, tenantId),
+        eq(warehouseStock.itemId, itemId), eq(warehouseStock.warehouseId, warehouseId))).for('update')
+      if (!stock) return 'SPLIT_SERIAL_UNAVAILABLE'
+      const { snapshot } = await loadSaleStockReservations(db, { tenantId, warehouseId })
+      if (!serialStockAvailable(stock, snapshot.get(itemId) ?? 0, owned.length, quantity)) return 'SPLIT_SERIAL_UNAVAILABLE'
+    }
+    if (owned.length && (await lockSerials(db, tenantId, itemId, warehouseId, owned)).length !== owned.length) return 'SPLIT_SERIAL_UNAVAILABLE'
+  }
+  return null
+}
+
+// Movements identify the owner even after an unpaid part is replaced. Only
+// the physical share is released to the ordinary stock finaliser.
+export async function reserveSerialShare(db:TenantDb,scope:BranchScope,source:BillLine,warehouse:ResolvedWarehouseBranch,
+  quantity:number,requested:string[],userId:string,otherHolds:number){
+  const {tenantId,itemId,id}=source
+  const {warehouseId,branchId}=warehouse
+  requireBranchAccess(scope,branchId)
+  if(!itemId||!Number.isInteger(quantity))refuse('SPLIT_SERIAL_QUANTITY',409)
+  const [product]=await db.select().from(items).where(and(eq(items.tenantId,tenantId),eq(items.id,itemId))).for('update')
+  if(!product?.trackSerialNumbers)refuse('SPLIT_SERIAL_CHANGED',409)
+  const [stock]=product.trackStock ? await db.select().from(warehouseStock).where(and(eq(warehouseStock.tenantId,tenantId),
+    eq(warehouseStock.warehouseId,warehouseId),eq(warehouseStock.itemId,itemId))).for('update') : []
+  if(product.trackStock&&!stock)refuse('SPLIT_SERIAL_STOCK',409)
+  const records=await db.select().from(serialNumberMovements).where(and(eq(serialNumberMovements.tenantId,tenantId),
+    eq(serialNumberMovements.referenceId,id),eq(serialNumberMovements.referenceType,'split_reservation')))
+  const first=!records.length
+  const owned=outstandingSerials(records)
+  if(!first&&!owned.length){
+    if(quantity||requested.length)refuse('SPLIT_SERIAL_STOCK',409)
+    return []
+  }
+  if(stock && !serialStockAvailable(stock,otherHolds,owned.length,source.quantity))refuse('SPLIT_SERIAL_STOCK',409)
+  const serials=await lockSerials(db,tenantId,itemId,warehouseId,first?undefined:owned)
+  const ids=serials.map(s=>s.id)
+  if(ids.length<(first?source.quantity:owned.length)||new Set(requested).size!==requested.length||
+    requested.some(s=>!ids.includes(s))||requested.length>source.quantity)refuse('SPLIT_SERIAL_STOCK',409)
+  const chosen=[...requested,...ids.filter(s=>!requested.includes(s))].slice(0,first?source.quantity:owned.length)
+  const movement={tenantId,referenceType:'split_reservation',referenceId:id,changedBy:userId}
+  if(first)await allocateSerials(scope,db,{...movement,serialNumberIds:chosen,newStatus:'reserved'})
+  const issued=chosen.slice(0,quantity)
+  if(issued.length!==quantity)refuse('SPLIT_SERIAL_STOCK',409)
+  if(issued.length)await allocateSerials(scope,db,{...movement,serialNumberIds:issued,newStatus:'available'})
+  // Serial-only products have no warehouse quantity to reserve.
+  if(!stock)return issued
+  const reserved=Number(stock.reservedStock)+(first?source.quantity:0)-quantity
+  if(reserved<0)refuse('SPLIT_SERIAL_STOCK',409)
+  const [changed]=await db.update(warehouseStock).set({reservedStock:String(reserved)}).where(and(
+    stockInBranch(db,tenantId,branchId,warehouseId),eq(warehouseStock.id,stock.id))).returning({id:warehouseStock.id})
+  if(!changed)refuse('SPLIT_SERIAL_STOCK',409)
+  return issued
+}

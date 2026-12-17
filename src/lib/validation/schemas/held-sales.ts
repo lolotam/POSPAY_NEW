@@ -10,9 +10,15 @@ export const heldSalesListSchema = z.object({
 
 // POST /api/held-sales
 export const createHeldSaleSchema = z.object({
+  restaurantOrderId: z.never().optional(),
+  restaurantBillPartId: z.never().optional(),
+  allocationDigest: z.never().optional(),
   customerId: optionalUuid,
   vehicleId: optionalUuid,
   cartItems: z.array(z.object({
+    restaurantOrderItemId: z.never().optional(),
+    restaurantBillPartLineId: z.never().optional(),
+    quantityShare: z.never().optional(),
     itemId: uuidSchema,
     name: z.string().max(255),
     quantity: z.coerce.number().positive('Quantity must be greater than zero'),

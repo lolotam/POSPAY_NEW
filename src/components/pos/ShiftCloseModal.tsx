@@ -60,6 +60,8 @@ interface Shift extends VoidTotals {
 
 /** One bill of a table that is still open (B8). */
 interface OpenTableBill {
+  splitMode?: string | null
+  splitVersion?: string
   id: string
   orderNo: string
   tableName: string | null
@@ -91,6 +93,7 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
   const moneyLocale = useMoneyLocale()
   const company = useCompany()
   const t = useTranslations('posCheckout')
+  const splitLabel = useTranslations('pos.billSplit')
   // Station 2.7d: the instant the shift was opened at is read in the zone of
   // the screen, never in the zone of the machine.
   const formatting = useFormatting()
@@ -310,6 +313,10 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
         // B8: the close was refused because table bills are still open. The
         // server lists them; a manager or an owner other than the cashier of
         // the shift has to confirm the close.
+        if (data.code === 'SPLIT_PENDING') {
+          setError(splitLabel('review'))
+          return
+        }
         if (data.code === 'OPEN_TABLE_BILLS' || data.code === 'OPEN_TABLE_BILLS_CHANGED') {
           setOpenBills(Array.isArray(data.openBills) ? data.openBills : [])
           // The list the server answered with is the list of the moment: the
@@ -440,7 +447,7 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
                   <tbody>
                     {openBills.map((bill) => (
                       <tr key={bill.id} className="border-t border-pp-border">
-                        <td className="py-1"><bdi dir="ltr">{bill.orderNo}</bdi></td>
+                        <td className="py-1"><bdi dir="ltr">{bill.orderNo}</bdi>{bill.splitMode && <div>{splitLabel('unissued')}</div>}</td>
                         <td className="py-1">{bill.tableName ?? '-'}</td>
                         <td className="py-1 text-end tabular-nums">
                           <bdi>{displayMoney(bill.total, currency, { symbol: true, locale: moneyLocale })}</bdi>

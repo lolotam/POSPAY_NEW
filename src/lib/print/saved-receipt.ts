@@ -41,6 +41,11 @@ interface ReceiptSale {
   branchId?:string|null
   invoiceNo:string
   createdAt:string
+  restaurantAllocatedTip?:string
+  restaurantAddedTip?:string
+  restaurantPartNo?:number
+  restaurantPartCount?:number
+  restaurantReceiptEvidence?:{loyaltyReduction?:string;lines?:{id:string;numerator:string;denominator:string}[]}
   restaurantOrderNo?:string
   restaurantOrderType?:string
   restaurantTableName?:string
@@ -51,10 +56,11 @@ interface ReceiptSale {
   settledOutsideScope?:boolean
   subtotal:string
   taxAmount:string
+  discountReason?:string|null
   discountAmount:string
   total:string
   changeAmount?:string
-  items:({ restaurantModifiers?:{name:string}[]|null;restaurantNotes?:string|null;id: string; itemName: string; quantity: string; unitPrice: string; discount: string; total: string; serialNumberIds?: string[]; performers?: Array<{ userId: string; shareBps: number; user?: { id: string; fullName: string } | null }> })[]
+  items:({ restaurantBillPartLineId?:string; restaurantModifiers?:{name:string}[]|null;restaurantNotes?:string|null;id: string; itemName: string; quantity: string; unitPrice: string; discount: string; total: string; serialNumberIds?: string[]; performers?: Array<{ userId: string; shareBps: number; user?: { id: string; fullName: string } | null }> })[]
   payments?:{id:string,method:string,amount:string}[]
   receipt?:{currency:string,profile?:ReceiptOptions['profile'],business?:ReceiptOptions['business'],payments:ReceiptSale['payments']}
 }
@@ -108,12 +114,18 @@ export function receiptDocument(saleData:ReceiptSale,options:ReceiptOptions,seri
   }
   const serviceLines=[
     [t('service.order'),publicNumber(saleData.restaurantOrderNo)],
+    [t('service.part'),saleData.restaurantPartNo ? saleData.restaurantPartNo+'/'+saleData.restaurantPartCount : undefined],
+    [t('service.discountReason'),saleData.restaurantPartNo?saleData.discountReason:undefined],
+    [t('service.originalTip'),saleData.restaurantAllocatedTip],
+    [t('service.addedTip'),saleData.restaurantAddedTip],
+    [t('service.redeemed'),saleData.restaurantReceiptEvidence?.loyaltyReduction],
     [t('service.type'),serviceLabels[saleData.restaurantOrderType ?? '']],
     [t('service.table'),saleData.restaurantTableName],
     [t('service.server'),saleData.restaurantServerName],
   ].filter(([,value])=>typeof value==='string' && value).map(([label,value])=>
     '<div>'+escapeHtml(label!)+' <bdi>'+escapeHtml(value!)+'</bdi></div>').join('')
   const receiptItems = saleData.items.map(item => {
+    const share=saleData.restaurantReceiptEvidence?.lines?.find(l=>l.id===item.restaurantBillPartLineId)
     const serialNumbers = (item.serialNumberIds || []).map(id => serialMap.get(id)).filter(Boolean)
     const serialLine = serialNumbers.length > 0
       ? `<div style="font-size:9px;color:#666;margin-top:1px">${t('receipt.serialPrefix')}<bdi dir="ltr">${serialNumbers.map(s => escapeHtml(s!)).join(', ')}</bdi></div>`
@@ -136,7 +148,7 @@ export function receiptDocument(saleData:ReceiptSale,options:ReceiptOptions,seri
     <div style="margin-bottom:4px">
       <div style="font-weight:500">${escapeHtml(item.itemName)}</div>
       <div style="display:flex;justify-content:space-between;font-size:10px">
-        <span>${receiptFormatting.formatQuantity(item.quantity)} x ${receiptFormatting.formatMoney(item.unitPrice, { symbol: false })}</span>
+        <span>${share?escapeHtml(share.numerator+'/'+share.denominator):receiptFormatting.formatQuantity(item.quantity)} x ${receiptFormatting.formatMoney(item.unitPrice, { symbol: false })}</span>
         <span>${receiptFormatting.formatMoney(item.total, { symbol: false })}</span>
       </div>
       ${compareMoney(item.discount || '0', '0', currencyCode) > 0 ? `<div style="display:flex;justify-content:space-between;font-size:10px;color:#666"><span>${t('receipt.discount')}</span><span><bdi dir="ltr">-${receiptFormatting.formatMoney(item.discount, { symbol: false })}</bdi></span></div>` : ''}

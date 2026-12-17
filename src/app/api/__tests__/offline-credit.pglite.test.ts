@@ -1,5 +1,7 @@
 /** @jest-environment node */
 import { NextRequest } from 'next/server'
+// Register the shared checkout effect mocks before editOrder loads the sales route.
+import { cashBill, attempt } from '@/lib/db/test-support/offline-cash'
 import { commands,commandsFor } from '@/lib/db/test-support/offline-commands'
 import { POST as createOrder } from '../restaurant-orders/route'
 import { PUT as editOrder } from '../restaurant-orders/[id]/route'
@@ -227,7 +229,6 @@ it('bounds a generation by cross-branch posted debt, rejects replacement and req
 },90000)
 
 import { POST as snapshot } from '../pos/offline/snapshot/route'
-import { cashBill, attempt } from '@/lib/db/test-support/offline-cash'
 import {withAuthTenantTransaction} from '@/lib/db/with-auth-tenant'
 import {sql} from 'drizzle-orm'
 import {creditCapacity} from '@/lib/customers/credit-limit'

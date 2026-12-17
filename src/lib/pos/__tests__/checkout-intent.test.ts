@@ -1,4 +1,5 @@
 import {
+  isSplitAttempt,
   attemptMatchesCheckout,
   beginIntent,
   CHECKOUT_ATTEMPT_TTL_MS,
@@ -878,4 +879,39 @@ it('protects a conflicting restaurant collection from generic discard until an a
  }
  api.recordOutcome(scope,'done',options)
  expect(api.getPendingAttempt(scope,options)).toBeNull()
+})
+
+
+it('retains an uncertain later collection separately from whole-bill checkout',()=>{
+  const storage=createMemoryStorage()
+  const clock=createClock(1000)
+  const scope={...SCOPE_USER_A,billId:'split:t7'}
+  const intent=beginIntent(scope,{storage,clock})
+  const endpoint='/api/sales/90000000-0000-4000-8000-000000000001/payments'
+  const body={method:'cash',amount:'0.250'}
+  expect(persistAttempt(intent,{method:'POST',body,endpoint},{storage,clock})).toBe(true)
+  clock.advance(CHECKOUT_ATTEMPT_TTL_MS+1)
+  clearIntent(scope,{storage,clock})
+  expect(getPendingAttempt({...scope,billId:'t7'},{storage,clock})).toBeNull()
+  expect(getPendingAttempt(scope,{storage,clock})).toMatchObject({key:intent.key,body,endpoint})
+  recordOutcome(scope,'done',{storage,clock})
+  expect(getPendingAttempt(scope,{storage,clock})).toBeNull()
+})
+
+it.each(['POST','PUT'] as const)('keeps ten interrupted %s commands tied to their order',method=>{
+  const storage=createMemoryStorage()
+  for(let i=0;i<10;i++){
+    const scope={...SCOPE_USER_A,billId:'split:order-'+i}
+    const intent=beginIntent(scope,{storage})
+    const endpoint='/api/restaurant-orders/order-'+i+(method==='POST'?'/split':'')
+    const body={expectedUpdatedAt:String(i),restaurantBillPartId:'part-'+i}
+    expect(persistAttempt(intent,{method,endpoint,body},{storage})).toBe(true)
+    markAttemptUnknown(scope,{storage})
+    const saved=getPendingAttempt(scope,{storage})!
+    expect(isSplitAttempt(saved)).toBe(true)
+    expect(isSplitAttempt({...saved,billId:'split:another'})).toBe(false)
+    expect(saved).toMatchObject({body,endpoint,key:intent.key,state:'unknown'})
+    recordOutcome(scope,'done',{storage})
+    expect(getPendingAttempt(scope,{storage})).toBeNull()
+  }
 })

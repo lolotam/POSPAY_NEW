@@ -47,6 +47,7 @@ interface OrderItem {
   status: string | null
 }
 
+import { BillSplitPanel } from '../pos/BillSplitPanel'
 import { OrderReceipt } from './OrderReceipt'
 import { publicNumber } from '@/lib/print/documents'
 import { OrderPrintActions } from './KitchenPrintActions'
@@ -75,6 +76,7 @@ interface Order extends OrderDocuments {
   paid?:boolean
   saleId?:string|null
   canOpenPos?:boolean
+  splitMode?:string|null
   outstanding?: string | null
   cancellationReason: string | null
   createdAt: string
@@ -494,8 +496,8 @@ export function OrderDetailDrawer({
     return key ? tSales(key) : (reason ?? '')
   }
 
-  const isOpen_ = order?.status === 'open' && !order.paid
-  const isClosed = order?.status === 'closed'
+  const isOpen_ = !order?.splitMode && order?.status === 'open' && !order.paid
+  const isClosed = !order?.splitMode && order?.status === 'closed'
   const isTerminal = order?.status === 'completed' || order?.status === 'cancelled'
 
   return (
@@ -517,7 +519,7 @@ export function OrderDetailDrawer({
         footer={
           order && (order.pendingOfflineActionId ? (
             <p role="status">{offlinePayment('protected')}</p>
-          ) : isCompletedWithBalance ? (
+          ) : order.splitMode ? null : isCompletedWithBalance ? (
             // B9/R2 (HIGH-1): a table that was completed and still owes money
             // can be collected from the drawer: the balance of its invoice is
             // what the cashier settles.
@@ -604,7 +606,9 @@ export function OrderDetailDrawer({
               </div>
             </div>
 
-            {isOpen && order.id===orderId && order.paid && order.saleId && <OrderReceipt key={order.saleId} saleId={order.saleId} fresh={freshSale===order.saleId}/>}
+            {isOpen && order.id===orderId && order.canOpenPos && !order.pendingOfflineActionId && order.orderType==='dine_in' && !order.paid &&
+          (order.splitMode||order.status==='open'||order.status==='closed')&&<BillSplitPanel orders key={order.id} orderId={order.id} currency={currency}/>}
+        {isOpen && order.id===orderId && order.paid && order.saleId && <OrderReceipt key={order.saleId} saleId={order.saleId} fresh={freshSale===order.saleId}/>}
             {isOpen && order.id===orderId && <OrderPrintActions order={order}/>}
             {/* Order Items */}
             <div>

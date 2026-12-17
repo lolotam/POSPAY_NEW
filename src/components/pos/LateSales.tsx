@@ -10,6 +10,7 @@ import {sumMoney} from '@/lib/money'
 export interface LateSale {
   branchId:string
   openingEntryId:string
+  paymentId?:string
   saleId:string
   currency:string
   amount:string
@@ -53,15 +54,15 @@ function OpeningLateSales({rows}:{rows:LateSale[]}){
   const voucher=(id:string,allowed?:boolean)=>allowed
     ? <a className="inline-flex min-h-[44px] items-center underline" href={'/c/'+slug+'/accounting/general-ledger?voucherId='+encodeURIComponent(id)}>{reference(id)}</a>
     : reference(id)
-  return <section className="mb-3 min-w-0 break-words rounded border p-3 text-sm">
+  return <section data-testid="late-sales" className="mb-3 min-w-0 break-words rounded border p-3 text-sm">
     <div className="flex flex-wrap justify-between gap-2 font-bold">
       <span>{t('title')}</span>
       <bdi>{sumMoney(rows.map(row=>row.amount),currency)} {currency}</bdi>
     </div>
     <p>{t('opening')} {reference(openingEntryId)}</p>
-    {rows.map(row=><div key={row.saleId} className="border-t py-1">
+    {rows.map(row=><div key={row.paymentId??row.saleId} className="border-t py-1">
       <a className="inline-flex min-h-[44px] min-w-[44px] items-center underline" href={'/c/'+slug+'/sales/'+row.saleId}><bdi>{row.invoiceNo}</bdi></a>
-      {' '}<bdi>{row.offlineReceiptNo}</bdi> · {labels.tender(row.tender||'cash')} <bdi>{row.amount} {currency}</bdi>
+      {' '}<bdi>{row.offlineReceiptNo}</bdi> · {(row.tender||'cash').split(' + ').map(method=>labels.tender(method)).join(' + ')} <bdi>{row.amount} {currency}</bdi>
       <p>{t('counted')} <bdi>{row.cashAlreadyCounted}</bdi> · {t('separate')} <bdi>{row.cashReceivedSeparately}</bdi></p>
       {row.terminalReference&&<p>{t('terminal')} <bdi>{row.terminalReference}</bdi></p>}
       {row.capturedAt&&<p>{t('captured')} <bdi>{dateTime(row.capturedAt)}</bdi></p>}
@@ -69,7 +70,7 @@ function OpeningLateSales({rows}:{rows:LateSale[]}){
       {row.historicalCashier&&<p>{t('cashier')} {reference(row.historicalCashier)}</p>}
       {row.decidedBy&&<p>{t('manager')} {reference(row.decidedBy)} <bdi>{dateTime(row.decidedAt)}</bdi></p>}
       <p>{t('reference')} <bdi>{row.evidenceReference}</bdi></p>
-      {row.autoPostSales?<p>{t('posting')} {voucher(row.saleId,row.canViewLedger)}</p>:<p>{t('notPosted')}</p>}
+      {row.autoPostSales?<p>{t('posting')} {voucher(row.paymentId??row.saleId,row.canViewLedger)}</p>:<p>{t('notPosted')}</p>}
       {row.adjustmentVoucherId&&<p>{t('voucher')} {voucher(row.adjustmentVoucherId,row.canViewLedger)}</p>}
     </div>)}
   </section>

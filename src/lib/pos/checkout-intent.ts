@@ -217,7 +217,7 @@ export function getPendingAttempt(scope: CheckoutScope, options?: CheckoutOption
     record.kind !== scope.kind || record.billId !== scope.billId
 
   // Never erase the only evidence of a potentially committed restaurant payment.
-  if ((expired && !restaurantPayment(record)) || otherScope) {
+  if ((expired && !restaurantPayment(record) && !isSplitAttempt(record)) || otherScope) {
     removeAttempt(storage, checkoutStorageKey(scope))
     return null
   }
@@ -304,7 +304,7 @@ export function setAttemptState(
  */
 export function clearIntent(scope: CheckoutScope, options?: CheckoutOptions): void {
   const pending = getPendingAttempt(scope, options)
-  if (pending && restaurantPayment(pending)) return
+  if (pending && (restaurantPayment(pending)||isSplitAttempt(pending))) return
   settleIntent(scope, options)
 }
 
@@ -743,6 +743,15 @@ export function kitchenOutcome(data:unknown,id:string,action:KitchenAction) {
   if(!response.items.length||response.items.some(item=>!seen.has(item?.id)))return 'unknown'
   const expected=updated?(failed?'partial':'complete'):(failed?'failed':'skipped')
   return response.outcome===expected?expected:'unknown'
+}
+
+export function isSplitAttempt(attempt: CheckoutAttempt) {
+  if(attempt.kind!=='sale'||!attempt.billId?.startsWith('split:'))return false
+  const orderId=attempt.billId.slice(6)
+  const endpoint=attempt.endpoint
+  if(attempt.method==='PUT')return endpoint==='/api/restaurant-orders/'+orderId
+  return attempt.method==='POST' && (endpoint==='/api/sales'||endpoint==='/api/restaurant-orders/'+orderId+'/split'||
+    /^\/api\/sales\/[0-9a-f-]{36}\/payments$/i.test(endpoint))
 }
 
 export function restaurantPayment(attempt: CheckoutAttempt) {

@@ -365,6 +365,8 @@ export interface SalePaymentRow {
 
 /** One tender the cashier took, as the payment rows are written. */
 export interface SaleTenderRow {
+  terminalId?:string
+  terminalBusinessDate?:string
   method: string
   /** The gross amount the customer handed over, at the decimals of the currency. */
   amount: string
@@ -401,6 +403,8 @@ export async function recordSaleTenders(input: {
   appliedCredit?: string
   /** The shift whose drawer holds the cash of this sale. */
   shiftId: string | null
+  /** Original opening verified during review of a late split terminal payment. */
+  lateTerminalOpeningId?: string
   /** The order the first row carries. */
   startingOrder?: number
   /** A return: the row carries the amount that is refunded, nothing is applied. */
@@ -464,11 +468,14 @@ export async function recordSaleTenders(input: {
       // the drawer of the shift of the sale. Only cash is money of a drawer: a
       // row of another method names no shift and is read through its sale
       // (fix round 2, P2-9).
-      posOpeningEntryId: tender.method === 'cash' ? (input.shiftId ?? null) : null,
+      // Late terminal receipts retain the reviewed opening for reconciliation.
+      posOpeningEntryId: tender.method === 'cash' ? input.shiftId
+        : tender.terminalId ? input.lateTerminalOpeningId ?? null : null,
       amount: toDbAmount(amount, currency, { integerDigits: 11 }),
       appliedAmount: toDbAmount(appliedOfTender(amount, tender.method), currency, { integerDigits: 11 }),
       method: tender.method as PaymentMethod,
       reference: tender.reference ?? null,
+      terminalId:tender.terminalId,terminalBusinessDate:tender.terminalBusinessDate,
       receivedBy: input.userId,
       sortOrder: tenderOrder,
       createdAt: utcStatementTimestamp,
@@ -596,6 +603,7 @@ export async function issueGiftCardsForSale(input: {
  * (station 3.4).
  */
 export async function postSaleVoucherToGL(input: {
+  splitInvoice?:boolean
   late?:import('@/lib/pos/offline/settlement').LatePosting
   tx: FinalisationTx
   tenantId: string
@@ -621,12 +629,14 @@ export async function postSaleVoucherToGL(input: {
   const { currency, tenderPlan } = input
   const total = moneyText(input.totals.total, currency)
 
-  if (compareMoney(total, '0', currency) <= 0 && tenderPlan.moneyTenders.length === 0) return
+  if (compareMoney(total, '0', currency) <= 0 && tenderPlan.moneyTenders.length === 0 &&
+    (!input.splitInvoice||compareMoney(moneyText(input.costOfGoodsSold,currency),'0',currency)<=0)) return
 
   // Every amount of the voucher is handed over as text: the ledger keeps
   // three decimals, and the money of the sale is never carried as a float
   // between the drawer and the column of the voucher.
   const post=()=>postSaleToGL(input.tx, input.tenantId, {
+    splitInvoice:input.splitInvoice,
     saleId: input.sale.id,
     invoiceNumber: input.sale.invoiceNo,
     saleDate: input.saleDate ?? new Date().toISOString().split('T')[0],

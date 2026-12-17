@@ -18,18 +18,19 @@ export function OrderReceipt({saleId,fresh}:{saleId:string,fresh:boolean}){
   const copy=!fresh || printed
   async function print(){
     if(pending || !company)return
+    if(!navigator.onLine){setFailed(true);return}
     setPending(true)
     setFailed(false)
     const current=epoch.current
     try {
       const ok=await printSavedReceipt({saleId,copy,formatting,t,locale,fallbackCurrency:company.currency,
-        business:{name:company.tenantName},current:()=>epoch.current===current})
+        business:{name:company.tenantName},current:()=>navigator.onLine&&epoch.current===current})
       if(ok)setPrinted(true)
       else setFailed(true)
     } catch {setFailed(true)}
     finally {setPending(false)}
   }
-  return <div><Button className="h-auto min-h-[44px] min-w-[44px] max-w-full rounded border px-3" disabled={pending} onClick={()=>void print()}>
+  return <div><Button data-testid="saved-receipt" className="h-auto min-h-[44px] min-w-[44px] max-w-full rounded border px-3" disabled={pending} onClick={()=>void print()}>
     {copy?t('printCopy.action'):t('success.printReceipt')}
   </Button>{failed && <p role="alert">{t('posPage.failedToPrintReceipt')}</p>}</div>
 }

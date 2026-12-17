@@ -57,6 +57,8 @@ const PARENT_A_IDS: Record<BranchParentTable, string> = {
   purchases: 'a7000000-0000-4000-8000-000000000005',
   appointments: 'a7000000-0000-4000-8000-000000000006',
   held_sales: 'a7000000-0000-4000-8000-000000000007',
+  restaurant_bill_parts: 'a7000000-0000-4000-8000-000000000008',
+  restaurant_bill_part_lines: 'a7000000-0000-4000-8000-000000000009',
   pos_opening_entries: OPEN_A_OPEN,
 }
 
@@ -68,6 +70,8 @@ const PARENT_B_IDS: Record<BranchParentTable, string> = {
   purchases: 'b7000000-0000-4000-8000-000000000005',
   appointments: 'b7000000-0000-4000-8000-000000000006',
   held_sales: 'b7000000-0000-4000-8000-000000000007',
+  restaurant_bill_parts: 'b7000000-0000-4000-8000-000000000008',
+  restaurant_bill_part_lines: 'b7000000-0000-4000-8000-000000000009',
   pos_opening_entries: OPEN_B_OPEN,
 }
 

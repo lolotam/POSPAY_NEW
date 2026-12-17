@@ -72,7 +72,7 @@ export function ReturnLookupModal({
           <Input
             type="text"
             placeholder={t('returnLookup.searchPlaceholder')}
-            value={returnSearchQuery}
+            data-testid="return-query" value={returnSearchQuery}
             onChange={(e) => setReturnSearchQuery(e.target.value)}
             size="lg"
             autoFocus
@@ -97,12 +97,13 @@ export function ReturnLookupModal({
               <button
                 key={sale.id}
                 type="button"
-                onClick={() => onLoadSaleForReturn(sale)}
+                data-testid="return-result" onClick={() => onLoadSaleForReturn(sale)}
                 className="min-h-[44px] w-full p-4 border-2 border-pp-border rounded-md hover:border-pp-danger hover:bg-pp-danger-soft text-start transition-colors"
               >
                 <span className="flex w-full justify-between items-start">
                   <span>
-                    <span className="block font-bold text-pp-fg"><bdi dir="ltr">{sale.invoiceNo}</bdi></span>
+                    <span className="block font-bold text-pp-fg"><bdi dir="ltr">{sale.invoiceNo}</bdi>
+                      {sale.restaurantPartNo && <> · {t('billSplit.part',{n:sale.restaurantPartNo})}</>}</span>
                     <span className="block text-sm text-pp-fg-muted">
                       {sale.customer?.name || t('returnLookup.walkIn')} &bull; {formatting.formatCivilDate(sale.createdAt)}
                     </span>

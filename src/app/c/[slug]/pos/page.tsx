@@ -80,6 +80,8 @@ import { useCurrency } from '@/hooks/useCurrency'
 import { calculateItemTaxForCurrency, aggregateTaxBreakdownForCurrency, type ResolvedTaxTemplate, type TaxBreakdownItem } from '@/lib/utils/tax-template'
 import { POS_ITEMS_LIMIT } from '@/components/pos/types'
 import { computeReturnRefundPlan, computeStoreCreditRefundPlan, splitRefundByTender, type ReturnRefundBasis } from '@/lib/sales/tenders'
+import {fraction} from '@/lib/pos/restaurant-bill-split'
+import {computeSplitReturn,remainingShare} from '@/lib/sales/split-return'
 import { computeReturnAmount, computeRemainingReturnQuantities } from '@/lib/sales/return-amount'
 import { capReturnQuantity } from '@/lib/pos/return-cart'
 import { useErrorDisplay } from '@/lib/errors/adapter'
@@ -227,6 +229,7 @@ function readReturnSaleData(raw: unknown): ReturnSaleData | null {
   }
 
   return {
+    splitRefundBasis:sale.splitRefundBasis,
     total: sale.total,
     subtotal: sale.subtotal,
     discountAmount: typeof sale.discountAmount === 'string' ? sale.discountAmount : null,
@@ -1193,7 +1196,11 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
    * was confirmed by a resend completes its restaurant order and prints its receipt
    * (station 1.10, F3).
    */
-  function runPostSaleSteps(attempt: CheckoutAttempt, saleId?: string, version?:string) {
+  function runPostSaleSteps(attempt: CheckoutAttempt | {kind:'split-complete'}, saleId?: string, version?:string) {
+    if(attempt.kind==='split-complete'){
+      void fetchTables()
+      return
+    }
     if (!saleId) return
     const body = (attempt.body ?? {}) as { restaurantOrderId?: string; tipAmount?: number }
     if (body.restaurantOrderId) {
@@ -1853,6 +1860,20 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     ))
   }
 
+  useEffect(() => {
+    function onSplitCompleted(event: Event) {
+      const { orderId, saleId } = (event as CustomEvent<{orderId:string;saleId:string}>).detail
+      runPostSaleSteps({kind:'split-complete'},saleId)
+      if (orderId !== restaurantOrderId) return
+      // The last invoice already released the table in the sale transaction.
+      setLastSaleId(saleId)
+      setShowPayment(false)
+      clearCart()
+    }
+    window.addEventListener('pos:split-completed', onSplitCompleted)
+    return () => window.removeEventListener('pos:split-completed', onSplitCompleted)
+  })
+
   function clearCart() {
     setCart([])
     setSelectedCustomer(null)
@@ -2097,6 +2118,11 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
   }
 
   async function performRecallHeldSale(heldSale: HeldSale) {
+    if ('restaurantBillPartId' in heldSale || 'allocationDigest' in heldSale ||
+        heldSale.cartItems.some(item=>'restaurantBillPartLineId' in item || 'quantityShare' in item)){
+      toast.error(t('posPage.restaurantOrderPending'))
+      return
+    }
     const validCartItems: CartItem[] = []
     const invalidItems: string[] = []
     const outOfStockItems: string[] = []
@@ -2392,11 +2418,14 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
       }
 
       const takenSaleLineIds = new Set<string>()
-      for (const line of computeRemainingReturnQuantities({
+      const remainingLines=detail.splitRefundBasis ? detail.items.map((item,index)=>({
+        index,id:item.id,remaining:item.quantity,
+      })) : computeRemainingReturnQuantities({
         originalLines: detail.items,
         existingReturnLines: detail.returns.flatMap((returned) => returned.items),
         currency: currencyCode,
-      })) {
+      })
+      for (const line of remainingLines) {
         const invoiceLine = detail.items[line.index]
         // The line of the sale the cashier picked that this line of the
         // invoice is. The cart of the return carries the id of that line.
@@ -2460,9 +2489,11 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
       // unknown is not offered at all. The original quantity is never used
       // as a fallback: the invoice may have been returned already.
       if (remainingText === undefined) continue
+      const exact=detail?.splitRefundBasis?remainingShare(detail.splitRefundBasis,item.id):undefined
       const remainingMills = parseQuantityMills(remainingText)
-      if (remainingMills <= 0) continue
-      const remainingNumber = quantityMillsToNumber(remainingMills)
+      if (detail?.splitRefundBasis?!exact:remainingMills<=0) continue
+      const remainingNumber = exact ? quantityMillsToNumber(Math.max(1,Number(BigInt(exact.numerator)*BigInt(1000)/BigInt(exact.denominator))))
+        : quantityMillsToNumber(remainingMills)
       // Station QA (fix round 1, item 2): only the serials that are still
       // sold are offered. A serial that an earlier return of this invoice
       // took back cannot be returned again, and the server refuses the
@@ -2478,7 +2509,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
         fullName: performer.user?.fullName,
       }))
       const itemKind = item.item?.kind ?? undefined
-      if (serialIds?.length) {
+      if (serialIds?.length && !exact) {
         // Serial-tracked: create one cart line per serial for individual removal
         const unitPrice = parseFloat(item.unitPrice)
         // Only the serials that were not returned before are offered.
@@ -2507,8 +2538,9 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
           itemId: item.itemId ?? '',
           name: item.itemName,
           quantity: -remainingNumber,
+          ...(exact&&{quantityShare:exact,splitDisplayQuantity:remainingNumber,serialNumberIds:serialIds}),
           unitPrice,
-          total: -(unitPrice * remainingNumber),
+          total: moneyNumber(mulMoney(item.unitPrice,String(-remainingNumber),currencyCode),currencyCode),
           // Station 4.3: the line of the original sale this return line comes
           // from. The server copies the performers of that exact line, so a
           // line that was sold twice for two people is returned with the right
@@ -2786,6 +2818,13 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
   // here and the amount the server accepts are the same number.
   const computedReturn = useMemo(() => {
     if (!isReturnMode || !returnSale) return null
+    const split=returnSale.splitRefundBasis
+    if(split){
+      const computed=computeSplitReturn(split.invoice,split.items,split.history,returnSale.returns,
+        cart.map(item=>({...item,quantityShare:Math.abs(item.quantity)===item.splitDisplayQuantity?item.quantityShare:undefined})),
+        split.allocations,new Map(),currencyCode,new Map())
+      return computed.ok?computed.amount:null
+    }
     const computed = computeReturnAmount({
       originalTotal: returnSale.total,
       originalSubtotal: returnSale.subtotal,
@@ -2997,7 +3036,8 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
       warehouseId: posWarehouse?.id,
       costCenterId: posProfile?.costCenterId || null,
       posOpeningEntryId: activeShift?.id,
-      cartItems: cart,
+      cartItems: cart.map(item=>item.quantityShare ? Math.abs(item.quantity)===item.splitDisplayQuantity ?
+        {...item,quantity:undefined}:{...item,quantityShare:undefined}:item),
       paymentMethod: refundMethod,
       subtotal,
       discount: discountAmount,
@@ -3564,7 +3604,9 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
         cart={
           <CartPanel
             kitchenDocuments={confirmedBill?.hasSent ? <CashierBatches compact cashierPaper={posProfile?.receiptPrintFormat} key={confirmedBill.id+confirmedBill.updatedAt} id={confirmedBill.id}/> : null}
-            cart={cart}
+            cart={returnSale?.splitRefundBasis&&computedReturn?cart.map((item,index)=>({
+              ...item,total:computedReturn.lines.find(line=>line.expanded.cartIndex===index)?.expanded.total??item.total,
+            })):cart}
             isReturnMode={isReturnMode}
             returnAgainstSale={returnAgainstSale}
             config={config}
@@ -3579,6 +3621,18 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
             onUpdateQuantity={updateQuantity}
             onRemoveFromCart={removeFromCart}
             onUpdatePrice={updatePrice}
+            onSplitShare={(lineId,divisor)=>{
+              const basis=returnSale?.splitRefundBasis
+              if(!basis)return
+              setCart(previous=>previous.map(item=>{
+                if(item.cartLineId!==lineId||!item.originalSaleItemId)return item
+                const remaining=remainingShare(basis,item.originalSaleItemId)
+                if(!remaining)return item
+                const denominator=BigInt(remaining.denominator)*BigInt(divisor)
+                if(String(denominator).length>128)return item
+                return {...item,quantityShare:fraction(BigInt(remaining.numerator),denominator)}
+              }))
+            }}
             onSetQuantityDirectly={setQuantityDirectly}
             onClearCart={clearCart}
             onCancelReturnMode={cancelReturnMode}
@@ -3665,6 +3719,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
           }}/>
       </>}
       <POSPaymentModal
+        splitOrderId={confirmedBill?.orderType==='dine_in' ? confirmedBill.id : undefined}
         confirmedRestaurantTotal={confirmedBill?.total}
         isOpen={showPayment}
         onClose={() => setShowPayment(false)}

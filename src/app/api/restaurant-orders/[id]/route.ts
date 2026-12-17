@@ -1,9 +1,10 @@
+import { deductOrderRecipes } from '@/lib/pos/split-issuance'
 import {settlementContext} from '@/lib/pos/offline/settlement'
 import {direct,isPrepared} from '@/lib/pos/offline/replay'
 import {tableConflict, unavailable} from '@/lib/pos/restaurant-table-conflict'
 import { findOpenShiftOfCashier } from '@/lib/branches/operations'
 import { AbortWrite } from '@/lib/idempotency'
-import { amount, acceptedSettlement, assertUnpaid, billCommand, lockBill, lockDiningTables, nextBillVersion, priceBill, refuse, releaseTable } from '@/lib/pos/restaurant-bill'
+import { amount, acceptedSettlement, readSplit, assertUnpaid, billCommand, lockBill, lockDiningTables, nextBillVersion, priceBill, refuse, releaseTable } from '@/lib/pos/restaurant-bill'
 import { checkStaffAllowedInBranch } from '@/lib/branches/staff'
 import { resolveSalePosProfileRules } from '@/lib/pos/profile-rules'
 import { branchOutputs } from '@/lib/print/branch-outputs'
@@ -12,7 +13,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { users, restaurantOrders, restaurantOrderItems, kitchenOrders, restaurantTables, sales, saleItems, recipes, warehouseStock, stockMovements, customers, warehouses, items } from '@/lib/db/schema'
+import { loyaltyPrograms, loyaltyTiers, users, restaurantOrders, restaurantOrderItems, kitchenOrders, restaurantTables, sales, saleItems, customers, items } from '@/lib/db/schema'
 import { nextCounterNumber } from '@/lib/db/document-number'
 import { invoiceMarksFor } from '@/lib/commissions/ownership'
 import type { TenantDb } from '@/lib/db/tenant-context'
@@ -24,12 +25,13 @@ import { addMoney, compareMoney, mulMoney, parseMoneyInput, roundMoney, sumMoney
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyText, toAmountText } from '@/lib/utils/money-values'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
-import { updateRestaurantOrderSchema } from '@/lib/validation/schemas/restaurant'
+import { POST as issueSale } from '@/app/api/sales/route'
+import { issuePartSchema, updateRestaurantOrderSchema } from '@/lib/validation/schemas/restaurant'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { assertRowFoundInScope, requireCompanyScreen, requireBranchAccess, scopeOf, visibleRow, COMPANY_SCOPE, withScopeElevated, type ScopeElevationClient } from '@/lib/branches/scope'
 import { BranchScopeError, HierarchyConflictError } from '@/lib/branches/errors'
-import { salesInsert, stockMovementInsert } from '@/lib/branches/inserts'
+import { salesInsert } from '@/lib/branches/inserts'
 import { cashOfTenders, checkOpenShiftForCash, findOpenShiftOfBranch, type OpenShiftCheck } from '@/lib/pos/open-shift'
 import {
   canChangeTableBillAmount,
@@ -41,7 +43,7 @@ import { glRefusal, logGLRefusal } from '@/lib/accounting/gl-refusal'
 import { loadSaleStockReservations } from '@/lib/sales/stock-reservations'
 import { planTenders, type TenderPlan } from '@/lib/sales/tenders'
 import { collectOnLinkedInvoice, type LinkedInvoice } from '@/lib/sales/invoice-collection'
-import { readSalePaymentAllocations, saleOutstanding } from '@/lib/sales/outstanding'
+import { readSalePaymentAllocations, readSalePaymentAllocationsBatch, saleOutstanding } from '@/lib/sales/outstanding'
 import { resolveInvoiceTip } from '@/lib/sales/invoice-tip'
 import { logActivityTx } from '@/lib/utils/activity-log'
 
@@ -118,7 +120,7 @@ export async function GET(
       // the settle (the PUT below), so the drawer and the settle always read
       // the invoice of the same table.
       let linkedSale: { id: string; total: string } | null = visibleOrder.sale && visibleOrder.sale.tenantId===session.user.tenantId && visibleOrder.sale.branchId===visibleOrder.branchId && !visibleOrder.sale.isReturn && visibleOrder.sale.status!=="void" ? visibleOrder.sale : null
-      if (!linkedSale) {
+      if (!linkedSale && !visibleOrder.splitMode) {
         const [invoiceOfTheOrder] = await db
           .select({ id: sales.id, total: sales.total })
           .from(sales)
@@ -166,9 +168,38 @@ export async function GET(
       const kitchenOrders = projection.kitchenOrders.map(batch => ({
         ...batch, withdrawals: withdrawals.filter(row => row.kitchenOrderId === batch.id),
       }))
-      return NextResponse.json({ ...visibleOrder, ...projection, kitchenOrders, outputMode, items, serverName:server?.name??null, outstanding, paid:!!linkedSale, saleId:linkedSale?.id??null, canOpenPos:!requirePermission(session,"createSales") })
+      const allocation=visibleOrder.splitMode && !requirePermission(session,'createSales')
+        ? await readSplit(db,visibleOrder) : null
+      const program=allocation && visibleOrder.customer ? await db.query.loyaltyPrograms.findFirst({
+        where:and(eq(loyaltyPrograms.tenantId,session.user.tenantId),eq(loyaltyPrograms.status,'active'))}) : null
+      const tier=program ? await db.query.loyaltyTiers.findFirst({where:and(eq(loyaltyTiers.tenantId,session.user.tenantId),
+        eq(loyaltyTiers.isActive,true),eq(loyaltyTiers.tier,visibleOrder.customer?.loyaltyTier??'bronze'))}) : null
+      const pending=allocation?.pending?.pendingAttempt as {actor:string;state:string;revision:number;terms:unknown;intentDigest:string}|undefined
+      const invoiceIds=allocation?.parts.flatMap(part=>part.saleId?[part.saleId]:[])??[]
+      const invoices=invoiceIds.length?await db.select({id:sales.id,paidAmount:sales.paidAmount,status:sales.status,
+        voidedAt:sales.voidedAt,createdAt:sales.createdAt}).from(sales).where(and(
+          eq(sales.tenantId,session.user.tenantId),eq(sales.branchId,visibleOrder.branchId),
+          eq(sales.restaurantOrderId,id),inArray(sales.id,invoiceIds),eq(sales.isReturn,false))):[]
+      const balances=allocation&&invoices.length?await withScopeElevated(db as unknown as ScopeElevationClient,()=>
+        readSalePaymentAllocationsBatch(COMPANY_SCOPE,db,session.user.tenantId,invoices,allocation.currency!)):null
+      const split=allocation && {...allocation,canRedistribute:!requirePermission(session,'manageSales'),pending:pending&&(pending.actor===session.user.id||!requirePermission(session,'manageSales'))?
+        {...pending,canResolve:!requirePermission(session,'manageSales'),canFinish:pending.actor===session.user.id,
+          attemptKey:allocation.pending?.pendingAttemptKey}:undefined,factor:program?.conversionFactor,rate:tier?.redeemRate??'1',parts:allocation.parts.map(part=>{
+        const {lines,...header}=part
+        const visibleLines=lines.map(({id,restaurantOrderItemId,quantityNumerator,quantityDenominator,grossAmount,
+          discountAmount,taxAmount,total,postingQuantity})=>({id,restaurantOrderItemId,quantityNumerator,quantityDenominator,
+          grossAmount,discountAmount,taxAmount,total,postingQuantity}))
+        const saleId=part.saleId
+        if(!saleId)return {...header,lines:visibleLines}
+        const currency=allocation.currency!
+        const allocations=balances?.get(saleId)
+        if(!allocations)refuse('SPLIT_INVOICE_CHANGED',409)
+        return {...header,lines:visibleLines,outstanding:saleOutstanding(part.invoiceTotal!,allocations,currency).outstanding}
+      })}
+      return NextResponse.json({ ...visibleOrder, ...projection, splitActor:session.user.id, split, kitchenOrders, outputMode, items, serverName:server?.name??null, outstanding, paid:!!linkedSale, saleId:linkedSale?.id??null, canOpenPos:!requirePermission(session,"createSales") })
     })
   } catch (error) {
+    if(error instanceof AbortWrite)return error.response
     // Station 1.9b: a refusal of the branch scope is a 403, not a server
     // fault. The mapping comes before the log (B14).
     const refusal = hierarchyErrorResponse(error)
@@ -202,6 +233,37 @@ export async function PUT(
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
     if(!binding && await isPrepared(request))return direct(request,'order.update',id)
+    const candidate=await request.clone().json().catch(()=>null)
+    if(candidate && typeof candidate==='object' && 'restaurantBillPartId' in candidate){
+      const denied=requirePermission(session,'createSales')
+      if(denied)return denied
+      if(binding)return NextResponse.json({error:'SPLIT_ONLINE_ONLY'},{status:409})
+      const parsedPart=issuePartSchema.safeParse(candidate)
+      if(!parsedPart.success)return NextResponse.json({error:'INVALID_SPLIT'},{status:400})
+      const input=parsedPart.data
+      // Project the same cart as POS. The sale transaction rechecks every field
+      // under the order lock after resolving financial replay.
+      const data=await withTenant(session,async db=>{
+        const order=await db.query.restaurantOrders.findFirst({where:and(eq(restaurantOrders.id,id),
+          eq(restaurantOrders.tenantId,session.user.tenantId)),with:{items:true}})
+        if(!order||!visibleRow(scopeOf(session),order)||!order.splitMode)return null
+        const allocation=await readSplit(db,order)
+        const part=allocation?.parts.find(p=>p.id===input.restaurantBillPartId)
+        if(!part||(!part.saleId&&order.status!=='closed'))return null
+        return {restaurantOrderId:id,orderType:'dine_in',restaurantBillPartId:part.id,expectedUpdatedAt:input.expectedUpdatedAt,
+          attemptKey:input.attemptKey,intentDigest:input.intentDigest,allocationDigest:input.allocationDigest,customerId:order.customerId??undefined,posOpeningEntryId:input.posOpeningEntryId,
+          confirmZero:input.confirmZero,total:input.total,subtotal:part.subtotal,discount:part.discountAmount,tax:part.taxAmount,tipAmount:part.tipAmount,
+          additionalTipAmount:input.additionalTipAmount,creditAmount:input.creditAmount,loyaltyPointsRedeemed:input.loyaltyPointsRedeemed,
+          payments:input.payments.length?input.payments:undefined,cartItems:part.lines.map(l=>{
+            const source=order.items.find(i=>i.id===l.restaurantOrderItemId)!
+            return {itemId:source.itemId,name:source.itemName,restaurantOrderItemId:source.id,restaurantBillPartLineId:l.id,
+              quantityShare:{numerator:l.quantityNumerator,denominator:l.quantityDenominator},unitPrice:source.unitPrice,
+              total:l.grossAmount,performers:source.performers??undefined}
+          })}
+      })
+      if(!data)return NextResponse.json({error:'SPLIT_NOT_READY'},{status:409})
+      return issueSale(new NextRequest(new URL('/api/sales',request.url),{method:'POST',headers:request.headers,body:JSON.stringify(data)}))
+    }
     const parsed = await validateBody(request, updateRestaurantOrderSchema, { keepNulls: true })
     if (!parsed.success) return parsed.response
     const { status, tipAmount, cancellationReason, expectedUpdatedAt,
@@ -481,6 +543,9 @@ export async function PUT(
         // Station 1.9b, B27: fail when RLS hides the restaurant order.
         assertRowFoundInScope(scopeOf(session), currentOrder)
         if(currentOrder.pendingOfflineActionId)refuse('PAYMENT_VERIFICATION_PENDING',409)
+        if (currentOrder.splitMode && (status !== 'closed' || currentOrder.status!=='open' ||
+          Object.keys(changes).some(k=>!['status','expectedUpdatedAt'].includes(k)) ||
+          (await readSplit(tx as unknown as TenantDb,currentOrder))?.protected)) refuse('SPLIT_ALLOCATION_ACTIVE', 409)
 
         if ((status === 'closed' || status === 'completed') && currentOrder.orderType === 'dine_in' && !currentOrder.tableId) {
           throw new Error('TABLE_REQUIRED')
@@ -1262,120 +1327,8 @@ export async function PUT(
             // Set table back to available (WSR-012)
             await releaseTable(tx as unknown as TenantDb, currentOrder)
 
-            // Deduct recipe ingredient stock for completed order
-            //
-            // The ingredients of an order are deducted ONCE (fix round 4, item
-            // 5): the void of the invoice of a table reopens the order, and
-            // the settlement of the table again must not take the ingredients
-            // out of the stock a second time. The movements of the order are
-            // the record of the deduction, and they are read before the stock
-            // is touched.
-            const ingredientDeductions = await tx
-              .select({ id: stockMovements.id })
-              .from(stockMovements)
-              .where(and(
-                eq(stockMovements.tenantId, session.user.tenantId),
-                eq(stockMovements.referenceType, 'restaurant_order'),
-                eq(stockMovements.referenceId, id),
-              ))
-              .limit(1)
-
-            // The order is settled once: the ingredients of an order that
-            // were already deducted are not deducted again.
-            const orderItemsToDeduct = ingredientDeductions.length > 0 ? [] : orderItems
-
             try {
-              for (const orderItem of orderItemsToDeduct) {
-                if (!orderItem.itemId) continue
-
-                const recipe = await tx.query.recipes.findFirst({
-                  where: and(
-                    eq(recipes.itemId, orderItem.itemId),
-                    eq(recipes.isActive, true),
-                    // WSR-012: the tenant is filtered explicitly.
-                    eq(recipes.tenantId, session.user.tenantId),
-                  ),
-                  with: { ingredients: { where: (ingredient, { eq }) => eq(ingredient.tenantId, session.user.tenantId) } },
-                })
-
-                if (!recipe || !recipe.ingredients || recipe.ingredients.length === 0) continue
-
-                for (const ingredient of recipe.ingredients) {
-                  const deductQty = parseFloat(String(ingredient.quantity)) * orderItem.quantity
-
-                  // Station 1.8: the stock row of the ingredient is FILTERED
-                  // by the branch of the order BEFORE a row is chosen, so the
-                  // goods are taken from the site of the order and never from
-                  // another one. The join brings the branch of the stock
-                  // location the movement moves the goods from.
-                  const [stockRow] = await tx
-                    .select({
-                      stock: warehouseStock,
-                      warehouseBranchId: warehouses.branchId,
-                    })
-                    .from(warehouseStock)
-                    .innerJoin(warehouses, eq(warehouseStock.warehouseId, warehouses.id))
-                    .where(and(
-                      eq(warehouseStock.itemId, ingredient.ingredientItemId),
-                      // WSR-012: the tenant is filtered explicitly.
-                      eq(warehouseStock.tenantId, session.user.tenantId),
-                      eq(warehouses.tenantId, session.user.tenantId),
-                      // The stock has to sit on the branch of the order. An
-                      // order without a branch (a company whose hierarchy was
-                      // never set up) keeps the old behaviour.
-                      orderBranchId ? eq(warehouses.branchId, orderBranchId) : undefined,
-                    ))
-                    .for('update', { of: warehouseStock })
-
-                  if (!stockRow) {
-                    if (orderBranchId) {
-                      // The ingredient is not in the stock of the branch of
-                      // the order: the completion cannot happen on another
-                      // site, so the whole completion rolls back.
-                      throw new HierarchyConflictError(
-                        'BRANCH_MISMATCH',
-                        `The stock of an ingredient of this order is not in the branch of the order.`
-                      )
-                    }
-                    continue
-                  }
-
-                  const stockRecord = stockRow.stock
-
-                  // Station 1.9, K6: the movement lands in the branch of its
-                  // own stock location, so that branch has to be inside the
-                  // scope of the person. The check runs BEFORE the stock is
-                  // deducted: a refusal after the write would leave the
-                  // stock of another branch changed without its movement
-                  // (station 1.9, fix round 2, item 4).
-                  requireBranchAccess(scopeOf(session), stockRow.warehouseBranchId)
-
-                  const newStock = Math.max(0, parseFloat(String(stockRecord.currentStock)) - deductQty)
-                  await tx.update(warehouseStock)
-                    .set({ currentStock: String(newStock), updatedAt: new Date() })
-                    .where(and(
-                      eq(warehouseStock.id, stockRecord.id),
-                      eq(warehouseStock.tenantId, session.user.tenantId),
-                    ))
-
-                  await tx.insert(stockMovements).values(stockMovementInsert({
-                    tenantId: session.user.tenantId,
-                    warehouseId: stockRecord.warehouseId,
-                    // Station 1.8: the movement carries the branch of its own
-                    // stock location.
-                    branchId: stockRow.warehouseBranchId,
-                    itemId: ingredient.ingredientItemId,
-                    type: 'out',
-                    quantity: String(deductQty),
-                    referenceType: 'restaurant_order',
-                    referenceId: id,
-                    notes: `Auto-deducted for order ${currentOrder.orderNo} (recipe: ${recipe.name})`,
-                    createdBy: userId,
-                  }))
-
-                  logAndBroadcast(session.user.tenantId, 'item', 'updated', ingredient.ingredientItemId, { branchIds: [orderBranchId] })
-                }
-              }
+              await deductOrderRecipes(tx as unknown as TenantDb, scopeOf(session), currentOrder, orderItems, userId)
             } catch (stockError) {
               // Station 1.8: a site conflict is not a soft failure. The whole
               // completion rolls back, so the order is never completed against
@@ -1674,6 +1627,7 @@ export async function DELETE(
         // Station 1.9b, B27: fail when RLS hides the restaurant order before any read/write.
         assertRowFoundInScope(scopeOf(session), currentOrder)
         if(currentOrder.pendingOfflineActionId)refuse('PAYMENT_VERIFICATION_PENDING',409)
+        if (currentOrder.splitMode) refuse('SPLIT_ALLOCATION_ACTIVE', 409)
 
         // The branch the lock was taken for is the branch of the locked row.
         if (orderBranchRow && currentOrder.branchId !== orderBranchRow.branchId) {
@@ -1723,6 +1677,7 @@ export async function DELETE(
       return NextResponse.json({ success: true })
     })
   } catch (error) {
+    if (error instanceof AbortWrite) return error.response
     // Station 1.9: a refusal of the branch scope and a missing row are
     // answered with their own status, never with a 500. The mapping comes
     // before the log (B14, station 1.9b backlog item 4).

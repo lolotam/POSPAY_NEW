@@ -93,6 +93,8 @@ export interface CartItem {
   performers?: PerformerShare[]
   itemKind?: 'product' | 'service'
   originalSaleItemId?: string
+  quantityShare?:{numerator:string;denominator:string}
+  splitDisplayQuantity?:number
 }
 
 export interface Customer {
@@ -136,6 +138,8 @@ export interface HeldSale {
 }
 
 export interface SaleForReturn {
+  restaurantPartNo?:number|null
+  restaurantPartCount?:number|null
   id: string
   invoiceNo: string
   customerId: string | null
@@ -216,6 +220,7 @@ export interface ReturnLineData {
  * of the return the way the server computes it (station 3.4, decision D4).
  */
 export interface ReturnSaleData {
+  splitRefundBasis?:import('@/lib/sales/split-return').SplitRefundBasis
   /** The total of the original sale. */
   total: string
   /** The subtotal of the original sale. */

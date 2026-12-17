@@ -191,6 +191,15 @@ describe('Station 1.9b.iii: operational branch RLS enforcement under app_user (P
     if (pglite) await pglite.close()
   })
 
+  test.each(['restaurant_bill_parts', 'restaurant_bill_part_lines'])('%s forces restrictive branch checks', async table => {
+    const result = await pglite.query(`select c.relrowsecurity, c.relforcerowsecurity, p.polpermissive,
+      pg_get_expr(p.polqual,p.polrelid) as predicate, pg_get_expr(p.polwithcheck,p.polrelid) as guard
+      from pg_class c join pg_policy p on c.oid=p.polrelid
+      where c.relname=$1 and p.polname='branch_scope_policy'`, [table])
+    expect(result.rows).toEqual([{ relrowsecurity: true, relforcerowsecurity: true, polpermissive: false,
+      predicate: expect.stringContaining('pospay_branch_scope_ids'), guard: expect.stringContaining('pospay_branch_scope_ids') }])
+  })
+
   test.each(SINGLE_BRANCH_TABLES)(
     '$table: A-scoped selects A only, cannot insert/update B; empty sees nothing; company sees all',
     async (spec) => {

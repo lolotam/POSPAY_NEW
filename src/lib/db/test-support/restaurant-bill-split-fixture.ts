@@ -1,0 +1,120 @@
+import type { PGlite } from '@electric-sql/pglite'
+import { and, eq } from 'drizzle-orm'
+import { drizzle } from 'drizzle-orm/pglite'
+import * as s from '../schema'
+import { seedRestaurantFixture } from './restaurant-fixture'
+import { ledger } from './offline-ledger'
+
+export const splitCurrencies = ['KWD', 'BHD', 'OMR', 'SAR', 'AED', 'QAR'] as const
+export const splitPermissions = {
+  cashier: ['manageRestaurantOrders', 'createSales'],
+  manager: ['manageRestaurantOrders', 'createSales', 'manageSales'],
+  checkoutOnly: ['createSales'],
+  ordersOnly: ['manageRestaurantOrders'],
+  managerOnly: ['manageSales'],
+} as const
+
+export function terminalFixture(attemptKey: string) {
+  const identity = { legIndex: 1, terminalId: 'TERM01', businessDate: '2026-12-12', reference: '000042' }
+  const money = { amount: '2.500', currency: 'KWD' }
+  return {
+    report: {
+      action: 'record_terminal_evidence', attemptKey, expectedAttemptRevision: 1,
+      ...identity, actualAmount: money.amount, currency: money.currency,
+      outcome: 'approved', capturedAt: '2026-12-12T15:10:30+03:00',
+    },
+    compensatedLeg: {
+      ...identity, ...money, method: 'knet', result: 'approved',
+      compensation: {
+        ...money, kind: 'reversal', reference: '000043', originalReference: identity.reference,
+        status: 'confirmed', completedAt: '2026-12-12T15:20:00+03:00',
+      },
+    },
+  } as const
+}
+
+// The app pool interprets a timestamp without zone as local wall time.
+export async function storedOrderVersion(pg: PGlite, id: string) {
+  const stamp = await pg.query<{ u: string }>(
+    `select to_char(updated_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS') as u from restaurant_orders where id = $1`, [id])
+  return new Date(stamp.rows[0].u)
+}
+
+export async function seedSplitFixture(
+  pg: PGlite, currency: typeof splitCurrencies[number] = 'KWD', autoPostSales = true,
+) {
+  const f = await seedRestaurantFixture(pg)
+  const db = drizzle(pg)
+  const b2 = await f.b.branch('B2', false)
+  const { tenantId } = f.a
+  const { branchId, warehouseId } = f.a1
+  await db.update(s.tenants).set({ currency }).where(eq(s.tenants.id, tenantId))
+  await db.update(s.posOpeningBalances).set({ openingAmount: '20.000' }).where(and(
+    eq(s.posOpeningBalances.tenantId, tenantId),
+    eq(s.posOpeningBalances.openingEntryId, f.openings[0].id),
+    eq(s.posOpeningBalances.paymentMethod, 'cash'),
+  ))
+  await db.insert(s.posProfilePaymentMethods).values(['bank_transfer','credit','gift_card'].map(paymentMethod=>({
+    tenantId,posProfileId:f.openings[0].posProfileId,paymentMethod,
+  })))
+  const accounts = await ledger({ pg, a: f.a }, autoPostSales, currency)
+  // KNET posting requires a tenant bank account even when cash and card already work.
+  await db.insert(s.chartOfAccounts).values({
+    tenantId, currency, name: 'KNET Bank', accountNumber: '1220', rootType: 'asset', accountType: 'bank',
+  })
+  const [unlimited, limited, member] = await db.insert(s.customers).values([
+    { tenantId, name: 'Unlimited', creditLimit: null },
+    { tenantId, name: 'Limited', creditLimit: '2.000' },
+    { tenantId, name: 'Member', balance: '5.000', loyaltyPoints: 1000, loyaltyTier: 'bronze' },
+  ]).returning()
+  const [program] = await db.insert(s.loyaltyPrograms).values({
+    tenantId, name: 'Split rewards', minRedemptionPoints: 100, conversionFactor: '0.0100',
+  }).returning()
+  const products = [
+    ['Burger', '3.000'], ['Salad', '1.500'], ['Tea', '0.250'], ['Shared dish', '10.000'],
+    ['Free item', '0.000'], ['Serial', '1.000'], ['Ingredient', '0.100'], ['Boundary', '0.050'],
+  ] as const
+  const productCost = '0.025'
+  const items = await db.insert(s.items).values(products.map(([name, sellingPrice], i) => ({
+    tenantId, name, sku: 'SPLIT-' + i, sellingPrice, costPrice: productCost,
+    trackStock: true, trackSerialNumbers: name === 'Serial',
+  }))).returning()
+  const [burger, salad, tea, shared, free, serialized, ingredient, boundary] = items
+  await db.insert(s.warehouseStock).values(items.map(item => ({
+    tenantId, warehouseId, itemId: item.id, currentStock: item.trackSerialNumbers ? '1.000' : '2500.000',
+  })))
+  const [serial] = await db.insert(s.itemSerialNumbers).values({
+    tenantId, warehouseId, itemId: serialized.id, serialNumber: 'SPLIT-001',
+  }).returning()
+  const [recipe] = await db.insert(s.recipes).values({ tenantId, itemId: shared.id, name: shared.name }).returning()
+  await db.insert(s.recipeIngredients).values({
+    tenantId, recipeId: recipe.id, ingredientItemId: ingredient.id, quantity: '2.0000',
+  })
+
+  async function bill(name: string, total: string, rows: [typeof burger, number][]) {
+    const [table] = await db.insert(s.restaurantTables).values({ tenantId, name }).returning()
+    const [order] = await db.insert(s.restaurantOrders).values({
+      tenantId, branchId, tableId: table.id, orderNo: 'SPLIT-' + name, subtotal: total, total,
+    }).returning()
+    await db.update(s.restaurantTables).set({ currentOrderId: order.id, status: 'occupied' })
+      .where(and(eq(s.restaurantTables.tenantId, tenantId), eq(s.restaurantTables.id, table.id)))
+    const sources = await db.insert(s.restaurantOrderItems).values(rows.map(([item, quantity]) => ({
+      tenantId, orderId: order.id, itemId: item.id, itemName: item.name, unitPrice: item.sellingPrice, quantity,
+    }))).returning()
+    // The app's pool reads a timestamp without zone as local wall time, while
+    // drizzle-orm/pglite does not. Re-read it the way the app does, so tests send the version back exactly.
+    order.updatedAt = await storedOrderVersion(pg, order.id)
+    return { order, sources }
+  }
+  const small = await bill('T7', '5.250', [[burger, 1], [salad, 1], [tea, 3]])
+  const large = await bill('T8', '100.000', Array.from({ length: 40 }, () => [boundary, 50]))
+  const line = (source: typeof small.sources[number], quantity = '1') => ({ restaurantOrderItemId: source.id, quantity })
+  const t7 = { ...small, parts: [
+    { partNo: 1, lines: [line(small.sources[0]), line(small.sources[2])] },
+    { partNo: 2, lines: [line(small.sources[1]), line(small.sources[2], '2')] },
+  ] }
+  const maximum = { ...large, parts: Array.from({ length: 50 }, (_, i) => ({
+    partNo: i + 1, lines: large.sources.map(source => line(source)),
+  })) }
+  return { ...f, b2, accounts, unlimited, limited, member, program, shared, free, serialized, serial, recipe, t7, maximum }
+}

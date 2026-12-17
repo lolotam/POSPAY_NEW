@@ -1,4 +1,5 @@
 'use client'
+import {BillSplitPanel} from './BillSplitPanel'
 
 import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { getCurrencySymbol } from '@/lib/money/currencies'
@@ -50,6 +51,7 @@ interface CartPanelProps {
   onUpdateQuantity: (cartLineId: string, delta: number) => void
   onRemoveFromCart: (cartLineId: string) => void
   onUpdatePrice: (cartLineId: string, newPrice: number) => void
+  onSplitShare?: (cartLineId:string, divisor:1|2)=>void
   onSetQuantityDirectly: (cartLineId: string, qty: number) => void
   onClearCart: () => void
   onCancelReturnMode: () => void
@@ -125,6 +127,7 @@ export function CartPanel({
   onRemoveFromCart,
   onUpdatePrice,
   onSetQuantityDirectly,
+  onSplitShare,
   onClearCart,
   onCancelReturnMode,
   subtotal,
@@ -208,7 +211,8 @@ export function CartPanel({
               {isReturnMode ? t('cart.returnTitle') : currentSaleTerm}
             </h2>
             {isReturnMode && returnAgainstSale && (
-              <p className="text-sm text-pp-danger">{t('cart.invoiceLabel')} <bdi dir="ltr">{returnAgainstSale.invoiceNo}</bdi></p>
+              <p className="text-sm text-pp-danger">{t('cart.invoiceLabel')} <bdi dir="ltr">{returnAgainstSale.invoiceNo}</bdi>
+              {returnAgainstSale.restaurantPartNo && <> · {t('billSplit.part',{n:returnAgainstSale.restaurantPartNo})}</>}</p>
             )}
           </div>
           {isReturnMode && (
@@ -400,7 +404,9 @@ export function CartPanel({
                         {t('cart.weightLine', { weight: formatting.formatQuantity(item.weight, { minimumFractionDigits: 3, maximumFractionDigits: 3 }), unit: kgUnit, currency: getCurrencySymbol(currencyCode, moneyLocale), price: displayMoney(item.unitPrice, currencyCode) })}
                       </p>
                     )}
-                    {item.restaurantOrderItemId && onEditInstructions && (
+                    {item.quantityShare && Math.abs(item.quantity)===item.splitDisplayQuantity &&
+                    <bdi>{item.quantityShare.numerator}/{item.quantityShare.denominator}</bdi>}
+                  {item.restaurantOrderItemId && onEditInstructions && (
                       <KitchenButton type="button" disabled={restaurantPending} className="min-h-[44px] min-w-[44px] text-sm text-pp-primary"
                         onClick={() => onEditInstructions(item)}>{t('cart.editInstructions')}</KitchenButton>
                     )}
@@ -443,6 +449,14 @@ export function CartPanel({
 
                 <div className="flex items-center justify-between">
                   {/* Quantity Controls */}
+                  {item.quantityShare ? <div className="flex min-w-0 flex-wrap gap-1">
+                    {([1,2] as const).map(divisor=><KitchenButton key={divisor} type="button"
+                      className="min-h-11 min-w-11 rounded border px-2 text-sm"
+                      data-testid={divisor===2?'return-half':'return-full'} disabled={divisor===2&&Boolean(item.serialNumberIds?.length)}
+                      onClick={()=>onSplitShare?.(item.cartLineId,divisor)}>
+                      {t(divisor===1?'billSplit.fullShare':'billSplit.halfShare')}
+                    </KitchenButton>)}
+                  </div> : (
                   <div className="flex items-center gap-1 bg-pp-surface rounded border p-1">
                     <KitchenButton
                       onClick={() => onUpdateQuantity(item.cartLineId, -1)}
@@ -481,6 +495,7 @@ export function CartPanel({
                     </KitchenButton>
                   </div>
 
+                  )}
                   {/* Price */}
                   <div className="text-end">
                     <div className={`text-lg font-bold ${item.total < 0 ? 'text-pp-danger' : 'text-pp-fg'}`}>
@@ -641,7 +656,9 @@ export function CartPanel({
 
         </div>
 
-        {/* Send to Kitchen (Restaurant) */}
+        {!isReturnMode && !restaurantPending && restaurantOrderId && orderType==='dine_in' && selectedTableId &&
+            <BillSplitPanel key={restaurantOrderId} orderId={restaurantOrderId} currency={currencyCode}/>}
+          {/* Send to Kitchen (Restaurant) */}
         {!isReturnMode && (!config.enableKitchenSend || !onSendToKitchen) && kitchenDocuments}
         {config.enableKitchenSend && !isReturnMode && onSendToKitchen && (
           <div className="px-5 pb-2">
@@ -686,7 +703,7 @@ export function CartPanel({
             </KitchenButton>
           )}
           <KitchenButton
-            onClick={onOpenPayment}
+            data-testid="pos-payment" onClick={onOpenPayment}
             disabled={restaurantPending || cart.length === 0 || paymentDisabled}
             className={`py-3.5 text-pp-primary-fg rounded-md font-bold shadow-pp-lg hover:shadow-pp-lg transition-all disabled:opacity-50 ${
               isReturnMode

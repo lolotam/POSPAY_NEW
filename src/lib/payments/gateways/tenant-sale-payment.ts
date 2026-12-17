@@ -2,7 +2,7 @@ import { and, eq, ne, notInArray, sql } from 'drizzle-orm'
 import { withTenantTransaction, type TenantContext } from '@/lib/db/tenant-context'
 import { isSystemTenant, systemTenant } from '@/lib/db/system-tenant'
 import { COMPANY_SCOPE, requireBranchAccess, scopeOf, withScopeElevated, type ScopeElevationClient } from '@/lib/branches/scope'
-import { gatewayTransactions, payments, sales, tenants } from '@/lib/db/schema'
+import { gatewayTransactions, payments, restaurantBillParts, sales, tenants } from '@/lib/db/schema'
 import { addMoney, compareMoney, toDbAmount } from '@/lib/money'
 import { moneyNumber, moneyText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
@@ -300,6 +300,19 @@ export async function applyTenantSalePayment(
       requireBranchAccess(scopeOf(context), sale.branchId)
     }
 
+    // Terminal preparation holds this same invoice lock through publication.
+    // Keep the provider event for review without taking a reverse order lock.
+    if (sale.restaurantBillPartId) {
+      const [part] = await tx.select({ pending: restaurantBillParts.pendingAttemptKey })
+        .from(restaurantBillParts).where(and(eq(restaurantBillParts.tenantId, tenantId),
+          eq(restaurantBillParts.branchId, sale.branchId), eq(restaurantBillParts.id, sale.restaurantBillPartId)))
+      if (!part || part.pending) {
+        const reason = 'Split invoice requires terminal reconciliation'
+        await markTenantRow(tx, locked, tenantId, context, event, 'needs_review', reason, status.providerRef)
+        return { kind: 'needs_review' as const, reason }
+      }
+    }
+
     if (sale.status === 'void' || sale.isReturn) {
       const reason = 'The sale of the payment was voided'
       await markTenantRow(tx, locked, tenantId, context, event, 'needs_review', reason, status.providerRef)
@@ -370,6 +383,7 @@ export async function applyTenantSalePayment(
               branchId: sale.branchId,
               amount: toDbAmount(locked.amount, currency, { integerDigits: 11 }),
               method: 'online',
+              splitCollectionUnassigned: !!sale.restaurantBillPartId,
               reference: paymentReference(locked, status),
               receivedBy: locked.createdBy,
             }),
