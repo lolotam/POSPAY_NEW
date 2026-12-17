@@ -77,7 +77,10 @@ export async function POST(request: NextRequest) {
     const bodySlug = parsed.data.tenantSlug
     // Hosts that serve tenants under /c/<slug> (local dev, Railway dev) carry no
     // tenant subdomain; there the signed slug must match the page's slug.
-    const pathScopedHost = context.local || new URL(context.origin).hostname.endsWith('.up.railway.app')
+    // Railway counts only when the server itself runs without a real base
+    // domain (as the middleware does); a header can never select it in prod.
+    const realBaseDomain = (process.env.NEXT_PUBLIC_BASE_DOMAIN || DEFAULT_BASE_DOMAIN).toLowerCase() !== 'localhost'
+    const pathScopedHost = context.local || (!realBaseDomain && new URL(context.origin).hostname.endsWith('.up.railway.app'))
     const expectedSlug = pathScopedHost && !hostSlug ? bodySlug : hostSlug
     if (expectedSlug !== payload.tenantSlug || (bodySlug !== undefined && bodySlug !== payload.tenantSlug)) {
       return invalidResetTokenResponse(request, context)

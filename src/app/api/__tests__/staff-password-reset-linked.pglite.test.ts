@@ -459,7 +459,7 @@ describe('Staff password reset & forgot-password linked account guard (PGlite)',
           body: JSON.stringify({ ...(useCookie ? {} : { token }), ...((origin.startsWith('http:') || origin.endsWith('.up.railway.app')) && { tenantSlug: TENANT_SLUG }), newPassword }),
         })
 
-        const env = jest.replaceProperty(process, 'env', { ...process.env, NEXT_PUBLIC_BASE_DOMAIN: 'pospay.test' })
+        const env = jest.replaceProperty(process, 'env', { ...process.env, NEXT_PUBLIC_BASE_DOMAIN: origin.endsWith('.up.railway.app') ? 'localhost' : 'pospay.test' })
         const response = await staffResetPasswordPost(request).finally(() => env.restore())
         expect(response.status).toBe(expectedStatus)
 
@@ -485,6 +485,27 @@ describe('Staff password reset & forgot-password linked account guard (PGlite)',
         }
       }
     )
+
+    it('never treats a Railway host as path-scoped when the server has a real base domain', async () => {
+      const token = await signStaffResetToken(STAFF_USER_ID, STAFF_EMAIL)
+      const origin = 'https://pospay-dev.up.railway.app'
+      const request = new NextRequest(origin + '/api/auth/staff-reset-password', {
+        method: 'POST',
+        headers: {
+          origin,
+          host: new URL(origin).host,
+          'content-type': 'application/json',
+          'x-pospay-error-contract': '1',
+          cookie: '__Host-pospay_reset_token=' + token,
+        },
+        body: JSON.stringify({ newPassword: 'NewPassword123', tenantSlug: TENANT_SLUG }),
+      })
+
+      const env = jest.replaceProperty(process, 'env', { ...process.env, NEXT_PUBLIC_BASE_DOMAIN: 'pospay.test' })
+      const response = await staffResetPasswordPost(request).finally(() => env.restore())
+      expect(response.status).toBe(400)
+      expect(await response.json()).toMatchObject({ issue: { code: 'RESET_LINK_INVALID' } })
+    })
 
     it('rejects a request without a token', async () => {
       const request = new NextRequest('http://localhost/api/auth/staff-reset-password', {
@@ -520,7 +541,7 @@ describe('Staff password reset & forgot-password linked account guard (PGlite)',
         body: JSON.stringify({ newPassword: 'NewPassword123', tenantSlug }),
       })
 
-      const env = jest.replaceProperty(process, 'env', { ...process.env, NEXT_PUBLIC_BASE_DOMAIN: 'pospay.test' })
+      const env = jest.replaceProperty(process, 'env', { ...process.env, NEXT_PUBLIC_BASE_DOMAIN: origin.endsWith('.up.railway.app') ? 'localhost' : 'pospay.test' })
       const response = await staffResetPasswordPost(request).finally(() => env.restore())
       expect(response.status).toBe(400)
       expect(await response.json()).toMatchObject({ issue: { code: 'RESET_LINK_INVALID' } })
