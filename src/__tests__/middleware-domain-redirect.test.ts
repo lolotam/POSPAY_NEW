@@ -150,6 +150,19 @@ describe('password reset parameters', () => {
   })
 
   it.each([
+    ['/forgot-password?token=JWT&returnUrl=//evil.com', '/forgot-password?token=JWT'],
+    ['/dashboard?token=JWT&x=1', '/dashboard'],
+  ])('rewrites %s with only the allowed query parameters', async (path, expectedPath) => {
+    const middleware = await loadMiddleware()
+    const { edgeDb } = await import('@/lib/edge-db')
+    jest.mocked(edgeDb.getTenantBySlug).mockResolvedValueOnce({ id: 't1', slug: 'acme' })
+
+    const response = await middleware(new NextRequest(`https://acme.pospay.test${path}`))
+
+    expect(response.headers.get('x-middleware-rewrite')).toBe(`https://acme.pospay.test/c/acme${expectedPath}`)
+  })
+
+  it.each([
     'http://localhost:3000/c/acme/forgot-password?token=reset-jwt',
     'https://app.pospay.test/reset-password?token=abc',
   ])('passes through %s with the reset token', async url => {

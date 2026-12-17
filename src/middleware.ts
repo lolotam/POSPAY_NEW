@@ -33,8 +33,17 @@ const AUTH_ROUTES = ['/login', '/register', '/reset-password', '/forgot-password
  */
 const ALLOWED_DOMAIN_REDIRECT_PARAMS = ['destination', 'company'] as const
 
-// Staff reset links need the token on the tenant's forgot-password page.
 const ALLOWED_RESET_REDIRECT_PARAMS = ['token'] as const
+
+// Staff reset links need the token on the tenant's forgot-password page.
+function copyResetParams(target: string, source: URLSearchParams, destination: URLSearchParams): void {
+  if (target !== '/forgot-password') return
+
+  for (const name of ALLOWED_RESET_REDIRECT_PARAMS) {
+    const value = source.get(name)
+    if (value) destination.set(name, value)
+  }
+}
 
 /**
  * The parameters of the request that travel with the redirect to the
@@ -296,12 +305,7 @@ async function routeRequest(request: NextRequest) {
             // on the general allow-list or the target path's allow-list.
             const target = pathname.replace(`/c/${slug}`, '') || '/'
             const kept = allowedRedirectParams(searchParams)
-            if (target === '/forgot-password') {
-              for (const name of ALLOWED_RESET_REDIRECT_PARAMS) {
-                const value = searchParams.get(name)
-                if (value) kept.set(name, value)
-              }
-            }
+            copyResetParams(target, searchParams, kept)
             const query = kept.toString()
             return NextResponse.redirect(
               `${protocol}://${slug}.${BASE_DOMAIN}${target}${query ? `?${query}` : ''}`,
@@ -371,8 +375,8 @@ async function routeRequest(request: NextRequest) {
 
         // Rewrite to internal /c/[slug] path
         const newPath = `/c/${tenant.slug}${targetPath}`
-        const rewriteUrl = request.nextUrl.clone()
-        rewriteUrl.pathname = newPath
+        const rewriteUrl = new URL(newPath, request.url)
+        copyResetParams(targetPath, request.nextUrl.searchParams, rewriteUrl.searchParams)
         const response = NextResponse.rewrite(rewriteUrl)
 
         // Only set non-sensitive headers on response (tenant-id is internal, not exposed)
