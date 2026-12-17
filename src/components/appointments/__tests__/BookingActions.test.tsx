@@ -88,6 +88,45 @@ it('sends one cancellation on two rapid clicks and keeps the dialog open on a ve
   expect(calls).toHaveBeenCalledTimes(2)
 })
 
+it('keeps a status conflict visible after a refresh unmounts the dialog', async () => {
+  let finishWrite!: (response: Response) => void
+  let finishRead!: (response: Response) => void
+  const detail = { ...visit, actions: ['confirm'] }
+  global.fetch = jest.fn().mockResolvedValueOnce(reply(detail))
+    .mockReturnValueOnce(new Promise<Response>(resolve => { finishWrite = resolve }))
+    .mockReturnValueOnce(new Promise<Response>(resolve => { finishRead = resolve }))
+  const tree = (refresh: number) => <NextIntlClientProvider locale="en" messages={{ serviceAppointments: en }} timeZone="UTC">
+    <BookingActions id={visit.id} branches={branches} refresh={refresh} close={jest.fn()} changed={jest.fn()} />
+  </NextIntlClientProvider>
+  const view = render(tree(0))
+  fireEvent.click(await screen.findByRole('button', { name: en.actions.confirm }))
+  const dialog = within(await screen.findByRole('dialog'))
+  fireEvent.click(dialog.getByRole('button', { name: en.actions.confirm }))
+  view.rerender(tree(1))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  await act(async () => finishWrite(reply({ code: 'APPOINTMENT_CHANGED' }, 409)))
+  expect(screen.getByRole('alert')).toHaveTextContent(en.errors.APPOINTMENT_CHANGED)
+  await act(async () => finishRead(reply({ ...detail, version: 4 })))
+  expect(screen.getByRole('alert')).toHaveTextContent(en.errors.APPOINTMENT_CHANGED)
+})
+
+it('clears the previous status error when another action dialog opens', async () => {
+  global.fetch = jest.fn().mockResolvedValueOnce(reply({ ...visit, actions: ['confirm', 'cancel'] }))
+    .mockResolvedValueOnce(reply({ code: 'APPOINTMENT_CHANGED' }, 409))
+  render(<NextIntlClientProvider locale="en" messages={{ serviceAppointments: en }} timeZone="UTC">
+    <BookingActions id={visit.id} branches={branches} refresh={0} close={jest.fn()} changed={jest.fn()} />
+  </NextIntlClientProvider>)
+  fireEvent.click(await screen.findByRole('button', { name: en.actions.confirm }))
+  const confirm = within(await screen.findByRole('dialog'))
+  fireEvent.click(confirm.getByRole('button', { name: en.actions.confirm }))
+  expect(await confirm.findByRole('alert')).toHaveTextContent(en.errors.APPOINTMENT_CHANGED)
+  fireEvent.click(confirm.getByRole('button', { name: en.close }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: en.actions.cancel }))
+  expect(within(await screen.findByRole('dialog')).queryByRole('alert')).not.toBeInTheDocument()
+})
+
 it('sends one buffer write on two rapid Save clicks', async () => {
   let finish!: (response: Response) => void
   const waiting = new Promise<Response>(resolve => { finish = resolve })
