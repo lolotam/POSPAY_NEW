@@ -14,6 +14,7 @@ import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { loyaltyPrograms, loyaltyTiers, users, restaurantOrders, restaurantOrderItems, kitchenOrders, restaurantTables, sales, saleItems, customers, items } from '@/lib/db/schema'
+import { includedDeliveryFee } from '@/lib/sales/included-delivery-fee'
 import { nextCounterNumber } from '@/lib/db/document-number'
 import { invoiceMarksFor } from '@/lib/commissions/ownership'
 import type { TenantDb } from '@/lib/db/tenant-context'
@@ -687,9 +688,12 @@ export async function PUT(
               id: sales.id,
               invoiceNo: sales.invoiceNo,
               subtotal: sales.subtotal,
+              discountAmount: sales.discountAmount,
               taxAmount: sales.taxAmount,
+              taxBreakdown: sales.taxBreakdown,
               total: sales.total,
               restaurantOrderId: sales.restaurantOrderId,
+              restaurantLoyaltyReduction: sales.restaurantLoyaltyReduction,
               tipAmount: sales.tipAmount,
               isReturn: sales.isReturn,
               status: sales.status,
@@ -701,8 +705,9 @@ export async function PUT(
             ))
             .limit(1)
           if (!row) return null
-          const deliveryFee = row.restaurantOrderId === currentOrder.id && currentOrder.orderType === 'delivery'
-            ? currentOrder.deliveryFee ?? '0' : '0'
+          const deliveryFee = includedDeliveryFee(
+            row, row.restaurantOrderId === currentOrder.id ? currentOrder : undefined, currency,
+          )
           const orderTotal = subMoney(row.total, deliveryFee, currency)
           return { ...row, orderTotal: compareMoney(orderTotal, '0', currency) < 0 ? '0' : orderTotal }
         }

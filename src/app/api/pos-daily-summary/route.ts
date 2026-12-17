@@ -6,13 +6,14 @@ import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { resolveBranchFilter } from '@/lib/branches'
 import { posClosingEntries, posClosingReconciliation, restaurantOrders, sales } from '@/lib/db/schema'
-import { and, eq, gte, inArray, lt, lte, ne, sql } from 'drizzle-orm'
+import { and, eq, gt, gte, inArray, lt, lte, ne } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 import { scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { validateSearchParams } from '@/lib/validation/helpers'
 import { posDailySummarySchema } from '@/lib/validation/schemas/pos'
-import { addMoney, compareMoney, roundMoney, subMoney, sumMoney } from '@/lib/money'
+import { addMoney, compareMoney, subMoney, sumMoney } from '@/lib/money'
+import { includedDeliveryFee } from '@/lib/sales/included-delivery-fee'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { readBranchTimeZone } from '@/lib/branches/read-timezone'
 import { getTenantPresentationSettings } from '@/lib/utils/tenant-settings'
@@ -204,8 +205,17 @@ export async function GET(request: NextRequest) {
         currency
       )
 
-      const [delivery] = closingEntries.length ? await db.select({
-        fees: sql<string>`coalesce(sum(${restaurantOrders.deliveryFee}), 0)::text`,
+      const deliverySales = closingEntries.length ? await db.select({
+        sale: {
+          subtotal: sales.subtotal,
+          discountAmount: sales.discountAmount,
+          taxBreakdown: sales.taxBreakdown,
+          tipAmount: sales.tipAmount,
+          restaurantLoyaltyReduction: sales.restaurantLoyaltyReduction,
+          total: sales.total,
+          isReturn: sales.isReturn,
+        },
+        order: { orderType: restaurantOrders.orderType, deliveryFee: restaurantOrders.deliveryFee },
       }).from(sales).innerJoin(restaurantOrders, and(
         eq(sales.tenantId, restaurantOrders.tenantId),
         eq(sales.restaurantOrderId, restaurantOrders.id),
@@ -221,7 +231,12 @@ export async function GET(request: NextRequest) {
         eq(sales.isReturn, false),
         ne(sales.status, 'void'),
         eq(restaurantOrders.orderType, 'delivery'),
+        gt(restaurantOrders.deliveryFee, '0'),
       )) : []
+      const deliveryFees = sumMoney(
+        deliverySales.map(({ sale, order }) => includedDeliveryFee(sale, order, currency)),
+        currency,
+      )
 
       const body = {
         lateSales: await lateSales(db,session,closingEntries.map(entry=>entry.id)),
@@ -234,7 +249,7 @@ export async function GET(request: NextRequest) {
           netSales,
           totalTransactions,
           totalVariance,
-          ...(delivery && compareMoney(delivery.fees, '0', currency) > 0 && { deliveryFees: roundMoney(delivery.fees, currency) }),
+          ...(compareMoney(deliveryFees, '0', currency) > 0 && { deliveryFees }),
         },
         paymentMethodBreakdown: Object.entries(paymentMethodTotals).map(([method, totals]) => ({
           paymentMethod: method,

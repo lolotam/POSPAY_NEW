@@ -7,6 +7,7 @@ import {computeSplitReturn,type Restored} from '@/lib/sales/split-return'
 import {terminalReferenceConflict,reviewedShift,managerResolutions,recordAppliedAttempt,recoveredSettlement} from '@/lib/pos/split-terminal'
 import {priceRedemption} from '@/lib/sales/loyalty-redemption'
 import { invoiceAfterRedemption } from '@/lib/sales/invoice-total'
+import { includedDeliveryFee } from '@/lib/sales/included-delivery-fee'
 import { splitReturnFields, finishSplit, partReservationError, partReservationIssue, reserveSerialShare } from '@/lib/pos/split-issuance'
 import { verifyCheckout, nextBillVersion, lockBill, readSplit, refuse, splitSettlementResult } from '@/lib/pos/restaurant-bill'
 import { settleKitchen } from '@/lib/pos/restaurant-kitchen'
@@ -3062,7 +3063,17 @@ export async function POST(request: NextRequest) {
               const returnTotalText = computedReturn.amount.total
               if (originalSale.restaurantOrderId && 'allOriginalLinesReturned' in computedReturn &&
                   computedReturn.allOriginalLinesReturned) {
-                deliveryFeeReturnAgainst = originalSale.id
+                const [linkedOrder] = await tx.select({
+                  orderType: restaurantOrders.orderType,
+                  deliveryFee: restaurantOrders.deliveryFee,
+                }).from(restaurantOrders).where(and(
+                  eq(restaurantOrders.tenantId, session.user.tenantId),
+                  eq(restaurantOrders.id, originalSale.restaurantOrderId),
+                  eq(restaurantOrders.orderType, 'delivery'),
+                )).limit(1)
+                if (includedDeliveryFee(originalSale, linkedOrder, currency) !== '0') {
+                  deliveryFeeReturnAgainst = originalSale.id
+                }
               }
               if(returnPart && compareMoney(sumMoney([absMoney(returnTotalText,currency),
                 ...existingReturns.map(r=>absMoney(r.total,currency))],currency),originalSale.total,currency)>0){

@@ -3,11 +3,13 @@ import { NextRequest } from 'next/server'
 import { bill, drawer, f, pay, pg, request, unchanged } from '@/lib/db/test-support/kitchen-settlement'
 import { ledger } from '@/lib/db/test-support/offline-ledger'
 import { errorContractHeaders } from '@/lib/errors/contract'
+import { capturePrintContext, createPrintFormatting } from '@/lib/print/print-context'
+import { receiptDocument } from '@/lib/print/saved-receipt'
 import { GET as getShift } from '../pos-opening-entries/[id]/route'
 import { GET as getDailySummary } from '../pos-daily-summary/route'
 import { POST as splitOrder } from '../restaurant-orders/[id]/split/route'
 import { POST as postSale } from '../sales/route'
-import { PUT as voidSale } from '../sales/[id]/route'
+import { GET as getSale, PUT as voidSale } from '../sales/[id]/route'
 
 let accounts: Awaited<ReturnType<typeof ledger>>['accounts']
 const deliveryRevenue = crypto.randomUUID()
@@ -40,6 +42,18 @@ async function deliveryBill() {
     total: '3.250',
     payments: [{ method: 'cash', amount: '5.000' }],
   }
+}
+
+async function payDeliveryBill(body: Awaited<ReturnType<typeof deliveryBill>>, feeIncluded: boolean) {
+  if (feeIncluded) return pay(body)
+
+  // Settle without a fee, then give the linked order the legacy fee value.
+  const { rows: [order] } = await pg.query<{ updated_at: Date }>(`
+    update restaurant_orders set delivery_fee=0 where id=$1 returning updated_at`,
+  [body.restaurantOrderId])
+  const response = await pay({ ...body, total: body.subtotal, expectedUpdatedAt: order.updated_at.toISOString() })
+  await pg.query('update restaurant_orders set delivery_fee=0.750 where id=$1', [body.restaurantOrderId])
+  return response
 }
 
 async function expectedCash() {
@@ -107,11 +121,25 @@ it.each(['pos', 'drawer'] as const)('balances the %s delivery voucher and keeps 
   expect(await expectedCash()).toBe(cashBefore + 3.250)
 })
 
-it('excludes the delivery fee from a partial refund and reverses it when the last line quantity is returned', async () => {
+it.each([
+  ['pre-deploy', false, '1.250'],
+  ['new', true, '2.000'],
+] as const)('shows and refunds only a charged fee for a %s delivery sale', async (_shape, feeIncluded, finalRefund) => {
   const body = await deliveryBill()
-  const response = await pay(body)
+  const response = await payDeliveryBill(body, feeIncluded)
   expect(response.status).toBe(200)
   const { id } = await response.json()
+  const detail = await getSale(new NextRequest(`http://localhost/api/sales/${id}`),
+    { params: Promise.resolve({ id }) })
+  expect(detail.status).toBe(200)
+  const savedSale = await detail.json()
+  expect(savedSale.restaurantDeliveryFee).toBe(feeIncluded ? '0.750' : undefined)
+  const { html } = receiptDocument(savedSale, {
+    locale: 'en', copy: true, fallbackCurrency: 'KWD', t: key => key,
+    formatting: createPrintFormatting(capturePrintContext()),
+  }, new Map())
+  expect(html.includes('service.deliveryFee')).toBe(feeIncluded)
+
   const { rows: [line] } = await pg.query<{ id: string }>('select id from sale_items where sale_id=$1', [id])
   const returnOne = async () => {
     const returned = await pay({
@@ -142,8 +170,8 @@ it('excludes the delivery fee from a partial refund and reverses it when the las
   expect(await feeRows(partial)).toEqual([])
 
   const final = await returnOne()
-  expect(await refundRows(final)).toEqual([{ amount: '2.000', method: 'cash' }])
-  expect(await feeRows(final)).toEqual([{ debit: '0.750', credit: '0.000' }])
+  expect(await refundRows(final)).toEqual([{ amount: finalRefund, method: 'cash' }])
+  expect(await feeRows(final)).toEqual(feeIncluded ? [{ debit: '0.750', credit: '0.000' }] : [])
 })
 
 it.each(['4300', 'default income', 'missing'] as const)('resolves the delivery fee account with 4130 absent: %s', async (fallback) => {
@@ -188,8 +216,11 @@ it.each(['4300', 'default income', 'missing'] as const)('resolves the delivery f
   }
 })
 
-it('reverses the original delivery fee credit when the sale is voided', async () => {
-  const paid = await pay(await deliveryBill())
+it.each([
+  ['pre-deploy', false],
+  ['new', true],
+] as const)('reverses only the posted delivery fee when voiding a %s sale', async (_shape, feeIncluded) => {
+  const paid = await payDeliveryBill(await deliveryBill(), feeIncluded)
   expect(paid.status).toBe(200)
   const { id } = await paid.json()
   const response = await voidSale(request('sales/' + id, 'PUT', { voidReason: 'Test void' }), {
@@ -199,16 +230,19 @@ it('reverses the original delivery fee credit when the sale is voided', async ()
   expect(await response.json()).toMatchObject({ status: 'void' })
   expect((await pg.query(`select account_id, debit, credit from gl_entries
     where voucher_id=$1 and remarks='Reversal: Delivery fee revenue'`, [id])).rows)
-    .toEqual([{ account_id: deliveryRevenue, debit: '0.750', credit: '0.000' }])
+    .toEqual(feeIncluded ? [{ account_id: deliveryRevenue, debit: '0.750', credit: '0.000' }] : [])
 })
 
 it('reports the delivery fee once after a closing is cancelled and the shift closes again', async () => {
+  const legacy = await payDeliveryBill(await deliveryBill(), false)
+  expect(legacy.status).toBe(200)
+  const { id: legacyId } = await legacy.json()
   const paid = await pay(await deliveryBill())
   expect(paid.status).toBe(200)
   const { id } = await paid.json()
   const openingId = f.openings[0].id
   const date = new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 10)
-  await pg.query('update sales set created_at=$1 where id=$2', [date + ' 11:00:00', id])
+  await pg.query('update sales set created_at=$1 where id=$2', [date + ' 11:00:00', legacyId])
   await pg.query(`insert into pos_closing_entries
     (tenant_id, entry_number, opening_entry_id, pos_profile_id, user_id, branch_id, opening_time, closing_time, status)
     select opening.tenant_id, closing.entry_number, opening.id, opening.pos_profile_id, opening.user_id,
@@ -218,7 +252,13 @@ it('reports the delivery fee once after a closing is cancelled and the shift clo
       ('SECOND-CLOSE', time '12:05:00', 'submitted'::pos_closing_status)
     ) as closing(entry_number, closing_time, status) where opening.id=$1`,
   [openingId, date])
-  const daily = await getDailySummary(new NextRequest(`http://localhost/api/pos-daily-summary?date=${date}`))
-  expect(daily.status).toBe(200)
-  expect((await daily.json()).summary.deliveryFees).toBe('0.750')
+  const daily = () => getDailySummary(new NextRequest(`http://localhost/api/pos-daily-summary?date=${date}`))
+  const legacySummary = await daily()
+  expect(legacySummary.status).toBe(200)
+  expect((await legacySummary.json()).summary.deliveryFees).toBeUndefined()
+
+  await pg.query('update sales set created_at=$1 where id=$2', [date + ' 11:00:00', id])
+  const mixedSummary = await daily()
+  expect(mixedSummary.status).toBe(200)
+  expect((await mixedSummary.json()).summary.deliveryFees).toBe('0.750')
 })
