@@ -87,22 +87,28 @@ it('keeps the buffer request after a server error and clears it on a decisive ve
   expect(screen.queryByRole('button', { name: en.retryWrite })).toBeNull()
 })
 
-it('ends the pending attempt on an unfamiliar 4xx code and uses a fresh key for the next submission', async () => {
+it('restores a pending buffer write after remount and ends it on an unfamiliar coded 4xx', async () => {
   const calls = jest.fn().mockResolvedValueOnce(reply({ itemId: 'service', version: 1, bufferMinutes: 20 }))
     .mockResolvedValueOnce(reply({ error: 'Bad gateway' }, 502))
+    .mockResolvedValueOnce(reply({ itemId: 'service', version: 1, bufferMinutes: 20 }))
     .mockResolvedValueOnce(reply({ code: 'NEW_REJECTION' }, 422))
     .mockResolvedValueOnce(reply({ version: 2 }))
   global.fetch = calls
-  render(<NextIntlClientProvider locale="en" messages={{ serviceAppointments: en }} timeZone="UTC">
+  const tree = <NextIntlClientProvider locale="en" messages={{ serviceAppointments: en }} timeZone="UTC">
     <ServiceBufferEditor itemId="service" />
-  </NextIntlClientProvider>)
+  </NextIntlClientProvider>
+  const view = render(tree)
   fireEvent.click(screen.getByRole('button', { name: en.editBuffer }))
   await screen.findByLabelText(en.bufferMinutes)
   fireEvent.click(screen.getByRole('button', { name: en.save }))
+  await screen.findByText(en.errors.uncertain)
+  view.unmount()
+  render(tree)
+  fireEvent.click(screen.getByRole('button', { name: en.editBuffer }))
   fireEvent.click(await screen.findByRole('button', { name: en.retryWrite }))
   await screen.findByText(en.errors.generic)
-  expect(calls.mock.calls[2]).toEqual(calls.mock.calls[1])
+  expect(calls.mock.calls[3]).toEqual(calls.mock.calls[1])
   expect(screen.queryByRole('button', { name: en.retryWrite })).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: en.save }))
-  expect(calls.mock.calls[3][1].headers['Idempotency-Key']).not.toBe(calls.mock.calls[2][1].headers['Idempotency-Key'])
+  expect(calls.mock.calls[4][1].headers['Idempotency-Key']).not.toBe(calls.mock.calls[3][1].headers['Idempotency-Key'])
 })

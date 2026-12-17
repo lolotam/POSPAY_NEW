@@ -1,7 +1,7 @@
 import { authWithCompany } from '@/lib/auth'
 import { scopeOf } from '@/lib/branches/scope'
 import { withTenant } from '@/lib/db'
-import { bookingFailure, bookingRouteError, parseBookingWrite } from '@/lib/appointments/booking/http'
+import { bookingFailure, bookingRouteError, checkBookingDate, parseBookingWrite } from '@/lib/appointments/booking/http'
 import { changeBooking } from '@/lib/appointments/booking/change'
 import { publishBooking } from '@/lib/appointments/booking/create'
 import { bookingMoveSchema, bookingResourceIdSchema } from '@/lib/validation/schemas/service-appointments'
@@ -15,6 +15,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (!target.success || write.input.appointmentId !== target.data) return bookingFailure('INVALID_INPUT', 400)
   const id = target.data
   try {
+    const failure = await checkBookingDate(session.user.tenantId, write.input.scheduledDate)
+    if (failure) return failure
     const { response, branchIds } = await withTenant(session, tx => changeBooking(tx, session, scopeOf(session),
       id, write.key, { action: 'move', intent: write.input }))
     if (response.ok && branchIds && !response.headers.has('Idempotent-Replay')) {

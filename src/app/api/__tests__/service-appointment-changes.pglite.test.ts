@@ -59,6 +59,34 @@ it('preserves 400 for malformed dates before the tenant transaction', async () =
   expect(withTenant).not.toHaveBeenCalled()
 })
 
+it('uses Kuwait tenant today at 00:30 and shows an upper-edge booking after branch midnight', async () => {
+  login()
+  const year = new Date().getUTCFullYear()
+  const scheduledDate = `${year + 2}-12-18`
+  const nextDay = `${year + 2}-12-19`
+  const clock = jest.spyOn(Date, 'now').mockReturnValue(Date.parse(`${year}-12-17T21:30:00Z`))
+  try {
+    await pg.query("update tenants set timezone='Asia/Kuwait' where id=$1", [a.tenantId])
+    await pg.query("update branches set timezone='Asia/Kuwait' where id=$1", [a.east])
+    await seedBookingShift(pg.query.bind(pg), a, { day: scheduledDate, start: '20:00', end: '22:00' })
+    const intent = { branchId: a.east, customerId: a.customer, staffUserId: a.staff, serviceItemIds: [a.item],
+      scheduledDate, scheduledTime: '23:45' }
+    jest.mocked(withTenant).mockClear()
+    expect(await result(await preview(request('POST', { ...intent, scheduledDate: nextDay })), 422))
+      .toEqual({ code: 'BOOKING_DATE_OUT_OF_RANGE' })
+    expect(withTenant).not.toHaveBeenCalled()
+    const { id } = await result(await create(request('POST', await planned(intent), randomUUID())), 201)
+    const edge = await result(await agenda(request('GET', undefined, undefined, { branchId: a.east, day: scheduledDate })), 200)
+    expect(edge.rows).toContainEqual(expect.objectContaining({ id }))
+    const page = await result(await agenda(request('GET', undefined, undefined, { branchId: a.east, day: nextDay })), 200)
+    expect(page.rows).toContainEqual(expect.objectContaining({ id, blockedUntil: `${scheduledDate}T21:15:00.000Z` }))
+  } finally {
+    clock.mockRestore()
+    await pg.query("update tenants set timezone='UTC' where id=$1", [a.tenantId])
+    await pg.query('update branches set timezone=null where id=$1', [a.east])
+  }
+})
+
 it('replays a move before stale checks, refuses replay after source grant revocation and hides East history', async () => {
   login()
   const { id } = await book('09:00', a.west, a.otherStaff)

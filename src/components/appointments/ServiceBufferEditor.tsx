@@ -7,6 +7,7 @@ import { Input } from '@ui-sdk/react/input'
 import { Field, FieldLabel } from '@ui-sdk/react/field'
 import { button, primary } from '@/components/attendance/presentation'
 import { BookingDialog } from './BookingEditor'
+import { usePendingBookingWrite } from './pending-write'
 import { bookingApi, bookingRequest, bookingWrite, control, isDecisiveBookingError, useBookingError } from './booking-ui'
 
 type Buffer = { itemId: string; version: number; bufferMinutes: number }
@@ -18,7 +19,7 @@ function BufferForm({ itemId, close }: { itemId: string; close: () => void }) {
   const [minutes, setMinutes] = useState('')
   const [error, setError] = useState('')
   const [retry, setRetry] = useState(0)
-  const [pending, setPending] = useState<{ key: string; body: { expectedVersion: number; bufferMinutes: number } }>()
+  const { pending, remember, clear } = usePendingBookingWrite<{ expectedVersion: number; bufferMinutes: number }>('buffer', itemId)
   const path = bookingApi + '/buffers/' + encodeURIComponent(itemId)
   useEffect(() => {
     const abort = new AbortController()
@@ -31,26 +32,26 @@ function BufferForm({ itemId, close }: { itemId: string; close: () => void }) {
   const valid = /^\d+$/.test(minutes) && Number(minutes) <= 1440
   async function save() {
     if (!navigator.onLine) { setError(t('errors.offline')); return }
-    if (!current || (!pending && !valid)) return
-    const attempt = pending ?? { key: crypto.randomUUID(),
-      body: { expectedVersion: current.version, bufferMinutes: Number(minutes) } }
+    if (!pending && (!current || !valid)) return
+    const attempt = pending ?? remember({ expectedVersion: current!.version, bufferMinutes: Number(minutes) })
     try {
       await bookingRequest(path, bookingWrite('PUT', attempt.body, attempt.key))
+      clear(attempt)
       close()
     } catch (cause) {
       if (isDecisiveBookingError(cause)) {
-        setPending(undefined)
+        clear(attempt)
         if (cause.code === 'BUFFER_CHANGED') setCurrent(undefined)
-      } else setPending(attempt)
+      }
       setError(text(cause))
     }
   }
   return <div className="grid gap-3">
     <p>{t('bufferHelp')}</p>
     {error && <p role="alert">{error}</p>}
-    {current ? <>
+    {current || pending ? <>
       <Field className="grid gap-1"><FieldLabel>{t('bufferMinutes')}</FieldLabel>
-        <Input className={control} inputMode="numeric" disabled={!!pending} value={minutes}
+        <Input className={control} inputMode="numeric" disabled={!!pending} value={pending ? String(pending.body.bufferMinutes) : minutes}
           onChange={event => setMinutes(event.target.value)} />
       </Field>
       <div className="flex flex-wrap gap-2">

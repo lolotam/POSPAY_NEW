@@ -75,6 +75,15 @@ export function bookingLocalDate(instant: Date, timeZone: string) {
   return new Date(wallClock(timeZone)(seconds)).toISOString().slice(0, 10)
 }
 
+export function bookingDateWindow(now: Date, tenantZone: string) {
+  const [year, month, date] = bookingLocalDate(now, tenantZone).split('-').map(Number)
+  const edge = (years: number, extraDays = 0) => {
+    const lastDay = new Date(Date.UTC(year + years, month, 0)).getUTCDate()
+    return new Date(Date.UTC(year + years, month - 1, Math.min(date, lastDay) + extraDays)).toISOString().slice(0, 10)
+  }
+  return { first: edge(-1), last: edge(2), overnightDay: edge(2, 1) }
+}
+
 export function bookingTimes(startsAt: Date, lines: readonly { durationMinutes: number; bufferMinutes: number }[]) {
   const durationMinutes = lines.reduce((total, line) => total + line.durationMinutes, 0)
   const bufferMinutes = lines.reduce((total, line) => total + line.bufferMinutes, 0)

@@ -10,6 +10,7 @@ import { useFormatting } from '@/hooks/useFormatting'
 import { bookingApi, bookingRequest, bookingWrite, control, isDecisiveBookingError, useBookingError, type AppointmentBranch } from './booking-ui'
 import { BookingDialog, BookingEditor, type BookingLine } from './BookingEditor'
 import { invalidateServiceAppointmentNavigation } from './navigation'
+import { usePendingBookingWrite } from './pending-write'
 import type { BookingStatus } from './ServiceAppointments'
 
 type Action = 'move' | 'cancel' | 'confirm' | 'arrive' | 'complete'
@@ -17,7 +18,7 @@ type History = { version: number; status: BookingStatus; startsAt: string; block
 type Detail = { id: string; version: number; branchId: string; staffUserId: string; startsAt: string; blockedUntil: string;
   scheduledDate: string; needsResolution: boolean; actions: Action[]; lines: BookingLine[]; events: History[]; nextCursor: string | null;
   destinations?: (AppointmentBranch & { nameAr: string | null })[] }
-type Attempt = { key: string; body: { action: Exclude<Action, 'move'>; expectedVersion: number; reason?: string } }
+type StatusBody = { action: Exclude<Action, 'move'>; expectedVersion: number; reason?: string }
 
 export function BookingActions({ id, branches, refresh, close, changed }: {
   id: string; branches: AppointmentBranch[]; refresh: number; close: () => void; changed: (destination?: string) => void
@@ -26,16 +27,19 @@ export function BookingActions({ id, branches, refresh, close, changed }: {
   const locale = useLocale()
   const text = useBookingError()
   const [data, setData] = useState<{ refresh: number; detail: Detail }>()
+  const [moveDraft, setMoveDraft] = useState<{ detail: Detail; destinations: AppointmentBranch[] }>()
   const [reason, setReason] = useState('')
-  const [pending, setPending] = useState<Attempt>()
+  const { pending, remember, clear } = usePendingBookingWrite<StatusBody>('status', id)
+  const { pending: pendingMove } = usePendingBookingWrite('move', id)
   const [error, setError] = useState('')
   const [retry, setRetry] = useState(0)
   const heading = useRef<HTMLHeadingElement>(null)
   const alert = useRef<HTMLParagraphElement>(null)
   const request = useRef<AbortController>(null)
-  const detail = data?.refresh === refresh ? data.detail : undefined
+  const detail = data?.detail.id === id ? data.detail : undefined
   const destinations = detail?.destinations?.map(row => ({ ...row, name: locale === 'ar' && row.nameAr || row.name })) ?? branches
   const branch = branches.find(row => row.id === detail?.branchId) ?? destinations.find(row => row.id === detail?.branchId)
+  const canMove = !pending && (!!pendingMove || (!!branch && data?.refresh === refresh && detail?.actions.includes('move') === true))
   const format = useFormatting({ timeZone: branch?.timeZone })
   const path = bookingApi + '/' + encodeURIComponent(id)
   useEffect(() => { heading.current?.focus() }, [])
@@ -49,17 +53,18 @@ export function BookingActions({ id, branches, refresh, close, changed }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path, refresh, retry])
 
-  async function status(attempt: Attempt) {
+  async function status(body: StatusBody) {
     if (!navigator.onLine) { setError(t('errors.offline')); return }
+    const attempt = remember(body)
     setError('')
     try {
       await bookingRequest(path + '/status', bookingWrite('POST', attempt.body, attempt.key))
-      setPending(undefined)
+      clear(attempt)
       setReason('')
       invalidateServiceAppointmentNavigation()
       changed()
     } catch (cause) {
-      setPending(isDecisiveBookingError(cause) ? undefined : attempt)
+      if (isDecisiveBookingError(cause)) clear(attempt)
       setError(text(cause))
       requestAnimationFrame(() => alert.current?.focus())
     }
@@ -83,7 +88,7 @@ export function BookingActions({ id, branches, refresh, close, changed }: {
     </div>
     {error && <p ref={alert} role="alert" tabIndex={-1}>{error}</p>}
     {!detail && (error ? <Button className={button} onClick={() => setRetry(retry + 1)}>{t('retry')}</Button> : <p role="status">{t('loading')}</p>)}
-    {pending && <Button className={primary} onClick={() => status(pending)}>{t('retryWrite')}</Button>}
+    {pending && <Button className={primary} onClick={() => status(pending.body)}>{t('retryWrite')}</Button>}
     {detail && <>
       {detail.needsResolution && <div className="grid gap-1" role="status">
         <p>{t(detail.actions.includes('move') ? 'resolutionBefore' : 'resolutionAfter')}</p>
@@ -93,17 +98,20 @@ export function BookingActions({ id, branches, refresh, close, changed }: {
       <ol className="grid gap-1">{detail.lines.map(line => <li key={line.position} className="break-words">
         {line.serviceName} · {t('lineTime', { duration: String(line.durationMinutes), buffer: String(line.bufferMinutes) })}
       </li>)}</ol>
-      {!pending && <div className="flex flex-wrap gap-2">
-        {detail.actions.includes('move') && branch && <BookingDialog title={t('actions.move')}>
-          {dismiss => <BookingEditor branches={destinations} initialBranch={branch.id} initialDay={detail.scheduledDate} moving={detail}
+      <div className="flex flex-wrap gap-2">
+        <BookingDialog title={t('actions.move')} triggerVisible={canMove}
+          onOpenChange={open => setMoveDraft(open ? { detail, destinations } : undefined)}>
+          {dismiss => moveDraft && <BookingEditor branches={moveDraft.destinations} initialBranch={moveDraft.detail.branchId}
+            initialDay={moveDraft.detail.scheduledDate} moving={moveDraft.detail}
             saved={destination => { dismiss(); changed(destination) }} />}
-        </BookingDialog>}
+        </BookingDialog>
+        {!pending && data?.refresh === refresh && <>
         {detail.actions.filter(action => action !== 'move' && action !== 'cancel').map(action =>
           <BookingDialog key={action} title={t(`actions.${action}`)}>
             {dismiss => <div className="grid gap-2">
               <p>{t('confirmChange', { action: t(`actions.${action}`) })}</p>
               <Button className={primary} onClick={async () => {
-                await status({ key: crypto.randomUUID(), body: { action, expectedVersion: detail.version } })
+                await status({ action, expectedVersion: detail.version })
                 dismiss()
               }}>{t(`actions.${action}`)}</Button>
             </div>}
@@ -114,11 +122,12 @@ export function BookingActions({ id, branches, refresh, close, changed }: {
             <Textarea className={control} maxLength={1000} value={reason} onChange={event => setReason(event.target.value)} />
           </Field>
           <Button className={primary} disabled={!reason.trim() || [...reason.trim()].length > 500} onClick={async () => {
-            await status({ key: crypto.randomUUID(), body: { action: 'cancel', expectedVersion: detail.version, reason: reason.trim() } })
+            await status({ action: 'cancel', expectedVersion: detail.version, reason: reason.trim() })
             dismiss()
           }}>{t('cancelVisit')}</Button>
         </div>}</BookingDialog>}
-      </div>}
+        </>}
+      </div>
       <h3 className="font-medium">{t('history')}</h3>
       <ol className="grid gap-2">
         {detail.events.map(event => <li key={event.version} className="grid gap-1 rounded-lg bg-pp-surface-2 p-3 break-words">
@@ -128,7 +137,7 @@ export function BookingActions({ id, branches, refresh, close, changed }: {
           {event.reason && <p>{event.reason}</p>}
         </li>)}
       </ol>
-      {detail.nextCursor && <Button className={button} onClick={more}>{t('loadMore')}</Button>}
+      {data?.refresh === refresh && detail.nextCursor && <Button className={button} onClick={more}>{t('loadMore')}</Button>}
     </>}
   </section>
 }

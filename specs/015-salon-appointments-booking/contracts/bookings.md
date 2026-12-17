@@ -34,7 +34,7 @@ Create intent contains `branchId, customerId, staffUserId, serviceItemIds[], sch
 
 Preview and detail expose `startsAt, serviceEndsAt, blockedUntil, durationMinutes, bufferMinutes, timeZone, offsetMinutes`. The preview revision binds authorised input, resolved instants, effective destination branch zone, service snapshots and buffer revisions or frozen target version. Exclude occurrence identity and roster metadata. Recompute on save and independently recheck live coverage and leave after waits. An equivalent or wider qualifying replacement remains valid. A mismatch yields 409 `PREVIEW_CHANGED` and requests a fresh preview. A valid preview never overrides current eligibility or the exclusion.
 
-Agenda `day` and create, move and preview `scheduledDate` accept dates from one calendar year before the current UTC date through two calendar years after it, inclusive. Clamp leap-day boundaries to the last day of February. Return 422 `BOOKING_DATE_OUT_OF_RANGE` before opening the tenant transaction for dates outside this window.
+Create, move, preview and agenda use the tenant's business time zone (owner decision 2.7) to determine today. The inclusive window runs from one calendar year before today through two calendar years after today. Clamp leap-day boundaries to the last day of February. Agenda can also read the day immediately after the upper edge to show bookings that continue past branch-local midnight. Return 422 `BOOKING_DATE_OUT_OF_RANGE` before opening the booking transaction for dates outside the applicable window.
 
 ## Transitions and conflict response
 

@@ -1,5 +1,5 @@
-import { bookingDayBounds, bookingTimes, resolveBookingTime } from '../time'
-import { bookingAgendaQuerySchema, bookingCreatePreviewSchema, bookingMovePreviewSchema } from '@/lib/validation/schemas/service-appointments'
+import { bookingDateWindow, bookingDayBounds, bookingTimes, resolveBookingTime } from '../time'
+import { bookingCreatePreviewSchema } from '@/lib/validation/schemas/service-appointments'
 
 test('resolves both fold choices and requires a verified offset', () => {
   const wall = { scheduledDate: '2026-11-01', scheduledTime: '01:30' }
@@ -34,23 +34,20 @@ test.each([
   expect(bookingDayBounds(day, zone)).toEqual({ start: new Date(start), end: new Date(end) })
 })
 
-test('bounds agenda and write dates and caps the number of service lines', () => {
+test('caps the number of service lines', () => {
   const id = '00000000-0000-4000-8000-000000000001'
   const base = { branchId: id, staffUserId: id, scheduledTime: '09:00' }
-  const create = { ...base, customerId: id, serviceItemIds: Array(50).fill(id) }
-  const move = { ...base, appointmentId: id, expectedVersion: 1 }
-  jest.useFakeTimers({ now: new Date('2028-02-29T12:00:00Z') })
-  try {
-    for (const [day, valid] of [['2027-02-27', false], ['2027-02-28', true], ['2028-02-29', true],
-      ['2030-02-28', true], ['2030-03-01', false], ['0001-01-01', false], ['9999-12-31', false]] as const) {
-      expect(bookingAgendaQuerySchema.safeParse({ branchId: id, day }).success).toBe(valid)
-      expect(bookingCreatePreviewSchema.safeParse({ ...create, scheduledDate: day }).success).toBe(valid)
-      expect(bookingMovePreviewSchema.safeParse({ ...move, scheduledDate: day }).success).toBe(valid)
-    }
-    expect(bookingCreatePreviewSchema.safeParse({ ...create, scheduledDate: '2028-02-29', serviceItemIds: [...create.serviceItemIds, id] }).success).toBe(false)
-  } finally {
-    jest.useRealTimers()
-  }
+  const create = { ...base, customerId: id, scheduledDate: '2028-02-29', serviceItemIds: Array(50).fill(id) }
+  expect(bookingCreatePreviewSchema.safeParse(create).success).toBe(true)
+  expect(bookingCreatePreviewSchema.safeParse({ ...create, serviceItemIds: [...create.serviceItemIds, id] }).success).toBe(false)
+})
+
+test.each([
+  ['2026-12-17T21:30:00Z', 'Asia/Kuwait', '2025-12-18', '2028-12-18', '2028-12-19'],
+  ['2026-12-18T01:00:00Z', 'Etc/GMT+5', '2025-12-17', '2028-12-17', '2028-12-18'],
+  ['2028-02-28T21:30:00Z', 'Asia/Kuwait', '2027-02-28', '2030-02-28', '2030-03-01'],
+])('uses tenant-local calendar boundaries at %s in %s', (instant, zone, first, last, overnightDay) => {
+  expect(bookingDateWindow(new Date(instant), zone)).toEqual({ first, last, overnightDay })
 })
 
 test('sums elapsed duration and cleanup without changing the captured instant on a zone edit', () => {

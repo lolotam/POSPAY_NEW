@@ -7,6 +7,7 @@ import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle, Dialog
 import { button, primary } from '@/components/attendance/presentation'
 import { useFormatting } from '@/hooks/useFormatting'
 import { invalidateServiceAppointmentNavigation } from './navigation'
+import { usePendingBookingWrite } from './pending-write'
 import {
   bookingApi, bookingRequest, bookingWrite, BookingDate, BookingPicker, BookingRequestError, BookingSelect, BookingTime, isDecisiveBookingError,
   type AppointmentBranch, type BookingOption, useBookingError,
@@ -18,12 +19,13 @@ type Preview = { previewRevision: string; startsAt: string; serviceEndsAt: strin
   timeZone: string; branchTimeZone: string; offsetMinutes: number }
 const dialog = 'fixed inset-x-3 top-[5dvh] z-50 mx-auto grid max-h-[90dvh] w-auto max-w-2xl gap-4 overflow-auto rounded-xl border border-pp-border bg-pp-surface p-4 shadow-xl sm:p-6'
 
-export function BookingDialog({ title, children, triggerVisible = true }: {
-  title: string; children: (close: () => void) => React.ReactNode; triggerVisible?: boolean
+export function BookingDialog({ title, children, triggerVisible = true, onOpenChange }: {
+  title: string; children: (close: () => void) => React.ReactNode; triggerVisible?: boolean; onOpenChange?: (open: boolean) => void
 }) {
   const t = useTranslations('serviceAppointments')
   const [open, setOpen] = useState(false)
-  return <Dialog open={open} onOpenChange={setOpen}>
+  const changeOpen = (next: boolean) => { setOpen(next); onOpenChange?.(next) }
+  return <Dialog open={open} onOpenChange={changeOpen}>
     {(triggerVisible || open) && <DialogTrigger className={button}>{title}</DialogTrigger>}
     <DialogBackdrop className="fixed inset-0 z-40 bg-black/45" />
     <DialogContent className={dialog}>
@@ -31,7 +33,7 @@ export function BookingDialog({ title, children, triggerVisible = true }: {
         <DialogTitle className="text-lg font-semibold">{title}</DialogTitle>
         <DialogClose className={button}>{t('close')}</DialogClose>
       </div>
-      {open && children(() => setOpen(false))}
+      {open && children(() => changeOpen(false))}
     </DialogContent>
   </Dialog>
 }
@@ -53,7 +55,6 @@ export function BookingEditor({ branches, initialBranch, initialDay, moving, sav
   const [preview, setPreview] = useState<Preview>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [pending, setPending] = useState<{ key: string; body: { branchId: string } }>()
   const alert = useRef<HTMLParagraphElement>(null)
   const branch = branches.find(row => row.id === branchId)
   const source = branches.find(row => row.id === moving?.branchId)
@@ -69,6 +70,9 @@ export function BookingEditor({ branches, initialBranch, initialDay, moving, sav
     branchId, staffUserId: staff, scheduledDate: day, scheduledTime: time, ...(offset !== undefined && { offsetMinutes: offset }),
     ...(moving ? { appointmentId: moving.id, expectedVersion: moving.version } : { customerId: customer, serviceItemIds: lines.map(row => row.service.id) }),
   }
+  // Each agenda opens one create draft. Its first write UUID identifies the draft until resolved.
+  const { pending, remember, clear } = usePendingBookingWrite<typeof intent & { previewRevision: string }>(
+    moving ? 'move' : 'create', moving?.id ?? JSON.stringify([initialBranch, initialDay]))
 
   async function check() {
     if (!complete || busy || !navigator.onLine) { if (!navigator.onLine) fail(null); return }
@@ -85,19 +89,19 @@ export function BookingEditor({ branches, initialBranch, initialDay, moving, sav
 
   async function save() {
     if ((!pending && !preview) || busy || !navigator.onLine) { if (!navigator.onLine) fail(null); return }
-    const attempt = pending ?? { key: crypto.randomUUID(), body: { ...intent, previewRevision: preview!.previewRevision } }
+    const attempt = pending ?? remember({ ...intent, previewRevision: preview!.previewRevision })
     setBusy(true)
     setError('')
     try {
       await bookingRequest(moving ? `${bookingApi}/${moving.id}/move` : bookingApi, bookingWrite('POST', attempt.body, attempt.key))
-      setPending(undefined)
+      clear(attempt)
       invalidateServiceAppointmentNavigation()
       saved(attempt.body.branchId)
     } catch (cause) {
       if (isDecisiveBookingError(cause)) {
-        setPending(undefined)
+        clear(attempt)
         setPreview(undefined)
-      } else setPending(attempt)
+      }
       fail(cause)
     } finally { setBusy(false) }
   }

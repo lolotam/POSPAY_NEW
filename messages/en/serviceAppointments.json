@@ -93,7 +93,7 @@
     "REPLAY_FORBIDDEN": "Your current access does not allow this retry.",
     "IDEMPOTENCY_CONFLICT": "The saved request differs from this one. Reload the appointment.",
     "INVALID_INPUT": "Check the appointment fields.",
-    "BOOKING_DATE_OUT_OF_RANGE": "Choose a date between one year ago and two years from today.",
+    "BOOKING_DATE_OUT_OF_RANGE": "Choose a date within about one year in the past or two years in the future.",
     "INVALID_TOTALS": "The combined service time is invalid.",
     "INVALID_CURSOR": "Reload the list to continue."
   }

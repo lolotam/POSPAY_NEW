@@ -5,6 +5,7 @@ import { render } from '@testing-library/react'
 import serviceAppointments from '../../../../messages/en/serviceAppointments.json'
 import { reply } from '@/components/attendance/test-support'
 import { ServiceAppointments } from '../ServiceAppointments'
+import { useDataChange } from '@/hooks/useWebSocket'
 
 jest.mock('@/hooks/useWebSocket', () => ({ useDataChange: jest.fn() }))
 const mockRefresh = jest.fn()
@@ -57,23 +58,29 @@ test('drops an agenda response after changing branches', async () => {
   expect(screen.getByText('West customer')).toBeInTheDocument()
 })
 
-test('retries a move with the original key and refreshes the branch list after it succeeds', async () => {
+test('keeps the original move key through revalidation and a remount', async () => {
   const east = { id: 'east', name: 'East', timeZone: 'UTC', today: '2030-01-01' }
   const west = { ...east, id: 'west', name: 'West' }
   const visit = { id: 'visit', branchId: east.id, scheduledDate: east.today, version: 1, status: 'scheduled',
     startsAt: '2030-01-01T09:00:00Z', serviceEndsAt: '2030-01-01T09:30:00Z', blockedUntil: '2030-01-01T09:40:00Z' }
   const moves = jest.fn().mockResolvedValueOnce(reply({ error: 'Bad gateway' }, 502)).mockResolvedValueOnce(reply({ version: 2 }))
+  let finishDetail!: (response: Response) => void
+  const waiting = new Promise<Response>(resolve => { finishDetail = resolve })
+  const detail = { ...visit, lines: [], events: [], actions: ['move'], destinations: [east, west] }
+  const changedDetail = { ...detail, branchId: west.id, version: 2, actions: [], destinations: [] }
+  const details = jest.fn().mockResolvedValueOnce(reply(detail)).mockReturnValueOnce(waiting).mockResolvedValue(reply(changedDetail))
   global.fetch = jest.fn((url, init) => {
     const path = String(url)
     if (path.endsWith('/move')) return moves(path, init)
     if (path.endsWith('/preview')) return Promise.resolve(reply({ ...visit, timeZone: 'UTC', branchTimeZone: 'UTC', previewRevision: 'r1' }))
-    if (path.endsWith('/visit')) return Promise.resolve(reply({ ...visit, lines: [], events: [], actions: ['move'], destinations: [east, west] }))
+    if (path.endsWith('/visit')) return details()
     if (path.includes('/options')) return Promise.resolve(reply({ rows: [{ id: 'staff', label: 'West employee' }] }))
     return Promise.resolve(reply({ rows: [visit], nextCursor: null, canCreate: false, timeZone: 'UTC' }))
   })
-  render(<NextIntlClientProvider locale="en" timeZone="UTC" messages={{ serviceAppointments }}>
+  const tree = <NextIntlClientProvider locale="en" timeZone="UTC" messages={{ serviceAppointments }}>
     <ServiceAppointments branches={[east]} />
-  </NextIntlClientProvider>)
+  </NextIntlClientProvider>
+  const view = render(tree)
   fireEvent.click(await screen.findByRole('button', { name: serviceAppointments.details }))
   fireEvent.click(await screen.findByRole('button', { name: serviceAppointments.actions.move }))
   const dialog = within(await screen.findByRole('dialog'))
@@ -85,11 +92,64 @@ test('retries a move with the original key and refreshes the branch list after i
   fireEvent.click(dialog.getByRole('button', { name: serviceAppointments.preview }))
   await dialog.findByText(serviceAppointments.previewAdvisory)
   fireEvent.click(dialog.getByRole('button', { name: serviceAppointments.save }))
-  const retry = await dialog.findByRole('button', { name: serviceAppointments.retryWrite })
+  await dialog.findByRole('button', { name: serviceAppointments.retryWrite })
   expect(mockRefresh).not.toHaveBeenCalled()
-  fireEvent.click(retry)
+  const onChange = jest.mocked(useDataChange).mock.lastCall![1]
+  act(() => onChange({ type: 'service-appointment' } as Parameters<typeof onChange>[0]))
+  expect(details).toHaveBeenCalledTimes(2)
+  expect(dialog.getByRole('button', { name: serviceAppointments.retryWrite })).toBeInTheDocument()
+  await act(async () => finishDetail(reply(changedDetail)))
+  expect(dialog.getByRole('button', { name: serviceAppointments.retryWrite })).toBeInTheDocument()
+  view.unmount()
+  render(tree)
+  fireEvent.click(await screen.findByRole('button', { name: serviceAppointments.details }))
+  fireEvent.click(await screen.findByRole('button', { name: serviceAppointments.actions.move }))
+  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: serviceAppointments.retryWrite }))
   await waitFor(() => expect(mockRefresh).toHaveBeenCalledTimes(1))
   expect(moves.mock.calls[1]).toEqual(moves.mock.calls[0])
   expect(JSON.parse(moves.mock.calls[1][1].body)).toMatchObject({ branchId: west.id, staffUserId: 'staff' })
+})
+
+test('keeps the original create key after Reload agenda fails and the screen remounts', async () => {
+  const east = { id: 'east', name: 'East', timeZone: 'UTC', today: '2030-01-01' }
+  const agenda = jest.fn().mockResolvedValueOnce(reply({ rows: [], canCreate: true, timeZone: 'UTC' }))
+    .mockResolvedValueOnce(reply({ code: 'BOOKING_DEPENDENCY_UNAVAILABLE' }, 503))
+    .mockResolvedValue(reply({ rows: [], canCreate: true, timeZone: 'UTC' }))
+  const writes = jest.fn().mockResolvedValueOnce(reply({ error: 'Bad gateway' }, 502)).mockResolvedValueOnce(reply({ id: 'created' }))
+  global.fetch = jest.fn((url, init) => {
+    const path = String(url)
+    if (path.endsWith('/preview')) return Promise.resolve(reply({ previewRevision: 'r1', timeZone: 'UTC', branchTimeZone: 'UTC',
+      startsAt: '2030-01-01T09:00:00Z', serviceEndsAt: '2030-01-01T09:30:00Z', blockedUntil: '2030-01-01T09:40:00Z' }))
+    if (path.includes('/options')) {
+      const kind = new URL(path, 'https://example.test').searchParams.get('kind')
+      return Promise.resolve(reply({ rows: [{ id: kind, label: `${kind} option`, durationMinutes: 30, bufferMinutes: 10 }] }))
+    }
+    return init?.method === 'POST' ? writes(path, init) : agenda()
+  })
+  const tree = <NextIntlClientProvider locale="en" timeZone="UTC" messages={{ serviceAppointments }}>
+    <ServiceAppointments branches={[east]} />
+  </NextIntlClientProvider>
+  const view = render(tree)
+  fireEvent.click(await screen.findByRole('button', { name: serviceAppointments.newBooking }))
+  const dialog = within(await screen.findByRole('dialog'))
+  for (const kind of ['staff', 'customer', 'service'] as const) {
+    fireEvent.click(dialog.getByRole('combobox', { name: serviceAppointments[kind] }))
+    fireEvent.click(await screen.findByRole('option', { name: `${kind} option` }))
+  }
+  fireEvent.click(dialog.getByRole('button', { name: serviceAppointments.addService }))
+  fireEvent.change(dialog.getByLabelText(serviceAppointments.time), { target: { value: '09:00' } })
+  fireEvent.click(dialog.getByRole('button', { name: serviceAppointments.preview }))
+  await dialog.findByText(serviceAppointments.previewAdvisory)
+  fireEvent.click(dialog.getByRole('button', { name: serviceAppointments.save }))
+  fireEvent.click(await dialog.findByRole('button', { name: serviceAppointments.reloadAgenda }))
+  await screen.findByText(serviceAppointments.errors.BOOKING_DEPENDENCY_UNAVAILABLE)
+  expect(dialog.getByRole('button', { name: serviceAppointments.retryWrite })).toBeInTheDocument()
+  view.unmount()
+  render(tree)
+  fireEvent.click(await screen.findByRole('button', { name: serviceAppointments.newBooking }))
+  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: serviceAppointments.retryWrite }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  expect(writes.mock.calls[1]).toEqual(writes.mock.calls[0])
+  expect(writes.mock.calls[1][1].headers['Idempotency-Key']).toEqual(expect.any(String))
 })
 

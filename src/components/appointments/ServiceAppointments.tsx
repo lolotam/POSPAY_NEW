@@ -11,6 +11,7 @@ import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { button } from '@/components/attendance/presentation'
 import { BookingDialog, BookingEditor } from './BookingEditor'
 import { BookingActions } from './BookingActions'
+import { usePendingBookingWrite } from './pending-write'
 import { bookingApi, bookingRequest, BookingDate, BookingPicker, BookingSelect, useBookingError, type AppointmentBranch } from './booking-ui'
 
 export type BookingStatus = 'scheduled' | 'confirmed' | 'arrived' | 'completed' | 'cancelled' | 'no_show'
@@ -28,6 +29,7 @@ function Agenda({ branch, day, staff, refresh, open, branches, saved }: {
   const [error, setError] = useState('')
   const [retry, setRetry] = useState(0)
   const [readGeneration, setReadGeneration] = useState(refresh)
+  const { pending: pendingCreate } = usePendingBookingWrite('create', JSON.stringify([branch.id, day]))
   const abort = useRef<AbortController>(null)
   const query = new URLSearchParams({ branchId: branch.id, day, ...(staff && { staffUserId: staff }) }).toString()
   const active = readGeneration === refresh ? page : undefined
@@ -41,7 +43,7 @@ function Agenda({ branch, day, staff, refresh, open, branches, saved }: {
         if (!request.signal.aborted) { setReadGeneration(refresh); setPage(result); setError(''); setBusy(false) }
       })
       .catch(cause => {
-        if (!request.signal.aborted) { setReadGeneration(refresh); setPage(undefined); setError(text(cause)); setBusy(false) }
+        if (!request.signal.aborted) { setError(text(cause)); setBusy(false) }
       })
     return () => request.abort()
     // The response is keyed by filters and refresh generation.
@@ -66,13 +68,13 @@ function Agenda({ branch, day, staff, refresh, open, branches, saved }: {
   }
 
   return <section className="grid min-w-0 gap-3" aria-label={t('agenda')}>
-    {(!active && (busy || readGeneration !== refresh)) && <p role="status">{t('loading')}</p>}
-    {error && readGeneration === refresh && <p role="alert">{error}</p>}
+    {(!active && !error && (busy || readGeneration !== refresh)) && <p role="status">{t('loading')}</p>}
+    {error && <p role="alert">{error}</p>}
     {!active && error && <Button className={button} onClick={() => { setBusy(true); setError(''); setRetry(retry + 1) }}>{t('retry')}</Button>}
-    {page?.canCreate && <div><BookingDialog title={t('newBooking')} triggerVisible={active?.canCreate === true}>
+    <div><BookingDialog title={t('newBooking')} triggerVisible={!!pendingCreate || active?.canCreate === true}>
       {close => <BookingEditor branches={branches} initialBranch={branch.id} initialDay={day}
         saved={() => { close(); saved() }} refresh={saved} />}
-    </BookingDialog></div>}
+    </BookingDialog></div>
     {active && <>
       <p className="text-sm">{t('availabilityNotice')}</p>
       {!active.canCreate && <p role="status">{t('retired')}</p>}

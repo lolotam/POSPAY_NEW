@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server'
+import { getSharedPool } from '@/lib/db/pool'
+import { isValidTimeZone } from '@/lib/branches/timezone'
 import { logActivityTx } from '@/lib/utils/activity-log'
 import { AbortWrite, hashRequest, runIdempotentWrite, type IdempotentWriteOptions } from '@/lib/idempotency/server'
 import type { z } from 'zod'
@@ -7,6 +9,7 @@ import type { Identity } from '@/lib/attendance/access'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { bookingWriteScopes } from './write-scopes'
 import { bookingClosePolicy, type BookingClosePolicy } from './transaction'
+import { bookingDateWindow } from './time'
 
 export function bookingSuccess(body: unknown, status = 200) {
   return NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store' } })
@@ -16,9 +19,17 @@ export function bookingFailure(code: string, status: number) {
   return NextResponse.json({ code }, { status, headers: { 'Cache-Control': 'private, no-store' } })
 }
 
-export function bookingInputFailure(error: z.ZodError) {
-  return error.issues.length > 0 && error.issues.every(issue => issue.code === 'custom' && issue.message === BOOKING_DATE_OUT_OF_RANGE)
-    ? bookingFailure(BOOKING_DATE_OUT_OF_RANGE, 422) : bookingFailure('INVALID_INPUT', 400)
+export async function checkBookingDate(tenantId: string, date: string, agenda = false) {
+  const client = await getSharedPool().connect()
+  let timeZone: string | null | undefined
+  try {
+    const { rows: [tenant] } = await client.query<{ timezone: string | null }>('SELECT timezone FROM tenants WHERE id = $1', [tenantId])
+    if (!tenant) return bookingFailure('NOT_FOUND', 404)
+    timeZone = tenant.timezone
+  } finally { client.release() }
+  if (!timeZone || !isValidTimeZone(timeZone)) return bookingFailure('INVALID_TIME_ZONE', 400)
+  const { first, last, overnightDay } = bookingDateWindow(new Date(Date.now()), timeZone)
+  if (date < first || (date > last && !(agenda && date === overnightDay))) return bookingFailure(BOOKING_DATE_OUT_OF_RANGE, 422)
 }
 
 export function parseBookingQuery<T>(request: Request, schema: z.ZodType<T>) {
@@ -31,7 +42,7 @@ export async function parseBookingWrite<T>(request: Request, schema: z.ZodType<T
   const key = bookingIdempotencyKeySchema.safeParse(request.headers.get('Idempotency-Key'))
   const body = schema.safeParse(await request.json().catch(() => null))
   if (!key.success) return bookingFailure('INVALID_INPUT', 400)
-  if (!body.success) return bookingInputFailure(body.error)
+  if (!body.success) return bookingFailure('INVALID_INPUT', 400)
   return { key: key.data, input: body.data }
 }
 
