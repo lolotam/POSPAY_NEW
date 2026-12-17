@@ -3880,13 +3880,13 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
             setRestaurantPending(true)
             try {
               const accepted=await restaurantQueue.reapply()
-              setRequestedBill(accepted.id)
+              setRequestedBill({ id: accepted.id })
             } catch {setRestaurantError(kitchenText('saveFailed'))}
             finally {setReviewOpen(false);setRestaurantPending(false)}
           }}/>
       </>}
       <POSPaymentModal
-        splitOrderId={confirmedBill && ['dine_in', 'delivery'].includes(confirmedBill.orderType) ? confirmedBill.id : undefined}
+        splitOrderId={confirmedBill && (confirmedBill.orderType === 'dine_in' || confirmedBill.orderType === 'delivery') ? confirmedBill.id : undefined}
         confirmedRestaurantTotal={confirmedPayable}
         confirmedDeliveryFee={confirmedDeliveryFee}
         isOpen={showPayment}

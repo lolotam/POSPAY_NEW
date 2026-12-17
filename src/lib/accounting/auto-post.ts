@@ -313,7 +313,7 @@ export async function postSaleToGL(
   const deliveryFee = moneyText(data.deliveryFee ?? '0', currency)
   let deliveryFeePosting: { accountId: string; amount: string } | undefined
   if (!data.isReturn && compareMoney(deliveryFee, '0', currency) > 0) {
-    let accountId = config.deliveryRevenueAccountId
+    let accountId: string | null = config.deliveryRevenueAccountId
     if (!accountId) {
       const [account] = await tx.select({ id: chartOfAccounts.id }).from(chartOfAccounts).where(and(
         eq(chartOfAccounts.tenantId, tenantId),
@@ -322,9 +322,9 @@ export async function postSaleToGL(
         eq(chartOfAccounts.isGroup, false),
         eq(chartOfAccounts.isActive, true),
       )).orderBy(chartOfAccounts.accountNumber, chartOfAccounts.id).limit(1)
-      accountId = account?.id ?? config.defaultIncomeAccountId
+      accountId = account?.id ?? null
     }
-    deliveryFeePosting = { accountId, amount: deliveryFee }
+    deliveryFeePosting = { accountId: accountId ?? config.defaultIncomeAccountId, amount: deliveryFee }
   }
 
   const costCenterId = data.costCenterId || config.defaultCostCenterId || null
