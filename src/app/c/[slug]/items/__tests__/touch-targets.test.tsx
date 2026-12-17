@@ -14,6 +14,12 @@ import { screen } from '@testing-library/react'
 import { renderWithIntl } from '@/test-utils/intl'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
 import ItemsPage from '@/app/c/[slug]/items/page'
+import { useMyScope } from '@/hooks/useMyScope'
+
+jest.mock('@/hooks/useMyScope', () => ({ useMyScope: jest.fn(() => ({ scope: { mode: 'company' }, loading: false })) }))
+jest.mock('@/hooks/useEffectivePermissions', () => ({
+  useEffectivePermissions: () => ({ hasPermission: (permission: string) => permission === 'manageItems', loading: false, stale: false }),
+}))
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn(), back: jest.fn(), refresh: jest.fn() }),
@@ -177,5 +183,16 @@ describe('the targets of the screen of the services', () => {
     const stock = await screen.findByRole('button', { name: 'View warehouse stock for Haircut' })
     expect(hasMinHeight44(stock)).toBe(true)
     expect(hasMinWidth44(stock)).toBe(true)
+  })
+
+  it('gives the cleanup editor a 44 px target and hides it in scoped mode', async () => {
+    const { unmount } = renderItemsPage()
+    const buffer = await screen.findByRole('button', { name: 'Edit cleanup time' })
+    expect(hasMinHeight44(buffer) && hasMinWidth44(buffer)).toBe(true)
+    unmount()
+    jest.mocked(useMyScope).mockReturnValueOnce({ scope: { mode: 'scoped', branchIds: ['east'] }, loading: false })
+    renderItemsPage()
+    expect(await screen.findByRole('checkbox', { name: 'Select Haircut' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Edit cleanup time' })).toBeNull()
   })
 })

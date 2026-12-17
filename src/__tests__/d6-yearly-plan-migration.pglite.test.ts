@@ -1,14 +1,9 @@
 /** @jest-environment node */
+import { createReplayPglite } from '@/lib/db/test-support/replay-pglite'
 import fs from 'node:fs'
-import Module from 'node:module'
 import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 
-const { PGlite } = (
-  Module as unknown as {
-    _load: (request: string, parent: unknown, isMain: boolean) => typeof import('@electric-sql/pglite')
-  }
-)._load(require.resolve('@electric-sql/pglite'), null, false)
 
 const DRIZZLE_DIR = path.join(process.cwd(), 'drizzle')
 const JOURNAL_PATH = path.join(DRIZZLE_DIR, 'meta', '_journal.json')
@@ -60,7 +55,7 @@ describe('D6 yearly-plan migration (PGlite)', () => {
   let migrationTag: string
 
   beforeAll(async () => {
-    pglite = new PGlite()
+    pglite = createReplayPglite()
     const journal = JSON.parse(fs.readFileSync(JOURNAL_PATH, 'utf8')) as {
       entries: Array<{ tag: string }>
     }

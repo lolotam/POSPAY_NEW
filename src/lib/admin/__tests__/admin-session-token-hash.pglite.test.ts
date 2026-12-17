@@ -1,19 +1,14 @@
 /** @jest-environment node */
+import { createReplayPglite } from '@/lib/db/test-support/replay-pglite'
 // SC3 regression tests: admin session tokens are stored as sha256 hex hashes
 process.env.TZ = 'UTC'
 import fs from 'node:fs'
-import Module from 'node:module'
 import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { eq } from 'drizzle-orm'
 import * as schema from '@/lib/db/schema'
 
-const { PGlite } = (
-  Module as unknown as {
-    _load: (request: string, parent: unknown, isMain: boolean) => typeof import('@electric-sql/pglite')
-  }
-)._load(require.resolve('@electric-sql/pglite'), null, false)
 
 type PgQueryConfig = {
   text: string
@@ -95,7 +90,7 @@ const SUPER_ADMIN_ID = '11111111-1111-4111-8111-111111111111'
 
 describe('admin session token hashing (SC3, PGlite)', () => {
   beforeAll(async () => {
-    pglite = new PGlite()
+    pglite = createReplayPglite()
 
     const fakeClient = {
       async query(queryOrText: string | PgQueryConfig, values?: unknown[]) {

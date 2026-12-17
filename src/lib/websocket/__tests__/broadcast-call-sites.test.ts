@@ -34,6 +34,7 @@ const REPO_ROOT = path.resolve(__dirname, '../../../..')
 const SRC_ROOT = path.join(REPO_ROOT, 'src')
 
 const MANDATORY_BRANCH_ENTITY_TYPES = new Set([
+  'service-appointment',
   // 13 branch-stamped types
   'sale',
   'held-sale',

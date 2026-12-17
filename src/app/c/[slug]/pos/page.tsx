@@ -3,11 +3,13 @@
 import { isKnet } from '@/lib/accounting/knet-method'
 import { CancellationReasonModal } from '@/components/modals/CancellationReasonModal'
 import { InstructionEditor } from '@/components/restaurant/InstructionEditor'
+import { BookingDraft, type BookingPosDraft } from '@/components/pos/BookingDraft'
+import { canImportBookingDraft, prepareBookingImport } from '@/lib/pos/booking-import'
 import { RunningBillsModal } from '@/components/pos/RunningBillsModal'
 import { OrderDetailDrawer } from '@/components/restaurant/OrderDetailDrawer'
 import { Button as BillButton } from '@ui-sdk/react/button'
 import { canPayRestaurant, recoverPaid, createRestaurantQueue, type ConfirmedLine } from '@/lib/pos/restaurant-queue'
-import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
+import { Suspense, useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { displayMoney, moneyText, moneyNumber, toAmountText } from '@/lib/utils/money-values'
 import {
   isRepresentableQuantity,
@@ -1386,6 +1388,27 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
       recalledHoldWarehouseId,
       recalledHoldRevision,
     )
+  }
+
+  const bookingSale = {
+    cart, selectedCustomer, selectedVehicle, pendingVehicle, showMismatchDialog, mismatchInfo,
+    saleDiscount, showDiscountModal, loyaltyPointsToRedeem, showLoyaltyRedeem, restaurantOrderId,
+    selectedTableId, tipAmount, showPayment, paymentMethod, amountPaid, tenders, creditAmount,
+    customerCredit, giftCardLookupLoading, giftCardNumber, giftCardInfo, checkoutIntent, isReturnMode,
+    refundMethod, returnAgainstSale, refundableTenders, refundBasis, returnSale, refundSplit,
+    refundSplitEdited, returnRemainingByLine, returnRemainingByItem,
+  }
+  const bookingImportBlocked = processing || !canImportBookingDraft(bookingSale, posProfile, pendingAttempt)
+
+  function importBookingDraft(draft: BookingPosDraft) {
+    if (loading || searchingItems) return 'unavailable'
+    if (bookingImportBlocked) return 'dirty'
+    const result = prepareBookingImport({ draft, customers, catalogue: items, currencyCode,
+      enableKitchenSend: config.enableKitchenSend, itemLabel: item => formatItemLabel(item, company.businessType) })
+    if (result.kind !== 'ready') return result.kind
+    setCart(result.rows)
+    setSelectedCustomer(result.customer)
+    return 'imported'
   }
 
   function addToCart(item: Item) {
@@ -3611,6 +3634,10 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
       }
     >
       <RegisterFrame status={<>
+        <Suspense fallback={null}>
+          <BookingDraft branchId={activeBranchId} blocked={bookingImportBlocked}
+            unavailable={config.enableKitchenSend} loading={loading || searchingItems} accept={importBookingDraft} />
+        </Suspense>
         {company.businessType==="restaurant" && activeBranchId && <OfflineReview key={tenantId+userId+activeBranchId} branchId={activeBranchId} locale={locale}
           timeZone={formatting.context.timeZone} catalog={{menu:items,tables,customers,links:cart.flatMap(line=>line.modifiers??[])}}/>}
         {company.businessType==="restaurant" && userId && <OfflinePreparation slug={company.tenantSlug} key={tenantId+userId+(activeShift?.id ?? "")}

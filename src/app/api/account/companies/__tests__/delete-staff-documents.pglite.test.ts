@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { createReplayPglite } from '@/lib/db/test-support/replay-pglite'
 
 /**
  * Station 4.13, T066: the deletion of a company from the account area, with a
@@ -24,19 +25,14 @@
  */
 
 import fs from 'node:fs'
-import Module from 'node:module'
 import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { NextRequest } from 'next/server'
 import bcrypt from 'bcryptjs'
 import * as schema from '@/lib/db/schema'
+import { reserveFixture, seedBookingCompany, seedBookingEvidence } from '@/lib/appointments/booking/test-support/fixtures'
 
-const { PGlite } = (
-  Module as unknown as {
-    _load: (request: string, parent: unknown, isMain: boolean) => typeof import('@electric-sql/pglite')
-  }
-)._load(require.resolve('@electric-sql/pglite'), null, false)
 
 type PgQueryConfig = { text: string; values?: unknown[]; rowMode: 'array' }
 
@@ -171,7 +167,7 @@ import { DELETE as deleteCompany } from '@/app/api/account/companies/route'
 beforeAll(async () => {
   process.env.DATABASE_URL_ADMIN = 'postgres://postgres:postgres@localhost:5432/pospay'
 
-  pglite = new PGlite()
+  pglite = createReplayPglite()
 
   const fakeClient = {
     async query(queryOrText: string | PgQueryConfig, values?: unknown[]) {
@@ -299,6 +295,11 @@ beforeAll(async () => {
              'staff.documents.expiryReminder', jsonb_build_object('thresholdDays', '30'))`,
   )
   await pglite.exec('RESET app.tenant_id')
+  for (const tenantId of [TENANT_A, TENANT_B]) {
+    const query = pglite.query.bind(pglite)
+    const company = await seedBookingCompany(query, tenantId)
+    await seedBookingEvidence(query, company, await reserveFixture(query, company))
+  }
 }, 300_000)
 
 afterAll(async () => {
@@ -352,6 +353,10 @@ describe('the deletion of a company that has a staff file (T066)', () => {
       ),
     ).toBe(1)
     expect(await countOf('public.tenants', 'id = $1', [TENANT_B])).toBe(1)
+    for (const table of ['service_appointments', 'service_appointment_lines', 'service_appointment_events', 'service_booking_buffers']) {
+      expect(await countOf(table, 'tenant_id = $1', [TENANT_A])).toBe(0)
+      expect(await countOf(table, 'tenant_id = $1', [TENANT_B])).toBe(1)
+    }
   })
 
   it('keeps the account of the owner and removes the objects of the company', async () => {

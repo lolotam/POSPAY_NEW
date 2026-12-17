@@ -8,6 +8,9 @@ import { toast } from '@/components/ui/toast'
 import { addMoney, mulMoney, subMoney, sumMoney } from '@/lib/money'
 import { displayMoney } from '@/lib/utils/money-values'
 import POSPage from '../page'
+import { beginIntent, clearIntent, persistAttempt } from '@/lib/pos/checkout-intent'
+import bookingEn from '../../../../../../messages/en/serviceAppointments.json'
+import bookingAr from '../../../../../../messages/ar/serviceAppointments.json'
 import { createTranslator } from 'next-intl'
 import arPosCheckout from '../../../../../../messages/ar/posCheckout.json'
 import enPosCheckout from '../../../../../../messages/en/posCheckout.json'
@@ -451,6 +454,69 @@ describe('POS receipt i18n', () => {
       return ok([])
     })
   }
+
+  describe('appointment draft handoff', () => {
+    const scope = { tenantId: 'tenant-1', userId: 'user-1', kind: 'sale' as const }
+    const navigation = jest.requireMock<typeof import('next/navigation')>('next/navigation')
+
+    beforeEach(() => {
+      jest.clearAllMocks()
+      clearIntent(scope)
+      jest.spyOn(navigation, 'useSearchParams').mockImplementation(() =>
+        new URLSearchParams(window.location.search) as ReturnType<typeof navigation.useSearchParams>,
+      )
+      window.history.replaceState(null, '', '/pos?appointment=visit&version=1')
+      mockApi({ ...makeShift(), branchId: 'branch-1' })
+      const base = fetchMock.getMockImplementation()!
+      fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        const ok = (data: unknown) => ({ ok: true, status: 200, json: async () => data })
+        if (url.includes('/pos-draft')) return ok({
+          customerId: 'customer', lines: [{ itemId: 'service', performers: [] }],
+        })
+        if (url.startsWith('/api/customers')) return ok([{ id: 'customer', name: 'Appointment Customer' }])
+        if (url.startsWith('/api/items')) return ok({ data: [
+          { id: 'service', kind: 'service', name: 'Service', sellingPrice: '4.125' },
+        ], pagination: { total: 1 } })
+        return base(input, init)
+      })
+    })
+
+    afterEach(() => {
+      jest.restoreAllMocks()
+      clearIntent(scope)
+      window.history.replaceState(null, '', '/')
+    })
+
+    it.each([
+      { state: 'fresh', locale: 'en' },
+      { state: 'dirty', locale: 'en' },
+      { state: 'pending', locale: 'en' },
+      { state: 'dirty', locale: 'ar' },
+    ] as const)('handles a $state register in $locale', async ({ state, locale }) => {
+      if (state === 'pending') {
+        expect(persistAttempt(beginIntent(scope), { endpoint: '/api/sales', body: { items: [] } })).toBe(true)
+      }
+      const user = userEvent.setup({ delay: null })
+      renderWithIntl(<CompanyContextProvider value={KWD_COMPANY}><POSPage /></CompanyContextProvider>, { locale })
+      const messages = locale === 'ar' ? bookingAr : bookingEn
+      const add = await screen.findByRole('button', { name: 'add-item' })
+      if (state === 'dirty') await user.click(add)
+      const convert = await screen.findByRole('button', { name: messages.convertToPos })
+      if (state === 'fresh') {
+        await waitFor(() => expect(convert).toBeEnabled())
+        await user.click(convert)
+        await waitFor(() => expect(screen.getByTestId('cart-total')).toHaveTextContent('4.125'))
+        expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/pos-draft'))).toBe(true)
+      } else {
+        const message = locale === 'ar' ? 'أكمل البيع الحالي أو امسحه أولاً.' : 'Finish or clear the current sale first.'
+        expect(await screen.findByText(message)).toBeVisible()
+        expect(convert).toBeDisabled()
+        await user.click(convert)
+        expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/pos-draft'))).toBe(false)
+      }
+    })
+  })
 
   async function completeSale(
     locale: 'en' | 'ar',

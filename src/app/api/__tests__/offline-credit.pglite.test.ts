@@ -111,6 +111,22 @@ it.each(['device','customer','grant'])('releases only remaining credit on %s rem
       }
       expect((await removeCustomer(request,{params:Promise.resolve({id:customerId})})).status).toBe(400)
       await pg.query('update vehicles set customer_id=null where tenant_id=$1 and customer_id=$2',[tenant,customerId])
+      for(const status of ['scheduled','confirmed','arrived','completed','cancelled','no_show']) {
+        const appointment=crypto.randomUUID()
+        await pg.query(`insert into service_appointments (id,tenant_id,branch_id,staff_user_id,customer_id,created_by,
+          status,scheduled_date,scheduled_time,time_zone,offset_minutes,starts_at,blocked_until,duration_minutes,buffer_minutes)
+          values($1,$2,$3,$4,$5,$4,$6,'2026-12-20','09:00','UTC',0,'2026-12-20T09:00Z','2026-12-20T09:30Z',30,0)`,
+        [appointment,tenant,f.a1.branchId,cashier,customerId,status])
+        const params={params:Promise.resolve({id:customerId})}
+        const plain=await removeCustomer(request,params)
+        expect(plain.status).toBe(400)
+        expect(await plain.json()).toMatchObject({dependencies:['1 service appointment(s)']})
+        const typed=await removeCustomer(new NextRequest(request.url,{method:'DELETE',headers:{host:'kitchen-a.test','X-PosPay-Error-Contract':'1'}}),params)
+        expect(typed.status).toBe(400)
+        expect(await typed.json()).toMatchObject({issue:{code:'CUSTOMER_HAS_DEPENDENCIES',params:{dependencies:[{kind:'appointment',count:1}]}}})
+        expect(await read()).toEqual([expect.objectContaining({state:'active',open:'3.875'})])
+        await pg.query('delete from service_appointments where tenant_id=$1 and id=$2',[tenant,appointment])
+      }
       const res=await removeCustomer(request,{params:Promise.resolve({id:customerId})})
       expect(res.status).toBe(200)
       expect(await res.json()).toMatchObject({success:true,archived:true})

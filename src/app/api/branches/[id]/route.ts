@@ -81,6 +81,11 @@ export async function PATCH(
         // The lock is taken before anything mutable is read.
         await lockHierarchy(db, tenantId)
 
+        // Booking locks branch rows in ID order. The default switch also writes the old default.
+        const target = eq(branches.id, id)
+        await db.select({ id: branches.id }).from(branches)
+          .where(and(eq(branches.tenantId, tenantId), makeDefault ? or(target, eq(branches.isDefault, true)) : target))
+          .orderBy(branches.id).for('update')
         const existing = await getBranch(db, tenantId, id)
         if (!existing) return { kind: 'notFound' as const }
 

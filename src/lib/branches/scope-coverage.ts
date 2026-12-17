@@ -32,6 +32,7 @@
  * the second one is keyed by the branch of the write it replays.
  */
 export const BRANCH_STAMPED_TABLES: readonly string[] = [
+  'serviceAppointments', 'serviceAppointmentEvents',
   'appointments',
   'leaveRequests', 'leaveDates', 'leaveEvents', 'overtimeDecisions',
   'attendanceAreas',
@@ -111,6 +112,8 @@ export const RLS_BRANCH_TABLES: readonly string[] = [
  * `RLS_BRANCH_TABLES` they equal `BRANCH_STAMPED_TABLES`.
  */
 export const NON_RLS_BRANCH_TABLES: Readonly<Record<string, string>> = {
+  serviceAppointments: 'Application branch filtering preserves tenant-wide conflict checks for an authorised performer.',
+  serviceAppointmentEvents: 'Filter by recorded branch and current target scope, with internal evidence reads for move replay.',
   leaveRequests: 'leaveAccess verifies the subject and current decision branch separately from the submitted branch.',
   leaveDates: 'Claims inherit the request branch. Conflict checks span branches without disclosing schedules.',
   leaveEvents: 'Historical events preserve the submitted branch and employee.',
@@ -273,6 +276,7 @@ export const SCOPED_MODE_AVAILABLE = true
  * needs a disposition in `HANDLER_DISPOSITIONS`.
  */
 export const BRANCH_CHILD_TABLES: readonly string[] = [
+  'serviceAppointmentLines',
   'leaveDecisionNotices',
   // Through a warehouse.
   'userWarehouses',
@@ -340,6 +344,8 @@ export const BRANCH_CHILD_TABLES: readonly string[] = [
  * itself names no `branchFilter`.
  */
 export const SCOPE_AWARE_LIBRARIES: readonly string[] = [
+  '@/lib/appointments/booking/read',
+  '@/lib/appointments/booking/create',
   '@/lib/leave/access',
   '@/lib/leave/decisions',
   '@/lib/leave/overtime',
@@ -428,6 +434,17 @@ export interface HandlerDisposition {
  * a marker of the kind its disposition requires.
  */
 export const HANDLER_DISPOSITIONS: Readonly<Record<string, HandlerDisposition>> = {
+  'src/app/api/my/service-appointments/navigation/route.ts#GET': { d: 'F' },
+  'src/app/api/service-appointments/route.ts#GET': { d: 'F' },
+  'src/app/api/service-appointments/route.ts#POST': { d: 'B' },
+  'src/app/api/service-appointments/[id]/route.ts#GET': { d: 'F' },
+  'src/app/api/service-appointments/[id]/pos-draft/route.ts#GET': { d: 'F' },
+  'src/app/api/service-appointments/[id]/move/route.ts#POST': { d: 'B' },
+  'src/app/api/service-appointments/[id]/status/route.ts#POST': { d: 'B' },
+  'src/app/api/service-appointments/buffers/[itemId]/route.ts#GET': { d: 'C' },
+  'src/app/api/service-appointments/buffers/[itemId]/route.ts#PUT': { d: 'C' },
+  'src/app/api/service-appointments/options/route.ts#GET': { d: 'F' },
+  'src/app/api/service-appointments/preview/route.ts#POST': { d: 'F' },
   'src/app/api/attendance/area/route.ts#GET': { d: 'F' },
   'src/app/api/attendance/past-corrections/route.ts#GET': { d: 'F' },
   'src/app/api/attendance/past-corrections/route.ts#POST': { d: 'B' },

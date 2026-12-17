@@ -35,13 +35,18 @@ const AUTH_ROUTES = ['/login', '/register', '/reset-password', '/forgot-password
  */
 const ALLOWED_DOMAIN_REDIRECT_PARAMS = ['destination', 'company'] as const
 
-const ALLOWED_RESET_PARAMS = ['token'] as const
+const TENANT_PATH_PARAMS: Partial<Record<string, { params: readonly string[]; onRedirect?: boolean }>> = {
+  '/forgot-password': { params: ['token'], onRedirect: true },
+  '/pos': { params: ['appointment', 'version'] },
+  '/service-appointments': { params: ['appointment', 'version'] },
+}
 
-// Staff reset links need the token on the tenant's forgot-password page.
-function copyResetParams(target: string, source: URLSearchParams, destination: URLSearchParams): void {
-  if (target !== '/forgot-password') return
-
-  for (const name of ALLOWED_RESET_PARAMS) {
+function copyTenantPathParams(
+  target: string, source: URLSearchParams, destination: URLSearchParams, mode: 'redirect' | 'rewrite',
+): void {
+  const rule = TENANT_PATH_PARAMS[target]
+  if (!rule || (mode === 'redirect' && !rule.onRedirect)) return
+  for (const name of rule.params) {
     const value = source.get(name)
     if (value) destination.set(name, value)
   }
@@ -312,7 +317,7 @@ async function routeRequest(request: NextRequest) {
             const target = pathname.replace(`/c/${slug}`, '') || '/'
             const kept = allowedRedirectParams(searchParams)
             // A reserved name is an infrastructure host, never a company: no token goes there.
-            if (!isReservedSlug(slug)) copyResetParams(target, searchParams, kept)
+            if (!isReservedSlug(slug)) copyTenantPathParams(target, searchParams, kept, 'redirect')
             const query = kept.toString()
             return NextResponse.redirect(
               `${protocol}://${slug}.${BASE_DOMAIN}${target}${query ? `?${query}` : ''}`,
@@ -383,7 +388,7 @@ async function routeRequest(request: NextRequest) {
         // Rewrite to internal /c/[slug] path
         const newPath = `/c/${tenant.slug}${targetPath}`
         const rewriteUrl = new URL(newPath, request.url)
-        copyResetParams(targetPath, request.nextUrl.searchParams, rewriteUrl.searchParams)
+        copyTenantPathParams(targetPath, request.nextUrl.searchParams, rewriteUrl.searchParams, 'rewrite')
         const response = NextResponse.rewrite(rewriteUrl)
 
         // Only set non-sensitive headers on response (tenant-id is internal, not exposed)

@@ -59,8 +59,10 @@ import {
 } from '@/lib/navigation/module-sidebar'
 import { useModuleAccess } from '@/hooks/useModuleAccess'
 import { useMyScope } from '@/hooks/useMyScope'
+import { canRequestServiceAppointmentNavigation, ServiceAppointmentNavigationEvents, useServiceAppointmentNavigation } from '@/components/appointments/navigation'
 import { useAttendanceNavigation } from '@/components/attendance/navigation'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
+import { useEffectivePermissions } from '@/hooks/useEffectivePermissions'
 import { useTheme } from '@/components/providers/ThemeProvider'
 import { useChatStore } from '@/lib/stores/chat-store'
 import { useBreakpoint } from '@/hooks/useResponsive'
@@ -128,6 +130,8 @@ export function TenantShell({
   const search = searchParams.toString()
   const { data: session } = useSession()
   const company = useCompanyOptional()
+  const { permissions, hasPermission, stale } = useEffectivePermissions()
+  const hasEffectivePermission = permissions ? hasPermission : undefined
   const { theme, setTheme } = useTheme()
   const chatStore = useChatStore()
   const tNav = useTranslations('nav')
@@ -204,15 +208,18 @@ export function TenantShell({
   }
 
   const currentModule = getModuleFromPathname(pathname, businessType)
+  const sellingEnabled = isModuleEnabled('selling', userRole)
+  const hasBookingPermission = Boolean(permissions && !stale && hasPermission('manageServiceAppointments'))
+  const canOpenServiceAppointments = useServiceAppointmentNavigation(company, resolvedScope, sellingEnabled, hasBookingPermission)
   const attendance = useAttendanceNavigation(company, !!resolvedScope && currentModule === 'hr')
-  const scope = resolvedScope && { ...resolvedScope, attendance: attendance ?? undefined }
+  const scope = resolvedScope && { ...resolvedScope, attendance: attendance ?? undefined, canOpenServiceAppointments }
 
   // The visible modules, in the order the rail and the drawer show them. A tab
   // whose landing screen is company-only leads to its first allowed item, and
   // is dropped when it has none (station 1.9c, part C, R-C3).
   const visibleTabs = MODULE_TABS.map((tab): (ModuleTab & { label: string }) | null => {
-    if (!isModuleTabVisible(tab, businessType, userRole, isModuleEnabled, scope)) return null
-    const href = getModuleTabHref(tab, businessType, userRole, isModuleEnabled, scope)
+    if (!isModuleTabVisible(tab, businessType, userRole, isModuleEnabled, scope, hasEffectivePermission)) return null
+    const href = getModuleTabHref(tab, businessType, userRole, isModuleEnabled, scope, hasEffectivePermission)
     if (href === null) return null
     return { ...tab, href, label: navLabel(moduleTabLabelOverrides[tab.key] ?? tab.label) }
   }).filter((tab): tab is ModuleTab & { label: string } => tab !== null)
@@ -224,7 +231,7 @@ export function TenantShell({
 
   const rawSections =
     showsModuleSidebar && currentModule
-      ? getModuleSidebar(currentModule, businessType, userRole, isModuleEnabled, scope)
+      ? getModuleSidebar(currentModule, businessType, userRole, isModuleEnabled, scope, hasEffectivePermission)
       : []
 
   const navSections: NavSection[] = rawSections.map((section) => ({
@@ -1076,6 +1083,7 @@ export function TenantShell({
 
   return (
     <>
+      {canRequestServiceAppointmentNavigation(company, resolvedScope, sellingEnabled, hasBookingPermission) && <ServiceAppointmentNavigationEvents />}
       <Drawer
         open={openPanels.drawer}
         onOpenChange={handlePanelOpenChange('drawer')}

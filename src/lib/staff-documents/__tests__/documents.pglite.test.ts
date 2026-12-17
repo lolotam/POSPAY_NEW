@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { createReplayPglite } from '@/lib/db/test-support/replay-pglite'
 
 /**
  * Station 4.13, T019: the persistence of the staff file.
@@ -18,7 +19,6 @@
  */
 
 import fs from 'node:fs'
-import Module from 'node:module'
 import path from 'node:path'
 jest.mock('@/lib/auth', () => ({
   auth: jest.fn(),
@@ -33,11 +33,6 @@ import * as schema from '@/lib/db/schema'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 
-const { PGlite } = (
-  Module as unknown as {
-    _load: (request: string, parent: unknown, isMain: boolean) => typeof import('@electric-sql/pglite')
-  }
-)._load(require.resolve('@electric-sql/pglite'), null, false)
 
 const TENANT_A = '11111111-1111-4111-8111-111111114613'
 const TENANT_B = '22222222-2222-4222-8222-222222224613'
@@ -110,7 +105,7 @@ const NOW = new Date('2026-12-13T08:00:00.000Z')
 
 describe('the persistence of the staff file (station 4.13)', () => {
   beforeAll(async () => {
-    pglite = new PGlite()
+    pglite = createReplayPglite()
 
     const drizzleDir = path.join(process.cwd(), 'drizzle')
     const journal = JSON.parse(

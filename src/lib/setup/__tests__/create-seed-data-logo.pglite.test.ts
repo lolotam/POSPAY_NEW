@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { createReplayPglite } from '@/lib/db/test-support/replay-pglite'
 
 /**
  * The logo of the setup wizard comes from the request body, so it is proven
@@ -8,7 +9,6 @@
  */
 
 import fs from 'node:fs'
-import Module from 'node:module'
 import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/node-postgres'
@@ -16,11 +16,6 @@ import { eq } from 'drizzle-orm'
 import * as schema from '@/lib/db/schema'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 
-const { PGlite } = (
-  Module as unknown as {
-    _load: (request: string, parent: unknown, isMain: boolean) => typeof import('@electric-sql/pglite')
-  }
-)._load(require.resolve('@electric-sql/pglite'), null, false)
 
 type PgQueryConfig = { text: string; values?: unknown[]; rowMode?: 'array' }
 
@@ -84,7 +79,7 @@ async function logoOf(tenantId: string) {
 
 describe('the logo of the setup seed (PGlite)', () => {
   beforeAll(async () => {
-    pglite = new PGlite()
+    pglite = createReplayPglite()
 
     const fakeClient = {
       async query(queryOrText: string | PgQueryConfig, values?: unknown[]) {

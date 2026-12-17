@@ -115,6 +115,7 @@ const ROUTE_MODULE_MAP: [string, string][] = [
   ['/sales-orders', 'selling'],
   ['/sales', 'selling'],
   ['/customers', 'selling'],
+  ['/service-appointments', 'selling'],
   ['/layaways', 'selling'],
 
   // Barcode & Labels
@@ -386,6 +387,7 @@ const MODULE_SIDEBARS: Record<string, SidebarSection[]> = {
       title: 'Masters',
       items: [
         { href: '/customers', label: 'Customers', icon: 'Users' },
+        { href: '/service-appointments', label: 'Service Appointments', icon: 'Calendar', permission: 'manageServiceAppointments' },
         { href: '/settings/pos-profiles', label: 'POS Profiles', icon: 'Monitor', permission: 'manageSettings' },
         { href: '/settings/loyalty', label: 'Loyalty Program', icon: 'Star', permission: 'manageSettings' },
       ],
@@ -910,7 +912,7 @@ export type AttendanceNavigation = { personal: boolean; display: boolean; correc
  * unknown, and a caller that does not pass a scope offers nothing company-only
  * either.
  */
-export type NavScope = { mode: 'company' | 'scoped'; attendance?: AttendanceNavigation } | null | undefined
+export type NavScope = { mode: 'company' | 'scoped'; attendance?: AttendanceNavigation; canOpenServiceAppointments?: boolean } | null | undefined
 
 /**
  * The effective permission of the company, read by the shell.
@@ -1098,6 +1100,8 @@ export function getModuleSidebar(
         .filter((item) => {
           // These flags already include current identity, active branches and
           // independent server permission decisions, including custom roles.
+          if (item.href === '/service-appointments') return !disabled && scope?.canOpenServiceAppointments === true
+            && (effective?.('manageServiceAppointments') ?? true)
           if (item.attendance) {
             const flags = typeof item.attendance === 'string' ? [item.attendance] : item.attendance
             return flags.some(flag => scope?.attendance?.[flag] === true)

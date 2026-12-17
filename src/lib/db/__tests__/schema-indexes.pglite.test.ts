@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { createReplayPglite } from '@/lib/db/test-support/replay-pglite'
 
 /**
  * Every non-primary-key index and unique constraint created by migrations 0000-0132
@@ -14,21 +15,12 @@
  */
 
 import fs from 'node:fs'
-import Module from 'node:module'
 import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { is, isTable, SQL } from 'drizzle-orm'
 import { getTableConfig, PgDialect, type PgTable } from 'drizzle-orm/pg-core'
 import * as schema from '@/lib/db/schema'
 
-// Load PGlite via Node's native Module._load outside Jest's VM sandbox,
-// because PGlite's CJS bundle uses dynamic import() which Jest's VM rejects
-// without --experimental-vm-modules.
-const { PGlite } = (
-  Module as unknown as {
-    _load: (request: string, parent: unknown, isMain: boolean) => typeof import('@electric-sql/pglite')
-  }
-)._load(require.resolve('@electric-sql/pglite'), null, false)
 
 type ObjectKind = 'unique_constraint' | 'unique_index' | 'index'
 type SortOrder = 'asc' | 'desc'
@@ -253,11 +245,13 @@ function formatDiffSummary(
   return `${table}.${name} (${field}): schema=${JSON.stringify(expectedSchema)} vs db=${JSON.stringify(actualDb)}${suffix}`
 }
 
+import { expectedExclusionInventory, readExclusionInventory } from '../test-support/service-appointment-exclusions'
+
 let pglite: PGliteType
 
 describe('schema.ts index & unique constraint parity (PGlite catalog)', () => {
   beforeAll(async () => {
-    pglite = new PGlite()
+    pglite = createReplayPglite()
 
     const drizzleDir = path.join(process.cwd(), 'drizzle')
     const journalPath = path.join(drizzleDir, 'meta', '_journal.json')
@@ -284,6 +278,10 @@ describe('schema.ts index & unique constraint parity (PGlite catalog)', () => {
     if (pglite) {
       await pglite.close()
     }
+  })
+
+  it('matches the complete public exclusion and implicit GiST index inventory', async () => {
+    expect(await readExclusionInventory(pglite)).toEqual(expectedExclusionInventory)
   })
 
   function collectSchemaDefinitionsByTable(): Map<string, Map<string, NormalizedDefinition>> {
@@ -371,7 +369,7 @@ describe('schema.ts index & unique constraint parity (PGlite catalog)', () => {
     return byTable
   }
 
-  it('declares every non-primary-key index and unique constraint with matching definition', async () => {
+  async function compareOrdinaryIndexes() {
     const schemaByTable = collectSchemaDefinitionsByTable()
 
     const idxRes = await pglite.query<DbCatalogRow>(`
@@ -412,6 +410,7 @@ describe('schema.ts index & unique constraint parity (PGlite catalog)', () => {
       WHERE n.nspname = 'public'
         AND t.relkind = 'r'
         AND NOT ix.indisprimary
+        AND NOT ix.indisexclusion
       ORDER BY t.relname, i.relname
     `)
 
@@ -546,8 +545,27 @@ describe('schema.ts index & unique constraint parity (PGlite catalog)', () => {
       }
     }
 
-    expect(missingInSchema).toEqual([])
-    expect(definitionMismatches).toEqual([])
-    expect(extraInSchema).toEqual([])
+    return { missingInSchema, definitionMismatches, extraInSchema }
+  }
+
+  it('declares every non-primary-key ordinary index and unique constraint with matching definition', async () => {
+    expect(await compareOrdinaryIndexes()).toEqual({
+      missingInSchema: [], definitionMismatches: [], extraInSchema: [],
+    })
+  })
+
+  it('detects a new undeclared ordinary index without changing exclusion parity', async () => {
+    await pglite.exec('BEGIN')
+    try {
+      await pglite.exec('CREATE INDEX unexpected_service_appointment_idx ON service_appointments (tenant_id)')
+      const comparison = await compareOrdinaryIndexes()
+      expect(comparison.missingInSchema).toEqual([
+        { table: 'service_appointments', name: 'unexpected_service_appointment_idx', kind: 'index' },
+      ])
+      expect(await readExclusionInventory(pglite)).toEqual(expectedExclusionInventory)
+    } finally {
+      await pglite.exec('ROLLBACK')
+    }
+    expect((await compareOrdinaryIndexes()).missingInSchema).toEqual([])
   })
 })

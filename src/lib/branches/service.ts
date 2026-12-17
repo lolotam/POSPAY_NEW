@@ -17,6 +17,7 @@ import {
   branches,
   posOpeningEntries,
   posProfiles,
+  serviceAppointments,
   tenants,
   warehouses,
 } from '@/lib/db/schema'
@@ -388,6 +389,11 @@ export async function assertCanDeactivateBranch(
       'This branch has an open shift. Close it before deactivating the branch.'
     )
   }
+  const [booking] = await tx.select({ id: serviceAppointments.id }).from(serviceAppointments).where(and(
+    eq(serviceAppointments.tenantId, tenantId), eq(serviceAppointments.branchId, branch.id),
+    sql`${serviceAppointments.status} not in ('cancelled', 'no_show') and ${serviceAppointments.blockedUntil} > clock_timestamp()`,
+  )).limit(1)
+  if (booking) throw new HierarchyConflictError('BRANCH_HAS_LIVE_BOOKINGS', 'This branch still has live service bookings.')
 }
 
 /** A branch that is written to has to be active. */

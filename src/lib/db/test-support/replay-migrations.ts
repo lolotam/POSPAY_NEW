@@ -1,15 +1,8 @@
+import { createReplayPglite } from './replay-pglite'
 import fs from 'node:fs'
-import Module from 'node:module'
 import path from 'node:path'
 import type { PGlite as PGliteType, PGliteOptions } from '@electric-sql/pglite'
 
-// PGlite's CJS bundle uses dynamic import(), which Jest's VM rejects without
-// --experimental-vm-modules, so it is loaded through Node's own loader.
-const { PGlite } = (
-  Module as unknown as {
-    _load: (request: string, parent: unknown, isMain: boolean) => typeof import('@electric-sql/pglite')
-  }
-)._load(require.resolve('@electric-sql/pglite'), null, false)
 
 /**
  * A fresh in-process database with every journaled migration applied, as the
@@ -24,7 +17,7 @@ export async function createMigratedPglite(
 ): Promise<PGliteType> {
   const tags = journalTags()
   const end = options.until === undefined ? tags.length : cutoff(tags, options.until)
-  const pglite = new PGlite({ parsers: options.parsers })
+  const pglite = createReplayPglite({ parsers: options.parsers })
   try {
     for (const tag of tags.slice(0, end)) await applyJournaledMigration(pglite, tag)
     return pglite

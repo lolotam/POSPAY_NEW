@@ -27,6 +27,7 @@ import type enNotificationSettings from '../../messages/en/notificationSettings.
 import type enCommunications from '../../messages/en/communications.json'
 import type enErrors from '../../messages/en/errors.json'
 import type enAuditChecks from '../../messages/en/auditChecks.json'
+import type enServiceAppointments from '../../messages/en/serviceAppointments.json'
 import type enAutoService from '../../messages/en/autoService.json'
 
 /**
@@ -34,7 +35,7 @@ import type enAutoService from '../../messages/en/autoService.json'
  * `messages/<locale>/`. A station adds its namespace here and to
  * `AppMessages`, and nowhere else.
  */
-export const NAMESPACES = ['common', 'nav', 'ui', 'layout', 'importExport', 'workspace', 'settings', 'pos', 'sales', 'posCheckout', 'restaurant', 'dealership', 'catalog', 'inventory', 'purchasing', 'reports', 'accounting', 'accountingDocs', 'staff', 'commissions', 'account', 'auth', 'onboarding', 'print', 'notificationSettings', 'communications', 'errors', 'auditChecks', 'autoService'] as const
+export const NAMESPACES = ['common', 'nav', 'ui', 'layout', 'importExport', 'workspace', 'settings', 'pos', 'sales', 'posCheckout', 'restaurant', 'dealership', 'catalog', 'inventory', 'purchasing', 'reports', 'accounting', 'accountingDocs', 'staff', 'commissions', 'account', 'auth', 'onboarding', 'print', 'notificationSettings', 'communications', 'errors', 'auditChecks', 'autoService', 'serviceAppointments'] as const
 export type Namespace = (typeof NAMESPACES)[number]
 
 /** The English files are the type source, so a missing key fails `tsc`. */
@@ -68,6 +69,7 @@ export interface AppMessages {
   errors: typeof enErrors
   auditChecks: typeof enAuditChecks
   autoService: typeof enAutoService
+  serviceAppointments: typeof enServiceAppointments
 }
 
 /**

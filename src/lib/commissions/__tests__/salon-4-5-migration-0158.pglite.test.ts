@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { createReplayPglite } from '@/lib/db/test-support/replay-pglite'
 
 /**
  * Station 4.5: the numbered migration 0158 inside the transaction drizzle-kit
@@ -16,7 +17,6 @@
  */
 
 import fs from 'node:fs'
-import Module from 'node:module'
 import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { eq } from 'drizzle-orm'
@@ -24,13 +24,6 @@ import { NextRequest } from 'next/server'
 import * as schema from '@/lib/db/schema'
 import { pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
 
-// PGlite's CJS bundle uses dynamic import(), which Jest's VM rejects without
-// --experimental-vm-modules, so it is loaded through Node's own loader.
-const { PGlite } = (
-  Module as unknown as {
-    _load: (request: string, parent: unknown, isMain: boolean) => typeof import('@electric-sql/pglite')
-  }
-)._load(require.resolve('@electric-sql/pglite'), null, false)
 
 const MIGRATION_TAG = '0158_salon_automatic_commission'
 
@@ -258,7 +251,7 @@ describe('station 4.5: migration 0158 inside the single transaction of drizzle m
   const originalAppRole = process.env.DATABASE_APP_ROLE
 
   beforeAll(async () => {
-    pglite = new PGlite()
+    pglite = createReplayPglite()
 
     // The whole chain in ONE transaction, the way PgDialect.migrate runs the
     // pending files. The companies of the product are seeded inside it, before

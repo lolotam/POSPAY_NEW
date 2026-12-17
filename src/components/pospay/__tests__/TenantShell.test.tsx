@@ -232,7 +232,7 @@ describe('TenantShell', () => {
         <TenantShell {...DEFAULT_PROPS}>Content</TenantShell>
       </CompanyContextProvider>
       const { container, rerender } = renderWithIntl(shell())
-      expect(global.fetch).not.toHaveBeenCalled()
+      expect(global.fetch).not.toHaveBeenCalledWith('/api/my/attendance/navigation', expect.anything())
       mockUsePathname.mockReturnValue('/c/acme/attendance/roster')
       rerender(shell())
       const link = (path: string) => container.querySelector(`a[href="/c/acme/attendance/${path}"]`)

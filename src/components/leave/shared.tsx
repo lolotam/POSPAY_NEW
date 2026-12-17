@@ -24,7 +24,7 @@ const errors: Record<string, Key> = {
   STALE_VERSION: 'stale', DUPLICATE_TYPE: 'duplicate',
   BALANCE_UNSET: 'unset', INSUFFICIENT_DAYS: 'insufficient', PERIOD_PROTECTED: 'periodProtected',
   REQUEST_STALE: 'stale', INVALID_CURSOR: 'stale', IDEMPOTENCY_CONFLICT: 'stale', ROSTER_CHANGED: 'roster',
-  DATE_CONFLICT: 'conflict', DATE_LIMIT: 'lookback', INVALID_REQUEST: 'invalid', ROSTER_DAY_LIMIT: 'limit',
+  BOOKING_DEPENDENCY: 'bookingDependency', DATE_CONFLICT: 'conflict', DATE_LIMIT: 'lookback', INVALID_REQUEST: 'invalid', ROSTER_DAY_LIMIT: 'limit',
   ATTENDANCE_PAGE_SIZE_LIMIT: 'pageLimit', LEAVE_FORBIDDEN: 'denied', LEAVE_UNAVAILABLE: 'denied',
   UNAUTHENTICATED: 'denied', REPLAY_FORBIDDEN: 'denied', INVALID_IDEMPOTENCY_KEY: 'invalid',
 }

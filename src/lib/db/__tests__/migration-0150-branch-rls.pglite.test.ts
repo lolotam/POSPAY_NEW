@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { createReplayPglite } from '@/lib/db/test-support/replay-pglite'
 
 /**
  * Station 1.9b.iii (section 6.3 & 6.6):
@@ -12,16 +13,10 @@
  */
 
 import fs from 'node:fs'
-import Module from 'node:module'
 import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { NON_RLS_BRANCH_TABLES, RLS_BRANCH_TABLES } from '@/lib/branches/scope-coverage'
 
-const { PGlite } = (
-  Module as unknown as {
-    _load: (request: string, parent: unknown, isMain: boolean) => typeof import('@electric-sql/pglite')
-  }
-)._load(require.resolve('@electric-sql/pglite'), null, false)
 
 const TENANT_A = '11111111-1111-4111-8111-111111111111'
 const ACT_A = '22222222-2222-4222-8222-222222222221'
@@ -65,7 +60,7 @@ describe('Station 1.9b.iii: migration 0150 branch RLS and document counter seeds
   let pglite: PGliteType
 
   beforeAll(async () => {
-    pglite = new PGlite()
+    pglite = createReplayPglite()
     const drizzleDir = path.join(process.cwd(), 'drizzle')
     const journal = JSON.parse(
       fs.readFileSync(path.join(drizzleDir, 'meta', '_journal.json'), 'utf8')

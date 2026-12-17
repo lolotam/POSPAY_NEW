@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { createReplayPglite } from '@/lib/db/test-support/replay-pglite'
 
 /**
  * Station 1.9c.iv (section 2.4): migration 0159_attachment_branch_scope.
@@ -23,15 +24,9 @@
  */
 
 import fs from 'node:fs'
-import Module from 'node:module'
 import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 
-const { PGlite } = (
-  Module as unknown as {
-    _load: (request: string, parent: unknown, isMain: boolean) => typeof import('@electric-sql/pglite')
-  }
-)._load(require.resolve('@electric-sql/pglite'), null, false)
 
 const MIGRATION_TAG = '0159_attachment_branch_scope'
 
@@ -84,7 +79,7 @@ describe('Station 1.9c.iv: migration 0159_attachment_branch_scope (PGlite)', () 
   const journal = readJournal()
 
   beforeAll(async () => {
-    pglite = new PGlite()
+    pglite = createReplayPglite()
     const drizzleDir = path.join(process.cwd(), 'drizzle')
 
     // Every migration of the journal, in the order of the journal, except the

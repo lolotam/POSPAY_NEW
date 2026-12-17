@@ -1247,6 +1247,13 @@
       "when": 1797450000200,
       "tag": "0177_sales_delivery_fee_charged",
       "breakpoints": true
+    },
+    {
+      "idx": 178,
+      "version": "7",
+      "when": 1797453600200,
+      "tag": "0178_service_appointments",
+      "breakpoints": true
     }
   ]
 }

@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { createReplayPglite } from '@/lib/db/test-support/replay-pglite'
 
 /**
  * Partial-quantity refunds.
@@ -10,7 +11,6 @@
  */
 
 import fs from 'node:fs'
-import Module from 'node:module'
 import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/node-postgres'
@@ -22,11 +22,6 @@ import { proratedRefund } from '@/lib/utils/money-values'
 // Station 1.8: the branch of the company that the fixtures below use.
 const BRANCH_ID = 'b0000000-0000-4000-8000-000000000001'
 
-const { PGlite } = (
-  Module as unknown as {
-    _load: (request: string, parent: unknown, isMain: boolean) => typeof import('@electric-sql/pglite')
-  }
-)._load(require.resolve('@electric-sql/pglite'), null, false)
 
 type PgQueryConfig = {
   text: string
@@ -45,7 +40,7 @@ let testDb: ReturnType<typeof drizzle<typeof schema>>
 
 describe('a partial-quantity refund (PGlite)', () => {
   beforeAll(async () => {
-    pglite = new PGlite()
+    pglite = createReplayPglite()
 
     const drizzleClient = {
       query: (queryOrText: string | PgQueryConfig, values?: unknown[]) => {

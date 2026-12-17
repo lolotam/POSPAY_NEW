@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { createReplayPglite } from '@/lib/db/test-support/replay-pglite'
 
 /**
  * Station 4.13, T005: the permission of the staff file.
@@ -19,18 +20,12 @@
  */
 
 import fs from 'node:fs'
-import Module from 'node:module'
 import path from 'node:path'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import * as schema from '@/lib/db/schema'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 
-const { PGlite } = (
-  Module as unknown as {
-    _load: (request: string, parent: unknown, isMain: boolean) => typeof import('@electric-sql/pglite')
-  }
-)._load(require.resolve('@electric-sql/pglite'), null, false)
 
 const TENANT_A = '11111111-1111-4111-8111-111111114616'
 const TENANT_B = '22222222-2222-4222-8222-222222224616'
@@ -115,7 +110,7 @@ import { BranchScopeError } from '@/lib/branches/errors'
 
 describe('the permission of the staff file (station 4.13)', () => {
   beforeAll(async () => {
-    pglite = new PGlite()
+    pglite = createReplayPglite()
 
     const drizzleDir = path.join(process.cwd(), 'drizzle')
     const journal = JSON.parse(fs.readFileSync(path.join(drizzleDir, 'meta', '_journal.json'), 'utf8')) as {

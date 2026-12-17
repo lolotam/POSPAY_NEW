@@ -1,8 +1,8 @@
 /** @jest-environment node */
+import { createReplayPglite } from '@/lib/db/test-support/replay-pglite'
 // Regression tests for AC9: avatar keys scoped per account (2026-12-02).
 import crypto from 'node:crypto'
 import fs from 'node:fs'
-import Module from 'node:module'
 import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/node-postgres'
@@ -11,11 +11,6 @@ import { NextRequest } from 'next/server'
 import * as schema from '@/lib/db/schema'
 import { pngBytes } from '@/test-utils/file-fixtures'
 
-const { PGlite } = (
-  Module as unknown as {
-    _load: (request: string, parent: unknown, isMain: boolean) => typeof import('@electric-sql/pglite')
-  }
-)._load(require.resolve('@electric-sql/pglite'), null, false)
 
 type PgQueryConfig = {
   text: string
@@ -167,7 +162,7 @@ async function getAvatarUrl(accountId: string): Promise<string | null | undefine
 
 describe('AC9: avatar storage keys scoped per account on /api/account/avatar', () => {
   beforeAll(async () => {
-    pglite = new PGlite()
+    pglite = createReplayPglite()
 
     const drizzleClient = {
       query: (queryOrText: string | PgQueryConfig, values?: unknown[]) =>

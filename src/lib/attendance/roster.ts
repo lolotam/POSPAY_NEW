@@ -14,6 +14,7 @@ import { failure } from './http'
 import { MAX_ATTENDANCE_PAGE_SIZE } from './limits'
 import { lockAttendancePeriods, periodsProtected } from './period-protection'
 import { approvedCoverage } from '@/lib/leave/calendar'
+import { rosterClashesWithBooking } from '@/lib/appointments/booking/calendar'
 import { expandDates, resolveShift, ShiftTimeError, type OffsetChoice } from './roster-time'
 
 type Occurrence = typeof occurrences.$inferSelect
@@ -270,6 +271,9 @@ async function evaluate(tx: TenantDb, session: TenantSessionContext, requestScop
   }
   if (target) {
     for (const row of affected) if (await hasWork(tx, tenantId, row)) return failure(refuse('SHIFT_STARTED', 409))
+  }
+  if (await rosterClashesWithBooking(tx, tenantId, ids, rows, target ?? undefined)) {
+    return failure(refuse('BOOKING_DEPENDENCY', 409))
   }
   // Station 1.10 canonicalizes plain JSON. Serialize Date objects before hashing.
   const previewRevision = hashRequest('attendance.roster.preview', { tenantId, actor },

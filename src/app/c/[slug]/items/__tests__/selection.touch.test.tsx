@@ -12,6 +12,11 @@ jest.mock('next/navigation', () => ({
 
 // The page reads its rows through the pagination hook and the realtime hook.
 // Both are replaced here so the table renders rows without a server.
+jest.mock('@/hooks/useMyScope', () => ({ useMyScope: () => ({ scope: { mode: 'company' }, loading: false }) }))
+jest.mock('@/hooks/useEffectivePermissions', () => ({
+  useEffectivePermissions: () => ({ hasPermission: () => false, loading: false, stale: false }),
+}))
+
 jest.mock('@/hooks', () => ({
   usePaginatedData: () => ({
     data: [

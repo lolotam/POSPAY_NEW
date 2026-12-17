@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { and, eq, gte, inArray, isNull, lte, ne, sql, type SQL } from 'drizzle-orm'
 import { covers, resolveActor } from '@/lib/attendance/access'
 import { eligibleBranches } from '@/lib/attendance/history'
+import { approvedLeaveClashesWithBooking } from '@/lib/appointments/booking/calendar'
 import type { readAttendanceFacts } from '@/lib/attendance/results'
 import { requireFreshPermission } from '@/lib/auth/require-fresh-permission'
 import { loadBranchScope, type BranchScope } from '@/lib/branches/scope'
@@ -170,6 +171,12 @@ export async function decideLeave(tx: TenantDb, session: TenantSessionContext, s
         if (roster.conflict) return failure(roster.conflict, 409)
         const refusal = insufficient(await quantities(tx, row))
         if (refusal) return refusal
+        const bound = new Map(roster.occurrences.map(occurrence => [occurrence.id, occurrence]))
+        const proposed = roster.dates.map(({ day, occurrenceId }) => {
+          const occurrence = occurrenceId ? bound.get(occurrenceId) : undefined
+          return { day, timeZone: row.timeZone, boundStart: occurrence?.startsAt ?? null, boundEnd: occurrence?.endsAt ?? null }
+        })
+        if (await approvedLeaveClashesWithBooking(tx, tenantId, userId, proposed)) return failure('BOOKING_DEPENDENCY', 409)
       }
       if (action !== 'reject') {
         const kind = action === 'approve' ? 'debit' : 'credit'

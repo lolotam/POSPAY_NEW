@@ -6,7 +6,7 @@ import { availableSerialStock } from '@/lib/inventory/available-serial-stock'
 import { items, workOrderParts, workOrders, heldSales, insuranceEstimates, insuranceEstimateItems, warehouseStock, warehouses, stockMovements, suppliers } from '@/lib/db/schema'
 import { eq, and, sql, or, ilike, inArray, lte, isNotNull } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
-import { logAndBroadcast } from '@/lib/websocket/broadcast'
+import { broadcastChange, logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateSearchParams, validateBody } from '@/lib/validation'
@@ -378,7 +378,8 @@ export async function POST(request: NextRequest) {
     if (permError) return permError
 
     // Execute with RLS tenant context
-    return await withTenant(session!, async (db) => {
+    let serviceCreated = false
+    const response = await withTenant(session!, async (db) => {
       // Station 1.9b (review round 3, finding 1): the item catalog is shared
       // master data of the company, so the screen is company-only. A scoped
       // person is refused before the quota, before the body is read and
@@ -619,8 +620,11 @@ export async function POST(request: NextRequest) {
       // Broadcast the change to connected clients
       logAndBroadcast(session!.user.tenantId, 'item', 'created', newItem.id)
 
+      serviceCreated = newItem.kind === 'service'
       return NextResponse.json(newItem)
     })
+    if (response.ok && serviceCreated) broadcastChange(session!.user.tenantId, 'service', 'created', 'catalogue-invalidation')
+    return response
   } catch (error) {
     // Station 1.9b: a refusal of the branch scope is a 403 with a stable
     // reason, never a 500.

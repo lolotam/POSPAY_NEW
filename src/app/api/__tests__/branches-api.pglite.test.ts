@@ -11,6 +11,7 @@ import { eq } from 'drizzle-orm'
 import { NextRequest } from 'next/server'
 import * as schema from '@/lib/db/schema'
 import { createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
+import { reserveFixture, seedBookingCompany } from '@/lib/appointments/booking/test-support/fixtures'
 
 let pglite: PGliteType
 let testPool: ReturnType<typeof pgliteAsPool> & {
@@ -1655,4 +1656,30 @@ describe('Station 1.7 activities, branches, assignments, writers & isolation (PG
       expect(mockLogAndBroadcast).toHaveBeenCalledWith(TENANT_A, 'branch', 'updated', br.id)
     })
   })
+
+  it.each(['scheduled', 'confirmed', 'arrived', 'completed', 'cancelled', 'no_show', 'expired', 'moved-out'] as const)(
+    'deactivation checks only live reservations in the branch (%s)', async state => {
+      const company = await seedBookingCompany(pglite.query.bind(pglite))
+      await pglite.query("update users set role='owner' where id=$1", [company.actor])
+      const status = state === 'expired' || state === 'moved-out' ? 'scheduled' : state
+      const id = await reserveFixture(pglite.query.bind(pglite), company, { status })
+      if (state === 'moved-out') {
+        await pglite.query('update service_appointments set branch_id=$1 where id=$2', [company.west, id])
+      } else {
+        const day = state === 'expired' ? '2000-01-01' : '2099-01-01'
+        await pglite.query(`update service_appointments set scheduled_date=$1, starts_at=($1::date + scheduled_time) at time zone 'UTC',
+          blocked_until=(($1::date + scheduled_time) at time zone 'UTC') + interval '40 minutes' where id=$2`, [day, id])
+      }
+      try {
+        mockAuthWithCompany.mockResolvedValue(buildSession(company.tenantId, 'owner', company.actor))
+        const response = await updateBranch(makeRequest('http://localhost/api/branches/' + company.east, 'PATCH',
+          { deactivate: true }), idParams(company.east))
+        const blocked = ['scheduled', 'confirmed', 'arrived', 'completed'].includes(state)
+        expect(response.status).toBe(blocked ? 409 : 200)
+        if (blocked) expect(await response.json()).toMatchObject({ reason: 'BRANCH_HAS_LIVE_BOOKINGS' })
+      } finally {
+        await pglite.query('delete from service_appointments where tenant_id=$1 and id=$2', [company.tenantId, id])
+      }
+    }
+  )
 })

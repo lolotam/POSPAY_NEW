@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { createReplayPglite } from '@/lib/db/test-support/replay-pglite'
 
 /**
  * Station 4.13, the PLATFORM-WIDE block of the migration of the station.
@@ -30,15 +31,9 @@
  */
 
 import fs from 'node:fs'
-import Module from 'node:module'
 import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 
-const { PGlite } = (
-  Module as unknown as {
-    _load: (request: string, parent: unknown, isMain: boolean) => typeof import('@electric-sql/pglite')
-  }
-)._load(require.resolve('@electric-sql/pglite'), null, false)
 
 const TENANT_A = '11111111-1111-4111-8111-111111114617'
 const TENANT_B = '22222222-2222-4222-8222-222222224617'
@@ -94,7 +89,7 @@ async function fileStorageBytes(tenantId: string): Promise<number> {
 }
 
 beforeAll(async () => {
-  pglite = new PGlite()
+  pglite = createReplayPglite()
 
   const drizzleDir = path.join(process.cwd(), 'drizzle')
   const journal = JSON.parse(

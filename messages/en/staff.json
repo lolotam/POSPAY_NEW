@@ -104,6 +104,7 @@
     "insufficient": "Insufficient days for this year.",
     "limit": "Choose up to 366 calendar days.",
     "pageLimit": "Choose up to 50 rows.",
+    "bookingDependency": "A live service appointment overlaps this leave.",
     "lookback": "Start no earlier than seven local dates ago.",
     "conflict": "These dates are already claimed. Choose different dates.",
     "stale": "Details changed. Refresh and review again.",
@@ -182,6 +183,7 @@
     },
     "roster": {
       "leaveCovered": "Resolve approved leave before changing the roster.",
+      "bookingDependency": "A live service appointment depends on this roster.",
       "leaveCoveredDate": "{employee} · {date}",
       "manage": "Manage shifts",
       "mine": "My roster",

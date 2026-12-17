@@ -4,7 +4,9 @@ import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { items, saleItems, workOrderParts, heldSales, layawayItems, purchaseItems, purchaseOrderItems, stockMovements, warehouseStock, itemCostHistory, warehouses, itemBatches, itemSerialNumbers, suppliers, commissionServiceOverrides } from '@/lib/db/schema'
 import { eq, and, sql, ne } from 'drizzle-orm'
-import { logAndBroadcast } from '@/lib/websocket/broadcast'
+import { broadcastChange, logAndBroadcast } from '@/lib/websocket/broadcast'
+import { serviceAppointmentLines, serviceBookingBuffers } from '@/lib/db/schema'
+import { hasBookingConstraint } from '@/lib/appointments/booking/http'
 import { checkPriceChangeAnomalies } from '@/lib/ai/anomaly-detector'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
@@ -101,6 +103,7 @@ export async function PUT(
     // The image this update takes off the item, released after the commit of
     // the whole request (withTenant is the outer transaction).
     let releasedImage: { url: string; size: number } | null = null
+    let serviceChanged = false
     const response = await withTenant(session!, async (db) => {
       // Station 1.9b (review round 3, finding 1): the item catalog is shared
       // master data of the company, so the screen is company-only. A scoped
@@ -420,6 +423,7 @@ export async function PUT(
           })
         }
 
+        serviceChanged = currentItem.kind === 'service' || updated.kind === 'service'
         return updated
       })
 
@@ -474,6 +478,7 @@ export async function PUT(
         }).catch((err) => logError('api/items/[id] image release', err))
       }
     }
+    if (response.ok && serviceChanged) broadcastChange(session!.user.tenantId, 'service', 'updated', 'catalogue-invalidation')
     return response
   } catch (error) {
     // Station 1.9b: a refusal of the branch scope is a 403 with a stable
@@ -546,15 +551,26 @@ export async function DELETE(
     const tenantId = session!.user.tenantId
 
     // Execute with RLS tenant context
-    return await withTenant(session!, async (db) => {
+    let serviceDeleted = false
+    const response = await withTenant(session!, async (db) => {
       // Station 1.9b, B11: the references of the item are spread over the
       // branches of the company. A scoped session cannot see the references
       // of the other branches, so it must not delete master data: the
       // screen is refused before any read.
       requireCompanyScreen(scopeOf(session!))
 
+      const itemWhere = and(eq(items.tenantId, tenantId), eq(items.id, id))
+      const [locked] = await db.select({ id: items.id }).from(items).where(itemWhere).for('update')
+      if (!locked) return NextResponse.json({ error: 'Item not found' }, { status: 404 })
+
       // Check for dependencies before deletion (RLS scopes all queries)
       const dependencies: string[] = []
+      const [buffer] = await db.select({ id: serviceBookingBuffers.itemId }).from(serviceBookingBuffers)
+        .where(and(eq(serviceBookingBuffers.tenantId, tenantId), eq(serviceBookingBuffers.itemId, id))).limit(1)
+      const [line] = await db.select({ id: serviceAppointmentLines.itemId }).from(serviceAppointmentLines)
+        .where(and(eq(serviceAppointmentLines.tenantId, tenantId), eq(serviceAppointmentLines.itemId, id))).limit(1)
+      if (buffer) dependencies.push('service booking buffer')
+      if (line) dependencies.push('service appointment history')
 
       // Check for sale items (historical data)
       const [itemSales] = await db
@@ -647,7 +663,7 @@ export async function DELETE(
 
       // Get item before deletion to clean up R2 files
       const item = await db.query.items.findFirst({
-        where: eq(items.id, id),
+        where: itemWhere,
         columns: { id: true, imageUrl: true, imageSize: true },
       })
 
@@ -656,7 +672,7 @@ export async function DELETE(
       }
 
       const [deleted] = await db.delete(items)
-        .where(eq(items.id, id))
+        .where(itemWhere)
         .returning()
 
       if (!deleted) {
@@ -681,14 +697,20 @@ export async function DELETE(
 
       // Broadcast the change to connected clients
       logAndBroadcast(tenantId, 'item', 'deleted', id)
+      serviceDeleted = deleted.kind === 'service'
 
       return NextResponse.json({ success: true })
     })
+    if (response.ok && serviceDeleted) broadcastChange(tenantId, 'service', 'deleted', 'catalogue-invalidation')
+    return response
   } catch (error) {
     // Station 1.9b: a refusal of the branch scope is a 403 with a stable
     // reason, never a 500.
     const scopeRefusal = hierarchyErrorResponse(error)
     if (scopeRefusal) return scopeRefusal
+    if (hasBookingConstraint(error, '23503', ['service_booking_buffers_item_fk', 'service_appointment_lines_item_fk'])) {
+      return NextResponse.json({ error: 'Item has booking dependencies', suggestion: 'deactivate' }, { status: 409 })
+    }
     logError('api/items/[id]', error)
     return NextResponse.json({ error: 'Failed to delete item' }, { status: 500 })
   }
