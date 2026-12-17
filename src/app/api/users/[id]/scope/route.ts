@@ -273,7 +273,13 @@ async function lockScopeUsers(db: TenantDb, tenantId: string, actorId: string, t
   // Scope writes take the user rows in the same ascending ID order and never
   // request the advisory locks, so this lock order cannot form a cycle.
   return db
-    .select({ id: users.id, role: users.role, customRoleId: users.customRoleId, isActive: users.isActive })
+    .select({
+      id: users.id,
+      role: users.role,
+      customRoleId: users.customRoleId,
+      isActive: users.isActive,
+      sessionVersion: users.sessionVersion,
+    })
     .from(users)
     .where(and(eq(users.tenantId, tenantId), inArray(users.id, ids)))
     .orderBy(users.id)
@@ -329,6 +335,12 @@ export async function PUT(
       const lockedUsers = await lockScopeUsers(db, tenantId, resolvedActor.id, userId)
       const actor = lockedUsers.find((user) => user.id === resolvedActor.id.toLowerCase())
       if (!actor?.isActive) return companyScopeRequired
+
+      // A session ended while this call waited for the lock is no session (S-07).
+      const sessionVersion = typeof session.user.sessionVersion === 'number' ? session.user.sessionVersion : 0
+      if (Number(actor.sessionVersion) !== sessionVersion) {
+        return { kind: 'response', response: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) }
+      }
 
       // The JWT role can be stale. Check manageUsers for the locked actor.
       const dependsOnOverrides = actor.role !== 'owner' || Boolean(actor.customRoleId)
