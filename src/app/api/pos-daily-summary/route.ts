@@ -217,6 +217,7 @@ export async function GET(request: NextRequest) {
       )).where(and(
         eq(sales.tenantId, session.user.tenantId),
         inArray(posClosingEntries.id, closingEntries.map(entry => entry.id)),
+        ne(posClosingEntries.status, 'cancelled'),
         eq(sales.isReturn, false),
         ne(sales.status, 'void'),
         eq(restaurantOrders.orderType, 'delivery'),

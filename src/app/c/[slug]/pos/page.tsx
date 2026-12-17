@@ -1879,6 +1879,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     setSelectedCustomer(null)
     setSelectedVehicle(null)
     setIsReturnMode(false)
+    setRefundMethod('cash')
     setReturnAgainstSale(null)
     setSaleDiscount({ type: 'percentage', value: 0, reason: '' })
     setLoyaltyPointsToRedeem('')
@@ -2576,6 +2577,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     setReturnAgainstSale(sale)
     if (sale.customer) setSelectedCustomer(sale.customer)
     setRefundableTenders(tenders)
+    setRefundMethod(tenders[0]?.method ?? 'cash')
     setRefundBasis(basis)
     setReturnSale(detail)
     setRefundSplit([])
@@ -2592,6 +2594,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
 
   function cancelReturnMode() {
     setIsReturnMode(false)
+    setRefundMethod('cash')
     setReturnAgainstSale(null)
     // Station 3.4 (decision D3): the tenders of the last return are dropped
     // with the return itself.

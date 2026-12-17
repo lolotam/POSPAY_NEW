@@ -184,6 +184,7 @@ export function CartPanel({
   const formatting = useFormatting()
   const company = useCompanyOptional()
   const businessType = company?.businessType
+  const showHold = !isReturnMode && businessType !== 'restaurant' && !onSendToKitchen
   // The business-type terms keep the English contract of `src/lib/terminology.ts`.
   const currentSaleTerm =
     businessType === 'restaurant' ? t('business.restaurant.currentSale')
@@ -343,7 +344,7 @@ export function CartPanel({
             }} invalidFee={!!activeDeliveryDraft && deliveryFee === null} disabled={restaurantPending}
               onChange={value => setDeliveryDraft({id:deliveryBill.id, value})} />
             {activeDeliveryDraft && <>
-              <KitchenButton className="min-h-11 px-3" disabled={restaurantPending || deliveryFee === null}
+              <KitchenButton className="min-h-[44px] min-w-[44px] px-3" disabled={restaurantPending || deliveryFee === null}
                 onClick={async () => {
                   const saved = await onDeliveryChange({
                     deliveryAddress: activeDeliveryDraft.deliveryAddress.trim() || null,
@@ -353,7 +354,7 @@ export function CartPanel({
                   })
                   if (saved) setDeliveryDraft(current => current?.value === activeDeliveryDraft ? undefined : current)
                 }}>{t('cart.saveDelivery')}</KitchenButton>
-              <KitchenButton className="min-h-11 px-3" disabled={restaurantPending}
+              <KitchenButton className="min-h-[44px] min-w-[44px] px-3" disabled={restaurantPending}
                 onClick={() => setDeliveryDraft(undefined)}>{t('cart.discardDelivery')}</KitchenButton>
             </>}
           </div>
@@ -715,7 +716,7 @@ export function CartPanel({
           >
             {t('cart.clear')}
           </KitchenButton>
-          {!isReturnMode && businessType !== 'restaurant' && !onSendToKitchen && (
+          {showHold && (
             <KitchenButton
               onClick={onHoldSale}
               disabled={restaurantPending || cart.length === 0 || holdingInProgress}
@@ -730,9 +731,9 @@ export function CartPanel({
             disabled={restaurantPending || !!activeDeliveryDraft || cart.length === 0 || paymentDisabled}
             className={`py-3.5 text-pp-primary-fg rounded-md font-bold shadow-pp-lg hover:shadow-pp-lg transition-all disabled:opacity-50 ${
               isReturnMode
-                ? 'bg-gradient-to-r from-pp-danger to-pp-danger col-span-2'
+                ? 'bg-gradient-to-r from-pp-danger to-pp-danger'
                 : 'bg-gradient-to-r from-pp-primary to-pp-primary'
-            }`}
+            } ${showHold ? '' : 'col-span-2'}`}
           >
             {isReturnMode ? t('cart.processRefund') : payNowTerm}
           </KitchenButton>

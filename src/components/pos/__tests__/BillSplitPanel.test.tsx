@@ -22,6 +22,33 @@ const giftCardBill = {
   ],
 }
 
+it.each(['ar', 'en'] as const)('shows exclusive-only tax on a saved split part in %s', async locale => {
+  const labels = locale === 'ar' ? arPos.billSplit : enPos.billSplit
+  const originalFetch = global.fetch
+  const originalCss = global.CSS
+  global.CSS = { ...originalCss, supports: () => false } as typeof CSS
+  const bill = { ...giftCardBill, split: {
+    currency: 'KWD', protected: false, parts: [{
+      id: 'part', partNo: 1, subtotal: '2.500', discountAmount: '0.000', taxAmount: '0.500',
+      tipAmount: '0.000', total: '3.000', lines: [{
+        id: 'share', restaurantOrderItemId: 'burger-line', grossAmount: '2.500',
+        quantityNumerator: '1', quantityDenominator: '1', taxBreakdown: [{ included: false, amount: '0.500' }],
+      }],
+    }],
+  } }
+  global.fetch = jest.fn(async () => ({ ok: true, json: async () => bill })) as unknown as typeof fetch
+  try {
+    renderWithIntl(<BillSplitPanel orderId={bill.id} currency="KWD" />, { locale })
+    fireEvent.click(screen.getByTestId('bill-split'))
+    const part = await screen.findByTestId('split-part')
+    expect(part).toHaveTextContent(`${labels.taxExclusive} 0.500`)
+    expect(part).not.toHaveTextContent(labels.taxIncluded)
+  } finally {
+    global.fetch = originalFetch
+    global.CSS = originalCss
+  }
+})
+
 it.each(['ar','en'] as const)('confirms a zero invoice with saved components and no tender in %s', async locale => {
   const originalFetch=global.fetch
   const css=global.CSS

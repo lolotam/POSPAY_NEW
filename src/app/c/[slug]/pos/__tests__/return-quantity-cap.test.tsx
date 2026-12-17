@@ -4,6 +4,10 @@ import { renderWithIntl } from '@/test-utils/intl'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
 import POSPage from '../page'
 import { toast } from '@/components/ui/toast'
+import type { ComponentProps } from 'react'
+import type { RefundableTender } from '@/components/pos/types'
+
+const mockRefundMethod = jest.fn()
 
 /**
  * Station QA (fix round 1, item 3): the quantity of a line of the cart of a
@@ -46,7 +50,7 @@ jest.mock('@/components/ui/toast', () => ({
 
 jest.mock('@/components/pos', () => {
   const { CartPanel } = jest.requireActual('@/components/pos/CartPanel')
-  const { POSPaymentModal } = jest.requireActual('@/components/pos/POSPaymentModal')
+    const { POSPaymentModal } = jest.requireActual<typeof import('@/components/pos/POSPaymentModal')>('@/components/pos/POSPaymentModal')
   return {
     ShiftOpenModal: () => null,
     ShiftCloseModal: () => null,
@@ -88,7 +92,10 @@ jest.mock('@/components/pos', () => {
     PendingAttemptDialog: () => null,
     ProductGrid: () => null,
     CartPanel,
-    POSPaymentModal,
+    POSPaymentModal: (props: ComponentProps<typeof POSPaymentModal>) => {
+      mockRefundMethod(props.refundMethod)
+      return <POSPaymentModal {...props} />
+    },
     SaleSuccessModal: () => null,
   }
 })
@@ -111,6 +118,7 @@ describe('the quantity of a line of the cart of a return (station QA, fix round 
   // offer it: the quantities of the original sale would be prefilled and
   // the cashier could return more than the invoice holds.
   let detailCannotBeRead = false
+  let refundableTenders: RefundableTender[]
 
   beforeAll(() => {
     Element.prototype.getAnimations = () => []
@@ -151,6 +159,7 @@ describe('the quantity of a line of the cart of a return (station QA, fix round 
     localStorage.clear()
     fetchMock.mockReset()
     detailCannotBeRead = false
+    refundableTenders = []
     jest.clearAllMocks()
     global.fetch = fetchMock as unknown as typeof fetch
     fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
@@ -181,7 +190,10 @@ describe('the quantity of a line of the cart of a return (station QA, fix round 
               receiptHeader: null,
               receiptFooter: null,
               showLogoOnReceipt: false,
-              paymentMethods: [{ paymentMethod: 'cash', isDefault: true, allowInReturns: true, sortOrder: 1 }],
+              paymentMethods: [
+                { paymentMethod: 'cash', isDefault: true, allowInReturns: true, sortOrder: 1 },
+                { paymentMethod: 'card', isDefault: false, allowInReturns: true, sortOrder: 2 },
+              ],
             },
           },
         })
@@ -196,7 +208,7 @@ describe('the quantity of a line of the cart of a return (station QA, fix round 
           total: '30.000',
           subtotal: '30.000',
           discountAmount: '0.000',
-          refundableTenders: [],
+          refundableTenders,
           items: [
             {
               id: 'orig-si-1',
@@ -292,6 +304,24 @@ describe('the quantity of a line of the cart of a return (station QA, fix round 
     // of every line.
     expect(screen.queryByText('Return Item')).not.toBeInTheDocument()
     expect(screen.queryAllByRole('spinbutton')).toHaveLength(0)
+  }, 20000)
+
+  it('selects the paid tender when loading a return and resets to cash on exit', async () => {
+    refundableTenders = [{ method: 'card', amount: '15.000', refunded: '0.000', refundable: '15.000' }]
+    const user = userEvent.setup({ delay: null })
+    renderWithIntl(
+      <CompanyContextProvider value={SALON_COMPANY}>
+        <POSPage />
+      </CompanyContextProvider>,
+      { locale: 'en' },
+    )
+    await user.click(await screen.findByRole('button', { name: 'load-return-sale' }))
+    expect(await screen.findByText('Return Item')).toBeInTheDocument()
+    expect(mockRefundMethod).toHaveBeenLastCalledWith('card')
+
+    await user.click(screen.getByRole('button', { name: 'Cancel', exact: true }))
+    expect(screen.queryByText('Return Item')).not.toBeInTheDocument()
+    expect(mockRefundMethod).toHaveBeenLastCalledWith('cash')
   }, 20000)
 }
 )

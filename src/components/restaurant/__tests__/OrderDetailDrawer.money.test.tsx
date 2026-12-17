@@ -120,6 +120,38 @@ afterEach(() => {
 })
 
 describe('The money of the lines of the order drawer (station 2.7d)', () => {
+  it.each([
+    ['delivery', '1.25', '1.27'],
+    ['delivery', '0.00', '0.02'],
+    ['takeaway', '1.25', '0.02'],
+  ])('includes a positive delivery fee in the totals for %s with fee %s', async (orderType, deliveryFee, total) => {
+    fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ ...ORDER, orderType, deliveryFee }) })
+    renderWithIntl(
+      <CompanyContextProvider value={SAR_COMPANY}>
+        <OrderDetailDrawer orderId="order-1" isOpen onClose={jest.fn()} />
+      </CompanyContextProvider>,
+      { locale: 'en' },
+    )
+    const totalRow = (await screen.findByText('Total', { exact: true })).parentElement
+    expect(totalRow).toHaveTextContent(total)
+    if (orderType === 'delivery' && deliveryFee === '1.25') {
+      expect(screen.getByText('Delivery fee').parentElement).toHaveTextContent('1.25')
+    } else {
+      expect(screen.queryByText('Delivery fee')).not.toBeInTheDocument()
+    }
+  })
+
+  it('gives Open in POS a 44px minimum touch target', async () => {
+    fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ ...ORDER, canOpenPos: true }) })
+    renderWithIntl(
+      <CompanyContextProvider value={SAR_COMPANY}>
+        <OrderDetailDrawer orderId="order-1" isOpen posPath="/c/test-shop/pos" onClose={jest.fn()} />
+      </CompanyContextProvider>,
+      { locale: 'en' },
+    )
+    expect(await screen.findByRole('button', { name: 'Open in POS' })).toHaveClass('min-h-[44px]', 'min-w-[44px]')
+  })
+
   it('hides collection while an offline payment is protected', async () => {
     fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({
       ...ORDER, status: 'closed', pendingOfflineActionId: 'protected',

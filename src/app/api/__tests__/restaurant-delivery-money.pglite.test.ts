@@ -1,8 +1,11 @@
 /** @jest-environment node */
 import { NextRequest } from 'next/server'
-import { bill, drawer, f, pay, pg } from '@/lib/db/test-support/kitchen-settlement'
+import { bill, drawer, f, pay, pg, request, unchanged } from '@/lib/db/test-support/kitchen-settlement'
 import { ledger } from '@/lib/db/test-support/offline-ledger'
 import { GET as getShift } from '../pos-opening-entries/[id]/route'
+import { GET as getDailySummary } from '../pos-daily-summary/route'
+import { POST as postSale } from '../sales/route'
+import { PUT as voidSale } from '../sales/[id]/route'
 
 let accounts: Awaited<ReturnType<typeof ledger>>['accounts']
 const deliveryRevenue = crypto.randomUUID()
@@ -110,4 +113,81 @@ it('excludes the delivery fee from a partial refund and reverses it when the las
   const final = await returnOne()
   expect(await refundRows(final)).toEqual([{ amount: '2.000', method: 'cash' }])
   expect(await feeRows(final)).toEqual([{ debit: '0.750', credit: '0.000' }])
+})
+
+it.each(['4300', 'default income', 'missing'] as const)('resolves the delivery fee account with 4130 absent: %s', async (fallback) => {
+  const tenantId = f.a.tenantId
+  await pg.query("update chart_of_accounts set account_number='41300' where id=$1", [deliveryRevenue])
+  try {
+    if (fallback !== '4300') {
+      await pg.query("update chart_of_accounts set account_number='43000' where id=$1", [otherIncome])
+    }
+    if (fallback === 'missing') {
+      await pg.query('update accounting_settings set default_income_account_id=null where tenant_id=$1', [tenantId])
+    }
+    const body = await deliveryBill()
+    const saleRequest = request('sales', 'POST', body)
+    saleRequest.headers.set('X-PosPay-Error-Contract', '1')
+    const journalCount = async () =>
+      (await pg.query('select count(*) from gl_entries where tenant_id=$1', [tenantId])).rows
+    const journalBefore = fallback === 'missing' ? await journalCount() : undefined
+    const response = await postSale(saleRequest)
+    if (fallback === 'missing') {
+      expect(response.status).toBe(400)
+      expect(await response.json()).toMatchObject({
+        code: 'GL_ACCOUNTS_MISSING',
+        error: expect.stringContaining('missing Sales Revenue account'),
+      })
+      await unchanged(body.restaurantOrderId)
+      expect(await journalCount()).toEqual(journalBefore)
+    } else {
+      expect(response.status).toBe(200)
+      const { id } = await response.json()
+      expect((await pg.query(`select account_id, credit from gl_entries
+        where voucher_id=$1 and remarks='Delivery fee revenue'`, [id])).rows).toEqual([{
+        account_id: fallback === '4300' ? otherIncome : accounts.income,
+        credit: '0.750',
+      }])
+    }
+  } finally {
+    await pg.query("update chart_of_accounts set account_number='4130' where id=$1", [deliveryRevenue])
+    await pg.query("update chart_of_accounts set account_number='4300' where id=$1", [otherIncome])
+    await pg.query('update accounting_settings set default_income_account_id=$1 where tenant_id=$2',
+      [accounts.income, tenantId])
+  }
+})
+
+it('reverses the original delivery fee credit when the sale is voided', async () => {
+  const paid = await pay(await deliveryBill())
+  expect(paid.status).toBe(200)
+  const { id } = await paid.json()
+  const response = await voidSale(request('sales/' + id, 'PUT', { voidReason: 'Test void' }), {
+    params: Promise.resolve({ id }),
+  })
+  expect(response.status).toBe(200)
+  expect(await response.json()).toMatchObject({ status: 'void' })
+  expect((await pg.query(`select account_id, debit, credit from gl_entries
+    where voucher_id=$1 and remarks='Reversal: Delivery fee revenue'`, [id])).rows)
+    .toEqual([{ account_id: deliveryRevenue, debit: '0.750', credit: '0.000' }])
+})
+
+it('reports the delivery fee once after a closing is cancelled and the shift closes again', async () => {
+  const paid = await pay(await deliveryBill())
+  expect(paid.status).toBe(200)
+  const { id } = await paid.json()
+  const openingId = f.openings[0].id
+  const date = new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 10)
+  await pg.query('update sales set created_at=$1 where id=$2', [date + ' 11:00:00', id])
+  await pg.query(`insert into pos_closing_entries
+    (tenant_id, entry_number, opening_entry_id, pos_profile_id, user_id, branch_id, opening_time, closing_time, status)
+    select opening.tenant_id, closing.entry_number, opening.id, opening.pos_profile_id, opening.user_id,
+      opening.branch_id, $2::date + time '08:00:00', $2::date + closing.closing_time, closing.status
+    from pos_opening_entries opening cross join (values
+      ('CANCELLED-CLOSE', time '12:00:00', 'cancelled'::pos_closing_status),
+      ('SECOND-CLOSE', time '12:05:00', 'submitted'::pos_closing_status)
+    ) as closing(entry_number, closing_time, status) where opening.id=$1`,
+  [openingId, date])
+  const daily = await getDailySummary(new NextRequest(`http://localhost/api/pos-daily-summary?date=${date}`))
+  expect(daily.status).toBe(200)
+  expect((await daily.json()).summary.deliveryFees).toBe('0.750')
 })

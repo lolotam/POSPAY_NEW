@@ -481,6 +481,18 @@ describe('CartPanel layout (restaurant register)', () => {
   it('hides Hold even when the kitchen send callback is unavailable',()=>{
     renderRestaurantCart({onSendToKitchen:undefined})
     expect(screen.queryByRole('button',{name:'Hold'})).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Pay Bill' })).toHaveClass('col-span-2')
+  })
+
+  it('gives both delivery edit actions a 44px minimum touch target', () => {
+    renderRestaurantCart({
+      orderType: 'delivery', onDeliveryChange: jest.fn(),
+      deliveryBill: { id: 'order-1', updatedAt: '2026-12-17T10:00:00Z', items: [], deliveryFee: '0.000' },
+    })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Delivery fee' }), { target: { value: '1.250' } })
+    for (const name of ['Save delivery details', 'Discard delivery changes']) {
+      expect(screen.getByRole('button', { name })).toHaveClass('min-h-[44px]', 'min-w-[44px]')
+    }
   })
 
   it('keeps review accessible from the cart after a stale save',()=>{

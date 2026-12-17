@@ -383,7 +383,7 @@ export async function PUT(
       // The currency of the tenant decides the number of decimals of every amount below.
       const currency = await getTenantCurrency(db, session.user.tenantId)
 
-      // The currency is known now, so the tip and the delivery fee are checked against it.
+      // The currency is known now, so the tip is checked against it.
       let tipAmountText: string | undefined
       if (tipAmount !== undefined) {
         const parsed = parseMoneyInput(toAmountText(tipAmount), currency)
@@ -394,18 +394,6 @@ export async function PUT(
           )
         }
         tipAmountText = parsed.value
-      }
-
-      let deliveryFeeText: string | undefined
-      if (deliveryFee !== undefined) {
-        const parsed = parseMoneyInput(toAmountText(deliveryFee), currency)
-        if (!parsed.ok) {
-          return NextResponse.json(
-            { error: `Delivery fee is not valid for ${currency}: ${parsed.reason}` },
-            { status: 400 },
-          )
-        }
-        deliveryFeeText = parsed.value
       }
 
       // B9: the tenders the cashier chose in the Orders drawer. A settle that
@@ -839,9 +827,6 @@ export async function PUT(
 
         // R3: use the linked sale's amounts and keep the delivery fee separate.
         const totalsSource = providedSale ?? orderSale
-        const changedDeliveryFee = currentOrder.orderType === 'delivery' && !totalsSource && !existingOrderSale
-          ? deliveryFeeText : undefined
-        const pricedOrder = changedDeliveryFee === undefined ? currentOrder : {...currentOrder,deliveryFee:changedDeliveryFee}
         if (totalsSource) {
           updateData.subtotal = toDbAmount(totalsSource.subtotal, currency, { integerDigits: 11 })
           updateData.taxAmount = toDbAmount(totalsSource.taxAmount, currency, { integerDigits: 11 })
@@ -851,10 +836,9 @@ export async function PUT(
           // only when it is not the tip the order already carries.
           tipInvoice = totalsSource
         } else if (currentOrder.orderType === 'delivery' && !existingOrderSale) {
-          if (status !== 'completed' && (changedDeliveryFee !== undefined || tipAmountText !== undefined)) {
-            const tip = tipAmountText ?? currentOrder.tipAmount
-            const {header} = await priceBill(tx as unknown as TenantDb,{...pricedOrder,tipAmount:tip})
-            Object.assign(updateData,header,{tipAmount:tip})
+          if (status !== 'completed' && tipAmountText !== undefined) {
+            const {header} = await priceBill(tx as unknown as TenantDb,{...currentOrder,tipAmount:tipAmountText})
+            Object.assign(updateData,header,{tipAmount:tipAmountText})
           }
         } else if (tipAmountText !== undefined && !existingOrderSale) {
           // The tip of the request belongs to an order that no invoice bills:
@@ -882,7 +866,6 @@ export async function PUT(
         if (driverName !== undefined) updateData.driverName = driverName
         if (driverPhone !== undefined) updateData.driverPhone = driverPhone
         if (estimatedDeliveryTime !== undefined) updateData.estimatedDeliveryTime = estimatedDeliveryTime ? new Date(estimatedDeliveryTime) : null
-        if (changedDeliveryFee !== undefined) updateData.deliveryFee = changedDeliveryFee
         if (deliveryStatus !== undefined) {
           updateData.deliveryStatus = deliveryStatus
           if (deliveryStatus === 'delivered') {
@@ -955,7 +938,7 @@ export async function PUT(
             }
 
             const tenantDb = tx as unknown as TenantDb
-            const settlement = !existingOrderSale && !providedSale ? await acceptedSettlement(tenantDb,pricedOrder) : null
+            const settlement = !existingOrderSale && !providedSale ? await acceptedSettlement(tenantDb,currentOrder) : null
             if (settlement) {
               if (currentOrder.status !== 'closed') refuse('Close the order before payment',409)
               await settleKitchen(tenantDb,currentOrder)

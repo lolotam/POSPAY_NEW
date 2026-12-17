@@ -240,8 +240,8 @@ export function BillSplitPanel({orderId,currency,orders=false,invoiceId}:{orderI
                 </p>
               })}
               <p>{t('subtotal')} <bdi>{p.subtotal}</bdi> · {t('discount')} <bdi>{p.discountAmount}</bdi> · {t('tax')} <bdi>{p.taxAmount}</bdi>
-                {compareMoney(includedTax,'0',currency)>0&&<> · {t('taxIncluded')} <bdi>{includedTax}</bdi>
-                  {compareMoney(exclusiveTax,'0',currency)>0&&<> · {t('taxExclusive')} <bdi>{exclusiveTax}</bdi></>}</>}
+                {compareMoney(includedTax,'0',currency)>0&&<> · {t('taxIncluded')} <bdi>{includedTax}</bdi></>}
+                {compareMoney(exclusiveTax,'0',currency)>0&&<> · {t('taxExclusive')} <bdi>{exclusiveTax}</bdi></>}
                 {' · '}{t('originalTip')} <bdi>{p.tipAmount}</bdi></p>
               {p.saleId&&<p>{t('addedTip')} <bdi>{p.addedTip}</bdi> · {t('reduction')} <bdi>{p.loyaltyReduction}</bdi> · {t('issued')} <bdi>{p.invoiceTotal}</bdi></p>}
               {p.saleId&&<><bdi>{p.invoiceNo}</bdi><OrderReceipt saleId={p.saleId} fresh={fresh===p.saleId}/>

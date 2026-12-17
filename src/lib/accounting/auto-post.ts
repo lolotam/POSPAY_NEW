@@ -307,11 +307,22 @@ export async function postSaleToGL(
     throw new Error(`GL_ACCOUNTS_MISSING: Cannot post sale — missing ${missing} account(s). Configure in Settings → Accounting.`)
   }
 
+  const currency = await getTenantCurrency(tx, tenantId)
+  const deliveryFee = moneyText(data.deliveryFee ?? '0', currency)
+  let deliveryFeePosting: { accountId: string; amount: string } | undefined
+  if (!data.isReturn && compareMoney(deliveryFee, '0', currency) > 0) {
+    const [account] = await tx.select({ id: chartOfAccounts.id }).from(chartOfAccounts).where(and(
+      eq(chartOfAccounts.tenantId, tenantId),
+      inArray(chartOfAccounts.accountNumber, ['4130', '4300']),
+      eq(chartOfAccounts.rootType, 'income'),
+      eq(chartOfAccounts.isGroup, false),
+      eq(chartOfAccounts.isActive, true),
+    )).orderBy(chartOfAccounts.accountNumber, chartOfAccounts.id).limit(1)
+    deliveryFeePosting = { accountId: account?.id ?? config.defaultIncomeAccountId, amount: deliveryFee }
+  }
+
   const costCenterId = data.costCenterId || config.defaultCostCenterId || null
   const entries: GLEntryInput[] = []
-
-  // The currency of the tenant decides the decimals of every amount posted here.
-  const currency = await getTenantCurrency(tx, tenantId)
 
   if(data.splitInvoice){
     const needsCost=compareMoney(data.costOfGoodsSold,'0',currency)>0
@@ -359,8 +370,6 @@ export async function postSaleToGL(
   // is credited to the liability account of the gift cards, in the voucher of
   // the sale itself.
   const giftCardItemAmount = moneyText(data.giftCardItemAmount ?? '0', currency)
-  const deliveryFee = moneyText(data.deliveryFee ?? '0', currency)
-  let deliveryFeePosting: { accountId: string; amount: string } | undefined
   if (data.isReturn && data.deliveryFeeReturnAgainst) {
     // Use the original voucher so a change to the chart cannot redirect the reversal.
     const [originalFee] = await tx.select({ accountId: glEntries.accountId, amount: glEntries.credit })
@@ -371,17 +380,6 @@ export async function postSaleToGL(
         eq(glEntries.remarks, DELIVERY_FEE_REVENUE_REMARK),
       )).limit(1)
     deliveryFeePosting = originalFee
-  } else if (!data.isReturn && compareMoney(deliveryFee, '0', currency) > 0) {
-    // Prefer restaurant Delivery Revenue (4130), then Other Income (4300).
-    const [account] = await tx.select({ id: chartOfAccounts.id }).from(chartOfAccounts).where(and(
-      eq(chartOfAccounts.tenantId, tenantId),
-      inArray(chartOfAccounts.accountNumber, ['4130', '4300']),
-      eq(chartOfAccounts.rootType, 'income'),
-      eq(chartOfAccounts.isGroup, false),
-      eq(chartOfAccounts.isActive, true),
-    )).orderBy(chartOfAccounts.accountNumber, chartOfAccounts.id).limit(1)
-    if (!account) throw new Error('GL_ACCOUNTS_MISSING: Delivery Revenue or Other Income account required')
-    deliveryFeePosting = { accountId: account.id, amount: deliveryFee }
   }
   if (deliveryFeePosting) {
     entries.push({
