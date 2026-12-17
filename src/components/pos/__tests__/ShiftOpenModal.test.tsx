@@ -373,6 +373,7 @@ describe('ShiftOpenModal controls (T006)', () => {
     )
 
     const trigger = await screen.findByRole('combobox', { name: 'POS Profile *' })
+    expect(trigger).toHaveAttribute('data-slot', 'select-trigger')
     expect(trigger).toHaveClass('min-h-[44px]', 'min-w-[44px]')
     expect(trigger.className).not.toMatch(/lg:min-h-0/)
   })

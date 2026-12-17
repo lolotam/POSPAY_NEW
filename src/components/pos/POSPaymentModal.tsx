@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Field, FieldDescription, FieldLabel } from '@ui-sdk/react/field'
 import { useCurrency } from '@/hooks/useCurrency'
-import { useFormatting } from '@/hooks/useFormatting'
+import { intlLocaleOf, resolveLocale } from '@/i18n/config'
 import { getCurrencyNotes } from '@/lib/utils/countries'
 import { DEFAULT_CURRENCY_CODE, getCurrencySymbol } from '@/lib/money/currencies'
 import { OfflineStatus } from './OfflineStatus'
@@ -184,7 +184,6 @@ export function POSPaymentModal({
   // Station 2.7d: the tender suggestions of the drawer are written with the
   // grouping of the language of the screen, and they keep the precision of
   // their own value.
-  const formatting = useFormatting()
   const zeroText = roundMoney('0', currencyCode)
 
   // A tender the POS profile does not know keeps its raw code as its caption.
@@ -339,6 +338,7 @@ export function POSPaymentModal({
       { id: 'exact', label: exactLabel, value: exactValue }
     ]
     if (paymentMethod === 'cash' && payableValue > 0) {
+      const captionLocale = intlLocaleOf(resolveLocale(registerLocale, null))
       const notes = getCurrencyNotes(currency || DEFAULT_CURRENCY_CODE)
       const seen = new Set<number>()
       // Find the smallest combination of notes >= payableTotal
@@ -348,7 +348,7 @@ export function POSPaymentModal({
         // Single note that covers the total
         if (!seen.has(note)) {
           seen.add(note)
-          amounts.push({ id: `note-${note}`, label: formatting.formatQuantity(note), value: note })
+          amounts.push({ id: `note-${note}`, label: note.toLocaleString(captionLocale), value: note })
         }
       }
       // Round up to multiples of common notes
@@ -357,7 +357,7 @@ export function POSPaymentModal({
         const rounded = Math.ceil(payableValue / note) * note
         if (rounded > payableValue && !seen.has(rounded)) {
           seen.add(rounded)
-          amounts.push({ id: `rounded-${rounded}`, label: formatting.formatQuantity(rounded), value: rounded })
+          amounts.push({ id: `rounded-${rounded}`, label: rounded.toLocaleString(captionLocale), value: rounded })
         }
       }
       // Sort suggestions by value

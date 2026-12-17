@@ -14,7 +14,7 @@ import { useCompany } from '@/components/providers/CompanyContextProvider'
 import {hasPendingMoney} from '@/lib/pos/offline/store'
 import { useTranslations } from 'next-intl'
 import { Modal } from '@/components/ui/modal'
-import { Button } from '@ui-sdk/react/button'
+import { Button } from '@/components/ui/button'
 import { Textarea } from '@ui-sdk/react/textarea'
 import { Select, SelectContent, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@ui-sdk/react/select'
 import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
@@ -557,14 +557,16 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
             <Button
               type="button"
               onClick={handleClose}
+              variant="outline"
               className="h-auto min-h-[44px] min-w-[44px] px-4 py-2"
             >
               {t('shiftClose.cancel')}
             </Button>
             <Button
               type="submit"
+              variant="destructive"
               disabled={moneyPending || loading || !detailsMatchTarget || !hasActualAmounts || (needsExplicitConfirm && !confirmOpenBills)}
-              className="bg-pp-danger text-pp-primary-fg rounded h-auto min-h-[44px] min-w-[44px] px-4 py-2 flex items-center gap-2"
+              className="h-auto min-h-[44px] min-w-[44px] px-4 py-2 gap-2"
             >
               {loading && <Loader2 size={16} className="animate-spin" />}
               {t('shiftClose.submit')}

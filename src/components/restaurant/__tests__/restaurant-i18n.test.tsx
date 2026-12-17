@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWithIntl } from '@/test-utils/intl'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
@@ -442,6 +442,76 @@ it('requires fresh review when an equal-total order changes during tender entry'
 })
 
 import {toast} from '@/components/ui/toast'
+
+it('saves a tip with the version returned by the line edit while the bill refresh is pending', async () => {
+  const user = userEvent.setup()
+  const savedLineVersion = '2026-12-05T10:01:00.000Z'
+  const saved = jest.spyOn(toast, 'success').mockImplementation(() => undefined)
+  const tipWrite = jest.fn((body: { expectedUpdatedAt: string }) =>
+    body.expectedUpdatedAt === savedLineVersion
+      ? jsonResponse({ ...ORDER, updatedAt: '2026-12-05T10:02:00.000Z', tipAmount: '1.250' })
+      : jsonResponse({ code: 'CONFLICT', error: 'Order has changed' }, 409),
+  )
+  let edited = false
+  const pendingRefresh = new Promise<never>(() => {})
+  mockFetch.mockImplementation(async (url: string, init?: RequestInit) => {
+    if (url === '/api/restaurant-orders/order-1/items/item-1' && init?.method === 'PUT') {
+      edited = true
+      return jsonResponse({
+        ...ORDER,
+        updatedAt: savedLineVersion,
+        items: [{ ...ORDER.items[0], quantity: 3 }],
+      })
+    }
+    if (url === '/api/restaurant-orders/order-1') {
+      if (init?.method === 'PUT') return tipWrite(JSON.parse(String(init.body)))
+      return edited ? pendingRefresh : jsonResponse(ORDER)
+    }
+    return jsonResponse({ data: MENU_ITEMS })
+  })
+
+  try {
+    renderDrawer('en')
+    await user.click(await screen.findByRole('button', { name: 'Increase Shawarma Plate' }))
+    await waitFor(() => expect(mockFetch.mock.calls.filter(([url, init]) =>
+      url === '/api/restaurant-orders/order-1' && !init?.method,
+    )).toHaveLength(2))
+    fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '1.250' } })
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(tipWrite).toHaveBeenCalledWith({ tipAmount: '1.250', expectedUpdatedAt: savedLineVersion })
+    await waitFor(() => expect(saved).toHaveBeenCalledWith('Tip saved'))
+  } finally {
+    saved.mockRestore()
+  }
+})
+
+function jsonResponse(body: object, status = 200) {
+  return { ok: status >= 200 && status < 300, status, json: async () => body }
+}
+
+it.each([
+  ['en', 'Save', 'This order was changed by another user. Refresh and try again.'],
+  ['ar', 'حفظ', 'تم تعديل هذا الطلب من مستخدم آخر. حدّث الصفحة وحاول مرة أخرى.'],
+] as const)('localizes a tip save HTTP 409 by code in %s', async (locale, saveLabel, conflictMessage) => {
+  const user = userEvent.setup()
+  const report = jest.spyOn(toast, 'error').mockImplementation(() => undefined)
+  try {
+    renderDrawer(locale)
+    const tip = await screen.findByRole('spinbutton')
+    fireEvent.change(tip, { target: { value: '1.250' } })
+    mockFetch.mockResolvedValueOnce(jsonResponse(
+      { code: 'CONFLICT', error: 'Server detail about the stale version' },
+      409,
+    ))
+    await user.click(screen.getByRole('button', { name: saveLabel }))
+
+    await waitFor(() => expect(report).toHaveBeenCalledWith(conflictMessage))
+    expect(report).not.toHaveBeenCalledWith('Server detail about the stale version')
+  } finally {
+    report.mockRestore()
+  }
+})
 
 it.each(['ar','en'] as const)('translates server refusals without displaying raw text in %s',async locale=>{
   const report=jest.spyOn(toast,'error').mockImplementation(()=>undefined)

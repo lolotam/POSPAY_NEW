@@ -222,6 +222,16 @@ export function OrderDetailDrawer({
     refreshOnMount: false,
   })
 
+  async function refreshAfterLineSave(response: Response, previous: Order) {
+    const saved = await response.json().catch(() => null)
+    if (saved?.id === previous.id && typeof saved.updatedAt === 'string') {
+      setOrder(current => current?.id === previous.id && current.updatedAt === previous.updatedAt
+        ? { ...current, updatedAt: saved.updatedAt }
+        : current)
+    }
+    void fetchOrder()
+  }
+
   // Add item to order
   async function handleAddItem(item: MenuItem) {
     if (!order || order.status !== 'open') return
@@ -243,7 +253,7 @@ export function OrderDetailDrawer({
       if (!res.ok) throw new Error()
 
       toast.success(t('drawer.added', { name: item.name }))
-      fetchOrder()
+      await refreshAfterLineSave(res, order)
       onOrderUpdated?.()
     } catch {
       toast.error(t('drawer.addFailed'))
@@ -270,7 +280,7 @@ export function OrderDetailDrawer({
 
       if (!res.ok) throw new Error()
 
-      fetchOrder()
+      await refreshAfterLineSave(res, order)
       onOrderUpdated?.()
     } catch {
       toast.error(t('drawer.quantityFailed'))
@@ -298,7 +308,7 @@ export function OrderDetailDrawer({
       if (!res.ok) throw new Error()
 
       toast.success(t('drawer.removed'))
-      fetchOrder()
+      await refreshAfterLineSave(res, order)
       onOrderUpdated?.()
     } catch {
       toast.error(t('drawer.removeFailed'))
@@ -322,6 +332,11 @@ export function OrderDetailDrawer({
         }),
       })
 
+      if (res.status === 409) {
+        const error = await res.json().catch(() => null)
+        toast.error(settleErrorMessage(error, t('drawer.tipFailed')))
+        return
+      }
       if (!res.ok) throw new Error()
 
       toast.success(t('drawer.tipSaved'))

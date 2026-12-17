@@ -48,21 +48,21 @@
   - **GREEN** Use shared `Input type="date"` and `dailySummary.dateLabel`. Allow the date/print row to wrap. Preserve `selectedDate` and `handleDateChange`.
   - Change the date and verify the outgoing summary URL retains the selected branch and new date.
 
-- [ ] **T005 [US2] Repair quick-cash touch width.**
+- [x] **T005 [US2] Repair quick-cash touch width.**
   - Test: `src/components/pos/__tests__/POSPaymentModal.test.tsx`.
   - Production: `src/components/pos/POSPaymentModal.tsx`.
   - **RED** Use the existing `7.209` KWD fixture. Inspect Exact, `7.25`, `7.5`, `8` and `10`. Assert each has a 44px minimum width and height, cannot shrink and belongs to a wrapping flex container.
   - **GREEN** Use shared SDK-backed `Button`, `type="button"`, `h-auto`, explicit minimum dimensions, `shrink-0` and `flex-wrap`.
   - Click `10` and preserve the existing `2.791` change assertion.
 
-- [ ] **T006 [US2] Repair Open Shift controls.**
+- [x] **T006 [US2] Repair Open Shift controls.**
   - Test: `src/components/pos/__tests__/ShiftOpenModal.test.tsx`.
   - Production: `src/components/pos/ShiftOpenModal.tsx`.
   - **RED** Return two active profiles. Assert a named SDK profile trigger and Cancel/Open Shift buttons have 44px minima through tablet widths. Reject `lg:min-h-0` and `min-h-11` as the sole sizing rule.
   - **GREEN** Follow the SDK select composition in `CartPanel.tsx`. Preserve profile IDs, warehouse captions, default selection, inactive filtering and payment-method initialization. Use shared buttons and SDK textarea.
   - Select the second profile by keyboard, verify its balances and submit the existing request shape. Retain setup-required tests.
 
-- [ ] **T007 [US2] Repair Close Shift footer controls.**
+- [x] **T007 [US2] Repair Close Shift footer controls.**
   - Test: `src/components/pos/__tests__/ShiftCloseModal.test.tsx`.
   - Production: `src/components/pos/ShiftCloseModal.tsx`.
   - **RED** Render the existing zero-balance fixture. Assert Cancel and Close Shift have 44px minimum dimensions and their container supports wrapping. Current native buttons fail.
@@ -78,7 +78,7 @@
   - **GREEN** Reuse `nav.labels.selling`. Change every summary currency presentation to `displayMoney(value, currency, { symbol: 'code' })`.
   - Cover positive and negative variance, expanded rows, Arabic output and SAR two-decimal formatting.
 
-- [ ] **T009 [US3] Make quick-cash captions deterministic.**
+- [x] **T009 [US3] Make quick-cash captions deterministic.**
   - Test: `src/components/pos/__tests__/POSPaymentModal.test.tsx`.
   - Production: `src/components/pos/POSPaymentModal.tsx`.
   - **RED** Temporarily spy on `Number.prototype.toLocaleString` so calls without a locale simulate an Arabic-digit browser. Render Arabic cash payment and assert Latin note and rounded captions. Restore the spy after each test.
