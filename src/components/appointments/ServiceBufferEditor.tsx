@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { Button } from '@ui-sdk/react/button'
 import { Input } from '@ui-sdk/react/input'
@@ -19,6 +19,8 @@ function BufferForm({ itemId, close }: { itemId: string; close: () => void }) {
   const [minutes, setMinutes] = useState('')
   const [error, setError] = useState('')
   const [retry, setRetry] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const inFlight = useRef(false)
   const { pending, remember, clear } = usePendingBookingWrite<{ expectedVersion: number; bufferMinutes: number }>('buffer', itemId)
   const path = bookingApi + '/buffers/' + encodeURIComponent(itemId)
   useEffect(() => {
@@ -31,9 +33,13 @@ function BufferForm({ itemId, close }: { itemId: string; close: () => void }) {
   }, [path, retry])
   const valid = /^\d+$/.test(minutes) && Number(minutes) <= 1440
   async function save() {
+    if (inFlight.current) return
     if (!navigator.onLine) { setError(t('errors.offline')); return }
     if (!pending && (!current || !valid)) return
     const attempt = pending ?? remember({ expectedVersion: current!.version, bufferMinutes: Number(minutes) })
+    inFlight.current = true
+    setBusy(true)
+    setError('')
     try {
       await bookingRequest(path, bookingWrite('PUT', attempt.body, attempt.key))
       clear(attempt)
@@ -44,7 +50,7 @@ function BufferForm({ itemId, close }: { itemId: string; close: () => void }) {
         if (cause.code === 'BUFFER_CHANGED') setCurrent(undefined)
       }
       setError(text(cause))
-    }
+    } finally { inFlight.current = false; setBusy(false) }
   }
   return <div className="grid gap-3">
     <p>{t('bufferHelp')}</p>
@@ -56,7 +62,7 @@ function BufferForm({ itemId, close }: { itemId: string; close: () => void }) {
       </Field>
       <div className="flex flex-wrap gap-2">
         <Button className={button} disabled={!!pending} onClick={() => setMinutes('0')}>{t('resetBuffer')}</Button>
-        <Button className={primary} disabled={!pending && !valid} onClick={save}>{t(pending ? 'retryWrite' : 'save')}</Button>
+        <Button className={primary} disabled={busy || (!pending && !valid)} onClick={save}>{t(pending ? 'retryWrite' : 'save')}</Button>
       </div>
     </> : error ? <Button className={button} onClick={() => setRetry(retry + 1)}>{t('retry')}</Button> : <p role="status">{t('loading')}</p>}
   </div>

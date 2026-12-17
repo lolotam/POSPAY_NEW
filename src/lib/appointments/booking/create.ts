@@ -9,7 +9,7 @@ import { broadcastChange } from '@/lib/websocket/broadcast'
 import type { bookingCreateSchema, bookingCreatePreviewSchema, bookingMovePreviewSchema } from '@/lib/validation/schemas/service-appointments'
 import { authorizeBooking, canPerformBooking } from './access'
 import { bookingWorkingDates, checkBookingCalendar } from './calendar'
-import { bookingFailure, bookingSuccess, writeBookingReceipt } from './http'
+import { bookingFailure, bookingSuccess, setBookingLockTimeout, writeBookingReceipt } from './http'
 import { bookingActions, bookingReadRefusal, readBookingBranch, readBookingTarget } from './read'
 import { lockBookingServices, readServiceLines } from './services'
 import { bookingTimes, resolveBookingTime } from './time'
@@ -103,6 +103,7 @@ export function createBookingWriter(authorize = authorizeBooking, receipt = writ
     if (scope.mode === 'scoped' && !scope.branchIds.includes(intent.branchId)) return bookingReadRefusal(tx, session, authorize)
     const initial = await authorize(tx, session, intent.branchId)
     if (!initial) return bookingReadRefusal(tx, session, authorize)
+    await setBookingLockTimeout(tx)
     const locked = await lockBookingRows(tx, tenantId, { actorId: initial.actor.id,
       requestedStaffId: intent.staffUserId, branchIds: [intent.branchId] })
     if (!locked) return bookingFailure('STAFF_UNAVAILABLE', 409)

@@ -37,13 +37,18 @@ export function BookingActions({ id, branches, refresh, close, changed }: {
   const { pending: pendingMove } = usePendingBookingWrite('move', id)
   const [error, setError] = useState('')
   const [retry, setRetry] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [statusDialogOpen, setStatusDialogOpen] = useState(false)
+  const inFlight = useRef(false)
   const heading = useRef<HTMLHeadingElement>(null)
   const alert = useRef<HTMLParagraphElement>(null)
   const request = useRef<AbortController>(null)
   const detail = data?.detail.id === id ? data.detail : undefined
   const destinations = detail?.destinations?.map(row => ({ ...row, name: locale === 'ar' && row.nameAr || row.name })) ?? branches
   const branch = branches.find(row => row.id === detail?.branchId) ?? destinations.find(row => row.id === detail?.branchId)
-  const canMove = !pending && (!!pendingMove || (!!branch && data?.refresh === refresh && detail?.actions.includes('move') === true))
+  const canMove = !busy && !pending && (!!pendingMove || (!!branch && data?.refresh === refresh && detail?.actions.includes('move') === true))
+  const showStatusActions = (!pending || busy) && data?.refresh === refresh
+  const errorAlert = error && <p ref={alert} role="alert" tabIndex={-1}>{error}</p>
   const format = useFormatting({ timeZone: branch?.timeZone })
   const path = bookingApi + '/' + encodeURIComponent(id)
   useEffect(() => { heading.current?.focus() }, [])
@@ -57,21 +62,26 @@ export function BookingActions({ id, branches, refresh, close, changed }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path, refresh, retry])
 
-  async function status(body: StatusBody) {
+  async function status(body: StatusBody, dismiss?: () => void) {
+    if (inFlight.current) return
     if (!navigator.onLine) { setError(t('errors.offline')); return }
+    inFlight.current = true
+    setBusy(true)
     const attempt = remember(body)
     setError('')
     try {
       await bookingRequest(path + '/status', bookingWrite('POST', attempt.body, attempt.key))
       clear(attempt)
       setReason('')
+      dismiss?.()
       invalidateServiceAppointmentNavigation()
       changed()
     } catch (cause) {
       if (isDecisiveBookingError(cause)) clear(attempt)
+      else dismiss?.()
       setError(text(cause))
       requestAnimationFrame(() => alert.current?.focus())
-    }
+    } finally { inFlight.current = false; setBusy(false) }
   }
   async function more() {
     const signal = request.current?.signal
@@ -90,9 +100,9 @@ export function BookingActions({ id, branches, refresh, close, changed }: {
       <h2 ref={heading} tabIndex={-1} className="text-lg font-medium">{t('details')}</h2>
       <Button className={button} onClick={close}>{t('close')}</Button>
     </div>
-    {error && <p ref={alert} role="alert" tabIndex={-1}>{error}</p>}
+    {!(statusDialogOpen && showStatusActions) && errorAlert}
     {!detail && (error ? <Button className={button} onClick={() => setRetry(retry + 1)}>{t('retry')}</Button> : <p role="status">{t('loading')}</p>)}
-    {pending && <Button className={primary} onClick={() => status(pending.body)}>{t('retryWrite')}</Button>}
+    {pending && <Button className={primary} disabled={busy} onClick={() => status(pending.body)}>{t('retryWrite')}</Button>}
     {detail && <>
       {detail.needsResolution && <div className="grid gap-1" role="status">
         <p>{t(detail.actions.includes('move') ? 'resolutionBefore' : 'resolutionAfter')}</p>
@@ -109,28 +119,30 @@ export function BookingActions({ id, branches, refresh, close, changed }: {
             initialDay={moveDraft.detail.scheduledDate} moving={moveDraft.detail}
             saved={destination => { dismiss(); changed(destination) }} />}
         </BookingDialog>
-        {!pending && data?.refresh === refresh && <>
-        {detail.canPreparePos && <Link className={button}
+        {showStatusActions && <>
+        {!pending && detail.canPreparePos && <Link className={button}
           href={`${posPath}?appointment=${encodeURIComponent(id)}&version=${detail.version}`}>{t('convertToPos')}</Link>}
         {detail.actions.filter(action => action !== 'move' && action !== 'cancel').map(action =>
-          <BookingDialog key={action} title={t(`actions.${action}`)}>
+          <BookingDialog key={action} title={t(`actions.${action}`)} triggerDisabled={busy} onOpenChange={setStatusDialogOpen}>
             {dismiss => <div className="grid gap-2">
               <p>{t('confirmChange', { action: t(`actions.${action}`) })}</p>
-              <Button className={primary} onClick={async () => {
-                await status({ action, expectedVersion: detail.version })
-                dismiss()
-              }}>{t(`actions.${action}`)}</Button>
+              {errorAlert}
+              <Button className={primary} disabled={busy} onClick={() => status({ action, expectedVersion: detail.version }, dismiss)}>
+                {t(`actions.${action}`)}
+              </Button>
             </div>}
           </BookingDialog>
         )}
-        {detail.actions.includes('cancel') && <BookingDialog title={t('actions.cancel')}>{dismiss => <div className="grid gap-2">
+        {detail.actions.includes('cancel') && <BookingDialog title={t('actions.cancel')} triggerDisabled={busy}
+          onOpenChange={setStatusDialogOpen}>{dismiss => <div className="grid gap-2">
+          {errorAlert}
           <Field className="grid gap-1"><FieldLabel>{t('reason')}</FieldLabel>
-            <Textarea className={control} maxLength={1000} value={reason} onChange={event => setReason(event.target.value)} />
+            <Textarea className={control} disabled={busy} maxLength={1000} value={reason} onChange={event => setReason(event.target.value)} />
           </Field>
-          <Button className={primary} disabled={!reason.trim() || [...reason.trim()].length > 500} onClick={async () => {
-            await status({ action: 'cancel', expectedVersion: detail.version, reason: reason.trim() })
-            dismiss()
-          }}>{t('cancelVisit')}</Button>
+          <Button className={primary} disabled={busy || !reason.trim() || [...reason.trim()].length > 500}
+            onClick={() => status({ action: 'cancel', expectedVersion: detail.version, reason: reason.trim() }, dismiss)}>
+            {t('cancelVisit')}
+          </Button>
         </div>}</BookingDialog>}
         </>}
       </div>

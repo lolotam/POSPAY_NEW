@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { NextIntlClientProvider } from 'next-intl'
 import en from '../../../../messages/en/serviceAppointments.json'
 import { BookingActions } from '../BookingActions'
@@ -65,6 +65,46 @@ it.each([
   expect(JSON.parse(calls.mock.calls[2][1].body)).toEqual({ action: 'cancel', expectedVersion: 3, reason: 'Staff changed' })
   expect(calls.mock.calls[2][1].headers['Idempotency-Key']).toEqual(expect.any(String))
   await waitFor(() => expect(refreshed).toHaveBeenCalledTimes(1))
+})
+
+it('sends one cancellation on two rapid clicks and keeps the dialog open on a version conflict', async () => {
+  let finish!: (response: Response) => void
+  const waiting = new Promise<Response>(resolve => { finish = resolve })
+  const calls = jest.fn().mockResolvedValueOnce(reply({ ...visit, actions: ['cancel'] })).mockReturnValue(waiting)
+  global.fetch = calls
+  render(<NextIntlClientProvider locale="en" messages={{ serviceAppointments: en }} timeZone="UTC">
+    <BookingActions id={visit.id} branches={branches} refresh={0} close={jest.fn()} changed={jest.fn()} />
+  </NextIntlClientProvider>)
+  fireEvent.click(await screen.findByRole('button', { name: en.actions.cancel }))
+  const dialog = within(await screen.findByRole('dialog'))
+  fireEvent.change(dialog.getByLabelText(en.reason), { target: { value: 'Staff changed' } })
+  const submit = dialog.getByRole('button', { name: en.cancelVisit })
+  act(() => { fireEvent.click(submit); fireEvent.click(submit) })
+  expect(calls).toHaveBeenCalledTimes(2)
+  expect(submit).toBeDisabled()
+  await act(async () => finish(reply({ code: 'APPOINTMENT_CHANGED' }, 409)))
+  expect(dialog.getByRole('alert')).toHaveTextContent(en.errors.APPOINTMENT_CHANGED)
+  expect(submit).toBeEnabled()
+  expect(calls).toHaveBeenCalledTimes(2)
+})
+
+it('sends one buffer write on two rapid Save clicks', async () => {
+  let finish!: (response: Response) => void
+  const waiting = new Promise<Response>(resolve => { finish = resolve })
+  const calls = jest.fn().mockResolvedValueOnce(reply({ itemId: 'service', version: 1, bufferMinutes: 20 })).mockReturnValue(waiting)
+  global.fetch = calls
+  render(<NextIntlClientProvider locale="en" messages={{ serviceAppointments: en }} timeZone="UTC">
+    <ServiceBufferEditor itemId="service" />
+  </NextIntlClientProvider>)
+  fireEvent.click(screen.getByRole('button', { name: en.editBuffer }))
+  fireEvent.change(await screen.findByLabelText(en.bufferMinutes), { target: { value: '25' } })
+  const save = screen.getByRole('button', { name: en.save })
+  act(() => { fireEvent.click(save); fireEvent.click(save) })
+  expect(calls).toHaveBeenCalledTimes(2)
+  expect(screen.getByRole('button', { name: en.retryWrite })).toBeDisabled()
+  await act(async () => finish(reply({ version: 2 })))
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  expect(calls).toHaveBeenCalledTimes(2)
 })
 
 it('keeps the buffer request after a server error and clears it on a decisive version conflict', async () => {

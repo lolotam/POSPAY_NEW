@@ -47,6 +47,7 @@ run('booking against real competing calendar writers', () => {
   let company: Awaited<ReturnType<typeof seedBookingCompany>>
   let occurrenceId: string
   let previousAppRole: string | undefined
+  let cancelPayrollWait: (() => Promise<void>) | undefined
 
   beforeAll(async () => {
     previousAppRole = process.env.DATABASE_APP_ROLE
@@ -71,6 +72,7 @@ run('booking against real competing calendar writers', () => {
   })
 
   afterEach(async () => {
+    await cancelPayrollWait?.()
     const admin = await pool.connect()
     try {
       await admin.query('BEGIN')
@@ -115,9 +117,11 @@ run('booking against real competing calendar writers', () => {
   }
 
   async function pair(test: (a: PoolClient, b: PoolClient, observer: PoolClient,
-    blocked: (pattern: RegExp) => Promise<void>, track: <T>(request: Promise<T>) => Promise<T>) => Promise<void>) {
+    blocked: (pattern: RegExp) => Promise<void>, track: <T>(request: Promise<T>) => Promise<T>) => Promise<void>,
+    writerPool = pool,
+  ) {
     const a = await pool.connect()
-    const b = await pool.connect()
+    const b = await writerPool.connect()
     const observer = await pool.connect()
     const pid = async (client: PoolClient) => (await client.query('select pg_backend_pid() as pid')).rows[0].pid
     const first = await pid(a)
@@ -148,7 +152,7 @@ run('booking against real competing calendar writers', () => {
 
   // The storage trigger holds tenant_usage RowExclusiveLock and the row update's
   // transaction ID ExclusiveLock. The booking INSERT waits for that ID in ShareLock.
-  it.each(['release', 'statement_timeout', 'lock_timeout'] as const)('H4 waits on payroll storage accounting and commits after %s', mode =>
+  it.each(['release', 'statement_timeout'] as const)('H4 waits on payroll storage accounting and commits after %s', mode =>
     pair(async (a, b, observer, blocked, track) => {
       await a.query('BEGIN')
       await lockPayrollPeriods(drizzle(a) as unknown as TenantDb, company.tenantId)
@@ -162,7 +166,6 @@ run('booking against real competing calendar writers', () => {
       const write = (tx: TenantDb) => createBookingWriter(authorize)(tx, operator(), COMPANY_SCOPE, key, input)
       const rows = () => observer.query('select id from service_appointments where tenant_id=$1', [company.tenantId])
       if (mode === 'statement_timeout') await b.query("SET LOCAL statement_timeout = '3s'")
-      if (mode === 'lock_timeout') await b.query("SET LOCAL lock_timeout = '3s'")
       const waiting = track(write(right).catch(async (error: unknown) => {
         await b.query('ROLLBACK')
         return bookingWriteRouteError(error)
@@ -201,6 +204,49 @@ run('booking against real competing calendar writers', () => {
       expect((await observer.query('select status from payroll_runs where tenant_id=$1', [company.tenantId])).rows)
         .toEqual([{ status: 'processing' }])
     }), 20_000)
+
+  it('H4 production default: SET LOCAL lock_timeout maps payroll wait to 503', async () => {
+    const writerPool = new Pool({ connectionString, max: 1, connectionTimeoutMillis: 5000 })
+    const scenario: Promise<void> = pair(async (a, b, observer, blocked, track) => {
+      await a.query('BEGIN')
+      await lockPayrollPeriods(drizzle(a) as unknown as TenantDb, company.tenantId)
+      await a.query(`INSERT INTO payroll_runs (tenant_id,run_no,payroll_year,payroll_month,status)
+        VALUES ($1,'H4',2099,1,'processing')`, [company.tenantId])
+      const tx = await begin(b)
+      expect((await b.query(`SELECT current_setting('lock_timeout') AS lock_timeout,
+        current_setting('statement_timeout') AS statement_timeout`)).rows).toEqual([{ lock_timeout: '0', statement_timeout: '0' }])
+      const input = await draft(tx)
+      const key = randomUUID()
+      const writeBooking = createBookingWriter(authorize)
+      const write = (handle: TenantDb) => writeBooking(handle, operator(), COMPANY_SCOPE, key, input)
+      const rows = () => observer.query('select id from service_appointments where tenant_id=$1', [company.tenantId])
+      const waiting = track(write(tx).catch(async (error: unknown) => {
+        await b.query('ROLLBACK')
+        return bookingWriteRouteError(error)
+      }))
+      // Let teardown release the blocker if Jest times out before the writer does.
+      cancelPayrollWait = async () => {
+        await a.query('ROLLBACK')
+        await scenario.catch(() => undefined)
+      }
+      await blocked(/^insert into "activity_logs"/i)
+      const expired = await waiting
+      expect(expired.status).toBe(503)
+      expect(await expired.json()).toEqual({ code: 'BOOKING_PAYROLL_CLOSING' })
+      expect((await rows()).rowCount).toBe(0)
+      await a.query('COMMIT')
+      const response = await write(await begin(b))
+      expect(response.status).toBe(201)
+      expect(response.headers.get('Idempotent-Replay')).toBeNull()
+      const { id } = await response.json()
+      await b.query('COMMIT')
+      expect((await rows()).rows).toEqual([{ id }])
+    }, writerPool).finally(async () => {
+      cancelPayrollWait = undefined
+      await writerPool.end()
+    })
+    await scenario
+  }, 15_000)
 
   async function seedPending(admin: PoolClient) {
     const leaveId = randomUUID()
