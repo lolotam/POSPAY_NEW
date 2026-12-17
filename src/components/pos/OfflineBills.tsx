@@ -74,7 +74,7 @@ export function OfflineBills({data,locale,save,states,register,liveBills}:{liveB
    const local={...item,itemName:product.name,modifiers:choices.map(({id,name})=>({id,name}))}
    if(bill)return commit({...bill,items:[...lines,local]},'line.add',item)
    const header={customerId,orderType:type,tableId:type==='dine_in'?table:undefined,items:[item]}
-   return commit({...header,items:[local],tableName:type==='dine_in'?data.tables.find(r=>r.id===table)?.name:undefined,clientOrderId:crypto.randomUUID(),localRevision:0},'order.create',header)
+   return commit({...header,items:[local],deliveryFee:'0',tableName:type==='dine_in'?data.tables.find(r=>r.id===table)?.name:undefined,clientOrderId:crypto.randomUUID(),localRevision:0},'order.create',header)
  }
  function change(id:string,quantity:number){
    if(!bill)return

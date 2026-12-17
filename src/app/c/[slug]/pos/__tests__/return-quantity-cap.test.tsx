@@ -338,7 +338,7 @@ describe('the quantity of a line of the cart of a return (station QA, fix round 
     expect(await screen.findByText('Return Item')).toBeInTheDocument()
     expect(mockRefundMethod).toHaveBeenLastCalledWith('card')
 
-    await user.click(screen.getByRole('button', { name: 'Cancel', exact: true }))
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(screen.queryByText('Return Item')).not.toBeInTheDocument()
     expect(mockRefundMethod).toHaveBeenLastCalledWith('cash')
   }, 20000)

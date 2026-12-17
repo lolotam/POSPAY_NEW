@@ -9,7 +9,7 @@ import {creditScope,openingMarker,checkBudget,requestValue,completed} from './st
 export type LocalLine={itemName?:string,id:string,itemId:string,unitPrice:string,quantity:number,notes?:string|null,modifiers?:{id:string,name?:string}[],sentQuantity?:number}
 export type LocalBill={
  discountType?:'fixed'|'percentage'|null,discountValue?:string|null,discountReason?:string|null,
- discountAmount?:string,tipAmount?:string,batches?:LocalBatch[],tableName?:string,serverName?:string,
+ discountAmount?:string,tipAmount?:string,deliveryFee?:string|null,batches?:LocalBatch[],tableName?:string,serverName?:string,
  clientOrderId:string,restaurantOrderId?:string,confirmedVersion?:string,localRevision:number,
  orderType:'dine_in'|'takeaway'|'delivery',items:LocalLine[],protectedAttempt?:boolean,paymentId?:string,tail?:string,tableId?:string,customerId?:string
 }

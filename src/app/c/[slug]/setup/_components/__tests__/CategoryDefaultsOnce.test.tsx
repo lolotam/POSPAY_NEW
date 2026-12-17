@@ -52,10 +52,14 @@ describe('default categories are offered once (QA-007)', () => {
     ['en', 'Main Hall', 'Outdoor', 'VIP', 'Remove Main Hall'],
   ] as const)('localizes default areas in %s and removes by the stored name', (locale, hall, outdoor, vip, remove) => {
     const onChange = jest.fn()
-    const data = {
+    const data: Parameters<typeof RestaurantConfig>[0]['data'] = {
+      coaTemplate: 'numbered',
       selectedCategories: [], categoriesOffered: true,
       tableAreas: ['Main Hall', 'Outdoor', 'VIP', 'Garden'],
-    } as Parameters<typeof RestaurantConfig>[0]['data']
+      paymentMethods: ['cash'],
+      posProfileName: 'Default POS',
+      receiptFormat: '80mm',
+    }
     render(<RestaurantConfig data={data} onChange={onChange} />, { locale })
 
     for (const label of [hall, outdoor, vip, 'Garden']) expect(screen.getByText(label)).toBeVisible()

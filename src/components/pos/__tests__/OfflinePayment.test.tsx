@@ -2,10 +2,41 @@ import userEvent from '@testing-library/user-event'
 import {fireEvent,render,screen} from '@testing-library/react'
 import {OfflinePayment} from '../OfflinePayment'
 import type {Unlocked} from '@/lib/pos/offline/local'
-import {availableCredit,chargeAccount,prepareCash,prepareTerminal,confirmTerminal} from '@/lib/pos/offline/queue'
-jest.mock('@/lib/pos/offline/queue',()=>({...jest.requireActual('@/lib/pos/offline/queue'),chargeAccount:jest.fn(),availableCredit:jest.fn(),prepareCash:jest.fn(),prepareTerminal:jest.fn(),confirmTerminal:jest.fn(),receipts:jest.fn(async()=>[])}))
+import {availableCredit,chargeAccount,prepareCash,confirmCash,prepareTerminal,confirmTerminal} from '@/lib/pos/offline/queue'
+jest.mock('@/lib/pos/offline/queue',()=>({...jest.requireActual('@/lib/pos/offline/queue'),chargeAccount:jest.fn(),availableCredit:jest.fn(),prepareCash:jest.fn(),confirmCash:jest.fn(),prepareTerminal:jest.fn(),confirmTerminal:jest.fn(),receipts:jest.fn(async()=>[])}))
 const bill={clientOrderId:'bill',localRevision:0,items:[{id:'line',itemId:'tea',itemName:'Tea',quantity:1,unitPrice:'4.750'}],orderType:'takeaway' as const}
 const register={db:{},q:{cashEnabled:true,allowedActions:['sale.create','order.complete']},data:{currency:'KWD',taxes:[],menu:[{id:'tea',price:'4.750'}],links:[]}} as unknown as Unlocked
+
+it.each([
+ {locale:'en',deliveryFee:'1.250',message:'Connect to the internet to settle delivery orders.'},
+ {locale:'ar',message:'اتصل بالإنترنت لتسوية طلبات التوصيل.'},
+])('blocks delivery collection before showing payment controls in $locale',({locale,deliveryFee,message})=>{
+ const q={...register.q,terminalMethods:['knet'],allowedActions:['sale.create','order.complete','payment.verify']}
+ render(<OfflinePayment register={{...register,q}} bill={{...bill,orderType:'delivery',deliveryFee}} locale={locale} onSaved={jest.fn()}/>)
+ expect(screen.getByRole('alert')).toHaveTextContent(message)
+ expect(screen.queryByRole('textbox')).toBeNull()
+ expect(screen.queryByRole('button')).toBeNull()
+})
+
+it('collects and confirms offline cash for a delivery with an explicit zero fee',async()=>{
+ const delivery={...bill,orderType:'delivery' as const,deliveryFee:'0.000'}
+ const prepared={...delivery,tail:'zero-fee-payment',protectedAttempt:true,localRevision:1}
+ const confirmed={...prepared,localRevision:2}
+ const onSaved=jest.fn()
+ jest.mocked(prepareCash).mockResolvedValueOnce(prepared)
+ jest.mocked(confirmCash).mockResolvedValueOnce(confirmed)
+ const view=render(<OfflinePayment register={register} bill={delivery} locale="en" onSaved={onSaved}/>)
+ const user=userEvent.setup()
+ await user.type(screen.getByRole('textbox',{name:'Cash tendered'}),'5.000')
+ await user.click(screen.getByRole('button',{name:'Prepare cash payment'}))
+ expect(await screen.findByText('Collect cash now')).toBeVisible()
+ expect(prepareCash).toHaveBeenLastCalledWith(register.db,register.q,delivery,expect.objectContaining({amount:'4.750',change:'0.250'}))
+ view.rerender(<OfflinePayment register={register} bill={prepared} locale="en" onSaved={onSaved}/>)
+ await user.click(screen.getByRole('button',{name:'Cash received'}))
+ expect(confirmCash).toHaveBeenCalledWith(register.db,register.q,prepared.tail)
+ expect(onSaved).toHaveBeenLastCalledWith(confirmed)
+})
+
 it('shows cash alone and no collection prompt before protected storage succeeds',async()=>{
  const onSaved=jest.fn()
  jest.mocked(prepareCash).mockRejectedValueOnce(Error('quota'))

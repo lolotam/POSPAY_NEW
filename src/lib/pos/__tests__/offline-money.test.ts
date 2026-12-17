@@ -1,4 +1,5 @@
-import {quoteCash} from '../offline/cash'
+import {quoteBill,quoteCash} from '../offline/cash'
+import type {LocalBill} from '../offline/queue'
 import {toMinor} from '@/lib/money'
 const lines=['b','a'].map(id=>({id,itemId:id,unitPrice:'1.250',quantity:1,itemName:id,modifiers:[{id:'mod'}]}))
 const menu=lines.map(l=>({id:l.id,price:'1.000',taxTemplateId:l.id}))
@@ -24,6 +25,15 @@ const edited={clientOrderId:'order',localRevision:1,orderType:'takeaway' as cons
  items:[{id:'line',itemId:'tea',quantity:2,unitPrice:'2.500'}],discountAmount:'0.250'}
 const rules={currency:'KWD',menu:[{id:'tea',price:'2.500'}],links:[],taxes:[],cashTendered:'5.000',
  discount:edited.discountAmount,allowDiscountChange:true,maxDiscountPercent:'10.000'}
+
+it.each([
+ {reason:'a positive fee',fields:{orderType:'delivery',deliveryFee:'1.250'}},
+ {reason:'a missing fee',fields:{orderType:'delivery'}},
+ {reason:'a missing order type',fields:{orderType:undefined,deliveryFee:'0.000'}},
+])('rejects an offline quote with $reason',({fields})=>{
+ const cached:LocalBill=JSON.parse(JSON.stringify({...edited,...fields}))
+ expect(()=>quoteBill(cached,rules)).toThrow('DELIVERY_SETTLEMENT_REQUIRES_ONLINE')
+})
 
 it('recomputes a snapshot percentage on the edited subtotal at the profile limit',()=>{
  const quote=quoteCash({...edited,discountType:'percentage',discountValue:'10.000'},rules)

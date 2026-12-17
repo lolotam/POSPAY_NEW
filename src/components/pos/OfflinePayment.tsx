@@ -7,7 +7,7 @@ import {offlineLabels} from '@/lib/pos/offline/labels'
 import type {Allowance} from '@/lib/pos/offline/credit'
 import {availableCredit,chargeAccount,prepareTerminal,confirmTerminal,claimReceipt,prepareCash,confirmCash,interruptCash,receipts,type LocalBill,type Receipt} from '@/lib/pos/offline/queue'
 import {terminalPreparation,type TerminalPreparation} from '@/lib/validation/schemas/offline-pos'
-import {quoteBill,quoteCash} from '@/lib/pos/offline/cash'
+import {quoteBill,quoteCash,requiresOnlineDeliverySettlement} from '@/lib/pos/offline/cash'
 import {terminalAcknowledgement,receiptHtml,receiptLines,printTicket} from '@/lib/pos/offline/documents'
 import type {Unlocked} from '@/lib/pos/offline/local'
 import en from '../../../messages/en/posCheckout.json'
@@ -17,6 +17,7 @@ const control='min-h-[44px] min-w-[44px] rounded border border-pp-border px-3 py
 export function OfflinePayment({bill,register,locale,onSaved}:{bill:LocalBill,register:Unlocked,locale:string,onSaved:(next:LocalBill)=>void}){
  const {data,q,db}=register
  const t=(locale==='ar'?ar:en).offlineCash
+ const requiresOnline=requiresOnlineDeliverySettlement(bill)
  const methods=(['card','knet'] as const).filter(method=>q.allowedActions.includes('payment.verify')&&
    q.allowedActions.includes('order.complete')&&q.terminalMethods?.includes(method))
  const [terminalId,setTerminalId]=useState('')
@@ -38,10 +39,10 @@ export function OfflinePayment({bill,register,locale,onSaved}:{bill:LocalBill,re
    let alive=true
    setBalance(undefined)
    setError('')
-   if(q.credit&&bill.customerId&&!bill.protectedAttempt)void availableCredit(db,q)
+   if(!requiresOnline&&q.credit&&bill.customerId&&!bill.protectedAttempt)void availableCredit(db,q)
      .then(value=>{if(alive)setBalance(value)}).catch(err=>{if(alive)setError(creditError(err)??t.failed)})
    return ()=>{alive=false}
- },[db,q,bill,creditError,t.failed])
+ },[db,q,bill,creditError,requiresOnline,t.failed])
  const personal=bill.customerId&&balance?.customers[bill.customerId]
  let eligible=false
  if(personal&&balance&&q.allowedActions.includes('sale.create')&&q.allowedActions.includes('order.complete')&&
@@ -126,6 +127,7 @@ export function OfflinePayment({bill,register,locale,onSaved}:{bill:LocalBill,re
    }catch{target.close();setError(t.failed)}
  }
  const title=methods.length?t.methods:t.title
+ if(requiresOnline&&!bill.protectedAttempt)return <p role="alert">{t.deliveryRequiresOnline}</p>
  return <section aria-label={title} className="min-w-0 space-y-2 break-words rounded border p-3 text-start">
    <h3 className="font-medium">{title}</h3>
    {bill.customerId&&!bill.protectedAttempt&&<>

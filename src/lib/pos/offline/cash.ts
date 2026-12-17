@@ -15,7 +15,13 @@ export function exactCash(text:unknown,currency:string){
  return canonical
 }
 
+export function requiresOnlineDeliverySettlement({orderType,deliveryFee}:Pick<LocalBill,'orderType'|'deliveryFee'>){
+ if(orderType==='dine_in'||orderType==='takeaway')return false
+ return orderType!=='delivery'||typeof deliveryFee!=='string'||!/^0+(?:\.0+)?$/.test(deliveryFee)
+}
+
 export function quoteBill(bill:LocalBill,rules:Omit<CashRules,'cashTendered'>){
+ if(requiresOnlineDeliverySettlement(bill))throw Error('DELIVERY_SETTLEMENT_REQUIRES_ONLINE')
  const {currency}=rules
  const exact=(text:string)=>exactCash(text,currency)
  const tipAmount=exact(rules.tipAmount??'0')

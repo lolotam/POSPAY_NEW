@@ -3,6 +3,7 @@
     "blocked": "Resolve offline payments before closing the shift."
   },
   "offlineCash": {
+    "deliveryRequiresOnline": "Connect to the internet to settle delivery orders.",
     "unavailableCredit": "No offline credit available",
     "charge": "Charge on account",
     "personal": "Customer remaining",
