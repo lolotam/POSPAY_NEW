@@ -13,6 +13,7 @@ import { validateBody } from '@/lib/validation/helpers'
 import { staffForgotPasswordSchema } from '@/lib/validation/schemas/auth'
 import { STAFF_PASSWORD_RESET_AUDIENCE } from '@/lib/auth/token-audience'
 import { createForgotPasswordAttempts } from '@/lib/auth/forgot-password-attempts'
+import { clearResetTokenCookie, resetContext } from '@/lib/auth/reset-token-cookie'
 import { sanitizeRecoveryError } from '@/lib/auth/recovery-error'
 import { systemTenant } from '@/lib/db/system-tenant'
 import {
@@ -131,6 +132,7 @@ async function deliverStaffRecovery(
 }
 
 export async function POST(request: NextRequest) {
+  const context = resetContext(request)
   try {
     const parsed = await validateBody(request, staffForgotPasswordSchema)
     if (!parsed.success) return parsed.response
@@ -162,12 +164,12 @@ export async function POST(request: NextRequest) {
       // The registration of the deferred work can fail when the runtime has
       // no request scope. The answer is still the same one, and the work is
       // never run inside the request.
-      logError('api/auth/staff-forgot-password', error)
+      logError('api/auth/staff-forgot-password', sanitizeRecoveryError(error))
     }
 
-    return NextResponse.json(SUCCESS_RESPONSE)
+    return clearResetTokenCookie(NextResponse.json(SUCCESS_RESPONSE), context)
   } catch (error) {
-    logError('api/auth/staff-forgot-password', error)
-    return NextResponse.json(SUCCESS_RESPONSE)
+    logError('api/auth/staff-forgot-password', sanitizeRecoveryError(error))
+    return clearResetTokenCookie(NextResponse.json(SUCCESS_RESPONSE), context)
   }
 }

@@ -1,7 +1,6 @@
 'use client'
 
 import { useState, Suspense } from 'react'
-import { useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { useTranslations } from 'next-intl'
 import {
@@ -16,11 +15,9 @@ import { useErrorDisplay } from '@/lib/errors/adapter'
 import { resolveErrorDescriptor } from '@/lib/errors/resolve'
 import { Logo } from '@/components/ui/logo'
 
-function ResetPasswordForm() {
+function ResetPasswordForm({ hasResetToken }: { hasResetToken: boolean }) {
   const t = useTranslations('auth')
   const { describe, describeStatus } = useErrorDisplay()
-  const searchParams = useSearchParams()
-  const token = searchParams.get('token')
 
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
@@ -30,8 +27,9 @@ function ResetPasswordForm() {
   const [error, setError] = useState('')
   const [success, setSuccess] = useState(false)
 
-  // No token in URL
-  if (!token) {
+  const [invalidLink, setInvalidLink] = useState(false)
+
+  if (!hasResetToken || invalidLink) {
     return (
       <div className="min-h-dvh flex items-center justify-center p-6 sm:p-8 relative overflow-hidden bg-[#09090b]">
         <div className="absolute -top-24 -end-24 w-72 h-72 bg-emerald-500/10 rounded-full blur-3xl" />
@@ -91,14 +89,20 @@ function ResetPasswordForm() {
     try {
       const res = await fetch('/api/auth/reset-password', {
         method: 'POST',
+        // The page's no-referrer policy can suppress the Origin required by the API.
+        referrerPolicy: 'origin',
         headers: { 'Content-Type': 'application/json', ...errorContractHeaders() },
-        body: JSON.stringify({ token, newPassword }),
+        body: JSON.stringify({ newPassword }),
       })
 
       const data = await res.json().catch(() => null)
 
       if (!res.ok) {
         const descriptor = resolveErrorDescriptor(data)
+        if (res.status === 400 && descriptor && ['RESET_LINK_INVALID', 'USER_NOT_FOUND', 'LINKED_ACCOUNT_RESET'].includes(descriptor.code)) {
+          setInvalidLink(true)
+          return
+        }
         setError(descriptor ? describe(descriptor) : describeStatus(res.status))
         setLoading(false)
         return
@@ -273,10 +277,10 @@ function ResetPasswordFallback() {
   )
 }
 
-export default function ResetPasswordClient() {
+export default function ResetPasswordClient({ hasResetToken }: { hasResetToken: boolean }) {
   return (
     <Suspense fallback={<ResetPasswordFallback />}>
-      <ResetPasswordForm />
+      <ResetPasswordForm hasResetToken={hasResetToken} />
     </Suspense>
   )
 }

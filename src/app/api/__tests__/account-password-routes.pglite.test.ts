@@ -236,58 +236,124 @@ describe('account password routes sync to linked users (PGlite)', () => {
     expect(userRow.passwordChangedAt?.getTime()).toBe(accountRow.passwordChangedAt?.getTime())
   })
 
-  it('POST /api/auth/reset-password syncs new password to linked user and rejects token replay without modifying users', async () => {
-    const token = jwt.sign(
-      {
-        accountId: ACCOUNT_ID,
-        email: 'owner@example.com',
-        purpose: 'password-reset',
-      },
-      TEST_SECRET,
-      { expiresIn: '1h', audience: PASSWORD_RESET_AUDIENCE }
-    )
+  it.each(['body', 'localhost cookie', 'loopback cookie', 'public cookie', 'ignored public plain cookie'])(
+    'POST /api/auth/reset-password with token from %s syncs the password and rejects replay',
+    async (source) => {
+      const token = jwt.sign(
+        {
+          accountId: ACCOUNT_ID,
+          email: 'owner@example.com',
+          purpose: 'password-reset',
+        },
+        TEST_SECRET,
+        { expiresIn: '1h', audience: PASSWORD_RESET_AUDIENCE }
+      )
 
-    const firstReq = new NextRequest('http://localhost/api/auth/reset-password', {
+      const publicHost = source === 'public cookie' || source === 'ignored public plain cookie'
+      const origin = publicHost ? 'https://app.pospay.test'
+        : source === 'loopback cookie' ? 'http://127.0.0.1:3000' : 'http://localhost'
+      const cookieName = source === 'public cookie' ? '__Host-pospay_reset_token' : 'pospay_reset_token'
+      const firstReq = new NextRequest(origin + '/api/auth/reset-password', {
+        method: 'POST',
+        headers: {
+          origin,
+          host: new URL(origin).host,
+          'content-type': 'application/json',
+          'x-forwarded-for': '203.0.113.10',
+          ...(publicHost && { 'x-forwarded-proto': 'http' }),
+          ...(source !== 'body' && { cookie: cookieName + '=' + token }),
+        },
+        body: JSON.stringify({
+          ...(source === 'body' && { token }),
+          ...(source === 'public cookie' && { token: 'ignored-body-token' }),
+          newPassword: 'ResetPass123',
+        }),
+      })
+
+      const env = jest.replaceProperty(process, 'env', { ...process.env, NEXT_PUBLIC_BASE_DOMAIN: 'pospay.test' })
+      const firstRes = await resetPasswordPost(firstReq).finally(() => env.restore())
+      const expectedName = publicHost ? '__Host-pospay_reset_token' : 'pospay_reset_token'
+      expect(firstRes.cookies.getAll()).toEqual([
+        expect.objectContaining({ name: expectedName, value: '', path: '/', maxAge: 0, secure: publicHost }),
+      ])
+      if (source === 'ignored public plain cookie') {
+        expect(firstRes.status).toBe(400)
+        expect(await firstRes.json()).toEqual({ error: 'Invalid or expired reset link. Please request a new one.' })
+        return
+      }
+      expect(firstRes.status).toBe(200)
+
+      const [afterFirstReset] = await testDb.select().from(schema.users).where(eq(schema.users.id, USER_ID))
+      expect(await bcrypt.compare('ResetPass123', afterFirstReset.passwordHash)).toBe(true)
+
+      const sentinelHash = 'sentinel-hash-before-replay'
+      await testDb
+        .update(schema.users)
+        .set({ passwordHash: sentinelHash })
+        .where(eq(schema.users.id, USER_ID))
+
+      const replayReq = new NextRequest('http://localhost/api/auth/reset-password', {
+        method: 'POST',
+        headers: {
+          origin: 'http://localhost',
+          'content-type': 'application/json',
+          'x-forwarded-for': '203.0.113.10',
+        },
+        body: JSON.stringify({
+          token,
+          newPassword: 'ReplayPass999',
+        }),
+      })
+
+      const replayRes = await resetPasswordPost(replayReq)
+      expect(replayRes.status).toBeGreaterThanOrEqual(400)
+
+      const [afterReplay] = await testDb.select().from(schema.users).where(eq(schema.users.id, USER_ID))
+      expect(afterReplay.passwordHash).toBe(sentinelHash)
+    }
+  )
+
+  it('POST /api/auth/reset-password rejects a request without a token', async () => {
+    const request = new NextRequest('http://localhost/api/auth/reset-password', {
       method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'x-forwarded-for': '203.0.113.10',
-      },
-      body: JSON.stringify({
-        token,
-        newPassword: 'ResetPass123',
-      }),
+      headers: { origin: 'http://localhost', 'content-type': 'application/json' },
+      body: JSON.stringify({ newPassword: 'ResetPass123' }),
     })
 
-    const firstRes = await resetPasswordPost(firstReq)
-    expect(firstRes.status).toBe(200)
+    const response = await resetPasswordPost(request)
+    expect(response.status).toBe(400)
+    expect(await response.json()).toEqual({
+      error: 'Invalid or expired reset link. Please request a new one.',
+    })
+  })
 
-    const [afterFirstReset] = await testDb.select().from(schema.users).where(eq(schema.users.id, USER_ID))
-    expect(await bcrypt.compare('ResetPass123', afterFirstReset.passwordHash)).toBe(true)
-
-    const sentinelHash = 'sentinel-hash-before-replay'
-    await testDb
-      .update(schema.users)
-      .set({ passwordHash: sentinelHash })
-      .where(eq(schema.users.id, USER_ID))
-
-    const replayReq = new NextRequest('http://localhost/api/auth/reset-password', {
+  it.each([
+    ['sibling origin even with a matching referer', 'https://evil.pospay.test', 'https://app.pospay.test/forgot-password', 'NewPassword123', 403],
+    ['missing origin and referer', '', '', 'NewPassword123', 403],
+    ['same public origin with a weak password', 'https://app.pospay.test', '', 'weak', 400],
+    ['same public referer with a weak password', '', 'https://app.pospay.test/forgot-password', 'weak', 400],
+  ])('protects the cookie for %s', async (_case, origin, referer, newPassword, status) => {
+    const request = new NextRequest('http://0.0.0.0:3000/api/auth/reset-password', {
       method: 'POST',
       headers: {
+        host: 'app.pospay.test',
         'content-type': 'application/json',
-        'x-forwarded-for': '203.0.113.10',
+        cookie: '__Host-pospay_reset_token=invalid-cookie',
+        ...(origin && { origin }),
+        ...(referer && { referer }),
       },
-      body: JSON.stringify({
-        token,
-        newPassword: 'ReplayPass999',
-      }),
+      body: JSON.stringify({ newPassword }),
     })
-
-    const replayRes = await resetPasswordPost(replayReq)
-    expect(replayRes.status).toBeGreaterThanOrEqual(400)
-
-    const [afterReplay] = await testDb.select().from(schema.users).where(eq(schema.users.id, USER_ID))
-    expect(afterReplay.passwordHash).toBe(sentinelHash)
+    const previousBase = process.env.NEXT_PUBLIC_BASE_DOMAIN
+    process.env.NEXT_PUBLIC_BASE_DOMAIN = 'pospay.test'
+    try {
+      const response = await resetPasswordPost(request)
+      expect(response.status).toBe(status)
+      expect(response.headers.get('set-cookie')).toBeNull()
+    } finally {
+      if (previousBase === undefined) delete process.env.NEXT_PUBLIC_BASE_DOMAIN
+      else process.env.NEXT_PUBLIC_BASE_DOMAIN = previousBase
+    }
   })
 
   test.each([
@@ -309,16 +375,18 @@ describe('account password routes sync to linked users (PGlite)', () => {
       const invalidReq = new NextRequest('http://localhost/api/auth/reset-password', {
         method: 'POST',
         headers: {
+          origin: 'http://localhost',
           'content-type': 'application/json',
           'x-forwarded-for': '203.0.113.11',
+          cookie: 'pospay_reset_token=not-a-valid-jwt',
         },
         body: JSON.stringify({
-          token: 'not-a-valid-jwt',
           newPassword: 'ResetPass123',
         }),
       })
       const invalidRes = await resetPasswordPost(invalidReq)
       const invalidBody = await invalidRes.json()
+      expect(invalidRes.cookies.get('pospay_reset_token')).toMatchObject({ value: '', path: '/', maxAge: 0 })
 
       const token = jwt.sign(
         {
@@ -333,6 +401,7 @@ describe('account password routes sync to linked users (PGlite)', () => {
       const req = new NextRequest('http://localhost/api/auth/reset-password', {
         method: 'POST',
         headers: {
+          origin: 'http://localhost',
           'content-type': 'application/json',
           'x-forwarded-for': '203.0.113.12',
         },

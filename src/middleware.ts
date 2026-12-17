@@ -2,9 +2,9 @@ import { localeFromPathname } from '@/components/landing/i18n/locale'
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
 import { edgeDb } from '@/lib/edge-db'
-import { getClientIp } from '@/lib/http/client-ip'
-import { candidateHost as resolveHost, tenantSubdomain } from '@/lib/http/tenant-host'
+import { effectiveHost, tenantSubdomain } from '@/lib/http/tenant-host'
 import { isResetTokenPath, NO_ANALYTICS_REQUEST_HEADER } from '@/lib/navigation/reset-token-paths'
+import { resetContext, setResetTokenCookie, type ResetContext } from '@/lib/auth/reset-token-cookie'
 import { isReservedSlug } from '@/lib/utils/reserved-slugs'
 import {
   DEFAULT_BASE_DOMAIN,
@@ -35,8 +35,8 @@ const AUTH_ROUTES = ['/login', '/register', '/reset-password', '/forgot-password
  */
 const ALLOWED_DOMAIN_REDIRECT_PARAMS = ['destination', 'company'] as const
 
-const TENANT_PATH_PARAMS: Partial<Record<string, { params: readonly string[]; onRedirect?: boolean }>> = {
-  '/forgot-password': { params: ['token'], onRedirect: true },
+const TENANT_PATH_PARAMS: Partial<Record<string, { params: readonly string[]; onRedirect?: boolean; onRewrite?: boolean }>> = {
+  '/forgot-password': { params: ['token'], onRedirect: true, onRewrite: false },
   '/pos': { params: ['appointment', 'version'] },
   '/service-appointments': { params: ['appointment', 'version'] },
 }
@@ -45,11 +45,32 @@ function copyTenantPathParams(
   target: string, source: URLSearchParams, destination: URLSearchParams, mode: 'redirect' | 'rewrite',
 ): void {
   const rule = TENANT_PATH_PARAMS[target]
-  if (!rule || (mode === 'redirect' && !rule.onRedirect)) return
+  if (!rule || !(mode === 'redirect' ? rule.onRedirect : rule.onRewrite !== false)) return
   for (const name of rule.params) {
     const value = source.get(name)
     if (value) destination.set(name, value)
   }
+}
+
+function resetTokenCookieRedirect(request: NextRequest, context: ResetContext): NextResponse | null {
+  const { pathname, searchParams } = request.nextUrl
+  if (!isResetTokenPath(pathname)) return null
+
+  const token = searchParams.get('token')
+  if (!token) return null
+
+  const cleanUrl = publicUrl(request, context)
+  cleanUrl.searchParams.delete('token')
+  const response = NextResponse.redirect(cleanUrl, 302)
+  setResetTokenCookie(response, token, context)
+  return response
+}
+
+function publicUrl(request: NextRequest, context: ResetContext): URL {
+  const url = new URL(context.origin)
+  url.pathname = request.nextUrl.pathname
+  url.search = request.nextUrl.search
+  return url
 }
 
 /**
@@ -88,53 +109,6 @@ function addSubdomainCors(response: NextResponse, origin: string): NextResponse 
 }
 
 /**
- * The host a request is routed on: the forwarded or Host header when it is on
- * the allow-list, the trusted request URL host otherwise. The router and the
- * theme decision both use it, so they cannot disagree.
- */
-function effectiveHost(request: NextRequest): string {
-  const { hostname } = request.nextUrl
-  // Get the actual host from headers (respecting x-forwarded-host and Host header)
-  // Try multiple headers in order of preference:
-  // 1. x-forwarded-host (standard proxy header)
-  // 2. host (direct Host header from request)
-  // 3. x-original-host (some proxies use this)
-  // 4. Fallback to request.nextUrl.hostname
-  const candidateHost = resolveHost(request.headers) || hostname
-
-  // ==================== SECURITY: Host Header Validation ====================
-  // Validate the candidate host against allowed patterns to prevent host header
-  // injection attacks. Untrusted x-forwarded-host / x-original-host headers
-  // could otherwise manipulate subdomain routing.
-  const allowedHostsEnv = process.env.ALLOWED_HOSTS
-  const isAllowedHost = (host: string): boolean => {
-    const clean = host.split(':')[0].toLowerCase()
-
-    // Always allow localhost (development)
-    if (clean === 'localhost' || clean === '127.0.0.1') return true
-
-    // Allow only our specific Railway deployment URLs
-    if (clean === 'retail-smart-pos-web-production.up.railway.app' || clean.endsWith('.up.railway.app')) return true
-
-    // Allow the base domain and any subdomain of it
-    const base = BASE_DOMAIN.toLowerCase()
-    if (clean === base || clean.endsWith(`.${base}`)) return true
-
-    // Allow explicitly listed hosts from ALLOWED_HOSTS env var
-    if (allowedHostsEnv) {
-      const allowedList = allowedHostsEnv.split(',').map(h => h.trim().toLowerCase())
-      if (allowedList.includes(clean)) return true
-    }
-
-    return false
-  }
-
-  // If the host is not in the allow-list, fall back to the trusted
-  // request.nextUrl.hostname which is derived from the actual request URL
-  return isAllowedHost(candidateHost) ? candidateHost : hostname
-}
-
-/**
  * Forwards the product scope and reset-page analytics decision for the path
  * the browser asked for to the root layout as request headers.
  *
@@ -159,7 +133,7 @@ function forwardPathname(request: NextRequest, response: NextResponse): NextResp
   forwarded.set(
     THEME_REQUEST_HEADER,
     resolveServerThemeAttribute({
-      host: effectiveHost(request),
+      host: effectiveHost(request, BASE_DOMAIN),
       pathname: request.nextUrl.pathname,
     }) ?? '',
   )
@@ -182,7 +156,7 @@ async function routeRequest(request: NextRequest) {
   if (['/pos/manifest.webmanifest','/pos-register.html','/pos-shell.js','/pos-shell.css','/pos-shell-manifest.js'].includes(pathname)) return NextResponse.next()
   
   // The host the request is routed on (validated; see effectiveHost).
-  const originalHost = effectiveHost(request)
+  const originalHost = effectiveHost(request, BASE_DOMAIN)
 
   // Normalize hostname by removing port for consistent comparisons
   const normalizedHostname = originalHost.split(':')[0].toLowerCase()
@@ -198,12 +172,26 @@ async function routeRequest(request: NextRequest) {
     return addSubdomainCors(new NextResponse(null, { status: 204 }), requestOrigin)
   }
 
+  // ==================== SUBDOMAIN ROUTING ====================
+  // Use BASE_DOMAIN env var directly (don't rely solely on NODE_ENV)
+  const isRealDomain = BASE_DOMAIN && BASE_DOMAIN !== 'localhost'
+  const baseDomain = (isRealDomain ? BASE_DOMAIN : 'localhost').toLowerCase()
+
+  const subdomain = tenantSubdomain(normalizedHostname, baseDomain)
+
+  // Determine protocol for redirects (https for real domains, http locally)
+  const protocol = isRealDomain ? 'https' : 'http'
+
+  const context = resetContext(request)
+
   // ==================== SECURITY: Sensitive Params ====================
   const authPathname = pathname.replace(/^\/c\/[^/]+(?=\/|$)/, '')
   const isAuthRoute = AUTH_ROUTES.some(route => authPathname.startsWith(route))
 
-  if (isAuthRoute) {
-    const isPasswordResetRoute = authPathname === '/forgot-password' || authPathname === '/reset-password'
+  const isLandingDomain = normalizedHostname === LANDING_DOMAIN.toLowerCase()
+  const isPasswordResetRoute = isResetTokenPath(pathname)
+
+  if (isAuthRoute && !(isLandingDomain && isPasswordResetRoute)) {
     const isLoginRoute = authPathname === '/login' || authPathname === '/login/'
     const sensitiveParamsFound: string[] = []
 
@@ -221,33 +209,20 @@ async function routeRequest(request: NextRequest) {
     }
 
     if (sensitiveParamsFound.length > 0) {
-      const cleanUrl = request.nextUrl.clone()
+      const cleanUrl = isPasswordResetRoute
+        ? publicUrl(request, context)
+        : request.nextUrl.clone()
       sensitiveParamsFound.forEach(param => cleanUrl.searchParams.delete(param))
 
-      console.warn(
-        `[SECURITY] Stripped sensitive params from URL: ${pathname}`,
-        `Params removed: ${sensitiveParamsFound.join(', ')}`,
-        `IP: ${getClientIp((name) => request.headers.get(name)) || 'unknown'}`
-      )
+      console.warn('[SECURITY] Stripped sensitive params from auth URL')
 
       return NextResponse.redirect(cleanUrl, 302)
     }
   }
 
-  // ==================== SUBDOMAIN ROUTING ====================
-  // Use BASE_DOMAIN env var directly (don't rely solely on NODE_ENV)
-  const isRealDomain = BASE_DOMAIN && BASE_DOMAIN !== 'localhost'
-  const baseDomain = (isRealDomain ? BASE_DOMAIN : 'localhost').toLowerCase()
-
-  const subdomain = tenantSubdomain(normalizedHostname, baseDomain)
-
-  // Determine protocol for redirects (https for real domains, http locally)
-  const protocol = isRealDomain ? 'https' : 'http'
-
   // ==================== ROUTING LOGIC ====================
 
   // 1. LANDING DOMAIN (Landing Page Only)
-  const isLandingDomain = normalizedHostname === LANDING_DOMAIN.toLowerCase()
   const isBaseDomain = normalizedHostname === BASE_DOMAIN.toLowerCase()
   
   if (isLandingDomain || (isRealDomain && isBaseDomain)) {
@@ -257,7 +232,7 @@ async function routeRequest(request: NextRequest) {
     }
 
     // Block access to app/tenant routes
-    const blockedPaths = ['/c/', '/account', '/login', '/register', '/dashboard', '/pos']
+    const blockedPaths = ['/c/', '/account', '/login', '/register', '/dashboard', '/pos', '/reset-password', '/forgot-password']
     if (blockedPaths.some(blocked => pathname.startsWith(blocked))) {
       // Redirect to app domain for these paths
       const redirect = NextResponse.redirect(`${protocol}://${APP_DOMAIN}${pathname}`)
@@ -335,7 +310,7 @@ async function routeRequest(request: NextRequest) {
     }
 
     // Add CORS headers for cross-subdomain RSC requests (e.g. www → app)
-    const appResponse = NextResponse.next()
+    const appResponse = resetTokenCookieRedirect(request, context) ?? NextResponse.next()
     if (requestOrigin && isOurOrigin(requestOrigin)) {
       addSubdomainCors(appResponse, requestOrigin)
     }
@@ -367,6 +342,9 @@ async function routeRequest(request: NextRequest) {
       const tenant = await edgeDb.getTenantBySlug(subdomain)
 
       if (tenant) {
+        const resetRedirect = resetTokenCookieRedirect(request, context)
+        if (resetRedirect) return resetRedirect
+
         // Strip /c/slug prefix if already present (prevents double-nesting)
         let targetPath = pathname
         if (pathname.startsWith(`/c/${tenant.slug}`)) {
@@ -408,13 +386,15 @@ async function routeRequest(request: NextRequest) {
 
   // 4. RAILWAY URL / LOCALHOST (Development)
   const isRailwayUrl = normalizedHostname.includes('.railway.app')
-  const isLocalhost = normalizedHostname === 'localhost' || normalizedHostname.startsWith('localhost:')
 
   if (isRailwayUrl) {
     // In production, redirect Railway URL to the main app domain
     if (isRealDomain) {
       return NextResponse.redirect(`${protocol}://${APP_DOMAIN}${pathname}`, 301)
     }
+
+    const resetRedirect = resetTokenCookieRedirect(request, context)
+    if (resetRedirect) return resetRedirect
 
     // Dev: maintain backward compatibility for /c/[slug] routes
     if (pathname.startsWith('/c/')) {
@@ -430,7 +410,10 @@ async function routeRequest(request: NextRequest) {
     return NextResponse.next()
   }
 
-  if (isLocalhost) {
+  if (context.local) {
+    const resetRedirect = resetTokenCookieRedirect(request, context)
+    if (resetRedirect) return resetRedirect
+
     if (pathname.startsWith('/c/')) {
       const slugMatch = pathname.match(/^\/c\/([^/]+)/)
       if (slugMatch) {

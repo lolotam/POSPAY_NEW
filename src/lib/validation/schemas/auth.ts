@@ -58,7 +58,7 @@ export const registerSchema = z.object({
 
 // POST /api/auth/reset-password
 export const resetPasswordSchema = z.object({
-  token: z.string().min(1, 'Token is required'),
+  token: z.string().min(1, 'Token is required').optional(),
   newPassword: passwordSchema,
 })
 
@@ -81,7 +81,8 @@ export const staffForgotPasswordSchema = z.object({
 
 // POST /api/auth/staff-reset-password
 export const staffResetPasswordSchema = z.object({
-  token: z.string().min(1, 'Token is required'),
+  tenantSlug: z.string().min(1).optional(),
+  token: z.string().min(1, 'Token is required').optional(),
   newPassword: passwordSchema,
 })
 
