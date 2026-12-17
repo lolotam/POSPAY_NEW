@@ -17,6 +17,9 @@ const control='min-h-[44px] min-w-[44px] rounded border border-pp-border px-3 py
 export function OfflinePayment({bill,register,locale,onSaved}:{bill:LocalBill,register:Unlocked,locale:string,onSaved:(next:LocalBill)=>void}){
  const {data,q,db}=register
  const t=(locale==='ar'?ar:en).offlineCash
+ function paymentError(err:unknown,fallback=t.failed){
+   return err instanceof Error&&err.message==='DELIVERY_SETTLEMENT_REQUIRES_ONLINE'?t.deliveryRequiresOnline:fallback
+ }
  const requiresOnline=requiresOnlineDeliverySettlement(bill)
  const methods=(['card','knet'] as const).filter(method=>q.allowedActions.includes('payment.verify')&&
    q.allowedActions.includes('order.complete')&&q.terminalMethods?.includes(method))
@@ -61,7 +64,7 @@ export function OfflinePayment({bill,register,locale,onSaved}:{bill:LocalBill,re
      const quote=quoteBill(bill,{...data,taxes:data.taxes??[],taxExempt:data.customers?.find(row=>row.id===bill.customerId)?.taxExempt??false,discount:bill.discountAmount,tipAmount:bill.tipAmount})
      onSaved(await chargeAccount(db,q,bill,quote))
      window.dispatchEvent(new Event('offline-saved'))
-   }catch(err){setError(creditError(err)??t.failed)}finally{active.current=false;setBusy(false)}
+   }catch(err){setError(paymentError(err,creditError(err)))}finally{active.current=false;setBusy(false)}
  }
  useEffect(()=>{
    let alive=true
@@ -92,7 +95,7 @@ export function OfflinePayment({bill,register,locale,onSaved}:{bill:LocalBill,re
        setAttempt(undefined)
      }
      window.dispatchEvent(new Event('offline-saved'))
-   }catch{setError(t.failed)}finally{active.current=false;setBusy(false)}
+   }catch(err){setError(paymentError(err))}finally{active.current=false;setBusy(false)}
  }
  const enabled=q.cashEnabled&&(!bill.customerId||q.customerIds?.includes(bill.customerId))&&q.allowedActions.includes('sale.create')&&q.allowedActions.includes('order.complete')
  let quote
@@ -112,9 +115,9 @@ export function OfflinePayment({bill,register,locale,onSaved}:{bill:LocalBill,re
      setPrompt(prompt?undefined:{id:next.tail!,quote:offer!})
      onSaved(next)
      window.dispatchEvent(new Event('offline-saved'))
-   }catch{
+   }catch(err){
      if(prompt){interruptCash(q,prompt.id);setPrompt(undefined);window.dispatchEvent(new Event('offline-saved'))}
-     setError(t.failed)
+     setError(paymentError(err))
    }finally{setBusy(false);active.current=false}
  }
  async function print(row:Receipt){

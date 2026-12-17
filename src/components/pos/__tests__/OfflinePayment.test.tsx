@@ -37,6 +37,24 @@ it('collects and confirms offline cash for a delivery with an explicit zero fee'
  expect(onSaved).toHaveBeenLastCalledWith(confirmed)
 })
 
+it('shows the localized delivery settlement error when confirming a protected cash payment with a delivery fee',async()=>{
+ const delivery={...bill,orderType:'delivery' as const,deliveryFee:'0.000'}
+ const prepared={...delivery,tail:'delivery-payment',protectedAttempt:true,localRevision:1}
+ const onSaved=jest.fn()
+ jest.mocked(prepareCash).mockResolvedValueOnce(prepared)
+ const view=render(<OfflinePayment register={register} bill={delivery} locale="ar" onSaved={onSaved}/>)
+ const user=userEvent.setup()
+ await user.type(screen.getByRole('textbox',{name:'النقد المقدم'}),'5.000')
+ await user.click(screen.getByRole('button',{name:'تجهيز الدفع النقدي'}))
+ await screen.findByRole('button',{name:'تم استلام النقد'})
+
+ jest.mocked(confirmCash).mockRejectedValueOnce(Error('DELIVERY_SETTLEMENT_REQUIRES_ONLINE'))
+ view.rerender(<OfflinePayment register={register} bill={{...prepared,deliveryFee:'1.250'}} locale="ar" onSaved={onSaved}/>)
+ expect(screen.queryByRole('alert')).toBeNull()
+ await user.click(screen.getByRole('button',{name:'تم استلام النقد'}))
+ expect(await screen.findByRole('alert')).toHaveTextContent('اتصل بالإنترنت لتسوية طلبات التوصيل.')
+})
+
 it('shows cash alone and no collection prompt before protected storage succeeds',async()=>{
  const onSaved=jest.fn()
  jest.mocked(prepareCash).mockRejectedValueOnce(Error('quota'))
