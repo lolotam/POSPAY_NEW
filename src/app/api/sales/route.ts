@@ -1633,8 +1633,10 @@ export async function POST(request: NextRequest) {
           if(decision&&!part?.terminal)refuse('SPLIT_ATTEMPT_CHANGED',409)
           if(part?.terminal&&(part.terminal.openingId??null)!==effectiveShiftId)refuse('SPLIT_OPENING_CHANGED',409)
           if (part && restaurant) {
-            const code = await partReservationIssue(db, restaurant.order, part.id, { warehouseId: saleWarehouse.warehouseId })
-            if (code) throw new AbortWrite(partReservationError(request, code))
+            const code = await partReservationIssue(db, restaurant.order, part.id, {
+              warehouseId: saleWarehouse.warehouseId, excludeHeldSaleId: heldSaleId ?? undefined,
+            })
+            if (code) throw new AbortWrite(partReservationError(request, code, { checkout: true }))
           }
           let automaticBatchId=restaurant?.order.splitAutomaticBatchId
           let restaurantOrderUpdatedAt: Date | undefined
@@ -3569,7 +3571,7 @@ export async function POST(request: NextRequest) {
 
             if(part && restaurant && tenantItems.find(i=>i.id===cartItem.itemId)?.trackSerialNumbers){
               const source=restaurant.lines.find(l=>l.id===restaurant.ordered[cartItem.cartIndex].fields.restaurantOrderItemId)!
-              cartItem.serialNumberIds=await reserveSerialShare(tx as unknown as TenantDb,scopeOf(session),source,
+              cartItem.serialNumberIds=await reserveSerialShare(request,tx as unknown as TenantDb,scopeOf(session),source,
                 saleWarehouse,cartItem.quantity,cartItem.serialNumberIds??[],userId,reservedMap.get(cartItem.itemId)??0)
             }
             // Create sale item

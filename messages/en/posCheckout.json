@@ -358,6 +358,7 @@
     "earlierAttemptDiscarded": "The earlier attempt was discarded. The next payment starts a new sale.",
     "discardAttemptTitle": "Discard the pending attempt?",
     "discardAttemptMessage": "The earlier checkout is dropped and is never confirmed. Check the last sale first.",
+    "discardCardTerminalWarning": "If the card charge was approved, void it on the payment terminal before discarding this attempt.",
     "discardAttemptConfirm": "Discard attempt",
     "discardAttemptCancel": "Keep it",
     "earlierAttemptExistsTitle": "Earlier Attempt Exists",

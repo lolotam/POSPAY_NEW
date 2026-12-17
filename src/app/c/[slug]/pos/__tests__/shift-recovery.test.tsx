@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { renderWithIntl } from '@/test-utils/intl'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
 import { toast } from '@/components/ui/toast'
+import { getPendingAttempt, IDEMPOTENCY_KEY_HEADER } from '@/lib/pos/checkout-intent'
 import POSPage from '../page'
 
 jest.mock('next/navigation', () => ({
@@ -72,8 +73,12 @@ jest.mock('@/components/pos', () => {
     HeldSalesModal: () => null,
     ReturnLookupModal: () => null,
     VehicleMismatchDialog: () => null,
-    PendingAttemptDialog: ({ isOpen, onResend }: { isOpen: boolean; onResend: () => void }) =>
-      isOpen ? <button type="button" onClick={onResend}>Resend</button> : null,
+    PendingAttemptDialog: ({ isOpen, onResend, onDiscard, processing }: {
+      isOpen: boolean; onResend: () => void; onDiscard?: () => void; processing?: boolean
+    }) => isOpen ? <>
+      <button type="button" onClick={onResend} disabled={processing}>Resend</button>
+      {onDiscard && <button type="button" onClick={onDiscard} disabled={processing}>Discard</button>}
+    </> : null,
     ProductGrid: ({ onAddToCart }: { onAddToCart: (item: unknown) => void }) => (
       <button
         type="button"
@@ -425,7 +430,7 @@ describe('the register answers a refusal it does not know in the words of the sc
         }
         return {
           ok: false,
-          status: 409,
+          status: refusal.code === 'INSUFFICIENT_STOCK' ? 400 : 409,
           json: async () => refusal,
         }
       }
@@ -480,6 +485,48 @@ describe('the register answers a refusal it does not know in the words of the sc
       errorSpy.mockRestore()
       successSpy.mockRestore()
     }
+  }, 20000)
+
+  it('keeps the card checkout after a reserved-stock refusal and offers resend and discard', async () => {
+    refusal = { code: 'INSUFFICIENT_STOCK', reason: 'INSUFFICIENT_STOCK', error: 'Insufficient stock: the selected serial is reserved' }
+    const scope = { tenantId: KWD_COMPANY.tenantId, userId: 'user-1', kind: 'sale' } as const
+    const user = userEvent.setup({ delay: null })
+    const salePosts = () => fetchMock.mock.calls.filter(([url, init]) => url === '/api/sales' && init?.method === 'POST')
+
+    renderWithIntl(
+      <CompanyContextProvider value={KWD_COMPANY}>
+        <POSPage />
+      </CompanyContextProvider>, { locale: 'en' },
+    )
+    await user.click(await screen.findByRole('button', { name: 'add-item' }))
+    await user.click(screen.getByRole('button', { name: 'Pay Now' }))
+    const payment = await screen.findByRole('dialog')
+    await user.click(within(payment).getByRole('button', { name: 'Card' }))
+    await user.type(within(payment).getByLabelText('Terminal Reference'), 'APPROVED-123')
+    await user.click(within(payment).getByRole('button', { name: 'Complete Sale' }))
+
+    const resend = await screen.findByRole('button', { name: 'Resend' })
+    const discard = screen.getByRole('button', { name: 'Discard', exact: true })
+    expect(discard).toBeEnabled()
+    expect(salePosts()).toHaveLength(1)
+    const first = salePosts()[0][1]
+    expect(getPendingAttempt(scope)).toMatchObject({
+      key: first.headers[IDEMPOTENCY_KEY_HEADER],
+      state: 'unknown',
+      body: { payments: [{ method: 'card', amount: '10.000', reference: 'APPROVED-123' }] },
+    })
+
+    await user.click(resend)
+    await waitFor(() => expect(salePosts()).toHaveLength(2))
+    expect(salePosts()[1][1]).toEqual(first)
+    await waitFor(() => expect(discard).toBeEnabled())
+    expect(getPendingAttempt(scope)?.key).toBe(first.headers[IDEMPOTENCY_KEY_HEADER])
+
+    await user.click(discard)
+    const confirmation = await screen.findByRole('dialog', { name: 'Discard the pending attempt?' })
+    expect(confirmation).toHaveTextContent('If the card charge was approved, void it on the payment terminal')
+    await user.click(within(confirmation).getByRole('button', { name: 'Discard attempt' }))
+    expect(getPendingAttempt(scope)).toBeNull()
   }, 20000)
 })
 

@@ -13,6 +13,7 @@ import type {Restored} from '@/lib/sales/split-return'
 import { resolveSaleStockLocation } from '@/lib/sales/sale-finalisation'
 import { loadSaleStockReservations } from '@/lib/sales/stock-reservations'
 import { errorResponse } from '@/lib/errors/response'
+import { AbortWrite } from '@/lib/idempotency'
 
 function stockInBranch(db:TenantDb,tenantId:string,branchId:string,warehouseId:string){
   return and(eq(warehouseStock.tenantId,tenantId),eq(warehouseStock.warehouseId,warehouseId),
@@ -174,12 +175,13 @@ const reservationMessages = {
   SPLIT_SERIAL_WAREHOUSE: 'Settle this bill part from the warehouse holding its reserved serial-numbered units.',
 }
 
-export function partReservationError(request: Request, code: keyof typeof reservationMessages) {
-  return errorResponse(request, { code, error: reservationMessages[code] }, { status: 409, issue: { code } })
+export function partReservationError(request: Request, code: keyof typeof reservationMessages, options?: { checkout: true }) {
+  const error = options?.checkout && code === 'SPLIT_SERIAL_UNAVAILABLE' ? 'SPLIT_SERIAL_STOCK' : reservationMessages[code]
+  return errorResponse(request, { code, error }, { status: 409, issue: { code } })
 }
 
 export async function partReservationIssue(db: TenantDb, order: Bill, partId: string,
-  location: { warehouseId: string } | { shiftId?: string }) {
+  location: { warehouseId: string; excludeHeldSaleId?: string } | { shiftId?: string }) {
   const { tenantId, branchId } = order
   const lines = restaurantBillPartLines
   const sources = restaurantOrderItems
@@ -202,6 +204,7 @@ export async function partReservationIssue(db: TenantDb, order: Bill, partId: st
   if (!records.some(r => r.movement || (r.serial && r.stock))) return null
   const saleWarehouseId = checkoutWarehouse ? location.warehouseId :
     (await resolveSaleStockLocation({ tx: db, tenantId, branchId, shiftId: location.shiftId }))?.warehouseId
+  let checkoutReservations: Awaited<ReturnType<typeof loadSaleStockReservations>> | undefined
   for (const sourceId of new Set(records.map(r => r.sourceId))) {
     const group = records.filter(r => r.sourceId === sourceId)
     const { itemId, quantity, serial, stock: tracked } = group[0]
@@ -212,32 +215,39 @@ export async function partReservationIssue(db: TenantDb, order: Bill, partId: st
     if (history.some(r => owned.includes(r.serialNumberId) && r.warehouseId !== saleWarehouseId)) {
       return 'SPLIT_SERIAL_WAREHOUSE'
     }
-    // Checkout checks stock later using its resolved warehouse.
-    if (checkoutWarehouse) continue
     const warehouseId = saleWarehouseId
     if (!itemId || !warehouseId) return 'SPLIT_SERIAL_UNAVAILABLE'
-    const [product] = await db.select({ stock: items.trackStock, serial: items.trackSerialNumbers })
-      .from(items).innerJoin(warehouses, and(eq(warehouses.tenantId, tenantId),
-        eq(warehouses.branchId, branchId), eq(warehouses.id, warehouseId)))
-      .where(and(eq(items.tenantId, tenantId), eq(items.id, itemId))).for('update', { of: items })
+    // Checkout takes stock locks later, after its sale counter is locked.
+    const [product] = checkoutWarehouse ? [{ stock: tracked, serial }] :
+      await db.select({ stock: items.trackStock, serial: items.trackSerialNumbers })
+        .from(items).innerJoin(warehouses, and(eq(warehouses.tenantId, tenantId),
+          eq(warehouses.branchId, branchId), eq(warehouses.id, warehouseId)))
+        .where(and(eq(items.tenantId, tenantId), eq(items.id, itemId))).for('update', { of: items })
     if (!product?.serial) return 'SPLIT_SERIAL_UNAVAILABLE'
     if (product.stock) {
       // Check quantities too because a serial can remain available even when stock is short.
-      const [stock] = await db.select().from(warehouseStock).where(and(eq(warehouseStock.tenantId, tenantId),
-        eq(warehouseStock.itemId, itemId), eq(warehouseStock.warehouseId, warehouseId))).for('update')
+      const stockQuery = db.select().from(warehouseStock).where(and(eq(warehouseStock.tenantId, tenantId),
+        eq(warehouseStock.itemId, itemId), eq(warehouseStock.warehouseId, warehouseId)))
+      const [stock] = await (checkoutWarehouse ? stockQuery : stockQuery.for('update'))
       if (!stock) return 'SPLIT_SERIAL_UNAVAILABLE'
-      const { snapshot } = await loadSaleStockReservations(db, { tenantId, warehouseId })
+      const { snapshot } = checkoutWarehouse
+        ? (checkoutReservations ??= await loadSaleStockReservations(db, { tenantId, warehouseId,
+            excludeHeldSaleId: location.excludeHeldSaleId }))
+        : await loadSaleStockReservations(db, { tenantId, warehouseId })
       if (!serialStockAvailable(stock, snapshot.get(itemId) ?? 0, owned.length, quantity)) return 'SPLIT_SERIAL_UNAVAILABLE'
     }
-    if (owned.length && (await lockSerials(db, tenantId, itemId, warehouseId, owned)).length !== owned.length) return 'SPLIT_SERIAL_UNAVAILABLE'
+    if (!checkoutWarehouse && owned.length && (await lockSerials(db, tenantId, itemId, warehouseId, owned)).length !== owned.length) return 'SPLIT_SERIAL_UNAVAILABLE'
   }
   return null
 }
 
 // Movements identify the owner even after an unpaid part is replaced. Only
 // the physical share is released to the ordinary stock finaliser.
-export async function reserveSerialShare(db:TenantDb,scope:BranchScope,source:BillLine,warehouse:ResolvedWarehouseBranch,
+export async function reserveSerialShare(request:Request,db:TenantDb,scope:BranchScope,source:BillLine,warehouse:ResolvedWarehouseBranch,
   quantity:number,requested:string[],userId:string,otherHolds:number){
+  const refuseStock = (): never => {
+    throw new AbortWrite(partReservationError(request, 'SPLIT_SERIAL_UNAVAILABLE', { checkout: true }))
+  }
   const {tenantId,itemId,id}=source
   const {warehouseId,branchId}=warehouse
   requireBranchAccess(scope,branchId)
@@ -246,32 +256,32 @@ export async function reserveSerialShare(db:TenantDb,scope:BranchScope,source:Bi
   if(!product?.trackSerialNumbers)refuse('SPLIT_SERIAL_CHANGED',409)
   const [stock]=product.trackStock ? await db.select().from(warehouseStock).where(and(eq(warehouseStock.tenantId,tenantId),
     eq(warehouseStock.warehouseId,warehouseId),eq(warehouseStock.itemId,itemId))).for('update') : []
-  if(product.trackStock&&!stock)refuse('SPLIT_SERIAL_STOCK',409)
+  if(product.trackStock&&!stock)refuseStock()
   const records=await db.select().from(serialNumberMovements).where(and(eq(serialNumberMovements.tenantId,tenantId),
     eq(serialNumberMovements.referenceId,id),eq(serialNumberMovements.referenceType,'split_reservation')))
   const first=!records.length
   const owned=outstandingSerials(records)
   if(!first&&!owned.length){
-    if(quantity||requested.length)refuse('SPLIT_SERIAL_STOCK',409)
+    if(quantity||requested.length)refuseStock()
     return []
   }
-  if(stock && !serialStockAvailable(stock,otherHolds,owned.length,source.quantity))refuse('SPLIT_SERIAL_STOCK',409)
+  if(stock && !serialStockAvailable(stock,otherHolds,owned.length,source.quantity))refuseStock()
   const serials=await lockSerials(db,tenantId,itemId,warehouseId,first?undefined:owned)
   const ids=serials.map(s=>s.id)
   if(ids.length<(first?source.quantity:owned.length)||new Set(requested).size!==requested.length||
-    requested.some(s=>!ids.includes(s))||requested.length>source.quantity)refuse('SPLIT_SERIAL_STOCK',409)
+    requested.some(s=>!ids.includes(s))||requested.length>source.quantity)refuseStock()
   const chosen=[...requested,...ids.filter(s=>!requested.includes(s))].slice(0,first?source.quantity:owned.length)
   const movement={tenantId,referenceType:'split_reservation',referenceId:id,changedBy:userId}
   if(first)await allocateSerials(scope,db,{...movement,serialNumberIds:chosen,newStatus:'reserved'})
   const issued=chosen.slice(0,quantity)
-  if(issued.length!==quantity)refuse('SPLIT_SERIAL_STOCK',409)
+  if(issued.length!==quantity)refuseStock()
   if(issued.length)await allocateSerials(scope,db,{...movement,serialNumberIds:issued,newStatus:'available'})
   // Serial-only products have no warehouse quantity to reserve.
   if(!stock)return issued
   const reserved=Number(stock.reservedStock)+(first?source.quantity:0)-quantity
-  if(reserved<0)refuse('SPLIT_SERIAL_STOCK',409)
+  if(reserved<0)refuseStock()
   const [changed]=await db.update(warehouseStock).set({reservedStock:String(reserved)}).where(and(
     stockInBranch(db,tenantId,branchId,warehouseId),eq(warehouseStock.id,stock.id))).returning({id:warehouseStock.id})
-  if(!changed)refuse('SPLIT_SERIAL_STOCK',409)
+  if(!changed)refuseStock()
   return issued
 }

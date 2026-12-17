@@ -358,6 +358,7 @@
     "earlierAttemptDiscarded": "تم تجاهل المحاولة السابقة. عملية الدفع التالية تبدأ عملية بيع جديدة.",
     "discardAttemptTitle": "هل تريد تجاهل المحاولة المعلقة؟",
     "discardAttemptMessage": "يتم تجاهل عملية الدفع السابقة ولن يتم تأكيدها. تحقق من آخر عملية بيع أولاً.",
+    "discardCardTerminalWarning": "إذا تمت الموافقة على عملية الدفع بالبطاقة، ألغِ العملية على جهاز الدفع قبل تجاهل هذه المحاولة.",
     "discardAttemptConfirm": "تجاهل المحاولة",
     "discardAttemptCancel": "أبقِها",
     "earlierAttemptExistsTitle": "توجد محاولة سابقة",

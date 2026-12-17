@@ -1,13 +1,15 @@
 /** @jest-environment node */
+import { freshSplitScenario } from '@/lib/db/test-support/split-scenario'
 import { NextRequest } from 'next/server'
+import { authWithCompany } from '@/lib/auth'
 import { POST as createOrder } from '@/app/api/sales-orders/route'
 import { PUT as updateOrder } from '@/app/api/sales-orders/[id]/route'
 import { POST as invoiceOrder } from '@/app/api/sales-orders/[id]/create-invoice/route'
 import { POST as createTransfer } from '@/app/api/stock-transfers/route'
 import { PUT as updateTransfer } from '@/app/api/stock-transfers/[id]/route'
 import { GET as lookupBarcode } from '@/app/api/items/barcode-lookup/route'
-import { freshSplitScenario } from '@/lib/db/test-support/split-scenario'
 import { items, itemSerialNumbers, warehouseStock } from '@/lib/db/schema'
+
 
 function request(path: string, method: 'POST' | 'PUT', body: object) {
   return new NextRequest(`http://localhost/api/${path}`, {
@@ -26,6 +28,9 @@ async function scenario(trackSerialNumbers: boolean, quantity: number) {
   }).returning()
   await db.insert(warehouseStock).values({ tenantId, warehouseId, itemId: item.id, currentStock: String(quantity) })
   await singleProduct(item)
+  ;(authWithCompany as jest.Mock).mockResolvedValue({
+    user: { id: f.cashier, tenantId, tenantSlug: 'kitchen-a', role: 'owner', mode: 'company', isOwner: true, businessType: 'retail' },
+  })
   const stock = () => rows('select current_stock, reserved_stock from warehouse_stock where item_id=$1 and warehouse_id=$2', [item.id, warehouseId])
   const checkout = (serialId?: string) => sale({
     restaurantOrderId: t7.order.id, expectedUpdatedAt: t7.order.updatedAt.toISOString(), orderType: 'dine_in',
@@ -71,6 +76,38 @@ it('refuses an ordinary checkout for the last reserved serial unit and lets the 
   expect(await invoice!.json()).toMatchObject({ sale: { salesOrderId: id } })
   expect(await rows('select status from sales_orders where id=$1', [id])).toEqual([{ status: 'fulfilled' }])
   expect(await stock()).toEqual([{ current_stock: '0.000', reserved_stock: '0.000' }])
+}, 120000)
+
+it('refuses a normal card POS sale against the last reserved serial without writing a sale or payment', async () => {
+  const { db, f, rows, tenantId, warehouseId, item, sale, stock } = await scenario(true, 1)
+  const [serial] = await db.insert(itemSerialNumbers).values({
+    tenantId, warehouseId, itemId: item.id, serialNumber: item.id,
+  }).returning()
+  const created = await createOrder(request('sales-orders', 'POST', {
+    warehouseId, items: [{ itemId: item.id, itemName: item.name, quantity: 1, unitPrice: '1.000' }],
+  }))
+  expect(created?.status).toBe(200)
+  const { id } = await created!.json()
+  const confirmed = await updateOrder(request(`sales-orders/${id}`, 'PUT', { status: 'confirmed' }), {
+    params: Promise.resolve({ id }),
+  })
+  expect(confirmed?.status).toBe(200)
+  expect(await stock()).toEqual([{ current_stock: '1.000', reserved_stock: '1.000' }])
+
+  const writes = () => rows(`select
+    (select count(*) from sales where tenant_id=$1) as sales,
+    (select count(*) from payments where tenant_id=$1) as payments`, [tenantId])
+  const before = await writes()
+  const refused = await sale({
+    warehouseId, posOpeningEntryId: f.openings[0].id,
+    subtotal: '1.000', total: '1.000',
+    payments: [{ method: 'card', amount: '1.000', reference: 'APPROVED-123' }],
+    cartItems: [{ itemId: item.id, name: item.name, quantity: 1, unitPrice: '1.000',
+      total: '1.000', serialNumberIds: [serial.id] }],
+  })
+  expect(refused.status).toBe(400)
+  expect(await refused.json()).toMatchObject({ code: 'INSUFFICIENT_STOCK' })
+  expect(await writes()).toEqual(before)
 }, 120000)
 
 it('sells one free serial unit and leaves the transfer able to dispatch the remaining reserved unit', async () => {
