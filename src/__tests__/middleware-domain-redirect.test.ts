@@ -165,6 +165,16 @@ describe('password reset parameters', () => {
     expect(response.headers.get('location')).toBe(resetUrl)
   })
 
+  it('does not forward the reset token to a reserved infrastructure host', async () => {
+    const middleware = await loadMiddleware()
+    const response = await middleware(
+      new NextRequest('https://app.pospay.test/c/plan/forgot-password?token=JWT'),
+    )
+
+    expect(response.status).toBe(307)
+    expect(response.headers.get('location')).toBe('https://plan.pospay.test/forgot-password')
+  })
+
   it('strips the token from the tenant login link', async () => {
     const middleware = await loadMiddleware()
     const response = await middleware(new NextRequest('https://app.pospay.test/c/acme/login?token=JWT'))

@@ -5,6 +5,7 @@ import { edgeDb } from '@/lib/edge-db'
 import { getClientIp } from '@/lib/http/client-ip'
 import { candidateHost as resolveHost, tenantSubdomain } from '@/lib/http/tenant-host'
 import { isResetTokenPath, NO_ANALYTICS_REQUEST_HEADER } from '@/lib/navigation/reset-token-paths'
+import { isReservedSlug } from '@/lib/utils/reserved-slugs'
 import {
   DEFAULT_BASE_DOMAIN,
   THEME_REQUEST_HEADER,
@@ -310,7 +311,8 @@ async function routeRequest(request: NextRequest) {
             // on the general allow-list or the target path's allow-list.
             const target = pathname.replace(`/c/${slug}`, '') || '/'
             const kept = allowedRedirectParams(searchParams)
-            copyResetParams(target, searchParams, kept)
+            // A reserved name is an infrastructure host, never a company: no token goes there.
+            if (!isReservedSlug(slug)) copyResetParams(target, searchParams, kept)
             const query = kept.toString()
             return NextResponse.redirect(
               `${protocol}://${slug}.${BASE_DOMAIN}${target}${query ? `?${query}` : ''}`,
