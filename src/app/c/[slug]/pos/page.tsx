@@ -1182,10 +1182,12 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
         // The request certainly did not commit: the attempt is dropped.
         setPendingAttempt(null)
         setRecoveryOpen(false)
-        const error = result.json as { error?: string } | null
+        const error = result.json as { error?: string; code?: string } | null
         const descriptor = resolveErrorDescriptor(result.json)
         const mapped = descriptor ? errorDisplay.describe(descriptor) : null
-        toast.error(mapped || localizedCheckoutError(error?.error) || t('posPage.earlierAttemptRejected'))
+        const checkoutError = localizedCheckoutError(error?.error)
+        toast.error((error?.code === 'INSUFFICIENT_STOCK' ? checkoutError : null) ||
+          mapped || checkoutError || t('posPage.earlierAttemptRejected'))
       }
     } finally {
       setProcessing(false)
@@ -3458,6 +3460,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
           const performersError = performersErrorMessage(result.json)
           const descriptor = resolveErrorDescriptor(result.json)
           const mapped = descriptor ? errorDisplay.describe(descriptor) : null
+          const stockError = refusalCode === 'INSUFFICIENT_STOCK' ? localizedCheckoutError(error?.error) : null
           toast.error(
             performersError
               ? performersError
@@ -3466,7 +3469,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
                 // A refusal the screen does not know is answered in the words of the
                 // screen, never with the English sentence of the server (fix round 2,
                 // P2-11).
-                : mapped || (refusalCode
+                : stockError || mapped || (refusalCode
                   ? t('errors.refusalGeneric')
                   : localizedCheckoutError(error?.error) || t('posPage.failedToCompleteSale'))
           )

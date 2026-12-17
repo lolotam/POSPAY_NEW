@@ -7,5 +7,5 @@ export function availableSerialStock(
   // Warehouse quantities are stored in thousandths. Keep a free whole unit
   // sellable when subtracting a fractional reservation introduces float error.
   const warehouseAvailable = Math.round((currentStock - warehouseReserved) * 1000) / 1000
-  return warehouseAvailable - applicationReserved
+  return Math.round((warehouseAvailable - applicationReserved) * 1000) / 1000
 }

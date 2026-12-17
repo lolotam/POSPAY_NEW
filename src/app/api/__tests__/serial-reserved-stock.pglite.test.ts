@@ -5,6 +5,7 @@ import { PUT as updateOrder } from '@/app/api/sales-orders/[id]/route'
 import { POST as invoiceOrder } from '@/app/api/sales-orders/[id]/create-invoice/route'
 import { POST as createTransfer } from '@/app/api/stock-transfers/route'
 import { PUT as updateTransfer } from '@/app/api/stock-transfers/[id]/route'
+import { GET as lookupBarcode } from '@/app/api/items/barcode-lookup/route'
 import { freshSplitScenario } from '@/lib/db/test-support/split-scenario'
 import { items, itemSerialNumbers, warehouseStock } from '@/lib/db/schema'
 
@@ -34,7 +35,7 @@ async function scenario(trackSerialNumbers: boolean, quantity: number) {
       name: item.name, quantity: 1, unitPrice: '1.000', total: '1.000',
       ...(serialId ? { serialNumberIds: [serialId] } : {}) }],
   })
-  return { db, f, rows, item, warehouseId, tenantId, stock, checkout }
+  return { db, f, rows, item, warehouseId, tenantId, stock, checkout, sale, t7 }
 }
 
 it('refuses an ordinary checkout for the last reserved serial unit and lets the sales order invoice it', async () => {
@@ -103,4 +104,48 @@ it('keeps the existing POS stock rule for a non-serial item', async () => {
   await rows('update warehouse_stock set reserved_stock=1 where item_id=$1 and warehouse_id=$2', [item.id, warehouseId])
   expect((await checkout()).status).toBe(200)
   expect(await stock()).toEqual([{ current_stock: '0.000', reserved_stock: '1.000' }])
+}, 120000)
+
+it('checks total serial demand across two lines before attempting the sale', async () => {
+  const { f, rows, tenantId, warehouseId, item, sale, t7 } = await scenario(true, 2)
+  await rows('update warehouse_stock set reserved_stock=1 where item_id=$1 and warehouse_id=$2', [item.id, warehouseId])
+  const secondLine = crypto.randomUUID()
+  await rows(
+    `insert into restaurant_order_items (id, tenant_id, order_id, item_id, item_name, quantity, unit_price)
+     values ($1, $2, $3, $4, $5, 1, 1)`,
+    [secondLine, tenantId, t7.order.id, item.id, item.name],
+  )
+  await rows('update restaurant_orders set subtotal=2, total=2 where id=$1', [t7.order.id])
+  const response = await sale({
+    restaurantOrderId: t7.order.id, expectedUpdatedAt: t7.order.updatedAt.toISOString(), orderType: 'dine_in',
+    warehouseId, posOpeningEntryId: f.openings[0].id,
+    subtotal: '2.000', total: '2.000', paymentMethod: 'cash', amountPaid: '2.000',
+    cartItems: [t7.sources[0].id, secondLine].map(restaurantOrderItemId => ({
+      restaurantOrderItemId, itemId: item.id, name: item.name, quantity: 1, unitPrice: '1.000', total: '1.000',
+    })),
+  })
+  expect(response.status).toBe(400)
+  expect(await response.json()).toMatchObject({
+    code: 'INSUFFICIENT_STOCK', insufficientStockItems: [`${item.name} (need: 2, available: 1)`],
+  })
+}, 120000)
+
+it('subtracts warehouse and held-sale reservations in serial barcode lookup', async () => {
+  const { f, rows, tenantId, warehouseId, item } = await scenario(true, 3)
+  await rows('update items set barcode=$1 where id=$2', [item.id, item.id])
+  await rows('update warehouse_stock set reserved_stock=1 where item_id=$1 and warehouse_id=$2', [item.id, warehouseId])
+  const [hold] = await rows(
+    `insert into held_sales (tenant_id, branch_id, warehouse_id, hold_number, cart_items)
+     values ($1, $2, $3, 'GR2-BARCODE', $4) returning id`,
+    [tenantId, f.a1.branchId, warehouseId, JSON.stringify([{ itemId: item.id, quantity: 1 }])],
+  )
+  try {
+    const response = await lookupBarcode(new NextRequest(
+      `http://localhost/api/items/barcode-lookup?barcode=${item.id}&warehouseId=${warehouseId}`,
+    ))
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({ id: item.id, reservedStock: '2', availableStock: '1' })
+  } finally {
+    await rows('delete from held_sales where id=$1', [hold.id])
+  }
 }, 120000)

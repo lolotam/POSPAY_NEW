@@ -66,15 +66,16 @@ export async function GET(request: NextRequest) {
         if (stock) {
           currentStockVal = stock.currentStock || '0'
           reservedStockVal = stock.reservedStock || '0'
-          // The available stock is a quantity, not money: it is not rounded at the
-          // currency's decimals.
-          availableStockVal = String(Math.round((parseFloat(currentStockVal) - parseFloat(reservedStockVal)) * 100) / 100)
           if (result.trackSerialNumbers && result.trackStock) {
             const { snapshot } = await loadSaleStockReservations(db, { tenantId: session.user.tenantId, warehouseId })
             const otherReserved = snapshot.get(result.id) ?? 0
             const warehouseReserved = Number(reservedStockVal)
             availableStockVal = String(Math.max(0, availableSerialStock(Number(currentStockVal), warehouseReserved, otherReserved)))
             reservedStockVal = String(warehouseReserved + otherReserved)
+          } else {
+            // The available stock is a quantity, not money: it is not rounded at the
+            // currency's decimals.
+            availableStockVal = String(Math.round((parseFloat(currentStockVal) - parseFloat(reservedStockVal)) * 100) / 100)
           }
         }
       }
