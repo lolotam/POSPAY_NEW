@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto'
 import { NextRequest } from 'next/server'
 import { reserveFixture } from '@/lib/appointments/booking/test-support/fixtures'
-import { a, b, pg, login, request, result } from './fixtures/service-booking'
+import { a, b, pg, login, request, result, bookingFixtureDay } from './fixtures/service-booking'
 import { broadcastChange } from '@/lib/websocket/broadcast'
 import { GET as agenda, POST as create } from '../service-appointments/route'
 import { GET as options } from '../service-appointments/options/route'
@@ -12,9 +12,11 @@ import { GET as buffer, PUT as editBuffer } from '../service-appointments/buffer
 import { DELETE as deleteItem } from '../items/[id]/route'
 import { DELETE as deleteCustomer } from '../customers/[id]/route'
 
+const day = bookingFixtureDay()
+
 function draft(time: string, itemIds = [a.item]) {
   return { branchId: a.east, customerId: a.customer, staffUserId: a.staff, serviceItemIds: itemIds,
-    scheduledDate: '2099-01-02', scheduledTime: time }
+    scheduledDate: day, scheduledTime: time }
 }
 
 it('previews ordered snapshots, rejects forged inputs, and records a single replayable create', async () => {
@@ -25,7 +27,7 @@ it('previews ordered snapshots, rejects forged inputs, and records a single repl
   await result(await preview(request('POST', { ...intent, customerId: b.customer })), 404)
   await result(await preview(request('POST', { ...intent, serviceItemIds: [b.item] })), 409)
   const evidence = await result(await preview(request('POST', intent)), 200)
-  expect(evidence).toMatchObject({ durationMinutes: 60, bufferMinutes: 0, blockedUntil: '2099-01-02T10:00:00.000Z' })
+  expect(evidence).toMatchObject({ durationMinutes: 60, bufferMinutes: 0, blockedUntil: `${day}T10:00:00.000Z` })
   const key = randomUUID()
   const input = { ...intent, previewRevision: evidence.previewRevision }
   const receipt = await result(await create(request('POST', input, key)), 201)
@@ -43,15 +45,15 @@ it('previews ordered snapshots, rejects forged inputs, and records a single repl
 
 it('paginates 60 recorded rows, binds cursors and opens only scoped catalogue/history', async () => {
   login()
-  for (let n = 0; n < 60; n++) await reserveFixture(pg.query.bind(pg), a, { status: 'cancelled' })
-  const list = { branchId: a.east, day: '2026-12-20' }
+  const list = { branchId: a.east, day: bookingFixtureDay(31) }
+  for (let n = 0; n < 60; n++) await reserveFixture(pg.query.bind(pg), a, { status: 'cancelled', day: list.day })
   const first = await result(await agenda(request('GET', undefined, undefined, list)), 200)
   const second = await result(await agenda(request('GET', undefined, undefined, { ...list, cursor: first.nextCursor })), 200)
   expect(first.rows).toHaveLength(50)
   expect(second.rows).toHaveLength(10)
   expect(new Set([...first.rows, ...second.rows].map(row => row.id))).toHaveProperty('size', 60)
   expect(second.nextCursor).toBeNull()
-  await result(await agenda(request('GET', undefined, undefined, { ...list, day: '2026-12-21', cursor: first.nextCursor })), 400)
+  await result(await agenda(request('GET', undefined, undefined, { ...list, day: bookingFixtureDay(32), cursor: first.nextCursor })), 400)
   await result(await agenda(request('GET', undefined, undefined, { ...list, branchId: b.east })), 404)
   expect(await result(await options(request('GET', undefined, undefined, { branchId: a.east, kind: 'service' })), 200))
     .toEqual({ rows: [{ id: a.item, label: 'Service', durationMinutes: 30, bufferMinutes: 0 }], nextCursor: null })
@@ -78,8 +80,8 @@ it('preserves buffer revisions including zero and refuses dependency deletes', a
 it('redacts a conflict in another branch and rejects the company write before parsing', async () => {
   login()
   const conflict = await reserveFixture(pg.query.bind(pg), a, { branch: a.west, time: '17:00' })
-  await pg.query(`update service_appointments set scheduled_date='2099-01-02', starts_at='2099-01-02T17:00:00Z',
-    blocked_until='2099-01-02T17:40:00Z' where id=$1`, [conflict])
+  await pg.query(`update service_appointments set scheduled_date=$2::date, starts_at=$3::timestamptz,
+    blocked_until=$4::timestamptz where id=$1`, [conflict, day, `${day}T17:00:00Z`, `${day}T17:40:00Z`])
   await pg.query("update users set access_mode='scoped' where id=$1", [a.actor])
   await pg.query('insert into user_scopes(tenant_id,user_id,branch_id) values ($1,$2,$3)', [a.tenantId, a.actor, a.east])
   try {

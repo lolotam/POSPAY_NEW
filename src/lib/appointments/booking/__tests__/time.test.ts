@@ -1,4 +1,5 @@
 import { bookingDayBounds, bookingTimes, resolveBookingTime } from '../time'
+import { bookingAgendaQuerySchema, bookingCreatePreviewSchema, bookingMovePreviewSchema } from '@/lib/validation/schemas/service-appointments'
 
 test('resolves both fold choices and requires a verified offset', () => {
   const wall = { scheduledDate: '2026-11-01', scheduledTime: '01:30' }
@@ -27,8 +28,29 @@ test.each([
   ['2023-03-26', 'Asia/Beirut', '2023-03-25T22:00:00Z', '2023-03-26T21:00:00Z'],
   ['2023-11-05', 'America/Havana', '2023-11-05T04:00:00Z', '2023-11-06T05:00:00Z'],
   ['2011-12-30', 'Pacific/Apia', '2011-12-30T10:00:00Z', '2011-12-30T10:00:00Z'],
+  ['9999-12-31', 'UTC', '9999-12-31T00:00:00Z', '+010000-01-01T00:00:00Z'],
+  ['0001-01-01', 'Asia/Kuwait', '0000-12-31T20:53:08Z', '0001-01-01T20:53:08Z'],
 ])('bounds %s in %s independently', (day, zone, start, end) => {
   expect(bookingDayBounds(day, zone)).toEqual({ start: new Date(start), end: new Date(end) })
+})
+
+test('bounds agenda and write dates and caps the number of service lines', () => {
+  const id = '00000000-0000-4000-8000-000000000001'
+  const base = { branchId: id, staffUserId: id, scheduledTime: '09:00' }
+  const create = { ...base, customerId: id, serviceItemIds: Array(50).fill(id) }
+  const move = { ...base, appointmentId: id, expectedVersion: 1 }
+  jest.useFakeTimers({ now: new Date('2028-02-29T12:00:00Z') })
+  try {
+    for (const [day, valid] of [['2027-02-27', false], ['2027-02-28', true], ['2028-02-29', true],
+      ['2030-02-28', true], ['2030-03-01', false], ['0001-01-01', false], ['9999-12-31', false]] as const) {
+      expect(bookingAgendaQuerySchema.safeParse({ branchId: id, day }).success).toBe(valid)
+      expect(bookingCreatePreviewSchema.safeParse({ ...create, scheduledDate: day }).success).toBe(valid)
+      expect(bookingMovePreviewSchema.safeParse({ ...move, scheduledDate: day }).success).toBe(valid)
+    }
+    expect(bookingCreatePreviewSchema.safeParse({ ...create, scheduledDate: '2028-02-29', serviceItemIds: [...create.serviceItemIds, id] }).success).toBe(false)
+  } finally {
+    jest.useRealTimers()
+  }
 })
 
 test('sums elapsed duration and cleanup without changing the captured instant on a zone edit', () => {

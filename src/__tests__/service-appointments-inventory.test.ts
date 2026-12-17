@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
+import ts from 'typescript'
 import { BRANCH_ENTITY_TYPES } from '@/lib/websocket/events'
 
 function sourceFiles(root: string): string[] {
@@ -9,6 +10,75 @@ function sourceFiles(root: string): string[] {
   })
 }
 
+function bypassesReplayFactory(source: string, syntheticOnly = false, fixtureAdapter = false): boolean {
+  if (!source.includes('pglite')) return false
+  const tree = ts.createSourceFile('inventory.tsx', source, ts.ScriptTarget.Latest, true)
+  const readsJournal = /applyJournaledMigration\(|applyPendingMigrations\(|_journal\.json|readMigrationFiles/.test(source)
+  let loadsNative = false
+  let loadsDrizzle = false
+  let loadsMigrator = false
+  let importsFactory = false
+  const adapterBindings = new Set<string>()
+  const adapterCalls: ts.CallExpression[] = []
+
+  function visit(node: ts.Node) {
+    if (ts.isImportTypeNode(node) || ((ts.isExportDeclaration(node) || ts.isImportEqualsDeclaration(node)) && node.isTypeOnly)) return
+    if (ts.isImportDeclaration(node)) {
+      const clause = node.importClause
+      const named = clause?.namedBindings
+      const imports = named && ts.isNamedImports(named) ? named.elements.filter(entry => !entry.isTypeOnly) : []
+      if (clause?.isTypeOnly || (named && ts.isNamedImports(named) && named.elements.length && !clause?.name && !imports.length)) return
+      if (ts.isStringLiteral(node.moduleSpecifier)) {
+        const module = node.moduleSpecifier.text
+        if (/(?:^|\/)replay-(?:pglite|migrations)$/.test(module)) {
+          importsFactory ||= imports.some(entry => ['createReplayPglite', 'createMigratedPglite'].includes((entry.propertyName ?? entry.name).text))
+        }
+        if (/^drizzle-orm\/pglite$/.test(module)) {
+          for (const entry of imports) if ((entry.propertyName ?? entry.name).text === 'drizzle') adapterBindings.add(entry.name.text)
+        }
+      }
+    }
+    if (ts.isStringLiteralLike(node)) {
+      loadsNative ||= /^@electric-sql\/pglite(?:\/|$)/.test(node.text)
+      loadsDrizzle ||= /^drizzle-orm\/pglite(?:\/|$)/.test(node.text)
+      loadsMigrator ||= /^drizzle-orm\/pglite\/migrator(?:\/|\.|$)/.test(node.text)
+    }
+    if (ts.isCallExpression(node)) adapterCalls.push(node)
+    ts.forEachChild(node, visit)
+  }
+  visit(tree)
+  const implicitClient = adapterCalls.some(call => {
+    if (!ts.isIdentifier(call.expression) || !adapterBindings.has(call.expression.text)) return false
+    const client = call.arguments[0]
+    return !client || !(ts.isIdentifier(client) || ts.isPropertyAccessExpression(client)
+      || (ts.isObjectLiteralExpression(client) && client.properties.some(property =>
+        property.name && ts.isIdentifier(property.name) && property.name.text === 'client')))
+  })
+  return loadsMigrator || (loadsNative && (readsJournal || !syntheticOnly))
+    || (loadsDrizzle && (implicitClient || (!importsFactory && !(fixtureAdapter && adapterBindings.size))))
+}
+
+it.each([
+  ["import { drizzle } from 'drizzle-orm/pglite'; drizzle()"],
+  ["import { migrate } from 'drizzle-orm/pglite/migrator'"],
+  ["require('drizzle-orm/pglite/driver')"],
+  ["import { createReplayPglite } from './replay-pglite'; import { drizzle as connect } from 'drizzle-orm/pglite'; connect()"],
+  ["import * as worker from '@electric-sql/pglite/worker'"],
+  ["Module._load('@electric-sql/pglite', null, false)"],
+  ["jest.requireActual('@electric-sql/pglite/dist/index.js')"],
+  ["createRequire(import.meta.url)('@electric-sql/pglite')"],
+  ["require( '@electric-sql/pglite' )"],
+  ['import(`@electric-sql/pglite`)'],
+  ["import type { PGlite } from '@electric-sql/pglite'; require('@electric-sql/pglite')"],
+])('flags a runtime PGlite bypass in %s', source => {
+  expect(bypassesReplayFactory(source)).toBe(true)
+})
+
+it('permits multiline type imports and a factory-built adapter client', () => {
+  expect(bypassesReplayFactory("import type {\n PGlite\n} from '@electric-sql/pglite'; type Worker = import('@electric-sql/pglite/worker').PGliteWorker")).toBe(false)
+  expect(bypassesReplayFactory("import { createMigratedPglite } from './replay-migrations'; import { drizzle } from 'drizzle-orm/pglite'; const pg = await createMigratedPglite(); drizzle(pg)")).toBe(false)
+})
+
 it('routes PGlite journal readers through the extension-aware factory', () => {
   // These two raw consumers create only synthetic schemas. Any new runtime
   // import, native load, alias or wrapper must go through the replay factory.
@@ -16,14 +86,22 @@ it('routes PGlite journal readers through the extension-aware factory', () => {
     'src/__tests__/migrate-private-attachments-source-changed.pglite.test.ts',
     'src/lib/billing/__tests__/wallet-reservations.pglite.test.ts',
   ])
-  const violations = [...sourceFiles('src'), ...sourceFiles('scripts')].filter(path => {
+  // Existing adapters receive an explicit client from another fixture.
+  const fixtureAdapters = new Set([
+    'src/app/api/__tests__/leave-notifications.pglite.test.ts',
+    'src/app/api/__tests__/offline-settlement.pglite.test.ts',
+    'src/app/api/__tests__/pos-profile-customer.pglite.test.ts',
+    'src/lib/accounting/__tests__/offline-late-sale.pglite.test.ts',
+    'src/lib/attendance/__tests__/attendance-regression.pglite.test.ts',
+    'src/lib/attendance/test-support/attendance-controls.ts',
+    'src/lib/db/test-support/offline-ledger.ts',
+    'src/lib/db/test-support/restaurant-bill-split-fixture.ts',
+    'src/lib/db/test-support/restaurant-fixture.ts',
+    'src/lib/leave/test-support/leave-overtime.ts',
+  ])
+  const violations = ['src', 'scripts', 'e2e', 'stress-tests'].flatMap(sourceFiles).filter(path => {
     if (path === 'src/lib/db/test-support/replay-pglite.ts') return false
-    const source = readFileSync(path, 'utf8')
-    const readsJournal = /applyJournaledMigration\(|applyPendingMigrations\(|_journal\.json|readMigrationFiles|drizzle-orm\/pglite\/migrator/.test(source)
-    const loadsPglite = /(?:from\s+|require(?:\.resolve)?\(|import\()['"]@electric-sql\/pglite['"]/.test(
-      source.replace(/^\s*import type[^\n]*/gm, ''),
-    )
-    return loadsPglite && (readsJournal || !syntheticOnly.has(path))
+    return bypassesReplayFactory(readFileSync(path, 'utf8'), syntheticOnly.has(path), fixtureAdapters.has(path))
   })
   expect(violations).toEqual([])
   expect(existsSync('src/lib/db/test-support/replay-pglite.ts')).toBe(true)

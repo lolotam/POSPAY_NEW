@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import { randomUUID } from 'node:crypto'
-import { a, b, pg, login, request, result } from '@/app/api/__tests__/fixtures/service-booking'
+import { a, b, pg, login, request, result, bookingFixtureDay } from '@/app/api/__tests__/fixtures/service-booking'
 import { withTenant } from '@/lib/db'
 import { seedBookingShift } from '../test-support/fixtures'
 import { approvedLeaveClashesWithBooking, bookingWorkingDates, checkBookingCalendar, rosterClashesWithBooking } from '../calendar'
@@ -10,7 +10,7 @@ import { attendanceOccurrences as shifts } from '@/lib/db/schema'
 import { and, eq } from 'drizzle-orm'
 
 const session = () => ({ user: { id: a.actor, tenantId: a.tenantId } })
-const day = '2099-01-03'
+const day = bookingFixtureDay(31)
 const input = () => ({ branchId: a.east, staffUserId: a.staff, customerId: a.customer, serviceItemIds: [a.item],
   scheduledDate: day, scheduledTime: '03:00' })
 let shiftId: string
@@ -28,7 +28,7 @@ async function save() {
 
 it('tests captured unbound leave in both directions after changing the branch zone', async () => {
   await save()
-  const leaveDay = { day: '2099-01-02', timeZone: 'America/New_York', boundStart: null, boundEnd: null }
+  const leaveDay = { day: bookingFixtureDay(), timeZone: 'America/New_York', boundStart: null, boundEnd: null }
   expect(await withTenant(session(), tx => approvedLeaveClashesWithBooking(tx, a.tenantId, a.staff, [leaveDay]))).toBe(true)
   expect(await withTenant(session(), tx => approvedLeaveClashesWithBooking(tx, a.tenantId, b.staff, [leaveDay]))).toBe(false)
   await pg.query('delete from service_appointment_events where tenant_id=$1', [a.tenantId])

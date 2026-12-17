@@ -15,7 +15,7 @@ Applies to every [booking endpoint](bookings.md), page, picker, preview, receipt
 
 ## Shared HTTP rules
 
-Strict query and JSON parsing. UUID IDs, real Gregorian dates, `HH:mm` local clocks and RFC 3339 instants with offsets. Reject unknown fields. Private no-store responses including errors. Use 401 for no session, 403 for missing permission, 404 for unavailable feature, hidden or foreign targets, 400 for malformed intent, 409 for stale state or unavailable time, 422 for changed keyed intent and 503 for indeterminate dependencies. Translate stable `{code}` values in the client. Never cache a denial as success.
+Strict query and JSON parsing. UUID IDs, real Gregorian dates, `HH:mm` local clocks and RFC 3339 instants with offsets. Reject unknown fields. Private no-store responses including errors. Use 401 for no session, 403 for missing permission, 404 for unavailable feature, hidden or foreign targets, 400 for malformed intent, 409 for stale state or unavailable time, 422 for changed keyed intent or `BOOKING_DATE_OUT_OF_RANGE`, and 503 for indeterminate dependencies. Translate stable `{code}` values in the client. Never cache a denial as success.
 
 List by `starts_at,id` with a maximum 50 per page and a scope-, actor-, day- and filter-bound opaque cursor. Use corresponding stable keys for pickers and history. Reject malformed or mismatched cursors. Repeat authorisation before each page. Register each route in branch-scope inventories with F for reads, B for branch writes and C for company-only buffer changes. Test the actual handler, including indirect line and event reads.
 

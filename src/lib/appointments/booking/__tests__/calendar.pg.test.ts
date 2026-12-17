@@ -13,7 +13,7 @@ import { PUT as updateScope } from '@/app/api/users/[id]/scope/route'
 import { DELETE as retireProfile, PUT as updateProfile } from '@/app/api/employee-profiles/[id]/route'
 import { DELETE as deleteCustomer } from '@/app/api/customers/[id]/route'
 import { PUT as updateItem, DELETE as deleteItem } from '@/app/api/items/[id]/route'
-import type { TenantDb } from '@/lib/db/tenant-context'
+import { __resetAppRoleCheckForTests, type TenantDb } from '@/lib/db/tenant-context'
 import { createBookingAccess } from '../access'
 import { createBookingWriter, previewBooking } from '../create'
 import { createBookingChanger } from '../change'
@@ -21,7 +21,7 @@ import { createBookingReceiptWriter } from '../http'
 import { writeBuffer } from '../buffer'
 import { deleteServiceAppointments } from '../cleanup'
 import { seedBookingCompany, seedBookingShift } from '../test-support/fixtures'
-import { connectionString, setupDatabase } from '../test-support/postgres'
+import { connectionString, setupDatabase, trackPostgresCompetitor } from '../test-support/postgres'
 
 const pinned = new AsyncLocalStorage<PoolClient>()
 jest.mock('server-only', () => ({}), { virtual: true })
@@ -45,9 +45,12 @@ run('booking against real competing calendar writers', () => {
   let pool: Pool
   let company: Awaited<ReturnType<typeof seedBookingCompany>>
   let occurrenceId: string
+  let previousAppRole: string | undefined
 
   beforeAll(async () => {
+    previousAppRole = process.env.DATABASE_APP_ROLE
     process.env.DATABASE_APP_ROLE = 'app_user'
+    __resetAppRoleCheckForTests()
     pool = new Pool({ connectionString, max: 3, statement_timeout: 8000, connectionTimeoutMillis: 5000 })
     const admin = await pool.connect()
     try { await setupDatabase(admin) } finally { admin.release() }
@@ -81,7 +84,14 @@ run('booking against real competing calendar writers', () => {
     } finally { await admin.query('ROLLBACK').finally(() => admin.release()) }
   })
 
-  afterAll(async () => { await pool?.end() })
+  afterAll(async () => {
+    try { await pool?.end() }
+    finally {
+      if (previousAppRole === undefined) delete process.env.DATABASE_APP_ROLE
+      else process.env.DATABASE_APP_ROLE = previousAppRole
+      __resetAppRoleCheckForTests()
+    }
+  })
 
   const owner = () => ({ user: { id: company.actor, tenantId: company.tenantId, tenantSlug: company.tenantId, role: 'owner' } })
   const operator = () => ({ user: { id: company.otherStaff, tenantId: company.tenantId } })
@@ -104,13 +114,14 @@ run('booking against real competing calendar writers', () => {
   }
 
   async function pair(test: (a: PoolClient, b: PoolClient, observer: PoolClient,
-    blocked: (pattern: RegExp) => Promise<void>) => Promise<void>) {
+    blocked: (pattern: RegExp) => Promise<void>, track: <T>(request: Promise<T>) => Promise<T>) => Promise<void>) {
     const a = await pool.connect()
     const b = await pool.connect()
     const observer = await pool.connect()
     const pid = async (client: PoolClient) => (await client.query('select pg_backend_pid() as pid')).rows[0].pid
     const first = await pid(a)
     const second = await pid(b)
+    const competitor = trackPostgresCompetitor(observer, second)
     try {
       await test(a, b, observer, async pattern => {
         const deadline = performance.now() + 4000
@@ -124,10 +135,13 @@ run('booking against real competing calendar writers', () => {
           }
         }
         throw Error('Expected the writer to wait on its independent competing transaction')
-      })
+      }, competitor.track)
     } finally {
-      try { await a.query('ROLLBACK'); await b.query('ROLLBACK') }
-      finally { a.release(); b.release(); observer.release() }
+      try { await competitor.cancelAndWait() }
+      finally {
+        try { await a.query('ROLLBACK'); await b.query('ROLLBACK') }
+        finally { a.release(); b.release(); observer.release() }
+      }
     }
   }
 
@@ -157,14 +171,14 @@ run('booking against real competing calendar writers', () => {
   }
 
   it.each([['leave', false], ['roster', false], ['leave', true], ['roster', true]] as const)(
-    'H1/H2 booking waits for %s changes, rollback=%s', (kind, rollback) => pair(async (a, b, observer, blocked) => {
+    'H1/H2 booking waits for %s changes, rollback=%s', (kind, rollback) => pair(async (a, b, observer, blocked, track) => {
     const id = kind === 'leave' ? await seedPending(observer) : null
     const left = await begin(a)
     const right = await begin(b)
     const input = await draft(right)
     const hr = id ? await approval(left, id) : await (await rosterCancel(left))(left)
     expect(hr.status).toBe(200)
-    const attempt = create(right, operator(), COMPANY_SCOPE, randomUUID(), input).catch(error => error)
+    const attempt = track(create(right, operator(), COMPANY_SCOPE, randomUUID(), input).catch(error => error))
     await blocked(/for no key update/i)
     await a.query(rollback ? 'ROLLBACK' : 'COMMIT')
     const value = await attempt
@@ -172,13 +186,13 @@ run('booking against real competing calendar writers', () => {
     else expect(value).toMatchObject({ response: { status: 409 } })
   }), 15000)
 
-  it.each(['leave', 'roster'] as const)('H1/H2 %s waits and refuses a destructive change after booking commits', kind => pair(async (a, b, observer, blocked) => {
+  it.each(['leave', 'roster'] as const)('H1/H2 %s waits and refuses a destructive change after booking commits', kind => pair(async (a, b, observer, blocked, track) => {
     const id = kind === 'leave' ? await seedPending(observer) : null
     const left = await begin(a)
     const right = await begin(b)
     const cancel = id ? null : await rosterCancel(right)
     expect((await create(left, operator(), COMPANY_SCOPE, randomUUID(), await draft(left))).status).toBe(201)
-    const attempt = (id ? approval(right, id) : cancel!(right)).catch(error => error)
+    const attempt = track((id ? approval(right, id) : cancel!(right)).catch(error => error))
     await blocked(/for no key update/i)
     await a.query('COMMIT')
     const value = await attempt
@@ -223,7 +237,7 @@ run('booking against real competing calendar writers', () => {
     })
   }
 
-  it.each(['scope', 'branch'] as const)('H3/H9 waiting booking sees committed %s revocation', mode => pair(async (a, b, _observer, blocked) => {
+  it.each(['scope', 'branch'] as const)('H3/H9 waiting booking sees committed %s revocation', mode => pair(async (a, b, _observer, blocked, track) => {
     const right = await begin(b)
     const input = await draft(right)
     let ready!: () => void
@@ -233,7 +247,7 @@ run('booking against real competing calendar writers', () => {
     const first = route(a, mode, () => { ready(); return gate })
     try {
       await Promise.race([written, first.then(async response => { throw Error('Writer finished early: ' + response.status) })])
-      const attempt = create(right, operator(), COMPANY_SCOPE, randomUUID(), input).catch(error => error)
+      const attempt = track(create(right, operator(), COMPANY_SCOPE, randomUUID(), input).catch(error => error))
       await blocked(mode === 'branch' ? /for share/i : /for no key update/i)
       commit()
       expect((await first).status).toBe(200)
@@ -256,10 +270,10 @@ run('booking against real competing calendar writers', () => {
   }), 15000)
 
   it.each([false, true])(
-    'H9 branch waits for booking, rollback=%s', rollback => pair(async (a, b, _observer, blocked) => {
+    'H9 branch waits for booking, rollback=%s', rollback => pair(async (a, b, _observer, blocked, track) => {
       const left = await begin(a)
       expect((await create(left, operator(), COMPANY_SCOPE, randomUUID(), await draft(left))).status).toBe(201)
-      const waiting = route(b, 'branch')
+      const waiting = track(route(b, 'branch'))
       await blocked(/for update/i)
       await a.query(rollback ? 'ROLLBACK' : 'COMMIT')
       const response = await waiting
@@ -267,12 +281,12 @@ run('booking against real competing calendar writers', () => {
     }), 15000)
 
   it('H9 zone writer waits at the branch lock before reading mutable state', () =>
-    pair(async (a, b, observer, blocked) => {
+    pair(async (a, b, observer, blocked, track) => {
       const left = await begin(a)
       const booking = await create(left, operator(), COMPANY_SCOPE, randomUUID(), await draft(left))
       expect(booking.status).toBe(201)
       const { id } = await booking.json()
-      const waiting = route(b, 'zone')
+      const waiting = track(route(b, 'zone'))
       await blocked(/^select.+from "branches".+for update/i)
       await a.query('COMMIT')
       expect((await waiting).status).toBe(200)
@@ -290,7 +304,7 @@ run('booking against real competing calendar writers', () => {
     ['delete-item', /from "items".+for share/i, 'SERVICE_UNAVAILABLE', 409],
     ['delete-customer', /from "customers".+for share/i, 'NOT_FOUND', 404],
   ] as const)('H6/H7/H8/H9 create waits for %s and rechecks evidence', (mode, query, code, status) =>
-    pair(async (a, b, observer, blocked) => {
+    pair(async (a, b, observer, blocked, track) => {
       const right = await begin(b)
       const input = await draft(right)
       const profile = await observer.query('select id from employee_profiles where tenant_id=$1 and user_id=$2',
@@ -302,7 +316,7 @@ run('booking against real competing calendar writers', () => {
       const first = route(a, mode, () => { ready(); return gate }, profile.rows[0].id)
       try {
         await Promise.race([written, first.then(async response => { throw Error('Writer finished early: ' + response.status) })])
-        const attempt = create(right, operator(), COMPANY_SCOPE, randomUUID(), input).catch(error => error)
+        const attempt = track(create(right, operator(), COMPANY_SCOPE, randomUUID(), input).catch(error => error))
         await blocked(query)
         commit()
         expect((await first).status).toBe(200)
@@ -314,7 +328,7 @@ run('booking against real competing calendar writers', () => {
     }), 15000)
 
   it.each(['profile', 'branch', 'zone'] as const)('H7/H9 move waits for destination %s and preserves the source reservation', mode =>
-    pair(async (a, b, observer, blocked) => {
+    pair(async (a, b, observer, blocked, track) => {
       const left = await begin(a)
       const { id } = await (await create(left, operator(), COMPANY_SCOPE, randomUUID(), await draft(left))).json()
       await a.query('COMMIT')
@@ -333,9 +347,9 @@ run('booking against real competing calendar writers', () => {
       const first = route(a, mode, () => { ready(); return gate }, profile.rows[0].id, company.west)
       try {
         await Promise.race([written, first.then(async response => { throw Error('Writer finished early: ' + response.status) })])
-        const waiting = change(right, operator(), COMPANY_SCOPE, id, randomUUID(), {
+        const waiting = track(change(right, operator(), COMPANY_SCOPE, id, randomUUID(), {
           action: 'move', intent: { ...intent, previewRevision },
-        }).catch(error => error)
+        }).catch(error => error))
         await blocked(mode === 'profile' ? /from "employee_profiles".+for share/i : /from "branches".+for share/i)
         commit()
         expect((await first).status).toBe(200)
@@ -349,12 +363,12 @@ run('booking against real competing calendar writers', () => {
     }), 15000)
 
   it('H5 a buffer edit waits for the booking snapshot and changes only the default', () =>
-    pair(async (a, b, observer, blocked) => {
+    pair(async (a, b, observer, blocked, track) => {
       const left = await begin(a)
       const right = await begin(b)
       const { id } = await (await create(left, operator(), COMPANY_SCOPE, randomUUID(), await draft(left))).json()
-      const pending = writeBuffer(right, owner(), company.item, randomUUID(), { bufferMinutes: 15, expectedVersion: 0 })
-        .catch(error => error)
+      const pending = track(writeBuffer(right, owner(), company.item, randomUUID(), { bufferMinutes: 15, expectedVersion: 0 })
+        .catch(error => error))
       await blocked(/from "items".+for no key update/i)
       await a.query('COMMIT')
       expect((await pending).status).toBe(200)
@@ -367,14 +381,14 @@ run('booking against real competing calendar writers', () => {
 
   it.each([['delete-item', 'booking'], ['delete-item', 'buffer'], ['delete-customer', 'booking']] as const)(
     'H8 %s waits on its parent row before reading %s dependencies', (mode, dependency) =>
-      pair(async (a, b, _observer, blocked) => {
+      pair(async (a, b, _observer, blocked, track) => {
         const left = await begin(a)
         if (dependency === 'booking') {
           expect((await create(left, operator(), COMPANY_SCOPE, randomUUID(), await draft(left))).status).toBe(201)
         } else {
           expect((await writeBuffer(left, owner(), company.item, randomUUID(), { expectedVersion: 0, bufferMinutes: 0 })).status).toBe(200)
         }
-        const waiting = route(b, mode)
+        const waiting = track(route(b, mode))
         await blocked(mode === 'delete-item' ? /from "items".+for update/i : /from "customers".+for update/i)
         await a.query('COMMIT')
         const response = await waiting

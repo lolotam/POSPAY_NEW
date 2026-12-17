@@ -7,7 +7,7 @@ import { Textarea } from '@ui-sdk/react/textarea'
 import { Field, FieldLabel } from '@ui-sdk/react/field'
 import { button, primary } from '@/components/attendance/presentation'
 import { useFormatting } from '@/hooks/useFormatting'
-import { bookingApi, bookingRequest, BookingRequestError, bookingWrite, control, useBookingError, type AppointmentBranch } from './booking-ui'
+import { bookingApi, bookingRequest, bookingWrite, control, isDecisiveBookingError, useBookingError, type AppointmentBranch } from './booking-ui'
 import { BookingDialog, BookingEditor, type BookingLine } from './BookingEditor'
 import { invalidateServiceAppointmentNavigation } from './navigation'
 import type { BookingStatus } from './ServiceAppointments'
@@ -20,7 +20,7 @@ type Detail = { id: string; version: number; branchId: string; staffUserId: stri
 type Attempt = { key: string; body: { action: Exclude<Action, 'move'>; expectedVersion: number; reason?: string } }
 
 export function BookingActions({ id, branches, refresh, close, changed }: {
-  id: string; branches: AppointmentBranch[]; refresh: number; close: () => void; changed: () => void
+  id: string; branches: AppointmentBranch[]; refresh: number; close: () => void; changed: (destination?: string) => void
 }) {
   const t = useTranslations('serviceAppointments')
   const locale = useLocale()
@@ -59,9 +59,7 @@ export function BookingActions({ id, branches, refresh, close, changed }: {
       invalidateServiceAppointmentNavigation()
       changed()
     } catch (cause) {
-      if (!(cause instanceof BookingRequestError) || ['REQUEST_IN_PROGRESS', 'BOOKING_DEPENDENCY_UNAVAILABLE'].includes(cause.code)) {
-        setPending(attempt)
-      } else setPending(undefined)
+      setPending(isDecisiveBookingError(cause) ? undefined : attempt)
       setError(text(cause))
       requestAnimationFrame(() => alert.current?.focus())
     }
@@ -98,7 +96,7 @@ export function BookingActions({ id, branches, refresh, close, changed }: {
       {!pending && <div className="flex flex-wrap gap-2">
         {detail.actions.includes('move') && branch && <BookingDialog title={t('actions.move')}>
           {dismiss => <BookingEditor branches={destinations} initialBranch={branch.id} initialDay={detail.scheduledDate} moving={detail}
-            saved={() => { dismiss(); changed() }} />}
+            saved={destination => { dismiss(); changed(destination) }} />}
         </BookingDialog>}
         {detail.actions.filter(action => action !== 'move' && action !== 'cancel').map(action =>
           <BookingDialog key={action} title={t(`actions.${action}`)}>

@@ -2,14 +2,32 @@ import { readFileSync } from 'node:fs'
 import type { PoolClient } from 'pg'
 import { applyJournaledMigration } from '@/lib/db/test-support/replay-migrations'
 
-export const connectionString = process.env.SERVICE_APPOINTMENTS_TEST_DATABASE_URL
+export const connectionString = process.env.SERVICE_APPOINTMENTS_TEST_DATABASE_URL?.trim() || undefined
 if (connectionString !== undefined) {
   let target: URL
   try { target = new URL(connectionString) } catch { throw new Error('Expected a local disposable PostgreSQL test URL') }
   if (!['postgres:', 'postgresql:'].includes(target.protocol)
     || !['localhost', '127.0.0.1', '[::1]'].includes(target.hostname)
-    || target.search || target.hash || !/^\/[a-z0-9_]*test[a-z0-9_]*$/i.test(target.pathname)) {
+    || [...target.searchParams.keys()].some(key => key !== 'sslmode')
+    || target.hash || !/^\/[a-z0-9_]*test[a-z0-9_]*$/i.test(target.pathname)) {
     throw new Error('Expected a local disposable PostgreSQL test URL')
+  }
+}
+
+export function trackPostgresCompetitor(observer: PoolClient, pid: number) {
+  let pending: Promise<void> | undefined
+  return {
+    track<T>(request: Promise<T>): Promise<T> {
+      const settled = () => { pending = undefined }
+      pending = request.then(settled, settled)
+      return request
+    },
+    async cancelAndWait() {
+      const request = pending
+      if (!request) return
+      try { await observer.query('SELECT pg_cancel_backend($1::int)', [pid]) }
+      finally { await request }
+    },
   }
 }
 

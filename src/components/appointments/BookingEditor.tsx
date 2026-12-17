@@ -8,7 +8,7 @@ import { button, primary } from '@/components/attendance/presentation'
 import { useFormatting } from '@/hooks/useFormatting'
 import { invalidateServiceAppointmentNavigation } from './navigation'
 import {
-  bookingApi, bookingRequest, bookingWrite, BookingDate, BookingPicker, BookingRequestError, BookingSelect, BookingTime,
+  bookingApi, bookingRequest, bookingWrite, BookingDate, BookingPicker, BookingRequestError, BookingSelect, BookingTime, isDecisiveBookingError,
   type AppointmentBranch, type BookingOption, useBookingError,
 } from './booking-ui'
 
@@ -37,7 +37,7 @@ export function BookingDialog({ title, children, triggerVisible = true }: {
 }
 
 export function BookingEditor({ branches, initialBranch, initialDay, moving, saved, refresh }: {
-  branches: AppointmentBranch[]; initialBranch: string; initialDay: string; moving?: MoveBooking; saved: () => void; refresh?: () => void
+  branches: AppointmentBranch[]; initialBranch: string; initialDay: string; moving?: MoveBooking; saved: (branchId: string) => void; refresh?: () => void
 }) {
   const t = useTranslations('serviceAppointments')
   const errorText = useBookingError()
@@ -53,7 +53,7 @@ export function BookingEditor({ branches, initialBranch, initialDay, moving, sav
   const [preview, setPreview] = useState<Preview>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [pending, setPending] = useState<{ key: string; body: object }>()
+  const [pending, setPending] = useState<{ key: string; body: { branchId: string } }>()
   const alert = useRef<HTMLParagraphElement>(null)
   const branch = branches.find(row => row.id === branchId)
   const source = branches.find(row => row.id === moving?.branchId)
@@ -92,9 +92,9 @@ export function BookingEditor({ branches, initialBranch, initialDay, moving, sav
       await bookingRequest(moving ? `${bookingApi}/${moving.id}/move` : bookingApi, bookingWrite('POST', attempt.body, attempt.key))
       setPending(undefined)
       invalidateServiceAppointmentNavigation()
-      saved()
+      saved(attempt.body.branchId)
     } catch (cause) {
-      if (cause instanceof BookingRequestError && cause.code !== 'REQUEST_IN_PROGRESS' && cause.code !== 'BOOKING_DEPENDENCY_UNAVAILABLE') {
+      if (isDecisiveBookingError(cause)) {
         setPending(undefined)
         setPreview(undefined)
       } else setPending(attempt)

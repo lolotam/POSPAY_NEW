@@ -21,6 +21,10 @@ export let pg: Awaited<ReturnType<typeof createMigratedPglite>>
 let pool: ReturnType<typeof pgliteAsPool>
 export let a: Awaited<ReturnType<typeof seedBookingCompany>>
 export let b: typeof a
+const today = new Date().toISOString().slice(0, 10)
+export function bookingFixtureDay(days = 30) {
+  return new Date(Date.parse(today) + days * 86_400_000).toISOString().slice(0, 10)
+}
 
 beforeAll(async () => {
   process.env.DATABASE_APP_ROLE = 'app_user'
@@ -28,7 +32,7 @@ beforeAll(async () => {
   pool = pgliteAsPool(pg)
   a = await seedBookingCompany(pg.query.bind(pg))
   b = await seedBookingCompany(pg.query.bind(pg))
-  await seedBookingShift(pg.query.bind(pg), a)
+  await seedBookingShift(pg.query.bind(pg), a, { day: bookingFixtureDay() })
 }, 120000)
 
 afterAll(async () => { await pg?.close() })

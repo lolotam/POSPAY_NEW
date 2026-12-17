@@ -11,7 +11,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (!session) return bookingFailure('UNAUTHORIZED', 401)
   const target = bookingResourceIdSchema.safeParse((await params).id)
   const write = await parseBookingWrite(request, bookingStatusSchema)
-  if (!target.success || !write) return bookingFailure('INVALID_INPUT', 400)
+  if (write instanceof Response) return write
+  if (!target.success) return bookingFailure('INVALID_INPUT', 400)
   const id = target.data
   try {
     const { response, branchIds } = await withTenant(session, tx => changeBooking(tx, session, scopeOf(session),

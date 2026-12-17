@@ -5,9 +5,10 @@ import { bookingAgendaQuerySchema, bookingCreateSchema, bookingStatusSchema } fr
 jest.mock('@/lib/auth', () => ({}))
 
 const id = '11111111-1111-4111-8111-111111111111'
+const day = new Date().toISOString().slice(0, 10)
 const create = {
   branchId: id, customerId: id, staffUserId: id, serviceItemIds: [id, id],
-  scheduledDate: '2028-02-29', scheduledTime: '09:00', previewRevision: 'fixture',
+  scheduledDate: day, scheduledTime: '09:00', previewRevision: 'fixture',
 }
 
 it('accepts ordered repeat items and rejects forged or impossible booking intent', () => {
@@ -30,7 +31,7 @@ it('maps only the named reservation exclusion and suppresses driver details', as
 })
 
 it('accepts only strict agenda query fields and caps each page at 50', () => {
-  const query = { branchId: id, day: '2028-02-29', pageSize: '50' }
+  const query = { branchId: id, day, pageSize: '50' }
   expect(bookingAgendaQuerySchema.parse(query)).toEqual({ ...query, pageSize: 50 })
   for (const invalid of [{ pageSize: '51' }, { pageSize: ' 2' }, { pageSize: '2.5' }, { tenantId: id }]) {
     expect(bookingAgendaQuerySchema.safeParse({ ...query, ...invalid }).success).toBe(false)

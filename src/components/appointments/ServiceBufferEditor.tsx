@@ -7,7 +7,7 @@ import { Input } from '@ui-sdk/react/input'
 import { Field, FieldLabel } from '@ui-sdk/react/field'
 import { button, primary } from '@/components/attendance/presentation'
 import { BookingDialog } from './BookingEditor'
-import { bookingApi, bookingRequest, bookingWrite, BookingRequestError, control, useBookingError } from './booking-ui'
+import { bookingApi, bookingRequest, bookingWrite, control, isDecisiveBookingError, useBookingError } from './booking-ui'
 
 type Buffer = { itemId: string; version: number; bufferMinutes: number }
 
@@ -38,8 +38,10 @@ function BufferForm({ itemId, close }: { itemId: string; close: () => void }) {
       await bookingRequest(path, bookingWrite('PUT', attempt.body, attempt.key))
       close()
     } catch (cause) {
-      if (cause instanceof BookingRequestError && cause.code === 'BUFFER_CHANGED') setCurrent(undefined)
-      if (!(cause instanceof BookingRequestError) || ['REQUEST_IN_PROGRESS', 'BOOKING_DEPENDENCY_UNAVAILABLE'].includes(cause.code)) setPending(attempt)
+      if (isDecisiveBookingError(cause)) {
+        setPending(undefined)
+        if (cause.code === 'BUFFER_CHANGED') setCurrent(undefined)
+      } else setPending(attempt)
       setError(text(cause))
     }
   }

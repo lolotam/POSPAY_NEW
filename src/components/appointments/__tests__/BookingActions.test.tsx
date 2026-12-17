@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { NextIntlClientProvider } from 'next-intl'
 import en from '../../../../messages/en/serviceAppointments.json'
 import { BookingActions } from '../BookingActions'
+import { ServiceBufferEditor } from '../ServiceBufferEditor'
 import { reply } from '@/components/attendance/test-support'
 
 jest.mock('@/hooks/useWebSocket', () => ({ useDataChange: jest.fn() }))
@@ -36,10 +37,19 @@ it.each([true, false])('shows only server-permitted resolution actions, before s
   }
 })
 
-it('retries an uncertain cancellation with the original reason and key', async () => {
+it.each([
+  ['network loss', new TypeError('connection lost'), en.errors.uncertain],
+  ['uncoded proxy error', reply({ error: 'Bad gateway' }, 502), en.errors.uncertain],
+  ['coded server error', reply({ code: 'APPOINTMENT_CHANGED' }, 500), en.errors.uncertain],
+  ['uncoded authorization error', reply({ error: 'Forbidden' }, 403), en.errors.FORBIDDEN],
+  ['uncoded session error', reply({ error: 'Unauthorized' }, 401), en.errors.UNAUTHORIZED],
+  ['uncoded client error', reply({ error: 'Bad request' }, 400), en.errors.uncertain],
+])('retries a cancellation after %s with the original reason and key', async (_kind, failure, message) => {
   const refreshed = jest.fn()
   const calls = jest.fn().mockResolvedValueOnce(reply({ ...visit, actions: ['cancel'] }))
-    .mockRejectedValueOnce(new TypeError('connection lost')).mockResolvedValueOnce(reply({ id: visit.id, version: 4, status: 'cancelled' }))
+  if (failure instanceof Error) calls.mockRejectedValueOnce(failure)
+  else calls.mockResolvedValueOnce(failure)
+  calls.mockResolvedValueOnce(reply({ id: visit.id, version: 4, status: 'cancelled' }))
   global.fetch = calls
   render(<NextIntlClientProvider locale="en" messages={{ serviceAppointments: en }} timeZone="UTC">
     <BookingActions id={visit.id} branches={branches} refresh={0} close={jest.fn()} changed={refreshed} />
@@ -48,9 +58,51 @@ it('retries an uncertain cancellation with the original reason and key', async (
   const dialog = await screen.findByRole('dialog')
   fireEvent.change(within(dialog).getByLabelText('Cancellation reason'), { target: { value: 'Staff changed' } })
   fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel appointment' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent(message)
   fireEvent.click(await screen.findByRole('button', { name: 'Retry the same request' }))
   expect(calls.mock.calls[1]).toEqual(calls.mock.calls[2])
   expect(JSON.parse(calls.mock.calls[2][1].body)).toEqual({ action: 'cancel', expectedVersion: 3, reason: 'Staff changed' })
   expect(calls.mock.calls[2][1].headers['Idempotency-Key']).toEqual(expect.any(String))
   await waitFor(() => expect(refreshed).toHaveBeenCalledTimes(1))
+})
+
+it('keeps the buffer request after a server error and clears it on a decisive version conflict', async () => {
+  const calls = jest.fn().mockResolvedValueOnce(reply({ itemId: 'service', version: 1, bufferMinutes: 20 }))
+    .mockResolvedValueOnce(reply({ code: 'BUFFER_CHANGED' }, 503))
+    .mockResolvedValueOnce(reply({ code: 'BUFFER_CHANGED' }, 409))
+  global.fetch = calls
+  render(<NextIntlClientProvider locale="en" messages={{ serviceAppointments: en }} timeZone="UTC">
+    <ServiceBufferEditor itemId="service" />
+  </NextIntlClientProvider>)
+  fireEvent.click(screen.getByRole('button', { name: en.editBuffer }))
+  const minutes = await screen.findByLabelText(en.bufferMinutes)
+  fireEvent.change(minutes, { target: { value: '25' } })
+  fireEvent.click(screen.getByRole('button', { name: en.save }))
+  const retry = await screen.findByRole('button', { name: en.retryWrite })
+  expect(minutes).toBeDisabled()
+  fireEvent.click(retry)
+  await screen.findByText(en.errors.BUFFER_CHANGED)
+  expect(calls.mock.calls[2]).toEqual(calls.mock.calls[1])
+  expect(calls.mock.calls[2][1].headers['Idempotency-Key']).toEqual(expect.any(String))
+  expect(screen.queryByRole('button', { name: en.retryWrite })).toBeNull()
+})
+
+it('ends the pending attempt on an unfamiliar 4xx code and uses a fresh key for the next submission', async () => {
+  const calls = jest.fn().mockResolvedValueOnce(reply({ itemId: 'service', version: 1, bufferMinutes: 20 }))
+    .mockResolvedValueOnce(reply({ error: 'Bad gateway' }, 502))
+    .mockResolvedValueOnce(reply({ code: 'NEW_REJECTION' }, 422))
+    .mockResolvedValueOnce(reply({ version: 2 }))
+  global.fetch = calls
+  render(<NextIntlClientProvider locale="en" messages={{ serviceAppointments: en }} timeZone="UTC">
+    <ServiceBufferEditor itemId="service" />
+  </NextIntlClientProvider>)
+  fireEvent.click(screen.getByRole('button', { name: en.editBuffer }))
+  await screen.findByLabelText(en.bufferMinutes)
+  fireEvent.click(screen.getByRole('button', { name: en.save }))
+  fireEvent.click(await screen.findByRole('button', { name: en.retryWrite }))
+  await screen.findByText(en.errors.generic)
+  expect(calls.mock.calls[2]).toEqual(calls.mock.calls[1])
+  expect(screen.queryByRole('button', { name: en.retryWrite })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: en.save }))
+  expect(calls.mock.calls[3][1].headers['Idempotency-Key']).not.toBe(calls.mock.calls[2][1].headers['Idempotency-Key'])
 })

@@ -119,7 +119,12 @@ export async function readBookingAgenda(tx: TenantDb, session: TenantSessionCont
 export async function readBookingOptions(tx: TenantDb, session: TenantSessionContext, scope: BranchScope,
   { branchId, kind, search = '', cursor, pageSize = 50 }: z.infer<typeof bookingOptionsQuerySchema>, authorize = authorizeBooking) {
   const tenantId = session.user.tenantId
-  const access = covers(scope, branchId) && await authorize(tx, session, branchId)
+  if (!covers(scope, branchId)) return bookingReadRefusal(tx, session, authorize)
+  let access = await authorize(tx, session, branchId)
+  if (!access && kind === 'staff') {
+    const destination = await authorize(tx, session, branchId, 'move-destination')
+    if (destination && (await readBookingNavigation(tx, session, scope, authorize)).length > 0) access = destination
+  }
   if (!access) return bookingReadRefusal(tx, session, authorize)
   const binding = cursorBinding(session, access.scope, 'booking.options', { branchId, kind, search })
   const after = cursorValue(cursor, binding, z.uuid())

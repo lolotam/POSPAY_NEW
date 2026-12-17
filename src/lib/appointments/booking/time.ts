@@ -6,12 +6,21 @@ const day = 86_400_000
 function wallClock(timeZone: string) {
   const formatter = new Intl.DateTimeFormat('en-GB', {
     timeZone, calendar: 'gregory', numberingSystem: 'latn', hourCycle: 'h23',
-    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+    era: 'short', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
   })
   return (instant: number) => {
     const p = Object.fromEntries(formatter.formatToParts(instant).map(part => [part.type, part.value]))
-    return Date.parse(`${p.year.padStart(4, '0')}-${p.month}-${p.day}T${p.hour}:${p.minute}:${p.second}Z`)
+    const date = new Date(0)
+    date.setUTCFullYear(p.era === 'BC' ? 1 - Number(p.year) : Number(p.year), Number(p.month) - 1, Number(p.day))
+    date.setUTCHours(Number(p.hour), Number(p.minute), Number(p.second))
+    return date.getTime()
   }
+}
+
+function offsetAt(wall: (instant: number) => number, instant: number) {
+  const offset = wall(instant) - instant
+  if (!Number.isFinite(offset)) throw new RangeError('Could not resolve civil time offset')
+  return offset
 }
 
 export function resolveBookingTime(input: { scheduledDate: string; scheduledTime: string; offsetMinutes?: number },
@@ -19,7 +28,7 @@ export function resolveBookingTime(input: { scheduledDate: string; scheduledTime
   if (!timeZone || !isValidTimeZone(timeZone)) return { code: 'INVALID_TIME_ZONE' } as const
   const local = Date.parse(`${input.scheduledDate}T${input.scheduledTime}:00Z`)
   const wall = wallClock(timeZone)
-  const offsets = [...new Set([local - day, local, local + day].map(probe => (wall(probe) - probe) / minute))]
+  const offsets = [...new Set([local - day, local, local + day].map(probe => offsetAt(wall, probe) / minute))]
     .filter(offset => Number.isInteger(offset) && offset >= -720 && offset <= 840 && wall(local - offset * minute) === local)
     .sort((a, b) => b - a)
   if (!offsets.length) return { code: 'NONEXISTENT_TIME' } as const
@@ -36,14 +45,18 @@ export function bookingDayBounds(label: string, timeZone: string) {
     // cannot hide the first occurrence of the requested date.
     const step = day / 4
     let start = target - 2 * day
+    let intervals = 0
     while (start < target + 2 * day) {
-      const offset = wall(start) - start
+      if (++intervals > 64) throw new RangeError('Too many civil time intervals')
+      const offset = offsetAt(wall, start)
       let end = start + step
-      if (wall(end) - end !== offset) {
+      if (offsetAt(wall, end) !== offset) {
         let lo = start
+        let probes = 0
         while (end - lo > 1000) {
+          if (++probes > 16) throw new RangeError('Could not converge on a civil time transition')
           const mid = lo + Math.floor((end - lo) / 2000) * 1000
-          if (wall(mid) - mid === offset) lo = mid
+          if (offsetAt(wall, mid) === offset) lo = mid
           else end = mid
         }
       }

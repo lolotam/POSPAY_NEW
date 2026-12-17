@@ -36,15 +36,15 @@ export async function seedBookingCompany(query: FixtureQuery, existingTenantId?:
 }
 
 export async function reserveFixture(query: FixtureQuery, company: Company, options: {
-  id?: string; branch?: string; staff?: string; customer?: string; actor?: string; time?: string; status?: string
+  id?: string; branch?: string; staff?: string; customer?: string; actor?: string; time?: string; status?: string; day?: string
 } = {}) {
-  const { id = randomUUID(), branch = company.east, staff = company.staff, customer = company.customer, actor = company.actor, time = '09:00', status = 'scheduled' } = options
+  const { id = randomUUID(), branch = company.east, staff = company.staff, customer = company.customer, actor = company.actor, time = '09:00', status = 'scheduled', day = '2026-12-20' } = options
   await query(`INSERT INTO service_appointments (id, tenant_id, branch_id, staff_user_id, customer_id, created_by,
       scheduled_date, scheduled_time, time_zone, offset_minutes, starts_at, blocked_until, duration_minutes, buffer_minutes, status)
-    VALUES ($1,$2,$3,$4,$5,$6,'2026-12-20',$7,'UTC',0,
-      ('2026-12-20'::date + $7::time) AT TIME ZONE 'UTC',
-      ('2026-12-20'::date + $7::time) AT TIME ZONE 'UTC' + interval '40 minutes',30,10,$8)`,
-  [id, company.tenantId, branch, staff, customer, actor, time, status])
+    VALUES ($1,$2,$3,$4,$5,$6,$9::date,$7,'UTC',0,
+      ($9::date + $7::time) AT TIME ZONE 'UTC',
+      ($9::date + $7::time) AT TIME ZONE 'UTC' + interval '40 minutes',30,10,$8)`,
+  [id, company.tenantId, branch, staff, customer, actor, time, status, day])
   return id
 }
 

@@ -1,16 +1,25 @@
 /** @jest-environment node */
 import { randomUUID } from 'node:crypto'
 import { seedBookingShift } from '@/lib/appointments/booking/test-support/fixtures'
-import { a, b, pg, login, request, result } from './fixtures/service-booking'
+import { a, b, pg, login, request, result, bookingFixtureDay } from './fixtures/service-booking'
+import { withTenant } from '@/lib/db'
 import { POST as preview } from '../service-appointments/preview/route'
-import { POST as create } from '../service-appointments/route'
+import { GET as agenda, POST as create } from '../service-appointments/route'
 import { GET as detail } from '../service-appointments/[id]/route'
+import { GET as options } from '../service-appointments/options/route'
 import { POST as move } from '../service-appointments/[id]/move/route'
 import { POST as status } from '../service-appointments/[id]/status/route'
 import { broadcastChange } from '@/lib/websocket/broadcast'
 
+jest.mock('@/lib/db', () => {
+  const actual = jest.requireActual('@/lib/db')
+  return { ...actual, withTenant: jest.fn(actual.withTenant) }
+})
+
+const day = bookingFixtureDay()
+
 beforeAll(async () => {
-  await seedBookingShift(pg.query.bind(pg), a, { branchId: a.west, staffUserId: a.otherStaff })
+  await seedBookingShift(pg.query.bind(pg), a, { branchId: a.west, staffUserId: a.otherStaff, day })
 })
 
 const context = (id: string) => ({ params: Promise.resolve({ id }) })
@@ -21,18 +30,43 @@ async function planned(intent: object) {
 
 async function book(time: string, branchId = a.east, staffUserId = a.staff) {
   const intent = { branchId, customerId: a.customer, staffUserId, serviceItemIds: [a.item],
-    scheduledDate: '2099-01-02', scheduledTime: time }
+    scheduledDate: day, scheduledTime: time }
   return result(await create(request('POST', await planned(intent), randomUUID())), 201)
 }
+
+it.each(['9999-12-31', '0001-01-01'])('rejects %s before the tenant transaction', async scheduledDate => {
+  login()
+  jest.mocked(withTenant).mockClear()
+  const intent = { branchId: a.east, staffUserId: a.staff, customerId: a.customer, serviceItemIds: [a.item],
+    scheduledDate, scheduledTime: '09:00' }
+  const transfer = { appointmentId: a.customer, expectedVersion: 1, branchId: a.west, staffUserId: a.otherStaff,
+    scheduledDate, scheduledTime: intent.scheduledTime }
+  for (const response of [
+    await agenda(request('GET', undefined, undefined, { branchId: a.east, day: scheduledDate })),
+    await preview(request('POST', intent)),
+    await preview(request('POST', transfer)),
+    await create(request('POST', { ...intent, previewRevision: 'test' }, randomUUID())),
+    await move(request('POST', { ...transfer, previewRevision: 'test' }, randomUUID()), context(transfer.appointmentId)),
+  ]) expect(await result(response, 422)).toEqual({ code: 'BOOKING_DATE_OUT_OF_RANGE' })
+  expect(withTenant).not.toHaveBeenCalled()
+})
+
+it('preserves 400 for malformed dates before the tenant transaction', async () => {
+  login()
+  jest.mocked(withTenant).mockClear()
+  expect(await result(await agenda(request('GET', undefined, undefined, { branchId: a.east, day: '0001-02-30' })), 400))
+    .toEqual({ code: 'INVALID_INPUT' })
+  expect(withTenant).not.toHaveBeenCalled()
+})
 
 it('replays a move before stale checks, refuses replay after source grant revocation and hides East history', async () => {
   login()
   const { id } = await book('09:00', a.west, a.otherStaff)
   const east = await planned({ appointmentId: id, expectedVersion: 1, branchId: a.east, staffUserId: a.staff,
-    scheduledDate: '2099-01-02', scheduledTime: '09:00' })
+    scheduledDate: day, scheduledTime: '09:00' })
   await result(await move(request('POST', east, randomUUID()), context(id)), 200)
   const west = await planned({ appointmentId: id, expectedVersion: 2, branchId: a.west, staffUserId: a.otherStaff,
-    scheduledDate: '2099-01-02', scheduledTime: '09:00' })
+    scheduledDate: day, scheduledTime: '09:00' })
   const key = randomUUID()
   const receipt = await result(await move(request('POST', west, key), context(id)), 200)
   expect(receipt).toEqual({ id, status: 'scheduled', version: 3 })
@@ -112,17 +146,29 @@ it('retains the recorded branch and refuses attribution after the performer tran
 
 it('moves frozen lines to an eligible branch after retirement without enabling bookings there', async () => {
   login(b)
-  await seedBookingShift(pg.query.bind(pg), b)
-  await seedBookingShift(pg.query.bind(pg), b, { branchId: b.west, staffUserId: b.otherStaff })
+  await seedBookingShift(pg.query.bind(pg), b, { day })
+  await seedBookingShift(pg.query.bind(pg), b, { branchId: b.west, staffUserId: b.otherStaff, day })
   const initial = { branchId: b.east, staffUserId: b.staff, customerId: b.customer, serviceItemIds: [b.item],
-    scheduledDate: '2099-01-02', scheduledTime: '09:00' }
+    scheduledDate: day, scheduledTime: '09:00' }
   const { id } = await result(await create(request('POST', await planned(initial), randomUUID())), 201)
   await pg.query('update items set is_active=false where tenant_id=$1 and id=$2', [b.tenantId, b.item])
   const read = await result(await detail(request(), context(id)), 200)
   expect(read.destinations).toContainEqual(expect.objectContaining({ id: b.west }))
+  const westStaff = () => options(request('GET', undefined, undefined, { branchId: b.west, kind: 'staff' }))
+  await pg.query("update users set access_mode='scoped' where id=$1", [b.actor])
+  try {
+    await pg.query('insert into user_scopes (tenant_id,user_id,branch_id) values ($1,$2,$3)', [b.tenantId, b.actor, b.west])
+    await result(await westStaff(), 404)
+  } finally {
+    await pg.query("update users set access_mode='company' where id=$1", [b.actor])
+  }
+  const staff = await result(await westStaff(), 200)
+  expect(staff.rows).toContainEqual(expect.objectContaining({ id: b.otherStaff }))
+  await result(await options(request('GET', undefined, undefined, { branchId: b.west, kind: 'service' })), 404)
   await result(await preview(request('POST', { ...initial, branchId: b.west, staffUserId: b.otherStaff })), 404)
   const transfer = await planned({ appointmentId: id, expectedVersion: 1, branchId: b.west,
-    staffUserId: b.otherStaff, scheduledDate: initial.scheduledDate, scheduledTime: '10:00' })
+    staffUserId: staff.rows.find((row: { id: string }) => row.id === b.otherStaff).id,
+    scheduledDate: initial.scheduledDate, scheduledTime: '10:00' })
   const key = randomUUID()
   await result(await move(request('POST', transfer, key), context(id)), 200)
   expect((await move(request('POST', transfer, key), context(id))).headers.get('Idempotent-Replay')).toBe('true')

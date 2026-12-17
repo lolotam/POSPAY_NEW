@@ -21,14 +21,21 @@ export type BookingOption = { id: string; label: string; durationMinutes?: numbe
 export type OptionsPage = { rows: BookingOption[]; nextCursor: string | null }
 
 export class BookingRequestError extends Error {
-  constructor(readonly code: string, readonly offsets?: number[]) { super(code) }
+  constructor(readonly status: number, readonly code?: string, readonly offsets?: number[]) { super(code) }
+}
+
+export function isDecisiveBookingError(error: unknown): error is BookingRequestError & { code: string } {
+  return error instanceof BookingRequestError && error.status >= 400 && error.status < 500
+    && Boolean(error.code)
 }
 
 export async function bookingRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, { cache: 'no-store', ...init })
-  const body = await response.json()
-  if (!response.ok) throw new BookingRequestError(body.code, body.offsets)
-  return body
+  if (!response.ok) {
+    const body = await response.json().catch(() => null)
+    throw new BookingRequestError(response.status, typeof body?.code === 'string' && body.code ? body.code : undefined, body?.offsets)
+  }
+  return response.json()
 }
 
 export function bookingWrite(method: 'POST' | 'PUT', body: object, key?: string): RequestInit {
@@ -39,8 +46,17 @@ export function useBookingError() {
   const t = useTranslations('serviceAppointments')
   return (error: unknown) => {
     if (!navigator.onLine) return t('errors.offline')
-    const code = (error instanceof BookingRequestError ? error.code : 'uncertain') as keyof AppMessages['serviceAppointments']['errors']
-    return t.has(`errors.${code}`) ? t(`errors.${code}`) : t('errors.generic')
+    if (error instanceof BookingRequestError) {
+      if (!error.code && error.status === 401) return t('errors.UNAUTHORIZED')
+      if (!error.code && error.status === 403) return t('errors.FORBIDDEN')
+      const decisive = isDecisiveBookingError(error)
+      if (decisive || ['REQUEST_IN_PROGRESS', 'BOOKING_DEPENDENCY_UNAVAILABLE', 'BOOKING_POLICY_UNAVAILABLE'].includes(error.code ?? '')) {
+        const code = error.code as keyof AppMessages['serviceAppointments']['errors']
+        if (t.has(`errors.${code}`)) return t(`errors.${code}`)
+        if (decisive) return t('errors.generic')
+      }
+    }
+    return t('errors.uncertain')
   }
 }
 

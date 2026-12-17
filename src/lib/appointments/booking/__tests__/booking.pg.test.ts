@@ -12,7 +12,7 @@ import { createBookingWriter, previewBooking } from '../create'
 import { createBookingChanger } from '../change'
 import { createBookingReceiptWriter } from '../http'
 import { writeBuffer } from '../buffer'
-import { connectionString, setupDatabase } from '../test-support/postgres'
+import { connectionString, setupDatabase, trackPostgresCompetitor } from '../test-support/postgres'
 
 jest.mock('server-only', () => ({}), { virtual: true })
 jest.mock('@/lib/auth', () => ({}))
@@ -216,6 +216,7 @@ run('service appointment exclusion on independent PostgreSQL sessions', () => {
 
   async function withCompetitors(run: (context: {
     a: PoolClient; b: PoolClient; observer: PoolClient; left: TenantDb; right: TenantDb;
+    track: <T>(request: Promise<T>) => Promise<T>;
     waitForBlocker: (query: RegExp, staffId?: string) => Promise<void>
   }) => Promise<void>) {
     const a = await pool.connect()
@@ -242,7 +243,9 @@ run('service appointment exclusion on independent PostgreSQL sessions', () => {
         }
         throw Error('Expected a PostgreSQL blocker edge between the writers')
       }
-      await run({ a, b, observer, left: db(a), right: db(b), waitForBlocker })
+      const competitor = trackPostgresCompetitor(observer, second)
+      try { await run({ a, b, observer, left: db(a), right: db(b), waitForBlocker, track: competitor.track }) }
+      finally { await competitor.cancelAndWait() }
     } finally {
       try {
         await a.query('ROLLBACK')
@@ -257,14 +260,14 @@ run('service appointment exclusion on independent PostgreSQL sessions', () => {
 
   it('W1 serializes 100 contested pairs and replays each winning key', async () => {
     for (let pair = 0; pair < 100; pair++) {
-      await withCompetitors(async ({ a, b, observer, left, right, waitForBlocker }) => {
+      await withCompetitors(async ({ a, b, observer, left, right, waitForBlocker, track }) => {
         const input = await prepared(left, draft('08:30'))
         const key = randomUUID()
         const loser = randomUUID()
         const first = await create(left, session(), COMPANY_SCOPE, key, input)
         expect(first.status).toBe(201)
         const { id } = await first.json()
-        const waiting = create(right, session(company.otherStaff), COMPANY_SCOPE, loser, input).catch(error => error)
+        const waiting = track(create(right, session(company.otherStaff), COMPANY_SCOPE, loser, input).catch(error => error))
         await waitForBlocker(/^select pg_advisory_xact_lock\(/i, company.staff)
         await a.query('COMMIT')
         const refusal = await waiting
@@ -293,13 +296,13 @@ run('service appointment exclusion on independent PostgreSQL sessions', () => {
   }, 180000)
 
   it('H5 a committed buffer revision invalidates the waiting create preview', async () => {
-    await withCompetitors(async ({ a, b, left, right, waitForBlocker }) => {
+    await withCompetitors(async ({ a, b, left, right, waitForBlocker, track }) => {
       // Preview is a completed request before the independent write transactions compete.
       const input = await prepared(right, draft('10:00'))
       await b.query('COMMIT')
       await start(b)
       expect((await writeBuffer(left, session(), company.item, randomUUID(), { expectedVersion: 0, bufferMinutes: 15 })).status).toBe(200)
-      const waiting = create(right, session(company.otherStaff), COMPANY_SCOPE, randomUUID(), input).catch(error => error)
+      const waiting = track(create(right, session(company.otherStaff), COMPANY_SCOPE, randomUUID(), input).catch(error => error))
       await waitForBlocker(/from "items".+for share/i)
       await a.query('COMMIT')
       const outcome = await waiting
@@ -309,7 +312,7 @@ run('service appointment exclusion on independent PostgreSQL sessions', () => {
   }, 15_000)
 
   it('W2 competing lifecycle writes wait, then see the new version after a cancellation', async () => {
-    await withCompetitors(async ({ a, b, left, right, waitForBlocker }) => {
+    await withCompetitors(async ({ a, b, left, right, waitForBlocker, track }) => {
       const input = await prepared(left, draft('12:00'))
       const { id } = await (await create(left, session(), COMPANY_SCOPE, randomUUID(), input)).json()
       await a.query('COMMIT')
@@ -317,9 +320,9 @@ run('service appointment exclusion on independent PostgreSQL sessions', () => {
       expect((await change(left, session(), COMPANY_SCOPE, id, randomUUID(), {
         action: 'status', intent: { action: 'cancel', reason: 'Schedule changed', expectedVersion: 1 },
       })).response.status).toBe(200)
-      const waiting = change(right, session(company.otherStaff), COMPANY_SCOPE, id, randomUUID(), {
+      const waiting = track(change(right, session(company.otherStaff), COMPANY_SCOPE, id, randomUUID(), {
         action: 'status', intent: { action: 'confirm', expectedVersion: 1 },
-      }).catch(error => error)
+      }).catch(error => error))
       await waitForBlocker(/^select pg_advisory_xact_lock\(/i, company.staff)
       await a.query('COMMIT')
       const refusal = await waiting
@@ -332,7 +335,7 @@ run('service appointment exclusion on independent PostgreSQL sessions', () => {
   }, 15_000)
 
   it('W2 opposite employee moves acquire their users in a common order', async () => {
-    await withCompetitors(async ({ a, b, left, right, waitForBlocker }) => {
+    await withCompetitors(async ({ a, b, left, right, waitForBlocker, track }) => {
       const east = await prepared(left, draft('14:00'))
       const west = await prepared(left, { ...draft('15:00'), branchId: company.west, staffUserId: company.otherStaff })
       const { id: first } = await (await create(left, session(), COMPANY_SCOPE, randomUUID(), east)).json()
@@ -348,9 +351,9 @@ run('service appointment exclusion on independent PostgreSQL sessions', () => {
       expect((await change(left, session(), COMPANY_SCOPE, first, randomUUID(), {
         action: 'move', intent: { ...outbound, previewRevision: (await outgoing.json()).previewRevision },
       })).response.status).toBe(200)
-      const waiting = change(right, session(company.otherStaff), COMPANY_SCOPE, second, randomUUID(), {
+      const waiting = track(change(right, session(company.otherStaff), COMPANY_SCOPE, second, randomUUID(), {
         action: 'move', intent: { ...inbound, previewRevision: (await incoming.json()).previewRevision },
-      }).catch(error => error)
+      }).catch(error => error))
       await waitForBlocker(/^select pg_advisory_xact_lock\(/i, [company.staff, company.otherStaff].sort()[0])
       await a.query('COMMIT')
       expect((await waiting).response.status).toBe(200)

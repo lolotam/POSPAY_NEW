@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { logActivityTx } from '@/lib/utils/activity-log'
 import { AbortWrite, hashRequest, runIdempotentWrite, type IdempotentWriteOptions } from '@/lib/idempotency/server'
 import type { z } from 'zod'
-import { bookingIdempotencyKeySchema } from '@/lib/validation/schemas/service-appointments'
+import { BOOKING_DATE_OUT_OF_RANGE, bookingIdempotencyKeySchema } from '@/lib/validation/schemas/service-appointments'
 import type { Identity } from '@/lib/attendance/access'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { bookingWriteScopes } from './write-scopes'
@@ -16,6 +16,11 @@ export function bookingFailure(code: string, status: number) {
   return NextResponse.json({ code }, { status, headers: { 'Cache-Control': 'private, no-store' } })
 }
 
+export function bookingInputFailure(error: z.ZodError) {
+  return error.issues.length > 0 && error.issues.every(issue => issue.code === 'custom' && issue.message === BOOKING_DATE_OUT_OF_RANGE)
+    ? bookingFailure(BOOKING_DATE_OUT_OF_RANGE, 422) : bookingFailure('INVALID_INPUT', 400)
+}
+
 export function parseBookingQuery<T>(request: Request, schema: z.ZodType<T>) {
   const params = new URL(request.url).searchParams
   const entries = Array.from(params.entries())
@@ -25,7 +30,9 @@ export function parseBookingQuery<T>(request: Request, schema: z.ZodType<T>) {
 export async function parseBookingWrite<T>(request: Request, schema: z.ZodType<T>) {
   const key = bookingIdempotencyKeySchema.safeParse(request.headers.get('Idempotency-Key'))
   const body = schema.safeParse(await request.json().catch(() => null))
-  return key.success && body.success ? { key: key.data, input: body.data } : null
+  if (!key.success) return bookingFailure('INVALID_INPUT', 400)
+  if (!body.success) return bookingInputFailure(body.error)
+  return { key: key.data, input: body.data }
 }
 
 export function bookingRouteError(error: unknown) {

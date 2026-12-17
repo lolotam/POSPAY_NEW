@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { useSearchParams } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { useTranslations } from 'next-intl'
 import { Button } from '@ui-sdk/react/button'
 import { useDataChange } from '@/hooks/useWebSocket'
@@ -110,6 +110,7 @@ function Agenda({ branch, day, staff, refresh, open, branches, saved }: {
 
 export function ServiceAppointments({ branches }: { branches: AppointmentBranch[] }) {
   const t = useTranslations('serviceAppointments')
+  const router = useRouter()
   const params = useSearchParams()
   const [branchId, setBranchId] = useState(branches[0]?.id ?? '')
   const [day, setDay] = useState(branches[0]?.today ?? '')
@@ -145,7 +146,10 @@ export function ServiceAppointments({ branches }: { branches: AppointmentBranch[
     {day && <Agenda key={[branchId, day, staff].join('/')} branch={branch} day={day} staff={staff} refresh={refresh}
       branches={branches} saved={refreshAgenda} open={row => open(row.id)} />}
     {id && <BookingActions key={id} id={id} branches={branches} refresh={refresh}
-      close={() => open('')} changed={refreshAgenda} />}
+      close={() => open('')} changed={destination => {
+        refreshAgenda()
+        if (destination && !branches.some(branch => branch.id === destination)) router.refresh()
+      }} />}
   </main>
 }
 
