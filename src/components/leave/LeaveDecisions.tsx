@@ -22,13 +22,20 @@ export function LeaveDecisions() {
   const format = useFormatting()
   const [data, setData] = useState<Queue>()
   const [detail, setDetail] = useState<{ id: string; item: Detail }>()
-  const [filters, setFilters] = useState({ from: '', to: '', branchId: '', userId: '', state: 'pending' })
+  const [filters, setFilters] = useState({
+    from: '' as string | null, to: '' as string | null, branchId: '', userId: '', state: 'pending',
+  })
   const [reasons, setReasons] = useState<Record<string, string>>({})
   const [error, setError] = useState<ReturnType<typeof errorKey>>()
   const [busy, setBusy] = useState(false)
   const active = useRef<AbortController | null>(null)
-  const load = useCallback(async (cursor = '') => {
+  const load = useCallback(async (cursor = '', explicit = false) => {
     active.current?.abort()
+    if (filters.from === null || filters.to === null || (filters.from && filters.to && filters.from > filters.to)) {
+      setBusy(false)
+      if (explicit) setError('invalid')
+      return
+    }
     const controller = new AbortController()
     active.current = controller
     const { signal } = controller
@@ -56,6 +63,10 @@ export function LeaveDecisions() {
   }, [load])
   const action = useLeaveWrite(() => load())
   const disabled = action.disabled || busy
+  function changeDate(key: 'from' | 'to', value: string | null) {
+    setError(undefined)
+    setFilters(current => current[key] === value ? current : { ...current, [key]: value })
+  }
   async function inspect(id: string) {
     const signal = active.current?.signal
     setBusy(true)
@@ -69,14 +80,14 @@ export function LeaveDecisions() {
   return <main className="mx-auto grid max-w-4xl gap-4 p-3">
     <div className={group}>
       <h1 className="text-xl font-semibold">{t('queue')}</h1>
-      <Button className={button} disabled={disabled} onClick={() => load()}>{t('refresh')}</Button>
+      <Button className={button} disabled={disabled} onClick={() => load('', true)}>{t('refresh')}</Button>
     </div>
     <section className={card}>
       <div className="grid gap-3 sm:grid-cols-2">{(['from', 'to'] as const).map(key =>
-        <Field className="grid min-w-0 gap-1" key={key}>
+        <Field className="grid min-w-0 gap-1" disabled={action.disabled} key={key}>
           <FieldLabel>{t(key === 'from' ? 'start' : 'end')}</FieldLabel>
-          <LocaleDateInput className={field} disabled={disabled} value={filters[key]}
-            onChange={value => setFilters({ ...filters, [key]: value })} />
+          <LocaleDateInput className={field} disabled={action.disabled} value={filters[key] ?? ''}
+            onChange={value => changeDate(key, value)} onIncomplete={() => changeDate(key, null)} />
         </Field>)}</div>
       <div className={group}>{t('status')}{states.map(state =>
         <Button className={selected} key={state} aria-pressed={filters.state === state} disabled={disabled}

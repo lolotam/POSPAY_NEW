@@ -3,15 +3,16 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import { NextIntlClientProvider } from 'next-intl'
 import { LocaleDateInput } from '../LocaleDateInput'
 
-function setup({ locale = 'en', initialValue = '', disabled = false }: {
+function setup({ locale = 'en', initialValue = '', disabled = false, className }: {
   locale?: 'ar' | 'en'
   initialValue?: string
   disabled?: boolean
+  className?: string
 } = {}) {
   const onChange = jest.fn()
   function ControlledDate() {
     const [value, setValue] = useState(initialValue)
-    return <LocaleDateInput aria-label="Date" value={value} disabled={disabled} onChange={date => {
+    return <LocaleDateInput aria-label="Date" value={value} disabled={disabled} className={className} onChange={date => {
       setValue(date)
       onChange(date)
     }} />
@@ -49,13 +50,15 @@ test('disabled date segments cannot be edited', () => {
 
 test('Arabic uses Latin digits and avoids the native mm/dd/yyyy placeholder', () => {
   const { group, segments } = setup({ locale: 'ar', initialValue: '2026-12-17' })
+  expect(group).toHaveAttribute('dir', 'ltr')
   expect(segments.map(segment => segment.value)).toEqual(['17', '12', '2026'])
   expect(group.innerHTML).not.toMatch(/mm\/dd\/yyyy/i)
 })
 
 test.each(['ar', 'en'] as const)('empty date segments can wrap and have 44px target classes in %s', locale => {
-  const { group } = setup({ locale })
-  expect(group).toHaveClass('flex-wrap', 'h-auto', 'max-w-full',
+  const { group } = setup({ locale, className: 'flex-nowrap h-8 min-h-8 [&_[role=spinbutton]]:min-w-8' })
+  expect(group).toHaveClass('flex-wrap', 'h-auto', 'min-h-[44px]', 'max-w-full',
     '[&_[role=spinbutton]]:min-h-[44px]', '[&_[role=spinbutton]]:min-w-[44px]')
+  expect(group).not.toHaveClass('flex-nowrap', 'h-8', 'min-h-8', '[&_[role=spinbutton]]:min-w-8')
   expect(group.innerHTML).not.toMatch(/mm\/dd\/yyyy/i)
 })

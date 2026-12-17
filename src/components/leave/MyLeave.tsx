@@ -102,12 +102,12 @@ export function MyLeave() {
         <Button key={o.id} disabled={disabled} aria-pressed={typeId === o.id} className={selected}
           onClick={() => { setView(undefined); setType(o.id) }}>{o.name} · {t(o.paid ? 'paid' : 'unpaid')}</Button>)}</div>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field className="grid min-w-0 gap-1">
+        <Field className="grid min-w-0 gap-1" disabled={disabled}>
           <FieldLabel>{t('start')}</FieldLabel>
           <LocaleDateInput className={field} disabled={disabled} value={start}
             onChange={value => { setView(undefined); setStart(value) }} />
         </Field>
-        <Field className="grid min-w-0 gap-1">
+        <Field className="grid min-w-0 gap-1" disabled={disabled}>
           <FieldLabel>{t('end')}</FieldLabel>
           <LocaleDateInput className={field} disabled={disabled} value={end}
             onChange={value => { setView(undefined); setEnd(value) }} />

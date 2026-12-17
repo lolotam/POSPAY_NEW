@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { createAgent } from '@ui-sdk/react/agent'
 import Page from '@/app/c/[slug]/attendance/results/page'
 import { assertTouchTargets, branch, mount, reply } from '../test-support'
@@ -19,6 +19,27 @@ const row = { id: 'one', branch, branchId: branch.id, employeeName: 'Noor', work
   corrected: true, state: 'complete', workedMinutes: 472, lateMinutes: 0, earlyMinutes: 3 }
 const data = { rows: [row], branches: [branch], employees: [{ id: 'staff', fullName: 'Noor' }],
   aggregateZone: 'Asia/Kuwait', asOf: '2027-01-01T06:00:00Z' }
+
+test('incomplete and reversed ranges keep the report until both dates are valid', async () => {
+  global.fetch = jest.fn().mockResolvedValue(reply(data))
+  mount(<AttendanceResults manager={false} />)
+  const result = await screen.findByText('Night')
+  const [month] = within(screen.getByRole('group', { name: 'From' })).getAllByRole('spinbutton')
+  fireEvent.keyDown(month, { key: 'Delete' })
+  expect(fetch).toHaveBeenCalledTimes(1)
+  expect(result).toBeVisible()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh results' }))
+  expect(screen.getByRole('alert')).toHaveTextContent('Check the start and end dates.')
+  fireEvent.paste(month, { clipboardData: { getData: () => '12/31/2099' } })
+  expect(fetch).toHaveBeenCalledTimes(1)
+  expect(result).toBeVisible()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  fireEvent.paste(month, { clipboardData: { getData: () => '01/01/2026' } })
+  await screen.findByText('Night')
+  expect(fetch).toHaveBeenCalledTimes(2)
+  expect(fetch).toHaveBeenLastCalledWith(expect.stringContaining('from=2026-01-01'), expect.anything())
+})
 
 test.each(['en', 'ar'] as const)('personal page preserves local times, states and privacy in %s', async locale => {
   global.fetch = jest.fn().mockResolvedValueOnce(reply({ personalRoster: true }))

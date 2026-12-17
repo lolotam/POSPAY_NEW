@@ -63,8 +63,13 @@ export function Overtime({ personal = false }: { personal?: boolean }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<ReturnType<typeof errorKey>>()
   const active = useRef<AbortController | null>(null)
-  const load = useCallback(async (cursor = '') => {
+  const load = useCallback(async (cursor = '', explicit = false) => {
     active.current?.abort()
+    if (!filters.from || !filters.to || filters.from > filters.to) {
+      setBusy(false)
+      if (explicit) setError('invalid')
+      return
+    }
     const controller = new AbortController()
     active.current = controller
     const { signal } = controller
@@ -88,12 +93,12 @@ export function Overtime({ personal = false }: { personal?: boolean }) {
   })
   return <section className="mx-auto grid w-full max-w-4xl gap-4 p-3">
     <div className={group}><h2 className="text-xl font-semibold">{t('overtime')}</h2>
-      <Button className={button} disabled={busy || action.disabled} onClick={() => load()}>{t('refresh')}</Button></div>
+      <Button className={button} disabled={busy || action.disabled} onClick={() => load('', true)}>{t('refresh')}</Button></div>
     <div className="grid gap-3 sm:grid-cols-2">
-      {(['from','to'] as const).map(k => <Field className="grid min-w-0 gap-1" key={k}>
+      {(['from','to'] as const).map(k => <Field className="grid min-w-0 gap-1" disabled={action.disabled} key={k}>
         <FieldLabel>{t(k === 'from' ? 'start' : 'end')}</FieldLabel>
         <LocaleDateInput className={field} disabled={action.disabled} value={filters[k]}
-          onChange={value => setFilters({ ...filters, [k]: value })} />
+          onChange={value => { setError(undefined); setFilters(current => ({ ...current, [k]: value })) }} />
       </Field>)}
     </div>
     {!personal && <div className={group}>{(['', ...states] as const).filter(s => s !== 'without_shift').map(s =>

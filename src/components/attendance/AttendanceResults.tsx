@@ -96,12 +96,15 @@ export function AttendanceResults({ manager }: { manager: boolean }) {
     return { from: new Date(Date.parse(to) - 6 * 86400000).toISOString().slice(0, 10), to }
   })
   const [error, setError] = useState<'access' | 'invalid' | 'unavailable' | keyof typeof attendanceLimits>()
+  const validRange = Boolean(filters.from && filters.to && filters.from <= filters.to)
   function change(next: Partial<Filters>) {
-    setReport(undefined)
+    const updated = { ...filters, cursor: undefined, ...next }
+    if (updated.from && updated.to && updated.from <= updated.to) setReport(undefined)
     setError(undefined)
-    setFilters({ ...filters, cursor: undefined, ...next })
+    setFilters(updated)
   }
   useEffect(() => {
+    if (!validRange) return
     const controller = new AbortController()
     const params = new URLSearchParams()
     for (const [key, value] of Object.entries(filters)) if (value) params.set(key, value)
@@ -125,17 +128,17 @@ export function AttendanceResults({ manager }: { manager: boolean }) {
     }
     void load()
     return () => controller.abort()
-  }, [filters, manager])
+  }, [filters, manager, validRange])
 
   return <section className="mx-auto grid w-full min-w-0 max-w-5xl gap-4 p-3">
     <h1 className="text-2xl font-semibold">{t(manager ? 'manage' : 'mine')}</h1>
     <div className="grid min-w-0 items-end gap-2 sm:grid-cols-3">
       {(['from', 'to'] as const).map(key => <Field className="grid min-w-0 gap-1" key={key}>
         <FieldLabel>{common(dateFilters[key])}</FieldLabel>
-        <LocaleDateInput dir="ltr" className={button + ' w-full'} aria-label={common(dateFilters[key])}
+        <LocaleDateInput dir="ltr" className={button + ' w-full'}
           value={filters[key]} onChange={value => change({ [key]: value })} />
       </Field>)}
-      <Button className={primary} onClick={() => change({})}>{t('refresh')}</Button>
+      <Button className={primary} onClick={() => validRange ? change({}) : setError('invalid')}>{t('refresh')}</Button>
     </div>
     {error && <p role="alert">{isAttendanceLimit(error) ? common(limitKeys[error], { limit: attendanceLimits[error] })
       : error === 'access' ? common('access') : t(error)}</p>}

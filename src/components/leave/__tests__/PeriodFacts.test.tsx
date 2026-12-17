@@ -1,4 +1,4 @@
-import { screen, fireEvent } from '@testing-library/react'
+import { screen, fireEvent, within } from '@testing-library/react'
 import { branch, mount, reply, assertTouchTargets } from '../../attendance/test-support'
 import { PeriodFacts } from '../PeriodFacts'
 jest.mock('@/components/providers/CompanyContextProvider', () => ({
@@ -14,7 +14,9 @@ test.each(['ar', 'en'] as const)('local dates, tenant zone, unavailable vs zero,
       overtimeStatus: 'covered', visits: [], leave: { paid: true, state: 'approved' }
     }], unresolved: []
   }
-  global.fetch = jest.fn().mockResolvedValueOnce(reply(report)).mockResolvedValueOnce(reply({ code: 'PERIOD_CHANGED' }, 409))
+  const requests = jest.fn(async (url: Parameters<typeof fetch>[0]) => String(url).includes('cursor=signed')
+    ? reply({ code: 'PERIOD_CHANGED' }, 409) : reply(report))
+  global.fetch = requests
   mount(<PeriodFacts employees={[{ id: 'e', fullName: 'Noor' }]} branches={[branch]} />, locale)
   await screen.findByText(/America\/Toronto/)
   expect(document.body.textContent).toContain('Asia/Kuwait')
@@ -22,6 +24,18 @@ test.each(['ar', 'en'] as const)('local dates, tenant zone, unavailable vs zero,
   expect(screen.getAllByText('—').length).toBeGreaterThan(0)
   expect(screen.getAllByText('0').length).toBeGreaterThan(0)
   assertTouchTargets()
+  if (locale === 'en') {
+    const [month] = within(screen.getByRole('group', { name: 'Start date' })).getAllByRole('spinbutton')
+    const original = new URL(String(requests.mock.calls[0][0]), 'http://localhost').searchParams.get('from')!
+    fireEvent.keyDown(month, { key: 'Delete' })
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(screen.getByText(/America\/Toronto/)).toBeVisible()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    const [year, monthPart, day] = original.split('-')
+    fireEvent.paste(month, { clipboardData: { getData: () => [monthPart, day, year].join('/') } })
+    await screen.findByText(/America\/Toronto/)
+    expect(fetch).toHaveBeenCalledTimes(2)
+  }
   fireEvent.click(screen.getByRole('button', { name: locale === 'ar' ? 'الصفحة التالية' : 'Next page' }))
   await screen.findByRole('alert')
   expect(screen.queryByText(/Toronto/)).toBeNull()

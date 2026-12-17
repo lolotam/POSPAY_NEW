@@ -1,4 +1,4 @@
-import { fireEvent, screen } from '@testing-library/react'
+import { act, fireEvent, screen, within } from '@testing-library/react'
 import { createAgent } from '@ui-sdk/react/agent'
 import { assertTouchTargets, mount, reply, branch } from '../../attendance/test-support'
 import { LeaveDecisions } from '../LeaveDecisions'
@@ -7,6 +7,36 @@ const item = {
   id: 'r', employeeName: 'Noor', userId: 'u', decisionBranchId: branch.id, typeName: 'Annual', startDate: '2026-01-01',
   endDate: '2026-01-02', slices: [{ year: 2026, days: 2, available: 5, projected: 3 }], state: 'pending', version: 1
 }
+test('date edits supersede pending loads and only fully empty dates reopen the filter', async () => {
+  const queue = { branches: [branch], requests: [item], total: 1 }
+  let respondToOldLoad!: (response: Response) => void
+  const pending = new Promise<Response>(resolve => { respondToOldLoad = resolve })
+  const requests = jest.fn().mockResolvedValueOnce(reply(queue)).mockReturnValueOnce(pending).mockResolvedValue(reply(queue))
+  global.fetch = requests
+  mount(<LeaveDecisions />)
+  await screen.findByText(/Annual/)
+  const segments = within(screen.getByRole('group', { name: 'Start date' })).getAllByRole('spinbutton')
+  const paste = (value: string) => fireEvent.paste(segments[0], { clipboardData: { getData: () => value } })
+  paste('01/01/2026')
+  expect(requests).toHaveBeenCalledTimes(2)
+  for (const segment of segments) expect(segment).toBeEnabled()
+  paste('01/02/2026')
+  expect(requests.mock.calls[1][1].signal.aborted).toBe(true)
+  await act(async () => { respondToOldLoad(reply({}, 400)); await pending })
+  const result = screen.getByText(/Annual/)
+  await act(async () => { fireEvent.keyDown(segments[0], { key: 'Delete' }) })
+  expect(segments[0]).toHaveValue('')
+  expect(requests).toHaveBeenCalledTimes(3)
+  expect(result).toBeVisible()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  await act(async () => { fireEvent.keyDown(segments[1], { key: 'Delete' }) })
+  expect(segments[1]).toHaveValue('')
+  expect(requests).toHaveBeenCalledTimes(3)
+  await act(async () => { fireEvent.keyDown(segments[2], { key: 'Delete' }) })
+  expect(segments[2]).toHaveValue('')
+  expect(requests).toHaveBeenCalledTimes(4)
+  expect(requests).toHaveBeenLastCalledWith(expect.stringContaining('from=0001-01-01'), expect.anything())
+})
 test('transferred queue shows one item, requires rejection reason, clears on lost scope', async () => {
   global.fetch = jest.fn().mockResolvedValueOnce(reply({ branches: [branch], requests: [item], total: 1 })).mockResolvedValue(reply({}, 403))
   mount(<LeaveDecisions />)

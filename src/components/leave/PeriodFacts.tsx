@@ -58,9 +58,10 @@ export function PeriodFacts({ employees, branches }: Options) {
   const [cursor, setCursor] = useState('')
   const [report, setReport] = useState<Report>()
   const [error, setError] = useState<ReturnType<typeof errorKey>>()
+  const validRange = Boolean(filters.from && filters.to && filters.from <= filters.to)
   const aggregate = useFormatting({ timeZone: report?.aggregateZone })
   useEffect(() => {
-    if (!filters.userId) return
+    if (!filters.userId || !validRange) return
     const controller = new AbortController()
     const { signal } = controller
     const params = new URLSearchParams({ from: filters.from, to: filters.to, userId: filters.userId })
@@ -70,19 +71,21 @@ export function PeriodFacts({ employees, branches }: Options) {
       .then(data => { if (!signal.aborted) setReport(data) })
       .catch(e => { if (!signal.aborted) setError(errorKey(e)) })
     return () => controller.abort()
-  }, [filters, cursor])
+  }, [filters, cursor, validRange])
   function change(values: Partial<typeof filters>, next = '') {
-    setReport(undefined)
+    const updated = { ...filters, ...values }
+    if (updated.from && updated.to && updated.from <= updated.to) setReport(undefined)
     setError(undefined)
     setCursor(next)
-    setFilters({ ...filters, ...values })
+    setFilters(updated)
   }
+  const refresh = () => validRange ? change({}) : setError('invalid')
   const detail = (row: Report['rows'][number]) =>
     <Detail key={row.id} row={row} branch={branches.find(b => b.id === row.branchId)} />
   return <section className="mx-auto grid w-full max-w-4xl gap-4 p-3">
     <div className={group}>
       <h1 className="text-xl font-semibold">{t('period')}</h1>
-      <Button className={primary} onClick={() => change({})}>{t('refresh')}</Button>
+      <Button className={primary} onClick={refresh}>{t('refresh')}</Button>
     </div>
     <div className="grid gap-3 sm:grid-cols-2">
       {(['from', 'to'] as const).map(k => <Field className="grid min-w-0 gap-1" key={k}>
@@ -101,7 +104,8 @@ export function PeriodFacts({ employees, branches }: Options) {
       {branches.map(b => <Button key={b.id} className={selected} aria-pressed={filters.branchId === b.id}
         onClick={() => change({ branchId: b.id })}>{branchLabel(b, locale)}</Button>)}
     </div>
-    {error ? <p role="alert">{t(error)}</p> : !report ? <p>{t(filters.userId ? 'loadingPeriod' : 'noFacts')}</p> : <>
+    {error && <p role="alert">{t(error)}</p>}
+    {!report ? !error && <p>{t(filters.userId ? 'loadingPeriod' : 'noFacts')}</p> : <>
       <p>{t('reportTime')} · <bdi>{aggregate.formatInstant(report.asOf)} · {report.aggregateZone}</bdi></p>
       <section className={card}>
         <h2 className="font-semibold">{t('periodTotals')}</h2>
@@ -117,7 +121,7 @@ export function PeriodFacts({ employees, branches }: Options) {
       {report.rows.map(detail)}
       {!!report.unresolved.length && <><h2>{t('unmatched')}</h2>{report.unresolved.map(detail)}</>}
       <div className={group}>
-        {cursor && <Button className={button} onClick={() => change({})}>{t('refresh')}</Button>}
+        {cursor && <Button className={button} onClick={refresh}>{t('refresh')}</Button>}
         {report.nextCursor && <Button className={button} onClick={() => change({}, report.nextCursor!)}>{t('next')}</Button>}
       </div>
     </>}
