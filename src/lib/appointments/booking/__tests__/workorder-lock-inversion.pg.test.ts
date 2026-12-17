@@ -335,7 +335,7 @@ run('work-order cancel against salon booking create (PostgreSQL)', () => {
 
       // A asks for its second row. With one shared order both finish; with the
       // old order the two asks close a cycle and PostgreSQL aborts one of them.
-      release()
+      release?.()
       const cancel = await within(cancelSettled, 'the cancellation')
       const booking = await within(bookingSettled, 'the booking')
 
