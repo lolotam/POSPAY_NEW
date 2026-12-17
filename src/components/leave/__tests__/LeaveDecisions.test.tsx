@@ -53,6 +53,34 @@ test('a partial date typed into an open filter pauses automatic refresh', async 
   expect(result).toBeVisible()
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })
+
+test('Details loads with a fresh signal and clears busy during a partial date edit', async () => {
+  let finishDetails!: (response: Response) => void
+  const pendingDetails = new Promise<Response>(resolve => { finishDetails = resolve })
+  const requests = jest.fn(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    if (init?.signal?.aborted) throw new DOMException('Aborted', 'AbortError')
+    if (String(input) === '/api/leave/requests/r') return pendingDetails
+    return reply({ branches: [branch], requests: [item], total: 1 })
+  })
+  global.fetch = requests
+  mount(<LeaveDecisions />)
+  const details = await screen.findByRole('button', { name: 'Details' })
+  const [month] = within(screen.getByRole('group', { name: 'Start date' })).getAllByRole('spinbutton')
+  await act(async () => { fireEvent.keyDown(month, { key: 'ArrowUp' }) })
+  expect(requests).toHaveBeenCalledTimes(1)
+  expect(requests.mock.calls[0][1]?.signal?.aborted).toBe(true)
+  fireEvent.click(details)
+  expect(requests.mock.calls[1][1]?.signal?.aborted).toBe(false)
+  expect(details).toBeDisabled()
+  await act(async () => {
+    finishDetails(reply({ dates: [], events: [{ state: 'pending', version: 1, reason: 'Detail loaded' }] }))
+    await pendingDetails
+  })
+  expect(screen.getByText(/Detail loaded/)).toBeVisible()
+  expect(details).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled()
+})
+
 test('transferred queue shows one item, requires rejection reason, clears on lost scope', async () => {
   global.fetch = jest.fn().mockResolvedValueOnce(reply({ branches: [branch], requests: [item], total: 1 })).mockResolvedValue(reply({}, 403))
   mount(<LeaveDecisions />)

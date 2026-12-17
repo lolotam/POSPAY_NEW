@@ -142,7 +142,7 @@ export function AttendanceResults({ manager }: { manager: boolean }) {
     </div>
     {error && <p role="alert">{isAttendanceLimit(error) ? common(limitKeys[error], { limit: attendanceLimits[error] })
       : error === 'access' ? common('access') : t(error)}</p>}
-    {!report && !error && <p role="status">{common('loading')}</p>}
+    {!report && !error && validRange && <p role="status">{common('loading')}</p>}
     {(report || filters.branchId) && <div className="flex flex-wrap gap-2">
       <Button className={choice} aria-pressed={!filters.branchId}
         onClick={() => change({ branchId: undefined, userId: undefined })}>{t('allBranches')}</Button>

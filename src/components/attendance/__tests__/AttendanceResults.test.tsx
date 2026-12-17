@@ -20,6 +20,16 @@ const row = { id: 'one', branch, branchId: branch.id, employeeName: 'Noor', work
 const data = { rows: [row], branches: [branch], employees: [{ id: 'staff', fullName: 'Noor' }],
   aggregateZone: 'Asia/Kuwait', asOf: '2027-01-01T06:00:00Z' }
 
+test('clearing a date during the first load hides the loading status', () => {
+  global.fetch = jest.fn(() => new Promise<Response>(() => {}))
+  mount(<AttendanceResults manager={false} />)
+  expect(screen.getByRole('status')).toBeVisible()
+  const [month] = within(screen.getByRole('group', { name: 'From' })).getAllByRole('spinbutton')
+  fireEvent.keyDown(month, { key: 'Delete' })
+  expect(fetch).toHaveBeenCalledTimes(1)
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+})
+
 test('incomplete and reversed ranges keep the report until both dates are valid', async () => {
   global.fetch = jest.fn().mockResolvedValue(reply(data))
   mount(<AttendanceResults manager={false} />)

@@ -105,7 +105,10 @@ export function PeriodFacts({ employees, branches }: Options) {
         onClick={() => change({ branchId: b.id })}>{branchLabel(b, locale)}</Button>)}
     </div>
     {error && <p role="alert">{t(error)}</p>}
-    {!report ? !error && <p>{t(filters.userId ? 'loadingPeriod' : 'noFacts')}</p> : <>
+    {!report && !error && (filters.userId
+      ? validRange && <p>{t('loadingPeriod')}</p>
+      : <p>{t('noFacts')}</p>)}
+    {report && <>
       <p>{t('reportTime')} · <bdi>{aggregate.formatInstant(report.asOf)} · {report.aggregateZone}</bdi></p>
       <section className={card}>
         <h2 className="font-semibold">{t('periodTotals')}</h2>

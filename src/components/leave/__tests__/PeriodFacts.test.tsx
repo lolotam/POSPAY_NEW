@@ -4,6 +4,17 @@ import { PeriodFacts } from '../PeriodFacts'
 jest.mock('@/components/providers/CompanyContextProvider', () => ({
   useCompanyOptional: () => ({ dateFormat: 'YYYY-MM-DD', timezone: 'Asia/Kuwait' }),
 }))
+
+test('clearing a date during the first request hides the period loading indicator', () => {
+  global.fetch = jest.fn(() => new Promise<Response>(() => {}))
+  mount(<PeriodFacts employees={[{ id: 'e', fullName: 'Noor' }]} branches={[branch]} />)
+  expect(screen.getByText('Loading period…')).toBeVisible()
+  const [month] = within(screen.getByRole('group', { name: 'Start date' })).getAllByRole('spinbutton')
+  fireEvent.keyDown(month, { key: 'Delete' })
+  expect(fetch).toHaveBeenCalledTimes(1)
+  expect(screen.queryByText('Loading period…')).not.toBeInTheDocument()
+})
+
 test.each(['ar', 'en'] as const)('local dates, tenant zone, unavailable vs zero, stale page cleared %s', async locale => {
   const report = {
     asOf: '2026-12-31T23:30:00Z', aggregateZone: 'Asia/Kuwait', nextCursor: 'signed',

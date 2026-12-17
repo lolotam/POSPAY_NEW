@@ -27,22 +27,30 @@ export function LeaveDecisions() {
   })
   const [reasons, setReasons] = useState<Record<string, string>>({})
   const [error, setError] = useState<ReturnType<typeof errorKey>>()
-  const [busy, setBusy] = useState(false)
+  const [loadingQueue, setLoadingQueue] = useState(false)
+  const [loadingDetail, setLoadingDetail] = useState(false)
   const active = useRef<AbortController | null>(null)
+  const activeDetail = useRef<AbortController | null>(null)
+  const cancelDetail = useCallback(() => {
+    activeDetail.current?.abort()
+    activeDetail.current = null
+    setLoadingDetail(false)
+  }, [])
   const load = useCallback(async (cursor = '', explicit = false) => {
     active.current?.abort()
     if (filters.from === null || filters.to === null || (filters.from && filters.to && filters.from > filters.to)) {
-      setBusy(false)
+      setLoadingQueue(false)
       if (explicit) setError('invalid')
       return
     }
+    cancelDetail()
     const controller = new AbortController()
     active.current = controller
     const { signal } = controller
     setDetail(undefined)
     setReasons({})
     setError(undefined)
-    setBusy(true)
+    setLoadingQueue(true)
     const params = new URLSearchParams({ from: filters.from || '0001-01-01', to: filters.to || '9999-12-31' })
     if (filters.state !== 'all') params.set('state', filters.state)
     if (filters.branchId) params.set('branchId', filters.branchId)
@@ -53,28 +61,42 @@ export function LeaveDecisions() {
       if (!signal.aborted) setData(result)
     } catch (e) {
       if (!signal.aborted) { setData(undefined); setError(errorKey(e)) }
-    } finally { if (!signal.aborted) setBusy(false) }
-  }, [filters])
+    } finally { if (!signal.aborted) setLoadingQueue(false) }
+  }, [cancelDetail, filters])
   useEffect(() => {
+    cancelDetail()
     void load()
     const refresh = () => { void load() }
     window.addEventListener('focus', refresh)
-    return () => { active.current?.abort(); window.removeEventListener('focus', refresh) }
-  }, [load])
+    return () => {
+      active.current?.abort()
+      activeDetail.current?.abort()
+      window.removeEventListener('focus', refresh)
+    }
+  }, [cancelDetail, load])
   const action = useLeaveWrite(() => load())
+  const busy = loadingQueue || loadingDetail
   const disabled = action.disabled || busy
   function changeDate(key: 'from' | 'to', value: string | null) {
     setError(undefined)
     setFilters(current => current[key] === value ? current : { ...current, [key]: value })
   }
   async function inspect(id: string) {
-    const signal = active.current?.signal
-    setBusy(true)
+    activeDetail.current?.abort()
+    const controller = new AbortController()
+    activeDetail.current = controller
+    const { signal } = controller
+    setLoadingDetail(true)
     try {
       const item = await read<Detail>(url + '/' + id, signal)
-      if (!signal?.aborted) setDetail({ id, item })
-    } catch { if (!signal?.aborted) await load() }
-    finally { if (!signal?.aborted) setBusy(false) }
+      if (!signal.aborted) setDetail({ id, item })
+    } catch { if (!signal.aborted) await load() }
+    finally {
+      if (activeDetail.current === controller) {
+        activeDetail.current = null
+        setLoadingDetail(false)
+      }
+    }
   }
   const employees = new Map(data?.requests.map(r => [r.userId, r.employeeName]))
   return <main className="mx-auto grid max-w-4xl gap-4 p-3">
