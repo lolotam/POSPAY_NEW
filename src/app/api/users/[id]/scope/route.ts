@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { and, eq, inArray } from 'drizzle-orm'
+import { and, eq, inArray, sql } from 'drizzle-orm'
 import { authWithCompany, type CompanySession } from '@/lib/auth'
+import { requireFreshPermission } from '@/lib/auth/require-fresh-permission'
 import { canModifyUser, arePermissionOverridesUnavailable, hasPermission, requirePermission } from '@/lib/auth/roles'
 import { withTenantTransaction, type TenantDb } from '@/lib/db'
 import { activities, branches, userScopes, users } from '@/lib/db/schema'
+import { hasBookingConstraint } from '@/lib/appointments/booking/http'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { loadBranchScope, requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { logActivityTx } from '@/lib/utils/activity-log'
@@ -265,6 +267,25 @@ export async function GET(
   }
 }
 
+async function lockScopeUsers(db: TenantDb, tenantId: string, actorId: string, targetId: string) {
+  const ids = [...new Set([actorId.toLowerCase(), targetId.toLowerCase()])]
+  // SALON-410-SCOPE-RACE: Booking takes advisory locks before user rows.
+  // Scope writes take the user rows in the same ascending ID order and never
+  // request the advisory locks, so this lock order cannot form a cycle.
+  return db
+    .select({
+      id: users.id,
+      role: users.role,
+      customRoleId: users.customRoleId,
+      isActive: users.isActive,
+      sessionVersion: users.sessionVersion,
+    })
+    .from(users)
+    .where(and(eq(users.tenantId, tenantId), inArray(users.id, ids)))
+    .orderBy(users.id)
+    .for('no key update')
+}
+
 /** PUT the scope of a person: the mode and the grants are replaced. */
 export async function PUT(
   request: NextRequest,
@@ -280,6 +301,8 @@ export async function PUT(
     if (permError) return permError
 
     const outcome = await withTenantTransaction(session, async (db): Promise<ScopeWriteOutcome> => {
+      await db.execute(sql`SET LOCAL lock_timeout = '5s'`)
+
       // Station 1.9b: a screen with no branch dimension is a company screen:
       // a scoped person is refused before any read (B7, OD-3).
       requireCompanyScreen(scopeOf(session))
@@ -301,25 +324,44 @@ export async function PUT(
 
       // The caller must be a company-wide person. Its scope is read from the
       // database, in this transaction, and never from the session.
-      const actor = await resolveActorUserId(db, session)
-      if (!actor) {
-        return failure(
-          403,
-          'Only a company-wide user can change the scope of another user.',
-          'SCOPE_EDIT_REQUIRES_COMPANY'
-        )
-      }
-      const actorScope = await loadBranchScope(db, tenantId, actor.id)
-      if (actorScope.mode !== 'company') {
-        return failure(
-          403,
-          'Only a company-wide user can change the scope of another user.',
-          'SCOPE_EDIT_REQUIRES_COMPANY'
-        )
+      const companyScopeRequired = failure(
+        403,
+        'Only a company-wide user can change the scope of another user.',
+        'SCOPE_EDIT_REQUIRES_COMPANY'
+      )
+      const resolvedActor = await resolveActorUserId(db, session)
+      if (!resolvedActor) return companyScopeRequired
+
+      const lockedUsers = await lockScopeUsers(db, tenantId, resolvedActor.id, userId)
+      const actor = lockedUsers.find((user) => user.id === resolvedActor.id.toLowerCase())
+      if (!actor?.isActive) return companyScopeRequired
+
+      // A session ended while this call waited for the lock is no session (S-07).
+      const sessionVersion = typeof session.user.sessionVersion === 'number' ? session.user.sessionVersion : 0
+      if (Number(actor.sessionVersion) !== sessionVersion) {
+        return { kind: 'response', response: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) }
       }
 
+      // The JWT role can be stale. Check manageUsers for the locked actor.
+      const dependsOnOverrides = actor.role !== 'owner' || Boolean(actor.customRoleId)
+      const permissionsUnavailable = failure(503, 'Permissions are temporarily unavailable.', 'PERMISSIONS_UNAVAILABLE')
+      if (dependsOnOverrides && arePermissionOverridesUnavailable(tenantId)) return permissionsUnavailable
+
+      const permission = await requireFreshPermission(db, {
+        permission: 'manageUsers',
+        userId: actor.id,
+      })
+      if (dependsOnOverrides && arePermissionOverridesUnavailable(tenantId)) return permissionsUnavailable
+      if (permission.kind === 'refused') {
+        if (permission.code === 'PERMISSION_UNREADABLE') return permissionsUnavailable
+        return failure(403, 'Insufficient permissions', 'SCOPE_EDIT_FORBIDDEN')
+      }
+
+      const actorScope = await loadBranchScope(db, tenantId, actor.id)
+      if (actorScope.mode !== 'company') return companyScopeRequired
+
       // The person whose scope is changed.
-      const target = await readTarget(db, tenantId, userId)
+      const target = lockedUsers.find((user) => user.id === userId.toLowerCase())
       if (!target) {
         return failure(404, 'User not found', 'USER_NOT_FOUND')
       }
@@ -475,6 +517,13 @@ export async function PUT(
 
     return NextResponse.json(outcome.payload)
   } catch (error) {
+    if (hasBookingConstraint(error, '55P03')) {
+      return NextResponse.json(
+        { error: 'The user is busy, try again.', reason: 'SCOPE_WRITE_BUSY' },
+        { status: 503 }
+      )
+    }
+
     // Station 1.9b: a refusal of the branch scope is a 403, not a server fault.
     const refusal = hierarchyErrorResponse(error)
     if (refusal) return refusal
