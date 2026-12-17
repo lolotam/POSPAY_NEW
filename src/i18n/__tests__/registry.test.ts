@@ -39,9 +39,10 @@ function readNamespace(locale: string, file: string): Record<string, unknown> {
 describe('the registry of the message namespaces', () => {
   it('keeps the eighteen namespaces of the baseline, the three added after the baseline and the seven of station 2.6', () => {
     expect(NAMESPACES).toHaveLength(
-      BASELINE_NAMESPACES.length + MAIN_NAMESPACES.length + STATION_26_NAMESPACES.length + 1,
+      BASELINE_NAMESPACES.length + MAIN_NAMESPACES.length + STATION_26_NAMESPACES.length + 2,
     )
     expect(NAMESPACES).toContain('autoService')
+    expect(NAMESPACES).toContain('serviceAppointments')
     for (const namespace of BASELINE_NAMESPACES) {
       expect(NAMESPACES).toContain(namespace)
     }

@@ -59,7 +59,7 @@ import {
 } from '@/lib/navigation/module-sidebar'
 import { useModuleAccess } from '@/hooks/useModuleAccess'
 import { useMyScope } from '@/hooks/useMyScope'
-import { useServiceAppointmentNavigation } from '@/components/appointments/navigation'
+import { canRequestServiceAppointmentNavigation, ServiceAppointmentNavigationEvents, useServiceAppointmentNavigation } from '@/components/appointments/navigation'
 import { useAttendanceNavigation } from '@/components/attendance/navigation'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
 import { useEffectivePermissions } from '@/hooks/useEffectivePermissions'
@@ -130,7 +130,7 @@ export function TenantShell({
   const search = searchParams.toString()
   const { data: session } = useSession()
   const company = useCompanyOptional()
-  const { permissions, hasPermission } = useEffectivePermissions()
+  const { permissions, hasPermission, stale } = useEffectivePermissions()
   const hasEffectivePermission = permissions ? hasPermission : undefined
   const { theme, setTheme } = useTheme()
   const chatStore = useChatStore()
@@ -208,7 +208,9 @@ export function TenantShell({
   }
 
   const currentModule = getModuleFromPathname(pathname, businessType)
-  const canOpenServiceAppointments = useServiceAppointmentNavigation(company, resolvedScope)
+  const sellingEnabled = isModuleEnabled('selling', userRole)
+  const hasBookingPermission = Boolean(permissions && !stale && hasPermission('manageServiceAppointments'))
+  const canOpenServiceAppointments = useServiceAppointmentNavigation(company, resolvedScope, sellingEnabled, hasBookingPermission)
   const attendance = useAttendanceNavigation(company, !!resolvedScope && currentModule === 'hr')
   const scope = resolvedScope && { ...resolvedScope, attendance: attendance ?? undefined, canOpenServiceAppointments }
 
@@ -1081,6 +1083,7 @@ export function TenantShell({
 
   return (
     <>
+      {canRequestServiceAppointmentNavigation(company, resolvedScope, sellingEnabled, hasBookingPermission) && <ServiceAppointmentNavigationEvents />}
       <Drawer
         open={openPanels.drawer}
         onOpenChange={handlePanelOpenChange('drawer')}

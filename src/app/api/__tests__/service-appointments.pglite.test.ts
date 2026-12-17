@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto'
 import { NextRequest } from 'next/server'
 import { reserveFixture } from '@/lib/appointments/booking/test-support/fixtures'
-import { a, b, pg, login, request, result, bookingFixtureDay } from './fixtures/service-booking'
+import { a, b, pg, login, request, result, bookingFixtureDay } from '@/lib/appointments/booking/test-support/service-booking'
 import { broadcastChange } from '@/lib/websocket/broadcast'
 import { GET as agenda, POST as create } from '../service-appointments/route'
 import { GET as options } from '../service-appointments/options/route'
@@ -149,5 +149,16 @@ it('counts every booking status for customers without credit history', async () 
     const typed = await result(await deleteCustomer(request('DELETE', undefined, undefined, undefined, true), context), 400)
     expect(typed.issue).toMatchObject({ code: 'CUSTOMER_HAS_DEPENDENCIES', params: { dependencies: [{ kind: 'appointment', count: 1 }] } })
     await pg.query('delete from service_appointments where id=$1 and tenant_id=$2', [id, b.tenantId])
+  }
+})
+
+it('returns empty navigation for a retail tenant with an otherwise bookable salon activity', async () => {
+  login()
+  expect(await result(await navigation(request()), 200)).toEqual({ canOpenServiceAppointments: true })
+  await pg.query("update tenants set business_type='retail' where id=$1", [a.tenantId])
+  try {
+    expect(await result(await navigation(request()), 200)).toEqual({ canOpenServiceAppointments: false })
+  } finally {
+    await pg.query("update tenants set business_type='salon' where id=$1", [a.tenantId])
   }
 })

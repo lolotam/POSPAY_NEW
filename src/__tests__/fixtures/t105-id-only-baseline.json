@@ -97,7 +97,7 @@
   "app/api/items/[id]/batches/route.ts": 1,
   "app/api/items/[id]/image/route.ts": 2,
   "app/api/items/[id]/reservations/route.ts": 1,
-  "app/api/items/[id]/route.ts": 3,
+  "app/api/items/[id]/route.ts": 1,
   "app/api/items/[id]/serial-numbers/route.ts": 1,
   "app/api/items/[id]/warehouse-stock/route.ts": 1,
   "app/api/items/bulk-price-update/route.ts": 1,

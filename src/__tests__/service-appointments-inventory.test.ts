@@ -29,11 +29,11 @@ function bypassesReplayFactory(source: string, syntheticOnly = false, fixtureAda
       const imports = named && ts.isNamedImports(named) ? named.elements.filter(entry => !entry.isTypeOnly) : []
       if (clause?.isTypeOnly || (named && ts.isNamedImports(named) && named.elements.length && !clause?.name && !imports.length)) return
       if (ts.isStringLiteral(node.moduleSpecifier)) {
-        const module = node.moduleSpecifier.text
-        if (/(?:^|\/)replay-(?:pglite|migrations)$/.test(module)) {
+        const moduleSpecifier = node.moduleSpecifier.text
+        if (/(?:^|\/)replay-(?:pglite|migrations)$/.test(moduleSpecifier)) {
           importsFactory ||= imports.some(entry => ['createReplayPglite', 'createMigratedPglite'].includes((entry.propertyName ?? entry.name).text))
         }
-        if (/^drizzle-orm\/pglite$/.test(module)) {
+        if (/^drizzle-orm\/pglite$/.test(moduleSpecifier)) {
           for (const entry of imports) if ((entry.propertyName ?? entry.name).text === 'drizzle') adapterBindings.add(entry.name.text)
         }
       }

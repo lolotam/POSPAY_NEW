@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useSession } from 'next-auth/react'
 import { useTranslations } from 'next-intl'
-import { useServiceAppointmentNavigation } from '@/components/appointments/navigation'
+import { canRequestServiceAppointmentNavigation, ServiceAppointmentNavigationEvents, useServiceAppointmentNavigation } from '@/components/appointments/navigation'
 import { useAttendanceNavigation } from '@/components/attendance/navigation'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
 import { useSidebar } from './Sidebar'
@@ -31,7 +31,7 @@ export function ModuleSidebar({ companySlug }: ModuleSidebarProps) {
   // opens its screen, and a role that the company took a permission away from
   // loses it. While the map is not read yet, the defaults of the role decide,
   // exactly as before.
-  const { permissions, hasPermission: hasEffectivePermission } = useEffectivePermissions()
+  const { permissions, hasPermission: hasEffectivePermission, stale } = useEffectivePermissions()
   const { scope } = useMyScope({
     userId: session?.user?.id,
     tenantId: session?.user?.tenantId,
@@ -50,12 +50,16 @@ export function ModuleSidebar({ companySlug }: ModuleSidebarProps) {
   // Determine which module we're in
   const currentModule = getModuleFromPathname(pathname, businessType)
 
-  const canOpenServiceAppointments = useServiceAppointmentNavigation(company, scope)
+  const sellingEnabled = isModuleEnabled('selling', userRole)
+  const hasBookingPermission = Boolean(permissions && !stale && hasEffectivePermission('manageServiceAppointments'))
+  const canOpenServiceAppointments = useServiceAppointmentNavigation(company, scope, sellingEnabled, hasBookingPermission)
+  const bookingEvents = canRequestServiceAppointmentNavigation(company, scope, sellingEnabled, hasBookingPermission)
+    ? <ServiceAppointmentNavigationEvents /> : null
   const attendance = useAttendanceNavigation(company, !!scope && currentModule === 'hr' && !isDetailPage(pathname))
 
   // Dashboard and detail pages have no sidebar
   if (!currentModule || currentModule === 'dashboard' || isDetailPage(pathname)) {
-    return null
+    return bookingEvents
   }
 
   // Get sidebar sections for this module, filtered by role and module access
@@ -144,6 +148,7 @@ export function ModuleSidebar({ companySlug }: ModuleSidebarProps) {
 
   return (
     <>
+      {bookingEvents}
       {/* Mobile overlay */}
       {mobileOpen && (
         <div

@@ -67,14 +67,27 @@ function readNavigation(key: string) {
   return request
 }
 
-export function useServiceAppointmentNavigation(company: CompanyContext | null, scope: MyScope | null) {
-  const pathname = usePathname()
-  const revision = useSyncExternalStore(subscribe, () => generation, () => 0)
+export function ServiceAppointmentNavigationEvents() {
   useDataChange('*', event => {
     if (['service', 'service-appointment', 'branch', 'activity', 'settings', 'module-access', 'user']
       .includes(event.type)) invalidateServiceAppointmentNavigation(event)
   })
-  const key = company?.userId && scope && !disconnected
+  return null
+}
+
+export function canRequestServiceAppointmentNavigation(
+  company: CompanyContext | null, scope: MyScope | null, sellingEnabled: boolean, hasBookingPermission: boolean,
+) {
+  return Boolean(company?.businessType === 'salon' && company.userId && scope && sellingEnabled && hasBookingPermission)
+}
+
+export function useServiceAppointmentNavigation(
+  company: CompanyContext | null, scope: MyScope | null, sellingEnabled: boolean, hasBookingPermission: boolean,
+) {
+  const pathname = usePathname()
+  const revision = useSyncExternalStore(subscribe, () => generation, () => 0)
+  const eligible = canRequestServiceAppointmentNavigation(company, scope, sellingEnabled, hasBookingPermission)
+  const key = eligible && company && scope && !disconnected
     ? JSON.stringify([company.tenantId, company.userId, scope.mode,
       scope.mode === 'scoped' ? [...scope.branchIds].sort() : [], pathname, revision]) : null
   const [answer, setAnswer] = useState<{ key: string; visible: boolean }>()

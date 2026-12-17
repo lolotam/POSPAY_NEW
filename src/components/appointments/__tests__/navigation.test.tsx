@@ -6,7 +6,10 @@ import { invalidateServiceAppointmentNavigation, useServiceAppointmentNavigation
 jest.mock('next/navigation', () => ({ usePathname: () => '/service-appointments' }))
 jest.mock('@/hooks/useWebSocket', () => ({ useDataChange: jest.fn() }))
 
-const company = { tenantId: 'shop', userId: 'staff' } as CompanyContext
+const originalFetch = global.fetch
+afterEach(() => { global.fetch = originalFetch })
+
+const company = { tenantId: 'shop', userId: 'staff', businessType: 'salon' } as CompanyContext
 const scope = { mode: 'scoped', branchIds: ['west', 'east'] } as const
 const answer = (canOpenServiceAppointments: boolean) => ({
   ok: true, json: async () => ({ canOpenServiceAppointments }),
@@ -20,10 +23,10 @@ it('shares the in-flight read across shells and discards late evidence after inv
     .mockReturnValueOnce(new Promise<Response>(resolve => { resolveNew = resolve }))
     .mockResolvedValue(answer(true))
   global.fetch = requests
-  const render = () => useServiceAppointmentNavigation(company, { ...scope, branchIds: [...scope.branchIds] })
-  const first = renderHook(render)
-  const second = renderHook(render)
-  const third = renderHook(render)
+  const useNavigation = () => useServiceAppointmentNavigation(company, { ...scope, branchIds: [...scope.branchIds] }, true, true)
+  const first = renderHook(useNavigation)
+  const second = renderHook(useNavigation)
+  const third = renderHook(useNavigation)
   expect(requests).toHaveBeenCalledTimes(1)
   act(() => invalidateServiceAppointmentNavigation())
   expect(requests).toHaveBeenCalledTimes(2)
@@ -37,4 +40,23 @@ it('shares the in-flight read across shells and discards late evidence after inv
   act(() => window.dispatchEvent(new Event(SCOPE_RECONNECTED_EVENT)))
   await waitFor(() => expect(third.result.current).toBe(true))
   expect(requests).toHaveBeenCalledTimes(3)
+})
+
+it.each([
+  ['retail', true, true, false],
+  ['salon', true, true, true],
+  ['salon', true, false, false],
+  ['salon', false, true, false],
+] as const)('gates navigation for %s with Selling enabled=%s and booking permission=%s', async (businessType, enabled, granted, allowed) => {
+  const fetchSpy = jest.fn().mockResolvedValue(answer(true))
+  global.fetch = fetchSpy
+  const hook = renderHook(() => useServiceAppointmentNavigation({ ...company, businessType }, { mode: 'company' }, enabled, granted))
+  if (allowed) {
+    await waitFor(() => expect(hook.result.current).toBe(true))
+    expect(fetchSpy).toHaveBeenCalledWith('/api/my/service-appointments/navigation', { cache: 'no-store' })
+  } else {
+    expect(hook.result.current).toBe(false)
+    act(() => window.dispatchEvent(new Event('focus')))
+    expect(fetchSpy).not.toHaveBeenCalled()
+  }
 })

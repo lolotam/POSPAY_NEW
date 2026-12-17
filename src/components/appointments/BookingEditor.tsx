@@ -31,7 +31,7 @@ export function BookingDialog({ title, children, triggerVisible = true, onOpenCh
   const changeOpen = (next: boolean) => { setOpen(next); onOpenChange?.(next) }
   return <Dialog open={open} onOpenChange={changeOpen}>
     {(triggerVisible || open) && <DialogTrigger className={button}>{title}</DialogTrigger>}
-    <DialogBackdrop className="fixed inset-0 z-40 bg-black/45" />
+    <DialogBackdrop className="fixed inset-0 z-40 bg-[var(--pp-overlay)]" />
     <DialogContent className={dialog}>
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
         <DialogTitle className="text-lg font-semibold">{title}</DialogTitle>

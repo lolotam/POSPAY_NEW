@@ -21,7 +21,7 @@ import { broadcastAuthEvent } from '@/lib/auth/events'
 import { Logo } from '@/components/ui/logo'
 import { AlertBell } from './AlertBell'
 import { useChatStore } from '@/lib/stores/chat-store'
-import { useServiceAppointmentNavigation } from '@/components/appointments/navigation'
+import { canRequestServiceAppointmentNavigation, ServiceAppointmentNavigationEvents, useServiceAppointmentNavigation } from '@/components/appointments/navigation'
 import { useAttendanceNavigation } from '@/components/attendance/navigation'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
 import {
@@ -80,9 +80,7 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
   const basePath = `/c/${companySlug}`
 
   const currentModule = getModuleFromPathname(pathname, businessType)
-  const canOpenServiceAppointments = useServiceAppointmentNavigation(company, resolvedScope)
   const attendance = useAttendanceNavigation(company, !!resolvedScope && currentModule === 'hr')
-  const scope = resolvedScope && { ...resolvedScope, attendance: attendance ?? undefined, canOpenServiceAppointments }
 
   // Close menus on click outside
   useEffect(() => {
@@ -173,10 +171,15 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
   // with the SAME effective permissions as the sidebar: a person that was
   // given the permission of the staff file through an override sees the
   // entry of the HR module, and a person that lost it does not.
-  const { permissions, hasPermission: hasEffectivePermission } = useEffectivePermissions()
+  const { permissions, hasPermission: hasEffectivePermission, stale } = useEffectivePermissions()
   const effectivePermission = permissions
     ? (permission: Parameters<typeof hasEffectivePermission>[0]) => hasEffectivePermission(permission)
     : undefined
+
+  const sellingEnabled = isModuleEnabled('selling', userRole)
+  const hasBookingPermission = Boolean(permissions && !stale && hasEffectivePermission('manageServiceAppointments'))
+  const canOpenServiceAppointments = useServiceAppointmentNavigation(company, resolvedScope, sellingEnabled, hasBookingPermission)
+  const scope = resolvedScope && { ...resolvedScope, attendance: attendance ?? undefined, canOpenServiceAppointments }
 
   const visibleTabs = MODULE_TABS.map((tab): (ModuleTab & { label: string }) | null => {
     if (!isModuleTabVisible(tab, businessType, userRole, isModuleEnabled, scope, effectivePermission)) {
@@ -238,6 +241,7 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
         borderBottom: '1px solid rgba(255,255,255,0.1)',
       }}
     >
+      {canRequestServiceAppointmentNavigation(company, resolvedScope, sellingEnabled, hasBookingPermission) && <ServiceAppointmentNavigationEvents />}
       {/* Left section: Hamburger + Logo + App Switcher + Company */}
       <div className="flex items-center gap-1 shrink-0 px-3">
         {/* Mobile sidebar toggle (below lg) */}

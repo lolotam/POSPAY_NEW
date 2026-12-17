@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { a, b, pg, login, request, result } from './fixtures/service-booking'
+import { a, b, pg, login, request, result } from '@/lib/appointments/booking/test-support/service-booking'
 import { reserveFixture, seedBookingEvidence } from '@/lib/appointments/booking/test-support/fixtures'
 import { GET as draft } from '../service-appointments/[id]/pos-draft/route'
 import { GET as detail } from '../service-appointments/[id]/route'

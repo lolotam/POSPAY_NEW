@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import { randomUUID } from 'node:crypto'
-import { a, pg, login, request, result, bookingFixtureDay } from '@/app/api/__tests__/fixtures/service-booking'
+import { a, pg, login, request, result, bookingFixtureDay } from '@/lib/appointments/booking/test-support/service-booking'
 import { GET as agenda } from '@/app/api/service-appointments/route'
 import { GET as navigation } from '@/app/api/my/service-appointments/navigation/route'
 import { getCategoriesForBusinessType, ROLE_PERMISSIONS } from '../roles'
