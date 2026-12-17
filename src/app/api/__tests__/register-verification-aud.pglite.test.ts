@@ -1,8 +1,8 @@
 /** @jest-environment node */
+import { createReplayPglite } from '@/lib/db/test-support/replay-pglite'
 // PB10 regression tests: /api/register verificationToken audience enforcement
 process.env.TZ = 'UTC'
 import fs from 'node:fs'
-import Module from 'node:module'
 import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/node-postgres'
@@ -11,11 +11,6 @@ import jwt from 'jsonwebtoken'
 import { NextRequest } from 'next/server'
 import * as schema from '@/lib/db/schema'
 
-const { PGlite } = (
-  Module as unknown as {
-    _load: (request: string, parent: unknown, isMain: boolean) => typeof import('@electric-sql/pglite')
-  }
-)._load(require.resolve('@electric-sql/pglite'), null, false)
 
 type PgQueryConfig = {
   text: string
@@ -80,7 +75,7 @@ describe('POST /api/register verificationToken audience (PGlite)', () => {
 
   beforeAll(async () => {
     process.env.NEXTAUTH_SECRET = TEST_SECRET
-    pglite = new PGlite()
+    pglite = createReplayPglite()
 
     const fakeClient = {
       async query(queryOrText: string | PgQueryConfig, values?: unknown[]) {
@@ -210,7 +205,7 @@ describe('POST /api/register stores the visitor language (PGlite)', () => {
   beforeAll(async () => {
     process.env.NEXTAUTH_SECRET = TEST_SECRET
     // The other suite closes its database when it ends, so this one opens its own.
-    pglite = new PGlite()
+    pglite = createReplayPglite()
     {
       const fakeClient = {
         async query(queryOrText: string | PgQueryConfig, values?: unknown[]) {

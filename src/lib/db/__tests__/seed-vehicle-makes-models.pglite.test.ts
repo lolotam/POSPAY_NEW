@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { createReplayPglite } from '@/lib/db/test-support/replay-pglite'
 
 /**
  * Migration 0163 seeds the shared vehicle makes and models.
@@ -8,16 +9,9 @@
  */
 
 import fs from 'node:fs'
-import Module from 'node:module'
 import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 
-// Load PGlite via Node's native Module._load outside Jest's VM sandbox (its CJS bundle uses dynamic import()).
-const { PGlite } = (
-  Module as unknown as {
-    _load: (request: string, parent: unknown, isMain: boolean) => typeof import('@electric-sql/pglite')
-  }
-)._load(require.resolve('@electric-sql/pglite'), null, false)
 
 const SEED_TAG = '0163_seed_vehicle_makes_models'
 const drizzleDir = path.join(process.cwd(), 'drizzle')
@@ -46,7 +40,7 @@ async function count(table: string): Promise<number> {
 
 describe('vehicle makes and models seed (migration 0163)', () => {
   beforeAll(async () => {
-    pglite = new PGlite()
+    pglite = createReplayPglite()
     const journal = JSON.parse(fs.readFileSync(path.join(drizzleDir, 'meta', '_journal.json'), 'utf8')) as {
       entries: Array<{ tag: string }>
     }

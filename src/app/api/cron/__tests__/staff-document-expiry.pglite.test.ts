@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { createReplayPglite } from '@/lib/db/test-support/replay-pglite'
 
 /**
  * Station 4.13, T049: the scheduler of the expiry of the staff file.
@@ -16,7 +17,6 @@
  */
 
 import fs from 'node:fs'
-import Module from 'node:module'
 import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/node-postgres'
@@ -40,11 +40,6 @@ jest.mock('@/lib/staff-documents/scheduler-runtime', () => ({
 import { POST } from '@/app/api/cron/staff-document-expiry/route'
 import { NextRequest } from 'next/server'
 
-const { PGlite } = (
-  Module as unknown as {
-    _load: (request: string, parent: unknown, isMain: boolean) => typeof import('@electric-sql/pglite')
-  }
-)._load(require.resolve('@electric-sql/pglite'), null, false)
 
 const TENANT_A = '11111111-1111-4111-8111-111111114620'
 const TENANT_B = '22222222-2222-4222-8222-222222224620'
@@ -169,7 +164,7 @@ async function resetDeliveries(): Promise<void> {
 
 describe('the scheduler of the expiry of the staff file (station 4.13, T049)', () => {
   beforeAll(async () => {
-    pglite = new PGlite()
+    pglite = createReplayPglite()
 
     const drizzleDir = path.join(process.cwd(), 'drizzle')
     const journal = JSON.parse(

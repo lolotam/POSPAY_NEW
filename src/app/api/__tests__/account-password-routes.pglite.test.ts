@@ -1,8 +1,8 @@
 /** @jest-environment node */
+import { createReplayPglite } from '@/lib/db/test-support/replay-pglite'
 // AC6 route wiring regression tests (F8B route audit 2026-12-01)
 process.env.TZ = 'UTC'
 import fs from 'node:fs'
-import Module from 'node:module'
 import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/node-postgres'
@@ -12,11 +12,6 @@ import jwt from 'jsonwebtoken'
 import { NextRequest } from 'next/server'
 import * as schema from '@/lib/db/schema'
 
-const { PGlite } = (
-  Module as unknown as {
-    _load: (request: string, parent: unknown, isMain: boolean) => typeof import('@electric-sql/pglite')
-  }
-)._load(require.resolve('@electric-sql/pglite'), null, false)
 
 type PgQueryConfig = {
   text: string
@@ -107,7 +102,7 @@ describe('account password routes sync to linked users (PGlite)', () => {
 
   beforeAll(async () => {
     process.env.NEXTAUTH_SECRET = TEST_SECRET
-    pglite = new PGlite()
+    pglite = createReplayPglite()
 
     const fakeClient = {
       async query(queryOrText: string | PgQueryConfig, values?: unknown[]) {

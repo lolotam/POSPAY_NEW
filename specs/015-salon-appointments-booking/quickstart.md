@@ -51,7 +51,7 @@ Use a tenant in Asia/Kuwait and a different branch zone. Also test America/New_Y
 
 ## Concurrency protocol
 
-Use `src/lib/appointments/booking/__tests__/booking.pg.test.ts` and `calendar.pg.test.ts` following `src/lib/leave/__tests__/leave-decisions.pg.test.ts` and `src/lib/attendance/__tests__/roster.pg.test.ts`. Require an explicitly configured local disposable test database for this run. Reject missing, non-local or non-test targets before connection. No secrets in logs. A skipped suite is missing evidence.
+Use `src/lib/appointments/booking/__tests__/booking.pg.test.ts` and `calendar.pg.test.ts` following `src/lib/leave/__tests__/leave-decisions.pg.test.ts` and `src/lib/attendance/__tests__/roster.pg.test.ts`. Set `SERVICE_APPOINTMENTS_TEST_DATABASE_URL` for the foundation booking suite to an explicitly configured local disposable database. The suite replays the journal into an empty database before seeding, accepts a database with the complete booking schema, and refuses a nonempty database with incomplete migrations. The database name must contain `test`. Use a login that can administer the disposable fixtures and `SET ROLE app_user` on each pinned session. Reject missing, non-local or non-test targets before connection. No secrets in logs. A skipped suite is missing evidence.
 
 1. Use independent pinned connections A, B and observer C. Record backend PIDs, transaction-local tenant and app role. Start READ COMMITTED transactions. Use test-only statement barriers on the actual production writer, never timing sleeps. Keep A open after acquiring the specified lock or writing its uncommitted row.
 2. Dispatch B without awaiting completion. C polls `SELECT $1::int = ANY(pg_blocking_pids($2::int)) AS blocked` with A then B PID. Require the exact edge and the expected waiting statement/lock class within a bounded deadline. Fail on premature settlement, timeout, wrong blocker or deadlock. No unrelated setup transaction may hold a lock. For nonblocking controls require B finishes while A is still open.
@@ -77,6 +77,15 @@ Use `src/lib/appointments/booking/__tests__/booking.pg.test.ts` and `calendar.pg
 
 Repeat W1 for 100 contested pairs with fresh keys and reset fixtures. After each committed pair run the [overlap query](plan.md#candidate-validation) and require zero pairs and exactly one reservation, event and success receipt. For D1–D2 the assertion concerns reservation rows only.
 
+For the foundation negative control, point `SERVICE_APPOINTMENTS_TEST_DATABASE_URL` at a disposable local database and run in PowerShell:
+
+```powershell
+$env:SERVICE_APPOINTMENTS_TEST_NO_EXCLUSION = '1'
+node node_modules/jest/bin/jest.js --runTestsByPath src/lib/appointments/booking/__tests__/booking.pg.test.ts --maxWorkers=1
+Remove-Item Env:SERVICE_APPOINTMENTS_TEST_NO_EXCLUSION
+```
+
+The flag runs only the D1 negative control. It removes the exclusion, requires the normal D1 blocker check to fail because B finished while A was open, and verifies that both commits left one overlapping pair. Teardown deletes the fixture and restores the exclusion. If the run is interrupted before teardown, discard the disposable database. Rerun the same Jest command with the flag unset to run the four normal cases.
 **Negative controls** — In an isolated disposable copy remove only `service_appointments_staff_excl` and rerun the unchanged D1 test. B must now be able to finish early. Capture the failed blocker assertion and separately demonstrate two committed overlapping rows and a nonzero pair count. A green route test alone does not prove A1. Restore by clean migration replay and rerun green. Separately omit the buffer in the candidate end, user lock in H1/H2 branch locks on each side of H9 and period barrier in H4 in isolated test variants. Require the matching boundary, blocker or outcome assertion to fail. Never change a shared schema or weaken the test.
 
 ## 5. Browser and POS · US1–US4 · SC-005
@@ -84,7 +93,7 @@ Repeat W1 for 100 contested pairs with fresh keys and reset fixtures. After each
 Execute the approved [journey checks 1–17](../../docs/pospay/user-journeys/salon/stations/4.10-appointments-per-staff.md) at 390, 820, 1024 and 1440 in Arabic RTL and English LTR. Record every cell, screenshot and measured hit area. Exercise keyboard-only flow, focus, offset choices, long labels, error recovery, offline refusal, local table scrolling and no page overflow. Confirm 44 × 44 px minimum on all interactive controls. Verify legacy list/detail and work-order behaviour for both auto types and guarded deep links elsewhere. Exercise `/c/[slug]/service-appointments` and `<slug>.<baseDomain>/service-appointments` through the same guard, including 404 without services or scoped history. Check all three navigation consumers for hidden, retired-history, mixed-scope and revoked access. A bare non-tenant host is no booking entry.
 
 - Check the incomplete-day warning, Load more, failure and retry, final evening visit and branch/filter switch during a pending page. Late responses cannot append to another view. Confirm keyboard and screen-reader feedback in both languages.
-- In all three shells test first service creation, last retirement or deletion with and without scoped history, remote edits, scope revocation, identity switch, disconnect/reconnect, focus and out-of-order responses without reloading the layout. At Q5 integration verify custom-role grants, overrides, denies, disabled modules and the permission category across all six types, including tab and first-link destinations.
+- In all three shells test first service creation, last retirement or deletion with and without scoped history, remote edits, scope revocation, identity switch, disconnect/reconnect, focus and out-of-order responses without reloading the layout. At Q5 integration verify custom-role grants, overrides, denies, disabled modules and the permission category across all six types, including the gated booking entry and preservation of Selling tab and landing destinations.
 - After loss of performer eligibility, check action suppression and release time. Verify an authorised ordinary sale uses only the actual eligible performer and leaves the booking unchanged.
 
 If Q9 defers, record the owner's exception for check 13 and verify no draft endpoint, button or import. If included, test arrived and completed visits through the tenant POS, rejecting stale pre-completion versions. Check `needsResolution` refusal with no prefill, denied sales rights, stale version, branch mismatch and existing basket. Refresh twice. Confirm no duplicate lines or postings. Abandon then complete a separate ordinary sale. Verify performer shares and existing server commission logic.

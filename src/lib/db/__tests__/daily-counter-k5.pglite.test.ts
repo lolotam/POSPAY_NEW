@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { createReplayPglite } from '@/lib/db/test-support/replay-pglite'
 
 /**
  * Station 1.9a — K5: Daily shift counters (POS-YYYYMMDD / CLOSE-YYYYMMDD) in document_counters (PGlite):
@@ -7,7 +8,6 @@
  */
 
 import fs from 'node:fs'
-import Module from 'node:module'
 import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { eq } from 'drizzle-orm'
@@ -15,11 +15,6 @@ import { drizzle } from 'drizzle-orm/node-postgres'
 import { NextRequest } from 'next/server'
 import { createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
 
-const { PGlite } = (
-  Module as unknown as {
-    _load: (request: string, parent: unknown, isMain: boolean) => typeof import('@electric-sql/pglite')
-  }
-)._load(require.resolve('@electric-sql/pglite'), null, false)
 
 let pglite: PGliteType
 let poolLocked = false
@@ -384,7 +379,7 @@ describe('Station 1.9a: K5 parallel daily-counter numbering across branches (PGl
 
 describe('Station 1.9a: 0148_scoped_permissions.sql counter seed (PGlite)', () => {
   it('seeds POS-YYYYMMDD and CLOSE-YYYYMMDD counters above existing shift numbers across branches', async () => {
-    const freshDb = new PGlite()
+    const freshDb = createReplayPglite()
     try {
       const drizzleDir = path.join(process.cwd(), 'drizzle')
       const journal = JSON.parse(

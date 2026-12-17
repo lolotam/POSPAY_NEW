@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { createReplayPglite } from '@/lib/db/test-support/replay-pglite'
 
 /**
  * The money columns hold three decimals in the catalog, not only in schema.ts.
@@ -20,18 +21,9 @@
  */
 
 import fs from 'node:fs'
-import Module from 'node:module'
 import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 
-// Load PGlite via Node's native Module._load outside Jest's VM sandbox,
-// because PGlite's CJS bundle uses dynamic import() which Jest's VM rejects
-// without --experimental-vm-modules.
-const { PGlite } = (
-  Module as unknown as {
-    _load: (request: string, parent: unknown, isMain: boolean) => typeof import('@electric-sql/pglite')
-  }
-)._load(require.resolve('@electric-sql/pglite'), null, false)
 
 /** The migration that widens the money columns. */
 const SCALE_MIGRATION = '0131_money_scale_3'
@@ -415,7 +407,7 @@ async function readCatalog(): Promise<Catalog> {
 
 describe('the money columns at scale 3 (PGlite catalog)', () => {
   beforeAll(async () => {
-    pglite = new PGlite()
+    pglite = createReplayPglite()
 
     const drizzleDir = path.join(process.cwd(), 'drizzle')
     const journalPath = path.join(drizzleDir, 'meta', '_journal.json')

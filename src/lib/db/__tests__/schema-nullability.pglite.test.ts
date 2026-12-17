@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { createReplayPglite } from '@/lib/db/test-support/replay-pglite'
 
 /**
  * Every column declared in src/lib/db/schema.ts must match the nullability
@@ -12,21 +13,12 @@
  */
 
 import fs from 'node:fs'
-import Module from 'node:module'
 import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { isTable } from 'drizzle-orm'
 import { getTableConfig, type PgTable } from 'drizzle-orm/pg-core'
 import * as schema from '@/lib/db/schema'
 
-// Load PGlite via Node's native Module._load outside Jest's VM sandbox,
-// because PGlite's CJS bundle uses dynamic import() which Jest's VM rejects
-// without --experimental-vm-modules.
-const { PGlite } = (
-  Module as unknown as {
-    _load: (request: string, parent: unknown, isMain: boolean) => typeof import('@electric-sql/pglite')
-  }
-)._load(require.resolve('@electric-sql/pglite'), null, false)
 
 interface CatalogColumnRow {
   table_name: string
@@ -38,7 +30,7 @@ let pglite: PGliteType
 
 describe('schema.ts column nullability parity (PGlite catalog)', () => {
   beforeAll(async () => {
-    pglite = new PGlite()
+    pglite = createReplayPglite()
 
     const drizzleDir = path.join(process.cwd(), 'drizzle')
     const journalPath = path.join(drizzleDir, 'meta', '_journal.json')

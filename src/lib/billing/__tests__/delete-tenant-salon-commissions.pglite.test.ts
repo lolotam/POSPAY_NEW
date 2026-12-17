@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { createReplayPglite } from '@/lib/db/test-support/replay-pglite'
 
 // Station 4.5, step 3: the controlled tenant erasure removes the ledger, the
 // accumulators and the activation record of the company, in the order of the
@@ -6,17 +7,13 @@
 // they point at.
 
 import fs from 'node:fs'
-import Module from 'node:module'
 import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import * as schema from '@/lib/db/schema'
+import { randomUUID } from 'node:crypto'
+import { reserveFixture, seedBookingCompany, seedBookingEvidence } from '@/lib/appointments/booking/test-support/fixtures'
 
-const { PGlite } = (
-  Module as unknown as {
-    _load: (request: string, parent: unknown, isMain: boolean) => typeof import('@electric-sql/pglite')
-  }
-)._load(require.resolve('@electric-sql/pglite'), null, false)
 
 type PgQueryConfig = { text: string; values?: unknown[]; rowMode?: 'array' }
 
@@ -94,7 +91,7 @@ import { cascadeDeleteTenant } from '@/lib/billing/delete-tenant'
 
 describe('cascadeDeleteTenant removes the salon commission ledger of the company', () => {
   beforeAll(async () => {
-    pglite = new PGlite()
+    pglite = createReplayPglite()
 
     const drizzleDir = path.join(process.cwd(), 'drizzle')
     const journal = JSON.parse(fs.readFileSync(path.join(drizzleDir, 'meta', '_journal.json'), 'utf8')) as {
@@ -213,7 +210,21 @@ describe('cascadeDeleteTenant removes the salon commission ledger of the company
         END LOOP;
       END $$
     `)
+    const query = pglite.query.bind(pglite)
+    const customer = randomUUID()
+    await query("INSERT INTO customers (id, tenant_id, name) VALUES ($1,$2,'Customer')", [customer, TENANT_ID])
+    const target = {
+      tenantId: TENANT_ID, activityId: ACT_ID, east: BRANCH_ID, west: BRANCH_ID,
+      staff: USER_ID, otherStaff: USER_ID, actor: USER_ID, customer, item: ITEM_ID,
+    }
+    const neighbour = await seedBookingCompany(query)
+    for (const company of [target, neighbour]) {
+      await seedBookingEvidence(query, company, await reserveFixture(query, company))
+    }
     await cascadeDeleteTenant(TENANT_ID)
+    for (const table of ['service_appointments', 'service_appointment_lines', 'service_appointment_events', 'service_booking_buffers']) {
+      expect((await query('SELECT tenant_id FROM ' + table)).rows).toEqual([{ tenant_id: neighbour.tenantId }])
+    }
   }, 300_000)
 
   afterAll(async () => {

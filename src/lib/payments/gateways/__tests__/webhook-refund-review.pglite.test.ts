@@ -1,17 +1,12 @@
 /** @jest-environment node */
+import { createReplayPglite } from '@/lib/db/test-support/replay-pglite'
 import fs from 'node:fs'
-import Module from 'node:module'
 import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { eq } from 'drizzle-orm'
 import * as schema from '@/lib/db/schema'
 
-const { PGlite } = (
-  Module as unknown as {
-    _load: (request: string, parent: unknown, isMain: boolean) => typeof import('@electric-sql/pglite')
-  }
-)._load(require.resolve('@electric-sql/pglite'), null, false)
 
 type PgQueryConfig = {
   text: string
@@ -74,7 +69,7 @@ const PAYMENT_URL = 'https://sandbox.upayments.com?session_id=SESSION-OF-THE-REF
 
 describe('a money that came back (PGlite)', () => {
   beforeAll(async () => {
-    pglite = new PGlite()
+    pglite = createReplayPglite()
 
     const fakeClient = {
       async query(queryOrText: string | PgQueryConfig, values?: unknown[]) {

@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { createReplayPglite } from '@/lib/db/test-support/replay-pglite'
 
 /**
  * The contract of the accounting audit (station 2.6, part h).
@@ -15,21 +16,12 @@ jest.mock('@/lib/branches/scope', () => {
 })
 
 import fs from 'node:fs'
-import Module from 'node:module'
 import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { NextRequest } from 'next/server'
 import * as schema from '@/lib/db/schema'
 
-// Load PGlite via Node's native Module._load outside Jest's VM sandbox,
-// because PGlite's CJS bundle uses dynamic import() which Jest's VM rejects
-// without --experimental-vm-modules.
-const { PGlite } = (
-  Module as unknown as {
-    _load: (request: string, parent: unknown, isMain: boolean) => typeof import('@electric-sql/pglite')
-  }
-)._load(require.resolve('@electric-sql/pglite'), null, false)
 
 type PgQueryConfig = {
   text: string
@@ -109,7 +101,7 @@ function checksById(body: { checks: Array<Record<string, unknown>> }) {
 
 describe('the contract of the accounting audit (PGlite)', () => {
   beforeAll(async () => {
-    pglite = new PGlite()
+    pglite = createReplayPglite()
 
     const fakeClient = {
       async query(queryOrText: string | PgQueryConfig, values?: unknown[]) {

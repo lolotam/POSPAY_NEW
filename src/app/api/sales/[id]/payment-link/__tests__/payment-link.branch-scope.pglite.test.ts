@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { createReplayPglite } from '@/lib/db/test-support/replay-pglite'
 
 /**
  * The branch scope of the member of a company, with the production context
@@ -17,7 +18,6 @@
 
 import crypto from 'node:crypto'
 import fs from 'node:fs'
-import Module from 'node:module'
 import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/node-postgres'
@@ -25,11 +25,6 @@ import { eq } from 'drizzle-orm'
 import { NextRequest } from 'next/server'
 import * as schema from '@/lib/db/schema'
 
-const { PGlite } = (
-  Module as unknown as {
-    _load: (request: string, parent: unknown, isMain: boolean) => typeof import('@electric-sql/pglite')
-  }
-)._load(require.resolve('@electric-sql/pglite'), null, false)
 
 type PgQueryConfig = { text: string; values?: unknown[]; rowMode?: 'array' }
 
@@ -240,7 +235,7 @@ beforeAll(async () => {
   // the row level security of the product applies to the route.
   process.env.DATABASE_APP_ROLE = 'pospay_tenant'
 
-  pglite = new PGlite()
+  pglite = createReplayPglite()
 
   const drizzleDir = path.join(process.cwd(), 'drizzle')
   const journal = JSON.parse(

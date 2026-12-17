@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { createReplayPglite } from '@/lib/db/test-support/replay-pglite'
 
 /**
  * Migration 0156 makes the phone number of an account optional.
@@ -13,18 +14,9 @@
  */
 
 import fs from 'node:fs'
-import Module from 'node:module'
 import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 
-// Load PGlite via Node's native Module._load outside Jest's VM sandbox,
-// because PGlite's CJS bundle uses dynamic import() which Jest's VM rejects
-// without --experimental-vm-modules.
-const { PGlite } = (
-  Module as unknown as {
-    _load: (request: string, parent: unknown, isMain: boolean) => typeof import('@electric-sql/pglite')
-  }
-)._load(require.resolve('@electric-sql/pglite'), null, false)
 
 const MIGRATION_TAG = '0156_accounts_phone_optional'
 
@@ -40,7 +32,7 @@ function statementsOf(tag: string): string[] {
 
 describe('migration 0156: the phone number of an account is optional (PGlite)', () => {
   beforeAll(async () => {
-    pglite = new PGlite()
+    pglite = createReplayPglite()
 
     const journal = JSON.parse(
       fs.readFileSync(path.join(process.cwd(), 'drizzle', 'meta', '_journal.json'), 'utf8')

@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { createReplayPglite } from '@/lib/db/test-support/replay-pglite'
 
 /**
  * Station 2.7d (review round 1, P1-1): the route of the sale accepts the body
@@ -15,7 +16,6 @@
  */
 
 import fs from 'node:fs'
-import Module from 'node:module'
 import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { eq } from 'drizzle-orm'
@@ -25,11 +25,6 @@ import * as schema from '@/lib/db/schema'
 import { SCREEN_SALE_IDS, SCREEN_SERVER_PRICED_SALE_BODY, SCREEN_VAT_SALE_BODY } from '@/lib/pos/test-support/screen-sale-bodies'
 import { computeReturnAmount } from '@/lib/sales/return-amount'
 
-const { PGlite } = (
-  Module as unknown as {
-    _load: (request: string, parent: unknown, isMain: boolean) => typeof import('@electric-sql/pglite')
-  }
-)._load(require.resolve('@electric-sql/pglite'), null, false)
 
 type PgQueryConfig = {
   text: string
@@ -159,7 +154,7 @@ function saleRequest(body: Record<string, unknown>): NextRequest {
 
 describe('The route of the sale accepts the body of the screen of the invoice (PGlite, review round 1, P1-1)', () => {
   beforeAll(async () => {
-    pglite = new PGlite()
+    pglite = createReplayPglite()
 
     const fakeClient = {
       async query(queryOrText: string | PgQueryConfig, values?: unknown[]) {

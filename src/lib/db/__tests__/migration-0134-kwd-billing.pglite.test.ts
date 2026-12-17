@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { createReplayPglite } from '@/lib/db/test-support/replay-pglite'
 
 /**
  * Migration 0134 moves platform billing from LKR to KWD at one recorded rate
@@ -7,15 +8,9 @@
  */
 
 import fs from 'node:fs'
-import Module from 'node:module'
 import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 
-const { PGlite } = (
-  Module as unknown as {
-    _load: (request: string, parent: unknown, isMain: boolean) => typeof import('@electric-sql/pglite')
-  }
-)._load(require.resolve('@electric-sql/pglite'), null, false)
 
 const MIGRATION_TAG = '0134_d6_kwd_platform_billing'
 const ACCOUNT = '11111111-1111-4111-8111-111111111111'
@@ -37,7 +32,7 @@ async function one<T>(sql: string): Promise<T> {
 
 describe('migration 0134: platform billing LKR to KWD (PGlite)', () => {
   beforeAll(async () => {
-    pglite = new PGlite()
+    pglite = createReplayPglite()
     const journal = JSON.parse(
       fs.readFileSync(path.join(process.cwd(), 'drizzle', 'meta', '_journal.json'), 'utf8')
     ) as { entries: Array<{ tag: string }> }

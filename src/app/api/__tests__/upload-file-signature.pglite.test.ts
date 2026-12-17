@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { createReplayPglite } from '@/lib/db/test-support/replay-pglite'
 /**
  * B3 (2026-12-06) - the upload routes detect the real type of an uploaded file from its
  * magic bytes instead of trusting the MIME type and the file name the client sent.
@@ -10,7 +11,6 @@
  * The object storage is mocked: nothing really leaves the process.
  */
 import fs from 'node:fs'
-import Module from 'node:module'
 import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/node-postgres'
@@ -18,11 +18,6 @@ import { eq } from 'drizzle-orm'
 import { NextRequest } from 'next/server'
 import * as schema from '@/lib/db/schema'
 
-const { PGlite } = (
-  Module as unknown as {
-    _load: (request: string, parent: unknown, isMain: boolean) => typeof import('@electric-sql/pglite')
-  }
-)._load(require.resolve('@electric-sql/pglite'), null, false)
 
 type PgQueryConfig = {
   text: string
@@ -408,7 +403,7 @@ const IMPORT_ROUTES: ImportRoute[] = [
 
 describe('the upload routes detect the real file type from the magic bytes (B3, 2026-12-06)', () => {
   beforeAll(async () => {
-    pglite = new PGlite()
+    pglite = createReplayPglite()
 
     const drizzleClient = {
       query: (queryOrText: string | PgQueryConfig, values?: unknown[]) =>

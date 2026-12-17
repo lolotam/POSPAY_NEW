@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { createReplayPglite } from '@/lib/db/test-support/replay-pglite'
 
 /**
  * Full catalog parity guard between src/lib/db/schema.ts and the migrated
@@ -15,21 +16,12 @@
  */
 
 import fs from 'node:fs'
-import Module from 'node:module'
 import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { is, isTable, SQL } from 'drizzle-orm'
 import { getTableConfig, isPgEnum, PgDialect, type PgColumn, type PgTable } from 'drizzle-orm/pg-core'
 import * as schema from '@/lib/db/schema'
 
-// Load PGlite via Node's native Module._load outside Jest's VM sandbox,
-// because PGlite's CJS bundle uses dynamic import() which Jest's VM rejects
-// without --experimental-vm-modules.
-const { PGlite } = (
-  Module as unknown as {
-    _load: (request: string, parent: unknown, isMain: boolean) => typeof import('@electric-sql/pglite')
-  }
-)._load(require.resolve('@electric-sql/pglite'), null, false)
 
 // Stage C FKs that must match their exact catalog constraint name with no legacy fallback.
 const STAGE_C_EXPLICIT_FK_KEYS = new Set([
@@ -597,7 +589,7 @@ let pglite: PGliteType
 
 describe('schema.ts full catalog parity (PGlite catalog)', () => {
   beforeAll(async () => {
-    pglite = new PGlite()
+    pglite = createReplayPglite()
 
     const drizzleDir = path.join(process.cwd(), 'drizzle')
     const journalPath = path.join(drizzleDir, 'meta', '_journal.json')

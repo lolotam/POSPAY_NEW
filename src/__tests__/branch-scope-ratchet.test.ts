@@ -74,6 +74,7 @@ const WRITE_PATTERN = /\b(?:db|tx|rawDb|trx|client)\s*\.\s*(?:insert|update|dele
 
 /** The entity types whose events a scoped listener only receives with `branchIds` (B18). */
 const MANDATORY_BRANCH_ENTITY_TYPES = new Set([
+  'service-appointment',
   'sale',
   'held-sale',
   'pos-shift',

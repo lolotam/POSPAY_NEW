@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { createReplayPglite } from '@/lib/db/test-support/replay-pglite'
 
 // Station 1.9b: the routes of this suite refuse a scoped person before any read
 // (OD-3). This suite replaces withTenant with a plain callback, so the request
@@ -10,7 +11,6 @@ jest.mock('@/lib/branches/scope', () => {
 // AC7 sibling regression tests (F8B route audit 2026-12-01)
 process.env.TZ = 'UTC'
 import fs from 'node:fs'
-import Module from 'node:module'
 import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/node-postgres'
@@ -19,11 +19,6 @@ import bcrypt from 'bcryptjs'
 import { NextRequest } from 'next/server'
 import * as schema from '@/lib/db/schema'
 
-const { PGlite } = (
-  Module as unknown as {
-    _load: (request: string, parent: unknown, isMain: boolean) => typeof import('@electric-sql/pglite')
-  }
-)._load(require.resolve('@electric-sql/pglite'), null, false)
 
 type PgQueryConfig = {
   text: string
@@ -96,7 +91,7 @@ describe('PUT /api/users/[id] linked account password guard (PGlite)', () => {
   let initialStaffHash: string
 
   beforeAll(async () => {
-    pglite = new PGlite()
+    pglite = createReplayPglite()
 
     const fakeClient = {
       async query(queryOrText: string | PgQueryConfig, values?: unknown[]) {

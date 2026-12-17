@@ -1,3 +1,4 @@
+import { deleteServiceAppointments } from '@/lib/appointments/booking/cleanup'
 import { NextRequest, NextResponse } from 'next/server'
 import { accountAuth as auth } from '@/lib/auth/account-auth'
 import { db } from '@/lib/db'
@@ -779,6 +780,7 @@ export async function DELETE(request: NextRequest) {
 
       // Enforce attendance constraints only for this cleanup, then resume the legacy sweep.
       await adminClient.query("SET LOCAL session_replication_role = 'origin'")
+      await deleteServiceAppointments(adminClient, tenantId)
       await deleteLeave(adminClient, tenantId)
       await deleteAttendance(adminClient, tenantId)
       await adminClient.query("SET LOCAL session_replication_role = 'replica'")

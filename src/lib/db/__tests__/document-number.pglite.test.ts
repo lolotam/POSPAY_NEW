@@ -1,6 +1,6 @@
 /** @jest-environment node */
+import { createReplayPglite } from '@/lib/db/test-support/replay-pglite'
 import fs from 'node:fs'
-import Module from 'node:module'
 import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/node-postgres'
@@ -11,11 +11,6 @@ import { DOCUMENT_SERIES, nextCounterNumber, nextDocumentNumber } from '@/lib/db
 const BRANCH_A_ID = 'b0000000-0000-4000-8000-000000000001'
 const BRANCH_B_ID = 'b0000000-0000-4000-8000-000000000002'
 
-const { PGlite } = (
-  Module as unknown as {
-    _load: (request: string, parent: unknown, isMain: boolean) => typeof import('@electric-sql/pglite')
-  }
-)._load(require.resolve('@electric-sql/pglite'), null, false)
 
 type PgQueryConfig = {
   text: string
@@ -32,7 +27,7 @@ const TENANT_B_ID = '22222222-2222-4222-8222-22222222222b'
 const CUSTOMER_A_ID = '33333333-3333-4333-8333-33333333333a'
 
 beforeAll(async () => {
-  pglite = new PGlite()
+  pglite = createReplayPglite()
 
   const fakeClient = {
     async query(queryOrText: string | PgQueryConfig, values?: unknown[]) {

@@ -9,6 +9,7 @@ export type EntityType =
   | 'work-order'
   | 'sale'
   | 'appointment'
+  | 'service-appointment'
   | 'customer'
   | 'vehicle'
   | 'estimate'
@@ -157,6 +158,7 @@ export const BRANCH_ENTITY_TYPES: ReadonlySet<EntityType> = new Set<EntityType>(
   'pos-closing',
   'work-order',
   'appointment',
+  'service-appointment',
   'purchase',
   'purchase-order',
   'stock-transfer',

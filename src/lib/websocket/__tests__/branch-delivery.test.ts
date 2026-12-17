@@ -318,6 +318,28 @@ describe('Station 1.9b.ii (B16, B17, B19, B25): branch-filtered realtime deliver
     }
   })
 
+  it('routes service catalogue invalidation and booking moves to the expected scopes', async () => {
+    scopesByUser.set('booking-east', { mode: 'scoped', branchIds: [BRANCH_A] })
+    scopesByUser.set('booking-west', { mode: 'scoped', branchIds: [BRANCH_B] })
+    const east = await connectFakeWs(signWsToken('booking-east', 'booking-east'))
+    const west = await connectFakeWs(signWsToken('booking-west', 'booking-west'))
+    east.sent = []
+    west.sent = []
+    try {
+      notifyDataChange(TENANT_ID, 'item', 'updated', 'item-invalidation')
+      notifyDataChange(TENANT_ID, 'service', 'updated', 'catalogue-invalidation')
+      notifyDataChange(TENANT_ID, 'service-appointment', 'created', 'missing-branch')
+      notifyDataChange(TENANT_ID, 'service-appointment', 'created', 'east-only', { customerId: 'private' }, [BRANCH_A])
+      notifyDataChange(TENANT_ID, 'service-appointment', 'updated', 'move', undefined, [BRANCH_A, BRANCH_B])
+      expect(east.sent.map(event => event.id)).toEqual(['catalogue-invalidation', 'east-only', 'move'])
+      expect(west.sent.map(event => event.id)).toEqual(['catalogue-invalidation', 'move'])
+      for (const event of [...east.sent, ...west.sent]) expect(event).not.toHaveProperty('data')
+    } finally {
+      east.close()
+      west.close()
+    }
+  })
+
   it('broadcastChange and logAndBroadcast forward branchIds through the broadcast processor (B16)', async () => {
     const scopedUid = 'user-b16'
     scopesByUser.set(scopedUid, { mode: 'scoped', branchIds: [BRANCH_A] })

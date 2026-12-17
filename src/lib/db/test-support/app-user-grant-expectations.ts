@@ -9,6 +9,7 @@ export const RLS_EXEMPT_TENANT_TABLES = [
 
 /** Tenant tables whose migrations give app_user no UPDATE privilege. */
 export const TENANT_TABLES_WITHOUT_APP_USER_UPDATE = [
+  'service_appointment_lines', 'service_appointment_events',
   'salon_commission_activations', // 0158
   'salon_commission_entries', // 0158
   'attendance_window_consumptions', // 0170

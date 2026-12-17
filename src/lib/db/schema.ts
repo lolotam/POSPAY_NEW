@@ -9736,3 +9736,121 @@ export const overtimeDecisions = pgTable('overtime_decisions', {
   uniqueIndex('overtime_decisions_successor').on(t.tenantId, t.supersedesId).where(sql`supersedes_id IS NOT NULL`),
   index('overtime_decisions_history').on(t.tenantId, t.branchId, t.userId, t.decidedAt, t.id),
 ])
+
+export const serviceBookingBuffers = pgTable('service_booking_buffers', {
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
+  itemId: uuid('item_id').notNull(),
+  updatedBy: uuid('updated_by').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  version: integer('version').default(1).notNull(),
+  bufferMinutes: integer('buffer_minutes').default(0).notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.tenantId, table.itemId] }),
+  foreignKey({ name: 'service_booking_buffers_item_fk', columns: [table.tenantId, table.itemId],
+    foreignColumns: [items.tenantId, items.id] }),
+  foreignKey({ name: 'service_booking_buffers_actor_fk', columns: [table.tenantId, table.updatedBy],
+    foreignColumns: [users.tenantId, users.id] }),
+  check('service_booking_buffers_version', sql`version > 0`),
+  check('service_booking_buffers_minutes', sql`buffer_minutes BETWEEN 0 AND 1440`),
+])
+
+// Migration 0177 installs service_appointments_staff_excl over the half-open
+// staff reservation through cleanup. Its implicit GiST index and the new
+// tables' RLS and ACLs are owned by the migration.
+
+export const serviceAppointments = pgTable('service_appointments', {
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
+  id: uuid('id').primaryKey().defaultRandom(),
+  branchId: uuid('branch_id').notNull(),
+  staffUserId: uuid('staff_user_id').notNull(),
+  customerId: uuid('customer_id').notNull(),
+  createdBy: uuid('created_by').notNull(),
+  version: integer('version').default(1).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  status: appointmentStatusEnum('status').default('scheduled').notNull(),
+  scheduledDate: date('scheduled_date').notNull(),
+  scheduledTime: time('scheduled_time').notNull(),
+  timeZone: text('time_zone').notNull(),
+  offsetMinutes: integer('offset_minutes').notNull(),
+  startsAt: timestamp('starts_at', { withTimezone: true }).notNull(),
+  durationMinutes: integer('duration_minutes').notNull(),
+  bufferMinutes: integer('buffer_minutes').notNull(),
+  blockedUntil: timestamp('blocked_until', { withTimezone: true }).notNull(),
+}, (table) => [
+  unique('service_appointments_tenant_id_id_key').on(table.tenantId, table.id),
+  foreignKey({ name: 'service_appointments_branch_fk', columns: [table.tenantId, table.branchId],
+    foreignColumns: [branches.tenantId, branches.id] }),
+  foreignKey({ name: 'service_appointments_staff_fk', columns: [table.tenantId, table.staffUserId],
+    foreignColumns: [users.tenantId, users.id] }),
+  foreignKey({ name: 'service_appointments_customer_fk', columns: [table.tenantId, table.customerId],
+    foreignColumns: [customers.tenantId, customers.id] }),
+  foreignKey({ name: 'service_appointments_actor_fk', columns: [table.tenantId, table.createdBy],
+    foreignColumns: [users.tenantId, users.id] }),
+  index('service_appointments_agenda_idx').on(table.tenantId, table.branchId, table.startsAt, table.id),
+  index('service_appointments_staff_idx').on(table.tenantId, table.staffUserId, table.startsAt, table.id),
+  check('service_appointments_version', sql`version > 0`),
+  check('service_appointments_clock', sql`isfinite(scheduled_date) AND scheduled_time < time '24:00' AND extract(second FROM scheduled_time) = 0`),
+  check('service_appointments_zone', sql`btrim(time_zone, U&'\\0009\\000A\\000B\\000C\\000D\\0020\\00A0\\1680\\2000\\2001\\2002\\2003\\2004\\2005\\2006\\2007\\2008\\2009\\200A\\2028\\2029\\202F\\205F\\3000\\FEFF') <> ''`),
+  check('service_appointments_offset', sql`offset_minutes BETWEEN -720 AND 840`),
+  check('service_appointments_wall', sql`CASE WHEN isfinite(scheduled_date) AND isfinite(starts_at)
+    THEN (starts_at AT TIME ZONE 'UTC') = scheduled_date + scheduled_time - offset_minutes * interval '1 minute'
+    ELSE false END`),
+  check('service_appointments_minutes', sql`duration_minutes > 0 AND buffer_minutes >= 0`),
+  check('service_appointments_interval', sql`CASE WHEN isfinite(starts_at) AND isfinite(blocked_until)
+    THEN blocked_until > starts_at
+      AND blocked_until - starts_at = (duration_minutes::bigint + buffer_minutes) * interval '1 minute'
+    ELSE false END`),
+])
+
+export const serviceAppointmentLines = pgTable('service_appointment_lines', {
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
+  appointmentId: uuid('appointment_id').notNull(),
+  itemId: uuid('item_id').notNull(),
+  position: integer('position').notNull(),
+  serviceName: text('service_name').notNull(),
+  durationMinutes: integer('duration_minutes').notNull(),
+  bufferMinutes: integer('buffer_minutes').notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.tenantId, table.appointmentId, table.position] }),
+  foreignKey({ name: 'service_appointment_lines_appointment_fk', columns: [table.tenantId, table.appointmentId],
+    foreignColumns: [serviceAppointments.tenantId, serviceAppointments.id] }),
+  foreignKey({ name: 'service_appointment_lines_item_fk', columns: [table.tenantId, table.itemId],
+    foreignColumns: [items.tenantId, items.id] }),
+  check('service_appointment_lines_position', sql`position > 0`),
+  check('service_appointment_lines_duration', sql`duration_minutes > 0`),
+  check('service_appointment_lines_buffer', sql`buffer_minutes BETWEEN 0 AND 1440`),
+])
+
+export const serviceAppointmentEvents = pgTable('service_appointment_events', {
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }),
+  appointmentId: uuid('appointment_id').notNull(),
+  version: integer('version').notNull(),
+  actorId: uuid('actor_id').notNull(),
+  branchId: uuid('branch_id').notNull(),
+  staffUserId: uuid('staff_user_id').notNull(),
+  status: appointmentStatusEnum('status').notNull(),
+  startsAt: timestamp('starts_at', { withTimezone: true }).notNull(),
+  blockedUntil: timestamp('blocked_until', { withTimezone: true }).notNull(),
+  recordedAt: timestamp('recorded_at', { withTimezone: true }).defaultNow().notNull(),
+  kind: text('kind').notNull(),
+  reason: text('reason'),
+}, (table) => [
+  primaryKey({ columns: [table.tenantId, table.appointmentId, table.version] }),
+  foreignKey({ name: 'service_appointment_events_appointment_fk', columns: [table.tenantId, table.appointmentId],
+    foreignColumns: [serviceAppointments.tenantId, serviceAppointments.id] }),
+  foreignKey({ name: 'service_appointment_events_actor_fk', columns: [table.tenantId, table.actorId],
+    foreignColumns: [users.tenantId, users.id] }),
+  foreignKey({ name: 'service_appointment_events_branch_fk', columns: [table.tenantId, table.branchId],
+    foreignColumns: [branches.tenantId, branches.id] }),
+  foreignKey({ name: 'service_appointment_events_staff_fk', columns: [table.tenantId, table.staffUserId],
+    foreignColumns: [users.tenantId, users.id] }),
+  check('service_appointment_events_version', sql`version > 0`),
+  check('service_appointment_events_interval', sql`isfinite(starts_at) AND isfinite(blocked_until) AND blocked_until > starts_at`),
+  check('service_appointment_events_kind', sql`(kind = 'created' AND status = 'scheduled')
+    OR (kind = 'moved' AND status IN ('scheduled', 'confirmed'))
+    OR (kind IN ('confirmed', 'arrived', 'completed', 'cancelled') AND kind = status::text)`),
+  check('service_appointment_events_reason', sql`(kind = 'cancelled' AND reason IS NOT NULL
+    AND char_length(reason) BETWEEN 1 AND 500 AND reason = btrim(reason, U&'\\0009\\000A\\000B\\000C\\000D\\0020\\00A0\\1680\\2000\\2001\\2002\\2003\\2004\\2005\\2006\\2007\\2008\\2009\\200A\\2028\\2029\\202F\\205F\\3000\\FEFF'))
+    OR (kind <> 'cancelled' AND reason IS NULL)`),
+])
