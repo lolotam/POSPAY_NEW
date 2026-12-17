@@ -223,6 +223,20 @@ describe('password reset parameters', () => {
     expect(cookie?.some(part => part.startsWith('Domain='))).toBe(false)
   })
 
+  it.each(['?token=&token=JWT', '?token=', '?token=A&token=B'])(
+    'removes all token values in %s without setting a cookie',
+    async query => {
+      const middleware = await loadMiddleware()
+      const url = 'https://app.pospay.test/reset-password'
+      const response = await middleware(new NextRequest(url + query))
+
+      expect(response.status).toBe(302)
+      expect(response.headers.get('location')).toBe(url)
+      expect(response.headers.get('referrer-policy')).toBe('no-referrer')
+      expect(response.headers.get('set-cookie')).toBeNull()
+    },
+  )
+
   it('uses the public HTTPS host when the proxy forwards to an internal URL', async () => {
     const middleware = await loadMiddleware()
     const response = await middleware(new NextRequest('http://0.0.0.0:3000/reset-password?token=JWT', {
@@ -261,9 +275,21 @@ describe('password reset parameters', () => {
     expect(response.cookies.get('__Host-pospay_reset_token')?.value).toBe('JWT')
   })
 
+  it('keeps unrelated query parameters while removing an empty tenant reset token', async () => {
+    const middleware = await loadMiddleware()
+    const { edgeDb } = await import('@/lib/edge-db')
+    jest.mocked(edgeDb.getTenantBySlug).mockResolvedValueOnce({ id: 't1', slug: 'acme' })
+
+    const url = 'https://acme.pospay.test/forgot-password'
+    const response = await middleware(new NextRequest(url + '?token=&extra=1'))
+
+    expect(response.status).toBe(302)
+    expect(response.headers.get('location')).toBe(url + '?extra=1')
+    expect(response.headers.get('set-cookie')).toBeNull()
+  })
+
   it.each([
     ['/forgot-password', '/forgot-password'],
-    ['/forgot-password?token=&extra=1', '/forgot-password'],
     ['/dashboard?token=JWT&x=1', '/dashboard'],
   ])('rewrites %s without query parameters', async (path, expectedPath) => {
     const middleware = await loadMiddleware()

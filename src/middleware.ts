@@ -56,13 +56,15 @@ function resetTokenCookieRedirect(request: NextRequest, context: ResetContext): 
   const { pathname, searchParams } = request.nextUrl
   if (!isResetTokenPath(pathname)) return null
 
-  const token = searchParams.get('token')
-  if (!token) return null
+  const tokens = searchParams.getAll('token')
+  if (tokens.length === 0) return null
 
   const cleanUrl = publicUrl(request, context)
   cleanUrl.searchParams.delete('token')
   const response = NextResponse.redirect(cleanUrl, 302)
-  setResetTokenCookie(response, token, context)
+  if (tokens.length === 1 && tokens[0]) {
+    setResetTokenCookie(response, tokens[0], context)
+  }
   return response
 }
 
