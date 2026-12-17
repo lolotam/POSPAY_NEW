@@ -5,6 +5,8 @@ import { MovementHistory, type Movement } from './MovementHistory'
 import { Overtime } from './Overtime'
 import { Button } from '@ui-sdk/react/button'
 import { Input } from '@ui-sdk/react/input'
+import { Field, FieldLabel } from '@ui-sdk/react/field'
+import { LocaleDateInput } from '@/components/ui/LocaleDateInput'
 import { useLocale, useTranslations } from 'next-intl'
 import { useFormatting } from '@/hooks/useFormatting'
 import { branchLabel, button, primary, type Branch } from '../attendance/presentation'
@@ -100,10 +102,16 @@ export function MyLeave() {
         <Button key={o.id} disabled={disabled} aria-pressed={typeId === o.id} className={selected}
           onClick={() => { setView(undefined); setType(o.id) }}>{o.name} · {t(o.paid ? 'paid' : 'unpaid')}</Button>)}</div>
       <div className="grid gap-3 sm:grid-cols-2">
-        <label>{t('start')}<Input className={field} type="date" disabled={disabled} value={start}
-          onChange={e => { setView(undefined); setStart(e.target.value) }} /></label>
-        <label>{t('end')}<Input className={field} type="date" disabled={disabled} value={end}
-          onChange={e => { setView(undefined); setEnd(e.target.value) }} /></label>
+        <Field className="grid min-w-0 gap-1" disabled={disabled}>
+          <FieldLabel>{t('start')}</FieldLabel>
+          <LocaleDateInput className={field} disabled={disabled} value={start}
+            onChange={value => { setView(undefined); setStart(value) }} />
+        </Field>
+        <Field className="grid min-w-0 gap-1" disabled={disabled}>
+          <FieldLabel>{t('end')}</FieldLabel>
+          <LocaleDateInput className={field} disabled={disabled} value={end}
+            onChange={value => { setView(undefined); setEnd(value) }} />
+        </Field>
       </div>
       <label>{t('private')}<Input className={field} disabled={disabled} value={reason}
         onChange={e => { setView(undefined); setReason(e.target.value) }} /></label>

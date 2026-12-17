@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@ui-sdk/react/button'
 import { Input } from '@ui-sdk/react/input'
+import { Field, FieldLabel } from '@ui-sdk/react/field'
+import { LocaleDateInput } from '@/components/ui/LocaleDateInput'
 import { useLocale, useTranslations } from 'next-intl'
 import { useFormatting } from '@/hooks/useFormatting'
 import { branchLabel, button, primary, type Branch } from '../attendance/presentation'
@@ -61,43 +63,63 @@ export function Overtime({ personal = false }: { personal?: boolean }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<ReturnType<typeof errorKey>>()
   const active = useRef<AbortController | null>(null)
-  const load = useCallback(async (cursor = '') => {
+  const appliedRange = useRef<{ from: string; to: string } | null>(null)
+  const load = useCallback(async (cursor = '', mode: 'auto' | 'manual' | 'afterWrite' = 'auto') => {
     active.current?.abort()
+    const range = mode === 'afterWrite' ? appliedRange.current : filters
+    if (!range?.from || !range.to || range.from > range.to) {
+      setBusy(false)
+      if (mode === 'afterWrite') setQueue(undefined)
+      if (mode === 'manual') setError('invalid')
+      return
+    }
     const controller = new AbortController()
     active.current = controller
     const { signal } = controller
     setBusy(true)
     setError(undefined)
     setQueue(undefined)
-    const params = new URLSearchParams({ from: filters.from, to: filters.to })
+    const { from, to } = range
+    const params = new URLSearchParams({ from, to })
     if (filters.state) params.set('state', filters.state)
     if (filters.branchId) params.set('branchId', filters.branchId)
     if (cursor) params.set('cursor', cursor)
     try {
       const result = await read<Queue>((personal ? '/api/my/leave/overtime?' : '/api/leave/overtime?') + params, signal)
-      if (!signal.aborted) setQueue(result)
+      if (!signal.aborted) {
+        appliedRange.current = { from, to }
+        setQueue(result)
+      }
     } catch (e) { if (!signal.aborted) setError(errorKey(e)) }
     finally { if (!signal.aborted) setBusy(false) }
   }, [filters, personal])
   useEffect(() => { void load(); return () => active.current?.abort() }, [load])
-  const action = useLeaveWrite(() => load())
+  const action = useLeaveWrite(() => load('', 'afterWrite'))
+  function changeScope(key: 'branchId' | 'state', value: string) {
+    if (filters[key] === value) return
+    setQueue(undefined)
+    setError(undefined)
+    setFilters(current => ({ ...current, [key]: value }))
+  }
   const duration = (n: number | null) => n == null ? '—' : t('duration', {
     hours: String(Math.floor(n / 60)), minutes: String(n % 60),
   })
   return <section className="mx-auto grid w-full max-w-4xl gap-4 p-3">
     <div className={group}><h2 className="text-xl font-semibold">{t('overtime')}</h2>
-      <Button className={button} disabled={busy || action.disabled} onClick={() => load()}>{t('refresh')}</Button></div>
+      <Button className={button} disabled={busy || action.disabled} onClick={() => load('', 'manual')}>{t('refresh')}</Button></div>
     <div className="grid gap-3 sm:grid-cols-2">
-      {(['from','to'] as const).map(k => <label key={k}>{t(k === 'from' ? 'start' : 'end')}
-        <Input className={field} type="date" disabled={action.disabled} value={filters[k]}
-          onChange={e => setFilters({ ...filters, [k]: e.target.value })} /></label>)}
+      {(['from','to'] as const).map(k => <Field className="grid min-w-0 gap-1" disabled={action.disabled} key={k}>
+        <FieldLabel>{t(k === 'from' ? 'start' : 'end')}</FieldLabel>
+        <LocaleDateInput className={field} disabled={action.disabled} value={filters[k]}
+          onChange={value => { setError(undefined); setFilters(current => ({ ...current, [k]: value })) }} />
+      </Field>)}
     </div>
     {!personal && <div className={group}>{(['', ...states] as const).filter(s => s !== 'without_shift').map(s =>
       <Button key={s} className={selected} aria-pressed={filters.state === s} disabled={action.disabled}
-        onClick={() => setFilters({ ...filters, state: s })}>{t(s || 'all')}</Button>)}</div>}
+        onClick={() => changeScope('state', s)}>{t(s || 'all')}</Button>)}</div>}
     {queue?.branches && <div className={group}>{queue.branches.map(b =>
       <Button key={b.id} className={selected} aria-pressed={filters.branchId === b.id} disabled={action.disabled}
-        onClick={() => setFilters({ ...filters, branchId: filters.branchId === b.id ? '' : b.id })}>{branchLabel(b, locale)}</Button>)}</div>}
+        onClick={() => changeScope('branchId', filters.branchId === b.id ? '' : b.id)}>{branchLabel(b, locale)}</Button>)}</div>}
     {action.status}
     {busy && <p>{t('loading')}</p>}
     {error && <p role="alert">{t(error)}</p>}
