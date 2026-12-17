@@ -101,7 +101,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
-    # Four shards at 30 minutes: shard 2 of 3 hit the 20-minute limit (runs 50093113836, 50089823113).
+    # Four shards at 30 minutes: shards of 3 hit the 20-minute limit (runs 50093113836 shard 2, 50089823113 shard 1).
     timeout-minutes: 30
     strategy:
       fail-fast: false
