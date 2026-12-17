@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react'
 import { useLocale, useTranslations } from 'next-intl'
 import { Button } from '@ui-sdk/react/button'
 import { Input } from '@ui-sdk/react/input'
+import { Field, FieldLabel } from '@ui-sdk/react/field'
+import { LocaleDateInput } from '@/components/ui/LocaleDateInput'
 import { useFormatting } from '@/hooks/useFormatting'
 import type { readPeriodFacts } from '@/lib/leave/period-facts'
 import { branchLabel, button, primary, type Branch } from '../attendance/presentation'
@@ -83,9 +85,10 @@ export function PeriodFacts({ employees, branches }: Options) {
       <Button className={primary} onClick={() => change({})}>{t('refresh')}</Button>
     </div>
     <div className="grid gap-3 sm:grid-cols-2">
-      {(['from', 'to'] as const).map(k => <label key={k}>{t(k === 'from' ? 'start' : 'end')}
-        <Input className={field} type="date" dir="ltr" value={filters[k]} onChange={e => change({ [k]: e.target.value })} />
-      </label>)}
+      {(['from', 'to'] as const).map(k => <Field className="grid min-w-0 gap-1" key={k}>
+        <FieldLabel>{t(k === 'from' ? 'start' : 'end')}</FieldLabel>
+        <LocaleDateInput className={field} dir="ltr" value={filters[k]} onChange={value => change({ [k]: value })} />
+      </Field>)}
     </div>
     <label>{t('periodSearch')}<Input className={field} value={search} onChange={e => setSearch(e.target.value)} /></label>
     <div className={group + ' max-h-48 overflow-y-auto'}>

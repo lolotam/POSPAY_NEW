@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@ui-sdk/react/button'
 import { Input } from '@ui-sdk/react/input'
+import { Field, FieldLabel } from '@ui-sdk/react/field'
+import { LocaleDateInput } from '@/components/ui/LocaleDateInput'
 import { useLocale, useTranslations } from 'next-intl'
 import { useFormatting } from '@/hooks/useFormatting'
 import { branchLabel, button, primary, type Branch } from '../attendance/presentation'
@@ -71,8 +73,11 @@ export function LeaveDecisions() {
     </div>
     <section className={card}>
       <div className="grid gap-3 sm:grid-cols-2">{(['from', 'to'] as const).map(key =>
-        <label key={key}>{t(key === 'from' ? 'start' : 'end')}<Input type="date" className={field} disabled={disabled}
-          value={filters[key]} onChange={e => setFilters({ ...filters, [key]: e.target.value })} /></label>)}</div>
+        <Field className="grid min-w-0 gap-1" key={key}>
+          <FieldLabel>{t(key === 'from' ? 'start' : 'end')}</FieldLabel>
+          <LocaleDateInput className={field} disabled={disabled} value={filters[key]}
+            onChange={value => setFilters({ ...filters, [key]: value })} />
+        </Field>)}</div>
       <div className={group}>{t('status')}{states.map(state =>
         <Button className={selected} key={state} aria-pressed={filters.state === state} disabled={disabled}
           onClick={() => setFilters({ ...filters, state })}>{t(state)}</Button>)}</div>

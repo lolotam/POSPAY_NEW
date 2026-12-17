@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { createAgent } from '@ui-sdk/react/agent'
 import { assertTouchTargets, mount, reply, branch } from '../../attendance/test-support'
 import { MyLeave } from '../MyLeave'
@@ -26,6 +26,10 @@ test('personal options, all dates, private intent and same-key recovery after re
   })
   mount(<MyLeave />)
   await screen.findByRole('button', { name: /Annual/ })
+  for (const [name, date] of [['Start date', '01/01/2026'], ['End date', '01/02/2026']]) {
+    const [first] = within(screen.getByRole('group', { name })).getAllByRole('spinbutton')
+    fireEvent.paste(first, { clipboardData: { getData: () => date } })
+  }
   fireEvent.change(screen.getByLabelText('Private reason'), { target: { value: 'private' } })
   expect(createAgent().snapshot().map(c => c.label)).toContain('Preview')
   await click('Preview')
@@ -36,12 +40,14 @@ test('personal options, all dates, private intent and same-key recovery after re
   await click('Retry same request')
   await waitFor(() => expect(writes).toHaveLength(2))
   expect(writes[1]).toEqual(writes[0])
-  expect(writes[0].body).toContain('private')
+  expect(JSON.parse(String(writes[0].body))).toMatchObject({
+    startDate: '2026-01-01', endDate: '2026-01-02', reason: 'private',
+  })
   expect(new Headers(writes[0].headers).get('Idempotency-Key')).toBeTruthy()
   await click('Withdraw')
   await screen.findByText('Withdrawn')
   expect(writes).toHaveLength(3)
-  for (const el of document.querySelectorAll('button,input,textarea,select')) expect(el).toHaveClass('min-h-[44px]', 'min-w-[44px]')
+  assertTouchTargets()
 })
 test.each([null, 0, 1])('cannot submit against %s days', async available => {
   global.fetch = jest.fn(async url => String(url).endsWith('/preview') ? reply({ dates, slices: [{ year: 2026, available, days: 2, projected: available === null ? null : available - 2 }] }) : reply({ ...list, balances: [] }))

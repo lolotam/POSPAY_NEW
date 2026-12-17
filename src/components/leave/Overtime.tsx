@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@ui-sdk/react/button'
 import { Input } from '@ui-sdk/react/input'
+import { Field, FieldLabel } from '@ui-sdk/react/field'
+import { LocaleDateInput } from '@/components/ui/LocaleDateInput'
 import { useLocale, useTranslations } from 'next-intl'
 import { useFormatting } from '@/hooks/useFormatting'
 import { branchLabel, button, primary, type Branch } from '../attendance/presentation'
@@ -88,9 +90,11 @@ export function Overtime({ personal = false }: { personal?: boolean }) {
     <div className={group}><h2 className="text-xl font-semibold">{t('overtime')}</h2>
       <Button className={button} disabled={busy || action.disabled} onClick={() => load()}>{t('refresh')}</Button></div>
     <div className="grid gap-3 sm:grid-cols-2">
-      {(['from','to'] as const).map(k => <label key={k}>{t(k === 'from' ? 'start' : 'end')}
-        <Input className={field} type="date" disabled={action.disabled} value={filters[k]}
-          onChange={e => setFilters({ ...filters, [k]: e.target.value })} /></label>)}
+      {(['from','to'] as const).map(k => <Field className="grid min-w-0 gap-1" key={k}>
+        <FieldLabel>{t(k === 'from' ? 'start' : 'end')}</FieldLabel>
+        <LocaleDateInput className={field} disabled={action.disabled} value={filters[k]}
+          onChange={value => setFilters({ ...filters, [k]: value })} />
+      </Field>)}
     </div>
     {!personal && <div className={group}>{(['', ...states] as const).filter(s => s !== 'without_shift').map(s =>
       <Button key={s} className={selected} aria-pressed={filters.state === s} disabled={action.disabled}

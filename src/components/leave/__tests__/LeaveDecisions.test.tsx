@@ -37,5 +37,5 @@ test('cancellation warns about original year and requires a reason', async () =>
   mount(<LeaveDecisions />)
   expect(await screen.findByText(/original year/)).toBeTruthy()
   expect(screen.getByRole('button', { name: 'Cancel leave' })).toBeDisabled()
-  for (const el of document.querySelectorAll('button,input')) expect(el).toHaveClass('min-h-[44px]', 'min-w-[44px]')
+  assertTouchTargets()
 })

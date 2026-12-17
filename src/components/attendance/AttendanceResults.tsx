@@ -3,7 +3,8 @@
 import { useEffect, useState } from 'react'
 import { useLocale, useTranslations } from 'next-intl'
 import { Button } from '@ui-sdk/react/button'
-import { Input } from '@ui-sdk/react/input'
+import { Field, FieldLabel } from '@ui-sdk/react/field'
+import { LocaleDateInput } from '@/components/ui/LocaleDateInput'
 import { useFormatting } from '@/hooks/useFormatting'
 import { attendanceLimits, isAttendanceLimit } from '@/lib/attendance/limits'
 import type { Assignment, projectResults } from '@/lib/attendance/results'
@@ -129,11 +130,11 @@ export function AttendanceResults({ manager }: { manager: boolean }) {
   return <section className="mx-auto grid w-full min-w-0 max-w-5xl gap-4 p-3">
     <h1 className="text-2xl font-semibold">{t(manager ? 'manage' : 'mine')}</h1>
     <div className="grid min-w-0 items-end gap-2 sm:grid-cols-3">
-      {(['from', 'to'] as const).map(key => <label className="grid min-w-0 gap-1" key={key}>
-        {common(dateFilters[key])}
-        <Input type="date" dir="ltr" className={button + ' w-full'} aria-label={common(dateFilters[key])}
-          value={filters[key]} onValueChange={value => change({ [key]: value })} />
-      </label>)}
+      {(['from', 'to'] as const).map(key => <Field className="grid min-w-0 gap-1" key={key}>
+        <FieldLabel>{common(dateFilters[key])}</FieldLabel>
+        <LocaleDateInput dir="ltr" className={button + ' w-full'} aria-label={common(dateFilters[key])}
+          value={filters[key]} onChange={value => change({ [key]: value })} />
+      </Field>)}
       <Button className={primary} onClick={() => change({})}>{t('refresh')}</Button>
     </div>
     {error && <p role="alert">{isAttendanceLimit(error) ? common(limitKeys[error], { limit: attendanceLimits[error] })
