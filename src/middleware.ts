@@ -29,10 +29,12 @@ const AUTH_ROUTES = ['/login', '/register', '/reset-password', '/forgot-password
  *
  * The link of a reminder of the staff file carries the destination of the file
  * and the identity of the company (station 4.13, P2-9). Every other parameter
- * is dropped: the redirect answers a link of a person, and it never carries a
- * token or a secret of the account to another host.
+ * is dropped unless explicitly allowed for the target path.
  */
 const ALLOWED_DOMAIN_REDIRECT_PARAMS = ['destination', 'company'] as const
+
+// Staff reset links need the token on the tenant's forgot-password page.
+const ALLOWED_RESET_REDIRECT_PARAMS = ['token'] as const
 
 /**
  * The parameters of the request that travel with the redirect to the
@@ -291,10 +293,15 @@ async function routeRequest(request: NextRequest) {
             // company kept the path and dropped every parameter, so the page
             // of the login opened the dashboard instead of the file of the
             // staff. The parameters that travel with the redirect are the ones
-            // on the allow-list, and only them: the redirect never carries a
-            // token or a secret of the account to another host.
+            // on the general allow-list or the target path's allow-list.
             const target = pathname.replace(`/c/${slug}`, '') || '/'
             const kept = allowedRedirectParams(searchParams)
+            if (target === '/forgot-password') {
+              for (const name of ALLOWED_RESET_REDIRECT_PARAMS) {
+                const value = searchParams.get(name)
+                if (value) kept.set(name, value)
+              }
+            }
             const query = kept.toString()
             return NextResponse.redirect(
               `${protocol}://${slug}.${BASE_DOMAIN}${target}${query ? `?${query}` : ''}`,
@@ -364,7 +371,9 @@ async function routeRequest(request: NextRequest) {
 
         // Rewrite to internal /c/[slug] path
         const newPath = `/c/${tenant.slug}${targetPath}`
-        const response = NextResponse.rewrite(new URL(newPath, request.url))
+        const rewriteUrl = request.nextUrl.clone()
+        rewriteUrl.pathname = newPath
+        const response = NextResponse.rewrite(rewriteUrl)
 
         // Only set non-sensitive headers on response (tenant-id is internal, not exposed)
         response.headers.set('x-pathname', newPath)
