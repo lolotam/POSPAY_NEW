@@ -270,3 +270,23 @@ it('posts and reverses each item split fee against its original delivery revenue
     }
   }
 }, 120000)
+
+it('saves the delivery revenue setting and creates a delivery split as app_user', async () => {
+  // The split-scenario hooks set DATABASE_APP_ROLE for the real tenant transactions.
+  const { f, t7, rows, confirm } = await freshSplitScenario(false, '0.750')
+  const [account] = await rows(`insert into chart_of_accounts
+    (tenant_id, account_number, name, root_type, account_type)
+    values ($1, '4160', 'Delivery Revenue', 'income', 'income_account') returning id`, [f.a.tenantId])
+
+  await read(await putSettings(request('accounting/settings', 'PUT', { deliveryRevenueAccountId: account.id })))
+  expect(await read(await getSettings(request('accounting/settings')))).toMatchObject({
+    deliveryRevenueAccountId: account.id,
+  })
+
+  await confirm(undefined, 2)
+  expect(await rows(`select part_no, delivery_fee, total from restaurant_bill_parts
+    where tenant_id = $1 and order_id = $2 order by part_no`, [f.a.tenantId, t7.order.id])).toEqual([
+    { part_no: 1, delivery_fee: '0.375', total: '3.000' },
+    { part_no: 2, delivery_fee: '0.375', total: '3.000' },
+  ])
+}, 120000)
