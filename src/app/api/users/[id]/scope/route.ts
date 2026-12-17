@@ -4,6 +4,7 @@ import { authWithCompany, type CompanySession } from '@/lib/auth'
 import { canModifyUser, arePermissionOverridesUnavailable, hasPermission, requirePermission } from '@/lib/auth/roles'
 import { withTenantTransaction, type TenantDb } from '@/lib/db'
 import { activities, branches, userScopes, users } from '@/lib/db/schema'
+import { lockBookingUsers } from '@/lib/appointments/booking/transaction'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { loadBranchScope, requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { logActivityTx } from '@/lib/utils/activity-log'
@@ -309,6 +310,13 @@ export async function PUT(
           'SCOPE_EDIT_REQUIRES_COMPANY'
         )
       }
+
+      // SALON-410-SCOPE-RACE: Booking takes advisory locks before user rows.
+      // This write takes only user locks in the same ascending order, so no cycle can form.
+      if (!await lockBookingUsers(db, tenantId, [actor.id, userId])) {
+        return failure(404, 'User not found', 'USER_NOT_FOUND')
+      }
+
       const actorScope = await loadBranchScope(db, tenantId, actor.id)
       if (actorScope.mode !== 'company') {
         return failure(

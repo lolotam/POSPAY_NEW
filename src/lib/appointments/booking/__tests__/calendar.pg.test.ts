@@ -313,8 +313,8 @@ run('booking against real competing calendar writers', () => {
     } finally { commit(); await first }
   }), 15000)
 
-  // SALON-410-SCOPE-RACE: booking vs concurrent /api/users branch-scope change; needs FOR NO KEY UPDATE on actor+target user rows (ascending id) in the users/scope route — owned by the platform lane.
-  test.skip('H3/H9 scope waits for booking, rollback=false', () => pair(async (a, b, observer, blocked) => {
+  // SALON-410-SCOPE-RACE
+  it('H3/H9 scope waits for booking, rollback=false', () => pair(async (a, b, observer, blocked) => {
     const left = await begin(a)
     const { id } = await (await create(left, operator(), COMPANY_SCOPE, randomUUID(), await draft(left))).json()
     const waiting = route(b, 'scope')
