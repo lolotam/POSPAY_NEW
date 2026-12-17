@@ -413,6 +413,7 @@ describe('the register answers a refusal it does not know in the words of the sc
     refusal = unknownRefusal
     loseFirstResponse = false
     localStorage.clear()
+    sessionStorage.clear()
     fetchMock.mockReset()
     global.fetch = fetchMock as unknown as typeof fetch
     fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {

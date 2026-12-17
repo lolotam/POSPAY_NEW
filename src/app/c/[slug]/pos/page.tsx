@@ -1,5 +1,6 @@
 'use client'
 
+import { isKnet } from '@/lib/accounting/knet-method'
 import { CancellationReasonModal } from '@/components/modals/CancellationReasonModal'
 import { InstructionEditor } from '@/components/restaurant/InstructionEditor'
 import { RunningBillsModal } from '@/components/pos/RunningBillsModal'
@@ -335,8 +336,9 @@ async function readPosTaxContext(isCompanyScope: boolean) {
 
 function hasCardPayment(attempt: CheckoutAttempt | null) {
   const body = attempt?.body as { paymentMethod?: string; payments?: { method?: string }[] } | null | undefined
+  const terminalCard = (method?: string) => method === 'card' || isKnet(method)
   return attempt?.kind === 'sale' &&
-    (body?.paymentMethod === 'card' || body?.payments?.some(payment => payment.method === 'card'))
+    (terminalCard(body?.paymentMethod) || !!body?.payments?.some(payment => terminalCard(payment.method)))
 }
 
 function keepCardStockRefusal(attempt: CheckoutAttempt, response: unknown) {
@@ -1200,7 +1202,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
         const descriptor = resolveErrorDescriptor(result.json)
         const mapped = descriptor ? errorDisplay.describe(descriptor) : null
         const checkoutError = localizedCheckoutError(error?.error)
-        toast.error((error?.code === 'INSUFFICIENT_STOCK' ? checkoutError : null) ||
+        toast.error((error?.code === 'INSUFFICIENT_STOCK' && checkoutError !== error?.error ? checkoutError : null) ||
           mapped || checkoutError || t('posPage.earlierAttemptRejected'))
       }
     } finally {
@@ -3480,7 +3482,9 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
           const performersError = performersErrorMessage(result.json)
           const descriptor = resolveErrorDescriptor(result.json)
           const mapped = descriptor ? errorDisplay.describe(descriptor) : null
-          const stockError = refusalCode === 'INSUFFICIENT_STOCK' ? localizedCheckoutError(error?.error) : null
+          const localizedStock = refusalCode === 'INSUFFICIENT_STOCK' ? localizedCheckoutError(error?.error) : null
+          // Only a localized stock line wins over the catalogued message; raw server English never does.
+          const stockError = localizedStock && localizedStock !== error?.error ? localizedStock : null
           toast.error(
             performersError
               ? performersError
