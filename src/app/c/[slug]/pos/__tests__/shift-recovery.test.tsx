@@ -507,7 +507,7 @@ describe('the register answers a refusal it does not know in the words of the sc
     await user.click(within(payment).getByRole('button', { name: 'Complete Sale' }))
 
     const resend = await screen.findByRole('button', { name: 'Resend' })
-    const discard = screen.getByRole('button', { name: 'Discard', exact: true })
+    const discard = screen.getByRole('button', { name: /^Discard$/ })
     expect(discard).toBeEnabled()
     expect(salePosts()).toHaveLength(1)
     const first = salePosts()[0][1]
