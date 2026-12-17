@@ -4,6 +4,8 @@ import type { NextRequest } from 'next/server'
 import { edgeDb } from '@/lib/edge-db'
 import { getClientIp } from '@/lib/http/client-ip'
 import { candidateHost as resolveHost, tenantSubdomain } from '@/lib/http/tenant-host'
+import { isResetTokenPath, NO_ANALYTICS_REQUEST_HEADER } from '@/lib/navigation/reset-token-paths'
+import { isReservedSlug } from '@/lib/utils/reserved-slugs'
 import {
   DEFAULT_BASE_DOMAIN,
   THEME_REQUEST_HEADER,
@@ -29,10 +31,21 @@ const AUTH_ROUTES = ['/login', '/register', '/reset-password', '/forgot-password
  *
  * The link of a reminder of the staff file carries the destination of the file
  * and the identity of the company (station 4.13, P2-9). Every other parameter
- * is dropped: the redirect answers a link of a person, and it never carries a
- * token or a secret of the account to another host.
+ * is dropped unless explicitly allowed for the target path.
  */
 const ALLOWED_DOMAIN_REDIRECT_PARAMS = ['destination', 'company'] as const
+
+const ALLOWED_RESET_PARAMS = ['token'] as const
+
+// Staff reset links need the token on the tenant's forgot-password page.
+function copyResetParams(target: string, source: URLSearchParams, destination: URLSearchParams): void {
+  if (target !== '/forgot-password') return
+
+  for (const name of ALLOWED_RESET_PARAMS) {
+    const value = source.get(name)
+    if (value) destination.set(name, value)
+  }
+}
 
 /**
  * The parameters of the request that travel with the redirect to the
@@ -117,18 +130,22 @@ function effectiveHost(request: NextRequest): string {
 }
 
 /**
- * Forwards the product-scope decision for the path the browser asked for to
- * the server components as a request header, so the root layout can render `data-theme` on the server.
+ * Forwards the product scope and reset-page analytics decision for the path
+ * the browser asked for to the root layout as request headers.
  *
  * The override headers are built with the public `NextResponse.next({ request })`
  * API and copied onto the real response, so every branch of the router gets
- * the header without being touched. Redirects carry no page, so they are left
- * alone.
+ * the headers without being touched. Redirects only need the referrer policy.
  */
 function forwardPathname(request: NextRequest, response: NextResponse): NextResponse {
-  if (response.headers.has('location')) return response
-  const forwarded = new Headers(request.headers)
   const path = request.nextUrl.pathname
+  const isReset = isResetTokenPath(path)
+  if (isReset) response.headers.set('Referrer-Policy', 'no-referrer')
+  if (response.headers.has('location')) return response
+
+  const forwarded = new Headers(request.headers)
+  forwarded.delete(NO_ANALYTICS_REQUEST_HEADER)
+  if (isReset) forwarded.set(NO_ANALYTICS_REQUEST_HEADER, '1')
   // A tenant rewrite can share a public URL with a landing page.
   forwarded.delete(LANDING_LOCALE_HEADER)
   if (!response.headers.has('x-middleware-rewrite') && isLandingPath(path)) {
@@ -291,10 +308,11 @@ async function routeRequest(request: NextRequest) {
             // company kept the path and dropped every parameter, so the page
             // of the login opened the dashboard instead of the file of the
             // staff. The parameters that travel with the redirect are the ones
-            // on the allow-list, and only them: the redirect never carries a
-            // token or a secret of the account to another host.
+            // on the general allow-list or the target path's allow-list.
             const target = pathname.replace(`/c/${slug}`, '') || '/'
             const kept = allowedRedirectParams(searchParams)
+            // A reserved name is an infrastructure host, never a company: no token goes there.
+            if (!isReservedSlug(slug)) copyResetParams(target, searchParams, kept)
             const query = kept.toString()
             return NextResponse.redirect(
               `${protocol}://${slug}.${BASE_DOMAIN}${target}${query ? `?${query}` : ''}`,
@@ -364,7 +382,9 @@ async function routeRequest(request: NextRequest) {
 
         // Rewrite to internal /c/[slug] path
         const newPath = `/c/${tenant.slug}${targetPath}`
-        const response = NextResponse.rewrite(new URL(newPath, request.url))
+        const rewriteUrl = new URL(newPath, request.url)
+        copyResetParams(targetPath, request.nextUrl.searchParams, rewriteUrl.searchParams)
+        const response = NextResponse.rewrite(rewriteUrl)
 
         // Only set non-sensitive headers on response (tenant-id is internal, not exposed)
         response.headers.set('x-pathname', newPath)
