@@ -99,7 +99,7 @@ function ResetPasswordForm({ hasResetToken }: { hasResetToken: boolean }) {
 
       if (!res.ok) {
         const descriptor = resolveErrorDescriptor(data)
-        if (res.status === 400 && descriptor && ['RESET_LINK_INVALID', 'USER_NOT_FOUND', 'LINKED_ACCOUNT_RESET'].includes(descriptor.code)) {
+        if (res.status === 400 && descriptor && ['RESET_LINK_INVALID', 'ACCOUNT_NOT_FOUND'].includes(descriptor.code)) {
           setInvalidLink(true)
           return
         }

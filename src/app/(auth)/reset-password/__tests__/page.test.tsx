@@ -24,12 +24,12 @@ describe('ResetPasswordPage', () => {
     expect(screen.getByRole('link', { name: 'Request New Reset Link' })).toHaveAttribute('href', '/forgot-password')
   })
 
-  it('renders the form for the local cookie, posts only the password, and shows the invalid-link state on rejection', async () => {
+  it.each(['RESET_LINK_INVALID', 'ACCOUNT_NOT_FOUND'])('renders the form for the local cookie, posts only the password, and shows the invalid-link state on %s', async (code) => {
     mockGetCookie.mockImplementation((name: string) => name === 'pospay_reset_token' ? { value: 'cookie-token' } : undefined)
     global.fetch = jest.fn().mockResolvedValue({
       ok: false,
       status: 400,
-      json: async () => ({ issue: { code: 'RESET_LINK_INVALID' } }),
+      json: async () => ({ issue: { code } }),
     })
     const user = userEvent.setup({ delay: null })
     renderWithIntl(await ResetPasswordPage(), { locale: 'en' })
