@@ -5,7 +5,7 @@ import { createMigratedPglite, applyPendingMigrations, applyJournaledMigration }
 import { expectedExclusionInventory, readExclusionInventory } from '../test-support/service-appointment-exclusions'
 import { reserveFixture, seedBookingCompany } from '@/lib/appointments/booking/test-support/fixtures'
 
-const predecessor = '0176_salon_leave_overtime'
+const predecessor = '0177_sales_delivery_fee_charged'
 const tag = '0178_service_appointments'
 const migration = () => readFileSync(`drizzle/${tag}.sql`, 'utf8').split('--> statement-breakpoint').map(s => s.trim())
 const extension = "SELECT extname FROM pg_extension WHERE extname = 'btree_gist'"

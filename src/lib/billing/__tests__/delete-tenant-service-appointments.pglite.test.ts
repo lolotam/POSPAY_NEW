@@ -36,7 +36,7 @@ it('deletes only target booking rows in the billing transaction and rolls back o
 }, 60_000)
 
 it('handles permanent billing cleanup at the predecessor', async () => {
-  const pg = await createMigratedPglite({ until: '0176_salon_leave_overtime' })
+  const pg = await createMigratedPglite({ until: '0177_sales_delivery_fee_charged' })
   try {
     const { tenantId } = await seedBookingCompany(pg.query.bind(pg))
     await billingDb(pg).transaction(tx => deleteServiceAppointments(tx, tenantId))

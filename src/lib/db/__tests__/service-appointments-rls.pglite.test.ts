@@ -2,7 +2,7 @@
 import { createMigratedPglite, applyPendingMigrations } from '../test-support/replay-migrations'
 import { reserveFixture, seedBookingCompany, seedBookingEvidence } from '@/lib/appointments/booking/test-support/fixtures'
 
-const predecessor = '0176_salon_leave_overtime'
+const predecessor = '0177_sales_delivery_fee_charged'
 const tables = ['service_appointments', 'service_appointment_lines', 'service_appointment_events', 'service_booking_buffers']
 
 it('preserves existing ACLs and forces tenant RLS with least-privilege column grants', async () => {

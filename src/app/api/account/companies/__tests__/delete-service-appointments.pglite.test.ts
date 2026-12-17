@@ -34,7 +34,7 @@ it('cleans up a single company with the account delete transaction client and su
 }, 60_000)
 
 it('handles an account delete against the predecessor schema', async () => {
-  const pg = await createMigratedPglite({ until: '0176_salon_leave_overtime' })
+  const pg = await createMigratedPglite({ until: '0177_sales_delivery_fee_charged' })
   try {
     const target = await seedBookingCompany(pg.query.bind(pg))
     await pg.transaction(tx => deleteServiceAppointments({ query: tx.query.bind(tx) } as unknown as PoolClient, target.tenantId))
