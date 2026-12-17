@@ -22,6 +22,10 @@ import { NextRequest } from 'next/server'
 
 const ORIGINAL_ENV = process.env
 
+afterAll(() => {
+  process.env = ORIGINAL_ENV
+})
+
 async function loadMiddleware(): Promise<
   (request: NextRequest) => Promise<Response>
 > {
@@ -39,10 +43,6 @@ async function loadMiddleware(): Promise<
 }
 
 describe('the redirect from the domain of the account to the workspace of a company', () => {
-  afterAll(() => {
-    process.env = ORIGINAL_ENV
-  })
-
   it('keeps the destination of the link of the reminder', async () => {
     const middleware = await loadMiddleware()
     const request = new NextRequest(
@@ -60,14 +60,77 @@ describe('the redirect from the domain of the account to the workspace of a comp
   it('drops every parameter that is not on the allow-list', async () => {
     const middleware = await loadMiddleware()
     const request = new NextRequest(
-      'https://app.pospay.test/c/salon-a/login?destination=staff-documents&token=secret&password=hunter2',
+      'https://app.pospay.test/c/salon-a/login?destination=staff-documents&extra=discard',
     )
 
     const response = await middleware(request)
 
-    const location = response.headers.get('location') ?? ''
-    expect(location).toContain('destination=staff-documents')
-    expect(location).not.toContain('token=')
-    expect(location).not.toContain('password=')
+    expect(response.status).toBe(307)
+    expect(response.headers.get('location')).toBe(
+      'https://salon-a.pospay.test/login?destination=staff-documents',
+    )
+  })
+})
+
+describe('sensitive login parameters', () => {
+  it.each(['/login', '/c/acme/login'])('strips sensitive parameters from %s', async pathname => {
+    const middleware = await loadMiddleware()
+    const request = new NextRequest(
+      'https://app.pospay.test' + pathname + '?password=x&email=a%40example.com&token=x&destination=staff-documents&extra=keep',
+    )
+
+    const response = await middleware(request)
+
+    expect(response.status).toBe(302)
+    expect(response.headers.get('location')).toBe(
+      'https://app.pospay.test' + pathname + '?destination=staff-documents&extra=keep',
+    )
+  })
+
+  it.each([
+    ['https://app.pospay.test/c/acme/login/?email=a', 'https://app.pospay.test/c/acme/login/'],
+    ['http://localhost:3000/c/acme/login?password=x', 'http://localhost:3000/c/acme/login'],
+    ['https://app.pospay.test/register?token=x', 'https://app.pospay.test/register'],
+  ])('strips sensitive parameters from %s', async (url, expectedLocation) => {
+    const middleware = await loadMiddleware()
+    const response = await middleware(new NextRequest(url))
+
+    expect(response.status).toBe(302)
+    expect(response.headers.get('location')).toBe(expectedLocation)
+  })
+})
+
+describe('password reset parameters', () => {
+  it.each([
+    'http://localhost:3000/c/acme/forgot-password?token=reset-jwt',
+    'https://app.pospay.test/reset-password?token=abc',
+  ])('passes through %s with the reset token', async url => {
+    const middleware = await loadMiddleware()
+    const response = await middleware(new NextRequest(url))
+
+    expect(response.status).toBe(200)
+    expect(response.headers.get('x-middleware-next')).toBe('1')
+    expect(response.headers.get('location')).toBeNull()
+  })
+
+  it('keeps the exact token key while stripping sensitive keys', async () => {
+    const middleware = await loadMiddleware()
+    const resetUrl = 'http://localhost:3000/c/acme/forgot-password?token=reset-jwt'
+    const request = new NextRequest(resetUrl + '&password=x&access_token=x&apikey=x')
+
+    const response = await middleware(request)
+
+    expect(response.status).toBe(302)
+    expect(response.headers.get('location')).toBe(resetUrl)
+  })
+
+  it('strips a token key in another case', async () => {
+    const middleware = await loadMiddleware()
+    const response = await middleware(
+      new NextRequest('http://localhost:3000/c/acme/forgot-password?ToKeN=reset-jwt'),
+    )
+
+    expect(response.status).toBe(302)
+    expect(response.headers.get('location')).toBe('http://localhost:3000/c/acme/forgot-password')
   })
 })
