@@ -5,6 +5,9 @@ import { Input } from '@ui-sdk/react/input'
 import { Dialog, DialogBackdrop, DialogContent, DialogTitle, DialogClose } from '@ui-sdk/react/dialog'
 import { useLocale, useTranslations } from 'next-intl'
 import { useRealtimeData } from '@/hooks/useRealtimeData'
+import { useErrorDisplay, type ErrorDescriptor } from '@/lib/errors/adapter'
+import { isErrorCode } from '@/lib/errors/catalogue'
+import { resolveErrorDescriptor } from '@/lib/errors/resolve'
 import { compareMoney, compareMoneyExact, parseMoneyInput, subMoney, sumMoney } from '@/lib/money'
 import { PendingAttemptDialog } from './PendingAttemptDialog'
 import { OrderReceipt } from '../restaurant/OrderReceipt'
@@ -21,11 +24,12 @@ type Pending={canResolve:boolean;canFinish:boolean;attemptKey:string;state:strin
     total:string;additionalTipAmount:string;loyaltyPointsRedeemed:number}}
 type Bill={id:string;orderNo:string;table?:{name:string};discountReason?:string;tenantId:string;splitActor:string;status:string;updatedAt:string;orderType:string;tableId:string;customerId?:string;items:Source[];total:string;
   split?:{canRedistribute?:boolean;currency:string;pending?:Pending;parts:Part[];allocationDigest:string;factor?:string;rate:string;protected:boolean}}
-const control='min-h-11 min-w-11 rounded-lg border px-3 aria-pressed:bg-pp-info-soft disabled:opacity-50'
+const control='min-h-11 min-w-11 max-xl:min-h-[44px] max-xl:min-w-[44px] rounded-lg border px-3 aria-pressed:bg-pp-info-soft disabled:opacity-50'
 const primary=control+' bg-pp-primary text-white'
 
 export function BillSplitPanel({orderId,currency,orders=false,invoiceId}:{orderId:string;currency:string;orders?:boolean;invoiceId?:string}){
   const t=useTranslations('pos.billSplit')
+  const {describe}=useErrorDisplay()
   const locale=useLocale()
   const [open,show]=useState(false)
   const [bill,setBill]=useState<Bill>()
@@ -37,7 +41,7 @@ export function BillSplitPanel({orderId,currency,orders=false,invoiceId}:{orderI
   const [selected,select]=useState<string>()
   const [busy,setBusy]=useState(false)
   const [failed,fail]=useState(false)
-  const [errorKey,setErrorKey]=useState<'failed'|'offline'|'limit'|'stale'|'loyaltyError'|'review'>('failed')
+  const [error,setError]=useState<ErrorDescriptor|'failed'|'offline'|'limit'|'stale'|'loyaltyError'|'review'>('failed')
   const [fresh,setFresh]=useState<string>()
   const epoch=useRef(0)
   const [retry,setRetry]=useState<CheckoutAttempt|null>(null)
@@ -47,11 +51,11 @@ export function BillSplitPanel({orderId,currency,orders=false,invoiceId}:{orderI
   const saving=useRef(false)
   const url='/api/restaurant-orders/'+orderId
   const refresh=useCallback(async()=>{
-    if(!navigator.onLine){setErrorKey('offline');fail(true);return}
+    if(!navigator.onLine){setError('offline');fail(true);return}
     const current=++epoch.current
     try{
       const res=await fetch(url,{cache:'no-store'})
-      if(!res.ok){setErrorKey('failed');throw Error()}
+      if(!res.ok)throw Error()
       const row:Bill=await res.json()
       if(current!==epoch.current)return
       if(row.id!==orderId||row.orderType!=='dine_in'||!row.tableId)throw Error()
@@ -67,14 +71,14 @@ export function BillSplitPanel({orderId,currency,orders=false,invoiceId}:{orderI
         select(target?.id)
       }
       fail(false)
-    }catch{if(current===epoch.current){fail(true);setBill(undefined)}}
+    }catch{if(current===epoch.current){setError('failed');fail(true);setBill(undefined)}}
   },[url,orderId,currency,invoiceId])
   useEffect(()=>{
     if(!open)return
     const offline=()=>{
       epoch.current++
       setPreview(undefined)
-      setErrorKey('offline')
+      setError('offline')
       fail(true)
     }
     const online=()=>{void refresh()}
@@ -88,8 +92,8 @@ export function BillSplitPanel({orderId,currency,orders=false,invoiceId}:{orderI
   useRealtimeData(refresh,{entityType:['restaurant-order','sale'],enabled:open,reconcile:true,refreshOnMount:false})
   async function write(path:string,data:object,previewOnly=false,attemptKey?:string){
     if(!bill||saving.current||busy)return
-    if(!navigator.onLine){setErrorKey('offline');fail(true);return}
-    setErrorKey('failed')
+    if(!navigator.onLine){setError('offline');fail(true);return}
+    setError('failed')
     const scope={kind:'sale' as const,tenantId:bill.tenantId,userId:bill.splitActor,billId:'split:'+orderId}
     const existing=getPendingAttempt(scope)
     if(existing && (!isSplitAttempt(existing)||existing.key!==attemptKey)){setRetry(existing);return}
@@ -114,11 +118,13 @@ export function BillSplitPanel({orderId,currency,orders=false,invoiceId}:{orderI
         body:existing?JSON.stringify(existing.body):body})
       if(!res.ok){
         const refusal=await res.json().catch(()=>({}))
-        const reason=String(refusal.code??refusal.error??'')
-        if(/loyalty|points/i.test(reason))setErrorKey('loyaltyError')
-        else if(/limit|coverage|too_small|capacity/i.test(reason))setErrorKey('limit')
-        else if(/approval|pending|review/i.test(reason))setErrorKey('review')
-        else if(res.status===409)setErrorKey('stale')
+        const descriptor=resolveErrorDescriptor(refusal)
+        const reason=String(refusal?.code??refusal?.error??'')
+        if(descriptor&&isErrorCode(descriptor.code))setError(descriptor)
+        else if(/loyalty|points/i.test(reason))setError('loyaltyError')
+        else if(/limit|coverage|too_small|capacity/i.test(reason))setError('limit')
+        else if(/approval|pending|review/i.test(reason))setError('review')
+        else if(res.status===409)setError('stale')
         if(!previewOnly)recordOutcome(scope,classifyResponse(res.status))
         throw Error()
       }
@@ -139,7 +145,7 @@ export function BillSplitPanel({orderId,currency,orders=false,invoiceId}:{orderI
       assign({})
       setEdit(undefined)
       await refresh()
-    }catch{if(!navigator.onLine)setErrorKey('offline');fail(true);setPreview(undefined);setRetry(getPendingAttempt(scope))}
+    }catch{if(!navigator.onLine)setError('offline');fail(true);setPreview(undefined);setRetry(getPendingAttempt(scope))}
     finally{saving.current=false;setBusy(false)}
   }
   const n=/^[1-9]\d?$/.test(count)?Number(count):0
@@ -174,14 +180,14 @@ export function BillSplitPanel({orderId,currency,orders=false,invoiceId}:{orderI
         className="fixed inset-x-2 top-[5dvh] z-[91] mx-auto max-h-[90dvh] max-w-2xl space-y-3 overflow-auto rounded-xl bg-pp-surface p-4 text-pp-fg">
         <div className="flex flex-wrap items-center justify-between gap-2"><DialogTitle className="font-bold">{t('title')}</DialogTitle>
           <Button className={control} onClick={refresh}>{t('retry')}</Button><DialogClose className={control}>{t('close')}</DialogClose></div>
-        {failed&&<p role="alert">{t(errorKey)}</p>}
-        {retry&&bill?.id===orderId&&<Button data-testid="split-recover" className={primary} disabled={busy||!isSplitAttempt(retry)||(failed&&errorKey==='offline')}
+        {failed&&<p role="alert">{typeof error==='string'?t(error):describe(error)}</p>}
+        {retry&&bill?.id===orderId&&<Button data-testid="split-recover" className={primary} disabled={busy||!isSplitAttempt(retry)||(failed&&error==='offline')}
           onClick={()=>setRecovering(true)}>{t('recover')}</Button>}
         {outcome&&<p role="status">{t(outcome)}</p>}
         {retry&&recovering&&<PendingAttemptDialog isOpen aboveSplitPanel processing={busy} message={t('awaiting')}
           resendLabel={t('recover')} onClose={()=>setRecovering(false)}
           onResend={()=>void write(retry.endpoint,{},false,retry.key)}/>} 
-        {bill?.id===orderId&&<fieldset disabled={busy||!!retry||(failed&&errorKey==='offline')} className="min-w-0 space-y-3">
+        {bill?.id===orderId&&<fieldset disabled={busy||!!retry||(failed&&error==='offline')} className="min-w-0 space-y-3">
           <h3><bdi>{bill.orderNo} · {bill.table?.name}</bdi></h3>
           <p>{t('total')} <bdi>{bill.total} {currency}</bdi></p>
           {bill.discountReason&&<p>{t('discount')} · {bill.discountReason}</p>}
