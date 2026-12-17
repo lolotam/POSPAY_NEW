@@ -11,7 +11,7 @@ jest.mock('@/lib/ai/anomaly-detector', () => ({
 jest.mock('@/lib/ai/calculation-auditor', () => ({ auditSaleCalculation: jest.fn() }))
 jest.mock('@/lib/audit/realtime-hooks', () => ({ auditSaleIntegrity: jest.fn() }))
 
-it('refuses equal and fractional allocations of a 10 KWD gift card and issues it once in item mode', async () => {
+it('refuses an equal split of a 10 KWD gift card, refuses fractional item moves and issues it once in item mode', async () => {
   const { db, f, t7, rows, split, sale, partBody } = await freshSplitScenario()
   const [card] = await db.insert(items).values({
     tenantId: f.a.tenantId, name: '10 KWD gift card', sellingPrice: '10.000', trackStock: false, isGiftCard: true,
@@ -25,12 +25,12 @@ it('refuses equal and fractional allocations of a 10 KWD gift card and issues it
   const expectedUpdatedAt = t7.order.updatedAt.toISOString()
   const cardLine = { restaurantOrderItemId: source.id, quantity: '0.500' }
   const fractional = t7.parts.map(part => ({ ...part, lines: [cardLine] }))
-  for (const draft of [{ mode: 'equal', partCount: 2 }, { mode: 'item', parts: fractional }]) {
-    for (const command of [{ action: 'preview' }, { action: 'confirm', previewDigest: '0'.repeat(64) }]) {
-      const response = await split({ ...draft, ...command, expectedUpdatedAt })
-      expect(response.status).toBe(422)
-      expect(await response.json()).toMatchObject({ code: 'SPLIT_GIFT_CARD' })
-    }
+  for (const command of [{ action: 'preview' }, { action: 'confirm', previewDigest: '0'.repeat(64) }]) {
+    const equal = await split({ mode: 'equal', partCount: 2, ...command, expectedUpdatedAt })
+    expect(equal.status).toBe(422)
+    expect(await equal.json()).toMatchObject({ code: 'SPLIT_GIFT_CARD' })
+    // Item moves are whole units only: a fractional quantity is refused by input validation.
+    expect((await split({ mode: 'item', parts: fractional, ...command, expectedUpdatedAt })).status).toBe(400)
   }
 
   const draft = { expectedUpdatedAt, mode: 'item', parts: t7.parts }

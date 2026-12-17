@@ -76,7 +76,7 @@ const allocationRequest = z.discriminatedUnion('mode', [
     parts: z.array(z.object({
       partNo: z.number().int().min(1).max(50),
       lines: z.array(z.object({
-        restaurantOrderItemId: uuidSchema, quantity: z.string().regex(/^(?:[1-9]\d{0,9}|(?:0|[1-9]\d{0,9})\.\d{1,3})$/),
+        restaurantOrderItemId: uuidSchema, quantity: z.string().regex(/^[1-9]\d{0,9}$/),
       }).strict()).min(1).max(200),
     }).strict()).min(2).max(50),
   }).strict(),
