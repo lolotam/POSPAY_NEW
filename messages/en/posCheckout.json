@@ -384,6 +384,7 @@
     "totalSales": "Total Sales",
     "returns": "Returns",
     "netSales": "Net Sales",
+    "netDeliveryFees": "Net delivery fees",
     "transactions": "Transactions",
     "variance": "Variance",
     "reconciliation": "Payment Method Reconciliation",

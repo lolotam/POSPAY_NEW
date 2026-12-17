@@ -12,7 +12,7 @@ import { scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { validateSearchParams } from '@/lib/validation/helpers'
 import { posDailySummarySchema } from '@/lib/validation/schemas/pos'
-import { addMoney, compareMoney, subMoney, sumMoney } from '@/lib/money'
+import { addMoney, subMoney, sumMoney } from '@/lib/money'
 import { includedDeliveryFee } from '@/lib/sales/included-delivery-fee'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { readBranchTimeZone } from '@/lib/branches/read-timezone'
@@ -205,7 +205,11 @@ export async function GET(request: NextRequest) {
         currency
       )
 
-      const deliverySales = closingEntries.length ? await db.select({
+      // The authorized closings bound the activity. Each sale or return stores its
+      // own fee, and a sale is counted once if multiple closings match its opening.
+      const deliveryActivity = closingEntries.length ? await db.selectDistinct({
+        id: sales.id,
+        isReturn: sales.isReturn,
         deliveryFeeCharged: sales.deliveryFeeCharged,
       }).from(sales).innerJoin(posClosingEntries, and(
         eq(sales.tenantId, posClosingEntries.tenantId),
@@ -216,12 +220,14 @@ export async function GET(request: NextRequest) {
         eq(sales.tenantId, session.user.tenantId),
         inArray(posClosingEntries.id, closingEntries.map(entry => entry.id)),
         ne(posClosingEntries.status, 'cancelled'),
-        eq(sales.isReturn, false),
         ne(sales.status, 'void'),
         gt(sales.deliveryFeeCharged, '0'),
       )) : []
       const deliveryFees = sumMoney(
-        deliverySales.map(includedDeliveryFee),
+        deliveryActivity.map(activity => {
+          const fee = includedDeliveryFee(activity)
+          return activity.isReturn ? subMoney('0', fee, currency) : fee
+        }),
         currency,
       )
 
@@ -236,7 +242,7 @@ export async function GET(request: NextRequest) {
           netSales,
           totalTransactions,
           totalVariance,
-          ...(compareMoney(deliveryFees, '0', currency) > 0 && { deliveryFees }),
+          ...(deliveryActivity.length > 0 && { deliveryFees }),
         },
         paymentMethodBreakdown: Object.entries(paymentMethodTotals).map(([method, totals]) => ({
           paymentMethod: method,

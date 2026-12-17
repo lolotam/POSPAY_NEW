@@ -74,7 +74,6 @@ const DAILY_SHIFT_STATUSES = ['draft', 'submitted', 'cancelled'] as const
 export default function DailySummaryPage() {
   const { currency } = useCurrency()
   const moneyLocale = useMoneyLocale()
-  const tCheckout = useTranslations('posCheckout')
   // The branch the reports are read of (station 1.8): the choice of the
   // header, remembered for the user.
   const company = useCompanyOptional()
@@ -353,11 +352,6 @@ export default function DailySummaryPage() {
               </div>
               <p className="text-xl font-bold text-pp-fg">
                 {displayMoney(summary.totalSales, currency, { symbol: 'code', locale: moneyLocale })}
-                {summary.deliveryFees && (
-                  <span className="block text-sm font-normal">
-                    {tCheckout('service.deliveryFee')} <bdi>{displayMoney(summary.deliveryFees, currency, { symbol: 'code', locale: moneyLocale })}</bdi>
-                  </span>
-                )}
               </p>
             </div>
             <div className="bg-pp-surface border rounded p-4">
@@ -374,6 +368,11 @@ export default function DailySummaryPage() {
               </div>
               <p className="text-xl font-bold text-pp-success">
                 {displayMoney(summary.netSales, currency, { symbol: 'code', locale: moneyLocale })}
+                {summary.deliveryFees !== undefined && (
+                  <span className="block text-sm font-normal">
+                    {t('dailySummary.netDeliveryFees')} <bdi>{displayMoney(summary.deliveryFees, currency, { symbol: 'code', locale: moneyLocale })}</bdi>
+                  </span>
+                )}
               </p>
             </div>
             <div className="bg-pp-surface border rounded p-4">

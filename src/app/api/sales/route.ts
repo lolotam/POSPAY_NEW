@@ -2463,6 +2463,7 @@ export async function POST(request: NextRequest) {
 
             let originalSaleBranchId: string | null = null
             let deliveryFeeReturnAgainst: string | undefined
+            let refundedDeliveryFee: string | null = null
             let returnPart:typeof sales.$inferSelect|undefined
             const restored=new Map<string,Restored>()
             let partSources: (typeof saleItems.$inferSelect)[]=[]
@@ -3073,9 +3074,11 @@ export async function POST(request: NextRequest) {
               }
 
               const returnTotalText = computedReturn.amount.total
+              const originalDeliveryFee = includedDeliveryFee(originalSale)
               if ('allOriginalLinesReturned' in computedReturn && computedReturn.allOriginalLinesReturned &&
-                  includedDeliveryFee(originalSale) !== '0') {
+                  originalDeliveryFee !== '0') {
                 deliveryFeeReturnAgainst = originalSale.id
+                refundedDeliveryFee = originalDeliveryFee
               }
               if(returnPart && compareMoney(sumMoney([absMoney(returnTotalText,currency),
                 ...existingReturns.map(r=>absMoney(r.total,currency))],currency),originalSale.total,currency)>0){
@@ -3352,7 +3355,9 @@ export async function POST(request: NextRequest) {
               taxAmount: toDbAmount(txTax, currency, { integerDigits: 11 }),
               taxBreakdown: toTaxBreakdownJson(txTaxBreakdown),
               total: toDbAmount(txTotal, currency, { integerDigits: 11 }),
-              deliveryFeeCharged: !part && restaurant?.order.orderType === 'delivery' ? restaurant.deliveryFee : null,
+              deliveryFeeCharged: isReturn
+                ? refundedDeliveryFee
+                : !part && restaurant?.order.orderType === 'delivery' ? restaurant.deliveryFee : null,
               // The tip this invoice charged, recorded on the invoice itself. A
               // return settles an earlier invoice and has no tip of its own.
               tipAmount: isReturn ? null : toDbAmount(saleTipText, currency, { integerDigits: 11 }),
