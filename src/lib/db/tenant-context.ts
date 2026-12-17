@@ -119,7 +119,8 @@ async function switchToAppRole(client: PoolClient, appRole: string): Promise<voi
 async function runInTransaction<T>(
   client: PoolClient,
   setup: (tx: TenantDb) => Promise<void>,
-  callback: (db: TenantDb) => Promise<T>
+  callback: (db: TenantDb) => Promise<T>,
+  snapshot = false
 ): Promise<T> {
   return drizzle(client, { schema }).transaction(async (tx) => {
     await client.query("SET LOCAL TIME ZONE 'UTC'")
@@ -127,7 +128,7 @@ async function runInTransaction<T>(
     // tx is a NodePgTransaction: same query API as NodePgDatabase, minus
     // $client/$cache, which no caller uses. Cast keeps every TenantDb user compiling.
     return callback(tx as unknown as TenantDb)
-  })
+  }, snapshot ? { isolationLevel: 'repeatable read', accessMode: 'read only' } : undefined)
 }
 
 /**
@@ -279,7 +280,8 @@ export async function withTenant<T>(
  */
 export async function withTenantTransaction<T>(
   ctx: TenantContext,
-  callback: (db: TenantDb, client: PoolClient) => Promise<T>
+  callback: (db: TenantDb, client: PoolClient) => Promise<T>,
+  options?: { readSnapshot: true }
 ): Promise<T> {
   const appRole = resolveAppRole()
   const client = await getTenantPool().connect()
@@ -301,7 +303,8 @@ export async function withTenantTransaction<T>(
           await switchToAppRole(client, appRole)
         }
       },
-      (db) => callback(db, client)
+      (db) => callback(db, client),
+      options?.readSnapshot
     )
   } finally {
     client.release()

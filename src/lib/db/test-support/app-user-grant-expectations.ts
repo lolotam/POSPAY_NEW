@@ -12,6 +12,7 @@ export const TENANT_TABLES_WITHOUT_APP_USER_UPDATE = [
   'salon_commission_activations', // 0158
   'salon_commission_entries', // 0158
   'attendance_window_consumptions', // 0170
+  'leave_allowances', 'leave_movements', 'leave_events', 'leave_decision_notices', 'overtime_decisions', // 0176
   'pos_offline_action_events', // 0171
 ] as const
 

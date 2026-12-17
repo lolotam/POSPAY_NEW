@@ -1,4 +1,4 @@
-import { mayChangePastRole } from '@/lib/attendance/past-grants'
+import { mayChangeStaffRole } from '@/lib/attendance/past-grants'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
@@ -68,7 +68,8 @@ export async function PUT(
       // QA-021: the role the update would leave behind is checked as a whole
       // (base role + the overrides it would carry), before anything is written.
       const resultingBaseRole = baseRole ?? existing.baseRole
-      if (!await mayChangePastRole(db, session, { base: resultingBaseRole, previous: existing.baseRole, id }, permissions)) {
+      if (!await mayChangeStaffRole(db, session, { base: resultingBaseRole, previous: existing.baseRole, id,
+        activationChanged: isActive !== undefined && isActive !== existing.isActive }, permissions)) {
         return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
       }
       // The overrides the role carries now. The grant check needs the permissions
@@ -237,7 +238,7 @@ export async function DELETE(
         .where(and(eq(customRoles.tenantId, session.user.tenantId), eq(customRoles.id, id))).for('update')
       if (!existing) return { error: 'Custom role not found', status: 404 }
 
-      if (!await mayChangePastRole(db, session, { base: existing.baseRole, id }, undefined)) {
+      if (!await mayChangeStaffRole(db, session, { base: existing.baseRole, id }, undefined)) {
         return { error: 'Forbidden', status: 403 }
       }
 

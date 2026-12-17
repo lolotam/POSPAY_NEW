@@ -7,11 +7,12 @@ import { loadBranchScope, type BranchScope } from '@/lib/branches/scope'
 import { tenants } from '@/lib/db/schema'
 import type { TenantDb, TenantSessionContext } from '@/lib/db/tenant-context'
 import { hashRequest } from '@/lib/idempotency/server'
-import { factsQuery, type ResultsQuery } from '@/lib/validation/schemas/attendance'
+import { factsQuery, resultsQuery, type ResultsQuery } from '@/lib/validation/schemas/attendance'
 import { activeProfile, eligibleEmployee, refuse, resolveActor, type Identity } from './access'
-import { eligibleBranches, resultHistory } from './history'
+import { eligibleBranches, resultHistory, type AttendanceScopeMode } from './history'
 import { failure } from './http'
 import { MAX_ATTENDANCE_PAGE_SIZE } from './limits'
+import { approvedCoverage } from '@/lib/leave/calendar'
 
 type Point = { at: string; localDate: string; localTime: string; timeZone: string; offsetMinutes: number }
 type Punch = Point & {
@@ -115,8 +116,8 @@ async function visibleBranches(tx: TenantDb, tenantId: string, actor: Identity, 
   return eligibleBranches(tx, tenantId, await loadBranchScope(tx, tenantId, actor.id), scope)
 }
 
-async function facts(tx: TenantDb, tenantId: string, branchIds: string[], query: ResultsQuery, asOf: string) {
-  const history = await resultHistory(tx, tenantId, branchIds, query, asOf)
+async function facts(tx: TenantDb, tenantId: string, branchIds: string[], query: ResultsQuery, asOf: string, mode: AttendanceScopeMode = 'current') {
+  const history = await resultHistory(tx, tenantId, branchIds, query, asOf, mode)
   return history.flatMap(({ assignments, visits, ...subject }) =>
     projectResults(assignments, visits, asOf)
       .filter(row => query.from <= row.workingDate && row.workingDate <= query.to)
@@ -125,16 +126,55 @@ async function facts(tx: TenantDb, tenantId: string, branchIds: string[], query:
       a.userId.localeCompare(b.userId) || a.id.localeCompare(b.id))
 }
 
+// Recorded work follows the occurrence after a transfer. Live employment,
+// membership, branch enablement and the caller's scope still apply.
+type AssignmentScope = Exclude<AttendanceScopeMode, 'historical'>
+
 // 013 supplies its own verified leave/payroll scope and transaction. Never
 // substitute the subject for the caller or infer report permission here.
 export async function readAttendanceFacts(tx: TenantDb, session: TenantSessionContext, scope: BranchScope,
-  input: { from: string; to: string; userId: string; branchId?: string; asOf: string }) {
+  input: BatchInput & { userId: string }, assignment: AssignmentScope = 'current') {
   const query = factsQuery.parse(input)
   const { tenantId } = session.user
   const actor = await resolveActor(tx, session)
   if (!actor || !await eligibleEmployee(tx, tenantId, query.userId)) throw new Error('ATTENDANCE_INELIGIBLE')
   const branches = await visibleBranches(tx, tenantId, actor, scope)
-  return facts(tx, tenantId, branches.filter(b => !query.branchId || b.id === query.branchId).map(b => b.id), query, query.asOf)
+  return facts(tx, tenantId, branches.filter(b => !query.branchId || b.id === query.branchId).map(b => b.id), query, query.asOf, assignment)
+}
+
+type BatchInput = { from: string; to: string; userId?: string; branchId?: string; asOf: string }
+
+export async function readAttendanceFactsBatch(tx: TenantDb, session: TenantSessionContext, scope: BranchScope,
+  input: BatchInput, assignment: AssignmentScope = 'current') {
+  const { asOf, ...filters } = input
+  const query = resultsQuery.parse(filters)
+  if (!Number.isFinite(Date.parse(asOf))) throw Error('INVALID_AS_OF')
+  const { tenantId } = session.user
+  const actor = await resolveActor(tx, session)
+  if (!actor) throw Error('ATTENDANCE_INELIGIBLE')
+  const branches = await visibleBranches(tx, tenantId, actor, scope)
+  return facts(tx, tenantId, branches.filter(b => !query.branchId || b.id === query.branchId).map(b => b.id), query, asOf, assignment)
+}
+
+export async function historicalAccess(tx: TenantDb, session: TenantSessionContext, scope: BranchScope,
+  audience: 'review' | 'payroll') {
+  const { tenantId } = session.user
+  const actor = await resolveActor(tx, session)
+  if (!actor || (await requireFreshPermission(tx, {
+    permission: audience === 'review' ? 'approveLeaveOvertime' : 'processPayroll',
+    userId: actor.id, accountId: actor.accountId,
+  })).kind !== 'granted') throw Error('ATTENDANCE_FORBIDDEN')
+  const fresh = await loadBranchScope(tx, tenantId, actor.id)
+  const branches = await eligibleBranches(tx, tenantId, fresh, scope, true)
+  return { actor, branches }
+}
+
+export async function readHistoricalAttendanceFacts(tx: TenantDb, session: TenantSessionContext, scope: BranchScope,
+  input: BatchInput & { userId: string }, audience: 'review' | 'payroll') {
+  const query = factsQuery.parse(input)
+  const { tenantId } = session.user
+  const { branches } = await historicalAccess(tx, session, scope, audience)
+  return facts(tx, tenantId, branches.filter(b => !query.branchId || b.id === query.branchId).map(b => b.id), query, query.asOf, 'historical')
 }
 
 export async function readResults(tx: TenantDb, session: TenantSessionContext, scope: BranchScope,
@@ -164,13 +204,17 @@ export async function readResults(tx: TenantDb, session: TenantSessionContext, s
   const offset = cursor ? rows.findIndex(r => encode(r) === cursor) + 1 : 0
   if (cursor && !offset) return failure(refuse('INVALID_CURSOR', 400))
   const page = rows.slice(offset, offset + pageSize)
+  const coverage = await approvedCoverage(tx, tenantId, page)
+  const overlay = new Set(coverage.map(row => [row.userId, row.branchId, row.workingDate].join('/')))
   const employees = new Map(rows.map(r => [r.userId, r.employeeName]))
   return NextResponse.json({
     aggregateZone: resolveTimeZone({ aggregate: true, tenantTimeZone: context.zone }), asOf: context.asOf,
     nextCursor: rows.length > offset + pageSize ? encode(page[pageSize - 1]) : null,
     branches, ...(!personal && { employees: Array.from(employees, ([id, fullName]) => ({ id, fullName })) }),
-    rows: page.map(({ userId, employeeName, employeeProfileId: _profile, tenantId: _company, ...row }) => ({
-      ...row, branch: allowed.find(b => b.id === row.branchId), ...(!personal && { userId, employeeName }),
-    })),
+    rows: page.map(({ userId, employeeName, employeeProfileId: _profile, tenantId: _company, ...row }) => {
+      const leaveCovered = overlay.has([userId, row.branchId, row.workingDate].join('/'))
+      return { ...row, leaveCovered, workedOnLeave: leaveCovered && (row.visits.length > 0 || row.unresolvedVisitIds.length > 0),
+        branch: allowed.find(b => b.id === row.branchId), ...(!personal && { userId, employeeName }) }
+    }),
   })
 }

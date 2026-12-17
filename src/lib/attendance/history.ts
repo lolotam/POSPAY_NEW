@@ -19,10 +19,10 @@ export async function laterWork(tx: TenantDb, tenantId: string, userId: string, 
   return result.rows.length > 0
 }
 
-export async function eligibleBranches(tx: TenantDb, tenantId: string, scope: BranchScope, requestScope?: BranchScope) {
+export async function eligibleBranches(tx: TenantDb, tenantId: string, scope: BranchScope, requestScope?: BranchScope, historical = false) {
   const rows = await tx.select({ branch: branchFields, activityId: activities.id }).from(branches)
     .innerJoin(activities, and(eq(activities.tenantId, tenantId), eq(activities.id, branches.activityId)))
-    .where(and(eq(branches.tenantId, tenantId), eq(branches.isActive, true), eq(activities.isActive, true),
+    .where(and(eq(branches.tenantId, tenantId), historical ? undefined : eq(branches.isActive, true), historical ? undefined : eq(activities.isActive, true),
       branchFilter(scope, branches.id), requestScope && branchFilter(requestScope, branches.id))).orderBy(branches.code, branches.id)
   return rows.filter(row => isAttendanceEnabledFor({ tenantId, activityId: row.activityId })).map(row => row.branch)
 }
@@ -119,10 +119,12 @@ function adjustment(side: 'start' | 'end') {
     'occurredAt', ${instant(field('at'))}, 'recordedAt', ${instant(sql`c.recorded_at`)})`
 }
 
+export type AttendanceScopeMode = 'current' | 'recorded' | 'historical'
+
 // One statement snapshot across both stores. Expand outwards from requested working
 // dates to whole visits and then all competing assignments before projecting any row.
 export async function resultHistory(tx: TenantDb, tenantId: string, branchIds: string[],
-  { from, to, userId }: { from: string; to: string; userId?: string }, asOf: string) {
+  { from, to, userId }: { from: string; to: string; userId?: string }, asOf: string, mode: AttendanceScopeMode = 'current') {
   if (!branchIds.length) return []
   const scope = sql`tenant_id = ${tenantId} AND branch_id = ANY(${sql.param(branchIds)}::uuid[])
     ${userId ? sql`AND user_id = ${userId}` : sql``}`
@@ -181,16 +183,21 @@ export async function resultHistory(tx: TenantDb, tenantId: string, branchIds: s
       coalesce(jsonb_agg(f.fact) FILTER (WHERE scheduled), '[]') AS assignments,
       coalesce(jsonb_agg(f.fact) FILTER (WHERE NOT scheduled), '[]') AS visits
     FROM facts f
-    JOIN users u ON u.tenant_id = ${tenantId} AND u.id = f.user_id AND u.is_active
-    JOIN employee_profiles p ON p.tenant_id = ${tenantId} AND p.user_id = u.id AND p.employment_status = 'active'
-    JOIN branches b ON b.tenant_id = ${tenantId} AND b.id = f.branch_id AND b.is_active
-    WHERE (u.role = 'owner' OR u.access_mode = 'company' OR EXISTS (
+    JOIN users u ON u.tenant_id = ${tenantId} AND u.id = f.user_id
+    JOIN employee_profiles p ON p.tenant_id = ${tenantId} AND p.user_id = u.id
+    JOIN branches b ON b.tenant_id = ${tenantId} AND b.id = f.branch_id
+    WHERE ${mode === 'historical' ? sql`
+      (SELECT count(*) FROM employee_profiles ep WHERE ep.tenant_id=${tenantId} AND ep.user_id=f.user_id)=1
+      AND (u.account_id IS NULL OR (SELECT count(*) FROM users linked
+        WHERE linked.tenant_id=${tenantId} AND linked.account_id=u.account_id)=1)`
+      : sql`u.is_active AND p.employment_status='active' AND b.is_active
+      ${mode === 'recorded' ? sql`` : sql`AND (u.role = 'owner' OR u.access_mode = 'company' OR EXISTS (
       SELECT 1 FROM user_scopes s WHERE s.tenant_id = ${tenantId} AND s.user_id = f.user_id
-        AND (s.branch_id = f.branch_id OR s.activity_id = b.activity_id)))
+        AND (s.branch_id = f.branch_id OR s.activity_id = b.activity_id)))`}
       AND (u.account_id IS NULL OR (
         (SELECT count(*) FROM users linked WHERE linked.tenant_id = ${tenantId} AND linked.account_id = u.account_id) = 1
         AND (SELECT count(*) = 1 AND bool_and(m.is_active) FROM account_tenants m
-          WHERE m.tenant_id = ${tenantId} AND m.account_id = u.account_id)))
+          WHERE m.tenant_id = ${tenantId} AND m.account_id = u.account_id)))`}
     GROUP BY f.user_id, f.branch_id, p.id, u.full_name`)
   return history.rows
 }

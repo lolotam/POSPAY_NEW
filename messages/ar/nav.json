@@ -39,6 +39,11 @@
   "labels": {
     "attendance": "الحضور والانصراف",
     "myAttendance": "حضوري",
+    "myLeave": "إجازاتي",
+    "leaveAllowances": "أرصدة الإجازات",
+    "overtime": "العمل الإضافي",
+    "periodReview": "مراجعة الفترة",
+    "leaveRequests": "طلبات الإجازة",
     "attendanceSettings": "إعدادات الحضور",
     "shiftRoster": "جدول الورديات",
     "attendanceResults": "نتائج الحضور",

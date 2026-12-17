@@ -26,7 +26,7 @@ FR-038 uses restaurant_orders.total as P and restaurant_bill_parts.total as A. T
 
 The T004 helper extends the migrated restaurant fixture with B2, KWD 20.000 opening cash, T7, the maximum 40 × 50 matrix, inventory, loyalty, limits and selectable posting. Permission combinations and terminal reports are test inputs. They do not grant live access or perform terminal operations.
 
-The base journal ended at 0174. The PM assigned 0175. The SQL and schema include the applied reduction, ancestry keys and checks. Journal index 175 and tag 0175_restaurant_bill_split leave 0175 for salon. The numbered SQL is `drizzle/0175_restaurant_bill_split.sql`. The 0175 snapshot was assembled from 0174 with prevId 87f59c5a-c380-45d7-9f2b-2b1333e02159. A parsed read of the saved file showed 249 tables (247 baseline plus two), all 92 baseline enums, and six existing relations changed before the R1 activity_logs index addition. Snapshot ID `af4c279f-70fe-44f3-b28c-c2389300550b`. This is a static comparison. The lead must check generated metadata for drift and reconcile the chain when salon lands. No database operation was performed.
+The base journal ended at 0174. The PM assigned 0175. The SQL and schema include the applied reduction, ancestry keys and checks. Journal index 175 and tag 0175_restaurant_bill_split precede salon leave and overtime at 0176. The numbered SQL is `drizzle/0175_restaurant_bill_split.sql`. The 0175 snapshot was assembled from 0174 with prevId 87f59c5a-c380-45d7-9f2b-2b1333e02159. A parsed read of the saved file showed 249 tables (247 baseline plus two), all 92 baseline enums, and six existing relations changed before the R1 activity_logs index addition. Snapshot ID `af4c279f-70fe-44f3-b28c-c2389300550b`. This is a static comparison. The lead must check generated metadata for drift. The salon 0176 snapshot links to this 0175 snapshot. No database operation was performed.
 
 ## Data change
 
@@ -63,7 +63,7 @@ T001, T002, T003, T004, T005, T006, T007, T008, T009, T010, T011, T012, T013, T0
 
 - T019 — The ordinary and both split admission fixtures are authored. The inherited configured-limit PG race requires lead execution.
 - T093 — Lead-only disposable TEST_PG_URL execution with lock observations.
-- T094 — Lead-only populated migration replay and drift verification. Reconcile reserved 0175 before integration.
+- T094 — Lead-only populated migration replay and drift verification. Verify the chain from bill split 0175 to salon leave and overtime 0176.
 - T095 — Lead-only TypeScript, lint, migration validation and full Jest runs.
 - T096 — Independent integrated review requires the lead and reviewers. Delegation is excluded here.
 - T097 — Await actual findings, then reproduce and rerun affected gates.

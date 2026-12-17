@@ -50,6 +50,9 @@ const GUARD_MODULE = '@/components/pospay/CompanyScopeGuard'
  * the tests below fail when one is named.
  */
 const C_ROUTES_WITHOUT_A_COMPANY_ONLY_SCREEN: readonly string[] = [
+  // Action-only endpoints. The catalogue and annual summary are the guarded primary reads.
+  'src/app/api/leave/allowances/[id]/adjustments/route.ts',
+  'src/app/api/leave/types/[id]/retire/route.ts',
   'src/app/api/accounting/payment-entries/unallocated-payments/route.ts',
   'src/app/api/accounting/payment-reconciliation/unreconcile/route.ts',
   'src/app/api/activity-logs/route.ts',
@@ -59,7 +62,6 @@ const C_ROUTES_WITHOUT_A_COMPANY_ONLY_SCREEN: readonly string[] = [
   'src/app/api/ai/validate-action/route.ts',
   // R-C7: branch managers edit their areas on the same screen. Policy and grants stay company-only.
   'src/app/api/attendance/past-grants/route.ts',
-  'src/app/api/attendance/policy/route.ts',
   'src/app/api/branches/[id]/assignments/route.ts',
   'src/app/api/branches/[id]/route.ts',
   'src/app/api/branches/route.ts',
@@ -532,6 +534,12 @@ describe('Station 1.9c part C: the company-only list is generated and complete',
     expect(now.routesByScreen['/settings/notifications/logs']).toContain(
       'src/app/api/notification-logs/route.ts',
     )
+  })
+
+  it('the guarded role screen reads the owner picker and leave grant endpoints', () => {
+    expect(generated().routesByScreen['/settings/role-permissions']).toEqual(expect.arrayContaining([
+      'src/app/api/attendance/policy/route.ts', 'src/app/api/leave/approval-grants/route.ts',
+    ]))
   })
 
   it('shares attendance settings with branch managers without opening the company APIs', () => {

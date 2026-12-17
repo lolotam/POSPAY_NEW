@@ -715,6 +715,23 @@
     }
   },
   "rolePermissions": {
+    "approval": {
+      "title": "Personal approval access",
+      "help": "An explicit role denial blocks personal approval. Removing a personal grant preserves any role access.",
+      "person": "Select a person",
+      "byRole": "Granted by role",
+      "noRole": "No role grant",
+      "effective": "Approval enabled",
+      "inactive": "Approval disabled",
+      "revoke": "Remove personal grant",
+      "grant": "Grant personal access",
+      "failed": "Could not load or save access.",
+      "stale": "Access changed. Review the latest settings.",
+      "saved": "Access saved.",
+      "unknown": "Save unconfirmed. Review current access and retry the same change.",
+      "retry": "Retry",
+      "inherit": "Inherit"
+    },
     "title": "Role Permissions",
     "subtitle": "Customize what each role can access across your business",
     "builtinRoles": "Built-in Roles",
@@ -818,6 +835,8 @@
       "viewAccounting": "View Accounting",
       "manageAccounting": "Manage Accounting",
       "manageEmployees": "Manage Employees",
+      "approveLeaveOvertime": "Approve leave and overtime",
+      "manageLeaveBalances": "Manage leave balances",
       "correctPastAttendance": "Correct past attendance",
       "displayAttendanceQr": "Display Attendance QR Code",
       "manageStaffDocuments": "Manage Staff Documents",

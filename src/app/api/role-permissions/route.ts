@@ -1,4 +1,4 @@
-import { mayChangePastRole } from '@/lib/attendance/past-grants'
+import { mayChangeStaffRole } from '@/lib/attendance/past-grants'
 import { NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
@@ -127,7 +127,7 @@ export async function PUT(request: Request) {
         sql`SELECT pg_advisory_xact_lock(hashtextextended(${`role-permissions:${session.user.tenantId}:${role}`}, 0))`
       )
 
-      if (!await mayChangePastRole(db, session, { base: role }, overrides)) {
+      if (!await mayChangeStaffRole(db, session, { base: role }, overrides)) {
         return { error: NextResponse.json({ error: 'Forbidden' }, { status: 403 }) }
       }
 
@@ -163,7 +163,7 @@ export async function PUT(request: Request) {
 
       for (const [permKey, granted] of Object.entries(overrides)) {
         const systemDefault = systemDefaults[permKey]?.includes(role) ?? false
-        if (permKey === 'correctPastAttendance' || granted !== systemDefault) {
+        if (['correctPastAttendance', 'approveLeaveOvertime', 'manageLeaveBalances'].includes(permKey) || granted !== systemDefault) {
           toInsert.push({
             tenantId: session.user.tenantId,
             role: role as typeof rolePermissionOverrides.role.enumValues[number],

@@ -6,6 +6,8 @@ import { eq, desc, and, inArray, sql } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 import { broadcastAccountChange } from '@/lib/websocket/broadcast'
 import { savedLocaleOfAccountId } from '@/lib/notifications/account-locale'
+import { loadNamespace } from '@/i18n/messages'
+import { DEFAULT_LOCALE } from '@/i18n/config'
 import { renderStaffReminderCopy } from '@/lib/staff-documents/notification-copy'
 import { STAFF_DOCUMENT_NOTIFICATION_TYPE } from '@/lib/staff-documents/types'
 import { validateBody } from '@/lib/validation/helpers'
@@ -64,6 +66,11 @@ export async function GET(request: NextRequest) {
           createdAt: n.createdAt,
         }
 
+        if (n.type === 'salon_leave_decision') {
+          const { title, message } = (await loadNamespace(locale ?? DEFAULT_LOCALE, 'staff')).leave.decisionNotice
+          return { ...common, title, message, metadata: n.metadata }
+        }
+
         if (n.type !== STAFF_DOCUMENT_NOTIFICATION_TYPE) {
           return {
             ...common,
@@ -109,6 +116,9 @@ export async function POST(request: NextRequest) {
     const parsed = await validateBody(request, createNotificationSchema)
     if (!parsed.success) return parsed.response
     const { type, title, message, link, metadata } = parsed.data
+    if (type === 'salon_leave_decision') {
+      return NextResponse.json({ error: 'Reserved notification type' }, { status: 400 })
+    }
 
     const [notification] = await db.insert(accountNotifications).values({
       accountId: session.user.accountId,

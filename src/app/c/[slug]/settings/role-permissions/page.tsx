@@ -4,6 +4,8 @@ import { CompanyScopeGuard } from '@/components/pospay/CompanyScopeGuard'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSession } from 'next-auth/react'
 import { useTranslations } from 'next-intl'
+import { button, primary, touchTarget } from '@/components/attendance/presentation'
+import { submission, type Submission } from '@/components/attendance/submission'
 import { Button } from '@ui-sdk/react/button'
 import {
   Dialog,
@@ -165,6 +167,8 @@ const PERMISSION_LABEL_KEYS = {
   manageAccounting: 'rolePermissions.permissions.manageAccounting',
   manageEmployees: 'rolePermissions.permissions.manageEmployees',
   correctPastAttendance: 'rolePermissions.permissions.correctPastAttendance',
+  approveLeaveOvertime: 'rolePermissions.permissions.approveLeaveOvertime',
+  manageLeaveBalances: 'rolePermissions.permissions.manageLeaveBalances',
   displayAttendanceQr: 'rolePermissions.permissions.displayAttendanceQr',
   manageStaffDocuments: 'rolePermissions.permissions.manageStaffDocuments',
   manageSalaryComponents: 'rolePermissions.permissions.manageSalaryComponents',
@@ -212,6 +216,83 @@ function getHierarchyBadge(level: number): string {
   return HIERARCHY_COLORS[level] || HIERARCHY_COLORS[30]
 }
 
+const controlled = ['correctPastAttendance', 'approveLeaveOvertime', 'manageLeaveBalances']
+type PersonalGrant = { userId: string; enabled: boolean; roleGranted: boolean; effective: boolean; version: number }
+const grantUrl = '/api/leave/approval-grants'
+
+function ApprovalGrants({ roles }: { roles: OverrideData | null }) {
+  const t = useTranslations('settings.rolePermissions.approval')
+  const [people, setPeople] = useState<{ value: string; label: string }[]>([])
+  const [userId, setUserId] = useState('')
+  const [grant, setGrant] = useState<PersonalGrant>()
+  const [pending, setPending] = useState<Submission>()
+  const [busy, setBusy] = useState(false)
+  const [revision, refresh] = useState(0)
+  const [message, setMessage] = useState<'failed' | 'stale' | 'saved' | 'unknown'>()
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const { signal } = controller
+    async function load() {
+      const res = await fetch(userId ? grantUrl + '?userId=' + encodeURIComponent(userId) : '/api/attendance/policy',
+        { cache: 'no-store', signal })
+      if (!res.ok) throw new Error('GRANT_UNAVAILABLE')
+      const data = await res.json()
+      if (signal.aborted) return
+      if (userId) setGrant(data)
+      else if (data.owner) setPeople(data.people.map((p: { id: string; name: string }) => ({ value: p.id, label: p.name })))
+    }
+    load().catch(() => { if (!signal.aborted) setMessage('failed') })
+    return () => controller.abort()
+  }, [userId, revision, roles])
+
+  async function save(intent: Submission) {
+    setBusy(true)
+    try {
+      const res = await fetch(grantUrl, { method: 'PUT', body: intent.body, cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': intent.key } })
+      if (res.status >= 500) throw new Error('UNCONFIRMED')
+      setPending(undefined)
+      setMessage(res.ok ? 'saved' : res.status === 409 ? 'stale' : 'failed')
+    } catch {
+      setPending(intent)
+      setMessage('unknown')
+    } finally {
+      setGrant(undefined)
+      refresh(n => n + 1)
+      setBusy(false)
+    }
+  }
+
+  return <section className="space-y-3 rounded-lg border border-pp-border p-4">
+    <h2 className="font-semibold">{t('title')}</h2>
+    <p className="text-sm">{t('help')}</p>
+    <Select items={people} value={userId || null} disabled={busy || !!pending} onValueChange={value => {
+      setGrant(undefined)
+      setMessage(undefined)
+      setUserId(value ?? '')
+    }}>
+      <SelectTrigger aria-label={t('person')} className={touchTarget + ' ' + hierarchyStyles.selectTrigger}>
+        <SelectValue placeholder={t('person')} /><ChevronDown size={16} />
+      </SelectTrigger>
+      <SelectContent className={hierarchyStyles.selectContent}>
+        {people.map(p => <SelectItem key={p.value} value={p.value} label={p.label}
+          className={touchTarget + ' ' + hierarchyStyles.selectItem}>{p.label}</SelectItem>)}
+      </SelectContent>
+    </Select>
+    {grant && grant.userId === userId && <div className="flex flex-wrap items-center gap-3">
+      <span>{grant.roleGranted ? t('byRole') : t('noRole')}</span>
+      <span>{grant.effective ? t('effective') : t('inactive')}</span>
+      <Button className={grant.enabled ? button : primary} disabled={busy || !!pending}
+        onClick={() => save(submission({ userId, enabled: !grant.enabled, expectedVersion: grant.version }))}>
+        {grant.enabled ? t('revoke') : t('grant')}
+      </Button>
+    </div>}
+    <p role="status">{message && t(message)}</p>
+    {pending && <Button className={button} disabled={busy} onClick={() => save(pending)}>{t('retry')}</Button>}
+  </section>
+}
+
 function RolePermissionsPageInner() {
   const { data: session } = useSession()
   const t = useTranslations('settings')
@@ -223,7 +304,7 @@ function RolePermissionsPageInner() {
   const [selectedRole, setSelectedRole] = useState<string>('manager')
   const [isCustomRole, setIsCustomRole] = useState(false)
   const [localOverrides, setLocalOverrides] = useState<Record<string, boolean>>({})
-  const [pastChanged, setPastChanged] = useState(false)
+  const [staffChanges, setStaffChanges] = useState<Record<string, boolean | null>>({})
   const [dirty, setDirty] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [showCreateModal, setShowCreateModal] = useState(false)
@@ -289,7 +370,7 @@ function RolePermissionsPageInner() {
             perms[p] = explicit
           } else {
             const defaults = ROLE_PERMISSIONS[p] as readonly string[]
-            perms[p] = p === 'correctPastAttendance'
+            perms[p] = controlled.includes(p)
               ? data.builtinOverrides[customRole.baseRole]?.[p] ?? false
               : defaults.includes(customRole.baseRole)
           }
@@ -305,7 +386,7 @@ function RolePermissionsPageInner() {
       }
       setLocalOverrides(perms)
     }
-    setPastChanged(false)
+    setStaffChanges({})
     setDirty(false)
   }, [data, selectedRole, isCustomRole])
 
@@ -313,7 +394,7 @@ function RolePermissionsPageInner() {
     (permKey: string, granted: boolean) => {
       if (selectedRole === 'owner' && !isCustomRole) return // Owner is immutable
       if (OWNER_ONLY_PERMISSIONS.includes(permKey as Permission)) return // Protected permissions
-      if (permKey === 'correctPastAttendance') setPastChanged(true)
+      if (controlled.includes(permKey)) setStaffChanges(prev => ({ ...prev, [permKey]: granted }))
       setLocalOverrides(prev => ({ ...prev, [permKey]: granted }))
       setDirty(true)
     },
@@ -324,11 +405,11 @@ function RolePermissionsPageInner() {
     setSaving(true)
     // An absent override lets personal grants apply. A deliberate false is a denial.
     const overrides = { ...localOverrides }
-    if (!pastChanged) {
+    for (const key of controlled) {
       const explicit = isCustomRole
-        ? data?.customRoles.find(r => r.id === selectedRole)?.permissions.correctPastAttendance
-        : data?.builtinOverrides[selectedRole]?.correctPastAttendance
-      if (explicit === undefined) delete overrides.correctPastAttendance
+        ? data?.customRoles.find(r => r.id === selectedRole)?.permissions[key]
+        : data?.builtinOverrides[selectedRole]?.[key]
+      if (staffChanges[key] === null || (staffChanges[key] === undefined && explicit === undefined)) delete overrides[key]
     }
     try {
       if (isCustomRole) {
@@ -370,7 +451,7 @@ function RolePermissionsPageInner() {
     } finally {
       setSaving(false)
     }
-  }, [data, pastChanged, isCustomRole, selectedRole, localOverrides, fetchData, describe, describeStatus, describeNetwork, t])
+  }, [data, staffChanges, isCustomRole, selectedRole, localOverrides, fetchData, describe, describeStatus, describeNetwork, t])
 
   const handleReset = useCallback(async () => {
     if (isCustomRole) return // Custom roles don't have "system defaults"
@@ -493,6 +574,8 @@ function RolePermissionsPageInner() {
           </div>
         </div>
 
+        {session?.user?.role === 'owner' && <ApprovalGrants key={tenantSlug} roles={data} />}
+
         {error || errorStatus ? (
           <div
             role="alert"
@@ -522,7 +605,7 @@ function RolePermissionsPageInner() {
                   const isSelected = selectedRole === role && !isCustomRole
                   const overrideCount = overrideCounts[role] || 0
                   return (
-                    <button
+                    <Button
                       type="button"
                       key={role}
                       onClick={() => {
@@ -530,7 +613,7 @@ function RolePermissionsPageInner() {
                         setIsCustomRole(false)
                         setDirty(false)
                       }}
-                      className={`min-h-[44px] xl:min-h-0 w-full px-3 py-2.5 text-start flex items-center gap-2 transition-colors ${
+                      className={`${touchTarget} w-full px-3 py-2.5 text-start flex items-center gap-2 transition-colors ${
                         isSelected
                           ? 'bg-pp-accent-soft border-e-2 border-pp-accent'
                           : 'hover:bg-pp-surface-2'
@@ -565,7 +648,7 @@ function RolePermissionsPageInner() {
                       {isSelected && (
                         <ChevronRight size={14} className="text-pp-accent flex-shrink-0 rtl:-scale-x-100" />
                       )}
-                    </button>
+                    </Button>
                   )
                 })}
               </div>
@@ -582,7 +665,7 @@ function RolePermissionsPageInner() {
                     onClick={() => setShowCreateModal(true)}
                     title={t('rolePermissions.createCustomRole')}
                     aria-label={t('rolePermissions.createCustomRole')}
-                    className={hierarchyStyles.rowActionButton}
+                    className={touchTarget + ' ' + hierarchyStyles.rowActionButton}
                   >
                     <Plus size={16} aria-hidden="true" />
                   </Button>
@@ -597,7 +680,7 @@ function RolePermissionsPageInner() {
                     const isSelected = selectedRole === cr.id && isCustomRole
                     const baseLevel = ROLE_HIERARCHY[cr.baseRole as UserRole] || 0
                     return (
-                      <button
+                      <Button
                         type="button"
                         key={cr.id}
                         onClick={() => {
@@ -605,7 +688,7 @@ function RolePermissionsPageInner() {
                           setIsCustomRole(true)
                           setDirty(false)
                         }}
-                        className={`min-h-[44px] xl:min-h-0 w-full px-3 py-2.5 text-start flex items-center gap-2 transition-colors ${
+                        className={`${touchTarget} w-full px-3 py-2.5 text-start flex items-center gap-2 transition-colors ${
                           isSelected
                             ? 'bg-pp-accent-soft border-e-2 border-pp-accent'
                             : 'hover:bg-pp-surface-2'
@@ -635,7 +718,7 @@ function RolePermissionsPageInner() {
                         {isSelected && (
                           <ChevronRight size={14} className="text-pp-accent flex-shrink-0 rtl:-scale-x-100" />
                         )}
-                      </button>
+                      </Button>
                     )
                   })}
                 </div>
@@ -673,7 +756,7 @@ function RolePermissionsPageInner() {
                       aria-label={t('rolePermissions.searchPlaceholder')}
                       value={searchQuery}
                       onValueChange={setSearchQuery}
-                      className={cn(hierarchyStyles.input, 'ps-8 pe-3 sm:w-48')}
+                      className={cn(touchTarget, hierarchyStyles.input, 'ps-8 pe-3 sm:w-48')}
                     />
                   </div>
                   {/* Reset to defaults */}
@@ -686,7 +769,7 @@ function RolePermissionsPageInner() {
                       onClick={() => {
                         void handleReset()
                       }}
-                      className={hierarchyStyles.secondaryButton}
+                      className={touchTarget + ' ' + hierarchyStyles.secondaryButton}
                     >
                       <RotateCcw size={14} aria-hidden="true" />
                       <span>{t('rolePermissions.actions.reset')}</span>
@@ -700,7 +783,7 @@ function RolePermissionsPageInner() {
                       onClick={() => {
                         void handleDeleteCustomRole(selectedRole)
                       }}
-                      className={hierarchyStyles.rowDangerButton}
+                      className={touchTarget + ' ' + hierarchyStyles.rowDangerButton}
                     >
                       <Trash2 size={14} aria-hidden="true" />
                       <span>{t('rolePermissions.actions.delete')}</span>
@@ -716,7 +799,7 @@ function RolePermissionsPageInner() {
                     }}
                     disabled={saving || !dirty || isOwnerSelected}
                     aria-busy={saving || undefined}
-                    className={hierarchyStyles.primaryButton}
+                    className={touchTarget + ' ' + hierarchyStyles.primaryButton}
                   >
                     {saving ? (
                       <Loader2 size={14} className="animate-spin" aria-hidden="true" />
@@ -777,12 +860,19 @@ function RolePermissionsPageInner() {
                                 <bdi dir="ltr">{perm}</bdi>
                               </span>
                             </div>
+                            {controlled.includes(perm) && !isOwnerSelected && <Button className={button} onClick={() => {
+                              const base = data?.customRoles.find(r => r.id === selectedRole)?.baseRole
+                              const inherited = base ? data?.builtinOverrides[base]?.[perm] ?? false : false
+                              setStaffChanges(prev => ({ ...prev, [perm]: null }))
+                              setLocalOverrides(prev => ({ ...prev, [perm]: inherited }))
+                              setDirty(true)
+                            }}>{t('rolePermissions.approval.inherit')}</Button>}
                             <Switch
                               checked={granted}
                               onCheckedChange={(next) => setPermission(perm, next)}
                               disabled={isOwnerSelected || isProtected}
                               aria-label={permissionLabel(perm)}
-                              className="min-h-[44px] min-w-[44px] shrink-0"
+                              className={touchTarget + ' shrink-0'}
                             >
                               <SwitchThumb />
                             </Switch>
@@ -971,7 +1061,7 @@ function CreateCustomRoleModal({
               placeholder={t('rolePermissions.createDialog.namePlaceholder')}
               maxLength={255}
               required
-              className={hierarchyStyles.input}
+              className={touchTarget + ' ' + hierarchyStyles.input}
             />
             {nameInvalid && (
               <FieldError match className={hierarchyStyles.fieldError}>
@@ -994,7 +1084,7 @@ function CreateCustomRoleModal({
                 if (nextValue) setBaseRole(nextValue)
               }}
             >
-              <SelectTrigger className={hierarchyStyles.selectTrigger} aria-required="true">
+              <SelectTrigger className={touchTarget + ' ' + hierarchyStyles.selectTrigger} aria-required="true">
                 <SelectValue placeholder={t('rolePermissions.createDialog.baseRoleLabel')} />
                 <ChevronDown className="size-4 shrink-0 text-pp-fg-muted" aria-hidden="true" />
               </SelectTrigger>
@@ -1004,7 +1094,7 @@ function CreateCustomRoleModal({
                     key={item.value}
                     value={item.value}
                     label={item.label}
-                    className={hierarchyStyles.selectItem}
+                    className={touchTarget + ' ' + hierarchyStyles.selectItem}
                   >
                     <span className="flex-1 truncate">{item.label}</span>
                     <SelectItemIndicator className="text-pp-accent">
@@ -1028,7 +1118,7 @@ function CreateCustomRoleModal({
               onValueChange={setDescription}
               placeholder={t('rolePermissions.createDialog.descriptionPlaceholder')}
               maxLength={255}
-              className={hierarchyStyles.input}
+              className={touchTarget + ' ' + hierarchyStyles.input}
             />
           </Field>
 
@@ -1059,7 +1149,7 @@ function CreateCustomRoleModal({
                   data-variant="secondary"
                   pendingAnnouncement=""
                   disabled={saving}
-                  className={hierarchyStyles.secondaryButton}
+                  className={touchTarget + ' ' + hierarchyStyles.secondaryButton}
                 />
               }
             >
@@ -1071,7 +1161,7 @@ function CreateCustomRoleModal({
               pendingAnnouncement=""
               disabled={saving || !name.trim()}
               aria-busy={saving || undefined}
-              className={hierarchyStyles.primaryButton}
+              className={touchTarget + ' ' + hierarchyStyles.primaryButton}
             >
               {saving ? (
                 <Loader2 size={14} className="animate-spin" aria-hidden="true" />

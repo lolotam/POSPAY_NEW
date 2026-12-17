@@ -1,4 +1,4 @@
-import { mayChangePastRole } from '@/lib/attendance/past-grants'
+import { mayChangeStaffRole } from '@/lib/attendance/past-grants'
 import { NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
@@ -99,7 +99,7 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: 'Cannot create custom roles based on owner' }, { status: 400 })
       }
 
-      if (!await mayChangePastRole(db, session, { base: baseRole, creating: true }, permissions)) {
+      if (!await mayChangeStaffRole(db, session, { base: baseRole, creating: true }, permissions)) {
         return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
       }
 

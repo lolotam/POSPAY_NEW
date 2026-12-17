@@ -1,4 +1,4 @@
-import { mayChangePastRole } from '@/lib/attendance/past-grants'
+import { mayChangeStaffRole } from '@/lib/attendance/past-grants'
 import { NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
@@ -43,7 +43,7 @@ export async function POST(request: Request) {
       }
 
       await db.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${'role-permissions:' + session.user.tenantId + ':' + role}, 0))`)
-      if (!await mayChangePastRole(db, session, { base: role }, undefined)) {
+      if (!await mayChangeStaffRole(db, session, { base: role }, undefined)) {
         return { error: NextResponse.json({ error: 'Forbidden' }, { status: 403 }) }
       }
 

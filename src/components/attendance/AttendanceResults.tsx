@@ -9,7 +9,9 @@ import { attendanceLimits, isAttendanceLimit } from '@/lib/attendance/limits'
 import type { Assignment, projectResults } from '@/lib/attendance/results'
 import { branchLabel, button, limitKeys, primary, type AttendanceKey, type Branch } from './presentation'
 
-type Row = ReturnType<typeof projectResults>[number] & { branch: Branch; employeeName?: string }
+type Row = ReturnType<typeof projectResults>[number] & {
+  branch: Branch; employeeName?: string; leaveCovered: boolean; workedOnLeave: boolean
+}
 type Report = {
   rows: Row[]
   aggregateZone: string
@@ -45,8 +47,10 @@ function Result({ row, manager }: { row: Row; manager: boolean }) {
           <bdi>{format.formatCivilDate(row.workingDate)}</bdi></h2>
         <p>{branchLabel(row.branch, locale)} · <bdi>{row.zone}</bdi></p>
       </div>
-      <div>
-        <strong>{t(row.state)}</strong>
+      <div className="grid gap-1">
+        <strong>{t(row.leaveCovered && row.state === 'missing' ? 'leaveCovered' : row.state)}</strong>
+        {row.workedOnLeave && <strong>{t('workedOnLeave')}</strong>}
+        {row.leaveCovered && row.state !== 'missing' && <span>{t('leaveCovered')}</span>}
         {row.corrected && <p>{t('corrected')}</p>}
         {provisional && <p>{t('provisional')}</p>}
         {row.state === 'in_progress' && <p className="text-sm">{t('latenessHint')}</p>}

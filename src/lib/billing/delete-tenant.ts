@@ -1,3 +1,4 @@
+import { leaveTables, prepareLeaveDeletion } from '@/lib/leave/cleanup'
 import { attendanceAudits, attendanceReceipts, attendanceTables, missingAttendanceControlsTables } from '@/lib/attendance/cleanup'
 // Cascade delete all tenant data in FK-safe order
 // Shared between company DELETE route and enforce-subscriptions cron
@@ -73,6 +74,7 @@ const BILL_SPLIT_TABLES = ['restaurant_bill_part_lines', 'restaurant_bill_parts'
  * never listed here.
  */
 export const EARLY_TENANT_TABLES = [
+  ...leaveTables,
   ...attendanceTables,
   'advance_recovery_records',
   'ai_chat_messages',
@@ -258,6 +260,7 @@ export async function cascadeDeleteTenant(
       SELECT name FROM unnest(${sql.param(BILL_SPLIT_TABLES)}::text[]) AS t(name)
       WHERE to_regclass('public.' || name) IS NULL`)
     for (const { name } of missingBillSplitTables.rows) missing.add(name)
+    for (const table of await prepareLeaveDeletion(tx, tenantId)) missing.add(table)
     await deleteTenantRows(tx, EARLY_TENANT_TABLES.filter(table => !missing.has(table)), tenantId)
 
     // 1. Inspection data

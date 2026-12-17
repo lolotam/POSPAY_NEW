@@ -9,6 +9,6 @@ export async function GET(request: Request) {
   return attendanceResponse(async session => {
     const parsed = myResultsQuery.safeParse(rosterParams(request))
     if (!parsed.success) return attendanceValidationFailure(request, parsed.error)
-    return withTenantTransaction(session, tx => readResults(tx, session, scopeOf(session), parsed.data, true))
+    return withTenantTransaction(session, tx => readResults(tx, session, scopeOf(session), parsed.data, true), { readSnapshot: true })
   })
 }
