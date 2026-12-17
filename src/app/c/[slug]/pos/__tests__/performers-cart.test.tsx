@@ -3,14 +3,23 @@ import userEvent from '@testing-library/user-event'
 import { renderWithIntl } from '@/test-utils/intl'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
 import { toast } from '@/components/ui/toast'
+import { canImportBookingDraft } from '@/lib/pos/booking-import'
+import { beginIntent, checkoutStorageKey, persistAttempt } from '@/lib/pos/checkout-intent'
 import POSPage from '../page'
+
+let mockSearch = ''
 
 jest.mock('next/navigation', () => ({
   useParams: () => ({ slug: 'salon-shop' }),
   useRouter: () => ({ replace: jest.fn(), push: jest.fn(), back: jest.fn(), prefetch: jest.fn() }),
   usePathname: () => '/c/salon-shop/pos',
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => new URLSearchParams(mockSearch),
 }))
+
+jest.mock('@/lib/pos/booking-import', () => {
+  const actual = jest.requireActual<typeof import('@/lib/pos/booking-import')>('@/lib/pos/booking-import')
+  return { ...actual, canImportBookingDraft: jest.fn(actual.canImportBookingDraft) }
+})
 
 jest.mock('next-auth/react', () => ({
   useSession: () => ({ data: { user: { id: 'staff-1' } }, status: 'authenticated' }),
@@ -72,7 +81,7 @@ jest.mock('@/components/pos', () => {
       </button>
     ),
     VehicleMismatchDialog: () => null,
-    PendingAttemptDialog: () => null,
+    PendingAttemptDialog: jest.requireActual('@/components/pos/PendingAttemptDialog').PendingAttemptDialog,
     ProductGrid: ({ onAddToCart }: { onAddToCart: (item: unknown) => void }) => (
       <button
         type="button"
@@ -116,6 +125,8 @@ const SALON_COMPANY: CompanyContext = {
 
 describe('POSPage cart merging and return read-only performers (station 4.3)', () => {
   const fetchMock = jest.fn()
+  const importGate = jest.mocked(canImportBookingDraft)
+  let paymentMethod: 'cash' | 'card'
 
   beforeAll(() => {
     Element.prototype.getAnimations = () => []
@@ -154,6 +165,10 @@ describe('POSPage cart merging and return read-only performers (station 4.3)', (
 
   beforeEach(() => {
     localStorage.clear()
+    sessionStorage.clear()
+    mockSearch = ''
+    paymentMethod = 'cash'
+    importGate.mockClear()
     fetchMock.mockReset()
     global.fetch = fetchMock as unknown as typeof fetch
     fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
@@ -185,7 +200,7 @@ describe('POSPage cart merging and return read-only performers (station 4.3)', (
               receiptHeader: null,
               receiptFooter: null,
               showLogoOnReceipt: false,
-              paymentMethods: [{ paymentMethod: 'cash', isDefault: true, allowInReturns: true, sortOrder: 1 }],
+              paymentMethods: [{ paymentMethod, isDefault: true, allowInReturns: true, sortOrder: 1 }],
             },
           },
         })
@@ -217,7 +232,19 @@ describe('POSPage cart merging and return read-only performers (station 4.3)', (
           { id: 'staff-2', name: 'Basma' },
         ])
       }
-      if (url.startsWith('/api/items')) return ok({ data: [], pagination: { total: 0 } })
+      if (url.startsWith('/api/items')) {
+        const data = mockSearch ? [{ id: 'srv-booked', name: 'Booked service', kind: 'service', sellingPrice: '20.000', trackStock: false }] : []
+        return ok({ data, pagination: { total: data.length } })
+      }
+      if (mockSearch && url.startsWith('/api/customers')) {
+        return ok([{ id: 'booked-customer', name: 'Booking Customer', phone: null }])
+      }
+      if (url.startsWith('/api/service-appointments/booking-1/pos-draft?')) {
+        return ok({
+          customerId: 'booked-customer',
+          lines: [{ itemId: 'srv-booked', performers: [{ userId: 'staff-1', shareBps: 10000 }] }],
+        })
+      }
       if (url.startsWith('/api/tenant')) {
         return ok({ name: 'Salon Shop', currency: 'KWD', taxRate: '0', taxInclusive: false })
       }
@@ -226,6 +253,74 @@ describe('POSPage cart merging and return read-only performers (station 4.3)', (
       return ok([])
     })
   })
+
+  async function openAndCancelPayment(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(screen.getByRole('button', { name: 'add-haircut' }))
+    const pay = screen.getByRole('button', { name: 'Pay Now' })
+    await waitFor(() => expect(pay).toBeEnabled())
+    await user.click(pay)
+    const payment = await screen.findByRole('dialog', { name: 'Payment' })
+    expect(importGate.mock.lastCall?.[0].tenders).toEqual([
+      expect.objectContaining({ method: paymentMethod, amount: '15.000' }),
+    ])
+    await user.click(within(payment).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(payment).not.toBeInTheDocument())
+  }
+
+  function renderBookingRegister() {
+    mockSearch = 'appointment=booking-1&version=v1'
+    renderWithIntl(
+      <CompanyContextProvider value={SALON_COMPANY}>
+        <POSPage />
+      </CompanyContextProvider>,
+      { locale: 'en' },
+    )
+    return screen.findByRole('button', { name: 'Convert to POS' })
+  }
+
+  it.each(['cash', 'card'] as const)('restores the fresh %s profile and imports the booking after Clear', async (method) => {
+    paymentMethod = method
+    const user = userEvent.setup({ delay: null })
+    const convert = await renderBookingRegister()
+    await waitFor(() => expect(convert).toBeEnabled())
+    const fresh = importGate.mock.lastCall?.[0]
+    expect(fresh).toMatchObject({ paymentMethod: method, amountPaid: '', tenders: [] })
+
+    await openAndCancelPayment(user)
+    expect(convert).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Clear' }))
+
+    expect(importGate.mock.lastCall?.[0]).toStrictEqual(fresh)
+    expect(convert).toBeEnabled()
+    await user.click(convert)
+    expect(await screen.findByText('Booked service')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Convert to POS' })).not.toBeInTheDocument()
+  }, 20000)
+
+  it('keeps a stored card attempt recoverable after Clear and blocks the booking import', async () => {
+    paymentMethod = 'card'
+    const user = userEvent.setup({ delay: null })
+    const convert = await renderBookingRegister()
+    await waitFor(() => expect(convert).toBeEnabled())
+    await openAndCancelPayment(user)
+
+    const scope = { tenantId: SALON_COMPANY.tenantId, userId: 'staff-1', kind: 'sale' } as const
+    const key = checkoutStorageKey(scope)
+    expect(persistAttempt(beginIntent(scope), {
+      endpoint: '/api/sales',
+      body: { payments: [{ method: 'card', amount: '15.000', reference: 'APPROVED-123' }] },
+    })).toBe(true)
+    const stored = sessionStorage.getItem(key)
+    expect(stored).not.toBeNull()
+
+    await user.click(screen.getByRole('button', { name: 'Clear' }))
+    const recovery = await screen.findByRole('dialog', { name: 'Unfinished Checkout' })
+    expect(within(recovery).getByRole('button', { name: 'Resend' })).toBeEnabled()
+    expect(within(recovery).getByRole('button', { name: 'Discard' })).toBeEnabled()
+    expect(sessionStorage.getItem(key)).toBe(stored)
+    expect(importGate.mock.lastCall?.[2]).toEqual(JSON.parse(stored!))
+    expect(convert).toBeDisabled()
+  }, 20000)
 
   it('merges cart lines only when performer sets are equal and keeps return lines read-only', async () => {
     const user = userEvent.setup({ delay: null })
