@@ -33,6 +33,7 @@ jest.mock('@/hooks', () => ({
     const { useEffect } = jest.requireActual<typeof import('react')>('react')
     const loadOnMount = options?.enabled !== false && options?.refreshOnMount !== false
     useEffect(() => { if (loadOnMount) void load() }, [load, loadOnMount])
+    return { refresh: load }
   },
   useRealtimeDocument: (_entity: string, _id: string, load: () => void) => {
     const { useEffect } = jest.requireActual<typeof import('react')>('react')

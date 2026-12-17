@@ -1,9 +1,9 @@
 /** @jest-environment node */
 import { NextRequest } from 'next/server'
+import { freshSplitScenario } from '@/lib/db/test-support/split-scenario'
 import { authWithCompany } from '@/lib/auth'
 import { setRequestScope } from '@/lib/branches/scope'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { freshSplitScenario } from '@/lib/db/test-support/split-scenario'
 import { errorContractHeaders } from '@/lib/errors/contract'
 import { GET as getSettings, PUT as putSettings } from '../accounting/settings/route'
 import { PUT as voidSale } from '../sales/[id]/route'
