@@ -1,5 +1,8 @@
 'use client'
 
+import { TerminalAttemptDialog, needsTerminalProtection } from '@/components/pos/TerminalAttemptDialog'
+import { protectedTerminalCheckout } from '@/lib/pos/checkout-intent'
+
 import { isKnet } from '@/lib/accounting/knet-method'
 import { CancellationReasonModal } from '@/components/modals/CancellationReasonModal'
 import { InstructionEditor } from '@/components/restaurant/InstructionEditor'
@@ -1162,7 +1165,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
    * The attempt is read from the storage again, so an attempt that expired or that belongs to
    * another cashier is never sent (station 1.10, F2).
    */
-  async function resendPendingAttempt() {
+  async function resendPendingAttempt(protectedSale = false) {
     if (!pendingAttempt || !userId) return
     const scope = { tenantId, userId, kind: pendingAttempt.kind,billId:pendingAttempt.billId }
     const stored = getPendingAttempt(scope)
@@ -1173,13 +1176,22 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
       toast.error(t('posPage.pendingAttemptUnavailable'))
       return
     }
+    if (protectedTerminalCheckout(stored) !== protectedSale) return
     setPendingAttempt(stored)
     setProcessing(true)
     try {
-      const result = await submitCheckout({ fetchImpl: fetch, attempt: stored })
+      const result = await submitCheckout({
+        fetchImpl: fetch,
+        attempt: protectedSale ? { ...stored, body: { ...(stored.body as object), attemptKey: stored.key } } : stored,
+      })
       // F3: a 2xx is only a finished write when the answer of the sale can be read.
       const outcome = result.networkError || (restaurantPayment(stored) && result.status>=200 && result.status<300 && checkoutRecovery(stored,result.json).state==='review') ? 'retry-same' : classifyResponse(result.status, { body: result.json })
       const keepPending = outcome === 'rejected' && keepCardStockRefusal(stored, result.json)
+      if (protectedSale && outcome !== 'done') {
+        recordOutcome(scope, 'retry-same')
+        toast.error(t('terminalAttempt.saleRefused'))
+        return
+      }
       recordOutcome(scope, keepPending ? 'retry-same' : outcome)
       if (outcome === 'done') {
         const sale = (result.json ?? {}) as SaleResponse
@@ -3525,12 +3537,17 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
         toast.error(t('posPage.sessionMissingSale'))
         return
       }
+      const protectTerminal = needsTerminalProtection(body)
+      if (protectTerminal && !body.posOpeningEntryId) {
+        toast.error(t('terminalAttempt.shiftRequired'))
+        return
+      }
       const resolved = resolveSubmitAttempt({
         tenantId,
         userId,
         kind: 'sale', billId:restaurantOrderId??undefined,
         endpoint: '/api/sales',
-        body,
+        body: protectTerminal ? { ...body, terminalProtection: true } : body,
         intentKey: checkoutIntent?.kind === 'sale' ? checkoutIntent.key : null,
         // The id of the checkout is stored with the attempt (station 1.10, R1).
         checkoutId: checkoutIntent?.kind === 'sale' ? checkoutIntent.checkoutId : null,
@@ -3543,7 +3560,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
       // A stored attempt is never replaced by a new key: an answer that was lost must not
       // become a second sale (station 1.10, F1).
       if (resolved.conflict) {
-        if (restaurantPayment(resolved.attempt)) {
+        if (restaurantPayment(resolved.attempt) || protectedTerminalCheckout(resolved.attempt)) {
           setPendingAttempt(resolved.attempt)
           setRecoveryOpen(true)
         } else {
@@ -3556,6 +3573,13 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
         setPendingAttempt(resolved.attempt)
         setRecoveryOpen(true)
         toast.error(t('posPage.cartChanged'))
+        return
+      }
+
+      if (protectedTerminalCheckout(resolved.attempt)) {
+        setPendingAttempt(resolved.attempt)
+        setShowPayment(false)
+        setRecoveryOpen(true)
         return
       }
 
@@ -4040,10 +4064,16 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
 
       {/* The recovery window only hides itself: the stored attempt survives a close and is
           dropped by the explicit discard, after its own confirmation (station 1.10, F2). */}
+      {recoveryOpen && pendingAttempt && protectedTerminalCheckout(pendingAttempt) && (
+        <TerminalAttemptDialog key={pendingAttempt.key} attemptKey={pendingAttempt.key}
+          checkout={pendingAttempt} currency={currencyCode} processing={processing}
+          onClose={() => setRecoveryOpen(false)} onFinish={() => resendPendingAttempt(true)}
+          onRelease={discardPendingAttempt} />
+      )}
       <PendingAttemptDialog
-        isOpen={recoveryOpen && pendingAttempt !== null}
+        isOpen={recoveryOpen && pendingAttempt !== null && !protectedTerminalCheckout(pendingAttempt)}
         onClose={() => setRecoveryOpen(false)}
-        onResend={resendPendingAttempt}
+        onResend={() => resendPendingAttempt()}
         onDiscard={pendingAttempt && restaurantPayment(pendingAttempt) ? undefined : requestDiscardPendingAttempt}
         processing={processing}
       />

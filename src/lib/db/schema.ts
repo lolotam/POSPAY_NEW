@@ -3212,6 +3212,36 @@ export const restaurantOrderItems = pgTable('restaurant_order_items', {
   index('roi_order').on(table.tenantId, table.orderId),
 ])
 
+export const posPaymentAttempts = pgTable('pos_payment_attempts', {
+  tenantId: uuid('tenant_id').notNull(),
+  id: uuid('id').defaultRandom().primaryKey(),
+  branchId: uuid('branch_id').notNull(),
+  attemptKey: uuid('attempt_key').notNull(),
+  actor: uuid('actor').notNull(),
+  terms: jsonb('terms').notNull(),
+  amount: decimal('amount', { precision: 14, scale: 3 }).notNull(),
+  currency: text('currency').notNull(),
+  state: text('state').notNull(),
+  results: jsonb('results').default({}).notNull(),
+  saleId: uuid('sale_id'),
+  resolvedBy: uuid('resolved_by'),
+  resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+  version: integer('version').default(1).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  unique('pos_payment_attempts_tenant_id_key').on(table.tenantId, table.id),
+  unique('pos_payment_attempts_attempt_key').on(table.tenantId, table.attemptKey),
+  foreignKey({ name: 'pos_payment_attempts_branch_fk', columns: [table.tenantId, table.branchId],
+    foreignColumns: [branches.tenantId, branches.id] }),
+  foreignKey({ name: 'pos_payment_attempts_sale_fk', columns: [table.tenantId, table.saleId],
+    foreignColumns: [sales.tenantId, sales.id] }),
+  check('pos_payment_attempts_state_check', sql`${table.state} IN ('pending', 'review', 'approved', 'declined', 'compensated', 'settled')
+    AND (${table.state} = 'settled') = (${table.saleId} IS NOT NULL)`),
+  index('pos_payment_attempts_open_branch_idx').on(table.tenantId, table.branchId)
+    .where(sql`${table.state} IN ('pending', 'review', 'approved')`),
+])
+
 export const restaurantBillParts = pgTable('restaurant_bill_parts', {
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull(),

@@ -1,5 +1,6 @@
 'use client'
 
+import type { ReactNode } from 'react'
 import { AlertTriangle, Loader2 } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { Button } from '@ui-sdk/react/button'
@@ -20,7 +21,8 @@ export interface PendingAttemptDialogProps {
    */
   onClose: () => void
   /** Sends the stored request again, with the key it was stored with. */
-  onResend: () => void
+  onResend?: () => void
+  children?: ReactNode
   /** Asks for the confirmation that drops the stored attempt. */
   onDiscard?: () => void
   processing?: boolean
@@ -46,6 +48,7 @@ export function PendingAttemptDialog({
   message,
   resendLabel,
   aboveSplitPanel = false,
+  children,
 }: PendingAttemptDialogProps) {
   const t = useTranslations('posCheckout')
   // A caller may bring its own text; the default tells the cashier what the
@@ -79,10 +82,11 @@ export function PendingAttemptDialog({
           </div>
           <DialogDescription className="m-0 min-w-0 flex-1 break-words pt-0.5 text-start text-sm text-pp-fg-soft">
             {text}
-            {!onDiscard && <strong className="mt-1 block">{t('offlineCash.protected')}</strong>}
+            {!onDiscard && !children && <strong className="mt-1 block">{t('offlineCash.protected')}</strong>}
           </DialogDescription>
         </div>
 
+        {children}
         <div className="flex flex-wrap items-center justify-end gap-2 border-t border-pp-border pt-4">
           <DialogClose
             disabled={processing}
@@ -110,7 +114,7 @@ export function PendingAttemptDialog({
           >
             {t('pendingAttempt.discard')}
           </Button>)}
-          <Button
+          {onResend && <Button
             type="button"
             data-variant="primary" data-testid="pending-resend"
             disabled={processing}
@@ -123,7 +127,7 @@ export function PendingAttemptDialog({
           >
             {processing && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
             {resendLabel ?? t('pendingAttempt.resend')}
-          </Button>
+          </Button>}
         </div>
       </DialogContent>
     </Dialog>

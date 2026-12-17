@@ -1,4 +1,6 @@
 'use client'
+import { TerminalAttemptDialog } from './TerminalAttemptDialog'
+import { Button as AttemptButton } from '@ui-sdk/react/button'
 import {type LateSale} from '@/components/pos/LateSales'
 
 import {SentItemVoids,type VoidTotals} from '@/components/pos/SentItemVoids'
@@ -93,6 +95,9 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
   const moneyLocale = useMoneyLocale()
   const company = useCompany()
   const t = useTranslations('posCheckout')
+  const terminalLabel = useTranslations('posCheckout.terminalAttempt')
+  const [paymentAttempts, setPaymentAttempts] = useState<Array<{ attemptKey: string; amount: string; currency: string }>>([])
+  const [selectedAttempt, setSelectedAttempt] = useState<string>()
   const splitLabel = useTranslations('pos.billSplit')
   // Station 2.7d: the instant the shift was opened at is read in the zone of
   // the screen, never in the zone of the machine.
@@ -124,6 +129,8 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
   if (isOpen !== wasOpen) {
     setWasOpen(isOpen)
     if (isOpen) {
+      setPaymentAttempts([])
+      setSelectedAttempt(undefined)
       setTargetShiftId(shift?.id ?? null)
       setConfirmOpenBills(false)
     }
@@ -305,6 +312,7 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
 
       const data = await res.json()
 
+      setPaymentAttempts([])
       if (res.ok) {
         toast.success(t('shiftClose.closed'))
         onShiftClosed(shiftDetails.id)
@@ -313,6 +321,11 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
         // B8: the close was refused because table bills are still open. The
         // server lists them; a manager or an owner other than the cashier of
         // the shift has to confirm the close.
+        if (data.code === 'POS_PAYMENT_ATTEMPTS_PENDING') {
+          setPaymentAttempts(data.paymentAttempts)
+          setError(terminalLabel('shiftBlocked'))
+          return
+        }
         if (data.code === 'SPLIT_PENDING') {
           setError(splitLabel('review'))
           return
@@ -428,6 +441,14 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
           )}
 
           {/* B8: the table bills that are still open on this shift. */}
+          {paymentAttempts.map((attempt) => (
+            <AttemptButton key={attempt.attemptKey} className="min-h-11 rounded-lg border px-3"
+              onClick={() => setSelectedAttempt(attempt.attemptKey)}>
+              <bdi>{attempt.amount} {attempt.currency} ? {attempt.attemptKey}</bdi>
+            </AttemptButton>
+          ))}
+          {selectedAttempt && <TerminalAttemptDialog key={selectedAttempt} attemptKey={selectedAttempt}
+            currency={currency} onClose={() => setSelectedAttempt(undefined)} />}
           {openBills.length > 0 && (
             <div className="rounded border border-pp-warning bg-pp-warning-soft p-3">
               <p className="flex items-center gap-2 text-sm font-medium text-pp-warning">

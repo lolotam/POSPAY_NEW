@@ -1,3 +1,4 @@
+import { OPEN_PAYMENT_ATTEMPT_STATES } from '@/lib/pos/payment-attempts'
 import {restaurantVoidSummary} from '@/lib/pos/restaurant-void-summary'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
@@ -6,13 +7,13 @@ import { lockAccountShared } from '@/lib/db/account-lock'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { nextDailyCounterNumber } from '@/lib/db/document-number'
 import {
-  posOpeningEntries, posOfflineActions, restaurantBillParts,
+  posOpeningEntries, posOfflineActions, restaurantBillParts, posPaymentAttempts,
   posClosingEntries,
   posClosingReconciliation,
   users,
   accounts,
 } from '@/lib/db/schema'
-import { eq, and, notInArray, isNotNull, sql } from 'drizzle-orm'
+import { eq, and, inArray, notInArray, isNotNull, sql } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { postPosShiftVarianceToGL } from '@/lib/accounting/auto-post'
@@ -277,6 +278,17 @@ export async function POST(
         eq(posOfflineActions.posOpeningEntryId,id),eq(posOfflineActions.operation,'sale.create'),
         notInArray(posOfflineActions.state,['confirmed','resolved']))).limit(1)
       if(pending)return NextResponse.json({error:'Resolve offline payments first',code:'OFFLINE_MONEY_PENDING'},{status:409})
+      const paymentAttempts = await db.select({
+        attemptKey: posPaymentAttempts.attemptKey, amount: posPaymentAttempts.amount,
+        currency: posPaymentAttempts.currency, state: posPaymentAttempts.state,
+      }).from(posPaymentAttempts).where(and(
+        eq(posPaymentAttempts.tenantId, session.user.tenantId), eq(posPaymentAttempts.branchId, openingEntry.branchId),
+        sql`${posPaymentAttempts.terms}->>'posOpeningEntryId' = ${id}`,
+        inArray(posPaymentAttempts.state, OPEN_PAYMENT_ATTEMPT_STATES),
+      )).orderBy(posPaymentAttempts.createdAt, posPaymentAttempts.id)
+      if (paymentAttempts.length) return NextResponse.json({
+        error: 'POS_PAYMENT_ATTEMPTS_PENDING', code: 'POS_PAYMENT_ATTEMPTS_PENDING', paymentAttempts,
+      }, { status: 409 })
       const [protectedPart] = await db.select({ id: restaurantBillParts.id }).from(restaurantBillParts)
         .where(and(eq(restaurantBillParts.tenantId, session.user.tenantId),
           eq(restaurantBillParts.branchId, openingEntry.branchId), isNotNull(restaurantBillParts.pendingAttemptKey),

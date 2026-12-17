@@ -217,7 +217,7 @@ export function getPendingAttempt(scope: CheckoutScope, options?: CheckoutOption
     record.kind !== scope.kind || record.billId !== scope.billId
 
   // Never erase the only evidence of a potentially committed restaurant payment.
-  if ((expired && !restaurantPayment(record) && !isSplitAttempt(record)) || otherScope) {
+  if ((expired && !restaurantPayment(record) && !isSplitAttempt(record) && !protectedTerminalCheckout(record)) || otherScope) {
     removeAttempt(storage, checkoutStorageKey(scope))
     return null
   }
@@ -769,4 +769,9 @@ export function restaurantAttempts(scope: CheckoutScope,storage:CheckoutStorage,
     }
   }
   return attempts
+}
+
+export function protectedTerminalCheckout(attempt: CheckoutAttempt) {
+  return attempt.kind === 'sale' && attempt.endpoint === '/api/sales' &&
+    (attempt.body as { terminalProtection?: boolean } | null)?.terminalProtection === true
 }

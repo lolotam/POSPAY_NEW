@@ -1,3 +1,4 @@
+import { attemptWhere, paymentAttemptView, refuseAttempt, verifyPaymentAttempt } from '@/lib/pos/payment-attempts'
 import {direct,isPrepared} from '@/lib/pos/offline/replay'
 import { hasReservedSerialConflict } from '@/lib/inventory/serial-numbers'
 import { availableSerialStock } from '@/lib/inventory/available-serial-stock'
@@ -15,7 +16,7 @@ import { settleKitchen } from '@/lib/pos/restaurant-kitchen'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { sales, saleItems, saleItemPerformers, items, payments, customers, customerCreditTransactions, workOrders, vehicles, warehouseStock, warehouses, loyaltyPrograms, loyaltyTiers, loyaltyTransactions, refunds, heldSales, salesOrders, posOpeningEntries, giftCards, giftCardTransactions, restaurantBillPartLines, restaurantBillParts, restaurantOrders, activities, branches, type PaymentMethod } from '@/lib/db/schema'
+import { sales, saleItems, saleItemPerformers, items, payments, customers, customerCreditTransactions, workOrders, vehicles, warehouseStock, warehouses, loyaltyPrograms, loyaltyTiers, loyaltyTransactions, refunds, heldSales, salesOrders, posOpeningEntries, posPaymentAttempts, giftCards, giftCardTransactions, restaurantBillPartLines, restaurantBillParts, restaurantOrders, activities, branches, type PaymentMethod } from '@/lib/db/schema'
 import { nextCounterNumber } from '@/lib/db/document-number'
 import { eq, and, asc, desc, sql, or, ilike, inArray, ne } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
@@ -888,10 +889,12 @@ export async function POST(request: NextRequest) {
     // any write. A missing key is accepted (owner decision C4) and logged once below.
     const parsedKey = parseIdempotencyKey(request)
     if ('error' in parsedKey) return parsedKey.error
-    const idempotencyKey = parsedKey.key
 
     const parsed = await validateBody(request, createSaleSchema)
     if (!parsed.success) return parsed.response
+    const { attemptKey } = parsed.data
+    const idempotencyKey = parsedKey.key ?? attemptKey
+    if (attemptKey && (parsed.data.isReturn || binding)) refuseAttempt('POS_ATTEMPT_TERMS')
 
     const { customerId, vehicleId, customerName, vehiclePlate, vehicleDescription, cartItems, paymentMethod, subtotal, discount, discountType, discountReason, tax, taxRate: _bodyTaxRate, taxInclusive: _bodyTaxInclusive, taxBreakdown: bodyTaxBreakdown, total, amountPaid, creditAmount, addOverpaymentToCredit, isReturn, returnAgainst, refundAmount, refundMethod, warehouseId: providedWarehouseId, posOpeningEntryId, loyaltyPointsRedeemed, costCenterId: providedCostCenterId, workOrderId, restaurantOrderId, tipAmount, giftCardId, heldSaleId, heldSaleRevision, payments: bodyPayments, refundTenders: bodyRefundTenders } = parsed.data
 
@@ -1032,7 +1035,7 @@ export async function POST(request: NextRequest) {
             }
           }
           const evidence=parsed.data.restaurant
-          if(!decision&&evidence?.attemptKey&&restaurantOrderId){
+          if(!decision&&!attemptKey&&evidence?.attemptKey&&restaurantOrderId){
             if(evidence.attemptKey!==idempotencyKey)refuse('SPLIT_TERMS',409)
             if(session.user.accountId&&!membership?.isActive)refuse('Forbidden',403)
             const recovered=await recoveredSettlement(db,session.user.tenantId,scopeOf(session),userId,
@@ -1154,6 +1157,16 @@ export async function POST(request: NextRequest) {
 
             shiftBranchId = shift.branchId
             shiftWarehouseId = shift.warehouseId
+          }
+
+          const paymentAttempt = attemptKey ? (await db.select().from(posPaymentAttempts).where(and(
+            attemptWhere(session.user.tenantId, attemptKey),
+            eq(posPaymentAttempts.actor, userId),
+            shiftBranchId ? eq(posPaymentAttempts.branchId, shiftBranchId) : sql`false`,
+          )).for('update'))[0] : undefined
+          if (attemptKey && (!paymentAttempt || paymentAttempt.state !== 'approved' || !effectiveShiftId ||
+            paymentAttemptView(paymentAttempt, false).terms.posOpeningEntryId !== effectiveShiftId)) {
+            refuseAttempt('POS_ATTEMPT_APPROVAL_REQUIRED', 409)
           }
 
           // Read the hold's operation context first. A shift that opened after
@@ -2124,6 +2137,14 @@ export async function POST(request: NextRequest) {
             ? moneyNumber(tenderPlan.moneyTotal, currency)
             : (effectivePaymentMethod === 'credit' ? 0 : moneyNumber(amountPaid || 0, currency))
           const totalPaid = moneyNumber(addMoney(cashCardAmount, creditUsed, currency), currency)
+          const protectedTenders = paymentAttempt && verifyPaymentAttempt(paymentAttempt, {
+            total: moneyText(totalAmount, currency), credit: moneyText(creditUsed, currency), currency,
+            points: loyaltyPointsRedeemed ?? 0,
+            legs: tenderPlan?.tenders ?? [{
+              method: effectivePaymentMethod, amount: moneyText(cashCardAmount, currency), giftCardId,
+            }],
+          })
+
           // A return never produces a customer overpayment, and a sale with a
           // list of tenders does not either: the excess of the tenders is the
           // change, and the change is never credited to a customer.
@@ -3531,6 +3552,11 @@ export async function POST(request: NextRequest) {
             // once the money that was paid back is known, and the answer
             // carries the row that was really written.
             let saleRow = newSale
+            if (paymentAttempt) {
+              await tx.update(posPaymentAttempts).set({
+                state: 'settled', saleId: newSale.id, version: paymentAttempt.version + 1, updatedAt: new Date(),
+              }).where(attemptWhere(session.user.tenantId, paymentAttempt.attemptKey))
+            }
 
             // K4 / F5: the hold this sale consumes is deleted here, after the invoice
             // number was taken and the sale was written. The deletion fires the storage
@@ -3815,6 +3841,8 @@ export async function POST(request: NextRequest) {
             branchId: newSale.branchId,
             currency,
             tenders: tenderRows.map((row,i)=>{
+              const protectedTender = protectedTenders?.[i]
+              if (protectedTender) return { ...row, ...protectedTender }
               const leg=part?.terminal?.terms.payments.filter(p=>p.method!=='credit')[i]
               return leg && (leg.method==='card'||leg.method==='knet') ?
                 {...row,terminalId:leg.terminalId,terminalBusinessDate:leg.businessDate}:row
