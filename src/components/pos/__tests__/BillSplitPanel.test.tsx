@@ -1,11 +1,89 @@
 import {renderWithIntl} from '@/test-utils/intl'
 import {fireEvent,screen,waitFor} from '@testing-library/react'
+import {checkoutStorageKey} from '@/lib/pos/checkout-intent'
+import arErrors from '../../../../messages/ar/errors.json'
+import arPos from '../../../../messages/ar/pos.json'
+import enErrors from '../../../../messages/en/errors.json'
+import enPos from '../../../../messages/en/pos.json'
 import {BillSplitPanel} from '../BillSplitPanel'
 jest.mock('@/hooks/useRealtimeData',()=>({useRealtimeData:jest.fn()}))
 it('defers the order read until requested',()=>{
   renderWithIntl(<BillSplitPanel orderId="t7" currency="KWD"/>)
   expect(screen.getByTestId('bill-split')).toBeEnabled()
   expect(screen.queryByTestId('split-panel')).toBeNull()
+})
+
+const giftCardBill = {
+  id: 'gift-card-bill', tenantId: 'company', splitActor: 'cashier', tableId: 'T7',
+  orderType: 'dine_in', total: '12.500', updatedAt: 'v1',
+  items: [
+    { id: 'card-line', itemId: 'card', itemName: 'Gift card', quantity: 1, unitPrice: '10.000' },
+    { id: 'burger-line', itemId: 'burger', itemName: 'Burger', quantity: 1, unitPrice: '2.500' },
+  ],
+}
+
+const splitRefusals = [
+  { status: 422, code: 'SPLIT_GIFT_CARD' },
+  { status: 409, code: 'SPLIT_SERIAL_WAREHOUSE' },
+  { status: 500, code: null },
+] as const
+
+describe.each(['preview', 'confirm'] as const)('equal split %s refusal', (action) => {
+  it.each(splitRefusals.flatMap(refusal =>
+    (['ar', 'en'] as const).map(locale => ({ ...refusal, locale })),
+  ))('shows the message for HTTP $status in $locale', async ({ status, code, locale }) => {
+    const originalFetch = global.fetch
+    const originalCss = global.CSS
+    global.CSS = { ...originalCss, supports: () => false } as typeof CSS
+    const fetchMock = jest.fn(async (_url: string, options?: RequestInit) => {
+      if (!options?.method) return { ok: true, json: async () => giftCardBill }
+      const body = JSON.parse(String(options.body))
+      return body.action === action
+        ? { ok: false, status, json: async () => code ? { code } : { error: 'Unexpected server error' } }
+        : { ok: true, json: async () => ({ previewDigest: 'digest', parts: [] }) }
+    })
+    global.fetch = fetchMock as unknown as typeof fetch
+    try {
+      renderWithIntl(<BillSplitPanel orderId={giftCardBill.id} currency="KWD" />, { locale })
+      fireEvent.click(screen.getByTestId('bill-split'))
+      fireEvent.click(await screen.findByTestId('preview'))
+      if (action === 'confirm') fireEvent.click(await screen.findByTestId('confirm'))
+      const messages = locale === 'ar' ? arErrors : enErrors
+      const posMessages = locale === 'ar' ? arPos : enPos
+      expect(await screen.findByRole('alert')).toHaveTextContent(code ? messages.codes[code] : posMessages.billSplit.failed)
+      const [url, options] = fetchMock.mock.calls[action === 'preview' ? 1 : 2]
+      expect(url).toBe(`/api/restaurant-orders/${giftCardBill.id}/split`)
+      expect(JSON.parse(String(options?.body))).toMatchObject({ action, mode: 'equal', partCount: 2 })
+    } finally {
+      window.sessionStorage.removeItem(checkoutStorageKey({
+        kind: 'sale', tenantId: giftCardBill.tenantId, userId: giftCardBill.splitActor, billId: `split:${giftCardBill.id}`,
+      }))
+      global.fetch = originalFetch
+      global.CSS = originalCss
+    }
+  })
+})
+
+it('gives split buttons and inputs 44px minimum touch targets below xl', async () => {
+  const originalFetch = global.fetch
+  const originalCss = global.CSS
+  global.CSS = { ...originalCss, supports: () => false } as typeof CSS
+  global.fetch = jest.fn(async () => ({ ok: true, json: async () => giftCardBill })) as unknown as typeof fetch
+  try {
+    renderWithIntl(<BillSplitPanel orderId={giftCardBill.id} currency="KWD" />)
+    const trigger = screen.getByTestId('bill-split')
+    fireEvent.click(trigger)
+    fireEvent.click(await screen.findByTestId('split-item'))
+    const panel = screen.getByTestId('split-panel')
+    expect(panel.querySelectorAll('input')).toHaveLength(5)
+    expect(panel.querySelectorAll('button').length).toBeGreaterThan(0)
+    for (const control of [trigger, ...panel.querySelectorAll('button, input')]) {
+      expect(control).toHaveClass('max-xl:min-h-[44px]', 'max-xl:min-w-[44px]')
+    }
+  } finally {
+    global.fetch = originalFetch
+    global.CSS = originalCss
+  }
 })
 
 it('previews a 1+1 resplit after two of the four units have been issued', async () => {

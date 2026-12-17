@@ -778,6 +778,7 @@ describe('POSPaymentModal quick cash (T005 and T009)', () => {
 
     for (const label of ['Exact', '7.25', '7.5', '8', '10']) {
       const button = screen.getByRole('button', { name: label })
+      expect(button).toHaveAttribute('type', 'button')
       expect(button).toHaveClass('min-h-[44px]', 'min-w-[44px]', 'shrink-0')
       // The row of the quick amounts wraps instead of clipping.
       expect(button.parentElement).toHaveClass('flex-wrap')
@@ -805,6 +806,12 @@ describe('POSPaymentModal quick cash (T005 and T009)', () => {
       expect(screen.getByRole('button', { name: '7.5' })).toBeInTheDocument()
       expect(screen.getByRole('button', { name: '8' })).toBeInTheDocument()
       expect(screen.getByRole('button', { name: '10' })).toBeInTheDocument()
+      expect(spy.mock.contexts.some((value, index) =>
+        Number(value) === 7.25 && spy.mock.calls[index][0] === 'ar-KW-u-nu-latn',
+      )).toBe(true)
+      expect(spy.mock.contexts.some((value, index) =>
+        Number(value) === 10 && spy.mock.calls[index][0] === 'ar-KW-u-nu-latn',
+      )).toBe(true)
     } finally {
       spy.mockRestore()
       expect(Number.prototype.toLocaleString).toBe(original)

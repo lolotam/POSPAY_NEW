@@ -35,8 +35,12 @@ export function splitSettlementResult(id: string, remaining: readonly unknown[],
   return { ...closed, id, unsettledPartCount: remaining.length }
 }
 
-export function refuse(message: string, status = 400): never {
-  throw new AbortWrite(NextResponse.json({ error: message, ...(message==='Shift closed' && {code:'SHIFT_NOT_OPEN',reason:'SHIFT_NOT_OPEN'}) }, { status }))
+export function refuse(message: string, status = 400, code?: string): never {
+  throw new AbortWrite(NextResponse.json({
+    error: message,
+    ...(code && { code }),
+    ...(message === 'Shift closed' && { code: 'SHIFT_NOT_OPEN', reason: 'SHIFT_NOT_OPEN' }),
+  }, { status }))
 }
 
 export function amount(input: string, currency: string) {
@@ -178,7 +182,7 @@ export async function readBill(db: TenantDb, tenantId: string, scope: BranchScop
   if(order.pendingOfflineActionId)refuse('PAYMENT_VERIFICATION_PENDING',409)
   if(checkout && order.saleId)refuse('Restaurant order already invoiced',409)
   if(checkout && !['open','closed'].includes(order.status))refuse('Restaurant order cannot be invoiced',409)
-  if (version!==undefined && order.updatedAt.getTime() !== Date.parse(version)) refuse('Order has changed', 409)
+  if (version!==undefined && order.updatedAt.getTime() !== Date.parse(version)) refuse('Order has changed', 409, 'CONFLICT')
   return order
 }
 

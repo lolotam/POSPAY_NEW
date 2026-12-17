@@ -222,6 +222,26 @@ export function OrderDetailDrawer({
     refreshOnMount: false,
   })
 
+  async function refreshAfterOrderSave(response: Response, previous: Order, submittedTip?: string) {
+    const saved = await response.json().catch(() => null)
+    if (saved?.id === previous.id && saved.status === previous.status && typeof saved.updatedAt === 'string'
+      && (submittedTip !== undefined || Array.isArray(saved.items))
+      && lastVersion.current?.id === previous.id && lastVersion.current.updatedAt === previous.updatedAt) {
+      const { updatedAt, tipAmount: savedTipAmount } = saved
+      const lineSnapshot = submittedTip === undefined
+        ? { items: saved.items, subtotal: saved.subtotal, taxAmount: saved.taxAmount, total: saved.total }
+        : {}
+      lastVersion.current = { id: previous.id, updatedAt }
+      setOrder(current => current?.id === previous.id && current.updatedAt === previous.updatedAt
+        ? { ...current, ...lineSnapshot, updatedAt, tipAmount: typeof savedTipAmount === 'string' ? savedTipAmount : current.tipAmount }
+        : current)
+      if (submittedTip !== undefined && typeof savedTipAmount === 'string') {
+        setTipAmount(current => current === submittedTip ? savedTipAmount : current)
+      }
+    }
+    void fetchOrder()
+  }
+
   // Add item to order
   async function handleAddItem(item: MenuItem) {
     if (!order || order.status !== 'open') return
@@ -243,7 +263,7 @@ export function OrderDetailDrawer({
       if (!res.ok) throw new Error()
 
       toast.success(t('drawer.added', { name: item.name }))
-      fetchOrder()
+      await refreshAfterOrderSave(res, order)
       onOrderUpdated?.()
     } catch {
       toast.error(t('drawer.addFailed'))
@@ -270,7 +290,7 @@ export function OrderDetailDrawer({
 
       if (!res.ok) throw new Error()
 
-      fetchOrder()
+      await refreshAfterOrderSave(res, order)
       onOrderUpdated?.()
     } catch {
       toast.error(t('drawer.quantityFailed'))
@@ -298,7 +318,7 @@ export function OrderDetailDrawer({
       if (!res.ok) throw new Error()
 
       toast.success(t('drawer.removed'))
-      fetchOrder()
+      await refreshAfterOrderSave(res, order)
       onOrderUpdated?.()
     } catch {
       toast.error(t('drawer.removeFailed'))
@@ -322,10 +342,15 @@ export function OrderDetailDrawer({
         }),
       })
 
+      if (res.status === 409) {
+        const error = await res.json().catch(() => null)
+        toast.error(settleErrorMessage(error, t('drawer.tipFailed')))
+        return
+      }
       if (!res.ok) throw new Error()
 
+      await refreshAfterOrderSave(res, order, tipAmount)
       toast.success(t('drawer.tipSaved'))
-      fetchOrder()
       onOrderUpdated?.()
     } catch {
       toast.error(t('drawer.tipFailed'))

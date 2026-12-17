@@ -9,7 +9,7 @@
  * SAR is 0.01 before it is multiplied, so two of them are 0.02).
  */
 
-import { cleanup, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { renderWithIntl } from '@/test-utils/intl'
 import {
   CompanyContextProvider,
@@ -156,5 +156,46 @@ describe('The money of the lines of the order drawer (station 2.7d)', () => {
     await waitFor(() => {
       expect(screen.getAllByText(expected).length).toBeGreaterThan(0)
     })
+  })
+
+  it('uses the saved quantity and version for a second increase while the order refresh is pending', async () => {
+    const savedVersion = '2026-12-05T08:00:01.000Z'
+    const writes: { quantity: number; expectedUpdatedAt: string }[] = []
+    const pendingRefresh = new Promise<Response>(() => {})
+    let orderReads = 0
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url === '/api/restaurant-orders/order-1/items/item-1' && init?.method === 'PUT') {
+        const body = JSON.parse(String(init.body))
+        writes.push(body)
+        return { ok: true, json: async () => ({
+          ...ORDER,
+          updatedAt: writes.length === 1 ? savedVersion : '2026-12-05T08:00:02.000Z',
+          items: [{ ...ORDER.items[0], quantity: body.quantity }],
+        }) }
+      }
+      if (url === '/api/restaurant-orders/order-1') {
+        orderReads += 1
+        return orderReads === 1 ? { ok: true, json: async () => ORDER } : pendingRefresh
+      }
+      return { ok: true, json: async () => [] }
+    })
+
+    renderWithIntl(
+      <CompanyContextProvider value={SAR_COMPANY}>
+        <OrderDetailDrawer orderId="order-1" isOpen onClose={jest.fn()} />
+      </CompanyContextProvider>,
+      { locale: 'en' },
+    )
+
+    const increase = await screen.findByRole('button', { name: 'Increase Mint tea' })
+    await act(async () => { fireEvent.click(increase) })
+    expect(orderReads).toBe(2)
+    await act(async () => { fireEvent.click(increase) })
+
+    expect(writes).toEqual([
+      { quantity: 3, expectedUpdatedAt: ORDER.updatedAt },
+      { quantity: 4, expectedUpdatedAt: savedVersion },
+    ])
   })
 })

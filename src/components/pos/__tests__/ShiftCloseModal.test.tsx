@@ -486,12 +486,15 @@ describe('ShiftCloseModal footer controls (T007)', () => {
     const cancel = await screen.findByRole('button', { name: 'Cancel' })
     const close = screen.getByRole('button', { name: /close shift/i })
 
+    expect(cancel).toHaveAttribute('type', 'button')
+    expect(close).toHaveAttribute('type', 'submit')
     for (const button of [cancel, close]) {
       expect(button).toHaveClass('min-h-[44px]', 'min-w-[44px]')
     }
 
     // The footer of the actions wraps instead of clipping.
     expect(cancel.parentElement).toHaveClass('flex-wrap')
+    expect(close.parentElement).toBe(cancel.parentElement)
   })
 
   it('cancels without sending a close request', async () => {

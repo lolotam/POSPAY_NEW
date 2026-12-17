@@ -4,6 +4,10 @@ import { NextRequest } from 'next/server'
 import { createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay-migrations'
 import { seedRestaurantFixture } from '@/lib/db/test-support/restaurant-fixture'
 import { authWithCompany } from '@/lib/auth'
+import { scopeOf } from '@/lib/branches/scope'
+import { withTenant } from '@/lib/db'
+import { AbortWrite } from '@/lib/idempotency'
+import { lockBill, readBill, refuse } from '../restaurant-bill'
 
 let pg: PGlite
 jest.mock('@/lib/db/pool', () => {
@@ -43,6 +47,40 @@ afterAll(async () => {
 })
 
 import { POST } from '@/app/api/restaurant-orders/route'
+
+async function expectBillRefusal(operation: () => unknown, body: object) {
+  try {
+    await operation()
+  } catch (error) {
+    if (!(error instanceof AbortWrite)) throw error
+    expect(error.response.status).toBe(409)
+    expect(await error.response.json()).toEqual(body)
+    return
+  }
+  throw new Error('Expected a 409 refusal')
+}
+
+it.each([
+  ['readBill', readBill],
+  ['lockBill', lockBill],
+] as const)('%s returns CONFLICT for a stale version', async (_name, read) => {
+  const session = (await authWithCompany())!
+  const { tenantId, id } = f.a1.order
+  const staleVersion = '2000-01-01T00:00:00.000Z'
+
+  await expectBillRefusal(
+    () => withTenant(session, db => read(db, tenantId, scopeOf(session), id, staleVersion)),
+    { error: 'Order has changed', code: 'CONFLICT' },
+  )
+})
+
+it('keeps the SHIFT_NOT_OPEN code on a closed-shift refusal', async () => {
+  await expectBillRefusal(() => refuse('Shift closed', 409), {
+    error: 'Shift closed',
+    code: 'SHIFT_NOT_OPEN',
+    reason: 'SHIFT_NOT_OPEN',
+  })
+})
 
 async function create(price: string, header: object = {}, line: object = {}) {
   const response = await POST(new NextRequest('http://localhost/api/restaurant-orders', {
