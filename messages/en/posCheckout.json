@@ -1,4 +1,24 @@
 {
+  "openOrders": {
+    "title": "Open orders",
+    "park": "Park order",
+    "resume": "Resume",
+    "resumeOrder": "Resume order {number}",
+    "close": "Close",
+    "staleOnly": "Overdue only",
+    "stale": "Overdue",
+    "loading": "Loading open orders…",
+    "loadFailed": "Could not load open orders.",
+    "retry": "Retry",
+    "empty": "No matching open orders.",
+    "unavailable": "Unavailable to resume",
+    "takeaway": "Takeaway",
+    "delivery": "Delivery",
+    "previous": "Previous",
+    "next": "Next",
+    "conflict": "The order changed on another register. Reopen the list and select the updated order.",
+    "pendingCommand": "Resolve the pending action for this order before resuming."
+  },
   "offlineClose": {
     "blocked": "Resolve offline payments before closing the shift."
   },

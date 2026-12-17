@@ -4,6 +4,7 @@ import { freshSplitScenario } from '@/lib/db/test-support/split-scenario'
 import { errorContractHeaders } from '@/lib/errors/contract'
 import { GET as getSettings, PUT as putSettings } from '../accounting/settings/route'
 import { PUT as voidSale } from '../sales/[id]/route'
+import { POST as resumeOrder } from '../restaurant-orders/[id]/resume/route'
 
 function request(path: string, method = 'GET', data?: object) {
   return new NextRequest('http://localhost/api/' + path, {
@@ -17,6 +18,20 @@ async function read(response: Response) {
   expect(response.status).toBe(200)
   return response.json()
 }
+
+it('settles both shares of a resumed delivery order', async () => {
+  const { f, t7, confirm, partBody, sale } = await freshSplitScenario(false, '0.751')
+  const { saved } = await confirm(undefined, 2)
+  const id = t7.order.id
+  const resumed = await read(await resumeOrder(request(`restaurant-orders/${id}/resume`, 'POST', {
+    branchId: f.a1.branchId,
+    expectedUpdatedAt: saved.updatedAt,
+  }), { params: Promise.resolve({ id }) }))
+  const [firstPart, secondPart] = saved.split.parts
+  const first = await read(await sale(partBody(firstPart, resumed.updatedAt, saved.split.allocationDigest)))
+  const second = await read(await sale(partBody(secondPart, first.updatedAt, saved.split.allocationDigest)))
+  expect(second.id).not.toBe(first.id)
+}, 120000)
 
 it.each([
   ['KWD', '0.751', 3, ['0.251', '0.250', '0.250']],

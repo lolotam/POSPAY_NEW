@@ -8,6 +8,8 @@ import { canImportBookingDraft, prepareBookingImport } from '@/lib/pos/booking-i
 import { RunningBillsModal } from '@/components/pos/RunningBillsModal'
 import { OrderDetailDrawer } from '@/components/restaurant/OrderDetailDrawer'
 import { Button as BillButton } from '@ui-sdk/react/button'
+import { OpenOrdersDialog, openOrderControl } from '@/components/pos/OpenOrdersDialog'
+import { isOpenRegisterOrder, type OpenRegisterOrder } from '@/lib/pos/restaurant-open-orders'
 import { canPayRestaurant, recoverPaid, createRestaurantQueue, type ConfirmedLine } from '@/lib/pos/restaurant-queue'
 import { Suspense, useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { displayMoney, moneyText, moneyNumber, toAmountText } from '@/lib/utils/money-values'
@@ -1412,6 +1414,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
   }
 
   function addToCart(item: Item) {
+    if (requestedBill?.selection) return
     // Serial-tracked items need serial picker first
     if (item.trackSerialNumbers && !isReturnMode) {
       setSerialPickerItem(item)
@@ -2048,6 +2051,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
   }
 
   async function saveRestaurantLine(draft: CartItem) {
+    if (requestedBill?.selection) return
     setRestaurantPending(true)
     setRestaurantError('')
     try {
@@ -2797,8 +2801,36 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
 
   const [picker,setPicker]=useState<{tableId?:string}|null>(null)
   const [recovery,setRecovery]=useState<string|null>(null)
-  const [requestedBill,setRequestedBill]=useState<string|null>(null)
+  const [requestedBill,setRequestedBill]=useState<{
+    id: string
+    selection?: { branchId: string; updatedAt: string; key: string }
+  } | null>(null)
   const requestedOrder = useRef(false)
+  const registerBusy = processing || showPayment || !!pendingAttempt || restaurantPending ||
+    restaurantQueue.pending() || restaurantQueue.hasUnresolvedCommand() || !!requestedBill
+
+  function selectOpenOrder(order: OpenRegisterOrder) {
+    if (!activeBranchId || registerBusy || cart.length || restaurantOrderId || isReturnMode || !userId) return
+    const scope = { tenantId, userId, kind: 'sale' as const }
+    if (getPendingAttempt({ ...scope, billId: 'command-' + order.id }) ||
+        getPendingAttempt({ ...scope, billId: order.id })) {
+      toast.error(t('openOrders.pendingCommand'))
+      return
+    }
+    setRequestedBill({
+      id: order.id,
+      selection: { branchId: activeBranchId, updatedAt: order.updatedAt, key: crypto.randomUUID() },
+    })
+  }
+
+  function parkOpenOrder() {
+    if (registerBusy ||
+      (userId && getPendingAttempt({ tenantId, userId, kind: 'sale', billId: restaurantOrderId ?? undefined })) ||
+      !restaurantQueue.park()) return
+    clearCart()
+    setTenders([])
+    setOrderType('dine_in')
+  }
   useEffect(()=>{
     if(!config.enableKitchenSend||!userId||restaurantOrderId||cart.length||requestedBill||
       new URLSearchParams(window.location.search).has('restaurantOrderId'))return
@@ -2806,23 +2838,46 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     let active=true
     setRestaurantPending(true)
     void restaurantQueue.resume().then(order=>{
-      if(active && order)setRequestedBill(order.id)
-      else if(active && restaurantQueue.current())setRequestedBill(restaurantQueue.current()!.id)
+      const recovered = order ?? restaurantQueue.current()
+      if (active && recovered) setRequestedBill({ id: recovered.id })
     }).catch(()=>{if(active)setRestaurantError(kitchenText('saveFailed'))})
       .finally(()=>{if(active)setRestaurantPending(false)})
     return ()=>{active=false}
   },[config.enableKitchenSend,userId,tenantId,cart.length,restaurantOrderId,requestedBill,restaurantQueue,kitchenText])
   useEffect(()=>{
     if(!config.enableKitchenSend || (!requestedBill && (requestedOrder.current || cart.length || restaurantOrderId)) || restaurantQueue.pending()) return
-    const id=requestedBill ?? new URLSearchParams(window.location.search).get('restaurantOrderId')
+    const id=requestedBill?.id ?? new URLSearchParams(window.location.search).get('restaurantOrderId')
     if(!userId || !id)return
     const controller=new AbortController()
     setRestaurantPending(true)
-    restaurantQueue.resume(id).then(()=>fetch('/api/restaurant-orders/'+encodeURIComponent(id),{signal:controller.signal})).then(async response=>{
+    const selection = requestedBill?.selection
+    const path = '/api/restaurant-orders/' + encodeURIComponent(id)
+    let version: string | undefined
+    const load = async () => {
+      if (selection) {
+        if (selection.branchId !== activeBranchId) throw new Error('Register branch changed')
+        const response = await fetch(path + '/resume', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Idempotency-Key': selection.key },
+          body: JSON.stringify({ branchId: selection.branchId, expectedUpdatedAt: selection.updatedAt }),
+          signal: controller.signal,
+        })
+        const result = await response.json()
+        if (response.status === 409 && result.code === 'CONFLICT') throw new Error('CONFLICT')
+        if (!response.ok || result.id !== id || !result.updatedAt) throw new Error('Order unavailable')
+        version = result.updatedAt
+      } else {
+        await restaurantQueue.resume(id)
+      }
+      return fetch(path, { signal: controller.signal })
+    }
+    load().then(async response=>{
       const order=await response.json()
       if(controller.signal.aborted) return
       if(!response.ok || order.id!==id || !order.canOpenPos || order.paid || !['open','closed'].includes(order.status))
         throw new Error('Order unavailable')
+      if (selection && (order.updatedAt !== version || order.branchId !== selection.branchId || !isOpenRegisterOrder(order)))
+        throw new Error('CONFLICT')
       const rows:CartItem[]=order.items.map((line:ConfirmedLine & {itemId:string;itemName:string;performers?:CartItem['performers']})=>{
         if(!line.unitPrice || !line.itemId) throw new Error('Invalid order item')
         return withConfirmedQuantity({cartLineId:line.id,itemId:line.itemId,name:line.itemName,quantity:line.quantity,
@@ -2844,10 +2899,12 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
       setSelectedCustomer(order.customer??null)
       setTipAmount(moneyNumber(order.tipAmount??'0',currencyCode))
       setCart(rows)
-    }).catch(()=>{if(!controller.signal.aborted) toast.error(t('orderUnavailable'))})
+    }).catch(error=>{
+      if (!controller.signal.aborted) toast.error(t(error.message === 'CONFLICT' ? 'openOrders.conflict' : 'orderUnavailable'))
+    })
       .finally(()=>{if(!controller.signal.aborted){setRequestedBill(null);setRestaurantPending(false)}})
     return ()=>controller.abort()
-  },[requestedBill,userId,cart.length,restaurantOrderId,restaurantQueue,config.enableKitchenSend,currencyCode,t])
+  },[requestedBill,userId,cart.length,restaurantOrderId,restaurantQueue,config.enableKitchenSend,currencyCode,t,activeBranchId])
 
   const confirmedBill = restaurantOrderId ? restaurantQueue.current() : null
   const confirmedDeliveryFee = confirmedBill?.orderType === 'delivery' ? confirmedBill.deliveryFee : undefined
@@ -3643,6 +3700,15 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
         {company.businessType==="restaurant" && userId && <OfflinePreparation slug={company.tenantSlug} key={tenantId+userId+(activeShift?.id ?? "")}
           tenantId={tenantId} userId={userId} openingId={itemCount===0 ? activeShift?.id : undefined} locale={locale} onPrepared={onPrepared}/>}
         {company.businessType==="restaurant" && <div ref={setMobilePrintAlert} className="md:hidden"/>}
+        {config.enableKitchenSend && activeBranchId && <div className="flex shrink-0 flex-wrap gap-2 px-2 py-1">
+          <OpenOrdersDialog key={activeBranchId} branchId={activeBranchId}
+            resumeDisabled={registerBusy || !!cart.length || !!restaurantOrderId || isReturnMode}
+            onResume={selectOpenOrder} />
+          {confirmedBill && isOpenRegisterOrder(confirmedBill) && !confirmedBill.paid && !confirmedBill.saleId &&
+            <BillButton className={openOrderControl} disabled={registerBusy} onClick={parkOpenOrder}>
+              {t('openOrders.park')}
+            </BillButton>}
+        </div>}
       </>}>
       <RegisterLayout
         itemCount={itemCount}
@@ -3749,7 +3815,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
             restaurantReview={restaurantQueue.reviewDraft()
               ? {label:t('reviewDraft'),onReview:()=>setReviewOpen(true)}
               : restaurantOrderId && (restaurantQueue.disputed() || restaurantError===t('reviewBill'))
-                ? {label:t('reviewBill'),onReview:()=>setRequestedBill(restaurantOrderId)}
+                ? {label:t('reviewBill'),onReview:()=>setRequestedBill({ id: restaurantOrderId })}
                 : undefined}
             restaurantPending={restaurantPending}
             deliveryBill={confirmedBill}
@@ -3773,7 +3839,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
           if(restaurantPending || restaurantQueue.pending() || restaurantQueue.disputed() || restaurantQueue.reviewDraft())return
           if(paid){setPicker(null);setRecovery(id);return}
           if(cart.length && (!restaurantOrderId || !window.confirm(t('switchBill'))))return
-          setPicker(null);setRequestedBill(id)
+          setPicker(null);setRequestedBill({ id })
         }}/>}
       {recovery && <OrderDetailDrawer orderId={recovery} isOpen onClose={()=>setRecovery(null)} onOrderUpdated={fetchTables}/>}
       {restaurantQueue.reviewDraft() && <>

@@ -9,7 +9,7 @@ import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { users, sales, restaurantBillParts, restaurantOrders, restaurantOrderItems, restaurantTables, customers, posOpeningEntries } from '@/lib/db/schema'
-import { isNull, inArray, ne, eq, and, desc, sql, or, ilike, gte, lte } from 'drizzle-orm'
+import { isNull, isNotNull, inArray, ne, eq, and, desc, sql, or, ilike, gte, lte } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
@@ -26,6 +26,7 @@ import { restaurantOrderInsert } from '@/lib/branches/inserts'
 import { nextCounterNumber } from '@/lib/db/document-number'
 import { branchFilter, requireBranchAccess, requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { lockBranchTableBills } from '@/lib/pos/open-table-bills'
+import { OPEN_ORDER_STALE_MS, OPEN_REGISTER_ORDER_TYPES } from '@/lib/pos/restaurant-open-orders'
 
 // GET all restaurant orders for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -37,12 +38,46 @@ export async function GET(request: NextRequest) {
 
     const parsed = validateSearchParams(request, restaurantOrdersListSchema)
     if (!parsed.success) return parsed.response
+    const { openRegisterBranchId, staleOnly, page, pageSize } = parsed.data
+    if (openRegisterBranchId) {
+      const denied = requirePermission(session, 'createSales')
+      if (denied) return denied
+      requireBranchAccess(scopeOf(session), openRegisterBranchId)
+      return await withTenant(session, async db => {
+        const cutoff = new Date(Date.now() - OPEN_ORDER_STALE_MS)
+        const stale = sql<boolean>`${restaurantOrders.createdAt} <= ${cutoff.toISOString()}::timestamp`
+        const pendingSplit = db.select({ id: restaurantBillParts.id }).from(restaurantBillParts).where(and(
+          eq(restaurantBillParts.tenantId, session.user.tenantId),
+          eq(restaurantBillParts.branchId, openRegisterBranchId),
+          eq(restaurantBillParts.orderId, restaurantOrders.id),
+          isNotNull(restaurantBillParts.pendingAttemptKey),
+        ))
+        const rows = await db.select({
+          id: restaurantOrders.id,
+          orderNo: restaurantOrders.orderNo,
+          orderType: restaurantOrders.orderType,
+          updatedAt: restaurantOrders.updatedAt,
+          stale,
+          blocked: sql<boolean>`${restaurantOrders.pendingOfflineActionId} is not null
+            or ${restaurantOrders.saleId} is not null or exists (${pendingSplit})`,
+        }).from(restaurantOrders).where(and(
+          eq(restaurantOrders.tenantId, session.user.tenantId),
+          eq(restaurantOrders.branchId, openRegisterBranchId),
+          eq(restaurantOrders.status, 'open'),
+          isNull(restaurantOrders.tableId),
+          inArray(restaurantOrders.orderType, OPEN_REGISTER_ORDER_TYPES),
+          staleOnly ? stale : undefined,
+        )).orderBy(desc(restaurantOrders.createdAt), desc(restaurantOrders.id))
+          .limit(pageSize + 1).offset((page - 1) * pageSize)
+        return NextResponse.json({ data: rows.slice(0, pageSize), hasNext: rows.length > pageSize })
+      })
+    }
     const {running}=parsed.data
     if(running){
       const denied=requirePermission(session,'manageRestaurantOrders')
       if(denied)return denied
     }
-    const { status, tableId, orderType, createdBy, deliveryStatus, startDate, endDate, search, page, pageSize, all } = parsed.data
+    const { status, tableId, orderType, createdBy, deliveryStatus, startDate, endDate, search, all } = parsed.data
 
     return await withTenant(session, async (db) => {
       // Build where conditions (the tenant is filtered explicitly, WSR-012)

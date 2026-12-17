@@ -1,0 +1,95 @@
+'use client'
+
+import { useEffect, useState } from 'react'
+import { Button } from '@ui-sdk/react/button'
+import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle, DialogTrigger } from '@ui-sdk/react/dialog'
+import { useLocale, useTranslations } from 'next-intl'
+import type { OpenRegisterOrder } from '@/lib/pos/restaurant-open-orders'
+
+export const openOrderControl = 'min-h-[44px] min-w-[44px] rounded-md border border-pp-border px-3'
+
+export function OpenOrdersDialog({ branchId, resumeDisabled, onResume }: {
+  branchId: string
+  resumeDisabled: boolean
+  onResume: (order: OpenRegisterOrder) => void
+}) {
+  const t = useTranslations('posCheckout.openOrders')
+  const locale = useLocale()
+  const [open, setOpen] = useState(false)
+  const [staleOnly, setStaleOnly] = useState(false)
+  const [page, setPage] = useState(1)
+  const [revision, setRevision] = useState(0)
+  const [result, setResult] = useState<{
+    key: string
+    data?: OpenRegisterOrder[]
+    hasNext?: boolean
+  } | null>(null)
+  const query = new URLSearchParams({ openRegisterBranchId: branchId, page: String(page), pageSize: '20' })
+  if (staleOnly) query.set('staleOnly', 'true')
+  const url = '/api/restaurant-orders?' + query
+  const key = url + '#' + revision
+  const current = result?.key === key ? result : null
+
+  useEffect(() => {
+    if (!open) return
+    const controller = new AbortController()
+    fetch(url, { signal: controller.signal }).then(async response => {
+      if (!response.ok) throw new Error('Open orders unavailable')
+      const { data, hasNext } = await response.json()
+      if (!controller.signal.aborted) setResult({ key, data, hasNext })
+    }).catch(() => {
+      if (!controller.signal.aborted) setResult({ key })
+    })
+    return () => controller.abort()
+  }, [open, url, key])
+
+  return (
+    <Dialog open={open} modal onOpenChange={next => {
+      if (next) {
+        setPage(1)
+        setStaleOnly(false)
+        setRevision(value => value + 1)
+      }
+      setOpen(next)
+    }}>
+      <DialogTrigger className={openOrderControl}>{t('title')}</DialogTrigger>
+      <DialogBackdrop className="fixed inset-0 z-50 bg-[var(--pp-overlay)]" />
+      <DialogContent dir={locale === 'ar' ? 'rtl' : 'ltr'}
+        className="fixed inset-x-[12px] top-[8dvh] z-50 mx-auto max-h-[84dvh] max-w-[680px] space-y-3 overflow-y-auto rounded-lg bg-pp-surface p-[16px] text-pp-fg">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <DialogTitle className="font-bold">{t('title')}</DialogTitle>
+          <DialogClose className={openOrderControl}>{t('close')}</DialogClose>
+        </div>
+        <Button className={openOrderControl + ' aria-pressed:bg-pp-info-soft'} aria-pressed={staleOnly}
+          onClick={() => { setStaleOnly(!staleOnly); setPage(1) }}>
+          {t('staleOnly')}
+        </Button>
+        {!current && <p role="status">{t('loading')}</p>}
+        {current && !current.data && <div>
+          <p role="alert">{t('loadFailed')}</p>
+          <Button className={openOrderControl} onClick={() => setRevision(value => value + 1)}>{t('retry')}</Button>
+        </div>}
+        {current?.data?.length === 0 && <p>{t('empty')}</p>}
+        {!!current?.data?.length && <ul className="divide-y divide-pp-border">
+          {current.data.map(order => (
+            <li key={order.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+              <div className="min-w-0 break-words">
+                <bdi className="font-semibold">{order.orderNo}</bdi>
+                <p>{t(order.orderType)}</p>
+                {order.stale && <p className="font-semibold">{t('stale')}</p>}
+                {order.blocked && <p>{t('unavailable')}</p>}
+              </div>
+              <Button className={openOrderControl} disabled={resumeDisabled || order.blocked}
+                aria-label={t('resumeOrder', { number: order.orderNo })}
+                onClick={() => { onResume(order); setOpen(false) }}>{t('resume')}</Button>
+            </li>
+          ))}
+        </ul>}
+        {(page > 1 || current?.hasNext) && <div className="flex flex-wrap gap-2">
+          <Button className={openOrderControl} disabled={page === 1} onClick={() => setPage(page - 1)}>{t('previous')}</Button>
+          <Button className={openOrderControl} disabled={!current?.hasNext} onClick={() => setPage(page + 1)}>{t('next')}</Button>
+        </div>}
+      </DialogContent>
+    </Dialog>
+  )
+}

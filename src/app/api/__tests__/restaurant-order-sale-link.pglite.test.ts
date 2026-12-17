@@ -65,9 +65,21 @@ import * as schema from '@/lib/db/schema'
 import { addMoney, subMoney } from '@/lib/money'
 import { POST as createSale } from '@/app/api/sales/route'
 import {mulMoney} from '@/lib/money'
-import { POST as createRestaurantOrder } from '@/app/api/restaurant-orders/route'
+import { GET as listRestaurantOrders, POST as createRestaurantOrder } from '@/app/api/restaurant-orders/route'
 import { POST as addRestaurantOrderItem } from '@/app/api/restaurant-orders/[id]/items/route'
-import { PUT as updateRestaurantOrder } from '@/app/api/restaurant-orders/[id]/route'
+import { GET as readRestaurantOrder, PUT as updateRestaurantOrder } from '@/app/api/restaurant-orders/[id]/route'
+import { POST as resumeRestaurantOrder } from '@/app/api/restaurant-orders/[id]/resume/route'
+import { POST as sendRestaurantOrder } from '@/app/api/restaurant-orders/[id]/send/route'
+import { OPEN_ORDER_STALE_MS } from '@/lib/pos/restaurant-open-orders'
+import { createRestaurantQueue } from '@/lib/pos/restaurant-queue'
+
+function registerCommand(id: string, command: string, body: Record<string, unknown>) {
+  return new NextRequest(`http://localhost/api/restaurant-orders/${id}/${command}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
+    body: JSON.stringify(body),
+  })
+}
 
 // The currency of the companies of the fixtures below.
 const CURRENCY = 'KWD'
@@ -500,6 +512,98 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
   afterAll(async () => {
     await closeAllPools()
     if (pglite) await pglite.close()
+  })
+
+  it('lists overdue open non-table orders in the register branch', async () => {
+    const overdue = await seedOrder(TENANT_A, 'OVERDUE', 'open')
+    const fresh = await seedOrder(TENANT_A, 'FRESH', 'open')
+    await seedOrder(TENANT_A, 'CLOSED')
+    await seedOrder(TENANT_B, 'OTHER', 'open')
+    const dineIn = await seedOrder(TENANT_A, 'DINE-IN', 'open')
+    await db.update(schema.restaurantOrders).set({ orderType: 'dine_in' })
+      .where(eq(schema.restaurantOrders.id, dineIn.id))
+    await db.update(schema.restaurantOrders).set({ createdAt: new Date(Date.now() - OPEN_ORDER_STALE_MS - 60_000) })
+      .where(eq(schema.restaurantOrders.id, overdue.id))
+    const url = `http://localhost/api/restaurant-orders?openRegisterBranchId=${BRANCH_A}`
+    const all = await listRestaurantOrders(new NextRequest(url))
+    expect(all.status).toBe(200)
+    expect((await all.json()).data).toEqual([
+      expect.objectContaining({ id: fresh.id, stale: false }),
+      expect.objectContaining({ id: overdue.id, stale: true }),
+    ])
+    const stale = await listRestaurantOrders(new NextRequest(url + '&staleOnly=true'))
+    expect(stale.status).toBe(200)
+    expect((await stale.json()).data).toEqual([expect.objectContaining({ id: overdue.id, stale: true })])
+  })
+
+  it('keeps parked lines and kitchen tickets and rejects a second register using the same version', async () => {
+    const { id, updatedAt } = await seedOrder(TENANT_A, 'PARKED', 'open')
+    const context = { params: Promise.resolve({ id }) }
+    const sent = await sendRestaurantOrder(registerCommand(id, 'send', { expectedUpdatedAt: updatedAt }), context)
+    expect(sent.status).toBe(200)
+    const { order: parked } = await sent.json()
+    const transport = jest.fn()
+    const queue = createRestaurantQueue(transport)
+    queue.hydrate(parked)
+    expect(queue.park()).toBe(true)
+    expect(queue.current()).toBeNull()
+    const getBill = () => readRestaurantOrder(new NextRequest(`http://localhost/api/restaurant-orders/${id}`), context)
+    const before = await getBill()
+    expect(before.status).toBe(200)
+    const original = await before.json()
+    expect(original.status).toBe('open')
+    expect(original.kitchenOrders).toHaveLength(1)
+    expect(original.items[0]).toMatchObject({ quantity: 2, sentQuantity: 2, unsentQuantity: 0 })
+
+    const resume = () => resumeRestaurantOrder(registerCommand(id, 'resume', {
+      branchId: BRANCH_A, expectedUpdatedAt: parked.updatedAt,
+    }), context)
+    const first = await resume()
+    expect(first.status).toBe(200)
+    const version = (await first.json()).updatedAt
+    expect(version).not.toBe(parked.updatedAt)
+    const second = await resume()
+    expect(second.status).toBe(409)
+    expect(await second.json()).toMatchObject({ code: 'CONFLICT' })
+
+    const response = await getBill()
+    expect(response.status).toBe(200)
+    const resumed = await response.json()
+    queue.hydrate(resumed)
+    expect(transport).not.toHaveBeenCalled()
+    expect(queue.current()?.items).toEqual(original.items)
+    expect(resumed).toMatchObject({ updatedAt: version, status: 'open' })
+    expect(resumed.items).toEqual(original.items)
+    expect(resumed.kitchenOrders).toEqual(original.kitchenOrders)
+  })
+
+  it.each(['cash', 'card', 'split'])('pays a resumed takeaway order with %s', async method => {
+    const order = await seedOrder(TENANT_A, 'RESUMED-PAYMENT', 'open')
+    const response = await resumeRestaurantOrder(registerCommand(order.id, 'resume', {
+      branchId: BRANCH_A, expectedUpdatedAt: order.updatedAt,
+    }), { params: Promise.resolve({ id: order.id }) })
+    expect(response.status).toBe(200)
+    const { updatedAt } = await response.json()
+    const [line] = await db.select().from(schema.restaurantOrderItems)
+      .where(eq(schema.restaurantOrderItems.orderId, order.id))
+    const sale = await createSale(saleRequest(validSaleBody(TENANT_A, {
+      restaurantOrderId: order.id,
+      orderType: 'takeaway',
+      expectedUpdatedAt: updatedAt,
+      cartItems: [{
+        restaurantOrderItemId: line.id, itemId: line.itemId, name: line.itemName,
+        quantity: 2, unitPrice: '5.000', total: '10.000',
+      }],
+      subtotal: '10.000', discount: '0', tax: '0', total: '10.000', creditAmount: '0',
+      ...(method === 'split' ? {
+        paymentMethod: undefined, amountPaid: '0',
+        payments: [{ method: 'cash', amount: '5.000' }, { method: 'card', amount: '5.000' }],
+      } : { paymentMethod: method, amountPaid: '10.000' }),
+    }), KEY_1))
+    expect(sale.status).toBe(200)
+    const { id } = await sale.json()
+    const [saved] = await db.select().from(schema.restaurantOrders).where(eq(schema.restaurantOrders.id, order.id))
+    expect(saved.saleId).toBe(id)
   })
 
   it('rejects a new detached checkout and a legacy linked request with a mismatched tip', async () => {

@@ -44,6 +44,8 @@ export const updateKitchenOrderItemSchema = z.object({
 // GET /api/restaurant-orders
 export const restaurantOrdersListSchema = paginatedSearchSchema.extend({
   running:z.enum(['true','false']).optional().transform(v=>v==='true'),
+  openRegisterBranchId: uuidSchema.optional(),
+  staleOnly: z.literal('true').optional(),
   status: z.string().max(50).optional(),
   tableId: z.string().uuid().optional(),
   orderType: orderTypeSchema.optional(),
@@ -91,6 +93,7 @@ export const splitOrderSchema = z.union([
 ])
 
 export const sendRestaurantOrderSchema = z.object({ expectedUpdatedAt: z.string().datetime() }).strict()
+export const resumeRestaurantOrderSchema = sendRestaurantOrderSchema.extend({ branchId: uuidSchema })
 
 // POST /api/restaurant-orders
 export const createRestaurantOrderSchema = z.object({
