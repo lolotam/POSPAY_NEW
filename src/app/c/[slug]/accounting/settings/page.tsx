@@ -17,6 +17,7 @@ interface Account {
   rootType: string
   accountType: string
   isGroup: boolean
+  isActive: boolean
 }
 
 interface CostCenter {
@@ -46,6 +47,7 @@ interface AccountingSettings {
   defaultReceivableAccountId: string | null
   defaultPayableAccountId: string | null
   defaultIncomeAccountId: string | null
+  deliveryRevenueAccountId: string | null
   defaultExpenseAccountId: string | null
   defaultCashAccountId: string | null
   defaultBankAccountId: string | null
@@ -76,6 +78,7 @@ const defaultSettings: AccountingSettings = {
   defaultReceivableAccountId: null,
   defaultPayableAccountId: null,
   defaultIncomeAccountId: null,
+  deliveryRevenueAccountId: null,
   defaultExpenseAccountId: null,
   defaultCashAccountId: null,
   defaultBankAccountId: null,
@@ -174,7 +177,11 @@ function AccountingSettingsPageInner() {
       const res = await fetch('/api/accounting/settings', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(settings),
+        body: JSON.stringify({
+          ...settings,
+          deliveryRevenueAccountId: settings.deliveryRevenueAccountId === savedSettings.deliveryRevenueAccountId
+            ? undefined : settings.deliveryRevenueAccountId,
+        }),
       })
 
       if (res.ok) {
@@ -184,7 +191,9 @@ function AccountingSettingsPageInner() {
         toast.success(t('settings.saved'))
       } else {
         const data = await res.json()
-        toast.error(data.error || t('settings.saveFailed'))
+        toast.error(data.code === 'INVALID_DELIVERY_REVENUE_ACCOUNT'
+          ? t('settings.invalidDeliveryRevenueAccount')
+          : data.error || t('settings.saveFailed'))
       }
     } catch {
       toast.error(t('settings.saveError'))
@@ -220,20 +229,29 @@ function AccountingSettingsPageInner() {
     const options = filterFn ? filterFn() : accounts
     return (
       <div>
-        <label className="block text-sm font-medium text-pp-fg-soft mb-1">
+        <label htmlFor={key} className="block text-sm font-medium text-pp-fg-soft mb-1">
           {label}
         </label>
         <select
+          id={key}
           value={(settings[key] as string) || ''}
           onChange={(e) => updateSetting(key, e.target.value || null)}
           className={selectClass}
         >
           <option value="">{t('settings.notSet')}</option>
-          {options.map((a) => (
-            <option key={a.id} value={a.id}>
-              {a.accountNumber} - {a.name}
-            </option>
-          ))}
+          {key === 'deliveryRevenueAccountId' && settings.deliveryRevenueAccountId &&
+            !options.some(account => account.id === settings.deliveryRevenueAccountId) &&
+            <option value={settings.deliveryRevenueAccountId} disabled>
+              {t('settings.deliveryRevenueAccountUnavailable')}
+            </option>}
+          {options.map((a) => {
+            const unavailable = key === 'deliveryRevenueAccountId' && (!a.isActive || a.rootType !== 'income')
+            return (
+              <option key={a.id} value={a.id} disabled={unavailable}>
+                {a.accountNumber} - {a.name}{unavailable ? ` (${t('settings.deliveryRevenueAccountUnavailable')})` : ''}
+              </option>
+            )
+          })}
         </select>
       </div>
     )
@@ -308,6 +326,10 @@ function AccountingSettingsPageInner() {
             )}
             {accountSelect(t('settings.defaultIncomeAccount'), 'defaultIncomeAccountId', () =>
               accountsByType('income')
+            )}
+            {accountSelect(t('settings.deliveryRevenueAccount'), 'deliveryRevenueAccountId', () =>
+              accounts.filter(account => (account.rootType === 'income' && account.isActive) ||
+                account.id === settings.deliveryRevenueAccountId)
             )}
             {accountSelect(t('settings.defaultExpenseAccount'), 'defaultExpenseAccountId', () =>
               accountsByType('expense')

@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { createMigratedPglite, applyPendingMigrations } from '../test-support/replay-migrations'
+import { createMigratedPglite, applyJournaledMigration, applyPendingMigrations } from '../test-support/replay-migrations'
 import { reserveFixture, seedBookingCompany, seedBookingEvidence } from '@/lib/appointments/booking/test-support/fixtures'
 
 const predecessor = '0177_sales_delivery_fee_charged'
@@ -14,7 +14,9 @@ it('preserves existing ACLs and forces tenant RLS with least-privilege column gr
       WHERE n.nspname = 'public' AND c.relkind IN ('r','v','m','S','p') AND NOT (c.relname = ANY($1::text[]))
       ORDER BY n.nspname, c.relname, a.attname`
     const before = await db.query(acl, [tables])
-    await applyPendingMigrations(db, predecessor)
+    // Only the appointments migration: later migrations may legitimately add columns elsewhere.
+    await applyPendingMigrations(db, predecessor,
+      (tx, tag) => tag === '0178_service_appointments' ? applyJournaledMigration(tx, tag) : Promise.resolve())
     expect((await db.query(acl, [tables])).rows).toEqual(before.rows)
     const { rows } = await db.query(`
       SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity,

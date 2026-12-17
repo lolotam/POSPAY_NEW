@@ -5,9 +5,12 @@ import { CancellationReasonModal } from '@/components/modals/CancellationReasonM
 import { InstructionEditor } from '@/components/restaurant/InstructionEditor'
 import { BookingDraft, type BookingPosDraft } from '@/components/pos/BookingDraft'
 import { canImportBookingDraft, prepareBookingImport } from '@/lib/pos/booking-import'
+import { createInitialSaleState, defaultSalePaymentMethod } from '@/lib/pos/sale-state'
 import { RunningBillsModal } from '@/components/pos/RunningBillsModal'
 import { OrderDetailDrawer } from '@/components/restaurant/OrderDetailDrawer'
 import { Button as BillButton } from '@ui-sdk/react/button'
+import { OpenOrdersDialog, openOrderControl } from '@/components/pos/OpenOrdersDialog'
+import { canParkRegisterOrder, hasPendingRegisterOrderAttempt, isOpenRegisterOrder, type OpenRegisterOrder } from '@/lib/pos/restaurant-open-orders'
 import { canPayRestaurant, recoverPaid, createRestaurantQueue, type ConfirmedLine } from '@/lib/pos/restaurant-queue'
 import { Suspense, useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { displayMoney, moneyText, moneyNumber, toAmountText } from '@/lib/utils/money-values'
@@ -450,27 +453,31 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
   const [hasMoreItems, setHasMoreItems] = useState(false)
   const [searchingItems, setSearchingItems] = useState(false)
 
+  const [initialSale] = useState(() => createInitialSaleState())
+  // Ignore payment lookups that finish after their cart was cleared.
+  const saleGeneration = useRef(0)
+
   // Cart state
-  const [cart, setCart] = useState<CartItem[]>([])
-  const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null)
-  const [selectedVehicle, setSelectedVehicle] = useState<Vehicle | null>(null)
+  const [cart, setCart] = useState(initialSale.cart)
+  const [selectedCustomer, setSelectedCustomer] = useState(initialSale.selectedCustomer)
+  const [selectedVehicle, setSelectedVehicle] = useState(initialSale.selectedVehicle)
 
   // Payment state
-  const [showPayment, setShowPayment] = useState(false)
-  const [paymentMethod, setPaymentMethodValue] = useState('cash')
-  const [refundMethod, setRefundMethod] = useState('cash')
-  const [amountPaid, setAmountPaidValue] = useState('')
+  const [showPayment, setShowPayment] = useState(initialSale.showPayment)
+  const [paymentMethod, setPaymentMethodValue] = useState(initialSale.paymentMethod)
+  const [refundMethod, setRefundMethod] = useState(initialSale.refundMethod)
+  const [amountPaid, setAmountPaidValue] = useState(initialSale.amountPaid)
   // Station 3.4: the tenders of the sale. The last one is the tender the
   // payment screen edits; the order of the list travels with the request.
-  const [tenders, setTenders] = useState<PosTender[]>([])
-  const [creditAmount, setCreditAmount] = useState('')
-  const [customerCredit, setCustomerCredit] = useState(0)
+  const [tenders, setTenders] = useState(initialSale.tenders)
+  const [creditAmount, setCreditAmount] = useState(initialSale.creditAmount)
+  const [customerCredit, setCustomerCredit] = useState(initialSale.customerCredit)
   const [processing, setProcessing] = useState(false)
   // Idempotency (station 1.10): the tenant, the cashier and the pending checkout attempt
   const tenantId = company.tenantId
   const userId = session?.user?.id ?? null
   useEffect(()=>{actorRef.current=userId?{tenantId,userId}:null},[tenantId,userId])
-  const [checkoutIntent, setCheckoutIntent] = useState<{ kind: CheckoutIntentKind; billId?:string; key: string; checkoutId: string } | null>(null)
+  const [checkoutIntent, setCheckoutIntent] = useState(initialSale.checkoutIntent)
   const [pendingAttempt, setPendingAttempt] = useState<CheckoutAttempt | null>(null)
   // The recovery window is only a window: closing it hides the dialog, it never drops the
   // stored attempt (station 1.10, F2).
@@ -478,9 +485,9 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
   const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false)
   const [conflictNotice, setConflictNotice] = useState<{ open: boolean; kind: CheckoutIntentKind }>({ open: false, kind: 'sale' })
   // Gift card state
-  const [giftCardNumber, setGiftCardNumber] = useState('')
-  const [giftCardInfo, setGiftCardInfo] = useState<GiftCardInfo | null>(null)
-  const [giftCardLookupLoading, setGiftCardLookupLoading] = useState(false)
+  const [giftCardNumber, setGiftCardNumber] = useState(initialSale.giftCardNumber)
+  const [giftCardInfo, setGiftCardInfo] = useState(initialSale.giftCardInfo)
+  const [giftCardLookupLoading, setGiftCardLookupLoading] = useState(initialSale.giftCardLookupLoading)
   // Modal states
   const [showCustomerModal, setShowCustomerModal] = useState(false)
   const [showVehicleModal, setShowVehicleModal] = useState(false)
@@ -504,30 +511,30 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
   const [holdingInProgress, setHoldingInProgress] = useState(false)
 
   // Return mode state
-  const [isReturnMode, setIsReturnMode] = useState(false)
-  const [returnAgainstSale, setReturnAgainstSale] = useState<SaleForReturn | null>(null)
+  const [isReturnMode, setIsReturnMode] = useState(initialSale.isReturnMode)
+  const [returnAgainstSale, setReturnAgainstSale] = useState(initialSale.returnAgainstSale)
   // Station 3.4 (decision D3): the tenders of the original sale that can still
   // be refunded, and the split of the refund the cashier chose.
-  const [refundableTenders, setRefundableTenders] = useState<RefundableTender[]>([])
+  const [refundableTenders, setRefundableTenders] = useState(initialSale.refundableTenders)
   // Station 3.4 (decision D4): the basis of the plan of the return. The
   // server sends it with the sale, so the screen and the server run the same
   // function over the same numbers.
-  const [refundBasis, setRefundBasis] = useState<ReturnRefundBasis | null>(null)
+  const [refundBasis, setRefundBasis] = useState(initialSale.refundBasis)
   // Station 3.4 (decision D4): the original sale of the return and the
   // returns that were already posted against it. The screen computes the
   // amount of the return with them, the way the server computes it.
-  const [returnSale, setReturnSale] = useState<ReturnSaleData | null>(null)
+  const [returnSale, setReturnSale] = useState(initialSale.returnSale)
   // Station QA (fix round 1, item 3): what is left of every line of the
   // invoice of the return, by the id of the line. A line of the cart can
   // never carry more than what is left of the line it comes from.
-  const [returnRemainingByLine, setReturnRemainingByLine] = useState<Record<string, string>>({})
+  const [returnRemainingByLine, setReturnRemainingByLine] = useState(initialSale.returnRemainingByLine)
   // Station QA (fix round 3, P2-5): what is left of a line of the invoice that
   // carries no id of its own. Such a line cannot be looked up by its id, so
   // what is left of it is kept by its item: the line of the cart that comes
   // from it carries what is left of it, and never the quantity that was sold.
-  const [returnRemainingByItem, setReturnRemainingByItem] = useState<Record<string, string>>({})
-  const [refundSplit, setRefundSplit] = useState<{ method: string; amount: string }[]>([])
-  const [refundSplitEdited, setRefundSplitEdited] = useState(false)
+  const [returnRemainingByItem, setReturnRemainingByItem] = useState(initialSale.returnRemainingByItem)
+  const [refundSplit, setRefundSplit] = useState(initialSale.refundSplit)
+  const [refundSplitEdited, setRefundSplitEdited] = useState(initialSale.refundSplitEdited)
   const [showReturnLookupModal, setShowReturnLookupModal] = useState(false)
   const [returnSearchQuery, setReturnSearchQuery] = useState('')
   const [returnSearchResults, setReturnSearchResults] = useState<SaleForReturn[]>([])
@@ -549,13 +556,13 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
   const [showShiftCloseModal, setShowShiftCloseModal] = useState(false)
 
   // Vehicle mismatch
-  const [showMismatchDialog, setShowMismatchDialog] = useState(false)
-  const [mismatchInfo, setMismatchInfo] = useState<{ vehicleOwnerName: string; vehicleOwnerId: string } | null>(null)
-  const [pendingVehicle, setPendingVehicle] = useState<Vehicle | null>(null)
+  const [showMismatchDialog, setShowMismatchDialog] = useState(initialSale.showMismatchDialog)
+  const [mismatchInfo, setMismatchInfo] = useState(initialSale.mismatchInfo)
+  const [pendingVehicle, setPendingVehicle] = useState(initialSale.pendingVehicle)
 
   // Discount state
-  const [saleDiscount, setSaleDiscount] = useState<{ type: 'percentage' | 'fixed'; value: number; reason: string }>({ type: 'percentage', value: 0, reason: '' })
-  const [showDiscountModal, setShowDiscountModal] = useState(false)
+  const [saleDiscount, setSaleDiscount] = useState(initialSale.saleDiscount)
+  const [showDiscountModal, setShowDiscountModal] = useState(initialSale.showDiscountModal)
 
   // Supermarket: weighable item state
   const [weightInputItem, setWeightInputItem] = useState<Item | null>(null)
@@ -566,9 +573,9 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
   // Restaurant state
   const [orderType, setOrderType] = useState<'dine_in' | 'takeaway' | 'delivery'>('dine_in')
   const [tables, setTables] = useState<RestaurantTable[]>([])
-  const [selectedTableId, setSelectedTableId] = useState<string | null>(null)
-  const [restaurantOrderId, setRestaurantOrderId] = useState<string | null>(null)
-  const [tipAmount, setTipAmount] = useState(0)
+  const [selectedTableId, setSelectedTableId] = useState(initialSale.selectedTableId)
+  const [restaurantOrderId, setRestaurantOrderId] = useState(initialSale.restaurantOrderId)
+  const [tipAmount, setTipAmount] = useState(initialSale.tipAmount)
   const [showModifierPicker, setShowModifierPicker] = useState(false)
   const [modifierPickerItem, setModifierPickerItem] = useState<Item | null>(null)
 
@@ -589,8 +596,8 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
 
   // Loyalty state
   const [loyaltyProgram, setLoyaltyProgram] = useState<LoyaltyProgram | null>(null)
-  const [loyaltyPointsToRedeem, setLoyaltyPointsToRedeem] = useState('')
-  const [showLoyaltyRedeem, setShowLoyaltyRedeem] = useState(false)
+  const [loyaltyPointsToRedeem, setLoyaltyPointsToRedeem] = useState(initialSale.loyaltyPointsToRedeem)
+  const [showLoyaltyRedeem, setShowLoyaltyRedeem] = useState(initialSale.showLoyaltyRedeem)
 
   // Station 4.3: the people who may serve a line in the branch of the sale,
   // and the staff the new lines of the cart start with.
@@ -663,9 +670,6 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     .join('|')
 
   useEffect(() => {
-    const defaultMethod = enabledPaymentMethods.find(pm => pm.isDefault) ?? enabledPaymentMethods[0]
-    if (!defaultMethod) return
-
     // Tenders the cashier already has are never rewritten: a list of more than
     // one tender, or a tender that carries an amount, keeps its methods. A
     // shift that is read again, or a shift that opens, must not turn a saved
@@ -675,7 +679,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     if (list.length > 1) return
     if (list.length === 1 && tenderCarriesAmount(list[0].amount)) return
 
-    const method = defaultMethod.paymentMethod
+    const method = defaultSalePaymentMethod(posProfile)
     setPaymentMethodValue(method)
     if (list.length === 1) {
       // The list is checked again inside the update: an edit that landed
@@ -1283,13 +1287,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     setLastSale({ invoiceNo: sale.invoiceNo || '', total: saleTotal, isReturn: attempt.kind === 'return' })
     setLastSaleId(saleId)
 
-    if (options.resetCart) {
-      clearCart()
-      setShowPayment(false)
-      setAmountPaid('')
-      setTenders([])
-      setCreditAmount('')
-    }
+    if (options.resetCart) clearCart()
 
     fetchItems(debouncedItemSearch || undefined, posWarehouse?.id, selectedCategory)
     if (options.resetCart && consumedHoldId) fetchHeldSales()
@@ -1412,6 +1410,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
   }
 
   function addToCart(item: Item) {
+    if (requestedBill?.selection) return
     // Serial-tracked items need serial picker first
     if (item.trackSerialNumbers && !isReturnMode) {
       setSerialPickerItem(item)
@@ -1917,24 +1916,44 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
   })
 
   function clearCart() {
-    setCart([])
-    setSelectedCustomer(null)
-    setSelectedVehicle(null)
-    setIsReturnMode(false)
-    setRefundMethod('cash')
-    setReturnAgainstSale(null)
-    setSaleDiscount({ type: 'percentage', value: 0, reason: '' })
-    setLoyaltyPointsToRedeem('')
-    setShowLoyaltyRedeem(false)
-    setRestaurantOrderId(null)
+    saleGeneration.current += 1
+    const initial = createInitialSaleState(posProfile)
+    setCart(initial.cart)
+    setSelectedCustomer(initial.selectedCustomer)
+    setSelectedVehicle(initial.selectedVehicle)
+    setPendingVehicle(initial.pendingVehicle)
+    setShowMismatchDialog(initial.showMismatchDialog)
+    setMismatchInfo(initial.mismatchInfo)
+    setSaleDiscount(initial.saleDiscount)
+    setShowDiscountModal(initial.showDiscountModal)
+    setLoyaltyPointsToRedeem(initial.loyaltyPointsToRedeem)
+    setShowLoyaltyRedeem(initial.showLoyaltyRedeem)
+    setRestaurantOrderId(initial.restaurantOrderId)
+    setSelectedTableId(initial.selectedTableId)
+    setTipAmount(initial.tipAmount)
+    setShowPayment(initial.showPayment)
+    setPaymentMethodValue(initial.paymentMethod)
+    setAmountPaidValue(initial.amountPaid)
+    setTenders(initial.tenders)
+    setCreditAmount(initial.creditAmount)
+    setCustomerCredit(initial.customerCredit)
+    setGiftCardLookupLoading(initial.giftCardLookupLoading)
+    setGiftCardNumber(initial.giftCardNumber)
+    setGiftCardInfo(initial.giftCardInfo)
+    setCheckoutIntent(initial.checkoutIntent)
+    setIsReturnMode(initial.isReturnMode)
+    setRefundMethod(initial.refundMethod)
+    setReturnAgainstSale(initial.returnAgainstSale)
+    setRefundableTenders(initial.refundableTenders)
+    setRefundBasis(initial.refundBasis)
+    setReturnSale(initial.returnSale)
+    setRefundSplit(initial.refundSplit)
+    setRefundSplitEdited(initial.refundSplitEdited)
+    setReturnRemainingByLine(initial.returnRemainingByLine)
+    setReturnRemainingByItem(initial.returnRemainingByItem)
     setRestaurantQueue(createRestaurantQueue(restaurantFetch,()=>actorRef.current))
     setRestaurantError('')
-    setSelectedTableId(null)
-    setTipAmount(0)
-    setGiftCardNumber('')
-    setGiftCardInfo(null)
     clearRecalledHold()
-    setCheckoutIntent(null)
     if (userId) {
       // An attempt that was never settled is not dropped by a cart action: the cashier must
       // resend it or discard it, otherwise a second sale could be created (station 1.10, F1).
@@ -2048,6 +2067,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
   }
 
   async function saveRestaurantLine(draft: CartItem) {
+    if (requestedBill?.selection) return
     setRestaurantPending(true)
     setRestaurantError('')
     try {
@@ -2797,8 +2817,45 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
 
   const [picker,setPicker]=useState<{tableId?:string}|null>(null)
   const [recovery,setRecovery]=useState<string|null>(null)
-  const [requestedBill,setRequestedBill]=useState<string|null>(null)
+  const [requestedBill,setRequestedBill]=useState<{
+    id: string
+    selection?: { branchId: string; updatedAt: string; key: string }
+  } | null>(null)
   const requestedOrder = useRef(false)
+  const registerBusy = processing || showPayment || !!pendingAttempt || restaurantPending ||
+    restaurantQueue.pending() || restaurantQueue.hasUnresolvedCommand() || !!requestedBill
+
+  const confirmedBill = restaurantOrderId ? restaurantQueue.current() : null
+  const canParkOpenOrder = !!confirmedBill && canParkRegisterOrder(confirmedBill, restaurantError === t('reviewBill'))
+
+  function hasPendingOrderAttempt(orderId: string) {
+    if (!userId) return false
+    return hasPendingRegisterOrderAttempt(orderId, billId =>
+      !!getPendingAttempt({ tenantId, userId, kind: 'sale', billId }))
+  }
+
+  function selectOpenOrder(order: OpenRegisterOrder) {
+    if (!activeBranchId || registerBusy || cart.length || restaurantOrderId || isReturnMode || !userId) return
+    if (hasPendingOrderAttempt(order.id)) {
+      toast.error(t('openOrders.pendingCommand'))
+      return
+    }
+    setRequestedBill({
+      id: order.id,
+      selection: { branchId: activeBranchId, updatedAt: order.updatedAt, key: crypto.randomUUID() },
+    })
+  }
+
+  function parkOpenOrder() {
+    if (registerBusy || !canParkOpenOrder || !restaurantOrderId) return
+    if (hasPendingOrderAttempt(restaurantOrderId)) {
+      toast.error(t('openOrders.pendingCommand'))
+      return
+    }
+    if (!restaurantQueue.park()) return
+    clearCart()
+    setOrderType('dine_in')
+  }
   useEffect(()=>{
     if(!config.enableKitchenSend||!userId||restaurantOrderId||cart.length||requestedBill||
       new URLSearchParams(window.location.search).has('restaurantOrderId'))return
@@ -2806,23 +2863,46 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     let active=true
     setRestaurantPending(true)
     void restaurantQueue.resume().then(order=>{
-      if(active && order)setRequestedBill(order.id)
-      else if(active && restaurantQueue.current())setRequestedBill(restaurantQueue.current()!.id)
+      const recovered = order ?? restaurantQueue.current()
+      if (active && recovered) setRequestedBill({ id: recovered.id })
     }).catch(()=>{if(active)setRestaurantError(kitchenText('saveFailed'))})
       .finally(()=>{if(active)setRestaurantPending(false)})
     return ()=>{active=false}
   },[config.enableKitchenSend,userId,tenantId,cart.length,restaurantOrderId,requestedBill,restaurantQueue,kitchenText])
   useEffect(()=>{
     if(!config.enableKitchenSend || (!requestedBill && (requestedOrder.current || cart.length || restaurantOrderId)) || restaurantQueue.pending()) return
-    const id=requestedBill ?? new URLSearchParams(window.location.search).get('restaurantOrderId')
+    const id=requestedBill?.id ?? new URLSearchParams(window.location.search).get('restaurantOrderId')
     if(!userId || !id)return
     const controller=new AbortController()
     setRestaurantPending(true)
-    restaurantQueue.resume(id).then(()=>fetch('/api/restaurant-orders/'+encodeURIComponent(id),{signal:controller.signal})).then(async response=>{
+    const selection = requestedBill?.selection
+    const path = '/api/restaurant-orders/' + encodeURIComponent(id)
+    let version: string | undefined
+    const load = async () => {
+      if (selection) {
+        if (selection.branchId !== activeBranchId) throw new Error('Register branch changed')
+        const response = await fetch(path + '/resume', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Idempotency-Key': selection.key },
+          body: JSON.stringify({ branchId: selection.branchId, expectedUpdatedAt: selection.updatedAt }),
+          signal: controller.signal,
+        })
+        const result = await response.json()
+        if (response.status === 409 && result.code === 'CONFLICT') throw new Error('CONFLICT')
+        if (!response.ok || result.id !== id || !result.updatedAt) throw new Error('Order unavailable')
+        version = result.updatedAt
+      } else {
+        await restaurantQueue.resume(id)
+      }
+      return fetch(path, { signal: controller.signal })
+    }
+    load().then(async response=>{
       const order=await response.json()
       if(controller.signal.aborted) return
       if(!response.ok || order.id!==id || !order.canOpenPos || order.paid || !['open','closed'].includes(order.status))
         throw new Error('Order unavailable')
+      if (selection && (order.updatedAt !== version || order.branchId !== selection.branchId || !isOpenRegisterOrder(order)))
+        throw new Error('CONFLICT')
       const rows:CartItem[]=order.items.map((line:ConfirmedLine & {itemId:string;itemName:string;performers?:CartItem['performers']})=>{
         if(!line.unitPrice || !line.itemId) throw new Error('Invalid order item')
         return withConfirmedQuantity({cartLineId:line.id,itemId:line.itemId,name:line.itemName,quantity:line.quantity,
@@ -2844,12 +2924,13 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
       setSelectedCustomer(order.customer??null)
       setTipAmount(moneyNumber(order.tipAmount??'0',currencyCode))
       setCart(rows)
-    }).catch(()=>{if(!controller.signal.aborted) toast.error(t('orderUnavailable'))})
+    }).catch(error=>{
+      if (!controller.signal.aborted) toast.error(t(error.message === 'CONFLICT' ? 'openOrders.conflict' : 'orderUnavailable'))
+    })
       .finally(()=>{if(!controller.signal.aborted){setRequestedBill(null);setRestaurantPending(false)}})
     return ()=>controller.abort()
-  },[requestedBill,userId,cart.length,restaurantOrderId,restaurantQueue,config.enableKitchenSend,currencyCode,t])
+  },[requestedBill,userId,cart.length,restaurantOrderId,restaurantQueue,config.enableKitchenSend,currencyCode,t,activeBranchId])
 
-  const confirmedBill = restaurantOrderId ? restaurantQueue.current() : null
   const confirmedDeliveryFee = confirmedBill?.orderType === 'delivery' ? confirmedBill.deliveryFee : undefined
   const confirmedPayable = confirmedBill?.total == null ? undefined :
     addMoney(confirmedBill.total, confirmedDeliveryFee ?? '0', currencyCode)
@@ -3141,12 +3222,14 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
 
   async function lookupGiftCard() {
     if (!giftCardNumber.trim() || giftCardLookupLoading) return
+    const generation = saleGeneration.current
     setGiftCardLookupLoading(true)
     setGiftCardInfo(null)
     try {
       const res = await fetch(`/api/gift-cards/lookup?cardNumber=${encodeURIComponent(giftCardNumber.trim())}`)
       if (res.ok) {
         const data = await res.json()
+        if (generation !== saleGeneration.current) return
         const info: GiftCardInfo = {
           id: data.id,
           cardNumber: data.cardNumber,
@@ -3165,12 +3248,12 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
         }
       } else {
         const data = await res.json().catch(() => ({}))
-        toast.error(data.error || t('posPage.giftCardNotFound'))
+        if (generation === saleGeneration.current) toast.error(data.error || t('posPage.giftCardNotFound'))
       }
     } catch {
-      toast.error(t('posPage.failedToLookUpGiftCard'))
+      if (generation === saleGeneration.current) toast.error(t('posPage.failedToLookUpGiftCard'))
     } finally {
-      setGiftCardLookupLoading(false)
+      if (generation === saleGeneration.current) setGiftCardLookupLoading(false)
     }
   }
 
@@ -3235,6 +3318,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
       return
     }
 
+    const generation = saleGeneration.current
     let credit = 0
     if (selectedCustomer?.id) {
       try {
@@ -3247,6 +3331,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
         console.error('Error fetching customer credit:', error)
       }
     }
+    if (generation !== saleGeneration.current) return
     setCustomerCredit(credit)
     const tip = config.enableTips ? tipAmount : 0
     const payableText = computePayableTotalText(tip)
@@ -3643,6 +3728,15 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
         {company.businessType==="restaurant" && userId && <OfflinePreparation slug={company.tenantSlug} key={tenantId+userId+(activeShift?.id ?? "")}
           tenantId={tenantId} userId={userId} openingId={itemCount===0 ? activeShift?.id : undefined} locale={locale} onPrepared={onPrepared}/>}
         {company.businessType==="restaurant" && <div ref={setMobilePrintAlert} className="md:hidden"/>}
+        {config.enableKitchenSend && activeBranchId && <div className="flex shrink-0 flex-wrap gap-2 px-2 py-1">
+          <OpenOrdersDialog key={activeBranchId} branchId={activeBranchId}
+            resumeDisabled={registerBusy || !!cart.length || !!restaurantOrderId || isReturnMode}
+            onResume={selectOpenOrder} />
+          {canParkOpenOrder &&
+            <BillButton className={openOrderControl} disabled={registerBusy} onClick={parkOpenOrder}>
+              {t('openOrders.park')}
+            </BillButton>}
+        </div>}
       </>}>
       <RegisterLayout
         itemCount={itemCount}
@@ -3749,7 +3843,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
             restaurantReview={restaurantQueue.reviewDraft()
               ? {label:t('reviewDraft'),onReview:()=>setReviewOpen(true)}
               : restaurantOrderId && (restaurantQueue.disputed() || restaurantError===t('reviewBill'))
-                ? {label:t('reviewBill'),onReview:()=>setRequestedBill(restaurantOrderId)}
+                ? {label:t('reviewBill'),onReview:()=>setRequestedBill({ id: restaurantOrderId })}
                 : undefined}
             restaurantPending={restaurantPending}
             deliveryBill={confirmedBill}
@@ -3773,7 +3867,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
           if(restaurantPending || restaurantQueue.pending() || restaurantQueue.disputed() || restaurantQueue.reviewDraft())return
           if(paid){setPicker(null);setRecovery(id);return}
           if(cart.length && (!restaurantOrderId || !window.confirm(t('switchBill'))))return
-          setPicker(null);setRequestedBill(id)
+          setPicker(null);setRequestedBill({ id })
         }}/>}
       {recovery && <OrderDetailDrawer orderId={recovery} isOpen onClose={()=>setRecovery(null)} onOrderUpdated={fetchTables}/>}
       {restaurantQueue.reviewDraft() && <>
@@ -3786,13 +3880,13 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
             setRestaurantPending(true)
             try {
               const accepted=await restaurantQueue.reapply()
-              setRequestedBill(accepted.id)
+              setRequestedBill({ id: accepted.id })
             } catch {setRestaurantError(kitchenText('saveFailed'))}
             finally {setReviewOpen(false);setRestaurantPending(false)}
           }}/>
       </>}
       <POSPaymentModal
-        splitOrderId={confirmedBill?.orderType==='dine_in' ? confirmedBill.id : undefined}
+        splitOrderId={confirmedBill && (confirmedBill.orderType === 'dine_in' || confirmedBill.orderType === 'delivery') ? confirmedBill.id : undefined}
         confirmedRestaurantTotal={confirmedPayable}
         confirmedDeliveryFee={confirmedDeliveryFee}
         isOpen={showPayment}

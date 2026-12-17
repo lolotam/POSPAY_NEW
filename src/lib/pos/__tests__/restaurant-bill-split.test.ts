@@ -1,5 +1,16 @@
-import { allocateBill, distribute, fraction, type SplitSource } from '../restaurant-bill-split'
+import { allocateBill, allocateDeliveryFee, distribute, fraction, type SplitSource } from '../restaurant-bill-split'
 import { fromMinor, toMinor } from '@/lib/money'
+
+it.each(['SAR', 'AED', 'QAR'])('rejects sub-minor-unit delivery allocations in %s', currency => {
+  const part = { total: '2.000', tipAmount: '0.000', deliveryFee: '0.000' }
+  expect(() => allocateDeliveryFee(currency, '0.751', [], [part], true)).toThrow('SPLIT_PRECISION')
+  expect(() => allocateDeliveryFee(currency, '0.750', [{ deliveryFee: '0.001' }], [part], true))
+    .toThrow('SPLIT_PRECISION')
+  for (const field of ['total', 'tipAmount', 'deliveryFee']) {
+    expect(() => allocateDeliveryFee(currency, '0.750', [], [{ ...part, [field]: '0.001' }], true))
+      .toThrow('SPLIT_PRECISION')
+  }
+})
 
 const source: SplitSource = {
   id: 'A', quantity: 3, unitPrice: '2', discount: '0.600',

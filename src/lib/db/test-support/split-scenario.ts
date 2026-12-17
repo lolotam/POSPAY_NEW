@@ -66,21 +66,22 @@ import {POST as checkout} from '@/app/api/sales/route'
 import {GET as read} from '@/app/api/sales/[id]/route'
 import {POST as payment} from '@/app/api/sales/[id]/payments/route'
 
-export async function freshSplitScenario(closed=false){
+export async function freshSplitScenario(closed=false, deliveryFee?:string){
   const {a,a1,t7}=f
-  const tableId=crypto.randomUUID()
+  const tableId = deliveryFee === undefined ? crypto.randomUUID() : null
+  const orderType = tableId ? 'dine_in' : 'delivery'
   const id=crypto.randomUUID()
-  await pg.query("insert into restaurant_tables(id,tenant_id,name) values($1,$2,$3)",[tableId,a.tenantId,id])
-  await pg.query(`insert into restaurant_orders(id,tenant_id,branch_id,table_id,order_no,status,order_type,subtotal,total,updated_at)
-    values($1,$2,$3,$4,$5,$6,'dine_in',5.250,5.250,now())`,[id,a.tenantId,a1.branchId,tableId,id,closed?'closed':'open'])
+  if (tableId) await pg.query("insert into restaurant_tables(id,tenant_id,name) values($1,$2,$3)",[tableId,a.tenantId,id])
+  await pg.query(`insert into restaurant_orders(id,tenant_id,branch_id,table_id,order_no,status,order_type,subtotal,total,updated_at,delivery_fee)
+    values($1,$2,$3,$4,$5,$6,$7,5.250,5.250,now(),$8)`,[id,a.tenantId,a1.branchId,tableId,id,closed?'closed':'open',orderType,deliveryFee??'0'])
   const updatedAt=await storedOrderVersion(pg,id)
-  await pg.query("update restaurant_tables set status='occupied',current_order_id=$1 where id=$2",[id,tableId])
+  if (tableId) await pg.query("update restaurant_tables set status='occupied',current_order_id=$1 where id=$2",[id,tableId])
   const sources=t7.sources.map(source=>({...source,id:crypto.randomUUID(),orderId:id}))
   for(const line of sources)await pg.query(`insert into restaurant_order_items(id,tenant_id,order_id,item_id,item_name,quantity,unit_price)
     values($1,$2,$3,$4,$5,$6,$7)`,[line.id,a.tenantId,id,line.itemId,line.itemName,line.quantity,line.unitPrice])
   const parts=t7.parts.map(p=>({...p,lines:p.lines.map(l=>({...l,
     restaurantOrderItemId:sources[t7.sources.findIndex(s=>s.id===l.restaurantOrderItemId)].id}))}))
-  return splitScenario({sources,parts,order:{...t7.order,id,tableId,updatedAt}})
+  return splitScenario({sources,parts,order:{...t7.order,id,tableId,orderType,updatedAt}})
 }
 
 export function splitScenario(t7=f.t7){
@@ -121,7 +122,7 @@ export function splitScenario(t7=f.t7){
         restaurantBillPartLineId:line.id,total:line.grossAmount,quantityShare:{numerator:line.quantityNumerator,denominator:line.quantityDenominator}}
     })
     const body={customerId,cartItems,restaurantOrderId:t7.order.id,restaurantBillPartId:part.id,
-      expectedUpdatedAt,allocationDigest,orderType:'dine_in',
+      expectedUpdatedAt,allocationDigest,orderType:t7.order.orderType,
       warehouseId:a1.warehouseId,posOpeningEntryId:openings[0].id,paymentMethod:'cash',
       subtotal:part.subtotal,total:part.total,amountPaid:part.total}
     return body

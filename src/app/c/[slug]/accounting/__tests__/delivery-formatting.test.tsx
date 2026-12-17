@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, within } from '@testing-library/react'
 import { CompanyContextProvider } from '@/components/providers/CompanyContextProvider'
 import { renderWithIntl } from '@/test-utils/intl'
+import AccountingSettingsPage from '@/app/c/[slug]/accounting/settings/page'
 import StockTransferPage from '@/app/c/[slug]/stock-transfers/[id]/page'
 import AdvancePage from '@/app/c/[slug]/hr/employee-advances/[id]/page'
 import DeliveriesPage from '@/app/c/[slug]/restaurant/deliveries/page'
@@ -27,10 +28,12 @@ jest.mock('@/components/auth/PermissionGuard', () => ({ PermissionGuard: ({ chil
 jest.mock('@/components/pospay/CompanyScopeGuard', () => ({ CompanyScopeGuard: ({ children }: { children: React.ReactNode }) => children }))
 jest.mock('@/components/ui/document-comments', () => ({ DocumentCommentsAndActivity: () => null }))
 jest.mock('@/hooks', () => ({
+  useUnsavedChangesWarning: jest.fn(),
   useRealtimeData: (load: () => void, options?: { enabled?: boolean; refreshOnMount?: boolean }) => {
     const { useEffect } = jest.requireActual<typeof import('react')>('react')
     const loadOnMount = options?.enabled !== false && options?.refreshOnMount !== false
     useEffect(() => { if (loadOnMount) void load() }, [load, loadOnMount])
+    return { refresh: load }
   },
   useRealtimeDocument: (_entity: string, _id: string, load: () => void) => {
     const { useEffect } = jest.requireActual<typeof import('react')>('react')
@@ -184,4 +187,77 @@ it.each(['ar', 'en'] as const)('formats report dates and quantities in %s', asyn
   const row = within((await screen.findByText('00042')).closest('tr')!)
   expect(row.getByText('06.01.2026')).toBeInTheDocument()
   expect(row.getByText('1,234.567')).toBeInTheDocument()
+})
+
+it('keeps an inactive saved delivery account visible and lets the user clear it', async () => {
+  let settings = { id: 'settings', deliveryRevenueAccountId: 'inactive', autoPostSales: false }
+  const writes: Array<Record<string, unknown>> = []
+  globalThis.fetch = jest.fn(async (url, options) => {
+    if (options?.method === 'PUT') {
+      const payload = JSON.parse(String(options.body))
+      writes.push(payload)
+      settings = { ...settings, ...payload }
+      return jsonResponse(settings)
+    }
+    if (url === '/api/accounting/accounts?all=true') return jsonResponse([
+      { id: 'inactive', name: 'Old delivery income', accountNumber: '4130', rootType: 'income',
+        accountType: 'income_account', isActive: false, isGroup: false },
+    ])
+    return jsonResponse(url === '/api/accounting/settings' ? settings : [])
+  })
+
+  renderPage(<AccountingSettingsPage />, 'en')
+  const select = await screen.findByRole('combobox', { name: 'Delivery Revenue Account' })
+  expect(select).toHaveValue('inactive')
+  expect(within(select).getByRole('option', { name: /Old delivery income/ })).toBeDisabled()
+  await act(async () => {
+    fireEvent.click(screen.getByRole('checkbox', { name: /Auto-post sales to General Ledger/ }))
+  })
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save Settings' })) })
+  expect(writes[0]).toMatchObject({ autoPostSales: true })
+  expect(writes[0]).not.toHaveProperty('deliveryRevenueAccountId')
+  expect(select).toHaveValue('inactive')
+  await act(async () => {
+    fireEvent.change(select, { target: { value: '' } })
+  })
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save Settings' })) })
+  expect(writes[1]).toMatchObject({ deliveryRevenueAccountId: null })
+})
+
+it.each([
+  ['en', 'Delivery Revenue Account', 'Save Settings'],
+  ['ar', 'حساب إيرادات التوصيل', 'حفظ الإعدادات'],
+] as const)('selects and clears the delivery revenue account in %s', async (locale, label, saveLabel) => {
+  const account = { id: 'delivery', name: 'Delivery income', accountNumber: '4130', rootType: 'income',
+    accountType: 'income_account', isActive: true, isGroup: false }
+  const writes: unknown[] = []
+  globalThis.fetch = jest.fn(async (url, options) => {
+    if (options?.method === 'PUT') {
+      const data = JSON.parse(options.body as string)
+      writes.push(data.deliveryRevenueAccountId)
+      return jsonResponse({ ...data, id: 'settings' })
+    }
+    if (url === '/api/accounting/accounts?all=true') return jsonResponse([
+      account,
+      { ...account, id: 'inactive', name: 'Inactive income', isActive: false },
+      { ...account, id: 'group', name: 'Income group', isGroup: true },
+      { ...account, id: 'expense', name: 'Expense', rootType: 'expense' },
+    ])
+    return jsonResponse(url === '/api/accounting/settings' ? {} : [])
+  })
+
+  renderPage(<AccountingSettingsPage />, locale)
+  const select = await screen.findByRole('combobox', { name: label })
+  expect(within(select).getAllByRole('option')).toHaveLength(2)
+  expect(select).toHaveValue('')
+  await act(async () => {
+    fireEvent.change(select, { target: { value: account.id } })
+  })
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: saveLabel })) })
+  expect(select).toHaveValue(account.id)
+  await act(async () => {
+    fireEvent.change(select, { target: { value: '' } })
+  })
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: saveLabel })) })
+  expect(writes).toEqual([account.id, null])
 })

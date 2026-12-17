@@ -3,8 +3,9 @@ import {settlementContext} from '@/lib/pos/offline/settlement'
 import {direct,isPrepared} from '@/lib/pos/offline/replay'
 import {tableConflict, unavailable} from '@/lib/pos/restaurant-table-conflict'
 import { findOpenShiftOfCashier } from '@/lib/branches/operations'
-import { AbortWrite } from '@/lib/idempotency'
-import { amount, acceptedSettlement, assertSplitDeliveryFee, unsettledSplitParts, readSplit, assertUnpaid, billCommand, lockBill, lockDiningTables, nextBillVersion, priceBill, refuse, refuseSplitDeliveryFee, releaseTable } from '@/lib/pos/restaurant-bill'
+import { AbortWrite, hashRequest } from '@/lib/idempotency'
+import { amount, acceptedSettlement, unsettledSplitParts, readSplit, assertUnpaid, billCommand, lockBill, lockDiningTables, nextBillVersion, priceBill, refuse, refuseSplitDeliveryFee, releaseTable } from '@/lib/pos/restaurant-bill'
+import { allocateDeliveryFee, SplitError } from '@/lib/pos/restaurant-bill-split'
 import { checkStaffAllowedInBranch } from '@/lib/branches/staff'
 import { resolveSalePosProfileRules } from '@/lib/pos/profile-rules'
 import { branchOutputs } from '@/lib/print/branch-outputs'
@@ -13,7 +14,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { loyaltyPrograms, loyaltyTiers, users, restaurantOrders, restaurantOrderItems, kitchenOrders, restaurantTables, sales, saleItems, customers, items } from '@/lib/db/schema'
+import { loyaltyPrograms, loyaltyTiers, users, restaurantOrders, restaurantBillParts, restaurantOrderItems, kitchenOrders, restaurantTables, sales, saleItems, customers, items } from '@/lib/db/schema'
 import { includedDeliveryFee } from '@/lib/sales/included-delivery-fee'
 import { nextCounterNumber } from '@/lib/db/document-number'
 import { invoiceMarksFor } from '@/lib/commissions/ownership'
@@ -22,7 +23,7 @@ import { eq, and, gt, inArray, ne, or, type SQL } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { triggerNotification } from '@/lib/notifications/auto-trigger'
 import { logError } from '@/lib/ai/error-logger'
-import { addMoney, compareMoney, compareMoneyExact, mulMoney, parseMoneyInput, roundMoney, subMoney, sumMoney, toDbAmount, DEFAULT_CURRENCY_CODE } from '@/lib/money'
+import { addMoney, compareMoney, compareMoneyExact, MoneyRangeError, mulMoney, parseMoneyInput, roundMoney, subMoney, sumMoney, toDbAmount, DEFAULT_CURRENCY_CODE } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyText, toAmountText } from '@/lib/utils/money-values'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
@@ -46,6 +47,7 @@ import { planTenders, type TenderPlan } from '@/lib/sales/tenders'
 import { collectOnLinkedInvoice, type LinkedInvoice } from '@/lib/sales/invoice-collection'
 import { readSalePaymentAllocations, readSalePaymentAllocationsBatch, saleOutstanding } from '@/lib/sales/outstanding'
 import { resolveInvoiceTip } from '@/lib/sales/invoice-tip'
+import { deferIfCollecting } from '@/lib/effects/scope'
 import { logActivityTx } from '@/lib/utils/activity-log'
 
 // Status workflow: open -> closed -> completed OR cancelled
@@ -65,6 +67,7 @@ type VisibleSplitPart = Omit<StoredSplitPart, 'lines' | 'saleId' | 'invoiceNo' |
   Partial<Pick<StoredSplitPart, 'saleId' | 'invoiceNo' | 'invoiceTotal' | 'addedTip' | 'loyaltyReduction'>> & {
     lines: VisibleSplitLine[]
     outstanding?: string
+    voided?: boolean
   }
 type PendingSplit = { actor: string; state: string; revision: number; terms: unknown; intentDigest: string }
 export type RestaurantOrderSplitResponse = Omit<StoredSplit, 'pending' | 'parts'> & {
@@ -213,6 +216,9 @@ export async function GET(
           grossAmount,discountAmount,taxAmount,total,postingQuantity}))
         const saleId=part.saleId
         if(!saleId)return {...header,lines:visibleLines}
+        if (invoices.some(invoice => invoice.id === saleId && invoice.status === 'void')) {
+          return { ...header, lines: visibleLines, outstanding: '0', voided: true }
+        }
         const currency=allocation.currency!
         const allocations=balances?.get(saleId)
         if(!allocations)refuse('SPLIT_INVOICE_CHANGED',409)
@@ -272,11 +278,8 @@ export async function PUT(
         const allocation=await readSplit(db,order)
         const part=allocation?.parts.find(p=>p.id===input.restaurantBillPartId)
         if (!part) return null
-        if (!part.saleId) {
-          assertSplitDeliveryFee(request, order)
-          if (order.status !== 'closed') return null
-        }
-        return {restaurantOrderId:id,orderType:'dine_in',restaurantBillPartId:part.id,expectedUpdatedAt:input.expectedUpdatedAt,
+        if (!part.saleId && order.status !== 'closed') return null
+        return {restaurantOrderId:id,orderType:order.orderType,restaurantBillPartId:part.id,expectedUpdatedAt:input.expectedUpdatedAt,
           attemptKey:input.attemptKey,intentDigest:input.intentDigest,allocationDigest:input.allocationDigest,customerId:order.customerId??undefined,posOpeningEntryId:input.posOpeningEntryId,
           confirmZero:input.confirmZero,total:input.total,subtotal:part.subtotal,discount:part.discountAmount,tax:part.taxAmount,tipAmount:part.tipAmount,
           additionalTipAmount:input.additionalTipAmount,creditAmount:input.creditAmount,loyaltyPointsRedeemed:input.loyaltyPointsRedeemed,
@@ -349,14 +352,59 @@ export async function PUT(
         if (!canChangeTableBillAmount(shift)) throw new Error('SHIFT_NOT_OPEN')
         const order = await lockBill(db, tenantId, scope, id, expectedUpdatedAt)
         const orderType = changes.orderType ?? order.orderType
-        // POS delivery details use this same header command.
-        if (order.splitMode && (deliveryFee !== undefined || orderType === 'delivery')) {
-          const nextFee = deliveryFee ?? order.deliveryFee ?? '0'
-          const previousFee = order.orderType === 'delivery' ? order.deliveryFee ?? '0' : '0'
-          if (compareMoneyExact(nextFee, '0') > 0 && compareMoneyExact(nextFee, previousFee) > 0) {
-            const split = await readSplit(db, order)
-            if (unsettledSplitParts(split?.parts ?? []).length) refuseSplitDeliveryFee(request)
+        // POS delivery details and fee changes share the header command.
+        if (order.splitMode && deliveryFee !== undefined) {
+          const denied = requirePermission(session, 'createSales')
+          if (denied) throw new AbortWrite(denied)
+          if (order.orderType !== 'delivery' || !['open', 'closed'].includes(order.status) ||
+            Object.keys(changes).some(field => ![
+              'expectedUpdatedAt', 'deliveryFee', 'deliveryAddress', 'deliveryPhone', 'deliveryNotes',
+            ].includes(field))) refuseSplitDeliveryFee(request)
+          const split = await readSplit(db, order, scope)
+          if (!split?.currency || split.protected) refuseSplitDeliveryFee(request)
+          const issued = split.parts.filter(part => part.saleId)
+          if (issued.length || order.status === 'closed') {
+            const managerDenied = requirePermission(session, 'manageSales')
+            if (managerDenied?.status === 403) refuse('SPLIT_MANAGER_REQUIRED', 403, 'SPLIT_MANAGER_REQUIRED')
+            if (managerDenied) throw new AbortWrite(managerDenied)
           }
+          const unpaid = unsettledSplitParts(split.parts)
+          if (!unpaid.length) refuseSplitDeliveryFee(request)
+          const currency = await getTenantCurrency(db, tenantId)
+          if (currency !== split.currency) refuseSplitDeliveryFee(request)
+          const fee = amount(deliveryFee, currency)
+          let digest = order.splitAllocationDigest
+          if (compareMoneyExact(fee, order.deliveryFee ?? '0') !== 0) {
+            let allocations: ReturnType<typeof allocateDeliveryFee>
+            try {
+              allocations = allocateDeliveryFee(currency, fee, issued, unpaid, split.mode === 'equal')
+            } catch (error) {
+              if (error instanceof SplitError || error instanceof MoneyRangeError) refuseSplitDeliveryFee(request)
+              throw error
+            }
+            for (const [i, part] of unpaid.entries()) {
+              await db.update(restaurantBillParts).set(allocations[i]).where(and(
+                eq(restaurantBillParts.tenantId, tenantId), eq(restaurantBillParts.branchId, order.branchId),
+                eq(restaurantBillParts.orderId, id), eq(restaurantBillParts.id, part.id),
+              ))
+            }
+            digest = hashRequest('restaurant.split.deliveryFee', { tenantId, id }, {
+              previousDigest: digest, expectedUpdatedAt, fee, allocations,
+            })
+            await logActivityTx(db, {
+              tenantId, userId, action: 'update', entityType: 'restaurant_order',
+              entityId: id, entityName: order.orderNo,
+              description: 'Updated delivery fee on a split restaurant order.',
+              metadata: { branchId: order.branchId, previousDeliveryFee: order.deliveryFee, deliveryFee: fee },
+            })
+          }
+          const current = await kitchenProjection(db, order, true)
+          const [saved] = await db.update(restaurantOrders).set({
+            deliveryFee: fee, deliveryAddress, deliveryPhone, deliveryNotes,
+            splitAllocationDigest: digest, updatedAt: nextBillVersion,
+          }).where(and(where, eq(restaurantOrders.branchId, order.branchId))).returning()
+          deferIfCollecting(() => logAndBroadcast(tenantId, 'restaurant-order', 'updated', id, { branchIds: [saved.branchId] }))
+          return { branchId: saved.branchId, result: { ...current, ...saved } }
         }
         const reassign = order.status === 'closed' && order.orderType === 'dine_in' &&
           !order.tableId && !!changes.tableId && (changes.orderType ?? order.orderType) === 'dine_in' &&

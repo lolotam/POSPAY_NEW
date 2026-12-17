@@ -1,7 +1,8 @@
 import type { RestaurantOrderSplitResponse } from '@/app/api/restaurant-orders/[id]/route'
 import type { TaxBreakdownJson } from '@/lib/utils/tax-template'
 
-type SavedPart = Omit<RestaurantOrderSplitResponse['parts'][number], 'mode' | 'taxBreakdown'> & {
+type SavedPart = Omit<RestaurantOrderSplitResponse['parts'][number], 'mode' | 'taxBreakdown' | 'deliveryFee'> & {
+  deliveryFee?: string
   taxBreakdown: TaxBreakdownJson[]
 }
 
@@ -18,6 +19,6 @@ export function buildSavedSplit(
     canRedistribute: true,
     rate: '1',
     ...overrides,
-    parts: parts.map(part => ({ mode, ...part })),
+    parts: parts.map(part => ({ mode, deliveryFee: '0.000', ...part })),
   }
 }

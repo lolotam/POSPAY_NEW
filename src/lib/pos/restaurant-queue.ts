@@ -1,4 +1,5 @@
 import { beginIntent, clearIntent, getPendingAttempt, persistAttempt, restaurantCommandSucceeded } from './checkout-intent'
+import { canParkRegisterOrder } from './restaurant-open-orders'
 export interface ConfirmedLine {
   id: string
   quantity: number
@@ -15,6 +16,7 @@ export interface ConfirmedBill {
   items: ConfirmedLine[]
   paid?: boolean
   status?: string
+  splitMode?: string | null
   saleId?: string|null
   orderType?: 'dine_in'|'takeaway'|'delivery'
   tableId?: string|null
@@ -47,6 +49,7 @@ export function createRestaurantQueue(fetcher: typeof fetch, actor?:()=>{tenantI
   const drafts=new Map<string,Rejected>()
   let conflict:Rejected|null=null
   const reviewDraft=()=>drafts.get(bill?.id??'new')??null
+  const hasUnresolvedCommand = () => !!(attempt || conflict || reviewDraft())
   let stored:{tenantId:string;userId:string;kind:'sale';billId:string}|null=null
   function finish(){
     if(stored)clearIntent(stored)
@@ -154,6 +157,12 @@ export function createRestaurantQueue(fetcher: typeof fetch, actor?:()=>{tenantI
     },
     current: () => bill,
     pending: () => count > 0,
+    hasUnresolvedCommand,
+    park: () => {
+      if (!bill || !canParkRegisterOrder(bill) || count || hasUnresolvedCommand()) return false
+      bill = null
+      return true
+    },
     add: (header: object, line: object) => serialize(async () => {
       const previous = bill
       const response = previous

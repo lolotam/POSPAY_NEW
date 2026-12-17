@@ -1627,9 +1627,9 @@ export async function POST(request: NextRequest) {
             }
           }
           const restaurant = restaurantOrderId && !isReturn
-            ? await verifyCheckout(request, db, session.user.tenantId, scopeOf(session), parsed.data,userId,decision?.attemptKey??idempotencyKey,decision) : null
+            ? await verifyCheckout(db, session.user.tenantId, scopeOf(session), parsed.data,userId,decision?.attemptKey??idempotencyKey,decision) : null
           const part=restaurant?.part
-          const saleDeliveryFee = part ? '0' : restaurant?.deliveryFee
+          const saleDeliveryFee = part?.deliveryFee ?? restaurant?.deliveryFee
           if(decision&&!part?.terminal)refuse('SPLIT_ATTEMPT_CHANGED',409)
           if(part?.terminal&&(part.terminal.openingId??null)!==effectiveShiftId)refuse('SPLIT_OPENING_CHANGED',409)
           if (part && restaurant) {
@@ -2562,7 +2562,8 @@ export async function POST(request: NextRequest) {
               returnInstant = await sampleOperationClock(tx)
 
               const existingReturns = await withScopeElevated(tx, () => tx
-                .select({ id: sales.id, total: sales.total, discountAmount: sales.discountAmount })
+                .select({ id: sales.id, total: sales.total, discountAmount: sales.discountAmount,
+                  deliveryFeeCharged: sales.deliveryFeeCharged })
                 .from(sales)
                 .where(and(
                   eq(sales.tenantId, session.user.tenantId),
@@ -3076,7 +3077,7 @@ export async function POST(request: NextRequest) {
               const returnTotalText = computedReturn.amount.total
               const originalDeliveryFee = includedDeliveryFee(originalSale)
               if ('allOriginalLinesReturned' in computedReturn && computedReturn.allOriginalLinesReturned &&
-                  originalDeliveryFee !== '0') {
+                  originalDeliveryFee !== '0' && !existingReturns.some(row => includedDeliveryFee(row) !== '0')) {
                 deliveryFeeReturnAgainst = originalSale.id
                 refundedDeliveryFee = originalDeliveryFee
               }
@@ -3357,7 +3358,7 @@ export async function POST(request: NextRequest) {
               total: toDbAmount(txTotal, currency, { integerDigits: 11 }),
               deliveryFeeCharged: isReturn
                 ? refundedDeliveryFee
-                : !part && restaurant?.order.orderType === 'delivery' ? restaurant.deliveryFee : null,
+                : restaurant?.order.orderType === 'delivery' ? saleDeliveryFee : null,
               // The tip this invoice charged, recorded on the invoice itself. A
               // return settles an earlier invoice and has no tip of its own.
               tipAmount: isReturn ? null : toDbAmount(saleTipText, currency, { integerDigits: 11 }),

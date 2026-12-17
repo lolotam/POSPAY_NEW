@@ -73,6 +73,7 @@ interface PaymentData {
 
 interface SaleData {
   restaurantBillPartId?:string|null
+  restaurantOrderType?: string | null
   restaurantPartNo?:number|null
   restaurantPartCount?:number|null
   restaurantOrderId?:string|null
@@ -267,6 +268,7 @@ function invoiceTax(
 
 export default function SalesInvoiceDetailPage() {
   const t = useTranslations('sales')
+  const errorText = useTranslations('errors')
   const tCheckout = useTranslations('posCheckout')
   const splitText=useTranslations('pos.billSplit')
   // Station 2.7d: the dates of the invoice are read through the shared
@@ -642,7 +644,9 @@ export default function SalesInvoiceDetailPage() {
         toast.error(
           data.code === 'SALE_HAS_ACTIVE_RETURN'
             ? t('salesInvoice.voidBlockedByReturn')
-            : t('salesInvoice.failedToVoidInvoice'),
+            : data.code === 'SPLIT_DELIVERY_VOID_PENDING'
+              ? errorText('codes.SPLIT_DELIVERY_VOID_PENDING')
+              : t('salesInvoice.failedToVoidInvoice'),
         )
       }
     } catch {
@@ -1198,7 +1202,7 @@ export default function SalesInvoiceDetailPage() {
   // of such a sale is refused by the server.
   const hasActiveReturn =
     sale.hasActiveReturn ?? (sale.returns?.length ?? 0) > 0
-  const canVoid = !sale.restaurantBillPartId && !isVoid && !sale.isReturn && !hasActiveReturn
+  const canVoid = (!sale.restaurantBillPartId || sale.restaurantOrderType === 'delivery') && !isVoid && !sale.isReturn && !hasActiveReturn
   // The caption of a reason that the product knows: the reason that was
   // stored keeps the text of the tenant, a built-in reason is read in the
   // language of the screen (QA-047).
@@ -1278,7 +1282,7 @@ export default function SalesInvoiceDetailPage() {
             <Link data-testid="return-link" key={row.id} className="inline-flex min-h-11 min-w-11 items-center underline" href={(tenantSlug?'/c/'+tenantSlug:'')+'/sales/'+row.id}>
               {splitText('returnInvoice')} <bdi>{row.invoiceNo}</bdi></Link>)}
           {sale.restaurantPartNo&&<bdi>{splitText('part',{n:sale.restaurantPartNo})}/{sale.restaurantPartCount}</bdi>}
-          {sale.restaurantBillPartId&&sale.restaurantOrderId&&hasBalanceDue&&!sale.isReturn&&
+          {sale.restaurantBillPartId&&sale.restaurantOrderId&&!isVoid&&hasBalanceDue&&!sale.isReturn&&
             <BillSplitPanel invoiceId={sale.id} orderId={sale.restaurantOrderId} currency={currency}/>}
           {canPay && sale.customerId && (
             <button

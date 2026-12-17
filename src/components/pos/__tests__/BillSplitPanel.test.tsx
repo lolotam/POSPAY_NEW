@@ -14,6 +14,24 @@ it('defers the order read until requested',()=>{
   expect(screen.queryByTestId('split-panel')).toBeNull()
 })
 
+it('renders a delivery split heading without a table separator', async () => {
+  const originalFetch = global.fetch
+  const originalCss = global.CSS
+  global.CSS = { ...originalCss, supports: () => false } as typeof CSS
+  global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({
+    id: 'delivery-bill', orderNo: 'DEL-001', orderType: 'delivery', table: null,
+    total: '2.000', items: [],
+  }) })) as unknown as typeof fetch
+  try {
+    renderWithIntl(<BillSplitPanel orderId="delivery-bill" currency="KWD" />)
+    fireEvent.click(screen.getByTestId('bill-split'))
+    expect(await screen.findByRole('heading', { name: 'DEL-001' })).toBeVisible()
+  } finally {
+    global.fetch = originalFetch
+    global.CSS = originalCss
+  }
+})
+
 const giftCardBill = {
   id: 'gift-card-bill', tenantId: 'company', splitActor: 'cashier', tableId: 'T7',
   orderType: 'dine_in', total: '12.500', updatedAt: 'v1',

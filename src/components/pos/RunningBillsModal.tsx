@@ -69,7 +69,7 @@ export function RunningBillsModal({currency,tableId,onSelect,onClose}:{
        <td className="px-2">{t(('running.'+row.orderType) as 'running.all')} {row.table?.name} {row.customer?.name}
         {row.splitSummary&&<div>{t('billSplit.remainingParts')} <bdi>{row.splitSummary.unsettledPartCount} / {row.splitSummary.partCount}</bdi>
           {row.splitSummary.protected&&<p role="status">{t('billSplit.review')}</p>}</div>}
-        {row.orderType==='dine_in'&&!row.paid&&!row.pendingOfflineActionId&&<BillSplitPanel orderId={row.id} currency={currency}/>} </td>
+        {(row.orderType==='dine_in'||(row.orderType==='delivery'&&row.splitMode))&&!row.paid&&!row.pendingOfflineActionId&&<BillSplitPanel orderId={row.id} currency={currency}/>} </td>
        <td className="px-2">{row.serverName}</td>
        <td className="px-2">{row.items.reduce((n,item)=>n+item.sentQuantity,0)} / {row.unsentQuantity}</td>
        <td className="px-2"><bdi>{displayMoney(row.total, currency, { symbol: true, locale: moneyLocale })}</bdi></td>

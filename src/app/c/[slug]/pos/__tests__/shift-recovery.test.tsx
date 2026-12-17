@@ -50,6 +50,7 @@ jest.mock('@/components/modals', () => ({
 // one so that the suite can answer it.
 jest.mock('@/components/pos', () => {
   const { CartPanel } = jest.requireActual('@/components/pos/CartPanel')
+  const { PendingAttemptDialog } = jest.requireActual('@/components/pos/PendingAttemptDialog')
   const { POSPaymentModal } = jest.requireActual('@/components/pos/POSPaymentModal')
   // The real dialog of the shift is a modal of its own: it stacks over the
   // payment screen, which stays open under it.
@@ -73,12 +74,14 @@ jest.mock('@/components/pos', () => {
     HeldSalesModal: () => null,
     ReturnLookupModal: () => null,
     VehicleMismatchDialog: () => null,
-    PendingAttemptDialog: ({ isOpen, onResend, onDiscard, processing }: {
-      isOpen: boolean; onResend: () => void; onDiscard?: () => void; processing?: boolean
-    }) => isOpen ? <>
-      <button type="button" onClick={onResend} disabled={processing}>Resend</button>
-      {onDiscard && <button type="button" onClick={onDiscard} disabled={processing}>Discard</button>}
-    </> : null,
+    PendingAttemptDialog: (props: import('@/components/pos/PendingAttemptDialog').PendingAttemptDialogProps) => {
+      if (props.resendLabel) return <PendingAttemptDialog {...props} />
+      const { isOpen, onResend, onDiscard, processing } = props
+      return isOpen ? <>
+        <button type="button" onClick={onResend} disabled={processing}>Resend</button>
+        {onDiscard && <button type="button" onClick={onDiscard} disabled={processing}>Discard</button>}
+      </> : null
+    },
     ProductGrid: ({ onAddToCart }: { onAddToCart: (item: unknown) => void }) => (
       <button
         type="button"
@@ -149,8 +152,57 @@ const KWD_COMPANY: CompanyContext = {
   timeFormat: '12h',
 }
 
+const RESTAURANT_COMPANY: CompanyContext = { ...KWD_COMPANY, businessType: 'restaurant' }
+const OPEN_BILL = {
+  id: 'bill-1',
+  branchId: 'branch-1',
+  orderNo: 'ORD-1',
+  orderType: 'takeaway',
+  status: 'open',
+  tableId: null,
+  paid: false,
+  canOpenPos: true,
+  updatedAt: '2026-12-05T08:00:00.000Z',
+  total: '10.000',
+  items: [{
+    id: 'line-1', itemId: 'item-1', itemName: 'Espresso Beans', unitPrice: '10.000',
+    quantity: 1, sentQuantity: 1, unsentQuantity: 0, voidedQuantity: 0,
+  }],
+}
+
+function jsonResponse(data: unknown, status = 200) {
+  const response = {
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => data,
+  }
+  return { ...response, clone: () => ({ ...response }) }
+}
+
 describe('the register recovers from a cash checkout the server refused for want of an open shift', () => {
   const fetchMock = jest.fn()
+
+  function restaurantRegisterFetch() {
+    const fallback = fetchMock.getMockImplementation()!
+    return (url: string, init?: RequestInit) => {
+      if (url === '/api/pos-opening-entries?current=true') {
+        return jsonResponse({ shift: { ...OPENED_SHIFT, branchId: OPEN_BILL.branchId } })
+      }
+      if (url === '/api/branches/options?includeInactive=true') {
+        return jsonResponse([{ id: OPEN_BILL.branchId, timezone: 'Asia/Kuwait' }])
+      }
+      if (url === `/api/pos/performers?branchId=${OPEN_BILL.branchId}` ||
+          url === '/api/restaurant-tables?all=true' || url === '/api/kitchen-orders?activeOnly=true&sortOrder=asc') {
+        return jsonResponse([])
+      }
+      if (url === '/api/kitchen-orders?view=outputs') return jsonResponse({ branches: [] })
+      if (url === '/api/health') {
+        return jsonResponse({ status: 'ok', timestamp: OPEN_BILL.updatedAt, version: 'test' })
+      }
+      if (url === '/api/sales/tax-context') return jsonResponse({ templates: [], defaultTemplateId: null })
+      return fallback(url, init)
+    }
+  }
 
   beforeAll(() => {
     Element.prototype.getAnimations = () => []
@@ -286,6 +338,129 @@ describe('the register recovers from a cash checkout the server refused for want
       window.history.replaceState(null, '', originalUrl)
     }
   }, 20000)
+
+  it('reloads the accepted bill by id after reapplying a rejected change', async () => {
+    const user = userEvent.setup({ delay: null })
+    const billUrl = `/api/restaurant-orders/${OPEN_BILL.id}`
+    const latest = { ...OPEN_BILL, updatedAt: '2026-12-05T08:01:00.000Z' }
+    const accepted = { ...latest, updatedAt: '2026-12-05T08:02:00.000Z', customerId: 'new-customer' }
+    const reloaded = {
+      ...accepted,
+      items: [{ ...OPEN_BILL.items[0], itemName: 'Reloaded Espresso Beans' }],
+    }
+    const fallback = restaurantRegisterFetch()
+    let bill = OPEN_BILL
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url !== billUrl) return fallback(url, init)
+      if (init?.method === 'PUT') {
+        if (bill === OPEN_BILL) {
+          bill = latest
+          return jsonResponse({ error: 'Order has changed', code: 'CONFLICT' }, 409)
+        }
+        bill = reloaded
+        return jsonResponse(accepted)
+      }
+      return jsonResponse(bill)
+    })
+
+    const originalUrl = window.location.href
+    window.history.replaceState(null, '', `?restaurantOrderId=${OPEN_BILL.id}`)
+    try {
+      renderWithIntl(
+        <CompanyContextProvider value={RESTAURANT_COMPANY}>
+          <POSPage />
+        </CompanyContextProvider>,
+        { locale: 'en' },
+      )
+      await screen.findByRole('button', { name: 'Open orders' })
+      expect(await screen.findByText('Espresso Beans')).toBeVisible()
+      // A deep link could otherwise supply the ID even if Reapply lost it.
+      window.history.replaceState(null, '', window.location.pathname)
+      await user.click(screen.getByText('create-customer'))
+      await user.click(screen.getByText('save-customer'))
+      const reload = await screen.findByRole('button', { name: 'Reload the order and review changes' })
+      await waitFor(() => expect(reload).toBeEnabled())
+      await user.click(reload)
+      await user.click(await screen.findByRole('button', { name: 'Review rejected change' }))
+      const review = await screen.findByRole('dialog', { name: 'Unfinished Checkout' })
+      expect(review).toHaveTextContent('Compare the current order with your last change. Apply it only if it is still needed.')
+
+      const callsBeforeReapply = fetchMock.mock.calls.length
+      await user.click(within(review).getByRole('button', { name: 'Apply my change' }))
+
+      await waitFor(() => {
+        expect(fetchMock.mock.calls.slice(callsBeforeReapply)
+          .filter(([url]) => url === billUrl)
+          .map(([url, init]) => [url, init?.method ?? 'GET'])).toEqual([
+          [billUrl, 'PUT'],
+          [`/api/restaurant-orders/${accepted.id}`, 'GET'],
+        ])
+      })
+      const [, reapply] = fetchMock.mock.calls.slice(callsBeforeReapply)
+        .find(([url, init]) => url === billUrl && init?.method === 'PUT')!
+      expect(JSON.parse(String(reapply.body))).toEqual({
+        customerId: 'new-customer', expectedUpdatedAt: latest.updatedAt,
+      })
+      expect(await screen.findByText('Reloaded Espresso Beans')).toBeVisible()
+    } finally {
+      window.history.replaceState(null, '', originalUrl)
+    }
+  })
+
+  it('loads the selected open bill by id after resuming it', async () => {
+    const user = userEvent.setup({ delay: null })
+    const billUrl = `/api/restaurant-orders/${OPEN_BILL.id}`
+    const openOrdersUrl = `/api/restaurant-orders?openRegisterBranchId=${OPEN_BILL.branchId}&page=1&pageSize=20`
+    const { id, orderNo, orderType, updatedAt } = OPEN_BILL
+    const resumed = { ...OPEN_BILL, updatedAt: '2026-12-05T08:01:00.000Z' }
+    const fallback = restaurantRegisterFetch()
+    let bill = OPEN_BILL
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === openOrdersUrl) {
+        return jsonResponse({ data: [{ id, orderNo, orderType, updatedAt, stale: false, blocked: false }], hasNext: false })
+      }
+      if (url === billUrl + '/resume' && init?.method === 'POST') {
+        bill = resumed
+        return jsonResponse({ id: bill.id, updatedAt: bill.updatedAt })
+      }
+      if (url === billUrl && (init?.method ?? 'GET') === 'GET') return jsonResponse(bill)
+      return fallback(url, init)
+    })
+
+    const originalUrl = window.location.href
+    window.history.replaceState(null, '', window.location.pathname)
+    try {
+      renderWithIntl(
+        <CompanyContextProvider value={RESTAURANT_COMPANY}>
+          <POSPage />
+        </CompanyContextProvider>,
+        { locale: 'en' },
+      )
+      await user.click(await screen.findByRole('button', { name: 'Open orders' }))
+      const openOrders = await screen.findByRole('dialog', { name: 'Open orders' })
+      const resume = await within(openOrders).findByRole('button', { name: 'Resume order ORD-1' })
+      expect(resume).toBeEnabled()
+      const callsBeforeResume = fetchMock.mock.calls.length
+      await user.click(resume)
+
+      await waitFor(() => {
+        expect(fetchMock.mock.calls.slice(callsBeforeResume)
+          .filter(([url]) => url === billUrl || url === billUrl + '/resume')
+          .map(([url, init]) => [url, init?.method ?? 'GET'])).toEqual([
+          [billUrl + '/resume', 'POST'],
+          [billUrl, 'GET'],
+        ])
+      })
+      const [, resumeRequest] = fetchMock.mock.calls.slice(callsBeforeResume)
+        .find(([url, init]) => url === billUrl + '/resume' && init?.method === 'POST')!
+      expect(JSON.parse(String(resumeRequest.body))).toEqual({
+        branchId: OPEN_BILL.branchId, expectedUpdatedAt: OPEN_BILL.updatedAt,
+      })
+      expect(await screen.findByText('Espresso Beans')).toBeVisible()
+    } finally {
+      window.history.replaceState(null, '', originalUrl)
+    }
+  })
 
   it('keeps the cart and the tenders, offers to open a shift and sends nothing again by itself', async () => {
     const errorSpy = jest.spyOn(toast, 'error').mockImplementation(() => '')

@@ -28,6 +28,7 @@ interface AccountingConfig {
   defaultReceivableAccountId: string | null
   defaultPayableAccountId: string | null
   defaultIncomeAccountId: string | null
+  deliveryRevenueAccountId: string | null
   defaultCashAccountId: string | null
   defaultBankAccountId: string | null
   defaultTaxAccountId: string | null
@@ -63,6 +64,7 @@ async function getAccountingConfig(
     defaultReceivableAccountId: settings.defaultReceivableAccountId,
     defaultPayableAccountId: settings.defaultPayableAccountId,
     defaultIncomeAccountId: settings.defaultIncomeAccountId,
+    deliveryRevenueAccountId: settings.deliveryRevenueAccountId,
     defaultCashAccountId: settings.defaultCashAccountId,
     defaultBankAccountId: settings.defaultBankAccountId,
     defaultTaxAccountId: settings.defaultTaxAccountId,
@@ -311,14 +313,18 @@ export async function postSaleToGL(
   const deliveryFee = moneyText(data.deliveryFee ?? '0', currency)
   let deliveryFeePosting: { accountId: string; amount: string } | undefined
   if (!data.isReturn && compareMoney(deliveryFee, '0', currency) > 0) {
-    const [account] = await tx.select({ id: chartOfAccounts.id }).from(chartOfAccounts).where(and(
-      eq(chartOfAccounts.tenantId, tenantId),
-      inArray(chartOfAccounts.accountNumber, ['4130', '4300']),
-      eq(chartOfAccounts.rootType, 'income'),
-      eq(chartOfAccounts.isGroup, false),
-      eq(chartOfAccounts.isActive, true),
-    )).orderBy(chartOfAccounts.accountNumber, chartOfAccounts.id).limit(1)
-    deliveryFeePosting = { accountId: account?.id ?? config.defaultIncomeAccountId, amount: deliveryFee }
+    let accountId: string | null = config.deliveryRevenueAccountId
+    if (!accountId) {
+      const [account] = await tx.select({ id: chartOfAccounts.id }).from(chartOfAccounts).where(and(
+        eq(chartOfAccounts.tenantId, tenantId),
+        inArray(chartOfAccounts.accountNumber, ['4130', '4300']),
+        eq(chartOfAccounts.rootType, 'income'),
+        eq(chartOfAccounts.isGroup, false),
+        eq(chartOfAccounts.isActive, true),
+      )).orderBy(chartOfAccounts.accountNumber, chartOfAccounts.id).limit(1)
+      accountId = account?.id ?? null
+    }
+    deliveryFeePosting = { accountId: accountId ?? config.defaultIncomeAccountId, amount: deliveryFee }
   }
 
   const costCenterId = data.costCenterId || config.defaultCostCenterId || null
@@ -769,6 +775,15 @@ export async function postSaleToGL(
     fiscalYearId: config.currentFiscalYearId,
     currency,
     entries,
+    accountChecks: !data.isReturn && deliveryFeePosting ? [{
+      accountId: deliveryFeePosting.accountId,
+      check(account) {
+        if (!account || account.tenantId !== tenantId || account.rootType !== 'income' ||
+          account.isGroup || !account.isActive) {
+          throw new GLAccountInvalidError('Delivery revenue requires an active posting income account.')
+        }
+      },
+    }] : undefined,
   })
   })
   return outcome.result
