@@ -54,7 +54,6 @@ interface CartPanelProps {
   onSplitShare?: (cartLineId:string, divisor:1|2)=>void
   onSetQuantityDirectly: (cartLineId: string, qty: number) => void
   onClearCart: () => void
-  canClearSale?: boolean
   onCancelReturnMode: () => void
 
   subtotal: number
@@ -130,7 +129,6 @@ export function CartPanel({
   onSetQuantityDirectly,
   onSplitShare,
   onClearCart,
-  canClearSale = cart.length > 0,
   onCancelReturnMode,
   subtotal,
   itemCount,
@@ -713,7 +711,7 @@ export function CartPanel({
         <div className="px-5 pb-5 grid grid-cols-3 gap-3 [&>button]:min-h-[44px]">
           <KitchenButton
             onClick={onClearCart}
-            disabled={restaurantPending || !canClearSale}
+            disabled={restaurantPending || cart.length === 0}
             className="py-3.5 bg-pp-surface-2 text-pp-fg-soft rounded-md font-medium hover:bg-pp-surface-3 transition-colors disabled:opacity-50"
           >
             {t('cart.clear')}

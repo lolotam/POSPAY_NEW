@@ -3,15 +3,13 @@
 import { isKnet } from '@/lib/accounting/knet-method'
 import { CancellationReasonModal } from '@/components/modals/CancellationReasonModal'
 import { InstructionEditor } from '@/components/restaurant/InstructionEditor'
+import { BookingDraft, type BookingPosDraft } from '@/components/pos/BookingDraft'
+import { canImportBookingDraft, prepareBookingImport } from '@/lib/pos/booking-import'
 import { RunningBillsModal } from '@/components/pos/RunningBillsModal'
 import { OrderDetailDrawer } from '@/components/restaurant/OrderDetailDrawer'
 import { Button as BillButton } from '@ui-sdk/react/button'
 import { canPayRestaurant, recoverPaid, createRestaurantQueue, type ConfirmedLine } from '@/lib/pos/restaurant-queue'
 import { Suspense, useState, useEffect, useMemo, useCallback, useRef } from 'react'
-import { createInitialSaleState, defaultSalePaymentMethod, type SaleState } from '@/lib/pos/sale-state'
-import type { SetStateAction } from 'react'
-import { BookingDraft, type BookingPosDraft } from '@/components/pos/BookingDraft'
-import { hasBookingSaleState, prepareBookingImport } from '@/lib/pos/booking-import'
 import { displayMoney, moneyText, moneyNumber, toAmountText } from '@/lib/utils/money-values'
 import {
   isRepresentableQuantity,
@@ -440,71 +438,6 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     }
   }, [config.redirectToDealPipeline, router, params.slug])
 
-  const [activeShift, setActiveShift] = useState<ActiveShift | null>(null)
-  const posProfile = activeShift?.posProfile
-  const [saleState, setSaleState] = useState(() => createInitialSaleState(posProfile))
-  const {
-    cart, selectedCustomer, selectedVehicle, pendingVehicle, showMismatchDialog, mismatchInfo,
-    saleDiscount, showDiscountModal, loyaltyPointsToRedeem, showLoyaltyRedeem, restaurantOrderId,
-    selectedTableId, tipAmount, showPayment, paymentMethod, amountPaid, tenders, creditAmount,
-    customerCredit, giftCardLookupLoading, giftCardNumber, giftCardInfo, checkoutIntent, isReturnMode,
-    refundMethod, returnAgainstSale, refundableTenders, refundBasis, returnSale, refundSplit,
-    refundSplitEdited, returnRemainingByLine, returnRemainingByItem,
-  } = saleState
-  const {
-    setCart, setSelectedCustomer, setSelectedVehicle, setPendingVehicle, setShowMismatchDialog,
-    setMismatchInfo, setSaleDiscount, setShowDiscountModal, setLoyaltyPointsToRedeem,
-    setShowLoyaltyRedeem, setRestaurantOrderId, setSelectedTableId, setTipAmount, setShowPayment,
-    setPaymentMethodValue, setAmountPaidValue, setTenders, setCreditAmount, setCustomerCredit,
-    setGiftCardLookupLoading, setGiftCardNumber, setGiftCardInfo, setCheckoutIntent, setIsReturnMode,
-    setRefundMethod, setReturnAgainstSale, setRefundableTenders, setRefundBasis, setReturnSale,
-    setRefundSplit, setRefundSplitEdited, setReturnRemainingByLine, setReturnRemainingByItem,
-  } = useMemo(() => {
-    function field<K extends keyof SaleState>(key: K) {
-      return (action: SetStateAction<SaleState[K]>) => {
-        setSaleState(previous => {
-          const next = typeof action === 'function' ? action(previous[key]) : action
-          return Object.is(previous[key], next) ? previous : { ...previous, [key]: next }
-        })
-      }
-    }
-    return {
-      setCart: field('cart'),
-      setSelectedCustomer: field('selectedCustomer'),
-      setSelectedVehicle: field('selectedVehicle'),
-      setPendingVehicle: field('pendingVehicle'),
-      setShowMismatchDialog: field('showMismatchDialog'),
-      setMismatchInfo: field('mismatchInfo'),
-      setSaleDiscount: field('saleDiscount'),
-      setShowDiscountModal: field('showDiscountModal'),
-      setLoyaltyPointsToRedeem: field('loyaltyPointsToRedeem'),
-      setShowLoyaltyRedeem: field('showLoyaltyRedeem'),
-      setRestaurantOrderId: field('restaurantOrderId'),
-      setSelectedTableId: field('selectedTableId'),
-      setTipAmount: field('tipAmount'),
-      setShowPayment: field('showPayment'),
-      setPaymentMethodValue: field('paymentMethod'),
-      setAmountPaidValue: field('amountPaid'),
-      setTenders: field('tenders'),
-      setCreditAmount: field('creditAmount'),
-      setCustomerCredit: field('customerCredit'),
-      setGiftCardLookupLoading: field('giftCardLookupLoading'),
-      setGiftCardNumber: field('giftCardNumber'),
-      setGiftCardInfo: field('giftCardInfo'),
-      setCheckoutIntent: field('checkoutIntent'),
-      setIsReturnMode: field('isReturnMode'),
-      setRefundMethod: field('refundMethod'),
-      setReturnAgainstSale: field('returnAgainstSale'),
-      setRefundableTenders: field('refundableTenders'),
-      setRefundBasis: field('refundBasis'),
-      setReturnSale: field('returnSale'),
-      setRefundSplit: field('refundSplit'),
-      setRefundSplitEdited: field('refundSplitEdited'),
-      setReturnRemainingByLine: field('returnRemainingByLine'),
-      setReturnRemainingByItem: field('returnRemainingByItem'),
-    }
-  }, [])
-
   // Core state
   const [items, setItems] = useState<Item[]>([])
   const [categories, setCategories] = useState<Category[]>([])
@@ -516,15 +449,28 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null)
   const [hasMoreItems, setHasMoreItems] = useState(false)
   const [searchingItems, setSearchingItems] = useState(false)
-  const latestItemSearch = useRef(0)
+
+  // Cart state
+  const [cart, setCart] = useState<CartItem[]>([])
+  const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null)
+  const [selectedVehicle, setSelectedVehicle] = useState<Vehicle | null>(null)
 
   // Payment state
+  const [showPayment, setShowPayment] = useState(false)
+  const [paymentMethod, setPaymentMethodValue] = useState('cash')
+  const [refundMethod, setRefundMethod] = useState('cash')
+  const [amountPaid, setAmountPaidValue] = useState('')
+  // Station 3.4: the tenders of the sale. The last one is the tender the
+  // payment screen edits; the order of the list travels with the request.
+  const [tenders, setTenders] = useState<PosTender[]>([])
+  const [creditAmount, setCreditAmount] = useState('')
+  const [customerCredit, setCustomerCredit] = useState(0)
   const [processing, setProcessing] = useState(false)
   // Idempotency (station 1.10): the tenant, the cashier and the pending checkout attempt
   const tenantId = company.tenantId
   const userId = session?.user?.id ?? null
   useEffect(()=>{actorRef.current=userId?{tenantId,userId}:null},[tenantId,userId])
-  const renewCheckoutOnNextCart = useRef(false)
+  const [checkoutIntent, setCheckoutIntent] = useState<{ kind: CheckoutIntentKind; billId?:string; key: string; checkoutId: string } | null>(null)
   const [pendingAttempt, setPendingAttempt] = useState<CheckoutAttempt | null>(null)
   // The recovery window is only a window: closing it hides the dialog, it never drops the
   // stored attempt (station 1.10, F2).
@@ -532,7 +478,9 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
   const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false)
   const [conflictNotice, setConflictNotice] = useState<{ open: boolean; kind: CheckoutIntentKind }>({ open: false, kind: 'sale' })
   // Gift card state
-  const giftCardLookup = useRef<AbortController>(null)
+  const [giftCardNumber, setGiftCardNumber] = useState('')
+  const [giftCardInfo, setGiftCardInfo] = useState<GiftCardInfo | null>(null)
+  const [giftCardLookupLoading, setGiftCardLookupLoading] = useState(false)
   // Modal states
   const [showCustomerModal, setShowCustomerModal] = useState(false)
   const [showVehicleModal, setShowVehicleModal] = useState(false)
@@ -555,7 +503,31 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
   const [showHeldSalesModal, setShowHeldSalesModal] = useState(false)
   const [holdingInProgress, setHoldingInProgress] = useState(false)
 
-  // Return lookup state
+  // Return mode state
+  const [isReturnMode, setIsReturnMode] = useState(false)
+  const [returnAgainstSale, setReturnAgainstSale] = useState<SaleForReturn | null>(null)
+  // Station 3.4 (decision D3): the tenders of the original sale that can still
+  // be refunded, and the split of the refund the cashier chose.
+  const [refundableTenders, setRefundableTenders] = useState<RefundableTender[]>([])
+  // Station 3.4 (decision D4): the basis of the plan of the return. The
+  // server sends it with the sale, so the screen and the server run the same
+  // function over the same numbers.
+  const [refundBasis, setRefundBasis] = useState<ReturnRefundBasis | null>(null)
+  // Station 3.4 (decision D4): the original sale of the return and the
+  // returns that were already posted against it. The screen computes the
+  // amount of the return with them, the way the server computes it.
+  const [returnSale, setReturnSale] = useState<ReturnSaleData | null>(null)
+  // Station QA (fix round 1, item 3): what is left of every line of the
+  // invoice of the return, by the id of the line. A line of the cart can
+  // never carry more than what is left of the line it comes from.
+  const [returnRemainingByLine, setReturnRemainingByLine] = useState<Record<string, string>>({})
+  // Station QA (fix round 3, P2-5): what is left of a line of the invoice that
+  // carries no id of its own. Such a line cannot be looked up by its id, so
+  // what is left of it is kept by its item: the line of the cart that comes
+  // from it carries what is left of it, and never the quantity that was sold.
+  const [returnRemainingByItem, setReturnRemainingByItem] = useState<Record<string, string>>({})
+  const [refundSplit, setRefundSplit] = useState<{ method: string; amount: string }[]>([])
+  const [refundSplitEdited, setRefundSplitEdited] = useState(false)
   const [showReturnLookupModal, setShowReturnLookupModal] = useState(false)
   const [returnSearchQuery, setReturnSearchQuery] = useState('')
   const [returnSearchResults, setReturnSearchResults] = useState<SaleForReturn[]>([])
@@ -567,6 +539,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
   const [deleteHeldConfirm, setDeleteHeldConfirm] = useState<{ open: boolean; id: string | null }>({ open: false, id: null })
 
   // Shift Management State
+  const [activeShift, setActiveShift] = useState<ActiveShift | null>(null)
   const [shiftLoading, setShiftLoading] = useState(true)
   const [showShiftOpenModal, setShowShiftOpenModal] = useState(false)
   // While the cash of a checkout was refused for want of an open shift, the register
@@ -574,6 +547,15 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
   // credit of the cashier must not be unmounted while the shift is opened.
   const [shiftRecovery, setShiftRecovery] = useState(false)
   const [showShiftCloseModal, setShowShiftCloseModal] = useState(false)
+
+  // Vehicle mismatch
+  const [showMismatchDialog, setShowMismatchDialog] = useState(false)
+  const [mismatchInfo, setMismatchInfo] = useState<{ vehicleOwnerName: string; vehicleOwnerId: string } | null>(null)
+  const [pendingVehicle, setPendingVehicle] = useState<Vehicle | null>(null)
+
+  // Discount state
+  const [saleDiscount, setSaleDiscount] = useState<{ type: 'percentage' | 'fixed'; value: number; reason: string }>({ type: 'percentage', value: 0, reason: '' })
+  const [showDiscountModal, setShowDiscountModal] = useState(false)
 
   // Supermarket: weighable item state
   const [weightInputItem, setWeightInputItem] = useState<Item | null>(null)
@@ -584,6 +566,9 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
   // Restaurant state
   const [orderType, setOrderType] = useState<'dine_in' | 'takeaway' | 'delivery'>('dine_in')
   const [tables, setTables] = useState<RestaurantTable[]>([])
+  const [selectedTableId, setSelectedTableId] = useState<string | null>(null)
+  const [restaurantOrderId, setRestaurantOrderId] = useState<string | null>(null)
+  const [tipAmount, setTipAmount] = useState(0)
   const [showModifierPicker, setShowModifierPicker] = useState(false)
   const [modifierPickerItem, setModifierPickerItem] = useState<Item | null>(null)
 
@@ -604,6 +589,8 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
 
   // Loyalty state
   const [loyaltyProgram, setLoyaltyProgram] = useState<LoyaltyProgram | null>(null)
+  const [loyaltyPointsToRedeem, setLoyaltyPointsToRedeem] = useState('')
+  const [showLoyaltyRedeem, setShowLoyaltyRedeem] = useState(false)
 
   // Station 4.3: the people who may serve a line in the branch of the sale,
   // and the staff the new lines of the cart start with.
@@ -619,6 +606,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
 
   // Derived values
   const posWarehouse = activeShift?.warehouse || null
+  const posProfile = activeShift?.posProfile
   // Station 4.3: the branch of the shift is the branch of the sale, and the
   // staff of that branch are the people the picker offers.
   const activeBranchId = activeShift?.branchId ?? null
@@ -650,7 +638,6 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
       { paymentMethod: 'bank_transfer', isDefault: false, allowInReturns: true, sortOrder: 2 },
     ]
   }, [posProfile?.paymentMethods])
-  const defaultPaymentMethod = defaultSalePaymentMethod(posProfile)
 
   const enabledRefundMethods = useMemo(() => {
     const methods = enabledPaymentMethods
@@ -676,6 +663,9 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     .join('|')
 
   useEffect(() => {
+    const defaultMethod = enabledPaymentMethods.find(pm => pm.isDefault) ?? enabledPaymentMethods[0]
+    if (!defaultMethod) return
+
     // Tenders the cashier already has are never rewritten: a list of more than
     // one tender, or a tender that carries an amount, keeps its methods. A
     // shift that is read again, or a shift that opens, must not turn a saved
@@ -685,7 +675,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     if (list.length > 1) return
     if (list.length === 1 && tenderCarriesAmount(list[0].amount)) return
 
-    const method = defaultPaymentMethod
+    const method = defaultMethod.paymentMethod
     setPaymentMethodValue(method)
     if (list.length === 1) {
       // The list is checked again inside the update: an edit that landed
@@ -744,7 +734,6 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
   }, [])
 
   const fetchItems = useCallback(async (searchQuery?: string, warehouseId?: string | null, categoryId?: string | null) => {
-    const searchId = ++latestItemSearch.current
     try {
       setSearchingItems(true)
       const params = new URLSearchParams()
@@ -755,10 +744,8 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
       if (categoryId) params.set('categoryId', categoryId)
 
       const res = await fetch(`/api/items?${params.toString()}`)
-      if (searchId !== latestItemSearch.current) return
       if (res.ok) {
         const response = await res.json()
-        if (searchId !== latestItemSearch.current) return
         const data = response.data || response
         const pagination = response.pagination
         setItems(data)
@@ -767,11 +754,10 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
         toast.error(t('posPage.failedToLoadItems'))
       }
     } catch (error) {
-      if (searchId !== latestItemSearch.current) return
       console.error('Error fetching items:', error)
       toast.error(t('posPage.failedToLoadItems'))
     } finally {
-      if (searchId === latestItemSearch.current) setSearchingItems(false)
+      setSearchingItems(false)
     }
   }, [t])
 
@@ -1110,11 +1096,9 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
   useEffect(() => {
     if (!userId || cart.length === 0) return
     const kind: CheckoutIntentKind = isReturnMode ? 'return' : 'sale'
-    const renewCheckout = renewCheckoutOnNextCart.current
-    renewCheckoutOnNextCart.current = false
     setCheckoutIntent((previous) => {
       const billId=kind==='sale'?restaurantOrderId??undefined:undefined
-      if(!renewCheckout && previous && previous.kind===kind && previous.billId===billId)return previous
+      if(previous && previous.kind===kind && previous.billId===billId)return previous
       const intent = beginIntent({ tenantId, userId, kind,billId })
       return { kind,billId, key: intent.key, checkoutId: intent.checkoutId }
     })
@@ -1190,10 +1174,10 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
         // F1/F9: the recovered attempt is the checkout that is on screen when its stored
         // body is the body the cart would send now. An attempt of another checkout
         // keeps the cart of the cashier.
-        const matchesCurrentCheckout = !renewCheckoutOnNextCart.current && attemptMatchesCheckout(stored, currentCheckout())
+        const matchesCurrentCheckout = attemptMatchesCheckout(stored, currentCheckout())
         setPendingAttempt(null)
         setRecoveryOpen(false)
-        if (matchesCurrentCheckout || renewCheckoutOnNextCart.current) setCheckoutIntent(null)
+        setCheckoutIntent(null)
         toast.success(t('posPage.earlierCheckoutCompleted'))
         // F10: the resend goes through the same handler as a normal payment: the
         // receipt, the gift cards of the sale and the reset of the screen.
@@ -1300,7 +1284,11 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     setLastSaleId(saleId)
 
     if (options.resetCart) {
-      resetSaleState()
+      clearCart()
+      setShowPayment(false)
+      setAmountPaid('')
+      setTenders([])
+      setCreditAmount('')
     }
 
     fetchItems(debouncedItemSearch || undefined, posWarehouse?.id, selectedCategory)
@@ -1402,20 +1390,21 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     )
   }
 
-  const clearableSaleActivity = Boolean(isReturnMode || recalledHeldSaleId || restaurantOrderId || showDiscountModal || showLoyaltyRedeem
-    || giftCardLookupLoading || showPayment)
   const bookingSale = {
-    lineCount: cart.length, customer: selectedCustomer, vehicle: selectedVehicle ?? pendingVehicle, discount: saleDiscount.value,
-    discountReason: saleDiscount.reason, loyaltyRedeem: loyaltyPointsToRedeem, tip: tipAmount, tenderCount: tenders.length,
-    amountPaid, credit: creditAmount, giftCardNumber, giftCard: giftCardInfo, checkoutIntent: checkoutIntent ?? pendingAttempt,
-    otherSaleActivity: clearableSaleActivity || processing || recoveryOpen || holdingInProgress,
+    cart, selectedCustomer, selectedVehicle, pendingVehicle, showMismatchDialog, mismatchInfo,
+    saleDiscount, showDiscountModal, loyaltyPointsToRedeem, showLoyaltyRedeem, restaurantOrderId,
+    selectedTableId, tipAmount, showPayment, paymentMethod, amountPaid, tenders, creditAmount,
+    customerCredit, giftCardLookupLoading, giftCardNumber, giftCardInfo, checkoutIntent, isReturnMode,
+    refundMethod, returnAgainstSale, refundableTenders, refundBasis, returnSale, refundSplit,
+    refundSplitEdited, returnRemainingByLine, returnRemainingByItem,
   }
+  const bookingImportBlocked = processing || !canImportBookingDraft(bookingSale, posProfile, pendingAttempt)
 
   function importBookingDraft(draft: BookingPosDraft) {
     if (loading || searchingItems) return 'unavailable'
-    if (userId && (getPendingAttempt({ tenantId, userId, kind: 'sale' }) || getPendingAttempt({ tenantId, userId, kind: 'return' }))) return 'dirty'
-    const result = prepareBookingImport({ draft, customers, catalogue: items, sale: bookingSale,
-      enableKitchenSend: config.enableKitchenSend, currencyCode, itemLabel: item => formatItemLabel(item, company.businessType) })
+    if (bookingImportBlocked) return 'dirty'
+    const result = prepareBookingImport({ draft, customers, catalogue: items, currencyCode,
+      enableKitchenSend: config.enableKitchenSend, itemLabel: item => formatItemLabel(item, company.businessType) })
     if (result.kind !== 'ready') return result.kind
     setCart(result.rows)
     setSelectedCustomer(result.customer)
@@ -1724,7 +1713,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     }
 
     const item = items.find(i => i.id === cartItem.itemId)
-    if (!item && !isReturnMode && cartItem.itemKind !== 'service') return
+    if (!item && !isReturnMode) return
 
     // Station 4.5 (section 1.6): the quantity is adjusted in integer thousandths,
     // the scale of the column. A float sum carries a digit beyond the third
@@ -1803,16 +1792,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     const next = cart.filter(c => c.cartLineId !== cartLineId)
     setCart(next)
     // D1: the cart is empty, so the hold is not in it anymore.
-    if (line && next.length === 0) {
-      clearRecalledHold()
-      if (pendingAttempt) {
-        // Keep the pending intent until the next cart starts with its own ID.
-        renewCheckoutOnNextCart.current = true
-      } else {
-        setCheckoutIntent(null)
-        clearCheckoutStorage()
-      }
-    }
+    if (next.length === 0) clearRecalledHold()
   }
 
   function updatePrice(cartLineId: string, newPrice: number) {
@@ -1936,37 +1916,40 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     return () => window.removeEventListener('pos:split-completed', onSplitCompleted)
   })
 
-  function clearCheckoutStorage() {
+  function clearCart() {
+    setCart([])
+    setSelectedCustomer(null)
+    setSelectedVehicle(null)
+    setIsReturnMode(false)
+    setRefundMethod('cash')
+    setReturnAgainstSale(null)
+    setSaleDiscount({ type: 'percentage', value: 0, reason: '' })
+    setLoyaltyPointsToRedeem('')
+    setShowLoyaltyRedeem(false)
+    setRestaurantOrderId(null)
+    setRestaurantQueue(createRestaurantQueue(restaurantFetch,()=>actorRef.current))
+    setRestaurantError('')
+    setSelectedTableId(null)
+    setTipAmount(0)
+    setGiftCardNumber('')
+    setGiftCardInfo(null)
+    clearRecalledHold()
+    setCheckoutIntent(null)
     if (userId) {
-      const saleScope = { tenantId, userId, kind: 'sale' as const, billId: restaurantOrderId ?? undefined }
-      const returnScope = { tenantId, userId, kind: 'return' as const }
-      // A persisted attempt needs resolution even if its cart has been cleared.
-      const pending = getPendingAttempt(saleScope) ?? getPendingAttempt(returnScope)
+      // An attempt that was never settled is not dropped by a cart action: the cashier must
+      // resend it or discard it, otherwise a second sale could be created (station 1.10, F1).
+      const pending =
+        getPendingAttempt({ tenantId, userId, kind: 'sale',billId:restaurantOrderId??undefined }) ??
+        getPendingAttempt({ tenantId, userId, kind: 'return' })
       if (pending) {
         setPendingAttempt(pending)
         setRecoveryOpen(true)
         toast.warning(t('posPage.earlierCheckoutUnconfirmed'))
-        return
+      } else {
+        clearIntent({ tenantId, userId, kind: 'sale',billId:restaurantOrderId??undefined })
+        clearIntent({ tenantId, userId, kind: 'return' })
       }
-      clearIntent(saleScope)
-      clearIntent(returnScope)
     }
-  }
-
-  function resetSaleState() {
-    setSaleState(createInitialSaleState(posProfile))
-    renewCheckoutOnNextCart.current = false
-    setRestaurantQueue(createRestaurantQueue(restaurantFetch,()=>actorRef.current))
-    setRestaurantError('')
-    giftCardLookup.current?.abort()
-    giftCardLookup.current = null
-    clearRecalledHold()
-    clearCheckoutStorage()
-  }
-
-  function clearCart() {
-    if (pendingAttempt) return
-    resetSaleState()
   }
 
   // ─── Restaurant Functions ───────────────────────────────────
@@ -2651,10 +2634,47 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     toast.info(t('posPage.loadedInvoiceForReturn', { invoiceNo: sale.invoiceNo }))
   }
 
-
   function cancelReturnMode() {
-    clearCart()
+    setIsReturnMode(false)
+    setRefundMethod('cash')
+    setReturnAgainstSale(null)
+    // Station 3.4 (decision D3): the tenders of the last return are dropped
+    // with the return itself.
+    setRefundableTenders([])
+    // Station 3.4 (decision D4): the basis of the plan of the last return is
+    // dropped with it.
+    setRefundBasis(null)
+    setReturnSale(null)
+    setRefundSplit([])
+    setRefundSplitEdited(false)
+    // What is left of the lines of the invoice belongs to this return.
+    setReturnRemainingByLine({})
+    setReturnRemainingByItem({})
+    setCart([])
+    // D1: the cart is empty, so the hold is not in it anymore.
+    clearRecalledHold()
+    setSelectedCustomer(null)
+    setSelectedVehicle(null)
+    setCheckoutIntent(null)
+    if (userId) {
+      // F2: leaving the return mode does not drop a return whose outcome is not known.
+      // The attempt stays pending and is offered for a resend, exactly like a cart
+      // action does. It is only dropped when the outcome is settled or when the
+      // cashier discards it (station 1.10, F2).
+      const scope = { tenantId, userId, kind: 'return' as const }
+      const stored = getPendingAttempt(scope)
+      if (stored) {
+        const pending = markAttemptUnknown(scope) ?? stored
+        setPendingAttempt(pending)
+        setRecoveryOpen(true)
+        toast.warning(t('posPage.earlierReturnUnconfirmed'))
+      } else {
+        clearIntent(scope)
+      }
+    }
   }
+
+  // ─── Vehicle Mismatch Handlers ────────────────────────────────
 
   function handleVehicleSelect(vehicleId: string) {
     const vehicle = vehicles.find(v => v.id === vehicleId)
@@ -3121,16 +3141,12 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
 
   async function lookupGiftCard() {
     if (!giftCardNumber.trim() || giftCardLookupLoading) return
-    const lookup = new AbortController()
-    giftCardLookup.current = lookup
     setGiftCardLookupLoading(true)
     setGiftCardInfo(null)
     try {
-      const res = await fetch(`/api/gift-cards/lookup?cardNumber=${encodeURIComponent(giftCardNumber.trim())}`, { signal: lookup.signal })
-      if (lookup.signal.aborted) return
+      const res = await fetch(`/api/gift-cards/lookup?cardNumber=${encodeURIComponent(giftCardNumber.trim())}`)
       if (res.ok) {
         const data = await res.json()
-        if (lookup.signal.aborted) return
         const info: GiftCardInfo = {
           id: data.id,
           cardNumber: data.cardNumber,
@@ -3149,15 +3165,12 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
         }
       } else {
         const data = await res.json().catch(() => ({}))
-        if (!lookup.signal.aborted) toast.error(data.error || t('posPage.giftCardNotFound'))
+        toast.error(data.error || t('posPage.giftCardNotFound'))
       }
     } catch {
-      if (!lookup.signal.aborted) toast.error(t('posPage.failedToLookUpGiftCard'))
+      toast.error(t('posPage.failedToLookUpGiftCard'))
     } finally {
-      if (giftCardLookup.current === lookup) {
-        giftCardLookup.current = null
-        setGiftCardLookupLoading(false)
-      }
+      setGiftCardLookupLoading(false)
     }
   }
 
@@ -3324,7 +3337,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
         if (outcome === 'done') {
           const sale = (result.json ?? {}) as SaleResponse
           // F10: the same handler as a normal payment and as the resend of an attempt.
-          handleSaleSuccess(resolved.attempt, sale, { resetCart: !resolved.reusedKey || attemptMatchesCheckout(resolved.attempt, currentCheckout()), fallbackTotal: refundAmount })
+          handleSaleSuccess(resolved.attempt, sale, { resetCart: true, fallbackTotal: refundAmount })
         } else if (outcome === 'retry-same') {
           // The answer was lost: the attempt stays pending and the cashier decides what to do
           // with it (resend it or discard it).
@@ -3621,8 +3634,10 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
       }
     >
       <RegisterFrame status={<>
-        <Suspense fallback={null}><BookingDraft branchId={activeBranchId} blocked={hasBookingSaleState(bookingSale)}
-          unavailable={config.enableKitchenSend} loading={loading || searchingItems} accept={importBookingDraft} /></Suspense>
+        <Suspense fallback={null}>
+          <BookingDraft branchId={activeBranchId} blocked={bookingImportBlocked}
+            unavailable={config.enableKitchenSend} loading={loading || searchingItems} accept={importBookingDraft} />
+        </Suspense>
         {company.businessType==="restaurant" && activeBranchId && <OfflineReview key={tenantId+userId+activeBranchId} branchId={activeBranchId} locale={locale}
           timeZone={formatting.context.timeZone} catalog={{menu:items,tables,customers,links:cart.flatMap(line=>line.modifiers??[])}}/>}
         {company.businessType==="restaurant" && userId && <OfflinePreparation slug={company.tenantSlug} key={tenantId+userId+(activeShift?.id ?? "")}
@@ -3660,15 +3675,6 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
           </div>
         }
         cart={
-          <div className="flex min-h-0 min-w-0 flex-col md:w-[420px] md:shrink-0">
-          {pendingAttempt && (
-            <p role="status" className="px-3 py-2 text-sm">
-              {locale.startsWith('ar')
-                ? '???? ????? ????? ???????? ?? ??????? ?????.'
-                : 'Finish or discard the pending payment first.'}
-            </p>
-          )}
-          <div className="min-h-0 md:flex-1">
           <CartPanel
             kitchenDocuments={confirmedBill?.hasSent ? <CashierBatches compact cashierPaper={posProfile?.receiptPrintFormat} key={confirmedBill.id+confirmedBill.updatedAt} id={confirmedBill.id}/> : null}
             cart={returnSale?.splitRefundBasis&&computedReturn?cart.map((item,index)=>({
@@ -3702,9 +3708,6 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
             }}
             onSetQuantityDirectly={setQuantityDirectly}
             onClearCart={clearCart}
-            canClearSale={!pendingAttempt && !processing && !holdingInProgress && hasBookingSaleState({
-              ...bookingSale, checkoutIntent, otherSaleActivity: clearableSaleActivity,
-            })}
             onCancelReturnMode={cancelReturnMode}
             subtotal={isReturnMode && computedReturn ? moneyNumber(computedReturn.subtotal, currencyCode) : subtotal}
             itemCount={itemCount}
@@ -3761,8 +3764,6 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
             defaultStaffId={defaultStaffId}
             onDefaultStaffChange={setDefaultStaffId}
           />
-          </div>
-          </div>
         }
       />
       </RegisterFrame>
@@ -3987,10 +3988,9 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
         isOpen={returnModeConfirm}
         onClose={() => setReturnModeConfirm(false)}
         onConfirm={() => {
-          setReturnModeConfirm(false)
-          if (pendingAttempt) return
-          resetSaleState()
+          clearCart()
           setShowReturnLookupModal(true)
+          setReturnModeConfirm(false)
         }}
         title={t('posPage.startReturnTitle')}
         message={t('posPage.startReturnMessage')}

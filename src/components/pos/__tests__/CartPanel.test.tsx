@@ -331,14 +331,6 @@ describe('CartPanel', () => {
     expect(screen.getByRole('button', { name: 'Clear' })).toBeDisabled()
   })
 
-  it('allows clearing a sale with no lines when the register reports clearable state', async () => {
-    const { props } = renderCartPanel({ cart: [], itemCount: 0, canClearSale: true })
-    const clear = screen.getByRole('button', { name: 'Clear' })
-    expect(clear).toBeEnabled()
-    await userEvent.click(clear)
-    expect(props.onClearCart).toHaveBeenCalledTimes(1)
-  })
-
   it('writes the weight of a weighed line with the exact decimal of the quantity', async () => {
     renderCartPanel({
       cart: [

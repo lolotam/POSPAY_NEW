@@ -3,12 +3,15 @@ import { NextIntlClientProvider } from 'next-intl'
 import messages from '../../../../messages/en/serviceAppointments.json'
 import { BookingDraft } from '../BookingDraft'
 import { reply } from '@/components/attendance/test-support'
-import { hasBookingSaleState, prepareBookingImport, type BookingSaleState } from '@/lib/pos/booking-import'
+import { canImportBookingDraft, prepareBookingImport } from '@/lib/pos/booking-import'
+import { createInitialSaleState, type SaleState } from '@/lib/pos/sale-state'
 import { computePosTotal } from '@/lib/pos/cart-money'
 import { sumMoney } from '@/lib/money'
 import type { Customer, Item } from '../types'
 
 jest.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(window.location.search) }))
+
+beforeEach(() => jest.clearAllMocks())
 
 test('protects the current basket, imports repeated performer lines once and removes the handoff from the URL', async () => {
   window.history.replaceState(null, '', '/pos?appointment=a&version=2')
@@ -82,28 +85,38 @@ test('restaurant registers hide the import before any request or cart change', (
   expect(accept).not.toHaveBeenCalled()
 })
 
-const sale: BookingSaleState = { lineCount: 0, discount: 0, discountReason: '', loyaltyRedeem: '', tip: 0, tenderCount: 0,
-  amountPaid: '', credit: '', giftCardNumber: '', giftCard: null, checkoutIntent: null, vehicle: null, customer: null, otherSaleActivity: false }
+const sale = createInitialSaleState()
 const service = { id: 'service', kind: 'service', name: 'Service', sellingPrice: '4.125' } as Item
 const line = { itemId: service.id, performers: [{ userId: 'performer', shareBps: 10000 }] }
 const options = { draft: { customerId: 'customer', lines: [line, line] }, customers: [{ id: 'customer' } as Customer],
-  catalogue: [service], enableKitchenSend: false, sale, currencyCode: 'KWD', itemLabel: (item: Item) => item.name }
+  catalogue: [service], enableKitchenSend: false, currencyCode: 'KWD', itemLabel: (item: Item) => item.name }
 
-test.each<[keyof BookingSaleState, unknown]>([
-  ['lineCount', 1], ['discount', 1], ['discountReason', 'Manual'], ['loyaltyRedeem', '5'], ['tip', 1], ['tenderCount', 1],
-  ['amountPaid', '1'], ['credit', '1'], ['giftCardNumber', 'GC-1'], ['giftCard', { id: 'gift' }],
-  ['checkoutIntent', { key: 'pending' }], ['vehicle', { id: 'vehicle' }], ['customer', { id: 'previous' }], ['otherSaleActivity', true],
+test.each<[keyof SaleState, unknown]>([
+  ['cart', [{}]], ['saleDiscount', { type: 'fixed', value: 0, reason: '' }],
+  ['saleDiscount', { type: 'percentage', value: 0, reason: 'Manual' }], ['loyaltyPointsToRedeem', '5'],
+  ['tipAmount', 1], ['tenders', [{}]], ['amountPaid', '1'], ['creditAmount', '1'],
+  ['giftCardNumber', 'GC-1'], ['giftCardInfo', { id: 'gift' }], ['checkoutIntent', { key: 'pending' }],
+  ['selectedVehicle', { id: 'vehicle' }], ['pendingVehicle', { id: 'vehicle' }],
+  ['selectedCustomer', { id: 'previous' }], ['isReturnMode', true], ['refundSplit', [{}]],
 ])('refuses a sale with %s and leaves it unchanged', (key, value) => {
   const dirty = { ...sale, [key]: value }
   const before = JSON.stringify(dirty)
-  expect(hasBookingSaleState(dirty)).toBe(true)
-  expect(prepareBookingImport({ ...options, sale: dirty })).toEqual({ kind: 'dirty' })
+  expect(canImportBookingDraft(dirty, undefined, null)).toBe(false)
   expect(JSON.stringify(dirty)).toBe(before)
+})
+
+test('accepts fresh profile defaults and refuses a pending payment independently of sale state', () => {
+  const profile = { paymentMethods: [{ paymentMethod: 'card', isDefault: true, sortOrder: 0, allowInReturns: true }] }
+  expect(canImportBookingDraft(createInitialSaleState(profile), profile, null)).toBe(true)
+  expect(canImportBookingDraft(createInitialSaleState(), profile, null)).toBe(false)
+  expect(canImportBookingDraft(createInitialSaleState(), undefined, { key: 'pending' })).toBe(false)
 })
 
 test('imports only when the entire draft is present in the loaded POS lists', () => {
   expect(prepareBookingImport({ ...options, enableKitchenSend: true })).toEqual({ kind: 'unavailable' })
   expect(prepareBookingImport({ ...options, customers: [] })).toEqual({ kind: 'unavailable' })
+  expect(prepareBookingImport({ ...options, customers: [{ ...options.customers[0], isActive: false }] }))
+    .toEqual({ kind: 'unavailable' })
   expect(prepareBookingImport({ ...options, catalogue: [{ ...service, isActive: false }] })).toEqual({ kind: 'unavailable' })
   expect(prepareBookingImport({ ...options, draft: { ...options.draft, lines: [line, { ...line, itemId: 'missing' }] } }))
     .toEqual({ kind: 'unavailable' })
