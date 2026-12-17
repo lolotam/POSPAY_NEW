@@ -5,14 +5,14 @@ import { controls } from '@/lib/attendance/test-support/attendance-controls'
 import { asApp, leaveTables, publish, revision, seedLeave } from '@/lib/leave/test-support/leave-overtime'
 
 test('all policies force tenant isolation, no existing table or column ACL changes', async () => {
-  const f = await attendanceFixture('0174_salon_attendance_controls')
+  const f = await attendanceFixture('0175_restaurant_bill_split')
   const {pg,a,b} = f
   try {
     const acl = async () => (await pg.query(`select c.relname,c.relacl::text,a.attname,a.attacl::text
       from pg_class c join pg_attribute a on a.attrelid=c.oid where c.relnamespace='public'::regnamespace
       and c.relkind='r' and not(c.relname=any($1)) order by c.relname,a.attname`,[leaveTables])).rows
     const before = await acl()
-    await applyPendingMigrations(pg,'0174_salon_attendance_controls')
+    await applyPendingMigrations(pg,'0175_restaurant_bill_split')
     expect(await acl()).toEqual(before)
     await pg.exec('set role app_user')
     for (const table of leaveTables) {

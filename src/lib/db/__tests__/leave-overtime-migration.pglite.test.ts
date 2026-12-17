@@ -7,14 +7,14 @@ import { applyPendingMigrations } from '../test-support/replay-migrations'
 
 let f: Fixture
 beforeAll(async () => {
-  f = await attendanceFixture('0174_salon_attendance_controls')
+  f = await attendanceFixture('0175_restaurant_bill_split')
   await controls(f.pg,f.a)
-  await applyPendingMigrations(f.pg,'0174_salon_attendance_controls')
+  await applyPendingMigrations(f.pg,'0175_restaurant_bill_split')
   await asApp(f,f.a,()=>seedLeave(f,f.a,f.a.employee))
 },120000)
 afterAll(async () => { await f?.pg.close() })
 
-test('0174 occurrence survives upgrade, grants and tenant keys match the matrix', async () => {
+test('existing occurrence survives the 0175-to-0176 upgrade, grants and tenant keys match the matrix', async () => {
   const {pg,a} = f
   const mutable: Record<string,string[]> = { leave_dates:['active','binding_revision','occurrence_id'],
     leave_approval_grants:['enabled','updated_at','updated_by','version'], leave_types:['retired'], leave_requests:['state','version'] }
