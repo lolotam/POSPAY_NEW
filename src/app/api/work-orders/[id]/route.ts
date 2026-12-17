@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
 import { branches, workOrders, workOrderParts, appointments, insuranceEstimateItems, insuranceEstimates, stockMovements, vehicleInspections, sales, payments, customers, vehicles, customerCreditTransactions, warehouseStock, warehouses, workOrderAssignmentHistory, users, heldSales, stockTransfers, stockTransferItems, files, workOrderServices } from '@/lib/db/schema'
-import { eq, and, sql, inArray, ne, or } from 'drizzle-orm'
+import { eq, and, sql, inArray, or, type SQL } from 'drizzle-orm'
 import { requirePermission } from '@/lib/auth/roles'
 import { deleteWorkOrderInspectionFiles } from '@/lib/utils/file-cleanup'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -20,7 +20,7 @@ import type { TenantDb } from '@/lib/db/tenant-context'
 import { branchOfWarehouse, currentBranchOfWarehouse, assertStampsAgree } from '@/lib/branches/writers'
 import { stockMovementInsert } from '@/lib/branches/inserts'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
-import { assertRowFoundInScope, assertRowInScope, requireBranchAccess, requireCompanyScreen, scopeOf, visibleRow, warehouseBranchFilter } from '@/lib/branches/scope'
+import { assertRowFoundInScope, assertRowInScope, branchFilter, requireBranchAccess, requireCompanyScreen, scopeOf, visibleRow, warehouseBranchFilter } from '@/lib/branches/scope'
 import {
   lockInvoicePaymentSet,
   resolveWorkOrderCancellationTarget,
@@ -439,34 +439,59 @@ export async function PUT(
       // The customer of the invoice is read here WITHOUT a lock — the row of
       // the work order is already locked FOR UPDATE above, so no second
       // cancellation of THIS order can be between its own two reads — and is
-      // added to the SAME reference list. loadSimpleKinds locks every customer
-      // of one request in ONE statement, ordered by id
-      // (src/lib/validation/tenant-references.ts:519-527), so the two
-      // cancellations now take the same two rows in the same order.
+      // added to the SAME reference list: loadSimpleKinds locks every customer
+      // of one request in ONE statement, ordered by id, and locks the sale of
+      // the request BEFORE its customers
+      // (src/lib/validation/tenant-references.ts).
       //
-      // The join keeps the refusals of the route as they are: a customer row
-      // this request cannot see is not named as a reference, so it never turns
-      // into a new 400. An invoice the person cannot see is not read at all,
-      // and the resolution below refuses it as it always did.
-      let lockedInvoiceCustomerId: string | null = null
+      // Review round 1 (P3): the candidate set is the candidate set of
+      // resolveWorkOrderCancellationTarget (src/lib/commissions/cancellation.ts):
+      // the stored link when it is populated, with the identity that resolver
+      // verifies (this work order, this branch, not a return), or, without a
+      // stored link, the originals of this work order, voided ones included.
+      // More than one candidate is ambiguous and nothing extra is locked.
+      //
+      // Review round 1 (P1): without a stored link the invoice is named here
+      // as well, so that it is locked BEFORE the customers, like every writer
+      // of an invoice does.
+      //
+      // Review round 1 (P2): the LEFT JOIN keeps the refusals of the route as
+      // they are. A customer row this request cannot see is not named as a
+      // reference, so it never turns into a new 400, and the guard below
+      // refuses an invoice whose customer is not the one that was locked.
+      let preReadInvoiceFound = false
+      let preReadSaleCustomerId: string | null = null
       if (status === 'cancelled' && currentWorkOrder.status === 'invoiced') {
-        const invoiceRows = await tx
-          .select({ customerId: sales.customerId })
+        const preReadFilters: Array<SQL | undefined> = [
+          eq(sales.tenantId, session.user.tenantId),
+          eq(sales.workOrderId, id),
+          eq(sales.isReturn, false),
+          branchFilter(scopeOf(session), sales.branchId),
+        ]
+        if (currentWorkOrder.saleId) {
+          preReadFilters.push(eq(sales.id, currentWorkOrder.saleId), eq(sales.branchId, currentWorkOrder.branchId))
+        }
+        const preReadRows = await tx
+          .select({
+            id: sales.id,
+            customerId: sales.customerId,
+            branchId: sales.branchId,
+            customerRowId: customers.id,
+          })
           .from(sales)
-          .innerJoin(customers, and(eq(customers.id, sales.customerId), eq(customers.tenantId, sales.tenantId)))
-          .where(and(
-            eq(sales.tenantId, session.user.tenantId),
-            currentWorkOrder.saleId ? eq(sales.id, currentWorkOrder.saleId) : eq(sales.workOrderId, id),
-            eq(sales.isReturn, false),
-            ne(sales.status, 'void'),
-          ))
+          .leftJoin(customers, and(eq(customers.id, sales.customerId), eq(customers.tenantId, sales.tenantId)))
+          .where(and(...preReadFilters))
           .limit(2)
-        // Two original invoices of a work order without a stored link are
-        // ambiguous: the resolution below refuses them, so nothing is locked
-        // for them here.
-        if (invoiceRows.length === 1 && invoiceRows[0].customerId) {
-          lockedInvoiceCustomerId = invoiceRows[0].customerId
-          supplied.push({ kind: 'customer', id: lockedInvoiceCustomerId, lock: 'update' })
+        const preReadInvoice = preReadRows.length === 1 && preReadRows[0].branchId === currentWorkOrder.branchId
+          ? preReadRows[0]
+          : null
+        if (preReadInvoice) {
+          preReadInvoiceFound = true
+          preReadSaleCustomerId = preReadInvoice.customerId
+          if (!currentWorkOrder.saleId) supplied.push({ kind: 'sale', id: preReadInvoice.id, lock: 'update' })
+          if (preReadInvoice.customerId && preReadInvoice.customerRowId) {
+            supplied.push({ kind: 'customer', id: preReadInvoice.customerId, lock: 'update' })
+          }
         }
       }
       await assertReferencesAvailable(tx as unknown as TenantDb, session, supplied)
@@ -556,14 +581,17 @@ export async function PUT(
         // Station 4.5: a return can share the work order ID. Resolve the original
         // from the locked work order before checking for active returns.
         sale = await resolveWorkOrderCancellationTarget(tx, currentWorkOrder, scopeOf(session))
-        // WO-CANCEL-TWO-CUSTOMERS: the customer of the invoice was locked
-        // together with the customer of the body, from a read that was not
-        // locked. The invoice itself is locked FOR UPDATE now, so its customer
-        // cannot change any more: a customer that is not the one this
-        // transaction locked is a concurrent change, and the request is
-        // refused with the conflict answer of the route (409) instead of
-        // locking a third row in prepareSaleVoid that was never ordered.
-        if (lockedInvoiceCustomerId && sale.status !== 'void' && sale.customerId !== lockedInvoiceCustomerId) {
+        // WO-CANCEL-TWO-CUSTOMERS, review round 1 (P2): the customer of the
+        // invoice was locked together with the customer of the body, from a
+        // read that was not locked. The invoice itself is locked FOR UPDATE
+        // now, so its customer cannot change any more: an invoice this
+        // transaction did not read, or a customer that is not the one it
+        // locked (a customer that appeared on an invoice that had none), is a
+        // concurrent change, and the request is refused with the conflict
+        // answer of the route (409) instead of locking a row that was never
+        // ordered. A void invoice locks no customer at all, so it is not a
+        // conflict.
+        if (sale.status !== 'void' && (!preReadInvoiceFound || sale.customerId !== preReadSaleCustomerId)) {
           throw new Error('CONFLICT')
         }
         if (sale.status !== 'void') {

@@ -62,6 +62,15 @@
  * cancellations are answered with 200. On the old code it fails twice over:
  * the paused batch of A names one customer only, and B waits inside the
  * statement of prepareSaleVoid.
+ *
+ * The second case is the other half of the same order (review round 1, P1):
+ * the cancellation of a work order against the void of its own invoice
+ * (PUT /api/sales/[id], which locks the invoice and then its customer). The
+ * cancellation stops after its first lock on the invoice or on a customer, the
+ * void waits for that row, and both are answered. When the cancellation locked
+ * the customers before the invoice, the void held the invoice and waited for
+ * the customer while the cancellation held the customer and waited for the
+ * invoice: PostgreSQL answered one of the two with 40P01.
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks'
@@ -71,6 +80,7 @@ import { Pool, type PoolClient } from 'pg'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { logError } from '@/lib/ai/error-logger'
 import { PUT as updateWorkOrder } from '@/app/api/work-orders/[id]/route'
+import { PUT as voidSale } from '@/app/api/sales/[id]/route'
 import { __resetAppRoleCheckForTests } from '@/lib/db/tenant-context'
 import {
   connectionString,
@@ -131,6 +141,13 @@ const CUSTOMER_ROW_LOCK = /from "customers"[\s\S]*for (?:update|no key update|sh
  */
 const INVOICE_CUSTOMER_LOCK = /"balance"[\s\S]{0,40}"loyalty_points"[\s\S]{0,40}from "customers"[\s\S]*for update/i
 
+/**
+ * The FIRST statement of the cancellation that locks a row of the invoice or
+ * of a customer. With the order every writer of an invoice uses (the sale
+ * first, then the customers) this is the row of the invoice.
+ */
+const FIRST_SALE_OR_CUSTOMER_LOCK = /from "(?:sales|customers)"[\s\S]*for (?:update|no key update|share)/i
+
 /** The SQLSTATE codes of an error, wherever the driver or the ORM kept them. */
 function sqlStatesOf(error: unknown): string[] {
   const states: string[] = []
@@ -168,13 +185,15 @@ run('two work-order cancels with crossed invoice customers (PostgreSQL)', () => 
   let customerB: string
   let orderOne: string
   let orderTwo: string
+  let saleOne: string
+  let saleTwo: string
   let previousAppRole: string | undefined
 
   beforeAll(async () => {
     previousAppRole = process.env.DATABASE_APP_ROLE
     process.env.DATABASE_APP_ROLE = 'app_user'
     __resetAppRoleCheckForTests()
-    pool = new Pool({ connectionString, max: 4, statement_timeout: 15000, connectionTimeoutMillis: 5000 })
+    pool = new Pool({ connectionString, max: 6, statement_timeout: 15000, connectionTimeoutMillis: 5000 })
     mockSharedPool = pool
     const admin = await pool.connect()
     try { await setupDatabase(admin) } finally { admin.release() }
@@ -189,6 +208,8 @@ run('two work-order cancels with crossed invoice customers (PostgreSQL)', () => 
     customerB = randomUUID()
     orderOne = randomUUID()
     orderTwo = randomUUID()
+    saleOne = randomUUID()
+    saleTwo = randomUUID()
     const activityId = randomUUID()
     const admin = await pool.connect()
     try {
@@ -212,8 +233,6 @@ run('two work-order cancels with crossed invoice customers (PostgreSQL)', () => 
       [orderOne, tenantId, customerA, branchId, actor, orderTwo, customerB])
       // The invoices are crossed: the invoice of the first work order belongs
       // to customer B, the invoice of the second one to customer A.
-      const saleOne = randomUUID()
-      const saleTwo = randomUUID()
       await admin.query(`insert into sales (id, tenant_id, invoice_no, work_order_id, customer_id, branch_id, status, created_by)
         values ($1,$2,'INV-CANCEL-ONE',$3,$4,$5,'completed',$6),($7,$2,'INV-CANCEL-TWO',$8,$9,$5,'completed',$6)`,
       [saleOne, tenantId, orderOne, customerB, branchId, actor, saleTwo, orderTwo, customerA])
@@ -221,7 +240,7 @@ run('two work-order cancels with crossed invoice customers (PostgreSQL)', () => 
       await admin.query('update work_orders set sale_id=$2 where id=$1', [orderTwo, saleTwo])
       await admin.query('COMMIT')
     } finally { await admin.query('ROLLBACK').finally(() => admin.release()) }
-  })
+  }, 30000)
 
   afterEach(async () => {
     const admin = await pool.connect()
@@ -235,7 +254,7 @@ run('two work-order cancels with crossed invoice customers (PostgreSQL)', () => 
       await admin.query('delete from tenants where id=$1', [tenantId])
       await admin.query('COMMIT')
     } finally { await admin.query('ROLLBACK').finally(() => admin.release()) }
-  })
+  }, 30000)
 
   afterAll(async () => {
     try { await pool?.end() }
@@ -245,7 +264,7 @@ run('two work-order cancels with crossed invoice customers (PostgreSQL)', () => 
       else process.env.DATABASE_APP_ROLE = previousAppRole
       __resetAppRoleCheckForTests()
     }
-  })
+  }, 30000)
 
   const owner = () => ({ user: { id: actor, tenantId, tenantSlug: tenantId, role: 'owner', name: 'Owner' } })
 
@@ -258,7 +277,7 @@ run('two work-order cancels with crossed invoice customers (PostgreSQL)', () => 
       if (waiting?.wait_event_type === 'Lock') return waiting.query as string
       await new Promise(resolve => setTimeout(resolve, 25))
     }
-    throw new Error('Expected the second cancellation to wait for a row lock of the first one')
+    throw new Error('Expected the second request to wait for a row lock of the first one')
   }
 
   /** The locks a backend waits for, right now. */
@@ -267,35 +286,54 @@ run('two work-order cancels with crossed invoice customers (PostgreSQL)', () => 
     return row.rows as number
   }
 
+  /** One request of the race, the statement it paused on, and its state. */
+  type Tracked = {
+    response: Promise<Response>
+    pausedOn: () => string | undefined
+    pausedValues: () => unknown[]
+    /** The queries that are in flight on the connection right now. */
+    inFlight: () => number
+    /** How many statements were issued while another one was still in flight. */
+    overlaps: () => number
+    /** The errors the driver raised on the connection itself. */
+    clientErrors: () => unknown[]
+  }
+
   /**
-   * The cancellation of one work order, on the connection of the client: the
-   * pool mock hands this very connection to `withTenant` of the route. The
-   * hook stops the request right AFTER the first statement that locked a
-   * customers row, so the transaction holds the customer of the BODY and has
-   * not asked for the customer of the invoice yet.
+   * The connection the pool mock hands to `withTenant` of a route, with the
+   * pause hook and a counter of the queries in flight.
+   *
+   * The counter is what keeps the cleanup honest: a connection that still has
+   * a query in flight is never given a second statement and is never handed
+   * back to the pool, because the next case would then run two queries on one
+   * client and the driver would answer "unexpected commandComplete".
    */
-  function cancelRoute(
-    client: PoolClient,
-    orderId: string,
-    bodyCustomerId: string,
-    hold?: () => Promise<void>,
-  ): { response: Promise<Response>; pausedOn: () => string | undefined; pausedValues: () => unknown[] } {
-    jest.mocked(authWithCompany).mockResolvedValue(owner() as unknown as Awaited<ReturnType<typeof authWithCompany>>)
-    jest.mocked(resolveUserIdRequired).mockResolvedValue(actor)
+  function trackedClient(client: PoolClient, hold?: () => Promise<void>, pattern: RegExp = CUSTOMER_ROW_LOCK) {
     const proxy = Object.create(client) as PoolClient
     proxy.release = () => {}
     let held = false
     let pausedOn: string | undefined
     let pausedValues: unknown[] = []
+    let inFlight = 0
+    let overlaps = 0
+    const clientErrors: unknown[] = []
+    // An error the driver raises on the connection itself (a response that
+    // arrives when no statement is active, which is what two statements on one
+    // client look like) is an unhandled 'error' event that kills the process.
+    // It is kept here and asserted on, so the case fails by name instead.
+    client.on('error', (error: Error) => { clientErrors.push(error) })
     proxy.query = ((...args: unknown[]) => {
       const query = args[0]
       const text = typeof query === 'string' ? query : (query as { text?: string } | undefined)?.text
       const values = Array.isArray(args[1])
         ? args[1] as unknown[]
         : (query as { values?: unknown[] } | undefined)?.values ?? []
-      const pending = Reflect.apply(client.query, client, args) as Promise<unknown>
+      if (inFlight > 0) overlaps += 1
+      inFlight += 1
+      const pending = (Reflect.apply(client.query, client, args) as Promise<unknown>)
+        .finally(() => { inFlight -= 1 })
       // The pause comes after the statement: the transaction holds that row.
-      if (hold && !held && text && CUSTOMER_ROW_LOCK.test(text)) {
+      if (hold && !held && text && pattern.test(text)) {
         held = true
         pausedOn = text
         pausedValues = values
@@ -303,6 +341,33 @@ run('two work-order cancels with crossed invoice customers (PostgreSQL)', () => 
       }
       return pending
     }) as PoolClient['query']
+    return {
+      proxy,
+      pausedOn: () => pausedOn,
+      pausedValues: () => pausedValues,
+      inFlight: () => inFlight,
+      overlaps: () => overlaps,
+      clientErrors: () => clientErrors,
+    }
+  }
+
+  /**
+   * The cancellation of one work order, on the connection of the client: the
+   * pool mock hands this very connection to `withTenant` of the route. The
+   * hook stops the request right AFTER the first statement that matches
+   * `pattern`, so the transaction holds the rows of that statement and has
+   * not asked for the next one yet.
+   */
+  function cancelRoute(
+    client: PoolClient,
+    orderId: string,
+    bodyCustomerId: string,
+    hold?: () => Promise<void>,
+    pattern: RegExp = CUSTOMER_ROW_LOCK,
+  ): Tracked {
+    jest.mocked(authWithCompany).mockResolvedValue(owner() as unknown as Awaited<ReturnType<typeof authWithCompany>>)
+    jest.mocked(resolveUserIdRequired).mockResolvedValue(actor)
+    const tracked = trackedClient(client, hold, pattern)
     const request = new NextRequest('https://example.test/api/work-orders/' + orderId, {
       method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-PosPay-Error-Contract': '1' },
       body: JSON.stringify({
@@ -311,10 +376,78 @@ run('two work-order cancels with crossed invoice customers (PostgreSQL)', () => 
       }),
     })
     return {
-      response: pinned.run(proxy, () => updateWorkOrder(request, { params: Promise.resolve({ id: orderId }) })),
-      pausedOn: () => pausedOn,
-      pausedValues: () => pausedValues,
+      response: pinned.run(tracked.proxy, () => updateWorkOrder(request, { params: Promise.resolve({ id: orderId }) })),
+      pausedOn: tracked.pausedOn,
+      pausedValues: tracked.pausedValues,
+      inFlight: tracked.inFlight,
+      overlaps: tracked.overlaps,
+      clientErrors: tracked.clientErrors,
     }
+  }
+
+  /**
+   * The void of the invoice (PUT /api/sales/[id]), on the connection of the
+   * client. It locks the row of the invoice first and the row of its customer
+   * after it, like every writer of an invoice.
+   */
+  function voidRoute(client: PoolClient, saleId: string): Tracked {
+    jest.mocked(authWithCompany).mockResolvedValue(owner() as unknown as Awaited<ReturnType<typeof authWithCompany>>)
+    jest.mocked(resolveUserIdRequired).mockResolvedValue(actor)
+    const tracked = trackedClient(client)
+    const request = new NextRequest('https://example.test/api/sales/' + saleId, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-PosPay-Error-Contract': '1' },
+      body: JSON.stringify({ voidReason: 'The invoice was issued by mistake' }),
+    })
+    return {
+      response: pinned.run(tracked.proxy, () => voidSale(request, { params: Promise.resolve({ id: saleId }) })),
+      pausedOn: tracked.pausedOn,
+      pausedValues: tracked.pausedValues,
+      inFlight: tracked.inFlight,
+      overlaps: tracked.overlaps,
+      clientErrors: tracked.clientErrors,
+    }
+  }
+
+  /**
+   * The end of a case, in ONE order: the gate is opened, every backend is
+   * cancelled, every request is awaited, and only then is a connection rolled
+   * back. A connection that still has a query in flight is destroyed instead
+   * of being handed back to the pool.
+   */
+  async function finish(input: {
+    release?: () => void
+    trackers: Array<ReturnType<typeof trackPostgresCompetitor> | undefined>
+    requests: Array<Promise<unknown> | undefined>
+    connections: Array<{ client?: PoolClient; inFlight: () => number }>
+    observer?: PoolClient
+  }): Promise<void> {
+    // 1. The gate is opened first, so a request that is paused can finish on
+    //    its own instead of being cancelled half way through its transaction.
+    input.release?.()
+    // 2. Every backend that is still running is cancelled BEFORE any statement
+    //    is sent to its connection, so no lock of the case outlives the case.
+    for (const tracker of input.trackers) {
+      if (!tracker) continue
+      await within(tracker.cancelAndWait(), 'cancellation of a backend', 15_000).catch(() => undefined)
+    }
+    // 3. Every request is awaited (bounded), so no statement of a request can
+    //    still be in flight when a connection is rolled back.
+    await within(Promise.allSettled(input.requests), 'the requests of the case', 15_000).catch(() => undefined)
+    // 4. A connection is rolled back ONLY when it is idle. A connection that
+    //    still has a statement in flight is destroyed instead of being handed
+    //    back: a client returned to the pool in that state runs two statements
+    //    at once in the next case and the driver answers "unexpected
+    //    commandComplete", which is an unhandled error that kills the process.
+    for (const { client, inFlight } of input.connections) {
+      if (!client) continue
+      if (inFlight() > 0) {
+        client.release(true)
+        continue
+      }
+      await client.query('ROLLBACK').catch(() => undefined)
+      client.release()
+    }
+    input.observer?.release()
   }
 
   it('two cancels with crossed invoice customers do not wait on each other (no 40P01)', async () => {
@@ -324,6 +457,8 @@ run('two work-order cancels with crossed invoice customers (PostgreSQL)', () => 
     let second: ReturnType<typeof trackPostgresCompetitor> | undefined
     let firstSettled: Promise<Settled> | undefined
     let secondSettled: Promise<Settled> | undefined
+    let runA: Tracked | undefined
+    let runB: Tracked | undefined
     try {
       const a = clients.a = await pool.connect()
       const b = clients.b = await pool.connect()
@@ -341,7 +476,7 @@ run('two work-order cancels with crossed invoice customers (PostgreSQL)', () => 
       const gate = new Promise<void>(resolve => { release = resolve })
 
       // A: cancels the first work order and holds the customer of its body (A).
-      const runA = cancelRoute(a, orderOne, customerA, async () => { ready(); await gate })
+      runA = cancelRoute(a, orderOne, customerA, async () => { ready(); await gate })
       const attemptA = first.track(runA.response)
       firstSettled = attemptA.then(value => ({ ok: true as const, value }), error => ({ ok: false as const, error }))
       await within(Promise.race([
@@ -361,7 +496,7 @@ run('two work-order cancels with crossed invoice customers (PostgreSQL)', () => 
       // customers, so it waits inside that batch for the row A holds; on the
       // old code it took its own body customer first and waited later, inside
       // the statement of prepareSaleVoid.
-      const runB = cancelRoute(b, orderTwo, customerB)
+      runB = cancelRoute(b, orderTwo, customerB)
       const attemptB = second.track(runB.response)
       secondSettled = attemptB.then(value => ({ ok: true as const, value }), error => ({ ok: false as const, error }))
       const waitingIn = await blocked(observer, pidA, pidB)
@@ -390,6 +525,13 @@ run('two work-order cancels with crossed invoice customers (PostgreSQL)', () => 
       expect(cancelOne.value.status).toBe(200)
       expect(cancelTwo.value.status).toBe(200)
 
+      // No statement was ever sent to a connection that still had one in
+      // flight, and the driver raised nothing on the connections themselves.
+      expect(runA?.overlaps()).toBe(0)
+      expect(runB?.overlaps()).toBe(0)
+      expect(runA?.clientErrors()).toEqual([])
+      expect(runB?.clientErrors()).toEqual([])
+
       const orders = await observer.query('select order_no, status from work_orders where tenant_id=$1 order by order_no', [tenantId])
       expect(orders.rows).toEqual([
         { order_no: 'WO-CANCEL-ONE', status: 'cancelled' },
@@ -401,18 +543,109 @@ run('two work-order cancels with crossed invoice customers (PostgreSQL)', () => 
         { invoice_no: 'INV-CANCEL-TWO', status: 'void' },
       ])
     } finally {
-      release?.()
-      // A cancellation may still be running when the suite gives up: its
-      // backend is cancelled, and both requests are awaited before the
-      // connections are rolled back.
-      await first?.cancelAndWait().catch(() => undefined)
-      await second?.cancelAndWait().catch(() => undefined)
-      await Promise.allSettled([firstSettled, secondSettled])
-      await clients.a?.query('ROLLBACK').catch(() => undefined)
-      await clients.b?.query('ROLLBACK').catch(() => undefined)
-      clients.a?.release()
-      clients.b?.release()
-      clients.observer?.release()
+      await finish({
+        release,
+        trackers: [first, second],
+        requests: [firstSettled, secondSettled],
+        connections: [
+          { client: clients.a, inFlight: () => runA?.inFlight() ?? 0 },
+          { client: clients.b, inFlight: () => runB?.inFlight() ?? 0 },
+        ],
+        observer: clients.observer,
+      })
     }
-  }, 60000)
+  }, 90000)
+
+  it('a work-order cancel and the void of its invoice share one lock order (no 40P01)', async () => {
+    const clients: { a?: PoolClient; b?: PoolClient; observer?: PoolClient } = {}
+    let release: (() => void) | undefined
+    let first: ReturnType<typeof trackPostgresCompetitor> | undefined
+    let second: ReturnType<typeof trackPostgresCompetitor> | undefined
+    let firstSettled: Promise<Settled> | undefined
+    let secondSettled: Promise<Settled> | undefined
+    let runA: Tracked | undefined
+    let runB: Tracked | undefined
+    try {
+      const a = clients.a = await pool.connect()
+      const b = clients.b = await pool.connect()
+      const observer = clients.observer = await pool.connect()
+      const pid = async (client: PoolClient) => (await client.query('select pg_backend_pid() as pid')).rows[0].pid as number
+      const pidA = await pid(a)
+      const pidB = await pid(b)
+      first = trackPostgresCompetitor(observer, pidA)
+      second = trackPostgresCompetitor(observer, pidB)
+
+      let ready!: () => void
+      const reached = new Promise<void>(resolve => { ready = resolve })
+      const gate = new Promise<void>(resolve => { release = resolve })
+
+      // A: the cancellation stops right after its FIRST lock on the invoice or
+      // on a customer, which is the row of the invoice.
+      runA = cancelRoute(a, orderOne, customerA, async () => { ready(); await gate }, FIRST_SALE_OR_CUSTOMER_LOCK)
+      const attemptA = first.track(runA.response)
+      firstSettled = attemptA.then(value => ({ ok: true as const, value }), error => ({ ok: false as const, error }))
+      await within(Promise.race([
+        reached,
+        firstSettled.then(() => { throw new Error('The cancellation finished before it locked the invoice') }),
+      ]), 'cancellation up to its first lock on the invoice')
+      // The pause is EXPLICIT: the statement the cancellation stopped on is
+      // the lock of the row of the invoice, not a lock of a customer. On the
+      // old order the first lock of the cancellation was the batch of the
+      // customers, and this expectation fails before the cycle is even closed.
+      expect(runA.pausedOn()).toMatch(/from "sales"/i)
+      expect(runA.pausedOn()).not.toMatch(/from "customers"/i)
+
+      // B: the void of the same invoice takes the row of the invoice first, so
+      // it waits for the cancellation and holds no customer yet.
+      runB = voidRoute(b, saleOne)
+      const attemptB = second.track(runB.response)
+      secondSettled = attemptB.then(value => ({ ok: true as const, value }), error => ({ ok: false as const, error }))
+      const waitingIn = await blocked(observer, pidA, pidB)
+      // pg_stat_activity cuts query text at track_activity_query_size (1024 by
+      // default), so the wide sales select loses its FROM; match its first column.
+      expect(waitingIn).toMatch(/from "sales"|^select "restaurant_bill_part_id"/i)
+      expect(await waitingLocks(observer, pidA)).toBe(0)
+
+      release?.()
+      const cancel = await within(firstSettled, 'the cancellation')
+      const competitor = await within(secondSettled, 'the void of the invoice')
+
+      const states = [
+        ...(cancel.ok ? [] : sqlStatesOf(cancel.error)),
+        ...(competitor.ok ? [] : sqlStatesOf(competitor.error)),
+        ...jest.mocked(logError).mock.calls.flatMap(call => sqlStatesOf(call[1])),
+      ]
+      expect(states).not.toContain('40P01')
+      expect(states).not.toContain('55P03')
+      expect(cancel.ok).toBe(true)
+      expect(competitor.ok).toBe(true)
+      if (!cancel.ok || !competitor.ok) throw new Error('Both requests are answered')
+      expect(cancel.value.status).toBe(200)
+      // The cancellation held the row of the invoice and voided it, so the
+      // void that waited for that row is refused as an already voided invoice.
+      expect(competitor.value.status).toBe(400)
+
+      expect(runA?.overlaps()).toBe(0)
+      expect(runB?.overlaps()).toBe(0)
+      expect(runA?.clientErrors()).toEqual([])
+      expect(runB?.clientErrors()).toEqual([])
+
+      const invoices = await observer.query('select invoice_no, status from sales where tenant_id=$1 order by invoice_no', [tenantId])
+      expect(invoices.rows).toEqual([
+        { invoice_no: 'INV-CANCEL-ONE', status: 'void' },
+        { invoice_no: 'INV-CANCEL-TWO', status: 'completed' },
+      ])
+    } finally {
+      await finish({
+        release,
+        trackers: [first, second],
+        requests: [firstSettled, secondSettled],
+        connections: [
+          { client: clients.a, inFlight: () => runA?.inFlight() ?? 0 },
+          { client: clients.b, inFlight: () => runB?.inFlight() ?? 0 },
+        ],
+        observer: clients.observer,
+      })
+    }
+  }, 90000)
 })

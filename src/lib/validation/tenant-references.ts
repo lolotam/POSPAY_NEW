@@ -452,10 +452,10 @@ async function loadSimpleKinds(ctx: LoadContext): Promise<void> {
   // Spec 007, review round 3, findings CX-R3-04 and CB-R3-03: ONE order
   // for the locks of a request, the order of the documents themselves:
   //
-  //   insuranceEstimate -> workOrder -> user -> customer -> vehicle ->
+  //   insuranceEstimate -> workOrder -> sale -> user -> customer -> vehicle ->
   //   costCenter -> serviceType -> item -> insuranceCompany ->
   //   insuranceAssessor -> estimateTemplate -> warehouse -> branch ->
-  //   appointment -> sale
+  //   appointment
   //
   // The estimate is the document a work order comes from, and the work
   // order is the document the customer, the appointment and the item hang
@@ -474,6 +474,36 @@ async function loadSimpleKinds(ctx: LoadContext): Promise<void> {
   // so a request that locked the customer first met the booking on the two
   // rows in the opposite order, and PostgreSQL answered one of the two with
   // 40P01. Every writer of both rows now takes the users first.
+  //
+  // THE GLOBAL ORDER OF THE ROW LOCKS OF THE APPLICATION
+  // (docs/pospay/LOCK_ORDER.md, verified against the code):
+  //
+  //   pos_opening_entries (the row of the shift)
+  //     -> the POS branch-bills advisory lock, one per branch, in the order of
+  //        the branch ids (src/lib/pos/open-table-bills.ts:117)
+  //     -> restaurant_orders / sales_orders
+  //     -> work_orders
+  //     -> sales
+  //     -> users
+  //     -> customers
+  //     -> gift_cards, items / stock
+  //     -> the document-number counter advisory lock (nextCounterNumber,
+  //        src/lib/db/document-number.ts:136), then the writes themselves
+  //
+  // The invoice comes BEFORE its customer: every writer of an invoice locks
+  // the row of the sale and only then the row of its customer (PUT
+  // /api/sales/[id], POST /api/sales/[id]/payments, POST /api/sales,
+  // lockInvoiceExposure of src/lib/customers/credit-limit.ts). The users come
+  // before the customers because a booking takes the users of its staff first.
+  // The counter comes after the customers because an invoice writer takes the
+  // number of the document after the customer it names
+  // (src/__tests__/deadlock/f1-invoice-customer-order.pg.test.ts). The shift row
+  // and the branch-bills lock come first because they decide the whole set of
+  // rows a POS request may write.
+  //
+  // This function is the middle of that chain: it locks the estimate, the work
+  // order, the sale, the users and the customers, and never a row that comes
+  // after them.
   const estimateIds = idsOf(refs, 'insuranceEstimate')
   if (estimateIds.length > 0) {
     const estimates = await lockEstimates(ctx, estimateIds, modeOf(refs, 'insuranceEstimate'))
@@ -503,6 +533,26 @@ async function loadSimpleKinds(ctx: LoadContext): Promise<void> {
       .orderBy(workOrders.id)
       .for(modeOf(refs, 'workOrder'))
     for (const row of rows) offer(ctx, 'workOrder', row.id, null, row)
+  }
+
+  // WO-CANCEL-TWO-CUSTOMERS, review round 1 (P1): the invoice comes BEFORE
+  // the customer. Every writer of an invoice locks the row of the sale and
+  // only then the row of the customer of that sale (PUT /api/sales/[id],
+  // POST /api/sales/[id]/payments, POST /api/sales,
+  // lockInvoiceExposure of src/lib/customers/credit-limit.ts), so a request
+  // that locked the customers first met those writers on the two rows in the
+  // opposite order and PostgreSQL answered one of them with 40P01. The
+  // cancellation of an invoiced work order is the only caller that names a
+  // 'sale' reference, and it now takes the same order as every invoice writer.
+  const saleIds = idsOf(refs, 'sale')
+  if (saleIds.length > 0) {
+    const rows = await tx
+      .select(getTableColumns(sales))
+      .from(sales)
+      .where(allOf(eq(sales.tenantId, tenantId), inArray(sales.id, saleIds), branchFilter(scope, sales.branchId)))
+      .orderBy(sales.id)
+      .for(modeOf(refs, 'sale'))
+    for (const row of rows) offer(ctx, 'sale', row.id, null, row)
   }
 
   const userIds = idsOf(refs, 'user')
@@ -665,17 +715,6 @@ async function loadSimpleKinds(ctx: LoadContext): Promise<void> {
       .orderBy(appointments.id)
       .for(modeOf(refs, 'appointment'))
     for (const row of rows) offer(ctx, 'appointment', row.id, null, row)
-  }
-
-  const saleIds = idsOf(refs, 'sale')
-  if (saleIds.length > 0) {
-    const rows = await tx
-      .select(getTableColumns(sales))
-      .from(sales)
-      .where(allOf(eq(sales.tenantId, tenantId), inArray(sales.id, saleIds), branchFilter(scope, sales.branchId)))
-      .orderBy(sales.id)
-      .for(modeOf(refs, 'sale'))
-    for (const row of rows) offer(ctx, 'sale', row.id, null, row)
   }
 
 }
