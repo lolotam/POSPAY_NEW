@@ -1,5 +1,8 @@
 'use client'
+import { adminLabel } from '@/app/sys-control/translations'
+import { useFormatting } from '@/hooks/useFormatting'
 
+import { useTranslations } from 'next-intl'
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
@@ -45,15 +48,9 @@ interface Account {
   fullName: string | null
 }
 
-function formatTime(date: string) {
-  const d = new Date(date)
-  const now = new Date()
-  const diff = now.getTime() - d.getTime()
-  if (diff < 86400000) return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-  return d.toLocaleDateString() + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-}
-
 export default function AdminConversationPage() {
+  const t = useTranslations('sysControl')
+  const formatting = useFormatting()
   const params = useParams()
   const router = useRouter()
   const conversationId = params.conversationId as string
@@ -113,7 +110,7 @@ export default function AdminConversationPage() {
         setNewMessage('')
       }
     } catch {
-      alert('Failed to send reply')
+      alert(t('failedToSendReply'))
     } finally {
       setSending(false)
     }
@@ -128,7 +125,7 @@ export default function AdminConversationPage() {
       })
       fetchConversation()
     } catch {
-      alert('Failed to update conversation')
+      alert(t('failedToUpdateConversation'))
     }
   }
 
@@ -141,7 +138,7 @@ export default function AdminConversationPage() {
         body: JSON.stringify({ priority: newPriority }),
       })
     } catch {
-      alert('Failed to update priority')
+      alert(t('failedToUpdatePriority'))
     }
   }
 
@@ -164,7 +161,7 @@ export default function AdminConversationPage() {
           <div className="flex min-w-0 items-center gap-[12px]">
             <Link
               href="/sys-control/messages"
-              aria-label="Back to messages"
+              aria-label={t('backToMessages')}
               className="flex size-[44px] shrink-0 items-center justify-center rounded-pp-md transition-colors hover:bg-pp-surface-2 xl:size-[36px]"
             >
               <ArrowLeft aria-hidden="true" className="size-[20px] text-pp-fg-muted rtl:-scale-x-100" />
@@ -183,10 +180,10 @@ export default function AdminConversationPage() {
                   ) : (
                     <CheckCircle aria-hidden="true" className="size-[12px]" />
                   )}
-                  {conversation.status}
+                  {adminLabel(t, conversation.status)}
                 </span>
                 {conversation.category && (
-                  <span className="min-w-0 truncate capitalize">| {conversation.category}</span>
+                  <span className="min-w-0 truncate capitalize">| {adminLabel(t, conversation.category)}</span>
                 )}
               </div>
             </div>
@@ -196,11 +193,11 @@ export default function AdminConversationPage() {
               <Button
                 data-variant="secondary"
                 data-size="sm"
-                className="min-h-[44px] xl:min-h-0"
+                className="min-h-[44px]"
                 onClick={() => { void updateConversation('close') }}
               >
                 <Lock aria-hidden="true" className="size-[14px]" />
-                Close
+                {t('close')}
               </Button>
             )}
             {conversation.status === 'closed' && (
@@ -208,20 +205,20 @@ export default function AdminConversationPage() {
                 <Button
                   data-variant="primary"
                   data-size="sm"
-                  className="min-h-[44px] xl:min-h-0"
+                  className="min-h-[44px]"
                   onClick={() => { void updateConversation('reopen') }}
                 >
                   <Unlock aria-hidden="true" className="size-[14px]" />
-                  Reopen
+                  {t('reopen')}
                 </Button>
                 <Button
                   data-variant="secondary"
                   data-size="sm"
-                  className="min-h-[44px] xl:min-h-0"
+                  className="min-h-[44px]"
                   onClick={() => { void updateConversation('archive') }}
                 >
                   <Archive aria-hidden="true" className="size-[14px]" />
-                  Archive
+                  {t('archive')}
                 </Button>
               </>
             )}
@@ -251,9 +248,9 @@ export default function AdminConversationPage() {
                       )}
                     </span>
                     <span className="text-pp-xs text-pp-fg-muted">
-                      {msg.senderName || (msg.senderType === 'admin' ? 'Support' : 'User')}
+                      {msg.senderName || (msg.senderType === 'admin' ? t('support') : t('user'))}
                     </span>
-                    <span className="text-pp-2xs text-pp-fg-muted">{formatTime(msg.createdAt)}</span>
+                    <span className="text-pp-2xs text-pp-fg-muted">{formatting.formatDateTime(msg.createdAt)}</span>
                   </div>
                   <div
                     className={cn(
@@ -276,7 +273,7 @@ export default function AdminConversationPage() {
         <form onSubmit={sendReply} className="border-t border-pp-border bg-pp-surface p-[16px]">
           <div className="flex items-end gap-[12px]">
             <Textarea
-              aria-label="Type your reply..."
+              aria-label={t('typeYourReply')}
               value={newMessage}
               onChange={e => setNewMessage(e.target.value)}
               onKeyDown={e => {
@@ -285,15 +282,15 @@ export default function AdminConversationPage() {
                   sendReply(e)
                 }
               }}
-              placeholder="Type your reply..."
+              placeholder={t('typeYourReply')}
               rows={1}
               className="min-h-[44px] min-w-0 flex-1 resize-none"
             />
             <Button
               type="submit"
               data-variant="primary"
-              aria-label="Send reply"
-              className="min-h-[44px] min-w-[44px] shrink-0 xl:min-h-0 xl:min-w-0"
+              aria-label={t('sendReply')}
+              className="min-h-[44px] min-w-[44px] shrink-0"
               disabled={sending || !newMessage.trim()}
             >
               {sending ? (
@@ -311,11 +308,11 @@ export default function AdminConversationPage() {
         {/* Account Info */}
         {account && (
           <Card>
-            <h3 className="mb-[12px] text-pp-sm font-semibold text-pp-fg">Account</h3>
+            <h3 className="mb-[12px] text-pp-sm font-semibold text-pp-fg">{t('account')}</h3>
             <div className="space-y-[8px]">
               <div className="flex items-center gap-[8px]">
                 <User aria-hidden="true" className="size-[16px] text-pp-fg-muted" />
-                <span className="text-pp-sm text-pp-fg">{account.fullName || 'User'}</span>
+                <span className="text-pp-sm text-pp-fg">{account.fullName || t('user')}</span>
               </div>
               <div className="flex items-center gap-[8px]">
                 <Mail aria-hidden="true" className="size-[16px] shrink-0 text-pp-fg-muted" />
@@ -329,34 +326,34 @@ export default function AdminConversationPage() {
 
         {/* Conversation Details */}
         <Card>
-          <h3 className="mb-[12px] text-pp-sm font-semibold text-pp-fg">Details</h3>
+          <h3 className="mb-[12px] text-pp-sm font-semibold text-pp-fg">{t('details')}</h3>
           <div className="space-y-[12px]">
             <div>
               <label
                 htmlFor="conversation-priority"
                 className="mb-[4px] block text-pp-xs text-pp-fg-muted"
               >
-                Priority
+                {t('priority')}
               </label>
               <select
                 id="conversation-priority"
                 value={priority}
                 onChange={e => updatePriority(e.target.value)}
-                className="min-h-[44px] w-full rounded-pp-md border border-pp-border bg-pp-surface px-[8px] py-[4px] text-pp-fg xl:min-h-0"
+                className="min-h-[44px] w-full rounded-pp-md border border-pp-border bg-pp-surface px-[8px] py-[4px] text-pp-fg"
               >
-                <option value="low">Low</option>
-                <option value="normal">Normal</option>
-                <option value="high">High</option>
-                <option value="urgent">Urgent</option>
+                <option value="low">{t('low')}</option>
+                <option value="normal">{t('normal')}</option>
+                <option value="high">{t('high')}</option>
+                <option value="urgent">{t('urgent')}</option>
               </select>
             </div>
             <div>
-              <span className="mb-[4px] block text-pp-xs text-pp-fg-muted">Category</span>
-              <p className="text-pp-sm capitalize text-pp-fg">{conversation.category || 'General'}</p>
+              <span className="mb-[4px] block text-pp-xs text-pp-fg-muted">{t('category')}</span>
+              <p className="text-pp-sm capitalize text-pp-fg">{adminLabel(t, conversation.category ?? 'general')}</p>
             </div>
             <div>
-              <span className="mb-[4px] block text-pp-xs text-pp-fg-muted">Created</span>
-              <p className="text-pp-sm text-pp-fg">{new Date(conversation.createdAt).toLocaleString()}</p>
+              <span className="mb-[4px] block text-pp-xs text-pp-fg-muted">{t('createdLabel')}</span>
+              <p className="text-pp-sm text-pp-fg">{formatting.formatDateTime(conversation.createdAt)}</p>
             </div>
           </div>
         </Card>

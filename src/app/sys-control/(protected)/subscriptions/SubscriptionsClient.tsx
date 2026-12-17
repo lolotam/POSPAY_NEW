@@ -1,6 +1,8 @@
 'use client'
+import { adminError, adminLabel } from '@/app/sys-control/translations'
+import { useFormatting } from '@/hooks/useFormatting'
 
-import { useMoneyLocale } from '@/hooks/useMoneyLocale'
+import { useTranslations } from 'next-intl'
 import { useState, useEffect, useCallback } from 'react'
 import {
   Loader2, Building2, CheckCircle, Clock, AlertCircle, XCircle,
@@ -8,7 +10,6 @@ import {
 } from 'lucide-react'
 import { Button } from '@ui-sdk/react/button'
 import { Input } from '@ui-sdk/react/input'
-import { formatCurrencyWithSymbol } from '@/lib/utils/currency'
 import { Badge } from '@/components/pospay/Badge'
 import { Card } from '@/components/pospay/Card'
 import { PageTabs, type PageTabItem } from '@/components/pospay/PageTabs'
@@ -55,41 +56,20 @@ interface Subscription {
   } | null
 }
 
-
-function formatBytes(bytes: number): string {
-  if (!bytes || bytes === 0) return '0 B'
-  const k = 1024
-  const sizes = ['B', 'KB', 'MB', 'GB', 'TB']
-  const i = Math.floor(Math.log(bytes) / Math.log(k))
-  return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i]
-}
-
 function bytesToGB(bytes: number): string {
   if (!bytes) return ''
   return (bytes / (1024 * 1024 * 1024)).toFixed(2).replace(/\.?0+$/, '')
 }
 
-const SUBSCRIPTION_FILTER_TABS: PageTabItem[] = [
-  { value: 'all', label: 'All', icon: List },
-  { value: 'trial', label: 'Free', icon: Clock },
-  { value: 'active', label: 'Active', icon: CheckCircle },
-  { value: 'past_due', label: 'Past Due', icon: AlertCircle },
-  { value: 'locked', label: 'Locked', icon: Lock },
-  { value: 'cancelled', label: 'Cancelled', icon: XCircle },
-]
-
-const PERIOD_MODE_TABS: PageTabItem[] = [
-  { value: 'adjust', label: 'Add/Remove Months', icon: CalendarClock },
-  { value: 'exact', label: 'Set Exact Date', icon: CalendarDays },
-]
-
 const tableHeadClass =
   'bg-pp-surface-2 px-4 py-2 text-start text-pp-2xs font-semibold uppercase text-pp-fg-muted md:text-pp-xs'
 const tableCellClass = 'px-4 py-3 text-start text-pp-fg-soft'
-const iconButtonClass = 'min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0'
+const iconButtonClass = 'min-h-[44px] min-w-[44px]'
 
 function StorageMiniBar({ used, limit, className = '' }: { used: number; limit: number | null; className?: string }) {
-  if (!limit) return <span className="text-pp-xs text-pp-fg-muted">No limit</span>
+  const t = useTranslations('sysControl')
+  const formatting = useFormatting()
+  if (!limit) return <span className="text-pp-xs text-pp-fg-muted">{t('noLimit')}</span>
   const percent = Math.min((used / limit) * 100, 100)
   const isWarning = percent >= 80
   const isCritical = percent >= 95
@@ -109,7 +89,7 @@ function StorageMiniBar({ used, limit, className = '' }: { used: number; limit: 
         'whitespace-nowrap text-pp-xs font-medium',
         isCritical ? 'text-pp-danger' : isWarning ? 'text-pp-warning' : 'text-pp-fg-muted'
       )}>
-        {percent.toFixed(0)}%
+        {formatting.formatPercent(percent, { maximumFractionDigits: 0 })}
       </span>
     </div>
   )
@@ -119,7 +99,30 @@ function StorageMiniBar({ used, limit, className = '' }: { used: number; limit: 
 const isCompanyLocked = (status: string) => status === 'locked' || status === 'cancelled'
 
 export default function SubscriptionsPage() {
-  const moneyLocale = useMoneyLocale()
+  const t = useTranslations('sysControl')
+  const formatting = useFormatting()
+
+  function formatBytes(bytes: number): string {
+    if (!bytes || bytes === 0) return t('storageB', { number: formatting.formatCount(0) })
+    const k = 1024
+    const units = ['storageB', 'storageKb', 'storageMb', 'storageInGb', 'storageTb'] as const
+    const i = Math.floor(Math.log(bytes) / Math.log(k))
+    return t(units[i], { number: formatting.formatQuantity(bytes / Math.pow(k, i), { maximumFractionDigits: 2 }) })
+  }
+
+  const SUBSCRIPTION_FILTER_TABS: PageTabItem[] = [
+    { value: 'all', label: t('all'), icon: List },
+    { value: 'trial', label: t('free'), icon: Clock },
+    { value: 'active', label: t('active'), icon: CheckCircle },
+    { value: 'past_due', label: t('pastDue'), icon: AlertCircle },
+    { value: 'locked', label: t('locked'), icon: Lock },
+    { value: 'cancelled', label: t('cancelled'), icon: XCircle },
+  ]
+
+  const PERIOD_MODE_TABS: PageTabItem[] = [
+    { value: 'adjust', label: t('addRemoveMonths'), icon: CalendarClock },
+    { value: 'exact', label: t('setExactDate'), icon: CalendarDays },
+  ]
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([])
   const [loading, setLoading] = useState(true)
   const [filter, setFilter] = useState<'all' | 'trial' | 'active' | 'past_due' | 'cancelled' | 'locked'>('all')
@@ -200,11 +203,11 @@ export default function SubscriptionsPage() {
         fetchSubscriptions()
       } else {
         const data = await res.json()
-        alert(data.error || 'Failed to update period')
+        alert(adminError(t, data, 'failedToUpdatePeriod'))
       }
     } catch (error) {
       console.error('Failed to update period:', error)
-      alert('Failed to update period')
+      alert(t('failedToUpdatePeriod'))
     } finally {
       setSavingPeriod(false)
     }
@@ -236,11 +239,11 @@ export default function SubscriptionsPage() {
         fetchSubscriptions()
       } else {
         const data = await res.json()
-        alert(data.error || 'Failed to save override')
+        alert(adminError(t, data, 'failedToSaveOverride'))
       }
     } catch (error) {
       console.error('Failed to save override:', error)
-      alert('Failed to save override')
+      alert(t('failedToSaveOverride'))
     } finally {
       setSavingOverride(false)
     }
@@ -248,8 +251,8 @@ export default function SubscriptionsPage() {
 
   const toggleLock = async (subscriptionId: string, tenantId: string, isLocked: boolean) => {
     if (!confirm(isLocked
-      ? 'Unlock this company? It will be reactivated for one month.'
-      : 'Lock this company? Users will be unable to access it.'
+      ? t('unlockThisCompanyItWillBeReactivatedForOne')
+      : t('lockThisCompanyUsersWillBeUnableToAccess')
     )) return
 
     setLocking(subscriptionId)
@@ -267,11 +270,11 @@ export default function SubscriptionsPage() {
         fetchSubscriptions()
       } else {
         const data = await res.json()
-        alert(data.error || 'Failed to update subscription')
+        alert(adminError(t, data, 'failedToUpdateSubscription'))
       }
     } catch (error) {
       console.error('Failed to toggle lock:', error)
-      alert('Failed to update subscription')
+      alert(t('failedToUpdateSubscription'))
     } finally {
       setLocking(null)
     }
@@ -283,35 +286,35 @@ export default function SubscriptionsPage() {
         return (
           <Badge tone="success">
             <CheckCircle className="size-[12px]" aria-hidden="true" />
-            Active
+            {t('active')}
           </Badge>
         )
       case 'trial':
         return (
           <Badge tone="success">
             <Clock className="size-[12px]" aria-hidden="true" />
-            Free
+            {t('free')}
           </Badge>
         )
       case 'past_due':
         return (
           <Badge tone="warning">
             <AlertCircle className="size-[12px]" aria-hidden="true" />
-            Past Due
+            {t('pastDue')}
           </Badge>
         )
       case 'cancelled':
         return (
           <Badge tone="danger">
             <XCircle className="size-[12px]" aria-hidden="true" />
-            Cancelled
+            {t('cancelled')}
           </Badge>
         )
       case 'locked':
         return (
           <Badge tone="danger">
             <Lock className="size-[12px]" aria-hidden="true" />
-            Locked
+            {t('locked')}
           </Badge>
         )
       default:
@@ -323,15 +326,15 @@ export default function SubscriptionsPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="text-pp-2xl font-semibold text-pp-fg">Subscriptions</h1>
-          <p className="mt-1 text-pp-md text-pp-fg-muted">Manage company subscriptions and storage overrides</p>
+          <h1 className="text-pp-2xl font-semibold text-pp-fg">{t('subscriptions')}</h1>
+          <p className="mt-1 text-pp-md text-pp-fg-muted">{t('manageCompanySubscriptionsAndStorageOverrides')}</p>
         </div>
       </div>
 
       {/* Filters */}
       <PageTabs
         tabs={SUBSCRIPTION_FILTER_TABS}
-        ariaLabel="Subscription status filter"
+        ariaLabel={t('subscriptionStatusFilter')}
         className="flex-wrap"
         value={filter}
         onValueChange={(value) => setFilter(value as 'all' | 'trial' | 'active' | 'past_due' | 'cancelled' | 'locked')}
@@ -345,21 +348,21 @@ export default function SubscriptionsPage() {
           </div>
         ) : subscriptions.length === 0 ? (
           <div className="py-12 text-center text-pp-md text-pp-fg-muted">
-            No subscriptions found
+            {t('noSubscriptionsFound')}
           </div>
         ) : (
-          <div role="region" aria-label="Subscriptions" tabIndex={0} className="relative overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-pp-accent">
+          <div role="region" aria-label={t('subscriptions')} tabIndex={0} className="relative overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-pp-accent">
             <table className="w-full">
             <thead>
               <tr>
-                <th className={tableHeadClass}>Company</th>
-                <th className={tableHeadClass}>Owner</th>
-                <th className={tableHeadClass}>Plan</th>
-                <th className={tableHeadClass}>DB Storage</th>
-                <th className={tableHeadClass}>File Storage</th>
-                <th className={tableHeadClass}>Status</th>
-                <th className={tableHeadClass}>Expires</th>
-                <th className={cn(tableHeadClass, 'text-end')}>Actions</th>
+                <th className={tableHeadClass}>{t('company')}</th>
+                <th className={tableHeadClass}>{t('owner')}</th>
+                <th className={tableHeadClass}>{t('plan')}</th>
+                <th className={tableHeadClass}>{t('dbStorage')}</th>
+                <th className={tableHeadClass}>{t('fileStorage')}</th>
+                <th className={tableHeadClass}>{t('statusLabel')}</th>
+                <th className={tableHeadClass}>{t('expires')}</th>
+                <th className={cn(tableHeadClass, 'text-end')}>{t('actions')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-pp-border">
@@ -394,7 +397,7 @@ export default function SubscriptionsPage() {
                           )} aria-hidden="true" />
                         </div>
                         <div className="min-w-0">
-                          <p className="font-medium text-pp-fg">{sub.tenant?.name || 'Unknown'}</p>
+                          <p className="font-medium text-pp-fg">{sub.tenant?.name || t('unknown')}</p>
                           <p className="text-pp-xs text-pp-fg-muted"><bdi dir="ltr">{sub.tenant?.slug}</bdi></p>
                         </div>
                       </div>
@@ -408,17 +411,17 @@ export default function SubscriptionsPage() {
                       </div>
                     </td>
                     <td className={tableCellClass}>
-                      <p className="text-pp-fg">{sub.plan?.displayName || 'Standard'}</p>
+                      <p className="text-pp-fg">{sub.plan?.displayName || t('standard')}</p>
                       <p className="text-pp-xs text-pp-fg-muted tabular-nums">
                         {sub.status === 'trial'
-                          ? 'Free trial'
+                          ? t('freeTrial')
                           : currentPriceYearly
-                            ? `${formatCurrencyWithSymbol(currentPriceYearly, currency, moneyLocale)}/yr`
+                            ? t('yearlyAmount', { amount: formatting.formatMoney(currentPriceYearly, { currency, symbol: true }) })
                             : ''}
                       </p>
                       {paidSnapshot && (
                         <p className="text-pp-xs text-pp-fg-muted tabular-nums">
-                          Paid: {formatCurrencyWithSymbol(paidSnapshot, currency, moneyLocale)}
+                          {t('paid')} {formatting.formatMoney(paidSnapshot, { currency: currency, symbol: true })}
                         </p>
                       )}
                     </td>
@@ -438,7 +441,7 @@ export default function SubscriptionsPage() {
                         </div>
                         <StorageMiniBar used={fileUsed} limit={fileLimit} />
                         {sub.tenant?.fileStorageCapOverrideBytes != null && (
-                          <p className="mt-0.5 text-pp-2xs text-pp-info">Override active</p>
+                          <p className="mt-0.5 text-pp-2xs text-pp-info">{t('overrideActive')}</p>
                         )}
                       </div>
                     </td>
@@ -448,9 +451,9 @@ export default function SubscriptionsPage() {
                     <td className={tableCellClass}>
                       <p className="text-pp-fg-soft">
                         {sub.status === 'trial' && sub.trialEndsAt
-                          ? new Date(sub.trialEndsAt).toLocaleDateString()
+                          ? formatting.formatCivilDate(sub.trialEndsAt)
                           : sub.currentPeriodEnd
-                          ? new Date(sub.currentPeriodEnd).toLocaleDateString()
+                          ? formatting.formatCivilDate(sub.currentPeriodEnd)
                           : '-'}
                       </p>
                     </td>
@@ -458,8 +461,8 @@ export default function SubscriptionsPage() {
                       <div className="flex items-center justify-end gap-1">
                         <Button
                           data-variant="ghost"
-                          aria-label="Storage Override"
-                          title="Storage Override"
+                          aria-label={t('storageOverride')}
+                          title={t('storageOverride')}
                           className={cn(iconButtonClass, 'text-pp-fg-soft hover:text-pp-fg')}
                           onClick={() => openOverrideModal(sub)}
                         >
@@ -467,8 +470,8 @@ export default function SubscriptionsPage() {
                         </Button>
                         <Button
                           data-variant="ghost"
-                          aria-label={isCompanyLocked(sub.status) ? 'Unlock Company' : 'Lock Company'}
-                          title={isCompanyLocked(sub.status) ? 'Unlock Company' : 'Lock Company'}
+                          aria-label={isCompanyLocked(sub.status) ? t('unlockCompany') : t('lockCompany')}
+                          title={isCompanyLocked(sub.status) ? t('unlockCompany') : t('lockCompany')}
                           disabled={locking === sub.id}
                           className={cn(
                             iconButtonClass,
@@ -488,8 +491,8 @@ export default function SubscriptionsPage() {
                         </Button>
                         <Button
                           data-variant="ghost"
-                          aria-label="Manage Period"
-                          title="Manage Period"
+                          aria-label={t('managePeriod')}
+                          title={t('managePeriod')}
                           className={cn(iconButtonClass, 'text-pp-info hover:text-pp-fg')}
                           onClick={() => openPeriodModal(sub)}
                         >
@@ -498,9 +501,9 @@ export default function SubscriptionsPage() {
                       </div>
                       {sub.status === 'locked' && sub.tenant?.lockedReason && (
                         <p className="mt-1 text-pp-xs text-pp-danger">
-                          Reason: {sub.tenant.lockedReason.replace(/_/g, ' ')}
+                          {t('reason')} {adminLabel(t, sub.tenant.lockedReason)}
                           {sub.tenant.deletionScheduledAt && (
-                            <> — Deletion: {new Date(sub.tenant.deletionScheduledAt).toLocaleDateString()}</>
+                            <> {t('deletion')} {formatting.formatCivilDate(sub.tenant.deletionScheduledAt)}</>
                           )}
                         </p>
                       )}
@@ -519,7 +522,7 @@ export default function SubscriptionsPage() {
         <Modal
           isOpen
           onClose={() => setOverrideModal(null)}
-          title="Storage Override"
+          title={t('storageOverride')}
           size="sm"
           closeOnBackdrop
           footer={
@@ -527,7 +530,7 @@ export default function SubscriptionsPage() {
               <Button
                 data-variant="primary"
                 disabled={savingOverride}
-                className="min-h-[44px] flex-1 xl:min-h-0"
+                className="min-h-[44px] flex-1"
                 onClick={() => { void saveOverride() }}
               >
                 {savingOverride ? (
@@ -535,14 +538,14 @@ export default function SubscriptionsPage() {
                 ) : (
                   <Save className="size-[16px]" aria-hidden="true" />
                 )}
-                Save Override
+                {t('saveOverride')}
               </Button>
               <Button
                 data-variant="secondary"
-                className="min-h-[44px] xl:min-h-0"
+                className="min-h-[44px]"
                 onClick={() => setOverrideModal(null)}
               >
-                Cancel
+                {t('cancel')}
               </Button>
             </div>
           }
@@ -550,12 +553,11 @@ export default function SubscriptionsPage() {
           <div className="space-y-4">
             <div>
               <p className="text-pp-sm text-pp-fg-soft">
-                Override file storage limit for <strong>{overrideModal.tenant?.name}</strong>.
-                Leave blank to use the plan default.
+                {t('overrideFileStorageLimitFor')} <strong>{overrideModal.tenant?.name}</strong>{t('leaveBlankToUseThePlanDefaultLabel')}
               </p>
               {overrideModal.plan && (
                 <p className="mt-2 text-pp-xs text-pp-fg-muted">
-                  Plan default: Files {formatBytes(overrideModal.plan.fileStorageCapBytes)}
+                  {t('planDefaultFiles')} {formatBytes(overrideModal.plan.fileStorageCapBytes)}
                 </p>
               )}
             </div>
@@ -564,7 +566,7 @@ export default function SubscriptionsPage() {
               <div>
                 <label htmlFor="override-file-gb" className="mb-1 block text-pp-sm font-medium text-pp-fg-soft">
                   <HardDrive className="me-1 inline size-[16px]" aria-hidden="true" />
-                  File Storage Override (GB)
+                  {t('fileStorageOverrideGb')}
                 </label>
                 <Input
                   id="override-file-gb"
@@ -573,8 +575,8 @@ export default function SubscriptionsPage() {
                   step="0.1"
                   value={overrideData.fileGB}
                   onChange={(e) => setOverrideData({ fileGB: e.target.value })}
-                  placeholder="Leave blank for plan default"
-                  className="min-h-[44px] xl:min-h-0"
+                  placeholder={t('leaveBlankForPlanDefault')}
+                  className="min-h-[44px]"
                 />
               </div>
             </div>
@@ -587,7 +589,7 @@ export default function SubscriptionsPage() {
         <Modal
           isOpen
           onClose={() => setPeriodModal(null)}
-          title="Manage Period"
+          title={t('managePeriod')}
           size="sm"
           closeOnBackdrop
           footer={
@@ -595,7 +597,7 @@ export default function SubscriptionsPage() {
               <Button
                 data-variant="primary"
                 disabled={savingPeriod || (periodMode === 'adjust' && periodMonths === 0) || (periodMode === 'exact' && !periodDate)}
-                className="min-h-[44px] flex-1 xl:min-h-0"
+                className="min-h-[44px] flex-1"
                 onClick={() => { void savePeriod() }}
               >
                 {savingPeriod ? (
@@ -603,14 +605,14 @@ export default function SubscriptionsPage() {
                 ) : (
                   <CalendarClock className="size-[16px]" aria-hidden="true" />
                 )}
-                Update Period
+                {t('updatePeriod')}
               </Button>
               <Button
                 data-variant="secondary"
-                className="min-h-[44px] xl:min-h-0"
+                className="min-h-[44px]"
                 onClick={() => setPeriodModal(null)}
               >
-                Cancel
+                {t('cancel')}
               </Button>
             </div>
           }
@@ -618,19 +620,19 @@ export default function SubscriptionsPage() {
           <div className="space-y-4">
             <div>
               <p className="text-pp-sm text-pp-fg-soft">
-                Adjust subscription period for <strong>{periodModal.tenant?.name}</strong>
+                {t('adjustSubscriptionPeriodFor')} <strong>{periodModal.tenant?.name}</strong>
               </p>
               <p className="mt-1 text-pp-xs text-pp-fg-muted">
-                Current end: {periodModal.currentPeriodEnd
-                  ? new Date(periodModal.currentPeriodEnd).toLocaleDateString()
-                  : 'Not set'}
+                {t('currentEnd')} {periodModal.currentPeriodEnd
+                  ? formatting.formatCivilDate(periodModal.currentPeriodEnd)
+                  : t('notSetLabel')}
               </p>
             </div>
 
             {/* Mode Tabs */}
             <PageTabs
               tabs={PERIOD_MODE_TABS}
-              ariaLabel="Period mode"
+              ariaLabel={t('periodMode')}
               className="flex-wrap"
               value={periodMode}
               onValueChange={(value) => setPeriodMode(value as 'adjust' | 'exact')}
@@ -639,15 +641,15 @@ export default function SubscriptionsPage() {
                   <div className="mt-1">
                     <div>
                       <label htmlFor="period-months" className="mb-1 block text-pp-sm font-medium text-pp-fg-soft">
-                        Months to add/remove
+                        {t('monthsToAddRemove')}
                       </label>
                       <div className="flex items-center gap-2">
                         <Button
                           data-variant="secondary"
                           data-size="sm"
-                          aria-label="Decrease months"
+                          aria-label={t('decreaseMonths')}
                           disabled={periodMonths <= -12}
-                          className="min-h-[44px] min-w-[44px] xl:min-h-0"
+                          className="min-h-[44px] min-w-[44px]"
                           onClick={() => setPeriodMonths(prev => prev - 1)}
                         >
                           -
@@ -658,14 +660,14 @@ export default function SubscriptionsPage() {
                           type="number"
                           value={String(periodMonths)}
                           onChange={(e) => setPeriodMonths(parseInt(e.target.value) || 0)}
-                          className="min-h-[44px] flex-1 text-center xl:min-h-0"
+                          className="min-h-[44px] flex-1 text-center"
                         />
                         <Button
                           data-variant="secondary"
                           data-size="sm"
-                          aria-label="Increase months"
+                          aria-label={t('increaseMonths')}
                           disabled={periodMonths >= 36}
-                          className="min-h-[44px] min-w-[44px] xl:min-h-0"
+                          className="min-h-[44px] min-w-[44px]"
                           onClick={() => setPeriodMonths(prev => prev + 1)}
                         >
                           +
@@ -677,10 +679,10 @@ export default function SubscriptionsPage() {
                             key={m}
                             data-variant={periodMonths === m ? 'accent' : 'secondary'}
                             data-size="sm"
-                            className="min-h-[44px] flex-1 xl:min-h-0"
+                            className="min-h-[44px] flex-1"
                             onClick={() => setPeriodMonths(m)}
                           >
-                            +{m}mo
+                            +{m}{t('mo')}
                           </Button>
                         ))}
                       </div>
@@ -691,7 +693,7 @@ export default function SubscriptionsPage() {
                   <div className="mt-1">
                     <div>
                       <label htmlFor="period-date" className="mb-1 block text-pp-sm font-medium text-pp-fg-soft">
-                        New end date
+                        {t('newEndDate')}
                       </label>
                       <Input
                         id="period-date"
@@ -700,7 +702,7 @@ export default function SubscriptionsPage() {
                         value={periodDate}
                         min={new Date().toISOString().split('T')[0]}
                         onChange={(e) => setPeriodDate(e.target.value)}
-                        className="min-h-[44px] xl:min-h-0"
+                        className="min-h-[44px]"
                       />
                     </div>
                   </div>
@@ -710,7 +712,7 @@ export default function SubscriptionsPage() {
 
             <div>
               <label htmlFor="period-reason" className="mb-1 block text-pp-sm font-medium text-pp-fg-soft">
-                Reason (optional)
+                {t('reasonOptional')}
               </label>
               <Input
                 id="period-reason"
@@ -718,8 +720,8 @@ export default function SubscriptionsPage() {
                 type="text"
                 value={periodReason}
                 onChange={(e) => setPeriodReason(e.target.value)}
-                placeholder="e.g. Customer requested extension"
-                className="min-h-[44px] xl:min-h-0"
+                placeholder={t('eGCustomerRequestedExtension')}
+                className="min-h-[44px]"
               />
             </div>
 
@@ -729,7 +731,7 @@ export default function SubscriptionsPage() {
               return previewDate ? (
                 <div className="mt-4 p-3 bg-pp-info-soft border border-pp-border rounded-pp-md">
                   <p className="text-pp-sm text-pp-info">
-                    New end date: <strong>{previewDate.toLocaleDateString()}</strong>
+                    {t('newEndDateLabel')} <strong>{formatting.formatCivilDate(previewDate)}</strong>
                   </p>
                 </div>
               ) : null

@@ -1578,7 +1578,7 @@ export default function SalesInvoiceDetailPage() {
                                 refund.method === 'credit' ? 'bg-pp-accent-soft text-pp-accent' :
                                 'bg-pp-info-soft text-pp-primary'
                               }`}>
-                                {refund.method}
+                                {paymentMethodLabels[refund.method] || refund.method}
                               </span>
                             </td>
                             <td className="px-4 py-2">

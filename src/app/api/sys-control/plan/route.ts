@@ -16,7 +16,7 @@ export async function GET() {
   try {
     const session = await validateAdminSession()
     if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return NextResponse.json({ error: 'Unauthorized', code: 'UNAUTHORIZED' }, { status: 401 })
     }
 
     const rateLimited = await withRateLimit(
@@ -45,7 +45,7 @@ export async function GET() {
     return NextResponse.json({ plan, history })
   } catch (error) {
     logError('api/sys-control/plan', error)
-    return NextResponse.json({ error: 'Failed to fetch plan' }, { status: 500 })
+    return NextResponse.json({ error: 'Failed to fetch plan', code: 'PLAN_FETCH_FAILED' }, { status: 500 })
   }
 }
 
@@ -54,7 +54,7 @@ export async function PUT(request: NextRequest) {
   try {
     const session = await validateAdminSession()
     if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return NextResponse.json({ error: 'Unauthorized', code: 'UNAUTHORIZED' }, { status: 401 })
     }
 
     const rateLimited = await withRateLimit(
@@ -75,7 +75,7 @@ export async function PUT(request: NextRequest) {
         .map(([field]) => ({ field, message: `${field} must not be empty` }))
       if (emptyFields.length > 0) {
         return NextResponse.json(
-          { error: 'Validation failed', details: emptyFields },
+          { error: 'Validation failed', code: 'VALIDATION_FAILED', details: emptyFields },
           { status: 400 }
         )
       }
@@ -110,6 +110,6 @@ export async function PUT(request: NextRequest) {
       )
     }
     logError('api/sys-control/plan', error)
-    return NextResponse.json({ error: 'Failed to update plan' }, { status: 500 })
+    return NextResponse.json({ error: 'Failed to update plan', code: 'PLAN_UPDATE_FAILED' }, { status: 500 })
   }
 }

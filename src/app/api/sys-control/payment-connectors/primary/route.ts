@@ -43,7 +43,7 @@ export async function PUT(request: NextRequest) {
   try {
     const session = await validateAdminSession()
     if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return NextResponse.json({ error: 'Unauthorized', code: 'UNAUTHORIZED' }, { status: 401 })
     }
 
     const rateLimited = await withRateLimit(
@@ -141,7 +141,7 @@ export async function PUT(request: NextRequest) {
   } catch (error) {
     logError('api/sys-control/payment-connectors/primary', error)
     return NextResponse.json(
-      { error: 'Failed to update the primary payment connector' },
+      { error: 'Failed to update the primary payment connector', code: 'CONNECTOR_PRIMARY_FAILED' },
       { status: 500 },
     )
   }

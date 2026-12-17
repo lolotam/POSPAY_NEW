@@ -44,7 +44,7 @@ export async function GET(request: NextRequest) {
   try {
     const session = await validateAdminSession()
     if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return NextResponse.json({ error: 'Unauthorized', code: 'UNAUTHORIZED' }, { status: 401 })
     }
 
     const rateLimited = await withRateLimit(adminRateLimitKey(session.superAdminId), '/api/sys-control/settings')
@@ -56,7 +56,7 @@ export async function GET(request: NextRequest) {
     if (key) {
       if ((RESERVED_SCHEDULER_SETTING_KEYS as readonly string[]).includes(key)) {
         return NextResponse.json(
-          { error: 'This record is reserved for the scheduler of the platform.' },
+          { error: 'This record is reserved for the scheduler of the platform.', code: 'RESERVED_SETTING' },
           { status: 404 },
         )
       }
@@ -99,7 +99,7 @@ export async function PUT(request: NextRequest) {
   try {
     const session = await validateAdminSession()
     if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return NextResponse.json({ error: 'Unauthorized', code: 'UNAUTHORIZED' }, { status: 401 })
     }
 
     const rateLimited = await withRateLimit(adminRateLimitKey(session.superAdminId), '/api/sys-control/settings')
@@ -165,6 +165,6 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json(result)
   } catch (error) {
     logError('api/sys-control/settings', error)
-    return NextResponse.json({ error: 'Failed to update setting' }, { status: 500 })
+    return NextResponse.json({ error: 'Failed to update setting', code: 'SETTING_UPDATE_FAILED' }, { status: 500 })
   }
 }

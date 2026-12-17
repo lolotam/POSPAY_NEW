@@ -16,7 +16,7 @@ export async function PUT(
   try {
     const session = await validateAdminSession()
     if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return NextResponse.json({ error: 'Unauthorized', code: 'UNAUTHORIZED' }, { status: 401 })
     }
 
     const rateLimited = await withRateLimit(adminRateLimitKey(session.superAdminId), '/api/sys-control/coupons', STRICT_LIMIT)
@@ -44,7 +44,7 @@ export async function PUT(
     })
 
     if (!existing) {
-      return NextResponse.json({ error: 'Coupon not found' }, { status: 404 })
+      return NextResponse.json({ error: 'Coupon not found', code: 'COUPON_NOT_FOUND' }, { status: 404 })
     }
 
     const updateData: Record<string, unknown> = {}
@@ -74,7 +74,7 @@ export async function PUT(
     return NextResponse.json(coupon)
   } catch (error) {
     logError('api/sys-control/coupons/[id]', error)
-    return NextResponse.json({ error: 'Failed to update coupon' }, { status: 500 })
+    return NextResponse.json({ error: 'Failed to update coupon', code: 'COUPON_UPDATE_FAILED' }, { status: 500 })
   }
 }
 
@@ -86,7 +86,7 @@ export async function DELETE(
   try {
     const session = await validateAdminSession()
     if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return NextResponse.json({ error: 'Unauthorized', code: 'UNAUTHORIZED' }, { status: 401 })
     }
 
     const rateLimited = await withRateLimit(adminRateLimitKey(session.superAdminId), '/api/sys-control/coupons', STRICT_LIMIT)
@@ -101,7 +101,7 @@ export async function DELETE(
     })
 
     if (!existing) {
-      return NextResponse.json({ error: 'Coupon not found' }, { status: 404 })
+      return NextResponse.json({ error: 'Coupon not found', code: 'COUPON_NOT_FOUND' }, { status: 404 })
     }
 
     await db.delete(couponCodes)
@@ -114,6 +114,6 @@ export async function DELETE(
     return NextResponse.json({ success: true })
   } catch (error) {
     logError('api/sys-control/coupons/[id]', error)
-    return NextResponse.json({ error: 'Failed to delete coupon' }, { status: 500 })
+    return NextResponse.json({ error: 'Failed to delete coupon', code: 'COUPON_DELETE_FAILED' }, { status: 500 })
   }
 }

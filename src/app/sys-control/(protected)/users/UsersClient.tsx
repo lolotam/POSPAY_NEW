@@ -1,5 +1,8 @@
 'use client'
+import { adminError } from '@/app/sys-control/translations'
+import { useFormatting } from '@/hooks/useFormatting'
 
+import { useTranslations } from 'next-intl'
 import { useState, useEffect, useCallback } from 'react'
 import { Search, Loader2, Building2, UserX, UserCheck } from 'lucide-react'
 import { Button } from '@ui-sdk/react/button'
@@ -27,6 +30,8 @@ interface Account {
 }
 
 export default function UsersPage() {
+  const t = useTranslations('sysControl')
+  const formatting = useFormatting()
   const [accounts, setAccounts] = useState<Account[]>([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
@@ -80,11 +85,11 @@ export default function UsersPage() {
         fetchAccounts()
       } else {
         const data = await res.json()
-        alert(data.error || 'Failed to update user')
+        alert(adminError(t, data, 'failedToUpdateUser'))
       }
     } catch (error) {
       console.error('Failed to update user:', error)
-      alert('Failed to update user')
+      alert(t('failedToUpdateUser'))
     } finally {
       setTogglingActive(null)
     }
@@ -98,8 +103,8 @@ export default function UsersPage() {
   return (
     <div className="flex flex-col gap-[20px]">
       <div>
-        <h1 className="text-pp-2xl font-semibold text-pp-fg">Users</h1>
-        <p className="mt-[4px] text-pp-sm text-pp-fg-muted">Manage user accounts</p>
+        <h1 className="text-pp-2xl font-semibold text-pp-fg">{t('users')}</h1>
+        <p className="mt-[4px] text-pp-sm text-pp-fg-muted">{t('manageUserAccounts')}</p>
       </div>
 
       {/* Search */}
@@ -110,11 +115,11 @@ export default function UsersPage() {
         />
         <Input
           type="text"
-          aria-label="Search by name or email"
-          placeholder="Search by name or email..."
+          aria-label={t('searchByNameOrEmail')}
+          placeholder={t('searchByNameOrEmailLabel')}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          className="!ps-[40px] pe-[16px] min-h-[44px] xl:min-h-0"
+          className="!ps-[40px] pe-[16px] min-h-[44px]"
         />
       </div>
 
@@ -126,33 +131,33 @@ export default function UsersPage() {
           </div>
         ) : accounts.length === 0 ? (
           <p className="px-[16px] py-[48px] text-center text-pp-sm text-pp-fg-muted">
-            No users found
+            {t('noUsersFound')}
           </p>
         ) : (
-          <div role="region" aria-label="Users" tabIndex={0} className="relative overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-pp-accent">
+          <div role="region" aria-label={t('users')} tabIndex={0} className="relative overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-pp-accent">
             <table className="w-full">
             <thead>
               <tr className="bg-pp-surface-2">
                 <th scope="col" className="px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
-                  User
+                  {t('user')}
                 </th>
                 <th scope="col" className="px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
-                  Phone
+                  {t('phone')}
                 </th>
                 <th scope="col" className="px-[16px] py-[8px] text-end text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
-                  Companies
+                  {t('companies')}
                 </th>
                 <th scope="col" className="px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
-                  Last Login
+                  {t('lastLogin')}
                 </th>
                 <th scope="col" className="px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
-                  Registered
+                  {t('registered')}
                 </th>
                 <th scope="col" className="px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
-                  Status
+                  {t('statusLabel')}
                 </th>
                 <th scope="col" className="px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
-                  Actions
+                  {t('actions')}
                 </th>
               </tr>
             </thead>
@@ -185,18 +190,18 @@ export default function UsersPage() {
                   <td className="px-[16px]">
                     <span className="whitespace-nowrap text-pp-xs text-pp-fg-soft md:text-pp-sm">
                       {account.lastLoginAt
-                        ? new Date(account.lastLoginAt).toLocaleDateString()
-                        : 'Never'}
+                        ? formatting.formatCivilDate(account.lastLoginAt)
+                        : t('never')}
                     </span>
                   </td>
                   <td className="px-[16px]">
                     <span className="whitespace-nowrap text-pp-xs text-pp-fg-soft md:text-pp-sm">
-                      {new Date(account.createdAt).toLocaleDateString()}
+                      {formatting.formatCivilDate(account.createdAt)}
                     </span>
                   </td>
                   <td className="px-[16px]">
                     <Badge tone={account.isActive !== false ? 'success' : 'danger'}>
-                      {account.isActive !== false ? 'Active' : 'Deactivated'}
+                      {account.isActive !== false ? t('active') : t('deactivated')}
                     </Badge>
                     {account.isActive === false && account.deactivationReason && (
                       <span
@@ -212,7 +217,7 @@ export default function UsersPage() {
                       <Button
                         data-variant="danger"
                         data-size="sm"
-                        className="min-h-[44px] xl:min-h-0"
+                        className="min-h-[44px]"
                         onClick={() => handleDeactivateClick(account)}
                         disabled={togglingActive === account.id}
                       >
@@ -221,13 +226,13 @@ export default function UsersPage() {
                         ) : (
                           <UserX aria-hidden="true" className="size-[16px]" />
                         )}
-                        Deactivate
+                        {t('deactivate')}
                       </Button>
                     ) : (
                       <Button
                         data-variant="secondary"
                         data-size="sm"
-                        className="min-h-[44px] xl:min-h-0"
+                        className="min-h-[44px]"
                         onClick={() => { void toggleAccountActive(account.id, true) }}
                         disabled={togglingActive === account.id}
                       >
@@ -236,7 +241,7 @@ export default function UsersPage() {
                         ) : (
                           <UserCheck aria-hidden="true" className="size-[16px]" />
                         )}
-                        Activate
+                        {t('activate')}
                       </Button>
                     )}
                   </td>
@@ -252,26 +257,26 @@ export default function UsersPage() {
       <Modal
         isOpen={showDeactivateModal && deactivatingAccount !== null}
         onClose={closeDeactivateModal}
-        title="Deactivate User Account"
+        title={t('deactivateUserAccount')}
         size="sm"
         footer={
           <ModalFooter>
-            <Button data-variant="secondary" className="min-h-[44px] xl:min-h-0" onClick={closeDeactivateModal}>
-              Cancel
+            <Button data-variant="secondary" className="min-h-[44px]" onClick={closeDeactivateModal}>
+              {t('cancel')}
             </Button>
             {deactivatingAccount && (
               <Button
                 data-variant="danger"
                 onClick={() => { void toggleAccountActive(deactivatingAccount.id, false, deactivationReason) }}
                 disabled={togglingActive === deactivatingAccount.id}
-                className="min-h-[44px] xl:min-h-0"
+                className="min-h-[44px]"
               >
                 {togglingActive === deactivatingAccount.id ? (
                   <Loader2 aria-hidden="true" className="size-[16px] animate-spin" />
                 ) : (
                   <UserX aria-hidden="true" className="size-[16px]" />
                 )}
-                Deactivate
+                {t('deactivate')}
               </Button>
             )}
           </ModalFooter>
@@ -280,26 +285,26 @@ export default function UsersPage() {
         {deactivatingAccount && (
           <>
             <p className="mb-[16px] text-pp-sm text-pp-fg-soft">
-              Are you sure you want to deactivate{' '}
+              {t('areYouSureYouWantToDeactivate')}{' '}
               <strong className="text-pp-fg">{deactivatingAccount.fullName}</strong>
-              &apos;s account (<bdi dir="ltr">{deactivatingAccount.email}</bdi>)?
+              {t('sAccount')}<bdi dir="ltr">{deactivatingAccount.email}</bdi>)?
             </p>
             <p className="mb-[16px] text-pp-sm text-pp-fg-muted">
-              This user will no longer be able to log in. Their data will be preserved.
+              {t('thisUserWillNoLongerBeAbleToLog')}
             </p>
             <div>
               <label
                 htmlFor="deactivation-reason"
                 className="mb-[4px] block text-pp-sm font-medium text-pp-fg-soft"
               >
-                Reason for deactivation (optional)
+                {t('reasonForDeactivationOptional')}
               </label>
               <Textarea
                 id="deactivation-reason"
                 value={deactivationReason}
                 onChange={(e) => setDeactivationReason(e.target.value)}
                 rows={3}
-                placeholder="e.g., Unpaid subscription, violation of terms..."
+                placeholder={t('eGUnpaidSubscriptionViolationOfTerms')}
                 className="w-full"
               />
             </div>

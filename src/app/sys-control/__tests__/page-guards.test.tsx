@@ -29,7 +29,10 @@ const mockDbTouched = jest.fn()
 
 jest.mock('next-intl/server', () => ({
   getLocale: jest.fn(async () => 'en'),
+  getTranslations: jest.fn(async () => (key: string) => key),
 }))
+
+jest.mock('@/i18n/formatting-clock', () => ({ getRequestClock: async () => new Date('2026-12-18T00:00:00Z') }))
 
 jest.mock('next/navigation', () => ({
   redirect: (path: string) => mockRedirect(path),

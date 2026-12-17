@@ -1,5 +1,9 @@
 'use client'
+import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
+import { adminError } from '@/app/sys-control/translations'
+import { useFormatting } from '@/hooks/useFormatting'
 
+import { useTranslations } from 'next-intl'
 import { useState, useEffect, useCallback } from 'react'
 import {
   Loader2, Save, CreditCard, Bell, Settings, Zap, Lock, Percent,
@@ -146,21 +150,13 @@ interface CouponFormData {
 
 type TabId = 'general' | 'billing' | 'discounts' | 'contact' | 'promotions'
 
-const TABS: PageTabItem[] = [
-  { value: 'general', label: 'General', icon: Settings },
-  { value: 'billing', label: 'Billing', icon: Lock },
-  { value: 'discounts', label: 'Discounts', icon: Percent },
-  { value: 'contact', label: 'Contact & Branding', icon: Phone },
-  { value: 'promotions', label: 'Promotions', icon: Sparkles },
-]
-
-const FIELD_CLASS = 'w-full min-h-[44px] text-[16px] md:text-pp-sm xl:min-h-0'
+const FIELD_CLASS = 'w-full min-h-[44px] text-[16px] md:text-pp-sm'
 const NATIVE_FIELD_CLASS =
-  'w-full min-h-[44px] rounded-pp-md border border-pp-border-strong bg-pp-surface px-2 py-1 xl:min-h-0'
+  'w-full min-h-[44px] rounded-pp-md border border-pp-border-strong bg-pp-surface px-2 py-1'
 const NATIVE_SELECT_CLASS =
-  'w-full min-h-[44px] rounded-pp-md border border-pp-border bg-pp-surface px-2 py-1 text-pp-fg xl:min-h-0'
+  'w-full min-h-[44px] rounded-pp-md border border-pp-border bg-pp-surface px-2 py-1 text-pp-fg'
 const CHECKBOX_CLASS = 'h-4 w-4 accent-pp-accent'
-const BUTTON_CLASS = 'min-h-[44px] xl:min-h-0'
+const BUTTON_CLASS = 'min-h-[44px]'
 
 const emptyCouponForm: CouponFormData = {
   code: '',
@@ -174,6 +170,16 @@ const emptyCouponForm: CouponFormData = {
 }
 
 export default function SettingsPage() {
+  const t = useTranslations('sysControl')
+  const formatting = useFormatting()
+
+  const TABS: PageTabItem[] = [
+    { value: 'general', label: t('general'), icon: Settings },
+    { value: 'billing', label: t('billing'), icon: Lock },
+    { value: 'discounts', label: t('discounts'), icon: Percent },
+    { value: 'contact', label: t('contactBranding'), icon: Phone },
+    { value: 'promotions', label: t('promotions'), icon: Sparkles },
+  ]
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState<string | null>(null)
   const [activeTab, setActiveTab] = useState<TabId>('general')
@@ -399,13 +405,13 @@ export default function SettingsPage() {
       })
 
       if (!res.ok) {
-        throw new Error('Failed to save')
+        throw new Error(t('failedToSave'))
       }
 
-      setToast({ type: 'success', message: 'Settings saved successfully!' })
+      setToast({ type: 'success', message: t('settingsSavedSuccessfully') })
     } catch (error) {
       console.error('Failed to save setting:', error)
-      setToast({ type: 'error', message: 'Failed to save settings' })
+      setToast({ type: 'error', message: t('failedToSaveSettings') })
     } finally {
       setSaving(null)
     }
@@ -416,7 +422,7 @@ export default function SettingsPage() {
   // The badge of an environment. When the state of the connectors could not
   // be loaded, the environment is unknown, not missing.
   const modeLabel = (configured: boolean) =>
-    connectorsLoadError ? 'Status unavailable' : configured ? 'Configured' : 'Missing'
+    connectorsLoadError ? t('statusUnavailable') : configured ? t('configured') : t('missing')
   const modeTone = (configured: boolean): 'neutral' | 'success' | 'danger' =>
     connectorsLoadError ? 'neutral' : configured ? 'success' : 'danger'
 
@@ -445,14 +451,14 @@ export default function SettingsPage() {
       })
 
       if (!res.ok) {
-        throw new Error('Failed to save')
+        throw new Error(t('failedToSave'))
       }
 
       setToast({
         type: 'success',
         message: visible
-          ? `${gatewayProviderName(provider)} is shown to the customers now.`
-          : `${gatewayProviderName(provider)} is hidden from the customers now.`,
+          ? t('connectorShown', { provider: gatewayProviderName(provider) })
+          : t('connectorHidden', { provider: gatewayProviderName(provider) }),
       })
     } catch (error) {
       console.error('Failed to update the payment connector:', error)
@@ -464,7 +470,7 @@ export default function SettingsPage() {
           visible: previous,
         },
       }))
-      setToast({ type: 'error', message: 'Failed to save the payment connector' })
+      setToast({ type: 'error', message: t('failedToSaveThePaymentConnector') })
     }
   }
 
@@ -494,16 +500,13 @@ export default function SettingsPage() {
       })
 
       if (!res.ok) {
-        throw new Error('Failed to save')
+        throw new Error(t('failedToSave'))
       }
 
       setToast({
         type: 'success',
         message:
-          gatewayProviderName(provider) +
-          ' now uses the ' +
-          (mode === 'live' ? 'live' : 'sandbox') +
-          ' environment.',
+          t(mode === 'live' ? 'connectorLive' : 'connectorSandbox', { provider: gatewayProviderName(provider) }),
       })
 
       // The readiness of a connector depends on the environment it is in:
@@ -519,7 +522,7 @@ export default function SettingsPage() {
           mode: previous,
         },
       }))
-      setToast({ type: 'error', message: 'Failed to save the payment connector environment' })
+      setToast({ type: 'error', message: t('failedToSaveThePaymentConnectorEnvironment') })
     }
   }
 
@@ -544,7 +547,7 @@ export default function SettingsPage() {
       if (!res.ok) {
         const body = (await res.json().catch(() => null)) as { error?: unknown } | null
         throw new Error(
-          typeof body?.error === 'string' ? body.error : 'Failed to save the primary payment connector',
+          adminError(t, body, 'failedToSaveThePrimaryPaymentConnector'),
         )
       }
 
@@ -552,8 +555,8 @@ export default function SettingsPage() {
         type: 'success',
         message:
           provider === null
-            ? 'No connector is the primary one now: card payment is off.'
-            : gatewayProviderName(provider) + ' is the primary connector now.',
+            ? t('noConnectorIsThePrimaryOneNowCardPayment')
+            : t('connectorPrimary', { provider: gatewayProviderName(provider) }),
       })
     } catch (error) {
       console.error('Failed to update the primary payment connector:', error)
@@ -562,7 +565,7 @@ export default function SettingsPage() {
         message:
           error instanceof Error && error.message !== ''
             ? error.message
-            : 'Failed to save the primary payment connector',
+            : t('failedToSaveThePrimaryPaymentConnector'),
       })
       // When the server cannot be read either, the refused choice is never
       // left on the screen: the value the page held before comes back.
@@ -574,11 +577,11 @@ export default function SettingsPage() {
 
   const handleCreateCoupon = async () => {
     if (!couponForm.code.trim()) {
-      setToast({ type: 'error', message: 'Coupon code is required' })
+      setToast({ type: 'error', message: t('couponCodeIsRequired') })
       return
     }
     if (!couponForm.discountValue || Number(couponForm.discountValue) <= 0) {
-      setToast({ type: 'error', message: 'Discount value must be greater than 0' })
+      setToast({ type: 'error', message: t('discountValueMustBeGreaterThan0') })
       return
     }
 
@@ -601,15 +604,15 @@ export default function SettingsPage() {
 
       if (!res.ok) {
         const err = await res.json()
-        throw new Error(err.error || 'Failed to create coupon')
+        throw new Error(adminError(t, err, 'failedToCreateCoupon'))
       }
 
-      setToast({ type: 'success', message: 'Coupon created successfully!' })
+      setToast({ type: 'success', message: t('couponCreatedSuccessfully') })
       setCouponForm(emptyCouponForm)
       setShowCouponForm(false)
       fetchCoupons()
     } catch (error) {
-      setToast({ type: 'error', message: error instanceof Error ? error.message : 'Failed to create coupon' })
+      setToast({ type: 'error', message: error instanceof Error ? error.message : t('failedToCreateCoupon') })
     } finally {
       setCouponSaving(false)
     }
@@ -623,29 +626,29 @@ export default function SettingsPage() {
         body: JSON.stringify({ isActive: !coupon.isActive }),
       })
 
-      if (!res.ok) throw new Error('Failed to update coupon')
+      if (!res.ok) throw new Error(t('failedToUpdateCoupon'))
 
-      setToast({ type: 'success', message: `Coupon ${coupon.isActive ? 'deactivated' : 'activated'}` })
+      setToast({ type: 'success', message: t(coupon.isActive ? 'couponDeactivated' : 'couponActivated') })
       fetchCoupons()
     } catch (error) {
       console.error('Failed to toggle coupon:', error)
-      setToast({ type: 'error', message: 'Failed to update coupon' })
+      setToast({ type: 'error', message: t('failedToUpdateCoupon') })
     }
   }
 
   const handleDeleteCoupon = async (id: string) => {
-    if (!confirm('Are you sure you want to delete this coupon? This cannot be undone.')) return
+    if (!confirm(t('areYouSureYouWantToDeleteThisCoupon'))) return
 
     setDeletingCouponId(id)
     try {
       const res = await fetch(`/api/sys-control/coupons/${id}`, { method: 'DELETE' })
-      if (!res.ok) throw new Error('Failed to delete coupon')
+      if (!res.ok) throw new Error(t('failedToDeleteCoupon'))
 
-      setToast({ type: 'success', message: 'Coupon deleted' })
+      setToast({ type: 'success', message: t('couponDeleted') })
       fetchCoupons()
     } catch (error) {
       console.error('Failed to delete coupon:', error)
-      setToast({ type: 'error', message: 'Failed to delete coupon' })
+      setToast({ type: 'error', message: t('failedToDeleteCoupon') })
     } finally {
       setDeletingCouponId(null)
     }
@@ -656,7 +659,6 @@ export default function SettingsPage() {
     setCopiedCode(code)
     setTimeout(() => setCopiedCode(null), 2000)
   }
-
 
   // ==================== LOADING STATE ====================
 
@@ -679,17 +681,17 @@ export default function SettingsPage() {
           <div className="min-w-0">
             <h2 className="text-pp-lg font-semibold text-pp-fg flex items-center gap-[8px]">
               <Bell aria-hidden="true" className="size-5" />
-              System Announcement
+              {t('systemAnnouncement')}
             </h2>
             <p className="mt-[4px] text-pp-sm text-pp-fg-muted">
-              Display a banner message to all users
+              {t('displayABannerMessageToAllUsers')}
             </p>
           </div>
         </CardHeader>
         <CardBody className="space-y-[16px] p-[16px]">
           <label
             htmlFor="announcement-enabled"
-            className="flex min-h-[44px] items-center gap-[8px] text-pp-sm font-medium text-pp-fg xl:min-h-0"
+            className="flex min-h-[44px] items-center gap-[8px] text-pp-sm font-medium text-pp-fg"
           >
             <input
               type="checkbox"
@@ -698,11 +700,11 @@ export default function SettingsPage() {
               onChange={(e) => setAnnouncement({ ...announcement, enabled: e.target.checked })}
               className={CHECKBOX_CLASS}
             />
-            Enable announcement
+            {t('enableAnnouncement')}
           </label>
           <div>
             <label htmlFor="announcement-type" className="mb-[4px] block text-pp-sm font-medium text-pp-fg">
-              Announcement Type
+              {t('announcementType')}
             </label>
             <select
               id="announcement-type"
@@ -710,21 +712,21 @@ export default function SettingsPage() {
               onChange={(e) => setAnnouncement({ ...announcement, type: e.target.value as 'info' | 'warning' | 'error' })}
               className={NATIVE_SELECT_CLASS}
             >
-              <option value="info">Info (Blue)</option>
-              <option value="warning">Warning (Yellow)</option>
-              <option value="error">Critical (Red)</option>
+              <option value="info">{t('infoBlue')}</option>
+              <option value="warning">{t('warningYellow')}</option>
+              <option value="error">{t('criticalRed')}</option>
             </select>
           </div>
           <div>
             <label htmlFor="announcement-message" className="mb-[4px] block text-pp-sm font-medium text-pp-fg">
-              Message
+              {t('message')}
             </label>
             <Textarea
               id="announcement-message"
               value={announcement.message}
               onChange={(e) => setAnnouncement({ ...announcement, message: e.target.value })}
               rows={3}
-              placeholder="Enter the announcement message..."
+              placeholder={t('enterTheAnnouncementMessage')}
               className={FIELD_CLASS}
             />
           </div>
@@ -737,10 +739,10 @@ export default function SettingsPage() {
           <div className="min-w-0">
             <h2 className="text-pp-lg font-semibold text-pp-fg flex items-center gap-[8px]">
               <CreditCard aria-hidden="true" className="size-5" />
-              Bank Details for Payments
+              {t('bankDetailsForPayments')}
             </h2>
             <p className="mt-[4px] text-pp-sm text-pp-fg-muted">
-              These details will be shown to users when they submit bank deposits
+              {t('theseDetailsWillBeShownToUsersWhenThey')}
             </p>
           </div>
         </CardHeader>
@@ -748,20 +750,20 @@ export default function SettingsPage() {
           <div className="grid gap-[16px] md:grid-cols-2">
             <div>
               <label htmlFor="bank-name" className="mb-[4px] block text-pp-sm font-medium text-pp-fg">
-                Bank Name
+                {t('bankName')}
               </label>
               <Input
                 id="bank-name"
                 type="text"
                 value={bankDetails.bankName}
                 onChange={(e) => setBankDetails({ ...bankDetails, bankName: e.target.value })}
-                placeholder="e.g., Kuwait Commercial Bank"
+                placeholder={t('eGKuwaitCommercialBank')}
                 className={FIELD_CLASS}
               />
             </div>
             <div>
               <label htmlFor="bank-account-number" className="mb-[4px] block text-pp-sm font-medium text-pp-fg">
-                Account Number
+                {t('accountNumber')}
               </label>
               <Input
                 id="bank-account-number"
@@ -774,54 +776,54 @@ export default function SettingsPage() {
             </div>
             <div>
               <label htmlFor="bank-account-name" className="mb-[4px] block text-pp-sm font-medium text-pp-fg">
-                Account Name
+                {t('accountName')}
               </label>
               <Input
                 id="bank-account-name"
                 type="text"
                 value={bankDetails.accountName}
                 onChange={(e) => setBankDetails({ ...bankDetails, accountName: e.target.value })}
-                placeholder="e.g., Smart POS Solutions W.L.L."
+                placeholder={t('eGSmartPosSolutionsWLL')}
                 className={FIELD_CLASS}
               />
             </div>
             <div>
               <label htmlFor="bank-branch-name" className="mb-[4px] block text-pp-sm font-medium text-pp-fg">
-                Branch Name
+                {t('branchName')}
               </label>
               <Input
                 id="bank-branch-name"
                 type="text"
                 value={bankDetails.branchName}
                 onChange={(e) => setBankDetails({ ...bankDetails, branchName: e.target.value })}
-                placeholder="e.g., Kuwait City Main Branch"
+                placeholder={t('eGKuwaitCityMainBranch')}
                 className={FIELD_CLASS}
               />
             </div>
             <div>
               <label htmlFor="bank-swift-code" className="mb-[4px] block text-pp-sm font-medium text-pp-fg">
-                SWIFT Code (Optional)
+                {t('swiftCodeOptional')}
               </label>
               <Input
                 id="bank-swift-code"
                 type="text"
                 value={bankDetails.swiftCode || ''}
                 onChange={(e) => setBankDetails({ ...bankDetails, swiftCode: e.target.value })}
-                placeholder="e.g., NBKOKWKW"
+                placeholder={t('eGNbkokwkw')}
                 className={FIELD_CLASS}
               />
             </div>
           </div>
           <div>
             <label htmlFor="bank-notes" className="mb-[4px] block text-pp-sm font-medium text-pp-fg">
-              Additional Notes (Optional)
+              {t('additionalNotesOptional')}
             </label>
             <Textarea
               id="bank-notes"
               value={bankDetails.notes || ''}
               onChange={(e) => setBankDetails({ ...bankDetails, notes: e.target.value })}
               rows={2}
-              placeholder="e.g., Please include your company name as reference"
+              placeholder={t('eGPleaseIncludeYourCompanyNameAsReference')}
               className={FIELD_CLASS}
             />
           </div>
@@ -834,23 +836,21 @@ export default function SettingsPage() {
           <div className="min-w-0">
             <h2 className="text-pp-lg font-semibold text-pp-fg flex items-center gap-[8px]">
               <Zap aria-hidden="true" className="size-5" />
-              Payment Gateways
+              {t('paymentGateways')}
             </h2>
             <p className="mt-[4px] text-pp-sm text-pp-fg-muted">
-              Status of the card payment providers. The keys come from the environment; nothing
-              is stored here.
+              {t('statusOfTheCardPaymentProvidersTheKeysCome')}
             </p>
           </div>
         </CardHeader>
         <CardBody className="p-[16px]">
           {gatewayProviders.length === 0 ? (
-            <p className="text-pp-sm text-pp-fg-muted">No payment gateway is configured.</p>
+            <p className="text-pp-sm text-pp-fg-muted">{t('noPaymentGatewayIsConfigured')}</p>
           ) : (
             <div className="space-y-[12px]">
               {connectorsLoadError && (
                 <p role="alert" className="text-pp-sm text-pp-danger">
-                  Could not load the state of the payment connectors. Reload the page to try
-                  again.
+                  {t('couldNotLoadTheStateOfThePaymentConnectors')}
                 </p>
               )}
               {gatewayProviders.map((provider) => {
@@ -877,16 +877,16 @@ export default function SettingsPage() {
                     />
                     <span className="font-medium text-pp-fg">
                       {providerLabel}{' '}
-                      {provider.configured ? 'is configured and active' : 'is not configured'}
+                      {provider.configured ? t('isConfiguredAndActive') : t('isNotConfigured')}
                     </span>
                     {provider.configured && provider.mode && (
                       <span className="text-pp-sm text-pp-fg-muted">
-                        Mode: {provider.mode === 'sandbox' ? 'Sandbox' : 'Live (production)'}
+                        {t('mode')} {provider.mode === 'sandbox' ? t('sandbox') : t('liveProduction')}
                       </span>
                     )}
                     {isPrimary && (
                       <Badge tone="accent" dot>
-                        Primary connector
+                        {t('primaryConnector')}
                       </Badge>
                     )}
                   </div>
@@ -895,8 +895,7 @@ export default function SettingsPage() {
                       role="status"
                       className="rounded-pp-md border border-pp-warning bg-pp-warning-soft px-[12px] py-[10px] text-pp-sm text-pp-warning"
                     >
-                      {providerLabel} is the primary connector but it is hidden from the
-                      customers, so card payment is not available until it is shown again.
+                      {providerLabel} {t('isThePrimaryConnectorButItIsHiddenFrom')}
                     </p>
                   )}
                   {/* The switch of the connector: a ui-sdk switch, so the touch
@@ -905,10 +904,10 @@ export default function SettingsPage() {
                   <div className="flex flex-wrap items-center justify-between gap-[12px] rounded-pp-md border border-pp-border bg-pp-surface-2 px-[12px] py-[10px]">
                     <div className="min-w-0 flex-1">
                       <p className="text-pp-sm font-medium text-pp-fg">
-                        Show to customers
+                        {t('showToCustomers')}
                       </p>
                       <p className="text-pp-xs text-pp-fg-muted">
-                        Connected tenants:{' '}
+                        {t('connectedTenants')}{' '}
                         {connectorsLoadError || state?.connectedTenants === null
                           ? 'unknown'
                           : (state?.connectedTenants ?? 0)}
@@ -920,7 +919,7 @@ export default function SettingsPage() {
                       onCheckedChange={(next) => {
                         void setConnectorVisible(provider.provider, next)
                       }}
-                      aria-label={`Show ${providerLabel} to customers`}
+                      aria-label={t('connectorShow', { provider: providerLabel })}
                       className="min-h-[44px] min-w-[44px] shrink-0"
                     >
                       <SwitchThumb />
@@ -933,19 +932,18 @@ export default function SettingsPage() {
                   <div className="flex flex-wrap items-center justify-between gap-[12px] rounded-pp-md border border-pp-border bg-pp-surface-2 px-[12px] py-[10px]">
                     <div className="min-w-0 flex-1">
                       <p className="text-pp-sm font-medium text-pp-fg">
-                        Live environment
+                        {t('liveEnvironment')}
                       </p>
                       <p className="text-pp-xs text-pp-fg-muted">
-                        The environment this connector talks to. A payment of the sandbox keeps
-                        being verified after the platform moves to the live environment.
+                        {t('theEnvironmentThisConnectorTalksToAPaymentOf')}
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-[8px]">
                       <Badge tone={modeTone(sandboxConfigured)} dot>
-                        Sandbox: {modeLabel(sandboxConfigured)}
+                        {t('sandboxLabel')} {modeLabel(sandboxConfigured)}
                       </Badge>
                       <Badge tone={modeTone(liveConfigured)} dot>
-                        Live: {modeLabel(liveConfigured)}
+                        {t('live')} {modeLabel(liveConfigured)}
                       </Badge>
                       <Switch
                         checked={live}
@@ -958,7 +956,7 @@ export default function SettingsPage() {
                         // sandbox, even when the keys of the live environment
                         // are gone.
                         disabled={!live && !liveAllowed}
-                        aria-label={`Use the live environment of ${providerLabel}`}
+                        aria-label={t('connectorUseLive', { provider: providerLabel })}
                         className="min-h-[44px] min-w-[44px] shrink-0"
                       >
                         <SwitchThumb />
@@ -983,7 +981,7 @@ export default function SettingsPage() {
                             tone={envVar.statusLabel ? 'neutral' : envVar.configured ? 'success' : 'danger'}
                             dot
                           >
-                            {envVar.statusLabel ?? (envVar.configured ? 'Configured' : 'Missing')}
+                            {envVar.statusLabel ?? (envVar.configured ? t('configured') : t('missing'))}
                           </Badge>
                         </li>
                       ))}
@@ -1000,11 +998,10 @@ export default function SettingsPage() {
               <div className="flex flex-wrap items-start justify-between gap-[12px] rounded-pp-md border border-pp-border bg-pp-surface-2 px-[12px] py-[10px]">
                 <div className="min-w-0 flex-1">
                   <p className="text-pp-sm font-medium text-pp-fg">
-                    Primary connector
+                    {t('primaryConnector')}
                   </p>
                   <p className="text-pp-xs text-pp-fg-muted">
-                    The connector the checkout uses. There is no fallback: without a primary
-                    connector no card payment is offered.
+                    {t('theConnectorTheCheckoutUsesThereIsNoFallback')}
                   </p>
                 </div>
                 <RadioGroup
@@ -1012,7 +1009,7 @@ export default function SettingsPage() {
                   onValueChange={(next) => {
                     void setPrimaryConnector(next === 'none' ? null : next)
                   }}
-                  aria-label="Primary connector"
+                  aria-label={t('primaryConnector')}
                 >
                   <label
                     data-slot="label"
@@ -1022,7 +1019,7 @@ export default function SettingsPage() {
                       <RadioIndicator />
                     </Radio>
                     <span className="text-pp-sm text-pp-fg">
-                      No connector (card payment is off)
+                      {t('noConnectorCardPaymentIsOff')}
                     </span>
                   </label>
                   {gatewayProviders.map((provider) => {
@@ -1044,7 +1041,7 @@ export default function SettingsPage() {
                           <RadioIndicator />
                         </Radio>
                         <span className="text-pp-sm text-pp-fg">
-                          Use {providerLabel} for card payments
+                          {t('use')} {providerLabel} {t('forCardPayments')}
                         </span>
                       </label>
                     )
@@ -1059,7 +1056,7 @@ export default function SettingsPage() {
       {/* Save button for General tab */}
       <div className="flex flex-wrap gap-[12px]">
         <Button
-          onClick={() => { void saveSetting('system_announcement', announcement, 'System-wide announcement banner') }}
+          onClick={() => { void saveSetting('system_announcement', announcement, t('systemWideAnnouncementBanner')) }}
           disabled={saving === 'system_announcement'}
           data-variant="primary"
           className={BUTTON_CLASS}
@@ -1069,10 +1066,10 @@ export default function SettingsPage() {
           ) : (
             <Save aria-hidden="true" className="size-4" />
           )}
-          Save Announcement
+          {t('saveAnnouncement')}
         </Button>
         <Button
-          onClick={() => { void saveSetting('bank_details', bankDetails, 'Bank details for payment deposits') }}
+          onClick={() => { void saveSetting('bank_details', bankDetails, t('bankDetailsForPaymentDeposits')) }}
           disabled={saving === 'bank_details'}
           data-variant="primary"
           className={BUTTON_CLASS}
@@ -1082,7 +1079,7 @@ export default function SettingsPage() {
           ) : (
             <Save aria-hidden="true" className="size-4" />
           )}
-          Save Bank Details
+          {t('saveBankDetails')}
         </Button>
       </div>
     </div>
@@ -1096,10 +1093,10 @@ export default function SettingsPage() {
           <div className="min-w-0">
             <h2 className="text-pp-lg font-semibold text-pp-fg flex items-center gap-[8px]">
               <Lock aria-hidden="true" className="size-5" />
-              Billing & Lockout Configuration
+              {t('billingLockoutConfiguration')}
             </h2>
             <p className="mt-[4px] text-pp-sm text-pp-fg-muted">
-              Control lockout grace periods and storage thresholds
+              {t('controlLockoutGracePeriodsAndStorageThresholds')}
             </p>
           </div>
         </CardHeader>
@@ -1107,7 +1104,7 @@ export default function SettingsPage() {
           <div className="grid gap-[16px] md:grid-cols-2">
             <div className="min-w-0">
               <label htmlFor="lockout-grace-days" className="mb-[4px] block text-pp-sm font-medium text-pp-fg">
-                Lockout Grace Period (days)
+                {t('lockoutGracePeriodDays')}
               </label>
               <Input
                 id="lockout-grace-days"
@@ -1118,11 +1115,11 @@ export default function SettingsPage() {
                 onChange={(e) => setBillingConfig({ ...billingConfig, lockoutGraceDays: parseInt(e.target.value) || 3 })}
                 className={FIELD_CLASS}
               />
-              <p className="mt-[4px] text-pp-xs text-pp-fg-muted">Days after subscription expires before locking</p>
+              <p className="mt-[4px] text-pp-xs text-pp-fg-muted">{t('daysAfterSubscriptionExpiresBeforeLocking')}</p>
             </div>
             <div className="min-w-0">
               <label htmlFor="auto-deletion-days" className="mb-[4px] block text-pp-sm font-medium text-pp-fg">
-                Auto-Deletion (days after lock)
+                {t('autoDeletionDaysAfterLock')}
               </label>
               <Input
                 id="auto-deletion-days"
@@ -1133,13 +1130,13 @@ export default function SettingsPage() {
                 onChange={(e) => setBillingConfig({ ...billingConfig, autoDeletionDays: parseInt(e.target.value) || 7 })}
                 className={FIELD_CLASS}
               />
-              <p className="mt-[4px] text-pp-xs text-pp-fg-muted">Days after lockout before data is permanently deleted</p>
+              <p className="mt-[4px] text-pp-xs text-pp-fg-muted">{t('daysAfterLockoutBeforeDataIsPermanentlyDeleted')}</p>
             </div>
           </div>
           <div className="grid gap-[16px] md:grid-cols-2">
             <div className="min-w-0">
               <label htmlFor="storage-warning-percent" className="mb-[4px] block text-pp-sm font-medium text-pp-fg">
-                Storage Warning Threshold (%)
+                {t('storageWarningThreshold')}
               </label>
               <Input
                 id="storage-warning-percent"
@@ -1150,11 +1147,11 @@ export default function SettingsPage() {
                 onChange={(e) => setBillingConfig({ ...billingConfig, storageWarningPercent: parseInt(e.target.value) || 80 })}
                 className={FIELD_CLASS}
               />
-              <p className="mt-[4px] text-pp-xs text-pp-fg-muted">Send warning when storage usage reaches this %</p>
+              <p className="mt-[4px] text-pp-xs text-pp-fg-muted">{t('sendWarningWhenStorageUsageReachesThis')}</p>
             </div>
             <div className="min-w-0">
               <label htmlFor="storage-critical-percent" className="mb-[4px] block text-pp-sm font-medium text-pp-fg">
-                Storage Critical Threshold (%)
+                {t('storageCriticalThreshold')}
               </label>
               <Input
                 id="storage-critical-percent"
@@ -1165,12 +1162,12 @@ export default function SettingsPage() {
                 onChange={(e) => setBillingConfig({ ...billingConfig, storageCriticalPercent: parseInt(e.target.value) || 95 })}
                 className={FIELD_CLASS}
               />
-              <p className="mt-[4px] text-pp-xs text-pp-fg-muted">Send critical alert when storage reaches this %</p>
+              <p className="mt-[4px] text-pp-xs text-pp-fg-muted">{t('sendCriticalAlertWhenStorageReachesThis')}</p>
             </div>
           </div>
           <div className="pt-[16px]">
             <Button
-              onClick={() => { void saveSetting('billing_config', billingConfig, 'Billing and lockout configuration') }}
+              onClick={() => { void saveSetting('billing_config', billingConfig, t('billingAndLockoutConfiguration')) }}
               disabled={saving === 'billing_config'}
               data-variant="primary"
               className={BUTTON_CLASS}
@@ -1180,7 +1177,7 @@ export default function SettingsPage() {
               ) : (
                 <Save aria-hidden="true" className="size-4" />
               )}
-              Save Billing Config
+              {t('saveBillingConfig')}
             </Button>
           </div>
         </CardBody>
@@ -1197,10 +1194,10 @@ export default function SettingsPage() {
           <div className="min-w-0">
             <h2 className="text-pp-lg font-semibold text-pp-fg flex items-center gap-[8px]">
               <Percent aria-hidden="true" className="size-5" />
-              Volume Discount Tiers
+              {t('volumeDiscountTiers')}
             </h2>
             <p className="mt-[4px] text-pp-sm text-pp-fg-muted">
-              Discounts applied when an account has multiple active companies
+              {t('discountsAppliedWhenAnAccountHasMultipleActiveCompanies')}
             </p>
           </div>
         </CardHeader>
@@ -1218,10 +1215,10 @@ export default function SettingsPage() {
                       updated[index] = { ...tier, min: parseInt(e.target.value) || 1 }
                       setVolumeTiers(updated)
                     }}
-                    aria-label={`Minimum companies for tier ${index + 1}`}
+                    aria-label={t('tierMin', { number: formatting.formatCount(index + 1) })}
                     className={cn(FIELD_CLASS, 'w-20 text-center')}
                   />
-                  <span className="text-pp-sm text-pp-fg-muted">to</span>
+                  <span className="text-pp-sm text-pp-fg-muted">{t('toLabelLabel')}</span>
                   <Input
                     type="number"
                     min="1"
@@ -1231,11 +1228,11 @@ export default function SettingsPage() {
                       updated[index] = { ...tier, max: e.target.value ? parseInt(e.target.value) : null }
                       setVolumeTiers(updated)
                     }}
-                    placeholder="No limit"
-                    aria-label={`Maximum companies for tier ${index + 1}`}
+                    placeholder={t('noLimit')}
+                    aria-label={t('tierMax', { number: formatting.formatCount(index + 1) })}
                     className={cn(FIELD_CLASS, 'w-20 text-center')}
                   />
-                  <span className="text-pp-sm text-pp-fg-muted">companies</span>
+                  <span className="text-pp-sm text-pp-fg-muted">{t('companiesLabel')}</span>
                   <span className="mx-[4px] text-pp-sm text-pp-fg-muted">=</span>
                   <Input
                     type="number"
@@ -1247,15 +1244,15 @@ export default function SettingsPage() {
                       updated[index] = { ...tier, percent: parseInt(e.target.value) || 0 }
                       setVolumeTiers(updated)
                     }}
-                    aria-label={`Discount percent for tier ${index + 1}`}
+                    aria-label={t('tierDiscount', { number: formatting.formatCount(index + 1) })}
                     className={cn(FIELD_CLASS, 'w-20 text-center')}
                   />
-                  <span className="text-pp-sm text-pp-fg-muted">% off</span>
+                  <span className="text-pp-sm text-pp-fg-muted">{t('offLabel')}</span>
                 </div>
                 <Button
                   onClick={() => setVolumeTiers(volumeTiers.filter((_, i) => i !== index))}
-                  title="Delete tier"
-                  aria-label="Delete tier"
+                  title={t('deleteTier')}
+                  aria-label={t('deleteTier')}
                   data-variant="ghost"
                   className={cn(BUTTON_CLASS, 'text-pp-danger hover:bg-pp-danger-soft')}
                 >
@@ -1270,11 +1267,11 @@ export default function SettingsPage() {
             className={cn(BUTTON_CLASS, 'text-pp-fg')}
           >
             <Plus aria-hidden="true" className="size-4" />
-            Add tier
+            {t('addTier')}
           </Button>
           <div className="pt-[16px]">
             <Button
-              onClick={() => { void saveSetting('volume_discounts', { tiers: volumeTiers }, 'Volume discount tiers') }}
+              onClick={() => { void saveSetting('volume_discounts', { tiers: volumeTiers }, t('volumeDiscountTiersLabel')) }}
               disabled={saving === 'volume_discounts'}
               data-variant="primary"
               className={BUTTON_CLASS}
@@ -1284,7 +1281,7 @@ export default function SettingsPage() {
               ) : (
                 <Save aria-hidden="true" className="size-4" />
               )}
-              Save Volume Discounts
+              {t('saveVolumeDiscounts')}
             </Button>
           </div>
         </CardBody>
@@ -1296,10 +1293,10 @@ export default function SettingsPage() {
           <div className="min-w-0">
             <h2 className="text-pp-lg font-semibold text-pp-fg flex items-center gap-[8px]">
               <Tag aria-hidden="true" className="size-5" />
-              Coupon Codes
+              {t('couponCodes')}
             </h2>
             <p className="mt-[4px] text-pp-sm text-pp-fg-muted">
-              Manage discount coupon codes for subscriptions
+              {t('manageDiscountCouponCodesForSubscriptions')}
             </p>
           </div>
           <Button
@@ -1315,44 +1312,44 @@ export default function SettingsPage() {
             ) : (
               <Plus aria-hidden="true" className="size-4" />
             )}
-            {showCouponForm ? 'Cancel' : 'Create Coupon'}
+            {showCouponForm ? t('cancel') : t('createCoupon')}
           </Button>
         </CardHeader>
 
         {/* Create coupon form */}
         {showCouponForm && (
           <div className="space-y-[16px] border-b border-pp-border bg-pp-surface-2 p-[16px]">
-            <h3 className="text-pp-sm font-semibold text-pp-fg">New Coupon</h3>
+            <h3 className="text-pp-sm font-semibold text-pp-fg">{t('newCoupon')}</h3>
             <div className="grid gap-[16px] md:grid-cols-2">
               <div className="min-w-0">
                 <label htmlFor="coupon-code" className="mb-[4px] block text-pp-sm font-medium text-pp-fg">
-                  Code *
+                  {t('code')}
                 </label>
                 <Input
                   id="coupon-code"
                   type="text"
                   value={couponForm.code}
                   onChange={(e) => setCouponForm({ ...couponForm, code: e.target.value.toUpperCase() })}
-                  placeholder="e.g., WELCOME20"
+                  placeholder={t('eGWelcome20')}
                   className={FIELD_CLASS}
                 />
               </div>
               <div className="min-w-0">
                 <label htmlFor="coupon-description" className="mb-[4px] block text-pp-sm font-medium text-pp-fg">
-                  Description
+                  {t('description')}
                 </label>
                 <Input
                   id="coupon-description"
                   type="text"
                   value={couponForm.description}
                   onChange={(e) => setCouponForm({ ...couponForm, description: e.target.value })}
-                  placeholder="e.g., Welcome discount for new users"
+                  placeholder={t('eGWelcomeDiscountForNewUsers')}
                   className={FIELD_CLASS}
                 />
               </div>
               <div className="min-w-0">
                 <label htmlFor="coupon-discount-type" className="mb-[4px] block text-pp-sm font-medium text-pp-fg">
-                  Discount Type
+                  {t('discountType')}
                 </label>
                 <select
                   id="coupon-discount-type"
@@ -1360,13 +1357,13 @@ export default function SettingsPage() {
                   onChange={(e) => setCouponForm({ ...couponForm, discountType: e.target.value as 'percentage' | 'fixed_amount' })}
                   className={NATIVE_SELECT_CLASS}
                 >
-                  <option value="percentage">Percentage (%)</option>
-                  <option value="fixed_amount">Fixed Amount</option>
+                  <option value="percentage">{t('percentage')}</option>
+                  <option value="fixed_amount">{t('fixedAmount')}</option>
                 </select>
               </div>
               <div className="min-w-0">
                 <label htmlFor="coupon-discount-value" className="mb-[4px] block text-pp-sm font-medium text-pp-fg">
-                  Discount Value *
+                  {t('discountValue')}
                 </label>
                 <Input
                   id="coupon-discount-value"
@@ -1375,13 +1372,13 @@ export default function SettingsPage() {
                   step="0.01"
                   value={couponForm.discountValue}
                   onChange={(e) => setCouponForm({ ...couponForm, discountValue: e.target.value })}
-                  placeholder={couponForm.discountType === 'percentage' ? 'e.g., 20' : 'e.g., 500'}
+                  placeholder={t('exampleAmount', { amount: formatting.formatCount(couponForm.discountType === 'percentage' ? 20 : 500) })}
                   className={FIELD_CLASS}
                 />
               </div>
               <div className="min-w-0">
                 <label htmlFor="coupon-max-uses" className="mb-[4px] block text-pp-sm font-medium text-pp-fg">
-                  Max Uses (total)
+                  {t('maxUsesTotal')}
                 </label>
                 <Input
                   id="coupon-max-uses"
@@ -1389,13 +1386,13 @@ export default function SettingsPage() {
                   min="1"
                   value={couponForm.maxUses}
                   onChange={(e) => setCouponForm({ ...couponForm, maxUses: e.target.value })}
-                  placeholder="Unlimited"
+                  placeholder={t('unlimited')}
                   className={FIELD_CLASS}
                 />
               </div>
               <div className="min-w-0">
                 <label htmlFor="coupon-max-uses-per-account" className="mb-[4px] block text-pp-sm font-medium text-pp-fg">
-                  Max Uses Per Account
+                  {t('maxUsesPerAccount')}
                 </label>
                 <Input
                   id="coupon-max-uses-per-account"
@@ -1408,7 +1405,7 @@ export default function SettingsPage() {
               </div>
               <div className="min-w-0">
                 <label htmlFor="coupon-valid-from" className="mb-[4px] block text-pp-sm font-medium text-pp-fg">
-                  Valid From
+                  {t('validFrom')}
                 </label>
                 <input
                   id="coupon-valid-from"
@@ -1420,7 +1417,7 @@ export default function SettingsPage() {
               </div>
               <div className="min-w-0">
                 <label htmlFor="coupon-valid-until" className="mb-[4px] block text-pp-sm font-medium text-pp-fg">
-                  Valid Until
+                  {t('validUntil')}
                 </label>
                 <input
                   id="coupon-valid-until"
@@ -1444,14 +1441,14 @@ export default function SettingsPage() {
                 ) : (
                   <Plus aria-hidden="true" className="size-4" />
                 )}
-                Create Coupon
+                {t('createCoupon')}
               </Button>
               <Button
                 onClick={() => setShowCouponForm(false)}
                 data-variant="secondary"
                 className={BUTTON_CLASS}
               >
-                Cancel
+                {t('cancel')}
               </Button>
             </div>
           </div>
@@ -1465,21 +1462,21 @@ export default function SettingsPage() {
         ) : coupons.length === 0 ? (
           <div className="px-[16px] py-8 text-center text-pp-fg-muted">
             <Tag aria-hidden="true" className="mx-auto mb-2 size-8 opacity-50" />
-            <p className="text-pp-sm">No coupon codes yet. Create one to get started.</p>
+            <p className="text-pp-sm">{t('noCouponCodesYetCreateOneToGetStarted')}</p>
           </div>
         ) : (
-          <div role="region" aria-label="Coupon codes" tabIndex={0} className="relative overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-pp-accent">
+          <div role="region" aria-label={t('couponCodesLabel')} tabIndex={0} className="relative overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-pp-accent">
           <table className="w-full border-collapse text-pp-xs md:text-pp-sm">
             <thead>
               <tr className="bg-pp-surface-2">
-                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase text-pp-fg-muted md:text-pp-xs">Code</th>
-                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase text-pp-fg-muted md:text-pp-xs">Type</th>
-                <th scope="col" className="px-[16px] py-[8px] text-end text-pp-2xs font-semibold uppercase text-pp-fg-muted md:text-pp-xs">Value</th>
-                <th scope="col" className="px-[16px] py-[8px] text-end text-pp-2xs font-semibold uppercase text-pp-fg-muted md:text-pp-xs">Max Uses</th>
-                <th scope="col" className="px-[16px] py-[8px] text-end text-pp-2xs font-semibold uppercase text-pp-fg-muted md:text-pp-xs">Used</th>
-                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase text-pp-fg-muted md:text-pp-xs">Valid Until</th>
-                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase text-pp-fg-muted md:text-pp-xs">Active</th>
-                <th scope="col" className="px-[16px] py-[8px] text-end text-pp-2xs font-semibold uppercase text-pp-fg-muted md:text-pp-xs">Actions</th>
+                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase text-pp-fg-muted md:text-pp-xs">{t('codeLabel')}</th>
+                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase text-pp-fg-muted md:text-pp-xs">{t('type')}</th>
+                <th scope="col" className="px-[16px] py-[8px] text-end text-pp-2xs font-semibold uppercase text-pp-fg-muted md:text-pp-xs">{t('value')}</th>
+                <th scope="col" className="px-[16px] py-[8px] text-end text-pp-2xs font-semibold uppercase text-pp-fg-muted md:text-pp-xs">{t('maxUses')}</th>
+                <th scope="col" className="px-[16px] py-[8px] text-end text-pp-2xs font-semibold uppercase text-pp-fg-muted md:text-pp-xs">{t('used')}</th>
+                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase text-pp-fg-muted md:text-pp-xs">{t('validUntil')}</th>
+                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase text-pp-fg-muted md:text-pp-xs">{t('active')}</th>
+                <th scope="col" className="px-[16px] py-[8px] text-end text-pp-2xs font-semibold uppercase text-pp-fg-muted md:text-pp-xs">{t('actions')}</th>
               </tr>
             </thead>
             <tbody>
@@ -1494,42 +1491,42 @@ export default function SettingsPage() {
                     </code>
                   </td>
                   <td className="px-[16px] py-[8px] text-pp-xs capitalize text-pp-fg-soft md:text-pp-sm">
-                    {coupon.discountType === 'fixed_amount' ? 'Fixed' : 'Percentage'}
+                    {coupon.discountType === 'fixed_amount' ? t('fixed') : t('percentageLabel')}
                   </td>
                   <td className="px-[16px] py-[8px] text-end text-pp-xs font-medium tabular-nums text-pp-fg md:text-pp-sm">
                     {coupon.discountType === 'percentage'
-                      ? `${coupon.discountValue}%`
-                      : `$${coupon.discountValue}`
+                      ? formatting.formatPercent(coupon.discountValue)
+                      : formatting.formatMoney(coupon.discountValue, { currency: PLATFORM_BILLING_CURRENCY, symbol: true })
                     }
                   </td>
                   <td className="px-[16px] py-[8px] text-end text-pp-xs tabular-nums text-pp-fg-soft md:text-pp-sm">
-                    {coupon.maxUses ?? 'Unlimited'}
+                    {coupon.maxUses === null ? t('unlimited') : formatting.formatCount(coupon.maxUses)}
                   </td>
                   <td className="px-[16px] py-[8px] text-end text-pp-xs tabular-nums text-pp-fg-soft md:text-pp-sm">
-                    {coupon.usedCount}
+                    {formatting.formatCount(coupon.usedCount)}
                   </td>
                   <td className="px-[16px] py-[8px] text-pp-xs whitespace-nowrap text-pp-fg-soft md:text-pp-sm">
                     <bdi dir="ltr">
                       {coupon.validUntil
-                        ? new Date(coupon.validUntil).toLocaleDateString()
-                        : 'No expiry'
+                        ? formatting.formatCivilDate(coupon.validUntil)
+                        : t('noExpiry')
                       }
                     </bdi>
                   </td>
                   <td className="px-[16px] py-[8px]">
                     <Badge tone={coupon.isActive ? 'success' : 'neutral'}>
-                      {coupon.isActive ? 'Active' : 'Inactive'}
+                      {coupon.isActive ? t('active') : t('inactive')}
                     </Badge>
                   </td>
                   <td className="px-[16px] py-[8px]">
                     <div className="flex items-center justify-end gap-[8px]">
                       <Button
                         onClick={() => handleCopyCode(coupon.code)}
-                        title="Copy code"
-                        aria-label="Copy code"
+                        title={t('copyCode')}
+                        aria-label={t('copyCode')}
                         data-variant="ghost"
                         data-size="sm"
-                        className={cn(BUTTON_CLASS, 'min-w-[44px] text-pp-fg-muted xl:min-w-0')}
+                        className={cn(BUTTON_CLASS, 'min-w-[44px] text-pp-fg-muted')}
                       >
                         {copiedCode === coupon.code ? (
                           <Check aria-hidden="true" className="size-4 text-pp-success" />
@@ -1539,13 +1536,13 @@ export default function SettingsPage() {
                       </Button>
                       <Button
                         onClick={() => { void handleToggleCoupon(coupon) }}
-                        title={coupon.isActive ? 'Deactivate' : 'Activate'}
-                        aria-label={coupon.isActive ? 'Deactivate' : 'Activate'}
+                        title={coupon.isActive ? t('deactivate') : t('activate')}
+                        aria-label={coupon.isActive ? t('deactivate') : t('activate')}
                         data-variant="ghost"
                         data-size="sm"
                         className={cn(
                           BUTTON_CLASS,
-                          'min-w-[44px] xl:min-w-0',
+                          'min-w-[44px]',
                           coupon.isActive
                             ? 'text-pp-success hover:text-pp-warning'
                             : 'text-pp-fg-muted hover:text-pp-success',
@@ -1556,13 +1553,13 @@ export default function SettingsPage() {
                       <Button
                         onClick={() => { void handleDeleteCoupon(coupon.id) }}
                         disabled={deletingCouponId === coupon.id}
-                        title="Delete"
-                        aria-label="Delete"
+                        title={t('delete')}
+                        aria-label={t('delete')}
                         data-variant="ghost"
                         data-size="sm"
                         className={cn(
                           BUTTON_CLASS,
-                          'min-w-[44px] text-pp-fg-muted hover:bg-pp-danger-soft hover:text-pp-danger xl:min-w-0',
+                          'min-w-[44px] text-pp-fg-muted hover:bg-pp-danger-soft hover:text-pp-danger',
                         )}
                       >
                         {deletingCouponId === coupon.id ? (
@@ -1591,10 +1588,10 @@ export default function SettingsPage() {
           <div className="min-w-0">
             <h2 className="text-pp-lg font-semibold text-pp-fg flex items-center gap-[8px]">
               <Phone aria-hidden="true" className="size-5" />
-              Contact Information
+              {t('contactInformation')}
             </h2>
             <p className="mt-[4px] text-pp-sm text-pp-fg-muted">
-              Shown on landing page, support page, and footer
+              {t('shownOnLandingPageSupportPageAndFooter')}
             </p>
           </div>
         </CardHeader>
@@ -1602,33 +1599,33 @@ export default function SettingsPage() {
           <div className="grid gap-[16px] md:grid-cols-2">
             <div className="min-w-0">
               <label htmlFor="contact-company-name" className="mb-[4px] block text-pp-sm font-medium text-pp-fg">
-                Company Name
+                {t('companyName')}
               </label>
               <Input
                 id="contact-company-name"
                 type="text"
                 value={contactInfo.companyName}
                 onChange={(e) => setContactInfo({ ...contactInfo, companyName: e.target.value })}
-                placeholder="PosPay System"
+                placeholder={t('pospaySystem')}
                 className={FIELD_CLASS}
               />
             </div>
             <div className="min-w-0">
               <label htmlFor="contact-email" className="mb-[4px] block text-pp-sm font-medium text-pp-fg">
-                Email
+                {t('email')}
               </label>
               <Input
                 id="contact-email"
                 type="email"
                 value={contactInfo.email}
                 onChange={(e) => setContactInfo({ ...contactInfo, email: e.target.value })}
-                placeholder="support@example.com"
+                placeholder={t('supportExampleCom')}
                 className={FIELD_CLASS}
               />
             </div>
             <div className="min-w-0">
               <label htmlFor="contact-phone" className="mb-[4px] block text-pp-sm font-medium text-pp-fg">
-                Phone
+                {t('phone')}
               </label>
               <Input
                 id="contact-phone"
@@ -1641,7 +1638,7 @@ export default function SettingsPage() {
             </div>
             <div className="min-w-0">
               <label htmlFor="contact-whatsapp" className="mb-[4px] block text-pp-sm font-medium text-pp-fg">
-                WhatsApp
+                {t('whatsapp')}
               </label>
               <Input
                 id="contact-whatsapp"
@@ -1654,34 +1651,34 @@ export default function SettingsPage() {
             </div>
             <div className="min-w-0">
               <label htmlFor="contact-address" className="mb-[4px] block text-pp-sm font-medium text-pp-fg">
-                Address
+                {t('address')}
               </label>
               <Input
                 id="contact-address"
                 type="text"
                 value={contactInfo.address}
                 onChange={(e) => setContactInfo({ ...contactInfo, address: e.target.value })}
-                placeholder="Kuwait City, Kuwait"
+                placeholder={t('kuwaitCityKuwait')}
                 className={FIELD_CLASS}
               />
             </div>
             <div className="min-w-0">
               <label htmlFor="contact-business-hours" className="mb-[4px] block text-pp-sm font-medium text-pp-fg">
-                Business Hours
+                {t('businessHours')}
               </label>
               <Input
                 id="contact-business-hours"
                 type="text"
                 value={contactInfo.businessHours}
                 onChange={(e) => setContactInfo({ ...contactInfo, businessHours: e.target.value })}
-                placeholder="Sun-Thu 9:00 AM - 6:00 PM (AST)"
+                placeholder={t('sunThu900Am600PmAst')}
                 className={FIELD_CLASS}
               />
             </div>
           </div>
           <div className="pt-[16px]">
             <Button
-              onClick={() => { void saveSetting('contact_info', contactInfo, 'Public contact information') }}
+              onClick={() => { void saveSetting('contact_info', contactInfo, t('publicContactInformation')) }}
               disabled={saving === 'contact_info'}
               data-variant="primary"
               className={BUTTON_CLASS}
@@ -1691,7 +1688,7 @@ export default function SettingsPage() {
               ) : (
                 <Save aria-hidden="true" className="size-4" />
               )}
-              Save Contact Info
+              {t('saveContactInfo')}
             </Button>
           </div>
         </CardBody>
@@ -1707,17 +1704,17 @@ export default function SettingsPage() {
           <div className="min-w-0">
             <h2 className="text-pp-lg font-semibold text-pp-fg flex items-center gap-[8px]">
               <Sparkles aria-hidden="true" className="size-5" />
-              Seasonal Offer / Promotion
+              {t('seasonalOfferPromotion')}
             </h2>
             <p className="mt-[4px] text-pp-sm text-pp-fg-muted">
-              Display a promotional banner on landing and pricing pages
+              {t('displayAPromotionalBannerOnLandingAndPricingPages')}
             </p>
           </div>
         </CardHeader>
         <CardBody className="space-y-[16px] p-[16px]">
           <label
             htmlFor="seasonal-enabled"
-            className="flex min-h-[44px] items-center gap-[8px] text-pp-sm font-medium text-pp-fg xl:min-h-0"
+            className="flex min-h-[44px] items-center gap-[8px] text-pp-sm font-medium text-pp-fg"
           >
             <input
               type="checkbox"
@@ -1726,40 +1723,40 @@ export default function SettingsPage() {
               onChange={(e) => setSeasonalOffer({ ...seasonalOffer, enabled: e.target.checked })}
               className={CHECKBOX_CLASS}
             />
-            Enable seasonal offer
+            {t('enableSeasonalOffer')}
           </label>
           {seasonalOffer.enabled && (
             <>
               <div className="grid gap-[16px] md:grid-cols-2">
                 <div className="min-w-0">
                   <label htmlFor="seasonal-title" className="mb-[4px] block text-pp-sm font-medium text-pp-fg">
-                    Title
+                    {t('title')}
                   </label>
                   <Input
                     id="seasonal-title"
                     type="text"
                     value={seasonalOffer.title}
                     onChange={(e) => setSeasonalOffer({ ...seasonalOffer, title: e.target.value })}
-                    placeholder="New Year Special!"
+                    placeholder={t('newYearSpecial')}
                     className={FIELD_CLASS}
                   />
                 </div>
                 <div className="min-w-0">
                   <label htmlFor="seasonal-badge-text" className="mb-[4px] block text-pp-sm font-medium text-pp-fg">
-                    Badge Text
+                    {t('badgeText')}
                   </label>
                   <Input
                     id="seasonal-badge-text"
                     type="text"
                     value={seasonalOffer.badgeText}
                     onChange={(e) => setSeasonalOffer({ ...seasonalOffer, badgeText: e.target.value })}
-                    placeholder="LIMITED TIME"
+                    placeholder={t('limitedTime')}
                     className={FIELD_CLASS}
                   />
                 </div>
                 <div className="min-w-0">
                   <label htmlFor="seasonal-discount-percent" className="mb-[4px] block text-pp-sm font-medium text-pp-fg">
-                    Discount %
+                    {t('discount')}
                   </label>
                   <Input
                     id="seasonal-discount-percent"
@@ -1773,7 +1770,7 @@ export default function SettingsPage() {
                 </div>
                 <div className="min-w-0">
                   <label htmlFor="seasonal-valid-until" className="mb-[4px] block text-pp-sm font-medium text-pp-fg">
-                    Valid Until
+                    {t('validUntil')}
                   </label>
                   <input
                     id="seasonal-valid-until"
@@ -1786,21 +1783,21 @@ export default function SettingsPage() {
               </div>
               <div>
                 <label htmlFor="seasonal-description" className="mb-[4px] block text-pp-sm font-medium text-pp-fg">
-                  Description
+                  {t('description')}
                 </label>
                 <Textarea
                   id="seasonal-description"
                   value={seasonalOffer.description}
                   onChange={(e) => setSeasonalOffer({ ...seasonalOffer, description: e.target.value })}
                   rows={2}
-                  placeholder="Get started with our special pricing..."
+                  placeholder={t('getStartedWithOurSpecialPricing')}
                   className={FIELD_CLASS}
                 />
               </div>
               <div className="flex flex-wrap items-center gap-[24px]">
                 <label
                   htmlFor="seasonal-show-on-landing"
-                  className="flex min-h-[44px] items-center gap-[8px] text-pp-sm text-pp-fg xl:min-h-0"
+                  className="flex min-h-[44px] items-center gap-[8px] text-pp-sm text-pp-fg"
                 >
                   <input
                     id="seasonal-show-on-landing"
@@ -1809,11 +1806,11 @@ export default function SettingsPage() {
                     onChange={(e) => setSeasonalOffer({ ...seasonalOffer, showOnLanding: e.target.checked })}
                     className={CHECKBOX_CLASS}
                   />
-                  Show on landing page
+                  {t('showOnLandingPage')}
                 </label>
                 <label
                   htmlFor="seasonal-show-on-pricing"
-                  className="flex min-h-[44px] items-center gap-[8px] text-pp-sm text-pp-fg xl:min-h-0"
+                  className="flex min-h-[44px] items-center gap-[8px] text-pp-sm text-pp-fg"
                 >
                   <input
                     id="seasonal-show-on-pricing"
@@ -1822,14 +1819,14 @@ export default function SettingsPage() {
                     onChange={(e) => setSeasonalOffer({ ...seasonalOffer, showOnPricing: e.target.checked })}
                     className={CHECKBOX_CLASS}
                   />
-                  Show on pricing page
+                  {t('showOnPricingPage')}
                 </label>
               </div>
             </>
           )}
           <div className="pt-[16px]">
             <Button
-              onClick={() => { void saveSetting('seasonal_offer', seasonalOffer, 'Seasonal promotional offer') }}
+              onClick={() => { void saveSetting('seasonal_offer', seasonalOffer, t('seasonalPromotionalOffer')) }}
               disabled={saving === 'seasonal_offer'}
               data-variant="primary"
               className={BUTTON_CLASS}
@@ -1839,7 +1836,7 @@ export default function SettingsPage() {
               ) : (
                 <Save aria-hidden="true" className="size-4" />
               )}
-              Save Seasonal Offer
+              {t('saveSeasonalOffer')}
             </Button>
           </div>
         </CardBody>
@@ -1867,10 +1864,10 @@ export default function SettingsPage() {
           {toast.message}
           <Button
             onClick={() => setToast(null)}
-            aria-label="Close notification"
+            aria-label={t('closeNotification')}
             data-variant="ghost"
             data-size="sm"
-            className={cn('size-[44px] xl:size-[28px]', 'ms-2 opacity-60 hover:opacity-100')}
+            className={cn('size-[44px]', 'ms-2 opacity-60 hover:opacity-100')}
           >
             <X aria-hidden="true" className="size-3.5" />
           </Button>
@@ -1881,14 +1878,14 @@ export default function SettingsPage() {
       <div>
         <h1 className="flex items-center gap-[8px] text-pp-2xl font-semibold text-pp-fg">
           <Settings aria-hidden="true" className="size-6" />
-          System Settings
+          {t('systemSettings')}
         </h1>
-        <p className="mt-[4px] text-pp-sm text-pp-fg-muted">Configure global system settings</p>
+        <p className="mt-[4px] text-pp-sm text-pp-fg-muted">{t('configureGlobalSystemSettings')}</p>
       </div>
 
       {/* Tab bar */}
       <PageTabs
-        ariaLabel="Settings sections"
+        ariaLabel={t('settingsSections')}
         tabs={TABS}
         value={activeTab}
         onValueChange={(value) => setActiveTab(value as TabId)}

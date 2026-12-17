@@ -60,7 +60,7 @@ export async function POST(request: NextRequest) {
 
     if (!result.success) {
       return NextResponse.json(
-        { error: result.error },
+        { error: result.error, code: 'INVALID_ADMIN_CREDENTIALS' },
         { status: 401 }
       )
     }
@@ -97,7 +97,7 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     logError('api/sys-control/auth/login', error)
     return NextResponse.json(
-      { error: 'Login failed' },
+      { error: 'Login failed', code: 'LOGIN_FAILED' },
       { status: 500 }
     )
   }

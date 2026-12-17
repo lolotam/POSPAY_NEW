@@ -1,3 +1,6 @@
+import { LanguageSwitch } from '@/components/i18n/LanguageSwitch'
+import { Button } from '@ui-sdk/react/button'
+import { getTranslations } from 'next-intl/server'
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
 import { AdminSessionTimer } from '@/components/admin/AdminSessionTimer'
@@ -26,89 +29,92 @@ export default async function AdminProtectedLayout({
     return <AdminShell adminEmail={admin?.email ?? ''}>{children}</AdminShell>
   }
 
+  const t = await getTranslations('sysControl')
+
   return (
     <div className="min-h-screen bg-gray-100">
       {/* Admin Header */}
       <header className="bg-gray-900 text-white">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between h-16">
-            <div className="flex items-center gap-8">
+          <div className="flex flex-wrap items-center justify-between gap-3 py-3">
+            <div className="flex min-w-0 flex-wrap items-center gap-3">
               <Link href="/sys-control" className="font-bold text-lg">
-                Admin Panel
+                {t('adminPanel')}
               </Link>
-              <nav className="flex gap-6">
+              <nav className="flex flex-wrap gap-x-4">
                 <Link
                   href="/sys-control"
-                  className="text-gray-300 hover:text-white transition-colors"
+                  className="inline-flex min-h-[44px] items-center text-gray-300 hover:text-white transition-colors"
                 >
-                  Dashboard
+                  {t('dashboard')}
                 </Link>
                 <Link
                   href="/sys-control/users"
-                  className="text-gray-300 hover:text-white transition-colors"
+                  className="inline-flex min-h-[44px] items-center text-gray-300 hover:text-white transition-colors"
                 >
-                  Users
+                  {t('users')}
                 </Link>
                 <Link
                   href="/sys-control/payments"
-                  className="text-gray-300 hover:text-white transition-colors"
+                  className="inline-flex min-h-[44px] items-center text-gray-300 hover:text-white transition-colors"
                 >
-                  Payments
+                  {t('payments')}
                 </Link>
                 <Link
                   href="/sys-control/subscriptions"
-                  className="text-gray-300 hover:text-white transition-colors"
+                  className="inline-flex min-h-[44px] items-center text-gray-300 hover:text-white transition-colors"
                 >
-                  Subscriptions
+                  {t('subscriptions')}
                 </Link>
                 <Link
                   href="/sys-control/audit-logs"
-                  className="text-gray-300 hover:text-white transition-colors"
+                  className="inline-flex min-h-[44px] items-center text-gray-300 hover:text-white transition-colors"
                 >
-                  Audit Logs
+                  {t('auditLogs')}
                 </Link>
                 <Link
                   href="/sys-control/error-logs"
-                  className="text-gray-300 hover:text-white transition-colors"
+                  className="inline-flex min-h-[44px] items-center text-gray-300 hover:text-white transition-colors"
                 >
-                  Error Logs
+                  {t('errorLogs')}
                 </Link>
                 <Link
                   href="/sys-control/messages"
-                  className="text-gray-300 hover:text-white transition-colors"
+                  className="inline-flex min-h-[44px] items-center text-gray-300 hover:text-white transition-colors"
                 >
-                  Messages
+                  {t('messages')}
                 </Link>
                 <Link
                   href="/sys-control/notifications"
-                  className="text-gray-300 hover:text-white transition-colors"
+                  className="inline-flex min-h-[44px] items-center text-gray-300 hover:text-white transition-colors"
                 >
-                  Notifications
+                  {t('notifications')}
                 </Link>
                 <Link
                   href="/sys-control/settings"
-                  className="text-gray-300 hover:text-white transition-colors"
+                  className="inline-flex min-h-[44px] items-center text-gray-300 hover:text-white transition-colors"
                 >
-                  Settings
+                  {t('settings')}
                 </Link>
                 <Link
                   href="/sys-control/send-email"
-                  className="text-gray-300 hover:text-white transition-colors"
+                  className="inline-flex min-h-[44px] items-center text-gray-300 hover:text-white transition-colors"
                 >
-                  Send Email
+                  {t('sendEmail')}
                 </Link>
               </nav>
             </div>
-            <div className="flex items-center gap-4">
+            <div className="flex min-w-0 flex-wrap items-center gap-4">
+              <LanguageSwitch />
               <AdminSessionTimer tone="inverse" />
-              <span className="text-sm text-gray-400">{admin?.email}</span>
+              <span className="break-all text-sm text-gray-400">{admin?.email}</span>
               <form action="/api/sys-control/auth/logout" method="POST" className="inline">
-                <button
+                <Button
                   type="submit"
-                  className="text-sm text-gray-400 hover:text-white"
+                  className="min-h-[44px] text-sm text-gray-400 hover:text-white"
                 >
-                  Logout
-                </button>
+                  {t('logout')}
+                </Button>
               </form>
             </div>
           </div>

@@ -17,7 +17,7 @@ export async function PUT(
   try {
     const session = await validateAdminSession()
     if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return NextResponse.json({ error: 'Unauthorized', code: 'UNAUTHORIZED' }, { status: 401 })
     }
 
     // Rate limiting
@@ -95,7 +95,7 @@ export async function PUT(
     })
 
     if (!outcome) {
-      return NextResponse.json({ error: 'User not found' }, { status: 404 })
+      return NextResponse.json({ error: 'User not found', code: 'USER_NOT_FOUND' }, { status: 404 })
     }
 
     // The live connections of the linked people end after the commit.
@@ -107,6 +107,6 @@ export async function PUT(
     return NextResponse.json({ success: true })
   } catch (error) {
     logError('api/sys-control/users/[id]', error)
-    return NextResponse.json({ error: 'Failed to update user' }, { status: 500 })
+    return NextResponse.json({ error: 'Failed to update user', code: 'USER_UPDATE_FAILED' }, { status: 500 })
   }
 }

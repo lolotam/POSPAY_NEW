@@ -287,7 +287,7 @@ describe('POST /api/sys-control/send-email rate limit and audit (PGlite)', () =>
     const res = await sendEmailPost(makeRequest(validBody()))
 
     expect(res.status).toBe(500)
-    expect(await res.json()).toEqual({ error: 'Failed to send email' })
+    expect(await res.json()).toEqual({ error: 'Failed to send email', code: 'EMAIL_SEND_FAILED' })
     expect(mockSendSystemEmail).toHaveBeenCalledTimes(1)
     expect(await readSystemEmailAuditRows()).toHaveLength(0)
 

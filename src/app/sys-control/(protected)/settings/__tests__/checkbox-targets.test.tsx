@@ -2,7 +2,8 @@
  * The settings checkboxes are 14px boxes. The label around them carries the
  * 44px target, so the test presses the label and expects the value to change.
  */
-import { render, screen, waitFor } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
+import { renderWithIntl as render } from '@/test-utils/intl'
 import userEvent from '@testing-library/user-event'
 import SettingsClient from '../SettingsClient'
 
@@ -84,7 +85,7 @@ describe('sys-control settings checkbox targets', () => {
     const label = checkbox.closest('label')
 
     expect(label).not.toBeNull()
-    expect(label).toHaveClass('min-h-[44px]', 'xl:min-h-0')
+    expect(label).toHaveClass('min-h-[44px]')
     expect(checkbox).not.toBeChecked()
 
     // The press lands on the label, which is the 44px target.
@@ -107,7 +108,7 @@ describe('sys-control settings checkbox targets', () => {
     const label = checkbox.closest('label')
 
     expect(label).not.toBeNull()
-    expect(label).toHaveClass('min-h-[44px]', 'xl:min-h-0')
+    expect(label).toHaveClass('min-h-[44px]')
     expect(checkbox).not.toBeChecked()
 
     await user.click(label as HTMLLabelElement)
@@ -128,8 +129,8 @@ describe('sys-control settings checkbox targets', () => {
     const landing = await screen.findByRole('checkbox', { name: /Show on landing page/i })
     const pricing = screen.getByRole('checkbox', { name: /Show on pricing page/i })
 
-    expect(landing.closest('label')).toHaveClass('min-h-[44px]', 'xl:min-h-0')
-    expect(pricing.closest('label')).toHaveClass('min-h-[44px]', 'xl:min-h-0')
+    expect(landing.closest('label')).toHaveClass('min-h-[44px]')
+    expect(pricing.closest('label')).toHaveClass('min-h-[44px]')
     expect(landing).not.toBeChecked()
     expect(pricing).not.toBeChecked()
 

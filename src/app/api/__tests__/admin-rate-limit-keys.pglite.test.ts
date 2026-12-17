@@ -328,7 +328,7 @@ describe('admin rate limit keys per account and per IP (PGlite)', () => {
     const res = await login(email, IP_X, password)
 
     expect(res.status).toBe(401)
-    expect(await res.json()).toEqual({ error: UNIFORM_LOGIN_ERROR })
+    expect(await res.json()).toEqual({ error: UNIFORM_LOGIN_ERROR, code: 'INVALID_ADMIN_CREDENTIALS' })
     expect(warnSpy).toHaveBeenCalledWith(
       '[sys-control login] refused',
       expect.objectContaining({ reason })

@@ -31,7 +31,7 @@ export async function GET(_request: NextRequest) {
   try {
     const session = await validateAdminSession()
     if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return NextResponse.json({ error: 'Unauthorized', code: 'UNAUTHORIZED' }, { status: 401 })
     }
 
     const rateLimited = await withRateLimit(
@@ -88,7 +88,7 @@ export async function PUT(request: NextRequest) {
   try {
     const session = await validateAdminSession()
     if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return NextResponse.json({ error: 'Unauthorized', code: 'UNAUTHORIZED' }, { status: 401 })
     }
 
     const rateLimited = await withRateLimit(
@@ -143,7 +143,7 @@ export async function PUT(request: NextRequest) {
   } catch (error) {
     logError('api/sys-control/payment-connectors', error)
     return NextResponse.json(
-      { error: 'Failed to update payment connector visibility' },
+      { error: 'Failed to update payment connector visibility', code: 'CONNECTOR_VISIBILITY_FAILED' },
       { status: 500 },
     )
   }

@@ -1,5 +1,8 @@
 'use client'
+import { adminError, adminLabel } from '@/app/sys-control/translations'
+import { useFormatting } from '@/hooks/useFormatting'
 
+import { useTranslations } from 'next-intl'
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { HardDrive, Loader2 } from 'lucide-react'
@@ -25,11 +28,6 @@ export interface CompanyListItem {
 }
 
 const BYTES_PER_GB = 1024 ** 3
-const DATE_FORMAT: Intl.DateTimeFormatOptions = { day: '2-digit', month: 'short', year: 'numeric' }
-
-function formatDate(dateIso: string): string {
-  return new Date(dateIso).toLocaleDateString('en-GB', DATE_FORMAT)
-}
 
 function bytesToGbString(bytes: number): string {
   const gb = bytes / BYTES_PER_GB
@@ -71,6 +69,8 @@ function DateCell({
   deadline: boolean
   now: number
 }) {
+  const t = useTranslations('sysControl')
+  const formatting = useFormatting()
   if (!dateIso) {
     return <span className="text-pp-xs text-pp-fg-muted md:text-pp-sm">{emptyLabel}</span>
   }
@@ -83,8 +83,8 @@ function DateCell({
       dateTime={dateIso}
       className={cn('text-pp-xs whitespace-nowrap md:text-pp-sm', overdue ? 'text-pp-danger' : 'text-pp-fg')}
     >
-      {formatDate(dateIso)}
-      {overdue && <span className="sr-only"> (overdue)</span>}
+      {formatting.formatCivilDate(dateIso, { style: 'long' })}
+      {overdue && <span className="sr-only"> {t('overdue')}</span>}
     </time>
   )
 }
@@ -98,6 +98,8 @@ export default function CompaniesClient({
   defaultFileCapBytes: number | null
   renderedAtMs: number
 }) {
+  const t = useTranslations('sysControl')
+  const formatting = useFormatting()
   const router = useRouter()
   const [companies, setCompanies] = useState<CompanyListItem[]>(initialCompanies)
   const [editingCompany, setEditingCompany] = useState<CompanyListItem | null>(null)
@@ -133,7 +135,7 @@ export default function CompaniesClient({
     if (trimmed !== '') {
       const parsed = Number(trimmed)
       if (!Number.isFinite(parsed) || parsed < 0) {
-        setError('Enter a non-negative number in GB, or leave blank for plan default')
+        setError(t('enterANonNegativeNumberInGbOrLeave'))
         return
       }
       fileStorageCapGb = parsed
@@ -149,7 +151,7 @@ export default function CompaniesClient({
 
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
-        setError(data.error || 'Failed to update file storage cap')
+        setError(adminError(t, data, 'failedToUpdateFileStorageCap'))
         return
       }
 
@@ -165,7 +167,7 @@ export default function CompaniesClient({
       setCapGbInput('')
       router.refresh()
     } catch {
-      setError('Failed to update file storage cap')
+      setError(t('failedToUpdateFileStorageCap'))
     } finally {
       setSaving(false)
     }
@@ -174,49 +176,49 @@ export default function CompaniesClient({
   return (
     <div className="flex flex-col gap-[20px]">
       <div>
-        <h1 className="text-pp-2xl font-semibold text-pp-fg">Companies</h1>
+        <h1 className="text-pp-2xl font-semibold text-pp-fg">{t('companies')}</h1>
         <p className="mt-[4px] text-pp-sm text-pp-fg-muted">
-          Every company on the platform with its subscription and file storage cap.
+          {t('everyCompanyOnThePlatformWithItsSubscriptionAnd')}
         </p>
       </div>
 
       <p className="text-pp-sm text-pp-fg-muted">
-        {companies.length} {companies.length === 1 ? 'company' : 'companies'}
+        {t('companyCount', { count: companies.length, number: formatting.formatCount(companies.length) })}
       </p>
 
       <Card className="overflow-hidden p-0">
         {companies.length === 0 ? (
           <p className="px-[16px] py-[24px] text-center text-pp-sm text-pp-fg-muted">
-            No companies yet.
+            {t('noCompaniesYet')}
           </p>
         ) : (
-          <div role="region" aria-label="Companies" tabIndex={0} className="relative overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-pp-accent">
+          <div role="region" aria-label={t('companies')} tabIndex={0} className="relative overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-pp-accent">
             <table className="w-full">
               <thead>
                 <tr>
                   <th scope="col" className="bg-pp-surface-2 px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
-                    Company
+                    {t('company')}
                   </th>
                   <th scope="col" className="bg-pp-surface-2 px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
-                    Company status
+                    {t('companyStatus')}
                   </th>
                   <th scope="col" className="bg-pp-surface-2 px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
-                    Subscription status
+                    {t('subscriptionStatus')}
                   </th>
                   <th scope="col" className="bg-pp-surface-2 px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
-                    Trial ends
+                    {t('trialEnds')}
                   </th>
                   <th scope="col" className="bg-pp-surface-2 px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
-                    Current period ends
+                    {t('currentPeriodEnds')}
                   </th>
                   <th scope="col" className="bg-pp-surface-2 px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
-                    Plan expires (company)
+                    {t('planExpiresCompany')}
                   </th>
                   <th scope="col" className="bg-pp-surface-2 px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
-                    Effective file cap
+                    {t('effectiveFileCap')}
                   </th>
                   <th scope="col" className="bg-pp-surface-2 px-[16px] py-[8px] text-end text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
-                    Actions
+                    {t('actions')}
                   </th>
                 </tr>
               </thead>
@@ -234,49 +236,49 @@ export default function CompaniesClient({
                         </span>
                       </td>
                       <td className="px-[16px] py-[8px]">
-                        <Badge tone={tenantStatusTone(company.tenantStatus)}>{company.tenantStatus}</Badge>
+                        <Badge tone={tenantStatusTone(company.tenantStatus)}>{adminLabel(t, company.tenantStatus)}</Badge>
                       </td>
                       <td className="px-[16px] py-[8px]">
                         {company.subscriptionStatus === null ? (
-                          <Badge tone="neutral">No subscription</Badge>
+                          <Badge tone="neutral">{t('noSubscription')}</Badge>
                         ) : (
                           <Badge tone={subscriptionStatusTone(company.subscriptionStatus)}>
-                            {company.subscriptionStatus}
+                            {adminLabel(t, company.subscriptionStatus)}
                           </Badge>
                         )}
                       </td>
                       <td className="px-[16px] py-[8px]">
-                        <DateCell dateIso={company.trialEndsAt} emptyLabel="No trial date" deadline now={renderedAtMs} />
+                        <DateCell dateIso={company.trialEndsAt} emptyLabel={t('noTrialDate')} deadline now={renderedAtMs} />
                       </td>
                       <td className="px-[16px] py-[8px]">
-                        <DateCell dateIso={company.currentPeriodEnd} emptyLabel="No period end" deadline now={renderedAtMs} />
+                        <DateCell dateIso={company.currentPeriodEnd} emptyLabel={t('noPeriodEnd')} deadline now={renderedAtMs} />
                       </td>
                       <td className="px-[16px] py-[8px]">
-                        <DateCell dateIso={company.planExpiresAt} emptyLabel="Not set" deadline={false} now={renderedAtMs} />
+                        <DateCell dateIso={company.planExpiresAt} emptyLabel={t('notSet')} deadline={false} now={renderedAtMs} />
                       </td>
                       <td className="px-[16px] py-[8px] whitespace-nowrap">
                         {effectiveBytes !== null ? (
                           <div className="flex items-center gap-1.5">
                             <span className="text-pp-xs font-medium tabular-nums text-pp-fg md:text-pp-sm">
-                              {bytesToGbString(effectiveBytes)} GB
+                              {t('storageInGb', { number: formatting.formatQuantity(effectiveBytes / BYTES_PER_GB, { maximumFractionDigits: 6 }) })}
                             </span>
                             <Badge tone={isOverride ? 'info' : 'neutral'}>
-                              {isOverride ? 'Override' : 'Default'}
+                              {isOverride ? t('override') : t('default')}
                             </Badge>
                           </div>
                         ) : (
-                          <span className="text-pp-xs text-pp-fg-muted">Unavailable</span>
+                          <span className="text-pp-xs text-pp-fg-muted">{t('unavailable')}</span>
                         )}
                       </td>
                       <td className="px-[16px] py-[8px] text-end">
                         <Button
                           data-variant="secondary"
                           data-size="sm"
-                          className="min-h-[44px] xl:min-h-0"
+                          className="min-h-[44px]"
                           onClick={() => openFileCapDialog(company)}
                         >
                           <HardDrive className="size-[14px]" aria-hidden="true" />
-                          File cap
+                          {t('fileCap')}
                         </Button>
                       </td>
                     </tr>
@@ -291,7 +293,7 @@ export default function CompaniesClient({
       <Modal
         isOpen={!!editingCompany}
         onClose={closeFileCapDialog}
-        title={editingCompany ? `File Cap — ${editingCompany.name}` : 'File Cap'}
+        title={editingCompany ? t('storageCapFor', { name: editingCompany.name }) : t('fileCapLabel')}
         size="sm"
         footer={(
           <ModalFooter>
@@ -301,7 +303,7 @@ export default function CompaniesClient({
               disabled={saving}
               onClick={closeFileCapDialog}
             >
-              Cancel
+              {t('cancel')}
             </Button>
             <Button
               type="submit"
@@ -310,7 +312,7 @@ export default function CompaniesClient({
               disabled={saving}
             >
               {saving && <Loader2 className="size-[16px] animate-spin" aria-hidden="true" />}
-              Save
+              {t('save')}
             </Button>
           </ModalFooter>
         )}
@@ -324,7 +326,7 @@ export default function CompaniesClient({
             )}
             <div>
               <label htmlFor="company-file-cap-gb" className="mb-1 block text-pp-sm font-medium text-pp-fg-soft">
-                File Storage Cap (GB)
+                {t('fileStorageCapGb')}
               </label>
               <Input
                 id="company-file-cap-gb"
@@ -337,13 +339,13 @@ export default function CompaniesClient({
                 onChange={(e) => setCapGbInput(e.target.value)}
                 placeholder={
                   defaultFileCapBytes !== null
-                    ? `Plan default (${bytesToGbString(defaultFileCapBytes)} GB)`
-                    : 'Plan default'
+                    ? t('planDefaultWithCap', { cap: t('storageInGb', { number: formatting.formatQuantity(defaultFileCapBytes / BYTES_PER_GB, { maximumFractionDigits: 6 }) }) })
+                    : t('planDefault')
                 }
               />
               <p className="mt-1.5 text-pp-xs text-pp-fg-muted">
-                Leave blank to use the plan default
-                {defaultFileCapBytes !== null ? ` (${bytesToGbString(defaultFileCapBytes)} GB)` : ''}.
+                {t('leaveBlankToUseThePlanDefault')}
+                {defaultFileCapBytes !== null ? ' (' + t('storageInGb', { number: formatting.formatQuantity(defaultFileCapBytes / BYTES_PER_GB, { maximumFractionDigits: 6 }) }) + ')' : ''}.
               </p>
             </div>
           </ModalBody>
