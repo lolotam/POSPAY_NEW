@@ -66,7 +66,9 @@ test('keeps the original move key through revalidation and a remount', async () 
   const west = { ...east, id: 'west', name: 'West' }
   const visit = { id: 'visit', branchId: east.id, scheduledDate: east.today, version: 1, status: 'scheduled',
     startsAt: '2030-01-01T09:00:00Z', serviceEndsAt: '2030-01-01T09:30:00Z', blockedUntil: '2030-01-01T09:40:00Z' }
-  const moves = jest.fn().mockResolvedValueOnce(reply({ error: 'Bad gateway' }, 502)).mockResolvedValueOnce(reply({ version: 2 }))
+  let finishMove!: (response: Response) => void
+  const pendingMove = new Promise<Response>(resolve => { finishMove = resolve })
+  const moves = jest.fn().mockReturnValueOnce(pendingMove).mockResolvedValueOnce(reply({ version: 2 }))
   let finishDetail!: (response: Response) => void
   const waiting = new Promise<Response>(resolve => { finishDetail = resolve })
   const detail = { ...visit, lines: [], events: [], actions: ['move'], destinations: [east, west] }
@@ -95,7 +97,11 @@ test('keeps the original move key through revalidation and a remount', async () 
   fireEvent.click(dialog.getByRole('button', { name: serviceAppointments.preview }))
   await dialog.findByText(serviceAppointments.previewAdvisory)
   fireEvent.click(dialog.getByRole('button', { name: serviceAppointments.save }))
-  await dialog.findByRole('button', { name: serviceAppointments.retryWrite })
+  expect(dialog.getByRole('button', { name: serviceAppointments.retryWrite })).toBeDisabled()
+  expect(dialog.queryByText(serviceAppointments.errors.uncertain)).not.toBeInTheDocument()
+  await act(async () => finishMove(reply({ code: 'BOOKING_PAYROLL_CLOSING' }, 503)))
+  expect(dialog.getByRole('alert')).toHaveTextContent(serviceAppointments.errors.BOOKING_PAYROLL_CLOSING)
+  expect(dialog.queryByText(serviceAppointments.errors.uncertain)).not.toBeInTheDocument()
   expect(mockRefresh).not.toHaveBeenCalled()
   const onChange = jest.mocked(useDataChange).mock.lastCall![1]
   act(() => onChange({ type: 'service-appointment' } as Parameters<typeof onChange>[0]))
@@ -108,6 +114,7 @@ test('keeps the original move key through revalidation and a remount', async () 
   fireEvent.click(await screen.findByRole('button', { name: serviceAppointments.details }))
   fireEvent.click(await screen.findByRole('button', { name: serviceAppointments.actions.move }))
   const restored = within(await screen.findByRole('dialog'))
+  expect(restored.getByRole('status')).toHaveTextContent(serviceAppointments.errors.uncertain)
   expect(restored.getByRole('combobox', { name: serviceAppointments.branch })).toHaveTextContent('West')
   expect(restored.getByRole('combobox', { name: serviceAppointments.staff })).toHaveTextContent('West employee')
   expect(restored.getByLabelText(serviceAppointments.time)).toHaveValue('10:00')

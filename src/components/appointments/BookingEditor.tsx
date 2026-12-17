@@ -23,14 +23,15 @@ type EditorBody = { branchId: string; staffUserId: string; scheduledDate: string
 type DraftDisplay = { branch?: AppointmentBranch; staff?: BookingOption; customer?: BookingOption; services: BookingOption[] }
 const dialog = 'fixed inset-x-3 top-[5dvh] z-50 mx-auto grid max-h-[90dvh] w-auto max-w-2xl gap-4 overflow-auto rounded-xl border border-pp-border bg-pp-surface p-4 shadow-xl sm:p-6'
 
-export function BookingDialog({ title, children, triggerVisible = true, onOpenChange }: {
-  title: string; children: (close: () => void) => React.ReactNode; triggerVisible?: boolean; onOpenChange?: (open: boolean) => void
+export function BookingDialog({ title, children, triggerVisible = true, triggerDisabled, onOpenChange }: {
+  title: string; children: (close: () => void) => React.ReactNode; triggerVisible?: boolean; triggerDisabled?: boolean
+  onOpenChange?: (open: boolean) => void
 }) {
   const t = useTranslations('serviceAppointments')
   const [open, setOpen] = useState(false)
   const changeOpen = (next: boolean) => { setOpen(next); onOpenChange?.(next) }
   return <Dialog open={open} onOpenChange={changeOpen}>
-    {(triggerVisible || open) && <DialogTrigger className={button}>{title}</DialogTrigger>}
+    {(triggerVisible || open) && <DialogTrigger className={button} disabled={triggerDisabled}>{title}</DialogTrigger>}
     <DialogBackdrop className="fixed inset-0 z-40 bg-[var(--pp-overlay)]" />
     <DialogContent className={dialog}>
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
@@ -164,7 +165,7 @@ export function BookingEditor({ branches, initialBranch, initialDay, moving, sav
       <p>{t('previewAdvisory')}</p>
     </div>}
     {error && <p role="alert" ref={alert} tabIndex={-1} className="break-words">{error}</p>}
-    {pending && <p role="status">{t('errors.uncertain')}</p>}
+    {pending && !busy && !error && <p role="status">{t('errors.uncertain')}</p>}
     <div className="flex flex-wrap gap-2">
       <Button className={button} disabled={busy || !!pending || !complete} onClick={check}>{t('preview')}</Button>
       {pending && refresh && <Button className={button} onClick={refresh}>{t('reloadAgenda')}</Button>}

@@ -8,7 +8,7 @@ import type { AuthorizeReplay } from '@/lib/idempotency/server'
 import { authorizeBooking, canPerformBooking } from './access'
 import { bookingWorkingDates, checkBookingCalendar, findBookingShift } from './calendar'
 import { bookingClock, lockBookingProfile, prepareBooking } from './create'
-import { bookingFailure, bookingSuccess, writeBookingReceipt } from './http'
+import { bookingFailure, bookingSuccess, setBookingLockTimeout, writeBookingReceipt } from './http'
 import { bookingActions, readBookingBranch, readBookingTarget } from './read'
 import { lockBookingRows } from './transaction'
 import { isValidTimeZone } from '@/lib/branches/timezone'
@@ -31,6 +31,7 @@ export function createBookingChanger(authorize = authorizeBooking, receipt = wri
       return { response: bookingFailure('NOT_FOUND', 404) }
     }
     if (move && !await authorize(tx, session, move.branchId, 'move-destination')) return { response: bookingFailure('NOT_FOUND', 404) }
+    await setBookingLockTimeout(tx)
     const locked = await lockBookingRows(tx, tenantId, {
       actorId: initial.actor.id, requestedStaffId: move?.staffUserId,
       appointment: visible, branchIds: move ? [move.branchId] : [],
