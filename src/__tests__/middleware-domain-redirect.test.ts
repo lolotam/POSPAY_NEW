@@ -100,6 +100,51 @@ describe('sensitive login parameters', () => {
   })
 })
 
+describe('reset page privacy headers', () => {
+  it.each([
+    ['https://app.pospay.test/reset-password?token=x', 'x-middleware-next', '1'],
+    ['https://app.pospay.test/forgot-password', 'x-middleware-next', '1'],
+    ['https://app.pospay.test/forgot-password/', 'x-middleware-next', '1'],
+    [
+      'https://acme.pospay.test/forgot-password?token=x',
+      'x-middleware-rewrite',
+      'https://acme.pospay.test/c/acme/forgot-password?token=x',
+    ],
+    ['http://localhost:3000/c/acme/forgot-password?token=x', 'x-middleware-next', '1'],
+  ])('sets privacy headers when serving %s', async (url, routingHeader, routingValue) => {
+    const middleware = await loadMiddleware()
+    if (routingHeader === 'x-middleware-rewrite') {
+      const { edgeDb } = await import('@/lib/edge-db')
+      jest.mocked(edgeDb.getTenantBySlug).mockResolvedValueOnce({ id: 't1', slug: 'acme' })
+    }
+
+    const response = await middleware(new NextRequest(url))
+
+    expect(response.headers.get(routingHeader)).toBe(routingValue)
+    expect(response.headers.get('referrer-policy')).toBe('no-referrer')
+    expect(response.headers.get('x-middleware-request-x-pospay-no-analytics')).toBe('1')
+    expect(response.headers.get('x-middleware-override-headers')?.split(',')).toContain('x-pospay-no-analytics')
+  })
+
+  it.each([
+    ['https://app.pospay.test/login', 'x-middleware-next', '1'],
+    ['https://acme.pospay.test/dashboard', 'x-middleware-rewrite', 'https://acme.pospay.test/c/acme/dashboard'],
+  ])('omits reset privacy headers when serving %s', async (url, routingHeader, routingValue) => {
+    const middleware = await loadMiddleware()
+    if (routingHeader === 'x-middleware-rewrite') {
+      const { edgeDb } = await import('@/lib/edge-db')
+      jest.mocked(edgeDb.getTenantBySlug).mockResolvedValueOnce({ id: 't1', slug: 'acme' })
+    }
+
+    const response = await middleware(new NextRequest(url, { headers: { 'x-pospay-no-analytics': '1' } }))
+
+    expect(response.headers.get(routingHeader)).toBe(routingValue)
+    expect(response.headers.get('referrer-policy')).toBeNull()
+    expect(response.headers.get('x-middleware-request-x-pospay-no-analytics')).toBeNull()
+    expect(response.headers.get('x-middleware-override-headers')?.split(',')).not.toContain('x-pospay-no-analytics')
+  })
+})
+
 describe('password reset parameters', () => {
   it('forwards the staff reset token to the tenant subdomain and drops unlisted parameters', async () => {
     const middleware = await loadMiddleware()
@@ -147,6 +192,24 @@ describe('password reset parameters', () => {
       'https://acme.pospay.test/c/acme/forgot-password?token=JWT',
     )
     expect(response.headers.get('x-pathname')).toBe('/c/acme/forgot-password')
+  })
+
+  it('strips sensitive parameters before rewriting a tenant staff reset link', async () => {
+    const middleware = await loadMiddleware()
+    const resetUrl = 'https://acme.pospay.test/forgot-password?token=JWT'
+    const redirect = await middleware(new NextRequest(resetUrl + '&password=x&ToKeN=y'))
+
+    expect(redirect.status).toBe(302)
+    expect(redirect.headers.get('location')).toBe(resetUrl)
+
+    const { edgeDb } = await import('@/lib/edge-db')
+    jest.mocked(edgeDb.getTenantBySlug).mockResolvedValueOnce({ id: 't1', slug: 'acme' })
+
+    const response = await middleware(new NextRequest(resetUrl))
+
+    expect(response.headers.get('x-middleware-rewrite')).toBe(
+      'https://acme.pospay.test/c/acme/forgot-password?token=JWT',
+    )
   })
 
   it.each([

@@ -4,6 +4,7 @@ import type { NextRequest } from 'next/server'
 import { edgeDb } from '@/lib/edge-db'
 import { getClientIp } from '@/lib/http/client-ip'
 import { candidateHost as resolveHost, tenantSubdomain } from '@/lib/http/tenant-host'
+import { isResetTokenPath, NO_ANALYTICS_REQUEST_HEADER } from '@/lib/navigation/reset-token-paths'
 import {
   DEFAULT_BASE_DOMAIN,
   THEME_REQUEST_HEADER,
@@ -128,18 +129,22 @@ function effectiveHost(request: NextRequest): string {
 }
 
 /**
- * Forwards the product-scope decision for the path the browser asked for to
- * the server components as a request header, so the root layout can render `data-theme` on the server.
+ * Forwards the product scope and reset-page analytics decision for the path
+ * the browser asked for to the root layout as request headers.
  *
  * The override headers are built with the public `NextResponse.next({ request })`
  * API and copied onto the real response, so every branch of the router gets
- * the header without being touched. Redirects carry no page, so they are left
- * alone.
+ * the headers without being touched. Redirects only need the referrer policy.
  */
 function forwardPathname(request: NextRequest, response: NextResponse): NextResponse {
-  if (response.headers.has('location')) return response
-  const forwarded = new Headers(request.headers)
   const path = request.nextUrl.pathname
+  const isReset = isResetTokenPath(path)
+  if (isReset) response.headers.set('Referrer-Policy', 'no-referrer')
+  if (response.headers.has('location')) return response
+
+  const forwarded = new Headers(request.headers)
+  forwarded.delete(NO_ANALYTICS_REQUEST_HEADER)
+  if (isReset) forwarded.set(NO_ANALYTICS_REQUEST_HEADER, '1')
   // A tenant rewrite can share a public URL with a landing page.
   forwarded.delete(LANDING_LOCALE_HEADER)
   if (!response.headers.has('x-middleware-rewrite') && isLandingPath(path)) {

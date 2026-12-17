@@ -8,7 +8,7 @@
  * the bucket are reserved business codes.
  */
 
-import { RESERVED_SLUGS } from '@/lib/utils/reserved-slugs'
+import { isReservedSlug, RESERVED_SLUGS } from '@/lib/utils/reserved-slugs'
 
 /** The top-level folders of the bucket (see STORAGE_TOP_LEVEL_FOLDERS). */
 const BUCKET_FOLDERS = [
@@ -22,6 +22,12 @@ const BUCKET_FOLDERS = [
 ]
 
 describe('the reserved business codes', () => {
+  it.each([
+    'plan', 'ntfy', 'supabase', 'app2', 'staging', 'app', 'www', 'api', 'admin', 'mail', 'traefik', 'dokploy',
+  ])('reserves the infrastructure host %s', slug => {
+    expect(isReservedSlug(slug)).toBe(true)
+  })
+
   it('reserves every top-level folder of the bucket', () => {
     for (const folder of BUCKET_FOLDERS) {
       expect(RESERVED_SLUGS.has(folder)).toBe(true)

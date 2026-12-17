@@ -6,6 +6,7 @@ import { ThemeProvider } from "@/components/providers/ThemeProvider"
 import { ErrorCaptureProvider } from "@/components/providers/ErrorCaptureProvider"
 import { ProductThemeScope } from "@/components/providers/ProductThemeScope"
 import { AnalyticsConsent } from "@/components/consent/AnalyticsConsent"
+import { NO_ANALYTICS_REQUEST_HEADER } from "@/lib/navigation/reset-token-paths"
 import {
   POSPAY_PHASE2_ENABLED,
   RESERVED_SUBDOMAINS,
@@ -103,6 +104,7 @@ export default async function RootLayout({
   // `html[data-theme="pospay"]`. The boot script and ProductThemeScope stay
   // as reconcilers.
   const requestHeaders = await headers()
+  const analyticsAllowed = requestHeaders.get(NO_ANALYTICS_REQUEST_HEADER) !== '1'
   const landingLocale = requestHeaders.get(LANDING_LOCALE_HEADER)
   const locale = landingLocale === 'en' || landingLocale === 'ar' ? landingLocale : await readRequestLocale()
   const dataTheme = requestHeaders.get(THEME_REQUEST_HEADER) === 'pospay' ? 'pospay' : undefined
@@ -118,7 +120,7 @@ export default async function RootLayout({
             <ProductThemeScope />
             {children}
           </ErrorCaptureProvider>
-          {process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID && (
+          {analyticsAllowed && process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID && (
             <AnalyticsConsent measurementId={process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID} />
           )}
         </ThemeProvider>

@@ -6,6 +6,7 @@ import Link from 'next/link'
 import { dirOf, localeFromPathname, localizedHref } from '@/components/landing/i18n/locale'
 import type { LandingLocale } from '@/components/landing/i18n/types'
 import { Button } from '@/components/ui/button'
+import { isResetTokenPath } from '@/lib/navigation/reset-token-paths'
 import { readConsent, writeConsent, type AnalyticsConsentValue } from './consent-storage'
 
 const GA_ID_PATTERN = /^G-[A-Z0-9]+$/
@@ -78,15 +79,16 @@ export function AnalyticsConsent({ measurementId }: AnalyticsConsentProps) {
   // Deferred behind `mounted` so SSR and initial hydration both render nothing.
   const [consent, setConsent] = useState<AnalyticsConsentValue | null>(() => readConsent())
   const pathname = usePathname()
+  const isReset = isResetTokenPath(pathname)
 
   useEffect(() => {
-    if (!mounted) return
+    if (!mounted || isReset) return
     if (consent === 'granted') {
       loadGoogleAnalytics(measurementId)
     }
-  }, [mounted, consent, measurementId])
+  }, [mounted, consent, measurementId, isReset])
 
-  if (!mounted || consent !== null) {
+  if (!mounted || isReset || consent !== null) {
     return null
   }
 

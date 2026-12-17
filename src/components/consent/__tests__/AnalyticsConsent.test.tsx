@@ -56,6 +56,20 @@ function expectConfigCallAsArguments() {
 }
 
 describe('AnalyticsConsent', () => {
+  it('skips gtag on the tenant reset page and loads it on pricing with granted consent', () => {
+    window.localStorage.setItem(CONSENT_STORAGE_KEY, 'granted')
+    mockedUsePathname.mockReturnValue('/c/acme/forgot-password')
+    const { rerender } = render(<AnalyticsConsent measurementId="G-TEST1234" />)
+
+    expect(screen.queryByRole('region')).not.toBeInTheDocument()
+    expect(document.getElementById('pospay-ga-gtag')).toBeNull()
+
+    mockedUsePathname.mockReturnValue('/pricing')
+    rerender(<AnalyticsConsent measurementId="G-TEST1234" />)
+
+    expect(document.getElementById('pospay-ga-gtag')).toBeInTheDocument()
+  })
+
   it('shows the consent banner and does not inject gtag when no consent is stored', () => {
     render(<AnalyticsConsent measurementId="G-TEST1234" />)
 
