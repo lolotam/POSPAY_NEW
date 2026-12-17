@@ -13,6 +13,7 @@ interface SaleAuditData {
   subtotal: number
   discountAmount: number
   taxAmount: number
+  deliveryFee?: string | number
   totalAmount: number
   splitSettlement?: { tip: string; loyaltyReduction: string }
   items: Array<{
@@ -111,13 +112,14 @@ function verifySaleCalculation(sale: SaleAuditData, currency: string): AuditResu
     })
   }
 
-  // Check grand total: subtotal - discount + tax
-  const beforeSettlement =
+  // Check grand total: subtotal - discount + tax + delivery fee
+  const beforeDelivery =
     addMoney(
       subMoney(toAmountText(sale.subtotal), toAmountText(sale.discountAmount), currency),
       toAmountText(sale.taxAmount),
       currency,
     )
+  const beforeSettlement = addMoney(beforeDelivery, sale.deliveryFee ?? 0, currency)
   const settlement = sale.splitSettlement
   const expectedTotalText = settlement
     ? subMoney(addMoney(beforeSettlement, settlement.tip, currency), settlement.loyaltyReduction, currency)

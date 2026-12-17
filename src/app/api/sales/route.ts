@@ -4708,6 +4708,7 @@ export async function POST(request: NextRequest) {
                 subtotal: finalSubtotal,
                 discountAmount: finalDiscount,
                 taxAmount: part && restaurant ? moneyNumber(restaurant.tax.exclusiveTax, currency) : finalTax,
+                deliveryFee: restaurant?.deliveryFee,
                 ...(part && {splitSettlement:{tip:saleTipText,loyaltyReduction:salonLoyaltyRedeemed}}),
                 totalAmount: finalTotal,
                 items: expandedCartItems.map(i => ({
