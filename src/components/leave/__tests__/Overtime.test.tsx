@@ -56,3 +56,35 @@ test('a partial date leaves the overtime queue visible until a complete range is
   await screen.findByText(/Kim/)
   expect(fetch).toHaveBeenCalledTimes(2)
 })
+
+test('changing status with a partial date discards the previous overtime queue', async () => {
+  setup()
+  const result = await screen.findByText(/Kim/)
+  const [month] = within(screen.getByRole('group', { name: 'Start date' })).getAllByRole('spinbutton')
+  fireEvent.keyDown(month, { key: 'Delete' })
+  expect(result).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Approved' }))
+  expect(result).not.toBeInTheDocument()
+  expect(fetch).toHaveBeenCalledTimes(1)
+})
+
+test('an overtime decision refreshes the last applied range while a date is partial', async () => {
+  const requests = jest.fn()
+    .mockResolvedValueOnce(reply({ rows: [row], total: 1 }))
+    .mockResolvedValueOnce(reply({ state: 'approved' }))
+    .mockResolvedValueOnce(reply({ rows: [{ ...row, state: 'approved', canDecide: false }], total: 1 }))
+  global.fetch = requests
+  mount(<Overtime />)
+  const approve = await screen.findByRole('button', { name: 'Approve' })
+  const [month] = within(screen.getByRole('group', { name: 'Start date' })).getAllByRole('spinbutton')
+  fireEvent.keyDown(month, { key: 'Delete' })
+  expect(requests).toHaveBeenCalledTimes(1)
+  fireEvent.click(approve)
+  await waitFor(() => {
+    expect(screen.getByText(/Kim/)).toBeVisible()
+    expect(approve).not.toBeInTheDocument()
+  })
+  expect(requests).toHaveBeenCalledTimes(3)
+  expect(requests.mock.calls[2][0]).toBe(requests.mock.calls[0][0])
+  expect(month).toHaveValue('')
+})

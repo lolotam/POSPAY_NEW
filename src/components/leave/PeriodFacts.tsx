@@ -74,7 +74,8 @@ export function PeriodFacts({ employees, branches }: Options) {
   }, [filters, cursor, validRange])
   function change(values: Partial<typeof filters>, next = '') {
     const updated = { ...filters, ...values }
-    if (updated.from && updated.to && updated.from <= updated.to) setReport(undefined)
+    const scopeChanged = updated.userId !== filters.userId || updated.branchId !== filters.branchId
+    if (scopeChanged || (updated.from && updated.to && updated.from <= updated.to)) setReport(undefined)
     setError(undefined)
     setCursor(next)
     setFilters(updated)

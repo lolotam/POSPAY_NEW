@@ -99,7 +99,8 @@ export function AttendanceResults({ manager }: { manager: boolean }) {
   const validRange = Boolean(filters.from && filters.to && filters.from <= filters.to)
   function change(next: Partial<Filters>) {
     const updated = { ...filters, cursor: undefined, ...next }
-    if (updated.from && updated.to && updated.from <= updated.to) setReport(undefined)
+    const scopeChanged = updated.userId !== filters.userId || updated.branchId !== filters.branchId
+    if (scopeChanged || (updated.from && updated.to && updated.from <= updated.to)) setReport(undefined)
     setError(undefined)
     setFilters(updated)
   }

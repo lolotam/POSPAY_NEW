@@ -15,6 +15,21 @@ test('clearing a date during the first request hides the period loading indicato
   expect(screen.queryByText('Loading period…')).not.toBeInTheDocument()
 })
 
+test.each(['employee', 'branch'])('changing the %s with a partial date discards the previous report', async scope => {
+  global.fetch = jest.fn().mockResolvedValue(reply({
+    asOf: '2026-12-31T23:30:00Z', aggregateZone: 'Asia/Riyadh', rows: [], unresolved: [],
+    totals: { units: 0, possibleAbsences: 0, approvedMinutes: 0, workedMinutes: 0, scheduledMinutes: 0 },
+  }))
+  mount(<PeriodFacts employees={[{ id: 'a', fullName: 'Noor' }, { id: 'b', fullName: 'Kim' }]} branches={[branch]} />)
+  const report = await screen.findByText(/Asia\/Riyadh/)
+  const [month] = within(screen.getByRole('group', { name: 'Start date' })).getAllByRole('spinbutton')
+  fireEvent.keyDown(month, { key: 'Delete' })
+  expect(report).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: scope === 'employee' ? 'Kim' : /Shop/ }))
+  expect(report).not.toBeInTheDocument()
+  expect(fetch).toHaveBeenCalledTimes(1)
+})
+
 test.each(['ar', 'en'] as const)('local dates, tenant zone, unavailable vs zero, stale page cleared %s', async locale => {
   const report = {
     asOf: '2026-12-31T23:30:00Z', aggregateZone: 'Asia/Kuwait', nextCursor: 'signed',

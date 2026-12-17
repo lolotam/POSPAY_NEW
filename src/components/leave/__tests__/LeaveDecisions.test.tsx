@@ -81,6 +81,38 @@ test('Details loads with a fresh signal and clears busy during a partial date ed
   expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled()
 })
 
+test('a leave decision refreshes the last applied range while a date is partial', async () => {
+  const queue = { branches: [branch], requests: [item], total: 1 }
+  let finishRefresh!: (response: Response) => void
+  const refresh = new Promise<Response>(resolve => { finishRefresh = resolve })
+  const requests = jest.fn().mockResolvedValueOnce(reply(queue))
+    .mockResolvedValueOnce(reply(queue))
+    .mockResolvedValueOnce(reply({ state: 'approved' }))
+    .mockReturnValueOnce(refresh)
+  global.fetch = requests
+  mount(<LeaveDecisions />)
+  await screen.findByRole('button', { name: 'Approve' })
+  const [month] = within(screen.getByRole('group', { name: 'Start date' })).getAllByRole('spinbutton')
+  fireEvent.paste(month, { clipboardData: { getData: () => '01/01/2026' } })
+  expect(requests.mock.calls[1][0]).toContain('from=2026-01-01')
+  const approve = await screen.findByRole('button', { name: 'Approve' })
+  await act(async () => { fireEvent.keyDown(month, { key: 'Delete' }) })
+  expect(requests).toHaveBeenCalledTimes(2)
+  await act(async () => { fireEvent.click(approve) })
+  expect(requests).toHaveBeenCalledTimes(4)
+  expect(approve).not.toBeInTheDocument()
+  await act(async () => { fireEvent.focus(window) })
+  expect(requests.mock.calls[3][1].signal.aborted).toBe(false)
+  await act(async () => {
+    finishRefresh(reply({ branches: [branch], requests: [], total: 0 }))
+    await refresh
+  })
+  await screen.findByText('No requests')
+  expect(requests).toHaveBeenCalledTimes(4)
+  expect(requests.mock.calls[3][0]).toBe(requests.mock.calls[1][0])
+  expect(month).toHaveValue('')
+})
+
 test('transferred queue shows one item, requires rejection reason, clears on lost scope', async () => {
   global.fetch = jest.fn().mockResolvedValueOnce(reply({ branches: [branch], requests: [item], total: 1 })).mockResolvedValue(reply({}, 403))
   mount(<LeaveDecisions />)

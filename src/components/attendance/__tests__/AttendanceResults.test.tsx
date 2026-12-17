@@ -30,6 +30,18 @@ test('clearing a date during the first load hides the loading status', () => {
   expect(screen.queryByRole('status')).not.toBeInTheDocument()
 })
 
+test('changing employee with a partial date discards the previous attendance results', async () => {
+  global.fetch = jest.fn().mockResolvedValue(reply(data))
+  mount(<AttendanceResults manager />)
+  const result = await screen.findByText('Night')
+  const [month] = within(screen.getByRole('group', { name: 'From' })).getAllByRole('spinbutton')
+  fireEvent.keyDown(month, { key: 'Delete' })
+  expect(result).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Noor' }))
+  expect(result).not.toBeInTheDocument()
+  expect(fetch).toHaveBeenCalledTimes(1)
+})
+
 test('incomplete and reversed ranges keep the report until both dates are valid', async () => {
   global.fetch = jest.fn().mockResolvedValue(reply(data))
   mount(<AttendanceResults manager={false} />)

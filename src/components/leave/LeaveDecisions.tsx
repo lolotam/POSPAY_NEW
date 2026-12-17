@@ -31,18 +31,21 @@ export function LeaveDecisions() {
   const [loadingDetail, setLoadingDetail] = useState(false)
   const active = useRef<AbortController | null>(null)
   const activeDetail = useRef<AbortController | null>(null)
+  const appliedRange = useRef<{ from: string; to: string } | null>(null)
   const cancelDetail = useCallback(() => {
     activeDetail.current?.abort()
     activeDetail.current = null
     setLoadingDetail(false)
   }, [])
-  const load = useCallback(async (cursor = '', explicit = false) => {
-    active.current?.abort()
-    if (filters.from === null || filters.to === null || (filters.from && filters.to && filters.from > filters.to)) {
-      setLoadingQueue(false)
-      if (explicit) setError('invalid')
+  const load = useCallback(async (cursor = '', mode: 'auto' | 'manual' | 'afterWrite' = 'auto') => {
+    const range = mode === 'afterWrite' ? appliedRange.current : filters
+    if (!range || range.from === null || range.to === null || (range.from && range.to && range.from > range.to)) {
+      if (active.current?.signal.aborted !== false) setLoadingQueue(false)
+      if (mode === 'afterWrite') setData(undefined)
+      if (mode === 'manual') setError('invalid')
       return
     }
+    active.current?.abort()
     cancelDetail()
     const controller = new AbortController()
     active.current = controller
@@ -51,14 +54,19 @@ export function LeaveDecisions() {
     setReasons({})
     setError(undefined)
     setLoadingQueue(true)
-    const params = new URLSearchParams({ from: filters.from || '0001-01-01', to: filters.to || '9999-12-31' })
+    if (mode === 'afterWrite') setData(undefined)
+    const { from, to } = range
+    const params = new URLSearchParams({ from: from || '0001-01-01', to: to || '9999-12-31' })
     if (filters.state !== 'all') params.set('state', filters.state)
     if (filters.branchId) params.set('branchId', filters.branchId)
     if (filters.userId) params.set('userId', filters.userId)
     if (cursor) params.set('cursor', cursor)
     try {
       const result = await read<Queue>(url + '?' + params, signal)
-      if (!signal.aborted) setData(result)
+      if (!signal.aborted) {
+        appliedRange.current = { from, to }
+        setData(result)
+      }
     } catch (e) {
       if (!signal.aborted) { setData(undefined); setError(errorKey(e)) }
     } finally { if (!signal.aborted) setLoadingQueue(false) }
@@ -74,12 +82,19 @@ export function LeaveDecisions() {
       window.removeEventListener('focus', refresh)
     }
   }, [cancelDetail, load])
-  const action = useLeaveWrite(() => load())
+  const action = useLeaveWrite(() => load('', 'afterWrite'))
   const busy = loadingQueue || loadingDetail
   const disabled = action.disabled || busy
   function changeDate(key: 'from' | 'to', value: string | null) {
     setError(undefined)
     setFilters(current => current[key] === value ? current : { ...current, [key]: value })
+  }
+  function changeScope(key: 'branchId' | 'userId' | 'state', value: string) {
+    if (filters[key] === value) return
+    setData(undefined)
+    setDetail(undefined)
+    setError(undefined)
+    setFilters(current => ({ ...current, [key]: value }))
   }
   async function inspect(id: string) {
     activeDetail.current?.abort()
@@ -102,7 +117,7 @@ export function LeaveDecisions() {
   return <main className="mx-auto grid max-w-4xl gap-4 p-3">
     <div className={group}>
       <h1 className="text-xl font-semibold">{t('queue')}</h1>
-      <Button className={button} disabled={disabled} onClick={() => load('', true)}>{t('refresh')}</Button>
+      <Button className={button} disabled={disabled} onClick={() => load('', 'manual')}>{t('refresh')}</Button>
     </div>
     <section className={card}>
       <div className="grid gap-3 sm:grid-cols-2">{(['from', 'to'] as const).map(key =>
@@ -113,18 +128,18 @@ export function LeaveDecisions() {
         </Field>)}</div>
       <div className={group}>{t('status')}{states.map(state =>
         <Button className={selected} key={state} aria-pressed={filters.state === state} disabled={disabled}
-          onClick={() => setFilters({ ...filters, state })}>{t(state)}</Button>)}</div>
+          onClick={() => changeScope('state', state)}>{t(state)}</Button>)}</div>
       <div className={group}>{t('branch')}
         <Button className={selected} aria-pressed={!filters.branchId} disabled={disabled}
-          onClick={() => setFilters({ ...filters, branchId: '' })}>{t('all')}</Button>
+          onClick={() => changeScope('branchId', '')}>{t('all')}</Button>
         {data?.branches.map(b => <Button className={selected} key={b.id} aria-pressed={filters.branchId === b.id}
-          disabled={disabled} onClick={() => setFilters({ ...filters, branchId: b.id })}>{branchLabel(b, locale)}</Button>)}
+          disabled={disabled} onClick={() => changeScope('branchId', b.id)}>{branchLabel(b, locale)}</Button>)}
       </div>
       <div className={group}>{t('employee')}
         <Button className={selected} aria-pressed={!filters.userId} disabled={disabled}
-          onClick={() => setFilters({ ...filters, userId: '' })}>{t('all')}</Button>
+          onClick={() => changeScope('userId', '')}>{t('all')}</Button>
         {[...employees].map(([userId, name]) => <Button key={userId} className={selected} aria-pressed={filters.userId === userId}
-          disabled={disabled} onClick={() => setFilters({ ...filters, userId })}>{name}</Button>)}
+          disabled={disabled} onClick={() => changeScope('userId', userId)}>{name}</Button>)}
       </div>
     </section>
     {action.status}
