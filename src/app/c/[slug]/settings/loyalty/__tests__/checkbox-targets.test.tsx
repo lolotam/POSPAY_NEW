@@ -41,7 +41,7 @@ describe.each([
     for (const name of ['Bronze Active', 'Silver Active', 'Gold Active', 'Platinum Active']) {
       const checkbox = table.getByRole('checkbox', { name })
       const label = checkbox.closest('label')!
-      expect(label).toHaveClass('min-h-[44px]', 'min-w-[44px]', 'xl:min-h-0', 'xl:min-w-0')
+      expect(label).toHaveClass('inline-flex', 'min-h-[44px]', 'min-w-[44px]', 'xl:min-h-0', 'xl:min-w-0')
       expect(checkbox).toBeChecked()
 
       await user.click(label)
@@ -49,6 +49,39 @@ describe.each([
 
       await user.click(label)
       expect(checkbox).toBeChecked()
+
+      // A press on the box inside the label toggles it once, not twice.
+      await user.click(checkbox)
+      expect(checkbox).not.toBeChecked()
+      await user.click(checkbox)
+      expect(checkbox).toBeChecked()
     }
   })
+})
+
+it('names the company tier checkboxes in Arabic', async () => {
+  renderWithIntl(
+    <CompanyContextProvider value={{
+      tenantId: 'tenant', tenantSlug: 'shop', tenantName: 'Shop', businessType: 'retail',
+      role: 'owner', isOwner: true, currency: 'KWD', dateFormat: 'DD.MM.YYYY', timeFormat: '24h',
+    }}>
+      <CompanyLoyaltyPage />
+    </CompanyContextProvider>,
+    { locale: 'ar' },
+  )
+  const table = within(await screen.findByRole('table'))
+  expect(table.getAllByRole('checkbox', { name: /نشط$/ })).toHaveLength(4)
+})
+
+it('gives the points expiry label a 44px height below xl', async () => {
+  renderWithIntl(
+    <CompanyContextProvider value={{
+      tenantId: 'tenant', tenantSlug: 'shop', tenantName: 'Shop', businessType: 'retail',
+      role: 'owner', isOwner: true, currency: 'KWD', dateFormat: 'DD.MM.YYYY', timeFormat: '24h',
+    }}>
+      <DashboardLoyaltyPage />
+    </CompanyContextProvider>,
+  )
+  const expiry = await screen.findByRole('checkbox', { name: /points expire/i })
+  expect(expiry.closest('label')).toHaveClass('min-h-[44px]', 'xl:min-h-0')
 })

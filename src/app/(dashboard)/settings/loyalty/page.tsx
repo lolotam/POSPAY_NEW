@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { Star, Save, Loader2 } from 'lucide-react'
 import { toast } from '@/components/ui/toast'
+import { touchBox, touchHeight } from '@/components/ui/touch-target'
 import { useRealtimeData } from '@/hooks/useRealtimeData'
 
 interface LoyaltyTier {
@@ -204,7 +205,7 @@ export default function LoyaltySettingsPage() {
         </div>
 
         <div className="flex items-center gap-6 pt-2">
-          <label className="min-h-[44px] xl:min-h-0 flex items-center gap-2 cursor-pointer">
+          <label className={`${touchHeight} flex items-center gap-2 cursor-pointer`}>
             <input
               type="checkbox"
               checked={pointsExpire}
@@ -296,7 +297,7 @@ export default function LoyaltySettingsPage() {
                     />
                   </td>
                   <td className="py-3 px-4 text-center">
-                    <label className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center xl:min-h-0 xl:min-w-0">
+                    <label className={`inline-flex cursor-pointer items-center justify-center ${touchBox}`}>
                       <input
                         type="checkbox"
                         aria-label={`${tier.name} Active`}
