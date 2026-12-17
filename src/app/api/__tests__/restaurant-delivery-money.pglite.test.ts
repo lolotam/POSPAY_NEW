@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import { NextRequest } from 'next/server'
-import { bill, drawer, f, pay, pg, request, unchanged } from '@/lib/db/test-support/kitchen-settlement'
+import { bill, drawer, f, pay, pg, PUT as updateOrder, request, unchanged } from '@/lib/db/test-support/kitchen-settlement'
 import { authWithCompany } from '@/lib/auth'
 import { ledger } from '@/lib/db/test-support/offline-ledger'
 import { errorContractHeaders } from '@/lib/errors/contract'
@@ -272,6 +272,79 @@ it('records the refunded delivery fee only on the final return', async () => {
     (await pg.query('select delivery_fee_charged from sales where id=$1 and is_return', [returnId])).rows
   expect(await savedFee(partial)).toEqual([{ delivery_fee_charged: null }])
   expect(await savedFee(final)).toEqual([{ delivery_fee_charged: '0.750' }])
+})
+
+it('prints a negative delivery fee on the final return receipt', async () => {
+  const body = await deliveryBill()
+  const paid = await pay(body)
+  expect(paid.status).toBe(200)
+  const { id } = await paid.json()
+  const partial = await returnDeliveryUnit(body, id)
+  const final = await returnDeliveryUnit(body, id)
+
+  const readReturn = async (returnId: string) => {
+    const detail = await getSale(new NextRequest(`http://localhost/api/sales/${returnId}`),
+      { params: Promise.resolve({ id: returnId }) })
+    expect(detail.status).toBe(200)
+    return detail.json()
+  }
+  expect((await readReturn(partial)).restaurantDeliveryFee).toBeUndefined()
+  const sale = await readReturn(final)
+  expect(sale).toMatchObject({ isReturn: true, restaurantDeliveryFee: '-0.750' })
+  expect(sale.deliveryFeeCharged).toBeUndefined()
+  const { html } = receiptDocument(sale, {
+    locale: 'en', copy: true, fallbackCurrency: 'KWD', t: key => key,
+    formatting: createPrintFormatting(capturePrintContext({ locale: 'en', currency: 'KWD' })),
+  }, new Map())
+  expect(html).toContain('<span>service.deliveryFee</span><span>-0.750</span>')
+})
+
+it('ignores a linked return when reusing an order invoice', async () => {
+  const body = await deliveryBill()
+  const paid = await pay(body)
+  expect(paid.status).toBe(200)
+  const { id } = await paid.json()
+  await returnDeliveryUnit(body, id)
+  const final = await returnDeliveryUnit(body, id)
+
+  const order = await deliveryBill()
+  // Make the return the only linked row so selection cannot depend on row order.
+  await pg.query('update sales set restaurant_order_id=$1 where id=$2', [order.restaurantOrderId, final])
+  await pg.query('update restaurant_orders set sale_id=$1 where id=$2', [final, order.restaurantOrderId])
+  const explicitReuse = await updateOrder(request('restaurant-orders/' + order.restaurantOrderId, 'PUT', {
+    status: 'completed', skipSaleCreation: true, saleId: final, expectedUpdatedAt: order.expectedUpdatedAt,
+  }), { params: Promise.resolve({ id: order.restaurantOrderId }) })
+  expect(explicitReuse.status).toBe(400)
+
+  const settled = await drawer(order)
+  expect(settled.status).toBe(200)
+  const result = await settled.json()
+  expect(result).toMatchObject({ status: 'completed', total: '2.500' })
+  expect(result.saleId).not.toBe(final)
+  expect((await pg.query('select is_return, delivery_fee_charged from sales where id=$1', [result.saleId])).rows)
+    .toEqual([{ is_return: false, delivery_fee_charged: '0.750' }])
+})
+
+it('refuses to void the final return and leaves its fee refund posted once', async () => {
+  const body = await deliveryBill()
+  const paid = await pay(body)
+  expect(paid.status).toBe(200)
+  const { id } = await paid.json()
+  await returnDeliveryUnit(body, id)
+  const final = await returnDeliveryUnit(body, id)
+
+  const feeEntries = async () => (await pg.query(`
+    select debit, credit from gl_entries
+    where voucher_type='refund' and voucher_id=$1 and account_id=$2`, [final, deliveryRevenue])).rows
+  const posted = [{ debit: '0.750', credit: '0.000' }]
+  expect(await feeEntries()).toEqual(posted)
+
+  const response = await voidSale(request('sales/' + final, 'PUT', { voidReason: 'Test void' }), {
+    params: Promise.resolve({ id: final }),
+  })
+  expect(response.status).toBe(400)
+  expect(await feeEntries()).toEqual(posted)
+  expect((await pg.query('select status from sales where id=$1', [final])).rows).toEqual([{ status: 'completed' }])
 })
 
 it('nets the delivery fee only on the final return and skips the cancelled closing', async () => {

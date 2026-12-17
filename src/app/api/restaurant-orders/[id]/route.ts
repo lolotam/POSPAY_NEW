@@ -609,6 +609,7 @@ export async function PUT(
         // a customer is completed with an invoice that is not paid.
         const linkedInvoiceConditions: SQL[] = [
           eq(sales.tenantId, session.user.tenantId),
+          eq(sales.isReturn, false),
           ne(sales.status, 'void'),
         ]
         const linkedInvoiceLinks: SQL[] = [eq(sales.restaurantOrderId, id)]
@@ -699,6 +700,7 @@ export async function PUT(
             .where(and(
               eq(sales.id, saleId),
               eq(sales.tenantId, session.user.tenantId),
+              eq(sales.isReturn, false),
             ))
             .limit(1)
           if (!row) return null
@@ -790,6 +792,7 @@ export async function PUT(
             .where(and(
               eq(sales.id, providedSaleId),
               eq(sales.tenantId, session.user.tenantId),
+              eq(sales.isReturn, false),
             ))
             .limit(1)
 
@@ -811,7 +814,7 @@ export async function PUT(
         if (legacy && tipAmountText !== undefined && compareMoney(tipAmountText,providedSale?.tipAmount ?? '0',currency)) {
           refuse('Tip differs from invoice',409)
         }
-        if ((status==='closed' || status==='cancelled') && (existingOrderSale || currentOrder.saleId)) refuse('Already paid',409)
+        if ((status==='closed' || status==='cancelled') && (existingOrderSale || orderSale)) refuse('Already paid',409)
         // A repeated completion of the same sale returns the order unchanged: nothing is
         // recomputed and the ingredients are not deducted a second time (station 1.10, R3).
         //
