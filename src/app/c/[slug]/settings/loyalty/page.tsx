@@ -7,6 +7,7 @@ import Link from 'next/link'
 import { useTranslations } from 'next-intl'
 import { Button } from '@ui-sdk/react/button'
 import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
+import { touchBox } from '@/components/ui/touch-target'
 import { Field, FieldLabel } from '@ui-sdk/react/field'
 import { Input } from '@ui-sdk/react/input'
 import { Check, ChevronLeft, Loader2, Save, Star } from 'lucide-react'
@@ -396,15 +397,18 @@ function LoyaltySettingsPageInner() {
                     />
                   </td>
                   <td className="px-2.5 py-2.5 text-center sm:px-4">
-                    <Checkbox
-                      checked={tier.isActive}
-                      onCheckedChange={(checked) => updateTier(index, 'isActive', checked === true)}
-                      className={cn(hierarchyStyles.checkbox, 'mx-auto')}
-                    >
-                      <CheckboxIndicator>
-                        <Check className="size-3.5" aria-hidden="true" />
-                      </CheckboxIndicator>
-                    </Checkbox>
+                    <label className={cn('inline-flex cursor-pointer items-center justify-center', touchBox)}>
+                      <Checkbox
+                        aria-label={`${tier.name} ${t('loyalty.tiers.columns.active')}`}
+                        checked={tier.isActive}
+                        onCheckedChange={(checked) => updateTier(index, 'isActive', checked === true)}
+                        className={hierarchyStyles.checkbox}
+                      >
+                        <CheckboxIndicator>
+                          <Check className="size-3.5" aria-hidden="true" />
+                        </CheckboxIndicator>
+                      </Checkbox>
+                    </label>
                   </td>
                 </tr>
               ))}
