@@ -1,5 +1,5 @@
 import { beginIntent, clearIntent, getPendingAttempt, persistAttempt, restaurantCommandSucceeded } from './checkout-intent'
-import { isOpenRegisterOrder } from './restaurant-open-orders'
+import { canParkRegisterOrder } from './restaurant-open-orders'
 export interface ConfirmedLine {
   id: string
   quantity: number
@@ -16,6 +16,7 @@ export interface ConfirmedBill {
   items: ConfirmedLine[]
   paid?: boolean
   status?: string
+  splitMode?: string | null
   saleId?: string|null
   orderType?: 'dine_in'|'takeaway'|'delivery'
   tableId?: string|null
@@ -158,7 +159,7 @@ export function createRestaurantQueue(fetcher: typeof fetch, actor?:()=>{tenantI
     pending: () => count > 0,
     hasUnresolvedCommand,
     park: () => {
-      if (!bill || !isOpenRegisterOrder(bill) || bill.paid || bill.saleId || count || hasUnresolvedCommand()) return false
+      if (!bill || !canParkRegisterOrder(bill) || count || hasUnresolvedCommand()) return false
       bill = null
       return true
     },

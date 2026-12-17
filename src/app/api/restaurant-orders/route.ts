@@ -42,8 +42,8 @@ export async function GET(request: NextRequest) {
     if (openRegisterBranchId) {
       const denied = requirePermission(session, 'createSales')
       if (denied) return denied
-      requireBranchAccess(scopeOf(session), openRegisterBranchId)
       return await withTenant(session, async db => {
+        requireBranchAccess(scopeOf(session), openRegisterBranchId)
         const cutoff = new Date(Date.now() - OPEN_ORDER_STALE_MS)
         const stale = sql<boolean>`${restaurantOrders.createdAt} <= ${cutoff.toISOString()}::timestamp`
         const pendingSplit = db.select({ id: restaurantBillParts.id }).from(restaurantBillParts).where(and(

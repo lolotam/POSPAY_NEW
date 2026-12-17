@@ -889,6 +889,7 @@ it('registers restaurant withdrawal RLS and all three branch-aware kitchen comma
   expect(BRANCH_STAMPED_TABLES).toContain('restaurantOrderItemVoids')
   expect(RLS_BRANCH_TABLES).toContain('restaurantOrderItemVoids')
   for (const key of [
+    'src/app/api/restaurant-orders/[id]/resume/route.ts#POST',
     'src/app/api/restaurant-orders/[id]/send/route.ts#POST',
     'src/app/api/restaurant-orders/[id]/split/route.ts#POST',
     'src/app/api/kitchen-orders/retractions/route.ts#GET',

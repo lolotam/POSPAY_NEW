@@ -2,6 +2,7 @@ import { type NextRequest, NextResponse } from 'next/server'
 import { and, eq } from 'drizzle-orm'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
+import { requireBranchAccess } from '@/lib/branches/scope'
 import { restaurantOrders } from '@/lib/db/schema'
 import { deferIfCollecting } from '@/lib/effects/scope'
 import { assertUnpaid, billCommand, lockBill, nextBillVersion, readSplit, refuse } from '@/lib/pos/restaurant-bill'
@@ -28,6 +29,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const { tenantId } = session.user
 
     return await billCommand(request, session, userId, 'restaurant.resume', { id }, body.data, async (db, scope) => {
+      requireBranchAccess(scope, branchId)
       const order = await lockBill(db, tenantId, scope, id, expectedUpdatedAt)
       if (order.branchId !== branchId) refuse('Restaurant order not found', 404)
       if (!isOpenRegisterOrder(order) || order.saleId) refuse('Order cannot be resumed', 409)

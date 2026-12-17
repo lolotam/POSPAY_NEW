@@ -47,6 +47,7 @@ import { planTenders, type TenderPlan } from '@/lib/sales/tenders'
 import { collectOnLinkedInvoice, type LinkedInvoice } from '@/lib/sales/invoice-collection'
 import { readSalePaymentAllocations, readSalePaymentAllocationsBatch, saleOutstanding } from '@/lib/sales/outstanding'
 import { resolveInvoiceTip } from '@/lib/sales/invoice-tip'
+import { deferIfCollecting } from '@/lib/effects/scope'
 import { logActivityTx } from '@/lib/utils/activity-log'
 
 // Status workflow: open -> closed -> completed OR cancelled
@@ -353,12 +354,20 @@ export async function PUT(
         const orderType = changes.orderType ?? order.orderType
         // POS delivery details and fee changes share the header command.
         if (order.splitMode && deliveryFee !== undefined) {
+          const denied = requirePermission(session, 'createSales')
+          if (denied) throw new AbortWrite(denied)
           if (order.orderType !== 'delivery' || !['open', 'closed'].includes(order.status) ||
             Object.keys(changes).some(field => ![
               'expectedUpdatedAt', 'deliveryFee', 'deliveryAddress', 'deliveryPhone', 'deliveryNotes',
             ].includes(field))) refuseSplitDeliveryFee(request)
-          const split = await readSplit(db, order)
+          const split = await readSplit(db, order, scope)
           if (!split?.currency || split.protected) refuseSplitDeliveryFee(request)
+          const issued = split.parts.filter(part => part.saleId)
+          if (issued.length || order.status === 'closed') {
+            const managerDenied = requirePermission(session, 'manageSales')
+            if (managerDenied?.status === 403) refuse('SPLIT_MANAGER_REQUIRED', 403, 'SPLIT_MANAGER_REQUIRED')
+            if (managerDenied) throw new AbortWrite(managerDenied)
+          }
           const unpaid = unsettledSplitParts(split.parts)
           if (!unpaid.length) refuseSplitDeliveryFee(request)
           const currency = await getTenantCurrency(db, tenantId)
@@ -366,7 +375,6 @@ export async function PUT(
           const fee = amount(deliveryFee, currency)
           let digest = order.splitAllocationDigest
           if (compareMoneyExact(fee, order.deliveryFee ?? '0') !== 0) {
-            const issued = split.parts.filter(part => part.saleId)
             let allocations: ReturnType<typeof allocateDeliveryFee>
             try {
               allocations = allocateDeliveryFee(currency, fee, issued, unpaid, split.mode === 'equal')
@@ -383,13 +391,19 @@ export async function PUT(
             digest = hashRequest('restaurant.split.deliveryFee', { tenantId, id }, {
               previousDigest: digest, expectedUpdatedAt, fee, allocations,
             })
+            await logActivityTx(db, {
+              tenantId, userId, action: 'update', entityType: 'restaurant_order',
+              entityId: id, entityName: order.orderNo,
+              description: 'Updated delivery fee on a split restaurant order.',
+              metadata: { branchId: order.branchId, previousDeliveryFee: order.deliveryFee, deliveryFee: fee },
+            })
           }
           const current = await kitchenProjection(db, order, true)
           const [saved] = await db.update(restaurantOrders).set({
             deliveryFee: fee, deliveryAddress, deliveryPhone, deliveryNotes,
             splitAllocationDigest: digest, updatedAt: nextBillVersion,
-          }).where(where).returning()
-          logAndBroadcast(tenantId, 'restaurant-order', 'updated', id, { branchIds: [saved.branchId] })
+          }).where(and(where, eq(restaurantOrders.branchId, order.branchId))).returning()
+          deferIfCollecting(() => logAndBroadcast(tenantId, 'restaurant-order', 'updated', id, { branchIds: [saved.branchId] }))
           return { branchId: saved.branchId, result: { ...current, ...saved } }
         }
         const reassign = order.status === 'closed' && order.orderType === 'dine_in' &&

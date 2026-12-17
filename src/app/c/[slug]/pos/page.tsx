@@ -10,7 +10,7 @@ import { RunningBillsModal } from '@/components/pos/RunningBillsModal'
 import { OrderDetailDrawer } from '@/components/restaurant/OrderDetailDrawer'
 import { Button as BillButton } from '@ui-sdk/react/button'
 import { OpenOrdersDialog, openOrderControl } from '@/components/pos/OpenOrdersDialog'
-import { isOpenRegisterOrder, type OpenRegisterOrder } from '@/lib/pos/restaurant-open-orders'
+import { canParkRegisterOrder, hasPendingRegisterOrderAttempt, isOpenRegisterOrder, type OpenRegisterOrder } from '@/lib/pos/restaurant-open-orders'
 import { canPayRestaurant, recoverPaid, createRestaurantQueue, type ConfirmedLine } from '@/lib/pos/restaurant-queue'
 import { Suspense, useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { displayMoney, moneyText, moneyNumber, toAmountText } from '@/lib/utils/money-values'
@@ -2825,11 +2825,18 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
   const registerBusy = processing || showPayment || !!pendingAttempt || restaurantPending ||
     restaurantQueue.pending() || restaurantQueue.hasUnresolvedCommand() || !!requestedBill
 
+  const confirmedBill = restaurantOrderId ? restaurantQueue.current() : null
+  const canParkOpenOrder = !!confirmedBill && canParkRegisterOrder(confirmedBill, restaurantError === t('reviewBill'))
+
+  function hasPendingOrderAttempt(orderId: string) {
+    if (!userId) return false
+    return hasPendingRegisterOrderAttempt(orderId, billId =>
+      !!getPendingAttempt({ tenantId, userId, kind: 'sale', billId }))
+  }
+
   function selectOpenOrder(order: OpenRegisterOrder) {
     if (!activeBranchId || registerBusy || cart.length || restaurantOrderId || isReturnMode || !userId) return
-    const scope = { tenantId, userId, kind: 'sale' as const }
-    if (getPendingAttempt({ ...scope, billId: 'command-' + order.id }) ||
-        getPendingAttempt({ ...scope, billId: order.id })) {
+    if (hasPendingOrderAttempt(order.id)) {
       toast.error(t('openOrders.pendingCommand'))
       return
     }
@@ -2840,9 +2847,12 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
   }
 
   function parkOpenOrder() {
-    if (registerBusy ||
-      (userId && getPendingAttempt({ tenantId, userId, kind: 'sale', billId: restaurantOrderId ?? undefined })) ||
-      !restaurantQueue.park()) return
+    if (registerBusy || !canParkOpenOrder || !restaurantOrderId) return
+    if (hasPendingOrderAttempt(restaurantOrderId)) {
+      toast.error(t('openOrders.pendingCommand'))
+      return
+    }
+    if (!restaurantQueue.park()) return
     clearCart()
     setOrderType('dine_in')
   }
@@ -2921,7 +2931,6 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     return ()=>controller.abort()
   },[requestedBill,userId,cart.length,restaurantOrderId,restaurantQueue,config.enableKitchenSend,currencyCode,t,activeBranchId])
 
-  const confirmedBill = restaurantOrderId ? restaurantQueue.current() : null
   const confirmedDeliveryFee = confirmedBill?.orderType === 'delivery' ? confirmedBill.deliveryFee : undefined
   const confirmedPayable = confirmedBill?.total == null ? undefined :
     addMoney(confirmedBill.total, confirmedDeliveryFee ?? '0', currencyCode)
@@ -3723,7 +3732,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
           <OpenOrdersDialog key={activeBranchId} branchId={activeBranchId}
             resumeDisabled={registerBusy || !!cart.length || !!restaurantOrderId || isReturnMode}
             onResume={selectOpenOrder} />
-          {confirmedBill && isOpenRegisterOrder(confirmedBill) && !confirmedBill.paid && !confirmedBill.saleId &&
+          {canParkOpenOrder &&
             <BillButton className={openOrderControl} disabled={registerBusy} onClick={parkOpenOrder}>
               {t('openOrders.park')}
             </BillButton>}

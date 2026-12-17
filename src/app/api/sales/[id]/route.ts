@@ -3,6 +3,7 @@ import {lockDiningTables, nextBillVersion} from '@/lib/pos/restaurant-bill'
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
+import { flushEffects } from '@/lib/effects/scope'
 import { restaurantBillParts, restaurantBillPartLines, posOpeningEntries, posProfiles, tenants, sales, saleItems, stockMovements, payments, customers, customerCreditTransactions, warehouseStock, loyaltyTransactions, salesOrders, salesOrderItems, refunds, giftCards, giftCardTransactions, restaurantTables, restaurantOrders } from '@/lib/db/schema'
 import { eq, and, asc, inArray, isNull, ne, or, sql, type SQL } from 'drizzle-orm'
 import { hasPermission, requirePermission } from '@/lib/auth/roles'
@@ -703,9 +704,9 @@ export async function PUT(
     const { voidReason } = parsed.data
 
     // Execute with RLS tenant context
-    return await withTenant(session, async (db) => {
+    const result = await withTenant(session, async (db) => {
       // Use transaction for atomic operations
-      const result = await db.transaction(async (tx) => {
+      return db.transaction(async (tx) => {
         // The currency of the tenant decides the decimals of every amount below.
         const currency = await getTenantCurrency(tx, session.user.tenantId)
 
@@ -769,6 +770,7 @@ export async function PUT(
             id: restaurantOrders.id,
             status: restaurantOrders.status,
             tableId: restaurantOrders.tableId, orderType: restaurantOrders.orderType,
+            branchId: restaurantOrders.branchId,
           })
           .from(restaurantOrders)
           .where(and(
@@ -777,6 +779,7 @@ export async function PUT(
           ))
           .limit(1)
           .for('update')
+        if (voidLinkedOrder) requireBranchAccess(scopeOf(session), voidLinkedOrder.branchId)
         const [table] = voidLinkedOrder?.status === 'completed' &&
           voidLinkedOrder.orderType === 'dine_in' && voidLinkedOrder.tableId
           ? await lockDiningTables(tx as unknown as TenantDb, session.user.tenantId, [voidLinkedOrder.tableId])
@@ -843,7 +846,7 @@ export async function PUT(
 
         if (deliveryPart && voidLinkedOrder) {
           const [pending] = await tx.select({ id: restaurantBillParts.id }).from(restaurantBillParts).where(and(
-            eq(restaurantBillParts.tenantId, sale.tenantId), eq(restaurantBillParts.branchId, sale.branchId),
+            eq(restaurantBillParts.tenantId, sale.tenantId), eq(restaurantBillParts.branchId, voidLinkedOrder.branchId),
             eq(restaurantBillParts.orderId, voidLinkedOrder.id), sql`${restaurantBillParts.pendingAttemptKey} IS NOT NULL`,
           )).limit(1)
           if (pending) {
@@ -1304,13 +1307,15 @@ export async function PUT(
         // ('closed'), and the link to the void invoice is cut.
         let needsTable = false
         let reclaimedTableId: string | null = null
-        let reopenedOrderId: string | null = null
+        let updatedOrder: { id: string; branchId: string } | null = null
         if (deliveryPart && voidLinkedOrder) {
           // The voided invoice still owns its immutable allocation. Only the
           // other, unissued parts can be collected or redistributed.
           await tx.update(restaurantOrders).set({ updatedAt: nextBillVersion }).where(and(
             eq(restaurantOrders.id, voidLinkedOrder.id), eq(restaurantOrders.tenantId, sale.tenantId),
+            eq(restaurantOrders.branchId, voidLinkedOrder.branchId),
           ))
+          updatedOrder = voidLinkedOrder
         } else if (voidLinkedOrder && voidLinkedOrder.status === 'completed') {
           const {tableId,orderType} = voidLinkedOrder
           const tenantId = session.user.tenantId
@@ -1320,7 +1325,8 @@ export async function PUT(
               status: 'closed',
               saleId: null,
               updatedAt: nextBillVersion,
-            }).where(and(eq(restaurantOrders.id,voidLinkedOrder.id),eq(restaurantOrders.tenantId,tenantId)))
+            }).where(and(eq(restaurantOrders.id,voidLinkedOrder.id),eq(restaurantOrders.tenantId,tenantId),
+              eq(restaurantOrders.branchId,voidLinkedOrder.branchId)))
           if (orderType === 'dine_in' && tableId) {
             const [other] = await tx.select({id:restaurantOrders.id}).from(restaurantOrders)
               .where(and(eq(restaurantOrders.tenantId,tenantId),eq(restaurantOrders.tableId,tableId),
@@ -1346,7 +1352,7 @@ export async function PUT(
             needsTable = !reclaimedTableId
           }
           if (!reclaimedTableId) await reopen(tx, needsTable)
-          reopenedOrderId = voidLinkedOrder.id
+          updatedOrder = voidLinkedOrder
         }
 
         // Station 4.5 (section 1.6, item 4): the earnings of the invoice are
@@ -1358,9 +1364,11 @@ export async function PUT(
 
         // WS-2/WS-3: Return affected itemIds and warehouseId for specific broadcasts
         const affectedItemIds = [...new Set(saleItemsList.map(i => i.itemId).filter(Boolean))] as string[]
-        return { voidedSale, affectedItemIds, warehouseId: sale.warehouseId, restoredSalesOrderId, reopenedOrderId, reclaimedTableId, needsTable }
+        return { voidedSale, affectedItemIds, warehouseId: sale.warehouseId, restoredSalesOrderId, updatedOrder, reclaimedTableId, needsTable }
       })
+    })
 
+    flushEffects([() => {
       // Broadcast the change to connected clients
       logAndBroadcast(session.user.tenantId, 'sale', 'updated', id, {
         userId,
@@ -1372,9 +1380,9 @@ export async function PUT(
       // Fix round 3 (MEDIUM): the order of a voided invoice was reopened, so
       // the Orders screen sees the table that can be invoiced again.
       if (result.reclaimedTableId) logAndBroadcast(session.user.tenantId,'table','updated',result.reclaimedTableId)
-      if (result.reopenedOrderId) {
-        logAndBroadcast(session.user.tenantId, 'restaurant-order', 'updated', result.reopenedOrderId, {
-          branchIds: [result.voidedSale.branchId],
+      if (result.updatedOrder) {
+        logAndBroadcast(session.user.tenantId, 'restaurant-order', 'updated', result.updatedOrder.id, {
+          branchIds: [result.updatedOrder.branchId],
         })
       }
       // WS-3: Broadcast specific item stock updates (not 'all')
@@ -1389,9 +1397,9 @@ export async function PUT(
       if (result.restoredSalesOrderId) {
         logAndBroadcast(session.user.tenantId, 'sales-order', 'updated', result.restoredSalesOrderId)
       }
+    }])
 
-      return NextResponse.json(result.needsTable ? {...result.voidedSale,warningCode:'TABLE_REASSIGN_REQUIRED'} : result.voidedSale)
-    })
+    return NextResponse.json(result.needsTable ? {...result.voidedSale,warningCode:'TABLE_REASSIGN_REQUIRED'} : result.voidedSale)
   } catch (error) {
     if (error instanceof AbortWrite) return error.response
     const message = error instanceof Error ? error.message : ''

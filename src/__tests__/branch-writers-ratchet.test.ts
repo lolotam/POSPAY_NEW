@@ -182,7 +182,9 @@ const EXPECTED_BRANCH_MUTATIONS: MutationEntry[] = [
   { file: 'src/app/api/purchases/route.ts', table: 'purchases', mutations: 1 },
   { file: 'src/app/api/restaurant-orders/[id]/items/[itemId]/route.ts', table: 'restaurantOrders', mutations: 1 },
   { file: 'src/app/api/restaurant-orders/[id]/items/route.ts', table: 'restaurantOrders', mutations: 1 },
-  { file: 'src/app/api/restaurant-orders/[id]/route.ts', table: 'restaurantOrders', mutations: 6 },
+  { file: 'src/app/api/restaurant-orders/[id]/resume/route.ts', table: 'restaurantOrders', mutations: 1 },
+  { file: 'src/app/api/restaurant-orders/[id]/route.ts', table: 'restaurantBillParts', mutations: 1 },
+  { file: 'src/app/api/restaurant-orders/[id]/route.ts', table: 'restaurantOrders', mutations: 7 },
   { file: 'src/app/api/restaurant-orders/[id]/split/route.ts', table: 'restaurantBillParts', mutations: 2 },
   { file: 'src/app/api/restaurant-orders/[id]/split/route.ts', table: 'restaurantOrders', mutations: 3 },
   // The recovery of the tip of the invoice of the order writes the row of the
@@ -194,7 +196,7 @@ const EXPECTED_BRANCH_MUTATIONS: MutationEntry[] = [
   { file: 'src/app/api/sales/[id]/route.ts', table: 'payments', mutations: 1 },
   // Fix round 3 (MEDIUM): the void of the invoice of a completed table reopens
   // the order, so it can be invoiced again.
-  { file: 'src/app/api/sales/[id]/route.ts', table: 'restaurantOrders', mutations: 1 },
+  { file: 'src/app/api/sales/[id]/route.ts', table: 'restaurantOrders', mutations: 2 },
   { file: 'src/app/api/sales/[id]/route.ts', table: 'sales', mutations: 1 },
   { file: 'src/app/api/sales/route.ts', table: 'heldSales', mutations: 1 },
   { file: 'src/app/api/sales/route.ts', table: 'restaurantBillParts', mutations: 1 },

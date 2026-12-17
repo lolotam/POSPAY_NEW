@@ -1,5 +1,8 @@
 /** @jest-environment node */
 import { NextRequest } from 'next/server'
+import { authWithCompany } from '@/lib/auth'
+import { setRequestScope } from '@/lib/branches/scope'
+import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { freshSplitScenario } from '@/lib/db/test-support/split-scenario'
 import { errorContractHeaders } from '@/lib/errors/contract'
 import { GET as getSettings, PUT as putSettings } from '../accounting/settings/route'
@@ -55,6 +58,62 @@ it.each([
   }
 }, 120000)
 
+it('rejects a stored delivery fee that exceeds the currency precision', async () => {
+  const { f, t7, rows, split } = await freshSplitScenario(false, '0.751')
+  await rows("update tenants set currency='SAR' where id=$1", [f.a.tenantId])
+  try {
+    const preview = () => split({ action: 'preview', mode: 'equal', partCount: 3,
+      expectedUpdatedAt: t7.order.updatedAt.toISOString() })
+    const response = await preview()
+    expect(response.status).toBe(400)
+    expect(await response.json()).toMatchObject({ error: 'SPLIT_PRECISION' })
+
+    await rows('update restaurant_orders set delivery_fee=0.750,total=5.251 where id=$1', [t7.order.id])
+    const mismatch = await preview()
+    expect(mismatch.status).toBe(409)
+    expect(await mismatch.json()).toMatchObject({ error: 'SPLIT_TOTAL_CHANGED' })
+    expect(await rows('select id from restaurant_bill_parts where order_id=$1', [t7.order.id])).toEqual([])
+  } finally {
+    await rows("update tenants set currency='KWD' where id=$1", [f.a.tenantId])
+  }
+}, 120000)
+
+it('guards and audits a split delivery fee edit', async () => {
+  const { f, t7, confirm, order, sale, rows } = await freshSplitScenario(false, '0.751')
+  const { saved, body } = await confirm(undefined, 3)
+  const actAs = (role: string) => (authWithCompany as jest.Mock).mockResolvedValueOnce({
+    user: { id: f.cashier, tenantId: f.a.tenantId, tenantSlug: 'kitchen-a',
+      role, mode: 'company', isOwner: false, businessType: 'restaurant' },
+  })
+  actAs('chef')
+  expect((await order({ expectedUpdatedAt: saved.updatedAt, deliveryFee: '0.800' })).status).toBe(403)
+
+  const otherBranchSession = {
+    user: { id: f.cashier, tenantId: f.a.tenantId, tenantSlug: 'kitchen-a',
+      role: 'owner', mode: 'scoped', isOwner: true, businessType: 'restaurant' },
+  }
+  setRequestScope(otherBranchSession, { mode: 'scoped', branchIds: [f.a2.branchId] })
+  ;(authWithCompany as jest.Mock).mockResolvedValueOnce(otherBranchSession)
+  const outOfScope = await order({ expectedUpdatedAt: saved.updatedAt, deliveryFee: '0.800' })
+  expect(outOfScope.status).toBe(404)
+
+  const first = await read(await sale(body))
+  const edit = { expectedUpdatedAt: first.updatedAt, deliveryFee: '0.800' }
+  actAs('waiter')
+  const denied = await order(edit)
+  expect(denied.status).toBe(403)
+  expect(await denied.json()).toMatchObject({ code: 'SPLIT_MANAGER_REQUIRED' })
+
+  ;(logAndBroadcast as jest.Mock).mockClear()
+  await read(await order(edit))
+  expect(await rows(`select metadata from activity_logs where entity_id=$1
+    and description='Updated delivery fee on a split restaurant order.'`, [t7.order.id])).toEqual([
+    { metadata: { branchId: f.a1.branchId, previousDeliveryFee: '0.751', deliveryFee: '0.800' } },
+  ])
+  expect(logAndBroadcast).toHaveBeenCalledWith(f.a.tenantId, 'restaurant-order', 'updated', t7.order.id,
+    { branchIds: [f.a1.branchId] })
+}, 120000)
+
 it('keeps the issued fee through merge, resplit and a delivery fee edit on a partially invoiced bill', async () => {
   const { confirm, t7, rows, sale, split, order } = await freshSplitScenario(false, '0.751')
   const { body } = await confirm(undefined, 3)
@@ -87,6 +146,26 @@ it('keeps the issued fee through merge, resplit and a delivery fee edit on a par
   expect(await allocation()).toEqual([
     issued, expect.objectContaining({ delivery_fee: '0.276' }), expect.objectContaining({ delivery_fee: '0.275' }),
   ])
+}, 120000)
+
+it('keeps the invoice and bill version when another delivery part has a pending payment', async () => {
+  const { t7, confirm, sale, rows } = await freshSplitScenario(false, '0.751')
+  const { saved, body } = await confirm(undefined, 2)
+  const first = await read(await sale(body))
+  await rows(`update restaurant_bill_parts set pending_attempt_key=$1,pending_attempt='{}'
+    where id=$2`, [crypto.randomUUID(), saved.split.parts[1].id])
+  const version = () => rows('select updated_at::text from restaurant_orders where id=$1', [t7.order.id])
+  const before = await version()
+
+  ;(logAndBroadcast as jest.Mock).mockClear()
+  const rejected = await voidSale(request('sales/' + first.id, 'PUT', { voidReason: 'Pending split payment' }), {
+    params: Promise.resolve({ id: first.id }),
+  })
+  expect(rejected.status).toBe(409)
+  expect(await rejected.json()).toMatchObject({ issue: { code: 'SPLIT_DELIVERY_VOID_PENDING' } })
+  expect(await rows('select status from sales where id=$1', [first.id])).toEqual([{ status: 'completed' }])
+  expect(await version()).toEqual(before)
+  expect(logAndBroadcast).not.toHaveBeenCalled()
 }, 120000)
 
 it('posts and reverses each item split fee against its original delivery revenue account', async () => {
@@ -128,6 +207,14 @@ it('posts and reverses each item split fee against its original delivery revenue
   const { saved, body } = await confirm()
   expect(await rows('select delivery_fee from restaurant_bill_parts where order_id=$1 order by part_no', [t7.order.id]))
     .toEqual([{ delivery_fee: '0.465' }, { delivery_fee: '0.286' }])
+  for (const invalidState of ['is_active=false', 'is_group=true', "root_type='expense'"]) {
+    await rows(`update chart_of_accounts set ${invalidState} where id=$1`, [preferred])
+    const refused = await sale(body)
+    expect(refused.status).toBe(400)
+    expect(await refused.json()).toMatchObject({ code: 'GL_ACCOUNT_INVALID' })
+    expect(await rows('select id from sales where restaurant_order_id=$1', [t7.order.id])).toEqual([])
+    await rows("update chart_of_accounts set is_active=true,is_group=false,root_type='income' where id=$1", [preferred])
+  }
   const first = await read(await sale(body))
   expect(await feeEntries(first.id)).toEqual([{ account_id: preferred, debit: '0.000', credit: '0.465' }])
   const secondPart = partBody(saved.split.parts[1], first.updatedAt, saved.split.allocationDigest)
@@ -164,9 +251,12 @@ it('posts and reverses each item split fee against its original delivery revenue
   expect(await feeEntries(partial.id, 'Delivery fee reversal on return')).toEqual([])
   expect(await feeEntries(final.id, 'Delivery fee reversal on return'))
     .toEqual([{ account_id: preferred, debit: '0.465', credit: '0.000' }])
+  ;(logAndBroadcast as jest.Mock).mockClear()
   await read(await voidSale(request('sales/' + second.id, 'PUT', { voidReason: 'Test delivery part void' }), {
     params: Promise.resolve({ id: second.id }),
   }))
+  expect(logAndBroadcast).toHaveBeenCalledWith(tenantId, 'restaurant-order', 'updated', t7.order.id,
+    { branchIds: [f.a1.branchId] })
   expect(await feeEntries(second.id, 'Reversal: Delivery fee revenue'))
     .toEqual([{ account_id: preferred, debit: '0.286', credit: '0.000' }])
 

@@ -14,7 +14,7 @@ import { deferIfCollecting } from '@/lib/effects/scope'
 import { errorResponse } from '@/lib/errors/response'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { AbortWrite, hashRequest,resolveMembership } from '@/lib/idempotency'
-import { addMoney, mulMoney, MoneyRangeError, MoneyScaleError, sumMoney, toDbAmount } from '@/lib/money'
+import { compareMoneyExact, mulMoney, MoneyRangeError, MoneyScaleError, sumDecimals, sumMoney, toDbAmount } from '@/lib/money'
 import { readSplit, assertUnpaid, billCommand, lockBill, readBill, nextBillVersion, priceBill, refuse } from '@/lib/pos/restaurant-bill'
 import { residualSources, allocateBill, allocateDeliveryFee, SplitError } from '@/lib/pos/restaurant-bill-split'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
@@ -222,9 +222,12 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       const fees = allocateDeliveryFee(currency, fee, issued, allocated, mode === 'equal')
       const parts = allocated.map((part, i) => ({ ...part, ...fees[i], allocatedTotal: fees[i].total }))
       if(parts.length+issued.length>50 || [...parts,...issued].reduce((n,p)=>n+p.lines.length,0)>2000)refuse('SPLIT_LINE_LIMIT')
-      const combinedTotal = toDbAmount(sumMoney([...issued,...parts].map(p => p.total), currency), currency, 11)
-      const withFee = (total: string) => toDbAmount(addMoney(total, fee, currency), currency, 11)
-      if ((!residual && combinedTotal !== withFee(header.total)) || combinedTotal !== withFee(order.total)) {
+      const exactTotal = sumDecimals([...issued, ...parts].map(part => part.total))
+      const withFee = (total: string) => sumDecimals([total, fee])
+      const combinedTotal = toDbAmount(exactTotal, currency, 11)
+      if (compareMoneyExact(exactTotal, combinedTotal) !== 0 ||
+          (!residual && compareMoneyExact(exactTotal, withFee(header.total)) !== 0) ||
+          compareMoneyExact(exactTotal, withFee(order.total)) !== 0) {
         refuse('SPLIT_TOTAL_CHANGED', 409)
       }
       const expectedUpdatedAt = order.updatedAt.toISOString()
@@ -237,7 +240,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       const previewDigest = digest('preview', expectedUpdatedAt)
       if (input.action === 'preview') {
         return { branchId, result: { preview: true, mode, expectedUpdatedAt,
-          currency, originalTotal: withFee(order.total), combinedTotal, parts:parts.map(p=>({...p,
+          currency, originalTotal: toDbAmount(withFee(order.total), currency, 11), combinedTotal, parts:parts.map(p=>({...p,
             lines:p.lines.map(l=>({...l,allocatedCost:undefined}))})), previewDigest } }
       }
       if (!userId || previewDigest !== input.previewDigest) refuse('SPLIT_PREVIEW_CHANGED', 409)

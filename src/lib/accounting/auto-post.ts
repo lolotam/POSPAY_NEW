@@ -775,6 +775,15 @@ export async function postSaleToGL(
     fiscalYearId: config.currentFiscalYearId,
     currency,
     entries,
+    accountChecks: !data.isReturn && deliveryFeePosting ? [{
+      accountId: deliveryFeePosting.accountId,
+      check(account) {
+        if (!account || account.tenantId !== tenantId || account.rootType !== 'income' ||
+          account.isGroup || !account.isActive) {
+          throw new GLAccountInvalidError('Delivery revenue requires an active posting income account.')
+        }
+      },
+    }] : undefined,
   })
   })
   return outcome.result

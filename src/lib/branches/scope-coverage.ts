@@ -616,6 +616,7 @@ export const HANDLER_DISPOSITIONS: Readonly<Record<string, HandlerDisposition>> 
   'src/app/api/items/route.ts#POST': { d: 'C', reason: 'Shared master data with company effect: a new item belongs to the catalog of the whole company and the row carries no branch, so a branch-limited person may not create it (review round 3, finding 1).' },
   'src/app/api/kitchen-orders/retractions/route.ts#GET': { d: 'F' },
   'src/app/api/kitchen-orders/retractions/[id]/acknowledge/route.ts#POST': { d: 'B' },
+  'src/app/api/restaurant-orders/[id]/resume/route.ts#POST': { d: 'B' },
   'src/app/api/restaurant-orders/[id]/send/route.ts#POST': { d: 'B' },
   'src/app/api/restaurant-orders/[id]/split/route.ts#POST': { d: 'B' },
   'src/app/api/kitchen-orders/[id]/items/[itemId]/route.ts#PUT': { d: 'P' },

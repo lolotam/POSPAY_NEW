@@ -10,6 +10,18 @@ export interface OpenRegisterOrder {
   blocked: boolean
 }
 
+export function hasPendingRegisterOrderAttempt(orderId: string, hasPending: (billId: string) => boolean) {
+  return [orderId, `command-${orderId}`, `split:${orderId}`].some(hasPending)
+}
+
+export function canParkRegisterOrder(order: Parameters<typeof isOpenRegisterOrder>[0] & {
+  splitMode?: string | null
+  paid?: boolean
+  saleId?: string | null
+}, needsReview = false) {
+  return !needsReview && isOpenRegisterOrder(order) && !order.splitMode && !order.paid && !order.saleId
+}
+
 export function isOpenRegisterOrder(order: {
   orderType?: string
   tableId?: string | null

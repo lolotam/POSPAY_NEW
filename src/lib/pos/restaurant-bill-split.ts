@@ -96,12 +96,7 @@ export function allocateBill(currency: string, sources: SplitSource[], tip: stri
     assignments.reduce((n, a) => n + a.size, 0) <= 2000, 'SPLIT_LINE_LIMIT')
 
   const db = (value: bigint, digits = 11) => toDbAmount(fromMinor(value, currency), currency, digits)
-  function money(value: string) {
-    requireSplit(/^\d{1,13}(\.\d{1,3})?$/.test(value))
-    const units = toMinor(value, currency)
-    requireSplit(compareMoneyExact(value, fromMinor(units, currency)) === 0, 'SPLIT_PRECISION')
-    return units
-  }
+  const money = (value: string) => exactSplitMinor(value, currency)
   let cursor = 0
   function equal(value: bigint) {
     const n = BigInt(count)
@@ -179,6 +174,13 @@ export function allocateBill(currency: string, sources: SplitSource[], tip: stri
   })
 }
 
+function exactSplitMinor(value: string, currency: string) {
+  requireSplit(/^\d{1,13}(\.\d{1,3})?$/.test(value))
+  const units = toMinor(value, currency)
+  requireSplit(compareMoneyExact(value, fromMinor(units, currency)) === 0, 'SPLIT_PRECISION')
+  return units
+}
+
 export function allocateDeliveryFee(
   currency: string,
   fee: string,
@@ -186,12 +188,13 @@ export function allocateDeliveryFee(
   unpaid: { total: string; tipAmount: string; deliveryFee?: string }[],
   equal: boolean,
 ) {
-  const remaining = toMinor(fee, currency) - sum(issued.map(part => toMinor(part.deliveryFee, currency)))
+  const money = (value: string) => exactSplitMinor(value, currency)
+  const remaining = money(fee) - sum(issued.map(part => money(part.deliveryFee)))
   requireSplit(remaining >= zero && unpaid.length > 0, 'SPLIT_DELIVERY_FEE')
 
   // Parts arrive in part-number order, which breaks ties in distribute.
-  const excludingFee = unpaid.map(part => toMinor(part.total, currency) - toMinor(part.deliveryFee ?? '0', currency))
-  const merchandise = excludingFee.map((total, i) => total - toMinor(unpaid[i].tipAmount, currency))
+  const excludingFee = unpaid.map(part => money(part.total) - money(part.deliveryFee ?? '0'))
+  const merchandise = excludingFee.map((total, i) => total - money(unpaid[i].tipAmount))
   const weights = equal || !sum(merchandise) ? unpaid.map(() => one) : merchandise
   const db = (units: bigint) => toDbAmount(fromMinor(units, currency), currency, 11)
   return distribute(remaining, weights).map((share, i) => ({

@@ -17,6 +17,7 @@ interface Account {
   rootType: string
   accountType: string
   isGroup: boolean
+  isActive: boolean
 }
 
 interface CostCenter {
@@ -176,7 +177,11 @@ function AccountingSettingsPageInner() {
       const res = await fetch('/api/accounting/settings', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(settings),
+        body: JSON.stringify({
+          ...settings,
+          deliveryRevenueAccountId: settings.deliveryRevenueAccountId === savedSettings.deliveryRevenueAccountId
+            ? undefined : settings.deliveryRevenueAccountId,
+        }),
       })
 
       if (res.ok) {
@@ -234,11 +239,19 @@ function AccountingSettingsPageInner() {
           className={selectClass}
         >
           <option value="">{t('settings.notSet')}</option>
-          {options.map((a) => (
-            <option key={a.id} value={a.id}>
-              {a.accountNumber} - {a.name}
-            </option>
-          ))}
+          {key === 'deliveryRevenueAccountId' && settings.deliveryRevenueAccountId &&
+            !options.some(account => account.id === settings.deliveryRevenueAccountId) &&
+            <option value={settings.deliveryRevenueAccountId} disabled>
+              {t('settings.deliveryRevenueAccountUnavailable')}
+            </option>}
+          {options.map((a) => {
+            const unavailable = key === 'deliveryRevenueAccountId' && (!a.isActive || a.rootType !== 'income')
+            return (
+              <option key={a.id} value={a.id} disabled={unavailable}>
+                {a.accountNumber} - {a.name}{unavailable ? ` (${t('settings.deliveryRevenueAccountUnavailable')})` : ''}
+              </option>
+            )
+          })}
         </select>
       </div>
     )
@@ -315,7 +328,8 @@ function AccountingSettingsPageInner() {
               accountsByType('income')
             )}
             {accountSelect(t('settings.deliveryRevenueAccount'), 'deliveryRevenueAccountId', () =>
-              accountsByType('income').filter(account => account.isActive)
+              accounts.filter(account => (account.rootType === 'income' && account.isActive) ||
+                account.id === settings.deliveryRevenueAccountId)
             )}
             {accountSelect(t('settings.defaultExpenseAccount'), 'defaultExpenseAccountId', () =>
               accountsByType('expense')

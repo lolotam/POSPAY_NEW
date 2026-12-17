@@ -398,6 +398,7 @@
     "defaultPayableAccount": "حساب الذمم الدائنة الافتراضي",
     "defaultIncomeAccount": "حساب الإيرادات الافتراضي",
     "deliveryRevenueAccount": "حساب إيرادات التوصيل",
+    "deliveryRevenueAccountUnavailable": "غير متاح لترحيل إيرادات التوصيل",
     "invalidDeliveryRevenueAccount": "اختر حساب إيرادات نشطًا يقبل القيود في هذه الشركة.",
     "defaultExpenseAccount": "حساب المصروفات الافتراضي",
     "defaultCashAccount": "حساب النقد الافتراضي",

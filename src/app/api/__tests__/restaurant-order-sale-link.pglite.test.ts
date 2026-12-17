@@ -70,6 +70,7 @@ import { POST as addRestaurantOrderItem } from '@/app/api/restaurant-orders/[id]
 import { GET as readRestaurantOrder, PUT as updateRestaurantOrder } from '@/app/api/restaurant-orders/[id]/route'
 import { POST as resumeRestaurantOrder } from '@/app/api/restaurant-orders/[id]/resume/route'
 import { POST as sendRestaurantOrder } from '@/app/api/restaurant-orders/[id]/send/route'
+import { setRequestScope } from '@/lib/branches/scope'
 import { OPEN_ORDER_STALE_MS } from '@/lib/pos/restaurant-open-orders'
 import { createRestaurantQueue } from '@/lib/pos/restaurant-queue'
 
@@ -534,6 +535,31 @@ describe('restaurant order and sale link (F3, PGlite)', () => {
     const stale = await listRestaurantOrders(new NextRequest(url + '&staleOnly=true'))
     expect(stale.status).toBe(200)
     expect((await stale.json()).data).toEqual([expect.objectContaining({ id: overdue.id, stale: true })])
+  })
+
+  it('refuses listing or resuming a register order in a branch outside the session scope', async () => {
+    const { id, updatedAt } = await seedOrder(TENANT_A, 'SCOPED', 'open')
+    const session = buildSession(TENANT_A)
+    setRequestScope(session, { mode: 'scoped', branchIds: [BRANCH_A] })
+    mockAuthWithCompany.mockResolvedValue(session)
+
+    const list = await listRestaurantOrders(new NextRequest(
+      `http://localhost/api/restaurant-orders?openRegisterBranchId=${BRANCH_B}`,
+    ))
+    expect(list.status).toBe(403)
+    expect(await list.json()).toMatchObject({ reason: 'BRANCH_OUT_OF_SCOPE' })
+
+    const context = { params: Promise.resolve({ id }) }
+    const rejected = await resumeRestaurantOrder(registerCommand(id, 'resume', {
+      branchId: BRANCH_B, expectedUpdatedAt: updatedAt,
+    }), context)
+    expect(rejected.status).toBe(403)
+    expect(await rejected.json()).toMatchObject({ reason: 'BRANCH_OUT_OF_SCOPE' })
+
+    const accepted = await resumeRestaurantOrder(registerCommand(id, 'resume', {
+      branchId: BRANCH_A, expectedUpdatedAt: updatedAt,
+    }), context)
+    expect(accepted.status).toBe(200)
   })
 
   it('keeps parked lines and kitchen tickets and rejects a second register using the same version', async () => {

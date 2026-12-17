@@ -52,7 +52,17 @@ it('qualifies sources, checks reduced fractions and protects issued parts', asyn
     await expect(pg.query('update sales set restaurant_order_id=$1 where id=$2',
       [f.t7.order.id, detached.rows[0].id])).rejects.toMatchObject(mismatch)
 
+    const mislabeledInvoice = issueFixture
+      .replace('restaurant_bill_part_id,restaurant_part_no', 'restaurant_order_type,restaurant_bill_part_id,restaurant_part_no')
+      .replace('order_id,id,part_no', "order_id,'delivery'::order_type,id,part_no")
+    await expect(pg.query(mislabeledInvoice, [id, 'MISLABELED']))
+      .rejects.toMatchObject({ code: '23514', message: 'SPLIT_DELIVERY_SNAPSHOT_MISMATCH' })
+
     await pg.query(issueFixture, [id, 'FIRST'])
+    await expect(pg.query(`update sales set restaurant_order_type='delivery', status='void'
+      where restaurant_bill_part_id=$1`, [id])).rejects.toMatchObject({ code: '23514' })
+    await expect(pg.query('update sales set delivery_fee_charged=1 where restaurant_bill_part_id=$1', [id]))
+      .rejects.toMatchObject({ code: '23514', message: 'SPLIT_INVOICE_IMMUTABLE' })
     await expect(pg.query('delete from sales where restaurant_bill_part_id=$1', [id]))
       .rejects.toMatchObject({ code: '23514' })
     await expect(pg.query('update sales set restaurant_loyalty_reduction=1 where restaurant_bill_part_id=$1',[id]))

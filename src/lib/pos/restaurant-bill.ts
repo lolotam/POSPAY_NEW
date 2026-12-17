@@ -409,11 +409,14 @@ export async function verifyCheckout(db: TenantDb, tenantId:string, scope:Branch
   return {...bill,ordered,part:null}
 }
 
-export async function readSplit(db:TenantDb,order:Pick<Bill,'tenantId'|'branchId'|'id'|'splitMode'|'splitCurrency'|'splitAllocationDigest'>){
+export async function readSplit(db:TenantDb,order:Pick<Bill,'tenantId'|'branchId'|'id'|'splitMode'|'splitCurrency'|'splitAllocationDigest'>,scope?:BranchScope){
   if(!order.splitMode)return null
   const {tenantId,branchId,id}=order
   const parts=await db.select().from(restaurantBillParts).where(and(eq(restaurantBillParts.tenantId,tenantId),
     eq(restaurantBillParts.branchId,branchId),eq(restaurantBillParts.orderId,id))).orderBy(restaurantBillParts.partNo)
+  if (scope) {
+    for (const part of parts) requireBranchAccess(scope, part.branchId)
+  }
   const lines=await db.select().from(restaurantBillPartLines).where(and(eq(restaurantBillPartLines.tenantId,tenantId),
     eq(restaurantBillPartLines.branchId,branchId),eq(restaurantBillPartLines.orderId,id))).orderBy(restaurantBillPartLines.id)
   const issued=await db.select({id:sales.id,part:sales.restaurantBillPartId,invoiceNo:sales.invoiceNo,total:sales.total,

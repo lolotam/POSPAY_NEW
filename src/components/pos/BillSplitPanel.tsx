@@ -190,7 +190,7 @@ export function BillSplitPanel({orderId,currency,orders=false,invoiceId}:{orderI
           resendLabel={t('recover')} onClose={()=>setRecovering(false)}
           onResend={()=>void write(retry.endpoint,{},false,retry.key)}/>} 
         {bill?.id===orderId&&<fieldset disabled={busy||!!retry||(failed&&error==='offline')} className="min-w-0 space-y-3">
-          <h3><bdi>{bill.orderNo} · {bill.table?.name}</bdi></h3>
+          <h3><bdi>{bill.orderNo}{bill.table?.name ? ` · ${bill.table.name}` : ''}</bdi></h3>
           <p>{t('total')} <bdi>{bill.orderType === 'delivery'
             ? addMoney(bill.total, bill.deliveryFee ?? '0', currency) : bill.total} {currency}</bdi></p>
           {bill.discountReason&&<p>{t('discount')} · {bill.discountReason}</p>}
