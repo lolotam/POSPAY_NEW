@@ -16,6 +16,8 @@ import { toAmountText } from '@/lib/utils/money-values'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { requireCompanyScreen, scopeOf } from '@/lib/branches/scope'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { serviceAppointments } from '@/lib/db/schema'
+import { hasBookingConstraint } from '@/lib/appointments/booking/http'
 
 // GET single customer
 export async function GET(
@@ -304,6 +306,16 @@ export async function DELETE(
         .orderBy(asc(posOfflineDevices.id)).for('no key update')
       const customer = and(eq(customers.tenantId, tenantId), eq(customers.id, id), isNull(customers.archivedAt))
       const [current] = await db.select({ id: customers.id }).from(customers).where(customer).for('update')
+      if (current) {
+        const [bookings] = await db.select({ count: sql<number>`count(*)::int` }).from(serviceAppointments)
+          .where(and(eq(serviceAppointments.tenantId, tenantId), eq(serviceAppointments.customerId, id)))
+        if (bookings.count) {
+          dependencies.push(`${bookings.count} service appointment(s)`)
+          const appointment = dependencyKinds.find(dependency => dependency.kind === 'appointment')
+          if (appointment) appointment.count += bookings.count
+          else dependencyKinds.push({ kind: 'appointment', count: bookings.count })
+        }
+      }
       const [history] = await db.select({ id: allocations.id }).from(allocations).where(owned).limit(1)
       if (current && history) {
         // Company scope covers every branch. Read dependencies without taking
@@ -369,6 +381,11 @@ export async function DELETE(
     // Station 1.9b, B14: a scope refusal is mapped before anything is logged.
     const refusal = hierarchyErrorResponse(error)
     if (refusal) return refusal
+    if (hasBookingConstraint(error, '23503', ['service_appointments_customer_fk'])) {
+      return errorResponse(request, { error: 'Customer has booking dependencies' }, {
+        status: 409, issue: { code: 'CUSTOMER_HAS_DEPENDENCIES' },
+      })
+    }
     logError('api/customers/[id]', error)
     return NextResponse.json({ error: 'Failed to delete customer' }, { status: 500 })
   }

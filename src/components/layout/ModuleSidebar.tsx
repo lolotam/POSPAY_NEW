@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useSession } from 'next-auth/react'
 import { useTranslations } from 'next-intl'
+import { useServiceAppointmentNavigation } from '@/components/appointments/navigation'
 import { useAttendanceNavigation } from '@/components/attendance/navigation'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
 import { useSidebar } from './Sidebar'
@@ -49,6 +50,7 @@ export function ModuleSidebar({ companySlug }: ModuleSidebarProps) {
   // Determine which module we're in
   const currentModule = getModuleFromPathname(pathname, businessType)
 
+  const canOpenServiceAppointments = useServiceAppointmentNavigation(company, scope)
   const attendance = useAttendanceNavigation(company, !!scope && currentModule === 'hr' && !isDetailPage(pathname))
 
   // Dashboard and detail pages have no sidebar
@@ -62,7 +64,7 @@ export function ModuleSidebar({ companySlug }: ModuleSidebarProps) {
     businessType,
     userRole,
     isModuleEnabled,
-    scope && { ...scope, attendance: attendance ?? undefined },
+    scope && { ...scope, attendance: attendance ?? undefined, canOpenServiceAppointments },
     permissions ? (permission) => hasEffectivePermission(permission) : undefined,
   )
 
@@ -100,7 +102,7 @@ export function ModuleSidebar({ companySlug }: ModuleSidebarProps) {
                   <Link
                     href={fullHref}
                     aria-current={item.attendance && isActive ? 'page' : undefined}
-                    className={`flex items-center gap-2.5 rounded transition-colors duration-100${item.attendance ? ' max-lg:min-h-11' : ''}`}
+                    className={`flex items-center gap-2.5 rounded transition-colors duration-100${item.attendance ? ' max-lg:min-h-11' : ''}${item.href === '/service-appointments' ? ' min-h-[44px] min-w-[44px]' : ''}`}
                     style={{
                       padding: '8px 12px',
                       fontSize: '14px',

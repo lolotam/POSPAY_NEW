@@ -59,3 +59,23 @@ export async function seedBookingEvidence(query: FixtureQuery, company: Company,
     SELECT tenant_id, id, version, created_by, branch_id, staff_user_id, status, starts_at, blocked_until, 'created'
     FROM service_appointments WHERE tenant_id = $1 AND id = $2`, [company.tenantId, appointmentId])
 }
+
+export async function seedBookingShift(query: FixtureQuery, company: Company, input: {
+  branchId?: string; staffUserId?: string; day?: string; start?: string; end?: string
+} = {}) {
+  const { branchId = company.east, staffUserId = company.staff, day = '2099-01-02', start = '08:00', end = '18:00' } = input
+  const endDay = end < start ? new Date(Date.parse(day) + 86_400_000).toISOString().slice(0, 10) : day
+  const definition = randomUUID()
+  const occurrence = randomUUID()
+  await query(`INSERT INTO attendance_shift_definitions
+    (id, tenant_id, branch_id, name, start_time, end_time, retired, version, updated_by)
+    VALUES ($1,$2,$3,'Booking coverage',$4,$5,false,1,$6)`, [definition, company.tenantId, branchId, start, end, company.actor])
+  await query(`INSERT INTO attendance_occurrences
+    (id, tenant_id, definition_id, definition_version, branch_id, user_id, name, working_date, end_date,
+      time_zone, start_time, end_time, start_offset_minutes, end_offset_minutes, starts_at, ends_at,
+      grace_minutes, policy_version, published_by, published_at)
+    VALUES ($1,$2,$3,1,$4,$5,'Booking coverage',$6,$7,'UTC',$8,$9,0,0,
+      ($6::date + $8::time) at time zone 'UTC', ($7::date + $9::time) at time zone 'UTC',
+      0,1,$10,clock_timestamp())`, [occurrence, company.tenantId, definition, branchId, staffUserId, day, endDay, start, end, company.actor])
+  return occurrence
+}

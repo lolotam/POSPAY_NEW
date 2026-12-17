@@ -344,6 +344,8 @@ export const BRANCH_CHILD_TABLES: readonly string[] = [
  * itself names no `branchFilter`.
  */
 export const SCOPE_AWARE_LIBRARIES: readonly string[] = [
+  '@/lib/appointments/booking/read',
+  '@/lib/appointments/booking/create',
   '@/lib/leave/access',
   '@/lib/leave/decisions',
   '@/lib/leave/overtime',
@@ -432,6 +434,16 @@ export interface HandlerDisposition {
  * a marker of the kind its disposition requires.
  */
 export const HANDLER_DISPOSITIONS: Readonly<Record<string, HandlerDisposition>> = {
+  'src/app/api/my/service-appointments/navigation/route.ts#GET': { d: 'F' },
+  'src/app/api/service-appointments/route.ts#GET': { d: 'F' },
+  'src/app/api/service-appointments/route.ts#POST': { d: 'B' },
+  'src/app/api/service-appointments/[id]/route.ts#GET': { d: 'F' },
+  'src/app/api/service-appointments/[id]/move/route.ts#POST': { d: 'B' },
+  'src/app/api/service-appointments/[id]/status/route.ts#POST': { d: 'B' },
+  'src/app/api/service-appointments/buffers/[itemId]/route.ts#GET': { d: 'C' },
+  'src/app/api/service-appointments/buffers/[itemId]/route.ts#PUT': { d: 'C' },
+  'src/app/api/service-appointments/options/route.ts#GET': { d: 'F' },
+  'src/app/api/service-appointments/preview/route.ts#POST': { d: 'F' },
   'src/app/api/attendance/area/route.ts#GET': { d: 'F' },
   'src/app/api/attendance/past-corrections/route.ts#GET': { d: 'F' },
   'src/app/api/attendance/past-corrections/route.ts#POST': { d: 'B' },

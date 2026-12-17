@@ -21,6 +21,7 @@ import { broadcastAuthEvent } from '@/lib/auth/events'
 import { Logo } from '@/components/ui/logo'
 import { AlertBell } from './AlertBell'
 import { useChatStore } from '@/lib/stores/chat-store'
+import { useServiceAppointmentNavigation } from '@/components/appointments/navigation'
 import { useAttendanceNavigation } from '@/components/attendance/navigation'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
 import {
@@ -79,8 +80,9 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
   const basePath = `/c/${companySlug}`
 
   const currentModule = getModuleFromPathname(pathname, businessType)
+  const canOpenServiceAppointments = useServiceAppointmentNavigation(company, resolvedScope)
   const attendance = useAttendanceNavigation(company, !!resolvedScope && currentModule === 'hr')
-  const scope = resolvedScope && { ...resolvedScope, attendance: attendance ?? undefined }
+  const scope = resolvedScope && { ...resolvedScope, attendance: attendance ?? undefined, canOpenServiceAppointments }
 
   // Close menus on click outside
   useEffect(() => {

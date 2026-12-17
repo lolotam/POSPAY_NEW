@@ -1,6 +1,7 @@
 import { z } from 'zod'
 
-const id = z.uuid()
+export const bookingResourceIdSchema = z.uuid().transform(value => value.toLowerCase())
+const id = bookingResourceIdSchema
 const version = z.number().int().positive().max(2147483647)
 const wallTime = {
   scheduledDate: z.iso.date(),

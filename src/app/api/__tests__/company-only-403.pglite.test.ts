@@ -173,6 +173,7 @@ function routePathOf(key: string): string {
  * is not the name of a table.
  */
 const OWN_SEGMENT_TABLES: Record<string, string> = {
+  buffers: 'items',
   allowances: 'leaveAllowances',
   types: 'leaveTypes',
   devices: 'posOfflineDevices',

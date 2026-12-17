@@ -59,6 +59,7 @@ import {
 } from '@/lib/navigation/module-sidebar'
 import { useModuleAccess } from '@/hooks/useModuleAccess'
 import { useMyScope } from '@/hooks/useMyScope'
+import { useServiceAppointmentNavigation } from '@/components/appointments/navigation'
 import { useAttendanceNavigation } from '@/components/attendance/navigation'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
 import { useTheme } from '@/components/providers/ThemeProvider'
@@ -204,8 +205,9 @@ export function TenantShell({
   }
 
   const currentModule = getModuleFromPathname(pathname, businessType)
+  const canOpenServiceAppointments = useServiceAppointmentNavigation(company, resolvedScope)
   const attendance = useAttendanceNavigation(company, !!resolvedScope && currentModule === 'hr')
-  const scope = resolvedScope && { ...resolvedScope, attendance: attendance ?? undefined }
+  const scope = resolvedScope && { ...resolvedScope, attendance: attendance ?? undefined, canOpenServiceAppointments }
 
   // The visible modules, in the order the rail and the drawer show them. A tab
   // whose landing screen is company-only leads to its first allowed item, and

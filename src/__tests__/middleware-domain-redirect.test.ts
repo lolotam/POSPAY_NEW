@@ -267,4 +267,12 @@ describe('password reset parameters', () => {
     expect(response.status).toBe(302)
     expect(response.headers.get('location')).toBe('http://localhost:3000/c/acme/forgot-password')
   })
+
+  it('rewrites the service agenda deep link to the guarded tenant page', async () => {
+    const middleware = await loadMiddleware()
+    const { edgeDb } = await import('@/lib/edge-db')
+    jest.mocked(edgeDb.getTenantBySlug).mockResolvedValue({ slug: 'salon-a' } as Awaited<ReturnType<typeof edgeDb.getTenantBySlug>>)
+    const response = await middleware(new NextRequest('https://salon-a.pospay.test/service-appointments?appointment=example'))
+    expect(response.headers.get('x-middleware-rewrite')).toBe('https://salon-a.pospay.test/c/salon-a/service-appointments?appointment=example')
+  })
 })

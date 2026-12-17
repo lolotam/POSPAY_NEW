@@ -28,6 +28,7 @@ const blank = { id: '', name: '', startTime: '', endTime: '', version: 0, retire
 /** The server codes of a rejected roster write, mapped to their keys under `staff.attendance.roster`. */
 const errors = {
   LEAVE_COVERED: 'leaveCovered',
+  BOOKING_DEPENDENCY: 'bookingDependency',
   ROSTER_CONFLICT: 'collision', STALE_PREVIEW: 'stale', STALE_VERSION: 'stale', SHIFT_STARTED: 'started',
   NONEXISTENT_TIME: 'gap', INVALID_OFFSET: 'offsetError', INVALID_INTERVAL: 'offsetError',
   GRACE_REQUIRED: 'grace', PERIOD_PROTECTED: 'protected', INVALID_REQUEST: 'invalid', RATE_LIMITED: 'limit',

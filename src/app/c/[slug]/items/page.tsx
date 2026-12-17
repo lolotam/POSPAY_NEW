@@ -8,6 +8,10 @@ import { useSearchParams, useRouter } from 'next/navigation'
 import { Plus, Trash2, Eye, RefreshCw, Warehouse, Download, Upload, X, Barcode, ChevronDown, Check } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { Select, SelectContent, SelectItem, SelectItemIndicator, SelectTrigger, SelectValue } from '@ui-sdk/react/select'
+import { ServiceBufferEditor } from '@/components/appointments/ServiceBufferEditor'
+import { invalidateServiceAppointmentNavigation } from '@/components/appointments/navigation'
+import { useMyScope } from '@/hooks/useMyScope'
+import { useEffectivePermissions } from '@/hooks/useEffectivePermissions'
 import { ItemFormModal } from '@/components/modals'
 import { ExportDialog } from '@/components/import-export/ExportDialog'
 import { ImportWizard } from '@/components/import-export/ImportWizard'
@@ -300,6 +304,7 @@ export default function ItemsPage() {
     try {
       const res = await fetch(`/api/items/${deleteId}`, { method: 'DELETE' })
       if (res.ok) {
+        invalidateServiceAppointmentNavigation()
         if (isLowStockFilter) {
           setAllItems(allItems.filter(i => i.id !== deleteId))
         } else {
@@ -376,6 +381,9 @@ export default function ItemsPage() {
 
   const { tenantSlug, currency } = useCompany()
   const company = useCompanyOptional()
+  const { scope } = useMyScope(company ?? undefined)
+  const { hasPermission, loading: loadingPermissions, stale: stalePermissions } = useEffectivePermissions()
+  const canEditBuffer = scope?.mode === 'company' && !loadingPermissions && !stalePermissions && hasPermission('manageItems')
   const isSupermarket = company?.businessType === 'supermarket'
   const businessType = resolveBusinessType(company?.businessType)
   const itemTerm = t(`business.${businessType}.item`)
@@ -757,6 +765,7 @@ export default function ItemsPage() {
                     </td>
                   )}
                   <td className="px-4 py-3 text-end" onClick={(e) => e.stopPropagation()}>
+                    {canEditBuffer && item.kind === 'service' && item.isActive && <ServiceBufferEditor itemId={item.id} />}
                     <Button
                       type="button"
                       variant="ghost"

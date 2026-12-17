@@ -1,0 +1,208 @@
+import { and, eq, gt, ilike, inArray, isNull, lt, lte, sql } from 'drizzle-orm'
+import { z } from 'zod'
+import { eligibleIds } from '@/lib/attendance/roster'
+import { branchFilter, type BranchScope } from '@/lib/branches/scope'
+import { loadBranchStaff } from '@/lib/branches/staff'
+import { isValidTimeZone } from '@/lib/branches/timezone'
+import { branches, customers, items, serviceAppointments as bookings, serviceAppointmentEvents as events,
+  serviceAppointmentLines as lines, serviceBookingBuffers as buffers, tenants, users } from '@/lib/db/schema'
+import type { TenantDb, TenantSessionContext } from '@/lib/db/tenant-context'
+import { hashRequest } from '@/lib/idempotency/server'
+import type { bookingAgendaQuerySchema, bookingOptionsQuerySchema } from '@/lib/validation/schemas/service-appointments'
+import { authorizeBooking, canPerformBooking } from './access'
+import { bookingFailure, bookingSuccess } from './http'
+import { bookableService } from './services'
+import { bookingDayBounds, bookingLocalDate, bookingTimes } from './time'
+
+type Booking = typeof bookings.$inferSelect
+export type BookingAccess = typeof authorizeBooking
+const covers = (scope: BranchScope, id: string) => scope.mode === 'company' || scope.branchIds.includes(id)
+
+export async function readBookingBranch(tx: TenantDb, tenantId: string, id: string) {
+  const [row] = await tx.select({ branchZone: branches.timezone, tenantZone: tenants.timezone }).from(branches)
+    .innerJoin(tenants, eq(tenants.id, branches.tenantId))
+    .where(and(eq(branches.tenantId, tenantId), eq(branches.id, id), eq(branches.isActive, true)))
+  if (!row || !isValidTimeZone(row.tenantZone)) return null
+  const branchZone = row.branchZone ?? row.tenantZone
+  return isValidTimeZone(branchZone) ? { ...row, branchZone } : null
+}
+
+export async function readBookingTarget(tx: TenantDb, tenantId: string, scope: BranchScope, id: string) {
+  const [row] = await tx.select().from(bookings).where(and(eq(bookings.tenantId, tenantId),
+    eq(bookings.id, id), branchFilter(scope, bookings.branchId)))
+  return row
+}
+
+function cursorBinding(session: TenantSessionContext, scope: BranchScope, operation: string, filters: object) {
+  return hashRequest(operation, {
+    tenantId: session.user.tenantId, userId: session.user.id, mode: scope.mode,
+    branches: scope.mode === 'scoped' ? [...scope.branchIds].sort() : [],
+  }, filters)
+}
+
+function cursorValue<T>(cursor: string | undefined, binding: string, schema: z.ZodType<T>) {
+  if (cursor === undefined) return undefined
+  if (cursor.length > 512 || !/^[\w-]+$/.test(cursor)) return null
+  try {
+    const decoded: unknown = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'))
+    const result = z.tuple([z.literal(binding), schema]).safeParse(decoded)
+    return result.success ? result.data[1] : null
+  } catch {
+    return null
+  }
+}
+
+function nextCursor(binding: string, value: unknown) {
+  return Buffer.from(JSON.stringify([binding, value])).toString('base64url')
+}
+
+function publicBooking(row: Booking) {
+  const { tenantId: _tenant, createdBy: _actor, ...data } = row
+  return { ...data, serviceEndsAt: bookingTimes(row.startsAt, [row]).serviceEndsAt }
+}
+
+function needsResolution(row: Booking, eligible: boolean) {
+  return !eligible && row.status !== 'cancelled' && row.status !== 'no_show'
+}
+
+export function bookingActions(row: Booking, now: Date, eligible: boolean) {
+  const actions: string[] = []
+  if (now < row.startsAt && (row.status === 'scheduled' || row.status === 'confirmed')) actions.push('move', 'cancel')
+  if (!eligible) return actions
+  if (row.status === 'scheduled' && now < row.blockedUntil) actions.push('confirm')
+  if (row.status === 'confirmed') actions.push('arrive')
+  if (row.status === 'arrived') actions.push('complete')
+  return actions
+}
+
+export async function readBookingAgenda(tx: TenantDb, session: TenantSessionContext, scope: BranchScope,
+  { branchId, day, staffUserId, cursor, pageSize = 50 }: z.infer<typeof bookingAgendaQuerySchema>, authorize = authorizeBooking) {
+  const tenantId = session.user.tenantId
+  const access = covers(scope, branchId) && await authorize(tx, session, branchId)
+  if (!access) return bookingReadRefusal(tx, session, authorize)
+  const zone = await readBookingBranch(tx, tenantId, branchId)
+  if (!zone) return bookingFailure('INVALID_TIME_ZONE', 400)
+  const binding = cursorBinding(session, access.scope, 'booking.agenda', { branchId, day, staffUserId })
+  const after = cursorValue(cursor, binding, z.tuple([
+    z.iso.datetime({ precision: 6 }), z.uuid(),
+  ]))
+  if (after === null) return bookingFailure('INVALID_CURSOR', 400)
+  const { start, end } = bookingDayBounds(day, zone.branchZone)
+  const rows = start < end ? await tx.select({
+    reservation: bookings,
+    cursorTime: sql<string>`to_char(${bookings.startsAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+  }).from(bookings).where(and(eq(bookings.tenantId, tenantId), eq(bookings.branchId, branchId),
+    staffUserId ? eq(bookings.staffUserId, staffUserId) : undefined,
+    lt(bookings.startsAt, end), gt(bookings.blockedUntil, start),
+    after ? sql`(${bookings.startsAt}, ${bookings.id}) > (${after[0]}::timestamptz, ${after[1]}::uuid)` : undefined,
+  )).orderBy(bookings.startsAt, bookings.id).limit(pageSize + 1) : []
+  const page = rows.slice(0, pageSize)
+  const staffIds = [...new Set(page.map(({ reservation }) => reservation.staffUserId))]
+  const customerIds = [...new Set(page.map(({ reservation }) => reservation.customerId))]
+  const staffLabels = new Map((staffIds.length ? await tx.select({ id: users.id, name: users.fullName }).from(users)
+    .where(and(eq(users.tenantId, tenantId), inArray(users.id, staffIds))) : []).map(row => [row.id, row.name]))
+  const customerLabels = new Map((customerIds.length ? await tx.select({ id: customers.id, name: customers.name }).from(customers)
+    .where(and(eq(customers.tenantId, tenantId), inArray(customers.id, customerIds))) : []).map(row => [row.id, row.name]))
+  const eligibility = new Map(await Promise.all(staffIds.map(async id =>
+    [id, await canPerformBooking(tx, tenantId, branchId, id)] as const)))
+  const results = page.map(({ reservation }) => ({
+    ...publicBooking(reservation),
+    staffName: staffLabels.get(reservation.staffUserId),
+    customerName: customerLabels.get(reservation.customerId),
+    needsResolution: needsResolution(reservation, eligibility.get(reservation.staffUserId) === true),
+  }))
+  const last = page.at(-1)
+  return bookingSuccess({ rows: results, timeZone: zone.branchZone, canCreate: access.canCreate,
+    nextCursor: rows.length > pageSize && last ? nextCursor(binding, [last.cursorTime, last.reservation.id]) : null })
+}
+
+export async function readBookingOptions(tx: TenantDb, session: TenantSessionContext, scope: BranchScope,
+  { branchId, kind, search = '', cursor, pageSize = 50 }: z.infer<typeof bookingOptionsQuerySchema>, authorize = authorizeBooking) {
+  const tenantId = session.user.tenantId
+  const access = covers(scope, branchId) && await authorize(tx, session, branchId)
+  if (!access) return bookingReadRefusal(tx, session, authorize)
+  const binding = cursorBinding(session, access.scope, 'booking.options', { branchId, kind, search })
+  const after = cursorValue(cursor, binding, z.uuid())
+  if (after === null) return bookingFailure('INVALID_CURSOR', 400)
+  const pattern = '%' + search.replace(/[\\%_]/g, '\\$&') + '%'
+  let rows: { id: string; label: string }[]
+  if (kind === 'customer') {
+    rows = await tx.select({ id: customers.id, label: customers.name }).from(customers).where(and(
+      eq(customers.tenantId, tenantId), isNull(customers.archivedAt),
+      search ? ilike(customers.name, pattern) : undefined, after ? gt(customers.id, after) : undefined,
+    )).orderBy(customers.id).limit(pageSize + 1)
+  } else if (kind === 'service') {
+    rows = await tx.select({ id: items.id, label: items.name, durationMinutes: items.durationMinutes,
+      bufferMinutes: sql<number>`coalesce(${buffers.bufferMinutes}, 0)` }).from(items)
+      .leftJoin(buffers, and(eq(buffers.tenantId, tenantId), eq(buffers.itemId, items.id)))
+      .where(and(bookableService(tenantId), search ? ilike(items.name, pattern) : undefined,
+        after ? gt(items.id, after) : undefined)).orderBy(items.id).limit(pageSize + 1)
+  } else {
+    const staff = (await loadBranchStaff(tx, tenantId, branchId)).filter(row =>
+      (!after || row.id > after) && row.fullName.toLowerCase().includes(search.toLowerCase()))
+    const eligible = await eligibleIds(tx, tenantId, staff.map(row => row.id))
+    rows = staff.filter(row => eligible.has(row.id)).map(row => ({ id: row.id, label: row.fullName }))
+      .sort((a, b) => a.id.localeCompare(b.id))
+  }
+  const page = rows.slice(0, pageSize)
+  return bookingSuccess({ rows: page, nextCursor: rows.length > pageSize ? nextCursor(binding, page[page.length - 1].id) : null })
+}
+
+export async function readBookingDetail(tx: TenantDb, session: TenantSessionContext, scope: BranchScope,
+  id: string, cursor?: string, authorize = authorizeBooking) {
+  if (!await authorize.admit(tx, session)) return bookingFailure('FORBIDDEN', 403)
+  const tenantId = session.user.tenantId
+  const target = await readBookingTarget(tx, tenantId, scope, id)
+  const access = target && await authorize(tx, session, target.branchId)
+  if (!access) return bookingFailure('NOT_FOUND', 404)
+  const binding = cursorBinding(session, access.scope, 'booking.detail', { id, version: target.version })
+  const after = cursorValue(cursor, binding, z.number().int().positive().max(2147483647))
+  if (after === null) return bookingFailure('INVALID_CURSOR', 400)
+  const history = await tx.select({
+    version: events.version, branchId: events.branchId, staffUserId: events.staffUserId, status: events.status,
+    startsAt: events.startsAt, blockedUntil: events.blockedUntil, recordedAt: events.recordedAt, kind: events.kind, reason: events.reason,
+  }).from(events).where(and(eq(events.tenantId, tenantId), eq(events.appointmentId, id),
+    branchFilter(scope, events.branchId), branchFilter(access.scope, events.branchId), lte(events.version, target.version),
+    after ? gt(events.version, after) : undefined,
+  )).orderBy(events.version).limit(51)
+  const snapshots = await tx.select({ itemId: lines.itemId, position: lines.position, serviceName: lines.serviceName,
+    durationMinutes: lines.durationMinutes, bufferMinutes: lines.bufferMinutes }).from(lines)
+    .where(and(eq(lines.tenantId, tenantId), eq(lines.appointmentId, id))).orderBy(lines.position)
+  const eligible = await canPerformBooking(tx, tenantId, target.branchId, target.staffUserId)
+  const { rows: [clock] } = await tx.execute<{ now: string }>(sql`select clock_timestamp()::text as now`)
+  const now = new Date(clock.now)
+  const actions = bookingActions(target, now, eligible)
+  const destinations = []
+  if (actions.includes('move')) {
+    for (const branch of await activeBookingBranches(tx, tenantId, scope)) {
+      if (!await authorize(tx, session, branch.id, 'move-destination')) continue
+      const zone = await readBookingBranch(tx, tenantId, branch.id)
+      if (zone) destinations.push({ ...branch, timeZone: zone.branchZone, today: bookingLocalDate(now, zone.branchZone) })
+    }
+  }
+  return bookingSuccess({ ...publicBooking(target), lines: snapshots, needsResolution: needsResolution(target, eligible),
+    actions, destinations, events: history.slice(0, 50),
+    nextCursor: history.length > 50 ? nextCursor(binding, history[49].version) : null })
+}
+
+function activeBookingBranches(tx: TenantDb, tenantId: string, scope: BranchScope) {
+  return tx.select({ id: branches.id, name: branches.name, nameAr: branches.nameAr }).from(branches)
+    .where(and(eq(branches.tenantId, tenantId), eq(branches.isActive, true), branchFilter(scope, branches.id)))
+    .orderBy(branches.name, branches.id)
+}
+
+export async function readBookingNavigation(tx: TenantDb, session: TenantSessionContext, scope: BranchScope,
+  authorize = authorizeBooking) {
+  if (!await authorize.admit(tx, session)) return []
+  const available = await activeBookingBranches(tx, session.user.tenantId, scope)
+  const visible = []
+  for (const branch of available) {
+    if (await authorize(tx, session, branch.id)) visible.push(branch)
+  }
+  return visible
+}
+
+export async function bookingReadRefusal(tx: TenantDb, session: TenantSessionContext, authorize: BookingAccess) {
+  return await authorize.admit(tx, session) ? bookingFailure('NOT_FOUND', 404) : bookingFailure('FORBIDDEN', 403)
+}
+

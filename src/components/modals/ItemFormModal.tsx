@@ -1,5 +1,6 @@
 'use client'
 
+import { invalidateServiceAppointmentNavigation } from '@/components/appointments/navigation'
 import { useState, useEffect, useCallback, useId, useMemo, useRef } from 'react'
 import { moneyInputStep } from '@/lib/money'
 import { useFormatting } from '@/hooks/useFormatting'
@@ -754,6 +755,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
           await uploadItemImage(item.id)
         }
         toast.success(editItem ? t('items.updatedSuccess', { item: itemTerm }) : t('items.createdSuccess', { item: itemTerm }))
+        invalidateServiceAppointmentNavigation()
         onSaved(item)
         handleClose()
       } else {

@@ -31,12 +31,19 @@ it('rolls back denied policy and injected failure, then writes and replays one r
     const run = (writer: typeof writeBookingReceipt, fail: boolean, branchId = a.east) => pg.transaction(async session => {
       await session.exec('SET LOCAL ROLE app_user')
       await session.query("SELECT set_config('app.tenant_id', $1, true)", [a.tenantId])
-      const tx = drizzle({ query: async (config: { text: string; rowMode?: 'array' }, params: unknown[]) =>
-        session.query(config.text, params, config.rowMode ? { rowMode: config.rowMode } : undefined),
+      const statements: { sql: string; params: unknown[] }[] = []
+      const tx = drizzle({ query: async (config: { text: string; rowMode?: 'array' }, params: unknown[]) => {
+        statements.push({ sql: config.text, params })
+        return session.query(config.text, params, config.rowMode ? { rowMode: config.rowMode } : undefined)
+      },
       } as never) as unknown as TenantDb
       expect(await lockBookingRows(tx, a.tenantId, {
         actorId: a.actor, requestedStaffId: a.staff, branchIds: [a.east],
       })).toMatchObject({ branches: [{ id: a.east }] })
+      const advisory = statements.filter(statement => /pg_advisory/.test(statement.sql))
+      expect(advisory).toEqual([{ sql: 'select pg_advisory_xact_lock(hashtextextended($1, 0))',
+        params: [`service-booking-staff:${a.tenantId}:${a.staff}`] }])
+      expect(statements.indexOf(advisory[0])).toBeLessThan(statements.findIndex(statement => /for no key update/i.test(statement.sql)))
       return writer(tx, a.tenantId, actor, key, { ...intent, intent: { branchId } }, {
         scope: { mode: 'company' }, operationBranch: () => a.east,
         authorizeReplay: async () => permitReplay ? null : bookingFailure('BOOKING_FORBIDDEN', 403),
