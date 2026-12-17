@@ -396,15 +396,18 @@ function LoyaltySettingsPageInner() {
                     />
                   </td>
                   <td className="px-2.5 py-2.5 text-center sm:px-4">
-                    <Checkbox
-                      checked={tier.isActive}
-                      onCheckedChange={(checked) => updateTier(index, 'isActive', checked === true)}
-                      className={cn(hierarchyStyles.checkbox, 'mx-auto')}
-                    >
-                      <CheckboxIndicator>
-                        <Check className="size-3.5" aria-hidden="true" />
-                      </CheckboxIndicator>
-                    </Checkbox>
+                    <label className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center xl:min-h-0 xl:min-w-0">
+                      <Checkbox
+                        aria-label={`${tier.name} ${t('loyalty.tiers.columns.active')}`}
+                        checked={tier.isActive}
+                        onCheckedChange={(checked) => updateTier(index, 'isActive', checked === true)}
+                        className={hierarchyStyles.checkbox}
+                      >
+                        <CheckboxIndicator>
+                          <Check className="size-3.5" aria-hidden="true" />
+                        </CheckboxIndicator>
+                      </Checkbox>
+                    </label>
                   </td>
                 </tr>
               ))}
