@@ -14,7 +14,7 @@ import {assertUnpaid,lockBill,refuse} from '../restaurant-bill'
 import {submitHeld,kitchenProjection} from '../restaurant-kitchen'
 import {z} from 'zod'
 import {createPublicKey,verify} from 'node:crypto'
-import {and,eq,or,inArray,isNull,sql,lt} from 'drizzle-orm'
+import {and,desc,eq,or,inArray,isNull,sql,lt} from 'drizzle-orm'
 import {NextResponse} from 'next/server'
 import {posOfflineActions,posOfflineActionEvents,posOfflineReviews,posOfflineGrants as grants,posOfflineDevices as devices} from '@/lib/db/schema'
 import {AbortWrite,hashRequest,runIdempotentWrite} from '@/lib/idempotency'
@@ -199,11 +199,30 @@ export async function replay(c:Context,command:PreparedCommand,releaseExpired=fa
  const ids=command.dependsOn
  const previous=ids.length?await db.select().from(posOfflineActions).where(and(eq(posOfflineActions.tenantId,tenantId),eq(posOfflineActions.deviceId,d.id),
    eq(posOfflineActions.userId,userId),eq(posOfflineActions.clientOrderId,command.clientOrderId),inArray(posOfflineActions.id,ids))):[]
- const terminal=previous.find(p=>p.state==='resolved'&&p.deviceSequence<row.deviceSequence)
+ const tail=previous.find(p=>p.id===ids.at(-1))
+ let fallback:Row|undefined
+ if(command.operation==='kitchen.handoff'&&typeof command.body.batchId==='string'&&tail?.state==='resolved'&&!tail.saleId&&tail.restaurantOrderId&&
+    tail.deviceSequence<row.deviceSequence){
+   const result=tail.result as {outcome?:string;decision?:string}|null
+   if((tail.operation==='payment.verify'&&result?.outcome==='declined')||
+      (tail.operation==='sale.create'&&result?.decision==='no_cash')){
+     const orderHistory=and(eq(posOfflineActions.tenantId,tenantId),eq(posOfflineActions.branchId,d.branchId),
+       eq(posOfflineActions.deviceId,d.id),eq(posOfflineActions.userId,userId),
+       eq(posOfflineActions.clientOrderId,row.clientOrderId),eq(posOfflineActions.restaurantOrderId,tail.restaurantOrderId),
+       eq(posOfflineActions.state,'confirmed'),lt(posOfflineActions.deviceSequence,tail.deviceSequence))
+     const [send]=await db.select({id:posOfflineActions.id}).from(posOfflineActions).where(and(orderHistory,
+       eq(posOfflineActions.operation,'kitchen.send'),eq(posOfflineActions.kitchenOrderId,command.body.batchId))).limit(1)
+     if(send){
+       [fallback]=await db.select().from(posOfflineActions).where(orderHistory)
+         .orderBy(desc(posOfflineActions.deviceSequence)).limit(1)
+     }
+   }
+ }
+ const terminal=previous.find(p=>p.state==='resolved'&&p.deviceSequence<row.deviceSequence&&!(fallback&&p.id===tail?.id))
  if(terminal)return {row:await resolveDependent(c,row,terminal.id,(terminal.result as {decisionId?:string})?.decisionId),replayed:false}
- if(previous.length!==ids.length||previous.some(p=>p.state!=='confirmed'||p.deviceSequence>=row.deviceSequence))
+ if(previous.length!==ids.length||previous.some(p=>(p.state!=='confirmed'&&!(fallback&&p.id===tail?.id))||p.deviceSequence>=row.deviceSequence))
    return {row:await hold(c,row,'DEPENDENCY','blocked'),replayed:false}
- const parent=previous.find(p=>p.id===ids.at(-1))
+ const parent=fallback??tail
  const version=(parent?.result as {restaurantOrderUpdatedAt?:string})?.restaurantOrderUpdatedAt??(parent?.result as {updatedAt?:string})?.updatedAt??command.baseVersion
  const restaurantOrderId=parent?.restaurantOrderId??command.restaurantOrderId
  const scope=scopeOf(c.session)

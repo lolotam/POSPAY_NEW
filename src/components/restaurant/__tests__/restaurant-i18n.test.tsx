@@ -443,6 +443,52 @@ it('requires fresh review when an equal-total order changes during tender entry'
 
 import {toast} from '@/components/ui/toast'
 
+it.each([
+  ['en', 'Decrease Shawarma Plate', 'Customer request', 'Confirm withdrawal', 'Kitchen item withdrawal confirmed'],
+  ['ar', 'تقليل كمية Shawarma Plate', 'طلب العميل', 'تأكيد السحب', 'تم تأكيد سحب الصنف من المطبخ'],
+] as const)('only confirms a withdrawal after the response in %s', async (locale, decrease, reason, confirm, message) => {
+  const user = userEvent.setup()
+  const order = { ...ORDER, items: [{ ...ORDER.items[0], sentQuantity: 2 }] }
+  const saved = { ...order, items: [{ ...order.items[0], quantity: 1, sentQuantity: 1 }] }
+  const success = jest.spyOn(toast, 'success').mockImplementation(() => undefined)
+  const error = jest.spyOn(toast, 'error').mockImplementation(() => undefined)
+  let finish!: (response: ReturnType<typeof jsonResponse>) => void
+  const write = jest.fn(() => new Promise<ReturnType<typeof jsonResponse>>(resolve => { finish = resolve }))
+  mockFetch.mockImplementation(async (url: string, init?: RequestInit) => {
+    if (url === '/api/restaurant-orders/order-1/items/item-1' && init?.method === 'PUT') return write()
+    if (url === '/api/restaurant-orders/order-1') return jsonResponse(order)
+    if (url.includes('/api/items')) return jsonResponse({ data: MENU_ITEMS })
+    if (url.includes('/api/cancellation-reasons')) return jsonResponse([{ reason: 'Customer request' }])
+    return jsonResponse({})
+  })
+
+  async function requestWithdrawal() {
+    await user.click(await screen.findByRole('button', { name: decrease }))
+    await user.click(await screen.findByRole('button', { name: reason }))
+    await user.click(screen.getByRole('button', { name: confirm }))
+  }
+
+  try {
+    renderDrawer(locale)
+    await requestWithdrawal()
+    expect(write).toHaveBeenCalledTimes(1)
+    expect(success).not.toHaveBeenCalled()
+    await act(async () => finish(jsonResponse({}, 409)))
+    expect(error).toHaveBeenCalled()
+    expect(success).not.toHaveBeenCalled()
+
+    await requestWithdrawal()
+    expect(write).toHaveBeenCalledTimes(2)
+    expect(success).not.toHaveBeenCalled()
+    await act(async () => finish(jsonResponse(saved)))
+    expect(success).toHaveBeenCalledTimes(1)
+    expect(success).toHaveBeenCalledWith(message)
+  } finally {
+    success.mockRestore()
+    error.mockRestore()
+  }
+})
+
 it.each(['pending', 'resolved'] as const)('keeps the tip draft and saves with the line edit version when the bill refresh is %s', async refresh => {
   const user = userEvent.setup()
   const savedLineVersion = '2026-12-05T10:01:00.000Z'

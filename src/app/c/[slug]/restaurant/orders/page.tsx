@@ -1,8 +1,6 @@
 'use client'
 import { Button as StationButton } from '@ui-sdk/react/button'
-import { Input } from '@ui-sdk/react/input'
-import { createRestaurantOrderSchema } from '@/lib/validation/schemas/restaurant'
-import { parseMoneyInput } from '@/lib/money'
+import { DeliveryOrderFields, parseDeliveryFee } from '@/components/pos/DeliveryOrderFields'
 import { RestaurantSelect } from '@/components/restaurant/RestaurantSelect'
 
 import { FirstOrderItem, type InitialLine } from '@/components/restaurant/FirstOrderItem'
@@ -130,8 +128,7 @@ function OrdersScreen() {
   const [tables, setTables] = useState<Table[]>([])
 
   const [delivery, setDelivery] = useState({ deliveryAddress: '', deliveryPhone: '', deliveryFee: '' })
-  const fee = parseMoneyInput(delivery.deliveryFee.trim() || '0', currency)
-  const deliveryFee = fee.ok && createRestaurantOrderSchema.shape.deliveryFee.safeParse(fee.value).success ? fee.value : null
+  const deliveryFee = parseDeliveryFee(delivery.deliveryFee, currency)
   // Create order form
   const [createForm, setCreateForm] = useState({
     orderType: 'dine_in',
@@ -484,33 +481,7 @@ function OrdersScreen() {
           </div>
 
           {createForm.orderType === 'delivery' && (
-            <div className="grid gap-3 sm:grid-cols-2">
-              {([
-                ['deliveryAddress', t('orders.create.deliveryAddress')],
-                ['deliveryPhone', t('orders.create.deliveryPhone')],
-                ['deliveryFee', t('orders.create.deliveryFee')],
-              ] as const).map(([field, label]) => (
-                <label key={field} className={field === 'deliveryAddress' ? 'sm:col-span-2' : ''}>
-                  {label}
-                  <Input
-                    type={field === 'deliveryPhone' ? 'tel' : 'text'}
-                    inputMode={field === 'deliveryFee' ? 'decimal' : undefined}
-                    aria-invalid={field === 'deliveryFee' && deliveryFee === null}
-                    aria-describedby={field === 'deliveryFee' && deliveryFee === null ? 'delivery-fee-error' : undefined}
-                    maxLength={field === 'deliveryAddress' ? 500 : 20}
-                    value={delivery[field]}
-                    onValueChange={value => setDelivery(prev => ({ ...prev, [field]: value }))}
-                    className="mt-1 block min-h-[44px] w-full rounded border border-pp-border bg-pp-surface px-3 text-start"
-                  />
-                </label>
-              ))}
-              {deliveryFee === null && (
-                <p id="delivery-fee-error" role="alert" className="text-sm text-pp-danger sm:col-span-2">
-                  {t('orders.create.invalidFee')}
-                </p>
-              )}
-              <p className="text-sm text-pp-fg-muted sm:col-span-2">{t('orders.create.feeSeparate')}</p>
-            </div>
+            <DeliveryOrderFields value={delivery} invalidFee={deliveryFee === null} onChange={setDelivery} />
           )}
 
           {/* Table (required for dine_in) */}

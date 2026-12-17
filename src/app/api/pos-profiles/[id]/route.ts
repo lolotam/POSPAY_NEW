@@ -103,7 +103,7 @@ export async function PUT(
     const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
-    const parsed = await validateBody(request, updatePosProfileSchema)
+    const parsed = await validateBody(request, updatePosProfileSchema, { preserveNullFields: ['defaultCustomerId'] })
     if (!parsed.success) return parsed.response
 
     return await withTenant(session, async (db) => {

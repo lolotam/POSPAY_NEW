@@ -31,7 +31,7 @@ export function FirstOrderItem({ items, value, onChange }: {
     <div className="max-h-40 overflow-auto grid grid-cols-2 gap-2">
       {(items ?? products).map(item => (
         <Button key={item.id} type="button" aria-pressed={value?.itemId === item.id}
-          className="min-h-11 rounded border border-pp-border p-2 text-sm aria-pressed:bg-pp-info-soft"
+          className="min-h-[44px] min-w-[44px] rounded border border-pp-border p-2 text-sm aria-pressed:bg-pp-info-soft"
           onClick={() => onChange({itemId:item.id, quantity:1, unitPrice:String(item.sellingPrice)})}>
           {item.name}
         </Button>

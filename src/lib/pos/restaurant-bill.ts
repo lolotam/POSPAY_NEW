@@ -8,6 +8,7 @@ import {
   restaurantBillParts, restaurantBillPartLines, reservations, restaurantTables, tenants, sales, chartOfAccounts, customers, items, modifiers, restaurantOrders, restaurantOrderItems,
   taxTemplates, taxTemplateItems, users,
 } from '@/lib/db/schema'
+import { errorResponse } from '@/lib/errors/response'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { branchFilter, requireBranchAccess, scopeOf, type BranchScope } from '@/lib/branches/scope'
 import { checkStaffAllowedInBranch } from '@/lib/branches/staff'
@@ -41,6 +42,17 @@ export function refuse(message: string, status = 400, code?: string): never {
     ...(code && { code }),
     ...(message === 'Shift closed' && { code: 'SHIFT_NOT_OPEN', reason: 'SHIFT_NOT_OPEN' }),
   }, { status }))
+}
+
+export function refuseSplitDeliveryFee(request: Request): never {
+  const code = 'SPLIT_DELIVERY_FEE'
+  throw new AbortWrite(errorResponse(request, { error: code, code }, { status: 409, issue: { code } }))
+}
+
+export function assertSplitDeliveryFee(request: Request, order: Pick<Bill, 'orderType' | 'deliveryFee'>) {
+  if (order.orderType === 'delivery' && compareMoneyExact(order.deliveryFee ?? '0', '0') > 0) {
+    refuseSplitDeliveryFee(request)
+  }
 }
 
 export function amount(input: string, currency: string) {
@@ -297,14 +309,17 @@ export async function acceptedSettlement(db:TenantDb, order:Bill) {
       taxAmount:toDbAmount(tax.taxAmount,priced.currency,{integerDigits:13}),taxRate:String(tax.taxRate),
       taxTemplateId:tax.taxTemplateId,taxBreakdown:tax.taxBreakdown }
   })
-  return { ...priced, order, snapshot, accepted }
+  const deliveryFee = order.orderType === 'delivery' ? amount(order.deliveryFee ?? '0', priced.currency) : '0'
+  const settlementTotal = addMoney(priced.header.total, deliveryFee, priced.currency)
+  return { ...priced, order, snapshot, accepted, deliveryFee, settlementTotal }
 }
 
-export async function verifyCheckout(db: TenantDb, tenantId:string, scope:BranchScope, sale: SaleInput, actor:string, key:string|null|undefined,decision?:Resolution) {
+export async function verifyCheckout(request: Request, db: TenantDb, tenantId:string, scope:BranchScope, sale: SaleInput, actor:string, key:string|null|undefined,decision?:Resolution) {
   const evidence=sale.restaurant
   if(!evidence) refuse('Confirmed bill required')
   const order=await lockBill(db,tenantId,scope,evidence.restaurantOrderId,evidence.expectedUpdatedAt,true)
-  if (!evidence.restaurantBillPartId) await assertUnpaid(db,order)
+  if (evidence.restaurantBillPartId) assertSplitDeliveryFee(request, order)
+  else await assertUnpaid(db,order)
   if (!['open','closed'].includes(order.status) || order.orderType!==evidence.orderType ||
       (sale.customerId ?? null)!==order.customerId) refuse('Order changed',409)
   const bill=await acceptedSettlement(db,order)
@@ -376,7 +391,7 @@ export async function verifyCheckout(db: TenantDb, tenantId:string, scope:Branch
   const same=(a:string|undefined,b:string)=>compareMoneyExact(a ?? '0',b)===0
   if (!same(evidence.subtotal,header.subtotal) || !same(evidence.discount,header.discountAmount) ||
       !same(evidence.tipAmount,order.tipAmount) || !same(evidence.tax,header.taxAmount) ||
-      (!sale.loyaltyPointsRedeemed && !same(evidence.total,header.total)) ||
+      (!sale.loyaltyPointsRedeemed && !same(evidence.total,bill.settlementTotal)) ||
       (sale.discountType ?? null)!==order.discountType || (sale.discountReason ?? null)!==order.discountReason ||
       evidence.cartItems.length!==lines.length) refuse('Bill mismatch',409)
   const seen=new Set<string>()

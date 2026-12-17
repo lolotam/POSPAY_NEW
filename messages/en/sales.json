@@ -531,6 +531,7 @@
     "customerArchived": "Customer archived. Their history is kept.",
     "failedToDeleteCustomer": "Failed to delete customer",
     "deleteConfirmTitle": "Delete {customer}",
+    "deleteGuestConfirmTitle": "Delete guest",
     "customerSingular": "customer",
     "deleteConfirmMessage": "Delete \"{name}\"? Customers that cannot be removed are archived instead, and their history is kept.",
     "deleteConfirmText": "Delete",

@@ -188,6 +188,26 @@ function renderPaymentModal({
 }
 
 describe('POSPaymentModal', () => {
+  it('requires the delivery fee in the tender and gives change from the fee-inclusive total', async () => {
+    const user = userEvent.setup({ delay: null })
+    const { onAmountPaidSpy } = renderPaymentModal({
+      initialAmountPaid: '7.209',
+      overrides: { total: 8.459, confirmedRestaurantTotal: '8.459', confirmedDeliveryFee: '1.250' },
+    })
+    const complete = await screen.findByRole('button', { name: 'Complete Sale' })
+    expect(complete).toBeDisabled()
+    expect(screen.getByText('Balance Due')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '10' }))
+    expect(complete).toBeEnabled()
+    expect(await screen.findByText('Change Due')).toBeInTheDocument()
+    expect(screen.getByText('KWD 1.541')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Exact' }))
+    expect(onAmountPaidSpy).toHaveBeenLastCalledWith('8.459')
+    expect(screen.queryByText('Change Due')).not.toBeInTheDocument()
+  })
+
   it('prefills a gift card with what is still due after the other tenders (Codex P2 #2)', async () => {
     const withGiftCard: PaymentMethodConfig[] = [
       { paymentMethod: 'cash', isDefault: true, allowInReturns: true, sortOrder: 1 },
@@ -524,6 +544,30 @@ describe('POSPaymentModal', () => {
     // The card carries its balance only: a card of 3.000 does not settle a
     // sale of 7.209, so the sale waits for another tender.
     expect(screen.getByRole('button', { name: 'إتمام البيع' })).toBeDisabled()
+  })
+
+  it.each([
+    ['en', 'Cash', 'Card'],
+    ['ar', 'نقداً', 'بطاقة'],
+  ] as const)('disables card refunds for a cash invoice in %s', async (locale, cash, card) => {
+    const user = userEvent.setup({ delay: null })
+    const { onRefundMethodSpy } = renderPaymentModal({
+      locale,
+      initialRefundMethod: 'cash',
+      overrides: {
+        isReturnMode: true,
+        total: -5,
+        enabledRefundMethods: ['cash', 'card'],
+        refundableTenders: [{ method: 'cash', amount: '5.000', refunded: '0.000', refundable: '5.000' }],
+        refundMoneyTotal: '5.000',
+      },
+    })
+
+    const cardButton = await screen.findByRole('button', { name: card })
+    expect(cardButton).toBeDisabled()
+    expect(screen.getByRole('button', { name: cash })).toBeEnabled()
+    await user.click(cardButton)
+    expect(onRefundMethodSpy).not.toHaveBeenCalled()
   })
 
   it('enforces refund credit guard and emits raw refund method codes in Arabic', async () => {

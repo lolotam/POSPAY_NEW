@@ -111,6 +111,7 @@ interface POSPaymentModalProps {
   loyaltyRedeemPoints: number
   splitOrderId?: string
   confirmedRestaurantTotal?: string
+  confirmedDeliveryFee?: string
   tipAmount?: number
   currency?: string
 
@@ -169,6 +170,7 @@ export function POSPaymentModal({
   loyaltyRedeemPoints,
   splitOrderId,
   confirmedRestaurantTotal,
+  confirmedDeliveryFee,
   tipAmount,
   currency,
   giftCardNumber,
@@ -256,6 +258,10 @@ export function POSPaymentModal({
   const refundSplitValid =
     !refundSplitOverCap &&
     compareMoney(refundSplitTotalText, refundMoneyText, currencyCode) === 0
+  const paidRefundMethods = new Set(refundableTenders
+    .filter(tender => compareMoney(tender.refundable, zeroText, currencyCode) > 0)
+    .map(tender => tender.method))
+  const refundMethods = [...new Set([...enabledRefundMethods, ...paidRefundMethods])]
 
   const totalPaidText = addMoney(tenderTotalText, creditUsedText, currencyCode)
   const rawChangeText = subMoney(totalPaidText, payableTotalText, currencyCode)
@@ -505,6 +511,11 @@ export function POSPaymentModal({
           <p className={`text-4xl font-bold ${isReturnMode ? 'text-pp-danger' : 'text-pp-fg'}`}>
             {displayMoney(isReturnMode ? Math.abs(total) : payableTotalText, currencyCode, { symbol: true, locale: moneyLocale })}
           </p>
+          {!isReturnMode && confirmedDeliveryFee && compareMoney(confirmedDeliveryFee,'0',currencyCode)>0 && (
+            <p className="text-sm">
+              {t('service.deliveryFee')} <bdi>{displayMoney(confirmedDeliveryFee,currencyCode,{symbol:true,locale:moneyLocale})}</bdi>
+            </p>
+          )}
         </div>
 
         {/* Station 3.4 (decision D4): the money that is paid back for this
@@ -544,11 +555,17 @@ export function POSPaymentModal({
             <label className="block text-sm font-semibold text-pp-fg-soft mb-3">
               {t('payment.refundMethod')}
             </label>
-            <div className={`grid gap-3 ${enabledRefundMethods.length <= 3 ? 'grid-cols-3' : 'grid-cols-4'}`}>
-              {enabledRefundMethods.map(methodId => {
+            {refundableTenders.length > 0 && (
+              <p className="mb-3 text-sm text-pp-fg-muted">{t('payment.refundPaidTenderOnly')}</p>
+            )}
+            <div className={`grid gap-3 ${refundMethods.length <= 3 ? 'grid-cols-3' : 'grid-cols-4'}`}>
+              {refundMethods.map(methodId => {
                 const Icon = PAYMENT_METHOD_ICONS[methodId] || Banknote
                 const isCredit = methodId === 'credit'
-                const disabled = isCredit && !selectedCustomer
+                const disabled = isCredit
+                  ? !selectedCustomer
+                  : refundableTenders.length > 0 && !paidRefundMethods.has(methodId)
+                const selected = !disabled && refundMethod === methodId
                 return (
                   <StationButton
                     key={methodId}
@@ -556,14 +573,14 @@ export function POSPaymentModal({
                     onClick={() => setRefundMethod(methodId)}
                     disabled={disabled}
                     className={`max-lg:min-w-[44px] min-h-[44px] flex flex-col items-center gap-2 p-4 rounded-2xl border-2 transition-all ${
-                      refundMethod === methodId
+                      selected
                         ? 'border-pp-primary bg-pp-info-soft'
                         : 'border-pp-border bg-transparent hover:border-pp-border'
                     } ${disabled ? 'opacity-50' : ''}`}
                   >
                     <span className="flex flex-col items-center gap-2">
-                      <Icon size={24} className={refundMethod === methodId ? 'text-pp-primary' : 'text-pp-fg-muted'} aria-hidden="true" />
-                      <span className={`text-sm font-medium ${refundMethod === methodId ? 'text-pp-primary' : 'text-pp-fg-soft'}`}>
+                      <Icon size={24} className={selected ? 'text-pp-primary' : 'text-pp-fg-muted'} aria-hidden="true" />
+                      <span className={`text-sm font-medium ${selected ? 'text-pp-primary' : 'text-pp-fg-soft'}`}>
                         {tenderLabel(methodId)}
                       </span>
                     </span>

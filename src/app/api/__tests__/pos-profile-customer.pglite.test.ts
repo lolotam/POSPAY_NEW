@@ -17,10 +17,10 @@ it('accepts an active default customer and refuses archived and foreign customer
       { tenantId: f.a.tenantId, name: 'Archived', archivedAt: new Date(), archivedBy: f.cashier },
       { tenantId: f.b.tenantId, name: 'Foreign' },
     ]).returning()
-    const update = (defaultCustomerId: string) => PUT(
+    const update = (defaultCustomerId?: string | null) => PUT(
       new NextRequest(origin + '/api/pos-profiles/' + id, {
         method: 'PUT', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ defaultCustomerId }),
+        body: JSON.stringify({ defaultCustomerId, name: null }),
       }),
       { params: Promise.resolve({ id }) },
     )
@@ -36,7 +36,12 @@ it('accepts an active default customer and refuses archived and foreign customer
       expect(await response.json()).toEqual({ code: 'CUSTOMER_ARCHIVED' })
       expect(await saved()).toBe(active.id)
     }
-    // Pre-existing limitation: validateBody strips null and "" before Zod, preventing defaultCustomerId clearing.
+    for (const unchanged of [undefined, '']) {
+      expect((await update(unchanged)).status).toBe(200)
+      expect(await saved()).toBe(active.id)
+    }
+    expect((await update(null)).status).toBe(200)
+    expect(await saved()).toBeNull()
   } finally {
     await f.pg.close()
   }

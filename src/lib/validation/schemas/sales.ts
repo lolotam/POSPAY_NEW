@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { refundMethods } from '@/lib/sales/refund-methods'
 import {
   uuidSchema, optionalUuid, paginatedSearchSchema,
   cartItemSchema, recordablePaymentMethodSchema, salePaymentReferenceSchema, discountTypeSchema,
@@ -142,7 +143,7 @@ const genericSaleSchema = z.object({
   returnAgainst: optionalUuid,
   refundAmount: z.coerce.number().min(0).optional(),
   // Station 3.4: KNET is a method of return as well.
-  refundMethod: z.enum(['cash', 'card', 'knet', 'credit']).optional(),
+  refundMethod: z.enum(refundMethods).optional(),
   // Station 3.4 (decision D3): the split of the refund, chosen by the cashier.
   // When it is not there, the server splits the refund over the tenders of the
   // original sale in proportion to what each of them paid.

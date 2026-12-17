@@ -3,6 +3,7 @@
     "blocked": "سوِّ المدفوعات دون اتصال قبل إغلاق الوردية."
   },
   "offlineCash": {
+    "deliveryRequiresOnline": "اتصل بالإنترنت لتسوية طلبات التوصيل.",
     "unavailableCredit": "لا يوجد رصيد آجل متاح دون اتصال",
     "charge": "تسجيل على الحساب",
     "personal": "المتاح للعميل",
@@ -44,7 +45,7 @@
   "reviewDraft": "مراجعة التعديل المرفوض",
   "reapply": "تطبيق تعديلي",
   "reapplyWarning": "قارن الطلب الحالي بآخر تعديل أجريته. طبّقه فقط إذا كان لا يزال مطلوبًا.",
-  "service": {"discountReason":"سبب الخصم","originalTip":"الإكرامية الأصلية","addedTip":"إكرامية إضافية","part":"الجزء","redeemed":"خصم النقاط",
+  "service": {"zeroInvoice":"فاتورة بقيمة صفر","deliveryFee":"رسوم التوصيل","discountReason":"سبب الخصم","originalTip":"الإكرامية الأصلية","addedTip":"إكرامية إضافية","part":"الجزء","redeemed":"خصم النقاط",
     "order": "الطلب",
     "type": "الخدمة",
     "table": "الطاولة",
@@ -146,6 +147,7 @@
     "removeTenderNamed": "إزالة {method}",
     "reference": "مرجع الجهاز",
     "referencePlaceholder": "رقم الإيصال أو التفويض",
+    "refundPaidTenderOnly": "يقتصر رد المبلغ على طرق الدفع الأصلية للفاتورة والمبلغ المتاح للاسترداد لكل طريقة.",
     "refundSplitTitle": "توزيع الاسترداد",
     "refundableAmount": "المتبقي قابل للاسترداد",
     "refundMoneyPart": "المدفوع نقدًا",

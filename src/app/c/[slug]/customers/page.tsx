@@ -625,8 +625,9 @@ export default function CustomersPage() {
         isOpen={deleteConfirm.open}
         onClose={() => setDeleteConfirm({ open: false, id: null, name: '' })}
         onConfirm={handleDelete}
-        // The salon's own word wins; every other business type says "customer" (a restaurant's "guest" is not a deletable record).
-        title={t('customers.deleteConfirmTitle', { customer: company.terms?.customer ?? t('customers.customerSingular') })}
+        title={businessType === 'restaurant'
+          ? t('customers.deleteGuestConfirmTitle')
+          : t('customers.deleteConfirmTitle', { customer: company.terms?.customer ?? t('customers.customerSingular') })}
         message={t('customers.deleteConfirmMessage', { name: deleteConfirm.name })}
         confirmText={t('customers.deleteConfirmText')}
         variant="danger"

@@ -8,18 +8,22 @@ import {POST as sync} from '../pos/offline/sync/route'
 import {quoteCash} from '@/lib/pos/offline/cash'
 import {fromMinor,toMinor} from '@/lib/money'
 
-it.each(['KWD','BHD','OMR','SAR','AED','QAR'])('records the offline quote after a one-minor-unit header discount in %s',async currency=>{
+it.each([
+ ...['KWD','BHD','OMR','SAR','AED','QAR'].map(currency=>({currency,orderType:'takeaway',deliveryFee:'0.000'})),
+ {currency:'KWD',orderType:'delivery',deliveryFee:'0.000'},
+ {currency:'KWD',orderType:'delivery',deliveryFee:'0.250'},
+])('enforces offline settlement for a $currency $orderType bill with fee $deliveryFee',async ({currency,orderType,deliveryFee})=>{
  const seed=await setup()
  try{
    await seed.pg.query('update tenants set currency=$1 where id=$2',[currency,seed.a.tenantId])
    const tenant=seed.a.tenantId,orderId=crypto.randomUUID()
    const discount=fromMinor(BigInt(1),currency)
    // The lower UUID gets the discount. Exclusive tax on 1.240 rounds to 0.12.
-   const expected=discount==='0.001'?'2.624':'2.610'
+   const orderTotal=discount==='0.001'?'2.624':'2.610'
    await seed.pg.query(`insert into restaurant_orders(id,tenant_id,branch_id,order_no,order_type,total,subtotal,
-     discount_type,discount_value,discount_amount,discount_reason,tax_amount)
-     values($1,$2,$3,'discount','takeaway',$4,2.500,'fixed',$5,$5,'QA discount',$6)`,
-     [orderId,tenant,seed.openings[0].branchId,expected,discount,discount==='0.001'?'0.185':'0.180'])
+     discount_type,discount_value,discount_amount,discount_reason,tax_amount,delivery_fee)
+     values($1,$2,$3,'discount',$4,$5,2.500,'fixed',$6,$6,'QA discount',$7,$8)`,
+     [orderId,tenant,seed.openings[0].branchId,orderType,orderTotal,discount,discount==='0.001'?'0.185':'0.180',deliveryFee])
    const ids=[crypto.randomUUID(),crypto.randomUUID()].sort().reverse()
    for(const [i,rate] of [5,10].entries()){
      const tax=crypto.randomUUID(),item=crypto.randomUUID()
@@ -33,9 +37,15 @@ it.each(['KWD','BHD','OMR','SAR','AED','QAR'])('records the offline quote after 
    }
    const f=await commandsFor(seed)
    const order=f.content.bills.find((b:{id:string})=>b.id===orderId)
+   expect(order).toMatchObject({orderType,deliveryFee})
    const bill={...order,clientOrderId:orderId,restaurantOrderId:orderId,localRevision:0,confirmedVersion:order.updatedAt}
-   const quote=quoteCash(bill,quoteRules(f,currency,order.discountAmount))
-   expect(toMinor(quote.amount,currency)).toBe(toMinor(expected,currency))
+   const rules=quoteRules(f,currency,order.discountAmount)
+   if(deliveryFee!=='0.000'){
+     expect(()=>quoteCash(bill,rules)).toThrow('DELIVERY_SETTLEMENT_REQUIRES_ONLINE')
+     return
+   }
+   const quote=quoteCash(bill,rules)
+   expect(toMinor(quote.amount,currency)).toBe(toMinor(orderTotal,currency))
    await syncSale(f,bill,quote)
  }finally{await seed.pg.close()}
 },120000)

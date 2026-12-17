@@ -4,7 +4,7 @@
 import { createGLEntries, planGLPosting, reverseGLEntries, GLAccountInvalidError, type GLEntryInput } from './gl'
 import {postIfEnabled,PostingRequiredError} from './post-if-enabled'
 import { chartOfAccounts, glEntries, accountingSettings, modesOfPayment } from '@/lib/db/schema'
-import { eq, and } from 'drizzle-orm'
+import { eq, and, inArray } from 'drizzle-orm'
 import { addMoney, compareMoney, mulMoney, subMoney, sumMoney, type MoneyInput } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyNumber, moneyText } from '@/lib/utils/money-values'
@@ -21,6 +21,8 @@ import type { TaxBreakdownItem } from '@/lib/utils/tax-template'
 // Accept any drizzle DB instance (PgTransaction or NodePgDatabase)
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type DbOrTx = any
+
+const DELIVERY_FEE_REVENUE_REMARK = 'Delivery fee revenue'
 
 interface AccountingConfig {
   defaultReceivableAccountId: string | null
@@ -225,6 +227,9 @@ interface SalePostingData {
   refundMethod?: string // For returns: the actual method used for refund
   costCenterId?: string | null
   taxBreakdown?: TaxBreakdownItem[]
+  deliveryFee?: MoneyInput
+  /** The original delivery invoice when the last return settles its remaining balance. */
+  deliveryFeeReturnAgainst?: string
   /**
    * The tenders of a sale that is paid with several methods (station 3.4).
    *
@@ -302,11 +307,22 @@ export async function postSaleToGL(
     throw new Error(`GL_ACCOUNTS_MISSING: Cannot post sale — missing ${missing} account(s). Configure in Settings → Accounting.`)
   }
 
+  const currency = await getTenantCurrency(tx, tenantId)
+  const deliveryFee = moneyText(data.deliveryFee ?? '0', currency)
+  let deliveryFeePosting: { accountId: string; amount: string } | undefined
+  if (!data.isReturn && compareMoney(deliveryFee, '0', currency) > 0) {
+    const [account] = await tx.select({ id: chartOfAccounts.id }).from(chartOfAccounts).where(and(
+      eq(chartOfAccounts.tenantId, tenantId),
+      inArray(chartOfAccounts.accountNumber, ['4130', '4300']),
+      eq(chartOfAccounts.rootType, 'income'),
+      eq(chartOfAccounts.isGroup, false),
+      eq(chartOfAccounts.isActive, true),
+    )).orderBy(chartOfAccounts.accountNumber, chartOfAccounts.id).limit(1)
+    deliveryFeePosting = { accountId: account?.id ?? config.defaultIncomeAccountId, amount: deliveryFee }
+  }
+
   const costCenterId = data.costCenterId || config.defaultCostCenterId || null
   const entries: GLEntryInput[] = []
-
-  // The currency of the tenant decides the decimals of every amount posted here.
-  const currency = await getTenantCurrency(tx, tenantId)
 
   if(data.splitInvoice){
     const needsCost=compareMoney(data.costOfGoodsSold,'0',currency)>0
@@ -354,19 +370,41 @@ export async function postSaleToGL(
   // is credited to the liability account of the gift cards, in the voucher of
   // the sale itself.
   const giftCardItemAmount = moneyText(data.giftCardItemAmount ?? '0', currency)
-  // Revenue = total - all tax entries - the gift card items (ensures debits = credits)
+  if (data.isReturn && data.deliveryFeeReturnAgainst) {
+    // Use the original voucher so a change to the chart cannot redirect the reversal.
+    const [originalFee] = await tx.select({ accountId: glEntries.accountId, amount: glEntries.credit })
+      .from(glEntries).where(and(
+        eq(glEntries.tenantId, tenantId),
+        eq(glEntries.voucherType, 'sale'),
+        eq(glEntries.voucherId, data.deliveryFeeReturnAgainst),
+        eq(glEntries.remarks, DELIVERY_FEE_REVENUE_REMARK),
+      )).limit(1)
+    deliveryFeePosting = originalFee
+  }
+  if (deliveryFeePosting) {
+    entries.push({
+      accountId: deliveryFeePosting.accountId,
+      ...(data.isReturn ? { debit: deliveryFeePosting.amount } : { credit: deliveryFeePosting.amount }),
+      costCenterId,
+      remarks: data.isReturn ? 'Delivery fee reversal on return' : DELIVERY_FEE_REVENUE_REMARK,
+    })
+  }
+  // The rest of the invoice goes to sales revenue after the separate credits.
   const adjustedNetRevenue = subMoney(
     subMoney(moneyText(data.total, currency), totalTaxPosted, currency),
-    giftCardItemAmount,
+    addMoney(giftCardItemAmount, deliveryFeePosting?.amount ?? '0', currency),
     currency,
   )
+  const feeMakesRevenueNegative = deliveryFeePosting && compareMoney(adjustedNetRevenue, '0', currency) < 0
 
   if (data.isReturn) {
     // Return/refund: reverse the original entries
     // Dr Sales Revenue (reduce revenue)
     entries.push({
       accountId: config.defaultIncomeAccountId,
-      debit: adjustedNetRevenue,
+      ...(feeMakesRevenueNegative
+        ? { credit: subMoney('0', adjustedNetRevenue, currency) }
+        : { debit: adjustedNetRevenue }),
       costCenterId,
       remarks: 'Sales return',
     })
@@ -490,7 +528,9 @@ export async function postSaleToGL(
     // Cr Sales Revenue (adjusted so credits always balance against total)
     entries.push({
       accountId: config.defaultIncomeAccountId,
-      credit: adjustedNetRevenue,
+      ...(feeMakesRevenueNegative
+        ? { debit: subMoney('0', adjustedNetRevenue, currency) }
+        : { credit: adjustedNetRevenue }),
       costCenterId,
       remarks: 'Sales revenue',
     })

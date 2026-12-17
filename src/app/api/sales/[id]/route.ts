@@ -10,6 +10,7 @@ import { allocateSerials } from '@/lib/inventory/serial-numbers'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { compareMoney, DEFAULT_CURRENCY_CODE, roundMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { moneyText } from '@/lib/utils/money-values'
+import { includedDeliveryFee } from '@/lib/sales/included-delivery-fee'
 import { readSalePaymentAllocations, saleOutstanding } from '@/lib/sales/outstanding'
 import { prepareSaleVoid, SpentOverpaymentError } from '@/lib/accounting/void-sale-credit'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
@@ -193,6 +194,8 @@ export async function GET(
       })
       // Same rule as getTenantCurrency: the stored currency decides the decimals (QA-049).
       const currency = business?.currency || DEFAULT_CURRENCY_CODE
+      const deliveryFee = includedDeliveryFee(sale)
+      const restaurantDeliveryFee = deliveryFee === '0' ? undefined : deliveryFee
       const [profile] = sale.posOpeningEntryId && sale.branchId ? await db.select({
         receiptPrintFormat:posProfiles.receiptPrintFormat,receiptHeader:posProfiles.receiptHeader,receiptFooter:posProfiles.receiptFooter,
       }).from(posOpeningEntries).innerJoin(posProfiles,and(eq(posProfiles.tenantId,tenantId),
@@ -524,6 +527,7 @@ export async function GET(
       if (scope.mode === 'company') {
         return NextResponse.json({
           ...sale,
+          restaurantDeliveryFee,
           splitRefundBasis,
           receipt,
           items: publicItems,
@@ -616,6 +620,7 @@ export async function GET(
 
       return NextResponse.json({
         ...saleWithoutHeader,
+        restaurantDeliveryFee,
         splitRefundBasis:mayPostReturn?splitRefundBasis:undefined,
         receipt,
         items: publicItems,

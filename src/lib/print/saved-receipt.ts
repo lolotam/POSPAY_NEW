@@ -45,6 +45,7 @@ interface ReceiptSale {
   restaurantAddedTip?:string
   restaurantPartNo?:number
   restaurantPartCount?:number
+  restaurantDeliveryFee?:string
   restaurantReceiptEvidence?:{loyaltyReduction?:string;lines?:{id:string;numerator:string;denominator:string}[]}
   restaurantOrderNo?:string
   restaurantOrderType?:string
@@ -119,6 +120,8 @@ export function receiptDocument(saleData:ReceiptSale,options:ReceiptOptions,seri
     [t('service.originalTip'),saleData.restaurantAllocatedTip],
     [t('service.addedTip'),saleData.restaurantAddedTip],
     [t('service.redeemed'),saleData.restaurantReceiptEvidence?.loyaltyReduction],
+    ...(saleData.restaurantPartNo && !saleData.isReturn && compareMoney(saleData.total,'0',currencyCode)===0
+      ? [[t('service.zeroInvoice'), receiptFormatting.formatMoney(saleData.total, { symbol: false })]] : []),
     [t('service.type'),serviceLabels[saleData.restaurantOrderType ?? '']],
     [t('service.table'),saleData.restaurantTableName],
     [t('service.server'),saleData.restaurantServerName],
@@ -218,6 +221,7 @@ export function receiptDocument(saleData:ReceiptSale,options:ReceiptOptions,seri
       <div style="display:flex;justify-content:space-between"><span>${t('receipt.subtotalLabel')}</span><span>${receiptFormatting.formatMoney(summary.subtotal, { symbol: false })}</span></div>
       ${discountSign === summarySign ? `<div style="display:flex;justify-content:space-between"><span>${t('receipt.discountLabel')}</span><span><bdi dir="ltr">${isReturnReceipt ? '' : '-'}${receiptFormatting.formatMoney(summary.discountAmount, { symbol: false })}</bdi></span></div>` : ''}
       ${taxSign === summarySign ? `<div style="display:flex;justify-content:space-between"><span>${taxInclusive ? t('receipt.taxInclusiveLabel') : t('receipt.taxLabel')}</span><span>${receiptFormatting.formatMoney(summary.taxAmount, { symbol: false })}</span></div>` : ''}
+      ${saleData.restaurantDeliveryFee ? `<div style="display:flex;justify-content:space-between"><span>${t('service.deliveryFee')}</span><span>${receiptFormatting.formatMoney(saleData.restaurantDeliveryFee, { symbol: false })}</span></div>` : ''}
       <div style="display:flex;justify-content:space-between;font-weight:bold;font-size:12px;margin-top:4px;padding-top:4px;border-top:1px solid #ccc"><span>${receiptTotalLabel}</span><span>${receiptTotal}</span></div>
     </div>
     <div style="border-top:1px dashed #999;margin:8px 0"></div>

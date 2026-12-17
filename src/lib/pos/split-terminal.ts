@@ -28,10 +28,10 @@ const protection=z.object({action:z.literal('protect_payment'),attemptKey:key,
   total:money,payments:z.array(leg).min(1).max(20)}).strict()
 const revision={attemptKey:key,expectedAttemptRevision:z.number().int().positive()}
 const result={legIndex:z.number().int().min(0).max(19),...identity,currency:z.string().length(3),reference:z.string().trim().min(1).max(255)}
-export const terminalCommand=z.union([protection,
+export const terminalCommand=z.discriminatedUnion('action',[protection,
   z.object({action:z.literal('record_terminal_evidence'),...revision,...result,actualAmount:money,
     outcome:z.enum(['approved','declined','unknown','partial']),capturedAt:z.string().datetime({offset:true}),
-    approvalCode:z.string().max(64).optional()}).strict(),
+    approvalCode:z.string().regex(/^[A-Za-z0-9-]{1,32}(?![\s\S])/, 'INVALID_APPROVAL_CODE').optional()}).strict(),
   z.object({action:z.literal('resolve_terminal_payment'),...revision,decisionId:key,
     decision:z.enum(['verified_approved','verified_declined','verified_compensated','review_required']),
     cashAlreadyCounted:money.optional(),cashReceivedSeparately:money.optional(),cashReceived:money.optional(),cashReturned:money.optional(),
@@ -154,14 +154,17 @@ export async function updateAttempt(request:Request,db:TenantDb,scope:BranchScop
       check(input)
       if(attempt.results[input.legIndex]||attempt.state!=='pending')refuse('SPLIT_REVIEW_REQUIRED',409)
       attempt.results[input.legIndex]=input
-      attempt.state=terminalState(legs,attempt.results,attempt.terms.currency)
+      const state=terminalState(legs,attempt.results,attempt.terms.currency)
+      attempt.state=state==='declined'&&legs.some(leg=>leg.method==='cash'&&compareMoneyExact(leg.amount,'0')>0)
+        ?'review':state
     }else if(input.decision==='review_required')attempt.state='review'
     else{
       const cash=sumMoney(legs.filter(l=>l.method==='cash').map(l=>l.amount),attempt.terms.currency)
       if(input.decision==='verified_compensated' && (input.cashReceived===undefined||input.cashReturned===undefined||
         compareMoneyExact(input.cashReceived,input.cashReturned)!==0||compareMoneyExact(input.cashReceived,cash)>0))
         refuse('SPLIT_RESTITUTION')
-      if(input.decision==='verified_declined' && compareMoneyExact(input.cashReceived??'0','0')!==0)refuse('SPLIT_RESTITUTION')
+      if(input.decision==='verified_declined' && (compareMoneyExact(input.cashReceived??'0','0')!==0 ||
+        (compareMoneyExact(cash,'0')>0 && input.cashReceived===undefined)))refuse('SPLIT_RESTITUTION')
       const reversals=new Set<string>()
       const approvals=new Set(input.terminalResults.filter(row=>row.result==='approved').map(row=>row.reference))
       const seen=new Set<number>()

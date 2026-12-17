@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import { recoverPaid } from '@/lib/pos/restaurant-queue'
 import { restaurantCommandSucceeded } from '@/lib/pos/checkout-intent'
 import { useTranslations } from 'next-intl'
-import { compareMoney, moneyInputStep, mulMoney } from '@/lib/money'
+import { addMoney, compareMoney, moneyInputStep, mulMoney } from '@/lib/money'
 import { displayMoney, moneyText } from '@/lib/utils/money-values'
 import { useCurrency } from '@/hooks/useCurrency'
 import { Drawer } from '@/components/ui/modal'
@@ -65,6 +65,8 @@ interface Order extends OrderDocuments {
   taxAmount: string
   tipAmount: string
   total: string
+  deliveryFee?: string | null
+  invoiceTotal?: string | null
   /**
    * What the table still owes on its invoice (B9/R2, HIGH-1).
    *
@@ -291,6 +293,7 @@ export function OrderDetailDrawer({
       if (!res.ok) throw new Error()
 
       await refreshAfterOrderSave(res, order)
+      if (cancellationReason) toast.success(t('drawer.withdrawalConfirmed'))
       onOrderUpdated?.()
     } catch {
       toast.error(t('drawer.quantityFailed'))
@@ -317,7 +320,7 @@ export function OrderDetailDrawer({
 
       if (!res.ok) throw new Error()
 
-      toast.success(t('drawer.removed'))
+      toast.success(t(cancellationReason ? 'drawer.withdrawalConfirmed' : 'drawer.removed'))
       await refreshAfterOrderSave(res, order)
       onOrderUpdated?.()
     } catch {
@@ -415,9 +418,12 @@ export function OrderDetailDrawer({
   // that was already collected.
   const hasLinkedInvoice = outstandingText !== null
   const isCompletedWithBalance = order?.status === 'completed' && hasOutstanding
+  const deliveryFee = order?.orderType === 'delivery' ? order.deliveryFee ?? '0' : '0'
+  const orderTotal = (order?.orderType === 'delivery' ? order.invoiceTotal : null)
+    ?? addMoney(order?.total ?? '0', deliveryFee, currency)
   const settleTotal = hasLinkedInvoice
     ? (outstandingText as string)
-    : (order?.total ?? '0')
+    : orderTotal
 
   // Complete order (finalize payment) with the tenders the cashier chose (B9).
   async function handleCompleteOrder(tenders: { method: string; amount: string }[]) {
@@ -564,7 +570,7 @@ export function OrderDetailDrawer({
             </LineButton>
           ) : !isTerminal ? (
             <div className="flex flex-wrap items-center justify-between gap-2">
-              {posPath && order.canOpenPos && <LineButton className="min-h-11"
+              {posPath && order.canOpenPos && <LineButton className="min-h-[44px] min-w-[44px]"
                 onClick={()=>window.location.assign(posPath+'?restaurantOrderId='+encodeURIComponent(order.id))}>
                 {t('openPos')}
               </LineButton>}
@@ -852,9 +858,15 @@ export function OrderDetailDrawer({
                 </div>
               )}
 
+              {compareMoney(deliveryFee, '0', currency) > 0 && (
+                <div className="flex justify-between text-sm">
+                  <span className="text-pp-fg-muted">{t('orders.create.deliveryFee')}</span>
+                  <span className="text-pp-fg tabular-nums"><bdi>{displayMoney(deliveryFee, currency)}</bdi></span>
+                </div>
+              )}
               <div className="flex justify-between text-lg font-bold border-t border-pp-border pt-2 mt-2">
                 <span className="text-pp-fg">{t('drawer.total')}</span>
-                <span className="text-pp-fg tabular-nums"><bdi>{displayMoney(parseFloat(order.total), currency)}</bdi></span>
+                <span className="text-pp-fg tabular-nums"><bdi>{displayMoney(orderTotal, currency)}</bdi></span>
               </div>
 
               {/* B9/R2 (HIGH-1): the balance the table still owes on its

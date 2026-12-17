@@ -531,6 +531,7 @@
     "customerArchived": "تمت أرشفة العميل. سجله محفوظ.",
     "failedToDeleteCustomer": "تعذّر حذف العميل",
     "deleteConfirmTitle": "حذف {customer}",
+    "deleteGuestConfirmTitle": "حذف الضيف",
     "customerSingular": "العميل",
     "deleteConfirmMessage": "حذف \"{name}\"؟ العملاء الذين لا يمكن حذفهم يتم أرشفتهم مع الاحتفاظ بسجلهم.",
     "deleteConfirmText": "حذف",

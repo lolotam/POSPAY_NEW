@@ -1,5 +1,8 @@
 /** @jest-environment node */
 import {freshSplitScenario,splitScenario} from '@/lib/db/test-support/split-scenario'
+import { NextRequest } from 'next/server'
+import { GET } from '../restaurant-orders/[id]/route'
+import { buildSavedSplit } from '@/test-utils/restaurant-order-split'
 
 async function refused(response:Response,status:number,body:object){
   expect(response.status).toBe(status)
@@ -107,6 +110,34 @@ it('uses the invoice tax share and refuses a cash refund larger than the new dra
   expect(await rows(`select jsonb_array_length(tax_breakdown) as components,
     (tax_breakdown->0->>'amount')::numeric(14,3) as amount from restaurant_bill_parts where id=$1`,
     [body.restaurantBillPartId])).toEqual([{components:1,amount:'0.300'}])
+  const id = t7.order.id
+  const response = await GET(new NextRequest(`http://localhost/api/restaurant-orders/${id}`), {
+    params: Promise.resolve({ id }),
+  })
+  expect(response.status).toBe(200)
+  const { split } = await response.json()
+  const expectedSplit = buildSavedSplit([{
+    id: body.restaurantBillPartId,
+    partNo: 1,
+    subtotal: '3.250',
+    discountAmount: '0.000',
+    taxAmount: '0.300',
+    tipAmount: '0.000',
+    total: '3.550',
+    taxBreakdown: [{ taxName: expect.stringMatching(/^[AB]$/), rate: 5,
+      accountId: f.accounts.accounts.income, includedInPrice: false, amount: '0.300' }],
+    lines: body.cartItems.map(line => {
+      const taxAmount = line.restaurantOrderItemId === source.id ? '0.300' : '0.000'
+      return {
+        id: line.restaurantBillPartLineId,
+        restaurantOrderItemId: line.restaurantOrderItemId,
+        quantityNumerator: '1', quantityDenominator: '1', postingQuantity: '1.000',
+        grossAmount: line.total, discountAmount: '0.000', taxAmount,
+        total: taxAmount === '0.300' ? '3.300' : '0.250',
+      }
+    }).sort((a, b) => a.id.localeCompare(b.id)),
+  }], { allocationDigest: body.allocationDigest })
+  expect({ ...split, parts: split.parts.slice(0, 1) }).toStrictEqual(expectedSplit)
   const invoice=await (await sale({...body,tax:'0.300'})).json()
   expect(invoice.total).toBe('3.550')
   const [line]=await rows('select id from sale_items where sale_id=$1 and item_id=$2',[invoice.id,source.itemId])

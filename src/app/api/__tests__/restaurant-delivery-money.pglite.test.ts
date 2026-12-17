@@ -1,0 +1,289 @@
+/** @jest-environment node */
+import { NextRequest } from 'next/server'
+import { bill, drawer, f, pay, pg, request, unchanged } from '@/lib/db/test-support/kitchen-settlement'
+import { ledger } from '@/lib/db/test-support/offline-ledger'
+import { errorContractHeaders } from '@/lib/errors/contract'
+import { capturePrintContext, createPrintFormatting } from '@/lib/print/print-context'
+import { receiptDocument } from '@/lib/print/saved-receipt'
+import { GET as getShift } from '../pos-opening-entries/[id]/route'
+import { GET as getDailySummary } from '../pos-daily-summary/route'
+import { POST as splitOrder } from '../restaurant-orders/[id]/split/route'
+import { POST as postSale } from '../sales/route'
+import { GET as getSale, PUT as voidSale } from '../sales/[id]/route'
+
+let accounts: Awaited<ReturnType<typeof ledger>>['accounts']
+const deliveryRevenue = crypto.randomUUID()
+const otherIncome = crypto.randomUUID()
+
+beforeAll(async () => {
+  const seeded = await ledger({ pg, a: f.a }, true)
+  accounts = seeded.accounts
+  await pg.query(`insert into chart_of_accounts
+    (id, tenant_id, account_number, name, root_type, account_type)
+    values ($1, $3, '4130', 'Delivery Revenue', 'income', 'income_account'),
+           ($2, $3, '4300', 'Other Income', 'income', 'income_account')`,
+  [deliveryRevenue, otherIncome, f.a.tenantId])
+})
+
+async function deliveryBill() {
+  const body = await bill()
+  const { rows: [order] } = await pg.query<{ updated_at: Date }>(`
+    update restaurant_orders set order_type='delivery', delivery_status='pending',
+      delivery_fee=0.750, subtotal=2.500, total=2.500
+    where id=$1 returning updated_at`, [body.restaurantOrderId])
+  const [line] = body.cartItems
+  await pg.query('update restaurant_order_items set quantity=2 where id=$1', [line.restaurantOrderItemId])
+  return {
+    ...body,
+    orderType: 'delivery',
+    expectedUpdatedAt: order.updated_at.toISOString(),
+    cartItems: [{ ...line, quantity: 2, total: '2.500' }],
+    subtotal: '2.500',
+    total: '3.250',
+    payments: [{ method: 'cash', amount: '5.000' }],
+  }
+}
+
+async function payDeliveryBill(body: Awaited<ReturnType<typeof deliveryBill>>, feeIncluded: boolean) {
+  if (feeIncluded) return pay(body)
+
+  // Reproduce a pre-deploy invoice with no recorded fee and a positive fee on the order.
+  const { rows: [order] } = await pg.query<{ updated_at: Date }>(`
+    update restaurant_orders set delivery_fee=0 where id=$1 returning updated_at`,
+  [body.restaurantOrderId])
+  const response = await pay({ ...body, total: body.subtotal, expectedUpdatedAt: order.updated_at.toISOString() })
+  await pg.query('update sales set delivery_fee_charged=null where restaurant_order_id=$1', [body.restaurantOrderId])
+  await pg.query('update restaurant_orders set delivery_fee=0.750 where id=$1', [body.restaurantOrderId])
+  return response
+}
+
+async function expectedCash() {
+  const id = f.openings[0].id
+  const response = await getShift(new NextRequest(`http://localhost/api/pos-opening-entries/${id}`),
+    { params: Promise.resolve({ id }) })
+  expect(response.status).toBe(200)
+  return (await response.json()).paymentMethodBreakdown.expectedAmounts.cash
+}
+
+it.each([
+  ['0.750', { code: 'SPLIT_DELIVERY_FEE', issue: { code: 'SPLIT_DELIVERY_FEE' } }],
+  ['0.000', { error: 'SPLIT_INELIGIBLE' }],
+] as const)('applies split eligibility to a delivery order with fee %s', async (fee, expected) => {
+  const { restaurantOrderId: id, expectedUpdatedAt } = await deliveryBill()
+  await pg.query('update restaurant_orders set delivery_fee=$1 where id=$2', [fee, id])
+  const draft = { mode: 'equal', partCount: 2 }
+  const previewDigest = '0'.repeat(64)
+  for (const action of [
+    { ...draft, action: 'preview' },
+    { ...draft, action: 'confirm', previewDigest },
+    { ...draft, action: 'preview', operation: 'replace' },
+    { ...draft, action: 'replace', previewDigest },
+    { ...draft, action: 'preview', operation: 'resplit_unpaid' },
+    { ...draft, action: 'resplit_unpaid', previewDigest },
+    { action: 'preview', operation: 'merge_unpaid' },
+    { action: 'merge_unpaid', previewDigest },
+  ]) {
+    const response = await splitOrder(new NextRequest(`http://localhost/api/restaurant-orders/${id}/split`, {
+      method: 'POST',
+      headers: { ...errorContractHeaders(), 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
+      body: JSON.stringify({ ...action, expectedUpdatedAt }),
+    }), { params: Promise.resolve({ id }) })
+    expect(response.status).toBe(409)
+    expect(await response.json()).toMatchObject(expected)
+  }
+  expect((await pg.query('select id from restaurant_bill_parts where order_id=$1', [id])).rows).toEqual([])
+})
+
+it.each(['pos', 'drawer'] as const)('balances the %s delivery voucher and keeps the fee in shift cash', async (writer) => {
+  const body = await deliveryBill()
+  const settle = writer === 'pos' ? pay : drawer
+  const cashBefore = await expectedCash()
+
+  const short = await settle({ ...body, payments: [{ method: 'cash', amount: '2.500' }] })
+  expect(short.status).toBe(400)
+  expect(await short.json()).toMatchObject({ code: 'TENDERS_DO_NOT_COVER' })
+
+  const response = await settle(body)
+  expect(response.status).toBe(200)
+  const { rows: [sale] } = await pg.query<{ id: string }>(`
+    select id, total, change_amount, delivery_fee_charged from sales where restaurant_order_id=$1`, [body.restaurantOrderId])
+  expect(sale).toMatchObject({ total: '3.250', change_amount: '1.750', delivery_fee_charged: '0.750' })
+  expect((await pg.query('select total from sale_items where sale_id=$1', [sale.id])).rows)
+    .toEqual([{ total: '2.500' }])
+  expect((await pg.query('select amount, applied_amount from payments where sale_id=$1', [sale.id])).rows)
+    .toEqual([{ amount: '5.000', applied_amount: '3.250' }])
+  expect((await pg.query(`select sum(debit)=sum(credit) as balanced from gl_entries where voucher_id=$1`,
+    [sale.id])).rows).toEqual([{ balanced: true }])
+  expect((await pg.query(`select debit, credit from gl_entries where voucher_id=$1 and account_id=$2`,
+    [sale.id, deliveryRevenue])).rows).toEqual([{ debit: '0.000', credit: '0.750' }])
+  expect((await pg.query(`select sum(debit) as debit, sum(credit) as credit from gl_entries
+    where voucher_id=$1 and account_id=$2`, [sale.id, accounts.receivable])).rows)
+    .toEqual([{ debit: '3.250', credit: '3.250' }])
+  expect(await expectedCash()).toBe(cashBefore + 3.250)
+})
+
+it.each([
+  ['pre-deploy', false, '2.500', '1.250'],
+  ['new', true, '3.250', '2.000'],
+  ['loyalty', true, '2.750', '1.500'],
+] as const)('shows and refunds only a charged fee for a %s delivery sale', async (shape, feeIncluded, total, finalRefund) => {
+  let body = await deliveryBill()
+  let customerId: string | undefined
+  if (shape === 'loyalty') {
+    const { tenantId } = f.a
+    customerId = crypto.randomUUID()
+    await pg.query(`insert into customers (id, tenant_id, name, loyalty_points)
+      values ($1, $2, 'Delivery loyalty customer', 100)`, [customerId, tenantId])
+    await pg.query(`insert into loyalty_programs (tenant_id, name, conversion_factor, status)
+      values ($1, 'Delivery loyalty', 0.0100, 'active')`, [tenantId])
+    const { rows: [order] } = await pg.query<{ updated_at: Date }>(`
+      update restaurant_orders set customer_id=$1 where id=$2 returning updated_at`,
+    [customerId, body.restaurantOrderId])
+    body = { ...body, total, expectedUpdatedAt: order.updated_at.toISOString() }
+  }
+  const response = shape === 'loyalty'
+    ? await pay({ ...body, customerId, loyaltyPointsRedeemed: 50 })
+    : await payDeliveryBill(body, feeIncluded)
+  expect(response.status).toBe(200)
+  const { id } = await response.json()
+  expect((await pg.query('select total, delivery_fee_charged from sales where id=$1', [id])).rows)
+    .toEqual([{ total, delivery_fee_charged: feeIncluded ? '0.750' : null }])
+  if (feeIncluded) {
+    await pg.query('update restaurant_orders set delivery_fee=0 where id=$1', [body.restaurantOrderId])
+  }
+  const detail = await getSale(new NextRequest(`http://localhost/api/sales/${id}`),
+    { params: Promise.resolve({ id }) })
+  expect(detail.status).toBe(200)
+  const savedSale = await detail.json()
+  expect(savedSale.restaurantDeliveryFee).toBe(feeIncluded ? '0.750' : undefined)
+  const { html } = receiptDocument(savedSale, {
+    locale: 'en', copy: true, fallbackCurrency: 'KWD', t: key => key,
+    formatting: createPrintFormatting(capturePrintContext()),
+  }, new Map())
+  expect(html.includes('service.deliveryFee')).toBe(feeIncluded)
+
+  const { rows: [line] } = await pg.query<{ id: string }>('select id from sale_items where sale_id=$1', [id])
+  const returnOne = async () => {
+    const returned = await pay({
+      warehouseId: body.warehouseId,
+      posOpeningEntryId: body.posOpeningEntryId,
+      isReturn: true,
+      returnAgainst: id,
+      customerId,
+      refundMethod: 'cash',
+      refundAmount: body.total,
+      subtotal: '1.250',
+      discount: '0.000',
+      tax: '0.000',
+      total: '1.250',
+      cartItems: [{ itemId: body.cartItems[0].itemId, originalSaleItemId: line.id,
+        name: 'Hummus', quantity: -1, unitPrice: '1.250' }],
+    })
+    expect(returned.status).toBe(200)
+    return (await returned.json()).id
+  }
+  const refundRows = async (saleId: string) =>
+    (await pg.query('select amount, method from refunds where sale_id=$1', [saleId])).rows
+  const feeRows = async (saleId: string) =>
+    (await pg.query('select debit, credit from gl_entries where voucher_id=$1 and account_id=$2',
+      [saleId, deliveryRevenue])).rows
+  expect(await feeRows(id)).toEqual(feeIncluded ? [{ debit: '0.000', credit: '0.750' }] : [])
+
+  const partial = await returnOne()
+  expect(await refundRows(partial)).toEqual([{ amount: '1.250', method: 'cash' }])
+  expect(await feeRows(partial)).toEqual([])
+
+  const final = await returnOne()
+  expect(await refundRows(final)).toEqual([{ amount: finalRefund, method: 'cash' }])
+  expect(await feeRows(final)).toEqual(feeIncluded ? [{ debit: '0.750', credit: '0.000' }] : [])
+})
+
+it.each(['4300', 'default income', 'missing'] as const)('resolves the delivery fee account with 4130 absent: %s', async (fallback) => {
+  const tenantId = f.a.tenantId
+  await pg.query("update chart_of_accounts set account_number='41300' where id=$1", [deliveryRevenue])
+  try {
+    if (fallback !== '4300') {
+      await pg.query("update chart_of_accounts set account_number='43000' where id=$1", [otherIncome])
+    }
+    if (fallback === 'missing') {
+      await pg.query('update accounting_settings set default_income_account_id=null where tenant_id=$1', [tenantId])
+    }
+    const body = await deliveryBill()
+    const saleRequest = request('sales', 'POST', body)
+    saleRequest.headers.set('X-PosPay-Error-Contract', '1')
+    const journalCount = async () =>
+      (await pg.query('select count(*) from gl_entries where tenant_id=$1', [tenantId])).rows
+    const journalBefore = fallback === 'missing' ? await journalCount() : undefined
+    const response = await postSale(saleRequest)
+    if (fallback === 'missing') {
+      expect(response.status).toBe(400)
+      expect(await response.json()).toMatchObject({
+        code: 'GL_ACCOUNTS_MISSING',
+        error: expect.stringContaining('missing Sales Revenue account'),
+      })
+      await unchanged(body.restaurantOrderId)
+      expect(await journalCount()).toEqual(journalBefore)
+    } else {
+      expect(response.status).toBe(200)
+      const { id } = await response.json()
+      expect((await pg.query(`select account_id, credit from gl_entries
+        where voucher_id=$1 and remarks='Delivery fee revenue'`, [id])).rows).toEqual([{
+        account_id: fallback === '4300' ? otherIncome : accounts.income,
+        credit: '0.750',
+      }])
+    }
+  } finally {
+    await pg.query("update chart_of_accounts set account_number='4130' where id=$1", [deliveryRevenue])
+    await pg.query("update chart_of_accounts set account_number='4300' where id=$1", [otherIncome])
+    await pg.query('update accounting_settings set default_income_account_id=$1 where tenant_id=$2',
+      [accounts.income, tenantId])
+  }
+})
+
+it.each([
+  ['pre-deploy', false],
+  ['new', true],
+] as const)('reverses only the posted delivery fee when voiding a %s sale', async (_shape, feeIncluded) => {
+  const paid = await payDeliveryBill(await deliveryBill(), feeIncluded)
+  expect(paid.status).toBe(200)
+  const { id } = await paid.json()
+  const response = await voidSale(request('sales/' + id, 'PUT', { voidReason: 'Test void' }), {
+    params: Promise.resolve({ id }),
+  })
+  expect(response.status).toBe(200)
+  expect(await response.json()).toMatchObject({ status: 'void' })
+  expect((await pg.query(`select account_id, debit, credit from gl_entries
+    where voucher_id=$1 and remarks='Reversal: Delivery fee revenue'`, [id])).rows)
+    .toEqual(feeIncluded ? [{ account_id: deliveryRevenue, debit: '0.750', credit: '0.000' }] : [])
+})
+
+it('reports the delivery fee once after a closing is cancelled and the shift closes again', async () => {
+  const legacy = await payDeliveryBill(await deliveryBill(), false)
+  expect(legacy.status).toBe(200)
+  const { id: legacyId } = await legacy.json()
+  const paid = await pay(await deliveryBill())
+  expect(paid.status).toBe(200)
+  const { id } = await paid.json()
+  const openingId = f.openings[0].id
+  const date = new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 10)
+  await pg.query('update sales set created_at=$1 where id=$2', [date + ' 11:00:00', legacyId])
+  await pg.query(`insert into pos_closing_entries
+    (tenant_id, entry_number, opening_entry_id, pos_profile_id, user_id, branch_id, opening_time, closing_time, status)
+    select opening.tenant_id, closing.entry_number, opening.id, opening.pos_profile_id, opening.user_id,
+      opening.branch_id, $2::date + time '08:00:00', $2::date + closing.closing_time, closing.status
+    from pos_opening_entries opening cross join (values
+      ('CANCELLED-CLOSE', time '12:00:00', 'cancelled'::pos_closing_status),
+      ('SECOND-CLOSE', time '12:05:00', 'submitted'::pos_closing_status)
+    ) as closing(entry_number, closing_time, status) where opening.id=$1`,
+  [openingId, date])
+  const daily = () => getDailySummary(new NextRequest(`http://localhost/api/pos-daily-summary?date=${date}`))
+  const legacySummary = await daily()
+  expect(legacySummary.status).toBe(200)
+  expect((await legacySummary.json()).summary.deliveryFees).toBeUndefined()
+
+  await pg.query('update sales set created_at=$1 where id=$2', [date + ' 11:00:00', id])
+  await pg.query('update restaurant_orders set delivery_fee=0 where sale_id=$1', [id])
+  const mixedSummary = await daily()
+  expect(mixedSummary.status).toBe(200)
+  expect((await mixedSummary.json()).summary.deliveryFees).toBe('0.750')
+})

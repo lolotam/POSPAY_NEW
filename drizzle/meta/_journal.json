@@ -1240,6 +1240,13 @@
       "when": 1797450000178,
       "tag": "0176_salon_leave_overtime",
       "breakpoints": true
+    },
+    {
+      "idx": 177,
+      "version": "7",
+      "when": 1797450000200,
+      "tag": "0177_sales_delivery_fee_charged",
+      "breakpoints": true
     }
   ]
 }

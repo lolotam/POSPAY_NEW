@@ -3,6 +3,7 @@
     "blocked": "Resolve offline payments before closing the shift."
   },
   "offlineCash": {
+    "deliveryRequiresOnline": "Connect to the internet to settle delivery orders.",
     "unavailableCredit": "No offline credit available",
     "charge": "Charge on account",
     "personal": "Customer remaining",
@@ -44,7 +45,7 @@
   "reviewDraft": "Review rejected change",
   "reapply": "Apply my change",
   "reapplyWarning": "Compare the current order with your last change. Apply it only if it is still needed.",
-  "service": {"discountReason":"Discount reason","originalTip":"Original tip","addedTip":"Added tip","part":"Part","redeemed":"Points discount",
+  "service": {"zeroInvoice":"Zero invoice","deliveryFee":"Delivery fee","discountReason":"Discount reason","originalTip":"Original tip","addedTip":"Added tip","part":"Part","redeemed":"Points discount",
     "order": "Order",
     "type": "Service",
     "table": "Table",
@@ -146,6 +147,7 @@
     "removeTenderNamed": "Remove {method}",
     "reference": "Terminal Reference",
     "referencePlaceholder": "Receipt or approval number",
+    "refundPaidTenderOnly": "Refunds to payment methods are limited to the methods used on the invoice and their refundable balances.",
     "refundSplitTitle": "Refund Split",
     "refundableAmount": "Still refundable",
     "refundMoneyPart": "Paid back in money",

@@ -2,7 +2,7 @@ import type { ComponentType } from 'react'
 
 /** The props the six configs share in these tests. */
 type ConfigProps = Record<string, unknown>
-import { screen } from '@testing-library/react'
+import { fireEvent, screen } from '@testing-library/react'
 import { renderWithIntl as render } from '@/test-utils/intl'
 import { RetailConfig } from '../RetailConfig'
 import { RestaurantConfig } from '../RestaurantConfig'
@@ -47,6 +47,26 @@ function props(selectedCategories: string[], onChange: jest.Mock, categoriesOffe
 }
 
 describe('default categories are offered once (QA-007)', () => {
+  it.each([
+    ['ar', 'الصالة الرئيسية', 'المنطقة الخارجية', 'كبار الشخصيات', 'إزالة الصالة الرئيسية'],
+    ['en', 'Main Hall', 'Outdoor', 'VIP', 'Remove Main Hall'],
+  ] as const)('localizes default areas in %s and removes by the stored name', (locale, hall, outdoor, vip, remove) => {
+    const onChange = jest.fn()
+    const data: Parameters<typeof RestaurantConfig>[0]['data'] = {
+      coaTemplate: 'numbered',
+      selectedCategories: [], categoriesOffered: true,
+      tableAreas: ['Main Hall', 'Outdoor', 'VIP', 'Garden'],
+      paymentMethods: ['cash'],
+      posProfileName: 'Default POS',
+      receiptFormat: '80mm',
+    }
+    render(<RestaurantConfig data={data} onChange={onChange} />, { locale })
+
+    for (const label of [hall, outdoor, vip, 'Garden']) expect(screen.getByText(label)).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: remove }))
+    expect(onChange).toHaveBeenCalledWith({ tableAreas: ['Outdoor', 'VIP', 'Garden'] })
+  })
+
   it.each(CONFIGS)('%s: offers the defaults when the step opens empty', (_name, Config) => {
     const onChange = jest.fn()
     render(<Config {...props([], onChange)} />)

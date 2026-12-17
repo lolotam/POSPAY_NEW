@@ -80,6 +80,7 @@ import { useCurrency } from '@/hooks/useCurrency'
 import { calculateItemTaxForCurrency, aggregateTaxBreakdownForCurrency, type ResolvedTaxTemplate, type TaxBreakdownItem } from '@/lib/utils/tax-template'
 import { POS_ITEMS_LIMIT } from '@/components/pos/types'
 import { computeReturnRefundPlan, computeStoreCreditRefundPlan, splitRefundByTender, type ReturnRefundBasis } from '@/lib/sales/tenders'
+import { isRefundMethod } from '@/lib/sales/refund-methods'
 import {fraction} from '@/lib/pos/restaurant-bill-split'
 import {computeSplitReturn,remainingShare} from '@/lib/sales/split-return'
 import { computeReturnAmount, computeRemainingReturnQuantities } from '@/lib/sales/return-amount'
@@ -625,7 +626,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
 
   const enabledRefundMethods = useMemo(() => {
     const methods = enabledPaymentMethods
-      .filter(pm => pm.allowInReturns && pm.paymentMethod !== 'gift_card')
+      .filter(pm => pm.allowInReturns && isRefundMethod(pm.paymentMethod))
       .map(pm => pm.paymentMethod)
     if (!methods.includes('credit')) methods.push('credit')
     return methods
@@ -1879,6 +1880,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     setSelectedCustomer(null)
     setSelectedVehicle(null)
     setIsReturnMode(false)
+    setRefundMethod('cash')
     setReturnAgainstSale(null)
     setSaleDiscount({ type: 'percentage', value: 0, reason: '' })
     setLoyaltyPointsToRedeem('')
@@ -1912,15 +1914,20 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
   // ─── Restaurant Functions ───────────────────────────────────
 
   async function updateRestaurantHeader(fields: object, apply: () => void) {
-    if (!restaurantOrderId) return apply()
-    if (restaurantQueue.pending()) return
+    if (!restaurantOrderId) {
+      apply()
+      return false
+    }
+    if (restaurantQueue.pending()) return false
     setRestaurantPending(true)
     setRestaurantError('')
     try {
       await restaurantQueue.header(fields)
       apply()
+      return true
     } catch {
       setRestaurantError(kitchenText('saveFailed'))
+      return false
     } finally {
       setRestaurantPending(restaurantQueue.pending())
     }
@@ -1986,6 +1993,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
       }))
       setWithdrawal(null)
       setEditingInstructions(null)
+      if (cancellationReason) toast.success(kitchenText('withdrawalConfirmed'))
     } catch {
       setRestaurantError(kitchenText('saveFailed'))
     } finally {
@@ -2570,6 +2578,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     setReturnAgainstSale(sale)
     if (sale.customer) setSelectedCustomer(sale.customer)
     setRefundableTenders(tenders)
+    setRefundMethod(tenders.find(tender => compareMoney(tender.refundable, '0', currencyCode) > 0)?.method ?? 'cash')
     setRefundBasis(basis)
     setReturnSale(detail)
     setRefundSplit([])
@@ -2586,6 +2595,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
 
   function cancelReturnMode() {
     setIsReturnMode(false)
+    setRefundMethod('cash')
     setReturnAgainstSale(null)
     // Station 3.4 (decision D3): the tenders of the last return are dropped
     // with the return itself.
@@ -2799,10 +2809,13 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
   },[requestedBill,userId,cart.length,restaurantOrderId,restaurantQueue,config.enableKitchenSend,currencyCode,t])
 
   const confirmedBill = restaurantOrderId ? restaurantQueue.current() : null
+  const confirmedDeliveryFee = confirmedBill?.orderType === 'delivery' ? confirmedBill.deliveryFee : undefined
+  const confirmedPayable = confirmedBill?.total == null ? undefined :
+    addMoney(confirmedBill.total, confirmedDeliveryFee ?? '0', currencyCode)
   const total = useMemo(() => {
-    if (confirmedBill?.total) return moneyNumber(subMoney(confirmedBill.total,confirmedBill.tipAmount ?? '0',currencyCode),currencyCode)
+    if (confirmedPayable !== undefined) return moneyNumber(subMoney(confirmedPayable,confirmedBill?.tipAmount ?? '0',currencyCode),currencyCode)
     return moneyNumber(computePosTotal(afterDiscount, saleTaxBreakdown, currencyCode), currencyCode)
-  }, [afterDiscount, saleTaxBreakdown, currencyCode, confirmedBill])
+  }, [afterDiscount, saleTaxBreakdown, currencyCode, confirmedPayable, confirmedBill?.tipAmount])
 
   // Station 3.4 (decision D4): the plan of the return. The money that is paid
   // back is the smaller of the amount of the return and the money that is
@@ -2923,11 +2936,10 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
   }, [vehicles, selectedCustomer?.id])
 
   function computePayableTotalText(tip: number): string {
-    const raw = addMoney(
-      subMoney(toAmountText(total), toAmountText(loyaltyRedeemValue), currencyCode),
-      toAmountText(tip),
-      currencyCode,
-    )
+    const redemption = toAmountText(loyaltyRedeemValue)
+    const raw = confirmedBill?.orderType === 'delivery' && confirmedPayable !== undefined
+      ? subMoney(confirmedPayable, redemption, currencyCode)
+      : addMoney(subMoney(toAmountText(total), redemption, currencyCode), toAmountText(tip), currencyCode)
     return compareMoney(raw, '0', currencyCode) < 0 ? roundMoney('0', currencyCode) : raw
   }
 
@@ -3031,6 +3043,13 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     // Station 3.4 (decision D4): the amount of the refund is the amount the
     // server computes for this return.
     const refundAmount = moneyNumber(returnTotalText, currencyCode)
+    const refundTenders = buildRefundTenders()
+    // The route uses tender shares for bank transfers and gift cards. Omitting
+    // the legacy method also lets it allocate refunds when no shares are sent.
+    const legacyRefundMethod = isRefundMethod(refundMethod) &&
+      (refundMethod === 'credit' || !returnAgainstSale || refundTenders)
+      ? refundMethod
+      : undefined
     return {
       customerId: selectedCustomer?.id,
       warehouseId: posWarehouse?.id,
@@ -3038,7 +3057,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
       posOpeningEntryId: activeShift?.id,
       cartItems: cart.map(item=>item.quantityShare ? Math.abs(item.quantity)===item.splitDisplayQuantity ?
         {...item,quantity:undefined}:{...item,quantityShare:undefined}:item),
-      paymentMethod: refundMethod,
+      paymentMethod: legacyRefundMethod ?? 'cash',
       subtotal,
       discount: discountAmount,
       tax,
@@ -3049,10 +3068,10 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
       isReturn: true,
       returnAgainst: returnAgainstSale?.id,
       refundAmount,
-      refundMethod,
+      refundMethod: legacyRefundMethod,
       // Station 3.4 (decision D3): the split of the refund, chosen by the
       // cashier. The server checks it against what is left of every tender.
-      refundTenders: buildRefundTenders(),
+      refundTenders,
     }
   }
 
@@ -3680,7 +3699,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
                 : undefined}
             restaurantPending={restaurantPending}
             deliveryBill={confirmedBill}
-            onDeliveryChange={fields=>void updateRestaurantHeader(fields,()=>{})}
+            onDeliveryChange={fields=>updateRestaurantHeader(fields,()=>{})}
             serviceLocked={currentBill?.hasSent || allowTableReassignment}
             allowTableReassignment={allowTableReassignment}
             // Station 4.3: the people who may serve a line in the branch of the
@@ -3720,7 +3739,8 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
       </>}
       <POSPaymentModal
         splitOrderId={confirmedBill?.orderType==='dine_in' ? confirmedBill.id : undefined}
-        confirmedRestaurantTotal={confirmedBill?.total}
+        confirmedRestaurantTotal={confirmedPayable}
+        confirmedDeliveryFee={confirmedDeliveryFee}
         isOpen={showPayment}
         onClose={() => setShowPayment(false)}
         onCompleteSale={completeSale}

@@ -5,14 +5,15 @@ import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { resolveBranchFilter } from '@/lib/branches'
-import { posClosingEntries, posClosingReconciliation } from '@/lib/db/schema'
-import { and, eq, gte, inArray, lt } from 'drizzle-orm'
+import { posClosingEntries, posClosingReconciliation, sales } from '@/lib/db/schema'
+import { and, eq, gt, gte, inArray, lt, lte, ne } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 import { scopeOf } from '@/lib/branches/scope'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
 import { validateSearchParams } from '@/lib/validation/helpers'
 import { posDailySummarySchema } from '@/lib/validation/schemas/pos'
-import { addMoney, subMoney, sumMoney } from '@/lib/money'
+import { addMoney, compareMoney, subMoney, sumMoney } from '@/lib/money'
+import { includedDeliveryFee } from '@/lib/sales/included-delivery-fee'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { readBranchTimeZone } from '@/lib/branches/read-timezone'
 import { getTenantPresentationSettings } from '@/lib/utils/tenant-settings'
@@ -204,6 +205,26 @@ export async function GET(request: NextRequest) {
         currency
       )
 
+      const deliverySales = closingEntries.length ? await db.select({
+        deliveryFeeCharged: sales.deliveryFeeCharged,
+      }).from(sales).innerJoin(posClosingEntries, and(
+        eq(sales.tenantId, posClosingEntries.tenantId),
+        eq(sales.branchId, posClosingEntries.branchId),
+        eq(sales.posOpeningEntryId, posClosingEntries.openingEntryId),
+        lte(sales.createdAt, posClosingEntries.closingTime),
+      )).where(and(
+        eq(sales.tenantId, session.user.tenantId),
+        inArray(posClosingEntries.id, closingEntries.map(entry => entry.id)),
+        ne(posClosingEntries.status, 'cancelled'),
+        eq(sales.isReturn, false),
+        ne(sales.status, 'void'),
+        gt(sales.deliveryFeeCharged, '0'),
+      )) : []
+      const deliveryFees = sumMoney(
+        deliverySales.map(includedDeliveryFee),
+        currency,
+      )
+
       const body = {
         lateSales: await lateSales(db,session,closingEntries.map(entry=>entry.id)),
         ...await restaurantVoidSummary(db,session.user.tenantId,currency,{from:dayStart,untilExclusive:nextDayStart,branchIds:branch.branchIds}),
@@ -215,6 +236,7 @@ export async function GET(request: NextRequest) {
           netSales,
           totalTransactions,
           totalVariance,
+          ...(compareMoney(deliveryFees, '0', currency) > 0 && { deliveryFees }),
         },
         paymentMethodBreakdown: Object.entries(paymentMethodTotals).map(([method, totals]) => ({
           paymentMethod: method,

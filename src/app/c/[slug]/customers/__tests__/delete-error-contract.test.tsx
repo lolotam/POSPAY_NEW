@@ -256,9 +256,9 @@ function jsonResponse(body: unknown, status = 200): Response {
   } as Response
 }
 
-function renderPage(locale: 'en' | 'ar') {
+function renderPage(locale: 'en' | 'ar', businessType = COMPANY.businessType) {
   return renderWithIntl(
-    <CompanyContextProvider value={COMPANY}>
+    <CompanyContextProvider value={{ ...COMPANY, businessType }}>
       <CustomersPage />
     </CompanyContextProvider>,
     { locale },
@@ -288,6 +288,19 @@ describe('the customers list and the contract of its errors', () => {
   afterEach(() => {
     global.fetch = originalFetch
   })
+
+  it.each([['en', 'Delete guest'], ['ar', 'حذف الضيف']] as const)(
+    'uses the guest term in the restaurant delete confirmation in %s',
+    async (locale, title) => {
+      global.fetch = createFetchMock() as unknown as typeof global.fetch
+      renderPage(locale, 'restaurant')
+      const row = within(await screen.findByRole('table')).getAllByRole('row')[1]
+      const buttons = within(row).getAllByRole('button')
+      await userEvent.click(buttons[buttons.length - 1])
+      expect(await screen.findByRole('heading', { name: title })).toBeVisible()
+      expect(deleteRequests).toHaveLength(0)
+    },
+  )
 
   it('asks for the new representation and shows the outcome in English', async () => {
     global.fetch = createFetchMock() as unknown as typeof global.fetch

@@ -312,7 +312,30 @@ describe('DailySummaryPage breadcrumb and currency', () => {
     expect(screen.queryByText(/د\.ك/)).toBeNull()
   })
 
-  it('shows the Arabic summary with the Arabic currency prefix', async () => {
+  it('shows the reported delivery fee separately from shift sales', async () => {
+    fetchMock.mockImplementation(async () => ({
+      ok: true, status: 200,
+      json: async () => ({ ...SUMMARY, summary: { ...SUMMARY.summary, deliveryFees: '1.250' } }),
+    }) as Response)
+    renderWithIntl(
+      <CompanyContextProvider value={KWD_COMPANY}><DailySummaryPage /></CompanyContextProvider>,
+      { locale: 'en' },
+    )
+    expect(await screen.findByText('KWD 1.250')).toBeInTheDocument()
+    expect(screen.getByText('Delivery fee')).toBeInTheDocument()
+  })
+
+  it('formats SAR at two decimal places', async () => {
+    renderWithIntl(
+      <CompanyContextProvider value={{ ...KWD_COMPANY, currency: 'SAR' }}>
+        <DailySummaryPage />
+      </CompanyContextProvider>,
+      { locale: 'en' },
+    )
+    expect((await screen.findAllByText('SAR 12.50')).length).toBeGreaterThan(0)
+  })
+
+  it('shows the Arabic breadcrumb and the currency code', async () => {
     renderWithIntl(
       <CompanyContextProvider value={KWD_COMPANY}>
         <DailySummaryPage />
@@ -320,8 +343,9 @@ describe('DailySummaryPage breadcrumb and currency', () => {
       { locale: 'ar' },
     )
 
-    expect((await screen.findAllByText('د.ك 12.500')).length).toBeGreaterThan(0)
-    expect(screen.queryByText(/KWD/)).toBeNull()
+    expect((await screen.findAllByText('KWD 12.500')).length).toBeGreaterThan(0)
+    expect(screen.queryByText(/د\.ك/)).toBeNull()
+    expect(screen.getByRole('link', { name: 'المبيعات' })).toHaveAttribute('href', '/c/test-shop/selling')
   })
 })
 

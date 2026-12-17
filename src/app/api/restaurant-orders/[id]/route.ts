@@ -4,7 +4,7 @@ import {direct,isPrepared} from '@/lib/pos/offline/replay'
 import {tableConflict, unavailable} from '@/lib/pos/restaurant-table-conflict'
 import { findOpenShiftOfCashier } from '@/lib/branches/operations'
 import { AbortWrite } from '@/lib/idempotency'
-import { amount, acceptedSettlement, readSplit, assertUnpaid, billCommand, lockBill, lockDiningTables, nextBillVersion, priceBill, refuse, releaseTable } from '@/lib/pos/restaurant-bill'
+import { amount, acceptedSettlement, assertSplitDeliveryFee, unsettledSplitParts, readSplit, assertUnpaid, billCommand, lockBill, lockDiningTables, nextBillVersion, priceBill, refuse, refuseSplitDeliveryFee, releaseTable } from '@/lib/pos/restaurant-bill'
 import { checkStaffAllowedInBranch } from '@/lib/branches/staff'
 import { resolveSalePosProfileRules } from '@/lib/pos/profile-rules'
 import { branchOutputs } from '@/lib/print/branch-outputs'
@@ -14,6 +14,7 @@ import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { loyaltyPrograms, loyaltyTiers, users, restaurantOrders, restaurantOrderItems, kitchenOrders, restaurantTables, sales, saleItems, customers, items } from '@/lib/db/schema'
+import { includedDeliveryFee } from '@/lib/sales/included-delivery-fee'
 import { nextCounterNumber } from '@/lib/db/document-number'
 import { invoiceMarksFor } from '@/lib/commissions/ownership'
 import type { TenantDb } from '@/lib/db/tenant-context'
@@ -21,7 +22,7 @@ import { eq, and, gt, inArray, ne, or, type SQL } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { triggerNotification } from '@/lib/notifications/auto-trigger'
 import { logError } from '@/lib/ai/error-logger'
-import { addMoney, compareMoney, mulMoney, parseMoneyInput, roundMoney, sumMoney, toDbAmount, DEFAULT_CURRENCY_CODE } from '@/lib/money'
+import { addMoney, compareMoney, compareMoneyExact, mulMoney, parseMoneyInput, roundMoney, subMoney, sumMoney, toDbAmount, DEFAULT_CURRENCY_CODE } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyText, toAmountText } from '@/lib/utils/money-values'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
@@ -53,6 +54,25 @@ const validStatusTransitions: Record<string, string[]> = {
   closed: ['completed', 'cancelled'],
   completed: [], // Terminal state
   cancelled: [], // Terminal state
+}
+
+type StoredSplit = NonNullable<Awaited<ReturnType<typeof readSplit>>>
+type StoredSplitPart = StoredSplit['parts'][number]
+type VisibleSplitLine = Pick<StoredSplitPart['lines'][number],
+  'id' | 'restaurantOrderItemId' | 'quantityNumerator' | 'quantityDenominator' |
+  'grossAmount' | 'discountAmount' | 'taxAmount' | 'total' | 'postingQuantity'>
+type VisibleSplitPart = Omit<StoredSplitPart, 'lines' | 'saleId' | 'invoiceNo' | 'invoiceTotal' | 'addedTip' | 'loyaltyReduction'> &
+  Partial<Pick<StoredSplitPart, 'saleId' | 'invoiceNo' | 'invoiceTotal' | 'addedTip' | 'loyaltyReduction'>> & {
+    lines: VisibleSplitLine[]
+    outstanding?: string
+  }
+type PendingSplit = { actor: string; state: string; revision: number; terms: unknown; intentDigest: string }
+export type RestaurantOrderSplitResponse = Omit<StoredSplit, 'pending' | 'parts'> & {
+  canRedistribute: boolean
+  pending?: PendingSplit & { canResolve: boolean; canFinish: boolean; attemptKey: string | null | undefined }
+  factor?: string
+  rate: string
+  parts: VisibleSplitPart[]
 }
 
 // GET single restaurant order
@@ -111,6 +131,7 @@ export async function GET(
       // table. A table that was completed on the account of a customer keeps
       // its balance here, and the cashier collects it from the drawer.
       let outstanding: string | null = null
+      let invoiceTotal: string | null = null
       //
       // The invoice of the table is the one the order points at (saleId), or
       // the one the POS wrote for it (restaurantOrderId): the completion of
@@ -148,8 +169,9 @@ export async function GET(
               currency,
             ),
         )
+        invoiceTotal = moneyText(linkedSale.total, currency)
         outstanding = saleOutstanding(
-          moneyText(linkedSale.total, currency),
+          invoiceTotal,
           allocations,
           currency,
         ).outstanding
@@ -174,7 +196,7 @@ export async function GET(
         where:and(eq(loyaltyPrograms.tenantId,session.user.tenantId),eq(loyaltyPrograms.status,'active'))}) : null
       const tier=program ? await db.query.loyaltyTiers.findFirst({where:and(eq(loyaltyTiers.tenantId,session.user.tenantId),
         eq(loyaltyTiers.isActive,true),eq(loyaltyTiers.tier,visibleOrder.customer?.loyaltyTier??'bronze'))}) : null
-      const pending=allocation?.pending?.pendingAttempt as {actor:string;state:string;revision:number;terms:unknown;intentDigest:string}|undefined
+      const pending=allocation?.pending?.pendingAttempt as PendingSplit|undefined
       const invoiceIds=allocation?.parts.flatMap(part=>part.saleId?[part.saleId]:[])??[]
       const invoices=invoiceIds.length?await db.select({id:sales.id,paidAmount:sales.paidAmount,status:sales.status,
         voidedAt:sales.voidedAt,createdAt:sales.createdAt}).from(sales).where(and(
@@ -182,7 +204,7 @@ export async function GET(
           eq(sales.restaurantOrderId,id),inArray(sales.id,invoiceIds),eq(sales.isReturn,false))):[]
       const balances=allocation&&invoices.length?await withScopeElevated(db as unknown as ScopeElevationClient,()=>
         readSalePaymentAllocationsBatch(COMPANY_SCOPE,db,session.user.tenantId,invoices,allocation.currency!)):null
-      const split=allocation && {...allocation,canRedistribute:!requirePermission(session,'manageSales'),pending:pending&&(pending.actor===session.user.id||!requirePermission(session,'manageSales'))?
+      const split: RestaurantOrderSplitResponse | null = allocation && {...allocation,canRedistribute:!requirePermission(session,'manageSales'),pending:pending&&(pending.actor===session.user.id||!requirePermission(session,'manageSales'))?
         {...pending,canResolve:!requirePermission(session,'manageSales'),canFinish:pending.actor===session.user.id,
           attemptKey:allocation.pending?.pendingAttemptKey}:undefined,factor:program?.conversionFactor,rate:tier?.redeemRate??'1',parts:allocation.parts.map(part=>{
         const {lines,...header}=part
@@ -196,7 +218,7 @@ export async function GET(
         if(!allocations)refuse('SPLIT_INVOICE_CHANGED',409)
         return {...header,lines:visibleLines,outstanding:saleOutstanding(part.invoiceTotal!,allocations,currency).outstanding}
       })}
-      return NextResponse.json({ ...visibleOrder, ...projection, splitActor:session.user.id, split, kitchenOrders, outputMode, items, serverName:server?.name??null, outstanding, paid:!!linkedSale, saleId:linkedSale?.id??null, canOpenPos:!requirePermission(session,"createSales") })
+      return NextResponse.json({ ...visibleOrder, ...projection, splitActor:session.user.id, split, kitchenOrders, outputMode, items, serverName:server?.name??null, outstanding, invoiceTotal, paid:!!linkedSale, saleId:linkedSale?.id??null, canOpenPos:!requirePermission(session,"createSales") })
     })
   } catch (error) {
     if(error instanceof AbortWrite)return error.response
@@ -249,7 +271,11 @@ export async function PUT(
         if(!order||!visibleRow(scopeOf(session),order)||!order.splitMode)return null
         const allocation=await readSplit(db,order)
         const part=allocation?.parts.find(p=>p.id===input.restaurantBillPartId)
-        if(!part||(!part.saleId&&order.status!=='closed'))return null
+        if (!part) return null
+        if (!part.saleId) {
+          assertSplitDeliveryFee(request, order)
+          if (order.status !== 'closed') return null
+        }
         return {restaurantOrderId:id,orderType:'dine_in',restaurantBillPartId:part.id,expectedUpdatedAt:input.expectedUpdatedAt,
           attemptKey:input.attemptKey,intentDigest:input.intentDigest,allocationDigest:input.allocationDigest,customerId:order.customerId??undefined,posOpeningEntryId:input.posOpeningEntryId,
           confirmZero:input.confirmZero,total:input.total,subtotal:part.subtotal,discount:part.discountAmount,tax:part.taxAmount,tipAmount:part.tipAmount,
@@ -322,13 +348,22 @@ export async function PUT(
         const shift = await lockTableBillWrites(db, tenantId, preview.branchId)
         if (!canChangeTableBillAmount(shift)) throw new Error('SHIFT_NOT_OPEN')
         const order = await lockBill(db, tenantId, scope, id, expectedUpdatedAt)
+        const orderType = changes.orderType ?? order.orderType
+        // POS delivery details use this same header command.
+        if (order.splitMode && (deliveryFee !== undefined || orderType === 'delivery')) {
+          const nextFee = deliveryFee ?? order.deliveryFee ?? '0'
+          const previousFee = order.orderType === 'delivery' ? order.deliveryFee ?? '0' : '0'
+          if (compareMoneyExact(nextFee, '0') > 0 && compareMoneyExact(nextFee, previousFee) > 0) {
+            const split = await readSplit(db, order)
+            if (unsettledSplitParts(split?.parts ?? []).length) refuseSplitDeliveryFee(request)
+          }
+        }
         const reassign = order.status === 'closed' && order.orderType === 'dine_in' &&
           !order.tableId && !!changes.tableId && (changes.orderType ?? order.orderType) === 'dine_in' &&
           Object.keys(changes).every(k => ['expectedUpdatedAt','orderType','tableId'].includes(k))
         if (order.status !== 'open' && !reassign) refuse('Order is not open', 409)
         await assertUnpaid(db, order)
         const current = await kitchenProjection(db, order, true)
-        const orderType = changes.orderType ?? order.orderType
         const tableId = changes.tableId === undefined ? (orderType === 'dine_in' ? order.tableId : null) : changes.tableId
         if (!reassign && current.hasSent && (orderType !== order.orderType || tableId !== order.tableId)) refuse('Already sent', 409)
         if (tableId && orderType !== 'dine_in') refuse('Invalid table assignment')
@@ -383,7 +418,7 @@ export async function PUT(
       // The currency of the tenant decides the number of decimals of every amount below.
       const currency = await getTenantCurrency(db, session.user.tenantId)
 
-      // The currency is known now, so the tip and the delivery fee are checked against it.
+      // The currency is known now, so the tip is checked against it.
       let tipAmountText: string | undefined
       if (tipAmount !== undefined) {
         const parsed = parseMoneyInput(toAmountText(tipAmount), currency)
@@ -394,18 +429,6 @@ export async function PUT(
           )
         }
         tipAmountText = parsed.value
-      }
-
-      let deliveryFeeText: string | undefined
-      if (deliveryFee !== undefined) {
-        const parsed = parseMoneyInput(toAmountText(deliveryFee), currency)
-        if (!parsed.ok) {
-          return NextResponse.json(
-            { error: `Delivery fee is not valid for ${currency}: ${parsed.reason}` },
-            { status: 400 },
-          )
-        }
-        deliveryFeeText = parsed.value
       }
 
       // B9: the tenders the cashier chose in the Orders drawer. A settle that
@@ -643,9 +666,8 @@ export async function PUT(
         }
 
         // ── The sale that invoices the order (station 1.10, R3) ──────────────────
-        // The POS pays the sale and completes the order afterwards. The totals of the
-        // order are the totals of that sale: they are never recomputed here, so the
-        // invoice of the order and the invoice the cashier paid carry the same numbers.
+        // The POS pays the sale and completes the order afterwards. The order takes
+        // its amounts from that sale, with the delivery fee kept separate.
         /** The amounts of a sale: the totals of the order it invoices, and the
          * tip the invoice itself records. */
         type SaleTotals = {
@@ -653,7 +675,7 @@ export async function PUT(
           invoiceNo: string
           subtotal: string
           taxAmount: string
-          total: string
+          orderTotal: string
           /** The tip the invoice records: null when the invoice records no tip. */
           tipAmount: string | null
           isReturn: boolean
@@ -668,6 +690,7 @@ export async function PUT(
               subtotal: sales.subtotal,
               taxAmount: sales.taxAmount,
               total: sales.total,
+              deliveryFeeCharged: sales.deliveryFeeCharged,
               tipAmount: sales.tipAmount,
               isReturn: sales.isReturn,
               status: sales.status,
@@ -678,7 +701,10 @@ export async function PUT(
               eq(sales.tenantId, session.user.tenantId),
             ))
             .limit(1)
-          return row ?? null
+          if (!row) return null
+          const deliveryFee = includedDeliveryFee(row)
+          const orderTotal = subMoney(row.total, deliveryFee, currency)
+          return { ...row, orderTotal: compareMoney(orderTotal, '0', currency) < 0 ? '0' : orderTotal }
         }
 
         // The invoice whose totals are written on this order, when there is one. The
@@ -833,12 +859,12 @@ export async function PUT(
           updatedAt: nextBillVersion,
         }
 
-        // R3: the totals of an order that a sale invoices are the totals of that sale.
+        // R3: use the linked sale's amounts and keep the delivery fee separate.
         const totalsSource = providedSale ?? orderSale
         if (totalsSource) {
           updateData.subtotal = toDbAmount(totalsSource.subtotal, currency, { integerDigits: 11 })
           updateData.taxAmount = toDbAmount(totalsSource.taxAmount, currency, { integerDigits: 11 })
-          updateData.total = toDbAmount(totalsSource.total, currency, { integerDigits: 11 })
+          updateData.total = toDbAmount(totalsSource.orderTotal, currency, { integerDigits: 11 })
           // The tip of the order is the tip of this invoice. It is resolved
           // below, where the invoice that won is known, and it is written there
           // only when it is not the tip the order already carries.
@@ -869,7 +895,6 @@ export async function PUT(
         if (driverName !== undefined) updateData.driverName = driverName
         if (driverPhone !== undefined) updateData.driverPhone = driverPhone
         if (estimatedDeliveryTime !== undefined) updateData.estimatedDeliveryTime = estimatedDeliveryTime ? new Date(estimatedDeliveryTime) : null
-        if (deliveryFeeText !== undefined) updateData.deliveryFee = toDbAmount(deliveryFeeText, currency, { integerDigits: 11 })
         if (deliveryStatus !== undefined) {
           updateData.deliveryStatus = deliveryStatus
           if (deliveryStatus === 'delivered') {
@@ -953,7 +978,7 @@ export async function PUT(
             const taxAmountStr = settlement?.header.taxAmount ?? currentOrder.taxAmount
             const saleTaxBreakdown = settlement?.header.taxBreakdown ?? null
             const tipAmtStr = roundMoney(currentOrder.tipAmount || '0', currency)
-            const totalStr = settlement?.header.total ?? currentOrder.total
+            const totalStr = settlement?.settlementTotal ?? currentOrder.total
 
             // F3: an order is invoiced once. The sale of this tenant that is already
             // linked to the order was read above, under the lock of the order:
@@ -977,15 +1002,12 @@ export async function PUT(
             if (linkedSaleId) {
               updateData.saleId = linkedSaleId
 
-              // R3: the totals of an order that a sale invoices are the totals of that
-              // sale. The order is not recomputed: the invoice of the order and the
-              // invoice the cashier paid carry the same numbers (F8: the order of the POS
-              // carries no lines, the sale the POS paid is the invoice of the order).
+              // R3: use the invoice amounts even if the POS order has no lines (F8).
               const linkedSaleTotals = await saleTotalsOf(linkedSaleId)
               if (linkedSaleTotals) {
                 updateData.subtotal = toDbAmount(linkedSaleTotals.subtotal, currency, { integerDigits: 11 })
                 updateData.taxAmount = toDbAmount(linkedSaleTotals.taxAmount, currency, { integerDigits: 11 })
-                updateData.total = toDbAmount(linkedSaleTotals.total, currency, { integerDigits: 11 })
+                updateData.total = toDbAmount(linkedSaleTotals.orderTotal, currency, { integerDigits: 11 })
                 // The tip of the order is the tip of this invoice: it is resolved
                 // below, where the tip of the invoice is read back from the
                 // invoice itself when the order lost it.
@@ -1148,6 +1170,7 @@ export async function PUT(
                 taxAmount: toDbAmount(taxAmountStr, currency, { integerDigits: 11 }),
                 taxBreakdown: saleTaxBreakdown,
                 total: toDbAmount(totalStr, currency, { integerDigits: 11 }),
+                deliveryFeeCharged: currentOrder.orderType === 'delivery' ? settlement!.deliveryFee : null,
                 // The tip this invoice charged, recorded on the invoice itself:
                 // the tip of the order is a part of the total of the invoice.
                 tipAmount: toDbAmount(tipAmtStr, currency, { integerDigits: 11 }),
@@ -1281,6 +1304,7 @@ export async function PUT(
                   tenderPlan,
                   costOfGoodsSold: cogsText,
                   giftCardItemAmount: giftCardItemTotal,
+                  deliveryFee: settlement?.deliveryFee,
                   customerId: currentOrder.customerId ?? null,
                   costCenterId,
                   taxBreakdown: saleTaxBreakdown?.map(row=>({...row,amount:Number(row.amount)})) ?? null,
@@ -1314,11 +1338,11 @@ export async function PUT(
                 })
               }
 
-              // Update order with sale reference and final totals
+              // Keep the delivery fee separate from the order header.
               updateData.saleId = sale.id
               updateData.subtotal = toDbAmount(subtotalStr, currency, { integerDigits: 11 })
               updateData.taxAmount = toDbAmount(taxAmountStr, currency, { integerDigits: 11 })
-              updateData.total = toDbAmount(totalStr, currency, { integerDigits: 11 })
+              updateData.total = settlement!.header.total
 
               // Broadcast sale creation
               logAndBroadcast(session.user.tenantId, 'sale', 'created', sale.id, { branchIds: [sale.branchId] })

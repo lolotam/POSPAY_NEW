@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import { attendanceFixture } from '@/lib/attendance/test-support/fixtures'
-import { applyPendingMigrations } from '../test-support/replay-migrations'
+import { applyJournaledMigration, applyPendingMigrations } from '../test-support/replay-migrations'
 import { controls } from '@/lib/attendance/test-support/attendance-controls'
 import { asApp, leaveTables, publish, revision, seedLeave } from '@/lib/leave/test-support/leave-overtime'
 
@@ -12,7 +12,9 @@ test('all policies force tenant isolation, no existing table or column ACL chang
       from pg_class c join pg_attribute a on a.attrelid=c.oid where c.relnamespace='public'::regnamespace
       and c.relkind='r' and not(c.relname=any($1)) order by c.relname,a.attname`,[leaveTables])).rows
     const before = await acl()
-    await applyPendingMigrations(pg,'0175_restaurant_bill_split')
+    // Only the leave migration: later migrations may legitimately add columns elsewhere.
+    await applyPendingMigrations(pg,'0175_restaurant_bill_split',
+      (tx,tag) => tag === '0176_salon_leave_overtime' ? applyJournaledMigration(tx,tag) : Promise.resolve())
     expect(await acl()).toEqual(before)
     await pg.exec('set role app_user')
     for (const table of leaveTables) {

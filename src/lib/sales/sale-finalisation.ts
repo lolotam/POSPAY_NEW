@@ -619,6 +619,7 @@ export async function postSaleVoucherToGL(input: {
   costOfGoodsSold: MoneyInput
   creditAmount?: MoneyInput
   giftCardItemAmount?: MoneyInput
+  deliveryFee?: MoneyInput
   customerId?: string | null
   costCenterId?: string | null
   taxBreakdown?: TaxBreakdownItem[] | null
@@ -630,6 +631,7 @@ export async function postSaleVoucherToGL(input: {
   const total = moneyText(input.totals.total, currency)
 
   if (compareMoney(total, '0', currency) <= 0 && tenderPlan.moneyTenders.length === 0 &&
+    compareMoney(input.deliveryFee ?? '0', '0', currency) <= 0 &&
     (!input.splitInvoice||compareMoney(moneyText(input.costOfGoodsSold,currency),'0',currency)<=0)) return
 
   // Every amount of the voucher is handed over as text: the ledger keeps
@@ -656,6 +658,7 @@ export async function postSaleVoucherToGL(input: {
     changeAmount: tenderPlan.change,
     // The liability of the gift cards the sale creates.
     giftCardItemAmount: input.giftCardItemAmount ?? '0',
+    deliveryFee: input.deliveryFee,
     customerId: input.customerId ?? null,
     isReturn: input.isReturn ?? false,
     costCenterId: input.costCenterId ?? null,

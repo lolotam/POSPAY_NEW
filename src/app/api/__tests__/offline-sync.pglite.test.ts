@@ -128,7 +128,7 @@ it('SC-001 reconciles 40 encrypted bills across two installations within five mi
        if(tableId)await f.pg.query('insert into restaurant_tables(id,tenant_id,name) values ($1,$2,$3)',[tableId,tenantId,'T-'+tableId.slice(0,8)])
        const line={...f.line,id:crypto.randomUUID(),quantity:1}
        const header={orderType,tableId}
-       parked.push(await accept(db,q,{...header,clientOrderId:crypto.randomUUID(),items:[{...line,itemName:item.name}],localRevision:0},
+       parked.push(await accept(db,q,{...header,clientOrderId:crypto.randomUUID(),items:[{...line,itemName:item.name}],deliveryFee:'0',localRevision:0},
          'order.create',{...header,items:[line]}))
        await check()
      }
@@ -187,7 +187,7 @@ it('retires only earlier dine-in work and preserves new automatic batches and ta
      const tableId=orderType==='dine_in'?crypto.randomUUID():undefined
      if(tableId)await f.pg.query("insert into restaurant_tables(id,tenant_id,name) values ($1,$2,'T7')",[tableId,tenantId])
      const line={...f.line,id:crypto.randomUUID(),quantity:1}
-     const initial=await accept(db,q,{clientOrderId:crypto.randomUUID(),items:[{...line,itemName:item.name}],orderType,tableId,localRevision:0},
+     const initial=await accept(db,q,{clientOrderId:crypto.randomUUID(),items:[{...line,itemName:item.name}],orderType,tableId,deliveryFee:'0',localRevision:0},
        'order.create',{orderType,tableId,items:[line]})
      const {batch,bill}=submitPortions(initial)
      const sent=await accept(db,q,{...bill,batches:[disposition(batch,'not_handed')]},'kitchen.send',batch)

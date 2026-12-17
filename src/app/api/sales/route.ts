@@ -7,6 +7,7 @@ import {computeSplitReturn,type Restored} from '@/lib/sales/split-return'
 import {terminalReferenceConflict,reviewedShift,managerResolutions,recordAppliedAttempt,recoveredSettlement} from '@/lib/pos/split-terminal'
 import {priceRedemption} from '@/lib/sales/loyalty-redemption'
 import { invoiceAfterRedemption } from '@/lib/sales/invoice-total'
+import { includedDeliveryFee } from '@/lib/sales/included-delivery-fee'
 import { splitReturnFields, finishSplit, partReservationError, partReservationIssue, reserveSerialShare } from '@/lib/pos/split-issuance'
 import { verifyCheckout, nextBillVersion, lockBill, readSplit, refuse, splitSettlementResult } from '@/lib/pos/restaurant-bill'
 import { settleKitchen } from '@/lib/pos/restaurant-kitchen'
@@ -38,6 +39,7 @@ import { recalculateDocumentTax, type PerItemTaxResult } from '@/lib/utils/tax-r
 import { aggregateTaxBreakdownForCurrency, calculateItemTaxForCurrency, type TaxBreakdownItem, toTaxBreakdownJson } from '@/lib/utils/tax-template'
 import { validateBody, validateSearchParams } from '@/lib/validation'
 import { salesListSchema, createSaleSchema } from '@/lib/validation/schemas/sales'
+import { isRefundMethod } from '@/lib/sales/refund-methods'
 import { AbortWrite, hashRequest, parseIdempotencyKey, resolveMembership, runIdempotentWrite, type IdempotencyReservation } from '@/lib/idempotency'
 import { branchIdOf, findOpenShiftOfCashier, resolveBranch } from '@/lib/branches/operations'
 import { hierarchyErrorResponse } from '@/lib/branches/http'
@@ -1624,8 +1626,9 @@ export async function POST(request: NextRequest) {
             }
           }
           const restaurant = restaurantOrderId && !isReturn
-            ? await verifyCheckout(db, session.user.tenantId, scopeOf(session), parsed.data,userId,decision?.attemptKey??idempotencyKey,decision) : null
+            ? await verifyCheckout(request, db, session.user.tenantId, scopeOf(session), parsed.data,userId,decision?.attemptKey??idempotencyKey,decision) : null
           const part=restaurant?.part
+          const saleDeliveryFee = part ? '0' : restaurant?.deliveryFee
           if(decision&&!part?.terminal)refuse('SPLIT_ATTEMPT_CHANGED',409)
           if(part?.terminal&&(part.terminal.openingId??null)!==effectiveShiftId)refuse('SPLIT_OPENING_CHANGED',409)
           if (part && restaurant) {
@@ -1852,7 +1855,8 @@ export async function POST(request: NextRequest) {
           }
           const tip = part?.tip ?? toAmountText(tipAmount ?? 0)
           saleTipText = moneyText(tip, currency)
-          const serverTotal = invoiceAfterRedemption(moneyText(calculatedSubtotal,currency),moneyText(finalDiscount,currency),
+          const payableSubtotal = addMoney(moneyText(calculatedSubtotal,currency),saleDeliveryFee??'0',currency)
+          const serverTotal = invoiceAfterRedemption(payableSubtotal,moneyText(finalDiscount,currency),
             moneyText(exclusiveTax,currency),loyaltyValue,tip,currency)
           // Ordinary redemption can exhaust the invoice. Only the applied amount reconciles it.
           if(part){
@@ -2446,6 +2450,7 @@ export async function POST(request: NextRequest) {
             let txOriginalSaleTotal = finalTotal
 
             let originalSaleBranchId: string | null = null
+            let deliveryFeeReturnAgainst: string | undefined
             let returnPart:typeof sales.$inferSelect|undefined
             const restored=new Map<string,Restored>()
             let partSources: (typeof saleItems.$inferSelect)[]=[]
@@ -3056,6 +3061,10 @@ export async function POST(request: NextRequest) {
               }
 
               const returnTotalText = computedReturn.amount.total
+              if ('allOriginalLinesReturned' in computedReturn && computedReturn.allOriginalLinesReturned &&
+                  includedDeliveryFee(originalSale) !== '0') {
+                deliveryFeeReturnAgainst = originalSale.id
+              }
               if(returnPart && compareMoney(sumMoney([absMoney(returnTotalText,currency),
                 ...existingReturns.map(r=>absMoney(r.total,currency))],currency),originalSale.total,currency)>0){
                 return {errorResponse:NextResponse.json({error:'SPLIT_RETURN_CAP'},{status:409})}
@@ -3331,6 +3340,7 @@ export async function POST(request: NextRequest) {
               taxAmount: toDbAmount(txTax, currency, { integerDigits: 11 }),
               taxBreakdown: toTaxBreakdownJson(txTaxBreakdown),
               total: toDbAmount(txTotal, currency, { integerDigits: 11 }),
+              deliveryFeeCharged: !part && restaurant?.order.orderType === 'delivery' ? restaurant.deliveryFee : null,
               // The tip this invoice charged, recorded on the invoice itself. A
               // return settles an earlier invoice and has no tip of its own.
               tipAmount: isReturn ? null : toDbAmount(saleTipText, currency, { integerDigits: 11 }),
@@ -3880,7 +3890,7 @@ export async function POST(request: NextRequest) {
               // An explicit single-method split refund must meet the same receipt
               // cap as a tender list, even when the entire invoice is unpaid.
               const requestedShares = bodyRefundTenders?.length ? bodyRefundTenders
-                : returnPart && refundMethod && refundMethod !== 'credit' && refundAmount !== undefined
+                : returnPart && isRefundMethod(refundMethod) && refundMethod !== 'credit' && refundAmount !== undefined
                   ? [{ method: refundMethod, amount: refundAmount }]
                   : undefined
 
@@ -4425,6 +4435,8 @@ export async function POST(request: NextRequest) {
               const giftCardItems = txCartItems.filter((ci) => giftCardItemIds.has(ci.itemId))
               const giftCardItemTotal = moneyNumber(sumMoney(giftCardItems.map((ci) => ci.total), currency), currency)
               const regularTotal = moneyNumber(subMoney(txTotal, giftCardItemTotal, currency), currency)
+              const deliveryFee = saleDeliveryFee
+              const hasDeliveryFee = compareMoney(deliveryFee ?? '0', '0', currency) > 0
 
               // Calculate COGS for regular (non-gift-card) items (also needed for returns to reverse COGS)
               //
@@ -4466,16 +4478,20 @@ export async function POST(request: NextRequest) {
                   costOfGoodsSold: totalCOGS,
                   creditAmount: creditUsed,
                   giftCardItemAmount: giftCardItemTotal,
+                  deliveryFee,
                   customerId: customerId || null,
                   costCenterId: costCenterId || null,
                   taxBreakdown: txTaxBreakdown ?? null,
                   isReturn,
                 })
-              } else if (regularTotal > 0 || isReturn || (part && compareMoney(totalCOGS,"0",currency)>0)) {
+              } else if (regularTotal > 0 || hasDeliveryFee || isReturn || (part && compareMoney(totalCOGS,"0",currency)>0)) {
                 // The money of the gift card items is posted by the voucher
                 // of the gift cards, so it is taken off the amount the
                 // tenders settle. It never goes below zero.
-                const netAfterGiftCards = subMoney(cashCardAmount, giftCardItemTotal, currency)
+                const deliveryCashChange = hasDeliveryFee ? changeText ?? '0' : '0'
+                const netAfterGiftCards = subMoney(
+                  subMoney(cashCardAmount, deliveryCashChange, currency), giftCardItemTotal, currency,
+                )
                 const glAmountPaid = moneyNumber(
                   compareMoney(netAfterGiftCards, '0', currency) < 0 ? '0' : netAfterGiftCards,
                   currency,
@@ -4490,6 +4506,8 @@ export async function POST(request: NextRequest) {
                   tax: txTax,
                   discount: txDiscount,
                   total: regularTotal,
+                  deliveryFee,
+                  deliveryFeeReturnAgainst,
                   amountPaid: glAmountPaid,
                   creditAmount: creditUsed,
                   overpaymentCredit: !isReturn && giftCardItems.length === 0 && overpaymentCredited > 0
@@ -4693,6 +4711,7 @@ export async function POST(request: NextRequest) {
                 subtotal: finalSubtotal,
                 discountAmount: finalDiscount,
                 taxAmount: part && restaurant ? moneyNumber(restaurant.tax.exclusiveTax, currency) : finalTax,
+                deliveryFee: saleDeliveryFee,
                 ...(part && {splitSettlement:{tip:saleTipText,loyaltyReduction:salonLoyaltyRedeemed}}),
                 totalAmount: finalTotal,
                 items: expandedCartItems.map(i => ({

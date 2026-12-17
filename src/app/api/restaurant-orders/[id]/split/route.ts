@@ -15,7 +15,7 @@ import { errorResponse } from '@/lib/errors/response'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { AbortWrite, hashRequest,resolveMembership } from '@/lib/idempotency'
 import { mulMoney, MoneyRangeError, MoneyScaleError, sumMoney, toDbAmount } from '@/lib/money'
-import { readSplit, assertUnpaid, billCommand, lockBill, readBill, nextBillVersion, priceBill, refuse } from '@/lib/pos/restaurant-bill'
+import { readSplit, assertSplitDeliveryFee, assertUnpaid, billCommand, lockBill, readBill, nextBillVersion, priceBill, refuse } from '@/lib/pos/restaurant-bill'
 import { residualSources, allocateBill, SplitError } from '@/lib/pos/restaurant-bill-split'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
@@ -31,6 +31,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const resource = validateParams(await params, idParamSchema)
   if (!resource.success) return resource.response
   const terminal=terminalCommand.safeParse(await request.clone().json().catch(()=>null))
+  if(!terminal.success&&terminal.error.issues.some(issue=>issue.path[0]==='approvalCode')){
+    const code='INVALID_APPROVAL_CODE'
+    return errorResponse(request,{code,error:code},{status:400,issue:{code}})
+  }
   if(terminal.success){
     const actor=await resolveUserIdRequired(session)
     const input=terminal.data
@@ -105,10 +109,13 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       if(!target)refuse('Order not found',404)
       requireBranchAccess(scope,target.branchId)
       const shifts=await lockTableBillWrites(db,tenantId,target.branchId)
-      if(input.action==='protect_payment' && input.payments.some(p=>p.method==='cash') &&
-        (!canChangeTableBillAmount(shifts)||!shifts.openShiftId))refuse('Shift closed',409)
       const order=await lockBill(db,tenantId,scope,id,input.action==='protect_payment'?input.expectedUpdatedAt:undefined)
       if(order.branchId!==target.branchId)refuse('SPLIT_CHANGED',409)
+      if (input.action === 'protect_payment') {
+        assertSplitDeliveryFee(request, order)
+        if (input.payments.some(p => p.method === 'cash') &&
+          (!canChangeTableBillAmount(shifts) || !shifts.openShiftId)) refuse('Shift closed', 409)
+      }
       const result=await updateAttempt(request,db,scope,order,input,actor,!requirePermission(session,'manageSales'))
       deferIfCollecting(()=>logAndBroadcast(tenantId,'restaurant-order','updated',id,{branchIds:[order.branchId]}))
       return {branchId:order.branchId,result}
@@ -128,6 +135,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       const order = await readBill(db, tenantId, scope, id, input.expectedUpdatedAt, input.action !== 'preview')
       if(order.branchId!==target.branchId)refuse('SPLIT_CHANGED',409)
       requireBranchAccess(scope, order.branchId)
+      if (input.action !== 'undo') assertSplitDeliveryFee(request, order)
       if (!order.tableId || order.orderType !== 'dine_in' || !['open', 'closed'].includes(order.status)) {
         refuse('SPLIT_INELIGIBLE', 409)
       }

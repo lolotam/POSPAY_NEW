@@ -13,6 +13,73 @@ jest.mock('@/lib/ai/anomaly-detector', () => ({
 jest.mock('@/lib/ai/calculation-auditor', () => ({ auditSaleCalculation: jest.fn() }))
 jest.mock('@/lib/audit/realtime-hooks', () => ({ auditSaleIntegrity: jest.fn() }))
 
+it('retains mixed cash protection after all cards decline until the manager records restitution', async () => {
+  const { f, rows, confirm, split } = await freshSplitScenario()
+  const { body } = await confirm(f.unlimited.id, 2)
+  const { subMoney } = await import('@/lib/money')
+  const attemptKey = crypto.randomUUID()
+  const terminal = { terminalId: 'TERM-MIXED', businessDate: '2026-12-16' }
+  const cash = '0.001'
+  const card = { method: 'knet', amount: subMoney(body.total, '0.002', 'KWD'), ...terminal }
+  const secondCard = { method: 'card', amount: '0.001', ...terminal }
+  const protection = await split({
+    action: 'protect_payment', operation: 'pos_settlement', attemptKey,
+    restaurantBillPartId: body.restaurantBillPartId, expectedUpdatedAt: body.expectedUpdatedAt,
+    posOpeningEntryId: body.posOpeningEntryId, allocationDigest: body.allocationDigest,
+    allocatedTotal: body.total, total: body.total, currency: 'KWD',
+    payments: [{ method: 'cash', amount: cash }, card, secondCard],
+  })
+  expect(protection.status).toBe(200)
+  const prepared = await protection.json()
+  const evidence = { legIndex: 1, ...terminal, currency: 'KWD', reference: '000054' }
+  const secondEvidence = { ...evidence, legIndex: 2, reference: '000055' }
+  const command = {
+    action: 'record_terminal_evidence', attemptKey, expectedAttemptRevision: prepared.attemptRevision,
+    ...evidence, actualAmount: '0', outcome: 'declined', capturedAt: '2026-12-16T10:00:00Z',
+  }
+  const invalidCode = await split({ ...command, approvalCode: 'A/B' })
+  expect(invalidCode.status).toBe(400)
+  expect(await invalidCode.json()).toMatchObject({ code: 'INVALID_APPROVAL_CODE' })
+  const first = await split(command)
+  expect(first.status).toBe(200)
+  const firstEvidence = await first.json()
+  expect(firstEvidence.state).toBe('pending')
+  const decline = await split({ ...command, ...secondEvidence, expectedAttemptRevision: firstEvidence.attemptRevision })
+  expect(decline.status).toBe(200)
+  const pending = await decline.json()
+  expect(pending).toMatchObject({ state: 'review' })
+  const readProtection = () => rows('select pending_attempt_key from restaurant_bill_parts where id=$1',
+    [body.restaurantBillPartId])
+  expect(await readProtection()).toEqual([{ pending_attempt_key: attemptKey }])
+  expect(await rows('select id from sales where restaurant_bill_part_id=$1', [body.restaurantBillPartId])).toEqual([])
+
+  const auth = authWithCompany as jest.Mock
+  const cashier = await authWithCompany()
+  auth.mockResolvedValue({ user: { ...cashier!.user, id: f.colleague } })
+  try {
+    const decision = {
+      action: 'resolve_terminal_payment', attemptKey, expectedAttemptRevision: pending.attemptRevision,
+      reason: 'Cash received and returned', evidenceReference: 'Drawer reconciliation',
+      terminalResults: [
+        { ...evidence, amount: '0', method: 'knet', result: 'declined' },
+        { ...secondEvidence, amount: '0', method: 'card', result: 'declined' },
+      ],
+    }
+    const missingCash = await split({ ...decision, decisionId: crypto.randomUUID(), decision: 'verified_declined' }, crypto.randomUUID())
+    expect(missingCash.ok).toBe(false)
+    expect(await readProtection()).toEqual([{ pending_attempt_key: attemptKey }])
+    const compensated = await split({
+      ...decision, decisionId: crypto.randomUUID(), decision: 'verified_compensated',
+      cashReceived: cash, cashReturned: cash,
+    }, crypto.randomUUID())
+    expect(compensated.status).toBe(200)
+    expect(await compensated.json()).toMatchObject({ state: 'compensated' })
+    expect(await readProtection()).toEqual([{ pending_attempt_key: null }])
+  } finally {
+    auth.mockResolvedValue(cashier)
+  }
+}, 120000)
+
 it.each(['checkout', 'collection'])('rejects the same terminal receipt on a second part at %s', async route => {
   const { f, rows, confirm, sale, partBody, split, collect } = await freshSplitScenario()
   const { body, saved } = await confirm(f.unlimited.id, 2)
