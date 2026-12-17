@@ -17,7 +17,7 @@
     "previous": "Previous",
     "next": "Next",
     "conflict": "The order changed on another register. Reopen the list and select the updated order.",
-    "pendingCommand": "Resolve the pending action for this order before resuming."
+    "pendingCommand": "Resolve the pending action for this order first."
   },
   "offlineClose": {
     "blocked": "Resolve offline payments before closing the shift."
