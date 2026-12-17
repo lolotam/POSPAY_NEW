@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { and, eq, inArray, sql } from 'drizzle-orm'
 import { authWithCompany, type CompanySession } from '@/lib/auth'
+import { requireFreshPermission } from '@/lib/auth/require-fresh-permission'
 import { canModifyUser, arePermissionOverridesUnavailable, hasPermission, requirePermission } from '@/lib/auth/roles'
 import { withTenantTransaction, type TenantDb } from '@/lib/db'
 import { activities, branches, userScopes, users } from '@/lib/db/schema'
@@ -328,6 +329,21 @@ export async function PUT(
       const lockedUsers = await lockScopeUsers(db, tenantId, resolvedActor.id, userId)
       const actor = lockedUsers.find((user) => user.id === resolvedActor.id.toLowerCase())
       if (!actor?.isActive) return companyScopeRequired
+
+      // The JWT role can be stale. Check manageUsers for the locked actor.
+      const dependsOnOverrides = actor.role !== 'owner' || Boolean(actor.customRoleId)
+      const permissionsUnavailable = failure(503, 'Permissions are temporarily unavailable.', 'PERMISSIONS_UNAVAILABLE')
+      if (dependsOnOverrides && arePermissionOverridesUnavailable(tenantId)) return permissionsUnavailable
+
+      const permission = await requireFreshPermission(db, {
+        permission: 'manageUsers',
+        userId: actor.id,
+      })
+      if (dependsOnOverrides && arePermissionOverridesUnavailable(tenantId)) return permissionsUnavailable
+      if (permission.kind === 'refused') {
+        if (permission.code === 'PERMISSION_UNREADABLE') return permissionsUnavailable
+        return failure(403, 'Insufficient permissions', 'SCOPE_EDIT_FORBIDDEN')
+      }
 
       const actorScope = await loadBranchScope(db, tenantId, actor.id)
       if (actorScope.mode !== 'company') return companyScopeRequired
