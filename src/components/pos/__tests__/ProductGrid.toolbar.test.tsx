@@ -80,7 +80,10 @@ type Handlers = {
   posWarehouseName?: string | null
 }
 
-function renderGrid(handlers: Handlers = {}) {
+function renderGrid(
+  handlers: Handlers = {},
+  { locale = 'en', item = SERVICE_ITEM }: { locale?: 'ar' | 'en'; item?: Item } = {},
+) {
   const {
     onSearchChange = jest.fn(),
     onOpenReturnLookup = jest.fn(),
@@ -90,31 +93,34 @@ function renderGrid(handlers: Handlers = {}) {
     posWarehouseName = null,
   } = handlers
 
+  const grid = (
+    <ProductGrid
+      items={[item]}
+      categories={[]}
+      search=""
+      onSearchChange={onSearchChange}
+      selectedCategory={null}
+      onCategoryChange={jest.fn()}
+      onAddToCart={jest.fn()}
+      isReturnMode={false}
+      searchingItems={false}
+      hasMoreItems={false}
+      activeShift={activeShift}
+      posWarehouseName={posWarehouseName}
+      onOpenShift={jest.fn()}
+      onCloseShift={jest.fn()}
+      onOpenReturnLookup={onOpenReturnLookup}
+      cartHasItems={cartHasItems}
+      onReturnModeConfirm={onReturnModeConfirm}
+      config={DEFAULT_CONFIG}
+      businessType="salon"
+    />
+  )
   const utils = render(
-    <CompanyContextProvider value={SALON_COMPANY}>
-      <ProductGrid
-        items={[SERVICE_ITEM]}
-        categories={[]}
-        search=""
-        onSearchChange={onSearchChange}
-        selectedCategory={null}
-        onCategoryChange={jest.fn()}
-        onAddToCart={jest.fn()}
-        isReturnMode={false}
-        searchingItems={false}
-        hasMoreItems={false}
-        activeShift={activeShift}
-        posWarehouseName={posWarehouseName}
-        onOpenShift={jest.fn()}
-        onCloseShift={jest.fn()}
-        onOpenReturnLookup={onOpenReturnLookup}
-        cartHasItems={cartHasItems}
-        onReturnModeConfirm={onReturnModeConfirm}
-        config={DEFAULT_CONFIG}
-        businessType="salon"
-      />
-    </CompanyContextProvider>,
-    { locale: 'en' }
+    <div dir={locale === 'ar' ? 'rtl' : 'ltr'}>
+      <CompanyContextProvider value={SALON_COMPANY}>{grid}</CompanyContextProvider>
+    </div>,
+    { locale }
   )
 
   return { ...utils, onSearchChange, onOpenReturnLookup, onReturnModeConfirm }
@@ -123,6 +129,22 @@ function renderGrid(handlers: Handlers = {}) {
 function classes(element: Element): string[] {
   return element.className.split(/\s+/).filter(Boolean)
 }
+
+describe('ProductGrid card layout', () => {
+  it.each([
+    { locale: 'en', name: 'Grilled chicken sandwich' },
+    { locale: 'ar', name: 'ساندويتش دجاج مشوي' },
+  ] as const)('stacks card content and allows the $locale name to wrap to two lines', ({ locale, name }) => {
+    renderGrid({}, { locale, item: { ...SERVICE_ITEM, name } })
+
+    const heading = screen.getByRole('heading', { name, level: 3 })
+    const card = screen.getByRole('button', { name: new RegExp(name) })
+
+    expect(card).toHaveClass('flex', 'flex-col', 'h-auto', 'items-stretch', 'whitespace-normal')
+    expect(card).toContainElement(heading)
+    expect(heading).toHaveClass('line-clamp-2', 'wrap-anywhere')
+  })
+})
 
 describe('ProductGrid POS toolbar at tablet widths', () => {
   it('wraps the toolbar below xl and keeps the desktop single row from xl', () => {

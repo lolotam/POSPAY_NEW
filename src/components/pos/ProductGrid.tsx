@@ -277,14 +277,14 @@ export function ProductGrid({
                 key={item.id}
                 onClick={() => onAddToCart(item)}
                 disabled={isOutOfStock && !isReturnMode}
-                className={`bg-pp-surface rounded-2xl border-2 p-4 text-start transition-all hover:shadow-pp-lg hover:-translate-y-0.5 ${
+                className={`flex h-auto flex-col items-stretch justify-start gap-0 overflow-hidden whitespace-normal bg-pp-surface rounded-2xl border-2 p-4 text-start transition-all ${
                   isOutOfStock && !isReturnMode
                     ? 'opacity-50 cursor-not-allowed border-pp-border'
-                    : 'border-pp-border hover:border-pp-primary'
+                    : 'border-pp-border hover:border-pp-primary hover:shadow-pp-lg hover:-translate-y-0.5'
                 }`}
               >
                 {/* Product placeholder with letter */}
-                <div className="w-full aspect-square bg-gradient-to-br from-pp-info-soft to-pp-info-soft rounded-md flex items-center justify-center mb-3">
+                <div aria-hidden="true" className="w-full aspect-square bg-gradient-to-br from-pp-info-soft to-pp-info-soft rounded-md flex items-center justify-center mb-3">
                   <span className="text-2xl font-bold text-pp-primary">
                     {item.name.charAt(0).toUpperCase()}
                   </span>
@@ -294,13 +294,13 @@ export function ProductGrid({
                   <p className="text-xs text-pp-fg-muted mb-0.5 truncate"><bdi dir="ltr">{item.barcode}</bdi></p>
                 )}
 
-                <h3 className="font-semibold text-pp-fg text-sm leading-tight line-clamp-2 mb-1">
+                <h3 className="line-clamp-2 whitespace-normal wrap-anywhere font-semibold text-pp-fg text-sm leading-tight mb-1">
                   {item.name}
                 </h3>
 
                 {(() => {
                   const partNum = getItemPartNumber(item, businessType)
-                  return partNum ? <p className="text-xs text-pp-fg-muted mb-1"><bdi dir="ltr">{partNum}</bdi></p> : null
+                  return partNum ? <p className="text-xs text-pp-fg-muted mb-1 truncate"><bdi dir="ltr">{partNum}</bdi></p> : null
                 })()}
 
                 {item.categoryName && (
@@ -315,13 +315,13 @@ export function ProductGrid({
                   </div>
                 )}
                 {(config.enableCoreChargeDisplay && item.coreCharge && parseFloat(item.coreCharge) > 0) && (
-                  <div className="text-xs text-pp-accent font-medium mb-1">
+                  <div className="text-xs text-pp-accent font-medium mb-1 truncate">
                     {t('productGrid.coreCharge', { currency: getCurrencySymbol(currencyCode, moneyLocale), amount: displayMoney(item.coreCharge, currencyCode) })}
                   </div>
                 )}
 
-                <div className="flex items-end justify-between">
-                  <span className="text-lg font-bold text-pp-primary">
+                <div className="flex flex-wrap items-end justify-between gap-1">
+                  <span className="min-w-0 wrap-anywhere text-lg font-bold text-pp-primary">
                     {displayMoney(item.sellingPrice, currencyCode, { symbol: true, locale: moneyLocale })}
                     {config.enableWeighableItems && item.isWeighable && (
                       <span className="text-xs font-normal text-pp-fg-muted">{t('productGrid.perKg')}</span>
