@@ -485,10 +485,20 @@ export async function PUT(
         const preReadInvoice = preReadRows.length === 1 && preReadRows[0].branchId === currentWorkOrder.branchId
           ? preReadRows[0]
           : null
+        // Review round 2 (P2): without a stored link the invoice is named even
+        // when its branch is not the branch of the work order, so it is locked
+        // BEFORE the customers in that case too. The row passed the tenant
+        // filter and branchFilter(scope) above, so naming it cannot add a
+        // refusal of the validator, and resolveWorkOrderCancellationTarget
+        // still refuses it with WORK_ORDER_LINK_INVALID. The customer
+        // reference and the CONFLICT guard stay tied to the invoice of the
+        // branch of the work order, as they are now.
+        if (!currentWorkOrder.saleId && preReadRows.length === 1) {
+          supplied.push({ kind: 'sale', id: preReadRows[0].id, lock: 'update' })
+        }
         if (preReadInvoice) {
           preReadInvoiceFound = true
           preReadSaleCustomerId = preReadInvoice.customerId
-          if (!currentWorkOrder.saleId) supplied.push({ kind: 'sale', id: preReadInvoice.id, lock: 'update' })
           if (preReadInvoice.customerId && preReadInvoice.customerRowId) {
             supplied.push({ kind: 'customer', id: preReadInvoice.customerId, lock: 'update' })
           }

@@ -486,24 +486,33 @@ async function loadSimpleKinds(ctx: LoadContext): Promise<void> {
   //     -> sales
   //     -> users
   //     -> customers
-  //     -> gift_cards, items / stock
-  //     -> the document-number counter advisory lock (nextCounterNumber,
-  //        src/lib/db/document-number.ts:136), then the writes themselves
+  //     -> gift_cards
+  //     -> the document-number counter advisory lock: nextCounterNumber
+  //        (src/lib/db/document-number.ts:278) takes its lock in
+  //        incrementCounter (src/lib/db/document-number.ts:226)
+  //     -> items / warehouse_stock, then the writes themselves
+  //
+  // Every series of documents has a counter key of its own ('INV' and 'RTN'
+  // for the invoices and the returns, 'WO' for the work orders), so two
+  // requests that number different kinds of documents never meet on one
+  // counter.
   //
   // The invoice comes BEFORE its customer: every writer of an invoice locks
   // the row of the sale and only then the row of its customer (PUT
   // /api/sales/[id], POST /api/sales/[id]/payments, POST /api/sales,
   // lockInvoiceExposure of src/lib/customers/credit-limit.ts). The users come
   // before the customers because a booking takes the users of its staff first.
-  // The counter comes after the customers because an invoice writer takes the
-  // number of the document after the customer it names
-  // (src/__tests__/deadlock/f1-invoice-customer-order.pg.test.ts). The shift row
-  // and the branch-bills lock come first because they decide the whole set of
-  // rows a POS request may write.
+  // The counter comes after the customers and the gift cards because an
+  // invoice writer takes the number of the document after the customer it
+  // names (src/__tests__/deadlock/f1-invoice-customer-order.pg.test.ts). The
+  // shift row and the branch-bills lock come first because they decide the
+  // whole set of rows a POS request may write.
   //
   // This function is the middle of that chain: it locks the estimate, the work
-  // order, the sale, the users and the customers, and never a row that comes
-  // after them.
+  // order, the sale, the users and the customers, and AFTER the customers the
+  // vehicle, the cost center, the service type, the item, the insurance
+  // company, the estimate template, the warehouse, the branch and the
+  // appointment.
   const estimateIds = idsOf(refs, 'insuranceEstimate')
   if (estimateIds.length > 0) {
     const estimates = await lockEstimates(ctx, estimateIds, modeOf(refs, 'insuranceEstimate'))

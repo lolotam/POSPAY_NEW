@@ -297,6 +297,8 @@ run('two work-order cancels with crossed invoice customers (PostgreSQL)', () => 
     overlaps: () => number
     /** The errors the driver raised on the connection itself. */
     clientErrors: () => unknown[]
+    /** Removes the listener of the driver errors from the connection. */
+    detach: () => void
   }
 
   /**
@@ -321,7 +323,8 @@ run('two work-order cancels with crossed invoice customers (PostgreSQL)', () => 
     // arrives when no statement is active, which is what two statements on one
     // client look like) is an unhandled 'error' event that kills the process.
     // It is kept here and asserted on, so the case fails by name instead.
-    client.on('error', (error: Error) => { clientErrors.push(error) })
+    const onError = (error: Error) => { clientErrors.push(error) }
+    client.on('error', onError)
     proxy.query = ((...args: unknown[]) => {
       const query = args[0]
       const text = typeof query === 'string' ? query : (query as { text?: string } | undefined)?.text
@@ -348,6 +351,7 @@ run('two work-order cancels with crossed invoice customers (PostgreSQL)', () => 
       inFlight: () => inFlight,
       overlaps: () => overlaps,
       clientErrors: () => clientErrors,
+      detach: () => { client.off('error', onError) },
     }
   }
 
@@ -382,6 +386,7 @@ run('two work-order cancels with crossed invoice customers (PostgreSQL)', () => 
       inFlight: tracked.inFlight,
       overlaps: tracked.overlaps,
       clientErrors: tracked.clientErrors,
+      detach: tracked.detach,
     }
   }
 
@@ -405,6 +410,7 @@ run('two work-order cancels with crossed invoice customers (PostgreSQL)', () => 
       inFlight: tracked.inFlight,
       overlaps: tracked.overlaps,
       clientErrors: tracked.clientErrors,
+      detach: tracked.detach,
     }
   }
 
@@ -418,7 +424,7 @@ run('two work-order cancels with crossed invoice customers (PostgreSQL)', () => 
     release?: () => void
     trackers: Array<ReturnType<typeof trackPostgresCompetitor> | undefined>
     requests: Array<Promise<unknown> | undefined>
-    connections: Array<{ client?: PoolClient; inFlight: () => number }>
+    connections: Array<{ client?: PoolClient; inFlight: () => number; detach?: () => void }>
     observer?: PoolClient
   }): Promise<void> {
     // 1. The gate is opened first, so a request that is paused can finish on
@@ -438,8 +444,12 @@ run('two work-order cancels with crossed invoice customers (PostgreSQL)', () => 
     //    back: a client returned to the pool in that state runs two statements
     //    at once in the next case and the driver answers "unexpected
     //    commandComplete", which is an unhandled error that kills the process.
-    for (const { client, inFlight } of input.connections) {
+    for (const { client, inFlight, detach } of input.connections) {
       if (!client) continue
+      // The listener of the driver errors is removed before the connection is
+      // handed back, so no connection of the pool keeps a listener of a case
+      // that is over.
+      detach?.()
       if (inFlight() > 0) {
         client.release(true)
         continue
@@ -548,8 +558,8 @@ run('two work-order cancels with crossed invoice customers (PostgreSQL)', () => 
         trackers: [first, second],
         requests: [firstSettled, secondSettled],
         connections: [
-          { client: clients.a, inFlight: () => runA?.inFlight() ?? 0 },
-          { client: clients.b, inFlight: () => runB?.inFlight() ?? 0 },
+          { client: clients.a, inFlight: () => runA?.inFlight() ?? 0, detach: () => runA?.detach() },
+          { client: clients.b, inFlight: () => runB?.inFlight() ?? 0, detach: () => runB?.detach() },
         ],
         observer: clients.observer,
       })
@@ -641,8 +651,8 @@ run('two work-order cancels with crossed invoice customers (PostgreSQL)', () => 
         trackers: [first, second],
         requests: [firstSettled, secondSettled],
         connections: [
-          { client: clients.a, inFlight: () => runA?.inFlight() ?? 0 },
-          { client: clients.b, inFlight: () => runB?.inFlight() ?? 0 },
+          { client: clients.a, inFlight: () => runA?.inFlight() ?? 0, detach: () => runA?.detach() },
+          { client: clients.b, inFlight: () => runB?.inFlight() ?? 0, detach: () => runB?.detach() },
         ],
         observer: clients.observer,
       })
