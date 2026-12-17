@@ -188,7 +188,7 @@ import { POST as staffForgotPasswordPost } from '@/app/api/auth/staff-forgot-pas
 const OWNER_ACCOUNT_ID = '11111111-1111-4111-8111-111111111111'
 const LINKED_ACCOUNT_ID = '11111111-1111-4111-8111-333333333333'
 const TENANT_1_ID = '22222222-2222-4222-8222-111111111111'
-const TENANT_SLUG = 'owner-company'
+const TENANT_SLUG = 'acme'
 const LINKED_USER_ID = '33333333-3333-4333-8333-111111111111'
 const STAFF_USER_ID = '33333333-3333-4333-8333-222222222222'
 const LINKED_EMAIL = 'linked-admin@example.com'
@@ -394,6 +394,9 @@ describe('Staff password reset & forgot-password linked account guard (PGlite)',
         newPassword: 'NewPassword123',
         expectedStatus: 400,
         expectChanged: false,
+        useCookie: false,
+        origin: 'http://localhost',
+        cookieName: 'pospay_reset_token',
       },
       {
         scenario: 'staff-only user returns 200 and updates passwordHash to verifiable hash',
@@ -402,28 +405,72 @@ describe('Staff password reset & forgot-password linked account guard (PGlite)',
         newPassword: 'NewPassword123',
         expectedStatus: 200,
         expectChanged: true,
+        useCookie: false,
+        origin: 'http://localhost',
+        cookieName: 'pospay_reset_token',
+      },
+      {
+        scenario: 'staff-only user can reset with the cookie and the response clears it',
+        userId: STAFF_USER_ID,
+        email: STAFF_EMAIL,
+        newPassword: 'NewPassword123',
+        expectedStatus: 200,
+        expectChanged: true,
+        useCookie: true,
+        origin: 'http://127.0.0.1:3000',
+        cookieName: 'pospay_reset_token',
+      },
+      {
+        scenario: 'public tenant accepts only its host cookie',
+        userId: STAFF_USER_ID,
+        email: STAFF_EMAIL,
+        newPassword: 'NewPassword123',
+        expectedStatus: 200,
+        expectChanged: true,
+        useCookie: true,
+        origin: 'https://acme.pospay.test',
+        cookieName: '__Host-pospay_reset_token',
+      },
+      {
+        scenario: 'Railway dev host binds the tenant through the page slug',
+        userId: STAFF_USER_ID,
+        email: STAFF_EMAIL,
+        newPassword: 'NewPassword123',
+        expectedStatus: 200,
+        expectChanged: true,
+        useCookie: true,
+        origin: 'https://pospay-dev.up.railway.app',
+        cookieName: '__Host-pospay_reset_token',
       },
     ])(
       '$scenario',
-      async ({ userId, email, newPassword, expectedStatus, expectChanged }) => {
+      async ({ userId, email, newPassword, expectedStatus, expectChanged, useCookie, origin, cookieName }) => {
         const token = await signStaffResetToken(userId, email)
 
-        const request = new NextRequest('http://localhost/api/auth/staff-reset-password', {
+        const request = new NextRequest(origin + '/api/auth/staff-reset-password', {
           method: 'POST',
           headers: {
+            origin,
+            host: new URL(origin).host,
             'content-type': 'application/json',
             'x-forwarded-for': '127.0.0.1',
+            ...(useCookie && { cookie: cookieName + '=' + token }),
           },
-          body: JSON.stringify({ token, newPassword }),
+          body: JSON.stringify({ ...(useCookie ? {} : { token }), ...((origin.startsWith('http:') || origin.endsWith('.up.railway.app')) && { tenantSlug: TENANT_SLUG }), newPassword }),
         })
 
-        const response = await staffResetPasswordPost(request)
+        const env = jest.replaceProperty(process, 'env', { ...process.env, NEXT_PUBLIC_BASE_DOMAIN: /\.up\.railway\.app$|^http:\/\/(localhost|127\.0\.0\.1)/.test(origin) ? 'localhost' : 'pospay.test' })
+        const response = await staffResetPasswordPost(request).finally(() => env.restore())
         expect(response.status).toBe(expectedStatus)
 
         const [userRow] = await testDb
           .select()
           .from(schema.users)
           .where(eq(schema.users.id, userId))
+
+        expect(response.cookies.getAll()).toEqual([
+          expect.objectContaining({ name: cookieName, value: '', path: '/', maxAge: 0 }),
+        ])
 
         if (expectChanged) {
           expect(await bcrypt.compare(newPassword, userRow.passwordHash)).toBe(true)
@@ -439,6 +486,122 @@ describe('Staff password reset & forgot-password linked account guard (PGlite)',
       }
     )
 
+    it('never treats a Railway host as path-scoped when the server has a real base domain', async () => {
+      const token = await signStaffResetToken(STAFF_USER_ID, STAFF_EMAIL)
+      const origin = 'https://pospay-dev.up.railway.app'
+      const request = new NextRequest(origin + '/api/auth/staff-reset-password', {
+        method: 'POST',
+        headers: {
+          origin,
+          host: new URL(origin).host,
+          'content-type': 'application/json',
+          'x-pospay-error-contract': '1',
+          cookie: '__Host-pospay_reset_token=' + token,
+        },
+        body: JSON.stringify({ newPassword: 'NewPassword123', tenantSlug: TENANT_SLUG }),
+      })
+
+      const env = jest.replaceProperty(process, 'env', { ...process.env, NEXT_PUBLIC_BASE_DOMAIN: 'pospay.test' })
+      const response = await staffResetPasswordPost(request).finally(() => env.restore())
+      expect(response.status).toBe(400)
+      expect(await response.json()).toMatchObject({ issue: { code: 'RESET_LINK_INVALID' } })
+    })
+
+    it('takes the strict host path for a localhost host when the server has a real base domain', async () => {
+      const token = await signStaffResetToken(STAFF_USER_ID, STAFF_EMAIL)
+      const request = new NextRequest('http://localhost/api/auth/staff-reset-password', {
+        method: 'POST',
+        headers: {
+          origin: 'http://localhost',
+          host: 'localhost',
+          'content-type': 'application/json',
+          'x-pospay-error-contract': '1',
+          cookie: 'pospay_reset_token=' + token,
+        },
+        body: JSON.stringify({ newPassword: 'NewPassword123', tenantSlug: TENANT_SLUG }),
+      })
+
+      const env = jest.replaceProperty(process, 'env', { ...process.env, NEXT_PUBLIC_BASE_DOMAIN: 'pospay.test' })
+      const response = await staffResetPasswordPost(request).finally(() => env.restore())
+      expect(response.status).toBe(400)
+      expect(await response.json()).toMatchObject({ issue: { code: 'RESET_LINK_INVALID' } })
+    })
+
+    it('rejects a request without a token', async () => {
+      const request = new NextRequest('http://localhost/api/auth/staff-reset-password', {
+        method: 'POST',
+        headers: { origin: 'http://localhost', 'content-type': 'application/json' },
+        body: JSON.stringify({ newPassword: 'NewPassword123' }),
+      })
+
+      const response = await staffResetPasswordPost(request)
+      expect(response.status).toBe(400)
+      expect(await response.json()).toEqual({
+        error: 'Invalid or expired reset link. Please request a new one.',
+      })
+    })
+
+    it.each([
+      ['wrong tenant on localhost', 'http://localhost', 'pospay_reset_token', 'different-company'],
+      ['missing tenant on localhost', 'http://localhost', 'pospay_reset_token', undefined],
+      ['another public tenant host', 'https://evil.pospay.test', '__Host-pospay_reset_token', TENANT_SLUG],
+      ['plain cookie on the public tenant host', 'https://acme.pospay.test', 'pospay_reset_token', TENANT_SLUG],
+      ['wrong tenant on a Railway dev host', 'https://pospay-dev.up.railway.app', '__Host-pospay_reset_token', 'different-company'],
+    ])('rejects %s and clears only the context cookie', async (_label, origin, cookieName, tenantSlug) => {
+      const token = await signStaffResetToken(STAFF_USER_ID, STAFF_EMAIL)
+      const request = new NextRequest(origin + '/api/auth/staff-reset-password', {
+        method: 'POST',
+        headers: {
+          origin,
+          host: new URL(origin).host,
+          'content-type': 'application/json',
+          'x-pospay-error-contract': '1',
+          cookie: cookieName + '=' + token,
+        },
+        body: JSON.stringify({ newPassword: 'NewPassword123', tenantSlug }),
+      })
+
+      const env = jest.replaceProperty(process, 'env', { ...process.env, NEXT_PUBLIC_BASE_DOMAIN: /\.up\.railway\.app$|^http:\/\/(localhost|127\.0\.0\.1)/.test(origin) ? 'localhost' : 'pospay.test' })
+      const response = await staffResetPasswordPost(request).finally(() => env.restore())
+      expect(response.status).toBe(400)
+      expect(await response.json()).toMatchObject({ issue: { code: 'RESET_LINK_INVALID' } })
+      expect(response.cookies.getAll()).toEqual([
+        expect.objectContaining({
+          name: origin.startsWith('https:') ? '__Host-pospay_reset_token' : 'pospay_reset_token',
+          value: '', maxAge: 0,
+        }),
+      ])
+    })
+
+    it.each([
+      ['sibling origin even with a matching referer', 'https://evil.pospay.test', 'https://acme.pospay.test/forgot-password', 'NewPassword123', 403],
+      ['missing origin and referer', '', '', 'NewPassword123', 403],
+      ['same public origin with a weak password', 'https://acme.pospay.test', '', 'weak', 400],
+      ['same public referer with a weak password', '', 'https://acme.pospay.test/forgot-password', 'weak', 400],
+    ])('protects the cookie for %s', async (_case, origin, referer, newPassword, status) => {
+      const request = new NextRequest('http://0.0.0.0:3000/api/auth/staff-reset-password', {
+        method: 'POST',
+        headers: {
+          host: 'acme.pospay.test',
+          'content-type': 'application/json',
+          cookie: '__Host-pospay_reset_token=invalid-cookie',
+          ...(origin && { origin }),
+          ...(referer && { referer }),
+        },
+        body: JSON.stringify({ newPassword }),
+      })
+      const previousBase = process.env.NEXT_PUBLIC_BASE_DOMAIN
+      process.env.NEXT_PUBLIC_BASE_DOMAIN = 'pospay.test'
+      try {
+        const response = await staffResetPasswordPost(request)
+        expect(response.status).toBe(status)
+        expect(response.headers.get('set-cookie')).toBeNull()
+      } finally {
+        if (previousBase === undefined) delete process.env.NEXT_PUBLIC_BASE_DOMAIN
+        else process.env.NEXT_PUBLIC_BASE_DOMAIN = previousBase
+      }
+    })
+
     test.each([
       { scenario: 'account password reset audience', audience: PASSWORD_RESET_AUDIENCE },
       { scenario: 'email verification audience', audience: EMAIL_VERIFICATION_AUDIENCE },
@@ -449,13 +612,16 @@ describe('Staff password reset & forgot-password linked account guard (PGlite)',
         const invalidReq = new NextRequest('http://localhost/api/auth/staff-reset-password', {
           method: 'POST',
           headers: {
+            origin: 'http://localhost',
             'content-type': 'application/json',
             'x-forwarded-for': '127.0.0.2',
+            cookie: 'pospay_reset_token=not-a-valid-jwt',
           },
-          body: JSON.stringify({ token: 'not-a-valid-jwt', newPassword: 'NewPassword123' }),
+          body: JSON.stringify({ newPassword: 'NewPassword123' }),
         })
         const invalidRes = await staffResetPasswordPost(invalidReq)
         const invalidBody = await invalidRes.json()
+        expect(invalidRes.cookies.get('pospay_reset_token')).toMatchObject({ value: '', path: '/', maxAge: 0 })
 
         const builder = new SignJWT({
           userId: STAFF_USER_ID,
@@ -477,6 +643,7 @@ describe('Staff password reset & forgot-password linked account guard (PGlite)',
         const req = new NextRequest('http://localhost/api/auth/staff-reset-password', {
           method: 'POST',
           headers: {
+            origin: 'http://localhost',
             'content-type': 'application/json',
             'x-forwarded-for': '127.0.0.3',
           },
@@ -527,11 +694,12 @@ describe('Staff password reset & forgot-password linked account guard (PGlite)',
     ])('$scenario', async ({ email, kind }) => {
       const request = new NextRequest('http://localhost/api/auth/staff-forgot-password', {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', cookie: 'pospay_reset_token=old-link' },
         body: JSON.stringify({ email, tenantSlug: TENANT_SLUG }),
       })
 
       const response = await staffForgotPasswordPost(request)
+      expect(response.cookies.get('pospay_reset_token')).toMatchObject({ value: '', maxAge: 0 })
       const json = await response.json()
 
       await runDeferredWork()

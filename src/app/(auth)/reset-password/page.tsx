@@ -1,4 +1,6 @@
 import type { Metadata } from 'next'
+import { cookies, headers } from 'next/headers'
+import { readResetTokenCookie, resetContext } from '@/lib/auth/reset-token-cookie'
 import { getTranslations } from 'next-intl/server'
 import ResetPasswordClient from './ResetPasswordClient'
 
@@ -16,6 +18,8 @@ export async function generateMetadata(): Promise<Metadata> {
   }
 }
 
-export default function ResetPasswordPage() {
-  return <ResetPasswordClient />
+export default async function ResetPasswordPage() {
+  const [cookieStore, requestHeaders] = await Promise.all([cookies(), headers()])
+  const hasResetToken = Boolean(readResetTokenCookie(cookieStore, resetContext({ headers: requestHeaders })))
+  return <ResetPasswordClient hasResetToken={hasResetToken} />
 }

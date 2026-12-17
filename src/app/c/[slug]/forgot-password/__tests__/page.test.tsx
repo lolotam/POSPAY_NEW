@@ -1,12 +1,17 @@
 import { act, screen, waitFor } from '@testing-library/react'
+import { createAgent } from '@ui-sdk/react/agent'
 import userEvent from '@testing-library/user-event'
 import { renderWithIntl } from '@/test-utils/intl'
 
-let currentSearchParams = new URLSearchParams()
+const mockGetCookie = jest.fn()
+
+jest.mock('next/headers', () => ({
+  headers: async () => new Headers({ host: 'acme.pospay.systems' }),
+  cookies: async () => ({ get: mockGetCookie }),
+}))
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn(), back: jest.fn(), prefetch: jest.fn() }),
-  useSearchParams: () => currentSearchParams,
 }))
 
 import StaffForgotPasswordPage from '@/app/c/[slug]/forgot-password/page'
@@ -48,15 +53,15 @@ function createFetchMock(overrides?: {
   })
 }
 
-async function renderForgotPasswordPage(slug = 'acme', locale: 'en' | 'ar' = 'en') {
-  let result: ReturnType<typeof renderWithIntl> | undefined
+async function renderForgotPasswordPage(hasResetToken = false) {
+  mockGetCookie.mockImplementation((name: string) => (
+    name === '__Host-pospay_reset_token' ? { value: hasResetToken ? 'cookie-token' : '' } : undefined
+  ))
+  const page = await StaffForgotPasswordPage({ params: Promise.resolve({ slug: 'acme' }) })
+
   await act(async () => {
-    result = renderWithIntl(
-      <StaffForgotPasswordPage params={Promise.resolve({ slug })} />,
-      { locale },
-    )
+    renderWithIntl(page, { locale: 'en' })
   })
-  return result!
 }
 
 describe('StaffForgotPasswordPage', () => {
@@ -64,7 +69,6 @@ describe('StaffForgotPasswordPage', () => {
 
   beforeEach(() => {
     jest.clearAllMocks()
-    currentSearchParams = new URLSearchParams()
     global.fetch = createFetchMock()
   })
 
@@ -134,11 +138,9 @@ describe('StaffForgotPasswordPage', () => {
     expect(await screen.findByText('An error occurred. Please try again.')).toBeInTheDocument()
   })
 
-  it('validates and submits reset-password form when token search param is present', async () => {
+  it('validates and submits reset-password form when hasResetToken is true', async () => {
     const user = userEvent.setup({ delay: null })
-    currentSearchParams = new URLSearchParams('token=reset-tok-1')
-
-    await renderForgotPasswordPage()
+    await renderForgotPasswordPage(true)
 
     expect(await screen.findByRole('heading', { level: 2, name: 'Set new password' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Back to Sign In' })).toHaveAttribute('href', '/c/acme/login')
@@ -156,12 +158,44 @@ describe('StaffForgotPasswordPage', () => {
     await waitFor(() => {
       expect(global.fetch).toHaveBeenCalledWith('/api/auth/staff-reset-password', {
         method: 'POST',
+        referrerPolicy: 'origin',
         headers: { 'Content-Type': 'application/json', 'X-PosPay-Error-Contract': '1' },
-        body: JSON.stringify({ token: 'reset-tok-1', newPassword: 'password123' }),
+        body: JSON.stringify({ newPassword: 'password123', tenantSlug: 'acme' }),
       })
     })
 
     expect(await screen.findByRole('heading', { level: 2, name: 'Password reset!' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Sign In' })).toHaveAttribute('href', '/c/acme/login')
+  })
+
+  it('switches to requesting a link with the named text button', async () => {
+    const user = userEvent.setup({ delay: null })
+    await renderForgotPasswordPage(true)
+
+    expect(createAgent().snapshot().map(control => control.label)).toContain('Request a new link')
+    await user.click(screen.getByRole('button', { name: 'Request a new link' }))
+
+    expect(await screen.findByRole('button', { name: 'Send Reset Link' })).toBeInTheDocument()
+    expect(screen.queryByLabelText('New Password')).not.toBeInTheDocument()
+  })
+
+  it.each(['RESET_LINK_INVALID', 'USER_NOT_FOUND', 'LINKED_ACCOUNT_RESET'])(
+    'shows %s on the request form after reset fails', async code => {
+    const user = userEvent.setup({ delay: null })
+    global.fetch = createFetchMock({
+      resetHandler: async () => ({
+        ok: false,
+        status: 400,
+        json: async () => ({ issue: { code } }),
+      } as Response),
+    })
+    await renderForgotPasswordPage(true)
+
+    await user.type(screen.getByLabelText('New Password'), 'password123')
+    await user.type(screen.getByLabelText('Confirm Password'), 'password123')
+    await user.click(screen.getByRole('button', { name: 'Reset Password' }))
+
+    expect(await screen.findByRole('alert')).not.toBeEmptyDOMElement()
+    expect(screen.getByRole('button', { name: 'Send Reset Link' })).toBeInTheDocument()
   })
 })
