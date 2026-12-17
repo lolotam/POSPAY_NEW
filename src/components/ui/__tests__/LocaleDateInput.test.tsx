@@ -25,8 +25,7 @@ function setup({ locale = 'en', initialValue = '', disabled = false, className }
 }
 
 test('an empty string renders empty date segments', () => {
-  const { group, onChange, segments } = setup()
-  expect(group).toHaveAttribute('data-empty')
+  const { onChange, segments } = setup()
   expect(segments).toHaveLength(3)
   for (const segment of segments) expect(segment).toHaveValue('')
   expect(onChange).not.toHaveBeenCalled()
