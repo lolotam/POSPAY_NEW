@@ -44,6 +44,8 @@ it('gives both automatic posting checkboxes 44px targets and toggles each by poi
       checkbox.focus()
       await user.keyboard(' ')
       expect(checkbox).not.toBeChecked()
+      await user.click(checkbox)
+      expect(checkbox).toBeChecked()
     }
   } finally {
     global.fetch = originalFetch

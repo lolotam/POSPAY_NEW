@@ -4,6 +4,7 @@ import { renderWithIntl } from '@/test-utils/intl'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
 import { toast } from '@/components/ui/toast'
 import { getPendingAttempt, IDEMPOTENCY_KEY_HEADER } from '@/lib/pos/checkout-intent'
+import type { SplitVersionChange } from '@/lib/pos/restaurant-queue'
 import POSPage from '../page'
 
 jest.mock('next/navigation', () => ({
@@ -23,10 +24,10 @@ jest.mock('@/hooks/usePrint', () => ({
 
 // The refreshers the register subscribes with are kept by the type of entity
 // they listen to, so a suite can make the register read a thing again.
-const mockRealtimeRefreshers: Record<string, () => void> = {}
+const mockRealtimeRefreshers: Record<string, () => void | Promise<void>> = {}
 
 jest.mock('@/hooks/useRealtimeData', () => ({
-  useRealtimeData: (refresh: () => void, options?: { entityType?: string | string[] }) => {
+  useRealtimeData: (refresh: () => void | Promise<void>, options?: { entityType?: string | string[] }) => {
     const entityType = Array.isArray(options?.entityType) ? options?.entityType[0] : options?.entityType
     if (entityType) mockRealtimeRefreshers[entityType] = refresh
     return { refresh: jest.fn(), isRealtime: false, isConnected: false }
@@ -402,6 +403,56 @@ describe('the register recovers from a cash checkout the server refused for want
         customerId: 'new-customer', expectedUpdatedAt: latest.updatedAt,
       })
       expect(await screen.findByText('Reloaded Espresso Beans')).toBeVisible()
+    } finally {
+      window.history.replaceState(null, '', originalUrl)
+    }
+  })
+
+  it('shows review only for a newer server version after confirming and undoing a split', async () => {
+    const billUrl = `/api/restaurant-orders/${OPEN_BILL.id}`
+    const fallback = restaurantRegisterFetch()
+    let serverUpdatedAt = OPEN_BILL.updatedAt
+    fetchMock.mockImplementation((url: string, init?: RequestInit) =>
+      url === billUrl ? jsonResponse({ ...OPEN_BILL, updatedAt: serverUpdatedAt }) : fallback(url, init),
+    )
+
+    async function applySplit(updatedAt: string, splitMode: string | null) {
+      const expectedUpdatedAt = serverUpdatedAt
+      serverUpdatedAt = updatedAt
+      fetchMock.mockClear()
+      await act(async () => {
+        window.dispatchEvent(new CustomEvent<SplitVersionChange>('pos:split-version', {
+          detail: { orderId: OPEN_BILL.id, expectedUpdatedAt, updatedAt, splitMode },
+        }))
+      })
+      expect(fetchMock).toHaveBeenCalledWith(billUrl, { cache: 'no-store' })
+    }
+
+    const originalUrl = window.location.href
+    window.history.replaceState(null, '', `?restaurantOrderId=${OPEN_BILL.id}`)
+    try {
+      renderWithIntl(
+        <CompanyContextProvider value={RESTAURANT_COMPANY}>
+          <POSPage />
+        </CompanyContextProvider>,
+        { locale: 'en' },
+      )
+      expect(await screen.findByText('Espresso Beans')).toBeVisible()
+      const reviewButton = { name: 'Reload the order and review changes' }
+
+      await applySplit('2026-12-05T08:01:00.000Z', 'equal')
+      expect(screen.queryByRole('button', reviewButton)).not.toBeInTheDocument()
+      const undoneAt = '2026-12-05T08:02:00.000Z'
+      await applySplit(undoneAt, null)
+      expect(screen.queryByRole('button', reviewButton)).not.toBeInTheDocument()
+
+      serverUpdatedAt = '2026-12-05T08:03:00.000Z'
+      await act(async () => { await mockRealtimeRefreshers['restaurant-order']() })
+      expect(screen.getByRole('button', reviewButton)).toBeVisible()
+
+      serverUpdatedAt = undoneAt
+      await act(async () => { await mockRealtimeRefreshers['restaurant-order']() })
+      expect(screen.queryByRole('button', reviewButton)).not.toBeInTheDocument()
     } finally {
       window.history.replaceState(null, '', originalUrl)
     }

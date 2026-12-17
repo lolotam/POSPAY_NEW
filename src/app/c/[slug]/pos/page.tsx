@@ -11,7 +11,7 @@ import { OrderDetailDrawer } from '@/components/restaurant/OrderDetailDrawer'
 import { Button as BillButton } from '@ui-sdk/react/button'
 import { OpenOrdersDialog, openOrderControl } from '@/components/pos/OpenOrdersDialog'
 import { canParkRegisterOrder, hasPendingRegisterOrderAttempt, isOpenRegisterOrder, type OpenRegisterOrder } from '@/lib/pos/restaurant-open-orders'
-import { canPayRestaurant, recoverPaid, createRestaurantQueue, type ConfirmedBill, type ConfirmedLine, type SplitVersionChange } from '@/lib/pos/restaurant-queue'
+import { adoptSplitReview, canPayRestaurant, recoverPaid, createRestaurantQueue, type ConfirmedBill, type ConfirmedLine, type RestaurantVersion, type SplitVersionChange } from '@/lib/pos/restaurant-queue'
 import { Suspense, useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { displayMoney, moneyText, moneyNumber, toAmountText } from '@/lib/utils/money-values'
 import {
@@ -385,7 +385,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
   const [withdrawal, setWithdrawal] = useState<{ line: CartItem; fields: object } | null>(null)
   const [reviewOpen,setReviewOpen]=useState(false)
   const [restaurantError, setRestaurantError] = useState('')
-  const [restaurantVersion, setRestaurantVersion] = useState<{ bill: ConfirmedBill; latest: string }>()
+  const [restaurantVersion, setRestaurantVersion] = useState<RestaurantVersion>()
   const needsRestaurantReview = !!restaurantVersion && restaurantVersion.bill === restaurantQueue.current() &&
     restaurantVersion.latest !== restaurantVersion.bill.updatedAt
   const locale = useLocale()
@@ -1041,7 +1041,10 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
     const response=await fetch('/api/restaurant-orders/'+current.id, { cache: 'no-store' })
     if(!response.ok)return
     const latest=await response.json()
-    if(current===restaurantQueue.current() && latest.updatedAt!==current.updatedAt){
+    if (current !== restaurantQueue.current()) return
+    if (latest.updatedAt === current.updatedAt) {
+      setRestaurantVersion(review => review?.bill === current && review.latest !== current.updatedAt ? undefined : review)
+    } else if (Date.parse(latest.updatedAt) > Date.parse(current.updatedAt)) {
       setRestaurantVersion({ bill: current, latest: latest.updatedAt })
       if(latest.paid && ['open','closed'].includes(latest.status))setRecovery(current.id)
     }
@@ -1912,7 +1915,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
       const previous = restaurantQueue.current()
       if (!restaurantQueue.acceptSplitVersion(change)) return
       const bill = restaurantQueue.current()!
-      setRestaurantVersion(review => ({ bill, latest: review && review.bill === previous ? review.latest : bill.updatedAt }))
+      setRestaurantVersion(review => adoptSplitReview(review, previous, bill))
       void refreshRestaurantVersion().catch(() => {})
     }
     window.addEventListener('pos:split-version', onSplitVersion)

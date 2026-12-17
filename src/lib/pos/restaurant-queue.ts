@@ -39,6 +39,19 @@ export type SplitVersionChange = {
   splitMode: string | null
 }
 
+export type RestaurantVersion = { bill: ConfirmedBill; latest: string }
+
+export function adoptSplitReview(
+  review: RestaurantVersion | undefined,
+  previous: ConfirmedBill | null,
+  bill: ConfirmedBill,
+): RestaurantVersion {
+  const latest = review && review.bill === previous && Date.parse(review.latest) > Date.parse(bill.updatedAt)
+    ? review.latest
+    : bill.updatedAt
+  return { bill, latest }
+}
+
 function confirm(order: ConfirmedBill, previous: ConfirmedBill | null) {
   if (!order?.id || (previous && order.id !== previous.id) || !Number.isFinite(Date.parse(order.updatedAt)) ||
       !Array.isArray(order.items) || order.items.some(item => !item?.id ||
