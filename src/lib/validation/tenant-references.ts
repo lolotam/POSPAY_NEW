@@ -452,7 +452,10 @@ async function loadSimpleKinds(ctx: LoadContext): Promise<void> {
   // Spec 007, review round 3, findings CX-R3-04 and CB-R3-03: ONE order
   // for the locks of a request, the order of the documents themselves:
   //
-  //   estimate -> work order -> customer -> appointment -> sale -> item
+  //   insuranceEstimate -> workOrder -> user -> customer -> vehicle ->
+  //   costCenter -> serviceType -> item -> insuranceCompany ->
+  //   insuranceAssessor -> estimateTemplate -> warehouse -> branch ->
+  //   appointment -> sale
   //
   // The estimate is the document a work order comes from, and the work
   // order is the document the customer, the appointment and the item hang
@@ -463,6 +466,14 @@ async function loadSimpleKinds(ctx: LoadContext): Promise<void> {
   // The estimate is locked first: the conversion of an estimate locks it
   // at its first read, and the removal of a work order locks the estimates
   // that name it before the work order itself.
+  //
+  // WORKORDER-BOOKING-LOCK-INVERSION: the user rows come BEFORE the customer
+  // rows. A booking takes the users of its actor and of its staff with
+  // FOR NO KEY UPDATE and only then the customer with FOR SHARE
+  // (src/lib/appointments/booking/transaction.ts, src/lib/appointments/booking/create.ts),
+  // so a request that locked the customer first met the booking on the two
+  // rows in the opposite order, and PostgreSQL answered one of the two with
+  // 40P01. Every writer of both rows now takes the users first.
   const estimateIds = idsOf(refs, 'insuranceEstimate')
   if (estimateIds.length > 0) {
     const estimates = await lockEstimates(ctx, estimateIds, modeOf(refs, 'insuranceEstimate'))
@@ -494,6 +505,17 @@ async function loadSimpleKinds(ctx: LoadContext): Promise<void> {
     for (const row of rows) offer(ctx, 'workOrder', row.id, null, row)
   }
 
+  const userIds = idsOf(refs, 'user')
+  if (userIds.length > 0) {
+    const rows = await tx
+      .select(getTableColumns(users))
+      .from(users)
+      .where(and(eq(users.tenantId, tenantId), inArray(users.id, userIds)))
+      .orderBy(users.id)
+      .for(modeOf(refs, 'user'))
+    for (const row of rows) offer(ctx, 'user', row.id, null, row)
+  }
+
   const customerIds = idsOf(refs, 'customer')
   if (customerIds.length > 0) {
     const rows = await tx
@@ -514,17 +536,6 @@ async function loadSimpleKinds(ctx: LoadContext): Promise<void> {
       .orderBy(vehicles.id)
       .for(modeOf(refs, 'vehicle'))
     for (const row of rows) offer(ctx, 'vehicle', row.id, null, row)
-  }
-
-  const userIds = idsOf(refs, 'user')
-  if (userIds.length > 0) {
-    const rows = await tx
-      .select(getTableColumns(users))
-      .from(users)
-      .where(and(eq(users.tenantId, tenantId), inArray(users.id, userIds)))
-      .orderBy(users.id)
-      .for(modeOf(refs, 'user'))
-    for (const row of rows) offer(ctx, 'user', row.id, null, row)
   }
 
   const costCenterIds = idsOf(refs, 'costCenter')
