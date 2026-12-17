@@ -452,7 +452,10 @@ async function loadSimpleKinds(ctx: LoadContext): Promise<void> {
   // Spec 007, review round 3, findings CX-R3-04 and CB-R3-03: ONE order
   // for the locks of a request, the order of the documents themselves:
   //
-  //   estimate -> work order -> user -> customer -> appointment -> sale -> item
+  //   insuranceEstimate -> workOrder -> user -> customer -> vehicle ->
+  //   costCenter -> serviceType -> item -> insuranceCompany ->
+  //   insuranceAssessor -> estimateTemplate -> warehouse -> branch ->
+  //   appointment -> sale
   //
   // The estimate is the document a work order comes from, and the work
   // order is the document the customer, the appointment and the item hang

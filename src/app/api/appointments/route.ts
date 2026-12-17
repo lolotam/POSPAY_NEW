@@ -300,6 +300,14 @@ export async function POST(request: NextRequest) {
       { kind: 'vehicle', id: vehicleId },
       { kind: 'serviceType', id: serviceTypeId },
     ]
+    // WORKORDER-BOOKING-LOCK-INVERSION: the actor is resolved BEFORE the
+    // references are locked. `resolveUserIdRequired` opens a transaction of
+    // its own and may write the row of the actor (autoCreateUserFromAccount),
+    // so a call that ran after the locks could wait for a users row that a
+    // work-order cancel holds while that cancel waits for the customer this
+    // request holds. PostgreSQL does not see that cycle across two
+    // connections, so the two requests would wait for each other for ever.
+    const userId = await resolveUserIdRequired(session)
     await assertReferencesAvailable(tx, session, supplied)
 
     // 8L: Fetch tenant timezone for past-date validation
@@ -313,9 +321,6 @@ export async function POST(request: NextRequest) {
     if (isDateTimeInPast(scheduledDate, scheduledTime, timezone)) {
       return { error: NextResponse.json({ error: 'Cannot schedule appointments in the past' }, { status: 400 }) }
     }
-
-    // Resolve valid user ID
-    const userId = await resolveUserIdRequired(session)
 
     // Verify foreign keys (RLS filters by tenant)
     const customer = await tx.query.customers.findFirst({

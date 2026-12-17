@@ -134,11 +134,17 @@ function sqlStatesOf(error: unknown): string[] {
 
 /** A promise that gives up after a while, so a silent wait is a named failure. */
 function within<T>(work: Promise<T>, label: string, timeoutMs = 20_000): Promise<T> {
-  return Promise.race([
-    work,
-    new Promise<T>((_, reject) => setTimeout(() => reject(new Error('The ' + label + ' did not finish in time')), timeoutMs)),
-  ])
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const expiry = new Promise<T>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('The ' + label + ' did not finish in time')), timeoutMs)
+  })
+  return Promise.race([work, expiry]).finally(() => {
+    if (timer) clearTimeout(timer)
+  })
 }
+
+/** One request of the race, and the way it ended. */
+type Settled = { ok: true; value: Response } | { ok: false; error: unknown }
 
 run('work-order cancel against salon booking create (PostgreSQL)', () => {
   let pool: Pool
@@ -157,6 +163,7 @@ run('work-order cancel against salon booking create (PostgreSQL)', () => {
   }, 120000)
 
   beforeEach(async () => {
+    jest.mocked(logError).mockClear()
     const admin = await pool.connect()
     try {
       await admin.query('BEGIN')
@@ -282,15 +289,24 @@ run('work-order cancel against salon booking create (PostgreSQL)', () => {
   }
 
   it('work-order cancel and booking create share one lock order (no 40P01)', async () => {
-    const a = await pool.connect()
-    const b = await pool.connect()
-    const observer = await pool.connect()
-    const pid = async (client: PoolClient) => (await client.query('select pg_backend_pid() as pid')).rows[0].pid as number
-    const pidA = await pid(a)
-    const pidB = await pid(b)
-    const competitor = trackPostgresCompetitor(observer, pidB)
+    const clients: { a?: PoolClient; b?: PoolClient; observer?: PoolClient } = {}
     let release: (() => void) | undefined
+    let canceller: ReturnType<typeof trackPostgresCompetitor> | undefined
+    let booker: ReturnType<typeof trackPostgresCompetitor> | undefined
+    let cancelSettled: Promise<Settled> | undefined
+    let bookingSettled: Promise<Settled> | undefined
     try {
+      const a = clients.a = await pool.connect()
+      const b = clients.b = await pool.connect()
+      const observer = clients.observer = await pool.connect()
+      const pid = async (client: PoolClient) => (await client.query('select pg_backend_pid() as pid')).rows[0].pid as number
+      const pidA = await pid(a)
+      const pidB = await pid(b)
+      // Each request is tracked, so a backend that is still running when the
+      // suite gives up is cancelled instead of holding its locks for ever.
+      canceller = trackPostgresCompetitor(observer, pidA)
+      booker = trackPostgresCompetitor(observer, pidB)
+
       // The booking reads its preview before anything is locked.
       const right = await begin(b)
       const input = await draft(right)
@@ -300,8 +316,8 @@ run('work-order cancel against salon booking create (PostgreSQL)', () => {
       const gate = new Promise<void>(resolve => { release = resolve })
 
       // A: the cancellation holds the FIRST row of its own lock order, then stops.
-      const first = cancelRoute(a, async () => { ready(); await gate })
-      const cancelSettled = first.then(value => ({ ok: true as const, value }), error => ({ ok: false as const, error }))
+      const first = canceller.track(cancelRoute(a, async () => { ready(); await gate }))
+      cancelSettled = first.then(value => ({ ok: true as const, value }), error => ({ ok: false as const, error }))
       await within(Promise.race([
         reached,
         cancelSettled.then(() => { throw new Error('The cancellation finished before it locked a customer or a user') }),
@@ -310,8 +326,8 @@ run('work-order cancel against salon booking create (PostgreSQL)', () => {
       // B: the booking takes its own first lock and then waits for the row A
       // holds. The table of that row is whatever the two orders agree on: the
       // user with the shared order, the customer with the old one.
-      const attempt = competitor.track(create(right, operator(), COMPANY_SCOPE, randomUUID(), input))
-      const bookingSettled = attempt.then(value => ({ ok: true as const, value }), error => ({ ok: false as const, error }))
+      const attempt = booker.track(create(right, operator(), COMPANY_SCOPE, randomUUID(), input))
+      bookingSettled = attempt.then(value => ({ ok: true as const, value }), error => ({ ok: false as const, error }))
       await blocked(observer, pidA, pidB)
 
       // No cycle yet: the cancellation waits for no lock while the booking waits.
@@ -345,11 +361,17 @@ run('work-order cancel against salon booking create (PostgreSQL)', () => {
         .toEqual([{ status: 'cancelled' }])
     } finally {
       release?.()
-      try { await competitor.cancelAndWait() }
-      finally {
-        try { await a.query('ROLLBACK'); await b.query('ROLLBACK') }
-        finally { a.release(); b.release(); observer.release() }
-      }
+      // The cancellation may still be running when the suite gives up: its
+      // backend is cancelled, and both requests are awaited before the
+      // connections are rolled back.
+      await canceller?.cancelAndWait().catch(() => undefined)
+      await booker?.cancelAndWait().catch(() => undefined)
+      await Promise.allSettled([cancelSettled, bookingSettled])
+      await clients.a?.query('ROLLBACK').catch(() => undefined)
+      await clients.b?.query('ROLLBACK').catch(() => undefined)
+      clients.a?.release()
+      clients.b?.release()
+      clients.observer?.release()
     }
   }, 30000)
 })
