@@ -21,7 +21,7 @@ it('refuses to set a delivery fee on an active split through PUT and POS', async
   const fetchOrder = jest.fn(async (path: Parameters<typeof fetch>[0], init?: RequestInit) => {
     expect(path).toBe('/api/restaurant-orders/' + id)
     expect(init?.method).toBe('PUT')
-    const req = new NextRequest('http://localhost' + path, init)
+    const req = new NextRequest('http://localhost' + path, init as ConstructorParameters<typeof NextRequest>[1])
     for (const [key, value] of Object.entries(errorContractHeaders())) req.headers.set(key, value)
     const response = await updateOrder(req, { params: Promise.resolve({ id }) })
     await expectDeliveryFeeConflict(response.clone())
