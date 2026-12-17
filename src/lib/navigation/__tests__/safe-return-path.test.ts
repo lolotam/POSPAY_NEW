@@ -3,7 +3,7 @@ import { safeReturnPath } from '../safe-return-path'
 const fallback = '/c/acme/accounting/payment-entries/1'
 
 describe('safeReturnPath', () => {
-  it.each(['/c/acme/sales/1?x=1', '/sales?name=Acme%20Co#details'])(
+  it.each(['/c/acme/sales/1?x=1', '/sales?name=Acme%20Co#details', '/c/acme/sales?u=http://x'])(
     'keeps the original relative path %s',
     value => {
       expect(safeReturnPath(value, fallback)).toBe(value)
@@ -18,6 +18,13 @@ describe('safeReturnPath', () => {
     'javascript:alert(1)',
     '/%2F%2Fevil.com',
     '%2F%2Fevil',
+    '/..//evil.com',
+    '/%2e%2e//evil.com',
+    '/./..//evil.com',
+    '/c/acme//evil.com',
+    '/c/acme/%2f%2fevil.com',
+    '/c/acme/%2e%2e/sales',
+    '/c/acme/./sales',
     '/foo%5Cbar',
     '/\tfoo',
     '\n/x',

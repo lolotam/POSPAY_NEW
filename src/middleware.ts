@@ -181,16 +181,19 @@ async function routeRequest(request: NextRequest) {
   const isAuthRoute = AUTH_ROUTES.some(route => authPathname.startsWith(route))
 
   if (isAuthRoute) {
+    const isPasswordResetRoute = authPathname === '/forgot-password' || authPathname === '/reset-password'
+    const isLoginRoute = authPathname === '/login' || authPathname === '/login/'
     const sensitiveParamsFound: string[] = []
 
     // Convert URLSearchParams entries to array to avoid iteration issues
     const paramsArray = Array.from(searchParams.entries())
     for (const [key] of paramsArray) {
       const lowerKey = key.toLowerCase()
+      if (isPasswordResetRoute && lowerKey === 'token') continue
       if (SENSITIVE_PARAMS.some(sensitive => lowerKey.includes(sensitive))) {
         sensitiveParamsFound.push(key)
       }
-      if (authPathname === '/login' && (lowerKey === 'email' || lowerKey === 'user' || lowerKey === 'username')) {
+      if (isLoginRoute && (lowerKey === 'email' || lowerKey === 'user' || lowerKey === 'username')) {
         sensitiveParamsFound.push(key)
       }
     }
