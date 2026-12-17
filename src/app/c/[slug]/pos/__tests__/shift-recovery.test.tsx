@@ -412,7 +412,7 @@ describe('the register recovers from a cash checkout the server refused for want
     const billUrl = `/api/restaurant-orders/${OPEN_BILL.id}`
     const fallback = restaurantRegisterFetch()
     let serverUpdatedAt = OPEN_BILL.updatedAt
-    fetchMock.mockImplementation((url: string, init?: RequestInit) =>
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
       url === billUrl ? jsonResponse({ ...OPEN_BILL, updatedAt: serverUpdatedAt }) : fallback(url, init),
     )
 
