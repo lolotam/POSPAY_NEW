@@ -3,7 +3,7 @@ import {BillSplitPanel} from './BillSplitPanel'
 
 import { useMoneyLocale } from '@/hooks/useMoneyLocale'
 import { getCurrencySymbol } from '@/lib/money/currencies'
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Plus, Minus, Trash2, ShoppingBag, Pause, Clock, ChevronRight, User, Car, Tag, Star, Heart, ChevronDown, Check } from 'lucide-react'
 import {
   Select,
@@ -20,7 +20,7 @@ import { Input } from '@/components/ui/input'
 import { OrderTypeSelector } from './OrderTypeSelector'
 import { TableSelector } from './TableSelector'
 import { PerformerPicker } from './PerformerPicker'
-import { Input as DeliveryInput } from '@ui-sdk/react/input'
+import { DeliveryOrderFields, parseDeliveryFee, type DeliveryOrderDraft } from './DeliveryOrderFields'
 import type { ConfirmedBill } from '@/lib/pos/restaurant-queue'
 import { Button as KitchenButton } from '@ui-sdk/react/button'
 import { useTranslations } from 'next-intl'
@@ -94,7 +94,7 @@ interface CartPanelProps {
   onSendToKitchen?: () => void
   restaurantOrderId?: string | null
   deliveryBill?: ConfirmedBill | null
-  onDeliveryChange?: (fields:object)=>void
+  onDeliveryChange?: (fields:object)=>Promise<boolean>
   serviceLocked?: boolean
   allowTableReassignment?: boolean
   restaurantPending?: boolean
@@ -173,6 +173,10 @@ export function CartPanel({
 }: CartPanelProps) {
   const t = useTranslations('pos')
   const { currency: currencyCode } = useCurrency()
+  const [deliveryDraft, setDeliveryDraft] = useState<{id:string; value:DeliveryOrderDraft}>()
+  const activeDeliveryDraft = orderType === 'delivery' && deliveryBill &&
+    deliveryDraft?.id === deliveryBill.id ? deliveryDraft.value : undefined
+  const deliveryFee = activeDeliveryDraft ? parseDeliveryFee(activeDeliveryDraft.deliveryFee, currencyCode) : null
   const moneyLocale = useMoneyLocale()
   // Station 2.7d: the weights and the money of the cart are written through
   // the shared formatting layer, so the grouping and the digits of the text
@@ -329,17 +333,29 @@ export function CartPanel({
             />
           </div>
         )}
-        {orderType === 'delivery' && deliveryBill && onDeliveryChange && (
-          <div className="grid grid-cols-2 gap-2">
-            {(['deliveryAddress','deliveryPhone','deliveryNotes','deliveryFee'] as const).map(field=>(
-              <label className="text-xs" key={field+deliveryBill.updatedAt}>{t(`cart.${field}`)}
-                <DeliveryInput className="min-h-11 w-full border" defaultValue={deliveryBill[field] ?? ''}
-                  disabled={restaurantPending} onBlur={e=>{
-                    const value=e.currentTarget.value.trim()
-                    if(value !== (deliveryBill[field] ?? '')) onDeliveryChange({[field]:value || (field==='deliveryFee'?'0':null)})
-                  }}/>
-              </label>
-            ))}
+        {!isReturnMode && orderType === 'delivery' && deliveryBill && onDeliveryChange && (
+          <div className="space-y-2">
+            <DeliveryOrderFields value={activeDeliveryDraft ?? {
+              deliveryAddress: deliveryBill.deliveryAddress ?? '',
+              deliveryPhone: deliveryBill.deliveryPhone ?? '',
+              deliveryNotes: deliveryBill.deliveryNotes ?? '',
+              deliveryFee: deliveryBill.deliveryFee ?? '',
+            }} invalidFee={!!activeDeliveryDraft && deliveryFee === null} disabled={restaurantPending}
+              onChange={value => setDeliveryDraft({id:deliveryBill.id, value})} />
+            {activeDeliveryDraft && <>
+              <KitchenButton className="min-h-11 px-3" disabled={restaurantPending || deliveryFee === null}
+                onClick={async () => {
+                  const saved = await onDeliveryChange({
+                    deliveryAddress: activeDeliveryDraft.deliveryAddress.trim() || null,
+                    deliveryPhone: activeDeliveryDraft.deliveryPhone.trim() || null,
+                    deliveryNotes: activeDeliveryDraft.deliveryNotes?.trim() || null,
+                    deliveryFee,
+                  })
+                  if (saved) setDeliveryDraft(current => current?.value === activeDeliveryDraft ? undefined : current)
+                }}>{t('cart.saveDelivery')}</KitchenButton>
+              <KitchenButton className="min-h-11 px-3" disabled={restaurantPending}
+                onClick={() => setDeliveryDraft(undefined)}>{t('cart.discardDelivery')}</KitchenButton>
+            </>}
           </div>
         )}
         {config.showTableSelector && tables && onTableSelect && orderType === 'dine_in' && !isReturnMode && (
@@ -539,7 +555,7 @@ export function CartPanel({
         {/* Held Sales Indicator */}
         {!isReturnMode && onRunningBills && <a href="/pos/register" data-testid="prepared-kitchen-register" className="inline-flex items-center min-h-[44px]">{t('openQueue')}</a>}
         {!isReturnMode && onRunningBills && <KitchenButton className="min-h-[44px] w-full" disabled={restaurantPending} onClick={()=>onRunningBills()}>{t("running.title")}</KitchenButton>}
-        {!isReturnMode && !onSendToKitchen && heldSales.length > 0 && (
+        {!isReturnMode && businessType !== 'restaurant' && !onSendToKitchen && heldSales.length > 0 && (
           <KitchenButton
             onClick={onShowHeldSales}
             className="w-full px-5 py-3 bg-pp-warning-soft border-b border-pp-warning flex items-center justify-between hover:bg-pp-warning-soft transition-colors"
@@ -630,6 +646,13 @@ export function CartPanel({
               />
             </div>
           )}
+          {!isReturnMode && orderType === 'delivery' && deliveryBill?.deliveryFee &&
+            compareMoney(deliveryBill.deliveryFee, '0', currencyCode) > 0 && (
+              <div className="flex justify-between">
+                <span>{t('cart.deliveryFee')}</span>
+                <bdi>{displayMoney(deliveryBill.deliveryFee, currencyCode, { symbol: true, locale: moneyLocale })}</bdi>
+              </div>
+            )}
           {/* Loyalty Redemption Row */}
           {loyaltyRedeemValue > 0 && !isReturnMode && (
             <div className="flex justify-between text-pp-accent">
@@ -692,7 +715,7 @@ export function CartPanel({
           >
             {t('cart.clear')}
           </KitchenButton>
-          {!isReturnMode && !onSendToKitchen && (
+          {!isReturnMode && businessType !== 'restaurant' && !onSendToKitchen && (
             <KitchenButton
               onClick={onHoldSale}
               disabled={restaurantPending || cart.length === 0 || holdingInProgress}
@@ -704,7 +727,7 @@ export function CartPanel({
           )}
           <KitchenButton
             data-testid="pos-payment" onClick={onOpenPayment}
-            disabled={restaurantPending || cart.length === 0 || paymentDisabled}
+            disabled={restaurantPending || !!activeDeliveryDraft || cart.length === 0 || paymentDisabled}
             className={`py-3.5 text-pp-primary-fg rounded-md font-bold shadow-pp-lg hover:shadow-pp-lg transition-all disabled:opacity-50 ${
               isReturnMode
                 ? 'bg-gradient-to-r from-pp-danger to-pp-danger col-span-2'

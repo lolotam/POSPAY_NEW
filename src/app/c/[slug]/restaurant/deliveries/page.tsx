@@ -205,7 +205,6 @@ export default function DeliveriesPage() {
                   <div className="mb-2 text-sm text-pp-fg-soft">
                     {tOrders('create.deliveryFee')}{' '}
                     <bdi>{displayMoney(order.deliveryFee, currency, { symbol: true, locale: moneyLocale })}</bdi>
-                    <p className="text-xs text-pp-fg-muted">{tOrders('create.feeSeparate')}</p>
                   </div>
                 )}
                 {order.deliveryAddress && (

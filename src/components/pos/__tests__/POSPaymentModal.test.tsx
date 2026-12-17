@@ -188,6 +188,26 @@ function renderPaymentModal({
 }
 
 describe('POSPaymentModal', () => {
+  it('requires the delivery fee in the tender and gives change from the fee-inclusive total', async () => {
+    const user = userEvent.setup({ delay: null })
+    const { onAmountPaidSpy } = renderPaymentModal({
+      initialAmountPaid: '7.209',
+      overrides: { total: 8.459, confirmedRestaurantTotal: '8.459', confirmedDeliveryFee: '1.250' },
+    })
+    const complete = await screen.findByRole('button', { name: 'Complete Sale' })
+    expect(complete).toBeDisabled()
+    expect(screen.getByText('Balance Due')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '10' }))
+    expect(complete).toBeEnabled()
+    expect(await screen.findByText('Change Due')).toBeInTheDocument()
+    expect(screen.getByText('KWD 1.541')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Exact' }))
+    expect(onAmountPaidSpy).toHaveBeenLastCalledWith('8.459')
+    expect(screen.queryByText('Change Due')).not.toBeInTheDocument()
+  })
+
   it('prefills a gift card with what is still due after the other tenders (Codex P2 #2)', async () => {
     const withGiftCard: PaymentMethodConfig[] = [
       { paymentMethod: 'cash', isDefault: true, allowInReturns: true, sortOrder: 1 },

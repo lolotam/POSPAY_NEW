@@ -9,22 +9,30 @@ const source: SplitSource = {
 
 const parts = [1, 2].map(quantity => ({ lines: [{ restaurantOrderItemId: 'A', quantity: String(quantity) }] }))
 
-it.each(['KWD','BHD','OMR','SAR','AED','QAR'])('reconciles item and equal components in %s',currency=>{
-  for(const n of [2,3,5,7,10]){
-    const unit=(v:number)=>fromMinor(BigInt(v),currency)
-    const lines=[{...source,quantity:n,unitPrice:unit(101),discount:unit(3),cost:unit(7),
-      taxes:[{id:'tax',included:true,amount:unit(3)},{id:'extra',included:false,amount:unit(1)}]},
-      {...source,id:'B',quantity:n,unitPrice:'0',cost:null,discount:'0',taxes:[]}]
-    const groups=Array.from({length:n},()=>({lines:lines.map(l=>({restaurantOrderItemId:l.id,quantity:'1'}))}))
-    for(const allocation of [allocateBill(currency,lines,unit(1),{mode:'item',parts:groups}),
-      allocateBill(currency,lines,unit(1),{mode:'equal',partCount:n})]){
-      const sum=(values:string[])=>values.reduce((s,v)=>s+toMinor(v,currency),BigInt(0))
-      expect(sum(allocation.map(p=>p.total))).toBe(BigInt(n*101-1))
-      expect(sum(allocation.map(p=>p.discountAmount))).toBe(BigInt(3))
-      expect(sum(allocation.map(p=>p.taxAmount))).toBe(BigInt(4))
-      expect(sum(allocation.map(p=>p.tipAmount))).toBe(BigInt(1))
-      expect(sum(allocation.map(p=>p.lines[0].allocatedCost!))).toBe(BigInt(7))
-    }
+const comparisonBills = ['KWD','BHD','OMR','SAR','AED','QAR'].flatMap(currency =>
+  [2,3,5,7,10].flatMap(count => (['item','equal'] as const).map(mode => ({ currency, count, mode }))),
+)
+
+it.each(comparisonBills)('compares saved components in $currency, $mode, $count parts',({currency,count:n,mode})=>{
+  const unit=(v:number)=>fromMinor(BigInt(v),currency)
+  const lines=[{...source,quantity:n,unitPrice:unit(101),discount:unit(3),cost:unit(7),
+    taxes:[{id:'tax',included:true,amount:unit(3)},{id:'extra',included:false,amount:unit(1)}]},
+    {...source,id:'B',quantity:n,unitPrice:'0',cost:null,discount:'0',taxes:[]}]
+  const groups=Array.from({length:n},()=>({lines:lines.map(l=>({restaurantOrderItemId:l.id,quantity:'1'}))}))
+  const allocation=allocateBill(currency,lines,unit(1),mode==='item'?{mode,parts:groups}:{mode,partCount:n})
+  const sum=(values:string[])=>values.reduce((s,v)=>s+toMinor(v,currency),BigInt(0))
+  expect(allocation).toHaveLength(n)
+  expect(sum(allocation.map(p=>p.subtotal))).toBe(BigInt(n*101))
+  expect(sum(allocation.map(p=>p.total))).toBe(BigInt(n*101-1))
+  expect(sum(allocation.map(p=>p.discountAmount))).toBe(BigInt(3))
+  expect(sum(allocation.map(p=>p.taxAmount))).toBe(BigInt(4))
+  expect(sum(allocation.map(p=>p.tipAmount))).toBe(BigInt(1))
+  const shares=allocation.flatMap(p=>p.lines)
+  expect(sum(shares.flatMap(l=>l.taxBreakdown.filter(t=>t.included).map(t=>t.amount)))).toBe(BigInt(3))
+  expect(sum(shares.flatMap(l=>l.taxBreakdown.filter(t=>!t.included).map(t=>t.amount)))).toBe(BigInt(1))
+  expect(sum(shares.filter(l=>l.restaurantOrderItemId==='A').map(l=>l.allocatedCost!))).toBe(BigInt(7))
+  for(const part of allocation){
+    expect(toMinor(part.total,currency)).toBe(sum(part.lines.map(l=>l.total))+toMinor(part.tipAmount,currency))
   }
 })
 

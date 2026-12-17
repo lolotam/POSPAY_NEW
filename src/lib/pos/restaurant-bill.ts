@@ -297,7 +297,9 @@ export async function acceptedSettlement(db:TenantDb, order:Bill) {
       taxAmount:toDbAmount(tax.taxAmount,priced.currency,{integerDigits:13}),taxRate:String(tax.taxRate),
       taxTemplateId:tax.taxTemplateId,taxBreakdown:tax.taxBreakdown }
   })
-  return { ...priced, order, snapshot, accepted }
+  const deliveryFee = order.orderType === 'delivery' ? amount(order.deliveryFee ?? '0', priced.currency) : '0'
+  const settlementTotal = addMoney(priced.header.total, deliveryFee, priced.currency)
+  return { ...priced, order, snapshot, accepted, deliveryFee, settlementTotal }
 }
 
 export async function verifyCheckout(db: TenantDb, tenantId:string, scope:BranchScope, sale: SaleInput, actor:string, key:string|null|undefined,decision?:Resolution) {
@@ -376,7 +378,7 @@ export async function verifyCheckout(db: TenantDb, tenantId:string, scope:Branch
   const same=(a:string|undefined,b:string)=>compareMoneyExact(a ?? '0',b)===0
   if (!same(evidence.subtotal,header.subtotal) || !same(evidence.discount,header.discountAmount) ||
       !same(evidence.tipAmount,order.tipAmount) || !same(evidence.tax,header.taxAmount) ||
-      (!sale.loyaltyPointsRedeemed && !same(evidence.total,header.total)) ||
+      (!sale.loyaltyPointsRedeemed && !same(evidence.total,bill.settlementTotal)) ||
       (sale.discountType ?? null)!==order.discountType || (sale.discountReason ?? null)!==order.discountReason ||
       evidence.cartItems.length!==lines.length) refuse('Bill mismatch',409)
   const seen=new Set<string>()

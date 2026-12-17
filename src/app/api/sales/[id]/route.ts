@@ -193,6 +193,16 @@ export async function GET(
       })
       // Same rule as getTenantCurrency: the stored currency decides the decimals (QA-049).
       const currency = business?.currency || DEFAULT_CURRENCY_CODE
+      const [deliveryOrder] = sale.restaurantOrderId && !sale.isReturn ? await db.select({
+        deliveryFee: restaurantOrders.deliveryFee,
+      }).from(restaurantOrders).where(and(
+        eq(restaurantOrders.tenantId, tenantId),
+        eq(restaurantOrders.id, sale.restaurantOrderId),
+        eq(restaurantOrders.orderType, 'delivery'),
+      )).limit(1) : []
+      const deliveryFee = deliveryOrder?.deliveryFee
+      const restaurantDeliveryFee = deliveryFee && compareMoney(deliveryFee, '0', currency) > 0
+        ? moneyText(deliveryFee, currency) : undefined
       const [profile] = sale.posOpeningEntryId && sale.branchId ? await db.select({
         receiptPrintFormat:posProfiles.receiptPrintFormat,receiptHeader:posProfiles.receiptHeader,receiptFooter:posProfiles.receiptFooter,
       }).from(posOpeningEntries).innerJoin(posProfiles,and(eq(posProfiles.tenantId,tenantId),
@@ -524,6 +534,7 @@ export async function GET(
       if (scope.mode === 'company') {
         return NextResponse.json({
           ...sale,
+          restaurantDeliveryFee,
           splitRefundBasis,
           receipt,
           items: publicItems,
@@ -616,6 +627,7 @@ export async function GET(
 
       return NextResponse.json({
         ...saleWithoutHeader,
+        restaurantDeliveryFee,
         splitRefundBasis:mayPostReturn?splitRefundBasis:undefined,
         receipt,
         items: publicItems,

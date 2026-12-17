@@ -1852,7 +1852,8 @@ export async function POST(request: NextRequest) {
           }
           const tip = part?.tip ?? toAmountText(tipAmount ?? 0)
           saleTipText = moneyText(tip, currency)
-          const serverTotal = invoiceAfterRedemption(moneyText(calculatedSubtotal,currency),moneyText(finalDiscount,currency),
+          const payableSubtotal = addMoney(moneyText(calculatedSubtotal,currency),restaurant?.deliveryFee??'0',currency)
+          const serverTotal = invoiceAfterRedemption(payableSubtotal,moneyText(finalDiscount,currency),
             moneyText(exclusiveTax,currency),loyaltyValue,tip,currency)
           // Ordinary redemption can exhaust the invoice. Only the applied amount reconciles it.
           if(part){
@@ -2446,6 +2447,7 @@ export async function POST(request: NextRequest) {
             let txOriginalSaleTotal = finalTotal
 
             let originalSaleBranchId: string | null = null
+            let deliveryFeeReturnAgainst: string | undefined
             let returnPart:typeof sales.$inferSelect|undefined
             const restored=new Map<string,Restored>()
             let partSources: (typeof saleItems.$inferSelect)[]=[]
@@ -3056,6 +3058,10 @@ export async function POST(request: NextRequest) {
               }
 
               const returnTotalText = computedReturn.amount.total
+              if (originalSale.restaurantOrderId && 'allOriginalLinesReturned' in computedReturn &&
+                  computedReturn.allOriginalLinesReturned) {
+                deliveryFeeReturnAgainst = originalSale.id
+              }
               if(returnPart && compareMoney(sumMoney([absMoney(returnTotalText,currency),
                 ...existingReturns.map(r=>absMoney(r.total,currency))],currency),originalSale.total,currency)>0){
                 return {errorResponse:NextResponse.json({error:'SPLIT_RETURN_CAP'},{status:409})}
@@ -4425,6 +4431,8 @@ export async function POST(request: NextRequest) {
               const giftCardItems = txCartItems.filter((ci) => giftCardItemIds.has(ci.itemId))
               const giftCardItemTotal = moneyNumber(sumMoney(giftCardItems.map((ci) => ci.total), currency), currency)
               const regularTotal = moneyNumber(subMoney(txTotal, giftCardItemTotal, currency), currency)
+              const deliveryFee = restaurant?.deliveryFee
+              const hasDeliveryFee = compareMoney(deliveryFee ?? '0', '0', currency) > 0
 
               // Calculate COGS for regular (non-gift-card) items (also needed for returns to reverse COGS)
               //
@@ -4466,16 +4474,20 @@ export async function POST(request: NextRequest) {
                   costOfGoodsSold: totalCOGS,
                   creditAmount: creditUsed,
                   giftCardItemAmount: giftCardItemTotal,
+                  deliveryFee,
                   customerId: customerId || null,
                   costCenterId: costCenterId || null,
                   taxBreakdown: txTaxBreakdown ?? null,
                   isReturn,
                 })
-              } else if (regularTotal > 0 || isReturn || (part && compareMoney(totalCOGS,"0",currency)>0)) {
+              } else if (regularTotal > 0 || hasDeliveryFee || isReturn || (part && compareMoney(totalCOGS,"0",currency)>0)) {
                 // The money of the gift card items is posted by the voucher
                 // of the gift cards, so it is taken off the amount the
                 // tenders settle. It never goes below zero.
-                const netAfterGiftCards = subMoney(cashCardAmount, giftCardItemTotal, currency)
+                const deliveryCashChange = hasDeliveryFee ? changeText ?? '0' : '0'
+                const netAfterGiftCards = subMoney(
+                  subMoney(cashCardAmount, deliveryCashChange, currency), giftCardItemTotal, currency,
+                )
                 const glAmountPaid = moneyNumber(
                   compareMoney(netAfterGiftCards, '0', currency) < 0 ? '0' : netAfterGiftCards,
                   currency,
@@ -4490,6 +4502,8 @@ export async function POST(request: NextRequest) {
                   tax: txTax,
                   discount: txDiscount,
                   total: regularTotal,
+                  deliveryFee,
+                  deliveryFeeReturnAgainst,
                   amountPaid: glAmountPaid,
                   creditAmount: creditUsed,
                   overpaymentCredit: !isReturn && giftCardItems.length === 0 && overpaymentCredited > 0

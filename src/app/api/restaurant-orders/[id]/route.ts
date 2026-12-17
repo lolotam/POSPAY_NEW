@@ -21,7 +21,7 @@ import { eq, and, gt, inArray, ne, or, type SQL } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { triggerNotification } from '@/lib/notifications/auto-trigger'
 import { logError } from '@/lib/ai/error-logger'
-import { addMoney, compareMoney, mulMoney, parseMoneyInput, roundMoney, sumMoney, toDbAmount, DEFAULT_CURRENCY_CODE } from '@/lib/money'
+import { addMoney, compareMoney, mulMoney, parseMoneyInput, roundMoney, subMoney, sumMoney, toDbAmount, DEFAULT_CURRENCY_CODE } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyText, toAmountText } from '@/lib/utils/money-values'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
@@ -643,9 +643,8 @@ export async function PUT(
         }
 
         // ── The sale that invoices the order (station 1.10, R3) ──────────────────
-        // The POS pays the sale and completes the order afterwards. The totals of the
-        // order are the totals of that sale: they are never recomputed here, so the
-        // invoice of the order and the invoice the cashier paid carry the same numbers.
+        // The POS pays the sale and completes the order afterwards. The order takes
+        // its amounts from that sale, with the delivery fee kept separate.
         /** The amounts of a sale: the totals of the order it invoices, and the
          * tip the invoice itself records. */
         type SaleTotals = {
@@ -653,7 +652,7 @@ export async function PUT(
           invoiceNo: string
           subtotal: string
           taxAmount: string
-          total: string
+          orderTotal: string
           /** The tip the invoice records: null when the invoice records no tip. */
           tipAmount: string | null
           isReturn: boolean
@@ -668,6 +667,7 @@ export async function PUT(
               subtotal: sales.subtotal,
               taxAmount: sales.taxAmount,
               total: sales.total,
+              restaurantOrderId: sales.restaurantOrderId,
               tipAmount: sales.tipAmount,
               isReturn: sales.isReturn,
               status: sales.status,
@@ -678,7 +678,11 @@ export async function PUT(
               eq(sales.tenantId, session.user.tenantId),
             ))
             .limit(1)
-          return row ?? null
+          if (!row) return null
+          const deliveryFee = row.restaurantOrderId === currentOrder.id && currentOrder.orderType === 'delivery'
+            ? currentOrder.deliveryFee ?? '0' : '0'
+          const orderTotal = subMoney(row.total, deliveryFee, currency)
+          return { ...row, orderTotal: compareMoney(orderTotal, '0', currency) < 0 ? '0' : orderTotal }
         }
 
         // The invoice whose totals are written on this order, when there is one. The
@@ -833,16 +837,25 @@ export async function PUT(
           updatedAt: nextBillVersion,
         }
 
-        // R3: the totals of an order that a sale invoices are the totals of that sale.
+        // R3: use the linked sale's amounts and keep the delivery fee separate.
         const totalsSource = providedSale ?? orderSale
+        const changedDeliveryFee = currentOrder.orderType === 'delivery' && !totalsSource && !existingOrderSale
+          ? deliveryFeeText : undefined
+        const pricedOrder = changedDeliveryFee === undefined ? currentOrder : {...currentOrder,deliveryFee:changedDeliveryFee}
         if (totalsSource) {
           updateData.subtotal = toDbAmount(totalsSource.subtotal, currency, { integerDigits: 11 })
           updateData.taxAmount = toDbAmount(totalsSource.taxAmount, currency, { integerDigits: 11 })
-          updateData.total = toDbAmount(totalsSource.total, currency, { integerDigits: 11 })
+          updateData.total = toDbAmount(totalsSource.orderTotal, currency, { integerDigits: 11 })
           // The tip of the order is the tip of this invoice. It is resolved
           // below, where the invoice that won is known, and it is written there
           // only when it is not the tip the order already carries.
           tipInvoice = totalsSource
+        } else if (currentOrder.orderType === 'delivery' && !existingOrderSale) {
+          if (status !== 'completed' && (changedDeliveryFee !== undefined || tipAmountText !== undefined)) {
+            const tip = tipAmountText ?? currentOrder.tipAmount
+            const {header} = await priceBill(tx as unknown as TenantDb,{...pricedOrder,tipAmount:tip})
+            Object.assign(updateData,header,{tipAmount:tip})
+          }
         } else if (tipAmountText !== undefined && !existingOrderSale) {
           // The tip of the request belongs to an order that no invoice bills:
           // the totals of that order are its own, and the tip is a part of them.
@@ -869,7 +882,7 @@ export async function PUT(
         if (driverName !== undefined) updateData.driverName = driverName
         if (driverPhone !== undefined) updateData.driverPhone = driverPhone
         if (estimatedDeliveryTime !== undefined) updateData.estimatedDeliveryTime = estimatedDeliveryTime ? new Date(estimatedDeliveryTime) : null
-        if (deliveryFeeText !== undefined) updateData.deliveryFee = toDbAmount(deliveryFeeText, currency, { integerDigits: 11 })
+        if (changedDeliveryFee !== undefined) updateData.deliveryFee = changedDeliveryFee
         if (deliveryStatus !== undefined) {
           updateData.deliveryStatus = deliveryStatus
           if (deliveryStatus === 'delivered') {
@@ -942,7 +955,7 @@ export async function PUT(
             }
 
             const tenantDb = tx as unknown as TenantDb
-            const settlement = !existingOrderSale && !providedSale ? await acceptedSettlement(tenantDb,currentOrder) : null
+            const settlement = !existingOrderSale && !providedSale ? await acceptedSettlement(tenantDb,pricedOrder) : null
             if (settlement) {
               if (currentOrder.status !== 'closed') refuse('Close the order before payment',409)
               await settleKitchen(tenantDb,currentOrder)
@@ -953,7 +966,7 @@ export async function PUT(
             const taxAmountStr = settlement?.header.taxAmount ?? currentOrder.taxAmount
             const saleTaxBreakdown = settlement?.header.taxBreakdown ?? null
             const tipAmtStr = roundMoney(currentOrder.tipAmount || '0', currency)
-            const totalStr = settlement?.header.total ?? currentOrder.total
+            const totalStr = settlement?.settlementTotal ?? currentOrder.total
 
             // F3: an order is invoiced once. The sale of this tenant that is already
             // linked to the order was read above, under the lock of the order:
@@ -977,15 +990,12 @@ export async function PUT(
             if (linkedSaleId) {
               updateData.saleId = linkedSaleId
 
-              // R3: the totals of an order that a sale invoices are the totals of that
-              // sale. The order is not recomputed: the invoice of the order and the
-              // invoice the cashier paid carry the same numbers (F8: the order of the POS
-              // carries no lines, the sale the POS paid is the invoice of the order).
+              // R3: use the invoice amounts even if the POS order has no lines (F8).
               const linkedSaleTotals = await saleTotalsOf(linkedSaleId)
               if (linkedSaleTotals) {
                 updateData.subtotal = toDbAmount(linkedSaleTotals.subtotal, currency, { integerDigits: 11 })
                 updateData.taxAmount = toDbAmount(linkedSaleTotals.taxAmount, currency, { integerDigits: 11 })
-                updateData.total = toDbAmount(linkedSaleTotals.total, currency, { integerDigits: 11 })
+                updateData.total = toDbAmount(linkedSaleTotals.orderTotal, currency, { integerDigits: 11 })
                 // The tip of the order is the tip of this invoice: it is resolved
                 // below, where the tip of the invoice is read back from the
                 // invoice itself when the order lost it.
@@ -1281,6 +1291,7 @@ export async function PUT(
                   tenderPlan,
                   costOfGoodsSold: cogsText,
                   giftCardItemAmount: giftCardItemTotal,
+                  deliveryFee: settlement?.deliveryFee,
                   customerId: currentOrder.customerId ?? null,
                   costCenterId,
                   taxBreakdown: saleTaxBreakdown?.map(row=>({...row,amount:Number(row.amount)})) ?? null,
@@ -1314,11 +1325,11 @@ export async function PUT(
                 })
               }
 
-              // Update order with sale reference and final totals
+              // Keep the delivery fee separate from the order header.
               updateData.saleId = sale.id
               updateData.subtotal = toDbAmount(subtotalStr, currency, { integerDigits: 11 })
               updateData.taxAmount = toDbAmount(taxAmountStr, currency, { integerDigits: 11 })
-              updateData.total = toDbAmount(totalStr, currency, { integerDigits: 11 })
+              updateData.total = settlement!.header.total
 
               // Broadcast sale creation
               logAndBroadcast(session.user.tenantId, 'sale', 'created', sale.id, { branchIds: [sale.branchId] })

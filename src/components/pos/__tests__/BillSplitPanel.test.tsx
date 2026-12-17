@@ -22,6 +22,45 @@ const giftCardBill = {
   ],
 }
 
+it.each(['ar','en'] as const)('confirms a zero invoice with saved components and no tender in %s', async locale => {
+  const originalFetch=global.fetch
+  const css=global.CSS
+  global.CSS={...css,supports:()=>false} as typeof CSS
+  const labels=locale==='ar'?arPos.billSplit:enPos.billSplit
+  const bill={...giftCardBill,split:{currency:'KWD',protected:false,rate:'1.00',factor:'0.0100',allocationDigest:'digest',parts:[
+    {id:'part',partNo:1,subtotal:'1.200',discountAmount:'1.100',taxAmount:'0.025',tipAmount:'0.000',
+      total:'0.100',lines:[{id:'share',restaurantOrderItemId:'burger-line',grossAmount:'1.200',
+        quantityNumerator:'1',quantityDenominator:'1',taxBreakdown:[{included:true,amount:'0.025'}]}]},
+  ]}}
+  const fetchMock=jest.fn(async (_url:string,options?:RequestInit)=>({
+    ok:true,json:async()=>options?.method?{id:'sale',unsettledPartCount:0}:bill,
+  }))
+  global.fetch=fetchMock as unknown as typeof fetch
+  try {
+    renderWithIntl(<BillSplitPanel orderId={bill.id} currency="KWD"/>,{locale})
+    fireEvent.click(screen.getByTestId('bill-split'))
+    expect(await screen.findByTestId('split-part')).toHaveTextContent(labels.originalTip)
+    expect(screen.getByTestId('split-part')).toHaveTextContent(labels.taxIncluded)
+    expect(screen.getByTestId('split-part')).toHaveTextContent('0.025')
+    fireEvent.click(screen.getByTestId('split-pay'))
+    fireEvent.change(screen.getByRole('textbox',{name:labels.points}),{target:{value:'10'}})
+    expect(screen.getByText(labels.zeroConfirmation)).toBeVisible()
+    expect(screen.queryByTestId('split-method-cash')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button',{name:labels.confirmZero}))
+    await waitFor(()=>expect(fetchMock).toHaveBeenCalledWith('/api/sales',expect.objectContaining({method:'POST'})))
+    const [,options]=fetchMock.mock.calls.find(([url,request])=>url==='/api/sales'&&request?.method==='POST')!
+    const payload=JSON.parse(String(options?.body))
+    expect(payload).toMatchObject({confirmZero:true,total:'0.000',tipAmount:'0.000'})
+    expect(payload.payments).toBeUndefined()
+  } finally {
+    window.sessionStorage.removeItem(checkoutStorageKey({
+      kind:'sale',tenantId:bill.tenantId,userId:bill.splitActor,billId:`split:${bill.id}`,
+    }))
+    global.fetch=originalFetch
+    global.CSS=css
+  }
+})
+
 const splitRefusals = [
   { status: 422, code: 'SPLIT_GIFT_CARD' },
   { status: 409, code: 'SPLIT_SERIAL_WAREHOUSE' },

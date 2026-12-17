@@ -14,7 +14,7 @@ import { beginIntent, classifyResponse, getPendingAttempt, isSplitAttempt, persi
 import { splitDue } from './split-payment'
 
 type Source={id:string;itemId:string;itemName:string;quantity:number;unitPrice:string;performers?:unknown[]}
-type Share={id:string;restaurantOrderItemId:string;quantityNumerator:string;quantityDenominator:string;postingQuantity:string;grossAmount:string}
+type Share={id:string;restaurantOrderItemId:string;quantityNumerator:string;quantityDenominator:string;postingQuantity:string;grossAmount:string;taxBreakdown?:{included:boolean;amount:string}[]}
 type Part={id:string;partNo:number;subtotal:string;discountAmount:string;taxAmount:string;tipAmount:string;total:string;
   lines:Share[];saleId?:string;invoiceNo?:string;outstanding?:string;invoiceTotal?:string;addedTip?:string;loyaltyReduction?:string}
 type Leg={method:'cash'|'bank_transfer'|'credit'|'card'|'knet'|'gift_card';amount:string;terminalId?:string;businessDate?:string;giftCardId?:string}
@@ -226,6 +226,9 @@ export function BillSplitPanel({orderId,currency,orders=false,invoiceId}:{orderI
           {invoiceId&&!parts.length&&<p role="alert">{t('stale')}</p>}
           {parts.map(p=>{
             const ordinal=preview?undefined:unpaidOrdinals.get(p.id)
+            const taxes=p.lines.flatMap(line=>line.taxBreakdown??[])
+            const includedTax=sumMoney(taxes.filter(tax=>tax.included).map(tax=>tax.amount),currency)
+            const exclusiveTax=subMoney(p.taxAmount,includedTax,currency)
             return <section data-testid="split-part" key={p.id??p.partNo} className="space-y-2 rounded-lg border p-3">
               <h3 className="font-bold">{ordinal===undefined?t('part',{n:p.partNo}):t('unpaidPart',{n:ordinal})} · <bdi>{p.total} {currency}</bdi></h3>
               {p.lines.map(l=>{
@@ -236,8 +239,11 @@ export function BillSplitPanel({orderId,currency,orders=false,invoiceId}:{orderI
                   {' · '}{t('shareAmount')} <bdi>{l.grossAmount} {currency}</bdi>
                 </p>
               })}
-              <p>{t('discount')} <bdi>{p.discountAmount}</bdi> · {t('tax')} <bdi>{p.taxAmount}</bdi> · {t('originalTip')} <bdi>{p.tipAmount}</bdi></p>
-              {p.saleId&&<p>{t('tip')} <bdi>{p.addedTip}</bdi> · {t('reduction')} <bdi>{p.loyaltyReduction}</bdi> · {t('issued')} <bdi>{p.invoiceTotal}</bdi></p>}
+              <p>{t('subtotal')} <bdi>{p.subtotal}</bdi> · {t('discount')} <bdi>{p.discountAmount}</bdi> · {t('tax')} <bdi>{p.taxAmount}</bdi>
+                {compareMoney(includedTax,'0',currency)>0&&<> · {t('taxIncluded')} <bdi>{includedTax}</bdi>
+                  {compareMoney(exclusiveTax,'0',currency)>0&&<> · {t('taxExclusive')} <bdi>{exclusiveTax}</bdi></>}</>}
+                {' · '}{t('originalTip')} <bdi>{p.tipAmount}</bdi></p>
+              {p.saleId&&<p>{t('addedTip')} <bdi>{p.addedTip}</bdi> · {t('reduction')} <bdi>{p.loyaltyReduction}</bdi> · {t('issued')} <bdi>{p.invoiceTotal}</bdi></p>}
               {p.saleId&&<><bdi>{p.invoiceNo}</bdi><OrderReceipt saleId={p.saleId} fresh={fresh===p.saleId}/>
                 <p>{t('balance')} <bdi>{p.outstanding}</bdi></p></>}
               {bill.split&&!edit&&!bill.split.protected&&(!p.saleId||compareMoney(p.outstanding??'0','0',currency)>0)&&
@@ -270,19 +276,19 @@ function PartPayment({bill,part,currency,write,orders}:{orders:boolean;bill:Bill
   const split=bill.split!
   const extra=parseMoneyInput(tip||'0',currency)
   const due=part.outstanding??splitDue(part.total,extra.ok?extra.value:'0',Number(points),split.rate,split.factor??'0',currency)
-  const advance=parseMoneyInput(credit||'0',currency)
-  const balance=subMoney(due,sumMoney([advance.ok?advance.value:'0',...legs.map(l=>l.amount)],currency),currency)
-  const paid=parseMoneyInput(amount||balance,currency)
+  const zeroInvoice=!part.saleId&&compareMoney(due,'0',currency)===0
+  const advance=parseMoneyInput(zeroInvoice?'0':credit||'0',currency)
+  const balance=subMoney(due,sumMoney([advance.ok?advance.value:'0',...(zeroInvoice?[]:legs.map(l=>l.amount))],currency),currency)
+  const paid=parseMoneyInput(zeroInvoice?'0':amount||balance,currency)
   const current:Leg={method,amount:paid.ok?paid.value:'0',...(terminal?{terminalId,businessDate}:{}),
     ...(method==='gift_card'?{giftCardId}:{})}
-  const payments=compareMoney(current.amount,'0',currency)>0?[...legs,current]:[...legs]
-  const zeroInvoice=!part.saleId&&compareMoney(due,'0',currency)===0
+  const payments=zeroInvoice?[]:compareMoney(current.amount,'0',currency)>0?[...legs,current]:[...legs]
   const remainder=subMoney(balance,current.amount,currency)
   const needsTerminal=payments.some(l=>l.method==='card'||l.method==='knet')
   const unfinished=compareMoney(remainder,'0',currency)>0
   const invalid=!paid.ok||!extra.ok||!advance.ok||compareMoney(extra.ok?extra.value:'0','0',currency)<0||
     compareMoney(advance.ok?advance.value:'0','0',currency)<0||compareMoney(current.amount,'0',currency)<0||
-    (terminal&&(!terminalId.trim()||!businessDate))||(method==='gift_card'&&!giftCardId.trim())
+    (!zeroInvoice&&((terminal&&(!terminalId.trim()||!businessDate))||(method==='gift_card'&&!giftCardId.trim())))
   const submit=()=>{
     if(invalid||!paid.ok||!extra.ok||!advance.ok)return
     const legs=!part.saleId&&unfinished&&bill.customerId?[...payments,{method:'credit',amount:remainder}]:payments
@@ -306,19 +312,22 @@ function PartPayment({bill,part,currency,write,orders}:{orders:boolean;bill:Bill
       tipAmount:part.tipAmount,additionalTipAmount:extra.value,creditAmount:advance.value,payments:legs.length?legs:undefined})
   }
   return <div className="flex flex-wrap items-center gap-2">
-    {legs.map((l,index)=><div className="w-full" key={index}>{t(l.method)} <bdi>{l.amount}</bdi>
-      <Button className={control} onClick={()=>setLegs(legs.filter((_,i)=>i!==index))}>{t('remove')}</Button></div>)}
-    {(['cash','bank_transfer','credit','card','knet','gift_card'] as const).map(m=>(m==='credit'&&!bill.customerId)||((m==='credit'||m==='gift_card')&&part.saleId)?null:
-      <Button className={control} key={m} data-testid={'split-method-'+m} aria-pressed={m===method} onClick={()=>{setMethod(m);setAmount('');if(part.saleId)setCredit('')}}>{t(m)}</Button>)}
-    {method==='gift_card'&&<label>{t('giftId')} <Input className={control} value={giftCardId} onChange={e=>setGiftCard(e.target.value)}/></label>}
-    {bill.customerId&&(!part.saleId||!terminal)&&<label>{t('advance')} <Input className={control+' w-24'} inputMode="decimal" value={credit} onChange={e=>setCredit(e.target.value)}/></label>}
-    {terminal&&<><label>{t('terminal')} <Input data-testid="split-terminal" className={control+' w-32'} value={terminalId} onChange={e=>setTerminal(e.target.value)}/></label>
-      <label>{t('businessDate')} <Input data-testid="split-date" type="date" className={control} value={businessDate} onChange={e=>setDate(e.target.value)}/></label></>}
+    {!zeroInvoice&&<>
+      {legs.map((l,index)=><div className="w-full" key={index}>{t(l.method)} <bdi>{l.amount}</bdi>
+        <Button className={control} onClick={()=>setLegs(legs.filter((_,i)=>i!==index))}>{t('remove')}</Button></div>)}
+      {(['cash','bank_transfer','credit','card','knet','gift_card'] as const).map(m=>(m==='credit'&&!bill.customerId)||((m==='credit'||m==='gift_card')&&part.saleId)?null:
+        <Button className={control} key={m} data-testid={'split-method-'+m} aria-pressed={m===method} onClick={()=>{setMethod(m);setAmount('');if(part.saleId)setCredit('')}}>{t(m)}</Button>)}
+      {method==='gift_card'&&<label>{t('giftId')} <Input className={control} value={giftCardId} onChange={e=>setGiftCard(e.target.value)}/></label>}
+      {bill.customerId&&(!part.saleId||!terminal)&&<label>{t('advance')} <Input className={control+' w-24'} inputMode="decimal" value={credit} onChange={e=>setCredit(e.target.value)}/></label>}
+      {terminal&&<><label>{t('terminal')} <Input data-testid="split-terminal" className={control+' w-32'} value={terminalId} onChange={e=>setTerminal(e.target.value)}/></label>
+        <label>{t('businessDate')} <Input data-testid="split-date" type="date" className={control} value={businessDate} onChange={e=>setDate(e.target.value)}/></label></>}
+    </>}
     {!part.saleId&&<><label>{t('tip')} <Input data-testid="split-tip" className={control+' w-28'} inputMode="decimal" value={tip} onChange={e=>setTip(e.target.value)}/></label>
       {split.factor&&<label>{t('points')} <Input className={control+' w-28'} inputMode="numeric" value={points}
         onChange={e=>{if(/^\d{0,9}$/.test(e.target.value))setPoints(e.target.value)}}/></label>}</>}
     <p className="w-full">{t('due')} <bdi>{due} {currency}</bdi></p>
-    {method!=='credit'&&<label>{t('amount')} <Input className={control+' w-28'} data-testid="split-amount" inputMode="decimal" placeholder={balance}
+    {zeroInvoice&&<p className="w-full">{t('zeroConfirmation')}</p>}
+    {!zeroInvoice&&method!=='credit'&&<label>{t('amount')} <Input className={control+' w-28'} data-testid="split-amount" inputMode="decimal" placeholder={balance}
       value={amount} onChange={e=>setAmount(e.target.value)}/></label>}
     {!part.saleId&&unfinished&&<Button className={control} disabled={invalid||legs.length>=19||compareMoney(current.amount,'0',currency)<=0}
       onClick={()=>{setLegs([...legs,current]);setAmount('');setMethod('cash');setGiftCard('');setTerminal('')}}>{t('add')}</Button>}
@@ -403,9 +412,11 @@ function ManagerDecision({pending,submit}:{pending:Pending;submit:(data:object)=
       reference:approved?prior.reference:refs[i],amount,currency:pending.terms.currency,result}}
   })
   const ready=reason.trim()&&report.trim()&&verified.every(({row})=>row.result&&row.reference?.trim()&&row.amount)
+  const allDeclined=verified.every(({row})=>row.result==='declined')
+  const cashReceived=parseMoneyInput(received,pending.terms.currency)
   const resolved=verified.every(({row,leg})=>row.result==='approved'&&row.amount!==undefined&&
     compareMoneyExact(row.amount,leg.amount)===0)?'verified_approved':
-    verified.every(({row})=>row.result==='declined')?'verified_declined':undefined
+    allDeclined&&(!cash||(cashReceived.ok&&compareMoneyExact(cashReceived.value,'0')===0))?'verified_declined':undefined
   const canReverse=verified.some(({row})=>row.result==='approved')&&verified.every(({row})=>row.result!=='approved'||
     (reversals[row.legIndex]?.trim()&&completed[row.legIndex]))
   function resolve(decision:string){
@@ -413,7 +424,7 @@ function ManagerDecision({pending,submit}:{pending:Pending;submit:(data:object)=
     return submit({action:'resolve_terminal_payment',decision,decisionId:crypto.randomUUID(),attemptKey:pending.attemptKey,
       expectedAttemptRevision:pending.revision,reason,evidenceReference:report,
       cashAlreadyCounted:counted||undefined,cashReceivedSeparately:separate||undefined,
-      cashReceived:received||'0',cashReturned:returned||'0',
+      cashReceived:cashReceived.ok?cashReceived.value:(!cash?'0':undefined),cashReturned:returned||(!cash?'0':undefined),
       terminalResults:verified.map(({row})=>decision==='verified_compensated'&&row.result==='approved'?{...row,
         compensation:{kind:'reversal',reference:reversals[row.legIndex],originalReference:row.reference,
           amount:row.amount,currency:row.currency,status:'confirmed',completedAt:new Date(completed[row.legIndex]).toISOString()}}:row)})
@@ -453,7 +464,7 @@ function ManagerDecision({pending,submit}:{pending:Pending;submit:(data:object)=
     </>}
     {resolved&&<Button className={primary} disabled={!ready||Object.values(reversals).some(Boolean)}
       onClick={()=>resolve(resolved)}>{t(resolved)}</Button>}
-    <Button className={control} disabled={!ready||!canReverse||(cash&&(!received||!returned))}
+    <Button className={control} disabled={!ready||(!canReverse&&!(cash&&allDeclined))||(cash&&(!cashReceived.ok||!returned))}
       onClick={()=>resolve('verified_compensated')}>{t('confirmCompensation')}</Button>
   </section>
 }

@@ -461,6 +461,28 @@ describe('CartPanel layout (restaurant register)', () => {
     }
   }
 
+  it('shares delivery field validation and saves the fee before enabling payment',()=>{
+    const onDeliveryChange=jest.fn()
+    renderRestaurantCart({orderType:'delivery',onDeliveryChange,
+      deliveryBill:{id:'order-1',updatedAt:'2026-12-17T10:00:00Z',items:[],deliveryFee:'0.000'}})
+    const fee=screen.getByRole('textbox',{name:'Delivery fee'})
+    fireEvent.change(fee,{target:{value:'abc'}})
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter a valid delivery fee')
+    expect(screen.getByRole('button',{name:'Save delivery details'})).toBeDisabled()
+    expect(screen.getByTestId('pos-payment')).toBeDisabled()
+    fireEvent.change(screen.getByRole('textbox',{name:'Delivery phone'}),{target:{value:'00123456'}})
+    fireEvent.change(fee,{target:{value:'1.250'}})
+    fireEvent.click(screen.getByRole('button',{name:'Save delivery details'}))
+    expect(onDeliveryChange).toHaveBeenCalledWith({
+      deliveryAddress:null,deliveryPhone:'00123456',deliveryNotes:null,deliveryFee:'1.250',
+    })
+  })
+
+  it('hides Hold even when the kitchen send callback is unavailable',()=>{
+    renderRestaurantCart({onSendToKitchen:undefined})
+    expect(screen.queryByRole('button',{name:'Hold'})).not.toBeInTheDocument()
+  })
+
   it('keeps review accessible from the cart after a stale save',()=>{
     const onReview=jest.fn()
     renderRestaurantCart({restaurantReview:{label:'Review order',onReview},restaurantError:'Save refused'})

@@ -300,6 +300,7 @@ export const ERROR_CATALOGUE = {
   SPLIT_SERIAL_UNAVAILABLE: { params: {} },
   SPLIT_SERIAL_WAREHOUSE: { params: {} },
   SPLIT_GIFT_CARD: { params: {} },
+  INVALID_APPROVAL_CODE: { params: {} },
   SPLIT_TERMINAL_REFERENCE_USED: { params: {} },
   TABLE_NOT_FOUND: { params: {} },
 } as const satisfies Record<string, ErrorCodeSpec>

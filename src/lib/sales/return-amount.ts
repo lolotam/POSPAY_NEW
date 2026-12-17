@@ -376,7 +376,7 @@ export function computeReturnAmount(input: {
    */
   giftCardItemIds?: ReadonlySet<string>
   currency: string
-}): { ok: true; amount: ReturnAmount } | { ok: false; error: ReturnAmountError } {
+}): { ok: true; amount: ReturnAmount; allOriginalLinesReturned: boolean } | { ok: false; error: ReturnAmountError } {
   const { currency } = input
   const zero = roundMoney('0', currency)
 
@@ -726,6 +726,7 @@ export function computeReturnAmount(input: {
 
   return {
     ok: true,
+    allOriginalLinesReturned,
     amount: {
       originalTotal: originalTotalText,
       subtotal: returnSubtotalText,

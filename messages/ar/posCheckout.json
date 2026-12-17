@@ -44,7 +44,7 @@
   "reviewDraft": "مراجعة التعديل المرفوض",
   "reapply": "تطبيق تعديلي",
   "reapplyWarning": "قارن الطلب الحالي بآخر تعديل أجريته. طبّقه فقط إذا كان لا يزال مطلوبًا.",
-  "service": {"discountReason":"سبب الخصم","originalTip":"الإكرامية الأصلية","addedTip":"إكرامية إضافية","part":"الجزء","redeemed":"خصم النقاط",
+  "service": {"zeroInvoice":"فاتورة بقيمة صفر","deliveryFee":"رسوم التوصيل","discountReason":"سبب الخصم","originalTip":"الإكرامية الأصلية","addedTip":"إكرامية إضافية","part":"الجزء","redeemed":"خصم النقاط",
     "order": "الطلب",
     "type": "الخدمة",
     "table": "الطاولة",

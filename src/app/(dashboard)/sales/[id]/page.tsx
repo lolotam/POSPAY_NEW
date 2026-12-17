@@ -77,6 +77,7 @@ interface SaleData {
   restaurantPartCount?:number|null
   restaurantOrderId?:string|null
   restaurantReceiptEvidence?:ReceiptShares|null
+  restaurantDeliveryFee?: string
   id: string
   invoiceNo: string
   branchTimeZone?: string | null
@@ -266,6 +267,7 @@ function invoiceTax(
 
 export default function SalesInvoiceDetailPage() {
   const t = useTranslations('sales')
+  const tCheckout = useTranslations('posCheckout')
   const splitText=useTranslations('pos.billSplit')
   // Station 2.7d: the dates of the invoice are read through the shared
   // formatting layer.
@@ -1416,6 +1418,12 @@ export default function SalesInvoiceDetailPage() {
                         <div className="flex justify-between text-sm">
                           <span className="text-pp-fg-muted">{t('salesInvoice.tax')}</span>
                           <span>{displayMoney(parseFloat(sale.taxAmount), currency)}</span>
+                        </div>
+                      )}
+                      {sale.restaurantDeliveryFee && (
+                        <div className="flex justify-between text-sm">
+                          <span className="text-pp-fg-muted">{tCheckout('service.deliveryFee')}</span>
+                          <bdi>{formatting.formatMoney(sale.restaurantDeliveryFee, { symbol: true })}</bdi>
                         </div>
                       )}
                       <div className="flex justify-between text-sm font-semibold text-pp-fg border-t pt-1">

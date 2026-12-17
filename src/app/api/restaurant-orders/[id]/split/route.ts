@@ -31,6 +31,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const resource = validateParams(await params, idParamSchema)
   if (!resource.success) return resource.response
   const terminal=terminalCommand.safeParse(await request.clone().json().catch(()=>null))
+  if(!terminal.success&&terminal.error.issues.some(issue=>issue.path[0]==='approvalCode')){
+    const code='INVALID_APPROVAL_CODE'
+    return errorResponse(request,{code,error:code},{status:400,issue:{code}})
+  }
   if(terminal.success){
     const actor=await resolveUserIdRequired(session)
     const input=terminal.data

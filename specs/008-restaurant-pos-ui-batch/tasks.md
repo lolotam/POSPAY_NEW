@@ -71,7 +71,7 @@
 
 ## Phase 3 — US3: Remaining localization
 
-- [ ] **T008 [US3] Correct the summary breadcrumb and currency convention.**
+- [x] **T008 [US3] Correct the summary breadcrumb and currency convention.**
   - Main has the localized selling breadcrumb and locale-aware currency, but the Arabic summary still uses the localized currency symbol.
   - Test: `src/app/c/[slug]/pos/daily-summary/__tests__/page.test.tsx`.
   - Production: `src/app/c/[slug]/pos/daily-summary/page.tsx`.

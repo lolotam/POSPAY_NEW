@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import { recoverPaid } from '@/lib/pos/restaurant-queue'
 import { restaurantCommandSucceeded } from '@/lib/pos/checkout-intent'
 import { useTranslations } from 'next-intl'
-import { compareMoney, moneyInputStep, mulMoney } from '@/lib/money'
+import { addMoney, compareMoney, moneyInputStep, mulMoney } from '@/lib/money'
 import { displayMoney, moneyText } from '@/lib/utils/money-values'
 import { useCurrency } from '@/hooks/useCurrency'
 import { Drawer } from '@/components/ui/modal'
@@ -65,6 +65,7 @@ interface Order extends OrderDocuments {
   taxAmount: string
   tipAmount: string
   total: string
+  deliveryFee?: string | null
   /**
    * What the table still owes on its invoice (B9/R2, HIGH-1).
    *
@@ -418,7 +419,7 @@ export function OrderDetailDrawer({
   const isCompletedWithBalance = order?.status === 'completed' && hasOutstanding
   const settleTotal = hasLinkedInvoice
     ? (outstandingText as string)
-    : (order?.total ?? '0')
+    : addMoney(order?.total ?? '0', order?.orderType === 'delivery' ? order.deliveryFee ?? '0' : '0', currency)
 
   // Complete order (finalize payment) with the tenders the cashier chose (B9).
   async function handleCompleteOrder(tenders: { method: string; amount: string }[]) {

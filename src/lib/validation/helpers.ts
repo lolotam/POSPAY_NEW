@@ -7,7 +7,7 @@ import type { FieldIssue } from '@/lib/errors/contract'
 type ValidationSuccess<T> = { success: true; data: T }
 type ValidationFailure = { success: false; response: NextResponse }
 type ValidationResult<T> = ValidationSuccess<T> | ValidationFailure
-type BodyValidationOptions = { keepNulls?: boolean; preserveBlankFields?: readonly string[]; strictBody?: boolean }
+type BodyValidationOptions = { keepNulls?: boolean; preserveBlankFields?: readonly string[]; preserveNullFields?: readonly string[]; strictBody?: boolean }
 
 /** The refusal of the validator, as the contract describes it. */
 type ZodIssue = ZodError['issues'][number]
@@ -29,6 +29,7 @@ type CustomZodIssue = Extract<ZodIssue, { code: 'custom' }>
  * Pass `{ keepNulls: true }` on an update route that writes only the fields it
  * receives and must be able to clear a column: an explicit `null` then reaches
  * the schema (its fields must be `.nullish()`), and `""` is still removed.
+ * Use `preserveNullFields` to retain explicit nulls in selected top-level fields.
  * Use `preserveBlankFields` to pass nulls and empty strings through for
  * specific top-level fields when both values have update semantics.
  *
@@ -320,7 +321,8 @@ export function stripNullValues(
   if (typeof value === 'object' && value !== null) {
     const out: Record<string, unknown> = {}
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      if ((v === '' || (!keepNulls && v === null)) && !options?.preserveBlankFields?.includes(k)) continue
+      if ((v === '' || (!keepNulls && v === null && !options?.preserveNullFields?.includes(k))) &&
+        !options?.preserveBlankFields?.includes(k)) continue
       out[k] = stripNullValues(v, { keepNulls })
     }
     return out

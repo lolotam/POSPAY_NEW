@@ -111,6 +111,7 @@ interface POSPaymentModalProps {
   loyaltyRedeemPoints: number
   splitOrderId?: string
   confirmedRestaurantTotal?: string
+  confirmedDeliveryFee?: string
   tipAmount?: number
   currency?: string
 
@@ -169,6 +170,7 @@ export function POSPaymentModal({
   loyaltyRedeemPoints,
   splitOrderId,
   confirmedRestaurantTotal,
+  confirmedDeliveryFee,
   tipAmount,
   currency,
   giftCardNumber,
@@ -505,6 +507,11 @@ export function POSPaymentModal({
           <p className={`text-4xl font-bold ${isReturnMode ? 'text-pp-danger' : 'text-pp-fg'}`}>
             {displayMoney(isReturnMode ? Math.abs(total) : payableTotalText, currencyCode, { symbol: true, locale: moneyLocale })}
           </p>
+          {!isReturnMode && confirmedDeliveryFee && compareMoney(confirmedDeliveryFee,'0',currencyCode)>0 && (
+            <p className="text-sm">
+              {t('service.deliveryFee')} <bdi>{displayMoney(confirmedDeliveryFee,currencyCode,{symbol:true,locale:moneyLocale})}</bdi>
+            </p>
+          )}
         </div>
 
         {/* Station 3.4 (decision D4): the money that is paid back for this

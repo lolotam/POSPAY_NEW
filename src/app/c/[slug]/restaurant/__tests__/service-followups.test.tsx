@@ -197,13 +197,12 @@ it('hides the fee and its explanation for free deliveries', async () => {
   expect(screen.queryByText(/delivery fee/i)).toBeNull()
 })
 
-it('shows the fee and explains its exclusion from the invoice total', async () => {
+it('shows the fee alongside the saved order total', async () => {
   rows = [{ id:'d1', orderNo:'D-1', deliveryAddress:'Block 2', deliveryPhone:'00123456',
     deliveryFee:'1.234', deliveryStatus:'pending', status:'open', total:'5.000', createdAt:stamp }]
   show(<DeliveriesPage />)
   expect(await screen.findByText('Block 2')).toBeInTheDocument()
   expect(screen.getByText('00123456')).toBeInTheDocument()
-  expect(screen.getByText(/excluded from the invoice total/)).toBeInTheDocument()
   expect(screen.getByText(/1\.234/)).toBeInTheDocument()
   expect(screen.getByText(/5\.000/)).toBeInTheDocument()
 })

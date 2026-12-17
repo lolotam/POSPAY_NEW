@@ -1324,6 +1324,23 @@ import enReceipt from '../../../../../../messages/en/print.json'
 
 import {receiptDocument} from '@/lib/print/saved-receipt'
 import {createFormatting} from '@/i18n/formatting'
+it.each(['en','ar'] as const)('prints saved delivery fees and zero invoices in %s',locale=>{
+  const formatting=createFormatting({channel:'receipt',locale,currency:'KWD',dateFormat:null,timeFormat:null,
+    timeZone:'Asia/Kuwait',referenceTime:new Date('2026-12-16T10:00:00Z')})
+  const options={locale,formatting,copy:false,t:(key:string)=>key,fallbackCurrency:'KWD'}
+  const base={invoiceNo:'R-1',createdAt:'2026-12-16T10:00:00Z',subtotal:'1.250',
+    discountAmount:'0',taxAmount:'0',total:'2.000',items:[]}
+  const delivery=receiptDocument({...base,restaurantOrderType:'delivery',
+    restaurantDeliveryFee:'0.750'},options,new Map())
+  expect(delivery.html).toContain('service.deliveryFee')
+  expect(delivery.html).toContain('0.750')
+  const zero=receiptDocument({...base,restaurantPartNo:1,restaurantPartCount:2,
+    total:'0.000',discountAmount:'1.250',restaurantAllocatedTip:'0.100',restaurantAddedTip:'0.200'},options,new Map())
+  expect(zero.html).toContain('service.zeroInvoice')
+  expect(zero.html).toContain('service.originalTip')
+  expect(zero.html).toContain('service.addedTip')
+})
+
 it.each(['en','ar'] as const)('prints original financial shares instead of stock ticks in %s',locale=>{
   const formatting=createFormatting({channel:'receipt',locale,currency:'KWD',dateFormat:null,timeFormat:null,
     timeZone:'Asia/Kuwait',referenceTime:new Date('2026-12-16T10:00:00Z')})

@@ -1912,15 +1912,20 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
   // ─── Restaurant Functions ───────────────────────────────────
 
   async function updateRestaurantHeader(fields: object, apply: () => void) {
-    if (!restaurantOrderId) return apply()
-    if (restaurantQueue.pending()) return
+    if (!restaurantOrderId) {
+      apply()
+      return false
+    }
+    if (restaurantQueue.pending()) return false
     setRestaurantPending(true)
     setRestaurantError('')
     try {
       await restaurantQueue.header(fields)
       apply()
+      return true
     } catch {
       setRestaurantError(kitchenText('saveFailed'))
+      return false
     } finally {
       setRestaurantPending(restaurantQueue.pending())
     }
@@ -2800,10 +2805,13 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
   },[requestedBill,userId,cart.length,restaurantOrderId,restaurantQueue,config.enableKitchenSend,currencyCode,t])
 
   const confirmedBill = restaurantOrderId ? restaurantQueue.current() : null
+  const confirmedDeliveryFee = confirmedBill?.orderType === 'delivery' ? confirmedBill.deliveryFee : undefined
+  const confirmedPayable = confirmedBill?.total == null ? undefined :
+    addMoney(confirmedBill.total, confirmedDeliveryFee ?? '0', currencyCode)
   const total = useMemo(() => {
-    if (confirmedBill?.total) return moneyNumber(subMoney(confirmedBill.total,confirmedBill.tipAmount ?? '0',currencyCode),currencyCode)
+    if (confirmedPayable !== undefined) return moneyNumber(subMoney(confirmedPayable,confirmedBill?.tipAmount ?? '0',currencyCode),currencyCode)
     return moneyNumber(computePosTotal(afterDiscount, saleTaxBreakdown, currencyCode), currencyCode)
-  }, [afterDiscount, saleTaxBreakdown, currencyCode, confirmedBill])
+  }, [afterDiscount, saleTaxBreakdown, currencyCode, confirmedPayable, confirmedBill?.tipAmount])
 
   // Station 3.4 (decision D4): the plan of the return. The money that is paid
   // back is the smaller of the amount of the return and the money that is
@@ -2924,11 +2932,10 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
   }, [vehicles, selectedCustomer?.id])
 
   function computePayableTotalText(tip: number): string {
-    const raw = addMoney(
-      subMoney(toAmountText(total), toAmountText(loyaltyRedeemValue), currencyCode),
-      toAmountText(tip),
-      currencyCode,
-    )
+    const redemption = toAmountText(loyaltyRedeemValue)
+    const raw = confirmedBill?.orderType === 'delivery' && confirmedPayable !== undefined
+      ? subMoney(confirmedPayable, redemption, currencyCode)
+      : addMoney(subMoney(toAmountText(total), redemption, currencyCode), toAmountText(tip), currencyCode)
     return compareMoney(raw, '0', currencyCode) < 0 ? roundMoney('0', currencyCode) : raw
   }
 
@@ -3681,7 +3688,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
                 : undefined}
             restaurantPending={restaurantPending}
             deliveryBill={confirmedBill}
-            onDeliveryChange={fields=>void updateRestaurantHeader(fields,()=>{})}
+            onDeliveryChange={fields=>updateRestaurantHeader(fields,()=>{})}
             serviceLocked={currentBill?.hasSent || allowTableReassignment}
             allowTableReassignment={allowTableReassignment}
             // Station 4.3: the people who may serve a line in the branch of the
@@ -3721,7 +3728,8 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
       </>}
       <POSPaymentModal
         splitOrderId={confirmedBill?.orderType==='dine_in' ? confirmedBill.id : undefined}
-        confirmedRestaurantTotal={confirmedBill?.total}
+        confirmedRestaurantTotal={confirmedPayable}
+        confirmedDeliveryFee={confirmedDeliveryFee}
         isOpen={showPayment}
         onClose={() => setShowPayment(false)}
         onCompleteSale={completeSale}

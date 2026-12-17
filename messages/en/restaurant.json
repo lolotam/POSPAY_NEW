@@ -306,7 +306,7 @@
       "deliveryAddress": "Delivery address",
       "deliveryPhone": "Delivery phone",
       "deliveryFee": "Delivery fee",
-      "feeSeparate": "The delivery fee is recorded separately and excluded from the invoice total.",
+      "feeSeparate": "The delivery fee is included in the invoice total.",
       "invalidFee": "Enter a valid delivery fee",
       "guests": "Number of Guests",
       "noTables": "No tables available. All tables are currently occupied.",
