@@ -37,6 +37,7 @@ import {
 } from '@/lib/db/schema'
 import { paymentInsert, stockMovementInsert } from '@/lib/branches/inserts'
 import { allocateSerials, validateSerialAvailability } from '@/lib/inventory/serial-numbers'
+import { availableSerialStock } from '@/lib/inventory/available-serial-stock'
 import { requireBranchAccess, type BranchScope } from '@/lib/branches/scope'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { compareMoney, subMoney, toDbAmount, type MoneyInput } from '@/lib/money'
@@ -144,7 +145,7 @@ export async function finaliseSaleLineStock(input: {
     ? await tx.select().from(items).where(and(eq(items.tenantId, input.tenantId), eq(items.id, line.itemId))).for('update')
     : [undefined]
 
-  let lockedStock: { id: string; currentStock: string } | undefined
+  let lockedStock: Pick<typeof warehouseStock.$inferSelect, 'id' | 'currentStock' | 'reservedStock'> | undefined
   if (lockedItem?.trackStock) {
     const [row] = await tx
       .select()
@@ -170,7 +171,9 @@ export async function finaliseSaleLineStock(input: {
         (input.reservations?.snapshot?.get(lockedItem.id) || 0) -
         (input.reservations?.heldSnapshot?.get(lockedItem.id) || 0) +
         (freshHeldReservations.get(lockedItem.id) || 0)
-      const availableStock = currentStock - reserved
+      const availableStock = lockedItem.trackSerialNumbers
+        ? availableSerialStock(currentStock, Number(lockedStock?.reservedStock ?? 0), reserved)
+        : currentStock - reserved
       if (availableStock < line.quantity) {
         throw new Error(`INSUFFICIENT_STOCK:${line.name} (need: ${line.quantity}, have: ${availableStock})`)
       }

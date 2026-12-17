@@ -19,7 +19,22 @@ jest.mock('@/lib/db/pool', () => {
   }
   return { getSharedPool: pool, getTenantPool: pool, closeSharedPool: jest.fn() }
 })
-jest.mock('@/lib/auth', () => ({ ...jest.requireActual('@/lib/auth/resolve-user'), authWithCompany: jest.fn() }))
+jest.mock('@/lib/auth', () => {
+  // resolve-user imports the DB barrel, which imports this auth mock again.
+  // Defer that import until the mock has been registered.
+  const loadResolvers = () =>
+    jest.requireActual<typeof import('@/lib/auth/resolve-user')>('@/lib/auth/resolve-user')
+
+  return {
+    authWithCompany: jest.fn(),
+    get resolveUserId() {
+      return loadResolvers().resolveUserId
+    },
+    get resolveUserIdRequired() {
+      return loadResolvers().resolveUserIdRequired
+    },
+  }
+})
 jest.mock('@/lib/db/storage-quota', () => ({ requireQuota: jest.fn(async () => null) }))
 jest.mock('@/lib/websocket/broadcast', () => ({ logAndBroadcast: jest.fn(), broadcastChange: jest.fn() }))
 jest.mock('@/lib/ai/error-logger', () => ({ logError: jest.fn(), logWarning: jest.fn() }))

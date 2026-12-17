@@ -1,5 +1,6 @@
 'use client'
 
+import { isKnet } from '@/lib/accounting/knet-method'
 import { CancellationReasonModal } from '@/components/modals/CancellationReasonModal'
 import { InstructionEditor } from '@/components/restaurant/InstructionEditor'
 import { RunningBillsModal } from '@/components/pos/RunningBillsModal'
@@ -331,6 +332,18 @@ async function readPosTaxContext(isCompanyScope: boolean) {
     // Checkout stays blocked until a retry supplies valid tax context.
     return null
   }
+}
+
+function hasCardPayment(attempt: CheckoutAttempt | null) {
+  const body = attempt?.body as { paymentMethod?: string; payments?: { method?: string }[] } | null | undefined
+  const terminalCard = (method?: string) => method === 'card' || isKnet(method)
+  return attempt?.kind === 'sale' &&
+    (terminalCard(body?.paymentMethod) || !!body?.payments?.some(payment => terminalCard(payment.method)))
+}
+
+function keepCardStockRefusal(attempt: CheckoutAttempt, response: unknown) {
+  return !restaurantPayment(attempt) && hasCardPayment(attempt) &&
+    readRefusalCode(response) === 'INSUFFICIENT_STOCK'
 }
 
 export default function POSPage() {
@@ -1152,7 +1165,8 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
       const result = await submitCheckout({ fetchImpl: fetch, attempt: stored })
       // F3: a 2xx is only a finished write when the answer of the sale can be read.
       const outcome = result.networkError || (restaurantPayment(stored) && result.status>=200 && result.status<300 && checkoutRecovery(stored,result.json).state==='review') ? 'retry-same' : classifyResponse(result.status, { body: result.json })
-      recordOutcome(scope, outcome)
+      const keepPending = outcome === 'rejected' && keepCardStockRefusal(stored, result.json)
+      recordOutcome(scope, keepPending ? 'retry-same' : outcome)
       if (outcome === 'done') {
         const sale = (result.json ?? {}) as SaleResponse
         // F1/F9: the recovered attempt is the checkout that is on screen when its stored
@@ -1179,13 +1193,17 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
         if (!restaurantPayment(stored)) setConflictNotice({ open: true, kind: pendingAttempt.kind })
         toast.error(t('posPage.conflictDifferentContentShort'))
       } else {
-        // The request certainly did not commit: the attempt is dropped.
-        setPendingAttempt(null)
-        setRecoveryOpen(false)
-        const error = result.json as { error?: string } | null
+        // A card checkout with a stock refusal still needs the cashier to resolve the charge.
+        if (!keepPending) {
+          setPendingAttempt(null)
+          setRecoveryOpen(false)
+        }
+        const error = result.json as { error?: string; code?: string } | null
         const descriptor = resolveErrorDescriptor(result.json)
         const mapped = descriptor ? errorDisplay.describe(descriptor) : null
-        toast.error(mapped || localizedCheckoutError(error?.error) || t('posPage.earlierAttemptRejected'))
+        const checkoutError = localizedCheckoutError(error?.error)
+        toast.error((error?.code === 'INSUFFICIENT_STOCK' && checkoutError !== error?.error ? checkoutError : null) ||
+          mapped || checkoutError || t('posPage.earlierAttemptRejected'))
       }
     } finally {
       setProcessing(false)
@@ -3415,7 +3433,8 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
       const result = await submitCheckout({ fetchImpl: fetch, attempt: resolved.attempt })
       // F3: a 2xx is only a finished write when the answer of the sale can be read.
       const outcome = result.networkError || (restaurantPayment(resolved.attempt) && result.status>=200 && result.status<300 && checkoutRecovery(resolved.attempt,result.json).state==='review') ? 'retry-same' : classifyResponse(result.status, { body: result.json })
-      recordOutcome({ tenantId, userId, kind: 'sale',billId:restaurantOrderId??undefined }, outcome)
+      const keepPending = outcome === 'rejected' && keepCardStockRefusal(resolved.attempt, result.json)
+      recordOutcome({ tenantId, userId, kind: 'sale',billId:restaurantOrderId??undefined }, keepPending ? 'retry-same' : outcome)
       if (outcome === 'done') {
         const sale = (result.json ?? {}) as SaleResponse
         // F10: the same handler as the resend of an earlier attempt: the gift cards of
@@ -3445,6 +3464,11 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
       } else {
         const error = result.json as { error?: string; code?: string; reason?: string } | null
         const refusalCode = readRefusalCode(error)
+        if (keepPending) {
+          setPendingAttempt(resolved.attempt)
+          setShowPayment(false)
+          setRecoveryOpen(true)
+        }
         if (isShiftRefusalCode(refusalCode)) {
           // Station QA (shift prefill): the cash of this checkout was refused because
           // the shift it named is not open for this cashier. The cart and the tenders
@@ -3458,6 +3482,9 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
           const performersError = performersErrorMessage(result.json)
           const descriptor = resolveErrorDescriptor(result.json)
           const mapped = descriptor ? errorDisplay.describe(descriptor) : null
+          const localizedStock = refusalCode === 'INSUFFICIENT_STOCK' ? localizedCheckoutError(error?.error) : null
+          // Only a localized stock line wins over the catalogued message; raw server English never does.
+          const stockError = localizedStock && localizedStock !== error?.error ? localizedStock : null
           toast.error(
             performersError
               ? performersError
@@ -3466,7 +3493,7 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
                 // A refusal the screen does not know is answered in the words of the
                 // screen, never with the English sentence of the server (fix round 2,
                 // P2-11).
-                : mapped || (refusalCode
+                : stockError || mapped || (refusalCode
                   ? t('errors.refusalGeneric')
                   : localizedCheckoutError(error?.error) || t('posPage.failedToCompleteSale'))
           )
@@ -3884,7 +3911,9 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
         onClose={() => setDiscardConfirmOpen(false)}
         onConfirm={discardPendingAttempt}
         title={t('posPage.discardAttemptTitle')}
-        message={t('posPage.discardAttemptMessage')}
+        message={hasCardPayment(pendingAttempt)
+          ? `${t('posPage.discardAttemptMessage')} ${t('posPage.discardCardTerminalWarning')}`
+          : t('posPage.discardAttemptMessage')}
         confirmText={t('posPage.discardAttemptConfirm')}
         cancelText={t('posPage.discardAttemptCancel')}
         variant="danger"
@@ -3895,7 +3924,11 @@ function RegisterPage({onPrepared}:{onPrepared:(row:Prepared)=>void}) {
         onClose={() => setConflictNotice({ open: false, kind: 'sale' })}
         onConfirm={discardConflictingAttempt}
         title={t('posPage.earlierAttemptExistsTitle')}
-        message={t('posPage.earlierAttemptExistsMessage')}
+        message={conflictNotice.open && userId && hasCardPayment(getPendingAttempt({
+          tenantId, userId, kind: conflictNotice.kind, billId: conflictNotice.kind === 'sale' ? restaurantOrderId ?? undefined : undefined,
+        }))
+          ? `${t('posPage.earlierAttemptExistsMessage')} ${t('posPage.discardCardTerminalWarning')}`
+          : t('posPage.earlierAttemptExistsMessage')}
         confirmText={t('posPage.earlierAttemptExistsConfirm')}
         cancelText={t('posPage.earlierAttemptExistsCancel')}
         variant="warning"

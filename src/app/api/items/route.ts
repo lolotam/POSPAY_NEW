@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
+import { availableSerialStock } from '@/lib/inventory/available-serial-stock'
 import { items, workOrderParts, workOrders, heldSales, insuranceEstimates, insuranceEstimateItems, warehouseStock, warehouses, stockMovements, suppliers } from '@/lib/db/schema'
 import { eq, and, sql, or, ilike, inArray, lte, isNotNull } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
@@ -324,7 +325,9 @@ export async function GET(request: NextRequest) {
 
         // Items that don't track stock should always appear available
         const available = item.trackStock
-          ? Math.max(0, current - reserved)
+          ? Math.max(0, item.trackSerialNumbers
+            ? availableSerialStock(current, transferReserved, otherReserved)
+            : current - reserved)
           : 999999
 
         return {

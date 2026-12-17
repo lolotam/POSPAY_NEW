@@ -459,10 +459,9 @@ describeIf('Selected part issuance serializes (PostgreSQL)', () => {
     const [part,whole]=await simultaneous(()=>createSale(request(split.payload())),()=>createSale(request(ordinary.payload())))
     expect([part,whole].filter(r=>r.ok)).toHaveLength(1)
     const loser=part.ok?whole:part
-    if(serial){
+    if(serial&&!part.ok){
       expect(loser.status).toBe(409)
-      expect(await loser.json()).toMatchObject(part.ok
-        ? {code:'SERIAL_UNAVAILABLE'} : {error:'SPLIT_SERIAL_STOCK'})
+      expect(await loser.json()).toMatchObject({error:'SPLIT_SERIAL_STOCK'})
     }else{
       expect(loser.status).toBe(400)
       expect(await loser.json()).toMatchObject({code:'INSUFFICIENT_STOCK'})

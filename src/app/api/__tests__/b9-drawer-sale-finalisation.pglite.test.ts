@@ -21,6 +21,7 @@ import { createMigratedPglite, pgliteAsPool } from '@/lib/db/test-support/replay
 
 let pglite: PGliteType
 let mockBeforePaymentInsert: (() => Promise<void>) | undefined
+let mockReserveAtStockLock = false
 
 /**
  * Every statement a route ran, in order. The order of the statements is the
@@ -54,6 +55,16 @@ jest.mock('@/lib/db/pool', () => {
             v?: unknown[],
           ) => {
             record(q)
+            if (mockReserveAtStockLock && typeof q !== 'string' &&
+                q.text.includes('from "warehouse_stock"') && /for update/i.test(q.text)) {
+              mockReserveAtStockLock = false
+              // Simulate a reservation that the pre-check could not see. Use
+              // this client so PGlite does not need a second connection.
+              await client.query(
+                'update warehouse_stock set reserved_stock=current_stock where item_id=$1 and warehouse_id=$2',
+                [ITEM_ID, WAREHOUSE_ID],
+              )
+            }
             if (mockBeforePaymentInsert && typeof q !== 'string' && q.text.startsWith('insert into "payments"')) {
               const capture = mockBeforePaymentInsert
               mockBeforePaymentInsert = undefined
@@ -452,10 +463,9 @@ async function billVersion(){
      restaurantOrderItemId:line.id}
  }
 
- /** The same cart paid at the POS, with the tenders the cashier chose. */
-async function settleAtPos(tenders: { method: string; amount: string }[]) {
+async function postPosSettlement(tenders: { method: string; amount: string }[]) {
   const evidence=await posEvidence()
-    const response = await createSale(new NextRequest('http://localhost/api/sales', {
+  return createSale(new NextRequest('http://localhost/api/sales', {
     method: 'POST',
     headers: { 'Idempotency-Key':crypto.randomUUID(), 'content-type': 'application/json' },
     body: JSON.stringify({
@@ -476,6 +486,11 @@ async function settleAtPos(tenders: { method: string; amount: string }[]) {
       payments: tenders,
     }),
   }))
+}
+
+/** The same cart paid at the POS, with the tenders the cashier chose. */
+async function settleAtPos(tenders: { method: string; amount: string }[]) {
+  const response = await postPosSettlement(tenders)
   const body = await response.json()
   expect(response.status).toBe(200)
   return body
@@ -662,6 +677,12 @@ describe('the finalisation of a bill settled in the Orders drawer (PGlite)', () 
 
   it('moves the same stock, posts the same voucher and leaves the same expected cash as the POS', async () => {
     await settleAtPos([{ method: 'cash', amount: TOTAL }])
+    const movement = mockSqlLog.findIndex(text => text.startsWith('insert into "stock_movements"'))
+    const payment = mockSqlLog.findIndex(text => text.startsWith('insert into "payments"'))
+    const ledger = mockSqlLog.findIndex(text => text.startsWith('insert into "gl_entries"'))
+    expect(movement).toBeGreaterThanOrEqual(0)
+    expect(payment).toBeGreaterThan(movement)
+    expect(ledger).toBeGreaterThan(payment)
     const atPos = await snapshot()
 
     await resetSales()
@@ -672,6 +693,46 @@ describe('the finalisation of a bill settled in the Orders drawer (PGlite)', () 
     expect(atPos.glLines.length).toBeGreaterThan(0)
     expect(atPos.movements.length).toBeGreaterThan(0)
     expect(inDrawer).toEqual(atPos)
+  })
+
+  it.each(['POS', 'Orders drawer'])('rolls back a serial stock refusal under the stock lock in %s', async screen => {
+    await insertDrawerOrder()
+    const [program] = await db.insert(schema.loyaltyPrograms)
+      .values({ tenantId: TENANT_ID, name: 'Stock refusal loyalty' }).returning()
+    const saleState = () => Promise.all([
+      'sales', 'sale_items', 'restaurant_orders', 'payments', 'gl_entries',
+      'warehouse_stock', 'stock_movements', 'customers', 'loyalty_transactions',
+      'gift_cards', 'gift_card_transactions',
+    ].map(async table => (await pglite.query(
+      `select * from ${table} where tenant_id=$1 order by id`, [TENANT_ID],
+    )).rows))
+    try {
+      await db.update(schema.items).set({ trackSerialNumbers: true, isGiftCard: true })
+        .where(eq(schema.items.id, ITEM_ID))
+      if (screen === 'Orders drawer') {
+        await db.update(schema.warehouseStock).set({ reservedStock: '100.000' })
+          .where(eq(schema.warehouseStock.itemId, ITEM_ID))
+      }
+      const before = await saleState()
+      mockSqlLog.length = 0
+      mockReserveAtStockLock = screen === 'POS'
+      const tenders = [{ method: 'cash', amount: TOTAL }]
+      const refused = await (screen === 'POS' ? postPosSettlement(tenders) : completeOrderInDrawer(tenders))
+      expect(refused.status).toBe(400)
+      expect(await refused.json()).toMatchObject({ code: 'INSUFFICIENT_STOCK' })
+      const lock = mockSqlLog.findIndex(text => text.includes('from "warehouse_stock"') && /for update/i.test(text))
+      expect(lock).toBeGreaterThanOrEqual(0)
+      expect(mockReserveAtStockLock).toBe(false)
+      expect(mockSqlLog.some(text => text.startsWith('insert into "payments"'))).toBe(false)
+      expect(await saleState()).toEqual(before)
+    } finally {
+      mockReserveAtStockLock = false
+      await db.update(schema.items).set({ trackSerialNumbers: false, isGiftCard: false })
+        .where(eq(schema.items.id, ITEM_ID))
+      await db.update(schema.warehouseStock).set({ reservedStock: '0.000' })
+        .where(eq(schema.warehouseStock.itemId, ITEM_ID))
+      await db.delete(schema.loyaltyPrograms).where(eq(schema.loyaltyPrograms.id, program.id))
+    }
   })
 
   it('takes nothing out of the cash drawer when the bill is settled on a card', async () => {

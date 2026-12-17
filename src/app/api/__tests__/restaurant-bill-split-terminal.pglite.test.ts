@@ -13,6 +13,83 @@ jest.mock('@/lib/ai/anomaly-detector', () => ({
 jest.mock('@/lib/ai/calculation-auditor', () => ({ auditSaleCalculation: jest.fn() }))
 jest.mock('@/lib/audit/realtime-hooks', () => ({ auditSaleIntegrity: jest.fn() }))
 
+it('keeps an approved terminal payment protected for manager resolution after a stock refusal', async () => {
+  const { f, rows, singleProduct, confirm, split, sale } = await freshSplitScenario()
+  await singleProduct(f.serialized)
+  const { body } = await confirm(undefined, 2)
+  const attemptKey = crypto.randomUUID()
+  const payment = { method: 'knet', amount: body.total }
+  const terminal = { terminalId: 'TERM-STOCK', businessDate: '2026-12-16' }
+  const protection = await split({
+    action: 'protect_payment', operation: 'pos_settlement', attemptKey,
+    restaurantBillPartId: body.restaurantBillPartId, expectedUpdatedAt: body.expectedUpdatedAt,
+    posOpeningEntryId: body.posOpeningEntryId, allocationDigest: body.allocationDigest,
+    allocatedTotal: body.total, currency: 'KWD', total: body.total,
+    payments: [{ ...payment, ...terminal }],
+  })
+  expect(protection.status).toBe(200)
+  const capturedAt = '2026-12-16T10:00:00Z'
+  const receipt = { ...terminal, legIndex: 0, currency: 'KWD', reference: 'STOCK-APPROVED' }
+  const evidence = await split({
+    action: 'record_terminal_evidence', attemptKey, ...receipt,
+    expectedAttemptRevision: (await protection.json()).attemptRevision,
+    actualAmount: body.total, outcome: 'approved', capturedAt,
+  })
+  expect(evidence.status).toBe(200)
+  const approved = await evidence.json()
+  expect(approved.state).toBe('approved')
+
+  const [hold] = await rows(
+    `insert into held_sales (tenant_id, branch_id, warehouse_id, hold_number, cart_items)
+     values ($1, $2, $3, 'TERM-STOCK', $4) returning id`,
+    [f.a.tenantId, f.a1.branchId, body.warehouseId, JSON.stringify([{ itemId: f.serialized.id, quantity: 1 }])],
+  )
+  const auth = authWithCompany as jest.Mock
+  const cashier = await authWithCompany()
+  try {
+    const readAttempt = () => rows(
+      'select pending_attempt_key, pending_attempt from restaurant_bill_parts where id=$1', [body.restaurantBillPartId],
+    )
+    const protectedAttempt = await readAttempt()
+    expect(protectedAttempt).toMatchObject([{
+      pending_attempt_key: attemptKey,
+      pending_attempt: { state: 'approved', results: { 0: { reference: receipt.reference, actualAmount: body.total } } },
+    }])
+    const payments = () => rows('select id from payments order by id')
+    const before = await payments()
+    const refused = await sale({
+      ...body, paymentMethod: undefined, amountPaid: undefined, attemptKey,
+      expectedUpdatedAt: approved.updatedAt, intentDigest: approved.intentDigest,
+      payments: [{ ...payment, reference: receipt.reference }],
+    }, attemptKey)
+    expect(refused.status).toBe(409)
+    expect(await refused.json()).toMatchObject({ code: 'SPLIT_SERIAL_UNAVAILABLE' })
+    expect(await readAttempt()).toEqual(protectedAttempt)
+    expect(await payments()).toEqual(before)
+    expect(await rows('select id from sales where restaurant_bill_part_id=$1', [body.restaurantBillPartId])).toEqual([])
+
+    auth.mockResolvedValue({ user: { ...cashier!.user, id: f.colleague } })
+    const decision = await split({
+      action: 'resolve_terminal_payment', decision: 'verified_compensated', attemptKey,
+      decisionId: crypto.randomUUID(), expectedAttemptRevision: approved.attemptRevision,
+      reason: 'Stock unavailable after terminal approval', evidenceReference: 'Terminal reversal receipt',
+      cashReceived: '0', cashReturned: '0',
+      terminalResults: [{
+        ...receipt, ...payment, result: 'approved',
+        compensation: { kind: 'reversal', reference: 'STOCK-REVERSED', originalReference: receipt.reference,
+          amount: body.total, currency: 'KWD', status: 'confirmed', completedAt: '2026-12-16T10:01:00Z' },
+      }],
+    })
+    expect(decision.status).toBe(200)
+    expect(await decision.json()).toMatchObject({ state: 'compensated' })
+    expect(await readAttempt()).toEqual([{ pending_attempt_key: null, pending_attempt: null }])
+    expect(await payments()).toEqual(before)
+  } finally {
+    auth.mockResolvedValue(cashier)
+    await rows('delete from held_sales where id=$1', [hold.id])
+  }
+}, 120000)
+
 it('retains mixed cash protection after all cards decline until the manager records restitution', async () => {
   const { f, rows, confirm, split } = await freshSplitScenario()
   const { body } = await confirm(f.unlimited.id, 2)
