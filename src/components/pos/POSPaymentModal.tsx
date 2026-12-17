@@ -181,9 +181,6 @@ export function POSPaymentModal({
   const moneyLocale = useMoneyLocale()
   const t = useTranslations('posCheckout')
   const registerLocale = useLocale()
-  // Station 2.7d: the tender suggestions of the drawer are written with the
-  // grouping of the language of the screen, and they keep the precision of
-  // their own value.
   const zeroText = roundMoney('0', currencyCode)
 
   // A tender the POS profile does not know keeps its raw code as its caption.
@@ -324,6 +321,9 @@ export function POSPaymentModal({
 
   // Smart quick amount buttons — suggest banknote combinations based on currency
   // The React compiler keeps this one cheap: it is computed on every render.
+  // Station 2.7d: the tender suggestions of the drawer are written with the
+  // grouping of the language of the screen, and they keep the precision of
+  // their own value.
   const quickAmounts = (() => {
     const zero = roundMoney('0', currencyCode)
     const rawPayable = addMoney(

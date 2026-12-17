@@ -443,29 +443,41 @@ it('requires fresh review when an equal-total order changes during tender entry'
 
 import {toast} from '@/components/ui/toast'
 
-it('saves a tip with the version returned by the line edit while the bill refresh is pending', async () => {
+it.each(['pending', 'resolved'] as const)('keeps the tip draft and saves with the line edit version when the bill refresh is %s', async refresh => {
   const user = userEvent.setup()
   const savedLineVersion = '2026-12-05T10:01:00.000Z'
+  const savedLineOrder = {
+    ...ORDER,
+    updatedAt: savedLineVersion,
+    items: [{ ...ORDER.items[0], quantity: 3 }],
+  }
+  const savedTipOrder = { ...savedLineOrder, updatedAt: '2026-12-05T10:02:00.000Z', tipAmount: '1.250' }
   const saved = jest.spyOn(toast, 'success').mockImplementation(() => undefined)
+  let currentOrder = ORDER
   const tipWrite = jest.fn((body: { expectedUpdatedAt: string }) =>
     body.expectedUpdatedAt === savedLineVersion
-      ? jsonResponse({ ...ORDER, updatedAt: '2026-12-05T10:02:00.000Z', tipAmount: '1.250' })
+      ? jsonResponse(savedTipOrder)
       : jsonResponse({ code: 'CONFLICT', error: 'Order has changed' }, 409),
   )
-  let edited = false
-  const pendingRefresh = new Promise<never>(() => {})
+  let refreshAfterEdit = false
+  let resolveRefresh!: (response: ReturnType<typeof jsonResponse>) => void
+  const pendingRefresh = new Promise<ReturnType<typeof jsonResponse>>(resolve => { resolveRefresh = resolve })
   mockFetch.mockImplementation(async (url: string, init?: RequestInit) => {
     if (url === '/api/restaurant-orders/order-1/items/item-1' && init?.method === 'PUT') {
-      edited = true
-      return jsonResponse({
-        ...ORDER,
-        updatedAt: savedLineVersion,
-        items: [{ ...ORDER.items[0], quantity: 3 }],
-      })
+      refreshAfterEdit = true
+      return jsonResponse(savedLineOrder)
     }
     if (url === '/api/restaurant-orders/order-1') {
-      if (init?.method === 'PUT') return tipWrite(JSON.parse(String(init.body)))
-      return edited ? pendingRefresh : jsonResponse(ORDER)
+      if (init?.method === 'PUT') {
+        const response = tipWrite(JSON.parse(String(init.body)))
+        if (response.ok) currentOrder = savedTipOrder
+        return response
+      }
+      if (refreshAfterEdit) {
+        refreshAfterEdit = false
+        return pendingRefresh
+      }
+      return jsonResponse(currentOrder)
     }
     return jsonResponse({ data: MENU_ITEMS })
   })
@@ -476,13 +488,51 @@ it('saves a tip with the version returned by the line edit while the bill refres
     await waitFor(() => expect(mockFetch.mock.calls.filter(([url, init]) =>
       url === '/api/restaurant-orders/order-1' && !init?.method,
     )).toHaveLength(2))
-    fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '1.250' } })
+    const tip = screen.getByRole('spinbutton')
+    fireEvent.change(tip, { target: { value: '1.250' } })
+    if (refresh === 'resolved') {
+      await act(async () => resolveRefresh(jsonResponse(savedLineOrder)))
+      expect(tip).toHaveValue(1.25)
+    }
     await user.click(screen.getByRole('button', { name: 'Save' }))
 
     expect(tipWrite).toHaveBeenCalledWith({ tipAmount: '1.250', expectedUpdatedAt: savedLineVersion })
     await waitFor(() => expect(saved).toHaveBeenCalledWith('Tip saved'))
   } finally {
+    await act(async () => resolveRefresh(jsonResponse(savedLineOrder)))
     saved.mockRestore()
+  }
+})
+
+it('closes with the version returned by the tip save before the bill refresh resolves', async () => {
+  const user = userEvent.setup()
+  const savedOrder = { ...ORDER, updatedAt: '2026-12-05T10:01:00.000Z', tipAmount: '1.250' }
+  const closedOrder = { ...savedOrder, updatedAt: '2026-12-05T10:02:00.000Z', status: 'closed' }
+  let resolveRefresh!: (response: ReturnType<typeof jsonResponse>) => void
+  const pendingRefresh = new Promise<ReturnType<typeof jsonResponse>>(resolve => { resolveRefresh = resolve })
+
+  renderDrawer('en')
+  const tip = await screen.findByRole('spinbutton')
+  fireEvent.change(tip, { target: { value: '1.250' } })
+  mockFetch
+    .mockResolvedValueOnce(jsonResponse(savedOrder))
+    .mockReturnValueOnce(pendingRefresh)
+    .mockResolvedValueOnce(jsonResponse(closedOrder))
+    .mockResolvedValueOnce(jsonResponse(closedOrder))
+
+  try {
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByRole('button', { name: 'Save' })).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Close Order' }))
+
+    const writes = mockFetch.mock.calls.filter(([url, init]) =>
+      url === '/api/restaurant-orders/order-1' && init?.method === 'PUT')
+    expect(writes.map(([, init]) => JSON.parse(String(init.body)))).toEqual([
+      { tipAmount: '1.250', expectedUpdatedAt: ORDER.updatedAt },
+      { status: 'closed', expectedUpdatedAt: savedOrder.updatedAt },
+    ])
+  } finally {
+    await act(async () => resolveRefresh(jsonResponse(savedOrder)))
   }
 })
 
