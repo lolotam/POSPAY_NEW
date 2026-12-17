@@ -5,8 +5,7 @@ const ENCODED_PATH_DELIMITERS = /%(2e|2f|5c|25|23|3f)/i
 function isSafePathname(pathname: string): boolean {
   // A single leading slash also excludes whitespace and schemes before the path.
   return pathname.startsWith('/') &&
-    !pathname.includes('//') &&
-    !/\/\.{1,2}(?:\/|$)/.test(pathname) &&
+    !pathname.includes('//') &&    !/\/\.{1,2}\s*(?:\/|$)/.test(pathname) &&
     !UNSAFE_CHARACTERS.test(pathname)
 }
 

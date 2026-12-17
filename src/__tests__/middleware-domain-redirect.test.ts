@@ -113,14 +113,24 @@ describe('password reset parameters', () => {
     expect(response.headers.get('location')).toBeNull()
   })
 
-  it.each(['token', 'ToKeN'])('keeps the exact %s key while stripping sensitive keys', async tokenKey => {
+  it('keeps the exact token key while stripping sensitive keys', async () => {
     const middleware = await loadMiddleware()
-    const resetUrl = 'http://localhost:3000/c/acme/forgot-password?' + tokenKey + '=reset-jwt'
+    const resetUrl = 'http://localhost:3000/c/acme/forgot-password?token=reset-jwt'
     const request = new NextRequest(resetUrl + '&password=x&access_token=x&apikey=x')
 
     const response = await middleware(request)
 
     expect(response.status).toBe(302)
     expect(response.headers.get('location')).toBe(resetUrl)
+  })
+
+  it('strips a token key in another case', async () => {
+    const middleware = await loadMiddleware()
+    const response = await middleware(
+      new NextRequest('http://localhost:3000/c/acme/forgot-password?ToKeN=reset-jwt'),
+    )
+
+    expect(response.status).toBe(302)
+    expect(response.headers.get('location')).toBe('http://localhost:3000/c/acme/forgot-password')
   })
 })

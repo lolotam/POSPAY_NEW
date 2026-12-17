@@ -189,7 +189,7 @@ async function routeRequest(request: NextRequest) {
     const paramsArray = Array.from(searchParams.entries())
     for (const [key] of paramsArray) {
       const lowerKey = key.toLowerCase()
-      if (isPasswordResetRoute && lowerKey === 'token') continue
+      if (isPasswordResetRoute && key === 'token') continue
       if (SENSITIVE_PARAMS.some(sensitive => lowerKey.includes(sensitive))) {
         sensitiveParamsFound.push(key)
       }
