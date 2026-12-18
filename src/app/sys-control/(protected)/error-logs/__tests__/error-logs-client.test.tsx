@@ -1,4 +1,4 @@
-﻿import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { renderWithIntl } from '@/test-utils/intl'
 import ErrorLogsClient from '../ErrorLogsClient'
 
@@ -93,6 +93,10 @@ describe('the error logs of the super admin', () => {
     return fetchMock
   }
 
+  function rowTime(row: HTMLElement) {
+    return within(row).getAllByRole('cell').at(-1)?.textContent?.trim() ?? ''
+  }
+
   it.each([
     ['en', ['Details', 'Level', 'Message', 'Source', 'Tenant', 'Occurrences', 'Status', 'Reporter', 'Time']],
     ['ar', ['التفاصيل', 'المستوى', 'الرسالة', 'المصدر', 'الشركة', 'مرات التكرار', 'الحالة', 'المبلّغ', 'الوقت']],
@@ -153,8 +157,8 @@ describe('the error logs of the super admin', () => {
 
     await screen.findByRole('table')
     const rows = screen.getAllByRole('row')
-    const firstTime = within(rows[1]).getAllByRole('cell').at(-1)?.textContent?.trim() ?? ''
-    const secondTime = within(rows[2]).getAllByRole('cell').at(-1)?.textContent?.trim() ?? ''
+    const firstTime = rowTime(rows[1])
+    const secondTime = rowTime(rows[2])
     const firstExpandName = `Show details for \u2068${firstLog.message}\u2069, \u2068${firstTime}\u2069`
     const secondExpandName = `Show details for \u2068${secondLog.message}\u2069, \u2068${secondTime}\u2069`
     const firstCollapseName = `Hide details for \u2068${firstLog.message}\u2069, \u2068${firstTime}\u2069`
@@ -167,16 +171,77 @@ describe('the error logs of the super admin', () => {
 
     fireEvent.click(firstButton)
 
-    expect(await screen.findByText(/at handler/)).toBeInTheDocument()
+    await screen.findByText(/at handler/)
+    const firstDetailRow = screen
+      .getAllByRole('row')
+      .find((row) => within(row).queryAllByRole('cell').length === 1)
+    if (!firstDetailRow) throw new Error('expanded detail row not found')
+    expect(within(firstDetailRow).getByText(/at handler/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: firstCollapseName })).toHaveAttribute('aria-expanded', 'true')
     expect(screen.getByRole('button', { name: secondExpandName })).toHaveAttribute('aria-expanded', 'false')
 
+    fireEvent.click(screen.getByRole('button', { name: firstCollapseName }))
+
+    expect(screen.getByRole('button', { name: firstExpandName })).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByText(/at handler/)).not.toBeInTheDocument()
+    expect(screen.getAllByRole('row').find((row) => within(row).queryAllByRole('cell').length === 1)).toBeUndefined()
+
+    fireEvent.click(screen.getByRole('button', { name: firstExpandName }))
+    await screen.findByText(/at handler/)
+
     fireEvent.click(screen.getByRole('button', { name: secondExpandName }))
 
-    expect(await screen.findByText(/at other/)).toBeInTheDocument()
+    await screen.findByText(/at other/)
+    const secondDetailRow = screen
+      .getAllByRole('row')
+      .find((row) => within(row).queryAllByRole('cell').length === 1)
+    if (!secondDetailRow) throw new Error('expanded detail row not found')
+    expect(within(secondDetailRow).getByText(/at other/)).toBeInTheDocument()
     await waitFor(() => expect(screen.queryByText(/at handler/)).not.toBeInTheDocument())
     expect(screen.getByRole('button', { name: secondCollapseName })).toHaveAttribute('aria-expanded', 'true')
     expect(screen.getByRole('button', { name: firstExpandName })).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('updates a log status with a PUT request from the expanded detail', async () => {
+    const fetchMock = mockFetch([firstLog])
+
+    renderWithIntl(<ErrorLogsClient />)
+
+    await screen.findByRole('table')
+    const rows = screen.getAllByRole('row')
+    const expandName = `Show details for \u2068${firstLog.message}\u2069, \u2068${rowTime(rows[1])}\u2069`
+    fireEvent.click(screen.getByRole('button', { name: expandName }))
+    fireEvent.click(screen.getByRole('button', { name: 'Investigating' }))
+
+    await waitFor(() => {
+      const putCall = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT')
+      expect(putCall).toBeDefined()
+      expect(putCall?.[0]).toBe('/api/sys-control/error-logs')
+      expect(JSON.parse(String(putCall?.[1]?.body))).toEqual({ id: firstLog.id, resolutionStatus: 'investigating' })
+    })
+  })
+
+  it('saves resolution notes with a PUT request from the expanded detail', async () => {
+    const fetchMock = mockFetch([firstLog])
+
+    renderWithIntl(<ErrorLogsClient />)
+
+    await screen.findByRole('table')
+    const rows = screen.getAllByRole('row')
+    const expandName = `Show details for \u2068${firstLog.message}\u2069, \u2068${rowTime(rows[1])}\u2069`
+    fireEvent.click(screen.getByRole('button', { name: expandName }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add notes' }))
+
+    const notesField = await screen.findByLabelText('Resolution notes')
+    fireEvent.change(notesField, { target: { value: 'Checked the invoice handler' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => {
+      const putCall = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT')
+      expect(putCall).toBeDefined()
+      expect(putCall?.[0]).toBe('/api/sys-control/error-logs')
+      expect(JSON.parse(String(putCall?.[1]?.body))).toEqual({ id: firstLog.id, resolutionNotes: 'Checked the invoice handler' })
+    })
   })
 
   it('shows the empty state without a table', async () => {

@@ -358,11 +358,11 @@ export default function SysControlErrorLogsPage() {
                           </span>
                         </td>
                         <td className="px-[8px] align-middle md:px-[12px]">
-                          <div className="flex min-w-0 flex-col gap-[2px]">
+                          <div className="flex min-w-0 flex-col items-start gap-[2px]">
                             <span
                               dir="ltr"
                               title={log.message}
-                              className="block max-w-[180px] truncate text-start text-pp-xs font-medium text-pp-fg md:max-w-[220px] md:text-pp-sm xl:max-w-[24ch]"
+                              className="block w-fit max-w-[180px] self-start truncate text-start text-pp-xs font-medium text-pp-fg md:max-w-[220px] md:text-pp-sm xl:max-w-[24ch]"
                             >
                               {log.message.slice(0, 120)}{log.message.length > 120 ? '...' : ''}
                             </span>
